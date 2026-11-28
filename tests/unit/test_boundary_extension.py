@@ -589,6 +589,35 @@ class TestTightenPatternRegions:
         assert (ads[0]['start'], ads[0]['end']) == (501.1, 563.1)
         assert (regions[0]['start'], regions[0]['end']) == (501.1, 563.1)
 
+    def _short_ask(self, start, end, flagged=True):
+        ad = {'start': start, 'end': end, 'confidence': 0.95, 'category': 'self_promo'}
+        if flagged:
+            ad.update(short_ask=True, short_ask_origin=[start, end])
+        return ad
+
+    def test_flagged_short_ask_tightens_and_marker_carries_flag(self):
+        from ad_detector.boundaries import tighten_pattern_regions
+        from utils.short_asks import floor_for, is_short_ask
+        claude, regions, ads = self._fixture([self._short_ask(520.0, 524.5)], region_end=563.1)
+        tighten_pattern_regions(claude, regions, ads, None)
+        assert (ads[0]['start'], ads[0]['end']) == (520.0, 524.5)
+        assert is_short_ask(ads[0])
+        assert ads[0]['end'] - ads[0]['start'] >= floor_for(ads[0], 10.0)
+
+    def test_unflagged_short_fragment_does_not_tighten(self):
+        from ad_detector.boundaries import tighten_pattern_regions
+        claude, regions, ads = self._fixture([self._short_ask(520.0, 524.5, flagged=False)],
+                                             region_end=563.1)
+        tighten_pattern_regions(claude, regions, ads, None)
+        assert (ads[0]['start'], ads[0]['end']) == (501.1, 563.1)
+        assert 'short_ask' not in ads[0]
+
+    def test_flagged_fragment_below_short_ask_minimum_does_not_tighten(self):
+        from ad_detector.boundaries import tighten_pattern_regions
+        claude, regions, ads = self._fixture([self._short_ask(520.0, 521.5)], region_end=563.1)
+        tighten_pattern_regions(claude, regions, ads, None)
+        assert (ads[0]['start'], ads[0]['end']) == (501.1, 563.1)
+
     def test_keep_category_detection_does_not_tighten(self):
         from ad_detector.boundaries import tighten_pattern_regions
         claude, regions, ads = self._fixture(
