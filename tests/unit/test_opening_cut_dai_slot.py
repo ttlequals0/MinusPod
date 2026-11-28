@@ -142,6 +142,47 @@ def test_cap_is_skipped_when_the_tail_speech_is_ad_language():
     assert _capped_end(_merged_slot(), tail) == SLOT_END
 
 
+@pytest.mark.parametrize('text', [
+    'Use code SAVE at beta dot com slash example for twenty percent off today',
+    'Beta is at beta dot com, and we thank them for supporting the show today',
+    'You can find the details at example.com for everyone who is listening',
+    'Enter the promo code SAVE at checkout everyone, it is great today',
+    'It only costs five dollars a month for everyone who is listening today',
+    'Get 20% of the first order for everyone who is listening today',
+    'Click the link in the notes for everyone who is listening today',
+    'We thank them for supporting the show, it is great to be here today',
+])
+def test_cap_is_skipped_when_the_tail_still_sells(text):
+    assert _capped_end(_merged_slot(), _with_tail(text)) == SLOT_END
+
+
+@pytest.mark.parametrize('sponsor, text', [
+    ('Acme', 'Welcome back everyone, Acme makes it easy to be here today'),
+    ('Beta.com', 'Welcome back everyone, we love Beta for being here today'),
+])
+def test_cap_is_skipped_when_the_tail_names_the_ads_sponsor(sponsor, text):
+    assert _capped_end(_merged_slot(sponsor=sponsor), _with_tail(text)) == SLOT_END
+
+
+def test_cap_is_skipped_when_the_tail_names_a_members_sponsor():
+    ad = _merged_slot()
+    ad['merged_member_spans'][-1]['sponsor'] = 'Acme'
+    assert _capped_end(ad, _with_tail('Welcome back everyone, Acme is here today')) == SLOT_END
+
+
+def test_cap_applies_when_the_tail_names_the_show_but_no_sponsor():
+    ad = _merged_slot(sponsor='Acme')
+    tail = _with_tail('Welcome to Example Podcast everyone, it is great to be here today')
+    assert _capped_end(ad, tail) == WELCOME
+
+
+def test_cap_is_skipped_when_a_later_sentence_in_the_slot_has_a_link():
+    segments = [*SEGMENTS[:2],
+                _worded(WELCOME, 105.0, 'Welcome to the show everyone, it is great to be here'),
+                _worded(110.0, 118.0, 'Details are at example dot com for everyone today')]
+    assert _capped_end(_merged_slot(), segments) == SLOT_END
+
+
 def test_cap_is_skipped_without_transcript_after_the_slot():
     assert _capped_end(_merged_slot(), SEGMENTS[:2]) == SLOT_END
 

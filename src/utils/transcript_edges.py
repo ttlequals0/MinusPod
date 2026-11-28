@@ -3,7 +3,7 @@ from bisect import bisect_right
 from itertools import accumulate
 
 from config import UNREVIEWABLE_GAP_SECONDS
-from utils.constants import mentions_advertising
+from utils.ad_content import tail_may_be_ad
 from utils.markers import (
     EDGE_TOLERANCE, TRANSCRIPT_SPAN, UNPROTECTED_MEMBER_STAGES, TimedWords, dai_core_bounds,
     edge_support, finite_number, member_spans, speech_units,
@@ -66,6 +66,8 @@ def dai_slot_resume_end(ad: dict, index: TranscriptIndex, segments, min_conf: fl
     transcript_end = finite_number((ad.get(TRANSCRIPT_SPAN) or {}).get('end'))
     if transcript_end is not None and transcript_end > resume + EDGE_TOLERANCE:
         return None
-    if mentions_advertising(get_transcript_text_for_range(segments, resume, end)):
+    sponsors = {m.get('sponsor') for m in (ad, *member_spans(ad))
+                if isinstance(m.get('sponsor'), str)}
+    if tail_may_be_ad(get_transcript_text_for_range(segments, resume, end), sponsors):
         return None
     return resume
