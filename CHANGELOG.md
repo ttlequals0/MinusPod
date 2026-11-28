@@ -12,7 +12,7 @@ release notes.
 
 ### Added
 
-- LLMTR pricing for the OpenAI-compatible provider. With `OPENAI_BASE_URL` set to `https://llmtr.com/v1`, the pricing refresh reads input, output and cache-read rates from LLMTR's own `/v1/models` list, which uses OpenRouter's pricing format, and LiteLLM fills the gaps. The LLM providers guide gains an LLMTR setup section.
+- LLMTR pricing for the OpenAI-compatible provider. With `OPENAI_BASE_URL` set to `https://llmtr.com/v1`, the pricing refresh reads input, output and cache-read rates from LLMTR's own `/v1/models` list, which uses OpenRouter's pricing format, and LiteLLM fills the gaps. The LLM providers guide gains an LLMTR setup section. Contributed by knowhy. (#1099)
 
 ### Changed
 
@@ -34,8 +34,8 @@ release notes.
 - In a feed's Segment actions, the Inherit badge no longer drops to its own line on a row with a long description. The controls line up in one column, in the feed settings and in the global Segment actions settings.
 - A failed YouTube caption fetch is logged as a warning. It was logged at debug level, so a rate-limited fetch looked like a video with no captions.
 - The search for `fpcalc` skips a location it has no permission to run and tries the next one. Contributed by Yshuro.
-- An LLM reason that only echoes an audio signal and then adds a generic label, such as "DAI transition with volume anomaly indicating sponsor read" or "Volume anomaly indicating potential ad break", no longer counts as ad language. The span now goes through the transcript evidence check and is held for review when its transcript has no ad language, instead of being cut. A reason that names a sponsor or a promo code still counts.
-- A pattern span is no longer tightened to an LLM detection shorter than the 10 s removal minimum. A 4.5 s detection inside a 62 s pattern outro shrank the marker to 4.5 s, and the validator then rejected it as too short, so the whole outro stayed in the audio. The estimated-span path already had this guard.
+- An LLM reason that only echoes an audio signal and then adds a generic label no longer counts as ad language. Examples are "DAI transition with volume anomaly indicating sponsor read" and "Volume anomaly indicating potential ad break". The span goes through the transcript evidence check and is held for review when its transcript has no ad language. Ad language elsewhere in the reason, such as a promo code or a sponsor read named before the label, still counts. Contributed by osklu002. (#1103)
+- A pattern span is no longer tightened to an LLM detection shorter than the 10 s removal minimum. A 4.5 s detection inside a 62 s pattern outro shrank the marker to 4.5 s, the validator rejected it as too short, and the whole outro stayed in the audio. A detection flagged as a short host ask still tightens, down to the short ask minimum, and the marker keeps the flag. Contributed by osklu002. (#1102)
 
 ## [2.103.1] - 2026-11-28
 
