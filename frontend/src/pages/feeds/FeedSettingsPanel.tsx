@@ -1630,12 +1630,12 @@ function FeedSettingsPanel({ feed, slug }: Props) {
                   const globalValue = settings?.segmentCategoryActions?.value?.[category] ?? DEFAULT_SEGMENT_ACTION;
                   const effective = override ?? globalValue;
                   return (
-                    <div key={category} className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-3 text-sm">
+                    <div key={category} className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center gap-2 sm:gap-3 text-sm">
                       <div className="min-w-0">
                         <span className="text-muted-foreground block">{SEGMENT_CATEGORY_LABELS[category]}</span>
                         <span className="text-xs text-muted-foreground/70 block">{SEGMENT_CATEGORY_DESCRIPTIONS[category]}</span>
                       </div>
-                      <div className="flex items-center gap-2 flex-wrap">
+                      <div className="flex items-center gap-2 max-sm:flex-wrap">
                         <SegmentActionToggle
                           value={effective}
                           muted={override === undefined}
