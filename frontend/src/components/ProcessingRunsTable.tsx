@@ -321,6 +321,9 @@ const COLUMN = Object.fromEntries(COLUMNS.map((c) => [c.label, c])) as Record<st
 // The card shows Run and Result in its header, so the detail list skips them.
 const CARD_ROWS = COLUMNS.filter((c) => c.label !== 'Run' && c.label !== 'Result');
 
+// Shown on the collapsed card, so the expanded detail list skips them.
+const CARD_SUMMARY = new Set(['When', 'Version']);
+
 function runKey(run: EpisodeProcessingRun): string {
   return `${run.runNumber}-${run.processedAt}`;
 }
@@ -461,9 +464,7 @@ function PhaseBreakdown({ run, layout }: { run: EpisodeProcessingRun; layout: 't
 function PhaseDisclosureButton({
   run, expanded, onToggle, showLabel,
 }: { run: EpisodeProcessingRun; expanded: boolean; onToggle: () => void; showLabel?: boolean }) {
-  const label = expanded
-    ? `Hide phase breakdown for run #${run.runNumber}`
-    : `Show phase breakdown for run #${run.runNumber}`;
+  const label = `${expanded ? 'Hide' : 'Show'} phase breakdown for run #${run.runNumber}`;
   return (
     <DisclosureButton
       expanded={expanded}
@@ -550,19 +551,22 @@ function ProcessingRunsTable({ runs, rssDuration }: ProcessingRunsTableProps) {
                 <span>{COLUMN.Run.render(run)}</span>
                 <span>{COLUMN.Result.render(run)}</span>
               </div>
-              <dl className="space-y-1">
-                {CARD_ROWS.filter((col) => !(col.hideWhenEmpty && col.render(run) === '')).map((col) => (
-                  <div key={col.label} className="flex justify-between gap-3">
-                    <dt className="text-muted-foreground shrink-0">{col.label}</dt>
-                    <dd className="text-right">{col.render(run)}</dd>
-                  </div>
-                ))}
-              </dl>
+              <p className="text-xs text-muted-foreground">
+                {[COLUMN.When.render(run), run.appVersion ? `v${run.appVersion}` : null].filter(Boolean).join(', ')}
+              </p>
               <div className="mt-2">
                 <PhaseDisclosureButton run={run} expanded={expanded} onToggle={() => toggleExpanded(key)} showLabel />
               </div>
               {expanded && (
                 <div className="mt-2">
+                  <dl className="space-y-1 mb-3">
+                    {CARD_ROWS.filter((col) => !CARD_SUMMARY.has(col.label) && !(col.hideWhenEmpty && col.render(run) === '')).map((col) => (
+                      <div key={col.label} className="flex justify-between gap-3">
+                        <dt className="text-muted-foreground shrink-0">{col.label}</dt>
+                        <dd className="text-right">{col.render(run)}</dd>
+                      </div>
+                    ))}
+                  </dl>
                   <PhaseBreakdown run={run} layout="cards" />
                   <TimingBreakdown run={run} />
                 </div>

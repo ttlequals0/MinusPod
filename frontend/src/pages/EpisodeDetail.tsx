@@ -418,6 +418,19 @@ const SECTION_HASHES: Record<string, EpisodeSection> = {
   'logs-section': 'processing',
 };
 
+function SectionJumpNav({ label, links }: { label: string; links: { id: string; label: string; count: number; tint: string }[] }) {
+  return (
+    <nav aria-label={label} className={tabStrip}>
+      {links.map(({ id, label: text, count, tint: pillTint }) => (
+        <a key={id} href={`#${id}`} className={`${tabItem} border-transparent text-muted-foreground hover:text-foreground`}>
+          <span>{text}</span>
+          <span className={`ml-1.5 ${countPill} ${pillTint}`}>{count}</span>
+        </a>
+      ))}
+    </nav>
+  );
+}
+
 function safeDecode(value: string): string {
   try { return decodeURIComponent(value); } catch { return value; }
 }
@@ -792,6 +805,10 @@ function EpisodeDetail() {
     ...(keptCount > 0 ? [{ id: 'kept-segments-section', label: keptLinkLabel, count: keptCount, tint: tint.secondary }] : []),
     ...((episode?.rejectedAdMarkers?.length ?? 0) > 0 ? [{ id: 'detections-not-cut-section', label: 'Detections not cut', count: episode!.rejectedAdMarkers!.length, tint: tint.destructive }] : []),
     ...((episode?.cueDetections?.length ?? 0) > 0 && slug && episodeId ? [{ id: 'cue-matches-section', label: 'Cue matches', count: episode!.cueDetections!.length, tint: tint.secondary }] : []),
+  ];
+  const processingLinks = [
+    { id: 'processing-stats-section', label: 'Processing stats', count: episode?.processingRuns?.length ?? 0, tint: tint.secondary },
+    { id: 'logs-section', label: 'Logs', count: episode?.processingRuns?.filter((run) => run.hasLog).length ?? 0, tint: tint.secondary },
   ];
   const hasAdsSection = adsLinks.length > 0;
   const hasCueSection = adsLinks.some((link) => link.id === 'cue-matches-section');
@@ -1775,16 +1792,7 @@ function EpisodeDetail() {
         <div {...panelProps('ads')}>
           {mounted('ads') && (
             <>
-      {adsLinks.length >= 2 && (
-        <nav aria-label="Ad sections" className={tabStrip}>
-          {adsLinks.map(({ id, label, count, tint: pillTint }) => (
-            <a key={id} href={`#${id}`} className={`${tabItem} border-transparent text-muted-foreground hover:text-foreground`}>
-              <span>{label}</span>
-              <span className={`ml-1.5 ${countPill} ${pillTint}`}>{count}</span>
-            </a>
-          ))}
-        </nav>
-      )}
+      {adsLinks.length >= 2 && <SectionJumpNav label="Ad sections" links={adsLinks} />}
 
       {episode.adMarkers && episode.adMarkers.length > 0 && (
         <div id="detected-ads-section" className="bg-card rounded-lg border border-border p-6 mb-6 scroll-mt-4">
@@ -2360,6 +2368,7 @@ function EpisodeDetail() {
         <div {...panelProps('processing')}>
           {mounted('processing') && (
             <TabPanelCard title="Processing">
+              <SectionJumpNav label="Processing sections" links={processingLinks} />
               <div className="space-y-6">
                 <section id="processing-stats-section" className="scroll-mt-4" aria-labelledby="processing-stats-heading">
                   <h3 id="processing-stats-heading" className={subHeading}>Processing stats</h3>

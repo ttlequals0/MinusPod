@@ -205,8 +205,8 @@ describe('ProcessingRunsTable', () => {
     expect(table.getByRole('columnheader', { name: 'Version' })).toBeTruthy();
     expect(table.getByText('2.103.0')).toBeTruthy();
     const cards = within(container.querySelector('.lg\\:hidden') as HTMLElement);
-    expect(cards.getAllByText('Version')).toHaveLength(1);
-    expect(cards.getByText('2.103.0')).toBeTruthy();
+    expect(cards.getAllByText(/v2\.103\.0/)).toHaveLength(1);
+    expect(cards.queryByText('Version')).toBeNull();
   });
 
   it('lists Chapters as a top-level row without Assets for chapter regeneration', () => {
@@ -513,5 +513,16 @@ describe('chapter degradation result', () => {
     expect(screen.getAllByText('Completed')).toHaveLength(2);
     expect(screen.getAllByRole('button', { name: /failed/i })).toHaveLength(2);
     expect(screen.queryByText('completed with chapter warning')).toBeNull();
+  });
+});
+
+describe('mobile run cards', () => {
+  it('collapse the detail list behind the disclosure and keep a date and version summary', () => {
+    const { container } = render(<ProcessingRunsTable runs={[{ ...statsRun, appVersion: '2.103.0' }]} />);
+    const cards = within(container.querySelector('.lg\\:hidden') as HTMLElement);
+    expect(cards.getByText(/v2\.103\.0/)).toBeTruthy();
+    expect(cards.queryByText('Run time')).toBeNull();
+    fireEvent.click(cards.getByRole('button', { name: /show phase breakdown for run #2/i }));
+    expect(cards.getByText('Run time')).toBeTruthy();
   });
 });

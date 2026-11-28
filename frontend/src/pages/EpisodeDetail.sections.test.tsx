@@ -128,6 +128,8 @@ describe('EpisodeDetail tabs', () => {
     expect(selected()).toEqual(['episode-sections-tab-processing']);
     expect(within(panel('processing')).getByTestId('runs-table')).toBeTruthy();
     expect(within(panel('processing')).getByTestId('logs-card')).toBeTruthy();
+    const nav = within(panel('processing')).getByRole('navigation', { name: 'Processing sections' });
+    expect(within(nav).getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual(['#processing-stats-section', '#logs-section']);
   });
 
   it.each([
