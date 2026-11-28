@@ -11,11 +11,11 @@ from utils.markers import (
 from utils.text import get_transcript_text_for_range, transcript_gaps
 
 
-def _negated(spans) -> list[tuple[float, float]]:
+def negated_spans(spans) -> list[tuple[float, float]]:
     return [(-hi, -lo) for lo, hi in spans]
 
 
-class _EdgeIndex:
+class EdgeIndex:
     """Speech units and timed words in one direction, sorted for end-edge queries."""
 
     def __init__(self, units, words):
@@ -32,9 +32,9 @@ class TranscriptIndex:
 
     def __init__(self, segments):
         units, words = speech_units(segments), TimedWords(segments).spans
-        self.end = _EdgeIndex(units, words)
+        self.end = EdgeIndex(units, words)
         # Start edges are end edges on the negated timeline.
-        self.start = _EdgeIndex(_negated(units), _negated(words))
+        self.start = EdgeIndex(negated_spans(units), negated_spans(words))
         # Every wordless stretch; gaps keeps the unreviewable ones for prompts and the gap rule.
         self.short_gaps = transcript_gaps(
             [{'start': lo, 'end': hi} for lo, hi in self.end.units], EDGE_TOLERANCE)

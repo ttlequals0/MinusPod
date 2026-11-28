@@ -76,7 +76,7 @@ from utils.text import (
     get_timestamped_words_for_range,
 )
 from utils.time import overlap_seconds
-from utils.transcript_edges import TranscriptIndex, _EdgeIndex, _negated
+from utils.transcript_edges import TranscriptIndex, EdgeIndex, negated_spans
 
 
 Verdict = Literal["confirmed", "adjust", "reject", "resurrect", "inconclusive", "failure"]
@@ -567,7 +567,7 @@ def _matching_ends(sorted_his: list[float], new: float) -> list[float]:
     return [hi for hi in sorted_his[lo_i:hi_i] if _edge_matches(hi, new)]
 
 
-def _end_edge_supported(ix: _EdgeIndex, new: float, old: float) -> bool:
+def _end_edge_supported(ix: EdgeIndex, new: float, old: float) -> bool:
     matched = _matching_ends(ix.word_his, new)
     if new >= old - EDGE_TOLERANCE or not matched:
         return False
@@ -598,12 +598,12 @@ def _speech_capped_floor(index: TranscriptIndex, independent, edge: str, propose
                          floor: float) -> float | None:
     """Unsupported-edge floor stopped at the word straddling it, or None to keep the floor."""
     if edge == 'start':
-        capped = _end_capped_floor(index.start, _negated(independent), -proposed, -floor)
+        capped = _end_capped_floor(index.start, negated_spans(independent), -proposed, -floor)
         return None if capped is None else -capped
     return _end_capped_floor(index.end, independent, proposed, floor)
 
 
-def _end_capped_floor(ix: _EdgeIndex, independent, proposed: float, floor: float) -> float | None:
+def _end_capped_floor(ix: EdgeIndex, independent, proposed: float, floor: float) -> float | None:
     if floor <= proposed:
         return None
     first = bisect_left(ix.los, proposed - EDGE_TOLERANCE)
