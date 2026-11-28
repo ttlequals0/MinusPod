@@ -247,7 +247,7 @@ describe('AdReviewModal multi-span submission', () => {
 
   it('shows the server reason when a span is refused', async () => {
     const reason = 'Self-promo is set to Keep for this feed, so it would stay in. '
-      + 'Pick another category or change it in Feed settings > Segment actions.';
+      + 'Change category or change it in Feed settings > Segment actions.';
     const onCreate = vi.fn().mockRejectedValue(new Error(reason));
     renderModal({ mode: 'create', onCreate });
     const user = userEvent.setup();

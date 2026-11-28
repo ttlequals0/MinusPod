@@ -857,7 +857,7 @@ def _submit_correction_create(db, slug, episode_id, data):
         label = SEGMENT_CATEGORY_LABELS[normalize_segment_category(category)]
         return error_response(
             f'{label} is set to {action.capitalize()} for this feed, so it would stay in. '
-            'Pick another category or change it in Feed settings > Segment actions.', 409)
+            'Change category or change it in Feed settings > Segment actions.', 409)
 
     podcast_id = db.get_podcast_row(slug)['id']
     stored = parse_ad_markers(episode.get('ad_markers_json')) or []

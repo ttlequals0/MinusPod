@@ -148,9 +148,9 @@ def _create_body(start, end, **extra):
 
 @pytest.mark.parametrize('category,action,message', [
     ('self_promo', 'keep', 'Self-promo is set to Keep for this feed, so it would stay in. '
-                           'Pick another category or change it in Feed settings > Segment actions.'),
+                           'Change category or change it in Feed settings > Segment actions.'),
     (None, 'mark', 'Sponsor is set to Mark for this feed, so it would stay in. '
-                   'Pick another category or change it in Feed settings > Segment actions.'),
+                   'Change category or change it in Feed settings > Segment actions.'),
 ])
 def test_added_ad_in_a_kept_category_is_refused(feed, category, action, message):
     _seed(feed, [])
