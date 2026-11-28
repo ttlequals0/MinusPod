@@ -14,6 +14,10 @@ release notes.
 
 - LLMTR pricing for the OpenAI-compatible provider. With `OPENAI_BASE_URL` set to `https://llmtr.com/v1`, the pricing refresh reads input, output and cache-read rates from LLMTR's own `/v1/models` list, which uses OpenRouter's pricing format, and LiteLLM fills the gaps. The LLM providers guide gains an LLMTR setup section.
 
+### Fixed
+
+- A pattern span is no longer tightened to an LLM detection shorter than the 10 s removal minimum. A 4.5 s detection inside a 62 s pattern outro shrank the marker to 4.5 s, and the validator then rejected it as too short, so the whole outro stayed in the audio. The estimated-span path already had this guard.
+
 ## [2.102.27] - 2026-11-27
 
 ### Changed
