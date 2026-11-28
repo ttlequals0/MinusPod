@@ -578,6 +578,17 @@ class TestTightenPatternRegions:
         tighten_pattern_regions(claude, regions, ads, None)
         assert ads[0]['end'] == 601.1
 
+    def test_llm_fragment_too_short_to_cut_does_not_tighten(self):
+        """A 4.5s LLM span inside a 62s pattern outro shrank it below the
+        removal minimum, and the validator then rejected the whole outro."""
+        from ad_detector.boundaries import tighten_pattern_regions
+        claude, regions, ads = self._fixture(
+            [{'start': 520.0, 'end': 524.5, 'confidence': 0.95,
+              'category': 'self_promo'}], region_end=563.1)
+        tighten_pattern_regions(claude, regions, ads, None)
+        assert (ads[0]['start'], ads[0]['end']) == (501.1, 563.1)
+        assert (regions[0]['start'], regions[0]['end']) == (501.1, 563.1)
+
     def test_keep_category_detection_does_not_tighten(self):
         from ad_detector.boundaries import tighten_pattern_regions
         claude, regions, ads = self._fixture(

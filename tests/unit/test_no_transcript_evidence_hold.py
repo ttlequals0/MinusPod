@@ -164,6 +164,8 @@ def test_pass2_never_auto_releases_the_hold():
     'Splice evidence: digital silence and loudness step at both edges',
     'splice_1261.3',
     '12.0 dB',
+    'DAI transition with volume anomaly indicating sponsor read',
+    'Volume anomaly indicating potential ad break',
 ])
 def test_every_audio_only_reason_triggers_with_a_category(reason):
     assert _held(_validate(category='sponsor', reason=reason))
@@ -171,3 +173,8 @@ def test_every_audio_only_reason_triggers_with_a_category(reason):
 
 def test_a_sponsor_reason_beside_an_echo_is_not_audio_only():
     assert _cut(_validate(category='sponsor', reason='Acme sponsor read; volume anomaly at start'))
+
+
+def test_ad_words_after_the_coupled_phrase_still_count():
+    assert _cut(_validate(category='sponsor',
+                          reason='Volume anomaly indicating sponsor read for Acme, promo code ACME'))

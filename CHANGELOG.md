@@ -10,6 +10,10 @@ release notes.
 
 ## [2.103.2] - 2026-11-28
 
+### Added
+
+- LLMTR pricing for the OpenAI-compatible provider. With `OPENAI_BASE_URL` set to `https://llmtr.com/v1`, the pricing refresh reads input, output and cache-read rates from LLMTR's own `/v1/models` list, which uses OpenRouter's pricing format, and LiteLLM fills the gaps. The LLM providers guide gains an LLMTR setup section.
+
 ### Changed
 
 - The Queue page and the status bar show transcription progress as a second, slimmer bar under the overall one, including the collapsed strip at the top of every page. It uses the same value as the "14.9 / 45.1 min" text, so it works with Whisper and Parakeet.
@@ -30,6 +34,8 @@ release notes.
 - In a feed's Segment actions, the Inherit badge no longer drops to its own line on a row with a long description. The controls line up in one column, in the feed settings and in the global Segment actions settings.
 - A failed YouTube caption fetch is logged as a warning. It was logged at debug level, so a rate-limited fetch looked like a video with no captions.
 - The search for `fpcalc` skips a location it has no permission to run and tries the next one. Contributed by Yshuro.
+- An LLM reason that only echoes an audio signal and then adds a generic label, such as "DAI transition with volume anomaly indicating sponsor read" or "Volume anomaly indicating potential ad break", no longer counts as ad language. The span now goes through the transcript evidence check and is held for review when its transcript has no ad language, instead of being cut. A reason that names a sponsor or a promo code still counts.
+- A pattern span is no longer tightened to an LLM detection shorter than the 10 s removal minimum. A 4.5 s detection inside a 62 s pattern outro shrank the marker to 4.5 s, and the validator then rejected it as too short, so the whole outro stayed in the audio. The estimated-span path already had this guard.
 
 ## [2.103.1] - 2026-11-28
 
