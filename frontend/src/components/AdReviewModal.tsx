@@ -1575,9 +1575,6 @@ function AdReviewModal({
                 {shortRun.text.trim().length} characters; each span needs at least 50.
               </p>
             )}
-            {submitError && (
-              <p role="alert" className="text-xs text-destructive break-words">{submitError}</p>
-            )}
             {showRunStatuses && (
               <ul className="space-y-0.5 text-xs text-muted-foreground">
                 {orderedRuns.map((run, i) => (
@@ -1649,6 +1646,9 @@ function AdReviewModal({
         <div className="shrink-0 px-4 sm:px-6 py-3 sm:py-4 border-t border-border bg-secondary/40 flex items-center justify-between gap-2 sm:gap-3 flex-wrap">
           {caps.footer === 'create' ? (
             <>
+              {submitError && (
+                <p role="alert" className="w-full text-xs text-destructive break-words">{submitError}</p>
+              )}
               <div className="text-xs text-muted-foreground">
                 Save creates a manual ad pattern.
               </div>
