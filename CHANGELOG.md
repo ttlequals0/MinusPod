@@ -17,6 +17,7 @@ release notes.
 ### Fixed
 
 - An LLM reason that only echoes an audio signal and then adds a generic label, such as "DAI transition with volume anomaly indicating sponsor read" or "Volume anomaly indicating potential ad break", no longer counts as ad language. The span now goes through the transcript evidence check and is held for review when its transcript has no ad language, instead of being cut. A reason that names a sponsor or a promo code still counts.
+- A pattern span is no longer tightened to an LLM detection shorter than the 10 s removal minimum. A 4.5 s detection inside a 62 s pattern outro shrank the marker to 4.5 s, and the validator then rejected it as too short, so the whole outro stayed in the audio. The estimated-span path already had this guard.
 
 ## [2.102.27] - 2026-11-27
 
