@@ -262,7 +262,7 @@ interface Column {
   center?: boolean;
   // Column width in rem; the table is fixed-layout and spreads spare width in proportion.
   width: number;
-  // Short values that must not wrap in the table (dates, durations, versions, money).
+  // Short values that must not wrap in the table (dates, durations, money).
   nowrap?: boolean;
   render: (run: EpisodeProcessingRun, row?: RowToggle) => ReactNode;
 }
@@ -297,7 +297,6 @@ const COLUMNS: Column[] = [
     title: 'MinusPod version that made this run',
     center: true,
     width: 5,
-    nowrap: true,
     render: (run) => run.appVersion ?? '',
   },
   { label: 'Result', center: true, width: 5.75, render: (run, row) => <RunResult run={run} row={row} /> },
@@ -577,7 +576,7 @@ function ProcessingRunsTable({ runs, rssDuration }: ProcessingRunsTableProps) {
       <div role="region" aria-label="Processing runs; scroll for more columns" tabIndex={0} className="hidden lg:block overflow-x-auto" style={{ containerType: 'inline-size' }}>
         <table className="w-full table-fixed text-sm tabular-nums">
           <colgroup>
-            <col style={{ width: '2rem' }} />
+            <col style={{ width: '2.5rem' }} />
             {COLUMNS.map((col) => <col key={col.label} style={{ width: `${col.width}rem` }} />)}
           </colgroup>
           <thead className={tableHead}>
@@ -608,7 +607,7 @@ function ProcessingRunsTable({ runs, rssDuration }: ProcessingRunsTableProps) {
                       <td
                         key={col.label}
                         title={col.titleFor?.(run)}
-                        className={`py-2 ${col.center ? 'px-1.5 text-center' : 'px-2'}${col.nowrap ? ' whitespace-nowrap' : ''}`}
+                        className={`py-2 break-words ${col.center ? 'px-1.5 text-center' : 'px-2'}${col.nowrap ? ' whitespace-nowrap' : ''}`}
                       >
                         {col.render(run, { expanded, onToggle: () => toggleExpanded(key) })}
                       </td>
