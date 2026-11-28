@@ -209,6 +209,15 @@ describe('ProcessingRunsTable', () => {
     expect(cards.queryByText('Version')).toBeNull();
   });
 
+  it('writes a plain-text card summary even when the run has no date', () => {
+    const { container } = render(
+      <ProcessingRunsTable runs={[{ ...statsRun, processedAt: '', appVersion: '2.103.0' }]} />,
+    );
+    const cards = within(container.querySelector('.lg\\:hidden') as HTMLElement);
+    expect(cards.getByText('-, v2.103.0')).toBeTruthy();
+    expect(container.textContent).not.toContain('[object Object]');
+  });
+
   it('lists Chapters as a top-level row without Assets for chapter regeneration', () => {
     const chapterRun: EpisodeProcessingRun = {
       ...statsRun,
