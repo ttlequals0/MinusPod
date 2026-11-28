@@ -68,8 +68,9 @@ const PATTERN_PARAM_DEFAULTS = {
   page: '1', scope: 'all', origin: 'all', source: 'all', audio: 'all', category: '', inactive: '',
 };
 
-// Column widths in px, Sponsor (index 2) unsized so it takes the spare width.
-const COLUMN_WIDTHS = ['w-[64px]', 'w-[148px]', '', 'w-[164px]', 'w-[125px]', 'w-[102px]', 'w-[96px]', 'w-[96px]', 'w-[122px]', 'w-[76px]', 'w-[82px]'];
+// Column widths in px, Sponsor (index 2) unsized so it takes the spare width. Sortable headers
+// leave room for label, sort arrow and padding; the table's min-w is these plus about 108px for Sponsor.
+const COLUMN_WIDTHS = ['w-[64px]', 'w-[124px]', '', 'w-[148px]', 'w-[108px]', 'w-[118px]', 'w-[116px]', 'w-[108px]', 'w-[144px]', 'w-[76px]', 'w-[96px]'];
 
 // Short date with the full date and time as its tooltip, `-` when missing.
 function ShortDate({ value }: { value: string | null }) {
@@ -570,7 +571,7 @@ function PatternsPage() {
       {/* Desktop Table Layout */}
       <div className={`hidden xl:block ${tableCard}`}>
         <div className="overflow-x-auto" role="region" aria-label="Patterns table" tabIndex={0}>
-          <table className="w-full table-fixed min-w-[1195px]">
+          <table className="w-full table-fixed min-w-[1210px]">
             <colgroup>
               {COLUMN_WIDTHS.map((w, i) => (
                 <col key={i} className={w} />
