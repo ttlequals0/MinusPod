@@ -359,7 +359,10 @@ function AdReviewModal({
   const [wasTextModeActive, setWasTextModeActive] = useState(textModeActive);
   if (wasTextModeActive !== textModeActive) {
     setWasTextModeActive(textModeActive);
-    if (!textModeActive) setRuns([]);
+    if (!textModeActive) {
+      setRuns([]);
+      setSubmitError(null);
+    }
   }
   const orderedRuns = useMemo(() => [...runs].sort((a, b) => a.start - b.start), [runs]);
   const runStatuses = orderedRuns.map((run) => runStatusByKey.get(runStatusKey(run)));
@@ -1185,8 +1188,12 @@ function AdReviewModal({
               setAdEnd(end);
               setTextTemplateInput(text);
               textTemplateFromSelectionRef.current = true;
+              setSubmitError(null);
             }}
-            onRunsChange={setRuns}
+            onRunsChange={(next) => {
+              setRuns(next);
+              setSubmitError(null);
+            }}
             savedKeys={savedRunKeys}
             disabled={multiSubmitting}
             playbackRate={playbackRate}

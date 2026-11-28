@@ -259,6 +259,20 @@ describe('AdReviewModal multi-span submission', () => {
     await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(reason));
   });
 
+  it('clears the refusal message when the selection is edited', async () => {
+    const onCreate = vi.fn().mockRejectedValue(new Error('Refused by the server.'));
+    renderModal({ mode: 'create', onCreate });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'By text' }));
+    await user.click(screen.getByRole('button', { name: 'set two valid runs' }));
+    await user.type(screen.getByLabelText(/Sponsor name/), 'Acme');
+    await user.click(screen.getByRole('button', { name: 'Mark ad (2 spans)' }));
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('Refused by the server.'));
+
+    await user.click(screen.getByRole('button', { name: 'keep only saved run' }));
+    expect(screen.queryByText('Refused by the server.')).toBeNull();
+  });
+
   it('does not resubmit a saved run after failed spans are removed', async () => {
     const onCreate = vi.fn()
       .mockResolvedValueOnce(undefined)
