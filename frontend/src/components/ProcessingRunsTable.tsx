@@ -114,16 +114,40 @@ function RunResultDetails({ run }: { run: EpisodeProcessingRun }) {
   return null;
 }
 
-function transcriptDiffSummary(run: EpisodeProcessingRun): string {
+function transcriptDiffGaps(run: EpisodeProcessingRun): string {
   const diff = run.stats?.transcriptDiff;
-  const match = diff?.coverage != null ? ` (${formatPercent(diff.coverage)} match)` : '';
   switch (diff?.status) {
-    case 'ok': return `${diff.spans} ${diff.spans === 1 ? 'gap' : 'gaps'}${match}`;
-    case 'unreliable': return `unreliable${match}`;
+    case 'ok': return String(diff.spans);
+    case 'unreliable': return 'unreliable';
     case 'empty': return 'empty transcript';
     case 'error': return 'failed';
     default: return '-';
   }
+}
+
+function transcriptDiffMatch(run: EpisodeProcessingRun): string {
+  const coverage = run.stats?.transcriptDiff?.coverage;
+  return coverage != null ? formatPercent(coverage) : '-';
+}
+
+function windowsAnswered(run: EpisodeProcessingRun): string {
+  const w = run.stats?.windows;
+  if (!w?.total) return '-';
+  return `${w.total - w.failed} of ${w.total}`;
+}
+
+function adsCut(run: EpisodeProcessingRun): number | null {
+  if (run.stats?.mode === 'chapters') return null;
+  return run.stats?.markers?.cut ?? run.adsDetected;
+}
+
+function removedSeconds(run: EpisodeProcessingRun): string {
+  const s = run.stats?.secondsRemoved;
+  return s == null ? '-' : formatElapsed(s);
+}
+
+function totalTokens(run: EpisodeProcessingRun): string {
+  return formatTokenCount(run.inputTokens + run.outputTokens);
 }
 
 function timingValue(run: EpisodeProcessingRun, key: TimingKey): string {
@@ -205,40 +229,20 @@ function failoverNote(run: EpisodeProcessingRun): string | null {
 }
 
 // Compact variant of thBase: py-2 replaces the recipe's py-3.
-const HEADER_CLASS = `${thBase.replace('py-3', 'py-2')} pr-3 text-left`;
+const HEADER_CLASS = `${thBase.replace('py-3', 'py-2')} pr-3`;
 
 interface Column {
   label: string;
   title?: string;
   titleFor?: (run: EpisodeProcessingRun) => string | undefined;
-  // Dropped from the table between sm and lg; the mobile cards still list it.
-  lowPriority?: boolean;
-  // Hidden from the table below xl so it fits without scrolling; the expanded row lists it there.
-  detailBelowXl?: boolean;
+  // Right-aligned tabular figures; the header aligns the same way.
+  numeric?: boolean;
   // Short values that must not wrap in the table (dates, durations, versions, money).
   nowrap?: boolean;
-  // The mobile card omits the row when render returns an empty string.
-  hideWhenEmpty?: boolean;
   render: (run: EpisodeProcessingRun, row?: RowToggle) => ReactNode;
 }
 
-// Joins parts as "a / b / c" where each part stays whole, so a long list wraps between parts, never inside one.
-function slashParts(parts: string[]): ReactNode {
-  return parts.map((p, i) => (
-    <Fragment key={p}>
-      <span className="whitespace-nowrap">{i < parts.length - 1 ? `${p} /` : p}</span>
-      {i < parts.length - 1 && ' '}
-    </Fragment>
-  ));
-}
-
-const LOW_PRIORITY_CLASS = 'hidden lg:table-cell';
-const DETAIL_BELOW_XL_CLASS = 'hidden xl:table-cell';
-
-const hideClass = (col: Column) => (col.detailBelowXl ? ` ${DETAIL_BELOW_XL_CLASS}` : col.lowPriority ? ` ${LOW_PRIORITY_CLASS}` : '');
-
-// One definition drives both the desktop table and the mobile cards, so the
-// two can never drift apart.
+// Single-value cells only; every breakdown lives in RunDetails.
 const COLUMNS: Column[] = [
   {
     label: 'Run',
@@ -261,20 +265,18 @@ const COLUMNS: Column[] = [
       );
     },
   },
-  { label: 'When', render: (run) => formatDateTime(run.processedAt) },
+  { label: 'When', nowrap: true, render: (run) => formatDateTime(run.processedAt) },
   {
     label: 'Version',
     title: 'MinusPod version that made this run',
-    lowPriority: true,
     nowrap: true,
-    hideWhenEmpty: true,
     render: (run) => run.appVersion ?? '',
   },
   { label: 'Result', render: (run, row) => <RunResult run={run} row={row} /> },
   {
     label: 'Run time',
     title: 'Wall-clock time for the whole run',
-    lowPriority: true,
+    numeric: true,
     nowrap: true,
     render: (run) => (run.processingDurationSeconds != null
       ? formatElapsed(run.processingDurationSeconds) : '-'),
@@ -283,83 +285,52 @@ const COLUMNS: Column[] = [
     label: 'Audio length',
     title: 'Length of the downloaded copy this run processed',
     titleFor: (run) => (run.stats?.transcriptSegments != null ? `${run.stats.transcriptSegments} transcript segments` : undefined),
-    lowPriority: true,
+    numeric: true,
     nowrap: true,
     render: (run) => (run.stats?.downloadedDuration ? formatElapsed(run.stats.downloadedDuration) : '-'),
   },
   {
-    label: 'Windows',
-    title: 'Detection windows the LLM answered',
-    detailBelowXl: true,
-    render: (run) => {
-      const w = run.stats?.windows;
-      if (!w?.total) return '-';
-      return w.failed ? `${w.total - w.failed}/${w.total} answered` : `${w.total}/${w.total}`;
-    },
-  },
-  {
-    label: 'Stage hits',
-    title: 'Detections per stage, before validation',
-    lowPriority: true,
-    render: (run) => {
-      const h = run.stats?.stageHits;
-      if (!h) return '-';
-      return slashParts([
-        `${h.fingerprint} fingerprint`, `${h.textPattern} text`, `${h.differential} cross-fetch`,
-        ...(h.transcriptDifferential != null ? [`${h.transcriptDifferential} transcript`] : []),
-        `${h.llm} LLM`,
-      ]);
-    },
-  },
-  {
-    label: 'Transcript diff',
-    title: "Audio the publisher's transcript leaves out, and how much of the episode it matched",
-    detailBelowXl: true,
-    render: transcriptDiffSummary,
-  },
-  {
     label: 'Ads',
+    title: 'Ads cut from the audio; held ads wait for review',
+    numeric: true,
+    nowrap: true,
     render: (run) => {
-      if (run.stats?.mode === 'chapters') return '-';
-      const m = run.stats?.markers;
-      return m ? slashParts([`${m.cut} cut`, `${m.held} held`, `${m.notCut} kept`]) : `${run.adsDetected} cut`;
+      const cut = adsCut(run);
+      if (cut == null) return '-';
+      const held = run.stats?.markers?.held ?? 0;
+      return (
+        <>
+          {cut} cut
+          {held > 0 && <span className="text-muted-foreground"> +{held} held</span>}
+        </>
+      );
     },
   },
   {
     label: 'Removed',
-    title: 'Net time removed: ad audio cut minus any beeps inserted in its place',
-    render: (run) => {
-      const s = run.stats;
-      if (s?.secondsRemoved == null) return '-';
-      const net = formatElapsed(s.secondsRemoved);
-      return s.replacementSecondsAdded && s.sourceSecondsRemoved != null
-        ? `${net} (${formatElapsed(s.sourceSecondsRemoved)} cut)`
-        : net;
-    },
-  },
-  {
-    label: 'Second scan',
-    title: 'Second scan of the output audio',
-    detailBelowXl: true,
-    render: (run) => {
-      const v = run.stats?.verificationAdsCut;
-      if (v == null) return '-';
-      return v === 0 ? 'clean' : `${v} more cut`;
-    },
+    title: 'How much shorter the episode got: original minus output length',
+    numeric: true,
+    nowrap: true,
+    render: removedSeconds,
   },
   {
     label: 'Tokens',
-    render: (run) => slashParts([`${formatTokenCount(run.inputTokens)} in`, `${formatTokenCount(run.outputTokens)} out`]),
+    title: 'Input plus output tokens',
+    numeric: true,
+    nowrap: true,
+    render: totalTokens,
   },
-  { label: 'Cost', nowrap: true, render: (run) => <RunCost run={run} /> },
+  { label: 'Cost', numeric: true, nowrap: true, render: (run) => <RunCost run={run} /> },
 ];
 
 const COLUMN = Object.fromEntries(COLUMNS.map((c) => [c.label, c])) as Record<string, Column>;
-// The card shows Run and Result in its header, so the detail list skips them.
-const CARD_ROWS = COLUMNS.filter((c) => c.label !== 'Run' && c.label !== 'Result');
 
-// Shown on the collapsed card, so the expanded detail list skips them.
-const CARD_SUMMARY = new Set(['When', 'Version']);
+// "5 cut, 2m removed" under the card header; empty when the run has neither.
+function cardSummary(run: EpisodeProcessingRun): string {
+  const cut = adsCut(run);
+  const removed = removedSeconds(run);
+  return [cut != null ? `${cut} cut` : null, removed !== '-' ? `${removed} removed` : null].filter(Boolean).join(', ');
+}
 
 function runKey(run: EpisodeProcessingRun): string {
   return `${run.runNumber}-${run.processedAt}`;
@@ -393,6 +364,70 @@ function missingStages(run: EpisodeProcessingRun): { phaseKey: string; reason: s
   return SKIPPABLE_STAGES
     .filter((key) => !phases.some((p) => p.phaseKey === key))
     .map((key) => ({ phaseKey: key, reason: missingStageReason(run, key) }));
+}
+
+function DetailItem({ label, value, title }: { label: string; value: ReactNode; title?: string }) {
+  return (
+    <div>
+      <dt className="text-muted-foreground" title={title}>{label}</dt>
+      <dd className="tabular-nums">{value}</dd>
+    </div>
+  );
+}
+
+function DetailGroup({ heading, children }: { heading: string; children: ReactNode }) {
+  return (
+    <section aria-label={heading}>
+      <h4 className="text-xs font-medium text-muted-foreground">{heading}</h4>
+      <dl className="mt-1 grid grid-cols-2 gap-x-6 gap-y-2 text-xs sm:grid-cols-4">{children}</dl>
+    </section>
+  );
+}
+
+// The breakdowns behind the collapsed summary; the card also lists the cells its collapsed view omits.
+function RunDetails({ run, card }: { run: EpisodeProcessingRun; card?: boolean }) {
+  const s = run.stats;
+  const h = s?.stageHits;
+  const m = s?.markers;
+  const v = s?.verificationAdsCut;
+  const dash = (n: number | null | undefined) => (n == null ? '-' : String(n));
+  const chapters = s?.mode === 'chapters';
+  return (
+    <div className="mb-3 grid gap-x-8 gap-y-3 lg:grid-cols-2">
+      <DetailGroup heading="Detection stages">
+        <DetailItem label="Windows" value={windowsAnswered(run)} title="Detection windows the LLM answered" />
+        <DetailItem label="Fingerprint" value={dash(h?.fingerprint)} />
+        <DetailItem label="Text" value={dash(h?.textPattern)} />
+        <DetailItem label="Cross-fetch" value={dash(h?.differential)} />
+        <DetailItem label="Transcript" value={dash(h?.transcriptDifferential)} />
+        <DetailItem label="LLM" value={dash(h?.llm)} />
+        <DetailItem label="Gaps" value={transcriptDiffGaps(run)} title="Audio the publisher's transcript leaves out" />
+        <DetailItem label="Match" value={transcriptDiffMatch(run)} title="How much of the episode the publisher's transcript matched" />
+      </DetailGroup>
+      <DetailGroup heading="Ads">
+        <DetailItem label="Cut" value={chapters ? '-' : dash(m?.cut ?? run.adsDetected)} />
+        <DetailItem label="Held" value={dash(m?.held)} title="Held for review" />
+        <DetailItem label="Kept" value={dash(m?.notCut)} />
+        <DetailItem label="Second scan" value={v == null ? '-' : v === 0 ? 'clean' : `${v} more cut`} title="Second scan of the output audio" />
+      </DetailGroup>
+      <DetailGroup heading="Audio">
+        {card && <DetailItem label="Run time" value={run.processingDurationSeconds != null ? formatElapsed(run.processingDurationSeconds) : '-'} />}
+        {card && <DetailItem label="Audio length" value={s?.downloadedDuration ? formatElapsed(s.downloadedDuration) : '-'} />}
+        <DetailItem label="Removed" value={removedSeconds(run)} title="How much shorter the episode got: original minus output length" />
+        <DetailItem
+          label="Ad audio cut"
+          value={s?.sourceSecondsRemoved != null ? formatElapsed(s.sourceSecondsRemoved) : '-'}
+          title="Ad audio removed from the source; beeps inserted in its place count against Removed"
+        />
+      </DetailGroup>
+      <DetailGroup heading="Token use">
+        <DetailItem label="Total" value={totalTokens(run)} />
+        <DetailItem label="Input" value={formatTokenCount(run.inputTokens)} />
+        <DetailItem label="Output" value={formatTokenCount(run.outputTokens)} />
+        {card && <DetailItem label="Cost" value={<RunCost run={run} />} />}
+      </DetailGroup>
+    </div>
+  );
 }
 
 // Compact per-phase/model breakdown for a run's expanded row; a retry or fallback yields several model rows.
@@ -534,7 +569,7 @@ function ProcessingRunsTable({ runs, rssDuration }: ProcessingRunsTableProps) {
                 <th
                   key={col.label}
                   title={col.title}
-                  className={`${i === COLUMNS.length - 1 ? `${HEADER_CLASS} pr-0` : HEADER_CLASS}${hideClass(col)}`}
+                  className={`${i === COLUMNS.length - 1 ? `${HEADER_CLASS} pr-0` : HEADER_CLASS} ${col.numeric ? 'text-right' : 'text-left'}`}
                 >
                   {col.label}
                 </th>
@@ -555,7 +590,7 @@ function ProcessingRunsTable({ runs, rssDuration }: ProcessingRunsTableProps) {
                       <td
                         key={col.label}
                         title={col.titleFor?.(run)}
-                        className={`${i === COLUMNS.length - 1 ? 'py-2' : 'py-2 pr-3'}${col.nowrap ? ' whitespace-nowrap' : ''}${hideClass(col)}`}
+                        className={`${i === COLUMNS.length - 1 ? 'py-2' : 'py-2 pr-3'}${col.nowrap ? ' whitespace-nowrap' : ''}${col.numeric ? ' text-right' : ''}`}
                       >
                         {col.render(run, { expanded, onToggle: () => toggleExpanded(key) })}
                       </td>
@@ -565,14 +600,7 @@ function ProcessingRunsTable({ runs, rssDuration }: ProcessingRunsTableProps) {
                     <tr className="border-b border-border/50 last:border-b-0 bg-muted/20">
                       <td colSpan={COLUMNS.length + 1} className="py-2 px-3">
                         <div className="max-w-3xl"><RunResultDetails run={run} /></div>
-                        <dl className="mb-3 grid grid-cols-1 gap-x-6 gap-y-1 text-xs sm:grid-cols-3 xl:hidden">
-                          {COLUMNS.filter((col) => col.detailBelowXl).map((col) => (
-                            <div key={col.label} className="flex justify-between gap-3">
-                              <dt className="text-muted-foreground">{col.label}</dt>
-                              <dd className="text-right">{col.render(run)}</dd>
-                            </div>
-                          ))}
-                        </dl>
+                        <RunDetails run={run} />
                         <div role="region" aria-label="Run phase details" tabIndex={0} className="overflow-x-auto">
                           <PhaseBreakdown run={run} layout="table" />
                         </div>
@@ -600,20 +628,14 @@ function ProcessingRunsTable({ runs, rssDuration }: ProcessingRunsTableProps) {
               <p className="text-xs text-muted-foreground">
                 {[COLUMN.When.render(run), run.appVersion ? `v${run.appVersion}` : null].filter(Boolean).join(', ')}
               </p>
+              {cardSummary(run) && <p className="text-xs text-muted-foreground">{cardSummary(run)}</p>}
               <div className="mt-2">
                 <PhaseDisclosureButton run={run} expanded={expanded} onToggle={() => toggleExpanded(key)} showLabel />
               </div>
               {expanded && (
                 <div className="mt-2">
                   <RunResultDetails run={run} />
-                  <dl className="space-y-1 mb-3">
-                    {CARD_ROWS.filter((col) => !CARD_SUMMARY.has(col.label) && !(col.hideWhenEmpty && col.render(run) === '')).map((col) => (
-                      <div key={col.label} className="flex justify-between gap-3">
-                        <dt className="text-muted-foreground shrink-0">{col.label}</dt>
-                        <dd className="text-right">{col.render(run)}</dd>
-                      </div>
-                    ))}
-                  </dl>
+                  <RunDetails run={run} card />
                   <PhaseBreakdown run={run} layout="cards" />
                   <TimingBreakdown run={run} />
                 </div>

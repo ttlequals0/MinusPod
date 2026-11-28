@@ -147,18 +147,52 @@ function renderTable(runs: EpisodeProcessingRun[], rssDuration?: number) {
   return within(container.querySelector('table') as HTMLTableElement);
 }
 
-// Compound cells split into nowrap spans, so match the whole cell text.
-const cellText = (text: string) => (_: string, el: Element | null) => el?.tagName === 'TD' && el.textContent === text;
+// The collapsed row's cell under a column header.
+function cell(container: HTMLElement, label: string, row = 0): string {
+  const headers = [...container.querySelectorAll('thead th')].map((h) => h.textContent);
+  return container.querySelectorAll('tbody tr')[row].querySelectorAll('td')[headers.indexOf(label)].textContent ?? '';
+}
+
+// A detail value: the dd after the dt, scoped to a group.
+function detail(scope: HTMLElement, group: string, label: string): string | null | undefined {
+  const dt = within(within(scope).getByRole('region', { name: group })).getByText(label, { selector: 'dt' });
+  return dt.nextElementSibling?.textContent;
+}
 
 describe('ProcessingRunsTable', () => {
   it('renders full stats for a run with a blob', () => {
     const table = renderTable([statsRun]);
     expect(table.getByText(/#2/)).toBeTruthy();
     expect(table.getByText('(reprocess)')).toBeTruthy();
-    expect(table.getByText('7/7')).toBeTruthy();
-    expect(table.getByText(cellText('0 fingerprint / 3 text / 11 cross-fetch / 11 LLM'))).toBeTruthy();
-    expect(table.getByText(cellText('6 cut / 4 held / 5 kept'))).toBeTruthy();
-    expect(table.getByText('clean')).toBeTruthy();
+    const { container } = render(<ProcessingRunsTable runs={[statsRun]} />);
+    const tableEl = container.querySelector('table') as HTMLElement;
+    expect(cell(tableEl, 'Ads')).toBe('6 cut +4 held');
+    expect(cell(tableEl, 'Removed')).toBe(formatDuration(609));
+    expect(cell(tableEl, 'Tokens')).toBe('75.3K');
+    for (const td of tableEl.querySelectorAll('tbody tr td')) expect(td.textContent).not.toContain(' / ');
+    fireEvent.click(within(tableEl).getByRole('button', { name: /show details for run #2/i }));
+    expect(detail(tableEl, 'Detection stages', 'Windows')).toBe('7 of 7');
+    expect(detail(tableEl, 'Detection stages', 'Fingerprint')).toBe('0');
+    expect(detail(tableEl, 'Detection stages', 'Text')).toBe('3');
+    expect(detail(tableEl, 'Detection stages', 'Cross-fetch')).toBe('11');
+    expect(detail(tableEl, 'Detection stages', 'Transcript')).toBe('-');
+    expect(detail(tableEl, 'Detection stages', 'LLM')).toBe('11');
+    expect(detail(tableEl, 'Ads', 'Cut')).toBe('6');
+    expect(detail(tableEl, 'Ads', 'Held')).toBe('4');
+    expect(detail(tableEl, 'Ads', 'Kept')).toBe('5');
+    expect(detail(tableEl, 'Ads', 'Second scan')).toBe('clean');
+    expect(detail(tableEl, 'Token use', 'Input')).toBe('71.1K');
+    expect(detail(tableEl, 'Token use', 'Output')).toBe('4.1K');
+  });
+
+  it('totals input and output tokens in one value', () => {
+    const { container } = render(<ProcessingRunsTable runs={[phaseRun]} />);
+    expect(cell(container.querySelector('table') as HTMLElement, 'Tokens')).toBe('5.8K');
+  });
+
+  it('omits the held suffix when nothing is held', () => {
+    const { container } = render(<ProcessingRunsTable runs={[skipVerificationRun]} />);
+    expect(cell(container.querySelector('table') as HTMLElement, 'Ads')).toBe('3 cut');
   });
 
   it('labels chapter regeneration runs without exposing the raw mode', () => {
@@ -167,7 +201,7 @@ describe('ProcessingRunsTable', () => {
     expect(table.getByText('(Chapter regeneration)')).toBeTruthy();
     expect(table.queryByText('(chapters)')).toBeNull();
     const row = table.getByText('(Chapter regeneration)').closest('tr');
-    expect(row?.querySelectorAll('td')[9].textContent).toBe('-');
+    expect(cell(row?.closest('table') as HTMLElement, 'Ads')).toBe('-');
   });
 
   it('marks non-chapter timing stages as not applicable for chapter regeneration', () => {
@@ -183,21 +217,25 @@ describe('ProcessingRunsTable', () => {
     expect(table.getByText('FFmpeg').nextSibling?.textContent).toBe('2s');
   });
 
-  it('shows the source time cut next to the net time when beeps were inserted', () => {
+  it('keeps the net removed time in the row and the source time in the details', () => {
     const beepRun = {
       ...statsRun,
       stats: { ...statsRun.stats, secondsRemoved: 589, sourceSecondsRemoved: 609, replacementSecondsAdded: 20 },
     };
-    expect(renderTable([beepRun]).getByText(`${formatDuration(589)} (${formatDuration(609)} cut)`)).toBeTruthy();
-    expect(renderTable([statsRun]).getByText(formatDuration(609))).toBeTruthy();
+    const { container } = render(<ProcessingRunsTable runs={[beepRun]} />);
+    const tableEl = container.querySelector('table') as HTMLElement;
+    expect(cell(tableEl, 'Removed')).toBe(formatDuration(589));
+    fireEvent.click(within(tableEl).getByRole('button', { name: /show details for run #2/i }));
+    expect(detail(tableEl, 'Audio', 'Removed')).toBe(formatDuration(589));
+    expect(detail(tableEl, 'Audio', 'Ad audio cut')).toBe(formatDuration(609));
   });
 
   it('falls back to basic columns for runs without a blob', () => {
     const table = renderTable([legacyRun]);
     expect(table.getByText('#1')).toBeTruthy();
     expect(table.getByText('1 cut')).toBeTruthy();
-    // Audio length, Windows, Stage hits, Transcript diff, Removed, Second scan all dash out.
-    expect(table.getAllByText('-')).toHaveLength(6);
+    // Audio length and Removed dash out.
+    expect(table.getAllByText('-')).toHaveLength(2);
   });
 
   it('shows the version a run was made with, and nothing for an older run', () => {
@@ -310,18 +348,21 @@ describe('ProcessingRunsTable', () => {
   });
 
   it('marks a skip-detection run instead of showing zero stage hits', () => {
-    const table = renderTable([skipDetectionRun]);
+    const { container } = render(<ProcessingRunsTable runs={[skipDetectionRun]} />);
+    const tableEl = container.querySelector('table') as HTMLElement;
+    const table = within(tableEl);
     expect(table.getByText('(no ad detection)')).toBeTruthy();
-    expect(table.getByText(cellText('0 cut / 0 held / 0 kept'))).toBeTruthy();
-    // Windows, Stage hits, Second scan dash out: those stages never ran.
-    expect(table.queryByText(/fingerprint/)).toBeNull();
+    expect(table.getByText('0 cut')).toBeTruthy();
+    fireEvent.click(table.getByRole('button', { name: /show details for run #3/i }));
+    // Detection and second scan never ran, so they dash out.
+    expect(detail(tableEl, 'Detection stages', 'Fingerprint')).toBe('-');
     expect(table.queryByText('clean')).toBeNull();
   });
 
   it('marks a skip-verification run instead of showing a clean second scan', () => {
     const table = renderTable([skipVerificationRun]);
     expect(table.getByText('(no verification)')).toBeTruthy();
-    expect(table.getByText(cellText('3 cut / 0 held / 1 kept'))).toBeTruthy();
+    expect(table.getByText('3 cut')).toBeTruthy();
     expect(table.queryByText('clean')).toBeNull();
     fireEvent.click(table.getByRole('button', { name: /show details for run #4/i }));
     expect(table.getByText('Skipped')).toBeTruthy();
@@ -405,22 +446,25 @@ describe('ProcessingRunsTable: transcript diff', () => {
     },
   });
 
-  it('counts transcript hits in the stage hits column', () => {
-    const table = renderTable([withDiff({ status: 'ok', coverage: 0.93, spans: 2 })]);
-    expect(table.getByText(cellText('0 fingerprint / 3 text / 11 cross-fetch / 2 transcript / 11 LLM'))).toBeTruthy();
+  it('lists transcript hits among the stage hits', () => {
+    const { container } = render(<ProcessingRunsTable runs={[withDiff({ status: 'ok', coverage: 0.93, spans: 2 })]} />);
+    const tableEl = container.querySelector('table') as HTMLElement;
+    fireEvent.click(within(tableEl).getByRole('button', { name: /show details for run #2/i }));
+    expect(detail(tableEl, 'Detection stages', 'Transcript')).toBe('2');
   });
 
   it.each([
-    [{ status: 'ok', coverage: 0.934, spans: 2 }, '2 gaps (93% match)'],
-    [{ status: 'ok', coverage: 0.97, spans: 1 }, '1 gap (97% match)'],
-    [{ status: 'unreliable', coverage: 0.31, spans: 0 }, 'unreliable (31% match)'],
-    [{ status: 'error', coverage: null, spans: 0 }, 'failed'],
-    [{ status: 'none', coverage: null, spans: 0 }, '-'],
-  ] as const)('renders %o as %s', (diff, text) => {
+    [{ status: 'ok', coverage: 0.934, spans: 2 }, '2', '93%'],
+    [{ status: 'ok', coverage: 0.97, spans: 1 }, '1', '97%'],
+    [{ status: 'unreliable', coverage: 0.31, spans: 0 }, 'unreliable', '31%'],
+    [{ status: 'error', coverage: null, spans: 0 }, 'failed', '-'],
+    [{ status: 'none', coverage: null, spans: 0 }, '-', '-'],
+  ] as const)('renders %o as %s gaps and %s match', (diff, gaps, match) => {
     const { container } = render(<ProcessingRunsTable runs={[withDiff({ ...diff })]} />);
-    const headers = [...container.querySelectorAll('thead th')].map((h) => h.textContent);
-    const cells = container.querySelectorAll('tbody tr:first-child td');
-    expect(cells[headers.indexOf('Transcript diff')].textContent).toBe(text);
+    const tableEl = container.querySelector('table') as HTMLElement;
+    fireEvent.click(within(tableEl).getByRole('button', { name: /show details for run #2/i }));
+    expect(detail(tableEl, 'Detection stages', 'Gaps')).toBe(gaps);
+    expect(detail(tableEl, 'Detection stages', 'Match')).toBe(match);
   });
 
   it('lists the transcript diff timing', () => {
@@ -452,28 +496,22 @@ describe('ProcessingRunsTable: wide-table layout', () => {
     expect(table.parentElement?.className).toContain('overflow-x-auto');
   });
 
-  it('drops the low-priority columns below lg', () => {
+  it('keeps one column set at every table width', () => {
     const table = renderTable([statsRun]);
-    for (const label of ['Audio length', 'Stage hits']) {
-      expect(table.getByRole('columnheader', { name: label }).className).toContain('hidden lg:table-cell');
-    }
-    expect(table.getByRole('columnheader', { name: 'Cost' }).className).not.toContain('hidden');
+    const labels = table.getAllByRole('columnheader').map((h) => h.textContent).filter(Boolean);
+    expect(labels).toEqual(['Run', 'When', 'Version', 'Result', 'Run time', 'Audio length', 'Ads', 'Removed', 'Tokens', 'Cost']);
+    for (const h of table.getAllByRole('columnheader')) expect(h.className).not.toContain('hidden');
   });
 
-  it('moves Windows, Transcript diff and Second scan into the expanded row below xl', () => {
-    const table = renderTable([statsRun]);
-    for (const label of ['Windows', 'Transcript diff', 'Second scan']) {
-      expect(table.getByRole('columnheader', { name: label }).className).toContain('hidden xl:table-cell');
+  it('right-aligns numeric headers and cells together', () => {
+    const { container } = render(<ProcessingRunsTable runs={[statsRun]} />);
+    const headers = [...container.querySelectorAll('thead th')];
+    const cells = container.querySelectorAll('tbody tr:first-child td');
+    for (const label of ['Run time', 'Audio length', 'Ads', 'Removed', 'Tokens', 'Cost']) {
+      const i = headers.findIndex((h) => h.textContent === label);
+      expect(headers[i].className).toContain('text-right');
+      expect(cells[i].className).toContain('text-right');
     }
-    fireEvent.click(table.getByRole('button', { name: /show details for run #2/i }));
-    const detail = table.getAllByText('Windows', { selector: 'dt' }).find((dt) => dt.closest('dl')?.className.includes('xl:hidden'));
-    expect(detail?.nextSibling?.textContent).toBeTruthy();
-  });
-
-  it('keeps stage hits and tokens as whole parts so they wrap between parts', () => {
-    const table = renderTable([statsRun]);
-    const part = table.getAllByText('11 LLM')[0];
-    expect(part.className).toContain('whitespace-nowrap');
   });
 });
 
@@ -573,7 +611,9 @@ describe('mobile run cards', () => {
     const cards = within(container.querySelector('.lg\\:hidden') as HTMLElement);
     expect(cards.getByText(/v2\.103\.0/)).toBeTruthy();
     expect(cards.queryByText('Run time')).toBeNull();
+    expect(cards.getByText('6 cut, 10m 9s removed')).toBeTruthy();
     fireEvent.click(cards.getByRole('button', { name: /show details for run #2/i }));
     expect(cards.getByText('Run time')).toBeTruthy();
+    expect(cards.getByText('Input')).toBeTruthy();
   });
 });
