@@ -40,7 +40,7 @@ function FeedCard({ feed, onRefresh, onDelete, isRefreshing }: FeedCardProps) {
             className="w-full h-full object-cover"
           />
         </FeedArtworkLink>
-        <div className={`flex-1 ${cardPad} min-w-0`}>
+        <div className={`flex-1 ${cardPad} min-w-0 flex flex-col`}>
           <div className="flex items-center gap-2 min-w-0">
             <Link
               to={`/feeds/${feed.slug}`}
@@ -77,19 +77,22 @@ function FeedCard({ feed, onRefresh, onDelete, isRefreshing }: FeedCardProps) {
               className="text-xs block truncate"
             />
           </div>
-          <div className="mt-2 min-h-[1.375rem]">
+          {/* Two chip rows (20px each + 4px gap) so wrapping never shifts the lines below in a grid row. */}
+          <div className="mt-2 min-h-[1.375rem] min-[600px]:min-h-[2.75rem]">
             <FeedStatusSummary counts={feed.statusCounts} />
           </div>
-          <p className="text-xs text-muted-foreground mt-2">{processed} of {total} processed</p>
-          <div
-            role="progressbar"
-            aria-label="Episodes processed"
-            aria-valuemin={0}
-            aria-valuemax={Math.max(total, 1)}
-            aria-valuenow={processed}
-            className="h-1.5 rounded-full bg-secondary overflow-hidden mt-1"
-          >
-            <div className="h-full bg-primary" style={{ width: `${percent}%` }} />
+          <div className="mt-auto pt-2">
+            <p className="text-xs text-muted-foreground">{processed} of {total} processed</p>
+            <div
+              role="progressbar"
+              aria-label="Episodes processed"
+              aria-valuemin={0}
+              aria-valuemax={Math.max(total, 1)}
+              aria-valuenow={processed}
+              className="h-1.5 rounded-full bg-secondary overflow-hidden mt-1"
+            >
+              <div className="h-full bg-primary" style={{ width: `${percent}%` }} />
+            </div>
           </div>
         </div>
       </div>

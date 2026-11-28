@@ -110,3 +110,20 @@ describe('FeedCard processed bar and buttons', () => {
     expect(screen.getByRole('progressbar', { name: 'Episodes processed' }).getAttribute('aria-valuenow')).toBe('0');
   });
 });
+
+describe('FeedCard aligned lines', () => {
+  it('reserves two chip rows and pins the processed line to the card bottom', () => {
+    renderCard(makeFeed({
+      statusCounts: { discovered: 2244, pending: 1, processing: 0, completed: 2, failed: 0, permanently_failed: 0, deferred: 0 },
+    }));
+    const chips = screen.getByText('2244 Disc').parentElement as HTMLElement;
+    expect(chips.parentElement?.className).toContain('min-[600px]:min-h-[2.75rem]');
+    const processed = screen.getByText('2 of 3 processed');
+    expect(processed.parentElement?.className).toContain('mt-auto');
+  });
+
+  it('reserves the chip area when there are no chips', () => {
+    const { container } = renderCard(makeFeed({ statusCounts: undefined }));
+    expect(container.querySelector('.min-\\[600px\\]\\:min-h-\\[2\\.75rem\\]')).not.toBeNull();
+  });
+});
