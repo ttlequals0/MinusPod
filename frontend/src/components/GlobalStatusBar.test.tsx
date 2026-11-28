@@ -538,7 +538,7 @@ describe('GlobalStatusBar stage line', () => {
 
   it('shows a stage line with its own aria values under the overall bar', async () => {
     await renderBar(withDetail({ processed: 894, total: 2706, unit: 'seconds' }));
-    const bar = screen.getByRole('progressbar');
+    const bar = screen.getByRole('progressbar', { hidden: true });
     expect(bar.getAttribute('aria-label')).toMatch(/: 14\.9 of 45\.1 min$/);
     expect(bar.getAttribute('aria-valuemin')).toBe('0');
     expect(bar.getAttribute('aria-valuemax')).toBe('100');
@@ -547,15 +547,15 @@ describe('GlobalStatusBar stage line', () => {
 
   it('omits the stage line without detail or with a zero total', async () => {
     await renderBar(withDetail(null));
-    expect(screen.queryByRole('progressbar')).toBeNull();
+    expect(screen.queryByRole('progressbar', { hidden: true })).toBeNull();
     cleanup();
     FakeEventSource.instances = [];
     await renderBar(withDetail({ processed: 0, total: 0, unit: 'seconds' }));
-    expect(screen.queryByRole('progressbar')).toBeNull();
+    expect(screen.queryByRole('progressbar', { hidden: true })).toBeNull();
   });
 
   it('clamps progress past the total to 100', async () => {
     await renderBar(withDetail({ processed: 5000, total: 2706, unit: 'seconds' }));
-    expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('100');
+    expect(screen.getByRole('progressbar', { hidden: true }).getAttribute('aria-valuenow')).toBe('100');
   });
 });

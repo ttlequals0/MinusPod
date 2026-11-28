@@ -6,10 +6,12 @@ export function clampProgress(progress: number): number {
 }
 
 /** Thin tinted bar for the work done inside one stage; null without a usable total. */
-export default function StageBar({ stageLabel, detail, className = '' }: {
+export default function StageBar({ stageLabel, detail, className = '', hidden = false }: {
   stageLabel: string;
   detail: StageDetail | null | undefined;
   className?: string;
+  // Inside a button the bar is not exposed, so the caller hides it from assistive tech.
+  hidden?: boolean;
 }) {
   const text = formatStageDetail(detail);
   if (!text || !detail) return null;
@@ -18,6 +20,7 @@ export default function StageBar({ stageLabel, detail, className = '' }: {
     <div
       className={`h-1 bg-muted rounded-full overflow-hidden ${className}`}
       role="progressbar"
+      aria-hidden={hidden || undefined}
       aria-label={`${stageLabel}: ${text.replace(' / ', ' of ')}`}
       aria-valuemin={0}
       aria-valuemax={100}

@@ -394,7 +394,7 @@ function GlobalStatusBar() {
                 />
               </div>
               <div className="h-1">
-                <StageBar stageLabel={stageLabel} detail={currentJob.stageDetail} />
+                <StageBar stageLabel={stageLabel} detail={currentJob.stageDetail} hidden />
               </div>
             </div>
 
