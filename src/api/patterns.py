@@ -18,7 +18,7 @@ from database.fingerprint_matches import fingerprint_member_pattern_ids
 from database.podcasts import MAX_NETWORK_ID_CHARS
 from utils.markers import (
     clip_merge_spans, find_marker_in_list, held_review_window, parse_ad_markers,
-    restore_merge_spans, stash_merge_spans)
+    restore_merge_spans, spans_match, stash_merge_spans)
 from utils.correction_guard import MIN_CORRECTION_SPAN_S
 from utils.time import utc_now_iso, utc_now, parse_iso_datetime
 from utils.constants import EpisodeStatus
@@ -859,12 +859,33 @@ def _submit_correction_create(db, slug, episode_id, data):
             f'{label} is set to {action.capitalize()} for this feed, so it would stay in. '
             'Pick another category or change it in Feed settings > Segment actions.', 409)
 
+    podcast_id = db.get_podcast_row(slug)['id']
+    stored = parse_ad_markers(episode.get('ad_markers_json')) or []
+    existing = [m for m in stored
+                if m.get('detection_stage') == 'manual'
+                and spans_match(m.get('start'), m.get('end'), start, end)]
+    # A rejected add loses its confirm row, so only a still-confirmed span is a retry.
+    if existing and any(spans_match(c['start'], c['end'], start, end)
+                        for c in db.get_confirmed_corrections(podcast_id, episode_id)):
+        marker = existing[0]
+        pattern_id = marker.get('pattern_id')
+        return json_response({
+            'message': 'New ad marker created',
+            'pattern_id': pattern_id,
+            'sponsor': marker.get('sponsor'),
+            'patternIds': [pattern_id] if pattern_id is not None else [],
+        })
+
     sponsor_id = get_or_create_known_sponsor(db, sponsor_text)
     if sponsor_id is None:
         return error_response('Invalid sponsor name', 400)
     sponsor_row = db.get_known_sponsor_by_id(sponsor_id)
     canonical_sponsor_name = sponsor_row['name'] if sponsor_row else sponsor_text
 
+    # Re-adding a rejected span replaces its stale manual marker instead of stacking a second.
+    if existing:
+        episode = dict(episode, ad_markers_json=json.dumps(
+            [m for m in stored if not any(m is e for e in existing)]))
     markers = _insert_manual_marker(
         episode, start, end, canonical_sponsor_name, reason,
         category=category,
@@ -915,7 +936,6 @@ def _submit_correction_create(db, slug, episode_id, data):
     # pending_review_count omitted: manual markers are never held (held state is set only by the validator)
     db.save_episode_details(slug, episode_id, ad_markers=markers)
 
-    podcast_id = db.get_podcast_row(slug)['id']
     db.create_pattern_correction(
         correction_type='create',
         pattern_id=new_pattern_id,

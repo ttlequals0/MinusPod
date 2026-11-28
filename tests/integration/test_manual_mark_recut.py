@@ -12,6 +12,7 @@ from api import get_database
 from audio_processor import AudioProcessor
 from main_app import processing
 from main_app.pipeline import common, finalize, publish, recut
+from utils.markers import parse_ad_markers
 
 SLUG = 'manual-mark-feed'
 EPISODE = 'c1d2e3f4a5b6'
@@ -209,3 +210,30 @@ def test_rejecting_the_added_ad_restores_the_trim(feed, tmp_path, monkeypatch):
     cuts = _recut_cuts(feed, tmp_path, monkeypatch)
     assert _covers(cuts, 100.0, 130.0)
     assert not _cut_hits(cuts, 131.0, 199.0)
+
+
+def _manual_markers(feed):
+    markers = parse_ad_markers(feed['db'].get_episode(SLUG, EPISODE)['ad_markers_json']) or []
+    return [m for m in markers if m.get('detection_stage') == 'manual']
+
+
+def test_double_submitted_add_is_idempotent(feed):
+    _seed(feed, [])
+    first = _post(feed, _create_body(120.0, 180.0))
+    single_rows = _stored_rows(feed)
+    second = _post(feed, _create_body(120.2, 180.0, category='sponsor'))
+    assert first.status_code == 200 and second.status_code == 200
+    assert second.get_json()['pattern_id'] == first.get_json()['pattern_id']
+    assert second.get_json()['sponsor'] == first.get_json()['sponsor']
+    assert len(_manual_markers(feed)) == 1
+    assert _stored_rows(feed) == single_rows
+
+
+def test_add_reject_add_again_is_cut(feed, tmp_path, monkeypatch):
+    _seed(feed, [])
+    _add_ad(feed, 120.0, 180.0)
+    assert _post(feed, {'type': 'reject',
+                        'original_ad': {'start': 120.0, 'end': 180.0}}).status_code == 200
+    _add_ad(feed, 120.0, 180.0)
+    assert len(_manual_markers(feed)) == 1
+    assert _covers(_recut_cuts(feed, tmp_path, monkeypatch), 120.0, 180.0)
