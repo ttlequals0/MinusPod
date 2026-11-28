@@ -3,13 +3,17 @@ from tests.app_bootstrap import bootstrap
 
 bootstrap('opening_cut_dai_slot_test_')
 
+import pytest
+
 from ad_detector.boundaries import merge_same_sponsor_ads
 from config import HOLD_REASON_REVIEWER_BOUNDARY_CONFLICT
 from main_app import processing
+from main_app.pipeline import cuts
 from main_app.pipeline import review as review_stage
 from main_app.pipeline import verify
 from main_app.verification_reconciliation import _gate_verification_ads_by_confidence
 from tests.unit.pass2_test_utils import _ad, _ctx
+from tests.unit.pipeline_test_utils import _run_pipeline
 from tests.unit.reviewer_test_utils import REVIEW_PROMPTS, _LLMResp, _build_reviewer, _worded
 from utils.markers import DAI_PROBE_SPANS
 
@@ -78,13 +82,120 @@ def test_pass2_release_keeps_the_protected_member_the_hold_carries(monkeypatch):
     assert span['end'] < WELCOME
 
 
-def test_no_reviewer_cut_ends_before_the_show_resumes():
+SLUG, EPISODE = 'example-podcast', 'a1b2c3d4e5f6'
+
+
+def _merged_slot(member_end=AD_END, slot_end=SLOT_END, start=0.0, segments=SEGMENTS, **extra):
+    slot = {'start': start, 'end': slot_end, 'confidence': 0.95, 'detection_stage': 'dai_differential',
+            'reason': 'Dynamically inserted: audio differs across fetches',
+            'dai_core_spans': [{'start': start, 'end': slot_end}]}
+    llm = {'start': start, 'end': member_end, 'confidence': 0.98, 'detection_stage': 'claude',
+           'reason': 'Acme and Beta reads', 'word_timed_start': start, 'word_timed_end': member_end,
+           'end_text': 'by Beta for the ones who get it done'}
+    [merged] = merge_same_sponsor_ads([slot, llm], segments)
+    merged.update(extra)
+    return merged
+
+
+def _capped_end(ad, segments=SEGMENTS):
+    cuts._cap_slot_ends_at_resumed_speech(SLUG, EPISODE, [ad], [ad], segments, 0.8)
+    return ad['end']
+
+
+def _shifted(offset, segments=SEGMENTS):
+    return [{**seg, 'start': seg['start'] + offset, 'end': seg['end'] + offset,
+             'words': [{**w, 'start': w['start'] + offset, 'end': w['end'] + offset}
+                       for w in seg['words']]} for seg in segments]
+
+
+def _with_tail(text):
+    return [*SEGMENTS[:2], _worded(WELCOME, 130.0, text)]
+
+
+def test_no_reviewer_cut_ends_where_the_show_resumes():
     slot = {'start': 0.0, 'end': SLOT_END, 'confidence': 0.95, 'detection_stage': 'dai_differential',
             'reason': 'Dynamically inserted: audio differs across fetches',
             'dai_core_spans': [{'start': 0.0, 'end': SLOT_END}]}
     llm = {'start': 0.0, 'end': AD_END, 'confidence': 0.98, 'detection_stage': 'claude',
-           'reason': 'Acme and Beta reads', 'end_text': 'by Beta for the ones who get it done'}
+           'reason': 'Acme and Beta reads', 'word_timed_start': 0.0, 'word_timed_end': AD_END,
+           'end_text': 'by Beta for the ones who get it done'}
 
-    [merged] = merge_same_sponsor_ads([slot, llm], SEGMENTS)
+    run = _run_pipeline([slot, llm], {'sponsor': 'remove'}, segments=SEGMENTS,
+                        real_refine_reviewer=True, duration=200.0,
+                        reviewer_side_effect=lambda ads, all_ads: (ads, all_ads))
 
-    assert AD_END <= merged['end'] < WELCOME
+    [cut] = run['local_ap'].process_episode.call_args.args[1]
+    assert (cut['start'], cut['end']) == (0.0, WELCOME)
+    assert cut['dai_core_spans'] == [{'start': 0.0, 'end': WELCOME}]
+
+
+def test_cap_ends_the_cut_at_the_speech_start_and_clips_the_core():
+    ad = _merged_slot()
+    assert ad['end'] == SLOT_END
+    assert _capped_end(ad) == WELCOME
+    assert ad['dai_core_spans'] == [{'start': 0.0, 'end': WELCOME}]
+    assert ad['merged_protected_end'] <= WELCOME
+
+
+def test_cap_is_skipped_when_the_tail_speech_is_ad_language():
+    tail = _with_tail('This episode is brought to you by Acme, a sponsor of the show today')
+    assert _capped_end(_merged_slot(), tail) == SLOT_END
+
+
+def test_cap_is_skipped_without_transcript_after_the_slot():
+    assert _capped_end(_merged_slot(), SEGMENTS[:2]) == SLOT_END
+
+
+def test_cap_is_skipped_when_the_member_reaches_the_core_end():
+    ad = _merged_slot(member_end=SLOT_END)
+    assert _capped_end(ad) == SLOT_END
+
+
+@pytest.mark.parametrize('resume', [91.0, 97.0])
+def test_cap_is_skipped_when_the_untranscribed_gap_is_short(resume):
+    segments = [*SEGMENTS[:2], _worded(resume, 130.0, 'Welcome to the show everyone, it is great to be here')]
+    # Gaps of 1.2 s and 7.2 s sit below UNREVIEWABLE_GAP_SECONDS (8.0 s).
+    assert _capped_end(_merged_slot(), segments) == SLOT_END
+
+
+def test_cap_leaves_a_user_confirmed_span_alone():
+    ad = _merged_slot(validation={'user_confirmed': True})
+    assert _capped_end(ad) == SLOT_END
+
+
+def test_cap_leaves_a_held_marker_alone():
+    ad = _merged_slot(held_for_review=True, was_cut=False)
+    assert _capped_end(ad) == SLOT_END
+
+
+@pytest.mark.parametrize('verdict', ['confirmed', 'adjust'])
+def test_cap_leaves_a_reviewer_verdict_span_alone(verdict):
+    assert _capped_end(_merged_slot(reviewer_verdict=verdict)) == SLOT_END
+
+
+def test_cap_applies_when_the_reviewer_failed_on_the_span():
+    assert _capped_end(_merged_slot(reviewer_verdict='failure')) == WELCOME
+
+
+def test_cap_applies_when_the_reviewer_enabled_left_no_verdict():
+    run = _run_pipeline(
+        [_merged_slot()], {'sponsor': 'remove'}, segments=SEGMENTS, real_refine_reviewer=True,
+        duration=200.0, reviewer_side_effect=lambda ads, all_ads: (ads, all_ads))
+    [cut] = run['local_ap'].process_episode.call_args.args[1]
+    assert cut['end'] == WELCOME
+
+
+def test_cap_applies_to_a_slot_that_runs_to_the_last_speech():
+    ad = _merged_slot()
+    ad['end'] = ad['merged_protected_end'] = ad['dai_core_spans'][0]['end'] = 130.0
+    assert _capped_end(ad) == WELCOME
+
+
+def test_cap_handles_a_mid_episode_slot():
+    offset = 600.0
+    segments = [_worded(100.0, 500.0, 'Ordinary show talk before the break, not an ad at all'),
+                *_shifted(offset)]
+    ad = _merged_slot(member_end=AD_END + offset, slot_end=SLOT_END + offset, start=offset,
+                      segments=segments)
+    assert _capped_end(ad, segments) == WELCOME + offset
+    assert ad['start'] == offset

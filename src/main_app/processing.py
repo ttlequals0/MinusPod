@@ -1026,6 +1026,11 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
 
             # Community timestamps are authoritative: no boundary sweeps on SponsorBlock-only cuts.
             if not sponsorblock_only:
+                # No reviewer verdict decided an inserted slot's end: stop it where show speech resumes.
+                ads_to_remove = cuts._cap_slot_ends_at_resumed_speech(
+                    slug, episode_id, ads_to_remove, all_ads_with_validation,
+                    segments, min_cut_confidence)
+
                 # Terminal start snap to the splice point; reviewer-locked starts stay put.
                 ads_to_remove = cuts._snap_terminal_starts(
                     slug, episode_id, ads_to_remove, all_ads_with_validation,

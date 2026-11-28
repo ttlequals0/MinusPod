@@ -1,9 +1,14 @@
 """Transcript speech and gap lookups shared by the ad reviewer and the cut stages."""
+from bisect import bisect_right
 from itertools import accumulate
 
 from config import UNREVIEWABLE_GAP_SECONDS
-from utils.markers import EDGE_TOLERANCE, TimedWords, speech_units
-from utils.text import transcript_gaps
+from utils.constants import mentions_advertising
+from utils.markers import (
+    EDGE_TOLERANCE, TRANSCRIPT_SPAN, UNPROTECTED_MEMBER_STAGES, TimedWords, dai_core_bounds,
+    edge_support, finite_number, member_spans, speech_units,
+)
+from utils.text import get_transcript_text_for_range, transcript_gaps
 
 
 def _negated(spans) -> list[tuple[float, float]]:
@@ -34,3 +39,33 @@ class TranscriptIndex:
         self.short_gaps = transcript_gaps(
             [{'start': lo, 'end': hi} for lo, hi in self.end.units], EDGE_TOLERANCE)
         self.gaps = [(lo, hi) for lo, hi in self.short_gaps if hi - lo >= UNREVIEWABLE_GAP_SECONDS]
+
+
+def dai_slot_resume_end(ad: dict, index: TranscriptIndex, segments, min_conf: float) -> float | None:
+    """Where a cut over an inserted slot should end: the first speech after untranscribed audio that
+    follows the last confident ad member, when no ad covers that speech. None keeps the end."""
+    _core_start, core_end = dai_core_bounds(ad)
+    end = finite_number(ad.get('end'))
+    if core_end is None or end is None:
+        return None
+    support = edge_support(ad, 'end', min_conf)
+    member_end = support['measured']
+    if (not support['precise'] or support['source'] != 'transcript'
+            or member_end >= min(core_end, end) - EDGE_TOLERANCE):
+        return None
+    units = index.end
+    first = bisect_right(units.max_his, member_end + EDGE_TOLERANCE)
+    if first >= len(units.units):
+        return None
+    resume = units.units[first][0]
+    if resume - member_end < UNREVIEWABLE_GAP_SECONDS or end - resume <= EDGE_TOLERANCE:
+        return None
+    if any(m['start'] < end and m['end'] > resume for m in member_spans(ad)
+           if m.get('stage') not in UNPROTECTED_MEMBER_STAGES):
+        return None
+    transcript_end = finite_number((ad.get(TRANSCRIPT_SPAN) or {}).get('end'))
+    if transcript_end is not None and transcript_end > resume + EDGE_TOLERANCE:
+        return None
+    if mentions_advertising(get_transcript_text_for_range(segments, resume, end)):
+        return None
+    return resume
