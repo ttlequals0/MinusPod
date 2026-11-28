@@ -59,44 +59,59 @@ function RunCost({ run }: { run: EpisodeProcessingRun }) {
   return <CostAmount amount={run.llmCost} unpricedCount={unpriced} unit="phase group" />;
 }
 
-// The label is a real disclosure, so touch and keyboard reach the reason a
-// hover title used to hide, and the copy action lifts it out for a report.
-function RunResult({ run }: { run: EpisodeProcessingRun }) {
-  const [open, setOpen] = useState(false);
-  if (run.status !== 'failed') {
-    if (!run.stats?.chaptersDegraded) return <StatusBadge status="completed" />;
+interface RowToggle {
+  expanded: boolean;
+  onToggle: () => void;
+}
+
+// A failed run with a message, or a chapter-degraded completed run, carries details shown in the expanded row.
+function runDetailKind(run: EpisodeProcessingRun): 'error' | 'warning' | null {
+  if (run.status === 'failed') return run.errorMessage ? 'error' : null;
+  return run.stats?.chaptersDegraded ? 'warning' : null;
+}
+
+// One-line badge in every state so collapsed rows keep one height; a run with details makes the badge its trigger.
+function RunResult({ run, row }: { run: EpisodeProcessingRun; row?: RowToggle }) {
+  const kind = runDetailKind(run);
+  if (!kind || !row) return <StatusBadge status={run.status === 'failed' ? 'failed' : 'completed'} />;
+  const isError = kind === 'error';
+  const noun = isError ? 'error' : 'warning';
+  return (
+    <button
+      type="button"
+      onClick={row.onToggle}
+      aria-expanded={row.expanded}
+      aria-label={`${row.expanded ? 'Hide' : 'Show'} ${noun} for run #${run.runNumber}`}
+      title={isError ? 'failed' : 'completed with chapter warning'}
+      className={`${badgeBase} ${isError ? tint.destructive : tint.warning} gap-1 ${focusRing}`}
+    >
+      {isError ? 'Failed' : 'Warning'}
+      {row.expanded ? <ChevronDown className="w-4 h-4" aria-hidden="true" /> : <ChevronRight className="w-4 h-4" aria-hidden="true" />}
+    </button>
+  );
+}
+
+function RunResultDetails({ run }: { run: EpisodeProcessingRun }) {
+  const kind = runDetailKind(run);
+  if (kind === 'error' && run.errorMessage) {
     return (
-      <div className="flex flex-col items-start gap-1">
-        <span className={`${badgeBase} ${tint.warning} whitespace-normal!`}>completed with chapter warning</span>
-        <div className="w-full min-w-24 max-w-xs whitespace-normal break-words rounded border border-warning/40 bg-warning/10 p-2 text-xs">
-          {run.stats.chaptersDegradedReason && <p>{run.stats.chaptersDegradedReason}</p>}
-          <p className="mt-1">Check Settings &gt; AI models, or regenerate chapters after recovery.</p>
-        </div>
+      <div className="mb-3 whitespace-normal break-words rounded border border-destructive/40 bg-destructive/10 p-2 text-xs text-destructive">
+        <p className="font-medium">Run failed</p>
+        <p className="mt-1">{run.errorMessage}</p>
+        <CopyButton text={run.errorMessage} label="Copy error" copiedLabel="Error copied" />
       </div>
     );
   }
-  if (!run.errorMessage) return <StatusBadge status="failed" />;
-  const panelId = `run-error-${run.runNumber}`;
-  return (
-    <div className="flex flex-col items-start gap-1">
-      <button
-        type="button"
-        onClick={() => setOpen(!open)}
-        aria-expanded={open}
-        aria-controls={open ? panelId : undefined}
-        className={`${badgeBase} ${tint.destructive} gap-1 underline decoration-dotted underline-offset-2 ${focusRing}`}
-      >
-        failed
-        {open ? <ChevronDown className="w-4 h-4" aria-hidden="true" /> : <ChevronRight className="w-4 h-4" aria-hidden="true" />}
-      </button>
-      {open && (
-        <div id={panelId} className="w-full max-w-xs whitespace-normal break-words rounded border border-destructive/40 bg-destructive/10 p-2 text-xs text-destructive">
-          <p className="mb-1">{run.errorMessage}</p>
-          <CopyButton text={run.errorMessage} label="Copy error" copiedLabel="Error copied" />
-        </div>
-      )}
-    </div>
-  );
+  if (kind === 'warning') {
+    return (
+      <div className="mb-3 whitespace-normal break-words rounded border border-warning/40 bg-warning/10 p-2 text-xs">
+        <p className="font-medium">Completed with chapter warning</p>
+        {run.stats?.chaptersDegradedReason && <p className="mt-1">{run.stats.chaptersDegradedReason}</p>}
+        <p className="mt-1">Check Settings &gt; AI models, or regenerate chapters after recovery.</p>
+      </div>
+    );
+  }
+  return null;
 }
 
 function transcriptDiffSummary(run: EpisodeProcessingRun): string {
@@ -204,7 +219,7 @@ interface Column {
   nowrap?: boolean;
   // The mobile card omits the row when render returns an empty string.
   hideWhenEmpty?: boolean;
-  render: (run: EpisodeProcessingRun) => ReactNode;
+  render: (run: EpisodeProcessingRun, row?: RowToggle) => ReactNode;
 }
 
 // Joins parts as "a / b / c" where each part stays whole, so a long list wraps between parts, never inside one.
@@ -255,7 +270,7 @@ const COLUMNS: Column[] = [
     hideWhenEmpty: true,
     render: (run) => run.appVersion ?? '',
   },
-  { label: 'Result', render: (run) => <RunResult run={run} /> },
+  { label: 'Result', render: (run, row) => <RunResult run={run} row={row} /> },
   {
     label: 'Run time',
     title: 'Wall-clock time for the whole run',
@@ -542,13 +557,14 @@ function ProcessingRunsTable({ runs, rssDuration }: ProcessingRunsTableProps) {
                         title={col.titleFor?.(run)}
                         className={`${i === COLUMNS.length - 1 ? 'py-2' : 'py-2 pr-3'}${col.nowrap ? ' whitespace-nowrap' : ''}${hideClass(col)}`}
                       >
-                        {col.render(run)}
+                        {col.render(run, { expanded, onToggle: () => toggleExpanded(key) })}
                       </td>
                     ))}
                   </tr>
                   {expanded && (
                     <tr className="border-b border-border/50 last:border-b-0 bg-muted/20">
                       <td colSpan={COLUMNS.length + 1} className="py-2 px-3">
+                        <div className="max-w-3xl"><RunResultDetails run={run} /></div>
                         <dl className="mb-3 grid grid-cols-1 gap-x-6 gap-y-1 text-xs sm:grid-cols-3 xl:hidden">
                           {COLUMNS.filter((col) => col.detailBelowXl).map((col) => (
                             <div key={col.label} className="flex justify-between gap-3">
@@ -579,7 +595,7 @@ function ProcessingRunsTable({ runs, rssDuration }: ProcessingRunsTableProps) {
             <div key={key} className="bg-card border border-border rounded-lg p-4 text-sm">
               <div className="flex items-center justify-between gap-2 mb-2 font-medium">
                 <span>{COLUMN.Run.render(run)}</span>
-                <span>{COLUMN.Result.render(run)}</span>
+                <span>{COLUMN.Result.render(run, { expanded, onToggle: () => toggleExpanded(key) })}</span>
               </div>
               <p className="text-xs text-muted-foreground">
                 {[COLUMN.When.render(run), run.appVersion ? `v${run.appVersion}` : null].filter(Boolean).join(', ')}
@@ -589,6 +605,7 @@ function ProcessingRunsTable({ runs, rssDuration }: ProcessingRunsTableProps) {
               </div>
               {expanded && (
                 <div className="mt-2">
+                  <RunResultDetails run={run} />
                   <dl className="space-y-1 mb-3">
                     {CARD_ROWS.filter((col) => !CARD_SUMMARY.has(col.label) && !(col.hideWhenEmpty && col.render(run) === '')).map((col) => (
                       <div key={col.label} className="flex justify-between gap-3">

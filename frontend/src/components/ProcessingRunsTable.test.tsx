@@ -491,43 +491,65 @@ describe('failed run error disclosure', () => {
     stats: null,
   };
 
-  it('hides the reason behind a focusable button rather than a hover title', () => {
+  it('keeps the message out of the collapsed row behind a focusable badge', () => {
     render(<ProcessingRunsTable runs={[failedRun]} />);
-    const toggles = screen.getAllByRole('button', { name: /failed/i });
+    const toggles = screen.getAllByRole('button', { name: 'Show error for run #4' });
     expect(toggles[0].getAttribute('aria-expanded')).toBe('false');
+    expect(toggles[0].textContent).toBe('Failed');
     expect(screen.queryByText('Whisper endpoint returned 503')).toBeNull();
   });
 
-  it('reveals the error text and a copy action when expanded', () => {
+  it('reveals the error text and a copy action in the expanded row', () => {
     render(<ProcessingRunsTable runs={[failedRun]} />);
-    fireEvent.click(screen.getAllByRole('button', { name: /failed/i })[0]);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Show error for run #4' })[0]);
 
     expect(screen.getAllByText('Whisper endpoint returned 503').length).toBeGreaterThan(0);
     expect(screen.getAllByRole('button', { name: 'Copy error' }).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole('button', { name: 'Hide error for run #4' })[0].getAttribute('aria-expanded')).toBe('true');
+  });
+
+  it('expands from the row chevron too and keeps its accessible name', () => {
+    render(<ProcessingRunsTable runs={[failedRun]} />);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Show details for run #4' })[0]);
+    expect(screen.getAllByText('Whisper endpoint returned 503').length).toBeGreaterThan(0);
+    expect(screen.getAllByRole('button', { name: 'Hide details for run #4' }).length).toBeGreaterThan(0);
   });
 
   it('renders a plain label when a failure carries no message', () => {
     render(<ProcessingRunsTable runs={[{ ...failedRun, errorMessage: null }]} />);
-    expect(screen.queryByRole('button', { name: /failed/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /error for run/i })).toBeNull();
     expect(screen.getAllByText('Failed').length).toBeGreaterThan(0);
   });
 });
 
 describe('chapter degradation result', () => {
-  it('warns for a completed fallback in the desktop table and mobile card', () => {
-    const degradedRun: EpisodeProcessingRun = {
-      ...statsRun,
-      stats: {
-        ...statsRun.stats!,
-        chaptersDegraded: true,
-        chaptersDegradedReason: 'Chapter AI is unavailable. Check Settings > AI Models, then try again.',
-      },
-    };
-    render(<ProcessingRunsTable runs={[degradedRun]} />);
+  const degradedRun: EpisodeProcessingRun = {
+    ...statsRun,
+    stats: {
+      ...statsRun.stats!,
+      chaptersDegraded: true,
+      chaptersDegradedReason: 'Chapter AI is unavailable. Check Settings > AI Models, then try again.',
+    },
+  };
 
-    expect(screen.getAllByText('completed with chapter warning')).toHaveLength(2);
+  it('shows only a compact Warning badge while collapsed', () => {
+    render(<ProcessingRunsTable runs={[degradedRun]} />);
+    const badges = screen.getAllByRole('button', { name: `Show warning for run #${degradedRun.runNumber}` });
+    expect(badges).toHaveLength(2);
+    expect(badges[0].textContent).toBe('Warning');
+    expect(badges[0].getAttribute('title')).toBe('completed with chapter warning');
+    expect(badges[0].getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByText(degradedRun.stats!.chaptersDegradedReason!)).toBeNull();
+    expect(screen.queryByText(/regenerate chapters after recovery/i)).toBeNull();
+  });
+
+  it('shows the warning and fix text in the desktop row and the mobile card once expanded', () => {
+    const { container } = render(<ProcessingRunsTable runs={[degradedRun]} />);
+    fireEvent.click(screen.getAllByRole('button', { name: `Show warning for run #${degradedRun.runNumber}` })[0]);
     expect(screen.getAllByText(degradedRun.stats!.chaptersDegradedReason!)).toHaveLength(2);
     expect(screen.getAllByText(/regenerate chapters after recovery/i)).toHaveLength(2);
+    expect(screen.getAllByText('Completed with chapter warning')).toHaveLength(2);
+    expect(container.querySelectorAll('[aria-expanded="true"]').length).toBeGreaterThan(0);
   });
 
   it('keeps legacy and failed runs on their existing result labels', () => {
@@ -540,8 +562,8 @@ describe('chapter degradation result', () => {
     }]} />);
 
     expect(screen.getAllByText('Completed')).toHaveLength(2);
-    expect(screen.getAllByRole('button', { name: /failed/i })).toHaveLength(2);
-    expect(screen.queryByText('completed with chapter warning')).toBeNull();
+    expect(screen.getAllByRole('button', { name: 'Show error for run #8' })).toHaveLength(2);
+    expect(screen.queryByRole('button', { name: /warning for run/i })).toBeNull();
   });
 });
 
