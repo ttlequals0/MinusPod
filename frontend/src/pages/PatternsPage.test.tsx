@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import PatternsPage from './PatternsPage';
 
 const mockGetPatterns = vi.fn().mockResolvedValue([]);
+const mockGetPattern = vi.fn();
 const mockGetDetections = vi.fn().mockResolvedValue({
   detections: [], total: 0, page: 1, totalPages: 1, limit: 20,
   counts: {
@@ -21,6 +22,7 @@ const mockGetDetections = vi.fn().mockResolvedValue({
 vi.mock('../api/patterns', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../api/patterns')>()),
   getPatterns: (...a: unknown[]) => mockGetPatterns(...a),
+  getPattern: (...a: unknown[]) => mockGetPattern(...a),
   getPatternStats: vi.fn().mockResolvedValue({
     total: 0, active: 0, inactive: 0,
     by_scope: { global: 0, network: 0, podcast: 0 },
@@ -75,6 +77,40 @@ function renderPage(initialEntry = '/patterns') {
   );
 }
 
+const basePattern = {
+  scope: 'global', network_id: null, podcast_id: null, dai_platform: null,
+  text_template: 'x'.repeat(60), intro_variants: '[]', outro_variants: '[]',
+  confirmation_count: 0, false_positive_count: 0, last_matched_at: null,
+  created_at: '2026-01-01T00:00:00Z', created_from_episode_id: null,
+  is_active: true, disabled_at: null, disabled_reason: null,
+};
+
+describe('PatternsPage ?id= deep link', () => {
+  it('opens the detail for an id in the loaded list and clears the param', async () => {
+    mockGetPatterns.mockResolvedValueOnce([{ ...basePattern, id: 5, sponsor: 'ListedCo' }]);
+    renderPage('/patterns?id=5');
+    expect(await screen.findByRole('dialog')).toBeTruthy();
+    await waitFor(() => expect(screen.getByTestId('loc').textContent).toBe(''));
+    expect(mockGetPattern).not.toHaveBeenCalled();
+  });
+
+  it('fetches the pattern by id when it is not in the loaded list', async () => {
+    mockGetPatterns.mockResolvedValueOnce([{ ...basePattern, id: 1, sponsor: 'Other' }]);
+    mockGetPattern.mockResolvedValueOnce({ ...basePattern, id: 99, sponsor: 'InactiveCo', is_active: false });
+    renderPage('/patterns?id=99');
+    expect(await screen.findByRole('dialog')).toBeTruthy();
+    expect(mockGetPattern).toHaveBeenCalledWith(99);
+    await waitFor(() => expect(screen.getByTestId('loc').textContent).toBe(''));
+  });
+
+  it('drops the param without a dialog when the id does not exist', async () => {
+    mockGetPattern.mockRejectedValueOnce(new Error('404'));
+    renderPage('/patterns?id=12345');
+    await waitFor(() => expect(screen.getByTestId('loc').textContent).toBe(''));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});
+
 describe('PatternsPage tabs', () => {
   it('has Sponsors as the last tab and renders it in the matching panel', async () => {
     renderPage('/patterns?tab=sponsors&q=acme');
@@ -117,6 +153,44 @@ describe('PatternsPage tabs', () => {
     ]);
     renderPage();
     expect(await screen.findAllByText('Cross-promo')).not.toHaveLength(0);
+  });
+
+  it('truncates a long podcast badge in the card with the full name as title and text', async () => {
+    const name = 'The Daily Tech Show: Strange, Dark & Mysterious Stories';
+    mockGetPatterns.mockResolvedValueOnce([
+      {
+        id: 7, scope: 'podcast', network_id: null, podcast_id: 'p', podcast_name: name,
+        dai_platform: null, text_template: null, intro_variants: '[]', outro_variants: '[]',
+        sponsor: 'A'.repeat(60), confirmation_count: 0, false_positive_count: 0,
+        last_matched_at: null, created_at: '2026-01-01T00:00:00Z', created_from_episode_id: null,
+        is_active: true, disabled_at: null, disabled_reason: null,
+      },
+    ]);
+    renderPage();
+    const badge = (await screen.findAllByTitle(name))[0];
+    expect(badge.textContent).toBe(name);
+    expect(badge.firstElementChild?.className).toContain('truncate');
+    expect(badge.parentElement?.className).toContain('min-w-0');
+    expect(screen.getAllByRole('button', { name: /View pattern 7/ })[0].className).toContain('truncate');
+  });
+
+  it('renders one direct child per subgrid row on every card variant', async () => {
+    const base = {
+      scope: 'global', network_id: null, podcast_id: null, dai_platform: null, text_template: null,
+      intro_variants: '[]', outro_variants: '[]', confirmation_count: 0, false_positive_count: 0,
+      last_matched_at: null, created_at: '2026-01-01T00:00:00Z', created_from_episode_id: null,
+      is_active: true, disabled_at: null, disabled_reason: null,
+    };
+    mockGetPatterns.mockResolvedValueOnce([
+      { ...base, id: 1, sponsor: 'Acme' },
+      { ...base, id: 2, sponsor: 'Globex', created_by: 'user', source: 'community', community_id: 'g-1', version: 1, is_active: false, text_template: 'x'.repeat(90) },
+    ]);
+    renderPage();
+    for (const id of [1, 2]) {
+      const card = (await screen.findAllByRole('button', { name: new RegExp(`View pattern ${id}:`) }))[0].parentElement as HTMLElement;
+      expect(card.className).toContain('row-span-9');
+      expect(card.children).toHaveLength(9);
+    }
   });
 
   it('shows a Stale badge on a stale community pattern', async () => {

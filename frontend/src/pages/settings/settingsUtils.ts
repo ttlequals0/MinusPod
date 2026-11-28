@@ -17,8 +17,7 @@ export function formatDuration(seconds?: number): string {
   return formatTimestamp(seconds);
 }
 
-// "12.3K in / 456 out": shared by every place that reports an input/output
-// token pair (run rows, phase rows, episode-level spend summaries).
+// "12.3K in / 456 out" for the episode-level spend summary.
 export function formatTokenRange(inputTokens: number, outputTokens: number): string {
   return `${formatTokenCount(inputTokens)} in / ${formatTokenCount(outputTokens)} out`;
 }

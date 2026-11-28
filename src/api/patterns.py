@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 from itertools import combinations
 
 from config import (
-    MIN_AD_DURATION, SEGMENT_CATEGORIES,
+    MIN_AD_DURATION, SEGMENT_CATEGORIES, SEGMENT_CATEGORY_LABELS, normalize_segment_category,
     count_pending_review, is_keep_like, is_pending_review, resolve_max_ad_duration_confirmed,
     resolve_held_widen_seconds, resolve_max_boundary_shift,
     SNIPPET_EXCLUDED_HOLD_REASONS, SNIPPET_EXCLUDED_SQL, SNIPPET_EXCLUDED_SQL_PARAMS,
@@ -18,7 +18,7 @@ from database.fingerprint_matches import fingerprint_member_pattern_ids
 from database.podcasts import MAX_NETWORK_ID_CHARS
 from utils.markers import (
     clip_merge_spans, find_marker_in_list, held_review_window, parse_ad_markers,
-    restore_merge_spans, stash_merge_spans)
+    restore_merge_spans, spans_match, stash_merge_spans)
 from utils.correction_guard import MIN_CORRECTION_SPAN_S
 from utils.time import utc_now_iso, utc_now, parse_iso_datetime
 from utils.constants import EpisodeStatus
@@ -682,6 +682,9 @@ def _validate_create_correction_input(data):
         return None, error_response('start and end must be numbers', 400)
     if not (start >= 0 and end > start):
         return None, error_response('require 0 <= start < end', 400)
+    if end - start < MIN_CORRECTION_SPAN_S:
+        return None, error_response(
+            f'An ad must be at least {MIN_CORRECTION_SPAN_S:g} second. Widen the selection.', 400)
     if not sponsor_text:
         return None, error_response('Sponsor is required', 400)
     if len(text_template) < 50:
@@ -845,6 +848,26 @@ def _submit_correction_create(db, slug, episode_id, data):
         return error_response(
             f'end ({end}) exceeds episode duration ({duration})', 400
         )
+    max_confirmed = resolve_max_ad_duration_confirmed(db)
+    if end - start > max_confirmed:
+        return error_response(
+            f'An ad can be at most {max_confirmed:.0f} seconds. Shorten the selection.', 400)
+    action = db.resolve_segment_actions(slug).get(normalize_segment_category(category))
+    if is_keep_like(action):
+        label = SEGMENT_CATEGORY_LABELS[normalize_segment_category(category)]
+        return error_response(
+            f'{label} is set to {action.capitalize()} for this feed, so it would stay in. '
+            'Change category or change it in Feed settings > Segment actions.', 409)
+
+    podcast_id = db.get_podcast_row(slug)['id']
+    stored = parse_ad_markers(episode.get('ad_markers_json')) or []
+    existing = [m for m in stored
+                if m.get('detection_stage') == 'manual'
+                and spans_match(m.get('start'), m.get('end'), start, end)]
+    # A rejected add loses its confirm row, so only a still-confirmed span is a retry.
+    repeat = bool(existing) and any(
+        spans_match(c['start'], c['end'], start, end)
+        for c in db.get_confirmed_corrections(podcast_id, episode_id))
 
     sponsor_id = get_or_create_known_sponsor(db, sponsor_text)
     if sponsor_id is None:
@@ -852,7 +875,11 @@ def _submit_correction_create(db, slug, episode_id, data):
     sponsor_row = db.get_known_sponsor_by_id(sponsor_id)
     canonical_sponsor_name = sponsor_row['name'] if sponsor_row else sponsor_text
 
-    markers = _insert_manual_marker(
+    # Re-adding a rejected span replaces its stale manual marker instead of stacking a second.
+    if existing and not repeat:
+        episode = dict(episode, ad_markers_json=json.dumps(
+            [m for m in stored if not any(m is e for e in existing)]))
+    markers = None if repeat else _insert_manual_marker(
         episode, start, end, canonical_sponsor_name, reason,
         category=category,
     )
@@ -863,7 +890,10 @@ def _submit_correction_create(db, slug, episode_id, data):
 
     segments = split_template_text(text_template)
 
-    if len(segments) == 1:
+    if len(segments) == 1 and repeat and existing[0].get('pattern_id') is not None:
+        new_pattern_id = existing[0]['pattern_id']
+        pattern_ids = [new_pattern_id]
+    elif len(segments) == 1:
         # Single-segment path matches pre-#563 behavior: manual patterns were born with empty
         # variant arrays (worse boundary placement than auto-created ones), so derive
         # intro/outro up front and never dedupe.
@@ -892,26 +922,38 @@ def _submit_correction_create(db, slug, episode_id, data):
             log_context=f"create correction in {slug}/{episode_id}",
         )
 
-    # Stamp the primary pattern_id onto the just-inserted marker, then persist.
-    for m in markers:
-        if (m.get('start') == start and m.get('end') == end
-                and m.get('detection_stage') == 'manual'
-                and m.get('pattern_id') is None):
-            m['pattern_id'] = new_pattern_id
-            break
-    # pending_review_count omitted: manual markers are never held (held state is set only by the validator)
-    db.save_episode_details(slug, episode_id, ad_markers=markers)
+    # A repeat only re-resolves patterns; the marker and correction rows already exist.
+    if not repeat:
+        # Stamp the primary pattern_id onto the just-inserted marker, then persist.
+        for m in markers:
+            if (m.get('start') == start and m.get('end') == end
+                    and m.get('detection_stage') == 'manual'
+                    and m.get('pattern_id') is None):
+                m['pattern_id'] = new_pattern_id
+                break
+        # pending_review_count omitted: manual markers are never held (held state is set only by the validator)
+        db.save_episode_details(slug, episode_id, ad_markers=markers)
 
-    db.create_pattern_correction(
-        correction_type='create',
-        pattern_id=new_pattern_id,
-        episode_id=episode_id,
-        original_bounds=None,
-        corrected_bounds={'start': start, 'end': end},
-        text_snippet=text_template[:500],
-        sponsor_id=sponsor_id,
-        podcast_id=db.get_podcast_row(slug)['id'],
-    )
+        db.create_pattern_correction(
+            correction_type='create',
+            pattern_id=new_pattern_id,
+            episode_id=episode_id,
+            original_bounds=None,
+            corrected_bounds={'start': start, 'end': end},
+            text_snippet=text_template[:500],
+            sponsor_id=sponsor_id,
+            podcast_id=podcast_id,
+        )
+        # An added ad is the user's newest decision: it outranks an earlier not-an-ad, a reviewer reject and the
+        # validator's duration checks, as a confirm does.
+        if db.delete_conflicting_corrections(podcast_id, episode_id, 'confirm', start, end):
+            _restore_rejected_matches(db, slug, episode_id, start, end)
+        db.create_pattern_correction(
+            correction_type='confirm',
+            episode_id=episode_id,
+            original_bounds={'start': start, 'end': end},
+            podcast_id=podcast_id,
+        )
 
     logger.info(
         f"CORRECTION: type=create, episode={slug}/{episode_id}, "

@@ -92,9 +92,10 @@ export function sentenceCase(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-// LLM cost with sub-cent precision.
-export function formatCost(cost: number): string {
-  return `$${cost.toFixed(4)}`;
+// LLM cost with sub-cent precision; compact keeps 2 decimals from $1 up for table cells.
+export function formatCost(cost: number, compact = false): string {
+  const full = cost.toFixed(4);
+  return `$${compact && Math.abs(Number(full)) >= 1 ? cost.toFixed(2) : full}`;
 }
 
 // ISO datetime -> the value a <input type="datetime-local"> expects

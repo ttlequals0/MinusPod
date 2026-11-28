@@ -40,4 +40,23 @@ describe('ProcessingJobProgress stage detail', () => {
     renderJob({ stageDetail: { processed: 0, total: 0, unit: 'seconds' } });
     expect(screen.getByText('20% - 3m 12s')).toBeTruthy();
   });
+
+  it('renders a slim stage bar with its own label and clamped value', () => {
+    renderJob({ stageDetail: { processed: 894, total: 2706, unit: 'seconds' } });
+    const bar = screen.getByRole('progressbar', { name: 'Pass 1: Transcribing: 14.9 of 45.1 min' });
+    expect(bar.getAttribute('aria-valuenow')).toBe(String(Math.max(0, Math.min(100, (894 / 2706) * 100))));
+    expect(bar.getAttribute('aria-valuemin')).toBe('0');
+    expect(bar.getAttribute('aria-valuemax')).toBe('100');
+    expect(screen.getAllByRole('progressbar')).toHaveLength(2);
+  });
+
+  it('clamps an overshooting stage bar to 100', () => {
+    renderJob({ stageDetail: { processed: 20, total: 12, unit: 'chunks' } });
+    expect(screen.getByRole('progressbar', { name: 'Pass 1: Transcribing: 12 of 12 chunks' }).getAttribute('aria-valuenow')).toBe('100');
+  });
+
+  it('has no stage bar without detail', () => {
+    renderJob({});
+    expect(screen.getAllByRole('progressbar')).toHaveLength(1);
+  });
 });

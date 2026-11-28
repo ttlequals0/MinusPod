@@ -4,6 +4,7 @@ import { getStageLabel } from '../utils/processingStage';
 import { focusRing } from './fieldStyles';
 import { formatElapsed, formatStageDetail } from '../utils/format';
 import type { StageDetail } from '../api/status';
+import StageBar, { clampProgress } from './StageBar';
 
 interface ProcessingJobProgressData {
   slug: string;
@@ -13,10 +14,6 @@ interface ProcessingJobProgressData {
   stage: string;
   progress: number;
   stageDetail?: StageDetail | null;
-}
-
-function clampProgress(progress: number): number {
-  return Math.max(0, Math.min(100, Number.isFinite(progress) ? progress : 0));
 }
 
 export default function ProcessingJobProgress({
@@ -71,6 +68,7 @@ export default function ProcessingJobProgress({
       >
         <div className="h-full bg-primary transition-all duration-300" style={{ width: `${progress}%` }} />
       </div>
+      <StageBar stageLabel={stageLabel} detail={job.stageDetail} className="mt-1.5" />
       {actions && <div className="mt-3 flex justify-end">{actions}</div>}
     </div>
   );

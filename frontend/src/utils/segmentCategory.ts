@@ -120,3 +120,6 @@ export const SEGMENT_CATEGORY_FILTER_OPTIONS: Array<[CategoryFilter, string]> = 
   ),
   [UNSET_CATEGORY, 'Uncategorized'],
 ];
+
+// Label column grows, control column hugs its content from sm up.
+export const SEGMENT_ROW_GRID = 'grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center gap-2 sm:gap-3';

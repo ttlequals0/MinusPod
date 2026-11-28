@@ -1,6 +1,6 @@
 import { Link } from 'react-router';
 import { Feed } from '../api/types';
-import { feedDisplayTitle, feedHasUpstream } from '../utils/feedTitle';
+import { DORMANT_TITLE, feedDisplayTitle, feedHasUpstream } from '../utils/feedTitle';
 import { formatDate } from '../utils/format';
 import Artwork from './Artwork';
 import FeedArtworkLink from './FeedArtworkLink';
@@ -40,7 +40,7 @@ function FeedCard({ feed, onRefresh, onDelete, isRefreshing }: FeedCardProps) {
             className="w-full h-full object-cover"
           />
         </FeedArtworkLink>
-        <div className={`flex-1 ${cardPad} min-w-0`}>
+        <div className={`flex-1 ${cardPad} min-w-0 flex flex-col`}>
           <div className="flex items-center gap-2 min-w-0">
             <Link
               to={`/feeds/${feed.slug}`}
@@ -59,7 +59,11 @@ function FeedCard({ feed, onRefresh, onDelete, isRefreshing }: FeedCardProps) {
           {/* Every slot below always renders so cards share one height. */}
           <p className="text-xs text-muted-foreground mt-1 truncate">
             {feed.lastRefreshed ? `Updated ${formatDate(feed.lastRefreshed)}` : 'Not refreshed yet'}
-
+            {feed.dormant && (
+              <span className="text-foreground ml-2" title={DORMANT_TITLE}>
+                Dormant
+              </span>
+            )}
           </p>
           {hasUpstream && feed.lastRefreshError && <details className="text-xs text-warning mt-1">
             <summary className="cursor-pointer">Refresh failed</summary>
@@ -73,19 +77,22 @@ function FeedCard({ feed, onRefresh, onDelete, isRefreshing }: FeedCardProps) {
               className="text-xs block truncate"
             />
           </div>
-          <div className="mt-2 min-h-[1.375rem]">
+          {/* Two chip rows (20px each + 4px gap) so wrapping never shifts the lines below in a grid row. */}
+          <div className="mt-2 min-h-[1.375rem] min-[600px]:min-h-[2.75rem]">
             <FeedStatusSummary counts={feed.statusCounts} />
           </div>
-          <p className="text-xs text-muted-foreground mt-2">{processed} of {total} processed</p>
-          <div
-            role="progressbar"
-            aria-label="Episodes processed"
-            aria-valuemin={0}
-            aria-valuemax={Math.max(total, 1)}
-            aria-valuenow={processed}
-            className="h-1.5 rounded-full bg-secondary overflow-hidden mt-1"
-          >
-            <div className="h-full bg-primary" style={{ width: `${percent}%` }} />
+          <div className="mt-auto pt-2">
+            <p className="text-xs text-muted-foreground">{processed} of {total} processed</p>
+            <div
+              role="progressbar"
+              aria-label="Episodes processed"
+              aria-valuemin={0}
+              aria-valuemax={Math.max(total, 1)}
+              aria-valuenow={processed}
+              className="h-1.5 rounded-full bg-secondary overflow-hidden mt-1"
+            >
+              <div className="h-full bg-primary" style={{ width: `${percent}%` }} />
+            </div>
           </div>
         </div>
       </div>

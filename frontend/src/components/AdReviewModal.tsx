@@ -11,6 +11,7 @@ import { AlertCircle, Plus, RotateCcw } from 'lucide-react';
 import CloseButton from './CloseButton';
 import WaveSurfer from 'wavesurfer.js';
 import RegionsPlugin from 'wavesurfer.js/dist/plugins/regions.esm.js';
+import { getErrorMessage } from '../api/client';
 import { getTranscriptSpan } from '../api/feeds';
 import { startEpisodeRecut } from '../pages/patterns/useDetectionCorrections';
 import { getSponsors } from '../api/sponsors';
@@ -351,13 +352,17 @@ function AdReviewModal({
   const [runs, setRuns] = useState<TextRun[]>([]);
   const [runStatusByKey, setRunStatusByKey] = useState(() => new Map<string, RunStatus>());
   const [multiSubmitting, setMultiSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   // React-recommended "adjust state when a prop changes without an effect"
   // (see matchSearchKey/currentMatch in TextSelectionPanel): reset during
   // render instead of in a useEffect, which would cascade an extra render.
   const [wasTextModeActive, setWasTextModeActive] = useState(textModeActive);
   if (wasTextModeActive !== textModeActive) {
     setWasTextModeActive(textModeActive);
-    if (!textModeActive) setRuns([]);
+    if (!textModeActive) {
+      setRuns([]);
+      setSubmitError(null);
+    }
   }
   const orderedRuns = useMemo(() => [...runs].sort((a, b) => a.start - b.start), [runs]);
   const runStatuses = orderedRuns.map((run) => runStatusByKey.get(runStatusKey(run)));
@@ -384,6 +389,7 @@ function AdReviewModal({
   const submitRuns = async () => {
     if (!onCreate) return;
     setMultiSubmitting(true);
+    setSubmitError(null);
     const statuses: RunStatus[] = orderedRuns.map((run) => (
       runStatusByKey.get(runStatusKey(run)) === 'saved' ? 'saved' : 'pending'
     ));
@@ -411,7 +417,8 @@ function AdReviewModal({
         }, { silent: true });
         statuses[i] = 'saved';
         setRunStatusByKey((previous) => new Map(previous).set(key, 'saved'));
-      } catch {
+      } catch (err) {
+        setSubmitError(getErrorMessage(err, 'Could not save.'));
         statuses[i] = 'failed';
         setRunStatusByKey((previous) => new Map(previous).set(key, 'failed'));
         setMultiSubmitting(false);
@@ -1181,8 +1188,12 @@ function AdReviewModal({
               setAdEnd(end);
               setTextTemplateInput(text);
               textTemplateFromSelectionRef.current = true;
+              setSubmitError(null);
             }}
-            onRunsChange={setRuns}
+            onRunsChange={(next) => {
+              setRuns(next);
+              setSubmitError(null);
+            }}
             savedKeys={savedRunKeys}
             disabled={multiSubmitting}
             playbackRate={playbackRate}
@@ -1642,6 +1653,9 @@ function AdReviewModal({
         <div className="shrink-0 px-4 sm:px-6 py-3 sm:py-4 border-t border-border bg-secondary/40 flex items-center justify-between gap-2 sm:gap-3 flex-wrap">
           {caps.footer === 'create' ? (
             <>
+              {submitError && (
+                <p role="alert" className="w-full text-xs text-destructive break-words">{submitError}</p>
+              )}
               <div className="text-xs text-muted-foreground">
                 Save creates a manual ad pattern.
               </div>

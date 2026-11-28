@@ -178,3 +178,17 @@ def test_a_sponsor_reason_beside_an_echo_is_not_audio_only():
 def test_ad_words_after_the_coupled_phrase_still_count():
     assert _cut(_validate(category='sponsor',
                           reason='Volume anomaly indicating sponsor read for Acme, promo code ACME'))
+
+
+def test_ad_language_between_the_echo_and_the_label_keeps_the_cut():
+    assert _cut(_validate(category='sponsor',
+                          reason='Volume anomaly at the start of the Acme sponsor read indicating ad'))
+
+
+def test_a_long_non_ad_gap_before_the_label_is_decided_by_its_other_words():
+    assert _cut(_validate(category='sponsor',
+                          reason='Volume anomaly at the very start of the new segment of audio indicating ad'))
+
+
+def test_a_coupled_label_with_only_a_brand_after_it_is_held():
+    assert _held(_validate(category='sponsor', reason='Volume anomaly indicating sponsor read for Acme'))

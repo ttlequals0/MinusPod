@@ -7,6 +7,7 @@ import { EPISODE_STATUS_COLORS } from '../utils/episodeStatus';
 import ChevronCaret from './ChevronCaret';
 import { apiRequest } from '../api/client';
 import ProcessingJobProgress from './ProcessingJobProgress';
+import StageBar from './StageBar';
 import { failoverSourceLabel, failoverTargetLabel } from '../api/failover';
 import type { ProcessingScheduleStatus, ProcessingStatus, StageDetail, WaitingEpisode } from '../api/status';
 import { sponsorBlockLabel } from '../utils/sponsorBlock';
@@ -301,7 +302,7 @@ function GlobalStatusBar() {
         setIsConnected(false);
         if (error instanceof Error && error.message === 'Authentication required') {
           if (!window.location.pathname.includes('/login')) {
-            storeLoginRedirect(window.location.pathname, window.location.search);
+            storeLoginRedirect(window.location.pathname, window.location.search, window.location.hash);
           }
           return;
         }
@@ -384,12 +385,17 @@ function GlobalStatusBar() {
               </span>
             </div>
 
-            {/* Progress bar */}
-            <div className="w-12 sm:w-24 h-1.5 bg-muted rounded-full overflow-hidden shrink-0">
-              <div
-                className="h-full bg-primary transition-all duration-300"
-                style={{ width: `${currentJob.progress}%` }}
-              />
+            {/* Overall bar with the stage line under it; the stage slot is always reserved so the strip never changes height */}
+            <div className="w-12 sm:w-24 shrink-0 flex flex-col gap-0.5">
+              <div className="h-1.5 bg-muted rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-primary transition-all duration-300"
+                  style={{ width: `${currentJob.progress}%` }}
+                />
+              </div>
+              <div className="h-1">
+                <StageBar stageLabel={stageLabel} detail={currentJob.stageDetail} hidden />
+              </div>
             </div>
 
             {/* Elapsed time */}

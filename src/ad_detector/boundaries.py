@@ -26,6 +26,7 @@ from utils.markers import (
     recorded_member_spans,
     word_timed_edge_valid,
 )
+from utils.short_asks import floor_for, is_short_ask
 from utils.segments import join_word_segments, word_spans
 from utils.text import get_transcript_text_for_range
 from utils.time import overlap_seconds, ranges_overlap
@@ -1110,8 +1111,8 @@ def tighten_pattern_regions(claude_ads: list[dict], pattern_matched_regions: lis
         if len(inside) != 1:
             continue
         tight = inside[0]
-        # A fragment too short to cut would get the whole pattern span rejected.
-        if tight['end'] - tight['start'] < MIN_AD_DURATION_FOR_REMOVAL:
+        # A fragment below its cut minimum would get the whole pattern span rejected.
+        if tight['end'] - tight['start'] < floor_for(tight, MIN_AD_DURATION_FOR_REMOVAL):
             continue
         excess = ((tight['start'] - region['start'])
                   + (region['end'] - tight['end']))
@@ -1126,6 +1127,10 @@ def tighten_pattern_regions(claude_ads: list[dict], pattern_matched_regions: lis
                     f"(pattern #{region.get('pattern_id')}, "
                     f"overshoot {excess:.1f}s)")
                 marker['start'], marker['end'] = tight['start'], tight['end']
+                if is_short_ask(tight):
+                    # The marker now is the flagged ask; downstream floors read its flag.
+                    for key in ('category', 'short_ask', 'short_ask_origin'):
+                        marker[key] = tight[key]
                 break
         region['start'], region['end'] = tight['start'], tight['end']
 

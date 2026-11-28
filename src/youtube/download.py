@@ -130,8 +130,8 @@ def download(video_id: str, *, want_captions: bool, language: str | None,
         result = _run_download(args, work_dir, metadata_lang)
         if result.returncode != 0 and want_captions and _is_subtitle_error(result.stderr):
             logger.warning(
-                f"yt-dlp caption download failed for {video_id}; retrying audio without captions: "
-                f"{ytdlp.trimmed_error(result.stderr)}"
+                f"yt-dlp caption download failed for {video_id}; retrying audio without captions, "
+                f"the run continues without captions: {ytdlp.trimmed_error(result.stderr)}"
             )
             retry_args = _download_args(bitrate, auth, url, want_captions=False, language=language)
             result = _run_download(retry_args, work_dir, metadata_lang)
@@ -167,10 +167,10 @@ def fetch_captions(video_id: str, *, language: str) -> str | None:
             result = ytdlp.run(args, timeout=CAPTIONS_TIMEOUT_S, cwd=work_dir)
         except subprocess.TimeoutExpired as exc:
             raise DownloadError('yt-dlp timed out fetching captions') from exc
-        if result.returncode != 0:
-            logger.debug(f"yt-dlp caption fetch for {video_id} exited {result.returncode}: "
-                         f"{ytdlp.trimmed_error(result.stderr)}")
         path = pick_file(work_dir, video_id, language)
+        if not path and result.returncode != 0:
+            raise DownloadError(f"yt-dlp caption fetch exited {result.returncode}: "
+                                f"{ytdlp.trimmed_error(result.stderr)}")
         if not path:
             shutil.rmtree(work_dir, ignore_errors=True)
         return path

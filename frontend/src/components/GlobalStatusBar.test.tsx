@@ -3,7 +3,7 @@
  * hide the one state worth explaining.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, act } from '@testing-library/react';
+import { render, screen, act, cleanup } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router';
 import GlobalStatusBar from './GlobalStatusBar';
@@ -524,5 +524,38 @@ describe('GlobalStatusBar completion invalidation', () => {
     await FakeEventSource.instances[1].emit(
       makeStatus({ currentJob: a, jobs: [a], hold: emptyHold() }));
     expect(invalidate).not.toHaveBeenCalled();
+  });
+});
+
+describe('GlobalStatusBar stage line', () => {
+  beforeEach(() => { FakeEventSource.instances = []; installStatusFetch(); });
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  function withDetail(stageDetail: unknown) {
+    const j = { ...job('feed-a', '1', 'First', 'pass1:transcribing'), stageDetail };
+    return makeStatus({ currentJob: j, jobs: [j], hold: emptyHold() });
+  }
+
+  it('shows a stage line with its own aria values under the overall bar', async () => {
+    await renderBar(withDetail({ processed: 894, total: 2706, unit: 'seconds' }));
+    const bar = screen.getByRole('progressbar', { hidden: true });
+    expect(bar.getAttribute('aria-label')).toMatch(/: 14\.9 of 45\.1 min$/);
+    expect(bar.getAttribute('aria-valuemin')).toBe('0');
+    expect(bar.getAttribute('aria-valuemax')).toBe('100');
+    expect(Number(bar.getAttribute('aria-valuenow'))).toBeCloseTo(33.04, 1);
+  });
+
+  it('omits the stage line without detail or with a zero total', async () => {
+    await renderBar(withDetail(null));
+    expect(screen.queryByRole('progressbar', { hidden: true })).toBeNull();
+    cleanup();
+    FakeEventSource.instances = [];
+    await renderBar(withDetail({ processed: 0, total: 0, unit: 'seconds' }));
+    expect(screen.queryByRole('progressbar', { hidden: true })).toBeNull();
+  });
+
+  it('clamps progress past the total to 100', async () => {
+    await renderBar(withDetail({ processed: 5000, total: 2706, unit: 'seconds' }));
+    expect(screen.getByRole('progressbar', { hidden: true }).getAttribute('aria-valuenow')).toBe('100');
   });
 });

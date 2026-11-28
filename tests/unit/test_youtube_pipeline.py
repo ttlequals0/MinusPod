@@ -406,12 +406,17 @@ def test_retained_original_without_captions_or_transcript_skips_transcription():
     whisper.assert_not_called()
 
 
-def test_caption_fetch_failure_does_not_fail_the_run():
+def test_caption_fetch_failure_does_not_fail_the_run(caplog):
     with patch.object(sb_stage.download, 'fetch_captions',
-                      side_effect=sb_stage.download.DownloadError('timed out')) as fetch:
+                      side_effect=sb_stage.download.DownloadError('HTTP Error 429')) as fetch, \
+            caplog.at_level('WARNING'):
         segments = sb_stage._fetch_retained_captions('yt-feed', 'ep1', 'vid000000001', 'en')
     fetch.assert_called_once()
     assert segments == []
+    warned = [r for r in caplog.records if r.levelname == 'WARNING']
+    assert len(warned) == 1
+    msg = warned[0].getMessage()
+    assert '[yt-feed:ep1]' in msg and 'falls back to transcription' in msg and 'HTTP Error 429' in msg
 
 
 def _failed(error, **kw):
