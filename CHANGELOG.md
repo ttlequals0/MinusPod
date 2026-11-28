@@ -14,7 +14,8 @@ release notes.
 
 - The Queue page and the status bar show transcription progress as a second, slimmer bar under the overall one, including the collapsed strip at the top of every page. It uses the same value as the "14.9 / 45.1 min" text, so it works with Whisper and Parakeet.
 - The Processing tab on the episode page has jump links to Processing stats and Logs. On phone and tablet widths each run card shows its number, result, date and version, and the rest opens with the run.
-- The processing runs table shows one value per cell: ads cut, time removed, total tokens and cost. Windows, stage hits, the transcript diff, the second scan and the input and output token split are in a Run details grid that opens with the run. The table no longer scrolls sideways on desktop.
+- The processing runs table shows one value per cell, centered under its heading: ads cut, time removed, total tokens and cost. Cost shows 2 decimals from $1 up. The table no longer scrolls sideways on desktop.
+- Opening a run shows its details in panels: detection hits, coverage and checks, ads and audio, tokens and cost, usage by phase and elapsed time by stage. Run notes such as "No verification" or "Ran on failover" are listed there, and a run that has notes shows an info icon beside its number.
 - A run with an error or a warning shows a compact Failed or Warning badge, and the message opens with the run.
 - Add ad refuses a span it could not cut and says why. A category the feed keeps or marks answers 409, and a span under 1 second or over the maximum ad length answers 400. Repeating the same Add ad writes nothing.
 - Pattern cards put the Manual, Community and trust badges on their own line and Protect from sync at the bottom of the card.
@@ -23,6 +24,7 @@ release notes.
 
 - An ad added with Add ad is cut on recut when it overlaps a reviewer reject, an earlier Not an ad or audio trimmed out of a confirmed ad, or when it is 7 seconds or shorter. It was dropped without a message. An ad added before this release needs Confirm clicked once, or adding again.
 - Add ad with several spans shows the reason when the server refuses it. It showed "Could not save" with the reason off screen.
+- On the Feeds page, the "processed" line and its bar sit at the same height on every card in a row. A card whose status chips wrapped to a second line pushed them down.
 - On the Patterns page, a long podcast name no longer runs past its card. The badge is cut with an ellipsis and shows the full name on hover, and the rows of neighboring cards line up.
 - In the desktop Patterns table, sorted column headers no longer run into the next column, and the last column has padding on the right.
 - In a feed's Segment actions, the Inherit badge no longer drops to its own line on a row with a long description. The controls line up in one column, in the feed settings and in the global Segment actions settings.
