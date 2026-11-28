@@ -3797,8 +3797,8 @@ paths:
           maximum, 900 seconds by default (400), or when its category (sponsor when unset)
           resolves to Keep or Mark for the feed (409).
           Repeating a create for the same span (each edge within 0.5 s, while the added ad is
-          still confirmed) writes nothing and returns the same 200 body without fingerprintStored
-          or fingerprintSkippedReason.
+          still confirmed) adds no marker or correction rows and returns the same 200 body, with
+          fingerprintStored false and fingerprintSkippedReason fingerprint_exists.
         - split: Replace one marker covering back-to-back ads with N
           single-sponsor markers (issue #563). Send `original_ad` plus
           `split_points` (a list of times strictly inside the span) and an

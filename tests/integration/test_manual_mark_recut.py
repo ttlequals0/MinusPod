@@ -225,6 +225,7 @@ def test_double_submitted_add_is_idempotent(feed):
     assert first.status_code == 200 and second.status_code == 200
     assert second.get_json()['pattern_id'] == first.get_json()['pattern_id']
     assert second.get_json()['sponsor'] == first.get_json()['sponsor']
+    assert second.get_json()['patternIds'] == first.get_json()['patternIds']
     assert len(_manual_markers(feed)) == 1
     assert _stored_rows(feed) == single_rows
 
