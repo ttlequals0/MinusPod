@@ -128,6 +128,7 @@ describe('formatCost', () => {
     expect(formatCost(12.3456, true)).toBe('$12.35');
     expect(formatCost(1234.5678, true)).toBe('$1234.57');
     expect(formatCost(0.9999, true)).toBe('$0.9999');
+    expect(formatCost(0.99995, true)).toBe('$1.00');
     expect(formatCost(0.0004, true)).toBe('$0.0004');
   });
 });
