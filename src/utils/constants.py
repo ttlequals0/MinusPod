@@ -736,11 +736,14 @@ AUDIO_ECHO_RE = re.compile(
     r'|\b\d+(?:\.\d+)?\s*db\b|\bsplice evidence\b|\bloudness step\b|\bspectral step\b'
     r'|\bdigital silence\b|\bdai transitions?\b|\bdynamic ad insertion\b|\bpotential ad content\b',
     re.IGNORECASE)
-# Words an echo couples to the audio: "ad boundary", "ad transition", and "DAI" beside an echo token.
+# Words an echo couples to the audio: "ad boundary", "ad transition", "DAI" beside an echo token,
+# and an echo "indicating sponsor read" or "suggesting a potential ad break".
 _ECHO_MARK = '\x00'
 _ECHO_COUPLED_RE = re.compile(
     r'\bad\s+(?:break\s+)?(?:boundar(?:y|ies)|transitions?)\b'
-    rf'|\bdai\W*(?={_ECHO_MARK})|(?<={_ECHO_MARK})\W*dai\b', re.IGNORECASE)
+    rf'|\bdai\W*(?={_ECHO_MARK})|(?<={_ECHO_MARK})\W*dai\b'
+    rf'|(?<={_ECHO_MARK})[\w\s]*?\b(?:indicat|suggest|signal)\w*\s+(?:(?:an?|the|potential|possible|likely)\s+)*'
+    r'(?:sponsor\s+read|ad\s+break|ad\s+read|ad)\b', re.IGNORECASE)
 
 
 def mentions_advertising(text) -> bool:
