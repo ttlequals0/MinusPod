@@ -10,17 +10,17 @@ from ad_reviewer import (
 import run_context
 from audio_processor import get_replacement_duration
 from llm_route import review_route_is_systemone
-from utils.markers import (EDGE_TOLERANCE, carve_fragment,
-                           clip_merge_spans, held_window_blockers, invalidate_tail_provenance,
-                           merge_runs, set_reviewer_locks, spans_match, subtract_spans,
-                           usable_reviewer_proposal)
+from utils.markers import (EDGE_TOLERANCE, UNPROTECTED_MEMBER_STAGES, carve_fragment,
+                           clip_merge_spans, hard_member_spans, held_window_blockers,
+                           invalidate_tail_provenance, merge_runs, set_reviewer_locks,
+                           spans_match, subtract_spans, usable_reviewer_proposal)
 
 from utils.time import (
     adjust_timestamp, overlap_seconds, span_inside_any_cut,
 )
 
 from config import (
-    MIN_AD_DURATION, MERGE_GAP_SECONDS, HOLD_REASON_REVIEWER_CONTRADICTION,
+    MIN_AD_DURATION, MIN_CUT_CONFIDENCE, MERGE_GAP_SECONDS, HOLD_REASON_REVIEWER_CONTRADICTION,
     HOLD_REASON_REVIEWER_BOUNDARY_CONFLICT, HOLD_REASON_TRANSCRIPT_DIFFERENTIAL,
     resolve_max_boundary_shift,
 )
@@ -397,6 +397,13 @@ def _released_span(v, sub, hold, barriers, released=()):
         lo, hi = sub['start'], sub['end']
     elif v.verdict == 'adjust' and v.adjusted_start is not None and v.adjusted_end is not None:
         lo, hi = v.adjusted_start, v.adjusted_end
+        # The carved sub has no members, so a trim that drops one the hold carries is ignored.
+        members = [m for m in hard_member_spans(hold, hold['start'], hold['end'], MIN_CUT_CONFIDENCE)
+                   if m.get('stage') not in UNPROTECTED_MEMBER_STAGES
+                   and overlap_seconds(m['start'], m['end'], sub['start'], sub['end']) > 0]
+        if AdReviewer._proposal_conflicts_with_protection(
+                hold, lo, hi, hold['start'], hold['end'], MIN_CUT_CONFIDENCE, members=members):
+            lo, hi = sub['start'], sub['end']
     else:
         return None
     lo, hi = _clip_to_released(lo, hi, released)
