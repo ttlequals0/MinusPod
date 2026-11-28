@@ -1110,6 +1110,9 @@ def tighten_pattern_regions(claude_ads: list[dict], pattern_matched_regions: lis
         if len(inside) != 1:
             continue
         tight = inside[0]
+        # A fragment too short to cut would get the whole pattern span rejected.
+        if tight['end'] - tight['start'] < MIN_AD_DURATION_FOR_REMOVAL:
+            continue
         excess = ((tight['start'] - region['start'])
                   + (region['end'] - tight['end']))
         if excess < PATTERN_TIGHTEN_MIN_EXCESS_SECONDS:
