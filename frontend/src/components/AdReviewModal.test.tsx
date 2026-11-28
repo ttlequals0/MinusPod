@@ -245,6 +245,20 @@ describe('AdReviewModal multi-span submission', () => {
     expect(onCreate.mock.calls.map(([run]) => run.start)).toEqual([10, 30, 30]);
   });
 
+  it('shows the server reason when a span is refused', async () => {
+    const reason = 'Self-promo is set to Keep for this feed, so it would stay in. '
+      + 'Pick another category or change it in Feed settings > Segment actions.';
+    const onCreate = vi.fn().mockRejectedValue(new Error(reason));
+    renderModal({ mode: 'create', onCreate });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'By text' }));
+    await user.click(screen.getByRole('button', { name: 'set two valid runs' }));
+    await user.type(screen.getByLabelText(/Sponsor name/), 'Acme');
+    await user.click(screen.getByRole('button', { name: 'Mark ad (2 spans)' }));
+
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(reason));
+  });
+
   it('does not resubmit a saved run after failed spans are removed', async () => {
     const onCreate = vi.fn()
       .mockResolvedValueOnce(undefined)

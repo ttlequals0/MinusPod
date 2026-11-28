@@ -22,6 +22,7 @@ import { usePeakSlice } from './ad-editor/usePeakSlice';
 import { useWaveformWindow } from './ad-editor/useWaveformWindow';
 import TextSelectionPanel, { type TextRun, runKey } from './ad-editor/TextSelectionPanel';
 import TransportBar from './ad-editor/TransportBar';
+import { getErrorMessage } from '../api/client';
 import ZoomControl from './ad-editor/ZoomControl';
 import { WindowScrubber } from './ad-editor/WindowScrubber';
 import { WaveformError, WaveformLoading } from './ad-editor/WaveformStatus';
@@ -351,6 +352,7 @@ function AdReviewModal({
   const [runs, setRuns] = useState<TextRun[]>([]);
   const [runStatusByKey, setRunStatusByKey] = useState(() => new Map<string, RunStatus>());
   const [multiSubmitting, setMultiSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   // React-recommended "adjust state when a prop changes without an effect"
   // (see matchSearchKey/currentMatch in TextSelectionPanel): reset during
   // render instead of in a useEffect, which would cascade an extra render.
@@ -384,6 +386,7 @@ function AdReviewModal({
   const submitRuns = async () => {
     if (!onCreate) return;
     setMultiSubmitting(true);
+    setSubmitError(null);
     const statuses: RunStatus[] = orderedRuns.map((run) => (
       runStatusByKey.get(runStatusKey(run)) === 'saved' ? 'saved' : 'pending'
     ));
@@ -411,7 +414,8 @@ function AdReviewModal({
         }, { silent: true });
         statuses[i] = 'saved';
         setRunStatusByKey((previous) => new Map(previous).set(key, 'saved'));
-      } catch {
+      } catch (err) {
+        setSubmitError(getErrorMessage(err, 'Could not save.'));
         statuses[i] = 'failed';
         setRunStatusByKey((previous) => new Map(previous).set(key, 'failed'));
         setMultiSubmitting(false);
@@ -1570,6 +1574,9 @@ function AdReviewModal({
                 The {formatTime(shortRun.start)} - {formatTime(shortRun.end)} span is only{' '}
                 {shortRun.text.trim().length} characters; each span needs at least 50.
               </p>
+            )}
+            {submitError && (
+              <p role="alert" className="text-xs text-destructive break-words">{submitError}</p>
             )}
             {showRunStatuses && (
               <ul className="space-y-0.5 text-xs text-muted-foreground">

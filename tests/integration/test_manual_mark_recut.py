@@ -132,3 +132,80 @@ def test_added_ad_over_the_confirmed_cap_is_refused(feed):
                             'sponsor': 'Acme', 'text_template': TEXT})
     assert response.status_code == 400
     assert feed['db'].get_episode(SLUG, EPISODE)['ad_markers_json'] in (None, '[]')
+
+
+def _stored_rows(feed):
+    conn = feed['db'].get_connection()
+    return conn.execute('SELECT COUNT(*) FROM pattern_corrections WHERE episode_id = ?',
+                        (EPISODE,)).fetchone()[0]
+
+
+def _create_body(start, end, **extra):
+    return {'type': 'create', 'start': start, 'end': end, 'sponsor': 'Acme',
+            'text_template': TEXT, **extra}
+
+
+@pytest.mark.parametrize('category,action,message', [
+    ('self_promo', 'keep', 'Self-promo is set to Keep for this feed, so it would stay in. '
+                           'Pick another category or change it in Feed settings > Segment actions.'),
+    (None, 'mark', 'Sponsor is set to Mark for this feed, so it would stay in. '
+                   'Pick another category or change it in Feed settings > Segment actions.'),
+])
+def test_added_ad_in_a_kept_category_is_refused(feed, category, action, message):
+    _seed(feed, [])
+    rows_before = _stored_rows(feed)
+    resolved = {**feed['db'].resolve_segment_actions(SLUG), (category or 'sponsor'): action}
+    extra = {'category': category} if category else {}
+    with patch.object(feed['db'], 'resolve_segment_actions', return_value=resolved):
+        response = _post(feed, _create_body(120.0, 180.0, **extra))
+    assert response.status_code == 409
+    assert response.get_json()['error'] == message
+    assert feed['db'].get_episode(SLUG, EPISODE)['ad_markers_json'] in (None, '[]')
+    assert _stored_rows(feed) == rows_before
+
+
+def test_added_ad_under_one_second_is_refused(feed):
+    _seed(feed, [])
+    rows_before = _stored_rows(feed)
+    response = _post(feed, _create_body(120.0, 120.5))
+    assert response.status_code == 400
+    assert response.get_json()['error'] == 'An ad must be at least 1 second. Widen the selection.'
+    assert feed['db'].get_episode(SLUG, EPISODE)['ad_markers_json'] in (None, '[]')
+    assert _stored_rows(feed) == rows_before
+
+
+def test_over_cap_message_gives_the_fix(feed):
+    _seed(feed, [])
+    response = _post(feed, _create_body(0.0, 901.0))
+    assert response.get_json()['error'] == 'An ad can be at most 900 seconds. Shorten the selection.'
+
+
+def _trimmed_confirm(feed):
+    """Confirm 100-200 trimmed to 100-130, so 130-200 is a saved keep range."""
+    _seed(feed, [dict(DETECTION, start=100.0, end=200.0, was_cut=True)])
+    assert _post(feed, {'type': 'confirm', 'original_ad': {'start': 100.0, 'end': 200.0},
+                        'adjusted_start': 100.0, 'adjusted_end': 130.0}).status_code == 200
+
+
+def _cut_hits(cuts, start, end):
+    return any(lo < end and hi > start for lo, hi in cuts)
+
+
+def test_added_ad_over_a_trimmed_out_span_is_cut(feed, tmp_path, monkeypatch):
+    _trimmed_confirm(feed)
+    _add_ad(feed, 150.0, 180.0)
+    cuts = _recut_cuts(feed, tmp_path, monkeypatch)
+    assert _covers(cuts, 150.0, 180.0)
+    assert _covers(cuts, 100.0, 130.0)
+    assert not _cut_hits(cuts, 131.0, 149.0)
+    assert not _cut_hits(cuts, 181.0, 199.0)
+
+
+def test_rejecting_the_added_ad_restores_the_trim(feed, tmp_path, monkeypatch):
+    _trimmed_confirm(feed)
+    _add_ad(feed, 150.0, 180.0)
+    assert _post(feed, {'type': 'reject',
+                        'original_ad': {'start': 150.0, 'end': 180.0}}).status_code == 200
+    cuts = _recut_cuts(feed, tmp_path, monkeypatch)
+    assert _covers(cuts, 100.0, 130.0)
+    assert not _cut_hits(cuts, 131.0, 199.0)

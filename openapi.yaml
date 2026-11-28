@@ -3788,6 +3788,14 @@ paths:
           span only. When the text was split into several patterns, a pattern whose own range
           cannot be found in the transcript gets none. A pattern that already has a
           fingerprint keeps it.
+          A create also records a user confirm over its span. The newest decision wins: the
+          confirm replaces earlier not-an-ad rows that match the span, lifts a reviewer reject
+          over it, skips the validator's duration checks, and ends an earlier trim's protection
+          over the span (the rest of the trim stays protected). A later reject of the added ad
+          deletes that confirm, so the trim protects the span again. A create is refused, with
+          nothing stored, when the span is under 1 second (400), longer than the confirmed
+          maximum, 900 seconds by default (400), or when its category (sponsor when unset)
+          resolves to Keep or Mark for the feed (409).
         - split: Replace one marker covering back-to-back ads with N
           single-sponsor markers (issue #563). Send `original_ad` plus
           `split_points` (a list of times strictly inside the span) and an
@@ -3881,7 +3889,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           description: >-
-            Segment is kept for this feed; recategorize instead of confirm, reject, adjust, or split
+            Segment is kept for this feed; recategorize instead of confirm, reject, adjust, or split.
+            A create answers 409 when its category resolves to Keep or Mark for the feed.
           content:
             application/json:
               schema:

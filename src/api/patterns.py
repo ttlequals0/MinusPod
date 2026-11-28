@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 from itertools import combinations
 
 from config import (
-    MIN_AD_DURATION, SEGMENT_CATEGORIES,
+    MIN_AD_DURATION, SEGMENT_CATEGORIES, SEGMENT_CATEGORY_LABELS, normalize_segment_category,
     count_pending_review, is_keep_like, is_pending_review, resolve_max_ad_duration_confirmed,
     resolve_held_widen_seconds, resolve_max_boundary_shift,
     SNIPPET_EXCLUDED_HOLD_REASONS, SNIPPET_EXCLUDED_SQL, SNIPPET_EXCLUDED_SQL_PARAMS,
@@ -682,6 +682,9 @@ def _validate_create_correction_input(data):
         return None, error_response('start and end must be numbers', 400)
     if not (start >= 0 and end > start):
         return None, error_response('require 0 <= start < end', 400)
+    if end - start < MIN_CORRECTION_SPAN_S:
+        return None, error_response(
+            f'An ad must be at least {MIN_CORRECTION_SPAN_S:g} second. Widen the selection.', 400)
     if not sponsor_text:
         return None, error_response('Sponsor is required', 400)
     if len(text_template) < 50:
@@ -848,7 +851,13 @@ def _submit_correction_create(db, slug, episode_id, data):
     max_confirmed = resolve_max_ad_duration_confirmed(db)
     if end - start > max_confirmed:
         return error_response(
-            f'Span exceeds the {max_confirmed:.0f}s maximum ad duration', 400)
+            f'An ad can be at most {max_confirmed:.0f} seconds. Shorten the selection.', 400)
+    action = db.resolve_segment_actions(slug).get(normalize_segment_category(category))
+    if is_keep_like(action):
+        label = SEGMENT_CATEGORY_LABELS[normalize_segment_category(category)]
+        return error_response(
+            f'{label} is set to {action.capitalize()} for this feed, so it would stay in. '
+            'Pick another category or change it in Feed settings > Segment actions.', 409)
 
     sponsor_id = get_or_create_known_sponsor(db, sponsor_text)
     if sponsor_id is None:
