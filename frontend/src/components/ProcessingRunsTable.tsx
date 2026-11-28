@@ -1,5 +1,5 @@
 import { Fragment, ReactNode, useState } from 'react';
-import { ChevronDown, ChevronRight } from 'lucide-react';
+import { ChevronDown, ChevronRight, Info } from 'lucide-react';
 import { EpisodeProcessingRun, LLM_PROVIDER_LABELS, LlmProvider, ProcessingRunTimings, RunPhaseUsage } from '../api/types';
 import { cacheHit, formatCost, formatDateTime, formatElapsed, formatPercent, formatTokenCount, sentenceCase } from '../utils/format';
 import DisclosureButton from './DisclosureButton';
@@ -248,7 +248,55 @@ function failoverNote(run: EpisodeProcessingRun): string | null {
   if (!used) return null;
   const parts: string[] = used.llm.map((slot) => FAILOVER_SLOT_LABELS[slot]);
   if (used.whisper) parts.push('transcriber');
-  return parts.length ? `ran on failover: ${parts.join(', ')}` : null;
+  return parts.length ? `Ran on failover: ${parts.join(', ')}` : null;
+}
+
+// What set a run apart from a plain auto run; shown in the expanded details, not the row.
+function runNotes(run: EpisodeProcessingRun): string[] {
+  const s = run.stats;
+  const mode = s?.mode === 'chapters' ? 'Chapter regeneration' : s?.mode;
+  return [
+    mode && mode !== 'auto' ? sentenceCase(mode) : null,
+    s?.detectionSkipped ? 'No ad detection' : null,
+    s?.verificationSkipped ? 'No verification' : null,
+    s?.cueOnly ? 'Cue-only' : null,
+    s?.transcriptionSkipped ? 'No transcript' : null,
+    failoverNote(run),
+  ].filter((n): n is string => !!n);
+}
+
+// "#N" alone keeps the row on one line; a run with notes gets an info button that toggles the row.
+function RunNumber({ run, row }: { run: EpisodeProcessingRun; row?: RowToggle }) {
+  const hasNotes = !!row && runNotes(run).length > 0;
+  return (
+    <span className="inline-flex items-center gap-0.5">
+      #{run.runNumber}
+      {hasNotes && (
+        <button
+          type="button"
+          onClick={row.onToggle}
+          aria-expanded={row.expanded}
+          aria-label={`${row.expanded ? 'Hide' : 'Show'} notes for run #${run.runNumber}`}
+          title="This run has notes"
+          className={`-mr-1 inline-flex min-w-6 items-center justify-center rounded p-0.5 text-muted-foreground hover:text-foreground ${focusRing}`}
+        >
+          <Info className="w-3.5 h-3.5" aria-hidden="true" />
+        </button>
+      )}
+    </span>
+  );
+}
+
+function RunNotes({ run }: { run: EpisodeProcessingRun }) {
+  const notes = runNotes(run);
+  if (!notes.length) return null;
+  return (
+    <Panel heading="Notes">
+      <ul className="space-y-0.5 px-3 py-2 text-xs">
+        {notes.map((n) => <li key={n}>{n}</li>)}
+      </ul>
+    </Panel>
+  );
 }
 
 // Compact variant of thBase: py-2 replaces the recipe's py-3.
@@ -272,24 +320,8 @@ const COLUMNS: Column[] = [
   {
     label: 'Run',
     width: 4.5,
-    render: (run) => {
-      const s = run.stats;
-      const mode = s?.mode === 'chapters' ? 'Chapter regeneration' : s?.mode;
-      const notes = [
-        mode && mode !== 'auto' ? mode : null,
-        s?.detectionSkipped ? 'no ad detection' : null,
-        s?.verificationSkipped ? 'no verification' : null,
-        s?.cueOnly ? 'cue-only' : null,
-        s?.transcriptionSkipped ? 'no transcript' : null,
-        failoverNote(run),
-      ].filter(Boolean);
-      return (
-        <>
-          #{run.runNumber}
-          {notes.map((n) => <span key={n} className="text-muted-foreground"> ({n})</span>)}
-        </>
-      );
-    },
+    nowrap: true,
+    render: (run, row) => <RunNumber run={run} row={row} />,
   },
   { label: 'When', width: 9.5, nowrap: true, render: (run) => formatDateTime(run.processedAt) },
   {
@@ -607,7 +639,7 @@ function ProcessingRunsTable({ runs, rssDuration }: ProcessingRunsTableProps) {
                       <td
                         key={col.label}
                         title={col.titleFor?.(run)}
-                        className={`py-2 break-words ${col.center ? 'px-1.5 text-center' : 'px-2'}${col.nowrap ? ' whitespace-nowrap' : ''}`}
+                        className={`py-2 ${col.center ? 'px-1.5 text-center' : 'px-2'}${col.nowrap ? ' whitespace-nowrap' : ''}`}
                       >
                         {col.render(run, { expanded, onToggle: () => toggleExpanded(key) })}
                       </td>
@@ -617,6 +649,7 @@ function ProcessingRunsTable({ runs, rssDuration }: ProcessingRunsTableProps) {
                     <tr className="border-b border-border/50 last:border-b-0 bg-muted/20">
                       <td colSpan={COLUMNS.length + 1} className="space-y-3 p-3">
                         <RunResultDetails run={run} />
+                        <RunNotes run={run} />
                         <RunDetails run={run} />
                         <Panel heading="Usage by phase">
                           <div role="region" aria-label="Run phase details" tabIndex={0} className="overflow-x-auto px-3 py-1">
@@ -642,7 +675,7 @@ function ProcessingRunsTable({ runs, rssDuration }: ProcessingRunsTableProps) {
           return (
             <div key={key} className="bg-card border border-border rounded-lg p-4 text-sm">
               <div className="flex items-center justify-between gap-2 mb-2 font-medium">
-                <span>{COLUMN.Run.render(run)}</span>
+                <span>{COLUMN.Run.render(run, { expanded, onToggle: () => toggleExpanded(key) })}</span>
                 <span>{COLUMN.Result.render(run, { expanded, onToggle: () => toggleExpanded(key) })}</span>
               </div>
               <p className="text-xs text-muted-foreground">
@@ -655,6 +688,7 @@ function ProcessingRunsTable({ runs, rssDuration }: ProcessingRunsTableProps) {
               {expanded && (
                 <div className="mt-3 space-y-3">
                   <RunResultDetails run={run} />
+                  <RunNotes run={run} />
                   <RunDetails run={run} card />
                   <Panel heading="Usage by phase">
                     <div className="p-2"><PhaseBreakdown run={run} layout="cards" /></div>

@@ -161,16 +161,15 @@ function detail(scope: HTMLElement, group: string, label: string): string | null
 
 describe('ProcessingRunsTable', () => {
   it('renders full stats for a run with a blob', () => {
-    const table = renderTable([statsRun]);
-    expect(table.getByText(/#2/)).toBeTruthy();
-    expect(table.getByText('(reprocess)')).toBeTruthy();
     const { container } = render(<ProcessingRunsTable runs={[statsRun]} />);
     const tableEl = container.querySelector('table') as HTMLElement;
+    expect(cell(tableEl, 'Run')).toBe('#2');
     expect(cell(tableEl, 'Ads cut')).toBe('6');
     expect(cell(tableEl, 'Removed')).toBe(formatDuration(609));
     expect(cell(tableEl, 'Tokens')).toBe('75.3K');
     for (const td of tableEl.querySelectorAll('tbody tr td')) expect(td.textContent).not.toContain(' / ');
     fireEvent.click(within(tableEl).getByRole('button', { name: /show details for run #2/i }));
+    expect(within(tableEl).getByRole('region', { name: 'Notes' }).textContent).toContain('Reprocess');
     expect(detail(tableEl, 'Coverage and checks', 'Windows')).toBe('7 of 7');
     expect(detail(tableEl, 'Detection hits', 'Fingerprint')).toBe('0');
     expect(detail(tableEl, 'Detection hits', 'Text')).toBe('3');
@@ -199,11 +198,13 @@ describe('ProcessingRunsTable', () => {
 
   it('labels chapter regeneration runs without exposing the raw mode', () => {
     const chapterRun = { ...statsRun, stats: { ...statsRun.stats!, mode: 'chapters' } };
-    const table = renderTable([chapterRun]);
-    expect(table.getByText('(Chapter regeneration)')).toBeTruthy();
-    expect(table.queryByText('(chapters)')).toBeNull();
-    const row = table.getByText('(Chapter regeneration)').closest('tr');
-    expect(cell(row?.closest('table') as HTMLElement, 'Ads cut')).toBe('-');
+    const { container } = render(<ProcessingRunsTable runs={[chapterRun]} />);
+    const table = within(container.querySelector('table') as HTMLElement);
+    expect(table.queryByText('Chapter regeneration')).toBeNull();
+    fireEvent.click(table.getByRole('button', { name: /show notes for run #2/i }));
+    expect(table.getByText('Chapter regeneration')).toBeTruthy();
+    expect(table.queryByText('chapters')).toBeNull();
+    expect(cell(container.querySelector('table') as HTMLElement, 'Ads cut')).toBe('-');
   });
 
   it('marks non-chapter timing stages as not applicable for chapter regeneration', () => {
@@ -354,9 +355,10 @@ describe('ProcessingRunsTable', () => {
     const { container } = render(<ProcessingRunsTable runs={[skipDetectionRun]} />);
     const tableEl = container.querySelector('table') as HTMLElement;
     const table = within(tableEl);
-    expect(table.getByText('(no ad detection)')).toBeTruthy();
+    expect(cell(tableEl, 'Run')).toBe('#3');
     expect(cell(tableEl, 'Ads cut')).toBe('0');
     fireEvent.click(table.getByRole('button', { name: /show details for run #3/i }));
+    expect(table.getByText('No ad detection')).toBeTruthy();
     // Detection and second scan never ran, so they dash out.
     expect(detail(tableEl, 'Detection hits', 'Fingerprint')).toBe('-');
     expect(table.queryByText('clean')).toBeNull();
@@ -365,18 +367,21 @@ describe('ProcessingRunsTable', () => {
   it('marks a skip-verification run instead of showing a clean second scan', () => {
     const { container } = render(<ProcessingRunsTable runs={[skipVerificationRun]} />);
     const table = within(container.querySelector('table') as HTMLElement);
-    expect(table.getByText('(no verification)')).toBeTruthy();
+    expect(cell(container.querySelector('table') as HTMLElement, 'Run')).toBe('#4');
     expect(cell(container.querySelector('table') as HTMLElement, 'Ads cut')).toBe('3');
     expect(table.queryByText('clean')).toBeNull();
     fireEvent.click(table.getByRole('button', { name: /show details for run #4/i }));
+    expect(table.getByText('No verification')).toBeTruthy();
     expect(table.getByText('Skipped')).toBeTruthy();
     expect(table.getByText('0s')).toBeTruthy();
   });
 
   it('marks a cue-only run with no transcript', () => {
     const table = renderTable([cueOnlyRun]);
-    expect(table.getByText('(cue-only)')).toBeTruthy();
-    expect(table.getByText('(no transcript)')).toBeTruthy();
+    expect(table.queryByText('Cue-only')).toBeNull();
+    fireEvent.click(table.getByRole('button', { name: /show notes for run/i }));
+    expect(table.getByText('Cue-only')).toBeTruthy();
+    expect(table.getByText('No transcript')).toBeTruthy();
   });
 
   it('notes which targets ran on failover', () => {
@@ -384,7 +389,23 @@ describe('ProcessingRunsTable', () => {
       ...statsRun,
       stats: { ...statsRun.stats, failover: { llm: ['llm-a'], whisper: true } },
     }]);
-    expect(table.getByText('(ran on failover: Provider A, transcriber)')).toBeTruthy();
+    fireEvent.click(table.getByRole('button', { name: /show notes for run/i }));
+    expect(table.getByText('Ran on failover: Provider A, transcriber')).toBeTruthy();
+  });
+
+  it('shows no notes trigger or panel for a plain auto run', () => {
+    const table = renderTable([{ ...statsRun, stats: { ...statsRun.stats!, mode: 'auto' } }]);
+    expect(table.queryByRole('button', { name: /notes for run/i })).toBeNull();
+    fireEvent.click(table.getByRole('button', { name: /show details for run #2/i }));
+    expect(table.queryByRole('region', { name: 'Notes' })).toBeNull();
+  });
+
+  it('toggles the row from the notes trigger', () => {
+    const table = renderTable([statsRun]);
+    const trigger = table.getByRole('button', { name: /show notes for run #2/i });
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(trigger);
+    expect(table.getByRole('button', { name: /hide notes for run #2/i }).getAttribute('aria-expanded')).toBe('true');
   });
 
   it('notes a large gap between downloaded and declared duration', () => {
