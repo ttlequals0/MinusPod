@@ -14,6 +14,10 @@ release notes.
 
 - LLMTR pricing for the OpenAI-compatible provider. With `OPENAI_BASE_URL` set to `https://llmtr.com/v1`, the pricing refresh reads input, output and cache-read rates from LLMTR's own `/v1/models` list, which uses OpenRouter's pricing format, and LiteLLM fills the gaps. The LLM providers guide gains an LLMTR setup section.
 
+### Fixed
+
+- An LLM reason that only echoes an audio signal and then adds a generic label, such as "DAI transition with volume anomaly indicating sponsor read" or "Volume anomaly indicating potential ad break", no longer counts as ad language. The span now goes through the transcript evidence check and is held for review when its transcript has no ad language, instead of being cut. A reason that names a sponsor or a promo code still counts.
+
 ## [2.102.27] - 2026-11-27
 
 ### Changed
