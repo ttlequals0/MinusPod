@@ -147,14 +147,17 @@ function renderTable(runs: EpisodeProcessingRun[], rssDuration?: number) {
   return within(container.querySelector('table') as HTMLTableElement);
 }
 
+// Compound cells split into nowrap spans, so match the whole cell text.
+const cellText = (text: string) => (_: string, el: Element | null) => el?.tagName === 'TD' && el.textContent === text;
+
 describe('ProcessingRunsTable', () => {
   it('renders full stats for a run with a blob', () => {
     const table = renderTable([statsRun]);
     expect(table.getByText(/#2/)).toBeTruthy();
     expect(table.getByText('(reprocess)')).toBeTruthy();
     expect(table.getByText('7/7')).toBeTruthy();
-    expect(table.getByText('0 fingerprint / 3 text / 11 cross-fetch / 11 LLM')).toBeTruthy();
-    expect(table.getByText('6 cut / 4 held / 5 kept')).toBeTruthy();
+    expect(table.getByText(cellText('0 fingerprint / 3 text / 11 cross-fetch / 11 LLM'))).toBeTruthy();
+    expect(table.getByText(cellText('6 cut / 4 held / 5 kept'))).toBeTruthy();
     expect(table.getByText('clean')).toBeTruthy();
   });
 
@@ -309,7 +312,7 @@ describe('ProcessingRunsTable', () => {
   it('marks a skip-detection run instead of showing zero stage hits', () => {
     const table = renderTable([skipDetectionRun]);
     expect(table.getByText('(no ad detection)')).toBeTruthy();
-    expect(table.getByText('0 cut / 0 held / 0 kept')).toBeTruthy();
+    expect(table.getByText(cellText('0 cut / 0 held / 0 kept'))).toBeTruthy();
     // Windows, Stage hits, Second scan dash out: those stages never ran.
     expect(table.queryByText(/fingerprint/)).toBeNull();
     expect(table.queryByText('clean')).toBeNull();
@@ -318,7 +321,7 @@ describe('ProcessingRunsTable', () => {
   it('marks a skip-verification run instead of showing a clean second scan', () => {
     const table = renderTable([skipVerificationRun]);
     expect(table.getByText('(no verification)')).toBeTruthy();
-    expect(table.getByText('3 cut / 0 held / 1 kept')).toBeTruthy();
+    expect(table.getByText(cellText('3 cut / 0 held / 1 kept'))).toBeTruthy();
     expect(table.queryByText('clean')).toBeNull();
     fireEvent.click(table.getByRole('button', { name: /show details for run #4/i }));
     expect(table.getByText('Skipped')).toBeTruthy();
@@ -404,7 +407,7 @@ describe('ProcessingRunsTable: transcript diff', () => {
 
   it('counts transcript hits in the stage hits column', () => {
     const table = renderTable([withDiff({ status: 'ok', coverage: 0.93, spans: 2 })]);
-    expect(table.getByText('0 fingerprint / 3 text / 11 cross-fetch / 2 transcript / 11 LLM')).toBeTruthy();
+    expect(table.getByText(cellText('0 fingerprint / 3 text / 11 cross-fetch / 2 transcript / 11 LLM'))).toBeTruthy();
   });
 
   it.each([
@@ -423,7 +426,8 @@ describe('ProcessingRunsTable: transcript diff', () => {
   it('lists the transcript diff timing', () => {
     const table = renderTable([withDiff({ status: 'ok', coverage: 0.9, spans: 0 })]);
     fireEvent.click(table.getByRole('button', { name: /show details for run #2/i }));
-    expect(table.getByText('Transcript diff', { selector: 'dt' }).nextSibling?.textContent).toBe('3s');
+    const dts = table.getAllByText('Transcript diff', { selector: 'dt' });
+    expect(dts.some((dt) => dt.nextSibling?.textContent === '3s')).toBe(true);
   });
 });
 
@@ -450,10 +454,26 @@ describe('ProcessingRunsTable: wide-table layout', () => {
 
   it('drops the low-priority columns below lg', () => {
     const table = renderTable([statsRun]);
-    for (const label of ['Audio length', 'Windows', 'Stage hits', 'Transcript diff', 'Second scan']) {
+    for (const label of ['Audio length', 'Stage hits']) {
       expect(table.getByRole('columnheader', { name: label }).className).toContain('hidden lg:table-cell');
     }
     expect(table.getByRole('columnheader', { name: 'Cost' }).className).not.toContain('hidden');
+  });
+
+  it('moves Windows, Transcript diff and Second scan into the expanded row below xl', () => {
+    const table = renderTable([statsRun]);
+    for (const label of ['Windows', 'Transcript diff', 'Second scan']) {
+      expect(table.getByRole('columnheader', { name: label }).className).toContain('hidden xl:table-cell');
+    }
+    fireEvent.click(table.getByRole('button', { name: /show details for run #2/i }));
+    const detail = table.getAllByText('Windows', { selector: 'dt' }).find((dt) => dt.closest('dl')?.className.includes('xl:hidden'));
+    expect(detail?.nextSibling?.textContent).toBeTruthy();
+  });
+
+  it('keeps stage hits and tokens as whole parts so they wrap between parts', () => {
+    const table = renderTable([statsRun]);
+    const part = table.getAllByText('11 LLM')[0];
+    expect(part.className).toContain('whitespace-nowrap');
   });
 });
 

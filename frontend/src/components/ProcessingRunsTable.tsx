@@ -2,7 +2,6 @@ import { Fragment, ReactNode, useState } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { EpisodeProcessingRun, LLM_PROVIDER_LABELS, LlmProvider, ProcessingRunTimings, RunPhaseUsage } from '../api/types';
 import { cacheHit, formatCost, formatDateTime, formatElapsed, formatPercent, formatTokenCount, sentenceCase } from '../utils/format';
-import { formatTokenRange } from '../pages/settings/settingsUtils';
 import DisclosureButton from './DisclosureButton';
 import CopyButton from './CopyButton';
 import CostAmount from './CostAmount';
@@ -68,8 +67,8 @@ function RunResult({ run }: { run: EpisodeProcessingRun }) {
     if (!run.stats?.chaptersDegraded) return <StatusBadge status="completed" />;
     return (
       <div className="flex flex-col items-start gap-1">
-        <span className={`${badgeBase} ${tint.warning}`}>completed with chapter warning</span>
-        <div className="w-full max-w-xs whitespace-normal break-words rounded border border-warning/40 bg-warning/10 p-2 text-xs">
+        <span className={`${badgeBase} ${tint.warning} whitespace-normal!`}>completed with chapter warning</span>
+        <div className="w-full min-w-24 max-w-xs whitespace-normal break-words rounded border border-warning/40 bg-warning/10 p-2 text-xs">
           {run.stats.chaptersDegradedReason && <p>{run.stats.chaptersDegradedReason}</p>}
           <p className="mt-1">Check Settings &gt; AI models, or regenerate chapters after recovery.</p>
         </div>
@@ -191,7 +190,7 @@ function failoverNote(run: EpisodeProcessingRun): string | null {
 }
 
 // Compact variant of thBase: py-2 replaces the recipe's py-3.
-const HEADER_CLASS = `${thBase.replace('py-3', 'py-2')} pr-4 text-left`;
+const HEADER_CLASS = `${thBase.replace('py-3', 'py-2')} pr-3 text-left`;
 
 interface Column {
   label: string;
@@ -199,12 +198,29 @@ interface Column {
   titleFor?: (run: EpisodeProcessingRun) => string | undefined;
   // Dropped from the table between sm and lg; the mobile cards still list it.
   lowPriority?: boolean;
+  // Hidden from the table below xl so it fits without scrolling; the expanded row lists it there.
+  detailBelowXl?: boolean;
+  // Short values that must not wrap in the table (dates, durations, versions, money).
+  nowrap?: boolean;
   // The mobile card omits the row when render returns an empty string.
   hideWhenEmpty?: boolean;
   render: (run: EpisodeProcessingRun) => ReactNode;
 }
 
+// Joins parts as "a / b / c" where each part stays whole, so a long list wraps between parts, never inside one.
+function slashParts(parts: string[]): ReactNode {
+  return parts.map((p, i) => (
+    <Fragment key={p}>
+      <span className="whitespace-nowrap">{i < parts.length - 1 ? `${p} /` : p}</span>
+      {i < parts.length - 1 && ' '}
+    </Fragment>
+  ));
+}
+
 const LOW_PRIORITY_CLASS = 'hidden lg:table-cell';
+const DETAIL_BELOW_XL_CLASS = 'hidden xl:table-cell';
+
+const hideClass = (col: Column) => (col.detailBelowXl ? ` ${DETAIL_BELOW_XL_CLASS}` : col.lowPriority ? ` ${LOW_PRIORITY_CLASS}` : '');
 
 // One definition drives both the desktop table and the mobile cards, so the
 // two can never drift apart.
@@ -235,6 +251,7 @@ const COLUMNS: Column[] = [
     label: 'Version',
     title: 'MinusPod version that made this run',
     lowPriority: true,
+    nowrap: true,
     hideWhenEmpty: true,
     render: (run) => run.appVersion ?? '',
   },
@@ -243,6 +260,7 @@ const COLUMNS: Column[] = [
     label: 'Run time',
     title: 'Wall-clock time for the whole run',
     lowPriority: true,
+    nowrap: true,
     render: (run) => (run.processingDurationSeconds != null
       ? formatElapsed(run.processingDurationSeconds) : '-'),
   },
@@ -251,12 +269,14 @@ const COLUMNS: Column[] = [
     title: 'Length of the downloaded copy this run processed',
     titleFor: (run) => (run.stats?.transcriptSegments != null ? `${run.stats.transcriptSegments} transcript segments` : undefined),
     lowPriority: true,
+    nowrap: true,
     render: (run) => (run.stats?.downloadedDuration ? formatElapsed(run.stats.downloadedDuration) : '-'),
   },
   {
     label: 'Windows',
     title: 'Detection windows the LLM answered',
     lowPriority: true,
+    detailBelowXl: true,
     render: (run) => {
       const w = run.stats?.windows;
       if (!w?.total) return '-';
@@ -270,14 +290,18 @@ const COLUMNS: Column[] = [
     render: (run) => {
       const h = run.stats?.stageHits;
       if (!h) return '-';
-      const transcript = h.transcriptDifferential != null ? ` / ${h.transcriptDifferential} transcript` : '';
-      return `${h.fingerprint} fingerprint / ${h.textPattern} text / ${h.differential} cross-fetch${transcript} / ${h.llm} LLM`;
+      return slashParts([
+        `${h.fingerprint} fingerprint`, `${h.textPattern} text`, `${h.differential} cross-fetch`,
+        ...(h.transcriptDifferential != null ? [`${h.transcriptDifferential} transcript`] : []),
+        `${h.llm} LLM`,
+      ]);
     },
   },
   {
     label: 'Transcript diff',
     title: "Audio the publisher's transcript leaves out, and how much of the episode it matched",
     lowPriority: true,
+    detailBelowXl: true,
     render: transcriptDiffSummary,
   },
   {
@@ -285,7 +309,7 @@ const COLUMNS: Column[] = [
     render: (run) => {
       if (run.stats?.mode === 'chapters') return '-';
       const m = run.stats?.markers;
-      return m ? `${m.cut} cut / ${m.held} held / ${m.notCut} kept` : `${run.adsDetected} cut`;
+      return m ? slashParts([`${m.cut} cut`, `${m.held} held`, `${m.notCut} kept`]) : `${run.adsDetected} cut`;
     },
   },
   {
@@ -304,6 +328,7 @@ const COLUMNS: Column[] = [
     label: 'Second scan',
     title: 'Second scan of the output audio',
     lowPriority: true,
+    detailBelowXl: true,
     render: (run) => {
       const v = run.stats?.verificationAdsCut;
       if (v == null) return '-';
@@ -312,9 +337,9 @@ const COLUMNS: Column[] = [
   },
   {
     label: 'Tokens',
-    render: (run) => formatTokenRange(run.inputTokens, run.outputTokens),
+    render: (run) => slashParts([`${formatTokenCount(run.inputTokens)} in`, `${formatTokenCount(run.outputTokens)} out`]),
   },
-  { label: 'Cost', render: (run) => <RunCost run={run} /> },
+  { label: 'Cost', nowrap: true, render: (run) => <RunCost run={run} /> },
 ];
 
 const COLUMN = Object.fromEntries(COLUMNS.map((c) => [c.label, c])) as Record<string, Column>;
@@ -489,7 +514,7 @@ function ProcessingRunsTable({ runs, rssDuration }: ProcessingRunsTableProps) {
       {note && <p className="text-sm text-muted-foreground mb-3">{note}</p>}
 
       <div role="region" aria-label="Processing runs; scroll for more columns" tabIndex={0} className="hidden lg:block overflow-x-auto" style={{ containerType: 'inline-size' }}>
-        <table className="w-full text-sm">
+        <table className="w-full text-sm tabular-nums">
           <thead className={tableHead}>
             <tr>
               <th className={`${HEADER_CLASS} w-6`} aria-hidden="true" />
@@ -497,7 +522,7 @@ function ProcessingRunsTable({ runs, rssDuration }: ProcessingRunsTableProps) {
                 <th
                   key={col.label}
                   title={col.title}
-                  className={`${i === COLUMNS.length - 1 ? `${HEADER_CLASS} pr-0` : HEADER_CLASS}${col.lowPriority ? ` ${LOW_PRIORITY_CLASS}` : ''}`}
+                  className={`${i === COLUMNS.length - 1 ? `${HEADER_CLASS} pr-0` : HEADER_CLASS}${hideClass(col)}`}
                 >
                   {col.label}
                 </th>
@@ -518,7 +543,7 @@ function ProcessingRunsTable({ runs, rssDuration }: ProcessingRunsTableProps) {
                       <td
                         key={col.label}
                         title={col.titleFor?.(run)}
-                        className={`${i === COLUMNS.length - 1 ? 'py-2 whitespace-nowrap' : 'py-2 pr-4 whitespace-nowrap'}${col.lowPriority ? ` ${LOW_PRIORITY_CLASS}` : ''}`}
+                        className={`${i === COLUMNS.length - 1 ? 'py-2' : 'py-2 pr-3'}${col.nowrap ? ' whitespace-nowrap' : ''}${hideClass(col)}`}
                       >
                         {col.render(run)}
                       </td>
@@ -527,6 +552,14 @@ function ProcessingRunsTable({ runs, rssDuration }: ProcessingRunsTableProps) {
                   {expanded && (
                     <tr className="border-b border-border/50 last:border-b-0 bg-muted/20">
                       <td colSpan={COLUMNS.length + 1} className="py-2 px-3">
+                        <dl className="mb-3 grid grid-cols-1 gap-x-6 gap-y-1 text-xs sm:grid-cols-3 xl:hidden">
+                          {COLUMNS.filter((col) => col.detailBelowXl).map((col) => (
+                            <div key={col.label} className="flex justify-between gap-3">
+                              <dt className="text-muted-foreground">{col.label}</dt>
+                              <dd className="text-right">{col.render(run)}</dd>
+                            </div>
+                          ))}
+                        </dl>
                         <div role="region" aria-label="Run phase details" tabIndex={0} className="overflow-x-auto">
                           <PhaseBreakdown run={run} layout="table" />
                         </div>

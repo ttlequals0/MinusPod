@@ -539,7 +539,7 @@ function EpisodeCostTable({
             const isOpen = expanded.has(key);
             const label = isOpen ? 'Hide run breakdown' : 'Show run breakdown';
             return (
-              <div key={key} className={rowCard}>
+              <div key={key} className={isOpen ? `${rowCard} min-[600px]:col-span-2` : rowCard}>
                 <Link to={`/feeds/${stat.podcastSlug}`} className={`${tableLink} text-sm font-medium truncate block`} title={stat.podcastTitle}>
                   {stat.podcastTitle}
                 </Link>
