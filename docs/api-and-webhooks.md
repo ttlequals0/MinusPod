@@ -281,7 +281,7 @@ Webhooks fire an HTTP POST to configured URLs. Use a custom Jinja2 payload templ
 | `Failover Triggered` | A target (`llm-a`, `llm-b`, or `transcriber`) switched to its failover configuration, automatically or by hand. Every state change sends an event. See [Failover](failover.md). |
 | `Failover Cancelled` | A target switched back to its own configuration. Every state change sends an event. |
 
-The **Test** button sends one sample payload per event the webhook is subscribed to, each shaped like that event's real payload (see Default Payloads below) with `test: true` set. A webhook subscribed to three events gets three test deliveries in one click; a custom payload template renders against each event's own variable set (episode-shaped for `Episode Processed`/`Episode Failed`, provider-shaped for the alert events, and so on).
+The **Test** button sends one sample payload per event the webhook is subscribed to, each shaped like that event's real payload (see Default payloads below) with `test: true` set. A webhook subscribed to three events gets three test deliveries in one click; a custom payload template renders against each event's own variable set (episode-shaped for `Episode Processed`/`Episode Failed`, provider-shaped for the alert events).
 
 If a custom template can't render for an event (for example it uses `episode.title`, which alert events don't have), MinusPod dispatches a default body. Network or endpoint errors can still prevent delivery:
 
@@ -290,7 +290,7 @@ If a custom template can't render for an event (for example it uses `episode.tit
 
 The Test result lists each event's `delivered` status and `templateFallback` flag, so a fallback remains visible when delivery fails.
 
-### Template Variables
+### Template variables
 
 Custom payload templates are Jinja2 strings rendered against these variables. For JSON payloads, interpolated string values are JSON-escaped automatically, so `"{{ episode.title }}"` is safe inside quotes; `{{ value | tojson }}` also works and is not escaped twice.
 
@@ -451,7 +451,7 @@ Custom payload templates are Jinja2 strings rendered against these variables. Fo
 | `source` | string | `auto` (mid-run trigger error), `probe` (two failed health probes), or `manual` |
 | `reason` | string | Free text: the triggering error, or empty on a manual cancel |
 
-### Default Payloads
+### Default payloads
 
 When no custom template is configured, MinusPod sends these JSON payloads.
 
@@ -762,7 +762,7 @@ This renders for every event, for example `Episode Processed: My Show - Episode 
 
 > ntfy also supports header-based delivery (`X-Title`, `X-Message`, `X-Click` headers with plain text body); either approach works with MinusPod's template system.
 
-### Request Signing
+### Request signing
 
 If a webhook has a secret configured, MinusPod adds an `X-MinusPod-Signature: sha256=<hmac>` header to each POST, computed with HMAC-SHA256 over the request body.
 
