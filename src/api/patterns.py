@@ -845,6 +845,10 @@ def _submit_correction_create(db, slug, episode_id, data):
         return error_response(
             f'end ({end}) exceeds episode duration ({duration})', 400
         )
+    max_confirmed = resolve_max_ad_duration_confirmed(db)
+    if end - start > max_confirmed:
+        return error_response(
+            f'Span exceeds the {max_confirmed:.0f}s maximum ad duration', 400)
 
     sponsor_id = get_or_create_known_sponsor(db, sponsor_text)
     if sponsor_id is None:
@@ -902,6 +906,7 @@ def _submit_correction_create(db, slug, episode_id, data):
     # pending_review_count omitted: manual markers are never held (held state is set only by the validator)
     db.save_episode_details(slug, episode_id, ad_markers=markers)
 
+    podcast_id = db.get_podcast_row(slug)['id']
     db.create_pattern_correction(
         correction_type='create',
         pattern_id=new_pattern_id,
@@ -910,7 +915,17 @@ def _submit_correction_create(db, slug, episode_id, data):
         corrected_bounds={'start': start, 'end': end},
         text_snippet=text_template[:500],
         sponsor_id=sponsor_id,
-        podcast_id=db.get_podcast_row(slug)['id'],
+        podcast_id=podcast_id,
+    )
+    # An added ad is the user's newest decision: it outranks an earlier not-an-ad, a reviewer reject and the
+    # validator's duration checks, as a confirm does.
+    if db.delete_conflicting_corrections(podcast_id, episode_id, 'confirm', start, end):
+        _restore_rejected_matches(db, slug, episode_id, start, end)
+    db.create_pattern_correction(
+        correction_type='confirm',
+        episode_id=episode_id,
+        original_bounds={'start': start, 'end': end},
+        podcast_id=podcast_id,
     )
 
     logger.info(
