@@ -275,7 +275,6 @@ const COLUMNS: Column[] = [
   {
     label: 'Windows',
     title: 'Detection windows the LLM answered',
-    lowPriority: true,
     detailBelowXl: true,
     render: (run) => {
       const w = run.stats?.windows;
@@ -300,7 +299,6 @@ const COLUMNS: Column[] = [
   {
     label: 'Transcript diff',
     title: "Audio the publisher's transcript leaves out, and how much of the episode it matched",
-    lowPriority: true,
     detailBelowXl: true,
     render: transcriptDiffSummary,
   },
@@ -327,7 +325,6 @@ const COLUMNS: Column[] = [
   {
     label: 'Second scan',
     title: 'Second scan of the output audio',
-    lowPriority: true,
     detailBelowXl: true,
     render: (run) => {
       const v = run.stats?.verificationAdsCut;
