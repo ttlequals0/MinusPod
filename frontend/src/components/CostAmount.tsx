@@ -13,6 +13,8 @@ interface CostAmountProps {
   unpriced?: boolean;
   // Noun for the unpriced rows, pluralized in the tooltip.
   unit?: string;
+  // 2 decimals from $1 up, for table cells.
+  compact?: boolean;
   // Turns the badge into a disclosure for the contributing calls. Without it
   // the badge stays a plain label.
   onInspect?: () => void;
@@ -55,10 +57,10 @@ export function IncompleteBadge({ unpricedCount, unit, onInspect, expanded }: In
 // known total reads as an unavailable breakdown, anything else as the known
 // part of a larger bill.
 function CostAmount({
-  amount, unpricedCount, unpriced, unit, onInspect, inspectExpanded,
+  amount, unpricedCount, unpriced, unit, compact, onInspect, inspectExpanded,
 }: CostAmountProps) {
   const incomplete = unpriced ?? (unpricedCount ?? 0) > 0;
-  if (!incomplete) return <>{formatCost(amount)}</>;
+  if (!incomplete) return <>{formatCost(amount, compact)}</>;
   const badge = (
     <IncompleteBadge
       unpricedCount={unpricedCount}
@@ -77,7 +79,7 @@ function CostAmount({
   }
   return (
     <span>
-      Known {formatCost(amount)}
+      Known {formatCost(amount, compact)}
       {badge}
     </span>
   );

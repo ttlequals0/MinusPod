@@ -8,7 +8,7 @@ import CostAmount from './CostAmount';
 import StatusBadge from './StatusBadge';
 import { focusRing } from './fieldStyles';
 import { badgeBase, tint } from './badgeStyles';
-import { tableHead, thBase } from './tableStyles';
+import { tableCard, tableHead, thBase } from './tableStyles';
 
 interface ProcessingRunsTableProps {
   runs: EpisodeProcessingRun[];
@@ -54,9 +54,9 @@ function rssDeltaNote(runs: EpisodeProcessingRun[], rssDuration?: number | null)
 
 // A run total with unpriced phase rows behind it reads as a floor, not as
 // the full bill.
-function RunCost({ run }: { run: EpisodeProcessingRun }) {
+function RunCost({ run, compact }: { run: EpisodeProcessingRun; compact?: boolean }) {
   const unpriced = (run.phases ?? []).filter((p) => p.costUsd == null).length;
-  return <CostAmount amount={run.llmCost} unpricedCount={unpriced} unit="phase group" />;
+  return <CostAmount amount={run.llmCost} unpricedCount={unpriced} unit="phase group" compact={compact} />;
 }
 
 interface RowToggle {
@@ -95,7 +95,7 @@ function RunResultDetails({ run }: { run: EpisodeProcessingRun }) {
   const kind = runDetailKind(run);
   if (kind === 'error' && run.errorMessage) {
     return (
-      <div className="mb-3 whitespace-normal break-words rounded border border-destructive/40 bg-destructive/10 p-2 text-xs text-destructive">
+      <div className="max-w-3xl whitespace-normal break-words rounded border border-destructive/40 bg-destructive/10 p-2 text-xs text-destructive">
         <p className="font-medium">Run failed</p>
         <p className="mt-1">{run.errorMessage}</p>
         <CopyButton text={run.errorMessage} label="Copy error" copiedLabel="Error copied" />
@@ -104,7 +104,7 @@ function RunResultDetails({ run }: { run: EpisodeProcessingRun }) {
   }
   if (kind === 'warning') {
     return (
-      <div className="mb-3 whitespace-normal break-words rounded border border-warning/40 bg-warning/10 p-2 text-xs">
+      <div className="max-w-3xl whitespace-normal break-words rounded border border-warning/40 bg-warning/10 p-2 text-xs">
         <p className="font-medium">Completed with chapter warning</p>
         {run.stats?.chaptersDegradedReason && <p className="mt-1">{run.stats.chaptersDegradedReason}</p>}
         <p className="mt-1">Check Settings &gt; AI models, or regenerate chapters after recovery.</p>
@@ -179,11 +179,22 @@ function timingValue(run: EpisodeProcessingRun, key: TimingKey): string {
   return 'Unavailable';
 }
 
-function TimingRow({ label, value, className = '' }: { label: string; value: string; className?: string }) {
+// Bordered panel with a heading row; the expanded run area is a stack of these.
+function Panel({ heading, children }: { heading: string; children: ReactNode }) {
   return (
-    <div className={`flex justify-between gap-3 ${className}`.trim()}>
-      <dt className="text-muted-foreground">{label}</dt>
-      <dd className="text-right">{value}</dd>
+    <section aria-label={heading} className={tableCard}>
+      <h4 className="border-b border-border bg-muted/40 px-3 py-2 text-xs font-medium">{heading}</h4>
+      {children}
+    </section>
+  );
+}
+
+// Label left, value right, hairline below; the last rule is clipped by the list wrapper.
+function PanelRow({ label, value, title, className = '' }: { label: string; value: ReactNode; title?: string; className?: string }) {
+  return (
+    <div className={`flex justify-between gap-3 border-b border-border/40 py-1.5 ${className}`.trim()}>
+      <dt className="text-muted-foreground" title={title}>{label}</dt>
+      <dd className="text-right tabular-nums">{value}</dd>
     </div>
   );
 }
@@ -191,38 +202,42 @@ function TimingRow({ label, value, className = '' }: { label: string; value: str
 // Chapters runs inside Assets and FFmpeg is summed across stages, so both are listed apart.
 function TimingBreakdown({ run }: { run: EpisodeProcessingRun }) {
   if (!run.stats?.timings) {
-    return <p className="mt-3 border-t border-border/40 pt-2 text-xs text-muted-foreground">Timing unavailable for this run</p>;
+    return <p className="text-xs text-muted-foreground">Timing unavailable for this run</p>;
   }
   const chaptersOnly = run.stats.mode === 'chapters';
   const stages = TIMING_STAGES.filter(
     ([key]) => key !== 'sponsorblockSeconds' || run.stats?.timings?.sponsorblockSeconds != null,
   );
   return (
-    <div className="mt-3 w-full border-t border-border/40 pt-2 sm:w-[calc(100cqw-1.5rem)]">
-      <h4 className="text-xs font-medium text-muted-foreground">Elapsed by stage</h4>
-      <dl className="mt-2 grid grid-cols-1 gap-x-6 gap-y-1 text-xs tabular-nums sm:grid-cols-2 lg:grid-cols-3">
-        {stages.map(([key, label]) => (
-          <div key={key}>
-            {key === 'assetsSeconds' && chaptersOnly ? (
-              <TimingRow label="Chapters" value={timingValue(run, 'chaptersSeconds')} />
-            ) : (
-              <TimingRow label={label} value={timingValue(run, key)} />
-            )}
-            {key === 'assetsSeconds' && !chaptersOnly && (
-              <TimingRow label="Chapters" value={timingValue(run, 'chaptersSeconds')} className="pl-3" />
-            )}
+    <Panel heading="Elapsed by stage">
+      <div className="overflow-hidden px-3 text-xs">
+        <dl className="-mb-px grid grid-cols-1 gap-x-6 sm:grid-cols-2 lg:grid-cols-3">
+          {stages.map(([key, label]) => (
+            <div key={key}>
+              {key === 'assetsSeconds' && chaptersOnly ? (
+                <PanelRow label="Chapters" value={timingValue(run, 'chaptersSeconds')} />
+              ) : (
+                <PanelRow label={label} value={timingValue(run, key)} />
+              )}
+              {key === 'assetsSeconds' && !chaptersOnly && (
+                <PanelRow label="Chapters" value={timingValue(run, 'chaptersSeconds')} className="pl-3" />
+              )}
+            </div>
+          ))}
+        </dl>
+      </div>
+      <div className="border-t border-border px-3 py-2 text-xs">
+        <dl>
+          <div className="flex justify-between gap-3">
+            <dt className="text-muted-foreground">FFmpeg</dt>
+            <dd className="text-right tabular-nums">{timingValue(run, 'ffmpegSeconds')}</dd>
           </div>
-        ))}
-      </dl>
-      <div className="mt-2 border-t border-border/40 pt-2 text-xs">
-        <dl className="tabular-nums">
-          <TimingRow label="FFmpeg" value={timingValue(run, 'ffmpegSeconds')} />
         </dl>
         <p className="mt-1 text-muted-foreground">
           {chaptersOnly ? 'Counted within Chapters.' : 'Counted within the stages above.'} Includes all tasks and retries.
         </p>
       </div>
-    </div>
+    </Panel>
   );
 }
 
@@ -237,14 +252,16 @@ function failoverNote(run: EpisodeProcessingRun): string | null {
 }
 
 // Compact variant of thBase: py-2 replaces the recipe's py-3.
-const HEADER_CLASS = `${thBase.replace('py-3', 'py-2')} pr-3`;
+const HEADER_CLASS = thBase.replace('py-3', 'py-2');
 
 interface Column {
   label: string;
   title?: string;
   titleFor?: (run: EpisodeProcessingRun) => string | undefined;
-  // Right-aligned tabular figures; the header aligns the same way.
-  numeric?: boolean;
+  // Header and cell centered so each value sits under its heading.
+  center?: boolean;
+  // Column width in rem; the table is fixed-layout and spreads spare width in proportion.
+  width: number;
   // Short values that must not wrap in the table (dates, durations, versions, money).
   nowrap?: boolean;
   render: (run: EpisodeProcessingRun, row?: RowToggle) => ReactNode;
@@ -254,6 +271,7 @@ interface Column {
 const COLUMNS: Column[] = [
   {
     label: 'Run',
+    width: 4.5,
     render: (run) => {
       const s = run.stats;
       const mode = s?.mode === 'chapters' ? 'Chapter regeneration' : s?.mode;
@@ -273,18 +291,21 @@ const COLUMNS: Column[] = [
       );
     },
   },
-  { label: 'When', nowrap: true, render: (run) => formatDateTime(run.processedAt) },
+  { label: 'When', width: 9.5, nowrap: true, render: (run) => formatDateTime(run.processedAt) },
   {
     label: 'Version',
     title: 'MinusPod version that made this run',
+    center: true,
+    width: 5,
     nowrap: true,
     render: (run) => run.appVersion ?? '',
   },
-  { label: 'Result', render: (run, row) => <RunResult run={run} row={row} /> },
+  { label: 'Result', center: true, width: 5.75, render: (run, row) => <RunResult run={run} row={row} /> },
   {
     label: 'Run time',
     title: 'Wall-clock time for the whole run',
-    numeric: true,
+    center: true,
+    width: 4.5,
     nowrap: true,
     render: runTime,
   },
@@ -292,42 +313,36 @@ const COLUMNS: Column[] = [
     label: 'Audio length',
     title: 'Length of the downloaded copy this run processed',
     titleFor: (run) => (run.stats?.transcriptSegments != null ? `${run.stats.transcriptSegments} transcript segments` : undefined),
-    numeric: true,
+    center: true,
+    width: 4.75,
     nowrap: true,
     render: audioLength,
   },
   {
-    label: 'Ads',
-    title: 'Ads cut from the audio; held ads wait for review',
-    numeric: true,
+    label: 'Ads cut',
+    title: 'Ads cut from the audio; held ads are listed in the run details',
+    center: true,
+    width: 4.5,
     nowrap: true,
-    render: (run) => {
-      const cut = adsCut(run);
-      if (cut == null) return '-';
-      const held = run.stats?.markers?.held ?? 0;
-      return (
-        <>
-          {cut} cut
-          {held > 0 && <span className="text-muted-foreground"> +{held} held</span>}
-        </>
-      );
-    },
+    render: (run) => adsCut(run) ?? '-',
   },
   {
     label: 'Removed',
     title: 'How much shorter the episode got: original minus output length',
-    numeric: true,
+    center: true,
+    width: 4.5,
     nowrap: true,
     render: removedSeconds,
   },
   {
     label: 'Tokens',
     title: 'Input plus output tokens',
-    numeric: true,
+    center: true,
+    width: 5,
     nowrap: true,
     render: totalTokens,
   },
-  { label: 'Cost', numeric: true, nowrap: true, render: (run) => <RunCost run={run} /> },
+  { label: 'Cost', center: true, width: 6.25, nowrap: true, render: (run) => <RunCost run={run} compact /> },
 ];
 
 const COLUMN = Object.fromEntries(COLUMNS.map((c) => [c.label, c])) as Record<string, Column>;
@@ -373,24 +388,6 @@ function missingStages(run: EpisodeProcessingRun): { phaseKey: string; reason: s
     .map((key) => ({ phaseKey: key, reason: missingStageReason(run, key) }));
 }
 
-function DetailItem({ label, value, title }: { label: string; value: ReactNode; title?: string }) {
-  return (
-    <div>
-      <dt className="text-muted-foreground" title={title}>{label}</dt>
-      <dd className="tabular-nums">{value}</dd>
-    </div>
-  );
-}
-
-function DetailGroup({ heading, children }: { heading: string; children: ReactNode }) {
-  return (
-    <section aria-label={heading}>
-      <h4 className="text-xs font-medium text-muted-foreground">{heading}</h4>
-      <dl className="mt-1 grid grid-cols-2 gap-x-6 gap-y-2 text-xs sm:grid-cols-4">{children}</dl>
-    </section>
-  );
-}
-
 // The breakdowns behind the collapsed summary; the card also lists the cells its collapsed view omits.
 function RunDetails({ run, card }: { run: EpisodeProcessingRun; card?: boolean }) {
   const s = run.stats;
@@ -398,40 +395,51 @@ function RunDetails({ run, card }: { run: EpisodeProcessingRun; card?: boolean }
   const m = s?.markers;
   const v = s?.verificationAdsCut;
   const dash = (n: number | null | undefined) => (n == null ? '-' : String(n));
+  const list = (children: ReactNode) => (
+    <div className="overflow-hidden px-3 text-xs"><dl className="-mb-px">{children}</dl></div>
+  );
   return (
-    <div className="mb-3 grid gap-x-8 gap-y-3 lg:grid-cols-2">
-      <DetailGroup heading="Detection stages">
-        <DetailItem label="Windows" value={windowsAnswered(run)} title="Detection windows the LLM answered" />
-        <DetailItem label="Fingerprint" value={dash(h?.fingerprint)} />
-        <DetailItem label="Text" value={dash(h?.textPattern)} />
-        <DetailItem label="Cross-fetch" value={dash(h?.differential)} />
-        <DetailItem label="Transcript" value={dash(h?.transcriptDifferential)} />
-        <DetailItem label="LLM" value={dash(h?.llm)} />
-        <DetailItem label="Gaps" value={transcriptDiffGaps(run)} title="Audio the publisher's transcript leaves out" />
-        <DetailItem label="Match" value={transcriptDiffMatch(run)} title="How much of the episode the publisher's transcript matched" />
-      </DetailGroup>
-      <DetailGroup heading="Ads">
-        <DetailItem label="Cut" value={dash(adsCut(run))} />
-        <DetailItem label="Held" value={dash(m?.held)} title="Held for review" />
-        <DetailItem label="Kept" value={dash(m?.notCut)} />
-        <DetailItem label="Second scan" value={v == null ? '-' : v === 0 ? 'clean' : `${v} more cut`} title="Second scan of the output audio" />
-      </DetailGroup>
-      <DetailGroup heading="Audio">
-        {card && <DetailItem label="Run time" value={runTime(run)} />}
-        {card && <DetailItem label="Audio length" value={audioLength(run)} />}
-        <DetailItem label="Removed" value={removedSeconds(run)} title="How much shorter the episode got: original minus output length" />
-        <DetailItem
-          label="Ad audio cut"
-          value={s?.sourceSecondsRemoved != null ? formatElapsed(s.sourceSecondsRemoved) : '-'}
-          title="Ad audio removed from the source; beeps inserted in its place count against Removed"
-        />
-      </DetailGroup>
-      <DetailGroup heading="Token use">
-        <DetailItem label="Total" value={totalTokens(run)} />
-        <DetailItem label="Input" value={formatTokenCount(run.inputTokens)} />
-        <DetailItem label="Output" value={formatTokenCount(run.outputTokens)} />
-        {card && <DetailItem label="Cost" value={<RunCost run={run} />} />}
-      </DetailGroup>
+    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <Panel heading="Detection hits">
+        {list(<>
+          <PanelRow label="Fingerprint" value={dash(h?.fingerprint)} />
+          <PanelRow label="Text" value={dash(h?.textPattern)} />
+          <PanelRow label="Cross-fetch" value={dash(h?.differential)} />
+          <PanelRow label="Transcript" value={dash(h?.transcriptDifferential)} />
+          <PanelRow label="LLM" value={dash(h?.llm)} />
+        </>)}
+      </Panel>
+      <Panel heading="Coverage and checks">
+        {list(<>
+          <PanelRow label="Windows" value={windowsAnswered(run)} title="Detection windows the LLM answered" />
+          <PanelRow label="Gaps" value={transcriptDiffGaps(run)} title="Audio the publisher's transcript leaves out" />
+          <PanelRow label="Match" value={transcriptDiffMatch(run)} title="How much of the episode the publisher's transcript matched" />
+          <PanelRow label="Second scan" value={v == null ? '-' : v === 0 ? 'clean' : `${v} more cut`} title="Second scan of the output audio" />
+        </>)}
+      </Panel>
+      <Panel heading="Ads and audio">
+        {list(<>
+          <PanelRow label="Cut" value={dash(adsCut(run))} />
+          <PanelRow label="Held" value={dash(m?.held)} title="Held for review" />
+          <PanelRow label="Kept" value={dash(m?.notCut)} />
+          {card && <PanelRow label="Run time" value={runTime(run)} />}
+          {card && <PanelRow label="Audio length" value={audioLength(run)} />}
+          <PanelRow label="Removed" value={removedSeconds(run)} title="How much shorter the episode got: original minus output length" />
+          <PanelRow
+            label="Ad audio cut"
+            value={s?.sourceSecondsRemoved != null ? formatElapsed(s.sourceSecondsRemoved) : '-'}
+            title="Ad audio removed from the source; beeps inserted in its place count against Removed"
+          />
+        </>)}
+      </Panel>
+      <Panel heading="Tokens and cost">
+        {list(<>
+          <PanelRow label="Input" value={formatTokenCount(run.inputTokens)} />
+          <PanelRow label="Output" value={formatTokenCount(run.outputTokens)} />
+          <PanelRow label="Total" value={totalTokens(run)} />
+          <PanelRow label="Cost" value={<RunCost run={run} />} />
+        </>)}
+      </Panel>
     </div>
   );
 }
@@ -567,15 +575,19 @@ function ProcessingRunsTable({ runs, rssDuration }: ProcessingRunsTableProps) {
       {note && <p className="text-sm text-muted-foreground mb-3">{note}</p>}
 
       <div role="region" aria-label="Processing runs; scroll for more columns" tabIndex={0} className="hidden lg:block overflow-x-auto" style={{ containerType: 'inline-size' }}>
-        <table className="w-full text-sm tabular-nums">
+        <table className="w-full table-fixed text-sm tabular-nums">
+          <colgroup>
+            <col style={{ width: '2rem' }} />
+            {COLUMNS.map((col) => <col key={col.label} style={{ width: `${col.width}rem` }} />)}
+          </colgroup>
           <thead className={tableHead}>
             <tr>
-              <th className={`${HEADER_CLASS} w-6`} aria-hidden="true" />
-              {COLUMNS.map((col, i) => (
+              <th className={HEADER_CLASS} aria-hidden="true" />
+              {COLUMNS.map((col) => (
                 <th
                   key={col.label}
                   title={col.title}
-                  className={`${i === COLUMNS.length - 1 ? `${HEADER_CLASS} pr-0` : HEADER_CLASS} ${col.numeric ? 'text-right' : 'text-left'}`}
+                  className={`${HEADER_CLASS} ${col.center ? 'px-1.5 text-center' : 'px-2 text-left'}`}
                 >
                   {col.label}
                 </th>
@@ -589,14 +601,14 @@ function ProcessingRunsTable({ runs, rssDuration }: ProcessingRunsTableProps) {
               return (
                 <Fragment key={key}>
                   <tr className="border-b border-border/50 last:border-b-0">
-                    <td className="py-2 pr-2">
+                    <td className="py-2 pl-2">
                       <PhaseDisclosureButton run={run} expanded={expanded} onToggle={() => toggleExpanded(key)} />
                     </td>
-                    {COLUMNS.map((col, i) => (
+                    {COLUMNS.map((col) => (
                       <td
                         key={col.label}
                         title={col.titleFor?.(run)}
-                        className={`${i === COLUMNS.length - 1 ? 'py-2' : 'py-2 pr-3'}${col.nowrap ? ' whitespace-nowrap' : ''}${col.numeric ? ' text-right' : ''}`}
+                        className={`py-2 ${col.center ? 'px-1.5 text-center' : 'px-2'}${col.nowrap ? ' whitespace-nowrap' : ''}`}
                       >
                         {col.render(run, { expanded, onToggle: () => toggleExpanded(key) })}
                       </td>
@@ -604,12 +616,14 @@ function ProcessingRunsTable({ runs, rssDuration }: ProcessingRunsTableProps) {
                   </tr>
                   {expanded && (
                     <tr className="border-b border-border/50 last:border-b-0 bg-muted/20">
-                      <td colSpan={COLUMNS.length + 1} className="py-2 px-3">
-                        <div className="max-w-3xl"><RunResultDetails run={run} /></div>
+                      <td colSpan={COLUMNS.length + 1} className="space-y-3 p-3">
+                        <RunResultDetails run={run} />
                         <RunDetails run={run} />
-                        <div role="region" aria-label="Run phase details" tabIndex={0} className="overflow-x-auto">
-                          <PhaseBreakdown run={run} layout="table" />
-                        </div>
+                        <Panel heading="Usage by phase">
+                          <div role="region" aria-label="Run phase details" tabIndex={0} className="overflow-x-auto px-3 py-1">
+                            <PhaseBreakdown run={run} layout="table" />
+                          </div>
+                        </Panel>
                         <TimingBreakdown run={run} />
                       </td>
                     </tr>
@@ -640,10 +654,12 @@ function ProcessingRunsTable({ runs, rssDuration }: ProcessingRunsTableProps) {
                 <PhaseDisclosureButton run={run} expanded={expanded} onToggle={() => toggleExpanded(key)} showLabel />
               </div>
               {expanded && (
-                <div className="mt-2">
+                <div className="mt-3 space-y-3">
                   <RunResultDetails run={run} />
                   <RunDetails run={run} card />
-                  <PhaseBreakdown run={run} layout="cards" />
+                  <Panel heading="Usage by phase">
+                    <div className="p-2"><PhaseBreakdown run={run} layout="cards" /></div>
+                  </Panel>
                   <TimingBreakdown run={run} />
                 </div>
               )}

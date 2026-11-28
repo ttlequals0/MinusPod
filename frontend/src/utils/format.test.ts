@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { formatDurationHoursMinutes, keyLabel, formatPercent, formatElapsed, formatStageDetail, sentenceCase, cacheHit, formatTimestamp, formatDateShort } from './format';
+import { formatDurationHoursMinutes, keyLabel, formatPercent, formatElapsed, formatStageDetail, sentenceCase, cacheHit, formatTimestamp, formatDateShort, formatCost } from './format';
 
 describe('formatDurationHoursMinutes', () => {
   it.each([
@@ -115,5 +115,19 @@ describe('formatDateShort', () => {
     expect(formatDateShort('2026-11-14T15:30:00')).toBe('Nov/14/26');
     expect(formatDateShort('2026-09-05T15:30:00')).toBe('Sep/05/26');
     expect(formatDateShort(null)).toBe('-');
+  });
+});
+
+describe('formatCost', () => {
+  it('keeps 4 decimals by default with no cap', () => {
+    expect(formatCost(12.3456)).toBe('$12.3456');
+    expect(formatCost(1234.5678)).toBe('$1234.5678');
+  });
+
+  it('compact drops to 2 decimals from $1 up and keeps 4 below', () => {
+    expect(formatCost(12.3456, true)).toBe('$12.35');
+    expect(formatCost(1234.5678, true)).toBe('$1234.57');
+    expect(formatCost(0.9999, true)).toBe('$0.9999');
+    expect(formatCost(0.0004, true)).toBe('$0.0004');
   });
 });

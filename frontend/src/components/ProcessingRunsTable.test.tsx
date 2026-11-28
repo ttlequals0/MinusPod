@@ -166,23 +166,25 @@ describe('ProcessingRunsTable', () => {
     expect(table.getByText('(reprocess)')).toBeTruthy();
     const { container } = render(<ProcessingRunsTable runs={[statsRun]} />);
     const tableEl = container.querySelector('table') as HTMLElement;
-    expect(cell(tableEl, 'Ads')).toBe('6 cut +4 held');
+    expect(cell(tableEl, 'Ads cut')).toBe('6');
     expect(cell(tableEl, 'Removed')).toBe(formatDuration(609));
     expect(cell(tableEl, 'Tokens')).toBe('75.3K');
     for (const td of tableEl.querySelectorAll('tbody tr td')) expect(td.textContent).not.toContain(' / ');
     fireEvent.click(within(tableEl).getByRole('button', { name: /show details for run #2/i }));
-    expect(detail(tableEl, 'Detection stages', 'Windows')).toBe('7 of 7');
-    expect(detail(tableEl, 'Detection stages', 'Fingerprint')).toBe('0');
-    expect(detail(tableEl, 'Detection stages', 'Text')).toBe('3');
-    expect(detail(tableEl, 'Detection stages', 'Cross-fetch')).toBe('11');
-    expect(detail(tableEl, 'Detection stages', 'Transcript')).toBe('-');
-    expect(detail(tableEl, 'Detection stages', 'LLM')).toBe('11');
-    expect(detail(tableEl, 'Ads', 'Cut')).toBe('6');
-    expect(detail(tableEl, 'Ads', 'Held')).toBe('4');
-    expect(detail(tableEl, 'Ads', 'Kept')).toBe('5');
-    expect(detail(tableEl, 'Ads', 'Second scan')).toBe('clean');
-    expect(detail(tableEl, 'Token use', 'Input')).toBe('71.1K');
-    expect(detail(tableEl, 'Token use', 'Output')).toBe('4.1K');
+    expect(detail(tableEl, 'Coverage and checks', 'Windows')).toBe('7 of 7');
+    expect(detail(tableEl, 'Detection hits', 'Fingerprint')).toBe('0');
+    expect(detail(tableEl, 'Detection hits', 'Text')).toBe('3');
+    expect(detail(tableEl, 'Detection hits', 'Cross-fetch')).toBe('11');
+    expect(detail(tableEl, 'Detection hits', 'Transcript')).toBe('-');
+    expect(detail(tableEl, 'Detection hits', 'LLM')).toBe('11');
+    expect(detail(tableEl, 'Ads and audio', 'Cut')).toBe('6');
+    expect(detail(tableEl, 'Ads and audio', 'Held')).toBe('4');
+    expect(detail(tableEl, 'Ads and audio', 'Kept')).toBe('5');
+    expect(detail(tableEl, 'Coverage and checks', 'Second scan')).toBe('clean');
+    expect(detail(tableEl, 'Tokens and cost', 'Input')).toBe('71.1K');
+    expect(detail(tableEl, 'Tokens and cost', 'Output')).toBe('4.1K');
+    expect(detail(tableEl, 'Tokens and cost', 'Total')).toBe('75.3K');
+    expect(detail(tableEl, 'Tokens and cost', 'Cost')).toBe('$0.4231');
   });
 
   it('totals input and output tokens in one value', () => {
@@ -190,9 +192,9 @@ describe('ProcessingRunsTable', () => {
     expect(cell(container.querySelector('table') as HTMLElement, 'Tokens')).toBe('5.8K');
   });
 
-  it('omits the held suffix when nothing is held', () => {
+  it('shows only the cut count in the Ads cut cell', () => {
     const { container } = render(<ProcessingRunsTable runs={[skipVerificationRun]} />);
-    expect(cell(container.querySelector('table') as HTMLElement, 'Ads')).toBe('3 cut');
+    expect(cell(container.querySelector('table') as HTMLElement, 'Ads cut')).toBe('3');
   });
 
   it('labels chapter regeneration runs without exposing the raw mode', () => {
@@ -201,7 +203,7 @@ describe('ProcessingRunsTable', () => {
     expect(table.getByText('(Chapter regeneration)')).toBeTruthy();
     expect(table.queryByText('(chapters)')).toBeNull();
     const row = table.getByText('(Chapter regeneration)').closest('tr');
-    expect(cell(row?.closest('table') as HTMLElement, 'Ads')).toBe('-');
+    expect(cell(row?.closest('table') as HTMLElement, 'Ads cut')).toBe('-');
   });
 
   it('marks non-chapter timing stages as not applicable for chapter regeneration', () => {
@@ -226,14 +228,15 @@ describe('ProcessingRunsTable', () => {
     const tableEl = container.querySelector('table') as HTMLElement;
     expect(cell(tableEl, 'Removed')).toBe(formatDuration(589));
     fireEvent.click(within(tableEl).getByRole('button', { name: /show details for run #2/i }));
-    expect(detail(tableEl, 'Audio', 'Removed')).toBe(formatDuration(589));
-    expect(detail(tableEl, 'Audio', 'Ad audio cut')).toBe(formatDuration(609));
+    expect(detail(tableEl, 'Ads and audio', 'Removed')).toBe(formatDuration(589));
+    expect(detail(tableEl, 'Ads and audio', 'Ad audio cut')).toBe(formatDuration(609));
   });
 
   it('falls back to basic columns for runs without a blob', () => {
-    const table = renderTable([legacyRun]);
+    const { container } = render(<ProcessingRunsTable runs={[legacyRun]} />);
+    const table = within(container.querySelector('table') as HTMLElement);
     expect(table.getByText('#1')).toBeTruthy();
-    expect(table.getByText('1 cut')).toBeTruthy();
+    expect(cell(container.querySelector('table') as HTMLElement, 'Ads cut')).toBe('1');
     // Audio length and Removed dash out.
     expect(table.getAllByText('-')).toHaveLength(2);
   });
@@ -277,7 +280,7 @@ describe('ProcessingRunsTable', () => {
     const table = renderTable([statsRun]);
     fireEvent.click(table.getByRole('button', { name: /show details for run #2/i }));
     expect(table.getByText('Elapsed by stage')).toBeTruthy();
-    expect(table.getByText('Elapsed by stage').parentElement?.className).toContain('sm:w-[calc(100cqw-1.5rem)]');
+    expect(table.getByRole('region', { name: 'Elapsed by stage' })).toBeTruthy();
     expect(table.queryByText(/Stage times may overlap/)).toBeNull();
     expect(table.getByText('Counted within the stages above. Includes all tasks and retries.')).toBeTruthy();
     expect(table.getByText('FFmpeg').nextSibling?.textContent).toBe('12s');
@@ -352,17 +355,18 @@ describe('ProcessingRunsTable', () => {
     const tableEl = container.querySelector('table') as HTMLElement;
     const table = within(tableEl);
     expect(table.getByText('(no ad detection)')).toBeTruthy();
-    expect(table.getByText('0 cut')).toBeTruthy();
+    expect(cell(tableEl, 'Ads cut')).toBe('0');
     fireEvent.click(table.getByRole('button', { name: /show details for run #3/i }));
     // Detection and second scan never ran, so they dash out.
-    expect(detail(tableEl, 'Detection stages', 'Fingerprint')).toBe('-');
+    expect(detail(tableEl, 'Detection hits', 'Fingerprint')).toBe('-');
     expect(table.queryByText('clean')).toBeNull();
   });
 
   it('marks a skip-verification run instead of showing a clean second scan', () => {
-    const table = renderTable([skipVerificationRun]);
+    const { container } = render(<ProcessingRunsTable runs={[skipVerificationRun]} />);
+    const table = within(container.querySelector('table') as HTMLElement);
     expect(table.getByText('(no verification)')).toBeTruthy();
-    expect(table.getByText('3 cut')).toBeTruthy();
+    expect(cell(container.querySelector('table') as HTMLElement, 'Ads cut')).toBe('3');
     expect(table.queryByText('clean')).toBeNull();
     fireEvent.click(table.getByRole('button', { name: /show details for run #4/i }));
     expect(table.getByText('Skipped')).toBeTruthy();
@@ -450,7 +454,7 @@ describe('ProcessingRunsTable: transcript diff', () => {
     const { container } = render(<ProcessingRunsTable runs={[withDiff({ status: 'ok', coverage: 0.93, spans: 2 })]} />);
     const tableEl = container.querySelector('table') as HTMLElement;
     fireEvent.click(within(tableEl).getByRole('button', { name: /show details for run #2/i }));
-    expect(detail(tableEl, 'Detection stages', 'Transcript')).toBe('2');
+    expect(detail(tableEl, 'Detection hits', 'Transcript')).toBe('2');
   });
 
   it.each([
@@ -463,8 +467,8 @@ describe('ProcessingRunsTable: transcript diff', () => {
     const { container } = render(<ProcessingRunsTable runs={[withDiff({ ...diff })]} />);
     const tableEl = container.querySelector('table') as HTMLElement;
     fireEvent.click(within(tableEl).getByRole('button', { name: /show details for run #2/i }));
-    expect(detail(tableEl, 'Detection stages', 'Gaps')).toBe(gaps);
-    expect(detail(tableEl, 'Detection stages', 'Match')).toBe(match);
+    expect(detail(tableEl, 'Coverage and checks', 'Gaps')).toBe(gaps);
+    expect(detail(tableEl, 'Coverage and checks', 'Match')).toBe(match);
   });
 
   it('lists the transcript diff timing', () => {
@@ -489,6 +493,29 @@ describe('ProcessingRunsTable: incomplete run cost', () => {
   });
 });
 
+describe('ProcessingRunsTable: compact cost', () => {
+  const costCell = (llmCost: number) => {
+    const { container } = render(<ProcessingRunsTable runs={[{ ...phaseRun, llmCost }]} />);
+    return cell(container.querySelector('table') as HTMLElement, 'Cost');
+  };
+
+  it.each([
+    [12.3456, '$12.35'],
+    [0.05, '$0.0500'],
+    [0.0004, '$0.0004'],
+    [1234.5678, '$1234.57'],
+  ])('shows %s as %s in the collapsed row', (amount, text) => {
+    expect(costCell(amount)).toBe(text);
+  });
+
+  it('keeps full precision in the expanded details', () => {
+    const { container } = render(<ProcessingRunsTable runs={[{ ...phaseRun, llmCost: 12.3456 }]} />);
+    const tableEl = container.querySelector('table') as HTMLElement;
+    fireEvent.click(within(tableEl).getByRole('button', { name: /show details for run #/i }));
+    expect(detail(tableEl, 'Tokens and cost', 'Cost')).toBe('$12.3456');
+  });
+});
+
 describe('ProcessingRunsTable: wide-table layout', () => {
   it('scrolls the desktop table instead of letting a parent clip it', () => {
     const { container } = render(<ProcessingRunsTable runs={[statsRun]} />);
@@ -499,18 +526,18 @@ describe('ProcessingRunsTable: wide-table layout', () => {
   it('keeps one column set at every table width', () => {
     const table = renderTable([statsRun]);
     const labels = table.getAllByRole('columnheader').map((h) => h.textContent).filter(Boolean);
-    expect(labels).toEqual(['Run', 'When', 'Version', 'Result', 'Run time', 'Audio length', 'Ads', 'Removed', 'Tokens', 'Cost']);
+    expect(labels).toEqual(['Run', 'When', 'Version', 'Result', 'Run time', 'Audio length', 'Ads cut', 'Removed', 'Tokens', 'Cost']);
     for (const h of table.getAllByRole('columnheader')) expect(h.className).not.toContain('hidden');
   });
 
-  it('right-aligns numeric headers and cells together', () => {
+  it('centers value headers and cells together', () => {
     const { container } = render(<ProcessingRunsTable runs={[statsRun]} />);
     const headers = [...container.querySelectorAll('thead th')];
     const cells = container.querySelectorAll('tbody tr:first-child td');
-    for (const label of ['Run time', 'Audio length', 'Ads', 'Removed', 'Tokens', 'Cost']) {
+    for (const label of ['Version', 'Result', 'Run time', 'Audio length', 'Ads cut', 'Removed', 'Tokens', 'Cost']) {
       const i = headers.findIndex((h) => h.textContent === label);
-      expect(headers[i].className).toContain('text-right');
-      expect(cells[i].className).toContain('text-right');
+      expect(headers[i].className).toContain('text-center');
+      expect(cells[i].className).toContain('text-center');
     }
   });
 });
