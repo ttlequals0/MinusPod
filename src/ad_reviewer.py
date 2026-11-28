@@ -6,7 +6,6 @@ import time
 from bisect import bisect_left, bisect_right
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
-from itertools import accumulate
 from typing import Literal
 from collections.abc import Callable
 
@@ -65,7 +64,7 @@ from utils.markers import (
     dai_core_bounds, dai_core_spans, dai_probe_spans, edge_support,
     finite_number, hard_member_spans, hard_members, invalidate_tail_provenance,
     member_spans, reviewer_independent_spans, set_reviewer_locks, span_bounds, spans_match,
-    silent_absorbed_spans, speech_units, TimedWords, union_cover,
+    silent_absorbed_spans, union_cover,
 )
 from utils.prompt import (
     format_sponsor_block, render_prompt, apply_override, seed_sponsors_enabled,
@@ -75,9 +74,9 @@ from utils.text import (
     BOUNDARY_SNAP_TOLERANCE_S,
     get_timestamped_transcript_for_range,
     get_timestamped_words_for_range,
-    transcript_gaps,
 )
 from utils.time import overlap_seconds
+from utils.transcript_edges import TranscriptIndex, _EdgeIndex, _negated
 
 
 Verdict = Literal["confirmed", "adjust", "reject", "resurrect", "inconclusive", "failure"]
@@ -517,32 +516,6 @@ def _edge_matches(value: float, new: float) -> bool:
     return abs(value - new) <= EDGE_TOLERANCE
 
 
-class _EdgeIndex:
-    """Speech units and timed words in one direction, sorted for end-edge queries."""
-
-    def __init__(self, units, words):
-        self.units = sorted(units)
-        self.los = [lo for lo, _hi in self.units]
-        self.max_his = list(accumulate((hi for _lo, hi in self.units), max))
-        self.unit_his = sorted(hi for _lo, hi in self.units)
-        self.words = set(words)
-        self.word_his = sorted(hi for _lo, hi in self.words)
-
-
-class TranscriptIndex:
-    """A transcript's speech units and timed words, indexed once per review for edge lookups."""
-
-    def __init__(self, segments):
-        units, words = speech_units(segments), TimedWords(segments).spans
-        self.end = _EdgeIndex(units, words)
-        # Start edges are end edges on the negated timeline.
-        self.start = _EdgeIndex(_negated(units), _negated(words))
-        # Every wordless stretch; gaps keeps the unreviewable ones for prompts and the gap rule.
-        self.short_gaps = transcript_gaps(
-            [{'start': lo, 'end': hi} for lo, hi in self.end.units], EDGE_TOLERANCE)
-        self.gaps = [(lo, hi) for lo, hi in self.short_gaps if hi - lo >= UNREVIEWABLE_GAP_SECONDS]
-
-
 def _edge_transcript_supported(index: TranscriptIndex, edge: str, new: float, old: float,
                                ad: dict | None = None) -> bool:
     """Whether an inward edge lands on a timed word edge with a pause past it, or on the
@@ -619,10 +592,6 @@ def _supported_edge_floor(ad: dict, independent, edge: str, value: float,
     if edge == 'end':
         return max([value] + [hi for lo, hi in spans if hi > max(lo, value)])
     return min([value] + [lo for lo, hi in spans if lo < min(hi, value)])
-
-
-def _negated(spans) -> list[tuple[float, float]]:
-    return [(-hi, -lo) for lo, hi in spans]
 
 
 def _speech_capped_floor(index: TranscriptIndex, independent, edge: str, proposed: float,

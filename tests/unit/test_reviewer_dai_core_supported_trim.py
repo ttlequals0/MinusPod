@@ -12,7 +12,8 @@ from ad_detector import AdDetector, dai_differential_ads, transcript_differentia
 from ad_detector.boundaries import _merge_ad_pair, deduplicate_window_ads
 from ad_reviewer import (AdReviewer, TranscriptIndex,
                          _SUPPORTED_EDGE_GAP_S, _edge_transcript_supported, _negated,
-                         _speech_capped_floor, speech_units)
+                         _speech_capped_floor)
+from utils.markers import speech_units
 from ad_validator import AdValidator, ValidationResult
 from audio_analysis.base import AudioAnalysisResult
 from audio_processor import AudioProcessor
