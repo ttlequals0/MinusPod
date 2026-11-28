@@ -199,6 +199,17 @@ function PanelRow({ label, value, title, className = '' }: { label: string; valu
   );
 }
 
+// Two rows sharing one grid wrapper, so a dl group can hold an indented sub-row without a nested div.
+function PanelCells({ label, value, indent }: { label: string; value: ReactNode; indent?: boolean }) {
+  const cell = 'border-b border-border/40 py-1.5';
+  return (
+    <>
+      <dt className={`${cell} pr-3 text-muted-foreground ${indent ? 'ml-3' : ''}`.trim()}>{label}</dt>
+      <dd className={`${cell} text-right tabular-nums`}>{value}</dd>
+    </>
+  );
+}
+
 // Chapters runs inside Assets and FFmpeg is summed across stages, so both are listed apart.
 function TimingBreakdown({ run }: { run: EpisodeProcessingRun }) {
   if (!run.stats?.timings) {
@@ -213,14 +224,14 @@ function TimingBreakdown({ run }: { run: EpisodeProcessingRun }) {
       <div className="overflow-hidden px-3 text-xs">
         <dl className="-mb-px grid grid-cols-1 gap-x-6 sm:grid-cols-2 lg:grid-cols-3">
           {stages.map(([key, label]) => (
-            <div key={key}>
+            <div key={key} className="grid grid-cols-[1fr_auto]">
               {key === 'assetsSeconds' && chaptersOnly ? (
-                <PanelRow label="Chapters" value={timingValue(run, 'chaptersSeconds')} />
+                <PanelCells label="Chapters" value={timingValue(run, 'chaptersSeconds')} />
               ) : (
-                <PanelRow label={label} value={timingValue(run, key)} />
+                <PanelCells label={label} value={timingValue(run, key)} />
               )}
               {key === 'assetsSeconds' && !chaptersOnly && (
-                <PanelRow label="Chapters" value={timingValue(run, 'chaptersSeconds')} className="pl-3" />
+                <PanelCells label="Chapters" value={timingValue(run, 'chaptersSeconds')} indent />
               )}
             </div>
           ))}
