@@ -174,7 +174,7 @@ describe('ProcessingRunsTable', () => {
       stats: { mode: 'chapters', timings: { chaptersSeconds: 12, ffmpegSeconds: 2 } },
     };
     const table = renderTable([chapterRun]);
-    fireEvent.click(table.getByRole('button', { name: /show phase breakdown for run #9/i }));
+    fireEvent.click(table.getByRole('button', { name: /show details for run #9/i }));
     expect(table.getByText('Detection').nextSibling?.textContent).toBe('Not applicable');
     expect(table.getByText('Chapters').nextSibling?.textContent).toBe('12s');
     expect(table.getByText('FFmpeg').nextSibling?.textContent).toBe('2s');
@@ -216,7 +216,7 @@ describe('ProcessingRunsTable', () => {
       stats: { mode: 'chapters', timings: { chaptersSeconds: 12, ffmpegSeconds: 2 } },
     };
     const table = renderTable([chapterRun]);
-    fireEvent.click(table.getByRole('button', { name: /show phase breakdown for run #9/i }));
+    fireEvent.click(table.getByRole('button', { name: /show details for run #9/i }));
     const chapters = table.getByText('Chapters');
     expect(chapters.nextSibling?.textContent).toBe('12s');
     expect(chapters.parentElement?.className).not.toContain('pl-3');
@@ -225,7 +225,7 @@ describe('ProcessingRunsTable', () => {
 
   it('shows elapsed stage timings when the run has them', () => {
     const table = renderTable([statsRun]);
-    fireEvent.click(table.getByRole('button', { name: /show phase breakdown for run #2/i }));
+    fireEvent.click(table.getByRole('button', { name: /show details for run #2/i }));
     expect(table.getByText('Elapsed by stage')).toBeTruthy();
     expect(table.getByText('Elapsed by stage').parentElement?.className).toContain('sm:w-[calc(100cqw-1.5rem)]');
     expect(table.queryByText(/Stage times may overlap/)).toBeNull();
@@ -247,7 +247,7 @@ describe('ProcessingRunsTable', () => {
       stats: { ...statsRun.stats, normalizationSkipped: true },
     };
     const table = renderTable([run]);
-    fireEvent.click(table.getByRole('button', { name: /show phase breakdown for run #2/i }));
+    fireEvent.click(table.getByRole('button', { name: /show details for run #2/i }));
     expect(table.getByText('Skipped')).toBeTruthy();
   });
 
@@ -261,11 +261,11 @@ describe('ProcessingRunsTable', () => {
       },
     };
     const withValue = renderTable([withChapters]);
-    fireEvent.click(withValue.getByRole('button', { name: /show phase breakdown for run #8/i }));
+    fireEvent.click(withValue.getByRole('button', { name: /show details for run #8/i }));
     expect(withValue.getByText('Chapters').nextSibling?.textContent).toBe('5s');
 
     const withoutValue = renderTable([statsRun]);
-    fireEvent.click(withoutValue.getByRole('button', { name: /show phase breakdown for run #2/i }));
+    fireEvent.click(withoutValue.getByRole('button', { name: /show details for run #2/i }));
     expect(withoutValue.getByText('Chapters').nextSibling?.textContent).toBe('Unavailable');
   });
 
@@ -279,11 +279,11 @@ describe('ProcessingRunsTable', () => {
       },
     };
     const present = renderTable([withLookup]);
-    fireEvent.click(present.getByRole('button', { name: /show phase breakdown for run #9/i }));
+    fireEvent.click(present.getByRole('button', { name: /show details for run #9/i }));
     expect(present.getByText('SponsorBlock lookup').nextSibling?.textContent).toBe('2s');
 
     const absent = renderTable([statsRun]);
-    fireEvent.click(absent.getByRole('button', { name: /show phase breakdown for run #2/i }));
+    fireEvent.click(absent.getByRole('button', { name: /show details for run #2/i }));
     expect(absent.queryByText('SponsorBlock lookup')).toBeNull();
   });
 
@@ -293,7 +293,7 @@ describe('ProcessingRunsTable', () => {
       stats: { ...statsRun.stats!, audioAnalysisSkipped: true },
     };
     const table = renderTable([run]);
-    fireEvent.click(table.getByRole('button', { name: /show phase breakdown for run #2/i }));
+    fireEvent.click(table.getByRole('button', { name: /show details for run #2/i }));
     expect(table.getByText('Audio analysis').nextSibling?.textContent).toBe('Skipped');
   });
 
@@ -311,7 +311,7 @@ describe('ProcessingRunsTable', () => {
     expect(table.getByText('(no verification)')).toBeTruthy();
     expect(table.getByText('3 cut / 0 held / 1 kept')).toBeTruthy();
     expect(table.queryByText('clean')).toBeNull();
-    fireEvent.click(table.getByRole('button', { name: /show phase breakdown for run #4/i }));
+    fireEvent.click(table.getByRole('button', { name: /show details for run #4/i }));
     expect(table.getByText('Skipped')).toBeTruthy();
     expect(table.getByText('0s')).toBeTruthy();
   });
@@ -349,7 +349,7 @@ describe('ProcessingRunsTable: phase breakdown', () => {
 
   it('expands to show a provider/model row per phase, no pass suffix when unique', () => {
     const table = renderTable([phaseRun]);
-    fireEvent.click(table.getByRole('button', { name: /show phase breakdown for run #6/i }));
+    fireEvent.click(table.getByRole('button', { name: /show details for run #6/i }));
     // Each phase appears once in this run, so the "(pass N)" suffix is omitted.
     expect(table.getByText('Detection')).toBeTruthy();
     expect(table.getByText('50%')).toBeTruthy();
@@ -365,7 +365,7 @@ describe('ProcessingRunsTable: phase breakdown', () => {
 
   it('shows every model row for a phase retried with a fallback model', () => {
     const table = renderTable([retryPhaseRun]);
-    fireEvent.click(table.getByRole('button', { name: /show phase breakdown for run #7/i }));
+    fireEvent.click(table.getByRole('button', { name: /show details for run #7/i }));
     expect(table.getAllByText('Detection (pass 1)')).toHaveLength(2);
     expect(table.getByText('claude-3-5-sonnet')).toBeTruthy();
     expect(table.getByText('claude-3-haiku-20240307')).toBeTruthy();
@@ -376,7 +376,7 @@ describe('ProcessingRunsTable: phase breakdown', () => {
 
   it('shows "Breakdown unavailable" for a legacy run with no ledger data', () => {
     const table = renderTable([legacyRun]);
-    fireEvent.click(table.getByRole('button', { name: /show phase breakdown for run #1/i }));
+    fireEvent.click(table.getByRole('button', { name: /show details for run #1/i }));
     expect(table.getByText('Breakdown unavailable')).toBeTruthy();
     expect(table.getByText('Timing unavailable for this run')).toBeTruthy();
   });
@@ -413,7 +413,7 @@ describe('ProcessingRunsTable: transcript diff', () => {
 
   it('lists the transcript diff timing', () => {
     const table = renderTable([withDiff({ status: 'ok', coverage: 0.9, spans: 0 })]);
-    fireEvent.click(table.getByRole('button', { name: /show phase breakdown for run #2/i }));
+    fireEvent.click(table.getByRole('button', { name: /show details for run #2/i }));
     expect(table.getByText('Transcript diff', { selector: 'dt' }).nextSibling?.textContent).toBe('3s');
   });
 });
@@ -522,7 +522,7 @@ describe('mobile run cards', () => {
     const cards = within(container.querySelector('.lg\\:hidden') as HTMLElement);
     expect(cards.getByText(/v2\.103\.0/)).toBeTruthy();
     expect(cards.queryByText('Run time')).toBeNull();
-    fireEvent.click(cards.getByRole('button', { name: /show phase breakdown for run #2/i }));
+    fireEvent.click(cards.getByRole('button', { name: /show details for run #2/i }));
     expect(cards.getByText('Run time')).toBeTruthy();
   });
 });

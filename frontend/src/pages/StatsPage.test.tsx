@@ -847,7 +847,7 @@ describe('StatsPage episode costs: expandable run/phase breakdown', () => {
     await waitFor(() => expect(mockGetEpisodeCostRuns).toHaveBeenCalledWith('a-show', 'ep-1'));
     // The episode row expands to the run table (grouped by run); expanding the
     // run reveals its per-phase, per-model breakdown.
-    const runToggles = await screen.findAllByRole('button', { name: /Show phase breakdown for run/ });
+    const runToggles = await screen.findAllByRole('button', { name: /Show details for run/ });
     await user.click(runToggles[0]);
     await waitFor(() => expect(screen.getAllByText(/Detection/).length).toBeGreaterThan(0));
     expect(screen.getAllByText('claude-opus-4').length).toBeGreaterThan(1);

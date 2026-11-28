@@ -464,7 +464,7 @@ function PhaseBreakdown({ run, layout }: { run: EpisodeProcessingRun; layout: 't
 function PhaseDisclosureButton({
   run, expanded, onToggle, showLabel,
 }: { run: EpisodeProcessingRun; expanded: boolean; onToggle: () => void; showLabel?: boolean }) {
-  const label = `${expanded ? 'Hide' : 'Show'} phase breakdown for run #${run.runNumber}`;
+  const label = `${expanded ? 'Hide' : 'Show'} details for run #${run.runNumber}`;
   return (
     <DisclosureButton
       expanded={expanded}
