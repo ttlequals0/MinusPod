@@ -8,6 +8,12 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
+## [Unreleased]
+
+### Fixed
+
+- In a run's Notes panel, the reprocess mode shows the wording of the Reprocess menu, such as "Re-detect ads". It showed the raw mode name, for example "Llm".
+
 ## [2.103.2] - 2026-11-28
 
 ### Added
