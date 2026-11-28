@@ -8,6 +8,18 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
+## [2.103.2] - 2026-11-28
+
+### Changed
+
+- The Queue page and the expanded status bar show transcription progress as a second, slimmer bar under the overall one. It uses the same value as the "14.9 / 45.1 min" text, so it works with Whisper and Parakeet.
+- The Processing tab on the episode page has jump links to Processing stats and Logs. On phone and tablet widths each run card shows its number, result, date and version, and the rest opens with the run.
+
+### Fixed
+
+- In a feed's Segment actions, the Inherit badge no longer drops to its own line on a row with a long description. The controls line up in one column, in the feed settings and in the global Segment actions settings.
+- A failed YouTube caption fetch is logged as a warning. It was logged at debug level, so a rate-limited fetch looked like a video with no captions.
+
 ## [2.103.1] - 2026-11-28
 
 ### Breaking
