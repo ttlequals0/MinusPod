@@ -146,6 +146,14 @@ function removedSeconds(run: EpisodeProcessingRun): string {
   return s == null ? '-' : formatElapsed(s);
 }
 
+function runTime(run: EpisodeProcessingRun): string {
+  return run.processingDurationSeconds != null ? formatElapsed(run.processingDurationSeconds) : '-';
+}
+
+function audioLength(run: EpisodeProcessingRun): string {
+  return run.stats?.downloadedDuration ? formatElapsed(run.stats.downloadedDuration) : '-';
+}
+
 function totalTokens(run: EpisodeProcessingRun): string {
   return formatTokenCount(run.inputTokens + run.outputTokens);
 }
@@ -278,8 +286,7 @@ const COLUMNS: Column[] = [
     title: 'Wall-clock time for the whole run',
     numeric: true,
     nowrap: true,
-    render: (run) => (run.processingDurationSeconds != null
-      ? formatElapsed(run.processingDurationSeconds) : '-'),
+    render: runTime,
   },
   {
     label: 'Audio length',
@@ -287,7 +294,7 @@ const COLUMNS: Column[] = [
     titleFor: (run) => (run.stats?.transcriptSegments != null ? `${run.stats.transcriptSegments} transcript segments` : undefined),
     numeric: true,
     nowrap: true,
-    render: (run) => (run.stats?.downloadedDuration ? formatElapsed(run.stats.downloadedDuration) : '-'),
+    render: audioLength,
   },
   {
     label: 'Ads',
@@ -391,7 +398,6 @@ function RunDetails({ run, card }: { run: EpisodeProcessingRun; card?: boolean }
   const m = s?.markers;
   const v = s?.verificationAdsCut;
   const dash = (n: number | null | undefined) => (n == null ? '-' : String(n));
-  const chapters = s?.mode === 'chapters';
   return (
     <div className="mb-3 grid gap-x-8 gap-y-3 lg:grid-cols-2">
       <DetailGroup heading="Detection stages">
@@ -405,14 +411,14 @@ function RunDetails({ run, card }: { run: EpisodeProcessingRun; card?: boolean }
         <DetailItem label="Match" value={transcriptDiffMatch(run)} title="How much of the episode the publisher's transcript matched" />
       </DetailGroup>
       <DetailGroup heading="Ads">
-        <DetailItem label="Cut" value={chapters ? '-' : dash(m?.cut ?? run.adsDetected)} />
+        <DetailItem label="Cut" value={dash(adsCut(run))} />
         <DetailItem label="Held" value={dash(m?.held)} title="Held for review" />
         <DetailItem label="Kept" value={dash(m?.notCut)} />
         <DetailItem label="Second scan" value={v == null ? '-' : v === 0 ? 'clean' : `${v} more cut`} title="Second scan of the output audio" />
       </DetailGroup>
       <DetailGroup heading="Audio">
-        {card && <DetailItem label="Run time" value={run.processingDurationSeconds != null ? formatElapsed(run.processingDurationSeconds) : '-'} />}
-        {card && <DetailItem label="Audio length" value={s?.downloadedDuration ? formatElapsed(s.downloadedDuration) : '-'} />}
+        {card && <DetailItem label="Run time" value={runTime(run)} />}
+        {card && <DetailItem label="Audio length" value={audioLength(run)} />}
         <DetailItem label="Removed" value={removedSeconds(run)} title="How much shorter the episode got: original minus output length" />
         <DetailItem
           label="Ad audio cut"
@@ -619,6 +625,7 @@ function ProcessingRunsTable({ runs, rssDuration }: ProcessingRunsTableProps) {
         {runs.map((run) => {
           const key = runKey(run);
           const expanded = expandedRuns.has(key);
+          const summary = cardSummary(run);
           return (
             <div key={key} className="bg-card border border-border rounded-lg p-4 text-sm">
               <div className="flex items-center justify-between gap-2 mb-2 font-medium">
@@ -628,7 +635,7 @@ function ProcessingRunsTable({ runs, rssDuration }: ProcessingRunsTableProps) {
               <p className="text-xs text-muted-foreground">
                 {[COLUMN.When.render(run), run.appVersion ? `v${run.appVersion}` : null].filter(Boolean).join(', ')}
               </p>
-              {cardSummary(run) && <p className="text-xs text-muted-foreground">{cardSummary(run)}</p>}
+              {summary && <p className="text-xs text-muted-foreground">{summary}</p>}
               <div className="mt-2">
                 <PhaseDisclosureButton run={run} expanded={expanded} onToggle={() => toggleExpanded(key)} showLabel />
               </div>
