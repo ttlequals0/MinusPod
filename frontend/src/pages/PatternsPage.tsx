@@ -473,12 +473,13 @@ function PatternsPage() {
         { value: 'confirmation_count', label: 'Confirmed' }, { value: 'false_positive_count', label: 'False positives' },
       ]} />
       {/* Card layout: the 11-column table needs about 1140 CSS px with touch-sized controls */}
-      <div className={`xl:hidden ${cardGrid} mb-4`}>
+      {/* Row gap lives on the cards: a subgrid row gap would also pad their empty rows */}
+      <div className={`xl:hidden ${cardGrid} gap-y-0 mb-1`}>
         {paginatedPatterns?.map((pattern) => (
           // Subgrid: neighbors share row heights. Every card renders exactly 9 direct children; keep row-span-9 equal to that count (test-enforced)
           <div
             key={pattern.id}
-            className={`${rowCard} row-span-9 grid min-w-0 cursor-pointer grid-cols-[minmax(0,1fr)] grid-rows-subgrid gap-y-0 hover:bg-accent/50 transition-colors`}
+            className={`${rowCard} mb-3 row-span-9 grid min-w-0 cursor-pointer grid-cols-[minmax(0,1fr)] grid-rows-subgrid hover:bg-accent/50 transition-colors`}
             onClick={() => setSelectedPattern(pattern)}
           >
             {/* The podcast badge truncates; the category and status badges keep their size */}
@@ -560,7 +561,7 @@ function PatternsPage() {
           </div>
         ))}
         {paginatedPatterns?.length === 0 && (
-          <div className={`${rowCard} min-[600px]:col-span-2 p-8 text-center text-muted-foreground`}>
+          <div className={`${rowCard} mb-3 min-[600px]:col-span-2 p-8 text-center text-muted-foreground`}>
             {patterns.length === 0 ? 'No patterns yet.' : 'No patterns match these filters.'}
           </div>
         )}
