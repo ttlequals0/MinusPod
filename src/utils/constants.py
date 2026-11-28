@@ -739,10 +739,12 @@ AUDIO_ECHO_RE = re.compile(
 # Words an echo couples to the audio: "ad boundary", "ad transition", "DAI" beside an echo token,
 # and an echo "indicating sponsor read" or "suggesting a potential ad break".
 _ECHO_MARK = '\x00'
+# Up to three connective words between the echo and its verb, none of them ad language.
+_ECHO_GAP = r'(?:(?!(?:' + '|'.join(sorted(AD_LANGUAGE_WORDS)) + r')\b)\w+\s+){0,3}'
 _ECHO_COUPLED_RE = re.compile(
     r'\bad\s+(?:break\s+)?(?:boundar(?:y|ies)|transitions?)\b'
     rf'|\bdai\W*(?={_ECHO_MARK})|(?<={_ECHO_MARK})\W*dai\b'
-    rf'|(?<={_ECHO_MARK})[\w\s]*?\b(?:indicat|suggest|signal)\w*\s+(?:(?:an?|the|potential|possible|likely)\s+)*'
+    rf'|(?<={_ECHO_MARK})\s*{_ECHO_GAP}\b(?:indicat|suggest|signal)\w*\s+(?:(?:an?|the|potential|possible|likely)\s+)*'
     r'(?:sponsor\s+read|ad\s+break|ad\s+read|ad)\b', re.IGNORECASE)
 
 
