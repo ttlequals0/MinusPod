@@ -39,6 +39,7 @@ export default function ProcessingJobProgress({
   const stageLabel = getStageLabel(job.stage);
   const progress = clampProgress(job.progress);
   const detailText = formatStageDetail(job.stageDetail);
+  const stagePercent = detailText && job.stageDetail ? clampProgress((job.stageDetail.processed / job.stageDetail.total) * 100) : null;
   const title = linkTo ? (
     <Link to={linkTo} className={`block font-medium text-primary hover:underline sm:truncate ${compact ? 'text-sm' : ''} ${focusRing}`}>
       {job.title}
@@ -71,6 +72,18 @@ export default function ProcessingJobProgress({
       >
         <div className="h-full bg-primary transition-all duration-300" style={{ width: `${progress}%` }} />
       </div>
+      {stagePercent !== null && detailText && (
+        <div
+          className="mt-1.5 h-1 bg-muted rounded-full overflow-hidden"
+          role="progressbar"
+          aria-label={`${stageLabel}: ${detailText.replace(' / ', ' of ')}`}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={stagePercent}
+        >
+          <div className="h-full bg-primary/60 transition-all duration-300" style={{ width: `${stagePercent}%` }} />
+        </div>
+      )}
       {actions && <div className="mt-3 flex justify-end">{actions}</div>}
     </div>
   );
