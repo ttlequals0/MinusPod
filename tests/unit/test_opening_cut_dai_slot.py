@@ -1,6 +1,4 @@
 """An opening cut inside a longer inserted slot: two ads then untranscribed audio, then the show."""
-from types import SimpleNamespace
-
 from tests.app_bootstrap import bootstrap
 
 bootstrap('opening_cut_dai_slot_test_')
