@@ -13,7 +13,7 @@ interface CostAmountProps {
   unpriced?: boolean;
   // Noun for the unpriced rows, pluralized in the tooltip.
   unit?: string;
-  // 2 decimals from $1 up, for table cells.
+  // Table-cell form: 2 decimals from $1 up, and a "+" floor marker in place of the badge.
   compact?: boolean;
   // Turns the badge into a disclosure for the contributing calls. Without it
   // the badge stays a plain label.
@@ -61,6 +61,15 @@ function CostAmount({
 }: CostAmountProps) {
   const incomplete = unpriced ?? (unpricedCount ?? 0) > 0;
   if (!incomplete) return <>{formatCost(amount, compact)}</>;
+  if (compact) {
+    return (
+      <span title={unknownCostTitle(unpricedCount, unit)}>
+        {amount ? formatCost(amount, true) : 'Unknown'}
+        {amount ? <span aria-hidden="true">+</span> : null}
+        <span className="sr-only">{amount ? ' known, incomplete' : ' (incomplete)'}</span>
+      </span>
+    );
+  }
   const badge = (
     <IncompleteBadge
       unpricedCount={unpricedCount}

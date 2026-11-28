@@ -480,10 +480,22 @@ describe('ProcessingRunsTable: transcript diff', () => {
 });
 
 describe('ProcessingRunsTable: incomplete run cost', () => {
-  it('labels the run total as known spend when a phase has no recorded cost', () => {
+  it('labels the run total as known spend in the details when a phase has no recorded cost', () => {
     const table = renderTable([retryPhaseRun]);
+    expect(table.queryByText('Incomplete')).toBeNull();
+    fireEvent.click(table.getByRole('button', { name: /show details for run #7/i }));
     expect(table.getAllByText(/Known \$/).length).toBeGreaterThan(0);
     expect(table.getAllByText('Incomplete').length).toBeGreaterThan(0);
+  });
+
+  it('keeps the collapsed cost short: a floor marker, never the badge', () => {
+    const { container } = render(<ProcessingRunsTable runs={[{ ...retryPhaseRun, llmCost: 12.3456 }]} />);
+    expect(cell(container.querySelector('table') as HTMLElement, 'Cost')).toBe('$12.35+ known, incomplete');
+  });
+
+  it('reads Unknown in the collapsed cost when nothing is priced', () => {
+    const { container } = render(<ProcessingRunsTable runs={[{ ...retryPhaseRun, llmCost: 0 }]} />);
+    expect(cell(container.querySelector('table') as HTMLElement, 'Cost')).toBe('Unknown (incomplete)');
   });
 
   it('shows a plain amount when every phase is priced', () => {
