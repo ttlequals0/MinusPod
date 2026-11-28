@@ -388,21 +388,22 @@ def _clip_to_released(lo, hi, released):
     return lo, hi
 
 
-def _released_span(v, sub, hold, barriers, released=()):
+def _released_span(v, sub, hold, barriers, released=(), min_cut_confidence=None):
     """(released span, outside pieces) for a successful review of a hold subspan, or None."""
     if (not v.success or v.inconclusive_hold or v.boundary_conflict
             or is_contradiction_hold(v.verdict, v.reasoning, v.structured_is_ad)):
         return None
+    min_conf = MIN_CUT_CONFIDENCE if min_cut_confidence is None else min_cut_confidence
     if v.verdict == 'confirmed':
         lo, hi = sub['start'], sub['end']
     elif v.verdict == 'adjust' and v.adjusted_start is not None and v.adjusted_end is not None:
         lo, hi = v.adjusted_start, v.adjusted_end
         # The carved sub has no members, so a trim that drops one the hold carries is ignored.
-        members = [m for m in hard_member_spans(hold, hold['start'], hold['end'], MIN_CUT_CONFIDENCE)
+        members = [m for m in hard_member_spans(hold, hold['start'], hold['end'], min_conf)
                    if m.get('stage') not in UNPROTECTED_MEMBER_STAGES
                    and overlap_seconds(m['start'], m['end'], sub['start'], sub['end']) > 0]
         if AdReviewer._proposal_conflicts_with_protection(
-                hold, lo, hi, hold['start'], hold['end'], MIN_CUT_CONFIDENCE, members=members):
+                hold, lo, hi, hold['start'], hold['end'], min_conf, members=members):
             lo, hi = sub['start'], sub['end']
     else:
         return None
@@ -496,7 +497,8 @@ def _review_hold_release_candidates(ctx, candidates, original_segments,
         if first and (hold.get('pass2_reviewed_release') or hold.get('pass2_corroborated')):
             continue
         result_span = _released_span(v, sub, hold, [
-            *protection.barriers_orig(exclude=[hold]), *prior], released=prior)
+            *protection.barriers_orig(exclude=[hold]), *prior], released=prior,
+            min_cut_confidence=min_cut_confidence)
         if result_span is None:
             reason = v.reasoning or f"Review returned {v.verdict}"
             # Diagnostic only: no reviewer_verdict, source or reviewer_reasoning on the hold.
@@ -585,7 +587,8 @@ def _review_hold_remainders(ctx, holds, original_segments, protection,
         sub, hold = by_key.get((v.original_start, v.original_end), (None, None))
         if hold is None:
             continue
-        released = _released_span(v, sub, hold, protection.barriers_orig(exclude=[hold]))
+        released = _released_span(v, sub, hold, protection.barriers_orig(exclude=[hold]),
+                                  min_cut_confidence=min_cut_confidence)
         lo, hi = ((max(released[0]['start'], sub['start']), min(released[0]['end'], sub['end']))
                   if released else (0.0, 0.0))
         if hi - lo < MIN_AD_DURATION:

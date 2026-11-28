@@ -986,3 +986,15 @@ def test_outside_pieces_of_two_holds_become_one_candidate():
 def test_transcript_differential_hold_is_reviewed_release_only():
     assert HOLD_REASON_TRANSCRIPT_DIFFERENTIAL in PASS2_REVIEWED_RELEASE_HOLD_REASONS
     assert HOLD_REASON_TRANSCRIPT_DIFFERENTIAL not in PASS2_AUTOAPPROVE_HOLD_REASONS
+
+
+def test_released_span_checks_protection_at_the_configured_confidence(monkeypatch):
+    seen = []
+    monkeypatch.setattr(review.AdReviewer, '_proposal_conflicts_with_protection',
+                        lambda *args, **kwargs: seen.append(args[5]) or False)
+    verdict = _verdict('adjust', 1060.0, 1080.0, adjusted=(1050.0, 1090.0))
+    sub = {'start': 1060.0, 'end': 1080.0}
+    hold = _hold(1000.0, 1100.0)
+    review._released_span(verdict, sub, hold, [], min_cut_confidence=0.55)
+    review._released_span(verdict, sub, hold, [])
+    assert seen == [0.55, review.MIN_CUT_CONFIDENCE]
