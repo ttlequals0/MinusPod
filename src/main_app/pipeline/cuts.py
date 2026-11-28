@@ -274,7 +274,12 @@ def _cap_slot_ends_at_resumed_speech(slug, episode_id, ads_to_remove, all_ads_wi
         core_start, core_end = dai_core_bounds(ad)
         if core_start is None:
             continue
-        master = _find_master(all_ads_with_validation, ad) or ad
+        master = _find_master(all_ads_with_validation, ad)
+        if master is None:
+            audio_logger.warning(
+                f"[{slug}:{episode_id}] Slot cap: no master ad matched "
+                f"{ad['start']:.1f}s-{ad['end']:.1f}s; cut left uncapped so saved markers match the audio")
+            continue
         if not (_slot_end_open(ad) and _slot_end_open(master)):
             continue
         index = index or TranscriptIndex(segments)

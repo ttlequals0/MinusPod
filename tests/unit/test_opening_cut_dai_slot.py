@@ -183,6 +183,15 @@ def test_cap_is_skipped_when_a_later_sentence_in_the_slot_has_a_link():
     assert _capped_end(_merged_slot(), segments) == SLOT_END
 
 
+def test_cap_is_skipped_when_no_master_marker_matches_the_cut(caplog):
+    ad = _merged_slot()
+    other = {**ad, 'start': 500.0, 'end': 560.0}
+    with caplog.at_level('WARNING', logger='podcast.audio'):
+        cuts._cap_slot_ends_at_resumed_speech(SLUG, EPISODE, [ad], [other], SEGMENTS, 0.8)
+    assert ad['end'] == SLOT_END and other['end'] == 560.0
+    assert 'no master ad matched' in caplog.text
+
+
 def test_cap_is_skipped_without_transcript_after_the_slot():
     assert _capped_end(_merged_slot(), SEGMENTS[:2]) == SLOT_END
 
