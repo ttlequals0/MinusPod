@@ -174,6 +174,25 @@ describe('PatternsPage tabs', () => {
     expect(screen.getAllByRole('button', { name: /View pattern 7/ })[0].className).toContain('truncate');
   });
 
+  it('renders one direct child per subgrid row on every card variant', async () => {
+    const base = {
+      scope: 'global', network_id: null, podcast_id: null, dai_platform: null, text_template: null,
+      intro_variants: '[]', outro_variants: '[]', confirmation_count: 0, false_positive_count: 0,
+      last_matched_at: null, created_at: '2026-01-01T00:00:00Z', created_from_episode_id: null,
+      is_active: true, disabled_at: null, disabled_reason: null,
+    };
+    mockGetPatterns.mockResolvedValueOnce([
+      { ...base, id: 1, sponsor: 'Acme' },
+      { ...base, id: 2, sponsor: 'Globex', created_by: 'user', source: 'community', community_id: 'g-1', version: 1, is_active: false, text_template: 'x'.repeat(90) },
+    ]);
+    renderPage();
+    for (const id of [1, 2]) {
+      const card = (await screen.findAllByRole('button', { name: new RegExp(`View pattern ${id}:`) }))[0].parentElement as HTMLElement;
+      expect(card.className).toContain('row-span-9');
+      expect(card.children).toHaveLength(9);
+    }
+  });
+
   it('shows a Stale badge on a stale community pattern', async () => {
     mockGetPatterns.mockResolvedValueOnce([
       {

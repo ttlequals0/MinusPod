@@ -475,7 +475,7 @@ function PatternsPage() {
       {/* Card layout: the 11-column table needs about 1140 CSS px with touch-sized controls */}
       <div className={`xl:hidden ${cardGrid} mb-4`}>
         {paginatedPatterns?.map((pattern) => (
-          // Subgrid rows: neighbors in a grid row share every row height, so a wrapped header or a missing line never shifts them
+          // Subgrid: neighbors share row heights. Every card renders exactly 9 direct children; keep row-span-9 equal to that count (test-enforced)
           <div
             key={pattern.id}
             className={`${rowCard} row-span-9 grid min-w-0 cursor-pointer grid-cols-[minmax(0,1fr)] grid-rows-subgrid gap-y-0 hover:bg-accent/50 transition-colors`}
