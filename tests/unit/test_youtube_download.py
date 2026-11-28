@@ -171,6 +171,17 @@ def test_fetch_captions_returns_none_and_cleans_up_when_nothing_written():
     assert not os.path.exists(dirs[0])
 
 
+def test_fetch_captions_raises_when_yt_dlp_fails_without_a_file():
+    dirs = []
+
+    def run(args, timeout, cwd=None, **kw):
+        dirs.append(cwd)
+        return subprocess.CompletedProcess(args, 1, stdout='', stderr='ERROR: HTTP Error 429: Too Many Requests')
+    with pytest.raises(download.DownloadError, match='429'):
+        _fetch(run)
+    assert not os.path.exists(dirs[0])
+
+
 def test_fetch_captions_raises_on_timeout():
     with pytest.raises(download.DownloadError):
         _fetch(subprocess.TimeoutExpired('yt-dlp', 300))

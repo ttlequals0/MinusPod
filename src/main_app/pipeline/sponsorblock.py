@@ -72,7 +72,8 @@ def _fetch_retained_captions(slug, episode_id, video_id, language):
     try:
         path = download.fetch_captions(video_id, language=language)
     except download.DownloadError as exc:
-        audio_logger.warning(f"[{slug}:{episode_id}] Caption fetch failed: {exc}")
+        audio_logger.warning(f"[{slug}:{episode_id}] Could not fetch YouTube captions, continuing without them "
+                             f"(falls back to transcription when Transcribe when captions are missing is on): {exc}")
         return []
     if not path:
         return []
