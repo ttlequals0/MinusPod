@@ -1,0 +1,92 @@
+"""An opening cut inside a longer inserted slot: two ads then untranscribed audio, then the show."""
+from types import SimpleNamespace
+
+from tests.app_bootstrap import bootstrap
+
+bootstrap('opening_cut_dai_slot_test_')
+
+from ad_detector.boundaries import merge_same_sponsor_ads
+from config import HOLD_REASON_REVIEWER_BOUNDARY_CONFLICT
+from main_app import processing
+from main_app.pipeline import review as review_stage
+from main_app.pipeline import verify
+from main_app.verification_reconciliation import _gate_verification_ads_by_confidence
+from tests.unit.pass2_test_utils import _ad, _ctx
+from tests.unit.reviewer_test_utils import REVIEW_PROMPTS, _LLMResp, _build_reviewer, _worded
+from utils.markers import DAI_PROBE_SPANS
+
+SLOT_END = 120.3
+AD_END = 89.8
+WELCOME = 101.0
+
+# Ad 1 to 60.0 s, ad 2 to 89.8 s, no transcript to 101.0 s, then ordinary show speech.
+SEGMENTS = [
+    _worded(0.5, 59.9, 'Acme online therapy, visit acme dot com slash example today'),
+    _worded(60.1, 89.8, 'Beta is at beta dot com, by Beta for the ones who get it done'),
+    _worded(WELCOME, 130.0, 'Welcome to the show everyone, it is great to be here today'),
+]
+
+
+def _members():
+    return [
+        {'start': 0.0, 'end': SLOT_END, 'stage': 'dai_differential', 'confidence': 0.95},
+        {'start': 0.0, 'end': 60.0, 'stage': 'claude', 'confidence': 0.98,
+         'precise_start': True, 'precise_end': True},
+        {'start': 60.1, 'end': AD_END, 'stage': 'claude', 'confidence': 0.98,
+         'precise_start': True, 'precise_end': True},
+    ]
+
+
+def _slot_marker(**extra):
+    marker = {
+        'start': 0.0, 'end': SLOT_END, 'confidence': 0.98, 'detection_stage': 'dai_differential',
+        'category': 'sponsor', 'sponsor': 'Acme', 'reason': 'Dynamically inserted',
+        'merged_distinct_ads': True, 'merged_member_spans': _members(),
+        'merged_protected_start': 0.0, 'merged_protected_end': SLOT_END,
+        'dai_core_spans': [{'start': 0.0, 'end': SLOT_END}],
+        DAI_PROBE_SPANS: [{'start': 0.5, 'end': 4.5}],
+    }
+    marker.update(extra)
+    return marker
+
+
+def test_pass2_release_keeps_the_protected_member_the_hold_carries(monkeypatch):
+    hold = _slot_marker(held_for_review=True, was_cut=False,
+                        hold_reason=HOLD_REASON_REVIEWER_BOUNDARY_CONFLICT)
+    proc = _ad(0.0, AD_END, 0.98, detection_stage='claude')
+    orig = _ad(0.0, AD_END, 0.98, detection_stage='claude')
+    *_rest, candidates = _gate_verification_ads_by_confidence(
+        [proc], [orig], min_cut_confidence=0.8, pass1_held_markers=[hold],
+        segments=SEGMENTS)
+    assert [(s['start'], s['end']) for s, _h in candidates] == [(0.0, AD_END)]
+
+    reviewer = _build_reviewer({**REVIEW_PROMPTS, 'review_max_boundary_shift': '120'})
+    reviewer._llm_client.messages_create.return_value = _LLMResp(
+        '[{"start": 0.0, "end": 59.9, "confidence": 0.9, "reason": "second read is show content"}]')
+    monkeypatch.setattr(review_stage, '_ad_review_enabled', lambda db: True)
+    monkeypatch.setattr(review_stage, '_build_reviewer', lambda db, det: reviewer)
+    monkeypatch.setattr(processing.ad_detector, 'get_verification_model', lambda: 'test-model')
+    monkeypatch.setattr(processing.ad_detector, 'get_verification_provider', lambda: None)
+    protection = verify.build_protection(
+        kept=[], category_kept=[], user_trims=[], fp_corrections=[],
+        holds=[hold], pass1_cuts=[])
+
+    released, _pairs = review_stage._review_hold_release_candidates(
+        _ctx(), candidates, SEGMENTS, protection, pass1_cuts=[], covered=[])
+
+    assert released == 1
+    span = hold['pass2_reviewed_release']
+    assert span['end'] >= AD_END
+    assert span['end'] < WELCOME
+
+
+def test_no_reviewer_cut_ends_before_the_show_resumes():
+    slot = {'start': 0.0, 'end': SLOT_END, 'confidence': 0.95, 'detection_stage': 'dai_differential',
+            'reason': 'Dynamically inserted: audio differs across fetches',
+            'dai_core_spans': [{'start': 0.0, 'end': SLOT_END}]}
+    llm = {'start': 0.0, 'end': AD_END, 'confidence': 0.98, 'detection_stage': 'claude',
+           'reason': 'Acme and Beta reads', 'end_text': 'by Beta for the ones who get it done'}
+
+    [merged] = merge_same_sponsor_ads([slot, llm], SEGMENTS)
+
+    assert AD_END <= merged['end'] < WELCOME
