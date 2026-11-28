@@ -70,7 +70,7 @@ const PATTERN_PARAM_DEFAULTS = {
 
 // Column widths in px, Sponsor (index 2) unsized so it takes the spare width. Sortable headers
 // leave room for label, sort arrow and padding; the table's min-w is these plus about 108px for Sponsor.
-const COLUMN_WIDTHS = ['w-[64px]', 'w-[124px]', '', 'w-[148px]', 'w-[108px]', 'w-[118px]', 'w-[116px]', 'w-[108px]', 'w-[144px]', 'w-[76px]', 'w-[96px]'];
+const COLUMN_WIDTHS = ['w-[66px]', 'w-[124px]', '', 'w-[148px]', 'w-[108px]', 'w-[116px]', 'w-[116px]', 'w-[108px]', 'w-[136px]', 'w-[84px]', 'w-[96px]'];
 
 // Short date with the full date and time as its tooltip, `-` when missing.
 function ShortDate({ value }: { value: string | null }) {
@@ -650,7 +650,7 @@ function PatternsPage() {
                   <td className={`${tdCompact} whitespace-nowrap`} onClick={(e) => e.stopPropagation()}>
                     {categorySelect(pattern, 'w-full min-w-0')}
                   </td>
-                  <td className={`${tdCompact} text-sm text-muted-foreground whitespace-nowrap`}>
+                  <td className={`${tdCompact} text-sm text-muted-foreground`}>
                     {audioSummaryLabel(pattern.audio)}
                   </td>
                   <td className={tdCompactNum}>
