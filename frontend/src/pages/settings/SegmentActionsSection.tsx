@@ -2,7 +2,7 @@ import CollapsibleSection from '../../components/CollapsibleSection';
 import ToggleSwitch from '../../components/ToggleSwitch';
 import SegmentActionToggle from '../../components/SegmentActionToggle';
 import {
-  SEGMENT_CATEGORIES, SEGMENT_CATEGORY_LABELS, SEGMENT_CATEGORY_DESCRIPTIONS, DEFAULT_SEGMENT_ACTION,
+  SEGMENT_CATEGORIES, SEGMENT_CATEGORY_LABELS, SEGMENT_CATEGORY_DESCRIPTIONS, DEFAULT_SEGMENT_ACTION, SEGMENT_ROW_GRID,
   type SegmentCategory, type SegmentAction,
 } from '../../utils/segmentCategory';
 
@@ -37,7 +37,7 @@ function SegmentActionsSection({
           </p>
           <div className="mt-3 space-y-2">
             {SEGMENT_CATEGORIES.map((category) => (
-              <div key={category} className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center gap-2 sm:gap-3">
+              <div key={category} className={SEGMENT_ROW_GRID}>
                 <div className="min-w-0">
                   <span className="text-sm text-foreground block">{SEGMENT_CATEGORY_LABELS[category]}</span>
                   <span className="text-xs text-muted-foreground block">{SEGMENT_CATEGORY_DESCRIPTIONS[category]}</span>
