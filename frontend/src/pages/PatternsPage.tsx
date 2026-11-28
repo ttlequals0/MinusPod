@@ -76,6 +76,8 @@ function ShortDate({ value }: { value: string | null }) {
   return <span title={value ? formatDateTime(value) : undefined}>{formatDateShort(value)}</span>;
 }
 
+const hasExtraBadges = (p: AdPattern) => p.created_by === 'user' || p.source === PATTERN_SOURCE_COMMUNITY;
+
 function PatternsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const tabParam = searchParams.get('tab');
@@ -473,34 +475,70 @@ function PatternsPage() {
       {/* Card layout: the 11-column table needs about 1140 CSS px with touch-sized controls */}
       <div className={`xl:hidden ${cardGrid} mb-4`}>
         {paginatedPatterns?.map((pattern) => (
+          // Subgrid rows: neighbors in a grid row share every row height, so a wrapped header or a missing line never shifts them
           <div
             key={pattern.id}
-            className={`${rowCard} cursor-pointer hover:bg-accent/50 transition-colors`}
+            className={`${rowCard} row-span-9 grid min-w-0 cursor-pointer grid-cols-[minmax(0,1fr)] grid-rows-subgrid gap-y-0 hover:bg-accent/50 transition-colors`}
             onClick={() => setSelectedPattern(pattern)}
           >
-            <div className="flex items-center justify-between mb-2 flex-wrap gap-2">
-              <span className="text-xs font-mono text-muted-foreground">#{pattern.id}</span>
-              <div className="flex items-center gap-2 flex-wrap">
-                <ScopeBadge pattern={pattern} truncate />
+            {/* The podcast badge truncates; the category and status badges keep their size */}
+            <div className="flex min-w-0 items-center gap-2">
+              <span className="shrink-0 text-xs font-mono text-muted-foreground">#{pattern.id}</span>
+              <div className="min-w-0 flex-1"><ScopeBadge pattern={pattern} truncate /></div>
+              <div className="flex shrink-0 items-center gap-2">
                 <SegmentCategoryBadge category={pattern.category} />
-                {pattern.created_by === 'user' && (
-                  <Badge tone="warning" title="Manual">Manual</Badge>
-                )}
-                {pattern.source === PATTERN_SOURCE_COMMUNITY && pattern.community_id && (
-                  <CommunityBadge
-                    communityId={pattern.community_id}
-                    version={pattern.version}
-                    protected={!!pattern.protected_from_sync}
-                  />
-                )}
-                {pattern.source === PATTERN_SOURCE_COMMUNITY && (
-                  <PatternTrustBadge trust={pattern.trust} />
-                )}
                 <ActiveBadge active={pattern.is_active} />
               </div>
             </div>
-            {pattern.source === PATTERN_SOURCE_COMMUNITY && (
-              <div className="flex items-center gap-2 mb-2">
+            <div className={`flex min-w-0 flex-wrap items-center gap-2 ${hasExtraBadges(pattern) ? 'pt-2' : ''}`}>
+              {pattern.created_by === 'user' && (
+                <Badge tone="warning" title="Manual">Manual</Badge>
+              )}
+              {pattern.source === PATTERN_SOURCE_COMMUNITY && pattern.community_id && (
+                <CommunityBadge
+                  communityId={pattern.community_id}
+                  version={pattern.version}
+                  protected={!!pattern.protected_from_sync}
+                />
+              )}
+              {pattern.source === PATTERN_SOURCE_COMMUNITY && (
+                <PatternTrustBadge trust={pattern.trust} />
+              )}
+            </div>
+            <button
+              type="button"
+              aria-label={`View pattern ${pattern.id}: ${pattern.sponsor || 'Unknown sponsor'}`}
+              className={`${tableLink} mt-2 block w-full truncate text-left text-sm font-medium`}
+              title={pattern.sponsor || undefined}
+              onClick={(e) => { e.stopPropagation(); setSelectedPattern(pattern); }}
+            >
+              {pattern.sponsor || '(Unknown)'}
+            </button>
+            <div className="mt-1 min-h-4 truncate text-xs text-muted-foreground">
+              {pattern.text_template && `${pattern.text_template.substring(0, 80)}...`}
+            </div>
+            {/* Stops the card click: the select is its own control */}
+            <div className="my-3 flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
+              <span className="text-xs text-muted-foreground shrink-0">Category</span>
+              {categorySelect(pattern, 'min-w-0 flex-1 max-w-[11rem]')}
+            </div>
+            <div className="flex gap-x-4 text-xs">
+              <span className="shrink-0 whitespace-nowrap text-success">
+                Confirmed: {pattern.confirmation_count}
+              </span>
+              <span className={`min-w-0 truncate ${pattern.false_positive_count > 0 ? 'text-destructive' : 'text-muted-foreground'}`}>
+                False positives: {pattern.false_positive_count}
+              </span>
+            </div>
+            <div className="mt-1 flex gap-x-4 text-xs text-muted-foreground">
+              <span className="shrink-0 whitespace-nowrap">Created: <ShortDate value={pattern.created_at} /></span>
+              <span className="min-w-0 truncate">Last matched: <ShortDate value={pattern.last_matched_at} /></span>
+            </div>
+            <div data-testid={`pattern-card-audio-${pattern.id}`} className="mt-2 truncate text-xs text-muted-foreground">
+              Audio: {audioSummaryLabel(pattern.audio)}
+            </div>
+            <div className={`flex items-center gap-2 ${pattern.source === PATTERN_SOURCE_COMMUNITY ? 'pt-2' : ''}`}>
+              {pattern.source === PATTERN_SOURCE_COMMUNITY && (
                 <DemoDisabled>
                   <button
                     type="button"
@@ -510,38 +548,7 @@ function PatternsPage() {
                     {pattern.protected_from_sync ? 'Unprotect' : 'Protect from sync'}
                   </button>
                 </DemoDisabled>
-              </div>
-            )}
-            <button
-              type="button"
-              aria-label={`View pattern ${pattern.id}: ${pattern.sponsor || 'Unknown sponsor'}`}
-              className={`${tableLink} text-left text-sm font-medium mb-1`}
-              onClick={(e) => { e.stopPropagation(); setSelectedPattern(pattern); }}
-            >
-              {pattern.sponsor || '(Unknown)'}
-            </button>
-            {pattern.text_template && (
-              <div className="text-xs text-muted-foreground truncate mb-3">
-                {pattern.text_template.substring(0, 80)}...
-              </div>
-            )}
-            {/* Stops the card click: the select is its own control */}
-            <div className="mb-3 flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
-              <span className="text-xs text-muted-foreground shrink-0">Category</span>
-              {categorySelect(pattern, 'min-w-0 flex-1 max-w-[11rem]')}
-            </div>
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
-              <span className="text-success">
-                Confirmed: {pattern.confirmation_count}
-              </span>
-              <span className={pattern.false_positive_count > 0 ? 'text-destructive' : ''}>
-                False positives: {pattern.false_positive_count}
-              </span>
-              <span>Created: <ShortDate value={pattern.created_at} /></span>
-              <span>Last matched: <ShortDate value={pattern.last_matched_at} /></span>
-            </div>
-            <div data-testid={`pattern-card-audio-${pattern.id}`} className="mt-2 text-xs text-muted-foreground">
-              Audio: {audioSummaryLabel(pattern.audio)}
+              )}
             </div>
           </div>
         ))}

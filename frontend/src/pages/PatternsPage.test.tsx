@@ -155,6 +155,25 @@ describe('PatternsPage tabs', () => {
     expect(await screen.findAllByText('Cross-promo')).not.toHaveLength(0);
   });
 
+  it('truncates a long podcast badge in the card with the full name as title and text', async () => {
+    const name = 'The Daily Tech Show: Strange, Dark & Mysterious Stories';
+    mockGetPatterns.mockResolvedValueOnce([
+      {
+        id: 7, scope: 'podcast', network_id: null, podcast_id: 'p', podcast_name: name,
+        dai_platform: null, text_template: null, intro_variants: '[]', outro_variants: '[]',
+        sponsor: 'A'.repeat(60), confirmation_count: 0, false_positive_count: 0,
+        last_matched_at: null, created_at: '2026-01-01T00:00:00Z', created_from_episode_id: null,
+        is_active: true, disabled_at: null, disabled_reason: null,
+      },
+    ]);
+    renderPage();
+    const badge = (await screen.findAllByTitle(name))[0];
+    expect(badge.textContent).toBe(name);
+    expect(badge.firstElementChild?.className).toContain('truncate');
+    expect(badge.parentElement?.className).toContain('min-w-0');
+    expect(screen.getAllByRole('button', { name: /View pattern 7/ })[0].className).toContain('truncate');
+  });
+
   it('shows a Stale badge on a stale community pattern', async () => {
     mockGetPatterns.mockResolvedValueOnce([
       {
