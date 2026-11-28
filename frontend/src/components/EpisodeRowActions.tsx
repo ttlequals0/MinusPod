@@ -11,7 +11,7 @@ import { Modal, dialogFooterBtn } from './Modal';
 import { btnBase, rowActionsTrigger, btnSecondary, btnDestructive } from './buttonStyles';
 import { badgeBase, tint } from './badgeStyles';
 import { cardTitle } from './pageStyles';
-import { reprocessMenuCopy } from '../utils/reprocessMenu';
+import { REPROCESS_MODE_LABELS, reprocessMenuCopy } from '../utils/reprocessMenu';
 import { useLlmEnabled } from '../hooks/useLlmEnabled';
 import { DemoDisabled } from './DemoDisabled';
 
@@ -107,7 +107,7 @@ function EpisodeRowActions({
           title="Episode actions"
           items={[
             { title: baseLabel, subtitle: menuCopy.reprocess.subtitle, onClick: () => mutation.mutate('reprocess') },
-            { title: 'Full reprocess', subtitle: menuCopy.full.subtitle, onClick: () => mutation.mutate('full') },
+            { title: REPROCESS_MODE_LABELS.full, subtitle: menuCopy.full.subtitle, onClick: () => mutation.mutate('full') },
             ...(deletable ? [{
               title: 'Delete',
               subtitle: 'Free downloaded space',

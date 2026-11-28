@@ -1,3 +1,5 @@
+import { sentenceCase } from './format';
+
 interface MenuCopy { subtitle: string; tooltip: string }
 
 interface ReprocessMenuCopy {
@@ -63,4 +65,19 @@ const YOUTUBE_NONE_COPY: ReprocessMenuCopy = {
 export function reprocessMenuCopy(feedType?: string, llmEnabled = true): ReprocessMenuCopy {
   if (!llmEnabled) return feedType === 'youtube' ? YOUTUBE_NONE_COPY : NONE_COPY;
   return feedType === 'youtube' ? YOUTUBE_COPY : DEFAULT_COPY;
+}
+
+// Titles shared by the Reprocess menus and the run notes; keys are the backend run-stats modes.
+export const REPROCESS_MODE_LABELS: Record<string, string> = {
+  reprocess: 'Reprocess',
+  full: 'Full reprocess',
+  recut: 'Recut audio',
+  llm: 'Re-detect ads',
+  chapters: 'Chapter regeneration',
+  passthrough: 'Passthrough',
+};
+
+// An unknown future mode still reads as words, not a raw key.
+export function reprocessModeLabel(mode: string): string {
+  return REPROCESS_MODE_LABELS[mode] ?? sentenceCase(mode.replace(/_/g, ' '));
 }

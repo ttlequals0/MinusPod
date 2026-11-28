@@ -1,6 +1,7 @@
 import { Fragment, ReactNode, useState } from 'react';
 import { ChevronDown, ChevronRight, Info } from 'lucide-react';
 import { EpisodeProcessingRun, LLM_PROVIDER_LABELS, LlmProvider, ProcessingRunTimings, RunPhaseUsage } from '../api/types';
+import { reprocessModeLabel } from '../utils/reprocessMenu';
 import { cacheHit, formatCost, formatDateTime, formatElapsed, formatPercent, formatTokenCount, sentenceCase } from '../utils/format';
 import DisclosureButton from './DisclosureButton';
 import CopyButton from './CopyButton';
@@ -265,9 +266,9 @@ function failoverNote(run: EpisodeProcessingRun): string | null {
 // What set a run apart from a plain auto run; shown in the expanded details, not the row.
 function runNotes(run: EpisodeProcessingRun): string[] {
   const s = run.stats;
-  const mode = s?.mode === 'chapters' ? 'Chapter regeneration' : s?.mode;
+  const mode = s?.mode;
   return [
-    mode && mode !== 'auto' ? sentenceCase(mode) : null,
+    mode && mode !== 'auto' ? reprocessModeLabel(mode) : null,
     s?.detectionSkipped ? 'No ad detection' : null,
     s?.verificationSkipped ? 'No verification' : null,
     s?.cueOnly ? 'Cue-only' : null,

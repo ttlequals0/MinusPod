@@ -2,7 +2,7 @@ import { useTransientState } from '../hooks/useTransientState';
 import { pageTitle } from '../components/pageStyles';
 import { DEMO_AUDIO_TOOLTIP } from '../demo/copy';
 import { mediaUrl } from '../utils/mediaUrl';
-import { reprocessMenuCopy } from '../utils/reprocessMenu';
+import { REPROCESS_MODE_LABELS, reprocessMenuCopy } from '../utils/reprocessMenu';
 import { useState, useRef, useMemo, useEffect } from 'react';
 import { ChevronDown, Pencil, Plus } from 'lucide-react';
 import { useParams, Link, useLocation } from 'react-router';
@@ -1456,15 +1456,15 @@ function EpisodeDetail() {
                     { title: reprocessLabel, subtitle: menuCopy.reprocess.subtitle,
                       tooltip: menuCopy.reprocess.tooltip,
                       onClick: () => handleReprocess('reprocess') },
-                    { title: 'Full reprocess', subtitle: menuCopy.full.subtitle,
+                    { title: REPROCESS_MODE_LABELS.full, subtitle: menuCopy.full.subtitle,
                       tooltip: menuCopy.full.tooltip,
                       onClick: () => handleReprocess('full') },
                     ...(episode.hasOriginalAudio ? [{
-                      title: 'Recut audio', subtitle: 'Apply edits, no AI',
+                      title: REPROCESS_MODE_LABELS.recut, subtitle: 'Apply edits, no AI',
                       tooltip: 'Re-cut the original audio from your current ad edits (no transcription or AI)',
                       onClick: () => handleReprocess('recut') }] : []),
                     ...(episode.transcriptAvailable ? [{
-                      title: 'Re-detect ads', subtitle: menuCopy.redetect.subtitle,
+                      title: REPROCESS_MODE_LABELS.llm, subtitle: menuCopy.redetect.subtitle,
                       disabled: redetectDisabled,
                       tooltip: redetectTooltip,
                       onClick: () => handleReprocess('llm') }] : []),

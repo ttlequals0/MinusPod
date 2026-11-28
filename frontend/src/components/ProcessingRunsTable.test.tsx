@@ -196,6 +196,24 @@ describe('ProcessingRunsTable', () => {
     expect(cell(container.querySelector('table') as HTMLElement, 'Ads cut')).toBe('3');
   });
 
+  it.each([
+    ['reprocess', 'Reprocess'],
+    ['full', 'Full reprocess'],
+    ['recut', 'Recut audio'],
+    ['llm', 'Re-detect ads'],
+    ['chapters', 'Chapter regeneration'],
+    ['passthrough', 'Passthrough'],
+    ['some_new_mode', 'Some new mode'],
+  ])('labels run mode %s as %s', (mode, label) => {
+    const run = { ...statsRun, stats: { ...statsRun.stats!, mode } };
+    const { container } = render(<ProcessingRunsTable runs={[run]} />);
+    const table = within(container.querySelector('table') as HTMLElement);
+    fireEvent.click(table.getByRole('button', { name: /show notes for run #2/i }));
+    expect(table.getByText(label)).toBeTruthy();
+    expect(table.queryByText(mode)).toBeNull();
+    expect(table.queryByText('Llm')).toBeNull();
+  });
+
   it('labels chapter regeneration runs without exposing the raw mode', () => {
     const chapterRun = { ...statsRun, stats: { ...statsRun.stats!, mode: 'chapters' } };
     const { container } = render(<ProcessingRunsTable runs={[chapterRun]} />);
