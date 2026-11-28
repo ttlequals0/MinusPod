@@ -235,6 +235,35 @@ def test_cap_applies_when_the_reviewer_enabled_left_no_verdict():
     assert cut['end'] == WELCOME
 
 
+def _cut_with_sweeps(segments, **kwargs):
+    run = _run_pipeline([_merged_slot(segments=segments)], {'sponsor': 'remove'}, segments=segments,
+                        real_sweeps=True, duration=200.0, **kwargs)
+    [cut] = run['local_ap'].process_episode.call_args.args[1]
+    return cut['start'], cut['end']
+
+
+def test_cap_holds_with_the_reviewer_disabled_and_the_real_sweeps():
+    assert _cut_with_sweeps(SEGMENTS) == (0.0, WELCOME)
+
+
+def test_cap_is_skipped_for_a_sponsor_domain_with_the_reviewer_disabled():
+    tail = _with_tail('Beta is at beta dot com, and we thank them for supporting the show today')
+    assert _cut_with_sweeps(tail) == (0.0, SLOT_END)
+
+
+def test_tail_completion_does_not_re_extend_a_capped_end_with_the_reviewer_enabled():
+    cut = _cut_with_sweeps(SEGMENTS, real_refine_reviewer=True,
+                           reviewer_side_effect=lambda ads, all_ads: (ads, all_ads))
+    assert cut == (0.0, WELCOME)
+
+
+def test_cut_stays_uncapped_when_no_master_matches_in_the_pipeline(monkeypatch):
+    find_master = cuts._find_master
+    monkeypatch.setattr(cuts, '_find_master', lambda all_ads, ad: (
+        None if ad.get('dai_core_spans') and ad['end'] == SLOT_END else find_master(all_ads, ad)))
+    assert _cut_with_sweeps(SEGMENTS) == (0.0, SLOT_END)
+
+
 def test_cap_applies_to_a_slot_that_runs_to_the_last_speech():
     ad = _merged_slot()
     ad['end'] = ad['merged_protected_end'] = ad['dai_core_spans'][0]['end'] = 130.0
