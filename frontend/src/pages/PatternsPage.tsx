@@ -514,7 +514,7 @@ function PatternsPage() {
             >
               {pattern.sponsor || '(Unknown)'}
             </button>
-            <div className="mt-1 min-h-4 truncate text-xs text-muted-foreground">
+            <div className="mt-1 min-h-4 truncate text-xs text-muted-foreground" title={pattern.text_template || undefined}>
               {pattern.text_template && `${pattern.text_template.substring(0, 80)}...`}
             </div>
             {/* Stops the card click: the select is its own control */}
@@ -526,7 +526,10 @@ function PatternsPage() {
               <span className="shrink-0 whitespace-nowrap text-success">
                 Confirmed: {pattern.confirmation_count}
               </span>
-              <span className={`min-w-0 truncate ${pattern.false_positive_count > 0 ? 'text-destructive' : 'text-muted-foreground'}`}>
+              <span
+                className={`min-w-0 truncate ${pattern.false_positive_count > 0 ? 'text-destructive' : 'text-muted-foreground'}`}
+                title={`False positives: ${pattern.false_positive_count}`}
+              >
                 False positives: {pattern.false_positive_count}
               </span>
             </div>
@@ -534,7 +537,11 @@ function PatternsPage() {
               <span className="shrink-0 whitespace-nowrap">Created: <ShortDate value={pattern.created_at} /></span>
               <span className="min-w-0 truncate">Last matched: <ShortDate value={pattern.last_matched_at} /></span>
             </div>
-            <div data-testid={`pattern-card-audio-${pattern.id}`} className="mt-2 truncate text-xs text-muted-foreground">
+            <div
+              data-testid={`pattern-card-audio-${pattern.id}`}
+              className="mt-2 truncate text-xs text-muted-foreground"
+              title={`Audio: ${audioSummaryLabel(pattern.audio)}`}
+            >
               Audio: {audioSummaryLabel(pattern.audio)}
             </div>
             <div className={`flex items-center gap-2 ${pattern.source === PATTERN_SOURCE_COMMUNITY ? 'pt-2' : ''}`}>
