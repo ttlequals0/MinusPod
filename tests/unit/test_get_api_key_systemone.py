@@ -35,6 +35,6 @@ def test_systemone_key_is_used_when_openai_key_is_empty(monkeypatch, compose_env
 @pytest.mark.parametrize('provider', [PROVIDER_TYPESAFE, PROVIDER_SYSTEMONE_COMPATIBLE])
 def test_without_a_systemone_key_the_old_lookup_is_kept(monkeypatch, compose_env, provider):
     _use(monkeypatch, provider)
-    assert llm_client.get_api_key() == ''
+    assert llm_client.get_api_key() == 'not-needed'
     monkeypatch.setenv('OPENAI_API_KEY', 'sk-openai')
     assert llm_client.get_api_key() == 'sk-openai'

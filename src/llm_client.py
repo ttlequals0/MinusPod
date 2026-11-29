@@ -527,7 +527,7 @@ def get_effective_openai_api_key() -> str | None:
     db_val = _get_cached_secret('openai_api_key')
     if db_val:
         return db_val
-    return os.environ.get('OPENAI_API_KEY', 'not-needed')
+    return os.environ.get('OPENAI_API_KEY') or 'not-needed'
 
 
 def get_effective_ollama_api_key() -> str | None:
