@@ -34,6 +34,7 @@ from llm_route import (
 )
 from provider_probe import (
     FIXED_PROVIDER_PROBES as _FIXED_PROVIDER_PROBES,
+    fixed_probe_request as _fixed_probe_request,
     models_request as _models_request,
     probe_fixed_endpoint as _probe_fixed_endpoint,
     probe_models_endpoint as _probe_models_endpoint,
@@ -42,7 +43,6 @@ from provider_probe import (
 )
 from rate_limit_hold import clear_hold_for_provider_change
 from secrets_crypto import is_available as crypto_available
-from utils.app_version import app_user_agent
 from utils.safe_http import URLTrust, safe_get
 from utils.secret_writes import SecretWriteRejected, set_or_clear_secret
 from utils.url import (
@@ -341,8 +341,7 @@ def test_provider(provider):
         return json_response(result, 200)
 
     if provider in _FIXED_PROVIDER_PROBES:
-        url, header_fn = _FIXED_PROVIDER_PROBES[provider]
-        headers = {**header_fn(api_key), 'User-Agent': app_user_agent()}
+        url, headers = _fixed_probe_request(provider, api_key)
     else:
         base = db.get_setting(cfg['base_url']) or os.environ.get(cfg['base_env'], '')
         if not base:

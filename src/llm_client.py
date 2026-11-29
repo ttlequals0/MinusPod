@@ -2463,11 +2463,7 @@ def _provider_key(provider: str, credential_slot: str = 'primary') -> str | None
 
 
 def provider_has_credential(provider: str, credential_slot: str = 'primary') -> bool:
-    """True when a client for this provider and slot can authenticate.
-
-    Only Anthropic, OpenRouter and TypeSafe refuse to run without a key; local and compatible
-    endpoints run keyless, as _build_client does.
-    """
+    """True when a client for this provider and slot can authenticate; only Anthropic, OpenRouter and TypeSafe need a key."""
     if _provider_key(provider, credential_slot):
         return True
     return provider not in (PROVIDER_ANTHROPIC, PROVIDER_OPENROUTER, PROVIDER_TYPESAFE)

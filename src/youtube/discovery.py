@@ -15,7 +15,7 @@ import requests
 
 from config import HTTP_TIMEOUT_API
 from rss_parser import RSSParser
-from utils.app_version import APP_VERSION
+from utils.app_version import app_user_agent
 from utils.safe_http import (
     IncompleteResponseError, ResponseDeadlineError, ResponseTooLargeError, URLTrust, read_response_capped, safe_get,
 )
@@ -35,7 +35,7 @@ SHORTS_MAX_SECONDS = 180
 PLAYLIST_SCAN_CAP = 5000
 UNAVAILABLE_SLACK = 20
 _UNAVAILABLE_TITLES = frozenset(PLACEHOLDER_TITLES)
-_HEADERS = {'User-Agent': f'MinusPod/{APP_VERSION}'}
+_HEADERS = {'User-Agent': app_user_agent()}
 _OG_IMAGE = re.compile(r'<meta\b[^>]*\bproperty="og:image"[^>]*\bcontent="([^"]+)"')
 _ISO_DURATION = re.compile(r'^P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$')
 SEARCH_FETCH = 12

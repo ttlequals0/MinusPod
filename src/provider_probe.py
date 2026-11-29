@@ -7,8 +7,8 @@ from config import HTTP_MAX_REDIRECTS_API, HTTP_TIMEOUT_PROBE
 from config import PROVIDER_TYPESAFE, TYPESAFE_BASE_URL
 from provider_budget import manual_rate_limit_caps, request_token_estimate
 from utils.connection_probe import parse_probe_json, rejected_detail, run_probe
-from utils.http import safe_url_for_log
 from utils.app_version import app_user_agent
+from utils.http import safe_url_for_log
 from utils.safe_http import URLTrust, safe_get
 
 # Fixed providers send credentials only to their canonical endpoints.
@@ -256,16 +256,22 @@ def probe_systemone_endpoint(provider: str, base_url: str | None, api_key: str,
         client.close()
 
 
+def fixed_probe_request(provider: str, api_key: str) -> tuple[str, dict]:
+    """(url, headers) for a fixed provider's canonical endpoint."""
+    url, header_fn = FIXED_PROVIDER_PROBES[provider]
+    return url, {**header_fn(api_key), 'User-Agent': app_user_agent()}
+
+
 def probe_fixed_endpoint(provider: str, api_key: str) -> dict:
     """Probe a provider's canonical endpoint without sending its key elsewhere."""
-    url, header_fn = FIXED_PROVIDER_PROBES[provider]
+    url, headers = fixed_probe_request(provider, api_key)
     error, status, body_bytes = run_probe(
         lambda: safe_get(
             url,
             trust=URLTrust.OPERATOR_CONFIGURED,
             timeout=HTTP_TIMEOUT_PROBE,
             max_redirects=HTTP_MAX_REDIRECTS_API,
-            headers={**header_fn(api_key), 'User-Agent': app_user_agent()},
+            headers=headers,
             stream=True,
         ),
         HTTP_TIMEOUT_PROBE,

@@ -2,7 +2,7 @@
 import requests
 
 from config import is_known_ad, is_pending_review, normalize_segment_category
-from utils.app_version import APP_VERSION
+from utils.app_version import app_user_agent
 from utils.safe_http import URLTrust, safe_post
 from utils.time import overlap_ratio, utc_now_iso
 from youtube.sponsorblock import API
@@ -43,7 +43,7 @@ def build_payload(video_id: str, user_id: str, markers: list[dict]) -> dict:
     return {
         'videoID': video_id,
         'userID': user_id,
-        'userAgent': f'MinusPod/{APP_VERSION}',
+        'userAgent': app_user_agent(),
         'segments': [{
             'segment': [round(m['start'], 3), round(m['end'], 3)],
             'category': SUBMIT_CATEGORIES[normalize_segment_category(m.get('category'))],

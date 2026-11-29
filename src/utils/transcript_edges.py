@@ -50,9 +50,7 @@ class SlotResume(NamedTuple):
 
 def dai_slot_resume(ad: dict, index: TranscriptIndex, segments, min_conf: float,
                     cues=(), cue_min_confidence: float = MIN_CUE_CONFIDENCE_FOR_SNAP) -> SlotResume | None:
-    """Where a cut over an inserted slot should end: the first speech after untranscribed audio that
-    follows the last confident ad member, when no ad covers that speech. Show intro/outro music matched
-    in that audio ends the cut at the music instead. None keeps the end."""
+    """Where a cut over an inserted slot ends: show speech after untranscribed audio, or show music in it; None keeps the end."""
     _core_start, core_end = dai_core_bounds(ad)
     end = finite_number(ad.get('end'))
     if core_end is None or end is None:
