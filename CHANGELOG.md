@@ -12,6 +12,7 @@ release notes.
 
 ### Fixed
 
+- OpenAI-compatible requests and model discovery on OpenCode Go and Zen send `MinusPod/<version>` as the User-Agent instead of the OpenAI SDK's generic `OpenAI/Python`, as OpenCode Go asks of clients.
 - In a run's Notes panel, the reprocess mode shows the wording of the Reprocess menu, such as "Re-detect ads". It showed the raw mode name, for example "Llm".
 
 ## [2.103.2] - 2026-11-28
