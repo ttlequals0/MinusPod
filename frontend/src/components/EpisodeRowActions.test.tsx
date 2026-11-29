@@ -116,6 +116,44 @@ describe('EpisodeRowActions: label follows hasBeenProcessed, not status', () => 
   });
 });
 
+describe('EpisodeRowActions: Re-detect ads', () => {
+  beforeEach(() => reprocessMock.mockClear());
+
+  it('offers Re-detect ads for a completed episode and sends mode llm', async () => {
+    const user = userEvent.setup();
+    renderTrigger({ status: 'completed', hasBeenProcessed: true });
+    await user.click(triggerButton());
+    const item = screen.getByRole('menuitem', { name: /Re-detect ads/ });
+    expect(item.textContent).toContain('Keep transcript, re-cut');
+    expect((item as HTMLButtonElement).disabled).toBe(false);
+    await user.click(item);
+    await waitFor(() => expect(reprocessMock).toHaveBeenCalledWith('show', 'ep-1', 'llm'));
+  });
+
+  it('disables Re-detect ads when the feed mode turns detection off', async () => {
+    const user = userEvent.setup();
+    renderTrigger({ status: 'completed', hasBeenProcessed: true, processingMode: 'passthrough' });
+    await user.click(triggerButton());
+    expect((screen.getByRole('menuitem', { name: /Re-detect ads/ }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('does not offer Recut audio in the row menu', async () => {
+    const user = userEvent.setup();
+    renderTrigger({ status: 'completed', hasBeenProcessed: true });
+    await user.click(triggerButton());
+    expect(screen.queryByRole('menuitem', { name: /Recut audio/ })).toBeNull();
+  });
+
+  it('shows the server error when a missing transcript rejects the request', async () => {
+    const user = userEvent.setup();
+    reprocessMock.mockRejectedValueOnce(new ApiError('No transcript available for LLM-only reprocess.', 400));
+    renderTrigger({ status: 'completed', hasBeenProcessed: true });
+    await user.click(triggerButton());
+    await user.click(screen.getByRole('menuitem', { name: /Re-detect ads/ }));
+    expect((await screen.findByRole('alert')).getAttribute('title')).toContain('No transcript available');
+  });
+});
+
 describe('EpisodeRowActions: downloaded file deletion', () => {
   beforeEach(() => {
     bulkMock.mockReset();

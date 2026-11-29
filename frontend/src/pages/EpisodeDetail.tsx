@@ -2,7 +2,7 @@ import { useTransientState } from '../hooks/useTransientState';
 import { pageTitle } from '../components/pageStyles';
 import { DEMO_AUDIO_TOOLTIP } from '../demo/copy';
 import { mediaUrl } from '../utils/mediaUrl';
-import { REPROCESS_MODE_LABELS, reprocessMenuCopy } from '../utils/reprocessMenu';
+import { redetectOffTooltip, reprocessMenuCopy, reprocessMenuItems } from '../utils/reprocessMenu';
 import { useState, useRef, useMemo, useEffect } from 'react';
 import { ChevronDown, Pencil, Plus } from 'lucide-react';
 import { useParams, Link, useLocation } from 'react-router';
@@ -41,7 +41,7 @@ import { useFeedSegmentActions } from '../hooks/useFeedSegmentActions';
 import { applyEpisodeJobState, jobStateFromError } from '../utils/jobStateCache';
 import AdEditor, { AdCorrection } from '../components/AdEditor';
 import AdReviewModal from '../components/AdReviewModal';
-import type { AdSegment, EpisodeCorrection, Feed, EpisodeDetail as EpisodeDetailApi, JobState, ThinkingNoticePass, UpstreamTranscript } from '../api/types';
+import type { AdSegment, EpisodeCorrection, EpisodeDetail as EpisodeDetailApi, JobState, ThinkingNoticePass, UpstreamTranscript } from '../api/types';
 import AddAudioToPatternButton from '../components/AddAudioToPatternButton';
 import PatternLink from '../components/PatternLink';
 import ExpandableText from '../components/ExpandableText';
@@ -84,16 +84,6 @@ function btnLabel(status: string, idle: string): string {
   if (status === 'error') return 'Error!';
   return idle;
 }
-
-// Modes with LLM ad detection disabled server-side; retrying detection 409s.
-const REDETECT_DISABLED_MODES = new Set<Feed['processingMode']>([
-  'passthrough', 'skip_detection', 'cue_only',
-]);
-const REDETECT_DISABLED_MODE_LABELS: Partial<Record<NonNullable<Feed['processingMode']>, string>> = {
-  passthrough: 'pass-through',
-  skip_detection: 'skip ad detection',
-  cue_only: 'cue-only',
-};
 
 // Why a window was lost, keyed by the backend's window loss class.
 const WINDOW_LOSS_LABELS: Record<string, string> = {
@@ -1136,13 +1126,12 @@ function EpisodeDetail() {
       return causes.length ? `${head} (${causes.join(', ')})` : head;
     });
 
-  const redetectDisabled = REDETECT_DISABLED_MODES.has(feed?.processingMode);
+  const redetectOff = redetectOffTooltip(feed?.processingMode);
+  const redetectDisabled = !!redetectOff;
   const chaptersRegenerating = regenerateChaptersMutation.isPending
     || !!episode.chaptersRegenerating;
   const menuCopy = reprocessMenuCopy(feed?.feedType, !llmDisabled);
-  const redetectTooltip = feed?.processingMode && redetectDisabled
-    ? `Ad detection is off because this feed runs in ${REDETECT_DISABLED_MODE_LABELS[feed.processingMode]} mode`
-    : menuCopy.redetect.tooltip;
+  const redetectTooltip = redetectOff ?? menuCopy.redetect.tooltip;
 
   // "Process" vs "Reprocess" is keyed on hasBeenProcessed (processedAt as a
   // pre-field fallback), not status: status cycles back to pending/processing
@@ -1453,21 +1442,17 @@ function EpisodeDetail() {
                   disabled={reprocessBlocked}
                   title={reprocessTriggerTooltip}
                   items={[
-                    { title: reprocessLabel, subtitle: menuCopy.reprocess.subtitle,
-                      tooltip: menuCopy.reprocess.tooltip,
-                      onClick: () => handleReprocess('reprocess') },
-                    { title: REPROCESS_MODE_LABELS.full, subtitle: menuCopy.full.subtitle,
-                      tooltip: menuCopy.full.tooltip,
-                      onClick: () => handleReprocess('full') },
-                    ...(episode.hasOriginalAudio ? [{
-                      title: REPROCESS_MODE_LABELS.recut, subtitle: 'Apply edits, no AI',
-                      tooltip: 'Re-cut the original audio from your current ad edits (no transcription or AI)',
-                      onClick: () => handleReprocess('recut') }] : []),
-                    ...(episode.transcriptAvailable ? [{
-                      title: REPROCESS_MODE_LABELS.llm, subtitle: menuCopy.redetect.subtitle,
-                      disabled: redetectDisabled,
-                      tooltip: redetectTooltip,
-                      onClick: () => handleReprocess('llm') }] : []),
+                    ...reprocessMenuItems(
+                      {
+                        feedType: feed?.feedType,
+                        llmEnabled: !llmDisabled,
+                        processingMode: feed?.processingMode,
+                        neverProcessed,
+                        hasOriginalAudio: episode.hasOriginalAudio,
+                        transcriptAvailable: !!episode.transcriptAvailable,
+                      },
+                      ['reprocess', 'full', 'recut', 'llm'],
+                    ).map(({ mode, ...item }) => ({ ...item, onClick: () => handleReprocess(mode) })),
                     ...(episode.transcriptVttAvailable ? [{
                       title: 'Regenerate chapters', subtitle: llmDisabled ? LLM_DISABLED_REASON : 'Use existing transcript',
                       disabled: chaptersRegenerating || chapterSettingsPending || !settings || unsupportedChapterRoute || llmDisabled,

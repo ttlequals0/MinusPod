@@ -207,6 +207,7 @@ function FeedEpisodeGroup({
                     jobState={summary.jobState}
                     hasBeenProcessed={summary.hasBeenProcessed}
                     feedType={feed.feedType}
+                    processingMode={feed.processingMode}
                   />
                 )}
               />
