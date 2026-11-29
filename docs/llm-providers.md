@@ -405,7 +405,7 @@ Switching a stage's slot only changes that stage. Model discovery re-runs for th
 
 When a provider type, custom endpoint, or stage route changes the account used by a stage, MinusPod clears that stage's saved model. Empty fields show a reminder to choose a model and stay blank after reload until you choose a replacement. A stage still accepts a hand-typed model ID (the "Type a model ID" link) for models a slot's catalog does not list. Changing only an API key keeps model selections. If a stage is set to Provider B and Provider B is later disabled, that stage falls back to Provider A until Provider B is turned back on.
 
-Each slot needs its own API key and, where relevant, base URL configured under Settings > AI and transcription > LLM provider before a stage can use it; an unconfigured slot's model list comes back empty until credentials are saved.
+Each slot needs its own API key and, where relevant, base URL configured under Settings > AI and transcription > LLM provider before a stage can use it; an unconfigured slot's model list comes back empty until credentials are saved. A stage routed to Provider B needs only Provider B's key, even when Provider A has none.
 
 ### Routing versus failover
 
