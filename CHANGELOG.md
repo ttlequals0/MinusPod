@@ -10,10 +10,14 @@ release notes.
 
 ## [Unreleased]
 
+### Changed
+
+- The Actions menu on an episode row offers Re-detect ads, as the episode page does. It is disabled for feeds set to pass-through, skip detection or cue only. An episode with no saved transcript shows Failed with the reason.
+
 ### Fixed
 
 - In a run's Notes panel, the reprocess mode shows the wording of the Reprocess menu, such as "Re-detect ads". It showed the raw mode name, for example "Llm".
-- With the ad reviewer off, a dynamically inserted slot can run past the last detected ad. A cut over such a slot now ends where the show's speech resumes. It ended at the end of the slot, which could remove the start of the show. The cut keeps its full length when the speech after the gap has a link, a promo code, an offer or a sponsor's name. Episodes already processed keep their cuts until they are reprocessed. (#1104)
+- A dynamically inserted slot can run past the last detected ad. A cut over such a slot now ends where the show's speech resumes, with the ad reviewer on or off. It ended at the end of the slot, which could remove the start of the show. When show intro/outro music matched by a show cue template sits before that speech, the cut ends before the music. The cut keeps its full length when the speech after the gap has a link, a promo code, an offer or a sponsor's name. Episodes already processed keep their cuts until they are reprocessed. (#1104)
 - When a held span is reviewed after verification, a reviewer trim that drops a detected ad inside it is no longer accepted, and the supported span is released whole. A second ad in the same break was left in the audio. (#1104)
 
 ## [2.103.2] - 2026-11-28
