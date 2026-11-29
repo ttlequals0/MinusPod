@@ -81,7 +81,9 @@ function Login() {
             <img
               src={uiUrl(theme === 'dark' ? '/logo-dark.svg' : '/logo.svg')}
               alt="MinusPod"
-              className="h-10 mx-auto"
+              width={520}
+              height={160}
+              className="h-10 w-auto mx-auto"
             />
             <p className="text-sm text-muted-foreground mt-2">Enter password to continue</p>
           </div>

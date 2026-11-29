@@ -26,7 +26,7 @@ export default function StageBar({ stageLabel, detail, className = '', hidden = 
       aria-valuemax={100}
       aria-valuenow={percent}
     >
-      <div className="h-full bg-primary/60 transition-all duration-300" style={{ width: `${percent}%` }} />
+      <div className="h-full bg-primary/60 transition-[width] duration-300" style={{ width: `${percent}%` }} />
     </div>
   );
 }
