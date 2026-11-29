@@ -791,10 +791,10 @@ def test_end_trim_without_precise_member_keeps_core_floor():
     assert _preroll_end(marker) > 85.0
 
 
-def test_end_trim_with_disagreeing_precise_member_keeps_core_floor():
+def test_end_trim_with_disagreeing_precise_member_ends_at_resumed_speech():
     marker = _preroll_marker()
     marker['merged_member_spans'][1]['end'] = 62.0
-    assert _preroll_end(marker) > 85.0
+    assert _preroll_end(marker) == pytest.approx(71.5)
 
 
 def test_end_trim_with_words_in_gap_keeps_core_floor():
@@ -802,8 +802,8 @@ def test_end_trim_with_words_in_gap_keeps_core_floor():
     assert _preroll_end(_preroll_marker(), segments) > 85.0
 
 
-def test_end_trim_with_unconfirmed_offset_keeps_core_floor():
-    assert _preroll_end(_preroll_marker(offset_confirmed=False)) > 85.0
+def test_end_trim_with_unconfirmed_offset_ends_at_resumed_speech():
+    assert _preroll_end(_preroll_marker(offset_confirmed=False)) == pytest.approx(71.5)
 
 
 def test_start_trim_past_wordless_gap_keeps_proposal_when_two_sources_pin_aligned_edge():

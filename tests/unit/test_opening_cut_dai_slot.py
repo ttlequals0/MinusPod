@@ -15,6 +15,7 @@ from main_app.verification_reconciliation import _gate_verification_ads_by_confi
 from tests.unit.pass2_test_utils import _ad, _ctx
 from tests.unit.pipeline_test_utils import _run_pipeline
 from tests.unit.reviewer_test_utils import REVIEW_PROMPTS, _LLMResp, _build_reviewer, _worded
+from ad_reviewer import TranscriptIndex
 from utils.markers import DAI_PROBE_SPANS
 
 SLOT_END = 120.3
@@ -278,3 +279,58 @@ def test_cap_handles_a_mid_episode_slot():
                       segments=segments)
     assert _capped_end(ad, segments) == WELCOME + offset
     assert ad['start'] == offset
+
+
+def _spoken(start, end, step=0.3):
+    """Ordinary show words every step seconds."""
+    count = int((end - start) / step)
+    words = [{'word': f'word{i}', 'start': round(start + i * step, 2),
+              'end': round(start + (i + 1) * step - 0.02, 2)} for i in range(count)]
+    return {'start': start, 'end': words[-1]['end'], 'words': words,
+            'text': ' '.join(w['word'] for w in words)}
+
+
+WORDED = [*SEGMENTS[:2], _spoken(WELCOME, 130.0)]
+
+
+def _reviewed_end(ad, proposed_end, segments=WORDED, audio_analysis=None):
+    reviewer = _build_reviewer({**REVIEW_PROMPTS, 'review_max_boundary_shift': '120'})
+    return reviewer._clamp_proposed_bounds(
+        ad, 0.0, proposed_end, 0.0, SLOT_END, 120.0, SLUG, EPISODE, segments=segments,
+        transcript_units=TranscriptIndex(segments), min_conf=0.8,
+        audio_analysis=audio_analysis)[1]
+
+
+@pytest.mark.parametrize('proposed', [59.9, 89.8, 95.0, 101.0])
+def test_reviewer_proposal_ends_the_slot_where_the_show_resumes(proposed):
+    assert _reviewed_end(_merged_slot(), proposed) == WELCOME
+
+
+def test_reviewer_proposal_past_the_resumed_speech_is_left_to_the_word_cap():
+    end = _reviewed_end(_merged_slot(), 105.0)
+    assert WELCOME < end < SLOT_END
+
+
+def test_reviewer_confirming_the_slot_end_is_not_capped():
+    assert _reviewed_end(_merged_slot(), SLOT_END) == SLOT_END
+
+
+def test_reviewer_proposal_is_not_capped_when_the_tail_sells():
+    tail = [*SEGMENTS[:2], _spoken(WELCOME, 130.0)]
+    tail[2]['words'][3]['word'] = 'beta.com'
+    tail[2]['text'] = ' '.join(w['word'] for w in tail[2]['words'])
+    assert _reviewed_end(_merged_slot(segments=tail), 95.0, tail) == pytest.approx(120.2)
+
+
+@pytest.mark.parametrize('lock', ['reviewer_locked_end', 'user_confirmed'])
+def test_reviewer_proposal_is_not_capped_over_a_locked_or_confirmed_end(lock):
+    extra = {'validation': {'user_confirmed': True}} if lock == 'user_confirmed' else {lock: SLOT_END}
+    assert _reviewed_end(_merged_slot(**extra), 95.0) > WELCOME
+
+
+def test_reviewer_proposal_never_ends_before_a_protected_member():
+    ad = _merged_slot()
+    ad['merged_member_spans'].append({'start': 90.0, 'end': 94.0, 'stage': 'fingerprint',
+                                      'confidence': 0.98})
+    assert _reviewed_end(ad, 59.9) >= 94.0
+

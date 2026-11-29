@@ -63,7 +63,7 @@ from utils.markers import (
     COARSE_MEMBER_STAGES, EDGE_TOLERANCE, clip_merge_spans,
     dai_core_bounds, dai_core_spans, dai_probe_spans, edge_support,
     finite_number, hard_member_spans, hard_members, invalidate_tail_provenance,
-    member_spans, reviewer_independent_spans, set_reviewer_locks, span_bounds, spans_match,
+    member_spans, precise_edge, reviewer_independent_spans, set_reviewer_locks, span_bounds, spans_match,
     silent_absorbed_spans, union_cover,
 )
 from utils.prompt import (
@@ -76,7 +76,7 @@ from utils.text import (
     get_timestamped_words_for_range,
 )
 from utils.time import overlap_seconds
-from utils.transcript_edges import TranscriptIndex, EdgeIndex, negated_spans
+from utils.transcript_edges import TranscriptIndex, EdgeIndex, dai_slot_resume, negated_spans
 
 
 Verdict = Literal["confirmed", "adjust", "reject", "resurrect", "inconclusive", "failure"]
@@ -2009,6 +2009,7 @@ class AdReviewer:
             # transcript pause may cross the rest, stopping at independent evidence.
             independent = reviewer_independent_spans(ad, min_conf)
             cap_start = cap_end = None
+            resume_capped = False
             if _edge_transcript_supported(index, 'start', clamped_start,
                                           original_start, ad):
                 floor_start = _supported_edge_floor(
@@ -2025,13 +2026,19 @@ class AdReviewer:
                 cap_end = _speech_capped_floor(
                     index, independent, 'end', clamped_end, floor_end)
                 floor_end = floor_end if cap_end is None else cap_end
+                slot_end = self._slot_resume_end(
+                    ad, index, segments, min_conf, proposed[1], original_end,
+                    clamped_start, original_start, members)
+                if slot_end is not None and slot_end < floor_end:
+                    floor_end, resume_capped = slot_end, True
             if ((floor_start, floor_end) != (clamped_start, clamped_end)
                     or floor_start > core_start or floor_end < core_end):
                 start_source = ('spoken word cap' if cap_start is not None
                                 else start_held_by
                                 if start_held_by and floor_start == clamped_start
                                 else _floor_source(floor_start, clamped_start, core_start))
-                end_source = ('spoken word cap' if cap_end is not None
+                end_source = ('resumed speech' if resume_capped
+                              else 'spoken word cap' if cap_end is not None
                               else end_held_by
                               if end_held_by and floor_end == clamped_end
                               else _floor_source(floor_end, clamped_end, core_end))
@@ -2066,6 +2073,20 @@ class AdReviewer:
         if clamped_end <= clamped_start:
             clamped_start, clamped_end = original_start, original_end
         return clamped_start, clamped_end
+
+    @staticmethod
+    def _slot_resume_end(ad, index, segments, min_conf, proposed_end, original_end,
+                         start, original_start, members):
+        """Where the shared slot rule ends an inward end proposal over an inserted slot, or None."""
+        if (segments is None or proposed_end >= original_end - EDGE_TOLERANCE
+                or precise_edge(ad, 'end') or (ad.get('validation') or {}).get('user_confirmed')):
+            return None
+        resume = dai_slot_resume(ad, index, segments, min_conf)
+        if resume is None or proposed_end > resume.speech + EDGE_TOLERANCE:
+            return None
+        # Never end before a protected member, whatever the rule returns.
+        return _measured_member_floor(
+            ad, start, resume.end, original_start, original_end, min_conf, members=members)[1]
 
     @staticmethod
     def _proposal_conflicts_with_protection(ad, start, end,

@@ -21,7 +21,7 @@ from utils.time import (
     merge_cut_spans, overlap_ratio, overlap_seconds,
     ranges_overlap,
 )
-from utils.transcript_edges import TranscriptIndex, dai_slot_resume_end
+from utils.transcript_edges import TranscriptIndex, dai_slot_resume
 
 from config import (
     MIN_AD_DURATION, MIN_AD_DURATION_FOR_REMOVAL,
@@ -283,9 +283,10 @@ def _cap_slot_ends_at_resumed_speech(slug, episode_id, ads_to_remove, all_ads_wi
         if not (_slot_end_open(ad) and _slot_end_open(master)):
             continue
         index = index or TranscriptIndex(segments)
-        resume = dai_slot_resume_end(ad, index, segments, min_conf)
-        if resume is None or resume <= ad['start']:
+        slot_resume = dai_slot_resume(ad, index, segments, min_conf)
+        if slot_resume is None or slot_resume.end <= ad['start']:
             continue
+        resume = slot_resume.end
         audio_logger.info(
             f"[{slug}:{episode_id}] Trim vs DAI core {core_start:.1f}-{core_end:.1f}s: "
             f"{ad['start']:.1f}-{ad['end']:.1f} -> "
