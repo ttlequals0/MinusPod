@@ -68,6 +68,7 @@ import { btnBase, btnDestructive, btnLg, btnPrimary, btnSecondary, touchTarget }
 import DropdownMenu, { type DropdownMenuItem } from '../components/DropdownMenu';
 import { fileInputBase, focusRing, inputBase, labelBase, textareaBase } from '../components/fieldStyles';
 import { badgeBase, countPill, tint } from '../components/badgeStyles';
+import { Badge } from '../components/Badge';
 import { cardTitle, subHeading } from '../components/pageStyles';
 import { AutoClosedNote } from '../components/AutoClosedNote';
 import PageTabs, { tabItem, tabStrip } from '../components/PageTabs';
@@ -944,8 +945,9 @@ function EpisodeDetail() {
       key={index}
       className="p-3.5 bg-secondary/35 border border-border rounded-lg"
     >
-      {/* Row 1: Time, badges, jump button, confidence */}
-      <div className="flex flex-wrap items-center gap-2">
+      {/* Row 1: badges wrap inside their own column so confidence keeps one slot at every width. */}
+      <div className="flex items-start gap-2">
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
         {episode.hasOriginalAudio && (
           <AuditionPlayButton {...markerPlayProps}
             playing={markerAudition.playingKey === `detected-${segment.start}-${segment.end}`}
@@ -955,7 +957,7 @@ function EpisodeDetail() {
             }}
           />
         )}
-        <span className="font-mono text-sm">
+        <span className="font-mono text-sm whitespace-nowrap">
           {formatTimestamp(displayedSpan(segment).start)} - {formatTimestamp(displayedSpan(segment).end)}
         </span>
         <SegmentCategoryBadge category={segment.category} />
@@ -993,14 +995,7 @@ function EpisodeDetail() {
             Silence snapped
           </span>
         )}
-        {segment.sponsor && (
-          <span
-            className={`${badgeBase} ${tint.neutral}`}
-            title="Sponsor"
-          >
-            {segment.sponsor}
-          </span>
-        )}
+        {segment.sponsor && <Badge tone="neutral" title="Sponsor">{segment.sponsor}</Badge>}
         {segment.reviewer_verdict === 'confirmed' && (
           <span className={`${badgeBase} ${tint.success}`} title={segment.reviewer_reasoning || 'Confirmed by reviewer'}>
             Reviewer: confirmed
@@ -1055,7 +1050,8 @@ function EpisodeDetail() {
             {correctionBadgeLabel(correction)}
           </span>
         )}
-        <span className="ml-auto text-sm text-muted-foreground whitespace-nowrap" title={formatConfidenceTitle(segment)}>
+      </div>
+        <span className="shrink-0 inline-flex items-center min-h-7 pointer-coarse:min-h-11 text-sm text-muted-foreground whitespace-nowrap" title={formatConfidenceTitle(segment)}>
           {formatConfidence(segment)}
         </span>
       </div>
@@ -1865,14 +1861,15 @@ function EpisodeDetail() {
               return (
                 <div key={key}>
                   <div className="p-3 bg-secondary/50 rounded-lg">
-                    <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex items-start gap-2">
+                    <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
                       {episode.hasOriginalAudio && (
                         <AuditionPlayButton {...markerPlayProps}
                           playing={markerAudition.playingKey === key}
                           onClick={() => markerAudition.toggle(key, markerAudioUrl, block.start, block.end)}
                         />
                       )}
-                      <span className="font-mono text-sm">
+                      <span className="font-mono text-sm whitespace-nowrap">
                         {formatTimestamp(block.start)} - {formatTimestamp(block.end)}
                       </span>
                       <span className="font-mono text-sm text-muted-foreground whitespace-nowrap">
@@ -1882,12 +1879,13 @@ function EpisodeDetail() {
                         <SegmentCategoryBadge key={c} category={c || null} />
                       ))}
                       {members.some(({ marker }) => marker.short_ask === true) && <ShortAskBadge />}
+                    </div>
                       <button
                         type="button"
                         onClick={() => toggleAdBlock(key)}
                         aria-expanded={open}
                         aria-controls={panelId}
-                        className={`ml-auto inline-flex items-center gap-1 min-h-11 sm:min-h-0 text-sm text-primary hover:underline ${focusRing}`}
+                        className={`shrink-0 whitespace-nowrap inline-flex items-center gap-1 min-h-11 sm:min-h-7 pointer-coarse:min-h-11 text-sm text-primary hover:underline ${focusRing}`}
                       >
                         {members.length} segments
                         <ChevronDown size={16} className={`transition-transform motion-reduce:transition-none ${open ? 'rotate-180' : ''}`} />
@@ -1930,8 +1928,8 @@ function EpisodeDetail() {
                   key={index}
                   className="p-3 bg-warning/10 rounded-lg"
                 >
-                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex items-start gap-2">
+                    <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
                       {episode.hasOriginalAudio && (
                         <AuditionPlayButton {...markerPlayProps}
                           playing={heldPlaying}
@@ -1947,7 +1945,7 @@ function EpisodeDetail() {
                           testId={`open-editor-held-${index}`}
                         />
                       )}
-                      <span className="font-mono text-sm">
+                      <span className="font-mono text-sm whitespace-nowrap">
                         {formatTimestamp(segment.start)} - {formatTimestamp(segment.end)}
                       </span>
                       <SegmentCategoryBadge category={segment.category} />
@@ -1989,7 +1987,7 @@ function EpisodeDetail() {
                         </span>
                       )}
                     </div>
-                    <span className="text-sm text-muted-foreground" title={formatConfidenceTitle(segment)}>
+                    <span className="shrink-0 inline-flex items-center min-h-7 pointer-coarse:min-h-11 text-sm text-muted-foreground whitespace-nowrap" title={formatConfidenceTitle(segment)}>
                       {formatConfidence(segment)}
                     </span>
                   </div>
@@ -2217,8 +2215,8 @@ function EpisodeDetail() {
                     || (verdictRefused && resolveCategoryAction(segment.category, segmentActions) === null);
                   return (
                     <>
-                      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-                        <div className="flex flex-wrap items-center gap-2">
+                      <div className="flex items-start gap-2">
+                        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
                           {episode.hasOriginalAudio && (
                             <AuditionPlayButton {...markerPlayProps}
                               playing={rejectedPlaying}
@@ -2231,7 +2229,7 @@ function EpisodeDetail() {
                               testId={`open-editor-rejected-${index}`}
                             />
                           )}
-                          <span className="font-mono text-sm">
+                          <span className="font-mono text-sm whitespace-nowrap">
                             {formatTimestamp(segment.start)} - {formatTimestamp(segment.end)}
                           </span>
                           <SegmentCategoryBadge category={segment.category} />
@@ -2259,7 +2257,7 @@ function EpisodeDetail() {
                             </span>
                           )}
                         </div>
-                        <span className="text-sm text-muted-foreground" title={formatConfidenceTitle(segment)}>
+                        <span className="shrink-0 inline-flex items-center min-h-7 pointer-coarse:min-h-11 text-sm text-muted-foreground whitespace-nowrap" title={formatConfidenceTitle(segment)}>
                           {formatConfidence(segment)}
                         </span>
                       </div>
