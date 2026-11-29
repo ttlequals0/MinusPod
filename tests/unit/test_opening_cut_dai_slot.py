@@ -16,6 +16,7 @@ from tests.unit.pass2_test_utils import _ad, _ctx
 from tests.unit.pipeline_test_utils import _run_pipeline
 from tests.unit.reviewer_test_utils import REVIEW_PROMPTS, _LLMResp, _build_reviewer, _worded
 from ad_reviewer import TranscriptIndex
+from audio_analysis.base import AudioAnalysisResult, AudioSegmentSignal
 from utils.markers import DAI_PROBE_SPANS
 
 SLOT_END = 120.3
@@ -98,8 +99,8 @@ def _merged_slot(member_end=AD_END, slot_end=SLOT_END, start=0.0, segments=SEGME
     return merged
 
 
-def _capped_end(ad, segments=SEGMENTS):
-    cuts._cap_slot_ends_at_resumed_speech(SLUG, EPISODE, [ad], [ad], segments, 0.8)
+def _capped_end(ad, segments=SEGMENTS, audio_analysis=None):
+    cuts._cap_slot_ends_at_resumed_speech(SLUG, EPISODE, [ad], [ad], segments, 0.8, audio_analysis)
     return ad['end']
 
 
@@ -334,3 +335,73 @@ def test_reviewer_proposal_never_ends_before_a_protected_member():
                                       'confidence': 0.98})
     assert _reviewed_end(ad, 59.9) >= 94.0
 
+
+
+def _cue(start, end, cue_type='show_intro', role='non_ad', source='template', confidence=0.9):
+    return AudioSegmentSignal(start, end, 'audio_cue', confidence,
+                              {'cue_type': cue_type, 'role': role, 'source': source})
+
+
+# (cues, expected end) over the same word-timed fixture, member end 89.8 s, speech from 101.0 s
+MUSIC_CASES = {
+    'no_cue': ([], WELCOME),
+    'show_music_in_gap': ([_cue(92.0, 100.0)], 92.0),
+    'show_outro_in_gap': ([_cue(92.0, 100.0, 'show_outro')], 92.0),
+    'show_music_from_member_end': ([_cue(AD_END, 100.0)], AD_END),
+    'show_music_over_member_end': ([_cue(85.0, 95.0)], AD_END),
+    'two_show_cues_use_the_first': ([_cue(97.0, 100.0), _cue(92.0, 95.0)], 92.0),
+    'ad_break_cue': ([_cue(92.0, 100.0, 'ad_break_boundary', 'boundary')], WELCOME),
+    'spectral_cue': ([_cue(92.0, 100.0, source='spectral')], WELCOME),
+    'low_confidence_show_cue': ([_cue(92.0, 100.0, confidence=0.1)], WELCOME),
+    'show_music_after_the_speech': ([_cue(102.0, 110.0)], WELCOME),
+    'show_music_before_the_member_end': ([_cue(10.0, 20.0)], WELCOME),
+}
+
+
+@pytest.mark.parametrize('case', MUSIC_CASES)
+def test_cut_ends_at_show_music_in_the_gap_with_no_reviewer(case):
+    cues, expected = MUSIC_CASES[case]
+    ad = _merged_slot()
+    assert _capped_end(ad, WORDED, AudioAnalysisResult(signals=cues)) == expected
+    assert ad['dai_core_spans'] == [{'start': 0.0, 'end': expected}]
+
+
+@pytest.mark.parametrize('proposed', [59.9, 89.8, 95.0, 101.0])
+@pytest.mark.parametrize('case', MUSIC_CASES)
+def test_both_paths_end_a_slot_at_the_same_place(case, proposed):
+    cues, expected = MUSIC_CASES[case]
+    analysis = AudioAnalysisResult(signals=cues)
+    capped = _capped_end(_merged_slot(), WORDED, analysis)
+    reviewed = _reviewed_end(_merged_slot(), proposed, audio_analysis=analysis)
+    assert capped == reviewed == expected
+    assert AD_END <= reviewed < SLOT_END
+
+
+def test_both_paths_leave_a_slot_alone_when_a_sponsor_domain_follows_the_gap():
+    tail = [*SEGMENTS[:2], _spoken(WELCOME, 130.0)]
+    tail[2]['words'][3]['word'] = 'beta.com'
+    tail[2]['text'] = ' '.join(w['word'] for w in tail[2]['words'])
+    analysis = AudioAnalysisResult(signals=[_cue(92.0, 100.0)])
+    assert _capped_end(_merged_slot(segments=tail), tail, analysis) == SLOT_END
+    assert _reviewed_end(_merged_slot(segments=tail), 95.0, tail, analysis) == pytest.approx(120.2)
+
+
+def test_reviewer_uses_the_feed_cue_confidence_from_the_episode_meta():
+    analysis = AudioAnalysisResult(signals=[_cue(92.0, 100.0, confidence=0.7)])
+    ad = _merged_slot()
+    reviewer = _build_reviewer({**REVIEW_PROMPTS, 'review_max_boundary_shift': '120'})
+    ends = [reviewer._clamp_proposed_bounds(
+        ad, 0.0, 95.0, 0.0, SLOT_END, 120.0, SLUG, EPISODE, segments=WORDED,
+        transcript_units=TranscriptIndex(WORDED), min_conf=0.8, audio_analysis=analysis,
+        cue_min_confidence=floor)[1] for floor in (0.6, 0.8)]
+    assert ends == [92.0, WELCOME]
+
+
+def test_pipeline_cut_stops_at_show_music_in_the_gap():
+    run = _run_pipeline(
+        [_merged_slot(segments=WORDED)], {'sponsor': 'remove'}, segments=WORDED,
+        real_refine_reviewer=True, duration=200.0,
+        audio_analysis_result=AudioAnalysisResult(signals=[_cue(92.0, 100.0)]),
+        reviewer_side_effect=lambda ads, all_ads: (ads, all_ads))
+    [cut] = run['local_ap'].process_episode.call_args.args[1]
+    assert cut['end'] == 92.0

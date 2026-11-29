@@ -3,6 +3,7 @@ from bisect import bisect_right
 from itertools import accumulate
 from typing import NamedTuple
 
+from ad_detector.cue_boundary_snap import MIN_CUE_CONFIDENCE_FOR_SNAP, first_show_cue
 from config import UNREVIEWABLE_GAP_SECONDS
 from utils.ad_content import tail_may_be_ad
 from utils.markers import (
@@ -47,9 +48,11 @@ class SlotResume(NamedTuple):
     end: float  # where the cut should end: speech, or the start of show music in the gap
 
 
-def dai_slot_resume(ad: dict, index: TranscriptIndex, segments, min_conf: float) -> SlotResume | None:
+def dai_slot_resume(ad: dict, index: TranscriptIndex, segments, min_conf: float,
+                    cues=(), cue_min_confidence: float = MIN_CUE_CONFIDENCE_FOR_SNAP) -> SlotResume | None:
     """Where a cut over an inserted slot should end: the first speech after untranscribed audio that
-    follows the last confident ad member, when no ad covers that speech. None keeps the end."""
+    follows the last confident ad member, when no ad covers that speech. Show intro/outro music matched
+    in that audio ends the cut at the music instead. None keeps the end."""
     _core_start, core_end = dai_core_bounds(ad)
     end = finite_number(ad.get('end'))
     if core_end is None or end is None:
@@ -76,4 +79,5 @@ def dai_slot_resume(ad: dict, index: TranscriptIndex, segments, min_conf: float)
                 if isinstance(m.get('sponsor'), str)}
     if tail_may_be_ad(get_transcript_text_for_range(segments, resume, end), sponsors):
         return None
-    return SlotResume(resume, resume)
+    music = first_show_cue(cues, member_end, resume, cue_min_confidence)
+    return SlotResume(resume, resume if music is None else max(member_end, music.start))

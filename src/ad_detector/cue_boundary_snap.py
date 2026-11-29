@@ -72,10 +72,15 @@ def cue_removal_enabled(details) -> bool:
     )
 
 
+def first_show_cue(cues, start, end, min_confidence):
+    """The earliest confident show intro/outro cue overlapping [start, end], or None; touching an edge does not count."""
+    return min((c for c in cues if is_show_cue(c.details) and c.confidence >= min_confidence
+                and c.start < end and c.end > start), key=lambda c: c.start, default=None)
+
+
 def show_cue_overlapping(cues, start, end, min_confidence) -> bool:
     """True when a confident show intro/outro cue overlaps [start, end]; touching an edge does not count."""
-    return any(is_show_cue(c.details) and c.confidence >= min_confidence
-               and c.start < end and c.end > start for c in cues)
+    return first_show_cue(cues, start, end, min_confidence) is not None
 
 
 def removed_cue_cap_allowance(start: float, end: float, removed: bool) -> float:

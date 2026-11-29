@@ -22,7 +22,7 @@ from utils.time import (
 from config import (
     MIN_AD_DURATION, MIN_CUT_CONFIDENCE, MERGE_GAP_SECONDS, HOLD_REASON_REVIEWER_CONTRADICTION,
     HOLD_REASON_REVIEWER_BOUNDARY_CONFLICT, HOLD_REASON_TRANSCRIPT_DIFFERENTIAL,
-    resolve_max_boundary_shift,
+    resolve_feed_cue_settings, resolve_max_boundary_shift,
 )
 
 from llm_capabilities import (
@@ -74,6 +74,8 @@ def _build_episode_meta(slug, episode_id, podcast_id, podcast_name,
         # into the per-ad prompt. Pass-2 passes None: its analysis is in
         # processed-audio coordinates, not the original-audio spans (#350).
         'audio_analysis': audio_analysis,
+        'cue_min_confidence': (resolve_feed_cue_settings(db, podcast_id)['snap_confidence']
+                               if audio_analysis is not None else None),
         'effective_category_actions': effective_category_actions,
         # Kept audio in the reviewer's coordinates; a widened edge stops at it.
         'hard_barriers': hard_barriers,

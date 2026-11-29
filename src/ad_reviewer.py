@@ -1851,7 +1851,8 @@ class AdReviewer:
             max_shift, slug, episode_id, segments=segments,
             transcript_units=transcript_units,
             hard_barriers=episode_meta.get('hard_barriers'), min_conf=min_conf,
-            members=members, audio_analysis=episode_meta.get('audio_analysis'))
+            members=members, audio_analysis=episode_meta.get('audio_analysis'),
+            cue_min_confidence=episode_meta.get('cue_min_confidence') or MIN_CUE_CONFIDENCE_FOR_SNAP)
 
         proposal_clamped = _clamp_overrode(
             new_start, new_end, original_start, original_end,
@@ -1942,7 +1943,8 @@ class AdReviewer:
                                original_start, original_end, max_shift,
                                slug, episode_id, segments=None, transcript_units=None,
                                hard_barriers=None, min_conf=MIN_CUT_CONFIDENCE,
-                               members=None, audio_analysis=None):
+                               members=None, audio_analysis=None,
+                               cue_min_confidence=MIN_CUE_CONFIDENCE_FOR_SNAP):
         """Clamp reviewer-proposed bounds: inverted-bounds fallback, per-edge
         shift cap, merged-span floor, final validity fallback. Single seam for
         every path that turns reviewer prose or deltas into marker bounds."""
@@ -2028,7 +2030,7 @@ class AdReviewer:
                 floor_end = floor_end if cap_end is None else cap_end
                 slot_end = self._slot_resume_end(
                     ad, index, segments, min_conf, proposed[1], original_end,
-                    clamped_start, original_start, members)
+                    clamped_start, original_start, members, audio_analysis, cue_min_confidence)
                 if slot_end is not None and slot_end < floor_end:
                     floor_end, resume_capped = slot_end, True
             if ((floor_start, floor_end) != (clamped_start, clamped_end)
@@ -2076,12 +2078,13 @@ class AdReviewer:
 
     @staticmethod
     def _slot_resume_end(ad, index, segments, min_conf, proposed_end, original_end,
-                         start, original_start, members):
+                         start, original_start, members, audio_analysis, cue_min_confidence):
         """Where the shared slot rule ends an inward end proposal over an inserted slot, or None."""
         if (segments is None or proposed_end >= original_end - EDGE_TOLERANCE
                 or precise_edge(ad, 'end') or (ad.get('validation') or {}).get('user_confirmed')):
             return None
-        resume = dai_slot_resume(ad, index, segments, min_conf)
+        resume = dai_slot_resume(ad, index, segments, min_conf, _audio_cues(audio_analysis),
+                                 cue_min_confidence)
         if resume is None or proposed_end > resume.speech + EDGE_TOLERANCE:
             return None
         # Never end before a protected member, whatever the rule returns.
