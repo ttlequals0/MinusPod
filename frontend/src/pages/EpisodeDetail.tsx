@@ -952,10 +952,9 @@ function EpisodeDetail() {
             {formatTimestamp(displayedSpan(segment).start)} - {formatTimestamp(displayedSpan(segment).end)}
           </span>
           <div className="max-sm:order-3 max-sm:flex max-sm:min-w-0 max-sm:basis-full max-sm:flex-wrap max-sm:items-center max-sm:gap-2 sm:contents">
-            <div className="flex items-center gap-2 empty:hidden sm:contents">
+            <div className="flex items-center gap-2 empty:hidden sm:-order-2">
               {episode.hasOriginalAudio && (
                 <AuditionPlayButton {...markerPlayProps}
-                  className="sm:-order-2"
                   playing={markerAudition.playingKey === `detected-${segment.start}-${segment.end}`}
                   onClick={() => {
                     const shown = displayedSpan(segment);
@@ -969,7 +968,7 @@ function EpisodeDetail() {
                   onClick={() => handleEditAd(index)}
                   aria-label="Edit this ad"
                   title="Edit this ad"
-                  className={`${rowActionBtn} max-sm:w-11 max-sm:px-0 sm:order-1 bg-primary/10 text-primary-on-tint hover:bg-primary/20 active:bg-primary/30 ${focusRing}`}
+                  className={`${rowActionBtn} max-sm:w-11 max-sm:px-0 bg-primary/10 text-primary-on-tint hover:bg-primary/20 active:bg-primary/30 ${focusRing}`}
                 >
                   <Pencil className="w-4 h-4" aria-hidden="true" />
                   <span className="max-sm:sr-only">Edit</span>
