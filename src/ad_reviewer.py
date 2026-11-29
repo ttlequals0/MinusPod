@@ -1852,7 +1852,8 @@ class AdReviewer:
             transcript_units=transcript_units,
             hard_barriers=episode_meta.get('hard_barriers'), min_conf=min_conf,
             members=members, audio_analysis=episode_meta.get('audio_analysis'),
-            cue_min_confidence=episode_meta.get('cue_min_confidence') or MIN_CUE_CONFIDENCE_FOR_SNAP)
+            cue_min_confidence=(MIN_CUE_CONFIDENCE_FOR_SNAP if episode_meta.get('cue_min_confidence') is None
+                                else episode_meta['cue_min_confidence']))
 
         proposal_clamped = _clamp_overrode(
             new_start, new_end, original_start, original_end,

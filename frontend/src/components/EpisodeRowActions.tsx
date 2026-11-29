@@ -106,7 +106,8 @@ function EpisodeRowActions({
           title="Episode actions"
           items={[
             ...reprocessMenuItems(
-              { feedType, llmEnabled, processingMode, neverProcessed: !processed },
+              { feedType, llmEnabled, processingMode, neverProcessed: !processed,
+                transcriptAvailable: processed ? undefined : false },
               ['reprocess', 'full', 'llm'],
             ).map(({ mode, ...item }) => ({ ...item, onClick: () => mutation.mutate(mode) })),
             ...(deletable ? [{

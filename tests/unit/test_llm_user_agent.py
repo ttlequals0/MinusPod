@@ -7,6 +7,7 @@ import llm_client
 import pricing_fetcher
 import provider_probe
 import rate_limit_hold
+from rss_parser import RSSParser
 import update_checker
 from config import (
     APP_USER_AGENT, PROVIDER_OPENAI_COMPATIBLE, PROVIDER_OPENROUTER,
@@ -118,7 +119,6 @@ def test_update_check_uses_the_shared_user_agent():
 
 
 def test_feed_fetch_user_agent_is_unchanged():
-    from rss_parser import RSSParser
     resp = MagicMock()
     resp.status_code = 200
     resp.headers = {'Content-Type': 'application/rss+xml'}
