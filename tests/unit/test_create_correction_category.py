@@ -1,14 +1,17 @@
-"""Category on manual ad creation (`create` correction): the chosen category must land on both the
-new pattern (so future matches resolve the right segment action) and the manual marker."""
+"""Category on manual ad creation (`create` correction): the chosen category, or the default when none is
+sent, must land on both the new pattern (so future matches resolve the right segment action) and the marker."""
 import json
 import os
 import tempfile
+
+from unittest.mock import patch
 
 import pytest
 
 os.environ.setdefault('MINUSPOD_DATA_DIR', tempfile.mkdtemp(prefix='create_cat_test_'))
 os.environ.setdefault('SECRET_KEY', 'test-secret')
 
+from config import DEFAULT_SEGMENT_CATEGORY
 from main_app import app
 
 SLUG = 'create-category-test'
@@ -71,16 +74,27 @@ def test_create_correction_stamps_category_on_pattern_and_marker(client, temp_db
     assert _manual_marker(temp_db, EPISODE_ID)['category'] == 'cross_promo'
 
 
-def test_create_correction_without_category_leaves_both_unset(client, temp_db):
+@pytest.mark.parametrize('extra', [{}, {'category': None}])
+def test_create_correction_without_category_stores_the_default(client, temp_db, extra):
     episode_id = 'abc123def004'
     _seed(temp_db, episode_id)
     r = client.post(
         f'/api/v1/episodes/{SLUG}/{episode_id}/corrections',
-        json=_payload(),
+        json=_payload(**extra),
     )
     assert r.status_code == 200, r.get_data(as_text=True)
-    assert _created_pattern(temp_db, episode_id).get('category') is None
-    assert 'category' not in _manual_marker(temp_db, episode_id)
+    assert _created_pattern(temp_db, episode_id)['category'] == DEFAULT_SEGMENT_CATEGORY
+    assert _manual_marker(temp_db, episode_id)['category'] == DEFAULT_SEGMENT_CATEGORY
+
+
+def test_create_correction_refusal_uses_the_stored_category(client, temp_db):
+    episode_id = 'abc123def006'
+    _seed(temp_db, episode_id)
+    actions = {**temp_db.resolve_segment_actions(SLUG), DEFAULT_SEGMENT_CATEGORY: 'keep'}
+    with patch.object(temp_db, 'resolve_segment_actions', return_value=actions):
+        r = client.post(f'/api/v1/episodes/{SLUG}/{episode_id}/corrections', json=_payload())
+    assert r.status_code == 409
+    assert _created_pattern(temp_db, episode_id) is None
 
 
 def test_create_correction_rejects_unknown_category(client, temp_db):
