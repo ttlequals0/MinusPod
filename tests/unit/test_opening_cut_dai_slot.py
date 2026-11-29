@@ -80,8 +80,7 @@ def test_pass2_release_keeps_the_protected_member_the_hold_carries(monkeypatch):
 
     assert released == 1
     span = hold['pass2_reviewed_release']
-    assert span['end'] >= AD_END
-    assert span['end'] < WELCOME
+    assert (span['start'], span['end']) == (0.0, AD_END)
 
 
 SLUG, EPISODE = 'example-podcast', 'a1b2c3d4e5f6'
@@ -335,6 +334,22 @@ def test_reviewer_proposal_never_ends_before_a_protected_member():
                                       'confidence': 0.98})
     assert _reviewed_end(ad, 59.9) >= 94.0
 
+
+def test_reviewer_proposal_dropping_a_member_is_still_held():
+    reviewer = _build_reviewer({**REVIEW_PROMPTS, 'review_max_boundary_shift': '120'})
+    reviewer._llm_client.messages_create.return_value = _LLMResp(
+        '[{"start": 0.0, "end": 60.3, "confidence": 0.9, "reason": "second read is show content"}]')
+    ad = _slot_marker()
+    result = reviewer.review(
+        accepted_ads=[ad], resurrection_eligible=[], segments=WORDED,
+        episode_meta={'podcast_name': 'Example Podcast', 'episode_title': 'Episode',
+                      'podcast_description': '', 'episode_description': '',
+                      'slug': SLUG, 'episode_id': EPISODE, 'podcast_id': 1},
+        pass_num=1, pass_model='test-model')
+    assert result.accepted_after_review == []
+    [held] = result.held_by_boundary_conflict
+    assert (held['start'], held['end']) == (0.0, SLOT_END)
+    assert (held['reviewer_proposed_start'], held['reviewer_proposed_end']) == (0.0, 60.3)
 
 
 def _cue(start, end, cue_type='show_intro', role='non_ad', source='template', confidence=0.9):
