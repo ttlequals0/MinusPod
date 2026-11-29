@@ -8,6 +8,7 @@ from config import PROVIDER_TYPESAFE, TYPESAFE_BASE_URL
 from provider_budget import manual_rate_limit_caps, request_token_estimate
 from utils.connection_probe import parse_probe_json, rejected_detail, run_probe
 from utils.http import safe_url_for_log
+from utils.app_version import app_user_agent
 from utils.safe_http import URLTrust, safe_get
 
 # Fixed providers send credentials only to their canonical endpoints.
@@ -80,6 +81,7 @@ def models_request(base_url: str, api_key: str):
     by /test and /test-connection so the discovery contract lives once."""
     url = base_url.rstrip('/') + '/models'
     headers = {'Authorization': f'Bearer {api_key}'} if api_key else {}
+    headers['User-Agent'] = app_user_agent()
     headers.update(llm_client._opencode_headers(base_url))
     return url, headers
 
@@ -263,7 +265,7 @@ def probe_fixed_endpoint(provider: str, api_key: str) -> dict:
             trust=URLTrust.OPERATOR_CONFIGURED,
             timeout=HTTP_TIMEOUT_PROBE,
             max_redirects=HTTP_MAX_REDIRECTS_API,
-            headers=header_fn(api_key),
+            headers={**header_fn(api_key), 'User-Agent': app_user_agent()},
             stream=True,
         ),
         HTTP_TIMEOUT_PROBE,

@@ -35,7 +35,7 @@ from utils.rate_limit import (
     parse_retry_after, parse_groq_rate_limit_body, parse_upstream_reset,
     parse_google_retry_delay, parse_google_daily_quota,
 )
-from utils.app_version import APP_VERSION
+from utils.app_version import app_user_agent
 from utils.http import safe_url_for_log
 from utils.safe_http import URLTrust, safe_get
 from utils.ttl_cache import TTLCache
@@ -1011,6 +1011,7 @@ class SystemOneClient(LLMClient):
         if cached is not None:
             return cached
         headers = {'Authorization': f'Bearer {self.api_key}'} if self.api_key else {}
+        headers['User-Agent'] = app_user_agent()
         headers.update(_opencode_headers(self.base_url))
         try:
             response = safe_get(
@@ -1140,7 +1141,8 @@ class AnthropicClient(LLMClient):
             # max_retries=0: retries run at the accounted llm_call boundary so
             # each HTTP attempt gets its own ledger row (the SDK default of 2
             # would hide up to 3 attempts behind one row).
-            self._client = Anthropic(api_key=self.api_key, max_retries=0)
+            self._client = Anthropic(api_key=self.api_key, max_retries=0,
+                                     default_headers={'User-Agent': app_user_agent()})
             logger.info("Anthropic client initialized")
 
     def messages_create(
@@ -1434,9 +1436,9 @@ class OpenAICompatibleClient(LLMClient):
                 # See AnthropicClient: retries are accounted at the llm_call
                 # boundary, not hidden inside the SDK.
                 'max_retries': 0,
+                # Replaces the SDK's own User-Agent; its X-Stainless headers stay.
+                'default_headers': {'User-Agent': app_user_agent(), **self.extra_headers},
             }
-            if self.extra_headers:
-                kwargs['default_headers'] = self.extra_headers
             self._client = OpenAI(**kwargs)
             logger.info(f"OpenAI-compatible client initialized (base_url: {safe_url_for_log(self.base_url, keep_path=True)})")
 
@@ -1895,6 +1897,7 @@ class OpenAICompatibleClient(LLMClient):
                 trust=URLTrust.OPERATOR_CONFIGURED,
                 timeout=HTTP_TIMEOUT_API,
                 max_redirects=HTTP_MAX_REDIRECTS_API,
+                headers={'User-Agent': app_user_agent()},
             )
             resp.raise_for_status()
             data = resp.json()
@@ -2036,7 +2039,7 @@ class OllamaNativeClient(OpenAICompatibleClient):
         Root derivation and auth header mirror _try_ollama_native_list."""
         from utils.safe_http import URLTrust, safe_post
         url = f"{self._ollama_native_root()}/api/chat"
-        headers = {}
+        headers = {'User-Agent': app_user_agent()}
         if self.api_key and self.api_key != 'not-needed':
             headers['Authorization'] = f'Bearer {self.api_key}'
         resp = safe_post(
@@ -2044,7 +2047,7 @@ class OllamaNativeClient(OpenAICompatibleClient):
             trust=URLTrust.OPERATOR_CONFIGURED,
             timeout=timeout,
             json=body,
-            headers=headers or None,
+            headers=headers,
             max_redirects=HTTP_MAX_REDIRECTS_API,
         )
         if not resp.ok:
@@ -2338,8 +2341,7 @@ def get_llm_client(force_new: bool = False) -> LLMClient:
 
 # OpenCode Go and Zen route a session's requests to one backend for prompt
 # caching and reject requests without the session header (#719). One id per
-# process: every MinusPod call shares the same system prompts. Go also asks
-# clients to identify themselves with their own User-Agent.
+# process: every MinusPod call shares the same system prompts.
 _OPENCODE_SESSION_ID = uuid.uuid4().hex
 
 
@@ -2347,8 +2349,7 @@ def _opencode_headers(base_url: str) -> dict[str, str]:
     host = (urlparse(base_url).hostname or '').lower()
     if host != 'opencode.ai' and not host.endswith('.opencode.ai'):
         return {}
-    return {'x-opencode-session': _OPENCODE_SESSION_ID, 'x-opencode-client': 'minuspod',
-            'User-Agent': f'MinusPod/{APP_VERSION}'}
+    return {'x-opencode-session': _OPENCODE_SESSION_ID, 'x-opencode-client': 'minuspod'}
 
 
 def _build_client(provider: str, base_url: str | None = None,

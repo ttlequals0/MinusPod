@@ -11,7 +11,7 @@ import time
 from datetime import datetime, timezone
 
 from config import HTTP_TIMEOUT_API
-from utils.app_version import APP_VERSION as __version__
+from utils.app_version import APP_VERSION as __version__, app_user_agent
 from utils.community_tags import GITHUB_REPO
 from utils.safe_http import URLTrust, get_capped
 
@@ -92,7 +92,7 @@ def fetch_releases():
         RELEASES_URL, URLTrust.OPERATOR_CONFIGURED, RELEASES_MAX_BYTES,
         timeout=HTTP_TIMEOUT_API,
         headers={'Accept': 'application/vnd.github+json',
-                 'User-Agent': f'MinusPod/{__version__}'})
+                 'User-Agent': app_user_agent()})
     releases = json.loads(body.decode('utf-8'))
     if not isinstance(releases, list):
         raise ValueError('unexpected GitHub releases payload')

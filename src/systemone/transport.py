@@ -14,6 +14,7 @@ from openai import (
 )
 from systemone.protocol import JevReviewValidationError
 from provider_budget import request_token_estimate
+from utils.app_version import app_user_agent
 
 
 @dataclass
@@ -52,7 +53,7 @@ class SystemOneTransport:
         remaining = deadline_at - time.monotonic() if deadline_at is not None else self.timeout
         if remaining <= 0:
             raise APITimeoutError(request=httpx.Request('POST', self.url))
-        headers = {'Content-Type': 'application/json'}
+        headers = {'Content-Type': 'application/json', 'User-Agent': app_user_agent()}
         if self.api_key:
             headers['Authorization'] = f'Bearer {self.api_key}'
         if on_dispatch is not None:
@@ -281,7 +282,7 @@ def dispatch_systemone_request(payload, *, url, api_key, model, timeout,
         state = 'failure'
         sent = False
         try:
-            headers = {'Content-Type': 'application/json'}
+            headers = {'Content-Type': 'application/json', 'User-Agent': app_user_agent()}
             if api_key:
                 headers['Authorization'] = f'Bearer {api_key}'
             client_context = httpx.Client(timeout=timeout) if http_client is None else nullcontext(http_client)

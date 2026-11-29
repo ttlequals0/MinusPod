@@ -42,6 +42,7 @@ from provider_probe import (
 )
 from rate_limit_hold import clear_hold_for_provider_change
 from secrets_crypto import is_available as crypto_available
+from utils.app_version import app_user_agent
 from utils.safe_http import URLTrust, safe_get
 from utils.secret_writes import SecretWriteRejected, set_or_clear_secret
 from utils.url import (
@@ -341,7 +342,7 @@ def test_provider(provider):
 
     if provider in _FIXED_PROVIDER_PROBES:
         url, header_fn = _FIXED_PROVIDER_PROBES[provider]
-        headers = header_fn(api_key)
+        headers = {**header_fn(api_key), 'User-Agent': app_user_agent()}
     else:
         base = db.get_setting(cfg['base_url']) or os.environ.get(cfg['base_env'], '')
         if not base:

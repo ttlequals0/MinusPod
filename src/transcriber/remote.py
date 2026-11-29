@@ -20,6 +20,7 @@ from utils.errors import (
 from utils.http import safe_url_for_log
 from utils.connection_probe import run_probe, parse_probe_json, rejected_detail
 from utils.rate_limit import parse_retry_after
+from utils.app_version import app_user_agent
 from utils.safe_http import URLTrust, safe_get, safe_post
 import utils.subprocess_registry
 import requests
@@ -269,9 +270,12 @@ def _transcription_url(base_url: str) -> str:
 
 
 def _bearer_headers(api_key: str) -> dict[str, str]:
-    """Auth headers for the whisper API. Shared by the real upload path and
+    """Auth and User-Agent headers for the whisper API. Shared by the real upload path and
     the connection probe."""
-    return {'Authorization': f'Bearer {api_key}'} if api_key else {}
+    headers = {'User-Agent': app_user_agent()}
+    if api_key:
+        headers['Authorization'] = f'Bearer {api_key}'
+    return headers
 
 
 def _probe_upload(skip_flac_compression: bool) -> tuple[str, bytes]:

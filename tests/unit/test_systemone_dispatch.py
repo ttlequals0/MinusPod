@@ -537,3 +537,21 @@ def test_out_of_storage_range_tokens_remain_unknown_without_masking_outcome(temp
 ])
 def test_error_detail_extracts_upstream_message(body, expected):
     assert _error_detail(body) == expected
+
+
+def test_dispatch_and_probe_requests_send_the_app_user_agent(temp_db):
+    client = SequenceClient([_response(200, {'answers': {}})])
+    run_context.begin_llm_dispatch_context(_metadata())
+    try:
+        dispatch_systemone_request(
+            {'model': 'test-model', 'questions': {}},
+            url='https://example.test', api_key=None, model='test-model',
+            timeout=2, request_kind='detection', http_client=client)
+    finally:
+        run_context.end_llm_dispatch_context()
+    assert client.kwargs[0]['headers']['User-Agent'].startswith('MinusPod/')
+
+    probe_client = SequenceClient([_response(200, {'answers': {}})])
+    SystemOneTransport(url='https://example.test', api_key=None, model='test-model',
+                       timeout=2, http_client=probe_client).probe_once({})
+    assert probe_client.kwargs[0]['headers']['User-Agent'].startswith('MinusPod/')
