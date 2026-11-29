@@ -2,7 +2,7 @@ import { useTransientState } from '../hooks/useTransientState';
 import { pageTitle } from '../components/pageStyles';
 import { DEMO_AUDIO_TOOLTIP } from '../demo/copy';
 import { mediaUrl } from '../utils/mediaUrl';
-import { REPROCESS_MODE_LABELS, reprocessMenuCopy } from '../utils/reprocessMenu';
+import { redetectOffTooltip, reprocessMenuCopy, reprocessMenuItems } from '../utils/reprocessMenu';
 import { useState, useRef, useMemo, useEffect } from 'react';
 import { ChevronDown, Pencil, Plus } from 'lucide-react';
 import { useParams, Link, useLocation } from 'react-router';
@@ -41,7 +41,7 @@ import { useFeedSegmentActions } from '../hooks/useFeedSegmentActions';
 import { applyEpisodeJobState, jobStateFromError } from '../utils/jobStateCache';
 import AdEditor, { AdCorrection } from '../components/AdEditor';
 import AdReviewModal from '../components/AdReviewModal';
-import type { AdSegment, EpisodeCorrection, Feed, EpisodeDetail as EpisodeDetailApi, JobState, ThinkingNoticePass, UpstreamTranscript } from '../api/types';
+import type { AdSegment, EpisodeCorrection, EpisodeDetail as EpisodeDetailApi, JobState, ThinkingNoticePass, UpstreamTranscript } from '../api/types';
 import AddAudioToPatternButton from '../components/AddAudioToPatternButton';
 import PatternLink from '../components/PatternLink';
 import ExpandableText from '../components/ExpandableText';
@@ -68,6 +68,7 @@ import { btnBase, btnDestructive, btnLg, btnPrimary, btnSecondary, touchTarget }
 import DropdownMenu, { type DropdownMenuItem } from '../components/DropdownMenu';
 import { fileInputBase, focusRing, inputBase, labelBase, textareaBase } from '../components/fieldStyles';
 import { badgeBase, countPill, tint } from '../components/badgeStyles';
+import { Badge } from '../components/Badge';
 import { cardTitle, subHeading } from '../components/pageStyles';
 import { AutoClosedNote } from '../components/AutoClosedNote';
 import PageTabs, { tabItem, tabStrip } from '../components/PageTabs';
@@ -84,16 +85,6 @@ function btnLabel(status: string, idle: string): string {
   if (status === 'error') return 'Error!';
   return idle;
 }
-
-// Modes with LLM ad detection disabled server-side; retrying detection 409s.
-const REDETECT_DISABLED_MODES = new Set<Feed['processingMode']>([
-  'passthrough', 'skip_detection', 'cue_only',
-]);
-const REDETECT_DISABLED_MODE_LABELS: Partial<Record<NonNullable<Feed['processingMode']>, string>> = {
-  passthrough: 'pass-through',
-  skip_detection: 'skip ad detection',
-  cue_only: 'cue-only',
-};
 
 // Why a window was lost, keyed by the backend's window loss class.
 const WINDOW_LOSS_LABELS: Record<string, string> = {
@@ -717,7 +708,7 @@ function EpisodeDetail() {
   };
 
   // Open (or toggle) the editor from a fresh entry point. Reopening must land on the first ad; a stale index
-  // would clamp to the last ad (#564). handleJumpToAd below targets a specific ad, so it skips this reset.
+  // would clamp to the last ad (#564). handleEditAd below targets a specific ad, so it skips this reset.
   const openEditorFresh = (createMode: boolean) => {
     if (!showEditor) {
       setSavedScrollY(window.scrollY);
@@ -727,9 +718,9 @@ function EpisodeDetail() {
     setShowEditor(createMode ? true : !showEditor);
   };
 
-  // Jump to a specific ad. Sets the selected index so the modal renders that ad (its own effect seeks audio to
+  // Open the editor on a specific ad. Sets the selected index so the modal renders that ad (its own effect seeks audio to
   // the ad start); otherwise it stays on the last selected ad (0 on first open).
-  const handleJumpToAd = (adIndex: number) => {
+  const handleEditAd = (adIndex: number) => {
     setEditorSelectedAdIndex(adIndex);
     urlParams.write({ section: 'ads' });
     if (!showEditor) {
@@ -954,118 +945,120 @@ function EpisodeDetail() {
       key={index}
       className="p-3.5 bg-secondary/35 border border-border rounded-lg"
     >
-      {/* Row 1: Time, badges, jump button, confidence */}
-      <div className="flex flex-wrap items-center gap-2">
-        {episode.hasOriginalAudio && (
-          <AuditionPlayButton {...markerPlayProps}
-            playing={markerAudition.playingKey === `detected-${segment.start}-${segment.end}`}
-            onClick={() => {
-              const shown = displayedSpan(segment);
-              markerAudition.toggle(`detected-${segment.start}-${segment.end}`, markerAudioUrl, shown.start, shown.end);
-            }}
-          />
-        )}
-        <span className="font-mono text-sm">
-          {formatTimestamp(displayedSpan(segment).start)} - {formatTimestamp(displayedSpan(segment).end)}
-        </span>
-        <SegmentCategoryBadge category={segment.category} />
-        {segment.short_ask === true && <ShortAskBadge />}
-        {isKeepLike(segment.actionApplied) && <KeptBadge actionApplied={segment.actionApplied} />}
-        {segment.detection_stage && DETECTION_STAGE_META[segment.detection_stage] && (
-          <StageBadge stage={segment.detection_stage} />
-        )}
-        {segment.corroborated_by && CORROBORATION_META[segment.corroborated_by] && (
-          <span
-            className={`${badgeBase} ${CORROBORATION_CLASS}`}
-            title={CORROBORATION_META[segment.corroborated_by].title}
-          >
-            {CORROBORATION_META[segment.corroborated_by].label}
+      {/* Row 1: badges wrap inside their own column so confidence keeps one slot at every width. */}
+      <div className="flex items-start gap-2 max-sm:flex-wrap max-sm:items-center">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 max-sm:contents">
+          <span className="font-mono text-sm whitespace-nowrap max-sm:order-1 sm:-order-1">
+            {formatTimestamp(displayedSpan(segment).start)} - {formatTimestamp(displayedSpan(segment).end)}
           </span>
-        )}
-        {segment.cue_snap && (
-          <span
-            className={`${badgeBase} ${tint.purple}`}
-            title={
-              (segment.cue_snap.start as Record<string, unknown> | undefined)?.cue_type === 'content_transition' ||
-              (segment.cue_snap.end as Record<string, unknown> | undefined)?.cue_type === 'content_transition'
-                ? "An audio cue snapped this ad's edge to the chime via content transition"
-                : "An audio cue snapped this ad's edge to the chime"
-            }
-          >
-            Cue snapped
-          </span>
-        )}
-        {segment.silence_snap && (
-          <span
-            className={`${badgeBase} ${tint.teal}`}
-            title="Ad edge snapped to nearby silence"
-          >
-            Silence snapped
-          </span>
-        )}
-        {segment.sponsor && (
-          <span
-            className={`${badgeBase} ${tint.neutral}`}
-            title="Sponsor"
-          >
-            {segment.sponsor}
-          </span>
-        )}
-        {segment.reviewer_verdict === 'confirmed' && (
-          <span className={`${badgeBase} ${tint.success}`} title={segment.reviewer_reasoning || 'Confirmed by reviewer'}>
-            Reviewer: confirmed
-          </span>
-        )}
-        {segment.reviewer_verdict === 'adjust' && (
-          <span className={`${badgeBase} ${tint.teal}`} title={segment.reviewer_reasoning || 'Boundaries adjusted by reviewer'}>
-            Reviewer: adjusted
-          </span>
-        )}
-        {segment.reviewer_verdict === 'resurrect' && (
-          <span className={`${badgeBase} ${tint.warning}`} title={segment.reviewer_reasoning || 'Resurrected by reviewer'}>
-            Reviewer: resurrected
-          </span>
-        )}
-        {segment.reviewer_verdict === 'failure' && (
-          <span className={`${badgeBase} ${tint.neutral}`} title="Reviewer LLM call failed; original detection kept">
-            Reviewer: skipped
-          </span>
-        )}
-        {segment.reviewer_verdict === 'inconclusive' && (
-          <span className={`${badgeBase} ${tint.neutral}`} title={segment.reviewer_reasoning || 'Reviewer abstained; original detection kept'}>
-            Reviewer abstained
-          </span>
-        )}
-        {episode.transcript && (
-          <button
-            onClick={() => handleJumpToAd(index)}
-            className={`${rowActionBtn} bg-primary/10 text-primary-on-tint hover:bg-primary/20 active:bg-primary/30 ${focusRing}`}
-            title="Jump to this ad in editor"
-          >
-            Jump
-          </button>
-        )}
-        {segment.detection_stage === 'text_pattern' && segment.pattern_id != null && (
-          <AddAudioToPatternButton
-            patternId={segment.pattern_id}
-            audioState={segment.patternAudioState}
-            hasOriginal={!!episode.hasOriginalAudio}
-            span={{ podcastSlug: slug!, episodeId: episode.id, ...displayedSpan(segment) }}
-          />
-        )}
-        {/* The result line below says it in words; the badge would repeat it. */}
-        {correction && !result && (
-          <span className={`${badgeBase} ${
-            correction.correction_type === 'confirm'
-              ? tint.success
-              : correction.correction_type === 'false_positive'
-              ? tint.warning
-              : tint.blue
-          }`}>
-            {correctionBadgeLabel(correction)}
-          </span>
-        )}
-        <span className="ml-auto text-sm text-muted-foreground whitespace-nowrap" title={formatConfidenceTitle(segment)}>
+          <div className="max-sm:order-3 max-sm:flex max-sm:min-w-0 max-sm:basis-full max-sm:flex-wrap max-sm:items-center max-sm:gap-2 sm:contents">
+            <div className="flex items-center gap-2 empty:hidden sm:-order-2">
+              {episode.hasOriginalAudio && (
+                <AuditionPlayButton {...markerPlayProps}
+                  playing={markerAudition.playingKey === `detected-${segment.start}-${segment.end}`}
+                  onClick={() => {
+                    const shown = displayedSpan(segment);
+                    markerAudition.toggle(`detected-${segment.start}-${segment.end}`, markerAudioUrl, shown.start, shown.end);
+                  }}
+                />
+              )}
+              {episode.transcript && (
+                <button
+                  type="button"
+                  onClick={() => handleEditAd(index)}
+                  aria-label="Edit this ad"
+                  title="Edit this ad"
+                  className={`${rowActionBtn} max-sm:w-11 max-sm:px-0 bg-primary/10 text-primary-on-tint hover:bg-primary/20 active:bg-primary/30 ${focusRing}`}
+                >
+                  <Pencil className="w-4 h-4" aria-hidden="true" />
+                  <span className="max-sm:sr-only">Edit</span>
+                </button>
+              )}
+            </div>
+            <SegmentCategoryBadge category={segment.category} />
+            {segment.short_ask === true && <ShortAskBadge />}
+            {isKeepLike(segment.actionApplied) && <KeptBadge actionApplied={segment.actionApplied} />}
+            {segment.detection_stage && DETECTION_STAGE_META[segment.detection_stage] && (
+              <StageBadge stage={segment.detection_stage} />
+            )}
+            {segment.corroborated_by && CORROBORATION_META[segment.corroborated_by] && (
+              <span
+                className={`${badgeBase} ${CORROBORATION_CLASS}`}
+                title={CORROBORATION_META[segment.corroborated_by].title}
+              >
+                {CORROBORATION_META[segment.corroborated_by].label}
+              </span>
+            )}
+            {segment.cue_snap && (
+              <span
+                className={`${badgeBase} ${tint.purple}`}
+                title={
+                  (segment.cue_snap.start as Record<string, unknown> | undefined)?.cue_type === 'content_transition' ||
+                  (segment.cue_snap.end as Record<string, unknown> | undefined)?.cue_type === 'content_transition'
+                    ? "An audio cue snapped this ad's edge to the chime via content transition"
+                    : "An audio cue snapped this ad's edge to the chime"
+                }
+              >
+                Cue snapped
+              </span>
+            )}
+            {segment.silence_snap && (
+              <span
+                className={`${badgeBase} ${tint.teal}`}
+                title="Ad edge snapped to nearby silence"
+              >
+                Silence snapped
+              </span>
+            )}
+            {segment.sponsor && <Badge tone="neutral" title="Sponsor">{segment.sponsor}</Badge>}
+            {segment.reviewer_verdict === 'confirmed' && (
+              <span className={`${badgeBase} ${tint.success}`} title={segment.reviewer_reasoning || 'Confirmed by reviewer'}>
+                Reviewer: confirmed
+              </span>
+            )}
+            {segment.reviewer_verdict === 'adjust' && (
+              <span className={`${badgeBase} ${tint.teal}`} title={segment.reviewer_reasoning || 'Boundaries adjusted by reviewer'}>
+                Reviewer: adjusted
+              </span>
+            )}
+            {segment.reviewer_verdict === 'resurrect' && (
+              <span className={`${badgeBase} ${tint.warning}`} title={segment.reviewer_reasoning || 'Resurrected by reviewer'}>
+                Reviewer: resurrected
+              </span>
+            )}
+            {segment.reviewer_verdict === 'failure' && (
+              <span className={`${badgeBase} ${tint.neutral}`} title="Reviewer LLM call failed; original detection kept">
+                Reviewer: skipped
+              </span>
+            )}
+            {segment.reviewer_verdict === 'inconclusive' && (
+              <span className={`${badgeBase} ${tint.neutral}`} title={segment.reviewer_reasoning || 'Reviewer abstained; original detection kept'}>
+                Reviewer abstained
+              </span>
+            )}
+            {segment.detection_stage === 'text_pattern' && segment.pattern_id != null && (
+              <AddAudioToPatternButton
+                patternId={segment.pattern_id}
+                audioState={segment.patternAudioState}
+                hasOriginal={!!episode.hasOriginalAudio}
+                span={{ podcastSlug: slug!, episodeId: episode.id, ...displayedSpan(segment) }}
+              />
+            )}
+            {/* The result line below says it in words; the badge would repeat it. */}
+            {correction && !result && (
+              <span className={`${badgeBase} ${
+                correction.correction_type === 'confirm'
+                  ? tint.success
+                  : correction.correction_type === 'false_positive'
+                  ? tint.warning
+                  : tint.blue
+              }`}>
+                {correctionBadgeLabel(correction)}
+              </span>
+            )}
+          </div>
+        </div>
+        <span className="shrink-0 max-sm:order-2 max-sm:ml-auto max-[359px]:text-xs inline-flex items-center min-h-7 pointer-coarse:min-h-11 text-sm text-muted-foreground whitespace-nowrap" title={formatConfidenceTitle(segment)}>
           {formatConfidence(segment)}
         </span>
       </div>
@@ -1136,13 +1129,12 @@ function EpisodeDetail() {
       return causes.length ? `${head} (${causes.join(', ')})` : head;
     });
 
-  const redetectDisabled = REDETECT_DISABLED_MODES.has(feed?.processingMode);
+  const redetectOff = redetectOffTooltip(feed?.processingMode);
+  const redetectDisabled = !!redetectOff;
   const chaptersRegenerating = regenerateChaptersMutation.isPending
     || !!episode.chaptersRegenerating;
   const menuCopy = reprocessMenuCopy(feed?.feedType, !llmDisabled);
-  const redetectTooltip = feed?.processingMode && redetectDisabled
-    ? `Ad detection is off because this feed runs in ${REDETECT_DISABLED_MODE_LABELS[feed.processingMode]} mode`
-    : menuCopy.redetect.tooltip;
+  const redetectTooltip = redetectOff ?? menuCopy.redetect.tooltip;
 
   // "Process" vs "Reprocess" is keyed on hasBeenProcessed (processedAt as a
   // pre-field fallback), not status: status cycles back to pending/processing
@@ -1453,21 +1445,17 @@ function EpisodeDetail() {
                   disabled={reprocessBlocked}
                   title={reprocessTriggerTooltip}
                   items={[
-                    { title: reprocessLabel, subtitle: menuCopy.reprocess.subtitle,
-                      tooltip: menuCopy.reprocess.tooltip,
-                      onClick: () => handleReprocess('reprocess') },
-                    { title: REPROCESS_MODE_LABELS.full, subtitle: menuCopy.full.subtitle,
-                      tooltip: menuCopy.full.tooltip,
-                      onClick: () => handleReprocess('full') },
-                    ...(episode.hasOriginalAudio ? [{
-                      title: REPROCESS_MODE_LABELS.recut, subtitle: 'Apply edits, no AI',
-                      tooltip: 'Re-cut the original audio from your current ad edits (no transcription or AI)',
-                      onClick: () => handleReprocess('recut') }] : []),
-                    ...(episode.transcriptAvailable ? [{
-                      title: REPROCESS_MODE_LABELS.llm, subtitle: menuCopy.redetect.subtitle,
-                      disabled: redetectDisabled,
-                      tooltip: redetectTooltip,
-                      onClick: () => handleReprocess('llm') }] : []),
+                    ...reprocessMenuItems(
+                      {
+                        feedType: feed?.feedType,
+                        llmEnabled: !llmDisabled,
+                        processingMode: feed?.processingMode,
+                        neverProcessed,
+                        hasOriginalAudio: episode.hasOriginalAudio,
+                        transcriptAvailable: !!episode.transcriptAvailable,
+                      },
+                      ['reprocess', 'full', 'recut', 'llm'],
+                    ).map(({ mode, ...item }) => ({ ...item, onClick: () => handleReprocess(mode) })),
                     ...(episode.transcriptVttAvailable ? [{
                       title: 'Regenerate chapters', subtitle: llmDisabled ? LLM_DISABLED_REASON : 'Use existing transcript',
                       disabled: chaptersRegenerating || chapterSettingsPending || !settings || unsupportedChapterRoute || llmDisabled,
@@ -1880,29 +1868,37 @@ function EpisodeDetail() {
               return (
                 <div key={key}>
                   <div className="p-3 bg-secondary/50 rounded-lg">
-                    <div className="flex flex-wrap items-center gap-2">
-                      {episode.hasOriginalAudio && (
-                        <AuditionPlayButton {...markerPlayProps}
-                          playing={markerAudition.playingKey === key}
-                          onClick={() => markerAudition.toggle(key, markerAudioUrl, block.start, block.end)}
-                        />
-                      )}
-                      <span className="font-mono text-sm">
-                        {formatTimestamp(block.start)} - {formatTimestamp(block.end)}
-                      </span>
-                      <span className="font-mono text-sm text-muted-foreground whitespace-nowrap">
-                        {formatDuration(block.end - block.start)}
-                      </span>
-                      {categories.map((c) => (
-                        <SegmentCategoryBadge key={c} category={c || null} />
-                      ))}
-                      {members.some(({ marker }) => marker.short_ask === true) && <ShortAskBadge />}
+                    <div className="flex items-start gap-2 max-sm:flex-wrap max-sm:items-center">
+                      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 max-sm:contents">
+                        <div className="flex items-center gap-2 max-sm:order-1 sm:-order-1">
+                          <span className="font-mono text-sm whitespace-nowrap">
+                            {formatTimestamp(block.start)} - {formatTimestamp(block.end)}
+                          </span>
+                          <span className="font-mono text-sm text-muted-foreground whitespace-nowrap">
+                            {formatDuration(block.end - block.start)}
+                          </span>
+                        </div>
+                        <div className="max-sm:order-3 max-sm:flex max-sm:min-w-0 max-sm:basis-full max-sm:flex-wrap max-sm:items-center max-sm:gap-2 sm:contents">
+                          <div className="flex items-center gap-2 empty:hidden sm:-order-2">
+                            {episode.hasOriginalAudio && (
+                              <AuditionPlayButton {...markerPlayProps}
+                                playing={markerAudition.playingKey === key}
+                                onClick={() => markerAudition.toggle(key, markerAudioUrl, block.start, block.end)}
+                              />
+                            )}
+                          </div>
+                          {categories.map((c) => (
+                            <SegmentCategoryBadge key={c} category={c || null} />
+                          ))}
+                          {members.some(({ marker }) => marker.short_ask === true) && <ShortAskBadge />}
+                        </div>
+                      </div>
                       <button
                         type="button"
                         onClick={() => toggleAdBlock(key)}
                         aria-expanded={open}
                         aria-controls={panelId}
-                        className={`ml-auto inline-flex items-center gap-1 min-h-11 sm:min-h-0 text-sm text-primary hover:underline ${focusRing}`}
+                        className={`shrink-0 max-sm:order-2 max-sm:ml-auto max-[359px]:text-xs whitespace-nowrap inline-flex items-center gap-1 min-h-11 sm:min-h-7 pointer-coarse:min-h-11 text-sm text-primary hover:underline ${focusRing}`}
                       >
                         {members.length} segments
                         <ChevronDown size={16} className={`transition-transform motion-reduce:transition-none ${open ? 'rotate-180' : ''}`} />
@@ -1945,66 +1941,70 @@ function EpisodeDetail() {
                   key={index}
                   className="p-3 bg-warning/10 rounded-lg"
                 >
-                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-2">
-                      {episode.hasOriginalAudio && (
-                        <AuditionPlayButton {...markerPlayProps}
-                          playing={heldPlaying}
-                          onClick={() => markerAudition.toggle(heldKey, markerAudioUrl, segment.start, segment.end)}
-                        />
-                      )}
-                      {/* Gone once decided, unless the server allows a wider window: then an approved
-                          uncut row keeps it so the span can still change. A reject removes it. */}
-                      {episode.hasOriginalAudio && ((!correction && !segment.approved)
-                        || (isWidenedWindow(segment) && correction?.correction_type !== 'false_positive')) && (
-                        <OpenEditorButton
-                          onClick={() => setReviewMarker({ segment, key: heldKey, fromHeld: true })}
-                          testId={`open-editor-held-${index}`}
-                        />
-                      )}
-                      <span className="font-mono text-sm">
+                  <div className="flex items-start gap-2 max-sm:flex-wrap max-sm:items-center">
+                    <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 max-sm:contents">
+                      <span className="font-mono text-sm whitespace-nowrap max-sm:order-1 sm:-order-1">
                         {formatTimestamp(segment.start)} - {formatTimestamp(segment.end)}
                       </span>
-                      <SegmentCategoryBadge category={segment.category} />
-                      {isKeepLike(segment.actionApplied) && <KeptBadge actionApplied={segment.actionApplied} />}
-                      {segment.detection_stage && DETECTION_STAGE_META[segment.detection_stage] && (
-                        <StageBadge stage={segment.detection_stage} />
-                      )}
-                      {segment.corroborated_by && CORROBORATION_META[segment.corroborated_by] && (
+                      <div className="max-sm:order-3 max-sm:flex max-sm:min-w-0 max-sm:basis-full max-sm:flex-wrap max-sm:items-center max-sm:gap-2 sm:contents">
+                        <div className="flex items-center gap-2 empty:hidden sm:-order-2">
+                          {episode.hasOriginalAudio && (
+                            <AuditionPlayButton {...markerPlayProps}
+                              playing={heldPlaying}
+                              onClick={() => markerAudition.toggle(heldKey, markerAudioUrl, segment.start, segment.end)}
+                            />
+                          )}
+                          {/* Gone once decided, unless the server allows a wider window: then an approved
+                              uncut row keeps it so the span can still change. A reject removes it. */}
+                          {episode.hasOriginalAudio && ((!correction && !segment.approved)
+                            || (isWidenedWindow(segment) && correction?.correction_type !== 'false_positive')) && (
+                            <OpenEditorButton
+                              onClick={() => setReviewMarker({ segment, key: heldKey, fromHeld: true })}
+                              testId={`open-editor-held-${index}`}
+                            />
+                          )}
+                        </div>
+                        <SegmentCategoryBadge category={segment.category} />
+                        {isKeepLike(segment.actionApplied) && <KeptBadge actionApplied={segment.actionApplied} />}
+                        {segment.detection_stage && DETECTION_STAGE_META[segment.detection_stage] && (
+                          <StageBadge stage={segment.detection_stage} />
+                        )}
+                        {segment.corroborated_by && CORROBORATION_META[segment.corroborated_by] && (
+                          <span
+                            className={`${badgeBase} ${CORROBORATION_CLASS}`}
+                            title={CORROBORATION_META[segment.corroborated_by].title}
+                          >
+                            {CORROBORATION_META[segment.corroborated_by].label}
+                          </span>
+                        )}
                         <span
-                          className={`${badgeBase} ${CORROBORATION_CLASS}`}
-                          title={CORROBORATION_META[segment.corroborated_by].title}
+                          className={`${badgeBase} ${tint.warning}`}
+                          title={holdTitle}
                         >
-                          {CORROBORATION_META[segment.corroborated_by].label}
+                          {holdLabel}
                         </span>
-                      )}
-                      <span
-                        className={`${badgeBase} ${tint.warning}`}
-                        title={holdTitle}
-                      >
-                        {holdLabel}
-                      </span>
-                      {segment.reviewer_verdict === 'inconclusive' && (
-                        <span
-                          className={`${badgeBase} ${tint.neutral}`}
-                          title={segment.reviewer_reasoning || 'Reviewer abstained; marker remains held'}
-                        >
-                          Reviewer abstained
-                        </span>
-                      )}
-                      {(correction || segment.approved) && (
-                        <span className={`${badgeBase} ${
-                          segment.approved || correction?.correction_type === 'confirm'
-                            ? tint.success
-                            : tint.warning
-                        }`}>
-                          {correction?.correction_type === 'confirm' ? correctionBadgeLabel(correction)
-                           : segment.approved ? 'Confirmed'
-                           : correction ? correctionBadgeLabel(correction) : 'Not ad'}
-                        </span>
-                      )}
+                        {segment.reviewer_verdict === 'inconclusive' && (
+                          <span
+                            className={`${badgeBase} ${tint.neutral}`}
+                            title={segment.reviewer_reasoning || 'Reviewer abstained; marker remains held'}
+                          >
+                            Reviewer abstained
+                          </span>
+                        )}
+                        {(correction || segment.approved) && (
+                          <span className={`${badgeBase} ${
+                            segment.approved || correction?.correction_type === 'confirm'
+                              ? tint.success
+                              : tint.warning
+                          }`}>
+                            {correction?.correction_type === 'confirm' ? correctionBadgeLabel(correction)
+                             : segment.approved ? 'Confirmed'
+                             : correction ? correctionBadgeLabel(correction) : 'Not ad'}
+                          </span>
+                        )}
+                      </div>
                     </div>
-                    <span className="text-sm text-muted-foreground" title={formatConfidenceTitle(segment)}>
+                    <span className="shrink-0 max-sm:order-2 max-sm:ml-auto max-[359px]:text-xs inline-flex items-center min-h-7 pointer-coarse:min-h-11 text-sm text-muted-foreground whitespace-nowrap" title={formatConfidenceTitle(segment)}>
                       {formatConfidence(segment)}
                     </span>
                   </div>
@@ -2232,49 +2232,53 @@ function EpisodeDetail() {
                     || (verdictRefused && resolveCategoryAction(segment.category, segmentActions) === null);
                   return (
                     <>
-                      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-                        <div className="flex flex-wrap items-center gap-2">
-                          {episode.hasOriginalAudio && (
-                            <AuditionPlayButton {...markerPlayProps}
-                              playing={rejectedPlaying}
-                              onClick={() => markerAudition.toggle(rejectedKey, markerAudioUrl, segment.start, segment.end)}
-                            />
-                          )}
-                          {episode.hasOriginalAudio && !correction && (
-                            <OpenEditorButton
-                              onClick={() => setReviewMarker({ segment, key: rejectedKey, fromHeld: false })}
-                              testId={`open-editor-rejected-${index}`}
-                            />
-                          )}
-                          <span className="font-mono text-sm">
+                      <div className="flex items-start gap-2 max-sm:flex-wrap max-sm:items-center">
+                        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 max-sm:contents">
+                          <span className="font-mono text-sm whitespace-nowrap max-sm:order-1 sm:-order-1">
                             {formatTimestamp(segment.start)} - {formatTimestamp(segment.end)}
                           </span>
-                          <SegmentCategoryBadge category={segment.category} />
-                          {isKeepLike(segment.actionApplied) && <KeptBadge actionApplied={segment.actionApplied} />}
-                          <span className={`${badgeBase} ${tint.destructive}`}>
-                            Not cut
-                          </span>
-                          {segment.reviewer_verdict === 'reject' && (
-                            <span className={`${badgeBase} ${tint.destructive}`} title={segment.reviewer_reasoning || 'Rejected by reviewer'}>
-                              Reviewer: rejected
+                          <div className="max-sm:order-3 max-sm:flex max-sm:min-w-0 max-sm:basis-full max-sm:flex-wrap max-sm:items-center max-sm:gap-2 sm:contents">
+                            <div className="flex items-center gap-2 empty:hidden sm:-order-2">
+                              {episode.hasOriginalAudio && (
+                                <AuditionPlayButton {...markerPlayProps}
+                                  playing={rejectedPlaying}
+                                  onClick={() => markerAudition.toggle(rejectedKey, markerAudioUrl, segment.start, segment.end)}
+                                />
+                              )}
+                              {episode.hasOriginalAudio && !correction && (
+                                <OpenEditorButton
+                                  onClick={() => setReviewMarker({ segment, key: rejectedKey, fromHeld: false })}
+                                  testId={`open-editor-rejected-${index}`}
+                                />
+                              )}
+                            </div>
+                            <SegmentCategoryBadge category={segment.category} />
+                            {isKeepLike(segment.actionApplied) && <KeptBadge actionApplied={segment.actionApplied} />}
+                            <span className={`${badgeBase} ${tint.destructive}`}>
+                              Not cut
                             </span>
-                          )}
-                          {segment.reviewer_verdict === 'failure' && segment.source === 'reviewer' && (
-                            <span className={`${badgeBase} ${tint.neutral}`} title="Reviewer LLM call failed; validator decision kept">
-                              Reviewer: skipped
-                            </span>
-                          )}
-                          {correction && (
-                            <span className={`${badgeBase} ${
-                              correction.correction_type === 'confirm'
-                                ? tint.success
-                                : tint.warning
-                            }`}>
-                              {correctionBadgeLabel(correction)}
-                            </span>
-                          )}
+                            {segment.reviewer_verdict === 'reject' && (
+                              <span className={`${badgeBase} ${tint.destructive}`} title={segment.reviewer_reasoning || 'Rejected by reviewer'}>
+                                Reviewer: rejected
+                              </span>
+                            )}
+                            {segment.reviewer_verdict === 'failure' && segment.source === 'reviewer' && (
+                              <span className={`${badgeBase} ${tint.neutral}`} title="Reviewer LLM call failed; validator decision kept">
+                                Reviewer: skipped
+                              </span>
+                            )}
+                            {correction && (
+                              <span className={`${badgeBase} ${
+                                correction.correction_type === 'confirm'
+                                  ? tint.success
+                                  : tint.warning
+                              }`}>
+                                {correctionBadgeLabel(correction)}
+                              </span>
+                            )}
+                          </div>
                         </div>
-                        <span className="text-sm text-muted-foreground" title={formatConfidenceTitle(segment)}>
+                        <span className="shrink-0 max-sm:order-2 max-sm:ml-auto max-[359px]:text-xs inline-flex items-center min-h-7 pointer-coarse:min-h-11 text-sm text-muted-foreground whitespace-nowrap" title={formatConfidenceTitle(segment)}>
                           {formatConfidence(segment)}
                         </span>
                       </div>

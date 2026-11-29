@@ -36,7 +36,7 @@ from config import (
     cue_only_missing_roles_for_feed,
     resolve_max_ad_duration_override,
     resolve_ad_detection_exclude_start_seconds,
-    resolve_cue_gated_approval, resolve_hold_for_review,
+    resolve_cue_gated_approval, resolve_feed_cue_settings, resolve_hold_for_review,
     coerce_bool_setting,
 )
 
@@ -1026,6 +1026,12 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
 
             # Community timestamps are authoritative: no boundary sweeps on SponsorBlock-only cuts.
             if not sponsorblock_only:
+                # No reviewer verdict decided an inserted slot's end: stop it where show speech resumes.
+                ads_to_remove = cuts._cap_slot_ends_at_resumed_speech(
+                    slug, episode_id, ads_to_remove, all_ads_with_validation,
+                    segments, min_cut_confidence, audio_analysis_result,
+                    resolve_feed_cue_settings(db, podcast_id)['snap_confidence'])
+
                 # Terminal start snap to the splice point; reviewer-locked starts stay put.
                 ads_to_remove = cuts._snap_terminal_starts(
                     slug, episode_id, ads_to_remove, all_ads_with_validation,

@@ -66,7 +66,7 @@ export default function ProcessingJobProgress({
         aria-valuemax={100}
         aria-valuenow={progress}
       >
-        <div className="h-full bg-primary transition-all duration-300" style={{ width: `${progress}%` }} />
+        <div className="h-full bg-primary transition-[width] duration-300" style={{ width: `${progress}%` }} />
       </div>
       <StageBar stageLabel={stageLabel} detail={job.stageDetail} className="mt-1.5" />
       {actions && <div className="mt-3 flex justify-end">{actions}</div>}

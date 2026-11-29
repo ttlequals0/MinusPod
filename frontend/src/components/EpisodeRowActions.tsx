@@ -3,7 +3,7 @@ import { EllipsisVertical } from 'lucide-react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { bulkEpisodeAction, reprocessEpisode } from '../api/feeds';
 import { getErrorMessage, jobStateOf } from '../api/client';
-import type { BulkActionResult, JobState } from '../api/types';
+import type { BulkActionResult, JobState, ProcessingMode } from '../api/types';
 import { isActionBlocked } from '../utils/processingStage';
 import { applyEpisodeJobState, jobStateFromError } from '../utils/jobStateCache';
 import DropdownMenu from './DropdownMenu';
@@ -11,7 +11,7 @@ import { Modal, dialogFooterBtn } from './Modal';
 import { btnBase, rowActionsTrigger, btnSecondary, btnDestructive } from './buttonStyles';
 import { badgeBase, tint } from './badgeStyles';
 import { cardTitle } from './pageStyles';
-import { REPROCESS_MODE_LABELS, reprocessMenuCopy } from '../utils/reprocessMenu';
+import { reprocessMenuItems, type ReprocessMenuMode } from '../utils/reprocessMenu';
 import { useLlmEnabled } from '../hooks/useLlmEnabled';
 import { DemoDisabled } from './DemoDisabled';
 
@@ -23,21 +23,21 @@ interface EpisodeRowActionsProps {
   // Stable across a reprocess, unlike status; absent on older cached rows.
   hasBeenProcessed?: boolean;
   feedType?: string;
+  processingMode?: ProcessingMode;
 }
 
-// Compact dashboard menu for the two processing modes supported by a summary.
+// Compact row menu; the list payload has no transcript flag, so the server validates Re-detect.
 function EpisodeRowActions({
-  feedSlug, episodeId, status, jobState, hasBeenProcessed, feedType,
+  feedSlug, episodeId, status, jobState, hasBeenProcessed, feedType, processingMode,
 }: EpisodeRowActionsProps) {
   const llmEnabled = useLlmEnabled();
-  const menuCopy = reprocessMenuCopy(feedType, llmEnabled);
   const queryClient = useQueryClient();
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [deleteStatus, setDeleteStatus] = useState<string | null>(null);
   const deleteTitleId = useId();
   const mutation = useMutation({
-    mutationFn: (mode: 'reprocess' | 'full') => reprocessEpisode(feedSlug, episodeId, mode),
+    mutationFn: (mode: ReprocessMenuMode) => reprocessEpisode(feedSlug, episodeId, mode),
     onSuccess: (result) => {
       applyEpisodeJobState(queryClient, feedSlug, [episodeId], jobStateOf(result));
     },
@@ -74,7 +74,6 @@ function EpisodeRowActions({
 
   const blocked = isActionBlocked(jobState, mutation.isPending || deleteMutation.isPending);
   const processed = hasBeenProcessed ?? status === 'completed';
-  const baseLabel = processed ? 'Reprocess' : 'Process';
   const deletable = processed
     && ['completed', 'failed', 'permanently_failed', 'deferred'].includes(status);
   const errorMessage = mutation.isError
@@ -106,8 +105,11 @@ function EpisodeRowActions({
           disabled={blocked}
           title="Episode actions"
           items={[
-            { title: baseLabel, subtitle: menuCopy.reprocess.subtitle, onClick: () => mutation.mutate('reprocess') },
-            { title: REPROCESS_MODE_LABELS.full, subtitle: menuCopy.full.subtitle, onClick: () => mutation.mutate('full') },
+            ...reprocessMenuItems(
+              { feedType, llmEnabled, processingMode, neverProcessed: !processed,
+                transcriptAvailable: processed ? undefined : false },
+              ['reprocess', 'full', 'llm'],
+            ).map(({ mode, ...item }) => ({ ...item, onClick: () => mutation.mutate(mode) })),
             ...(deletable ? [{
               title: 'Delete',
               subtitle: 'Free downloaded space',

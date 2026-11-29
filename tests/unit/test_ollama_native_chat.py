@@ -277,7 +277,7 @@ class TestOpenAICompatibleClientNativeOllamaChat(unittest.TestCase):
                 model="qwen3", max_tokens=100, system="s",
                 messages=[{"role": "user", "content": "hi"}],
             )
-        self.assertIsNone(mock_post.call_args.kwargs['headers'])
+        self.assertNotIn('Authorization', mock_post.call_args.kwargs['headers'])
 
     def test_rate_limit_error_preserves_response_headers(self):
         client = self._make_client(num_ctx=8192)

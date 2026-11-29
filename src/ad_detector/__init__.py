@@ -17,7 +17,7 @@ from typing import NamedTuple
 from audio_enforcer import AudioEnforcer
 from cancel import _check_cancel
 from llm_client import (
-    get_llm_client, get_api_key, LLMClient,
+    get_llm_client, get_api_key, route_has_credential, LLMClient,
     is_connectivity_error, is_retryable_error, is_not_found_error,
     is_rate_limit_error, is_limit_exceeded_error,
     is_permanent_request_rejection_status,
@@ -800,6 +800,12 @@ class AdDetector:
     @api_key.setter
     def api_key(self, value: str | None) -> None:
         self._api_key_override = value
+
+    def _has_credential(self, phase: str) -> bool:
+        """Whether the route this pass uses can authenticate; an explicit api_key override wins."""
+        if self._api_key_override is not None:
+            return bool(self._api_key_override)
+        return route_has_credential(route_for_phase(phase))
 
     @property
     def _llm_client(self) -> LLMClient | None:
@@ -1974,7 +1980,7 @@ class AdDetector:
             action_map: Caller-resolved category actions; resolved here when None.
             max_window_ad_seconds: Longest single window detection kept; None resolves the feed cap.
         """
-        if not self.api_key:
+        if not self._has_credential('detection'):
             logger.warning("Skipping ad detection - no API key")
             return {"ads": [], "status": "failed", "error": "No API key", "retryable": False}
 
@@ -3548,7 +3554,7 @@ class AdDetector:
             pass1_cuts: Pass-1 cuts; their pattern and fingerprint sponsors feed the content gate
             action_map: Caller-resolved category actions; resolved here when None.
         """
-        if not self.api_key:
+        if not self._has_credential('verification'):
             logger.warning("Skipping verification detection - no API key")
             return {"ads": [], "status": "failed", "error": "No API key", "retryable": False}
 

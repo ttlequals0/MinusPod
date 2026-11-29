@@ -129,9 +129,10 @@ ALL_HOLD_REASONS = frozenset(v for k, v in globals().items() if k.startswith('HO
 
 # Segment categories (issue #565): what kind of content a marker spans. A
 # marker may carry none: unset means no stage classified it, and only action
-# resolution defaults (see normalize_segment_category).
+# resolution defaults (see normalize_segment_category). A manual add defaults to DEFAULT_SEGMENT_CATEGORY.
 SEGMENT_CATEGORIES = ('sponsor', 'cross_promo', 'self_promo', 'interaction',
                       'intro', 'outro', 'recap')
+DEFAULT_SEGMENT_CATEGORY = 'sponsor'
 SEGMENT_ACTIONS = ('remove', 'beep', 'keep', 'mark')
 DEFAULT_SEGMENT_ACTION = 'remove'
 
@@ -184,7 +185,7 @@ def normalize_segment_category(value: Any) -> str:
     the conservative choice (cut it). Do not use this to record or display a category: an unset one stays
     unset so 'sponsor' keeps meaning a real sponsor read.
     """
-    return value if value in SEGMENT_CATEGORIES else 'sponsor'
+    return value if value in SEGMENT_CATEGORIES else DEFAULT_SEGMENT_CATEGORY
 
 
 AD_CATEGORIES = ('sponsor', 'cross_promo', 'self_promo', 'interaction')

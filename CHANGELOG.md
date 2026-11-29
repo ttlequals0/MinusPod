@@ -8,13 +8,24 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
-## [Unreleased]
+## [2.103.3] - 2026-11-29
+
+### Changed
+
+- The Jump button on each detected ad card is now Edit, with a pencil icon. It opens the ad editor on that ad. It sits next to the play button, and on phones it shows only the icon.
+- The Actions menu on an episode row offers Re-detect ads, as the episode page does. It is disabled for feeds set to pass-through, skip detection or cue only. An episode with no saved transcript shows Failed with the reason.
 
 ### Fixed
 
-- OpenAI-compatible requests and model discovery on OpenCode Go and Zen send `MinusPod/<version>` as the User-Agent instead of the OpenAI SDK's generic `OpenAI/Python`, as OpenCode Go asks of clients.
-- Ad detection on TypeSafe and System One compatible no longer skips every episode with "No API key" when `OPENAI_API_KEY` is empty, as the compose files pass it when unset. The check uses the TypeSafe or System One key when one is set; without one it behaves as before.
+- Requests to AI providers, model lists, price lists and Whisper servers send `MinusPod/<version>` as the User-Agent instead of the SDK's or HTTP library's default, as OpenCode Go asks of clients. The header names only the app and its version.
+- Ad detection on TypeSafe and System One compatible no longer skips every episode with "No API key" when `OPENAI_API_KEY` is empty, as the compose files pass it when unset. The check uses the TypeSafe or System One key when one is set.
+- A keyless OpenAI-compatible server no longer fails with "No API key" when `OPENAI_API_KEY` is passed through empty, as the compose files do when the host variable is unset. An empty value is now treated as unset.
+- Ad detection and verification check the key of the provider they are routed to. With Provider A missing a key and both passes routed to Provider B, every episode failed with "No API key". The passes now run on Provider B's key, and a stage routed to a provider that needs a key it does not have is still refused. TypeSafe now needs its own key to pass the check. With only an OpenAI key it passed the check and failed later.
 - In a run's Notes panel, the reprocess mode shows the wording of the Reprocess menu, such as "Re-detect ads". It showed the raw mode name, for example "Llm".
+- A dynamically inserted slot can run past the last detected ad. A cut over such a slot now ends where the show's speech resumes, with the ad reviewer on or off. It ended at the end of the slot, which could remove the start of the show. When show intro/outro music matched by a show cue template sits before that speech, the cut ends before the music. The cut keeps its full length when the speech after the gap has a link, a promo code, an offer or a sponsor's name. Episodes already processed keep their cuts until they are reprocessed. (#1104)
+- When a held span is reviewed after verification, a reviewer trim that drops a detected ad inside it is no longer accepted, and the supported span is released whole. A second ad in the same break was left in the audio. (#1104)
+- The confidence label on the episode page's ad cards now sits in the same place on every card, at the top right of the first row. It used to move onto its own line whenever a card had many badges. On phones the badges use the full width of the card below it, and long sponsor names are shortened with an ellipsis.
+- An ad added without a category is now stored as Sponsor, the category it was already cut and counted as. It showed as Uncategorized before. Ads added earlier without a category keep showing Uncategorized.
 
 ## [2.103.2] - 2026-11-28
 

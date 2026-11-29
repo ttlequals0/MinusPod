@@ -7,7 +7,7 @@ from datetime import timedelta
 
 from config import DEFER_SERVICE_SPONSORBLOCK
 from offline_queue import get_probe_state, record_probe_state
-from utils.app_version import APP_VERSION
+from utils.app_version import app_user_agent
 from utils.safe_http import URLTrust, safe_get
 from utils.time import parse_iso_utc, utc_now
 
@@ -29,7 +29,7 @@ TIMEOUT_S = 15
 RETRY_SOON = timedelta(minutes=5)
 # A verdict older than this is unknown, not a hold (3 x RETRY_SOON).
 VERDICT_MAX_AGE = 3 * RETRY_SOON
-_HEADERS = {'X-CLIENT-NAME': f'MinusPod/{APP_VERSION}', 'User-Agent': f'MinusPod/{APP_VERSION}'}
+_HEADERS = {'X-CLIENT-NAME': app_user_agent(), 'User-Agent': app_user_agent()}
 
 
 def hash_prefix(video_id: str) -> str:

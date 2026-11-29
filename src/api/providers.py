@@ -34,6 +34,7 @@ from llm_route import (
 )
 from provider_probe import (
     FIXED_PROVIDER_PROBES as _FIXED_PROVIDER_PROBES,
+    fixed_probe_request as _fixed_probe_request,
     models_request as _models_request,
     probe_fixed_endpoint as _probe_fixed_endpoint,
     probe_models_endpoint as _probe_models_endpoint,
@@ -340,8 +341,7 @@ def test_provider(provider):
         return json_response(result, 200)
 
     if provider in _FIXED_PROVIDER_PROBES:
-        url, header_fn = _FIXED_PROVIDER_PROBES[provider]
-        headers = header_fn(api_key)
+        url, headers = _fixed_probe_request(provider, api_key)
     else:
         base = db.get_setting(cfg['base_url']) or os.environ.get(cfg['base_env'], '')
         if not base:

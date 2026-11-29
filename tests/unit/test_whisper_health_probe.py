@@ -200,12 +200,12 @@ class TestAuthHeader:
     def test_sends_bearer_header_when_api_key_given(self):
         with patch('transcriber.remote.safe_get', return_value=_health('whisper-1')) as sg:
             probe_whisper_health(base_url=BASE, samples=1, api_key='sk-test', refresh=True)
-        assert sg.call_args.kwargs['headers'] == {'Authorization': 'Bearer sk-test'}
+        assert sg.call_args.kwargs['headers']['Authorization'] == 'Bearer sk-test'
 
     def test_no_api_key_sends_no_auth_header(self):
         with patch('transcriber.remote.safe_get', return_value=_health('whisper-1')) as sg:
             probe_whisper_health(base_url=BASE, samples=1, refresh=True)
-        assert sg.call_args.kwargs['headers'] == {}
+        assert 'Authorization' not in sg.call_args.kwargs['headers']
 
 
 class TestCaching:

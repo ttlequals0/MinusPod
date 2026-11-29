@@ -21505,8 +21505,7 @@ components:
             create type only. Segment category stamped on both the
             manual marker and the pattern(s) created from it; each feed's
             segment actions decide what happens to future matches. Omit or
-            send null to leave the marker and pattern uncategorized
-            (resolves as sponsor).
+            send null to store sponsor, the category the 409 check uses.
         adjusted_start:
           type: number
           description: >-

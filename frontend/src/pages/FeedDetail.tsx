@@ -969,6 +969,7 @@ function FeedDetail() {
                 jobState={ep.jobState}
                 hasBeenProcessed={ep.hasBeenProcessed}
                 feedType={feed.feedType}
+                processingMode={feed.processingMode}
               />
             )}
           />

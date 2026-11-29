@@ -32,6 +32,7 @@ from utils.text import get_transcript_text_for_range
 from utils.time import overlap_seconds, ranges_overlap
 from sponsor_context import domain_labels
 from sponsor_service import SponsorService
+from utils.ad_content import text_has_ad_content as _text_has_ad_content
 from utils.constants import NON_BRAND_WORDS
 
 from config import (
@@ -42,7 +43,7 @@ from config import (
     BOUNDARY_EXTENSION_CONNECTOR_SKIP, BOUNDARY_EXTENSION_SKIP_MAX,
     CUE_MATCH_STAGE,
     is_edge_cue_snapped,
-    AD_CONTENT_URL_PATTERNS, AD_CONTENT_PROMO_PHRASES,
+    AD_CONTENT_URL_PATTERNS,
     AD_CONTENT_PHONE_PATTERNS, AD_COPY_PHRASES, AD_OFFER_PHRASES,
     MIN_KEYWORD_LENGTH, MIN_UNCOVERED_TAIL_DURATION,
     TERMINAL_SNAP_EOF_TOLERANCE_SECONDS,
@@ -846,32 +847,6 @@ def extend_ad_boundaries_by_content(ads: list[dict], segments: list[dict],
         extended.append(ad_copy)
 
     return extended
-
-
-def _text_has_ad_content(text: str, sponsor_names: set = None) -> bool:
-    """Check if text contains ad-like content indicators.
-
-    Args:
-        text: Lowercase text to check
-        sponsor_names: Set of known sponsor names from the parent ad
-    """
-    if not text:
-        return False
-
-    # Check for sponsor name mentions
-    if sponsor_names:
-        for sponsor in sponsor_names:
-            if sponsor in text:
-                return True
-
-    # Check for URL, phone, and promotional patterns
-    for pattern_list in (AD_CONTENT_URL_PATTERNS, AD_CONTENT_PHONE_PATTERNS,
-                         AD_CONTENT_PROMO_PHRASES):
-        for pattern in pattern_list:
-            if pattern in text:
-                return True
-
-    return False
 
 
 def extract_sponsor_names(text: str, ad_reason: str = None,

@@ -13,7 +13,7 @@ export const ghostBtn =
   'disabled:hover:text-foreground disabled:hover:border-border';
 
 export const primaryBtn =
-  'bg-primary text-primary-foreground transition-all ' +
+  'bg-primary text-primary-foreground transition-[color,background-color,box-shadow,opacity] ' +
   'hover:bg-primary hover:ring-2 hover:ring-primary hover:ring-offset-2 hover:ring-offset-card ' +
   'disabled:opacity-50 disabled:cursor-not-allowed';
 

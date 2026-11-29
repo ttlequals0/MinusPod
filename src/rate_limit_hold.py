@@ -28,6 +28,7 @@ from llm_route import ALL_CREDENTIAL_SLOTS, resolve_route
 from provider_budget import manual_rate_limit_caps, request_token_estimate
 from provider_probe import finalize_probe_success
 import run_context
+from utils.app_version import app_user_agent
 from utils.safe_http import safe_get, URLTrust
 from utils.http import redact_exc
 from utils.time import ISO_FORMAT, epoch_to_iso, parse_iso_utc, utc_now, utc_now_iso
@@ -430,7 +431,8 @@ def read_usage_status(usage_url: str) -> dict | None:
     transport, HTTP-status, or non-object-JSON failure."""
     try:
         response = safe_get(usage_url, trust=URLTrust.OPERATOR_CONFIGURED,
-                            timeout=PROBE_TIMEOUT_SECONDS)
+                            timeout=PROBE_TIMEOUT_SECONDS,
+                            headers={'User-Agent': app_user_agent()})
         response.raise_for_status()
         payload = response.json()
     except Exception as e:

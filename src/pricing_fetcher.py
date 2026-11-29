@@ -23,6 +23,7 @@ from config import (
     PRICING_CACHE_TTL,
     PROVIDER_ANTHROPIC,
 )
+from utils.app_version import app_user_agent
 from utils.http import safe_url_for_log
 from utils.safe_http import (
     URLTrust,
@@ -52,6 +53,7 @@ def _fetch_capped_body(url: str) -> bytes:
         timeout=HTTP_TIMEOUT_EXTERNAL,
         max_redirects=HTTP_MAX_REDIRECTS_API,
         stream=True,
+        headers={'User-Agent': app_user_agent()},
     )
     try:
         resp.raise_for_status()

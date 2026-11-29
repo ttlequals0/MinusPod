@@ -38,3 +38,8 @@ def get_app_version() -> str:
 
 
 APP_VERSION: str = get_app_version()
+
+
+def app_user_agent() -> str:
+    """User-Agent for requests to services that ask clients to identify themselves."""
+    return f"MinusPod/{APP_VERSION}"

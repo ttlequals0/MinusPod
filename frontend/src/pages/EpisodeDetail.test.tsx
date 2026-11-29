@@ -2670,11 +2670,11 @@ describe('Detected ads: overlapping markers grouped into one block', () => {
     const toggle = screen.getByRole('button', { name: /3 segments/ });
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
     expect(screen.getAllByRole('button', { name: 'Play this ad' })).toHaveLength(1);
-    expect(screen.queryByRole('button', { name: 'Jump' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Edit this ad' })).toBeNull();
 
     await user.click(toggle);
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
-    expect(screen.getAllByRole('button', { name: 'Jump' })).toHaveLength(3);
+    expect(screen.getAllByRole('button', { name: 'Edit this ad' })).toHaveLength(3);
     expect(screen.getAllByRole('button', { name: 'Play this ad' })).toHaveLength(4);
   });
 

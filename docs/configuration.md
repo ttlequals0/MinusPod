@@ -829,6 +829,8 @@ Both ship with working defaults and are editable in **Settings > Data and securi
 | Audio, artwork, and chapters | a current Chrome string | Downloading media, feed artwork, and upstream chapter files. |
 | RSS feeds | `PodcastAdRemover/1.0` | Fetching and validating RSS. |
 
+Requests to AI providers, model lists, price lists, and the Whisper API send `MinusPod/<version>` instead. It names only the app and its version, and the two settings above do not change it.
+
 A value must be printable ASCII on a single line, at most 512 characters. Carriage returns and line feeds are rejected, since the value goes straight into a request header. Reset returns a field to its default.
 
 Feed settings > Advanced > Download User-Agent overrides the global download string for one feed's audio, artwork, chapters, and upstream transcripts. Save a printable ASCII string of up to 512 characters, or choose Use global to clear it. The API field `downloadUserAgentOverride` accepts a string or `null`; blank also clears it. Changing the effective download string also allows a fresh attempt for artwork that failed with the previous string.

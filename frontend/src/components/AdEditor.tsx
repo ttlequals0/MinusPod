@@ -232,7 +232,7 @@ function AdEditor({
   };
 
   // The key forces a clean remount when the mode flips or the user switches ads, so internal state (adStart,
-  // adEnd, peaks, wavesurfer ref) does not bleed across views. selectedAdIndex is included so Jump navigation
+  // adEnd, peaks, wavesurfer ref) does not bleed across views. selectedAdIndex is included so Edit-ad navigation
   // remounts even if `item` derivation changes.
   const modalKey = internalCreateMode
     ? 'create'

@@ -125,7 +125,9 @@ function Layout() {
                 <img
                   src={uiUrl(theme === 'dark' ? '/logo-dark.svg' : '/logo.svg')}
                   alt="MinusPod"
-                  className="h-7 xl:h-8"
+                  width={520}
+                  height={160}
+                  className="h-7 w-auto xl:h-8"
                 />
               </Link>
               <nav className="hidden shrink-0 gap-4 xl:flex">

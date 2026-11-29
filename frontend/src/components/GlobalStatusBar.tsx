@@ -353,7 +353,7 @@ function GlobalStatusBar() {
       ref={barRef}
       // Only while it is on screen: translated away it costs a popover no room.
       data-viewport-inset={hasActivity ? 'top' : undefined}
-      className={`fixed top-0 left-0 right-0 z-50 pt-[env(safe-area-inset-top)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] bg-card border-b border-border shadow-xs transition-all duration-300 ${
+      className={`fixed top-0 left-0 right-0 z-50 pt-[env(safe-area-inset-top)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] bg-card border-b border-border shadow-xs transition-transform duration-300 ${
         hasActivity ? 'translate-y-0' : '-translate-y-full'
       }`}
     >
@@ -389,7 +389,7 @@ function GlobalStatusBar() {
             <div className="w-12 sm:w-24 shrink-0 flex flex-col gap-0.5">
               <div className="h-1.5 bg-muted rounded-full overflow-hidden">
                 <div
-                  className="h-full bg-primary transition-all duration-300"
+                  className="h-full bg-primary transition-[width] duration-300"
                   style={{ width: `${currentJob.progress}%` }}
                 />
               </div>

@@ -11,8 +11,9 @@ bootstrap('reviewer_dai_core_supported_trim_test_')
 from ad_detector import AdDetector, dai_differential_ads, transcript_differential_ads
 from ad_detector.boundaries import _merge_ad_pair, deduplicate_window_ads
 from ad_reviewer import (AdReviewer, TranscriptIndex,
-                         _SUPPORTED_EDGE_GAP_S, _edge_transcript_supported, _negated,
-                         _speech_capped_floor, speech_units)
+                         _SUPPORTED_EDGE_GAP_S, _edge_transcript_supported, negated_spans,
+                         _speech_capped_floor)
+from utils.markers import speech_units
 from ad_validator import AdValidator, ValidationResult
 from audio_analysis.base import AudioAnalysisResult
 from audio_processor import AudioProcessor
@@ -565,7 +566,7 @@ def test_human_widened_edge_is_no_longer_locked():
 def _scan_supported(units, words, edge, new, old):
     """The whole-transcript scan the index replaced."""
     if edge == 'start':
-        return _scan_supported(_negated(units), set(_negated(words)), 'end', -new, -old)
+        return _scan_supported(negated_spans(units), set(negated_spans(words)), 'end', -new, -old)
     matched = [hi for _, hi in words if abs(hi - new) <= EDGE_TOLERANCE]
     if new >= old - EDGE_TOLERANCE or not matched:
         return False
@@ -577,7 +578,7 @@ def _scan_supported(units, words, edge, new, old):
 
 def _scan_capped(units, words, independent, edge, proposed, floor):
     if edge == 'start':
-        capped = _scan_capped(_negated(units), set(_negated(words)), _negated(independent),
+        capped = _scan_capped(negated_spans(units), set(negated_spans(words)), negated_spans(independent),
                               'end', -proposed, -floor)
         return None if capped is None else -capped
     after = sorted(u for u in units if u[0] >= proposed - EDGE_TOLERANCE)
@@ -790,10 +791,10 @@ def test_end_trim_without_precise_member_keeps_core_floor():
     assert _preroll_end(marker) > 85.0
 
 
-def test_end_trim_with_disagreeing_precise_member_keeps_core_floor():
+def test_end_trim_with_disagreeing_precise_member_ends_at_resumed_speech():
     marker = _preroll_marker()
     marker['merged_member_spans'][1]['end'] = 62.0
-    assert _preroll_end(marker) > 85.0
+    assert _preroll_end(marker) == pytest.approx(71.5)
 
 
 def test_end_trim_with_words_in_gap_keeps_core_floor():
@@ -801,8 +802,8 @@ def test_end_trim_with_words_in_gap_keeps_core_floor():
     assert _preroll_end(_preroll_marker(), segments) > 85.0
 
 
-def test_end_trim_with_unconfirmed_offset_keeps_core_floor():
-    assert _preroll_end(_preroll_marker(offset_confirmed=False)) > 85.0
+def test_end_trim_with_unconfirmed_offset_ends_at_resumed_speech():
+    assert _preroll_end(_preroll_marker(offset_confirmed=False)) == pytest.approx(71.5)
 
 
 def test_start_trim_past_wordless_gap_keeps_proposal_when_two_sources_pin_aligned_edge():

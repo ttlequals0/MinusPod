@@ -35,7 +35,7 @@ from utils.rate_limit import (
     parse_retry_after, parse_groq_rate_limit_body, parse_upstream_reset,
     parse_google_retry_delay, parse_google_daily_quota,
 )
-from utils.app_version import APP_VERSION
+from utils.app_version import app_user_agent
 from utils.http import safe_url_for_log
 from utils.safe_http import URLTrust, safe_get
 from utils.ttl_cache import TTLCache
@@ -527,7 +527,7 @@ def get_effective_openai_api_key() -> str | None:
     db_val = _get_cached_secret('openai_api_key')
     if db_val:
         return db_val
-    return os.environ.get('OPENAI_API_KEY', 'not-needed')
+    return os.environ.get('OPENAI_API_KEY') or 'not-needed'
 
 
 def get_effective_ollama_api_key() -> str | None:
@@ -1011,6 +1011,7 @@ class SystemOneClient(LLMClient):
         if cached is not None:
             return cached
         headers = {'Authorization': f'Bearer {self.api_key}'} if self.api_key else {}
+        headers['User-Agent'] = app_user_agent()
         headers.update(_opencode_headers(self.base_url))
         try:
             response = safe_get(
@@ -1140,7 +1141,8 @@ class AnthropicClient(LLMClient):
             # max_retries=0: retries run at the accounted llm_call boundary so
             # each HTTP attempt gets its own ledger row (the SDK default of 2
             # would hide up to 3 attempts behind one row).
-            self._client = Anthropic(api_key=self.api_key, max_retries=0)
+            self._client = Anthropic(api_key=self.api_key, max_retries=0,
+                                     default_headers={'User-Agent': app_user_agent()})
             logger.info("Anthropic client initialized")
 
     def messages_create(
@@ -1434,9 +1436,9 @@ class OpenAICompatibleClient(LLMClient):
                 # See AnthropicClient: retries are accounted at the llm_call
                 # boundary, not hidden inside the SDK.
                 'max_retries': 0,
+                # Replaces the SDK's own User-Agent; its X-Stainless headers stay.
+                'default_headers': {'User-Agent': app_user_agent(), **self.extra_headers},
             }
-            if self.extra_headers:
-                kwargs['default_headers'] = self.extra_headers
             self._client = OpenAI(**kwargs)
             logger.info(f"OpenAI-compatible client initialized (base_url: {safe_url_for_log(self.base_url, keep_path=True)})")
 
@@ -1895,6 +1897,7 @@ class OpenAICompatibleClient(LLMClient):
                 trust=URLTrust.OPERATOR_CONFIGURED,
                 timeout=HTTP_TIMEOUT_API,
                 max_redirects=HTTP_MAX_REDIRECTS_API,
+                headers={'User-Agent': app_user_agent()},
             )
             resp.raise_for_status()
             data = resp.json()
@@ -2036,7 +2039,7 @@ class OllamaNativeClient(OpenAICompatibleClient):
         Root derivation and auth header mirror _try_ollama_native_list."""
         from utils.safe_http import URLTrust, safe_post
         url = f"{self._ollama_native_root()}/api/chat"
-        headers = {}
+        headers = {'User-Agent': app_user_agent()}
         if self.api_key and self.api_key != 'not-needed':
             headers['Authorization'] = f'Bearer {self.api_key}'
         resp = safe_post(
@@ -2044,7 +2047,7 @@ class OllamaNativeClient(OpenAICompatibleClient):
             trust=URLTrust.OPERATOR_CONFIGURED,
             timeout=timeout,
             json=body,
-            headers=headers or None,
+            headers=headers,
             max_redirects=HTTP_MAX_REDIRECTS_API,
         )
         if not resp.ok:
@@ -2338,8 +2341,7 @@ def get_llm_client(force_new: bool = False) -> LLMClient:
 
 # OpenCode Go and Zen route a session's requests to one backend for prompt
 # caching and reject requests without the session header (#719). One id per
-# process: every MinusPod call shares the same system prompts. Go also asks
-# clients to identify themselves with their own User-Agent.
+# process: every MinusPod call shares the same system prompts.
 _OPENCODE_SESSION_ID = uuid.uuid4().hex
 
 
@@ -2347,8 +2349,7 @@ def _opencode_headers(base_url: str) -> dict[str, str]:
     host = (urlparse(base_url).hostname or '').lower()
     if host != 'opencode.ai' and not host.endswith('.opencode.ai'):
         return {}
-    return {'x-opencode-session': _OPENCODE_SESSION_ID, 'x-opencode-client': 'minuspod',
-            'User-Agent': f'MinusPod/{APP_VERSION}'}
+    return {'x-opencode-session': _OPENCODE_SESSION_ID, 'x-opencode-client': 'minuspod'}
 
 
 def _build_client(provider: str, base_url: str | None = None,
@@ -2444,24 +2445,50 @@ def create_client_for_provider(
         return None
 
 
+def _provider_key(provider: str, credential_slot: str = 'primary') -> str | None:
+    """The configured key for a provider in a credential slot; secondary and failover never read primary's."""
+    if credential_slot == 'secondary':
+        return get_effective_secondary_provider_api_key()
+    if credential_slot == 'failover':
+        return get_effective_failover_llm_api_key()
+    if provider == PROVIDER_ANTHROPIC:
+        return get_effective_anthropic_api_key()
+    if provider == PROVIDER_OPENROUTER:
+        return get_effective_openrouter_api_key()
+    if provider == PROVIDER_OLLAMA:
+        return get_effective_ollama_api_key()
+    if provider in SYSTEMONE_PROVIDERS:
+        return get_effective_systemone_api_key(provider)
+    return get_effective_openai_api_key()
+
+
+def provider_has_credential(provider: str, credential_slot: str = 'primary') -> bool:
+    """True when a client for this provider and slot can authenticate; only Anthropic, OpenRouter and TypeSafe need a key."""
+    if _provider_key(provider, credential_slot):
+        return True
+    return provider not in (PROVIDER_ANTHROPIC, PROVIDER_OPENROUTER, PROVIDER_TYPESAFE)
+
+
+def route_has_credential(route: dict | None) -> bool:
+    """provider_has_credential for a run's route snapshot entry, or for the primary provider without one."""
+    if not route:
+        return provider_has_credential(get_effective_provider())
+    return provider_has_credential(route['provider_key'], route.get('credential_slot', 'primary'))
+
+
 def get_api_key() -> str | None:
     """Get the API key for the current provider, or None if not set.
 
     Non-anthropic providers default to "not-needed" since local endpoints like Ollama need no authentication.
     """
     provider = get_effective_provider()
-
-    if provider == PROVIDER_ANTHROPIC:
-        return get_effective_anthropic_api_key()
-    elif provider == PROVIDER_OPENROUTER:
-        return get_effective_openrouter_api_key()
-    elif provider == PROVIDER_OLLAMA:
-        return get_effective_ollama_api_key() or 'not-needed'
-    elif provider in SYSTEMONE_PROVIDERS:
+    key = _provider_key(provider)
+    if provider in SYSTEMONE_PROVIDERS:
         # The System One client uses its own key; without one, keep the old lookup.
-        return get_effective_systemone_api_key(provider) or get_effective_openai_api_key()
-    else:
-        return get_effective_openai_api_key()
+        return key or get_effective_openai_api_key()
+    if provider in (PROVIDER_ANTHROPIC, PROVIDER_OPENROUTER):
+        return key
+    return key or 'not-needed'
 
 
 def _verify_endpoint(label: str) -> bool:

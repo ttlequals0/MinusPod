@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 from itertools import combinations
 
 from config import (
-    MIN_AD_DURATION, SEGMENT_CATEGORIES, SEGMENT_CATEGORY_LABELS, normalize_segment_category,
+    DEFAULT_SEGMENT_CATEGORY, MIN_AD_DURATION, SEGMENT_CATEGORIES, SEGMENT_CATEGORY_LABELS,
     count_pending_review, is_keep_like, is_pending_review, resolve_max_ad_duration_confirmed,
     resolve_held_widen_seconds, resolve_max_boundary_shift,
     SNIPPET_EXCLUDED_HOLD_REASONS, SNIPPET_EXCLUDED_SQL, SNIPPET_EXCLUDED_SQL_PARAMS,
@@ -691,7 +691,9 @@ def _validate_create_correction_input(data):
         return None, error_response('text_template must be at least 50 characters', 400)
     if scope not in ('podcast', 'global'):
         return None, error_response("scope must be 'podcast' or 'global'", 400)
-    if category is not None and category not in SEGMENT_CATEGORIES:
+    if category is None:
+        category = DEFAULT_SEGMENT_CATEGORY
+    elif category not in SEGMENT_CATEGORIES:
         return None, error_response('Invalid category', 400)
 
     return {
@@ -852,9 +854,9 @@ def _submit_correction_create(db, slug, episode_id, data):
     if end - start > max_confirmed:
         return error_response(
             f'An ad can be at most {max_confirmed:.0f} seconds. Shorten the selection.', 400)
-    action = db.resolve_segment_actions(slug).get(normalize_segment_category(category))
+    action = db.resolve_segment_actions(slug).get(category)
     if is_keep_like(action):
-        label = SEGMENT_CATEGORY_LABELS[normalize_segment_category(category)]
+        label = SEGMENT_CATEGORY_LABELS[category]
         return error_response(
             f'{label} is set to {action.capitalize()} for this feed, so it would stay in. '
             'Change category or change it in Feed settings > Segment actions.', 409)

@@ -6,7 +6,6 @@ import time
 from bisect import bisect_left, bisect_right
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
-from itertools import accumulate
 from typing import Literal
 from collections.abc import Callable
 
@@ -64,8 +63,8 @@ from utils.markers import (
     COARSE_MEMBER_STAGES, EDGE_TOLERANCE, clip_merge_spans,
     dai_core_bounds, dai_core_spans, dai_probe_spans, edge_support,
     finite_number, hard_member_spans, hard_members, invalidate_tail_provenance,
-    member_spans, reviewer_independent_spans, set_reviewer_locks, span_bounds, spans_match,
-    silent_absorbed_spans, speech_units, TimedWords, union_cover,
+    member_spans, precise_edge, reviewer_independent_spans, set_reviewer_locks, span_bounds, spans_match,
+    silent_absorbed_spans, union_cover,
 )
 from utils.prompt import (
     format_sponsor_block, render_prompt, apply_override, seed_sponsors_enabled,
@@ -75,9 +74,9 @@ from utils.text import (
     BOUNDARY_SNAP_TOLERANCE_S,
     get_timestamped_transcript_for_range,
     get_timestamped_words_for_range,
-    transcript_gaps,
 )
 from utils.time import overlap_seconds
+from utils.transcript_edges import TranscriptIndex, EdgeIndex, dai_slot_resume, negated_spans
 
 
 Verdict = Literal["confirmed", "adjust", "reject", "resurrect", "inconclusive", "failure"]
@@ -517,32 +516,6 @@ def _edge_matches(value: float, new: float) -> bool:
     return abs(value - new) <= EDGE_TOLERANCE
 
 
-class _EdgeIndex:
-    """Speech units and timed words in one direction, sorted for end-edge queries."""
-
-    def __init__(self, units, words):
-        self.units = sorted(units)
-        self.los = [lo for lo, _hi in self.units]
-        self.max_his = list(accumulate((hi for _lo, hi in self.units), max))
-        self.unit_his = sorted(hi for _lo, hi in self.units)
-        self.words = set(words)
-        self.word_his = sorted(hi for _lo, hi in self.words)
-
-
-class TranscriptIndex:
-    """A transcript's speech units and timed words, indexed once per review for edge lookups."""
-
-    def __init__(self, segments):
-        units, words = speech_units(segments), TimedWords(segments).spans
-        self.end = _EdgeIndex(units, words)
-        # Start edges are end edges on the negated timeline.
-        self.start = _EdgeIndex(_negated(units), _negated(words))
-        # Every wordless stretch; gaps keeps the unreviewable ones for prompts and the gap rule.
-        self.short_gaps = transcript_gaps(
-            [{'start': lo, 'end': hi} for lo, hi in self.end.units], EDGE_TOLERANCE)
-        self.gaps = [(lo, hi) for lo, hi in self.short_gaps if hi - lo >= UNREVIEWABLE_GAP_SECONDS]
-
-
 def _edge_transcript_supported(index: TranscriptIndex, edge: str, new: float, old: float,
                                ad: dict | None = None) -> bool:
     """Whether an inward edge lands on a timed word edge with a pause past it, or on the
@@ -594,7 +567,7 @@ def _matching_ends(sorted_his: list[float], new: float) -> list[float]:
     return [hi for hi in sorted_his[lo_i:hi_i] if _edge_matches(hi, new)]
 
 
-def _end_edge_supported(ix: _EdgeIndex, new: float, old: float) -> bool:
+def _end_edge_supported(ix: EdgeIndex, new: float, old: float) -> bool:
     matched = _matching_ends(ix.word_his, new)
     if new >= old - EDGE_TOLERANCE or not matched:
         return False
@@ -621,20 +594,16 @@ def _supported_edge_floor(ad: dict, independent, edge: str, value: float,
     return min([value] + [lo for lo, hi in spans if lo < min(hi, value)])
 
 
-def _negated(spans) -> list[tuple[float, float]]:
-    return [(-hi, -lo) for lo, hi in spans]
-
-
 def _speech_capped_floor(index: TranscriptIndex, independent, edge: str, proposed: float,
                          floor: float) -> float | None:
     """Unsupported-edge floor stopped at the word straddling it, or None to keep the floor."""
     if edge == 'start':
-        capped = _end_capped_floor(index.start, _negated(independent), -proposed, -floor)
+        capped = _end_capped_floor(index.start, negated_spans(independent), -proposed, -floor)
         return None if capped is None else -capped
     return _end_capped_floor(index.end, independent, proposed, floor)
 
 
-def _end_capped_floor(ix: _EdgeIndex, independent, proposed: float, floor: float) -> float | None:
+def _end_capped_floor(ix: EdgeIndex, independent, proposed: float, floor: float) -> float | None:
     if floor <= proposed:
         return None
     first = bisect_left(ix.los, proposed - EDGE_TOLERANCE)
@@ -1882,7 +1851,9 @@ class AdReviewer:
             max_shift, slug, episode_id, segments=segments,
             transcript_units=transcript_units,
             hard_barriers=episode_meta.get('hard_barriers'), min_conf=min_conf,
-            members=members, audio_analysis=episode_meta.get('audio_analysis'))
+            members=members, audio_analysis=episode_meta.get('audio_analysis'),
+            cue_min_confidence=(MIN_CUE_CONFIDENCE_FOR_SNAP if episode_meta.get('cue_min_confidence') is None
+                                else episode_meta['cue_min_confidence']))
 
         proposal_clamped = _clamp_overrode(
             new_start, new_end, original_start, original_end,
@@ -1973,7 +1944,8 @@ class AdReviewer:
                                original_start, original_end, max_shift,
                                slug, episode_id, segments=None, transcript_units=None,
                                hard_barriers=None, min_conf=MIN_CUT_CONFIDENCE,
-                               members=None, audio_analysis=None):
+                               members=None, audio_analysis=None,
+                               cue_min_confidence=MIN_CUE_CONFIDENCE_FOR_SNAP):
         """Clamp reviewer-proposed bounds: inverted-bounds fallback, per-edge
         shift cap, merged-span floor, final validity fallback. Single seam for
         every path that turns reviewer prose or deltas into marker bounds."""
@@ -2040,6 +2012,7 @@ class AdReviewer:
             # transcript pause may cross the rest, stopping at independent evidence.
             independent = reviewer_independent_spans(ad, min_conf)
             cap_start = cap_end = None
+            resume_capped = False
             if _edge_transcript_supported(index, 'start', clamped_start,
                                           original_start, ad):
                 floor_start = _supported_edge_floor(
@@ -2056,13 +2029,19 @@ class AdReviewer:
                 cap_end = _speech_capped_floor(
                     index, independent, 'end', clamped_end, floor_end)
                 floor_end = floor_end if cap_end is None else cap_end
+                slot_end = self._slot_resume_end(
+                    ad, index, segments, min_conf, proposed[1], original_end,
+                    clamped_start, original_start, members, audio_analysis, cue_min_confidence)
+                if slot_end is not None and slot_end < floor_end:
+                    floor_end, resume_capped = slot_end, True
             if ((floor_start, floor_end) != (clamped_start, clamped_end)
                     or floor_start > core_start or floor_end < core_end):
                 start_source = ('spoken word cap' if cap_start is not None
                                 else start_held_by
                                 if start_held_by and floor_start == clamped_start
                                 else _floor_source(floor_start, clamped_start, core_start))
-                end_source = ('spoken word cap' if cap_end is not None
+                end_source = ('resumed speech' if resume_capped
+                              else 'spoken word cap' if cap_end is not None
                               else end_held_by
                               if end_held_by and floor_end == clamped_end
                               else _floor_source(floor_end, clamped_end, core_end))
@@ -2097,6 +2076,21 @@ class AdReviewer:
         if clamped_end <= clamped_start:
             clamped_start, clamped_end = original_start, original_end
         return clamped_start, clamped_end
+
+    @staticmethod
+    def _slot_resume_end(ad, index, segments, min_conf, proposed_end, original_end,
+                         start, original_start, members, audio_analysis, cue_min_confidence):
+        """Where the shared slot rule ends an inward end proposal over an inserted slot, or None."""
+        if (segments is None or proposed_end >= original_end - EDGE_TOLERANCE
+                or precise_edge(ad, 'end') or (ad.get('validation') or {}).get('user_confirmed')):
+            return None
+        resume = dai_slot_resume(ad, index, segments, min_conf, _audio_cues(audio_analysis),
+                                 cue_min_confidence)
+        if resume is None or proposed_end > resume.speech + EDGE_TOLERANCE:
+            return None
+        # Never end before a protected member, whatever the rule returns.
+        return _measured_member_floor(
+            ad, start, resume.end, original_start, original_end, min_conf, members=members)[1]
 
     @staticmethod
     def _proposal_conflicts_with_protection(ad, start, end,

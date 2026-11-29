@@ -13,13 +13,16 @@ from audio_processor import get_replacement_duration
 from utils.markers import (EDGE_TOLERANCE, carve_fragment,
                            ensure_hold_id,
                            carve_partly_cut, is_carved,
-                           clip_merge_spans, merge_runs, reviewer_edge_locked, subtract_spans)
+                           clip_merge_spans, dai_core_bounds, invalidate_tail_provenance,
+                           merge_runs, precise_edge, reviewer_edge_locked, subtract_spans)
 
 from utils.short_asks import floor_for
 from utils.time import (
     merge_cut_spans, overlap_ratio, overlap_seconds,
     ranges_overlap,
 )
+from ad_detector.cue_boundary_snap import MIN_CUE_CONFIDENCE_FOR_SNAP
+from utils.transcript_edges import TranscriptIndex, dai_slot_resume
 
 from config import (
     MIN_AD_DURATION, MIN_AD_DURATION_FOR_REMOVAL,
@@ -254,6 +257,51 @@ def _keep_locked_edges(before, after):
                     or (new['end'] > old['end'] and reviewer_edge_locked(old, 'end')))
             else new
             for old, new in zip(before, after, strict=True)]
+
+
+def _slot_end_open(marker):
+    """Whether no reviewer verdict, user confirmation or pinned end settles this cut's end."""
+    return (marker.get('reviewer_verdict') in (None, 'failure')
+            and not (marker.get('validation') or {}).get('user_confirmed')
+            and not is_pending_review(marker) and not precise_edge(marker, 'end'))
+
+
+def _cap_slot_ends_at_resumed_speech(slug, episode_id, ads_to_remove, all_ads_with_validation,
+                                     segments, min_conf, audio_analysis_result=None,
+                                     cue_min_confidence=MIN_CUE_CONFIDENCE_FOR_SNAP):
+    """End an inserted slot's cut where show speech resumes, for spans the reviewer did not decide."""
+    index = None
+    changed = False
+    cues = audio_analysis_result.get_signals_by_type('audio_cue') if audio_analysis_result else ()
+    for ad in ads_to_remove:
+        core_start, core_end = dai_core_bounds(ad)
+        if core_start is None:
+            continue
+        master = _find_master(all_ads_with_validation, ad)
+        if master is None:
+            audio_logger.warning(
+                f"[{slug}:{episode_id}] Slot cap: no master ad matched "
+                f"{ad['start']:.1f}s-{ad['end']:.1f}s; cut left uncapped so saved markers match the audio")
+            continue
+        if not (_slot_end_open(ad) and _slot_end_open(master)):
+            continue
+        index = index or TranscriptIndex(segments)
+        slot_resume = dai_slot_resume(ad, index, segments, min_conf, cues, cue_min_confidence)
+        if slot_resume is None or slot_resume.end <= ad['start']:
+            continue
+        resume = slot_resume.end
+        audio_logger.info(
+            f"[{slug}:{episode_id}] Trim vs DAI core {core_start:.1f}-{core_end:.1f}s: "
+            f"{ad['start']:.1f}-{ad['end']:.1f} -> "
+            f"{ad['start']:.1f}-{resume:.1f} (end capped at show speech or music after untranscribed audio)")
+        for marker in {id(ad): ad, id(master): master}.values():
+            invalidate_tail_provenance(marker, resume)
+            marker['end'] = resume
+            clip_merge_spans(marker, marker['start'], resume)
+        changed = True
+    if changed:
+        storage.save_combined_ads(slug, episode_id, all_ads_with_validation)
+    return ads_to_remove
 
 
 def _snap_terminal_starts(slug, episode_id, ads_to_remove, all_ads_with_validation,
