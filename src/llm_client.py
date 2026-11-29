@@ -2454,6 +2454,9 @@ def get_api_key() -> str | None:
         return get_effective_openrouter_api_key()
     elif provider == PROVIDER_OLLAMA:
         return get_effective_ollama_api_key() or 'not-needed'
+    elif provider in SYSTEMONE_PROVIDERS:
+        # The System One client uses its own key; without one, keep the old lookup.
+        return get_effective_systemone_api_key(provider) or get_effective_openai_api_key()
     else:
         return get_effective_openai_api_key()
 
