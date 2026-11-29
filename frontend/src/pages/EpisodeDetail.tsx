@@ -708,7 +708,7 @@ function EpisodeDetail() {
   };
 
   // Open (or toggle) the editor from a fresh entry point. Reopening must land on the first ad; a stale index
-  // would clamp to the last ad (#564). handleJumpToAd below targets a specific ad, so it skips this reset.
+  // would clamp to the last ad (#564). handleEditAd below targets a specific ad, so it skips this reset.
   const openEditorFresh = (createMode: boolean) => {
     if (!showEditor) {
       setSavedScrollY(window.scrollY);
@@ -718,9 +718,9 @@ function EpisodeDetail() {
     setShowEditor(createMode ? true : !showEditor);
   };
 
-  // Jump to a specific ad. Sets the selected index so the modal renders that ad (its own effect seeks audio to
+  // Open the editor on a specific ad. Sets the selected index so the modal renders that ad (its own effect seeks audio to
   // the ad start); otherwise it stays on the last selected ad (0 on first open).
-  const handleJumpToAd = (adIndex: number) => {
+  const handleEditAd = (adIndex: number) => {
     setEditorSelectedAdIndex(adIndex);
     urlParams.write({ section: 'ads' });
     if (!showEditor) {
@@ -952,15 +952,28 @@ function EpisodeDetail() {
             {formatTimestamp(displayedSpan(segment).start)} - {formatTimestamp(displayedSpan(segment).end)}
           </span>
           <div className="max-sm:order-3 max-sm:flex max-sm:min-w-0 max-sm:basis-full max-sm:flex-wrap max-sm:items-center max-sm:gap-2 sm:contents">
-            <div className="flex items-center gap-2 empty:hidden sm:-order-2">
+            <div className="flex items-center gap-2 empty:hidden sm:contents">
               {episode.hasOriginalAudio && (
                 <AuditionPlayButton {...markerPlayProps}
+                  className="sm:-order-2"
                   playing={markerAudition.playingKey === `detected-${segment.start}-${segment.end}`}
                   onClick={() => {
                     const shown = displayedSpan(segment);
                     markerAudition.toggle(`detected-${segment.start}-${segment.end}`, markerAudioUrl, shown.start, shown.end);
                   }}
                 />
+              )}
+              {episode.transcript && (
+                <button
+                  type="button"
+                  onClick={() => handleEditAd(index)}
+                  aria-label="Edit this ad"
+                  title="Edit this ad"
+                  className={`${rowActionBtn} max-sm:w-11 max-sm:px-0 sm:order-1 bg-primary/10 text-primary-on-tint hover:bg-primary/20 active:bg-primary/30 ${focusRing}`}
+                >
+                  <Pencil className="w-4 h-4" aria-hidden="true" />
+                  <span className="max-sm:sr-only">Edit</span>
+                </button>
               )}
             </div>
             <SegmentCategoryBadge category={segment.category} />
@@ -1023,15 +1036,6 @@ function EpisodeDetail() {
               <span className={`${badgeBase} ${tint.neutral}`} title={segment.reviewer_reasoning || 'Reviewer abstained; original detection kept'}>
                 Reviewer abstained
               </span>
-            )}
-            {episode.transcript && (
-              <button
-                onClick={() => handleJumpToAd(index)}
-                className={`${rowActionBtn} bg-primary/10 text-primary-on-tint hover:bg-primary/20 active:bg-primary/30 ${focusRing}`}
-                title="Jump to this ad in editor"
-              >
-                Jump
-              </button>
             )}
             {segment.detection_stage === 'text_pattern' && segment.pattern_id != null && (
               <AddAudioToPatternButton

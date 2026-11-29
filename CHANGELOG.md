@@ -12,6 +12,7 @@ release notes.
 
 ### Changed
 
+- The Jump button on each detected ad card is now Edit, with a pencil icon. It opens the ad editor on that ad. On phones it shows only the icon, next to the play button.
 - The Actions menu on an episode row offers Re-detect ads, as the episode page does. It is disabled for feeds set to pass-through, skip detection or cue only. An episode with no saved transcript shows Failed with the reason.
 
 ### Fixed
