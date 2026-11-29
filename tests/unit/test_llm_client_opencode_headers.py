@@ -14,7 +14,17 @@ def _build(base_url):
 def test_opencode_base_url_gets_session_and_client_headers():
     headers = _build('https://opencode.ai/zen/go/v1').extra_headers
     assert headers == {'x-opencode-session': llm_client._OPENCODE_SESSION_ID,
-                       'x-opencode-client': 'minuspod'}
+                       'x-opencode-client': 'minuspod',
+                       'User-Agent': f'MinusPod/{llm_client.APP_VERSION}'}
+
+
+def test_opencode_user_agent_replaces_the_sdk_default():
+    client = _build('https://opencode.ai/zen/go/v1')
+    client._ensure_client()
+    assert client._client.default_headers['User-Agent'] == f'MinusPod/{llm_client.APP_VERSION}'
+    other = _build('http://localhost:8000/v1')
+    other._ensure_client()
+    assert other._client.default_headers['User-Agent'].startswith('OpenAI/Python')
 
 
 def test_other_endpoints_get_no_opencode_headers():
@@ -26,4 +36,5 @@ def test_models_probe_sends_the_opencode_headers():
     from api.providers import _models_request
     _, headers = _models_request('https://opencode.ai/zen/go/v1', 'k')
     assert headers['x-opencode-session'] == llm_client._OPENCODE_SESSION_ID
+    assert headers['User-Agent'] == f'MinusPod/{llm_client.APP_VERSION}'
     assert 'x-opencode-session' not in _models_request('http://localhost:8000/v1', 'k')[1]

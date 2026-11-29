@@ -16,6 +16,8 @@ release notes.
 
 ### Fixed
 
+- OpenAI-compatible requests and model discovery on OpenCode Go and Zen send `MinusPod/<version>` as the User-Agent instead of the OpenAI SDK's generic `OpenAI/Python`, as OpenCode Go asks of clients.
+- Ad detection on TypeSafe and System One compatible no longer skips every episode with "No API key" when `OPENAI_API_KEY` is empty, as the compose files pass it when unset. The check uses the TypeSafe or System One key when one is set; without one it behaves as before.
 - In a run's Notes panel, the reprocess mode shows the wording of the Reprocess menu, such as "Re-detect ads". It showed the raw mode name, for example "Llm".
 - A dynamically inserted slot can run past the last detected ad. A cut over such a slot now ends where the show's speech resumes, with the ad reviewer on or off. It ended at the end of the slot, which could remove the start of the show. When show intro/outro music matched by a show cue template sits before that speech, the cut ends before the music. The cut keeps its full length when the speech after the gap has a link, a promo code, an offer or a sponsor's name. Episodes already processed keep their cuts until they are reprocessed. (#1104)
 - When a held span is reviewed after verification, a reviewer trim that drops a detected ad inside it is no longer accepted, and the supported span is released whole. A second ad in the same break was left in the audio. (#1104)

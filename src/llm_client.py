@@ -35,6 +35,7 @@ from utils.rate_limit import (
     parse_retry_after, parse_groq_rate_limit_body, parse_upstream_reset,
     parse_google_retry_delay, parse_google_daily_quota,
 )
+from utils.app_version import APP_VERSION
 from utils.http import safe_url_for_log
 from utils.safe_http import URLTrust, safe_get
 from utils.ttl_cache import TTLCache
@@ -2337,7 +2338,8 @@ def get_llm_client(force_new: bool = False) -> LLMClient:
 
 # OpenCode Go and Zen route a session's requests to one backend for prompt
 # caching and reject requests without the session header (#719). One id per
-# process: every MinusPod call shares the same system prompts.
+# process: every MinusPod call shares the same system prompts. Go also asks
+# clients to identify themselves with their own User-Agent.
 _OPENCODE_SESSION_ID = uuid.uuid4().hex
 
 
@@ -2345,7 +2347,8 @@ def _opencode_headers(base_url: str) -> dict[str, str]:
     host = (urlparse(base_url).hostname or '').lower()
     if host != 'opencode.ai' and not host.endswith('.opencode.ai'):
         return {}
-    return {'x-opencode-session': _OPENCODE_SESSION_ID, 'x-opencode-client': 'minuspod'}
+    return {'x-opencode-session': _OPENCODE_SESSION_ID, 'x-opencode-client': 'minuspod',
+            'User-Agent': f'MinusPod/{APP_VERSION}'}
 
 
 def _build_client(provider: str, base_url: str | None = None,
@@ -2454,6 +2457,9 @@ def get_api_key() -> str | None:
         return get_effective_openrouter_api_key()
     elif provider == PROVIDER_OLLAMA:
         return get_effective_ollama_api_key() or 'not-needed'
+    elif provider in SYSTEMONE_PROVIDERS:
+        # The System One client uses its own key; without one, keep the old lookup.
+        return get_effective_systemone_api_key(provider) or get_effective_openai_api_key()
     else:
         return get_effective_openai_api_key()
 
