@@ -43,6 +43,7 @@ release notes.
 - The API reference now lists the stable warning codes.
 - Pattern matching now searches each distinct intro and outro phrase once per episode, even when several patterns share it. The matches found are unchanged. With the 197 built-in patterns the saving is small: 587 phrase searches instead of 602 on a 215,448-character transcript, with no measurable change in time (0.84 s before, 0.86 s after). It matters more with many near-duplicate patterns: on a benchmark catalog of 10,000 patterns where each sponsor has 5 copies, matching the same transcript took 16.8 s before and 5.1 s after, and at 50,000 patterns 84.1 s before and 34.4 s after.
 - Text pattern matching no longer reads the whole pattern list from the database for every episode. It reads the list again only after a pattern or sponsor changes, including a change made by another worker. Matches and their confidence values are unchanged.
+- Updated dependencies: the anthropic, openai, redis, httpx and ctranslate2 Python libraries, and in the web UI vite, react-router, @tanstack/react-query, msw and @testing-library/user-event.
 
 ### Security
 
