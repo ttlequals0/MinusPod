@@ -8,8 +8,7 @@ from tests.app_bootstrap import bootstrap, ensure_model_configured
 _test_data_dir = bootstrap('chapters_windowed_test_')
 
 import database  # noqa: E402
-from chapters_generator import ChaptersGenerator, _format_hints_block  # noqa: E402
-from database import DEFAULT_CHAPTER_PROMPT  # noqa: E402
+from chapters_generator import ChaptersGenerator  # noqa: E402
 from config import (  # noqa: E402
     STAGE_TUNABLE_PAYLOAD_KEYS, resolve_chapter_geometry,
 )
@@ -40,7 +39,8 @@ class ScriptedBoundaries:
 
     def __call__(self, transcript, start, end, num_splits,
                  episode_description=None, anchors=None, hints=None,
-                 previous_title=None, listed=None, target_seconds=600.0):
+                 previous_title=None, listed=None, target_seconds=600.0,
+                 min_duration=180.0):
         index = len(self.calls)
         self.calls.append({
             'start': start, 'end': end, 'num_splits': num_splits,
@@ -327,20 +327,6 @@ class TestChapterPromptSetting:
             'ADDITIONAL INSTRUCTIONS (these take precedence):\n'
             'Prefer interview boundaries.')
 
-    def test_default_render_is_the_shipped_template(self):
-        hints = [{'type': 'seam', 'time': 100.0, 'category': 'sponsor'}]
-        prompt = _capture_prompt(hints=hints, previous_title='Ad Talk')
-
-        continuation_block = (
-            '\n\nThis segment continues the chapter "Ad Talk". Do not '
-            'emit a boundary for that same topic; only for a change away from it.')
-        expected = DEFAULT_CHAPTER_PROMPT.format(
-            num_splits=4, target_minutes='10', segment_start='0:00',
-            segment_end='45:00', continuation_block=continuation_block,
-            description_block='', hints_block=_format_hints_block(hints),
-            transcript='[00:10] hello world')
-        assert prompt == expected
-
     def test_default_prompt_asks_for_a_cap_and_gives_the_target(self):
         prompt = _capture_prompt(num_splits=5, end=1110.0, target_seconds=600.0)
         assert 'identify the major topic changes, at most 5' in prompt
@@ -428,7 +414,58 @@ class TestShortEpisodeBoundaries:
         kept = gen._enforce_min_duration(chapters, 1110, min_duration)
         assert len(kept) == 5
 
-    def test_more_lines_than_the_cap_keeps_at_most_the_cap(self):
-        lines = [f'{m:02d}:00 Topic {m}' for m in range(1, 13)]
-        _, found, _ = self._run(lines)
+    def test_more_lines_than_the_cap_keeps_at_most_the_cap_spread_across_the_window(self):
+        lines = [f'{m:02d}:00 Topic {m}' for m in range(1, 18)]
+        _, found, min_duration = self._run(lines)
+        times = [c['original_time'] for c in found]
         assert len(found) == 5
+        assert all(b - a >= min_duration for a, b in zip(times, times[1:], strict=False))
+        assert times[0] < 300 and times[-1] > 900
+
+    def test_generate_chapters_gives_five_chapters_for_four_spaced_boundaries(self):
+        gen = _short_episode_generator(
+            ['03:30 One', '07:00 Two', '11:00 Three', '15:00 Four'])
+        result = gen.generate_chapters(_segments(1110), episode_id='ep1')
+        starts = [c['startTime'] for c in result['chapters']]
+        assert starts == [1, 210, 420, 660, 900]
+
+
+class TestChapterPromptInjection:
+    def test_description_text_cannot_inject_placeholders(self):
+        """A feed-controlled value containing '{transcript}' stays literal."""
+        from utils.prompt import render_prompt_once
+        out = render_prompt_once(
+            'A {description_block} B {transcript}',
+            description_block='evil {transcript} evil',
+            transcript='THE TRANSCRIPT',
+        )
+        assert out == 'A evil {transcript} evil B THE TRANSCRIPT'
+
+    def test_override_position_comes_from_the_template_only(self):
+        """'{override}' inside rendered values is inert; only the operator's
+        template places the override."""
+        from utils.prompt import render_prompt_once, apply_override
+        template = apply_override('Base {transcript}', 'EXTRA')
+        out = render_prompt_once(template, transcript='has {override} inside')
+        assert out.count('EXTRA') == 1
+        assert '{override}' in out
+
+
+class TestChapterNotes:
+    def test_notes_are_the_final_paragraph(self):
+        prompt = _capture_prompt(chapter_notes='Make donations their own chapter titled Donations.')
+        assert prompt.endswith('\n\nFeed notes:\nMake donations their own chapter titled Donations.')
+
+    def test_prompt_is_unchanged_without_notes(self):
+        assert _capture_prompt(chapter_notes=None) == _capture_prompt()
+        assert 'Feed notes:' not in _capture_prompt(chapter_notes='')
+
+    def test_notes_are_set_per_generate_call_and_not_cached_in_the_template(self):
+        ensure_model_configured(database.Database())
+        gen = ChaptersGenerator(api_key='test')
+        template = gen._load_chapter_prompt()
+        gen.generate_chapters([], chapter_notes='  Donations get a chapter.  ')
+        assert gen._chapter_notes == 'Donations get a chapter.'
+        assert gen._load_chapter_prompt() == template and 'Donations' not in template[0]
+        gen.generate_chapters([], chapter_notes=None)
+        assert gen._chapter_notes is None

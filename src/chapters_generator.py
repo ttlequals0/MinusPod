@@ -254,6 +254,19 @@ def get_chapters_model() -> str:
     raise ModelNotConfiguredError('chapters_model')
 
 
+def _thin_boundaries(chapters: list[dict], cap: int, min_gap: float) -> list[dict]:
+    """Drop boundaries closer than min_gap to the last kept one, then spread cap picks evenly."""
+    kept: list[dict] = []
+    for ch in sorted(chapters, key=lambda c: c['original_time']):
+        if not kept or ch['original_time'] - kept[-1]['original_time'] >= min_gap:
+            kept.append(ch)
+    if len(kept) <= cap:
+        return kept
+    if cap == 1:
+        return kept[:1]
+    return [kept[round(i * (len(kept) - 1) / (cap - 1))] for i in range(cap)]
+
+
 class ChaptersGenerator:
     """Generate JSON chapters from episode content."""
 
@@ -377,6 +390,7 @@ class ChaptersGenerator:
         previous_title: str | None = None,
         listed: list[tuple[float, float, str]] | None = None,
         target_seconds: float = 600.0,
+        min_duration: float = 180.0,
     ) -> list[dict] | None:
         """Use the LLM to detect topic boundaries in a transcript range.
 
@@ -516,8 +530,9 @@ class ChaptersGenerator:
                     logger.debug(f"Line didn't match pattern: {cleaned[:80]}")
 
             if len(chapters) > num_splits:
-                logger.info(f"Model returned {len(chapters)} topic boundaries; keeping the first {num_splits}")
-                chapters = sorted(chapters, key=lambda c: c['original_time'])[:num_splits]
+                returned = len(chapters)
+                chapters = _thin_boundaries(chapters, num_splits, min_duration)
+                logger.info(f"Model returned {returned} topic boundaries; kept {len(chapters)}")
             logger.info(f"AI detected {len(chapters)} topic boundaries")
             return chapters
 
@@ -846,6 +861,7 @@ class ChaptersGenerator:
                 previous_title=previous_title,
                 listed=window_listed,
                 target_seconds=target,
+                min_duration=min_duration,
             )
             if window_chapters is None:
                 logger.warning(
