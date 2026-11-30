@@ -19,7 +19,7 @@ flask-compress>=1.26
 flask-limiter>=3.5.0
 gunicorn==27.0.1
 requests>=2.34.2
-httpx==0.28.1
+httpx==0.29.0
 
 # HTML parsing (pricepertoken.com pricing scraper)
 beautifulsoup4>=4.15.0
