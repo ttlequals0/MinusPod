@@ -4,6 +4,9 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+
+import catalog  # noqa: E402
 
 
 def test_tiny_run(tmp_path):
@@ -23,8 +26,6 @@ def test_tiny_run(tmp_path):
 
 
 def test_catalog_is_reproducible_and_varied():
-    sys.path.insert(0, str(HERE))
-    import catalog
     _, first = catalog.build_catalog(60, seed=7)
     _, again = catalog.build_catalog(60, seed=7)
     assert first == again

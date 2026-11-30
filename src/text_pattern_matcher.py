@@ -60,10 +60,9 @@ def _recency_key(pattern: dict) -> tuple:
 
 
 def cap_synced_patterns(patterns: list[dict], keep_id: int | None = None) -> list[dict]:
-    """Drop all but the best SYNCED_PATTERNS_PER_SPONSOR synced patterns per sponsor and language.
+    """Keep the best SYNCED_PATTERNS_PER_SPONSOR synced patterns per sponsor and language; keep_id is never dropped.
 
-    Order is kept and keep_id is never dropped. A language is its own group because the episode's
-    language filter runs later and must not find its sponsor's patterns already cut.
+    Each language is its own group because the episode's language filter runs later.
     """
     groups: dict = {}
     for pattern in patterns:
@@ -736,6 +735,36 @@ class TextPatternMatcher:
             return self._find_matches_locked(
                 segments, podcast_id, network_id, podcast_tags, language, only_pattern_id)
 
+    def _refresh_catalog(self, only_pattern_id: int | None) -> bool:
+        """Reload when the catalog version or cap exemption changed; False if the read failed."""
+        try:
+            version = self.db.get_pattern_catalog_version()
+        except Exception as e:
+            logger.warning(f"Pattern catalog version unavailable; rereading patterns: {e}")
+            version = None
+        if not isinstance(version, int):
+            version = None
+        elif version == self._catalog_version and only_pattern_id == self._catalog_exempt:
+            return True
+
+        def load():
+            return self.db.get_ad_patterns(active_only=True)
+
+        try:
+            # An unknown version is never cached; a known one keys the run's cached rows.
+            rows = load() if version is None else scoped_catalog(id(self.db), load, version)
+            patterns = cap_synced_patterns(rows, keep_id=only_pattern_id)
+        except Exception as e:
+            logger.warning(f"Pattern catalog refresh failed; skipping text matches: {e}")
+            return False
+        if self._matching_pattern_snapshot(patterns) != self._pattern_snapshot:
+            if not self._load_patterns(patterns):
+                return False
+            self._log_capped(len(rows) - len(patterns))
+        # Any later commit that changes the catalog moves the version past this value.
+        self._catalog_version, self._catalog_exempt = version, only_pattern_id
+        return True
+
     def _find_matches_locked(
         self,
         segments: list[dict],
@@ -757,30 +786,8 @@ class TextPatternMatcher:
         """
         if not self.is_available():
             return []
-        if self.db:
-            try:
-                version = self.db.get_pattern_catalog_version()
-            except Exception as e:
-                logger.warning(f"Pattern catalog version unavailable; rereading patterns: {e}")
-                version = None
-            if (not isinstance(version, int) or version != self._catalog_version
-                    or only_pattern_id != self._catalog_exempt):
-                try:
-                    load = lambda: self.db.get_ad_patterns(active_only=True)
-                    # An unknown version is never cached; a known one keys the run's cached rows.
-                    rows = (scoped_catalog(id(self.db), load, version)
-                            if isinstance(version, int) else load())
-                    patterns = cap_synced_patterns(rows, keep_id=only_pattern_id)
-                except Exception as e:
-                    logger.warning(f"Pattern catalog refresh failed; skipping text matches: {e}")
-                    return []
-                if self._matching_pattern_snapshot(patterns) != self._pattern_snapshot:
-                    if not self._load_patterns(patterns):
-                        return []
-                    self._log_capped(len(rows) - len(patterns))
-                # Any later commit that changes the catalog moves the version past this value.
-                self._catalog_version = version if isinstance(version, int) else None
-                self._catalog_exempt = only_pattern_id
+        if self.db and not self._refresh_catalog(only_pattern_id):
+            return []
         if not self._patterns:
             return []
 

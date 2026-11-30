@@ -8176,7 +8176,7 @@ paths:
                   description: System prompt for verification pass (post-cut re-detection of missed ads)
                 chapterPrompt:
                   type: string
-                  description: Prompt template for chapter topic detection with placeholders {num_splits} (a maximum), {target_minutes} (optional), {segment_start}, {segment_end}, {continuation_block}, {description_block}, {hints_block}, {transcript}
+                  description: Prompt template for chapter topic detection with placeholders {num_splits} (a maximum when the prompt also uses {target_minutes}, otherwise the earlier target count), {target_minutes} (optional), {segment_start}, {segment_end}, {continuation_block}, {description_block}, {hints_block}, {transcript}
                 chapterPromptOverride:
                   type: string
                   description: Optional override appended to the chapter topic-detection prompt (empty by default)
@@ -9265,8 +9265,8 @@ paths:
                     Shortest chapter in seconds (30-900, default 180). Shorter
                     chapters are absorbed into the previous one. Each window is
                     asked for at most its length divided by this, minus one
-                    (the chapter prompt's {num_splits}). Must not exceed
-                    chapterTargetSeconds.
+                    (the chapter prompt's {num_splits}, when the prompt also
+                    uses {target_minutes}). Must not exceed chapterTargetSeconds.
                 chapterTitleTemperature:
                   type: number
                   description: Temperature (0.0-2.0) for chapter title generation.
@@ -18667,7 +18667,7 @@ components:
               type: boolean
         chapterPrompt:
           type: object
-          description: Prompt template for chapter topic detection with placeholders {num_splits}, {segment_start}, {segment_end}, {continuation_block}, {description_block}, {hints_block}, {transcript}.
+          description: Prompt template for chapter topic detection with placeholders {num_splits} (a maximum when the prompt also uses {target_minutes}, otherwise the earlier target count), {target_minutes} (optional), {segment_start}, {segment_end}, {continuation_block}, {description_block}, {hints_block}, {transcript}.
           properties:
             value:
               type: string

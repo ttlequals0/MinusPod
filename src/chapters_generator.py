@@ -391,10 +391,12 @@ class ChaptersGenerator:
         listed: list[tuple[float, float, str]] | None = None,
         target_seconds: float = 600.0,
         min_duration: float = 180.0,
+        legacy_splits: int | None = None,
     ) -> list[dict] | None:
         """Use the LLM to detect topic boundaries in a transcript range.
 
-        num_splits is a maximum; target_seconds is density guidance for the prompt.
+        num_splits is a maximum; target_seconds is density guidance for the prompt. A saved prompt without
+        {target_minutes} predates the maximum and gets legacy_splits, the old target count, as {num_splits}.
 
         listed: (start, end, title) show-notes chapters overlapping the range; adds the listed-chapters
         block to the prompt (show-notes path only).
@@ -438,8 +440,11 @@ class ChaptersGenerator:
         # substitution is single-pass: transcript, description, and title
         # text can never inject or reposition a placeholder.
         base_prompt, override = self._load_chapter_prompt()
+        template = apply_override(base_prompt, override)
+        if '{target_minutes}' not in template and legacy_splits is not None:
+            num_splits = legacy_splits
         prompt = render_prompt_once(
-            apply_override(base_prompt, override),
+            template,
             num_splits=str(num_splits),
             target_minutes=f"{target_seconds / 60:g}",
             segment_start=f"{int(start_time/60)}:{int(start_time%60):02d}",
@@ -850,6 +855,7 @@ class ChaptersGenerator:
             remaining = max_boundaries - len(found)
             num_splits = max(
                 1, min(remaining, int((win_end - win_start) / min_duration) - 1))
+            legacy_splits = max(1, min(remaining, int((win_end - win_start) / target)))
             calls += 1
             window_chapters = self._detect_topic_boundaries(
                 transcript_text, win_start, win_end, num_splits,
@@ -862,6 +868,7 @@ class ChaptersGenerator:
                 listed=window_listed,
                 target_seconds=target,
                 min_duration=min_duration,
+                legacy_splits=legacy_splits,
             )
             if window_chapters is None:
                 logger.warning(

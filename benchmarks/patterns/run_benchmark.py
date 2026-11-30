@@ -5,6 +5,7 @@ per size so memory readings do not carry over. Child mode does the measuring.
 """
 import argparse
 import cProfile
+import io
 import json
 import logging
 import os
@@ -17,12 +18,19 @@ import tempfile
 import time
 from pathlib import Path
 
+import numpy
+import rapidfuzz
+import scipy
+import sklearn
+
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(REPO / "src"))
 
 import catalog  # noqa: E402
+import text_pattern_matcher as tpm  # noqa: E402
+from database import Database  # noqa: E402
 from transcriber.segments import drop_loop_cues, find_loop_runs  # noqa: E402
 
 CORPUS = REPO / "benchmarks" / "llm" / "data" / "corpus"
@@ -46,10 +54,6 @@ def machine_info():
                 Path("/proc/cpuinfo").read_text().splitlines() if line.startswith("model name")), "unknown")
     mem_kib = next(int(line.split()[1]) for line in
                    Path("/proc/meminfo").read_text().splitlines() if line.startswith("MemTotal"))
-    import numpy
-    import rapidfuzz
-    import scipy
-    import sklearn
     return {
         "cpu": cpu, "cores": os.cpu_count(), "ram_gib": round(mem_kib / 1024 / 1024, 1),
         "os": f"{platform.system()} {platform.release()}", "python": platform.python_version(),
@@ -78,9 +82,6 @@ def timed(obj, name, bucket):
 
 
 def run_child(args):
-    from database import Database
-    import text_pattern_matcher as tpm
-
     logging.disable(logging.CRITICAL)
     out_path = Path(args.out)
     result = {"size": args.size, "peak_rss_mib": None, "complete": False}
@@ -167,7 +168,6 @@ def run_child(args):
 
 
 def _profile_text(stats, transcript):
-    import io
     buf = io.StringIO()
     stats.stream = buf
     stats.print_stats(25)
@@ -208,7 +208,6 @@ def run_size(size, args):
 
 
 def build_db(args):
-    from database import Database
     db = Database(data_dir=args.build)
     sponsors, patterns = catalog.build_catalog(args.size, seed=args.seed)
     catalog.write_catalog(db, sponsors, patterns)

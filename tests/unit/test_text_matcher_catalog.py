@@ -17,7 +17,7 @@ FILLER = ("the hosts talk about the news of the week and answer listener questio
           "many different unrelated topics and stories ")
 
 # Coverage of the seed catalog on each corpus transcript, in seconds (labelled ad covered,
-# non-ad covered), measured with the matcher at commit f7af4ef0e.
+# non-ad covered), measured before 2.103.4.
 TODAY_COVERAGE = {
     'ep-ai-cloud-essentials-e8dc897fbd6b': (0.0, 0.0),
     'ep-andy-and-ari-e774e8022fab': (119.7, 0.0),
@@ -37,7 +37,7 @@ TODAY_COVERAGE = {
 }
 
 # Non-ad seconds covered when one seed under 250 characters is read once in the middle of
-# 200 show-talk segments, with the whole seed catalog loaded; measured at commit f7af4ef0e.
+# 200 show-talk segments, with the whole seed catalog loaded; measured before 2.103.4.
 SHORT_READ_NON_AD_S = {
     '7-eleven-ae53b762': 53.66,
     'arizona-state-university-fdec9424': 53.66,
@@ -230,7 +230,6 @@ def test_a_run_keeps_only_the_newest_catalog_rows(temp_db):
     pattern_id = temp_db.create_ad_pattern(scope='global', text_template=AD_COPY, duration=30.0)
     matcher = TextPatternMatcher(db=temp_db)
     with pattern_catalog_scope():
-
         for duration in (31.0, 32.0, 33.0):
             _other_commit(temp_db, 'UPDATE ad_patterns SET avg_duration = ? WHERE id = ?', (duration, pattern_id))
             assert _match_count(matcher) == 1

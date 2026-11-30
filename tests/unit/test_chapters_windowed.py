@@ -3,6 +3,8 @@ clustered boundaries, so detection runs a window at a time."""
 
 from types import SimpleNamespace
 
+import pytest
+
 from tests.app_bootstrap import bootstrap, ensure_model_configured
 
 _test_data_dir = bootstrap('chapters_windowed_test_')
@@ -40,7 +42,7 @@ class ScriptedBoundaries:
     def __call__(self, transcript, start, end, num_splits,
                  episode_description=None, anchors=None, hints=None,
                  previous_title=None, listed=None, target_seconds=600.0,
-                 min_duration=180.0):
+                 min_duration=180.0, legacy_splits=None):
         index = len(self.calls)
         self.calls.append({
             'start': start, 'end': end, 'num_splits': num_splits,
@@ -354,6 +356,22 @@ class TestChapterPromptSetting:
             'chapter_prompt', 'Find {num_splits} topics in: {transcript}',
             is_default=False)
         assert _capture_prompt(num_splits=5) == 'Find 5 topics in: [00:10] hello world'
+
+    @pytest.mark.parametrize('template,expected', [
+        ('Find {num_splits} topics in: {transcript}', 'Find 4 topics in: '),
+        ('{num_splits} max, {target_minutes} min: {transcript}', '14 max, 10 min: '),
+    ])
+    def test_a_window_gets_the_old_count_only_when_the_prompt_ignores_the_target(self, template, expected):
+        _clear_geometry()
+        database.Database().set_setting('chapter_prompt', template, is_default=False)
+        detector = _PromptCapture()
+        gen = ChaptersGenerator(api_key='test')
+        gen._llm_client = detector
+        ensure_model_configured(database.Database())
+        target, window, max_boundaries, min_duration = resolve_chapter_geometry()
+        gen._detect_boundaries_windowed(
+            _segments(2700), 2700, target, window, max_boundaries, min_duration=min_duration)
+        assert detector.prompts[0].startswith(expected)
 
     def test_a_stored_prompt_can_use_target_minutes(self):
         database.Database().set_setting(

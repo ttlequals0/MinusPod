@@ -54,7 +54,7 @@ from database.fingerprint_matches import BACKFILL_GATE, OUT_OF_SCOPE_LOG_CAP
 from database.schema.deferred import DeferredUpgradeMixin
 from database.patterns import PATTERN_CATALOG_VERSION_SQL, _parse_bounds
 from database.podcasts import normalize_network_id
-from database.settings import HOLD_FOR_REVIEW_UPGRADE_MARKER, migration_recorded as _migration_done
+from database.settings import HOLD_FOR_REVIEW_UPGRADE_MARKER, migration_recorded as _migration_done, registry_default
 from database.search import (
     SEARCH_CHANGE_JOURNAL_DDL,
     SEARCH_CHANGE_TRIGGERS_SQL,
@@ -5145,13 +5145,7 @@ class SchemaMixin(DeferredUpgradeMixin):
         conn.commit()
 
     def _adopt_capped_chapter_prompt(self, conn: 'sqlite3.Connection'):
-        """One-shot: a saved copy of the old chapter prompt becomes the shipped default.
-
-        The old wording asked for an exact count, so a copy saved before the refresh existed
-        (is_default = 0) would keep treating the cap as a quota. Edited prompts are untouched.
-        """
-        from database.settings import registry_default
-
+        """One-shot: replace a saved copy of the old chapter prompt with the shipped default."""
         gate = 'chapter_prompt_cap_wording_once'
         if conn.execute("SELECT 1 FROM schema_migrations WHERE name = ?", (gate,)).fetchone():
             return

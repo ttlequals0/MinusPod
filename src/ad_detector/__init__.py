@@ -1917,7 +1917,7 @@ class AdDetector:
 
         failure_ratio = failed_windows / len(windows) if windows else 0.0
         if not_sent or failed_windows >= len(windows) or (
-                failure_ratio > _resolve_max_failed_window_ratio()):
+                failure_ratio > max_failed_ratio):
             failure = _windows_failed_response(
                 pass_label.lower(), failed_windows, len(windows),
                 provider_error or last_error, model, window_losses, not_sent=not_sent)

@@ -166,6 +166,7 @@ def _transcript_source(db, storage, pattern):
             if slug not in contexts:
                 contexts[slug] = _search_context(db, slug)
             network_id, tags, language = contexts[slug]
+            # A capped-out pattern refits the shared matcher on each switch between this call and a pipeline call.
             matches = matcher.find_matches(
                 segments, podcast_id=slug, network_id=network_id, podcast_tags=tags,
                 language=language, only_pattern_id=pattern['id'])

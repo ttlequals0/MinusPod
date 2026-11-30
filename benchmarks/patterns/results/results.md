@@ -23,7 +23,7 @@ Seed: 1234. Match times are the median of the repeats per transcript (repeats: 1
 
 Split: catalog refresh (database fetch and change check, done on every call), TF-IDF window scoring, fuzzy phrase search, other (filtering, merge, boundary refinement).
 
-| Patterns | Transcript | Chars | Total (s) | Catalog refresh (s) | TF-IDF scoring (s) | Fuzzy phrase (s) | Other (s) | Matches |
+| Patterns | Transcript | Transcript length (characters) | Total (s) | Catalog refresh (s) | TF-IDF scoring (s) | Fuzzy phrase (s) | Other (s) | Matches |
 |---|---|---|---|---|---|---|---|---|
 | 1000 | ep-ai-cloud-essentials-e8dc897fbd6b | 15997 | 0.24 | 0.013 | 0.025 | 0.201 | 0.001 | 0 |
 | 1000 | ep-andy-and-ari-e774e8022fab | 68780 | 0.834 | 0.018 | 0.101 | 0.688 | 0.008 | 3 |
