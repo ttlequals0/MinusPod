@@ -2,6 +2,7 @@
 import pytest
 
 from api.patterns import _create_patterns_from_segments
+from sponsor_normalize import get_or_create_known_sponsor
 from tests.integration.fingerprint_helpers import (
     FIRST_READ, SECOND_TEMPLATE, post_correction, seed_two_sponsor_transcript,
 )
@@ -110,16 +111,14 @@ def test_add_ad_with_a_named_sponsor_makes_it_local(app_client, synced):
 
 def test_add_ad_over_two_sponsors_flips_only_the_named_one(app_client, synced):
     seed_two_sponsor_transcript(synced)
-    other = synced.create_known_sponsor(name='Beta Corp', origin='sync')
-    try:
-        body = {'type': 'create', 'start': 10.0, 'end': 70.0, 'sponsor': SYNCED,
-                'text_template': FIRST_READ.replace('Acme', SYNCED) + ' ' + SECOND_TEMPLATE}
-        assert post_correction(app_client, body).status_code == 200
-        assert _origin(synced) is None
-        assert _origin(synced, 'Beta Corp') == 'sync'
-    finally:
-        conn = synced.get_connection()
-        for table in ('pattern_corrections', 'ad_patterns'):
-            conn.execute(f'DELETE FROM {table} WHERE sponsor_id = ?', (other,))  # noqa: S608
-        conn.execute('DELETE FROM known_sponsors WHERE id = ?', (other,))
-        conn.commit()
+    conn = synced.get_connection()
+    other = get_or_create_known_sponsor(synced, 'Beta Corp')
+    conn.execute("UPDATE known_sponsors SET origin = 'sync' WHERE id = ?", (other,))
+    conn.commit()
+    body = {'type': 'create', 'start': 10.0, 'end': 70.0, 'sponsor': SYNCED,
+            'text_template': FIRST_READ.replace('Acme', SYNCED) + ' ' + SECOND_TEMPLATE}
+    assert post_correction(app_client, body).status_code == 200
+    assert _origin(synced) is None
+    assert _origin(synced, 'Beta Corp') == 'sync'
+    conn.execute('UPDATE known_sponsors SET origin = NULL WHERE id = ?', (other,))
+    conn.commit()
