@@ -10,6 +10,10 @@ release notes.
 
 ## [Unreleased]
 
+### Changed
+
+- In a feed's Segment actions, Inherit is the first choice in each category's selector and names the global action it follows, such as "Inherit (Remove)". Choosing it removes the feed's override, in place of the Clear button. The inherited action was shown in a color that matched the unselected choices, so a row without an override looked as if nothing was selected. On phones the selector shows "Inherit" and a line below it names the global action.
+
 ### Fixed
 
 - Chapters that MinusPod embeds in the MP3 are written as ID3v2.3. A chapter title over about 100 characters, or a list of more than about 25 chapters, was written in a way that players and ffmpeg 8 read differently in ID3v2.4. A player could lose that chapter or the chapters after it. Chapters copied from a publisher's own tag keep its version. Episodes already processed keep their files until chapters are written again.

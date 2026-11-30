@@ -71,15 +71,6 @@ describe('SegmentedToggle: radiogroup semantics', () => {
     expect(changes).toEqual(['three', 'one']);
   });
 
-  it('marks a still-inherited value muted instead of selected-primary', () => {
-    const { rerender } = render(
-      <SegmentedToggle options={OPTIONS} value="two" onChange={vi.fn()} ariaLabel="Mode" muted />,
-    );
-    expect(screen.getByRole('radio', { name: 'Two' }).className).toContain('bg-muted');
-    rerender(<SegmentedToggle options={OPTIONS} value="two" onChange={vi.fn()} ariaLabel="Mode" />);
-    expect(screen.getByRole('radio', { name: 'Two' }).className).toContain('bg-primary/10');
-  });
-
   it('ignores clicks and arrow keys while disabled', async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
