@@ -404,7 +404,8 @@ class TestChaptersWrittenAsId3v23:
         mp3 = tmp_path / "in.mp3"
         cmd = ["ffmpeg", "-y", "-f", "lavfi", "-i", f"sine=frequency=440:duration={duration}"]
         if meta:
-            cmd += ["-i", str(meta), "-map_metadata", "1", "-map_chapters", "1"]
+            # v2.3 so that ffprobe from ffmpeg 8 and older reads the long input chapter too.
+            cmd += ["-i", str(meta), "-map_metadata", "1", "-map_chapters", "1", "-id3v2_version", "3"]
         cmd += ["-acodec", "libmp3lame", "-ab", "64k", str(mp3)]
         subprocess.run(cmd, check=True, capture_output=True)
         return mp3
