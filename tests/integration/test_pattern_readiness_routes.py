@@ -4,7 +4,7 @@ import pytest
 from tests.integration.fingerprint_helpers import csrf
 
 TEXT = (
-    'This episode is brought to you by Zorbix. Go to zorbix.example.com and use code SHOW '
+    'This episode is brought to you by Zorbix. Go to zorbix.com and use code SHOW '
     'to start your free trial today. Zorbix makes everything easier.'
 )
 
@@ -76,3 +76,18 @@ def test_preview_leaves_out_an_unused_pattern(app_client, ready_pattern):
 def test_preview_reports_no_omissions_for_a_ready_pattern(app_client, ready_pattern):
     body = _preview(app_client, [ready_pattern]).get_json()
     assert body['omitted_count'] == 0 and body['omitted_reasons'] == {'disabled': 0, 'unused': 0}
+
+
+def test_preview_has_no_warnings_for_a_ready_seed_sponsor_pattern(app_client):
+    from api import get_database
+    db = get_database()
+    sponsor_id = db.get_known_sponsor_by_name('Squarespace')['id']
+    text = ('Squarespace builds your site. Go to squarespace.com slash show to start your free trial. '
+            'Squarespace gives you every tool you need.')
+    pid = db.create_ad_pattern(scope='global', text_template=text, sponsor_id=sponsor_id, source_language='en')
+    try:
+        body = _preview(app_client, [pid]).get_json()
+        assert body['ready'] == [pid] and body['rejected'] == []
+        assert body['warnings'] == [] and body['warning_count'] == 0
+    finally:
+        db.delete_ad_pattern(pid)

@@ -12282,7 +12282,10 @@ paths:
         Read-only. Returns which patterns would pass the quality gates and
         which would be rejected, with per-id reasons. A pattern with
         warnings is ready: it is in `ready` and also listed in `warnings`.
-        Each warning has a stable snake_case `code` and a `message`. Disabled
+        Each warning has a stable snake_case `code` and a `message`. A
+        pattern carries each code at most once. The codes are `long_duration`,
+        `new_sponsor`, `missing_tag`, `foreign_domain`, `ragged_start`,
+        `ragged_end` and `episode_specific`. Disabled
         patterns and patterns not matched within the
         `pattern_cleanup_unused_days` setting (a pattern that never matched
         counts from its creation date) are left out: they are in neither
@@ -12324,7 +12327,9 @@ paths:
                           items:
                             type: object
                             properties:
-                              code: { type: string }
+                              code:
+                                type: string
+                                enum: [long_duration, new_sponsor, missing_tag, foreign_domain, ragged_start, ragged_end, episode_specific]
                               message: { type: string }
                   rejected:
                     type: array

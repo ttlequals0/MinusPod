@@ -20,6 +20,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+import unicodedata
 import uuid
 from functools import lru_cache
 from datetime import datetime, timezone
@@ -29,12 +30,14 @@ from brand_matchers import BrandScan, brand_scan, normalize_aliases
 from config import SEGMENT_CATEGORIES
 from community_text_rules import MAX_ALIASES, clean, valid_language, validate_sponsor_name
 from pattern_usage import is_unused
+from sponsor_service import foreign_domain_labels
 from utils.constants import canonical_sponsor, names_the_show
 from utils.language import get_pattern_language
 from utils.text import word_boundary_re
 from utils.community_tags import (
     BUNDLE_FORMAT,
     BUNDLE_VERSION,
+    CANONICAL_MONTHS,
     CONSUMER_EMAIL_DOMAINS,
     EMAIL_REGEX,
     PHONE_REGEX,
@@ -52,6 +55,20 @@ LONG_DURATION_SECONDS = 120
 MAX_DURATION_SECONDS = 300
 SHOW_TIER_CATEGORIES = ('intro', 'outro', 'recap', 'interaction')
 NAMED_PROMO_CATEGORIES = ('cross_promo', 'self_promo')
+EPISODE_SPECIFIC_CATEGORIES = ('intro', 'outro')
+# Words that open a clause rather than a sentence.
+FRAGMENT_START_WORDS = frozenset({'and', 'but', 'or', 'nor', 'because', 'which', 'whose', 'then', 'of'})
+# Full stops, question and exclamation marks of Latin, CJK, Indic, Arabic, Armenian, Ethiopic and Khmer text.
+SENTENCE_END_CHARS = frozenset('.!?\u2026\u3002\uff01\uff1f\uff0e\uff61\u0964\u0965\u06d4\u061f\u0589\u1362\u1367\u1368'
+                               '\u104b\u17d4\u17d5\u203c\u2047\u2048\u2049\u05c3\u037e\u055e')
+_MONTH_NAMES = '|'.join(sorted(CANONICAL_MONTHS, key=len, reverse=True))
+_EPISODE_RE = re.compile(
+    r'(?:\b(?:episodes?|ep|episodio|\u00e9pisode|folge|aflevering|odcinek)\.?\s*#?\s*\d|(?<!\w)#\d)',
+    re.IGNORECASE)
+_DATE_RE = re.compile(
+    rf'\b(?:(?:{_MONTH_NAMES})\.?\s+\d{{1,2}}(?:st|nd|rd|th)?\b|\d{{1,2}}(?:st|nd|rd|th)?\s+(?:of\s+)?(?:{_MONTH_NAMES})\b'
+    rf'|(?:{_MONTH_NAMES})\.?,?\s+(?:19|20)\d{{2}}\b|\d{{1,2}}[/.-]\d{{1,2}}[/.-]\d{{2,4}}|(?:19|20)\d{{2}}-\d{{2}}-\d{{2}})',
+    re.IGNORECASE)
 
 
 class ExportError(Exception):
@@ -232,8 +249,8 @@ def _quality_gates(
     return reasons
 
 
-def _validate_tags(pattern: dict, sponsor_row: dict, override: dict | None = None) -> list[str]:
-    """Reject any tag not in VALID_TAGS."""
+def _validate_tags(pattern: dict, sponsor_row: dict, override: dict | None = None, sponsor_name: str = '') -> list[str]:
+    """Reject any tag not in VALID_TAGS, among the tags the payload will carry."""
     bad: list[str] = []
     vt = valid_tags()
     if override and override.get('sponsor_tags') is not None:
@@ -241,6 +258,8 @@ def _validate_tags(pattern: dict, sponsor_row: dict, override: dict | None = Non
         # nonsense "unknown tag" rejections). The route layer filters allowed fields; this is defense in depth.
         raw_tags = override['sponsor_tags']
         tags = list(raw_tags) if isinstance(raw_tags, list) else []
+    elif _seed_tags(sponsor_name, override) is not None:
+        return []
     else:
         try:
             tags = json.loads(sponsor_row.get('tags') or '[]')
@@ -275,6 +294,14 @@ def _classify_sponsor(sponsor_name: str) -> tuple[str, dict | None]:
     if any(nm in lname or lname in nm for nm in by_name):
         return 'fuzzy', None
     return 'unknown', None
+
+
+def _seed_tags(sponsor_name: str, override: dict | None) -> list[str] | None:
+    """The seed list's tags that replace the sponsor's own, or None when the contributor set tags or none apply."""
+    if isinstance((override or {}).get('sponsor_tags'), list):
+        return None
+    _, seed_row = _classify_sponsor(sponsor_name)
+    return list(seed_row['tags']) if seed_row and seed_row['tags'] else None
 
 
 def _safe_parse_variants(value) -> list[str]:
@@ -359,7 +386,11 @@ def build_export_payload(
 
     failures = _quality_gates(pattern, sponsors, override=override, scan=scan, own_names=own_names)
     if sponsor_row and not show_tier:
-        failures.extend(_validate_tags(pattern, sponsor_row, override=override))
+        if category in NAMED_PROMO_CATEGORIES:
+            tag_sponsor = _promo_name(pattern, sponsors, override)[0]
+        else:
+            tag_sponsor = ((override or {}).get('sponsor') or '').strip() or sponsor_row.get('name')
+        failures.extend(_validate_tags(pattern, sponsor_row, override=override, sponsor_name=tag_sponsor or ''))
     if failures:
         raise ExportError(failures)
 
@@ -387,9 +418,11 @@ def build_export_payload(
             payload['sponsor_tags'] = list(raw_tags)
 
     sponsor_match, seed_row = _classify_sponsor(payload['sponsor'])
-    tags_overridden = isinstance((override or {}).get('sponsor_tags'), list)
-    if seed_row and seed_row['tags'] and not show_tier and not tags_overridden:
-        payload['sponsor_tags'] = list(seed_row['tags'])
+    if sponsor_match == 'exact' and not show_tier:
+        _use_seed_spelling(payload, seed_row['name'])
+    seed_tags = _seed_tags(payload['sponsor'], override)
+    if seed_tags and not show_tier:
+        payload['sponsor_tags'] = seed_tags
 
     payload.update({
         'community_id': str(uuid.uuid4()),
@@ -399,6 +432,22 @@ def build_export_payload(
         'sponsor_match': sponsor_match,
     })
     return payload
+
+
+def _use_seed_spelling(payload: dict, seed_name: str) -> None:
+    """Ship the seed list's spelling and keep the original as an alias so the name still appears in the text.
+
+    Left alone when the alias list is full, since the original is then the only spelling the text holds.
+    """
+    original = payload['sponsor']
+    if original == seed_name:
+        return
+    aliases = payload['sponsor_aliases']
+    if any(a.lower() == original.lower() for a in aliases):
+        payload['sponsor'] = seed_name
+    elif len(aliases) < MAX_ALIASES:
+        payload['sponsor'] = seed_name
+        payload['sponsor_aliases'] = [*aliases, original]
 
 
 def _sponsor_name_for(pattern: dict, sponsors: list[dict]) -> str | None:
@@ -419,6 +468,38 @@ def _readiness_warnings(pattern: dict, payload: dict) -> list[dict]:
             found.append({'code': 'new_sponsor', 'message': 'new sponsor, check the spelling'})
         if not payload['sponsor_tags']:
             found.append({'code': 'missing_tag', 'message': 'add a tag'})
+        if foreign_domain_labels(payload['sponsor'], payload['text_template'], payload['sponsor_aliases']):
+            found.append({'code': 'foreign_domain', 'message': "names a web domain that is not the sponsor's"})
+    found.extend(_ragged_edge_warnings(payload['text_template'], pattern.get('category')))
+    return found
+
+
+def _starts_mid_sentence(text: str) -> bool:
+    first = text[0]
+    if first.isalpha():
+        words = text.split(None, 1)[0].strip(',;:').lower()
+        return first.islower() or words in FRAGMENT_START_WORDS
+    return unicodedata.category(first).startswith('P') and first not in '"\'([{\u201c\u2018\u00bf\u00a1\u300c\u300e'
+
+
+def _ends_mid_sentence(text: str) -> bool:
+    end = text.rstrip()
+    while end and (unicodedata.category(end[-1]) in ('Pe', 'Pf') or end[-1] in '"\''):
+        end = end[:-1].rstrip()
+    return not end or end[-1] not in SENTENCE_END_CHARS
+
+
+def _ragged_edge_warnings(text: str, category: str | None) -> list[dict]:
+    text = text.strip()
+    if not text:
+        return []
+    found = []
+    if _starts_mid_sentence(text):
+        found.append({'code': 'ragged_start', 'message': 'starts mid-sentence'})
+    if _ends_mid_sentence(text):
+        found.append({'code': 'ragged_end', 'message': 'ends mid-sentence'})
+    if category in EPISODE_SPECIFIC_CATEGORIES and (_EPISODE_RE.search(text) or _DATE_RE.search(text)):
+        found.append({'code': 'episode_specific', 'message': 'names an episode number or date'})
     return found
 
 

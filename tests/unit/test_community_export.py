@@ -990,7 +990,7 @@ def test_an_unknown_category_is_rejected_not_exported():
 
 GLOBEX_TEXT = ('Globex Corp builds sturdy gear for every job. Visit globex dot com slash show today. '
                'Globex Corp ships fast and Globex Corp stands behind it.')
-XERO_TEXT = ('Xerox keeps your books in order. Visit xero dot com slash show today. '
+XERO_TEXT = ('Xerox keeps your books in order. Visit xerox dot com slash show today. '
              'Xerox ships a free trial and Xerox stands behind it.')
 
 
@@ -1092,3 +1092,202 @@ def test_a_pattern_can_carry_several_warnings():
     row['tags'] = '[]'
     _b, _r, warnings, _o = _bundle_for(_pattern(text=GLOBEX_TEXT, avg_duration=200), [row])
     assert sorted(_warning_codes(warnings)) == ['long_duration', 'missing_tag', 'new_sponsor']
+
+
+def test_a_misspelled_seed_sponsor_ships_the_seed_spelling_and_keeps_the_original_as_an_alias():
+    sponsor = _sponsor(name='Xerox', aliases=['Xerox Books'], tags=['finance'])
+    bundle, rejected, _w, _o = _bundle_for(_pattern(text=XERO_TEXT), [sponsor])
+    assert rejected == []
+    shipped = bundle['patterns'][0]
+    assert shipped['sponsor'] == 'Xero'
+    assert shipped['sponsor_aliases'] == ['Xerox Books', 'Xerox']
+    assert sponsor['name'] == 'Xerox' and sponsor['aliases'] == '["Xerox Books"]'
+
+
+def test_the_original_spelling_is_not_added_twice():
+    sponsor = _sponsor(name='Xerox', aliases=['xerox'], tags=['finance'])
+    bundle, _r, _w, _o = _bundle_for(_pattern(text=XERO_TEXT), [sponsor])
+    assert bundle['patterns'][0]['sponsor_aliases'] == ['xerox']
+
+
+def test_a_full_alias_list_keeps_the_original_spelling_as_the_sponsor():
+    sponsor = _sponsor(name='Xerox', aliases=[f'Alias {c}' for c in 'ABCDEFGHIJ'], tags=['finance'])
+    bundle, rejected, _w, _o = _bundle_for(_pattern(text=XERO_TEXT), [sponsor])
+    assert rejected == []
+    assert bundle['patterns'][0]['sponsor'] == 'Xerox'
+
+
+def test_a_seed_sponsor_with_a_stale_invalid_row_tag_is_ready_with_the_seed_tags():
+    row = _sponsor(name='Xero', tags=['not-a-real-tag'])
+    text = 'Xero keeps your books in order. Visit xero dot com slash show. Xero ships a free trial today.'
+    bundle, rejected, _w, _o = _bundle_for(_pattern(text=text), [row])
+    assert rejected == []
+    assert bundle['patterns'][0]['sponsor_tags'] == ['finance', 'saas']
+
+
+def test_a_non_seed_sponsor_with_an_invalid_row_tag_is_still_rejected():
+    row = _sponsor(name='Globex Corp', tags=['not-a-real-tag'])
+    _b, rejected, _w, _o = _bundle_for(_pattern(text=GLOBEX_TEXT), [row])
+    assert rejected[0]['reasons'] == ['unknown tag: not-a-real-tag']
+
+
+def test_an_invalid_override_tag_is_rejected_for_a_seed_sponsor():
+    _b, rejected, _w, _o = _bundle_for(_pattern(), [_sponsor()], overrides={42: {'sponsor_tags': ['bogus']}})
+    assert rejected[0]['reasons'] == ['unknown tag: bogus']
+
+
+def _codes_for(text, row=None, **extra):
+    _b, rejected, warnings, _o = _bundle_for(_pattern(text=text, **extra), [row or _sponsor()])
+    assert rejected == []
+    return _warning_codes(warnings)
+
+
+SQUARE = 'Squarespace builds your site. Squarespace gives you every tool. '
+
+
+@pytest.mark.parametrize('tail', [
+    'Visit squarespace.com slash show today.',
+    'Visit www.squarespace.com slash show today.',
+    'Visit squarespace dot com slash show today.',
+    'Visit squarespace dot co slash show today.',
+    'Visit square space dot com slash show today.',
+    'Visit try squarespace dot com slash show today.',
+])
+def test_the_sponsors_own_domain_gives_no_foreign_domain_warning(tail):
+    assert 'foreign_domain' not in _codes_for(SQUARE + tail)
+
+
+def test_a_transcriber_spelling_of_the_sponsors_domain_gives_no_warning():
+    text = 'Xero keeps your books in order. Visit xerox dot com slash show today. Xero ships a free trial.'
+    assert _codes_for(text, row=_sponsor(name='Xero', tags=['finance'])) == []
+
+
+def test_a_spelled_out_sponsor_domain_gives_no_foreign_domain_warning():
+    text = SQUARE + "That's S-Q-U-A-R-E-S-P-A-C-E dot com slash show. Or say Q dot com to a friend."
+    assert 'foreign_domain' not in _codes_for(text)
+
+
+def test_an_alias_domain_gives_no_foreign_domain_warning():
+    sponsor = _sponsor(name='Globex Corp', aliases=['Hooli'], tags=['tech'])
+    text = 'Globex Corp builds sturdy gear for every job. Visit hooli.com today and Globex Corp ships fast.'
+    assert 'foreign_domain' not in _codes_for(text, row=sponsor)
+
+
+def test_a_spoken_multi_word_domain_of_the_sponsor_gives_no_warning():
+    sponsor = _sponsor(name='Globex Corp', tags=['tech'])
+    text = 'Globex Corp builds sturdy gear for every job. Visit globex corp dot com slash show. Globex Corp ships fast.'
+    assert 'foreign_domain' not in _codes_for(text, row=sponsor)
+
+
+@pytest.mark.parametrize('tail', [
+    'Then try laptops at example.org today.',
+    'Then try laptops at example dot com today.',
+])
+def test_a_second_brands_domain_is_ready_with_the_foreign_domain_warning(tail):
+    bundle, rejected, warnings, _o = _bundle_for(_pattern(text=SQUARE + 'Visit squarespace.com now. ' + tail), [_sponsor()])
+    assert bundle['pattern_count'] == 1 and rejected == []
+    assert warnings[0]['warnings'] == [
+        {'code': 'foreign_domain', 'message': "names a web domain that is not the sponsor's"}]
+
+
+def test_a_cross_promo_checks_domains_against_its_name():
+    text = 'Do not forget to check out Acme Weekly at acmeweekly.com and also visit example.org now.'
+    codes = _codes_for(text, category='cross_promo', sponsor='Acme Weekly')
+    assert 'foreign_domain' in codes
+
+
+def test_a_show_tier_pattern_skips_the_domain_check():
+    text = 'Welcome back to the show everyone, we are at example.org with a great episode for you today.'
+    assert _codes_for(text, category='intro', sponsor_id=None) == []
+
+
+RAGGED_BODY = 'Squarespace builds your site and Squarespace gives you every tool you need'
+
+
+@pytest.mark.parametrize('text,codes', [
+    (RAGGED_BODY + '.', []),
+    (RAGGED_BODY + '!', []),
+    (RAGGED_BODY + '?', []),
+    (RAGGED_BODY + '...', []),
+    (RAGGED_BODY + '."', []),
+    (RAGGED_BODY + '.)', []),
+    (RAGGED_BODY, ['ragged_end']),
+    (RAGGED_BODY + ',', ['ragged_end']),
+    ('and ' + RAGGED_BODY + '.', ['ragged_start']),
+    ('but ' + RAGGED_BODY + '.', ['ragged_start']),
+    ('And ' + RAGGED_BODY + '.', ['ragged_start']),
+    (', ' + RAGGED_BODY + '.', ['ragged_start']),
+    ('lowercase start ' + RAGGED_BODY + '.', ['ragged_start']),
+    ('and ' + RAGGED_BODY, ['ragged_start', 'ragged_end']),
+    ('Now ' + RAGGED_BODY + '.', []),
+])
+def test_ragged_edges(text, codes):
+    assert _codes_for(text) == codes
+
+
+def test_a_non_latin_pattern_ending_in_an_ideographic_full_stop_has_no_ragged_end():
+    text = 'Squarespace\u3067\u30b5\u30a4\u30c8\u3092\u4f5c\u308d\u3046\u3002Squarespace\u306f\u7121\u6599\u3067\u8a66\u305b\u307e\u3059\u3002\u4eca\u3059\u3050\u30a6\u30a7\u30d6\u30b5\u30a4\u30c8\u3092\u4f5c\u3063\u3066\u307f\u3066\u304f\u3060\u3055\u3044\u3002\u7121\u6599\u4f53\u9a13\u306f\u3053\u3061\u3089\u3002'
+    assert 'ragged_end' not in _codes_for(text, source_language='ja')
+    assert 'ragged_start' not in _codes_for(text, source_language='ja')
+
+
+def test_a_non_latin_pattern_without_a_full_stop_has_ragged_end_but_no_ragged_start():
+    text = 'Squarespace\u3067\u30b5\u30a4\u30c8\u3092\u4f5c\u308d\u3046\u3002Squarespace\u306f\u7121\u6599\u3067\u8a66\u305b\u307e\u3059\u3002\u4eca\u3059\u3050\u30a6\u30a7\u30d6\u30b5\u30a4\u30c8\u3092\u4f5c\u3063\u3066\u307f\u3066\u304f\u3060\u3055\u3044\u3002\u7121\u6599\u4f53\u9a13\u306f\u3053\u3061\u3089'
+    assert _codes_for(text, source_language='ja') == ['ragged_end']
+
+
+@pytest.mark.parametrize('text', [
+    '\u0645\u0631\u062d\u0628\u0627 Squarespace \u064a\u0628\u0646\u064a \u0645\u0648\u0642\u0639\u0643 \u0648 Squarespace \u0645\u062c\u0627\u0646\u064a \u0644\u0645\u062f\u0629 \u0634\u0647\u0631 \u0643\u0627\u0645\u0644 \u0627\u0644\u0622\u0646\u061f',
+    '\u0928\u092e\u0938\u094d\u0924\u0947 Squarespace \u0906\u092a\u0915\u0940 \u0935\u0947\u092c\u0938\u093e\u0907\u091f \u092c\u0928\u093e\u0924\u093e \u0939\u0948 \u0914\u0930 Squarespace \u092e\u0941\u092b\u093c\u094d\u0924 \u0939\u0948\u0964',
+    '\u041f\u0440\u0438\u0432\u0435\u0442 Squarespace \u0441\u0442\u0440\u043e\u0438\u0442 \u0432\u0430\u0448 \u0441\u0430\u0439\u0442 \u0438 Squarespace \u0431\u0435\u0441\u043f\u043b\u0430\u0442\u0435\u043d.',
+])
+def test_other_scripts_with_their_own_punctuation_have_no_ragged_edge(text):
+    assert _codes_for(text) == []
+
+
+def test_a_lowercase_cyrillic_start_is_a_ragged_start():
+    text = '\u043f\u0440\u0438\u0432\u0435\u0442 Squarespace \u0441\u0442\u0440\u043e\u0438\u0442 \u0432\u0430\u0448 \u0441\u0430\u0439\u0442 \u0438 Squarespace \u0431\u0435\u0441\u043f\u043b\u0430\u0442\u0435\u043d.'
+    assert _codes_for(text) == ['ragged_start']
+
+
+INTRO = 'Welcome back to the show everyone, we have a great episode for you today with a special guest.'
+
+
+@pytest.mark.parametrize('category', ['intro', 'outro'])
+@pytest.mark.parametrize('extra', [
+    'This is episode 142 of the show.',
+    'This is Ep. 7 of the show.',
+    'This is episode #12 of the show.',
+    'Recorded on November 29 for you.',
+    'Recorded on 29 November for you.',
+    'Recorded on November 29th, 2026 for you.',
+    'Recorded in March 2026 for you.',
+    'Recorded on 11/29/2026 for you.',
+    'Recorded on 2026-11-29 for you.',
+])
+def test_an_intro_or_outro_with_an_episode_number_or_date_is_flagged(category, extra):
+    bundle, rejected, warnings, _o = _bundle_for(
+        _pattern(text=INTRO + ' ' + extra, category=category, sponsor_id=None), [])
+    assert bundle['pattern_count'] == 1 and rejected == []
+    assert warnings[0]['warnings'] == [
+        {'code': 'episode_specific', 'message': 'names an episode number or date'}]
+
+
+@pytest.mark.parametrize('extra', [
+    'You can get 24/7 support and 10 percent off.',
+    'We have covered the month of May before.',
+    'The show is on every Tuesday.',
+    'We have 3 great guests and 2 co-hosts.',
+])
+def test_an_intro_without_an_episode_number_or_date_is_clean(extra):
+    _b, _r, warnings, _o = _bundle_for(_pattern(text=INTRO + ' ' + extra, category='intro', sponsor_id=None), [])
+    assert warnings == []
+
+
+def test_a_sponsor_read_with_a_date_has_no_episode_specific_warning():
+    assert _codes_for(SQUARE + 'Offer ends November 29 so visit squarespace dot com slash show today.') == []
+
+
+def test_a_pattern_can_carry_a_domain_and_a_ragged_warning_together():
+    codes = _codes_for(SQUARE + 'Visit example.org today and save')
+    assert codes == ['foreign_domain', 'ragged_end']

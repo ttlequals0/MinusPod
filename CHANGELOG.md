@@ -33,6 +33,11 @@ release notes.
 - The readiness check now accepts patterns up to 300 seconds long, where it used to reject anything over 120 seconds. A pattern from 121 to 300 seconds is ready with the warning "long, check for more than one ad", and one over 300 seconds is rejected. The 3,500 character text limit is unchanged.
 - The readiness check now compares the sponsor name with the built-in sponsor list, after correcting known misspellings, instead of your own sponsor table. A sponsor that is not on the list is ready with the warning "new sponsor, check the spelling".
 - A pattern for a sponsor on the built-in list is now prepared with that list's tags, unless you set tags in the export dialog. A pattern for any other sponsor with no tags is ready with the warning "add a tag", since an untagged pattern is eligible on every podcast. Show-level patterns need no tag. Your sponsor rows are not changed.
+- The readiness check now warns "names a web domain that is not the sponsor's" (`foreign_domain`) when the text names a domain that does not match the sponsor or its aliases, which catches two ads stitched into one pattern. A transcriber's spelling, a spoken "dot com" and a spelled-out name count as the sponsor's own. It never rejects a pattern.
+- The readiness check now warns when a pattern starts or ends mid-sentence (`ragged_start`, `ragged_end`) and, for an intro or outro, when it names an episode number or a date (`episode_specific`). A start is flagged when it begins with a lowercase word in a script that has case, a word like "and" or "but", or leading punctuation. An end is flagged when it lacks a full stop, question mark or exclamation mark, including those of other scripts such as the ideographic full stop.
+- When the sponsor name is a known misspelling of a sponsor on the built-in list, the prepared pattern now carries the list's spelling and keeps the original as an alias, so the name still appears in the text. Your sponsor rows are not changed.
+- The readiness check no longer rejects a pattern for a stale invalid tag on a sponsor row when the built-in list's tags replace it.
+- The API reference now lists the stable warning codes.
 
 ### Security
 
