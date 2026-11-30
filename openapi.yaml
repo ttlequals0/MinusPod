@@ -5243,7 +5243,12 @@ paths:
       tags:
         - Patterns
       summary: Import patterns
-      description: Import patterns from a JSON export file
+      description: |
+        Import patterns from a JSON export file. A row whose pattern text, variants, sponsor name,
+        network id, podcast id or DAI platform carries an HTML tag, angle bracket, control character,
+        invisible character or direction override is refused and listed in `rejected`; the other
+        rows are still imported. Sponsor names are not limited in length or punctuation here.
+        With `mode` replace, a file whose rows are all refused changes nothing and returns 400.
       operationId: importPatterns
       requestBody:
         required: true
@@ -5258,10 +5263,11 @@ paths:
                   type: array
                   items:
                     $ref: '#/components/schemas/Pattern'
-                merge:
-                  type: boolean
-                  default: true
-                  description: Merge with existing patterns (true) or replace all (false)
+                mode:
+                  type: string
+                  enum: [merge, replace, supplement]
+                  default: merge
+                  description: Update existing and add new (merge), delete all then import (replace), or add only new (supplement)
       responses:
         '200':
           description: Patterns imported
@@ -5274,8 +5280,27 @@ paths:
                     type: string
                   imported:
                     type: integer
+                  updated:
+                    type: integer
                   skipped:
                     type: integer
+                  rejectedCount:
+                    type: integer
+                    description: Rows refused for hostile characters
+                  rejected:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        index:
+                          type: integer
+                          description: Position of the row in the uploaded `patterns` array
+                        reasons:
+                          type: array
+                          items:
+                            type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '429':
           $ref: '#/components/responses/RateLimited'
 

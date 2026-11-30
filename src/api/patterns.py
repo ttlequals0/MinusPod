@@ -22,6 +22,7 @@ from utils.markers import (
 from utils.correction_guard import MIN_CORRECTION_SPAN_S
 from utils.time import utc_now_iso, utc_now, parse_iso_datetime
 from utils.constants import EpisodeStatus
+from community_text_rules import validate_name_chars, validate_text
 from sponsor_normalize import get_or_create_known_sponsor
 from pattern_service import PatternService, compute_pattern_trust
 from pattern_variants import derive_intro_outro, merge_variants
@@ -774,15 +775,20 @@ def _create_patterns_from_segments(
 
         is_primary_segment = primary_sponsor_lower in seg_text.lower()
 
+        seg_sponsor = primary_sponsor if is_primary_segment else seg['sponsor']
+        is_reviewer_name = sponsor_from_reviewer and (seg_sponsor or '').lower() == primary_sponsor_lower
+        vouched = is_reviewer_name or (is_primary_segment and primary_sponsor_id is not None)
+
         existing = db.find_pattern_by_text(seg_text, podcast_id_str)
         if existing:
             pid = existing['id']
+            if created_by == 'user' and vouched and seg_sponsor:
+                db.mark_sponsor_local(
+                    primary_sponsor_id if is_primary_segment and primary_sponsor_id is not None
+                    else get_or_create_known_sponsor(db, seg_sponsor))
             if pattern_service:
                 pattern_service.record_pattern_match(pid, episode_id)
         else:
-            seg_sponsor = primary_sponsor if is_primary_segment else seg['sponsor']
-            is_reviewer_name = sponsor_from_reviewer and (seg_sponsor or '').lower() == primary_sponsor_lower
-            vouched = is_reviewer_name or (is_primary_segment and primary_sponsor_id is not None)
             if seg_sponsor and not vouched and matcher.unbacked_new_brand(seg_sponsor, seg_text):
                 logger.info(
                     f"Creating pattern without a sponsor: '{seg_sponsor}' has no brand "
@@ -1119,6 +1125,12 @@ def _modal_sponsor(data):
     return sponsor.strip() or None, None
 
 
+def _mark_named_sponsor_local(db, sponsor_override):
+    """The reviewer typed this sponsor, so a sync-created row for it becomes local."""
+    if sponsor_override:
+        db.mark_sponsor_local(get_or_create_known_sponsor(db, sponsor_override))
+
+
 def _resolve_or_create_pattern_from_text(
     db, pattern_service, slug, episode_id, ad_text, original_ad, *, label,
     sponsor_override=None, category=None,
@@ -1140,8 +1152,7 @@ def _resolve_or_create_pattern_from_text(
     podcast = db.get_podcast_row(slug)
     podcast_id_str = slug if podcast else None
 
-    if sponsor_override:
-        db.mark_sponsor_local(get_or_create_known_sponsor(db, sponsor_override))
+    _mark_named_sponsor_local(db, sponsor_override)
 
     existing_pattern = db.find_pattern_by_text(ad_text, podcast_id_str)
     if existing_pattern:
@@ -1305,6 +1316,7 @@ def _handle_confirm_correction(
     pattern_ids = [pattern_id] if pattern_id else []
     resolved_text = None
     if pattern_id:
+        _mark_named_sponsor_local(db, sponsor_override)
         pattern_service.record_pattern_match(pattern_id, episode_id)
         if has_trim:
             # A human-approved trim is at least as strong a signal as a
@@ -1697,6 +1709,7 @@ def _handle_adjust_correction(db, pattern_service, slug, episode_id, original_ad
     pattern_ids = [pattern_id] if pattern_id else []
     resolved_text = None
     if pattern_id:
+        _mark_named_sponsor_local(db, sponsor_override)
         pattern_service.record_pattern_match(pattern_id, episode_id)
         logger.info(f"Recorded adjustment as confirmation for pattern {pattern_id}")
 
@@ -1989,6 +2002,59 @@ def _validate_import_items(patterns):
     return valid_patterns, None
 
 
+_IMPORT_TEXT_FIELDS = ('text_template', 'network_id', 'podcast_id', 'dai_platform')
+_IMPORT_LIST_FIELDS = ('intro_variants', 'outro_variants')
+
+
+def _variant_list(value):
+    """Variants as a list; the export carries them as a JSON string. Anything else comes back as is."""
+    if isinstance(value, str):
+        try:
+            return json.loads(value)
+        except ValueError:
+            return value
+    return value
+
+
+def _import_row_reasons(row):
+    """Hostile-character reasons for the free-text fields an import row stores; empty = clean."""
+    reasons = []
+    for field in _IMPORT_TEXT_FIELDS:
+        if row.get(field) is not None:
+            reason = validate_text(row[field], field)
+            if reason:
+                reasons.append(reason)
+    for field in _IMPORT_LIST_FIELDS:
+        values = _variant_list(row.get(field))
+        if values is None:
+            continue
+        if not isinstance(values, list):
+            reasons.append(f'{field} is not a list')
+            continue
+        reasons.extend(r for r in (validate_text(v, field) for v in values) if r)
+    if row.get('sponsor') is not None:
+        reason = validate_name_chars(row['sponsor'], 'sponsor')
+        if reason:
+            reasons.append(reason)
+    return reasons
+
+
+def _refuse_hostile_import_rows(rows):
+    """Split rows into (clean_rows, [{'index', 'reasons'}]); index is the row's place in the upload."""
+    clean_rows, rejected = [], []
+    for index, row in enumerate(rows):
+        reasons = _import_row_reasons(row)
+        if reasons:
+            rejected.append({'index': index, 'reasons': reasons})
+            logger.warning(f"Import row {index} refused: {reasons!r}")
+            continue
+        for field in _IMPORT_LIST_FIELDS:
+            if row.get(field) is not None:
+                row[field] = _variant_list(row[field])
+        clean_rows.append(row)
+    return clean_rows, rejected
+
+
 def _upsert_import_pattern(db, conn, pattern_data, existing, mode):
     """Apply one validated import item against an existing match (if any) on the caller's open
     transaction (no inner commit) so the whole import is atomic. Sponsor ids are
@@ -2107,6 +2173,12 @@ def import_patterns():
     if err is not None:
         return err
 
+    valid_patterns, rejected = _refuse_hostile_import_rows(valid_patterns)
+    if _is_empty_replace_request(valid_patterns, mode):
+        return error_response(
+            'Every row was refused, so mode=replace would wipe the table; nothing was changed',
+            400, details=rejected)
+
     # Resolve sponsor ids up front (this may create known_sponsors rows that commit
     # independently; an orphan is harmless if the import rolls back) so the atomic pattern
     # transaction has no inner commits and replace-mode is truly all-or-nothing.
@@ -2128,12 +2200,16 @@ def import_patterns():
         logger.exception("Import failed; rolled back")
         return error_response('Import failed', 500)
 
-    logger.info(f"Import complete: {imported_count} imported, {updated_count} updated, {skipped_count} skipped")
+    logger.info(
+        f"Import complete: {imported_count} imported, {updated_count} updated, "
+        f"{skipped_count} skipped, {len(rejected)} refused")
     return json_response({
         'message': 'Import complete',
         'imported': imported_count,
         'updated': updated_count,
-        'skipped': skipped_count
+        'skipped': skipped_count,
+        'rejectedCount': len(rejected),
+        'rejected': rejected,
     })
 
 

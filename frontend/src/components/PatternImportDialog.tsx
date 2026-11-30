@@ -20,9 +20,10 @@ export function PatternImportDialog({ open, onClose, onComplete }: Props) {
   const [busy, setBusy] = useState(false);
   const [confirmReplace, setConfirmReplace] = useState(false);
   const [result, setResult] = useState<{
-    importedCount?: number;
-    updatedCount?: number;
-    skippedCount?: number;
+    imported?: number;
+    updated?: number;
+    skipped?: number;
+    rejected?: { index: number; reasons: string[] }[];
     error?: string;
   } | null>(null);
 
@@ -47,9 +48,10 @@ export function PatternImportDialog({ open, onClose, onComplete }: Props) {
             ? { ...parsed, mode }
             : { patterns: [parsed], mode };
       const res = await apiRequest<{
-        importedCount: number;
-        updatedCount: number;
-        skippedCount: number;
+        imported: number;
+        updated: number;
+        skipped: number;
+        rejected: { index: number; reasons: string[] }[];
       }>('/patterns/import', { method: 'POST', body });
       setResult(res);
       setConfirmReplace(false);
@@ -103,9 +105,18 @@ export function PatternImportDialog({ open, onClose, onComplete }: Props) {
             <p className="text-destructive">{result.error}</p>
           ) : (
             <p>
-              Imported {result.importedCount ?? 0}, updated {result.updatedCount ?? 0},
-              skipped {result.skippedCount ?? 0}.
+              Imported {result.imported ?? 0}, updated {result.updated ?? 0},
+              skipped {result.skipped ?? 0}, refused {result.rejected?.length ?? 0}.
             </p>
+          )}
+          {!!result.rejected?.length && (
+            <ul className="mt-2 max-h-40 overflow-y-auto space-y-1 text-xs text-muted-foreground">
+              {result.rejected.map((r) => (
+                <li key={r.index} className="border-l-2 border-destructive pl-2">
+                  Row {r.index + 1}: {r.reasons.join('; ')}
+                </li>
+              ))}
+            </ul>
           )}
         </div>
       )}

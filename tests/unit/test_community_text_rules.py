@@ -14,6 +14,7 @@ from community_export import ExportError, build_export_payload  # noqa: E402
 from community_sync import apply_manifest  # noqa: E402
 from community_text_rules import (  # noqa: E402
     clean,
+    validate_name_chars,
     validate_pattern,
     validate_sponsor_name,
     validate_text,
@@ -304,3 +305,18 @@ def test_seed_patterns_import_with_a_sponsor(db):
     rows = db.get_patterns_by_source('community', active_only=False)
     assert len(rows) == len(_seed_files())
     assert all(r.get('sponsor_id') for r in rows)
+
+
+def test_name_chars_accepts_what_shape_rules_refuse():
+    long_name = 'Acme #' + 'x' * 84
+    assert validate_name_chars(long_name) is None
+    assert validate_sponsor_name(long_name) is not None
+
+
+@pytest.mark.parametrize('name', ['Ac\u200bme', 'Acme\x00', 'Acme\n', '<b>Acme', 'Acme\u202e', 'Acme\u2066'])
+def test_name_chars_refuses_hostile_characters(name):
+    assert validate_name_chars(name)
+
+
+def test_name_chars_refuses_a_non_string():
+    assert validate_name_chars(5) == 'sponsor is not a string'

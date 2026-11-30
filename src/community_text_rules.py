@@ -129,6 +129,14 @@ def _longest_mark_run(s):
     return longest
 
 
+def validate_name_chars(name, label='sponsor'):
+    """Reason a name carries a hostile character, or None; no length or punctuation limits."""
+    if not isinstance(name, str):
+        return f'{label} is not a string'
+    reason = _first_bad(_nfkc(name), allow_whitespace=False)
+    return f'{label} contains {reason}' if reason else None
+
+
 def validate_sponsor_name(name, label='sponsor'):
     """Reason a sponsor name or alias from another instance is refused, or None."""
     if not isinstance(name, str):
@@ -142,9 +150,9 @@ def validate_sponsor_name(name, label='sponsor'):
         return f'{label} is longer than {MAX_SPONSOR_NAME_CHARS} characters'
     if len(s.split()) > MAX_SPONSOR_NAME_WORDS:
         return f'{label} has more than {MAX_SPONSOR_NAME_WORDS} words'
-    reason = _first_bad(s, allow_whitespace=False)
+    reason = validate_name_chars(s, label)
     if reason:
-        return f'{label} contains {reason}'
+        return reason
     for ch in s:
         if not _name_char_ok(ch):
             return f'{label} contains disallowed character {ch!r}'

@@ -17,12 +17,17 @@ release notes.
 - Community patterns from another source are now refused when their text or sponsor name carries HTML tags, angle brackets, control characters, invisible characters or direction overrides, or when a sponsor name or alias is longer than 60 characters or 6 words, uses characters outside letters, digits and `& . ' - + ! / , ( )`, or has more than 10 aliases. A refused pattern is logged with its reason and does not stop the rest of a sync. Names typed in your own instance are not limited. Joiner characters inside words of scripts that use them, such as Persian and Hindi, are still accepted.
 - The readiness check applies the same name rule, and strips tags and invisible characters from the pattern text it prepares.
 
+- Importing a pattern file now refuses a row with HTML tags, angle brackets, control characters, invisible characters or direction overrides in its text, variants, sponsor name, network id, podcast id or DAI platform, and imports the other rows. The response adds `rejectedCount` and `rejected` (`{index, reasons}`), and the import dialog lists the refused rows. Sponsor names from your own backup keep their length and punctuation. A replace import whose rows are all refused changes nothing.
+
 ### Security
 
 - Sponsor names that exist only because a community sync created them are no longer sent to the detection and review prompts, the known-pattern hint or the Pattern Cleanup prompt. They are still used for matching. A synced name that is on the built-in sponsor list stays in. A synced sponsor joins the prompts only after you act on it: edit the sponsor, create or edit a pattern that uses it, file a correction that names it, or approve a Pattern Cleanup proposal that names it. Learning, splitting, promotion and merging do not count. Sponsors that already exist are unaffected. `GET /api/v1/sponsors` rows carry a new `origin` field, `sync` or null.
 
 ### Fixed
 
+- Confirming or adjusting a span that already has a pattern, with a sponsor typed in the review dialog, now makes a sponsor created by a community sync local. Splitting a span onto an existing pattern does the same when you named the sponsor. Importing a pattern file still leaves a synced sponsor as it is.
+- Importing a pattern file exported from MinusPod stored its intro and outro variants as text instead of lists. They are now stored as lists.
+- The import dialog showed 0 for imported, updated and skipped rows. It now shows the real counts.
 - One community pattern started with a stray backspace character before its first word. The text now starts with "Brought", and the pattern updates on the next sync.
 - Sponsor names written in Chinese, Japanese, Thai, Lao, Khmer or Myanmar are now found inside running text. They used to need a space on both sides, which these scripts do not use, so the community export check rejected valid patterns. A Latin name next to these scripts, such as `Acme` followed by Japanese text, now matches too. Names in other scripts match as before.
 - Pattern dedupe and merge suggestions now compare patterns in any language. Japanese, Russian and Arabic patterns used to reduce to empty text and never matched anything, and accented Latin lost its accented letters. English patterns are compared as before, and the English stopword and date word lists are skipped for other languages.
