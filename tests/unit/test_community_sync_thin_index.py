@@ -13,6 +13,9 @@ from community_sync import apply_manifest  # noqa: E402
 from database import Database  # noqa: E402
 from utils.community_tags import content_hash_for_bytes  # noqa: E402
 
+HASH_1 = '1' * 64
+HASH_2 = '2' * 64
+
 
 @pytest.fixture
 def db(tmp_path):
@@ -60,10 +63,10 @@ def _patch_fetch(monkeypatch):
 
 def test_thin_index_fetches_only_changed_or_new(db, monkeypatch):
     calls = _patch_fetch(monkeypatch)
-    _seed_community(db, 'c1', content_hash='h1')
+    _seed_community(db, 'c1', content_hash=HASH_1)
     manifest = {'manifest_version': 2, 'patterns': [
-        _thin_entry('c1', 'h1'),   # unchanged -> skip, no fetch
-        _thin_entry('c2', 'h2'),   # new -> fetch + insert
+        _thin_entry('c1', HASH_1),   # unchanged -> skip, no fetch
+        _thin_entry('c2', HASH_2),   # new -> fetch + insert
     ]}
     summary = apply_manifest(db, manifest)
     assert summary['inserted'] == 1
@@ -74,41 +77,41 @@ def test_thin_index_fetches_only_changed_or_new(db, monkeypatch):
 
 def test_thin_index_updates_on_hash_change(db, monkeypatch):
     calls = _patch_fetch(monkeypatch)
-    _seed_community(db, 'c1', content_hash='h1')
+    _seed_community(db, 'c1', content_hash=HASH_1)
     summary = apply_manifest(db, {'manifest_version': 2,
-                                  'patterns': [_thin_entry('c1', 'h2')]})
+                                  'patterns': [_thin_entry('c1', HASH_2)]})
     assert summary['updated'] == 1
     assert calls == ['c1.json']
-    assert db.find_pattern_by_community_id('c1')['content_hash'] == 'h2'
+    assert db.find_pattern_by_community_id('c1')['content_hash'] == HASH_2
 
 
 def test_rolled_back_content_resyncs_version_not_a_gate(db, monkeypatch):
     _patch_fetch(monkeypatch)
-    _seed_community(db, 'c1', content_hash='h2', version=5)
+    _seed_community(db, 'c1', content_hash=HASH_2, version=5)
     # Lower version but a different hash: version-greater-than would skip; the
     # hash gate must re-sync.
     summary = apply_manifest(db, {'manifest_version': 2,
-                                  'patterns': [_thin_entry('c1', 'h1', version=2)]})
+                                  'patterns': [_thin_entry('c1', HASH_1, version=2)]})
     assert summary['updated'] == 1
-    assert db.find_pattern_by_community_id('c1')['content_hash'] == 'h1'
+    assert db.find_pattern_by_community_id('c1')['content_hash'] == HASH_1
 
 
 def test_thin_index_skips_protected_without_fetching(db, monkeypatch):
     calls = _patch_fetch(monkeypatch)
-    _seed_community(db, 'c1', content_hash='h1', protected=True)
+    _seed_community(db, 'c1', content_hash=HASH_1, protected=True)
     summary = apply_manifest(db, {'manifest_version': 2,
-                                  'patterns': [_thin_entry('c1', 'h2')]})
+                                  'patterns': [_thin_entry('c1', HASH_2)]})
     assert summary['skipped'] == 1
     assert calls == []  # protected: never fetched
-    assert db.find_pattern_by_community_id('c1')['content_hash'] == 'h1'
+    assert db.find_pattern_by_community_id('c1')['content_hash'] == HASH_1
 
 
 def test_migration_backfills_then_stays_stable(db, monkeypatch):
     calls = _patch_fetch(monkeypatch)
     # Pre-migration-style row: community pattern with no content_hash.
     _seed_community(db, 'c1', content_hash=None)
-    manifest = {'manifest_version': 2, 'patterns': [_thin_entry('c1', 'h1')]}
-    # First sync: None != 'h1' -> one re-fetch to backfill the hash.
+    manifest = {'manifest_version': 2, 'patterns': [_thin_entry('c1', HASH_1)]}
+    # First sync: None != HASH_1 -> one re-fetch to backfill the hash.
     s1 = apply_manifest(db, manifest)
     assert s1['updated'] == 1 and calls == ['c1.json']
     # Second sync, same manifest: hash now stored -> skip, no further fetch.

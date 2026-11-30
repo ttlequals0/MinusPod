@@ -235,7 +235,7 @@ def apply_manifest(db, manifest: dict[str, Any]) -> dict[str, int]:
                 updates += 1
         except Exception as e:
             errors += 1
-            logger.warning(f"community_sync: failed to apply {community_id}: {e}")
+            logger.warning(f"community_sync: failed to apply {community_id!r}: {e}")
 
     # Reconcile deletes: existing community patterns absent from the manifest. Guard against an empty,
     # truncated or mis-regenerated manifest mass-deleting the catalog: with no applicable entries, or a

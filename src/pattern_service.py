@@ -992,10 +992,6 @@ class PatternService:
 
         rejections = validate_pattern(data)
         if rejections:
-            logger.warning(
-                f"import_community_pattern: rejected community_id={data['community_id']}: "
-                f"{'; '.join(rejections)}"
-            )
             raise ValueError(f"import_community_pattern: rejected: {'; '.join(rejections)}")
 
         community_id = data['community_id']
@@ -1004,6 +1000,8 @@ class PatternService:
 
         sponsor_name = data['sponsor']
         sponsor_id = get_or_create_known_sponsor(self.db, sponsor_name)
+        if sponsor_id is None:
+            raise ValueError("import_community_pattern: rejected: sponsor name is not usable")
 
         existing = self.db.find_pattern_by_community_id(community_id)
         if existing:
