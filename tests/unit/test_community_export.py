@@ -161,6 +161,9 @@ class _FakeDB:
             return [s for s in self._sponsors if s.get('is_active')]
         return list(self._sponsors)
 
+    def get_setting(self, key):
+        return (getattr(self, 'settings', None) or {}).get(key)
+
     def get_podcast_row(self, slug):
         return (getattr(self, 'podcasts', None) or {}).get(slug)
 
@@ -572,9 +575,10 @@ def test_build_bundle_warning_keeps_pattern_ready(monkeypatch):
     }]
 
 
-def _bundle_db(pattern, podcasts=None):
+def _bundle_db(pattern, podcasts=None, settings=None):
     db = _FakeDB({pattern['id']: pattern}, [_sponsor()])
     db.podcasts = podcasts or {}
+    db.settings = settings or {}
     return db
 
 
@@ -596,22 +600,26 @@ def test_pattern_without_language_takes_podcast_language_in_payload_only():
     assert db._patterns[42]['source_language'] is None
 
 
-@pytest.mark.parametrize('podcasts', [
-    {},
-    {'example-podcast': {'language_override': None}},
-    {'example-podcast': {'language_override': ''}},
-    {'example-podcast': {'language_override': 'auto'}},
+@pytest.fixture(autouse=True)
+def _no_env_language(monkeypatch):
+    monkeypatch.delenv('WHISPER_LANGUAGE', raising=False)
+
+
+@pytest.mark.parametrize('podcasts,settings', [
+    ({'example-podcast': {'language_override': 'auto'}}, {'whisper_language': 'en'}),
+    ({}, {'whisper_language': 'auto'}),
+    ({'example-podcast': {'language_override': None}}, {'whisper_language': 'auto'}),
 ])
-def test_pattern_without_any_language_is_rejected(podcasts):
+def test_pattern_without_any_language_is_rejected(podcasts, settings):
     p = _pattern(source_language=None, podcast_id='example-podcast')
-    bundle, rejected, _ = build_bundle([42], _bundle_db(p, podcasts))
+    bundle, rejected, _ = build_bundle([42], _bundle_db(p, podcasts, settings))
     assert bundle['patterns'] == []
     assert rejected[0]['reasons'] == ['language unknown']
 
 
 def test_pattern_without_podcast_or_language_is_rejected():
     p = _pattern(source_language=None, podcast_id=None)
-    bundle, rejected, _ = build_bundle([42], _bundle_db(p))
+    bundle, rejected, _ = build_bundle([42], _bundle_db(p, settings={'whisper_language': 'auto'}))
     assert bundle['patterns'] == []
     assert rejected[0]['reasons'] == ['language unknown']
 
@@ -621,3 +629,32 @@ def test_export_payload_rejects_missing_language(lang):
     with pytest.raises(ExportError) as exc:
         build_export_payload(_pattern(source_language=lang), [_sponsor()])
     assert 'language unknown' in exc.value.reasons
+
+
+def test_global_setting_fills_missing_language():
+    p = _pattern(source_language=None, podcast_id='example-podcast')
+    db = _bundle_db(p, {'example-podcast': {'language_override': None}}, {'whisper_language': 'es'})
+    bundle, rejected, _ = build_bundle([42], db)
+    assert not rejected
+    assert bundle['patterns'][0]['source_language'] == 'es'
+
+
+def test_pattern_without_podcast_uses_global_setting():
+    p = _pattern(source_language=None, podcast_id=None)
+    bundle, rejected, _ = build_bundle([42], _bundle_db(p, settings={'whisper_language': 'en'}))
+    assert not rejected
+    assert bundle['patterns'][0]['source_language'] == 'en'
+
+
+def test_feed_override_wins_over_global_setting():
+    p = _pattern(source_language=None, podcast_id='example-podcast')
+    db = _bundle_db(p, {'example-podcast': {'language_override': 'fr'}}, {'whisper_language': 'en'})
+    bundle, _, _ = build_bundle([42], db)
+    assert bundle['patterns'][0]['source_language'] == 'fr'
+
+
+def test_pattern_language_wins_over_feed_and_global():
+    p = _pattern(source_language='de', podcast_id='example-podcast')
+    db = _bundle_db(p, {'example-podcast': {'language_override': 'fr'}}, {'whisper_language': 'en'})
+    bundle, _, _ = build_bundle([42], db)
+    assert bundle['patterns'][0]['source_language'] == 'de'

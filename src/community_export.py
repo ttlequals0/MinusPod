@@ -24,7 +24,7 @@ import uuid
 from datetime import datetime, timezone
 
 from community_text_rules import MAX_ALIASES, clean, validate_sponsor_name
-from utils.language import get_feed_language_override
+from utils.language import get_pattern_language
 from utils.text import word_boundary_re
 from utils.community_tags import (
     BUNDLE_FORMAT,
@@ -441,11 +441,10 @@ def _readiness_warnings(pattern: dict, payload: dict) -> list[dict]:
     return []
 
 
-def _feed_language(db, slug: str | None, cache: dict) -> str | None:
-    """The feed's language_override, or None when unset or 'auto'."""
+def _learned_language(db, slug: str | None, cache: dict) -> str | None:
+    """The language learning would stamp for this feed; None for 'auto' or empty."""
     if slug not in cache:
-        lang = (get_feed_language_override(db, slug) or '').strip().lower()
-        cache[slug] = None if lang in ('', 'auto') else lang
+        cache[slug] = (get_pattern_language(db, slug=slug) or '').strip().lower() or None
     return cache[slug]
 
 
@@ -466,7 +465,7 @@ def build_bundle(
     ready: list[dict] = []
     rejected: list[dict] = []
     warnings: list[dict] = []
-    feed_languages: dict = {}
+    languages: dict = {}
     for pid in pattern_ids:
         pattern = patterns_by_id.get(pid)
         if not pattern:
@@ -481,7 +480,7 @@ def build_bundle(
             continue
         if not (pattern.get('source_language') or '').strip():
             # Copy so the stored row stays untouched; the language goes into the payload only.
-            pattern = {**pattern, 'source_language': _feed_language(db, pattern.get('podcast_id'), feed_languages)}
+            pattern = {**pattern, 'source_language': _learned_language(db, pattern.get('podcast_id'), languages)}
         try:
             override = (overrides or {}).get(pid)
             payload = build_export_payload(pattern, sponsors, override=override)
