@@ -18,6 +18,7 @@ from llm_client import get_episode_token_totals, llm_disabled
 
 import run_context
 import run_log
+from database.episodes import EPISODE_FRESH_START
 from reprocess_modes import REPROCESS_MODE_NEEDS_TRANSCRIPT
 
 from utils.constants import (
@@ -90,14 +91,10 @@ def _persist_episode_state(slug, episode_id, pass1_cut_count, verification_count
         # A successful finalize clears any message left by an earlier failure
         # or by the stuck-row sweep, including a failed chapter regeneration
         # whose chapters this run has just replaced.
-        error_message=None,
-        retry_count=0,
+        **EPISODE_FRESH_START,
         chapters_regen_error=None,
         reprocess_mode=None,
         reprocess_requested_at=None,
-        deferred_at=None,
-        deferred_service=None,
-        rate_limited_since=None,
         # A clean run clears a degraded flag from an earlier failure; a
         # degraded run re-stamps its own reason so this unconditional
         # write does not clobber the flag detection just set.

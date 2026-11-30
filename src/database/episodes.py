@@ -64,13 +64,21 @@ _STATUS_MATCH_PRIORITY = {
     EpisodeStatus.PROCESSING.value: 1,
 }
 
+# What a fresh start clears on an episode. Paths that keep part of it (crash resets, cancel,
+# deferrals, failures) set their own columns.
+EPISODE_FRESH_START = {
+    'retry_count': 0, 'error_message': None, 'deferred_at': None, 'deferred_service': None,
+    'rate_limited_since': None,
+}
+EPISODE_FRESH_START_SET_SQL = ', '.join(
+    f"{column} = {'NULL' if value is None else value}" for column, value in EPISODE_FRESH_START.items())
+
 # Shared SET clause for requeueing an episode to 'pending' (params: reprocess_mode,
 # reprocess_requested_at). One definition so a new reset column cannot be added to
 # one requeue path and missed by the other.
 _REQUEUE_PENDING_SET_SQL = (
-    "status = 'pending', retry_count = 0, error_message = NULL, "
+    f"status = 'pending', {EPISODE_FRESH_START_SET_SQL}, "
     "reprocess_mode = ?, reprocess_requested_at = ?, reprocess_source = NULL, "
-    "deferred_at = NULL, deferred_service = NULL, rate_limited_since = NULL, "
     "updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')"
 )
 

@@ -1,5 +1,6 @@
 """Per-mode reprocess clearing rules, shared by the reprocess API and the
 pipeline's automatic reruns."""
+from database.episodes import EPISODE_FRESH_START
 from utils.constants import EpisodeStatus
 from utils.time import utc_now_iso
 
@@ -58,11 +59,7 @@ def reset_episode_for_reprocess(db, slug, episode_id, mode):
         status=EpisodeStatus.PENDING.value,
         reprocess_mode=mode,
         reprocess_requested_at=utc_now_iso(),
-        retry_count=0,
-        error_message=None,
-        deferred_at=None,
-        deferred_service=None,
-        rate_limited_since=None,
+        **EPISODE_FRESH_START,
         chapters_regen_error=None,
     )
     clear_episode_for_mode(db, slug, episode_id, mode)
