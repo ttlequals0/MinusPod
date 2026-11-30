@@ -31,6 +31,9 @@ _DEFAULT_IGNORABLE = (
 )
 # U+2800 is a blank braille cell, not default-ignorable but invisible.
 _BAD_CATEGORIES = frozenset({'Cc', 'Cf', 'Cs', 'Co', 'Cn', 'Zl', 'Zp'})
+# Printable ASCII minus angle brackets (with and without tab, CR, LF) never needs a per-character check.
+_PLAIN_RE = re.compile(r'[\x20-\x3b\x3d\x3f-\x7e]*')
+_PLAIN_WS_RE = re.compile(r'[\t\n\r\x20-\x3b\x3d\x3f-\x7e]*')
 _TAG_RE = re.compile(r'<[^<>]*>')
 _TEXT_LIST_FIELDS = ('intro_variants', 'outro_variants')
 
@@ -82,6 +85,8 @@ def _bad_char_reason(text, i, allow_whitespace=True):
 
 
 def _first_bad(text, allow_whitespace=True):
+    if (_PLAIN_WS_RE if allow_whitespace else _PLAIN_RE).fullmatch(text):
+        return None
     for i in range(len(text)):
         reason = _bad_char_reason(text, i, allow_whitespace)
         if reason:
@@ -91,6 +96,8 @@ def _first_bad(text, allow_whitespace=True):
 
 def _clean_once(text):
     text = _TAG_RE.sub('', _nfkc(text))
+    if _PLAIN_WS_RE.fullmatch(text):
+        return text
     # Joiners are judged by their neighbors, so drop everything else first.
     text = ''.join(ch for ch in text if ch in _JOINERS or _bad_char_reason(ch, 0) is None)
     return ''.join(ch for i, ch in enumerate(text) if _bad_char_reason(text, i) is None)
