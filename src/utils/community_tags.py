@@ -37,9 +37,8 @@ def content_hash_for_bytes(raw: bytes) -> str:
     row reads as changed each sync. Never hash a re-serialized dict (key order/whitespace diverge)."""
     return hashlib.sha256(raw).hexdigest()
 
-# Community submission bundle format and version, read by the manifest generator and loader.
+# Legacy bundle format read by the manifest generator.
 BUNDLE_FORMAT = 'minuspod-community-submission'
-BUNDLE_VERSION = 1
 
 
 def iter_bundle_patterns(raw):

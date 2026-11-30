@@ -135,7 +135,8 @@ def apply_account_change(before: dict, action: str, cancel_ids: list[str] | None
         wanted = action == 'cancel' and (cancel_ids is None or run['runId'] in cancel_ids)
         clear_route_snapshot(run['runId'])
         # A run that ended before the request has nothing to cancel and is not counted.
-        cancel = wanted and request_cancellation(run['slug'], run['episodeId']) is not None
+        cancel = wanted and request_cancellation(
+            run['slug'], run['episodeId'], expected_run_id=run['runId']) is not None
         cancelled += cancel
         run['action'] = 'cancel' if cancel else 'requeue'
     logger.info("account identity changed; %d run(s) cancelled, %d requeued", cancelled, len(runs) - cancelled)

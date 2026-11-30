@@ -1989,7 +1989,7 @@ def _validate_import_items(patterns):
                 400,
             )
         scope = pattern_data.get('scope')
-        if scope not in ('global', 'network', 'podcast', 'dai_platform'):
+        if scope not in ('global', 'network', 'podcast'):
             return None, error_response(
                 f'patterns[{idx}] has missing or invalid scope',
                 400,

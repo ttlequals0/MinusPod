@@ -60,6 +60,18 @@ def test_replace_import_of_own_export_keeps_every_pattern(app_client, seeded):
     assert body['kept'] == len(ROWS) and body['imported'] == 0
 
 
+@pytest.mark.parametrize('mode', ['merge', 'supplement', 'replace'])
+def test_retired_dai_scope_is_rejected_before_import(app_client, seeded, mode):
+    _seed(seeded, ROWS[:1])
+    before = _snapshot()
+    response = app_client.post('/api/v1/patterns/import', json={
+        'patterns': [{'scope': 'dai_platform', 'text_template': ROWS[0][0], 'sponsor': ROWS[0][1]}],
+        'mode': mode,
+    }, headers=csrf(app_client))
+    assert response.status_code == 400
+    assert _snapshot() == before
+
+
 def test_replace_import_keeps_patterns_sharing_a_sponsor_and_scope(app_client, seeded):
     shared = [
         ('Brought to you by Acme Widgets, the easy way to order widgets online today.', 'Acme Widgets', [], []),

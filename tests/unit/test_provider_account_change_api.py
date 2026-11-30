@@ -158,7 +158,7 @@ class TestSaveReportsAndResolvesAffectedRuns:
                            json={'baseUrl': NEW_BASE, 'affectedRunsAction': 'cancel'})
         assert r.status_code == 200
         assert r.get_json()['affectedRuns']['action'] == 'cancel'
-        cancel.assert_called_once_with('account-change-feed', 'a1b2c3d4e5f6')
+        cancel.assert_called_once_with('account-change-feed', 'a1b2c3d4e5f6', expected_run_id='run-1')
         assert _persisted_snapshot(openai_primary) is None
 
     def test_a_run_that_ended_before_the_cancel_is_not_counted(self, client, openai_primary):
@@ -169,6 +169,35 @@ class TestSaveReportsAndResolvesAffectedRuns:
         assert affected['cancelled'] == 0 and affected['requeued'] == 1
         assert affected['action'] == 'cancel'
         assert affected['runs'][0]['action'] == 'requeue'
+
+    def test_cancel_does_not_reach_a_replacement_run(self, client, openai_primary, monkeypatch):
+        from main_app.pipeline import admission
+        from processing_queue import ProcessingQueue
+
+        conn = openai_primary.get_connection()
+        clear_snapshot = admission.clear_route_snapshot
+        replacement = None
+
+        def restart_after_snapshot_clear(run_id):
+            nonlocal replacement
+            clear_snapshot(run_id)
+            conn.execute("UPDATE processing_runs SET state = 'finished' WHERE run_id = ?", (run_id,))
+            conn.commit()
+            replacement = ProcessingQueue().acquire('account-change-feed', 'a1b2c3d4e5f6')
+            assert replacement
+
+        monkeypatch.setattr(admission, 'clear_route_snapshot', restart_after_snapshot_clear)
+        try:
+            response = client.put('/api/v1/settings/ad-detection', json={
+                'openaiBaseUrl': NEW_BASE, 'affectedRunsAction': 'cancel',
+                'affectedRunsCancelIds': ['run-1'],
+            })
+            assert response.status_code == 200
+            assert ProcessingQueue().poll(replacement) == 'running'
+            assert response.get_json()['affectedRuns']['cancelled'] == 0
+        finally:
+            conn.execute('DELETE FROM processing_runs WHERE run_id = ?', (replacement,))
+            conn.commit()
 
     def test_same_account_key_rotation_reports_no_change(self, client, openai_primary):
         r = client.put('/api/v1/settings/providers/openai',
@@ -323,7 +352,7 @@ class TestAdDetectionSaveAppliesAffectedRunsAction:
         assert body['accountChanged'] is True
         assert body['affectedRuns']['action'] == 'cancel'
         assert body['affectedRuns']['count'] == 1
-        cancel.assert_called_once_with('account-change-feed', 'a1b2c3d4e5f6')
+        cancel.assert_called_once_with('account-change-feed', 'a1b2c3d4e5f6', expected_run_id='run-1')
         assert _persisted_snapshot(openai_primary) is None
 
     def test_requeue_detaches_without_cancelling(self, client, openai_primary):
@@ -358,7 +387,7 @@ class TestAdDetectionSaveAppliesAffectedRunsAction:
                 'secondaryProviderBaseUrl': SECONDARY_NEW, 'affectedRunsAction': 'cancel'})
         assert r.status_code == 200
         assert r.get_json()['affectedRuns']['count'] == 1
-        cancel.assert_called_once_with('account-change-feed', 'b2c3d4e5f6a1')
+        cancel.assert_called_once_with('account-change-feed', 'b2c3d4e5f6a1', expected_run_id='run-2')
         assert _persisted_snapshot(secondary_run, 'run-2') is None
         assert _persisted_snapshot(secondary_run, 'run-1') is not None
 
@@ -528,7 +557,7 @@ class TestCancelReachesOnlyTheListedRuns:
                     'openaiBaseUrl': NEW_BASE, 'secondaryProviderBaseUrl': SECONDARY_NEW,
                     'affectedRunsAction': 'cancel', 'affectedRunsCancelIds': ['run-both']})
             assert r.status_code == 200
-            cancel.assert_called_once_with('account-change-feed', 'f6a1b2c3d4e5')
+            cancel.assert_called_once_with('account-change-feed', 'f6a1b2c3d4e5', expected_run_id='run-both')
             actions = {run['runId']: run['action'] for run in r.get_json()['affectedRuns']['runs']}
             assert actions == {'run-1': 'requeue', 'run-2': 'requeue', 'run-both': 'cancel'}
         finally:

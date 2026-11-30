@@ -293,9 +293,9 @@ test.describe('provider account switch dialog', () => {
     const url = page.locator('#openaiBaseUrl');
     await url.fill('');
     await url.pressSequentially('https://typed.example/v1', { delay: 40 });
+    await expect.poll(() => seen.preflights.at(-1)?.searchParams.get('openaiBaseUrl')).toBe('https://typed.example/v1');
     await expect(group(page)).toBeVisible();
     expect(seen.preflights.length).toBeLessThanOrEqual(2);
-    expect(seen.preflights.at(-1)!.searchParams.get('openaiBaseUrl')).toBe('https://typed.example/v1');
   });
 
   test('switching the primary provider type asks nothing', async ({ page }) => {
@@ -316,11 +316,8 @@ for (const width of WIDTHS) {
     const touch = width <= 890;
     test.use({ viewport: { width, height: 900 }, hasTouch: touch, isMobile: width < 768 });
 
-    test.beforeEach(async ({ page: _page }, info) => {
+    test('dialog, cancel, saved note and no-runs states', async ({ page }, info) => {
       test.skip(info.project.name !== 'desktop-1440', 'width is set by the describe, one project is enough');
-    });
-
-    test('dialog, cancel, saved note and no-runs states', async ({ page }) => {
       const answers: Parameters<typeof mockApi>[1] = { primary: affected };
       await mockApi(page, answers);
       await openAiSection(page);
