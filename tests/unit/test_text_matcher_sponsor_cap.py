@@ -1,14 +1,14 @@
 """The text matcher loads at most a fixed number of synced patterns per sponsor, ranked by recency."""
+import json
 from collections import Counter
 
 import pytest
 
-import text_pattern_matcher
 from community_export import build_bundle
 from database.patterns import PATTERN_CATALOG_VERSION_SQL
-from text_pattern_matcher import SYNCED_PATTERNS_PER_SPONSOR, TextPatternMatcher, cap_synced_patterns
+from text_pattern_matcher import SYNCED_PATTERNS_PER_SPONSOR, TextPatternMatcher
 from tests.unit.seed_corpus_support import (
-    SEED_DIR, corpus_episodes, load_seed_patterns, load_segments, seed_catalog)
+    CORPUS, corpus_episodes, load_seed_patterns, load_segments, seed_catalog)
 
 AD_COPY = ("this episode is brought to you by acme mattress the best mattress for deep sleep "
            "visit acme dot com slash podcast for twenty percent off your first order")
@@ -22,8 +22,8 @@ def _day(n):
 
 def _synced(db, sponsor_id, confirmed=None, created=None, **kwargs):
     pattern_id = db.create_ad_pattern(
-        scope='global', text_template=AD_COPY, sponsor_id=sponsor_id, source='community',
-        created_by='community', community_last_confirmed_at=confirmed, **kwargs)
+        scope='global', text_template=kwargs.pop('text_template', AD_COPY), sponsor_id=sponsor_id,
+        source='community', created_by='community', community_last_confirmed_at=confirmed, **kwargs)
     if created:
         with db.transaction() as conn:
             conn.execute('UPDATE ad_patterns SET created_at = ? WHERE id = ?', (created, pattern_id))
@@ -142,12 +142,40 @@ def test_an_existing_database_gets_the_widened_update_trigger(temp_db, sponsor_i
     assert temp_db.get_pattern_catalog_version() == before + 1
 
 
-def test_sponsor_name_groups_rows_that_have_no_sponsor_id():
-    rows = [{'id': i, 'source': 'community', 'sponsor': name, 'sponsor_id': None,
-             'community_last_confirmed_at': _day(i)}
-            for i, name in enumerate(['Acme'] * 6 + ['ACME'] * 6 + [None] * 3, start=1)]
-    kept = {p['id'] for p in cap_synced_patterns(rows)}
-    assert kept == set(range(3, 16))
+def test_each_language_is_capped_on_its_own_and_the_other_language_still_loads(temp_db, sponsor_id):
+    spanish = [_synced(temp_db, sponsor_id, confirmed=_day(day), source_language='es')
+               for day in range(10, 25)]
+    english = [_synced(temp_db, sponsor_id, confirmed=_day(day), source_language='en')
+               for day in range(1, 8)]
+    unknown = [_synced(temp_db, sponsor_id, confirmed=_day(day)) for day in range(1, 13)]
+    matcher = TextPatternMatcher(db=temp_db)
+    assert _loaded(matcher) == set(spanish[5:]) | set(english) | set(unknown[2:])
+    assert matcher.find_matches(SEGMENTS, language='en')
+
+
+def test_only_pattern_id_is_never_capped_out(temp_db, sponsor_id):
+    ids = [_synced(temp_db, sponsor_id, confirmed=_day(day)) for day in range(1, 13)]
+    matcher = TextPatternMatcher(db=temp_db)
+    assert _loaded(matcher) == set(ids[2:])
+    assert matcher.find_matches(SEGMENTS, only_pattern_id=ids[0])
+    assert {p.id for p in matcher._patterns} == set(ids[2:]) | {ids[0]}
+    assert _loaded(matcher) == set(ids[2:])
+
+
+def test_a_summary_is_logged_when_the_cap_drops_patterns(temp_db, sponsor_id, caplog):
+    for day in range(1, 13):
+        _synced(temp_db, sponsor_id, confirmed=_day(day))
+    with caplog.at_level('INFO', logger='podcast.textmatch'):
+        _loaded(TextPatternMatcher(db=temp_db))
+    assert [r.getMessage() for r in caplog.records if 'per-sponsor cap' in r.getMessage()] == [
+        '2 synced patterns skipped by the per-sponsor cap']
+
+
+def test_nothing_is_logged_when_the_cap_drops_nothing(temp_db, sponsor_id, caplog):
+    _synced(temp_db, sponsor_id, confirmed=_day(1))
+    with caplog.at_level('INFO', logger='podcast.textmatch'):
+        _loaded(TextPatternMatcher(db=temp_db))
+    assert 'per-sponsor cap' not in caplog.text
 
 
 def test_capped_out_patterns_stay_visible_to_everything_but_the_matcher(temp_db, sponsor_id):
@@ -165,18 +193,37 @@ def test_no_seed_sponsor_has_more_patterns_than_the_cap():
     assert max(per_sponsor.values()) <= CAP, per_sponsor.most_common(3)
 
 
-def test_seed_catalog_matches_are_identical_with_and_without_the_cap(temp_db, monkeypatch):
+def _shape(match):
+    return (match.pattern_id, match.start, match.end, match.sponsor, match.match_type)
+
+
+def test_capping_one_seed_sponsor_keeps_its_ad_found_and_changes_no_other_match(temp_db):
     assert load_seed_patterns(temp_db) >= 197
+    baseline = TextPatternMatcher(db=temp_db)
+    assert baseline.is_available()
+    by_episode = {e.name: baseline.find_matches(load_segments(e)) for e in corpus_episodes()}
+    # The seed sponsor with the most matches across the corpus gets 15 synced patterns.
+    counts = Counter(m.sponsor for found in by_episode.values() for m in found if m.sponsor)
+    sponsor = counts.most_common(1)[0][0]
+    sponsor_id = temp_db.get_known_sponsor_by_name(sponsor)['id']
+    seeds = [p for p in temp_db.get_ad_patterns(active_only=True) if p['sponsor_id'] == sponsor_id]
+    copies_each = -(-15 // len(seeds))
+    for copy in range(copies_each):
+        for n, seed in enumerate(seeds):
+            _synced(temp_db, sponsor_id, confirmed=_day(copy * len(seeds) + n + 1),
+                    text_template=seed['text_template'], source_language=seed['source_language'],
+                    intro_variants=json.loads(seed['intro_variants']),
+                    outro_variants=json.loads(seed['outro_variants']), category=seed['category'])
     capped = TextPatternMatcher(db=temp_db)
-    uncapped = TextPatternMatcher(db=temp_db)
-    with monkeypatch.context() as patch:
-        patch.setattr(text_pattern_matcher, 'SYNCED_PATTERNS_PER_SPONSOR', 10_000)
-        assert uncapped.is_available()
     assert capped.is_available()
-    assert len(capped._patterns) == len(uncapped._patterns) == len(list(SEED_DIR.glob('*.json'))) - 1
-    compared = 0
-    for episode in corpus_episodes():
-        segments = load_segments(episode)
-        assert capped.find_matches(segments) == uncapped.find_matches(segments), episode.name
-        compared += 1
-    assert compared >= 15
+    assert sum(1 for p in capped._patterns if p.sponsor_id == sponsor_id) == CAP
+    for name, before in by_episode.items():
+        after = capped.find_matches(load_segments(CORPUS / name))
+        others_after = [m for m in after if m.sponsor != sponsor]
+        others_before = [m for m in before if m.sponsor != sponsor]
+        assert [_shape(m) for m in others_after] == [_shape(m) for m in others_before], name
+        # The extra documents shift TF-IDF weights slightly, so confidence is compared loosely.
+        assert [m.confidence for m in others_after] == pytest.approx(
+            [m.confidence for m in others_before], abs=1e-3), name
+        if any(m.sponsor == sponsor for m in before):
+            assert any(m.sponsor == sponsor for m in after), name

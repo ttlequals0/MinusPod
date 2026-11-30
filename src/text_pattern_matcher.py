@@ -59,17 +59,21 @@ def _recency_key(pattern: dict) -> tuple:
             created is None, -(created.timestamp() if created else 0), -pattern['id'])
 
 
-def cap_synced_patterns(patterns: list[dict]) -> list[dict]:
-    """Drop all but the best SYNCED_PATTERNS_PER_SPONSOR synced patterns of each sponsor, keeping order."""
+def cap_synced_patterns(patterns: list[dict], keep_id: int | None = None) -> list[dict]:
+    """Drop all but the best SYNCED_PATTERNS_PER_SPONSOR synced patterns per sponsor and language.
+
+    Order is kept and keep_id is never dropped. A language is its own group because the episode's
+    language filter runs later and must not find its sponsor's patterns already cut.
+    """
     groups: dict = {}
     for pattern in patterns:
-        if pattern.get('source') != 'community' or pattern.get('protected_from_sync'):
+        if (pattern.get('source') != 'community' or pattern.get('protected_from_sync')
+                or not pattern.get('sponsor_id')):
             continue
-        sponsor = pattern.get('sponsor_id') or (pattern.get('sponsor') or '').casefold()
-        if sponsor:
-            groups.setdefault(sponsor, []).append(pattern)
+        groups.setdefault((pattern['sponsor_id'], pattern.get('source_language')), []).append(pattern)
     dropped = {id(p) for group in groups.values()
-               for p in sorted(group, key=_recency_key)[SYNCED_PATTERNS_PER_SPONSOR:]}
+               for p in sorted(group, key=_recency_key)[SYNCED_PATTERNS_PER_SPONSOR:]
+               if p['id'] != keep_id}
     return [p for p in patterns if id(p) not in dropped] if dropped else patterns
 
 
@@ -561,6 +565,8 @@ class TextPatternMatcher:
         self._pattern_snapshot = None
         # Catalog version the loaded patterns were read at; None forces a read.
         self._catalog_version = None
+        # Pattern the loaded catalog was exempted from the cap for (only_pattern_id), if any.
+        self._catalog_exempt = None
         # sponsor_id -> set of tags; populated alongside _load_patterns.
         self._sponsor_tags: dict[int, set] = {}
 
@@ -608,6 +614,11 @@ class TextPatternMatcher:
         return tuple(sorted(tuple(p.get(field) for field in fields)
                             for p in patterns))
 
+    @staticmethod
+    def _log_capped(skipped):
+        if skipped:
+            logger.info(f"{skipped} synced patterns skipped by the per-sponsor cap")
+
     def _load_patterns(self, patterns=None):
         with self._match_lock:
             return self._load_patterns_locked(patterns)
@@ -619,7 +630,9 @@ class TextPatternMatcher:
 
         try:
             if patterns is None:
-                patterns = cap_synced_patterns(self.db.get_ad_patterns(active_only=True))
+                rows = self.db.get_ad_patterns(active_only=True)
+                patterns = cap_synced_patterns(rows)
+                self._log_capped(len(rows) - len(patterns))
             self._patterns = []
             self._pattern_vectors = None
             self._pattern_row_index = {}
@@ -750,20 +763,24 @@ class TextPatternMatcher:
             except Exception as e:
                 logger.warning(f"Pattern catalog version unavailable; rereading patterns: {e}")
                 version = None
-            if not isinstance(version, int) or version != self._catalog_version:
+            if (not isinstance(version, int) or version != self._catalog_version
+                    or only_pattern_id != self._catalog_exempt):
                 try:
                     load = lambda: self.db.get_ad_patterns(active_only=True)
                     # An unknown version is never cached; a known one keys the run's cached rows.
-                    patterns = cap_synced_patterns(scoped_catalog(id(self.db), load, version)
-                                                   if isinstance(version, int) else load())
+                    rows = (scoped_catalog(id(self.db), load, version)
+                            if isinstance(version, int) else load())
+                    patterns = cap_synced_patterns(rows, keep_id=only_pattern_id)
                 except Exception as e:
                     logger.warning(f"Pattern catalog refresh failed; skipping text matches: {e}")
                     return []
-                if (self._matching_pattern_snapshot(patterns) != self._pattern_snapshot
-                        and not self._load_patterns(patterns)):
-                    return []
+                if self._matching_pattern_snapshot(patterns) != self._pattern_snapshot:
+                    if not self._load_patterns(patterns):
+                        return []
+                    self._log_capped(len(rows) - len(patterns))
                 # Any later commit that changes the catalog moves the version past this value.
                 self._catalog_version = version if isinstance(version, int) else None
+                self._catalog_exempt = only_pattern_id
         if not self._patterns:
             return []
 

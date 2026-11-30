@@ -13,7 +13,7 @@ release notes.
 ### Changed
 
 - In a feed's Segment actions, Inherit is the first choice in each category's selector and names the global action it follows, such as "Inherit (Remove)". Choosing it removes the feed's override, in place of the Clear button. The inherited action was shown in a color that matched the unselected choices, so a row without an override looked as if nothing was selected. On phones the selector shows "Inherit" and a line below it names the global action. (#1120)
-- Text matching now loads at most 10 synced community patterns per sponsor, choosing the most recently confirmed (then the most recently created). Your own patterns, patterns you edited or protected from sync, and patterns with no sponsor are always loaded. Patterns left out are still stored and shown in the Patterns list, export checks and Pattern Cleanup. The bundled patterns are within the limit, so nothing changes today.
+- Text matching now loads at most 10 synced community patterns per sponsor and language, choosing the most recently confirmed (then the most recently created). Your own patterns and patterns you edited or protected from sync are never limited, and neither are patterns with no sponsor. Patterns left out are still stored and shown in the Patterns list, export checks and Pattern Cleanup, and the log notes how many were skipped. The bundled patterns are within the limit, so they all still load.
 
 - The Patterns export dialog's Submit to community option is now Check readiness. It lists ready patterns, ready patterns with warnings, and rejected patterns with reasons, and produces no file. `POST /api/v1/patterns/preview-export` gains `warnings` and `warning_count`.
 
