@@ -37,8 +37,6 @@ function PatternExportDialogImpl({ patterns, onClose }: Omit<Props, 'open'>) {
   const [error, setError] = useState<string | null>(null);
   const [patternOverrides, setPatternOverrides] = useState<PatternOverrides>({});
   const [expandedRowId, setExpandedRowId] = useState<number | null>(null);
-  // Stage is derived from the preview so it cannot drift out of sync.
-  const stage: 'pick' | 'preview' = preview ? 'preview' : 'pick';
 
   // Re-sharing community-sourced patterns just round-trips them; filter them
   // out of the eligible set. Local and imported are both eligible.
@@ -196,7 +194,7 @@ function PatternExportDialogImpl({ patterns, onClose }: Omit<Props, 'open'>) {
         />
       )}
 
-      {(destination === 'download' || stage === 'pick') && (
+      {(destination === 'download' || !preview) && (
         <>
           <div className="px-6 py-2 border-b border-border flex items-center justify-between text-sm">
             <Checkbox

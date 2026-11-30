@@ -1,4 +1,4 @@
-import type { AffectedRuns, PendingAccountChange } from '../../api/providers';
+import type { AffectedRuns, PendingAccountChange, SavedAffectedRuns } from '../../api/providers';
 import type { AffectedRunsAction, ProviderSlot } from '../../api/types';
 
 export const affectedRunsKey = (slot: ProviderSlot, pending: PendingAccountChange) =>
@@ -27,10 +27,9 @@ export function cancelRunIds(choices: SlotChoice[]): string[] {
 const jobs = (n: number) => `${n} ${n === 1 ? 'job' : 'jobs'}`;
 
 // What a save did to the runs its endpoint change stranded, from the response.
-export function accountChangeNote(affected: AffectedRuns | undefined): string | null {
+export function accountChangeNote(affected: SavedAffectedRuns | undefined): string | null {
   if (!affected || affected.count === 0) return null;
-  const cancelled = affected.runs.filter((run) => run.action === 'cancel').length;
-  const requeued = affected.count - cancelled;
+  const { cancelled, requeued } = affected;
   const parts = [];
   if (cancelled > 0) parts.push(`${jobs(cancelled)} cancelled`);
   if (requeued > 0) parts.push(`${jobs(requeued)} requeued`);

@@ -1,4 +1,4 @@
-import { useState, useEffect, useLayoutEffect, useCallback, useRef, type ReactNode } from 'react';
+import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef, type ReactNode } from 'react';
 import { BookOpen, FileText } from 'lucide-react';
 import QueryError from '../components/QueryError';
 import { useUnsavedChanges } from '../hooks/useUnsavedChanges';
@@ -1187,13 +1187,14 @@ function Settings() {
   // so a keystroke does not refetch, and the same debounced values key the lookup at save time.
   const rawPrimary = pendingFor(['openaiBaseUrl', 'systemoneBaseUrl']);
   const rawSecondary = pendingFor(['secondaryProvider', 'secondaryProviderBaseUrl']);
-  const primaryPending: PendingAccountChange = JSON.parse(
-    useDebouncedValue(JSON.stringify(rawPrimary), ACCOUNT_PREFLIGHT_DEBOUNCE_MS));
-  const secondaryPending: PendingAccountChange = JSON.parse(
-    useDebouncedValue(JSON.stringify(rawSecondary), ACCOUNT_PREFLIGHT_DEBOUNCE_MS));
+  const debouncedPrimary = useDebouncedValue(JSON.stringify(rawPrimary), ACCOUNT_PREFLIGHT_DEBOUNCE_MS);
+  const debouncedSecondary = useDebouncedValue(JSON.stringify(rawSecondary), ACCOUNT_PREFLIGHT_DEBOUNCE_MS);
+  const primaryPending = useMemo<PendingAccountChange>(() => JSON.parse(debouncedPrimary), [debouncedPrimary]);
+  const secondaryPending = useMemo<PendingAccountChange>(() => JSON.parse(debouncedSecondary), [debouncedSecondary]);
   // A reverted or saved edit closes the dialog at once; a new one waits for the debounce.
   const primaryAccountChanged = Object.keys(rawPrimary).length > 0 && Object.keys(primaryPending).length > 0;
-  const secondaryAccountChanged = Object.keys(rawSecondary).length > 0 && Object.keys(secondaryPending).length > 0;
+  const secondaryAccountChanged = secondaryProviderEnabled
+    && Object.keys(rawSecondary).length > 0 && Object.keys(secondaryPending).length > 0;
 
   const updateMutation = useMutation({
     mutationFn: async () => {
@@ -1208,7 +1209,7 @@ function Settings() {
         { slot: SLOT_PRIMARY, changed: primaryAccountChanged,
           runs: queryClient.getQueryData<AffectedRuns>(affectedRunsKey(SLOT_PRIMARY, primaryPending)),
           action: affectedRunsActions[SLOT_PRIMARY] },
-        { slot: SLOT_SECONDARY, changed: secondaryAccountChanged && secondaryProviderEnabled,
+        { slot: SLOT_SECONDARY, changed: secondaryAccountChanged,
           runs: queryClient.getQueryData<AffectedRuns>(affectedRunsKey(SLOT_SECONDARY, secondaryPending)),
           action: affectedRunsActions[SLOT_SECONDARY] },
       ]);

@@ -178,7 +178,6 @@ export function PatternImportDialog({ open, onClose, onComplete }: Props) {
           <li>A pattern whose text or sponsor was changed in the file counts as a new pattern.</li>
           <li>Unchanged patterns keep their fingerprints and corrections.</li>
         </ul>
-        {result?.error && <p role="alert" className="text-destructive">{result.error}</p>}
       </ConfirmModal>}
     </Modal>
   );

@@ -51,13 +51,14 @@ describe('accountChangeNote', () => {
 
   it('says nothing when no run was stranded', () => {
     expect(accountChangeNote(undefined)).toBeNull();
-    expect(accountChangeNote({ count: 0, runs: [] })).toBeNull();
+    expect(accountChangeNote({ count: 0, runs: [], cancelled: 0, requeued: 0 })).toBeNull();
   });
 
   it('counts cancelled and requeued jobs', () => {
-    expect(accountChangeNote({ count: 3, runs: [r('cancel'), r('cancel'), r('cancel')] })).toBe('3 jobs cancelled.');
-    expect(accountChangeNote({ count: 1, runs: [r('requeue')] })).toBe('1 job requeued.');
-    expect(accountChangeNote({ count: 3, runs: [r('cancel'), r('requeue'), r('requeue')] }))
+    expect(accountChangeNote({ count: 3, runs: [r('cancel'), r('cancel'), r('cancel')], cancelled: 3, requeued: 0 }))
+      .toBe('3 jobs cancelled.');
+    expect(accountChangeNote({ count: 1, runs: [r('requeue')], cancelled: 0, requeued: 1 })).toBe('1 job requeued.');
+    expect(accountChangeNote({ count: 3, runs: [r('cancel'), r('requeue'), r('requeue')], cancelled: 1, requeued: 2 }))
       .toBe('1 job cancelled, 2 jobs requeued.');
   });
 });

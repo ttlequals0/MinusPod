@@ -78,6 +78,12 @@ export interface AffectedRuns {
   runs: AffectedRun[];
 }
 
+// What a save did with the runs its change stranded; the preflight carries no counts.
+export interface SavedAffectedRuns extends AffectedRuns {
+  cancelled: number;
+  requeued: number;
+}
+
 interface AffectedRunsResponse {
   slot: ProviderSlot;
   accountId: string | null;

@@ -70,6 +70,11 @@ async function mockApi(page: Page, answers: Partial<Record<'primary' | 'secondar
         const answer = answers[slot];
         return answer && answer !== 'error' ? answer.runs : [];
       }) as Array<Record<string, unknown>>;
+      const runs = stranded.map((run) => ({
+        ...run,
+        action: payload.affectedRunsAction === 'cancel' && cancelIds.includes(run.runId as string) ? 'cancel' : 'requeue',
+      }));
+      const cancelled = runs.filter((run) => run.action === 'cancel').length;
       body = stranded.length === 0
         ? { message: 'Settings updated' }
         : {
@@ -78,10 +83,9 @@ async function mockApi(page: Page, answers: Partial<Record<'primary' | 'secondar
           affectedRuns: {
             count: stranded.length,
             action: payload.affectedRunsAction ?? 'requeue',
-            runs: stranded.map((run) => ({
-              ...run,
-              action: payload.affectedRunsAction === 'cancel' && cancelIds.includes(run.runId as string) ? 'cancel' : 'requeue',
-            })),
+            runs,
+            cancelled,
+            requeued: runs.length - cancelled,
           },
         };
     } else if (p === '/settings/providers') {

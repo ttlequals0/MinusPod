@@ -1,6 +1,6 @@
 import { apiRequest, apiFileRequest } from './client';
 import { downloadBlob } from './history';
-import type { AffectedRuns } from './providers';
+import type { SavedAffectedRuns } from './providers';
 import { Settings, ClaudeModel, WhisperModel, SystemStatus, UpdateSettingsPayload, RetentionSettings, ProcessingTimeouts, ReplacementAudio, WhisperCapacity, ProviderSlot, QueueAdmission, PodpingCheck, ChangelogResponse, HealthResponse, SLOT_PRIMARY } from './types';
 
 export async function getSettings(): Promise<Settings> {
@@ -10,7 +10,7 @@ export async function getSettings(): Promise<Settings> {
 export interface UpdateSettingsResult {
   message: string;
   accountChanged?: boolean;
-  affectedRuns?: AffectedRuns;
+  affectedRuns?: SavedAffectedRuns;
 }
 
 export async function updateSettings(settings: UpdateSettingsPayload): Promise<UpdateSettingsResult> {
