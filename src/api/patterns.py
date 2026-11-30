@@ -2075,15 +2075,14 @@ def _upsert_import_pattern(db, conn, pattern_data, existing, mode):
     if existing:
         if mode == 'supplement':
             return 'skipped'
-        # merge or replace
+        # An exact match keeps its stored text; an empty file value never clears a stored one.
         updates = {
-            'text_template': pattern_data.get('text_template'),
             'intro_variants': pattern_data.get('intro_variants'),
             'outro_variants': pattern_data.get('outro_variants'),
             'sponsor_id': pattern_data.get('_sponsor_id'),
             'category': pattern_data.get('category'),
         }
-        updates = {k: v for k, v in updates.items() if v is not None}
+        updates = {k: v for k, v in updates.items() if v and v != '[]'}
         if updates:
             db._update_ad_pattern_conn(conn, existing['id'], **updates)
             return 'updated'

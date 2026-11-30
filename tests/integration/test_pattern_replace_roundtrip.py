@@ -178,7 +178,7 @@ def test_scope_and_podcast_ids_do_not_cross_match(app_client, seeded, mode):
     assert len(get_database().get_ad_patterns(active_only=False)) == 4
 
 
-@pytest.mark.parametrize('mode,counts', [('merge', (1, 1, 0)), ('supplement', (1, 0, 1))])
+@pytest.mark.parametrize('mode,counts', [('merge', (1, 0, 1)), ('supplement', (1, 0, 1))])
 def test_row_without_a_sponsor_matches_only_on_exact_text(app_client, seeded, mode, counts):
     db = seeded
     db.create_ad_pattern(scope='global', text_template=_text(1))
@@ -186,3 +186,39 @@ def test_row_without_a_sponsor_matches_only_on_exact_text(app_client, seeded, mo
     body = _import(app_client, rows, mode)
     assert (body['imported'], body['updated'], body['skipped']) == counts
     assert set(_stored()) == {_text(1), _text(2)}
+
+
+def _seed_with_variants(db):
+    sid = get_or_create_known_sponsor(db, 'Acme Widgets')
+    pid = db.create_ad_pattern(scope='global', text_template=_text(1), sponsor_id=sid,
+                               intro_variants=['i'], outro_variants=['o'], category='sponsor')
+    return pid
+
+
+def _variants(pid):
+    row = next(p for p in get_database().get_ad_patterns(active_only=False) if p['id'] == pid)
+    return json.loads(row['intro_variants']), json.loads(row['outro_variants']), row.get('category')
+
+
+def test_merge_with_empty_values_keeps_stored_variants_and_category(app_client, seeded):
+    pid = _seed_with_variants(seeded)
+    _import(app_client, [_row(1, intro_variants=[], outro_variants=[], category=None)], 'merge')
+    assert _variants(pid) == (['i'], ['o'], 'sponsor')
+    _import(app_client, [_row(1, intro_variants=[], outro_variants=[])], 'merge')
+    assert _variants(pid) == (['i'], ['o'], 'sponsor')
+
+
+def test_merge_with_non_empty_values_replaces_them(app_client, seeded):
+    pid = _seed_with_variants(seeded)
+    _import(app_client, [_row(1, intro_variants=['new intro'], outro_variants=['new outro'])], 'merge')
+    assert _variants(pid)[:2] == (['new intro'], ['new outro'])
+
+
+def test_merge_keeps_the_stored_text_bytes_on_a_whitespace_only_difference(app_client, seeded):
+    pid = _seed_with_variants(seeded)
+    stored = _text(1)
+    row = _row(1, intro_variants=['x'])
+    row['text_template'] = '  ' + stored.replace(' ', '  ') + '\n'
+    _import(app_client, [row], 'merge')
+    current = next(p for p in get_database().get_ad_patterns(active_only=False) if p['id'] == pid)
+    assert current['text_template'] == stored
