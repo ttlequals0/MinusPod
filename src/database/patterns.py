@@ -15,6 +15,28 @@ from utils.pattern_catalog import invalidate_pattern_catalog_scope
 logger = logging.getLogger(__name__)
 
 
+# Triggers bump one counter on every write that can change what the text matcher
+# loads, so a worker can skip rereading an unchanged catalog.
+_BUMP_CATALOG = 'BEGIN UPDATE pattern_catalog_version SET version = version + 1 WHERE id = 1; END'
+PATTERN_CATALOG_VERSION_SQL = (
+    'CREATE TABLE IF NOT EXISTS pattern_catalog_version ('
+    'id INTEGER PRIMARY KEY CHECK (id = 1), version INTEGER NOT NULL)',
+    # A random start keeps a restored database from reusing a version a worker has seen.
+    'INSERT OR IGNORE INTO pattern_catalog_version (id, version) '
+    'VALUES (1, abs(random() % 1000000000000))',
+    f'CREATE TRIGGER IF NOT EXISTS pattern_catalog_patterns_insert AFTER INSERT ON ad_patterns {_BUMP_CATALOG}',
+    f'CREATE TRIGGER IF NOT EXISTS pattern_catalog_patterns_delete AFTER DELETE ON ad_patterns {_BUMP_CATALOG}',
+    'CREATE TRIGGER IF NOT EXISTS pattern_catalog_patterns_update AFTER UPDATE OF '
+    'id, scope, network_id, podcast_id, text_template, intro_variants, outro_variants, sponsor_id, '
+    'created_at, is_active, avg_duration, created_by, source, source_language, category '
+    f'ON ad_patterns {_BUMP_CATALOG}',
+    f'CREATE TRIGGER IF NOT EXISTS pattern_catalog_sponsors_insert AFTER INSERT ON known_sponsors {_BUMP_CATALOG}',
+    f'CREATE TRIGGER IF NOT EXISTS pattern_catalog_sponsors_delete AFTER DELETE ON known_sponsors {_BUMP_CATALOG}',
+    'CREATE TRIGGER IF NOT EXISTS pattern_catalog_sponsors_update AFTER UPDATE OF '
+    f'id, name, segment_category, tags, is_active ON known_sponsors {_BUMP_CATALOG}',
+)
+
+
 def _parse_bounds(raw: str | None) -> dict | None:
     """Parse a bounds JSON string to {'start': float, 'end': float}, or None."""
     if not raw:
@@ -346,6 +368,12 @@ class PatternMixin:
         )
         conn.commit()
         return cursor.rowcount
+
+    def get_pattern_catalog_version(self) -> int | None:
+        """Counter that changes whenever a write can change the active pattern catalog."""
+        row = self.get_connection().execute(
+            'SELECT version FROM pattern_catalog_version WHERE id = 1').fetchone()
+        return row[0] if row else None
 
     def get_sponsor_tags_map(self) -> dict[int, list[str]]:
         """Return {sponsor_id: [tags]} for all active sponsors. Used by matcher."""

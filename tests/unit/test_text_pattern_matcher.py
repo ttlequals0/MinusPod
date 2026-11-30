@@ -16,6 +16,7 @@ from text_pattern_matcher import (
     TextPatternMatcher, AdPattern, TextMatch, MAX_MATCH_DURATION,
     MIN_TEXT_LENGTH, FUZZY_DISCRIMINATIVE_LENGTH, required_fuzzy_score,
 )
+from pattern_index import PatternIndex
 from utils.pattern_catalog import pattern_catalog_scope
 from ad_detector import _unpack_region, get_uncovered_portions, AdDetector
 from ad_detector.boundaries import snap_terminal_ad_to_splice
@@ -196,8 +197,7 @@ class TestScanForBoundary:
     def _make_matcher(self):
         matcher = TextPatternMatcher.__new__(TextPatternMatcher)
         matcher._patterns = []
-        matcher._pattern_vectors = None
-        matcher._vectorizer = None
+        matcher._index = None
         matcher._pattern_buckets = {}
         return matcher
 
@@ -336,8 +336,7 @@ def _make_bare_matcher():
     matcher = TextPatternMatcher.__new__(TextPatternMatcher)
     matcher.db = None
     matcher._patterns = []
-    matcher._pattern_vectors = None
-    matcher._vectorizer = None
+    matcher._index = None
     matcher._pattern_buckets = {}
     return matcher
 
@@ -552,12 +551,9 @@ class TestMergeDetectionResults:
 
 
 class TestScoreWindowsBatched:
-    """Batched _score_windows must produce scores identical to the old
-    per-window transform loop (one transform per window)."""
+    """Batched _score_windows must produce the same scores as scoring one window at a time."""
 
     def _make_matcher_and_patterns(self):
-        from sklearn.feature_extraction.text import TfidfVectorizer
-
         ad_copy = (
             "this episode is brought to you by acme mattress the best "
             "mattress for deep sleep visit acme dot com slash podcast "
@@ -568,22 +564,14 @@ class TestScoreWindowsBatched:
             "use code podcast at checkout for a free box"
         )
         matcher = TextPatternMatcher()
-        vectorizer = TfidfVectorizer(
-            ngram_range=(1, 3), min_df=1, stop_words='english', lowercase=True
-        )
-        vectorizer.fit([ad_copy, other_copy])
-        matcher._vectorizer = vectorizer
         matcher._initialized = True
-
         patterns = [
             AdPattern(id=1, text_template=ad_copy, intro_variants=[],
                       outro_variants=[], sponsor='Acme', scope='global'),
             AdPattern(id=2, text_template=other_copy, intro_variants=[],
                       outro_variants=[], sponsor='Globex', scope='global'),
         ]
-        target_vectors = vectorizer.transform(
-            [p.text_template for p in patterns]
-        )
+        matcher._index = PatternIndex.build([(p.id, p.text_template, None) for p in patterns])
 
         filler = (
             "the hosts talk about the news of the week and answer listener "
@@ -592,22 +580,19 @@ class TestScoreWindowsBatched:
         full_text = filler + ad_copy + " " + filler
         segments = [{'start': 0.0, 'end': 600.0}]
         segment_map = [(0, len(full_text), 0)]
-        return matcher, patterns, target_vectors, full_text, segments, segment_map
+        return matcher, patterns, full_text, segments, segment_map
 
     def test_batched_scores_equal_per_window(self):
-        from sklearn.metrics.pairwise import cosine_similarity
         import numpy as np
 
-        (matcher, patterns, target_vectors, full_text,
-         segments, segment_map) = self._make_matcher_and_patterns()
+        matcher, patterns, full_text, segments, segment_map = self._make_matcher_and_patterns()
         window_size, step_size = 180, 60
 
         matches = []
         matcher._score_windows(full_text, segment_map, segments, matches,
-                               patterns, target_vectors,
-                               window_size, step_size)
+                               patterns, window_size, step_size)
 
-        # Reference: the old per-window loop, one transform per window.
+        ids = [p.id for p in patterns]
         ref_matches = []
         per_window_rows = []
         batched_texts = []
@@ -617,23 +602,14 @@ class TestScoreWindowsBatched:
             if len(window_text.strip()) < MIN_TEXT_LENGTH:
                 continue
             batched_texts.append(window_text)
-            sims = cosine_similarity(
-                matcher._vectorizer.transform([window_text]), target_vectors
-            )[0]
+            sims = matcher._index.score([window_text], ids)[0]
             per_window_rows.append(sims)
             best_idx = int(np.argmax(sims))
             best_score = float(sims[best_idx])
             if best_score >= TFIDF_MATCH_THRESHOLD:
                 ref_matches.append((patterns[best_idx].id, best_score))
 
-        # The vectorizer treats documents independently: the batched matrix
-        # must be numerically identical to stacked per-window transforms.
-        batched_sims = cosine_similarity(
-            matcher._vectorizer.transform(batched_texts), target_vectors
-        )
-        assert np.array_equal(batched_sims, np.vstack(per_window_rows))
-
-        # And the matches emitted by _score_windows must equal the old loop's.
+        assert np.array_equal(matcher._index.score(batched_texts, ids), np.vstack(per_window_rows))
         assert ref_matches, "test setup must produce at least one match"
         assert [(m.pattern_id, m.confidence) for m in matches] == ref_matches
         assert all(m.match_type == 'content' for m in matches)
@@ -775,16 +751,16 @@ def test_active_pattern_changes_refresh_matcher_without_restart(temp_db):
     matcher = TextPatternMatcher(db=temp_db)
 
     assert any(m.pattern_id == pattern_id for m in matcher.find_matches(segments))
-    vectors = matcher._pattern_vectors
+    index = matcher._index
     temp_db.increment_pattern_match(pattern_id)
     matcher.find_matches(segments)
-    assert matcher._pattern_vectors is vectors
+    assert matcher._index is index
 
     with sqlite3.connect(temp_db.db_path) as other_worker:
         other_worker.execute(
             'UPDATE ad_patterns SET is_active = 0 WHERE id = ?', (pattern_id,))
     assert matcher.find_matches(segments) == []
-    assert matcher._pattern_vectors is None
+    assert matcher._index is None
 
     temp_db.update_ad_pattern(pattern_id, is_active=1)
     assert any(m.pattern_id == pattern_id for m in matcher.find_matches(segments))
@@ -917,11 +893,14 @@ def test_catalog_read_failure_skips_stale_patterns_then_recovers(temp_db, monkey
     assert matcher.find_matches(segments)
 
     original_get = temp_db.get_ad_patterns
+    original_version = temp_db.get_pattern_catalog_version
     def unavailable(*args, **kwargs):
         raise sqlite3.OperationalError('database temporarily unavailable')
     monkeypatch.setattr(temp_db, 'get_ad_patterns', unavailable)
+    monkeypatch.setattr(temp_db, 'get_pattern_catalog_version', unavailable)
     assert matcher.find_matches(segments) == []
     monkeypatch.setattr(temp_db, 'get_ad_patterns', original_get)
+    monkeypatch.setattr(temp_db, 'get_pattern_catalog_version', original_version)
     assert matcher.find_matches(segments)
 
 
@@ -1012,8 +991,9 @@ def test_catalog_scope_reads_active_patterns_once_until_a_pattern_write(temp_db,
         temp_db.update_ad_pattern(pattern_id, scope='global')
         assert matcher.find_matches(segments)
         assert len(reads) == 2
+    # Outside the scope an unchanged catalog is still not reread.
     matcher.find_matches(segments)
-    assert len(reads) == 3
+    assert len(reads) == 2
 
 
 class TestRefineBoundariesWholeSpan:
@@ -1027,9 +1007,7 @@ class TestRefineBoundariesWholeSpan:
 
     def _matcher(self):
         matcher = TextPatternMatcher.__new__(TextPatternMatcher)
-        matcher._vectorizer = None
-        matcher._pattern_vectors = None
-        matcher._pattern_row_index = {}
+        matcher._index = None
         return matcher
 
     def _build(self, intro_at=(185,), outro_at=(310,), first=120, last=320):
@@ -1136,14 +1114,8 @@ class TestRefineBoundariesWholeSpan:
         assert (out[0].start, out[0].end) == (158.0, 190.0)
 
     def _fitted(self, matcher, with_vectors=True):
-        from sklearn.feature_extraction.text import TfidfVectorizer
-        vec = TfidfVectorizer(ngram_range=(1, 3), min_df=1, stop_words='english', lowercase=True)
-        template = self.AD_LINE
-        vec.fit([template, "completely different words about gardening and cooking"])
-        matcher._vectorizer = vec
         if with_vectors:
-            matcher._pattern_vectors = vec.transform([template])
-            matcher._pattern_row_index = {1: 0}
+            matcher._index = PatternIndex.build([(1, self.AD_LINE, None)])
         return matcher
 
     def _tail_segments(self, tail_text):

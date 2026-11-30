@@ -52,7 +52,7 @@ from database.schema.tables import (
 from database.fingerprint_cleanup import delete_matches_for_missing_episodes
 from database.fingerprint_matches import BACKFILL_GATE, OUT_OF_SCOPE_LOG_CAP
 from database.schema.deferred import DeferredUpgradeMixin
-from database.patterns import _parse_bounds
+from database.patterns import PATTERN_CATALOG_VERSION_SQL, _parse_bounds
 from database.podcasts import normalize_network_id
 from database.settings import HOLD_FOR_REVIEW_UPGRADE_MARKER, migration_recorded as _migration_done
 from database.search import (
@@ -210,8 +210,9 @@ class SchemaMixin(DeferredUpgradeMixin):
                    if name not in installed and self._table_exists(conn, 'episode_details')]
         for statement in missing:
             conn.execute(statement)
-        if missing:
-            conn.commit()
+        for statement in PATTERN_CATALOG_VERSION_SQL:
+            conn.execute(statement)
+        conn.commit()
 
     # Tables created on existing databases that pre-date them, using the current-shape
     # DDL from tables.py (TABLE_DDL), so later column ALTERs are no-ops for them. The
