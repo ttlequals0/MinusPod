@@ -53,7 +53,7 @@ nh3>=0.3.8
 cryptography>=50.0.2
 pyjwt>=2.15.1
 defusedxml>=0.7.1
-redis>=6.4.0
+redis>=8.2.0
 
 # Transitive dependency pins (CVE fixes)
 jaraco.context>=6.1.0
