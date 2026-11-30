@@ -9,17 +9,20 @@ Measures `TextPatternMatcher` at catalog scale: 1,000, 10,000 and 50,000 pattern
 | Memory | MiB | `VmHWM` (peak resident) of a fresh child process per size, plus RSS before and after load |
 | Surviving patterns | count | patterns left after scope and tag filtering, then after language filtering |
 
+Match time is the median of the repeats (default 3). Load time and memory are single measurements per size, so treat small differences in them as noise.
+
 ## Synthetic catalog
 
 Built at run time from the 197 seed patterns in `patterns/community/` with a fixed random seed (default 1234). Nothing is written to a tracked file.
 
 - 5 patterns per generated sponsor (`Acme-0001`, `Acme-0002`, ...), each derived from one random seed pattern. The seed's sponsor name and aliases are replaced in the text, intro variants and outro variants.
 - Sentence order in the text is shuffled per pattern; variant order is shuffled too. Text length stays close to the seeds (the report prints both distributions).
+- Each pattern has as many intro and outro variants as the seed it copies, so the variant counts match the seeds.
 - Sponsor tags come from the seed pattern they were derived from.
 - Scope mix: 90% global community patterns, 5% network-scoped local patterns, 5% podcast-scoped local patterns. About 5% carry a source language (3% `es`, 2% `fr`).
 - Target feed for filtering: podcast `example-podcast-0`, network `example-network-0`, tags `business` and `technology`, language `en`.
 
-The catalog is written into a temporary SQLite database through the app's own schema code and insert helper, and the real matcher reads it back. Transcripts are `segments.json` files from `benchmarks/llm/data/corpus` (default: three episodes of about 16,000, 69,000 and 215,000 characters).
+The catalog is written into a temporary SQLite database through the app's own schema code and insert helper, and the real matcher reads it back. Transcripts are `segments.json` files from `benchmarks/llm/data/corpus` (default: three episodes of about 16,000, 69,000 and 215,000 characters). Loop cues are dropped from the segments before matching, as the pipeline does; that changes nothing on the three default transcripts.
 
 ## Run
 
@@ -46,4 +49,13 @@ Runs the benchmark at 50 patterns on one short transcript and checks that the ca
 
 ## Reading the results
 
-Match counts rise with catalog size because copies of one seed all match the same real ad read. Read them as extra work in the merge and refine stages, not as accuracy.
+Match counts rise with catalog size because near-duplicate copies of one seed all match the same real ad read. Read them as extra work in the merge and refine stages, not as accuracy.
+
+## Results
+
+| Directory | What it is |
+|---|---|
+| `results/` | Baseline: before the fuzzy phrase search was limited to named sponsors and unique phrases |
+| `results/after-phrase-gate/` | After that change, same machine, seed and transcripts |
+
+The synthetic sponsors (`Acme-0001`, ...) are never named in a real transcript, so after the change the phrase search finds no sponsor to look for and its time is close to zero. The benchmark now imports the loop-cue code, so its "RSS before load" is about 120 MiB higher than in the baseline run; compare load and peak memory by their growth, not their absolute values. A real catalog searches every pattern whose sponsor is named, which costs about the baseline time per surviving pattern.

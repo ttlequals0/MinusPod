@@ -16,7 +16,9 @@ def test_tiny_run(tmp_path):
     assert run["complete"] and run["status"] == "finished"
     assert run["load"]["patterns_loaded"] == 50
     assert run["filtering"]["after_scope_and_tags"] <= 50
-    assert run["episodes"][0]["median"]["total_s"] > 0
+    median = run["episodes"][0]["median"]
+    assert median["total_s"] > 0
+    assert "tfidf_scoring_s" in median and "fuzzy_phrase_s" in median
     assert (tmp_path / "results.md").read_text().startswith("# Text pattern matcher")
 
 

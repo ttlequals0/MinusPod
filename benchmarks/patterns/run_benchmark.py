@@ -23,6 +23,7 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(REPO / "src"))
 
 import catalog  # noqa: E402
+from transcriber.segments import drop_loop_cues, find_loop_runs  # noqa: E402
 
 CORPUS = REPO / "benchmarks" / "llm" / "data" / "corpus"
 DEFAULT_TRANSCRIPTS = [
@@ -58,7 +59,9 @@ def machine_info():
 
 
 def load_segments(name):
-    return json.loads((CORPUS / name / "segments.json").read_text(encoding="utf-8"))
+    """Segments as the pipeline hands them to the matcher: loop cues dropped."""
+    segments = json.loads((CORPUS / name / "segments.json").read_text(encoding="utf-8"))
+    return drop_loop_cues(segments, find_loop_runs(segments))
 
 
 def timed(obj, name, bucket):
@@ -233,7 +236,7 @@ def render_markdown(report):
     lines += ["", "## Match time per episode", "",
               "Split: catalog refresh (database fetch and change check, done on every call), TF-IDF window scoring, "
               "fuzzy phrase search, other (filtering, merge, boundary refinement).", "",
-              "| Patterns | Transcript | Chars | Total (s) | Catalog refresh (s) | TF-IDF scoring (s) | Fuzzy phrase (s) | Other (s) | Matches |",
+              "| Patterns | Transcript | Chars (characters) | Total (s) | Catalog refresh (s) | TF-IDF scoring (s) | Fuzzy phrase (s) | Other (s) | Matches |",
               "|---|---|---|---|---|---|---|---|---|"]
     for r in report["sizes"]:
         for e in r.get("episodes", []):
@@ -269,12 +272,12 @@ def main():
     ap.add_argument("--timeout", type=int, default=SIZE_TIMEOUT_S, help="seconds per size")
     ap.add_argument("--profile-size", type=int, default=10000)
     ap.add_argument("--out-dir", type=Path, default=HERE / "results")
-    ap.add_argument("--child", action="store_true")
-    ap.add_argument("--build")
-    ap.add_argument("--data-dir")
-    ap.add_argument("--size", type=int)
-    ap.add_argument("--out")
-    ap.add_argument("--profile")
+    ap.add_argument("--child", action="store_true", help=argparse.SUPPRESS)
+    ap.add_argument("--build", help=argparse.SUPPRESS)
+    ap.add_argument("--data-dir", help=argparse.SUPPRESS)
+    ap.add_argument("--size", type=int, help=argparse.SUPPRESS)
+    ap.add_argument("--out", help=argparse.SUPPRESS)
+    ap.add_argument("--profile", help=argparse.SUPPRESS)
     args = ap.parse_args()
 
     if args.build:
