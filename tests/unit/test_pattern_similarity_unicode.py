@@ -2,6 +2,7 @@ import glob
 import json
 import os
 import re
+import unicodedata
 
 import pytest
 
@@ -13,7 +14,13 @@ from utils.community_tags import (
     DATE_REGEX,
     YEAR_REGEX,
 )
-from utils.pattern_similarity import canonicalize_for_dedupe, similarity
+from pattern_variants import dedupe_and_cap, merge_variants
+from utils.pattern_similarity import (
+    DUPLICATE_THRESHOLD,
+    VARIANT_THRESHOLD,
+    canonicalize_for_dedupe,
+    similarity,
+)
 
 SEED_DIR = os.path.join(os.path.dirname(__file__), '..', '..', 'patterns', 'community')
 
@@ -76,6 +83,24 @@ def test_non_english_skips_english_stopwords():
     assert canonicalize_for_dedupe('the monday sale', None) == 'sale'
 
 
-def test_same_non_latin_text_is_a_duplicate():
-    a = canonicalize_for_dedupe('この番組はスポンサーの提供です', 'ja')
-    assert similarity(a, a) == 1.0
+def test_non_latin_similarity_separates_near_duplicates_from_unrelated():
+    base = canonicalize_for_dedupe('\u3053\u306e\u756a\u7d44\u306f\u30b9\u30dd\u30f3\u30b5\u30fc\u306e\u63d0\u4f9b\u3067\u304a\u9001\u308a\u3057\u307e\u3059', 'ja')
+    near = canonicalize_for_dedupe('\u3053\u306e\u756a\u7d44\u306f\u30b9\u30dd\u30f3\u30b5\u30fc\u306e\u63d0\u4f9b\u3067\u304a\u9001\u308a\u3057\u307e\u3059\u3002', 'ja')
+    other = canonicalize_for_dedupe('\u4eca\u65e5\u306e\u5929\u6c17\u306f\u6674\u308c\u3067\u3059\u3001\u660e\u65e5\u306f\u96e8\u306b\u306a\u308a\u305d\u3046\u3067\u3059', 'ja')
+    assert similarity(base, near) >= DUPLICATE_THRESHOLD
+    assert similarity(base, other) < VARIANT_THRESHOLD
+
+
+def test_casefold_output_is_nfkc():
+    out = canonicalize_for_dedupe('\u0130stanbul', 'tr')
+    assert out == unicodedata.normalize('NFKC', out)
+
+
+def test_variants_of_english_words_dedupe_for_non_english_set():
+    phrases = ['the monday', 'the monday']
+    assert dedupe_and_cap(phrases, language='en') == ['the monday', 'the monday']
+    assert dedupe_and_cap(phrases, language='de') == ['the monday']
+    assert merge_variants([
+        {'source_language': 'de', 'intro_variants': ['the monday'], 'outro_variants': ['x ende']},
+        {'source_language': 'de', 'intro_variants': ['the monday'], 'outro_variants': []},
+    ])[0] == ['the monday']

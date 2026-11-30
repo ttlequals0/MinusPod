@@ -395,7 +395,7 @@ def _tighten(original: str, start: int, end: int, frag: str) -> tuple[int, int]:
     return start, end
 
 
-def _locate(fragment, original: str) -> tuple[int, int, str] | None:
+def _locate(fragment, original: str, language: str | None = None) -> tuple[int, int, str] | None:
     """(start, end, exact original window) when `fragment` is a near-substring of `original`."""
     if not isinstance(fragment, str):
         return None
@@ -410,8 +410,8 @@ def _locate(fragment, original: str) -> tuple[int, int, str] | None:
     start, end = _snap_to_words(original, align.dest_start, align.dest_end)
     start, end = _tighten(original, start, end, frag)
     window = original[start:end]
-    if similarity(canonicalize_for_dedupe(frag),
-                  canonicalize_for_dedupe(window)) < NEAR_SUBSTRING_MIN_SIMILARITY:
+    if similarity(canonicalize_for_dedupe(frag, language),
+                  canonicalize_for_dedupe(window, language)) < NEAR_SUBSTRING_MIN_SIMILARITY:
         return None
     return start, end, window
 
@@ -458,7 +458,7 @@ def _validate_pieces(pieces, original: str, pattern: dict | None = None,
     for piece in pieces:
         if not isinstance(piece, dict):
             return None
-        loc = _locate(piece.get('text'), original)
+        loc = _locate(piece.get('text'), original, pattern.get('source_language'))
         sponsor = _clean_sponsor(piece.get('sponsor'), pattern)
         if (loc is None or sponsor is None or len(loc[2]) < MIN_TEXT_LENGTH
                 or not _has_phrase(sponsor, loc[2])):
@@ -520,7 +520,7 @@ def validate_review(pattern: dict, raw: dict, sponsors=None) -> dict | None:
     if action == 'keep':
         return verdict
     if action == 'trim':
-        loc = _locate(raw.get('text'), original)
+        loc = _locate(raw.get('text'), original, pattern.get('source_language'))
         if loc is None or len(loc[2]) < MIN_TEXT_LENGTH:
             logger.warning("pattern_cleanup: pattern %s trim failed validation", pid)
             return verdict if contaminated else None

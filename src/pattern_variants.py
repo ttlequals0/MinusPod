@@ -40,7 +40,8 @@ def derive_intro_outro(text_template: str) -> tuple[list[str], list[str]]:
     return ([intro] if intro else []), ([outro] if outro else [])
 
 
-def dedupe_and_cap(phrases: Sequence[str], cap: int = VARIANT_CAP) -> list[str]:
+def dedupe_and_cap(phrases: Sequence[str], cap: int = VARIANT_CAP,
+                   language: str | None = None) -> list[str]:
     """Keep distinct phrases in order, dropping any >=95% similar (on the
     canonical form) to one already kept, capped at `cap`."""
     kept: list[str] = []
@@ -48,7 +49,7 @@ def dedupe_and_cap(phrases: Sequence[str], cap: int = VARIANT_CAP) -> list[str]:
     for p in phrases:
         if not isinstance(p, str) or not p.strip():
             continue
-        cp = canonicalize_for_dedupe(p)
+        cp = canonicalize_for_dedupe(p, language)
         if cp and any(similarity(cp, kc) >= DUPLICATE_THRESHOLD for kc in kept_canon):
             continue
         kept.append(p)
@@ -81,4 +82,6 @@ def merge_variants(patterns: Sequence[dict]) -> tuple[list[str], list[str]]:
         intros, outros = variants_for_pattern(p)
         all_intros.extend(intros)
         all_outros.extend(outros)
-    return dedupe_and_cap(all_intros), dedupe_and_cap(all_outros)
+    langs = {p.get('source_language') for p in patterns}
+    language = langs.pop() if len(langs) == 1 else None
+    return dedupe_and_cap(all_intros, language=language), dedupe_and_cap(all_outros, language=language)

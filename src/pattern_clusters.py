@@ -59,7 +59,10 @@ def _cluster_group(patterns: list[dict]) -> list[dict]:
     """Cluster one sponsor group; one suggestion per cluster of >=2 patterns
     connected by >= the variant threshold similarity."""
     by_id = {p['id']: p for p in patterns}
-    canon = {p['id']: canonicalize_for_dedupe(p.get('text_template') or '', p.get('source_language')) for p in patterns}
+    canon = {
+        p['id']: canonicalize_for_dedupe(p.get('text_template') or '', p.get('source_language'))
+        for p in patterns
+    }
     ids = list(by_id)
     edges: list[tuple] = []
     for i in range(len(ids)):

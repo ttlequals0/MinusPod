@@ -549,7 +549,10 @@ def merge_patterns():
     # pair below the variant-similarity threshold. The user may be folding
     # genuinely different reads of the same sponsor on purpose.
     all_patterns = [keep_pattern] + merge_patterns_list
-    canon = [canonicalize_for_dedupe(p.get('text_template') or '', p.get('source_language')) for p in all_patterns]
+    canon = [
+        canonicalize_for_dedupe(p.get('text_template') or '', p.get('source_language'))
+        for p in all_patterns
+    ]
     low_similarity = any(
         similarity(a, b) < VARIANT_THRESHOLD for a, b in combinations(canon, 2)
     )

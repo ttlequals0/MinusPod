@@ -33,16 +33,12 @@ def _keep_char(ch: str) -> bool:
 
 
 def canonicalize_for_dedupe(text: str, language: str | None = None) -> str:
-    """Return the canonical form of `text` used for dedupe comparison only.
-
-    NFKC + casefold, strip date/year tokens (before punctuation removal, or
-    '12/31' becomes '12 31' and slips past), non-letter/digit/mark characters
-    to space, collapse whitespace, trim. The English stopword, day, month and
-    relative-time lists apply only when `language` is English or unknown.
-    """
+    """Canonical form for dedupe comparison only: NFKC, casefold, punctuation removed.
+    Date and year tokens go for every language; English stopword and day/month
+    lists apply only when `language` is English or unknown."""
     if not text:
         return ''
-    s = unicodedata.normalize('NFKC', text).casefold()
+    s = unicodedata.normalize('NFKC', unicodedata.normalize('NFKC', text).casefold())
     s = DATE_REGEX.sub(' ', s)
     s = YEAR_REGEX.sub(' ', s)
     s = ''.join(ch if _keep_char(ch) else ' ' for ch in s)
