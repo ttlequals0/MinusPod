@@ -9,6 +9,7 @@
 - [Configuration](#configuration)
 - [Global feed defaults](#global-feed-defaults)
 - [Audio leveling](#audio-leveling)
+- [When a settings change takes effect](#when-a-settings-change-takes-effect)
 - [Output audio](#output-audio)
 - [Experiments](#experiments)
 - [Reprocessing](#reprocessing)
@@ -288,7 +289,7 @@ Each run snapshots its routing when it starts: for every phase, the provider, th
 
 Credentials are the deliberate exception, as described above: the snapshot holds endpoints and model ids, never keys, and keys resolve when a client is built. Rotating a key changes what an in-flight run authenticates with; changing an endpoint does not change where it sends.
 
-Changing a slot's provider or endpoint together with its key can therefore send the new key to the old endpoint from an active or recovered run. Until credentials are bound to the snapshot's account identity, finish or cancel affected runs before switching accounts. Pausing new work alone does not stop an active run.
+Changing a slot's provider type or endpoint moves it to a different account. A run frozen against the old account is requeued or cancelled rather than sent to the old endpoint with the new key; see [Switching the provider account](#switching-the-provider-account). Pausing new work alone does not stop an active run. For every other setting, see [When a settings change takes effect](#when-a-settings-change-takes-effect).
 
 ### Budgets when a cost is unknown
 
@@ -555,6 +556,63 @@ Only GET requests that pass feed authentication count. A HEAD request and the we
 With **Only expose processed episodes** on, a dormant feed's new episodes are left out of the served RSS, so a podcast app cannot request them on demand. Episodes inside the auto-process window are still queued once the feed is fetched again, but older ones have to be processed by hand.
 
 API: `dormantFeedDays` (integer, 0 to 3650) on `PUT /api/v1/settings/ad-detection`. `GET /api/v1/feeds` and `GET /api/v1/feeds/{slug}` return `dormant` and `lastFeedRequestAt` for each feed.
+
+## When a settings change takes effect
+
+A saved setting is written to the database at once. An episode in the queue carries no copy of your settings, so what matters is when a job reads each setting.
+
+| Job | What it uses |
+|---|---|
+| Running now | Depends on the setting. Each one is read when the job starts, when a step starts, or on every use. The table below says which. |
+| Already queued | The values saved at the moment it starts. Nothing is frozen when an episode is queued, except the priority numbers (see Queue and schedule below). |
+| Added later | The values saved at the moment it starts. |
+
+Reprocessing an episode queues a new job, so it also uses the values saved when it starts.
+
+| Setting group | When it is read | Effect on a running job |
+|---|---|---|
+| AI provider, model per stage and endpoint (AI models, LLM provider) | Once, when the job starts. Covers detection, verification, chapters and the ad reviewer. A job recovered after a restart keeps the values it started with. | None. The next job uses the change. See "Switching the provider account" below for the exception. |
+| API keys (LLM provider) | On every model request, within about 5 seconds of the save. | The next request uses the new key. |
+| LLM tunables: temperature, max tokens, reasoning, request timeout, retries | On every model request, within about 5 seconds of the save. | Takes effect part way through a step. In one detection pass, windows already sent used the old value and later windows use the new one. |
+| Detection window size, overlap, parallel windows | When a detection pass starts, within about 5 seconds of the save. | The current pass is unchanged. A pass that starts later reads them again. |
+| Prompts (detection, verification, ad reviewer, chapters) | Detection and verification: when that pass starts. Ad reviewer: when each review run starts. Chapters: when chapters are generated. | The step already running keeps its prompt. Steps that start later use the new one. |
+| Transcription: backend, remote URL, key, model, language, chunk sizes, upload timeout, attempts | When transcription of the audio starts, then held for all of its chunks. | The transcription in progress is unchanged. Gap repair and the verification pass transcribe again and read them again. |
+| Transcription: local model and compute type | Before each chunk of local transcription. | A change applies from the next chunk, which reloads the model. One transcript can mix two models. |
+| Feed settings: processing mode (pass-through, skip detection, cue only), skip second pass, hold for review, output audio overrides, description trim | Once, when the job starts. | None. |
+| Feed settings: keep-content detection, language override | Keep-content: when detection starts. Language: when each transcription starts. | A keep-content change made during download or transcription applies. One made after detection starts does not. |
+| Aggressiveness (minimum cut confidence) | Once, when the job starts. | None. |
+| Segment actions (global and per feed) | Once, just before detection. Detection, validation, review and verification all use that copy. | A change made after that point waits for the next job. |
+| Detection rules and thresholds: validator limits, boundary and cue snapping, silence snap, splice check | When each validation or snapping step runs. The verification pass builds its own. | Later steps use the new value, so the first pass and the verification pass can apply different rules. |
+| Ad reviewer on or off | When each review run starts. | Applies to a run that has not started yet. |
+| Output audio: bitrate, compression, MP3 stream copy | When cutting starts. | A change made during cutting waits for the next job. |
+| Loudness normalization | When cutting starts (to decide stream copy) and again after verification (to decide whether to normalize). | A change between the two reads can skip normalization or apply it to stream-copied audio. |
+| Chapters on or off, chapter prompt | When chapters are generated, at the end of the job. | Applies if the job has not reached that step. The chapters model is fixed at job start. |
+| Learned and community patterns | The pattern list is checked on every match, so an edit, import or sync applies to the next match. Audio fingerprinting on or off is checked on each use. | A pattern change applies to the next match in the job, which can fall in the verification pass. |
+| Community pattern sync settings | By the background sync, not by episode jobs. | None directly. Patterns a sync adds follow the row above. |
+| Queue and schedule: pause, processing schedule | When a job is about to start. | None. A running job is not stopped by Pause or by the schedule window closing. |
+| Queue and schedule: processing order | Each time the next episode is picked. | None on a running job. It reorders the queued episodes. |
+| Queue and schedule: priority boosts, feed priority | Stamped on an episode when it is queued. Changing a feed's priority restamps that feed's waiting episodes. | None. Boost changes apply to episodes queued afterwards. |
+| Queue and schedule: episodes at once (Whisper pool) | When a job is about to start. | None. Lowering the limit never stops a running job. |
+| Processing timeouts (soft and hard) | On every check, within about 5 seconds of the save. | The running job is measured against the new limit. |
+
+### Switching the provider account
+
+Changing a slot's provider type or base URL moves its jobs to a different account. When you save, the settings page lists the running jobs bound to the old account and asks whether to requeue them (the default) or cancel them. A requeued job starts again from the beginning and resolves its routes against the new account. A job the save did not catch is refused at its next model request and requeued the same way. Rotating a key within the same account does not do this. See [Rotating or clearing a provider key](#rotating-or-clearing-a-provider-key).
+
+A standby provider can also take over part way through a job when failover activates. That is not a settings change; see [Failover](failover.md#what-happens-mid-run).
+
+### Several workers
+
+MinusPod runs several worker processes, and each keeps its own short-lived copy of provider settings, LLM tunables, timeouts and retries for 5 seconds. A save handled by one worker therefore reaches the worker that is running your job within about 5 seconds. Settings read straight from the database, such as the pattern list, queue order and feed settings, have no copy and are seen at the next read. The processing timeouts and the Whisper pool settings each keep their own 5-second copy, and the download User-Agent keeps a 30-second copy.
+
+### Environment variables
+
+An environment variable is read when the app starts, so changing one needs a restart. How a variable and a stored value combine differs by setting; see [Environment variables](environment-variables.md). `WHISPER_DEVICE` has no stored setting, so it changes only with a restart.
+
+### Changing settings safely
+
+- To change a setting for every stage of one episode, use Queue control to pause the queue, let the running job finish, save the change, then resume. Pause stops new jobs from starting and does not interrupt a running one.
+- Avoid changing Transcription or detection thresholds while a job runs. Several are read twice per episode, once for the first pass and once for verification, so a mid-job change can give one episode a transcript or cut rules from two different configurations.
 
 ## Output audio
 
