@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { apiRequest, getErrorMessage } from '../api/client';
+import { ApiError, apiRequest, getErrorMessage } from '../api/client';
 import { Modal, ConfirmModal, dialogFooterBtn } from './Modal';
 import CloseButton from './CloseButton';
 import { btnOutline, btnPrimary } from './buttonStyles';
@@ -12,7 +12,22 @@ interface Props {
   onComplete: () => void;
 }
 
+interface RowNotes { index: number; reasons: string[] }
+
 type ImportMode = 'merge' | 'replace' | 'supplement';
+
+function RowNoteList({ label, notes, tone }: { label: string; notes?: RowNotes[]; tone: string }) {
+  if (!notes?.length) return null;
+  return (
+    <ul aria-label={label} className="mt-2 max-h-40 overflow-y-auto space-y-1 text-xs text-muted-foreground">
+      {notes.map((r) => (
+        <li key={r.index} className={`border-l-2 ${tone} pl-2`}>
+          Row {r.index + 1}: {r.reasons.join('; ')}
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 export function PatternImportDialog({ open, onClose, onComplete }: Props) {
   const fileRef = useRef<HTMLInputElement>(null);
@@ -23,7 +38,8 @@ export function PatternImportDialog({ open, onClose, onComplete }: Props) {
     imported?: number;
     updated?: number;
     skipped?: number;
-    rejected?: { index: number; reasons: string[] }[];
+    rejected?: RowNotes[];
+    warnings?: RowNotes[];
     error?: string;
   } | null>(null);
 
@@ -51,13 +67,16 @@ export function PatternImportDialog({ open, onClose, onComplete }: Props) {
         imported: number;
         updated: number;
         skipped: number;
-        rejected: { index: number; reasons: string[] }[];
+        rejected: RowNotes[];
+        warnings: RowNotes[];
       }>('/patterns/import', { method: 'POST', body });
       setResult(res);
       setConfirmReplace(false);
       onComplete();
     } catch (e) {
-      setResult({ error: getErrorMessage(e, 'Import failed') });
+      const body = e instanceof ApiError ? (e.body as { rejected?: RowNotes[] } | null) : null;
+      setResult({ error: getErrorMessage(e, 'Import failed'), rejected: body?.rejected });
+      setConfirmReplace(false);
     } finally {
       setBusy(false);
     }
@@ -109,15 +128,8 @@ export function PatternImportDialog({ open, onClose, onComplete }: Props) {
               skipped {result.skipped ?? 0}, refused {result.rejected?.length ?? 0}.
             </p>
           )}
-          {!!result.rejected?.length && (
-            <ul className="mt-2 max-h-40 overflow-y-auto space-y-1 text-xs text-muted-foreground">
-              {result.rejected.map((r) => (
-                <li key={r.index} className="border-l-2 border-destructive pl-2">
-                  Row {r.index + 1}: {r.reasons.join('; ')}
-                </li>
-              ))}
-            </ul>
-          )}
+          <RowNoteList label="Refused" notes={result.rejected} tone="border-destructive" />
+          <RowNoteList label="Imported with a note" notes={result.warnings} tone="border-warning" />
         </div>
       )}
 

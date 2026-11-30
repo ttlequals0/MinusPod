@@ -79,20 +79,54 @@ def test_long_sponsor_name_with_punctuation_is_imported(app_client):
     assert get_database().get_known_sponsor_by_name(LONG_NAME)
 
 
-def test_replace_mode_still_replaces_with_the_clean_rows(app_client):
+def test_replace_with_a_refused_row_changes_nothing(app_client):
+    db = get_database()
+    db.create_ad_pattern(scope='global', text_template='old pattern text to keep around')
+    resp = _import(app_client, [_row(text=READ + '\u200b'), _row(text=READ + ' Go now.')], mode='replace')
+    assert resp.status_code == 400
+    body = resp.get_json()
+    assert body['rejected'][0]['index'] == 0 and 'U+200B' in body['rejected'][0]['reasons'][0]
+    assert 'Nothing was changed' in body['error'] and 'mode=merge' in body['error']
+    assert _stored_texts() == {'old pattern text to keep around'}
+
+
+def test_replace_with_clean_rows_still_replaces(app_client):
     get_database().create_ad_pattern(scope='global', text_template='old pattern text to be replaced')
+    body = _import(app_client, [_row(text=READ + ' Go now.')], mode='replace').get_json()
+    assert body['imported'] == 1 and body['rejectedCount'] == 0
+    assert _stored_texts() == {READ + ' Go now.'}
+
+
+def test_merge_with_a_refused_row_imports_the_clean_rows(app_client):
     body = _import(app_client, [_row(text=READ + '\u200b'), _row(text=READ + ' Go now.')],
-                   mode='replace').get_json()
+                   mode='merge').get_json()
     assert body['imported'] == 1 and body['rejectedCount'] == 1
     assert _stored_texts() == {READ + ' Go now.'}
 
 
-def test_all_rows_refused_in_replace_mode_keeps_existing_patterns(app_client):
-    get_database().create_ad_pattern(scope='global', text_template='old pattern text to keep around')
-    resp = _import(app_client, [_row(text=READ + '\u200b')], mode='replace')
-    assert resp.status_code == 400
-    assert resp.get_json()['details'][0]['index'] == 0
-    assert _stored_texts() == {'old pattern text to keep around'}
+def test_double_encoded_variants_from_an_older_export_are_repaired(app_client):
+    once = json.dumps(['Brought to you by Acme'])
+    twice = json.dumps(once)
+    body = _import(app_client, [_row(intro_variants=twice, outro_variants=once)], mode='merge').get_json()
+    assert body['imported'] == 1 and body['rejected'] == [] and body['warnings'] == []
+    stored = next(p for p in get_database().get_ad_patterns(active_only=False) if p['text_template'] == READ)
+    assert json.loads(stored['intro_variants']) == ['Brought to you by Acme']
+    assert json.loads(stored['outro_variants']) == ['Brought to you by Acme']
+
+
+@pytest.mark.parametrize('value', ['not json at all', '{"a": 1}', '[1, 2]', 42])
+def test_unreadable_variants_import_the_row_with_a_warning(app_client, value):
+    body = _import(app_client, [_row(intro_variants=value)], mode='merge').get_json()
+    assert body['imported'] == 1 and body['rejected'] == []
+    assert body['warnings'] == [{'index': 0, 'reasons': ['intro_variants could not be read and was not imported']}]
+    stored = next(p for p in get_database().get_ad_patterns(active_only=False) if p['text_template'] == READ)
+    assert json.loads(stored['intro_variants']) == []
+
+
+def test_empty_payload_returns_the_normal_keys(app_client):
+    body = _import(app_client, []).get_json()
+    assert (body['imported'], body['updated'], body['skipped'], body['rejectedCount']) == (0, 0, 0, 0)
+    assert body['rejected'] == [] and body['warnings'] == []
 
 
 def test_rejection_is_logged_once_with_repr(app_client, caplog):
@@ -120,8 +154,11 @@ def test_own_export_round_trips_with_no_row_refused(app_client):
     body = _import(app_client, payload['patterns']).get_json()
     assert body['rejected'] == [] and body['imported'] == 2
     stored = {p['text_template']: p for p in db.get_ad_patterns(active_only=False)}
-    assert json.loads(stored[READ]['intro_variants']) == ['Brought to you by Acme']
-
+    first, second = stored[READ], stored[READ + ' Podcast.']
+    assert json.loads(first['intro_variants']) == ['Brought to you by Acme']
+    assert json.loads(first['outro_variants']) == ['acme.com slash show']
+    assert (first['sponsor'], first['category']) == ('Round Trip Acme', 'sponsor')
+    assert (second['podcast_id'], second['network_id']) == ('example-podcast', 'examplenet')
 
 def test_json_encoded_variant_with_an_escaped_invisible_character_is_refused(app_client):
     body = _import(app_client, [_row(intro_variants='["Brought\\u200b by Acme"]')]).get_json()

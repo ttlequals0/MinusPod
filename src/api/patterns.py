@@ -2006,14 +2006,21 @@ _IMPORT_TEXT_FIELDS = ('text_template', 'network_id', 'podcast_id', 'dai_platfor
 _IMPORT_LIST_FIELDS = ('intro_variants', 'outro_variants')
 
 
-def _variant_list(value):
-    """Variants as a list; the export carries them as a JSON string. Anything else comes back as is."""
-    if isinstance(value, str):
+_MAX_VARIANT_DECODES = 3
+
+
+def _decode_variants(value):
+    """Variants as a list of strings, or None when unreadable. Older exports carry them JSON-encoded, some twice."""
+    for _ in range(_MAX_VARIANT_DECODES + 1):
+        if not isinstance(value, str):
+            break
         try:
-            return json.loads(value)
+            value = json.loads(value)
         except ValueError:
-            return value
-    return value
+            return None
+    if isinstance(value, list) and all(isinstance(v, str) for v in value):
+        return value
+    return None
 
 
 def _import_row_reasons(row):
@@ -2025,13 +2032,8 @@ def _import_row_reasons(row):
             if reason:
                 reasons.append(reason)
     for field in _IMPORT_LIST_FIELDS:
-        values = _variant_list(row.get(field))
-        if values is None:
-            continue
-        if not isinstance(values, list):
-            reasons.append(f'{field} is not a list')
-            continue
-        reasons.extend(r for r in (validate_text(v, field) for v in values) if r)
+        reasons.extend(
+            r for r in (validate_text(v, field) for v in _decode_variants(row.get(field)) or []) if r)
     if row.get('sponsor') is not None:
         reason = validate_name_chars(row['sponsor'], 'sponsor')
         if reason:
@@ -2040,19 +2042,30 @@ def _import_row_reasons(row):
 
 
 def _refuse_hostile_import_rows(rows):
-    """Split rows into (clean_rows, [{'index', 'reasons'}]); index is the row's place in the upload."""
-    clean_rows, rejected = [], []
+    """Split rows into (clean_rows, rejected, warnings); entries are {'index', 'reasons'}, index is the row's place in the upload.
+
+    A variants field that cannot be read is dropped with a warning; the rest of the row still imports.
+    """
+    clean_rows, rejected, warnings = [], [], []
     for index, row in enumerate(rows):
         reasons = _import_row_reasons(row)
         if reasons:
             rejected.append({'index': index, 'reasons': reasons})
             logger.warning(f"Import row {index} refused: {reasons!r}")
             continue
+        notes = []
         for field in _IMPORT_LIST_FIELDS:
-            if row.get(field) is not None:
-                row[field] = _variant_list(row[field])
+            if row.get(field) is None:
+                continue
+            decoded = _decode_variants(row[field])
+            if decoded is None:
+                notes.append(f'{field} could not be read and was not imported')
+            row[field] = decoded
+        if notes:
+            warnings.append({'index': index, 'reasons': notes})
+            logger.warning(f"Import row {index} imported without some fields: {notes!r}")
         clean_rows.append(row)
-    return clean_rows, rejected
+    return clean_rows, rejected, warnings
 
 
 def _upsert_import_pattern(db, conn, pattern_data, existing, mode):
@@ -2163,9 +2176,12 @@ def import_patterns():
         # safe even though it originated as user input.
         return json_response({
             'mode': mode,
-            'importedCount': 0,
-            'updatedCount': 0,
-            'skippedCount': 0,
+            'imported': 0,
+            'updated': 0,
+            'skipped': 0,
+            'rejectedCount': 0,
+            'rejected': [],
+            'warnings': [],
             'message': 'No patterns in payload; nothing to do',
         })
 
@@ -2173,11 +2189,16 @@ def import_patterns():
     if err is not None:
         return err
 
-    valid_patterns, rejected = _refuse_hostile_import_rows(valid_patterns)
-    if _is_empty_replace_request(valid_patterns, mode):
-        return error_response(
-            'Every row was refused, so mode=replace would wipe the table; nothing was changed',
-            400, details=rejected)
+    valid_patterns, rejected, warnings = _refuse_hostile_import_rows(valid_patterns)
+    if mode == 'replace' and rejected:
+        return json_response({
+            'error': (
+                f'{len(rejected)} row(s) were refused, so mode=replace would delete patterns the file '
+                'cannot restore. Nothing was changed. Use mode=merge to import the clean rows, '
+                'or fix the listed rows and retry.'),
+            'status': 400,
+            'rejected': rejected,
+        }, 400)
 
     # Resolve sponsor ids up front (this may create known_sponsors rows that commit
     # independently; an orphan is harmless if the import rolls back) so the atomic pattern
@@ -2210,6 +2231,7 @@ def import_patterns():
         'skipped': skipped_count,
         'rejectedCount': len(rejected),
         'rejected': rejected,
+        'warnings': warnings,
     })
 
 
