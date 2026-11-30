@@ -1042,6 +1042,8 @@ class SchemaMixin(DeferredUpgradeMixin):
         # known_sponsors.segment_category (2.94.11): operator-set category
         # every read naming the sponsor is filed under.
         self._add_column_if_missing(conn, 'known_sponsors', 'segment_category', 'TEXT', ks_cols)
+        # known_sponsors.origin: 'sync' when only a community sync created the row; NULL is local.
+        self._add_column_if_missing(conn, 'known_sponsors', 'origin', 'TEXT', ks_cols)
 
         # podcasts.tags and podcasts.user_tags (2.4.0)
         pod_cols = self._get_table_columns(conn, 'podcasts')

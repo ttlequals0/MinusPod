@@ -999,7 +999,7 @@ class PatternService:
         content_hash = data.get('content_hash')
 
         sponsor_name = data['sponsor']
-        sponsor_id = get_or_create_known_sponsor(self.db, sponsor_name)
+        sponsor_id = get_or_create_known_sponsor(self.db, sponsor_name, origin='sync')
         if sponsor_id is None:
             raise ValueError("import_community_pattern: rejected: sponsor name is not usable")
 

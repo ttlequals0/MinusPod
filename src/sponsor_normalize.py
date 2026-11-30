@@ -114,13 +114,16 @@ def sanitize_sponsor_name(name):
     return s
 
 
-def get_or_create_known_sponsor(db, name, conn=None):
+def get_or_create_known_sponsor(db, name, conn=None, origin=None):
     """Resolve a free-text sponsor name to a `known_sponsors.id`.
 
     Sanitization, in order: must be a string; strip outer whitespace, quotes
     and punctuation; reject non-whitespace control chars (0x00-0x1F minus
     \\t \\n \\r, plus 0x7F); collapse internal whitespace; reject empty or
     over 100 characters.
+
+    origin is stored on a newly created row only; callers that import from
+    another instance pass 'sync'.
 
     Returns the existing row id on a case-insensitive match, a new row id if
     inserted, or `None` for rejected input.
@@ -143,4 +146,4 @@ def get_or_create_known_sponsor(db, name, conn=None):
             possessive_row = db.get_known_sponsor_by_name(s + spelling, conn=conn)
             if possessive_row:
                 return possessive_row['id']
-    return db.create_known_sponsor(name=s, conn=conn)
+    return db.create_known_sponsor(name=s, origin=origin, conn=conn)

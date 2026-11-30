@@ -721,6 +721,7 @@ TABLE_DDL['known_sponsors'] = """CREATE TABLE IF NOT EXISTS known_sponsors (
     common_ctas TEXT DEFAULT '[]',
     is_active INTEGER DEFAULT 1,
     tags TEXT NOT NULL DEFAULT '[]',
+    origin TEXT,
     created_at TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
 )"""
 

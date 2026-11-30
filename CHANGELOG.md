@@ -17,6 +17,10 @@ release notes.
 - Community patterns from another source are now refused when their text or sponsor name carries HTML tags, angle brackets, control characters, invisible characters or direction overrides, or when a sponsor name or alias is longer than 60 characters or 6 words, uses characters outside letters, digits and `& . ' - + ! / , ( )`, or has more than 10 aliases. A refused pattern is logged with its reason and does not stop the rest of a sync. Names typed in your own instance are not limited. Joiner characters inside words of scripts that use them, such as Persian and Hindi, are still accepted.
 - The readiness check applies the same name rule, and strips tags and invisible characters from the pattern text it prepares.
 
+### Security
+
+- Sponsor names that exist only because a community sync created them are no longer sent to the detection and review prompts. They are still used for matching. A synced name that is on the built-in sponsor list stays in the prompts, and a synced sponsor joins the prompts once you edit it or use it in a local pattern or correction. Sponsors that already exist are unaffected. `GET /api/v1/sponsors` rows carry a new `origin` field, `sync` or null.
+
 ### Fixed
 
 - One community pattern started with a stray backspace character before its first word. The text now starts with "Brought", and the pattern updates on the next sync.

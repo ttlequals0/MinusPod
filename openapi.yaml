@@ -21850,6 +21850,15 @@ components:
         is_active:
           type: boolean
           description: Whether the sponsor is active
+        origin:
+          type:
+            - string
+            - 'null'
+          enum: [sync, null]
+          description: >-
+            'sync' when only a community sync created this sponsor; it stays out of the
+            detection and review prompts until you edit it or use it in a local pattern
+            or correction. Null for every other sponsor.
         pattern_count:
           type: integer
           description: Number of active ad patterns linked to this sponsor

@@ -217,6 +217,8 @@ class PatternMixin:
              source, community_id, version, submitted_app_version, protected_from_sync,
              source_language, content_hash, category, community_last_confirmed_at)
         )
+        if source != 'community':
+            self._mark_sponsor_local(conn, sponsor_id)
         return cursor.lastrowid
 
     def create_ad_pattern(self, *args, **kwargs) -> int:
@@ -263,6 +265,10 @@ class PatternMixin:
             f"UPDATE ad_patterns SET {', '.join(fields)} WHERE id = ?",  # noqa: S608
             values
         )
+        if kwargs.get('sponsor_id') is not None and conn.execute(
+                "SELECT 1 FROM ad_patterns WHERE id = ? AND source != 'community'",
+                (pattern_id,)).fetchone():
+            self._mark_sponsor_local(conn, kwargs['sponsor_id'])
         return True
 
     def update_ad_pattern(self, pattern_id: int, **kwargs) -> bool:
@@ -437,6 +443,7 @@ class PatternMixin:
              text_snippet, sponsor_id, podcast_id, source_hold_reason, origin, hold_id,
              addressing_mode)
         )
+        self._mark_sponsor_local(conn, sponsor_id)
         conn.commit()
         return cursor.lastrowid
 

@@ -59,21 +59,30 @@ class SponsorMixin:
     def create_known_sponsor(self, name: str, aliases: list[str] = None,
                               category: str = None, common_ctas: list[str] = None,
                               tags: list[str] = None,
-                              segment_category: str = None, conn=None) -> int:
+                              segment_category: str = None, origin: str = None,
+                              conn=None) -> int:
         """Create a known sponsor. Returns sponsor ID."""
         owns_connection = conn is None
         conn = conn if conn is not None else self.get_connection()
         cursor = conn.execute(
             """INSERT INTO known_sponsors
-               (name, aliases, category, common_ctas, tags, segment_category)
-               VALUES (?, ?, ?, ?, ?, ?)""",
+               (name, aliases, category, common_ctas, tags, segment_category, origin)
+               VALUES (?, ?, ?, ?, ?, ?, ?)""",
             (name, json.dumps(aliases or []), category,
              json.dumps(common_ctas or []), json.dumps(tags or []),
-             segment_category)
+             segment_category, origin)
         )
         if owns_connection:
             conn.commit()
         return cursor.lastrowid
+
+    @staticmethod
+    def _mark_sponsor_local(conn, sponsor_id) -> None:
+        """Operator use or edit turns a sync-created sponsor into a local one."""
+        if sponsor_id is not None:
+            conn.execute(
+                "UPDATE known_sponsors SET origin = NULL WHERE id = ? AND origin IS NOT NULL",
+                (sponsor_id,))
 
     def update_known_sponsor(self, sponsor_id: int, **kwargs) -> bool:
         """Update a known sponsor."""
@@ -97,6 +106,7 @@ class SponsorMixin:
             f"UPDATE known_sponsors SET {', '.join(fields)} WHERE id = ?",  # noqa: S608
             values
         )
+        self._mark_sponsor_local(conn, sponsor_id)
         conn.commit()
         return True
 

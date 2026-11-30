@@ -28,6 +28,7 @@ from utils.constants import (
     SPONSOR_ALIASES,
 )
 from community_export import brand_match_candidates, normalize_aliases
+from utils.community_tags import sponsor_seed
 from utils.text import pattern_offsets, word_boundary_re
 from utils.ttl_cache import TTLCache
 
@@ -394,9 +395,10 @@ class SponsorService:
     # ========== Export for Claude prompt / Whisper ==========
 
     def get_claude_sponsor_list(self) -> str:
-        """Format sponsors for Claude prompt."""
-        sponsors = self.get_sponsors()
-        return ', '.join(s['name'] for s in sponsors)
+        """Format sponsors for Claude prompt; names a sync created and nobody here used stay out."""
+        seed_names = SEED_BRAND_NAMES | {s['name'].lower() for s in sponsor_seed()}
+        return ', '.join(s['name'] for s in self.get_sponsors()
+                         if s.get('origin') != 'sync' or s['name'].lower() in seed_names)
 
     # ========== Sponsor Extraction from Text ==========
 
