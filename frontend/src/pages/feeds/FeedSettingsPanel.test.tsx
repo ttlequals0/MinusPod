@@ -724,13 +724,28 @@ describe('FeedSettingsPanel segment action overrides (#565)', () => {
     )).toBeDefined();
   });
 
-  it('shows Inherit and the resolved global value for an unoverridden category', async () => {
+  it('selects Inherit, naming the global action, for an unoverridden category', async () => {
     renderPanel(makeFeed());
+    const group = await screen.findByRole('radiogroup', { name: 'Cross-promo action' });
     await waitFor(() => {
-      const group = screen.getByRole('radiogroup', { name: 'Cross-promo action' });
-      expect(within(group).getByRole('radio', { name: 'Beep' }).getAttribute('aria-checked')).toBe('true');
+      expect(within(group).getByRole('radio', { name: 'Inherit global (Beep)' }).getAttribute('aria-checked')).toBe('true');
     });
-    expect(screen.getAllByText('Inherit').length).toBeGreaterThan(0);
+    expect(within(group).getByRole('radio', { name: 'Beep' }).getAttribute('aria-checked')).toBe('false');
+    expect(within(group).getAllByRole('radio')).toHaveLength(5);
+    expect(screen.queryByRole('button', { name: 'Clear' })).toBeNull();
+  });
+
+  it('shows a phone-only note naming the global action while Inheriting', async () => {
+    renderPanel(makeFeed());
+    const note = await screen.findByText('Following the global setting (currently Beep).');
+    expect(note.className).toContain('sm:hidden');
+  });
+
+  it('choosing Inherit on an unoverridden category sends nothing', async () => {
+    renderPanel(makeFeed());
+    const group = await screen.findByRole('radiogroup', { name: 'Cross-promo action' });
+    await userEvent.click(within(group).getByRole('radio', { name: /^Inherit/ }));
+    expect(mockUpdateFeed).not.toHaveBeenCalled();
   });
 
   it('picking an action fires updateFeed with the full partial override map', async () => {
@@ -754,16 +769,16 @@ describe('FeedSettingsPanel segment action overrides (#565)', () => {
   it('clearing the only override sends segmentCategoryActions null', async () => {
     renderPanel(makeFeed({ segmentCategoryActions: { cross_promo: 'keep' } }));
     await screen.findByRole('radiogroup', { name: 'Cross-promo action' });
-    await userEvent.click(screen.getByRole('button', { name: 'Clear' }));
+    const group = screen.getByRole('radiogroup', { name: 'Cross-promo action' });
+    await userEvent.click(within(group).getByRole('radio', { name: /^Inherit/ }));
     expect(mockUpdateFeed).toHaveBeenCalledWith('test-feed', { segmentCategoryActions: null });
   });
 
   it('clearing one of several overrides keeps the rest', async () => {
     renderPanel(makeFeed({ segmentCategoryActions: { sponsor: 'keep', cross_promo: 'beep' } }));
     await screen.findByRole('radiogroup', { name: 'Cross-promo action' });
-    const clearButtons = screen.getAllByRole('button', { name: 'Clear' });
-    // Sponsor is the first category row.
-    await userEvent.click(clearButtons[0]);
+    const group = screen.getByRole('radiogroup', { name: 'Sponsor action' });
+    await userEvent.click(within(group).getByRole('radio', { name: /^Inherit/ }));
     expect(mockUpdateFeed).toHaveBeenCalledWith('test-feed', {
       segmentCategoryActions: { cross_promo: 'beep' },
     });
@@ -840,12 +855,12 @@ describe('FeedSettingsPanel segment action overrides (#565)', () => {
     await screen.findByText('Network error');
 
     // A must still be reflected in the UI: Sponsor still shows Keep
-    // selected, with a live override (Clear button, not Inherit).
+    // selected, with a live override (Inherit not checked).
     expect(within(sponsorGroup).getByRole('radio', { name: 'Keep' }).getAttribute('aria-checked')).toBe('true');
-    expect(within(sponsorGroup.parentElement as HTMLElement).getByRole('button', { name: 'Clear' })).toBeDefined();
+    expect(within(sponsorGroup).getByRole('radio', { name: /^Inherit/ }).getAttribute('aria-checked')).toBe('false');
 
-    // B must have rolled back: Cross-promo has no override of its own.
-    expect(within(crossPromoGroup.parentElement as HTMLElement).queryByRole('button', { name: 'Clear' })).toBeNull();
+    // B must have rolled back: Cross-promo has no override of its own, so Inherit is checked again.
+    expect(within(crossPromoGroup).getByRole('radio', { name: /^Inherit/ }).getAttribute('aria-checked')).toBe('true');
 
     // Edit C: a third edit's PATCH body must still carry A, not just C.
     const selfPromoGroup = screen.getByRole('radiogroup', { name: 'Self-promo action' });
@@ -854,25 +869,18 @@ describe('FeedSettingsPanel segment action overrides (#565)', () => {
       segmentCategoryActions: { sponsor: 'keep', self_promo: 'beep' },
     });
   });
-  it('keeps the toggle and trailing slot boxes identical with and without an override', async () => {
+
+  it('keeps the segment boxes identical with and without an override', async () => {
     renderPanel(makeFeed({ segmentCategoryActions: { self_promo: 'remove' } }));
     const overridden = await screen.findByRole('radiogroup', { name: 'Self-promo action' });
     const inherited = screen.getByRole('radiogroup', { name: 'Sponsor action' });
-    await waitFor(() => expect(within(inherited.parentElement as HTMLElement).getByText('Inherit')).toBeDefined());
+    await waitFor(() => expect(within(inherited).getByRole('radio', { name: /^Inherit/ }).getAttribute('aria-checked')).toBe('true'));
     expect(overridden.className).toBe(inherited.className);
-    // Selection may change color only; every class that sizes the box must match.
+    // Selection moves between segments (font weight and color follow it); every class that sizes the box must match.
     const boxClasses = (el: Element) => el.className.split(/\s+/)
-      .filter((c) => /^(p[xy]?-|text-(xs|sm|base)$|font-|border|min-w-|w-|h-)/.test(c));
+      .filter((c) => /^(p[xy]?-|text-(xs|sm|base)$|border|min-w-|w-|h-)/.test(c));
     const radioClasses = (group: HTMLElement) => within(group).getAllByRole('radio').map(boxClasses);
     expect(radioClasses(overridden)).toEqual(radioClasses(inherited));
-    // A fixed-width trailing slot keeps the toggle's right edge in one column.
-    const overriddenSlot = overridden.nextElementSibling as HTMLElement;
-    const inheritedSlot = inherited.nextElementSibling as HTMLElement;
-    expect(within(overriddenSlot).getByRole('button', { name: 'Clear' })).toBeDefined();
-    expect(within(inheritedSlot).getByText('Inherit')).toBeDefined();
-    expect(overriddenSlot.className).toBe(inheritedSlot.className);
-    expect(overriddenSlot.className).toMatch(/\bw-16\b/);
-    expect(overriddenSlot.className).toMatch(/\bshrink-0\b/);
   });
 });
 

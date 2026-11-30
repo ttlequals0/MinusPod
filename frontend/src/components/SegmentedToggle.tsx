@@ -1,11 +1,11 @@
-import { useRef } from 'react';
+import { useRef, type ReactNode } from 'react';
 import { btnPadY, btnSecondary } from './buttonStyles';
 import { focusRing } from './fieldStyles';
 import { useGroupDisabled } from './DisabledGroup';
 
 interface SegmentedOption<T extends string | number> {
   value: T;
-  label: string;
+  label: ReactNode;
   title?: string;
   // Accessible name when the label alone does not say what the segment does.
   ariaLabel?: string;
@@ -19,9 +19,6 @@ interface SegmentedToggleProps<T extends string | number> {
   // 'settings' is the compact ARIA radio row (roving tabindex, arrow keys);
   // 'toolbar' is the button group in toolbar and popover rows, sized like btnBase.
   variant?: 'settings' | 'toolbar';
-  // Settings only: the value is still inherited, so it reads muted rather
-  // than as an explicit choice.
-  muted?: boolean;
   // Toolbar only: stretch the group and its segments to the container width,
   // for a popover row. A toolbar row sizes to its labels so it fits a phone.
   fill?: boolean;
@@ -49,7 +46,7 @@ const VARIANTS = {
 // One button group, one selected segment. The focus ring is inset so the
 // group's overflow-hidden cannot clip it.
 function SegmentedToggle<T extends string | number>({
-  options, value, onChange, ariaLabel, variant = 'settings', muted, fill, tall, disabled: ownDisabled,
+  options, value, onChange, ariaLabel, variant = 'settings', fill, tall, disabled: ownDisabled,
   describedBy, mobileTouchTarget = false,
 }: SegmentedToggleProps<T>) {
   const groupDisabled = useGroupDisabled();
@@ -58,7 +55,7 @@ function SegmentedToggle<T extends string | number>({
   const isRadio = variant === 'settings';
   const sizing = VARIANTS[variant];
   const selectedFill = isRadio
-    ? (muted ? 'bg-muted text-muted-foreground font-medium' : 'bg-primary/10 text-primary font-medium')
+    ? 'bg-primary/10 text-primary font-medium'
     : 'bg-primary text-primary-foreground';
 
   const selectIndex = (index: number) => {

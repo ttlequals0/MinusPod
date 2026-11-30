@@ -19,7 +19,7 @@ import TriStateSelect from '../../components/TriStateSelect';
 import SegmentedToggle from '../../components/SegmentedToggle';
 import SegmentActionToggle from '../../components/SegmentActionToggle';
 import {
-  SEGMENT_CATEGORIES, SEGMENT_CATEGORY_LABELS, SEGMENT_CATEGORY_DESCRIPTIONS, DEFAULT_SEGMENT_ACTION, SEGMENT_ROW_GRID,
+  SEGMENT_CATEGORIES, SEGMENT_CATEGORY_LABELS, SEGMENT_CATEGORY_DESCRIPTIONS, SEGMENT_ACTION_LABELS, DEFAULT_SEGMENT_ACTION, SEGMENT_ROW_GRID,
   type SegmentCategory, type SegmentAction,
 } from '../../utils/segmentCategory';
 import { WHISPER_LANGUAGES, labelForLanguage } from '../../utils/whisperLanguages';
@@ -1628,38 +1628,41 @@ function FeedSettingsPanel({ feed, slug }: Props) {
                 {SEGMENT_CATEGORIES.map((category) => {
                   const override = segmentOverrides[category];
                   const globalValue = settings?.segmentCategoryActions?.value?.[category] ?? DEFAULT_SEGMENT_ACTION;
-                  const effective = override ?? globalValue;
+                  const globalActionLabel = settingsReady ? SEGMENT_ACTION_LABELS[globalValue] : undefined;
                   return (
                     <div key={category} className={`${SEGMENT_ROW_GRID} text-sm`}>
                       <div className="min-w-0">
                         <span className="text-muted-foreground block">{SEGMENT_CATEGORY_LABELS[category]}</span>
                         <span className="text-xs text-muted-foreground/70 block">{SEGMENT_CATEGORY_DESCRIPTIONS[category]}</span>
                       </div>
-                      <div className="flex items-center gap-2 max-sm:flex-wrap">
+                      <div className="flex flex-col items-start gap-1">
                         <SegmentActionToggle
-                          value={effective}
-                          muted={override === undefined}
+                          value={override ?? 'inherit'}
+                          inherit={{
+                            label: (
+                              <>
+                                Inherit
+                                {globalActionLabel && <span className="hidden sm:inline"> ({globalActionLabel})</span>}
+                              </>
+                            ),
+                            ariaLabel: inheritLabel('Inherit global', globalActionLabel),
+                          }}
                           disabled={updateMutation.isPending}
                           ariaLabel={`${SEGMENT_CATEGORY_LABELS[category]} action`}
-                          onChange={(action) => setSegmentActionOverride(category, action)}
+                          onChange={(choice: SegmentAction | 'inherit') => {
+                            if (choice === 'inherit') {
+                              if (override !== undefined) clearSegmentActionOverride(category);
+                            } else {
+                              setSegmentActionOverride(category, choice);
+                            }
+                          }}
                         />
-                        {/* Fixed width fits the Inherit pill, so Clear never shifts the toggle. */}
-                        <div className="w-16 shrink-0 flex">
-                          {override === undefined ? (
-                            <span className={`${badgeBase} whitespace-nowrap ${tint.secondary}`}>
-                              Inherit
-                            </span>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => clearSegmentActionOverride(category)}
-                              disabled={updateMutation.isPending}
-                              className={`${btnBase} ${btnGhost}`}
-                            >
-                              Clear
-                            </button>
-                          )}
-                        </div>
+                        {/* The Inherit label drops the global action under sm to fit five segments on a phone. */}
+                        {override === undefined && globalActionLabel && (
+                          <p className="sm:hidden text-xs text-muted-foreground">
+                            Following the global setting (currently {globalActionLabel}).
+                          </p>
+                        )}
                       </div>
                     </div>
                   );
