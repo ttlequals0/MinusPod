@@ -117,7 +117,7 @@ Env-backed rows seed the default of the stored setting named in the row. The sto
 
 ### LLM stage tunables
 
-Every per-stage LLM control in Settings > AI and transcription > LLM tunables has a matching env var: the setting key in uppercase. Set one to pin the control (the UI renders it read-only with a note); unset it to hand control back to the stored value. An unset variable leaves the built-in default in place. See the annotated list in [`.env.example`](../.env.example) and the [configuration guide](configuration.md#configuration).
+Every per-stage LLM control in Settings > AI and transcription > LLM tunables has a matching env var: the setting key in uppercase. The variable sets the default for that control. A value saved in Settings takes over from it, and the control shows which variable supplied the default. An unset variable leaves the built-in default in place. See the annotated list in [`.env.example`](../.env.example) and the [configuration guide](configuration.md#configuration).
 
 The stage prefixes are `DETECTION_`, `VERIFICATION_`, `REVIEWER_`, `CHAPTER_BOUNDARY_`, and `CHAPTER_TITLE_`. Each takes the same four suffixes:
 
