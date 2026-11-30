@@ -7,7 +7,7 @@ import threading
 import pytest
 
 from text_pattern_matcher import TextPatternMatcher
-from utils.pattern_catalog import pattern_catalog_scope
+from utils.pattern_catalog import _SCOPE, pattern_catalog_scope
 from tests.unit.seed_corpus_support import (
     CORPUS, SEED_DIR, corpus_episodes, coverage, load_seed_patterns, load_segments, truth_spans)
 
@@ -169,3 +169,69 @@ def test_pattern_disabled_during_a_run_is_not_matched_afterwards(temp_db, disabl
     for _ in range(3):
         with pattern_catalog_scope():
             assert matcher.find_matches(_segments()) == []
+
+
+def _other_commit(db, sql, args=()):
+    with sqlite3.connect(db.db_path) as other_worker:
+        other_worker.execute(sql, args)
+
+
+def _match_count(matcher):
+    return len(matcher.find_matches(_segments()))
+
+
+@pytest.mark.parametrize('start_active, uncommitted', [(1, 0), (0, 1)])
+def test_rolled_back_write_seen_by_the_matcher_is_not_kept(temp_db, start_active, uncommitted):
+    pattern_id = temp_db.create_ad_pattern(scope='global', text_template=AD_COPY, duration=30.0)
+    _other_commit(temp_db, 'UPDATE ad_patterns SET is_active = ? WHERE id = ?', (start_active, pattern_id))
+    matcher = TextPatternMatcher(db=temp_db)
+    assert _match_count(matcher) == start_active
+    conn = temp_db.get_connection()
+    conn.execute('UPDATE ad_patterns SET is_active = ? WHERE id = ?', (uncommitted, pattern_id))
+    assert _match_count(matcher) == uncommitted
+    conn.rollback()
+    # An unrelated commit brings the counter back to the value seen during the transaction.
+    _other_commit(temp_db, 'UPDATE ad_patterns SET avg_duration = 40 WHERE id = ?', (pattern_id,))
+    assert [_match_count(matcher) for _ in range(3)] == [start_active] * 3
+
+
+def test_rolled_back_write_inside_a_run_is_not_kept(temp_db):
+    pattern_id = temp_db.create_ad_pattern(scope='global', text_template=AD_COPY, duration=30.0)
+    matcher = TextPatternMatcher(db=temp_db)
+    with pattern_catalog_scope():
+        assert _match_count(matcher) == 1
+        conn = temp_db.get_connection()
+        conn.execute('UPDATE ad_patterns SET is_active = 0 WHERE id = ?', (pattern_id,))
+        assert _match_count(matcher) == 0
+        conn.rollback()
+        _other_commit(temp_db, 'UPDATE ad_patterns SET avg_duration = 33 WHERE id = ?', (pattern_id,))
+        assert _match_count(matcher) == 1
+    with pattern_catalog_scope():
+        assert _match_count(matcher) == 1
+    assert [_match_count(matcher) for _ in range(3)] == [1, 1, 1]
+
+
+def test_unreadable_version_never_reuses_cached_rows(temp_db, monkeypatch):
+    pattern_id = temp_db.create_ad_pattern(scope='global', text_template=AD_COPY, duration=30.0)
+    matcher = TextPatternMatcher(db=temp_db)
+    assert _match_count(matcher) == 1
+
+    def unavailable():
+        raise sqlite3.OperationalError('database is locked')
+    monkeypatch.setattr(temp_db, 'get_pattern_catalog_version', unavailable)
+    with pattern_catalog_scope():
+        assert _match_count(matcher) == 1
+        _other_commit(temp_db, 'UPDATE ad_patterns SET is_active = 0 WHERE id = ?', (pattern_id,))
+        assert _match_count(matcher) == 0
+    assert matcher._catalog_version is None
+
+
+def test_a_run_keeps_only_the_newest_catalog_rows(temp_db):
+    pattern_id = temp_db.create_ad_pattern(scope='global', text_template=AD_COPY, duration=30.0)
+    matcher = TextPatternMatcher(db=temp_db)
+    with pattern_catalog_scope():
+
+        for duration in (31.0, 32.0, 33.0):
+            _other_commit(temp_db, 'UPDATE ad_patterns SET avg_duration = ? WHERE id = ?', (duration, pattern_id))
+            assert _match_count(matcher) == 1
+        assert len(_SCOPE.get()) == 1

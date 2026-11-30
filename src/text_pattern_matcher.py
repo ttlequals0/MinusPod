@@ -727,16 +727,17 @@ class TextPatternMatcher:
                 version = None
             if not isinstance(version, int) or version != self._catalog_version:
                 try:
-                    # Rows are cached per version, so a run never reuses rows read before a write.
-                    patterns = scoped_catalog(
-                        (id(self.db), version), lambda: self.db.get_ad_patterns(active_only=True))
+                    load = lambda: self.db.get_ad_patterns(active_only=True)
+                    # An unknown version is never cached; a known one keys the run's cached rows.
+                    patterns = (scoped_catalog(id(self.db), load, version)
+                                if isinstance(version, int) else load())
                 except Exception as e:
                     logger.warning(f"Pattern catalog refresh failed; skipping text matches: {e}")
                     return []
                 if (self._matching_pattern_snapshot(patterns) != self._pattern_snapshot
                         and not self._load_patterns(patterns)):
                     return []
-                # Rows were read after the version, so they are at least that new.
+                # Any later commit that changes the catalog moves the version past this value.
                 self._catalog_version = version if isinstance(version, int) else None
         if not self._patterns:
             return []

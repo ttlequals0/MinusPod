@@ -15,14 +15,15 @@ def pattern_catalog_scope():
         _SCOPE.reset(token)
 
 
-def scoped_catalog(key, load):
-    """The rows cached under key in the current scope, else a fresh load."""
+def scoped_catalog(key, load, version=None):
+    """The rows cached under key in the current scope at this version, else a fresh load."""
     scope = _SCOPE.get()
     if scope is None:
         return load()
-    if key not in scope:
-        scope[key] = load()
-    return scope[key]
+    cached = scope.get(key)
+    if cached is None or cached[0] != version:
+        cached = scope[key] = (version, load())
+    return cached[1]
 
 
 def invalidate_pattern_catalog_scope():

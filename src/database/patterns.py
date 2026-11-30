@@ -369,8 +369,11 @@ class PatternMixin:
 
     def get_pattern_catalog_version(self) -> int | None:
         """Counter that changes whenever a write can change the active pattern catalog."""
-        row = self.get_connection().execute(
-            'SELECT version FROM pattern_catalog_version WHERE id = 1').fetchone()
+        conn = self.get_connection()
+        # Inside a transaction the count can include a write that later rolls back.
+        if conn.in_transaction:
+            return None
+        row = conn.execute('SELECT version FROM pattern_catalog_version WHERE id = 1').fetchone()
         return row[0] if row else None
 
     def get_sponsor_tags_map(self) -> dict[int, list[str]]:
