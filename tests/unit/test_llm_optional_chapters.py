@@ -132,7 +132,8 @@ URL = '/api/v1/feeds/chapters-none-feed/episodes/bb11cc22dd33/regenerate-chapter
 
 def test_regenerate_chapters_returns_409_under_none(chapters_feed, provider_none):
     client, token = chapters_feed
-    with patch.object(chapters_routes.threading, 'Thread') as thread:
+    with patch.object(chapters_routes, 'threading') as route_threading:
+        thread = route_threading.Thread
         response = client.post(URL, headers=token)
     assert response.status_code == 409
     body = response.get_json()

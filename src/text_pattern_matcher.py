@@ -18,7 +18,7 @@ from config import (
 )
 from brand_contamination import brand_mention_offsets, contaminating_brands
 from brand_matchers import (
-    brand_match_terms, count_brand_occurrences, brand_match_candidates,
+    count_brand_occurrences, brand_match_candidates,
     declared_sponsor_names_lower, first_brand_occurrence, get_sponsor_row_or_stub)
 from utils.text import extract_text_from_segments, timed_spans_from_segments, word_boundary_re
 from sponsor_normalize import get_or_create_known_sponsor, segment_category_for
@@ -519,9 +519,6 @@ class TextPatternMatcher:
     """Text pattern matching for repeated ad reads: TF-IDF cosine similarity, RapidFuzz
     intro/outro phrases and sponsor keyword spotting."""
 
-    # Tests set this to compare against the search without the sponsor gate or phrase reuse.
-    _legacy_phrase_search = False
-
     def __init__(self, db=None, sponsor_service=None):
         """Args: db (loads patterns), sponsor_service (sponsor name lookups)."""
         self.db = db
@@ -1020,22 +1017,15 @@ class TextPatternMatcher:
             score_row(all_similarities[i], start_pos, end_pos,
                       len(window_texts[i]))
 
-    def _patterns_with_named_sponsor(self, patterns, full_text_lower):
-        """Patterns worth a fuzzy phrase search: no sponsor, no matchable brand name, or the sponsor named."""
-        try:
-            rows = {row['name'].lower(): row for row in self._brand_rows()}
-            named = {}
-            for sponsor in {p.sponsor for p in patterns if p.sponsor}:
-                row = rows.get(sponsor.lower()) or self._get_sponsor_row(sponsor)
-                terms = brand_match_terms(row)
-                # The substring test is a cheap prefilter for the word-boundary regex.
-                present = [t for t in terms if t in full_text_lower]
-                named[sponsor] = (not terms or (
-                    bool(present) and word_boundary_re(present).search(full_text_lower) is not None))
-        except Exception as e:
-            logger.warning(f"Sponsor gate failed; searching every pattern: {e}")
-            return patterns
-        return [p for p in patterns if not p.sponsor or named[p.sponsor]]
+    def _phrase_search(self, text_lower: str):
+        """Fuzzy search of one transcript that runs each distinct phrase once."""
+        found = {}
+
+        def find(phrase_lower, required_score):
+            if phrase_lower not in found:
+                found[phrase_lower] = self._fuzzy_find(text_lower, phrase_lower, required_score)
+            return found[phrase_lower]
+        return find
 
     def _find_phrase_matches(
         self,
@@ -1049,17 +1039,7 @@ class TextPatternMatcher:
 
         try:
             full_text_lower = full_text.lower()
-            if not self._legacy_phrase_search:
-                patterns = self._patterns_with_named_sponsor(patterns, full_text_lower)
-            found = {}
-
-            def find(phrase_lower, required_score):
-                if self._legacy_phrase_search:
-                    return self._fuzzy_find(full_text_lower, phrase_lower, required_score)
-                if phrase_lower not in found:
-                    found[phrase_lower] = self._fuzzy_find(
-                        full_text_lower, phrase_lower, required_score)
-                return found[phrase_lower]
+            find = self._phrase_search(full_text_lower)
 
             for pattern in patterns:
                 # Check intro phrases

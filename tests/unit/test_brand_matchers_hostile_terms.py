@@ -177,7 +177,15 @@ def test_sponsor_service_registry_matchers_survive_hostile_rows(temp_db):
         temp_db.create_known_sponsor(name=term, aliases=[LONG_NAME, 'plain alias'], category=None)
     temp_db.create_known_sponsor(name='Acme Many', aliases=LONG_ALIASES, category=None)
     service = SponsorService(temp_db)
-    found = _timed(service.brand_mention_offsets, HOSTILE_TEXT + ' ' + LONG_ALIASES[7])
+    hostile = HOSTILE_TEXT + ' ' + LONG_ALIASES[7]
+    service.brand_mention_offsets('warm the matcher cache')
+    start = time.perf_counter()
+    service.brand_mention_offsets('plain words ' * (len(hostile) // 12))
+    baseline = time.perf_counter() - start
+    start = time.perf_counter()
+    found = service.brand_mention_offsets(hostile)
+    # Relative to a benign text of the same length: a load spike slows both.
+    assert time.perf_counter() - start < 20 * baseline + 0.5
     assert 'Acme Many' in found
     _timed(service.brand_mention_offsets, BACKTRACK_TEXT)
 
