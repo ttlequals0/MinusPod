@@ -91,6 +91,24 @@ def source_chapter_tag(audio_path, detected):
     return tag
 
 
+# ID3 version for chapters MinusPod writes itself. ffmpeg 8 writes ID3v2.4 CHAP and CTOC sizes as plain
+# 32-bit integers where the spec wants synchsafe ones, and its reader takes CHAP subframe sizes as plain
+# integers (fixed in FFmpeg e828b52165). The encodings differ from 128 bytes up, so a long chapter title
+# or a large table of contents breaks in one kind of reader or the other. ID3v2.3 sizes are plain
+# integers throughout, which every reader agrees on.
+WRITTEN_CHAPTER_TAG_VERSION = 3
+
+
+def id3_version_args(source_tag, writes_chapters):
+    """ffmpeg -id3v2_version arguments: the publisher tag's version when its frames are restored after
+    the write, ID3v2.3 when ffmpeg writes chapters itself, and ffmpeg's default otherwise."""
+    if source_tag is not None:
+        return ['-id3v2_version', str(source_tag.version)]
+    if writes_chapters:
+        return ['-id3v2_version', str(WRITTEN_CHAPTER_TAG_VERSION)]
+    return []
+
+
 def restore_chapter_tag(audio_path, tag, cuts, replacement_duration, duration):
     if tag is None:
         return
@@ -237,8 +255,7 @@ def embed_chapters(audio_path: str, chapters: list[dict],
             '-map_chapters', '1' if spans else '-1',
             '-c', 'copy', '-f', 'mp3',
         ]
-        if preserved_tag is not None:
-            cmd += ['-id3v2_version', str(preserved_tag.version)]
+        cmd += id3_version_args(preserved_tag, bool(spans))
         cmd.append(tmp_path)
         result = tracked_run(cmd, capture_output=True, timeout=FFMPEG_LONG_TIMEOUT)
         if result.returncode != 0:

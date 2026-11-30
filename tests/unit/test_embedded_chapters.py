@@ -360,3 +360,86 @@ class TestEmbedChapters:
 
     def test_unreadable_file_returns_false(self):
         assert embed_chapters('/nonexistent/file.mp3', [{'startTime': 0, 'title': 'X'}]) is False
+
+
+
+
+def _ffprobe_titles(path):
+    import json
+    result = subprocess.run(
+        ["ffprobe", "-v", "quiet", "-show_chapters", "-of", "json", str(path)],
+        check=True, capture_output=True,
+    )
+    return [c.get('tags', {}).get('title') for c in json.loads(result.stdout)['chapters']]
+
+
+def _plain_chapter_sizes(path):
+    """True when the tag is ID3v2.3 and every CHAP/CTOC frame and CHAP subframe size is a plain 32-bit
+    integer, the one encoding that spec readers and ffmpeg 8's reader agree on."""
+    from id3_chapters import read_tag
+    data = path.read_bytes()
+    if data[3] != 3:
+        return False
+    position = 10
+    for frame in read_tag(str(path)).frames:
+        if frame.name in (b'CHAP', b'CTOC'):
+            if int.from_bytes(data[position + 4:position + 8], 'big') != len(frame.data):
+                return False
+        position += 10 + len(frame.data)
+    return True
+
+
+LONG_TITLE = 'Commodities corner: ' + ', '.join(f'Company {n} $TICK{n}' for n in range(8))
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None or shutil.which("ffprobe") is None,
+                    reason="ffmpeg/ffprobe not available")
+class TestChaptersWrittenAsId3v23:
+    """ffmpeg 8 writes ID3v2.4 CHAP and CTOC sizes as plain integers where the spec wants synchsafe,
+    and its reader reads CHAP subframe sizes as plain integers too. From 128 bytes up the encodings
+    differ, so a long title broke its chapter in one reader or the other. ID3v2.3 uses plain sizes
+    throughout, so chapters MinusPod writes itself go out as v2.3."""
+
+    def _make_mp3(self, tmp_path, meta=None, duration=10):
+        mp3 = tmp_path / "in.mp3"
+        cmd = ["ffmpeg", "-y", "-f", "lavfi", "-i", f"sine=frequency=440:duration={duration}"]
+        if meta:
+            cmd += ["-i", str(meta), "-map_metadata", "1", "-map_chapters", "1"]
+        cmd += ["-acodec", "libmp3lame", "-ab", "64k", str(mp3)]
+        subprocess.run(cmd, check=True, capture_output=True)
+        return mp3
+
+    def test_embedded_long_title_is_readable(self, tmp_path):
+        mp3 = self._make_mp3(tmp_path)
+        titles = ['Intro', LONG_TITLE, 'Outro']
+        assert embed_chapters(str(mp3), [
+            {'startTime': 0, 'title': titles[0]},
+            {'startTime': 3, 'title': titles[1]},
+            {'startTime': 7, 'title': titles[2]},
+        ]) is True
+        assert _ffprobe_titles(mp3) == titles
+        assert [c['title'] for c in probe_chapters(str(mp3))] == titles
+        assert _plain_chapter_sizes(mp3)
+
+    def test_many_chapters_keep_the_table_of_contents_readable(self, tmp_path):
+        mp3 = self._make_mp3(tmp_path)
+        chapters = [{'startTime': n * 0.3, 'title': f'Part {n}'} for n in range(30)]
+        assert embed_chapters(str(mp3), chapters) is True
+        assert _ffprobe_titles(mp3) == [c['title'] for c in chapters]
+        assert _plain_chapter_sizes(mp3)
+
+    def test_cut_without_a_publisher_tag_writes_v23(self, tmp_path, monkeypatch):
+        import audio_processor
+        meta = tmp_path / "in.ffmeta"
+        meta.write_text(
+            ";FFMETADATA1\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=0\nEND=40000\ntitle=Intro\n"
+            f"[CHAPTER]\nTIMEBASE=1/1000\nSTART=40000\nEND=60000\ntitle={LONG_TITLE}\n"
+        )
+        mp3 = self._make_mp3(tmp_path, meta=meta, duration=60)
+        # Chapters ffprobe can read but no ID3 tag MinusPod preserves byte for byte.
+        monkeypatch.setattr(audio_processor, 'source_chapter_tag', lambda *a: None)
+        out = tmp_path / "out.mp3"
+        proc = AudioProcessor(bitrate="64k", replacement_sound_enabled=False)
+        assert proc.remove_ads(str(mp3), [{'start': 10.0, 'end': 30.0}], str(out))
+        assert _ffprobe_titles(out) == ['Intro', LONG_TITLE]
+        assert _plain_chapter_sizes(out)

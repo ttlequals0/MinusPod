@@ -9,7 +9,7 @@ from pathlib import Path
 from utils.audio import AudioMetadata, get_audio_duration, probe_render_input
 from embedded_chapters import (
     parse_chapters, remap_chapters, render_ffmetadata,
-    restore_chapter_tag, source_chapter_tag,
+    id3_version_args, restore_chapter_tag, source_chapter_tag,
 )
 from utils.subprocess_registry import tracked_run
 from utils.ffmpeg_run import SAFE_MEDIA_INPUT_ARGS
@@ -140,8 +140,7 @@ class AudioProcessor:
                 *extra_args,
                 *self._mp3_encode_args(),
             ]
-            if source_tag is not None:
-                cmd += ['-id3v2_version', str(source_tag.version)]
+            cmd += id3_version_args(source_tag, bool(source_info and source_info.chapters))
             cmd.append(output_path)
             timeout = FFMPEG_LONG_TIMEOUT + int(duration / 12)
             logger.info(start_msg)
@@ -596,8 +595,7 @@ class AudioProcessor:
                 '-map', '[out]',
                 *self._mp3_encode_args(),
             ]
-            if source_tag is not None:
-                cmd += ['-id3v2_version', str(source_tag.version)]
+            cmd += id3_version_args(source_tag, bool(chapters_meta_path))
             cmd.append(output_path)
 
             logger.info("Running FFMPEG to remove ads")
