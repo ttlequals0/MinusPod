@@ -617,20 +617,30 @@ def _fire_auth_failure_webhook(error, model, provider=None):
         logger.exception("Failed to fire auth-failure webhook")
 
 
-def _streak_hold_error(provider, credential_slot, phase, slug, episode_id, call_label):
-    """Count a 429 with no usable reset; the hold error once the account's streak is long enough."""
+def _on_database(action, failure_note):
+    """Run action(Database()); log failure_note and return None when it raises."""
     try:
         from database import Database
-        database = Database()
+        return action(Database())
+    except Exception:
+        logger.exception(failure_note)
+        return None
+
+
+def _streak_hold_error(provider, credential_slot, phase, slug, episode_id, call_label):
+    """Count a 429 with no usable reset; the hold error once the account's streak is long enough."""
+    def count_and_claim(database):
         streak = count_unspecified_rate_limit(database, provider, credential_slot)
         if (streak < RATE_LIMIT_STREAK_THRESHOLD
                 or streak_age_seconds(database, provider, credential_slot)
                 < RATE_LIMIT_STREAK_MIN_SPAN_SECONDS):
             return None
-        cooldown, started = claim_streak_hold(database, provider, credential_slot)
-    except Exception:
-        logger.exception("Could not record the consecutive 429 count")
+        return (streak, *claim_streak_hold(database, provider, credential_slot))
+
+    claimed = _on_database(count_and_claim, "Could not record the consecutive 429 count")
+    if claimed is None:
         return None
+    streak, cooldown, started = claimed
     if started:
         logger.warning(
             f"[{slug}:{episode_id}] {call_label} {streak} consecutive rate limits with no reset time: "
@@ -643,11 +653,8 @@ def _streak_hold_error(provider, credential_slot, phase, slug, episode_id, call_
 
 
 def _end_rate_limit_streak(provider, credential_slot):
-    try:
-        from database import Database
-        clear_rate_limit_streak(Database(), provider, credential_slot)
-    except Exception:
-        logger.exception("Could not clear the consecutive 429 count")
+    _on_database(lambda database: clear_rate_limit_streak(database, provider, credential_slot),
+                 "Could not clear the consecutive 429 count")
 
 
 def _terminal_error(error, *, model, slug, episode_id, call_label, provider=None,
