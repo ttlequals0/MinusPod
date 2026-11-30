@@ -246,7 +246,7 @@ test.describe('provider account switch dialog', () => {
     await page.locator('#openaiBaseUrl').fill(NEW_URL);
     await page.locator('#secondaryProviderBaseUrl').fill(SECONDARY_NEW);
     await expect(group(page)).toBeVisible();
-    await expect(page.getByText(/cannot list the runs bound to the current account/)).toBeVisible();
+    await expect(page.getByText(/Could not list the jobs on the current account/)).toBeVisible();
     await page.getByRole('radio', { name: 'Cancel jobs' }).click();
     await save(page).click();
     await expect.poll(() => seen.puts.length).toBe(1);
@@ -322,7 +322,7 @@ for (const width of WIDTHS) {
       await openAiSection(page);
       await page.locator('#openaiBaseUrl').fill(NEW_URL);
       await expect(group(page)).toBeVisible();
-      await scrollTo(page, '[role="radiogroup"][aria-label*="old primary"]');
+      await scrollTo(page, '[role="radiogroup"][aria-label*="old Provider A"]');
       await noOverflow(page);
       if (touch) await coarseTargets(page, ['Requeue jobs', 'Cancel jobs']);
       await shoot(page, 'dialog', width);
