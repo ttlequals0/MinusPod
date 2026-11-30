@@ -434,6 +434,7 @@ def update_pattern(pattern_id):
         if (pattern.get('source') or PATTERN_SOURCE_LOCAL) == PATTERN_SOURCE_COMMUNITY:
             updates.setdefault('protected_from_sync', 1)
         db.update_ad_pattern(pattern_id, operator=True, **updates)
+        db.mark_sponsor_local(pattern.get('sponsor_id'))
         return json_response({'message': 'Pattern updated'})
 
     return error_response('No valid fields provided', 400)
@@ -808,7 +809,8 @@ def _create_patterns_from_segments(
             )
             if created_by:
                 create_kwargs['created_by'] = created_by
-            pid = db.create_ad_pattern(operator=created_by == 'user', **create_kwargs)
+            pid = db.create_ad_pattern(
+                operator=created_by == 'user' and vouched, **create_kwargs)
             logger.info(
                 f"Created new pattern {pid} (sponsor: {seg_sponsor}) from "
                 f"auto-split {log_context}"
@@ -1137,6 +1139,9 @@ def _resolve_or_create_pattern_from_text(
     """
     podcast = db.get_podcast_row(slug)
     podcast_id_str = slug if podcast else None
+
+    if sponsor_override:
+        db.mark_sponsor_local(get_or_create_known_sponsor(db, sponsor_override))
 
     existing_pattern = db.find_pattern_by_text(ad_text, podcast_id_str)
     if existing_pattern:

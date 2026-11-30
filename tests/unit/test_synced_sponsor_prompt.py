@@ -248,3 +248,54 @@ def test_origin_column_upgrades_and_existing_sponsors_stay_in_prompt(db):
     assert_column_migrated(db, 'known_sponsors', 'origin')
     assert _prompt_names(db) == before
     assert all(s['origin'] is None for s in db.get_known_sponsors(active_only=False))
+
+
+def _resolve(db, text, sponsor_override=None, label='confirmed'):
+    from api.patterns import _resolve_or_create_pattern_from_text
+    db.create_podcast('show-a', 'https://example.com/a.xml', 'show-a')
+    return _resolve_or_create_pattern_from_text(
+        db, MagicMock(), 'show-a', 'a1b2c3d4e5f6', text, {'start': 0, 'end': 30, 'sponsor': 'Acme'},
+        label=label, sponsor_override=sponsor_override)
+
+
+@pytest.mark.parametrize('text', [LEARN_TEXT, TWO_SPONSOR_TEXT])
+@pytest.mark.parametrize('label', ['confirmed', 'adjusted'])
+def test_operator_named_sponsor_on_confirm_or_adjust_makes_it_local(db, text, label):
+    _synced_sponsor(db, 'Acme')
+    pid, _ = _resolve(db, text, sponsor_override='Acme', label=label)
+    assert pid is not None
+    assert _origin(db, 'Acme') is None
+    assert 'Acme' in _prompt_names(db)
+
+
+@pytest.mark.parametrize('text', [LEARN_TEXT, TWO_SPONSOR_TEXT])
+def test_confirm_or_adjust_without_a_named_sponsor_keeps_it_synced(db, text):
+    _synced_sponsor(db, 'Acme')
+    _synced_sponsor(db, 'Widgetco')
+    _resolve(db, text)
+    assert _origin(db, 'Acme') == 'sync'
+    assert _origin(db, 'Widgetco') == 'sync'
+
+
+def test_operator_segments_flip_only_the_sponsor_the_operator_named(db):
+    from api.patterns import _create_patterns_from_segments
+    from text_pattern_matcher import split_template_text
+    _synced_sponsor(db, 'Acme')
+    _synced_sponsor(db, 'Widgetco')
+    _create_patterns_from_segments(
+        db, split_template_text(TWO_SPONSOR_TEXT), scope='podcast', podcast_id_str=None,
+        network_id=None, episode_id='a1b2c3d4e5f6', primary_sponsor='Acme',
+        primary_sponsor_id=_sid(db, 'Acme'), created_by='user', log_context='test')
+    assert _origin(db, 'Acme') is None
+    assert _origin(db, 'Widgetco') == 'sync'
+
+
+def test_split_piece_with_a_detected_sponsor_keeps_it_synced(db):
+    from api.patterns import _create_patterns_from_segments
+    _synced_sponsor(db, 'Acme')
+    _, ids = _create_patterns_from_segments(
+        db, [{'text': LEARN_TEXT, 'sponsor': 'Acme'}], scope='podcast', podcast_id_str=None,
+        network_id=None, episode_id='a1b2c3d4e5f6', primary_sponsor='Acme', created_by='user',
+        sponsor_from_reviewer=False, log_context='test')
+    assert ids
+    assert _origin(db, 'Acme') == 'sync'

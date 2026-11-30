@@ -44,3 +44,14 @@ def test_pattern_put_repointing_a_community_pattern_makes_the_sponsor_local(app_
     assert r.status_code == 200, r.get_data(as_text=True)
     assert db.get_ad_pattern_by_id(pid)['sponsor_id'] == sid
     assert db.get_known_sponsor_by_id(sid)['origin'] is None
+
+
+def test_text_only_pattern_edit_makes_the_current_sponsor_local(app_client):
+    from api import get_database
+    db = get_database()
+    hdr = _csrf(app_client)
+    sid = _synced(db, 'Acme Sync TextEdit')
+    pid = db.create_ad_pattern(scope='global', text_template=TEXT, sponsor_id=sid)
+    r = app_client.put(f'/api/v1/patterns/{pid}', json={'category': 'sponsor'}, headers=hdr)
+    assert r.status_code == 200, r.get_data(as_text=True)
+    assert db.get_known_sponsor_by_id(sid)['origin'] is None

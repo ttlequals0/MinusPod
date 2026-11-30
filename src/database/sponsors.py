@@ -86,6 +86,12 @@ class SponsorMixin:
                 (sponsor_id,)).rowcount:
             self.sponsor_origin_epoch += 1
 
+    def mark_sponsor_local(self, sponsor_id) -> None:
+        """Make a sync-created sponsor local after an operator action; a no-op for local ones."""
+        conn = self.get_connection()
+        self._mark_sponsor_local(conn, sponsor_id)
+        conn.commit()
+
     def update_known_sponsor(self, sponsor_id: int, **kwargs) -> bool:
         """Update a known sponsor."""
         conn = self.get_connection()
