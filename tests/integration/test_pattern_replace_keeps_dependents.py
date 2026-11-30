@@ -171,13 +171,13 @@ def test_two_stored_patterns_with_one_key_keep_the_lowest_id(app_client, db):
     assert body['kept'] + body['deleted'] == 2
 
 
-def test_sponsor_capitalization_change_makes_a_new_pattern(app_client, db):
+def test_sponsor_capitalization_change_keeps_the_pattern(app_client, db):
     ids = _seed(db, TEXTS[:1])
     rows = [{'scope': 'global', 'text_template': TEXTS[0], 'sponsor': 'ACME WIDGETS'}]
     body = _replace(app_client, rows)
-    assert _ids(db)[TEXTS[0]] != ids[TEXTS[0]]
-    assert _fp_count(db) == 0
-    assert body['imported'] == 1 and body['kept'] == 0 and body['deleted'] == 1
+    assert _ids(db)[TEXTS[0]] == ids[TEXTS[0]]
+    assert _fp_count(db) == 1
+    assert body['imported'] == 0 and body['kept'] == 1 and body['deleted'] == 0
 
 
 @pytest.mark.parametrize('stored,file_rows', [

@@ -156,7 +156,7 @@ def validate_sponsor_name(name, label='sponsor'):
     for ch in s:
         if not _name_char_ok(ch):
             return f'{label} contains disallowed character {ch!r}'
-    if _longest_mark_run(s) > MAX_NAME_MARK_RUN:
+    if _longest_mark_run(unicodedata.normalize('NFD', s)) > MAX_NAME_MARK_RUN:
         return f'{label} has more than {MAX_NAME_MARK_RUN} combining marks in a row'
     return None
 

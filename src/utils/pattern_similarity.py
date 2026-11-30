@@ -1,8 +1,6 @@
 """Shared text-similarity helpers for ad-pattern dedupe and merge.
 
-One implementation shared by the community-pattern validator (CI + import
-endpoint, which re-exports these names) and the runtime merge/clustering
-paths (`pattern_service`, `api/patterns`).
+Shared by the runtime merge, clustering and cleanup paths.
 
 Bands: `>= DUPLICATE_THRESHOLD` is a duplicate, `>= VARIANT_THRESHOLD` (and
 below duplicate) is a variant, below that is distinct.

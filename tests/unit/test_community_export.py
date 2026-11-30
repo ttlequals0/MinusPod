@@ -1,4 +1,5 @@
 """Tests for the community export pipeline (src/community_export.py)."""
+import collections
 import json
 import os
 import sys
@@ -8,11 +9,14 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', 'src'))
 
 from community_export import (  # noqa: E402
     BUNDLE_FORMAT,
+    _classify_sponsor,
+    _readiness_warnings,
     ExportError,
     build_bundle,
     build_export_payload,
     strip_pii,
 )
+from sponsor_service import foreign_domain_labels  # noqa: E402
 
 
 def _sponsor(name='Squarespace', aliases=None, tags=None, sponsor_id=1):
@@ -1201,7 +1205,7 @@ def test_a_show_tier_pattern_skips_the_domain_check():
     assert _codes_for(text, category='intro', sponsor_id=None) == []
 
 
-RAGGED_BODY = 'Squarespace builds your site and Squarespace gives you every tool you need'
+RAGGED_BODY = 'Squarespace builds your site. Squarespace gives you every tool you need'
 
 
 @pytest.mark.parametrize('text,codes', [
@@ -1223,6 +1227,15 @@ RAGGED_BODY = 'Squarespace builds your site and Squarespace gives you every tool
 ])
 def test_ragged_edges(text, codes):
     assert _codes_for(text) == codes
+
+
+def test_ragged_edge_messages_say_may():
+    _b, _r, warnings, _o = _bundle_for(_pattern(text='and ' + RAGGED_BODY), [_sponsor()])
+    assert [w['message'] for w in warnings[0]['warnings']] == ['may start mid-sentence', 'may end mid-sentence']
+
+
+def test_an_unpunctuated_transcript_has_no_ragged_warning():
+    assert _codes_for('Squarespace builds your site and Squarespace gives you every tool you need') == []
 
 
 def test_a_non_latin_pattern_ending_in_an_ideographic_full_stop_has_no_ragged_end():
@@ -1264,6 +1277,8 @@ INTRO = 'Welcome back to the show everyone, we have a great episode for you toda
     'Recorded in March 2026 for you.',
     'Recorded on 11/29/2026 for you.',
     'Recorded on 2026-11-29 for you.',
+    'Recorded on May 5 for you.',
+    'This is #245 of the show.',
 ])
 def test_an_intro_or_outro_with_an_episode_number_or_date_is_flagged(category, extra):
     bundle, rejected, warnings, _o = _bundle_for(
@@ -1278,6 +1293,9 @@ def test_an_intro_or_outro_with_an_episode_number_or_date_is_flagged(category, e
     'We have covered the month of May before.',
     'The show is on every Tuesday.',
     'We have 3 great guests and 2 co-hosts.',
+    'Terms may 3 differ by region.',
+    'We are the #1 podcast for fans.',
+    'Up to 4 may apply to each order.',
 ])
 def test_an_intro_without_an_episode_number_or_date_is_clean(extra):
     _b, _r, warnings, _o = _bundle_for(_pattern(text=INTRO + ' ' + extra, category='intro', sponsor_id=None), [])
@@ -1291,3 +1309,47 @@ def test_a_sponsor_read_with_a_date_has_no_episode_specific_warning():
 def test_a_pattern_can_carry_a_domain_and_a_ragged_warning_together():
     codes = _codes_for(SQUARE + 'Visit example.org today and save')
     assert codes == ['foreign_domain', 'ragged_end']
+
+
+def test_a_domain_that_is_a_stopword_is_not_foreign():
+    assert 'foreign_domain' not in _codes_for(SQUARE + 'Bring your .com to the show, and the dot com too.')
+
+
+def test_a_vanity_abbreviation_of_the_sponsor_is_not_foreign():
+    sponsor = _sponsor(name='CleanMyMac', tags=['tech'])
+    text = 'CleanMyMac keeps your computer tidy. Visit clnmy.com today and CleanMyMac helps you.'
+    assert 'foreign_domain' not in _codes_for(text, row=sponsor)
+
+
+def test_an_unrelated_domain_is_still_foreign():
+    assert 'foreign_domain' in _codes_for(SQUARE + 'Visit globex.com and spotify.com today.')
+
+
+def test_one_foreign_domain_used_twice_is_listed_once():
+    assert foreign_domain_labels('Squarespace', 'Try globex.com or maybe globex.com, then globex.com.') == ['globex']
+
+
+def test_the_payload_ships_the_aliases_the_gate_checked():
+    sponsor = _sponsor(aliases=['', 'Square Space'])
+    payload = build_export_payload(_pattern(), [sponsor])
+    assert payload['sponsor_aliases'] == ['Square Space']
+
+
+def test_a_non_string_alias_cannot_break_the_check():
+    payload = build_export_payload(_pattern(), [_sponsor(aliases=[1, 'Square Space'])])
+    assert payload['sponsor_aliases'] == ['1', 'Square Space']
+
+
+def test_the_bundled_patterns_keep_their_pinned_warning_counts():
+    base = os.path.join(os.path.dirname(__file__), '..', '..', 'patterns', 'community')
+    index = json.load(open(os.path.join(base, 'index.json')))
+    counts = collections.Counter()
+    for entry in index['patterns']:
+        data = json.load(open(os.path.join(base, entry['path'])))
+        data['sponsor_match'] = _classify_sponsor(data['sponsor'])[0]
+        data.setdefault('sponsor_aliases', [])
+        data.setdefault('sponsor_tags', [])
+        counts.update(w['code'] for w in _readiness_warnings(data, data))
+    assert len(index['patterns']) == 197
+    pinned = {k: counts[k] for k in ('foreign_domain', 'episode_specific', 'long_duration', 'ragged_start', 'ragged_end')}
+    assert pinned == {'foreign_domain': 0, 'episode_specific': 0, 'long_duration': 0, 'ragged_start': 5, 'ragged_end': 10}

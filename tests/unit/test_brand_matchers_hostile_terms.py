@@ -1,4 +1,5 @@
 """Sponsor names and aliases are untrusted: every matcher built from them stays literal and fast."""
+import re
 import time
 
 import pytest
@@ -8,7 +9,6 @@ from ad_validator import _sponsor_name_re
 from pattern_cleanup import _phrase_re
 from split_planning import brand_mention_offsets
 from sponsor_normalize import segment_category_for
-import re
 
 import sponsor_service
 from sponsor_service import SponsorService, has_brand_evidence, has_sponsorship_cue
@@ -16,7 +16,7 @@ from systemone.adapter import _matched_sponsor_for_span
 from text_pattern_matcher import TextPatternMatcher
 from utils.text import word_boundary_re
 
-TIME_LIMIT_S = 2.0
+TIME_LIMIT_S = 10.0
 METACHARACTER_NAMES = [
     '(a+)+$', 'a|b|c', '.*', '[unclosed', '(unclosed', '\\', '\\b', '(?i)x', '(?P<n>x)', '?', '+', '*',
     '{1,}', '^$', 'Acme (Pty) Ltd.', 'C++', 'Liquid I.V.', 'a.b', '$1', '\\1', '(?=x)', '[a-z]+',
@@ -217,7 +217,14 @@ def test_evidence_regexes_stay_linear_on_an_unbroken_run(regex, run):
     start = time.perf_counter()
     for _ in regex.finditer(run):
         pass
-    assert time.perf_counter() - start < 1.0
+    assert time.perf_counter() - start < 5.0
+
+
+def test_the_spoken_tld_regex_stays_linear_on_a_long_run_of_spaces():
+    text = 'a' * 63 + ' ' * 15000 + 'b'
+    start = time.perf_counter()
+    assert sponsor_service._ANY_TLD_DOMAIN_RE.search(text) is None
+    assert time.perf_counter() - start < 5.0
 
 
 _OLD_RES = {

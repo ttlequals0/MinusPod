@@ -133,6 +133,11 @@ def test_validate_name_accepts_legitimate(name):
     assert validate_sponsor_name(name) is None
 
 
+def test_a_mark_run_is_counted_before_the_first_mark_composes():
+    name = 'Acme' + '\u0301' * 5
+    assert validate_sponsor_name(name) == 'sponsor has more than 4 combining marks in a row'
+
+
 def test_validate_name_limits():
     assert validate_sponsor_name('a' * 60) is None
     assert validate_sponsor_name('a b c d e f') is None

@@ -277,3 +277,29 @@ def test_merge_of_a_full_export_onto_itself_changes_nothing(app_client, seeded):
     body = _import(app_client, exported, 'merge')
     assert body['skipped'] == 5 and body['updated'] == 0 and body['imported'] == 0
     assert _table() == before
+
+
+@pytest.mark.parametrize('spelling', ['acme widgets', 'ACME  WIDGETS', ' Acme Widgets '])
+def test_merge_matches_a_sponsor_spelled_differently(app_client, seeded, spelling):
+    pid = _seed_with_variants(seeded)
+    body = _import(app_client, [_row(1, sponsor=spelling)], 'merge')
+    assert (body['imported'], body['skipped']) == (0, 1)
+    assert [p['id'] for p in seeded.get_ad_patterns(active_only=False)] == [pid]
+
+
+def test_replace_keeps_the_pattern_when_the_sponsor_differs_only_in_case(app_client, seeded):
+    pid = _seed_with_variants(seeded)
+    seeded.create_audio_fingerprint(pid, b'fp', 5.0)
+    body = _import(app_client, [_row(1, sponsor='acme widgets')], 'replace')
+    assert (body['kept'], body['deleted'], body['imported']) == (1, 0, 0)
+    assert [p['id'] for p in seeded.get_ad_patterns(active_only=False)] == [pid]
+    assert seeded.get_connection().execute(
+        'SELECT COUNT(*) FROM audio_fingerprints WHERE pattern_id = ?', (pid,)).fetchone()[0] == 1
+
+
+def test_merge_that_updates_a_community_pattern_protects_it_from_sync(app_client, seeded):
+    pid = _seed_with_variants(seeded)
+    seeded.update_ad_pattern(pid, source='community')
+    _import(app_client, [_row(1, intro_variants=['a new intro'])], 'merge')
+    row = next(p for p in seeded.get_ad_patterns(active_only=False) if p['id'] == pid)
+    assert row['protected_from_sync'] == 1

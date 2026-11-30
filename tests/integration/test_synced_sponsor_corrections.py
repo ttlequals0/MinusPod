@@ -34,6 +34,12 @@ def test_named_sponsor_on_an_existing_pattern_makes_it_local(app_client, synced,
 
 
 @pytest.mark.parametrize('kind', ['confirm', 'adjust'])
+def test_an_unknown_sponsor_name_on_an_existing_pattern_creates_no_row(app_client, synced, fp_pattern, kind):
+    assert post_correction(app_client, _body(kind, fp_pattern, sponsor='Zorblexx')).status_code == 200
+    assert synced.get_known_sponsor_by_name('Zorblexx') is None
+
+
+@pytest.mark.parametrize('kind', ['confirm', 'adjust'])
 def test_no_named_sponsor_on_an_existing_pattern_stays_synced(app_client, synced, fp_pattern, kind):
     assert post_correction(app_client, _body(kind, fp_pattern)).status_code == 200
     assert _origin(synced) == 'sync'

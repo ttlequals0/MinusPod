@@ -4016,8 +4016,8 @@ class SchemaMixin(DeferredUpgradeMixin):
         so later boots at the same revision are a no-op.
 
         After this runs the live known_sponsors table, not the CSV, is the
-        classifier's source of truth; CSV edits reach only the PR validator's
-        multi-sponsor check (see `sponsor_seed()`). Bump SEED_REVISION below only to
+        classifier's source of truth; CSV edits reach only the readiness check's
+        seed spelling and tags (see `sponsor_seed()`). Bump SEED_REVISION below only to
         deliberately replay the seed against existing installs.
         """
         from utils.community_tags import sponsor_seed

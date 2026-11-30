@@ -91,3 +91,8 @@ def test_preview_has_no_warnings_for_a_ready_seed_sponsor_pattern(app_client):
         assert body['warnings'] == [] and body['warning_count'] == 0
     finally:
         db.delete_ad_pattern(pid)
+
+
+def test_preview_counts_a_repeated_id_once(app_client, ready_pattern):
+    body = _preview(app_client, [ready_pattern, ready_pattern]).get_json()
+    assert body['ready'] == [ready_pattern] and body['ready_count'] == 1 and body['warning_count'] == 1

@@ -142,8 +142,8 @@ def sponsor_seed() -> list[dict[str, object]]:
 
     The v2.4.0 DB seed (see `_reseed_known_sponsors`) is gated by `sponsor_seed_revision = '2.4.0'`,
     so CSV edits no longer reach existing instances; the `known_sponsors` table is the app's source
-    of truth. Only the PR validator's `find_foreign_sponsors` check still reads this. Add a row only
-    when a brand commonly appears as a foreign mention in other sponsors' ad copy.
+    of truth. This list sets the canonical spelling and tags a readiness check ships, flags a sponsor
+    as new when absent, and gives the prompt allowlist for synced sponsor names.
 
     Names and tags are verbatim; aliases and tags are pipe-delimited in the CSV.
     """
@@ -202,11 +202,6 @@ CANONICAL_STOPWORDS: frozenset[str] = frozenset({
     'the', 'a', 'an', 'is', 'are', 'was', 'were', 'to', 'of', 'for', 'by',
     'and', 'or', 'but', 'in', 'on', 'at', 'with', 'from', 'this', 'that',
     'you', 'your', 'we', 'our', 'my', 'me', 'it', 'its', 'as',
-})
-
-TRAILING_TRUNCATION_STOPWORDS: frozenset[str] = frozenset({
-    'a', 'an', 'and', 'at', 'com', 'for', 'in', 'of', 'on', 'or',
-    'slash', 'the', 'to',
 })
 
 

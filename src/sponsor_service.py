@@ -28,7 +28,7 @@ from utils.constants import (
     SPONSOR_ALIASES,
 )
 from brand_matchers import compile_brand_matchers, normalize_aliases
-from utils.community_tags import sponsor_seed
+from utils.community_tags import CANONICAL_STOPWORDS, sponsor_seed
 from utils.text import pattern_offsets
 from utils.ttl_cache import TTLCache
 
@@ -57,7 +57,7 @@ _URL_BRAND_RE = re.compile(
 _DOTCOM_RE = re.compile(r'([a-z]{1,63})\s*(?:dot\s*com|\.com)')
 # Written or spoken domain on any spoken TLD; the lookahead keeps "co-founder" out.
 _ANY_TLD_DOMAIN_RE = re.compile(
-    r'([a-z0-9-]{1,63})\s*(?:\.|\s+dot\s+)(?:%s)(?![\w-])' % '|'.join(sorted(DOMAIN_TLDS)))
+    r'([a-z0-9-]{1,63})(?:\s*\.|\s+dot\s+)(?:%s)(?![\w-])' % '|'.join(sorted(DOMAIN_TLDS)))
 _PROMO_CODE_RE = re.compile(
     r'\b(?:(?:promo|coupon|offer|discount|referral)\s+code|'
     r'(?:use|enter|with|using)\s+(?:the\s+)?code)\s+(?:is\s+)?([a-z0-9]+)')
@@ -157,11 +157,16 @@ def has_brand_evidence(name: str, text: str, aliases=()) -> bool:
                for label in labels)
 
 
+def _is_subsequence(a: str, b: str) -> bool:
+    it = iter(b)
+    return all(ch in it for ch in a)
+
+
 def foreign_domain_labels(name: str, text: str, aliases=()) -> list[str]:
     """Labels of domains in text that do not belong to name or an alias, by the matching has_brand_evidence uses.
 
     A spoken multi-word or spelled-out name ("state farm dot com", "a-c-m-e dot com") counts through
-    the words before the label.
+    the words before the label, and so does a vanity abbreviation of the name.
     """
     keys = _name_variants(name, aliases) if name else set()
     if not keys or not text:
@@ -170,19 +175,24 @@ def foreign_domain_labels(name: str, text: str, aliases=()) -> list[str]:
     runs = {squash_brand(' '.join(words[i:j]))
             for n in (name, canonical_sponsor(name), *aliases) if n
             for words in [n.split()] for i in range(len(words)) for j in range(i + 1, len(words) + 1)}
+    owned = keys | runs
     lowered = text.lower()
     foreign = []
     for m in _domain_matches(lowered):
         label = m.group(1)
         # One or two letters is a spelled-out name or a transcription scrap, not a domain.
-        if len(label) < 3 or any(_label_backs_name(key, label, False) for key in keys | runs):
+        if len(label) < 3 or label in CANONICAL_STOPWORDS or any(_label_backs_name(key, label, False) for key in owned):
+            continue
+        squashed = squash_brand(label)
+        if len(squashed) >= 4 and any(
+                squashed in k or (k[:1] == squashed[:1] and _is_subsequence(squashed, k)) for k in keys):
             continue
         before = re.findall(r'[^\W_]+', lowered[:m.start(1)])[-12:]
         spoken = {squash_brand(''.join(before[i:]) + label) for i in range(len(before))}
         if not keys.isdisjoint(spoken):
             continue
         foreign.append(label)
-    return foreign
+    return list(dict.fromkeys(foreign))
 
 
 # Sponsorship cues that introduce a brand; "thanks to" is deliberately absent.

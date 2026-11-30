@@ -1,11 +1,11 @@
-"""Community pattern export pipeline.
+"""Community pattern readiness check.
 
-Given a local pattern's id, runs quality gates, PII stripping, metadata stripping and sponsor
-classification, and produces a JSON document in the community pattern format. Returns a structured dict the API layer hands to the frontend.
+Given a local pattern's id, runs the quality gates, strips personal data and local metadata, classifies the
+sponsor against the seed list and returns the payload together with non-blocking warnings.
 
 Pipeline:
 
-1. Quality gates
+1. Quality gates (text, language, category, sponsor, foreign advertisers)
 2. Tag validation
 3. PII strip (consumer emails by domain whitelist; phone numbers, keep
    toll-free, strip all else)
@@ -13,7 +13,7 @@ Pipeline:
 5. Sponsor name classification (exact / alias / fuzzy / unknown)
 6. Generate fresh fields (community_id, version=1, submitted_at,
    submitted_app_version)
-7. JSON output
+7. Readiness warnings (long, new sponsor, missing tag, foreign domain, ragged edges, episode specific)
 """
 from __future__ import annotations
 
@@ -61,9 +61,10 @@ FRAGMENT_START_WORDS = frozenset({'and', 'but', 'or', 'nor', 'because', 'which',
 # Full stops, question and exclamation marks of Latin, CJK, Indic, Arabic, Armenian, Ethiopic and Khmer text.
 SENTENCE_END_CHARS = frozenset('.!?\u2026\u3002\uff01\uff1f\uff0e\uff61\u0964\u0965\u06d4\u061f\u0589\u1362\u1367\u1368'
                                '\u104b\u17d4\u17d5\u203c\u2047\u2048\u2049\u05c3\u037e\u055e')
-_MONTH_NAMES = '|'.join(sorted(CANONICAL_MONTHS, key=len, reverse=True))
+# Only the capitalized "May" is a month, so "may 3 differ" is not a date.
+_MONTH_NAMES = '|'.join('(?-i:May)' if m == 'may' else m for m in sorted(CANONICAL_MONTHS, key=len, reverse=True))
 _EPISODE_RE = re.compile(
-    r'(?:\b(?:episodes?|ep|episodio|\u00e9pisode|folge|aflevering|odcinek)\.?\s*#?\s*\d|(?<!\w)#\d)',
+    r'(?:\b(?:episodes?|ep|episodio|\u00e9pisode|folge|aflevering|odcinek)\.?\s*#?\s*\d|(?<!\w)#\d{2,})',
     re.IGNORECASE)
 _DATE_RE = re.compile(
     rf'\b(?:(?:{_MONTH_NAMES})\.?\s+\d{{1,2}}(?:st|nd|rd|th)?\b|\d{{1,2}}(?:st|nd|rd|th)?\s+(?:of\s+)?(?:{_MONTH_NAMES})\b'
@@ -336,10 +337,7 @@ def _strip_metadata(pattern: dict, sponsor_row: dict) -> dict:
         sponsor_tags = json.loads(sponsor_row.get('tags') or '[]')
     except (TypeError, ValueError):
         sponsor_tags = []
-    try:
-        sponsor_aliases = json.loads(sponsor_row.get('aliases') or '[]')
-    except (TypeError, ValueError):
-        sponsor_aliases = []
+    sponsor_aliases = normalize_aliases(sponsor_row.get('aliases'))
 
     text_template = clean(strip_pii(pattern.get('text_template') or ''))
     intro_variants = [clean(strip_pii(v)) for v in intro_variants]
@@ -494,10 +492,12 @@ def _ragged_edge_warnings(text: str, category: str | None) -> list[dict]:
     if not text:
         return []
     found = []
-    if _starts_mid_sentence(text):
-        found.append({'code': 'ragged_start', 'message': 'starts mid-sentence'})
-    if _ends_mid_sentence(text):
-        found.append({'code': 'ragged_end', 'message': 'ends mid-sentence'})
+    # Without any sentence punctuation the transcript is unpunctuated and edges cannot be judged.
+    punctuated = any(ch in SENTENCE_END_CHARS for ch in text)
+    if punctuated and _starts_mid_sentence(text):
+        found.append({'code': 'ragged_start', 'message': 'may start mid-sentence'})
+    if punctuated and _ends_mid_sentence(text):
+        found.append({'code': 'ragged_end', 'message': 'may end mid-sentence'})
     if category in EPISODE_SPECIFIC_CATEGORIES and (_EPISODE_RE.search(text) or _DATE_RE.search(text)):
         found.append({'code': 'episode_specific', 'message': 'names an episode number or date'})
     return found
