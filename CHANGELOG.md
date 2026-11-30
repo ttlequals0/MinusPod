@@ -30,7 +30,7 @@ release notes.
 - Importing a pattern file exported from MinusPod stored its intro and outro variants as text instead of lists. They are now stored as lists.
 - The import dialog showed 0 for imported, updated and skipped rows. It now shows the real counts.
 - A replace import dropped patterns when two rows in the file shared a sponsor and scope: the second row overwrote the first. Replace now imports every row as its own pattern.
-- A merge or supplement import collapsed a backup with several patterns for one sponsor: rows sharing a sponsor and scope overwrote each other while the response said updated. Each row now matches a pattern with the same sponsor, scope and text first, an existing pattern is claimed by at most one row, and a row identical to an earlier row in the same file is skipped.
+- A merge or supplement import replaced an existing pattern's text with a different pattern that shares its sponsor. A row now matches an existing pattern only when sponsor, scope, network, podcast and text are all the same; every other row is added, and a row repeated in the file is skipped.
 - Domain and promo code detection in sponsor evidence slowed down sharply on a very long unbroken run of letters or digits. Domain labels are now capped at 63 characters.
 - A sponsor whose name ends in punctuation, such as `Liquid I.V.`, was not recognized after "sponsored by", and its mentions did not anchor ad trimming. Both now match.
 - One community pattern started with a stray backspace character before its first word. The text now starts with "Brought", and the pattern updates on the next sync.

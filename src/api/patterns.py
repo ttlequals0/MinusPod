@@ -2124,12 +2124,11 @@ def _apply_pattern_imports(db, conn, valid_patterns, mode, skipped_count=0):
             db._delete_ad_pattern_conn(conn, p['id'])
         logger.info("Replace mode: deleted all existing patterns")
 
-    # Replace starts from an empty table. Rows created in this import are never match targets.
+    # Only an identical pattern matches; sharing a sponsor does not. Replace starts from an empty table.
     existing = [] if mode == 'replace' else db.get_ad_patterns(active_only=False)
     by_key = {}
     for p in existing:
         by_key.setdefault(_import_row_key(p), p)
-    claimed = set()
     seen = set()
 
     for pattern_data in valid_patterns:
@@ -2139,14 +2138,6 @@ def _apply_pattern_imports(db, conn, valid_patterns, mode, skipped_count=0):
             continue
         seen.add(key)
         match = by_key.get(key)
-        if match is not None and match['id'] in claimed:
-            match = None
-        if match is None and pattern_data.get('sponsor'):
-            match = next((p for p in existing
-                          if p['id'] not in claimed and p.get('sponsor') == pattern_data['sponsor']
-                          and p.get('scope') == pattern_data.get('scope')), None)
-        if match is not None:
-            claimed.add(match['id'])
         result = _upsert_import_pattern(db, conn, pattern_data, match, mode)
         if result == 'imported':
             imported_count += 1

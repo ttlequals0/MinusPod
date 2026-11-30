@@ -5270,7 +5270,7 @@ paths:
                   type: string
                   enum: [merge, replace, supplement]
                   default: merge
-                  description: Update existing and add new (merge), delete all then import (replace), or add only new (supplement)
+                  description: Update a pattern only when the same pattern (sponsor, scope, network, podcast and text) is in the file and add every other row (merge), delete all then import (replace), or add only rows with no identical pattern (supplement)
       responses:
         '200':
           description: Patterns imported

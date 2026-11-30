@@ -142,3 +142,47 @@ def test_identical_text_with_different_whitespace_matches_the_existing_pattern(a
     rows[0]['text_template'] = '  ' + SHARED[0][0].replace(' ', '  ') + '\n'
     body = _import(app_client, rows, 'supplement')
     assert body['skipped'] == 1 and len(_texts()) == 1
+
+
+def _text(n):
+    return f'Brought to you by Acme Widgets number {n}, visit acmewidgets.com/{n} for a free trial offer.'
+
+
+def _row(n, **extra):
+    return {'scope': 'global', 'text_template': _text(n), 'sponsor': 'Acme Widgets', **extra}
+
+
+def _stored():
+    return {p['text_template']: p for p in get_database().get_ad_patterns(active_only=False)}
+
+
+@pytest.mark.parametrize('mode,counts', [('merge', (3, 2, 0)), ('supplement', (3, 0, 2))])
+def test_new_rows_never_replace_an_unrelated_pattern_of_the_same_sponsor(app_client, seeded, mode, counts):
+    _seed(seeded, [(_text(n), 'Acme Widgets', [], []) for n in (1, 2, 3)])
+    ids = {t: p['id'] for t, p in _stored().items()}
+    rows = [_row(n) for n in (4, 5, 1, 6, 2)]
+    body = _import(app_client, rows, mode)
+    assert (body['imported'], body['updated'], body['skipped']) == counts
+    stored = _stored()
+    assert set(stored) == {_text(n) for n in range(1, 7)}
+    assert len(get_database().get_ad_patterns(active_only=False)) == 6
+    assert all(stored[t]['id'] == i for t, i in ids.items())
+
+
+@pytest.mark.parametrize('mode', ['merge', 'supplement'])
+def test_scope_and_podcast_ids_do_not_cross_match(app_client, seeded, mode):
+    _seed(seeded, [(_text(1), 'Acme Widgets', [], [])], scope='podcast', podcast_id='show-a')
+    rows = [_row(1, scope='podcast', podcast_id='show-b'), _row(1), _row(1, scope='network', network_id='net')]
+    body = _import(app_client, rows, mode)
+    assert body['imported'] == 3 and body['updated'] == 0 and body['skipped'] == 0
+    assert len(get_database().get_ad_patterns(active_only=False)) == 4
+
+
+@pytest.mark.parametrize('mode,counts', [('merge', (1, 1, 0)), ('supplement', (1, 0, 1))])
+def test_row_without_a_sponsor_matches_only_on_exact_text(app_client, seeded, mode, counts):
+    db = seeded
+    db.create_ad_pattern(scope='global', text_template=_text(1))
+    rows = [{'scope': 'global', 'text_template': _text(1)}, {'scope': 'global', 'text_template': _text(2)}]
+    body = _import(app_client, rows, mode)
+    assert (body['imported'], body['updated'], body['skipped']) == counts
+    assert set(_stored()) == {_text(1), _text(2)}
