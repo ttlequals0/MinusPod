@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import AccountSwitchPreflight from './AccountSwitchPreflight';
 
@@ -54,10 +54,13 @@ describe('AccountSwitchPreflight', () => {
     expect(screen.queryByRole('radiogroup')).toBeNull();
   });
 
-  it('states plainly when nothing is in flight', async () => {
+  it('shows no dialog when no run is bound to the account', async () => {
     mockGetAffectedRuns.mockResolvedValue({ count: 0, runs: [] });
-    renderPreflight();
+    const { container } = renderPreflight();
 
-    expect(await screen.findByText(/No runs are bound to the current secondary account/)).toBeTruthy();
+    await waitFor(() => expect(mockGetAffectedRuns).toHaveBeenCalled());
+    await waitFor(() => expect(screen.queryByText(/Checking for work/)).toBeNull());
+    expect(container.textContent).toBe('');
+    expect(screen.queryByRole('radiogroup')).toBeNull();
   });
 });

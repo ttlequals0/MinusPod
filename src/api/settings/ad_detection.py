@@ -6,6 +6,7 @@ import math
 import sqlite3
 from collections.abc import Mapping
 from flask import request
+from account_switch import apply_account_change, parse_action, snapshot_account_identities
 from api import (
     api, log_request, json_response, error_response,
     get_database,
@@ -107,6 +108,10 @@ def update_ad_detection_settings():
         if isinstance(data.get(key), str) and data[key] in common.SLOT_ALIASES:
             data[key] = common.SLOT_ALIASES[data[key]]
 
+    action, action_error = parse_action(data)
+    if action_error:
+        return error_response(action_error, 400)
+
     if 'adAddressingMode' in data:
         value = str(data['adAddressingMode'] or '').strip().lower()
         if value not in ('timestamps', 'segment_ids', 'random'):
@@ -121,6 +126,7 @@ def update_ad_detection_settings():
     if provider_endpoint_error is not None:
         return error_response(*provider_endpoint_error)
 
+    before_identities = snapshot_account_identities()
     with common.post_commit_scope() as pending:
         try:
             with db.settings_transaction():
@@ -136,6 +142,10 @@ def update_ad_detection_settings():
     finish_settings_payload_after_commit(db, changed_stages, previous_calibration)
 
     response = {'message': 'Settings updated'}
+    affected = apply_account_change(before_identities, action)
+    if affected is not None:
+        response['accountChanged'] = True
+        response['affectedRuns'] = affected
     if 'snipShortAsks' in data:
         response['snipShortAsks'] = db.get_setting_bool('snip_short_asks')
     if 'holdForReview' in data:

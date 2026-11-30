@@ -10,15 +10,15 @@ const ACTION_OPTIONS = [
 
 interface AccountSwitchPreflightProps {
   slot: ProviderSlot;
-  /** The form's endpoint or provider type differs from what is saved. */
+  /** The form's endpoint differs from what is saved. */
   changed: boolean;
   action: AffectedRunsAction;
   onActionChange: (action: AffectedRunsAction) => void;
 }
 
-// A slot's endpoint or provider type changing moves in-flight work to another
-// account, so the runs bound to the old one are shown before Save and the
-// operator picks what happens to them.
+// A slot's endpoint changing moves in-flight work to another account, so the runs
+// bound to the old one are shown before Save and the operator picks what happens to
+// them. Nothing renders when no run is bound.
 function AccountSwitchPreflight({ slot, changed, action, onActionChange }: AccountSwitchPreflightProps) {
   const { data, isLoading, isError } = useQuery({
     queryKey: ['affected-runs', slot],
@@ -34,17 +34,11 @@ function AccountSwitchPreflight({ slot, changed, action, onActionChange }: Accou
   if (isError) {
     return (
       <p className="text-sm text-muted-foreground">
-        This build cannot list the runs bound to the current account. Save will not reassign them.
+        This build cannot list the runs bound to the current account. They are requeued when you save.
       </p>
     );
   }
-  if (!data || data.count === 0) {
-    return (
-      <p className="text-sm text-muted-foreground">
-        No runs are bound to the current {slot} account, so this switch affects nothing in flight.
-      </p>
-    );
-  }
+  if (!data || data.count === 0) return null;
 
   return (
     <div className="rounded-lg border border-warning/50 bg-warning/10 p-4">

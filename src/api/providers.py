@@ -11,6 +11,10 @@ from flask import request
 
 import failover
 import transcriber
+from account_switch import (
+    affected_runs_payload, apply_account_change, parse_action, runs_bound_to,
+    snapshot_account_identities,
+)
 from api import api, error_response, json_response, limiter
 from api.settings.common import SLOT_ALIASES
 from api.settings.ad_detection import (
@@ -28,10 +32,7 @@ from llm_client import (
     get_effective_base_url, get_effective_failover_llm_api_key,
     get_effective_secondary_provider_api_key, _normalize_base_url_for_provider,
 )
-from llm_route import (
-    SLOT_PRIMARY, VALID_SLOTS, account_identity_for_primary_provider,
-    account_identity_for_slot,
-)
+from llm_route import VALID_SLOTS, account_identity_for_slot
 from provider_probe import (
     FIXED_PROVIDER_PROBES as _FIXED_PROVIDER_PROBES,
     fixed_probe_request as _fixed_probe_request,
@@ -77,42 +78,6 @@ _HOLD_PROVIDER_KEY = {
     'typesafe': PROVIDER_TYPESAFE,
     'systemone-compatible': PROVIDER_SYSTEMONE_COMPATIBLE,
 }
-
-
-# What a save may do to runs frozen against the account it replaces.
-_AFFECTED_RUNS_ACTIONS = ('requeue', 'cancel')
-
-
-def _primary_account_identity(provider: str) -> str | None:
-    """Primary-slot account identity for this endpoint's provider type.
-    Keyed by the type being edited, not the selected one: a save moves the account of the type it writes."""
-    return account_identity_for_primary_provider(_HOLD_PROVIDER_KEY.get(provider))
-
-
-def _affected_runs(account_id: str | None, credential_slot: str) -> list[dict]:
-    """Active runs whose frozen routes still name this account."""
-    if not account_id:
-        return []
-    from main_app.pipeline.admission import runs_for_account
-    return runs_for_account(account_id, credential_slot)
-
-
-def _apply_affected_runs_action(runs: list[dict], action: str) -> None:
-    """Detach or cancel the runs an account change stranded.
-    Both drop the frozen routes so a resumed run re-resolves; 'cancel' also asks the owner to stop now."""
-    from cancel import request_cancellation
-    from main_app.pipeline.admission import clear_route_snapshot
-    for run in runs:
-        clear_route_snapshot(run['runId'])
-        if action == 'cancel':
-            request_cancellation(run['slug'], run['episodeId'])
-
-
-def _affected_runs_payload(runs: list[dict], action: str | None = None) -> dict:
-    payload = {'count': len(runs), 'runs': runs}
-    if action is not None:
-        payload['action'] = action
-    return payload
 
 
 def _source_for(db, cfg) -> str:
@@ -164,10 +129,9 @@ def update_provider(provider):
     db = Database()
     credentials_changed = False
 
-    action = body.get('affectedRunsAction', 'requeue')
-    if action not in _AFFECTED_RUNS_ACTIONS:
-        return error_response(
-            f'affectedRunsAction must be one of: {", ".join(_AFFECTED_RUNS_ACTIONS)}', 400)
+    action, action_error = parse_action(body)
+    if action_error:
+        return error_response(action_error, 400)
 
     if 'apiKey' in body:
         api_key = body['apiKey']
@@ -186,7 +150,7 @@ def update_provider(provider):
             except SSRFError:
                 return error_response('base URL failed SSRF validation', 400)
 
-    before_identity = _primary_account_identity(provider)
+    before_identities = snapshot_account_identities()
     previous_calibration = calibration_revision()
     changed_stages = []
 
@@ -215,7 +179,7 @@ def update_provider(provider):
 
     # Identity is read either side of the cache flush: before the write the
     # cache is still current, and after it the next read is fresh.
-    payload = _finish_provider_write(db, provider, cfg, before_identity, action)
+    payload = _finish_provider_write(db, provider, cfg, before_identities, action)
 
     if changed_stages:
         finish_settings_payload_after_commit(db, changed_stages, previous_calibration)
@@ -230,9 +194,9 @@ def update_provider(provider):
 
 
 def _finish_provider_write(db, provider: str, cfg: dict,
-                           before_identity: str | None, action: str) -> dict:
-    """Flush the provider cache, then report what the write did to the
-    primary slot's account identity and to runs frozen against the old one."""
+                           before_identities: dict, action: str) -> dict:
+    """Flush the provider cache, then report what the write did to account
+    identities and to runs frozen against the old ones."""
     # Drop the TTL-cached provider settings so the next read sees this write
     # immediately (see issue #234: stale cache made Save Changes vanish).
     from llm_client import invalidate_provider_cache
@@ -240,14 +204,13 @@ def _finish_provider_write(db, provider: str, cfg: dict,
     payload = _provider_status(db, cfg)
     if provider not in _LLM_PROVIDERS:
         return payload
-    if _primary_account_identity(provider) == before_identity:
+    affected = apply_account_change(before_identities, action)
+    if affected is None:
         return payload
-    runs = _affected_runs(before_identity, SLOT_PRIMARY)
-    _apply_affected_runs_action(runs, action)
     payload['accountChanged'] = True
-    payload['affectedRuns'] = _affected_runs_payload(runs, action)
+    payload['affectedRuns'] = affected
     logger.info("provider=%s account identity changed; %d run(s) %sd",
-                provider, len(runs), action)
+                provider, affected['count'], action)
     return payload
 
 
@@ -257,11 +220,10 @@ def clear_provider(provider):
         return error_response('unknown provider', 404)
     cfg = _PROVIDERS[provider]
     db = Database()
-    action = (request.get_json(silent=True) or {}).get('affectedRunsAction', 'requeue')
-    if action not in _AFFECTED_RUNS_ACTIONS:
-        return error_response(
-            f'affectedRunsAction must be one of: {", ".join(_AFFECTED_RUNS_ACTIONS)}', 400)
-    before_identity = _primary_account_identity(provider)
+    action, action_error = parse_action(request.get_json(silent=True))
+    if action_error:
+        return error_response(action_error, 400)
+    before_identities = snapshot_account_identities()
     previous_calibration = calibration_revision()
     with db.settings_transaction():
         previous_model_identities = _model_identity_snapshot(db)
@@ -270,7 +232,7 @@ def clear_provider(provider):
             db.set_setting(cfg['base_url'], '')
         changed_stages = _clear_models_for_identity_changes(
             db, previous_model_identities, {})
-    payload = _finish_provider_write(db, provider, cfg, before_identity, action)
+    payload = _finish_provider_write(db, provider, cfg, before_identities, action)
     if changed_stages:
         finish_settings_payload_after_commit(db, changed_stages, previous_calibration)
     if provider in _LLM_PROVIDERS:
@@ -294,7 +256,7 @@ def account_affected_runs(slot):
     return json_response({
         'slot': slot,
         'accountId': account_id,
-        'affectedRuns': _affected_runs_payload(_affected_runs(account_id, slot)),
+        'affectedRuns': affected_runs_payload(runs_bound_to(account_id, slot)),
     }, 200)
 
 

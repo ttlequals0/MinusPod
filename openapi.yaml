@@ -8118,6 +8118,16 @@ paths:
                 systemPrompt:
                   type: string
                   description: System prompt for AI ad detection (first pass)
+                affectedRunsAction:
+                  type: string
+                  enum: [requeue, cancel]
+                  default: requeue
+                  description: >-
+                    What to do with runs frozen against an account this save
+                    replaces (a changed primary or secondary endpoint). Applied
+                    at save time, as on PUT /settings/providers/{provider}.
+                    Ignored when the save moves no account. Anything else
+                    returns 400.
                 verificationPrompt:
                   type: string
                   description: System prompt for verification pass (post-cut re-detection of missed ads)
@@ -9387,9 +9397,14 @@ paths:
                   holdForReview:
                     type: boolean
                     description: Stored global value, present only when holdForReview was sent.
+                  accountChanged:
+                    type: boolean
+                    description: Present and true only when this save moved a primary or secondary account's endpoint.
+                  affectedRuns:
+                    $ref: '#/components/schemas/AffectedRuns'
         '400':
           description: |
-            Invalid payload. A reviewProvider, reviewModel, failoverLlmReviewModel or provider
+            Invalid payload, or an unknown affectedRunsAction. A reviewProvider, reviewModel, failoverLlmReviewModel or provider
             change that routes the review stage to System One or TypeSafe returns
             "System One cannot be used for the reviewer. Choose an LLM provider."
           content:

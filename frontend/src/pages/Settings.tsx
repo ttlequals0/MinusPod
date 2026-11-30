@@ -1171,7 +1171,13 @@ function Settings() {
     'llmProvider', 'openaiBaseUrl', 'systemoneBaseUrl', 'secondaryProviderEnabled',
     'secondaryProvider', 'secondaryProviderBaseUrl', 'detectionProvider',
   ].some((key) => key in changedFields);
-  const primaryAccountChanged = 'llmProvider' in changedFields || 'openaiBaseUrl' in changedFields || 'systemoneBaseUrl' in changedFields;
+  // A running job keeps the provider type it started with, so picking another type moves nothing. Only a changed
+  // endpoint of the saved type strands jobs.
+  const savedLlmProvider = settings ? fieldBaseline(settings, FIELDS.find((f) => f.key === 'llmProvider')!) : undefined;
+  const primaryAccountChanged =
+    ('openaiBaseUrl' in changedFields
+      && (savedLlmProvider === LLM_PROVIDERS.OPENAI_COMPATIBLE || savedLlmProvider === LLM_PROVIDERS.OLLAMA))
+    || ('systemoneBaseUrl' in changedFields && savedLlmProvider === LLM_PROVIDERS.SYSTEMONE_COMPATIBLE);
   const secondaryAccountChanged =
     'secondaryProvider' in changedFields || 'secondaryProviderBaseUrl' in changedFields;
 

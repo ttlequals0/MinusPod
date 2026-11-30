@@ -260,3 +260,113 @@ class TestSaveReportsAndResolvesAffectedRuns:
                        json={'baseUrl': NEW_BASE, 'affectedRunsAction': 'drain'})
         assert r.status_code == 400
         assert _persisted_snapshot(openai_primary) is not None
+
+
+SECONDARY_OLD = 'https://secondary-old.example/v1'
+SECONDARY_NEW = 'https://secondary-new.example/v1'
+
+
+@pytest.fixture
+def secondary_run(openai_primary):
+    """A second active run frozen against the secondary slot's account."""
+    db = openai_primary
+    saved = {key: db.get_setting(key) for key in (
+        'secondary_provider_enabled', 'secondary_provider', 'secondary_provider_base_url')}
+    db.set_setting('secondary_provider_enabled', 'true', is_default=False)
+    db.set_setting('secondary_provider', 'openai-compatible', is_default=False)
+    db.set_setting('secondary_provider_base_url', SECONDARY_OLD, is_default=False)
+    invalidate_provider_cache()
+    conn = db.get_connection()
+    podcast_id = conn.execute(
+        "SELECT id FROM podcasts WHERE slug = 'account-change-feed'").fetchone()['id']
+    snapshot = {'verification': {
+        'provider_key': 'openai-compatible', 'configured_model': 'm',
+        'base_url': SECONDARY_OLD, 'credential_slot': 'secondary',
+        'account_id': account_identity('openai-compatible', SECONDARY_OLD)}}
+    conn.execute(
+        "INSERT INTO processing_runs (run_id, podcast_id, episode_id, owner_pid, "
+        "state, route_snapshot_json) VALUES ('run-2', ?, 'b2c3d4e5f6a1', 1, "
+        "'running', ?)", (podcast_id, json.dumps(snapshot)))
+    conn.commit()
+    yield db
+    conn.execute("DELETE FROM processing_runs WHERE run_id = 'run-2'")
+    conn.commit()
+    for key, value in saved.items():
+        if value is None:
+            db.clear_setting(key)
+        else:
+            db.set_setting(key, value, is_default=False)
+    invalidate_provider_cache()
+
+
+class TestAdDetectionSaveAppliesAffectedRunsAction:
+    """The Settings page saves endpoint changes through PUT /settings/ad-detection."""
+
+    def test_cancel_cancels_runs_on_the_old_primary_account(self, client, openai_primary):
+        with patch('cancel.request_cancellation') as cancel:
+            r = client.put('/api/v1/settings/ad-detection',
+                           json={'openaiBaseUrl': NEW_BASE, 'affectedRunsAction': 'cancel'})
+        assert r.status_code == 200
+        body = r.get_json()
+        assert body['accountChanged'] is True
+        assert body['affectedRuns']['action'] == 'cancel'
+        assert body['affectedRuns']['count'] == 1
+        cancel.assert_called_once_with('account-change-feed', 'a1b2c3d4e5f6')
+        assert _persisted_snapshot(openai_primary) is None
+
+    def test_requeue_detaches_without_cancelling(self, client, openai_primary):
+        with patch('cancel.request_cancellation') as cancel:
+            r = client.put('/api/v1/settings/ad-detection',
+                           json={'openaiBaseUrl': NEW_BASE, 'affectedRunsAction': 'requeue'})
+        assert r.status_code == 200
+        assert r.get_json()['affectedRuns']['action'] == 'requeue'
+        cancel.assert_not_called()
+        assert _persisted_snapshot(openai_primary) is None
+
+    def test_absent_field_requeues_like_the_provider_route(self, client, openai_primary):
+        with patch('cancel.request_cancellation') as cancel:
+            r = client.put('/api/v1/settings/ad-detection', json={'openaiBaseUrl': NEW_BASE})
+        assert r.status_code == 200
+        assert r.get_json()['affectedRuns']['action'] == 'requeue'
+        cancel.assert_not_called()
+        assert _persisted_snapshot(openai_primary) is None
+
+    def test_invalid_action_is_rejected_and_persists_nothing(self, client, openai_primary):
+        r = client.put('/api/v1/settings/ad-detection',
+                       json={'openaiBaseUrl': NEW_BASE, 'affectedRunsAction': 'drain'})
+        assert r.status_code == 400
+        assert 'affectedRunsAction' in r.get_json()['error']
+        assert openai_primary.get_setting('openai_base_url') == OLD_BASE
+        assert _persisted_snapshot(openai_primary) is not None
+
+    def test_secondary_endpoint_change_cancels_secondary_runs_only(
+            self, client, secondary_run):
+        with patch('cancel.request_cancellation') as cancel:
+            r = client.put('/api/v1/settings/ad-detection', json={
+                'secondaryProviderBaseUrl': SECONDARY_NEW, 'affectedRunsAction': 'cancel'})
+        assert r.status_code == 200
+        assert r.get_json()['affectedRuns']['count'] == 1
+        cancel.assert_called_once_with('account-change-feed', 'b2c3d4e5f6a1')
+        assert _persisted_snapshot(secondary_run, 'run-2') is None
+        assert _persisted_snapshot(secondary_run, 'run-1') is not None
+
+    def test_primary_selection_change_moves_no_run(self, client, openai_primary):
+        with patch('cancel.request_cancellation') as cancel, \
+                patch('api.settings.ad_detection.trigger_reviewer_calibration'):
+            r = client.put('/api/v1/settings/ad-detection',
+                           json={'llmProvider': 'anthropic', 'affectedRunsAction': 'cancel'})
+        assert r.status_code == 200
+        body = r.get_json()
+        assert 'accountChanged' not in body
+        assert 'affectedRuns' not in body
+        cancel.assert_not_called()
+        assert _persisted_snapshot(openai_primary) is not None
+
+    def test_save_with_no_account_change_leaves_runs_alone(self, client, openai_primary):
+        with patch('cancel.request_cancellation') as cancel:
+            r = client.put('/api/v1/settings/ad-detection',
+                           json={'openaiBaseUrl': OLD_BASE, 'affectedRunsAction': 'cancel'})
+        assert r.status_code == 200
+        assert 'affectedRuns' not in r.get_json()
+        cancel.assert_not_called()
+        assert _persisted_snapshot(openai_primary) is not None
