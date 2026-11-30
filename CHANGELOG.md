@@ -19,7 +19,7 @@ release notes.
 
 ### Security
 
-- Sponsor names that exist only because a community sync created them are no longer sent to the detection and review prompts. They are still used for matching. A synced name that is on the built-in sponsor list stays in the prompts, and a synced sponsor joins the prompts once you edit it or use it in a local pattern or correction. Sponsors that already exist are unaffected. `GET /api/v1/sponsors` rows carry a new `origin` field, `sync` or null.
+- Sponsor names that exist only because a community sync created them are no longer sent to the detection and review prompts, the known-pattern hint or the Pattern Cleanup prompt. They are still used for matching. A synced name that is on the built-in sponsor list stays in. A synced sponsor joins the prompts only after you act on it: edit the sponsor, create or edit a pattern that uses it, file a correction that names it, or approve a Pattern Cleanup proposal that names it. Learning, splitting, promotion and merging do not count. Sponsors that already exist are unaffected. `GET /api/v1/sponsors` rows carry a new `origin` field, `sync` or null.
 
 ### Fixed
 

@@ -21857,8 +21857,9 @@ components:
           enum: [sync, null]
           description: >-
             'sync' when only a community sync created this sponsor; it stays out of the
-            detection and review prompts until you edit it or use it in a local pattern
-            or correction. Null for every other sponsor.
+            LLM prompts until you edit it, use it in a pattern you create or edit, file a
+            correction naming it, or approve a cleanup proposal naming it. Null for every
+            other sponsor.
         pattern_count:
           type: integer
           description: Number of active ad patterns linked to this sponsor

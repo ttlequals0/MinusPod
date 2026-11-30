@@ -2,6 +2,7 @@
 import re
 import logging
 import threading
+import unicodedata
 
 from rapidfuzz import fuzz
 
@@ -65,6 +66,20 @@ _LABELER_STOPWORDS = NON_BRAND_WORDS | REASON_DESCRIPTION_WORDS
 # Parts allowed inside a leading hyphenated descriptor ("Host-read") that is
 # dropped whole; a single non-descriptor part (Full-Circle) keeps the token.
 _HYPHEN_DESCRIPTOR_WORDS = INVALID_SPONSOR_CAPTURE_WORDS | NON_BRAND_WORDS
+
+
+# NFKC form of each seed name to the seed's own spelling. No case folding: SQLite and
+# Python lower-case differently, so only the exact seed spelling counts.
+_SEED_SPELLINGS = {unicodedata.normalize('NFKC', name): name
+                   for name in [*(s['name'] for s in SEED_SPONSORS),
+                                *(s['name'] for s in sponsor_seed())]}
+
+
+def prompt_sponsor_name(name, origin):
+    """The sponsor name an LLM prompt may carry, or None for a name only a sync created."""
+    if origin != 'sync':
+        return name
+    return _SEED_SPELLINGS.get(unicodedata.normalize('NFKC', name or ''))
 
 
 SEED_BRAND_NAMES = frozenset(
@@ -193,6 +208,7 @@ class SponsorService:
         # Cache freshness gate; payload lives on instance attrs above and
         # _compiled_patterns below. Single key '_loaded'.
         self._freshness = TTLCache(ttl_seconds=300.0)  # 5 minutes
+        self._seen_origin_epoch = self.db.sponsor_origin_epoch
         self._cache_lock = threading.Lock()  # guards the cache rebuild
         self._compiled_patterns = {}  # {canonical_name: compiled_regex}
         # Display corrections are normalizations whose replacement has an uppercase
@@ -205,6 +221,9 @@ class SponsorService:
         Rebuild holds a lock and sets the freshness flag last, so parallel threads
         neither double-rebuild nor read a half-built cache.
         """
+        if self._seen_origin_epoch != self.db.sponsor_origin_epoch:
+            self._seen_origin_epoch = self.db.sponsor_origin_epoch
+            self.invalidate_cache()
         if self._freshness.get('_loaded') is not None:
             return
 
@@ -395,10 +414,9 @@ class SponsorService:
     # ========== Export for Claude prompt / Whisper ==========
 
     def get_claude_sponsor_list(self) -> str:
-        """Format sponsors for Claude prompt; names a sync created and nobody here used stay out."""
-        seed_names = SEED_BRAND_NAMES | {s['name'].lower() for s in sponsor_seed()}
-        return ', '.join(s['name'] for s in self.get_sponsors()
-                         if s.get('origin') != 'sync' or s['name'].lower() in seed_names)
+        """Format sponsors for the prompt, leaving out names only a sync created."""
+        names = (prompt_sponsor_name(s['name'], s.get('origin')) for s in self.get_sponsors())
+        return ', '.join(n for n in names if n)
 
     # ========== Sponsor Extraction from Text ==========
 

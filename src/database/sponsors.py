@@ -76,13 +76,15 @@ class SponsorMixin:
             conn.commit()
         return cursor.lastrowid
 
-    @staticmethod
-    def _mark_sponsor_local(conn, sponsor_id) -> None:
-        """Operator use or edit turns a sync-created sponsor into a local one."""
-        if sponsor_id is not None:
-            conn.execute(
+    # Bumped on each flip so SponsorService drops its cached prompt list.
+    sponsor_origin_epoch = 0
+
+    def _mark_sponsor_local(self, conn, sponsor_id) -> None:
+        """An operator action turns a sync-created sponsor into a local one."""
+        if sponsor_id is not None and conn.execute(
                 "UPDATE known_sponsors SET origin = NULL WHERE id = ? AND origin IS NOT NULL",
-                (sponsor_id,))
+                (sponsor_id,)).rowcount:
+            self.sponsor_origin_epoch += 1
 
     def update_known_sponsor(self, sponsor_id: int, **kwargs) -> bool:
         """Update a known sponsor."""

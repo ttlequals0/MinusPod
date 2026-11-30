@@ -70,7 +70,8 @@ class PatternMixin:
         # Join with podcasts for podcast name + known_sponsors for sponsor name
         # (podcast_id stores slugs since v0.1.194; sponsor moved to FK in v2.2.0)
         query = """
-            SELECT ap.*, ks.name AS sponsor, ks.segment_category AS sponsor_segment_category,
+            SELECT ap.*, ks.name AS sponsor, ks.origin AS sponsor_origin,
+                   ks.segment_category AS sponsor_segment_category,
                    ks.tags AS sponsor_tags, ks.is_active AS sponsor_active,
                    p.title as podcast_name, p.slug as podcast_slug
             FROM ad_patterns ap
@@ -127,7 +128,8 @@ class PatternMixin:
         """Get a single ad pattern by ID with podcast info."""
         conn = self.get_connection()
         cursor = conn.execute(
-            """SELECT ap.*, ks.name AS sponsor, ks.segment_category AS sponsor_segment_category,
+            """SELECT ap.*, ks.name AS sponsor, ks.origin AS sponsor_origin,
+                      ks.segment_category AS sponsor_segment_category,
                       p.title as podcast_name, p.slug as podcast_slug
                FROM ad_patterns ap
                LEFT JOIN podcasts p ON ap.podcast_id = p.slug
@@ -195,11 +197,13 @@ class PatternMixin:
                           source_language: str = None,
                           content_hash: str = None,
                           category: str = None,
-                          community_last_confirmed_at: str = None) -> int:
+                          community_last_confirmed_at: str = None,
+                          operator: bool = False) -> int:
         """Insert an ad pattern on the caller's connection without committing, so a multi-statement
         caller (e.g. replace-mode import) owns the transaction. Returns pattern ID.
 
-        category is stored as given (None -> NULL, i.e. uncategorized)."""
+        category is stored as given (None -> NULL, i.e. uncategorized).
+        operator=True marks a pattern the operator made, which makes its sponsor local."""
         network_id = normalize_network_id(network_id)
         cursor = conn.execute(
             """INSERT INTO ad_patterns
@@ -217,7 +221,7 @@ class PatternMixin:
              source, community_id, version, submitted_app_version, protected_from_sync,
              source_language, content_hash, category, community_last_confirmed_at)
         )
-        if source != 'community':
+        if operator:
             self._mark_sponsor_local(conn, sponsor_id)
         return cursor.lastrowid
 
@@ -227,8 +231,11 @@ class PatternMixin:
         with self.transaction() as conn:
             return self._create_ad_pattern_conn(conn, *args, **kwargs)
 
-    def _update_ad_pattern_conn(self, conn, pattern_id: int, **kwargs) -> bool:
-        """Update an ad pattern on the caller's connection without committing."""
+    def _update_ad_pattern_conn(self, conn, pattern_id: int, operator: bool = False,
+                                **kwargs) -> bool:
+        """Update an ad pattern on the caller's connection without committing.
+
+        operator=True marks an operator edit, which makes a new sponsor_id local."""
         fields = []
         values = []
         for key, value in kwargs.items():
@@ -265,10 +272,8 @@ class PatternMixin:
             f"UPDATE ad_patterns SET {', '.join(fields)} WHERE id = ?",  # noqa: S608
             values
         )
-        if kwargs.get('sponsor_id') is not None and conn.execute(
-                "SELECT 1 FROM ad_patterns WHERE id = ? AND source != 'community'",
-                (pattern_id,)).fetchone():
-            self._mark_sponsor_local(conn, kwargs['sponsor_id'])
+        if operator:
+            self._mark_sponsor_local(conn, kwargs.get('sponsor_id'))
         return True
 
     def update_ad_pattern(self, pattern_id: int, **kwargs) -> bool:
@@ -423,7 +428,8 @@ class PatternMixin:
                                    podcast_id: int = None,
                                    origin: str = CORRECTION_ORIGIN_USER,
                                    hold_id: str = None,
-                                   addressing_mode: str = None) -> int:
+                                   addressing_mode: str = None,
+                                   operator: bool = False) -> int:
         """Create a pattern correction record. Returns correction ID.
 
         source_hold_reason records which hold gate produced a false_positive
@@ -443,7 +449,8 @@ class PatternMixin:
              text_snippet, sponsor_id, podcast_id, source_hold_reason, origin, hold_id,
              addressing_mode)
         )
-        self._mark_sponsor_local(conn, sponsor_id)
+        if operator:
+            self._mark_sponsor_local(conn, sponsor_id)
         conn.commit()
         return cursor.lastrowid
 

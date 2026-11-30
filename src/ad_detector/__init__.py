@@ -101,7 +101,8 @@ from ad_detector.cue_boundary_snap import _cue_role
 from ad_detector.cue_pair_ads import synthesize_ads_from_cue_pairs
 from ad_detector.keep_content import CONTENT_SYSTEM_PROMPT, invert_content_to_ads
 from llm_capabilities import PASS_AD_DETECTION_1, PASS_AD_DETECTION_2
-from sponsor_service import SponsorService, is_known_single_word_sponsor, registry_name_set
+from sponsor_service import (
+    SponsorService, is_known_single_word_sponsor, prompt_sponsor_name, registry_name_set)
 from text_pattern_matcher import is_defined_pattern
 from transcriber.segments import drop_loop_cues, find_loop_runs
 from text_recurrence import format_recurrence_hint
@@ -1173,6 +1174,10 @@ class AdDetector:
         tier1, tier1_keys, names = [], set(), {}
         for p in patterns:
             sponsor = p.get('sponsor')
+            if sponsor:
+                sponsor = prompt_sponsor_name(sponsor, p.get('sponsor_origin'))
+                if sponsor is None:
+                    continue
             key = (sponsor or '').strip().lower()
             if key in junk:
                 continue

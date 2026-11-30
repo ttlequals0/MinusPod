@@ -309,7 +309,7 @@ class PatternCleanupMixin:
         )"""  # noqa: S608
         pending_filter = '' if force else ' AND NOT (' + pending_model + ')'
         cursor = conn.execute(
-            f"""SELECT ap.*, ks.name AS sponsor, pc.title AS podcast_title,
+            f"""SELECT ap.*, ks.name AS sponsor, ks.origin AS sponsor_origin, pc.title AS podcast_title,
                        {pending_model} AS has_pending_model
                 FROM ad_patterns ap
                 LEFT JOIN known_sponsors ks ON ks.id = ap.sponsor_id

@@ -433,7 +433,7 @@ def update_pattern(pattern_id):
         from utils.community_tags import PATTERN_SOURCE_COMMUNITY, PATTERN_SOURCE_LOCAL
         if (pattern.get('source') or PATTERN_SOURCE_LOCAL) == PATTERN_SOURCE_COMMUNITY:
             updates.setdefault('protected_from_sync', 1)
-        db.update_ad_pattern(pattern_id, **updates)
+        db.update_ad_pattern(pattern_id, operator=True, **updates)
         return json_response({'message': 'Pattern updated'})
 
     return error_response('No valid fields provided', 400)
@@ -808,7 +808,7 @@ def _create_patterns_from_segments(
             )
             if created_by:
                 create_kwargs['created_by'] = created_by
-            pid = db.create_ad_pattern(**create_kwargs)
+            pid = db.create_ad_pattern(operator=created_by == 'user', **create_kwargs)
             logger.info(
                 f"Created new pattern {pid} (sponsor: {seg_sponsor}) from "
                 f"auto-split {log_context}"
@@ -915,6 +915,7 @@ def _submit_correction_create(db, slug, episode_id, data):
             duration=end - start,
             created_by='user',
             category=category,
+            operator=True,
         )
         pattern_ids = [new_pattern_id]
     else:
@@ -948,6 +949,7 @@ def _submit_correction_create(db, slug, episode_id, data):
             text_snippet=text_template[:500],
             sponsor_id=sponsor_id,
             podcast_id=podcast_id,
+            operator=True,
         )
         # An added ad is the user's newest decision: it outranks an earlier not-an-ad, a reviewer reject and the
         # validator's duration checks, as a confirm does.

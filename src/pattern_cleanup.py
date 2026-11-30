@@ -38,7 +38,7 @@ from pattern_cleanup_hash import INVALID_MARKER, review_hash, stats_evidence_has
 from pattern_variants import derive_intro_outro
 from processing_queue import ProcessingQueue
 from sponsor_normalize import get_or_create_known_sponsor, sanitize_sponsor_name
-from sponsor_service import SponsorService, has_brand_evidence
+from sponsor_service import SponsorService, has_brand_evidence, prompt_sponsor_name
 from text_pattern_matcher import MIN_TEXT_LENGTH
 from utils.constants import names_the_show, sanitize_sponsor_label
 from utils.cron import is_due, is_valid_expression
@@ -565,7 +565,8 @@ def validate_review(pattern: dict, raw: dict, sponsors=None) -> dict | None:
 
 
 def _user_prompt(pattern: dict, context: str | None) -> str:
-    body = (f"Sponsor on record: {pattern.get('sponsor') or 'unknown'}\n"
+    sponsor = prompt_sponsor_name(pattern.get('sponsor'), pattern.get('sponsor_origin'))
+    body = (f"Sponsor on record: {sponsor or 'unknown'}\n"
             f"Category on record: {pattern.get('category') or 'uncategorized'}\n\n"
             f"Pattern text:\n<<<\n{pattern.get('text_template') or ''}\n>>>\n\n")
     if context:
@@ -1288,7 +1289,7 @@ def _apply_trim(db, conn, pattern: dict, text: str, sponsor_name: str | None = N
         if category not in SEGMENT_CATEGORIES:
             raise SuggestionStateError('the category is invalid')
         updates['category'] = category
-    db._update_ad_pattern_conn(conn, pattern['id'], **updates)
+    db._update_ad_pattern_conn(conn, pattern['id'], operator=True, **updates)
     db.stamp_pattern_cleanup_reviewed(
         pattern['id'], review_hash(text, sponsor,
                                   category if category is not None else pattern.get('category')), conn=conn)
@@ -1323,7 +1324,7 @@ def _apply_rename(db, conn, pattern: dict, name: str, category: str | None = Non
         if category not in SEGMENT_CATEGORIES:
             raise SuggestionStateError('the category is invalid')
         updates['category'] = category
-    db._update_ad_pattern_conn(conn, pattern['id'], **updates)
+    db._update_ad_pattern_conn(conn, pattern['id'], operator=True, **updates)
     canonical = conn.execute("SELECT name FROM known_sponsors WHERE id = ?", (sponsor_id,)).fetchone()
     db.stamp_pattern_cleanup_reviewed(
         pattern['id'], review_hash(pattern.get('text_template'), canonical['name'],
@@ -1361,6 +1362,7 @@ def _apply_split(db, conn, pattern: dict, pieces: list[dict]) -> dict:
             protected_from_sync=pattern['protected_from_sync'] or 0,
             source_language=pattern['source_language'],
             category=piece.get('category', pattern['category']),
+            operator=True,
         )
         if not new_id:
             raise RuntimeError('split did not create every pattern')
