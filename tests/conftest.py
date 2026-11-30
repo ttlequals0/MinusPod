@@ -78,6 +78,12 @@ def _no_leaked_threads():
 
 
 @pytest.fixture(autouse=True)
+def _no_pricing_refresh_thread(monkeypatch):
+    """Provider changes start a real pricing fetch thread that can outlive a test."""
+    monkeypatch.setattr('api.settings.provider_phases.force_refresh_pricing', lambda: None)
+
+
+@pytest.fixture(autouse=True)
 def _reset_gunicorn_loggers():
     """pytest attaches its capture handlers to every non-propagating logger, so gunicorn's must not outlive a test."""
     yield
