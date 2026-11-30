@@ -23,6 +23,7 @@ from utils.correction_guard import MIN_CORRECTION_SPAN_S
 from utils.time import utc_now_iso, utc_now, parse_iso_datetime
 from utils.community_tags import PATTERN_SOURCE_COMMUNITY, PATTERN_SOURCE_LOCAL
 from utils.constants import EpisodeStatus
+from utils.json_fields import decode_json_list
 from community_text_rules import validate_name_chars, validate_sponsor_name, validate_text
 from pattern_cleanup import unused_days_setting
 from sponsor_normalize import find_known_sponsor, get_or_create_known_sponsor, sanitize_sponsor_name
@@ -2007,21 +2008,10 @@ _IMPORT_TEXT_FIELDS = ('text_template', 'network_id', 'podcast_id', 'dai_platfor
 _IMPORT_LIST_FIELDS = ('intro_variants', 'outro_variants')
 
 
-_MAX_VARIANT_DECODES = 3
-
-
 def _decode_variants(value):
     """Variants as a list of strings, or None when unreadable. Older exports carry them JSON-encoded, some twice."""
-    for _ in range(_MAX_VARIANT_DECODES):
-        if not isinstance(value, str):
-            break
-        try:
-            value = json.loads(value)
-        except ValueError:
-            return None
-    if isinstance(value, list) and all(isinstance(v, str) for v in value):
-        return value
-    return None
+    decoded = decode_json_list(value, 3)
+    return decoded if decoded is not None and all(isinstance(v, str) for v in decoded) else None
 
 
 def _known_sponsor_id(db, raw, known_ids):

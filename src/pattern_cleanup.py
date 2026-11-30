@@ -43,6 +43,7 @@ from sponsor_service import SponsorService, has_brand_evidence, prompt_sponsor_n
 from text_pattern_matcher import MIN_TEXT_LENGTH
 from utils.constants import names_the_show, sanitize_sponsor_label
 from utils.cron import is_due, is_valid_expression
+from utils.json_fields import decode_json_list
 from utils.llm_call import call_llm, schema_format_for
 from utils.llm_response import extract_json_object
 from utils.pattern_catalog import invalidate_pattern_catalog_scope
@@ -155,13 +156,7 @@ def _system_prompt(db) -> str:
 
 
 def _decode_list(value) -> list:
-    if isinstance(value, list):
-        return value
-    try:
-        parsed = json.loads(value or '[]')
-    except (TypeError, ValueError):
-        return []
-    return parsed if isinstance(parsed, list) else []
+    return decode_json_list(value) or []
 
 
 def _before_snapshot(pattern: dict, context: str | None = None) -> dict:

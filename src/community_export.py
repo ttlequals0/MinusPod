@@ -33,6 +33,7 @@ from pattern_usage import is_unused
 from sponsor_service import foreign_domain_labels
 from utils.constants import canonical_sponsor, names_the_show
 from utils.language import get_pattern_language
+from utils.json_fields import decode_json_list
 from utils.text import word_boundary_re
 from utils.community_tags import (
     BUNDLE_FORMAT,
@@ -306,27 +307,9 @@ def _seed_tags(sponsor_name: str, override: dict | None) -> list[str] | None:
 
 
 def _safe_parse_variants(value) -> list[str]:
-    """Decode the JSON-encoded intro/outro_variants column into a list[str].
-
-    Older `text_pattern_matcher.py` paths pre-encoded the list with `json.dumps` before
-    `Database.create_ad_pattern` encoded it again, so existing rows hold a double-encoded value that one
-    `json.loads` turns into a string. Detect that by decoding a second time when the first returned a
-    string. Idempotent on correctly-encoded rows.
-    """
-    if not value:
-        return []
-    try:
-        parsed = json.loads(value)
-    except (TypeError, ValueError):
-        return []
-    if isinstance(parsed, str):
-        try:
-            parsed = json.loads(parsed)
-        except (TypeError, ValueError):
-            return []
-    if not isinstance(parsed, list):
-        return []
-    return [v for v in parsed if isinstance(v, str)]
+    """The string items of the intro/outro_variants column, which older rows hold encoded twice."""
+    parsed = decode_json_list(value, 2) if isinstance(value, str) else None
+    return [v for v in parsed or [] if isinstance(v, str)]
 
 
 def _strip_metadata(pattern: dict, sponsor_row: dict) -> dict:
