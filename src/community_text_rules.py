@@ -172,12 +172,14 @@ def validate_sponsor_name(name, label='sponsor'):
 def validate_sponsor_text(raw, label='sponsor', *, sanitize=False):
     """Reason a sponsor name is refused, or None.
 
-    File import sanitizes first (sanitize=True) and skips a name that sanitizes away; sync judges the raw name.
+    File import sanitizes first (sanitize=True) and refuses a non-blank name that sanitizes away; sync judges the raw name.
     """
     if not sanitize:
         return validate_sponsor_name(raw, label)
     name = sanitize_sponsor_name(raw)
-    return validate_sponsor_name(name, label) if name else None
+    if name:
+        return validate_sponsor_name(name, label)
+    return f'{label} name is not usable after cleanup' if isinstance(raw, str) and raw.strip() else None
 
 
 def validate_text_fields(text_fields, list_fields):

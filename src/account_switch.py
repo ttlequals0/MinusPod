@@ -139,6 +139,6 @@ def apply_account_change(before: dict, action: str, cancel_ids: list[str] | None
         cancelled += cancel
         run['action'] = 'cancel' if cancel else 'requeue'
     logger.info("account identity changed; %d run(s) cancelled, %d requeued", cancelled, len(runs) - cancelled)
-    payload = affected_runs_payload(runs, 'cancel' if cancelled else 'requeue')
+    payload = affected_runs_payload(runs, action)
     payload.update(cancelled=cancelled, requeued=len(runs) - cancelled)
     return payload

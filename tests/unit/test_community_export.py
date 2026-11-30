@@ -1135,6 +1135,12 @@ def test_an_invalid_override_tag_is_rejected_for_a_seed_sponsor():
     assert rejected[0]['reasons'] == ['unknown tag: bogus']
 
 
+def test_an_invalid_override_tag_is_rejected_when_no_sponsor_row_backs_the_promo():
+    pattern = _pattern(text=PROMO_TEXT, sponsor_id=None, sponsor='Acme Weekly', category='self_promo')
+    _b, rejected, _w, _o = _bundle_for(pattern, [_sponsor()], overrides={42: {'sponsor_tags': ['not-a-real-tag']}})
+    assert rejected[0]['reasons'] == ['unknown tag: not-a-real-tag']
+
+
 def _codes_for(text, row=None, **extra):
     _b, rejected, warnings, _o = _bundle_for(_pattern(text=text, **extra), [row or _sponsor()])
     assert rejected == []

@@ -18565,8 +18565,9 @@ components:
           type: string
           enum: [requeue, cancel]
           description: >-
-            What the save did (absent from the preflight): cancel when it
-            cancelled any run, else requeue. Each run's own `action` is exact.
+            What the operator asked for (absent from the preflight). Each
+            run's own `action` and the `cancelled` and `requeued` counts say
+            what happened.
             requeue drops the run's frozen routes, so the running job is
             refused at its next model request and goes back to the queue.
             cancel also asks the owner to stop now.

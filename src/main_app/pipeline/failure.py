@@ -234,6 +234,7 @@ def _handle_processing_failure(slug, episode_id, episode_title, podcast_name,
                 f"retry_count (currently {current_retry}/{MAX_EPISODE_RETRIES})"
             )
     elif transient:
+        # rate_limited_since stays: the 48 hour limit counts from the first rate-limited failure.
         new_retry_count = current_retry + 1
         if new_retry_count >= MAX_EPISODE_RETRIES:
             new_status = EpisodeStatus.PERMANENTLY_FAILED.value

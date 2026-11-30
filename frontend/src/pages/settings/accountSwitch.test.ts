@@ -61,4 +61,9 @@ describe('accountChangeNote', () => {
     expect(accountChangeNote({ count: 3, runs: [r('cancel'), r('requeue'), r('requeue')], cancelled: 1, requeued: 2 }))
       .toBe('1 job cancelled, 2 jobs requeued.');
   });
+
+  it('reports what happened when cancel was requested but every run had ended', () => {
+    expect(accountChangeNote({ count: 2, runs: [r('requeue'), r('requeue')], action: 'cancel', cancelled: 0, requeued: 2 }))
+      .toBe('2 jobs requeued.');
+  });
 });

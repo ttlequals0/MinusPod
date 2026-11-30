@@ -337,7 +337,7 @@ def build_export_payload(
     """
     subject = _resolve_subject(pattern, sponsors, override)
     failures = _quality_gates(pattern, subject, sponsors, scan=scan, own_names=own_names)
-    if subject.row and not subject.show_tier:
+    if not subject.show_tier:
         failures.extend(_validate_tags(subject))
     if failures:
         raise ExportError(failures)

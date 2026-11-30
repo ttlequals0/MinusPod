@@ -167,7 +167,7 @@ class TestSaveReportsAndResolvesAffectedRuns:
                            json={'baseUrl': NEW_BASE, 'affectedRunsAction': 'cancel'})
         affected = r.get_json()['affectedRuns']
         assert affected['cancelled'] == 0 and affected['requeued'] == 1
-        assert affected['action'] == 'requeue'
+        assert affected['action'] == 'cancel'
         assert affected['runs'][0]['action'] == 'requeue'
 
     def test_same_account_key_rotation_reports_no_change(self, client, openai_primary):
@@ -516,7 +516,7 @@ class TestCancelReachesOnlyTheListedRuns:
                 'openaiBaseUrl': NEW_BASE, 'affectedRunsAction': 'cancel', 'affectedRunsCancelIds': []})
         assert r.status_code == 200
         cancel.assert_not_called()
-        assert r.get_json()['affectedRuns']['action'] == 'requeue'
+        assert r.get_json()['affectedRuns']['action'] == 'cancel'
 
     def test_a_run_bound_to_both_slots_is_cancelled_when_listed_in_either(self, client, secondary_run):
         _insert_run(secondary_run, 'run-both', 'f6a1b2c3d4e5', {

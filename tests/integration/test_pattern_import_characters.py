@@ -120,6 +120,28 @@ def test_an_ordinary_new_sponsor_is_created_local(app_client):
     assert get_database().get_known_sponsor_by_name('Zephyr Foods')['origin'] is None
 
 
+@pytest.mark.parametrize('mode', ['supplement', 'merge'])
+def test_a_sponsor_that_cleans_to_nothing_refuses_the_row(app_client, mode):
+    good = _row(text=READ + ' Go now.', sponsor='Zephyr Foods')
+    body = _import(app_client, [_row(sponsor='"\'"'), good], mode=mode).get_json()
+    assert (body['imported'], body['rejectedCount']) == (1, 1)
+    assert body['rejected'][0] == {'index': 0, 'reasons': ['sponsor name is not usable after cleanup']}
+
+
+def test_replace_with_a_sponsor_that_cleans_to_nothing_changes_nothing(app_client):
+    get_database().create_ad_pattern(scope='global', text_template='old pattern text to keep around')
+    resp = _import(app_client, [_row(sponsor='""')], mode='replace')
+    assert resp.status_code == 400
+    assert resp.get_json()['rejected'][0]['index'] == 0
+    assert _stored_texts() == {'old pattern text to keep around'}
+
+
+@pytest.mark.parametrize('blank', ['', '   '])
+def test_a_blank_sponsor_is_still_imported_without_one(app_client, blank):
+    body = _import(app_client, [_row(sponsor=blank)]).get_json()
+    assert body['imported'] == 1 and body['rejected'] == []
+
+
 def test_a_row_with_no_sponsor_is_not_checked(app_client):
     body = _import(app_client, [{'scope': 'global', 'text_template': READ}]).get_json()
     assert body['imported'] == 1 and body['rejected'] == []

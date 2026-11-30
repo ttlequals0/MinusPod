@@ -484,6 +484,14 @@ class TestRateLimitAge:
         assert episode['rate_limited_since'] == stamp
         assert episode['retry_count'] == 1
 
+    def test_a_429_past_48_hours_after_another_transient_failure_is_given_up(self, seeded):
+        stamp = self._age(seeded, 49)
+        _fail(seeded, ConnectionError('network down'))
+        assert self._since(seeded) == stamp
+        db.upsert_episode(SLUG, seeded, status='processing')
+        _fail(seeded, self.ERROR)
+        assert db.get_episode(SLUG, seeded)['status'] == 'permanently_failed'
+
     def test_a_success_clears_the_stamp(self, seeded):
         from main_app.pipeline import finalize
         self._age(seeded, 5)
