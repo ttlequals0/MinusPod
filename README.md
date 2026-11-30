@@ -33,7 +33,7 @@ https://github.com/user-attachments/assets/2078724e-ca79-4368-a901-3817f9a0d213
 
 **Patterns and sponsors**
 - Learned patterns scoped per podcast, network, or globally, with a sponsor list and aliases
-- Opt-in [community pattern](patterns/README.md) sync with one-PR contribution back
+- Opt-in [community pattern](patterns/README.md) sync (in-app submission is coming)
 - Scheduled [Pattern Cleanup](https://docs.minuspod.app/pattern-cleanup/) suggests trims, splits, and retirements, with approval and undo
 
 **Publishing**
@@ -115,7 +115,7 @@ The [full docs index](https://docs.minuspod.app/) covers the rest: audio cues, c
 
 ## Contributing
 
-Bug reports, feature requests, and pull requests are welcome. Open an issue first for larger changes so we can agree on the approach. See the [contributor guide](https://docs.minuspod.app/contributing/) for development setup, build instructions, and tests. Ad patterns go through [Community Patterns](patterns/README.md) and benchmark results through [Benchmark Contributing](https://docs.minuspod.app/benchmarks/llm/contributing/). Fork-derived features and community bug reports are credited in the CHANGELOG entry that ships them.
+Bug reports, feature requests, and pull requests are welcome. Open an issue first for larger changes so we can agree on the approach. See the [contributor guide](https://docs.minuspod.app/contributing/) for development setup, build instructions, and tests. Ad pattern pull requests are closed, see [Community Patterns](patterns/README.md); benchmark results through [Benchmark Contributing](https://docs.minuspod.app/benchmarks/llm/contributing/). Fork-derived features and community bug reports are credited in the CHANGELOG entry that ships them.
 
 ## Disclaimer
 

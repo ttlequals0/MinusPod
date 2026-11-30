@@ -17,6 +17,7 @@ release notes.
 ### Removed
 
 - The Download bundle step and the git instructions that followed it. `POST /api/v1/patterns/submit-bundle` and `POST /api/v1/patterns/{id}/submit-to-community` are removed and return 404.
+- Pull request submissions of community patterns are closed, and the fork-and-pull-request instructions are gone from the docs. In-app submission is coming. Syncing patterns to your instance is unchanged.
 
 ### Fixed
 

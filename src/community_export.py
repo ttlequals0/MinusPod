@@ -1,8 +1,7 @@
 """Community pattern export pipeline.
 
 Given a local pattern's id, runs quality gates, PII stripping, metadata stripping and sponsor
-classification, and produces a JSON document for submission to the upstream patterns/community/
-directory. Returns a structured dict the API layer hands to the frontend.
+classification, and produces a JSON document in the community pattern format. Returns a structured dict the API layer hands to the frontend.
 
 Pipeline:
 
@@ -15,7 +14,6 @@ Pipeline:
 6. Generate fresh fields (community_id, version=1, submitted_at,
    submitted_app_version)
 7. JSON output
-8. Prefilled GitHub PR URL with a 7KB fallback to file-download
 """
 from __future__ import annotations
 

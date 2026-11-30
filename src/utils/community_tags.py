@@ -9,16 +9,12 @@ import re
 from functools import lru_cache
 
 from utils.app_version import APP_VERSION
-# Re-exported: community_pattern_validator imports DOMAIN_TLDS from here.
-from utils.constants import DOMAIN_TLDS  # noqa: F401
 
 _SEED_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'seed_data')
 
 UNIVERSAL_TAG = 'universal'
 
-# Single source of truth for the upstream MinusPod repo identity. Used by
-# both the export pipeline's prefilled-PR URL builder and the sync job's
-# manifest fetch URL.
+# Upstream MinusPod repo identity, used for the sync manifest fetch URL and the update checker.
 GITHUB_REPO = 'ttlequals0/MinusPod'
 # Per-pattern files and the index live side by side under this directory; the
 # sync client builds each per-pattern fetch URL as COMMUNITY_PATTERN_BASE_URL +
@@ -42,11 +38,10 @@ def content_hash_for_bytes(raw: bytes) -> str:
     row reads as changed each sync. Never hash a re-serialized dict (key order/whitespace diverge)."""
     return hashlib.sha256(raw).hexdigest()
 
-# Community submission bundle format and version, shared by community_export.build_bundle,
-# the PR validator and the manifest generator.
+# Community submission bundle format and version, shared by community_export.build_bundle
+# and the manifest generator.
 BUNDLE_FORMAT = 'minuspod-community-submission'
 BUNDLE_VERSION = 1
-BUNDLE_NAME_PREFIX = 'minuspod-submission-'
 
 
 def iter_bundle_patterns(raw):
@@ -254,32 +249,9 @@ def is_tollfree(phone_match: str) -> bool:
     return False
 
 
-def slugify(name: str) -> str:
-    """Lowercase, hyphenated, ASCII-safe slug used for community pattern filenames.
-
-    Shared by the exporter, PR validator, scaffold helper and bundle-split helper so on-disk names
-    match what the validator expects.
-    """
-    if not isinstance(name, str):
-        return 'sponsor'
-    s = re.sub(r'[^a-z0-9]+', '-', name.lower())
-    return s.strip('-') or 'sponsor'
-
-
 def app_version() -> str:
     """Return the running app version.
 
-    Shared by community_export and the scaffold tool so submitted_app_version is consistent.
+    Used by community_export for submitted_app_version.
     """
     return APP_VERSION
-
-
-def expected_filename(sponsor: str, community_id: str) -> str | None:
-    """Build the canonical per-pattern filename: `<slug(sponsor)>-<short_uuid>.json`.
-
-    Returns None when `community_id` is empty; the required-field check reports that.
-    """
-    if not community_id:
-        return None
-    short = community_id.split('-')[0]
-    return f'{slugify(sponsor)}-{short}.json'

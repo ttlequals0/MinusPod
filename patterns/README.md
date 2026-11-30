@@ -9,7 +9,7 @@ This directory holds the crowdsourced ad pattern set. Each file is one pattern. 
 ```
 patterns/
 |-- README.md                  <- this file
-|-- CONTRIBUTING.md            <- submitter-facing PR explainer
+|-- CONTRIBUTING.md            <- notice that PR submissions are closed
 |-- community/
 |   |-- index.json             <- manifest published to clients
 |   |-- <sponsor>-<uuid>.json  <- one file per pattern
@@ -136,37 +136,9 @@ API:
 
 -----
 
-## How to submit a pattern
+## Submitting patterns
 
-Open the Export dialog on the Patterns page and pick the **Submit to community** destination. The app runs the quality gates, shows which patterns will pass and which will be rejected (with reasons), and downloads one bundle file with every passing pattern. Drop the file into your fork of `patterns/community/` and open one PR.
-
-See `CONTRIBUTING.md` for the full explainer on what gets submitted, what gets stripped, and what the automated checks look for.
-
-Manual submission (without the app) is possible but discouraged. Use the
-scaffold helper so the filename and `sponsor` field cannot drift:
-
-```
-python -m src.tools.scaffold_community_pattern \
-    --sponsor "Shopify" \
-    --text-template "Shopify is the commerce platform behind millions of businesses..." \
-    --tags universal business
-```
-
-The tool writes `patterns/community/<slug>-<short_uuid>.json` with the correct
-schema. Fill in `intro_variants` / `outro_variants` afterward as needed, then:
-
-1. Open a PR adding the file.
-1. The GitHub Action validates; expect the same checks as automatic submission.
-
-Maintainers who receive a bundle (`minuspod-submission-<id>.json`) and want to
-land it as per-pattern files instead can run:
-
-```
-python -m src.tools.split_bundle patterns/community/minuspod-submission-<id>.json
-```
-
-The bundle is replaced in place by one `<slug>-<short_uuid>.json` file per
-contained pattern.
+Pull request submissions are closed and in-app submission is coming. See `CONTRIBUTING.md`. The Check readiness view in the Patterns export dialog shows which of your patterns pass the quality checks.
 
 -----
 
@@ -174,24 +146,7 @@ contained pattern.
 
 The authoritative seed list lives in `src/seed_data/sponsors_final.csv` and is loaded into `known_sponsors` by the v2.4.0 schema migration. Adding a sponsor is a PR to that CSV; the next instance startup picks it up via the reseed migration step.
 
-When a community pattern is submitted with an unknown sponsor, the GitHub Action flags it. A maintainer then either:
-
-- Opens a follow-up PR adding the sponsor to the seed list, then merges the original pattern PR
-- Decides the submitted sponsor is actually an alias of an existing one and updates the alias list
-- Closes the PR if the sponsor is not appropriate for community sharing
-
------
-
-## Reviewer workflow
-
-Maintainer responsibilities for incoming PRs:
-
-1. Check the Action result on the PR. Red checks must be resolved before review proceeds.
-1. Read the Action's comment for context (variant suggestions, sponsor flags, dedupe notes).
-1. Verify the pattern looks reasonable: real ad copy, no obvious junk, sponsor identification correct.
-1. If the Action flagged a variant suggestion and the suggestion is correct, manually edit the existing pattern file in the PR to add the new text to its `intro_variants` or `outro_variants` array, then close the new-file PR. (Auto-apply is deferred to a later release.)
-1. If a sponsor is flagged as unknown, decide whether to add it to the seed list (separate PR) or treat it as an alias.
-1. Approve and merge when satisfied.
+A pattern whose sponsor is not in the seed list is flagged for maintainer triage. The maintainer either adds the sponsor to the seed list, treats it as an alias of an existing sponsor, or declines the pattern.
 
 -----
 
@@ -201,7 +156,7 @@ Maintainer responsibilities for incoming PRs:
 
 The manifest at `community/index.json` is regenerated automatically on every push to `main` that touches `patterns/community/`. The `regenerate-manifest` GitHub Action scans `patterns/community/*.json`, bumps `published_at`, embeds all patterns inline, and commits the updated `index.json` back to `main`.
 
-Maintainers do not need to run anything manually. Merge the pattern PR and the manifest updates within a minute.
+Maintainers do not need to run anything manually. The manifest updates within a minute of a change to the pattern files.
 
 For local testing or recovery from a workflow failure, the same logic can be invoked manually:
 
@@ -222,15 +177,13 @@ When new tags are added or removed from the canonical vocabulary:
 
 ### Removing a bad pattern
 
-Open a PR removing the JSON file from `patterns/community/`. On merge, the regeneration workflow rebuilds the manifest without the removed pattern. On the next client sync, instances delete the pattern (unless the user has pinned it locally).
+Remove the JSON file from `patterns/community/`. On merge, the regeneration workflow rebuilds the manifest without the removed pattern. On the next client sync, instances delete the pattern (unless the user has pinned it locally).
 
 -----
 
 ## Privacy
 
-No personal information is captured in any pattern file. See `CONTRIBUTING.md` for the full list of what gets stripped before submission.
-
-The GitHub PR author identity is visible because PRs are public. This is a property of GitHub, not MinusPod. Submitters who want anonymity at that level should use a separate GitHub account.
+No personal information is captured in any pattern file. Local identifiers, consumer email addresses and non-toll-free phone numbers are stripped before a pattern is considered for sharing.
 
 -----
 

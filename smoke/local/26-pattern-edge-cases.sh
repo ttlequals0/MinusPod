@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 # T26: pattern endpoints reject malformed/inapplicable requests cleanly.
-# Covers /patterns/<id>/split, /patterns/merge and /patterns/<id>/protect
-# on inputs that don't qualify so we
-# exercise the route handlers' error paths without needing a contaminated
-# or community-sourced fixture pattern.
+# Covers /patterns/<id>/split, /patterns/merge and /patterns/<id>/protect on inputs
+# that don't qualify, so the error paths run without a contaminated or
+# community-sourced fixture pattern.
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TEST_NAME="T26-pattern-edge-cases" source "$SCRIPT_DIR/../lib/common.sh"
