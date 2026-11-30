@@ -19,6 +19,8 @@ release notes.
 
 - Importing a pattern file now refuses a row with HTML tags, angle brackets, control characters, invisible characters or direction overrides in its text, variants, sponsor name, network id, podcast id or DAI platform, and imports the other rows. The response adds `rejectedCount` and `rejected` (`{index, reasons}`), and the import dialog lists the refused rows. Sponsor names from your own backup keep their length and punctuation. A replace import with any refused row changes nothing and lists those rows, so use merge to import the rest. Variants from older exports are repaired on import, and variants that cannot be read are skipped with a note while the rest of the row imports.
 
+- The readiness check now rejects a pattern with the reason "language unknown" when it has no language and its feed has no language set (or is set to auto). A pattern with no language takes its feed's language in the prepared payload. Your stored patterns are not changed.
+
 ### Security
 
 - Sponsor names that exist only because a community sync created them are no longer sent to the detection and review prompts, the known-pattern hint or the Pattern Cleanup prompt. They are still used for matching. A synced name that is on the built-in sponsor list stays in. A synced sponsor joins the prompts only after you act on it: edit the sponsor, create or edit a pattern that uses it, file a correction that names it, or approve a Pattern Cleanup proposal that names it. Learning, splitting, promotion and merging do not count. Sponsors that already exist are unaffected. `GET /api/v1/sponsors` rows carry a new `origin` field, `sync` or null.

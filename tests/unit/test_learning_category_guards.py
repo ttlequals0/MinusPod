@@ -244,7 +244,7 @@ class TestCommunitySyncCategory:
                 'This episode is brought to you by SpansCo, our favorite '
                 'sponsor. SpansCo helps you learn something new every day.'
             ),
-            sponsor_id=sponsor_id, category='cross_promo',
+            sponsor_id=sponsor_id, category='cross_promo', source_language='en',
         )
         temp_db.update_ad_pattern(pid, confirmation_count=2)
         pattern = temp_db.get_ad_pattern_by_id(pid)

@@ -14,7 +14,8 @@ def ready_pattern(app_client):
     from api import get_database
     db = get_database()
     sponsor_id = db.create_known_sponsor('Zorbix', tags=['universal'])
-    pid = db.create_ad_pattern(scope='global', text_template=TEXT, sponsor_id=sponsor_id)
+    pid = db.create_ad_pattern(scope='global', text_template=TEXT, sponsor_id=sponsor_id,
+                             source_language='en')
     db.update_ad_pattern(pid, confirmation_count=1)
     yield pid
     db.delete_ad_pattern(pid)

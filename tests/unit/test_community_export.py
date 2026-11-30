@@ -42,6 +42,7 @@ def _pattern(text=None, sponsor_id=1, **overrides):
         false_positive_count=0,
         avg_duration=30.0,
         source='local',
+        source_language='en',
     )
     base.update(overrides)
     return base
@@ -160,6 +161,9 @@ class _FakeDB:
             return [s for s in self._sponsors if s.get('is_active')]
         return list(self._sponsors)
 
+    def get_podcast_row(self, slug):
+        return (getattr(self, 'podcasts', None) or {}).get(slug)
+
 
 def test_build_bundle_groups_ready_and_rejected():
     good = _pattern()
@@ -250,7 +254,7 @@ def test_build_export_payload_applies_sponsor_override():
         'avg_duration': 30.0,
         'confirmation_count': 1,
         'false_positive_count': 0,
-        'source_language': None,
+        'source_language': 'en',
     }
     sponsors = [{
         'id': 99,
@@ -276,7 +280,7 @@ def test_build_export_payload_override_sponsor_must_appear_in_text():
         'avg_duration': 30.0,
         'confirmation_count': 1,
         'false_positive_count': 0,
-        'source_language': None,
+        'source_language': 'en',
     }
     sponsors = [{
         'id': 99,
@@ -305,7 +309,7 @@ def test_build_export_payload_alias_override_clears_aliases():
         'avg_duration': 30.0,
         'confirmation_count': 1,
         'false_positive_count': 0,
-        'source_language': None,
+        'source_language': 'en',
     }
     sponsors = [{
         'id': 99,
@@ -330,7 +334,7 @@ def test_build_export_payload_tag_override_re_validates():
         'avg_duration': 30.0,
         'confirmation_count': 1,
         'false_positive_count': 0,
-        'source_language': None,
+        'source_language': 'en',
     }
     sponsors = [{
         'id': 99,
@@ -359,7 +363,7 @@ def test_build_export_payload_no_override_unchanged():
         'avg_duration': 30.0,
         'confirmation_count': 1,
         'false_positive_count': 0,
-        'source_language': None,
+        'source_language': 'en',
     }
     sponsors = [{
         'id': 99,
@@ -464,7 +468,7 @@ def test_build_export_payload_override_string_tags_does_not_explode_to_chars():
         'avg_duration': 30.0,
         'confirmation_count': 1,
         'false_positive_count': 0,
-        'source_language': None,
+        'source_language': 'en',
     }
     sponsors = [{
         'id': 99,
@@ -493,7 +497,7 @@ def test_build_export_payload_whitespace_only_sponsor_override_falls_back_to_db(
         'avg_duration': 30.0,
         'confirmation_count': 1,
         'false_positive_count': 0,
-        'source_language': None,
+        'source_language': 'en',
     }
     sponsors = [{
         'id': 99,
@@ -566,3 +570,54 @@ def test_build_bundle_warning_keeps_pattern_ready(monkeypatch):
         'sponsor': 'Squarespace',
         'warnings': [{'code': 'example_warning', 'message': 'Example message.'}],
     }]
+
+
+def _bundle_db(pattern, podcasts=None):
+    db = _FakeDB({pattern['id']: pattern}, [_sponsor()])
+    db.podcasts = podcasts or {}
+    return db
+
+
+def test_pattern_with_own_language_is_ready_and_keeps_it():
+    p = _pattern(source_language='de', podcast_id='example-podcast')
+    db = _bundle_db(p, {'example-podcast': {'language_override': 'fr'}})
+    bundle, rejected, _ = build_bundle([42], db)
+    assert not rejected
+    assert bundle['patterns'][0]['source_language'] == 'de'
+
+
+def test_pattern_without_language_takes_podcast_language_in_payload_only():
+    p = _pattern(source_language=None, podcast_id='example-podcast')
+    db = _bundle_db(p, {'example-podcast': {'language_override': 'fr'}})
+    bundle, rejected, _ = build_bundle([42], db)
+    assert not rejected
+    assert bundle['patterns'][0]['source_language'] == 'fr'
+    assert p['source_language'] is None
+    assert db._patterns[42]['source_language'] is None
+
+
+@pytest.mark.parametrize('podcasts', [
+    {},
+    {'example-podcast': {'language_override': None}},
+    {'example-podcast': {'language_override': ''}},
+    {'example-podcast': {'language_override': 'auto'}},
+])
+def test_pattern_without_any_language_is_rejected(podcasts):
+    p = _pattern(source_language=None, podcast_id='example-podcast')
+    bundle, rejected, _ = build_bundle([42], _bundle_db(p, podcasts))
+    assert bundle['patterns'] == []
+    assert rejected[0]['reasons'] == ['language unknown']
+
+
+def test_pattern_without_podcast_or_language_is_rejected():
+    p = _pattern(source_language=None, podcast_id=None)
+    bundle, rejected, _ = build_bundle([42], _bundle_db(p))
+    assert bundle['patterns'] == []
+    assert rejected[0]['reasons'] == ['language unknown']
+
+
+@pytest.mark.parametrize('lang', [None, '', '  '])
+def test_export_payload_rejects_missing_language(lang):
+    with pytest.raises(ExportError) as exc:
+        build_export_payload(_pattern(source_language=lang), [_sponsor()])
+    assert 'language unknown' in exc.value.reasons

@@ -24,6 +24,7 @@ import uuid
 from datetime import datetime, timezone
 
 from community_text_rules import MAX_ALIASES, clean, validate_sponsor_name
+from utils.language import get_feed_language_override
 from utils.text import word_boundary_re
 from utils.community_tags import (
     BUNDLE_FORMAT,
@@ -228,6 +229,9 @@ def _quality_gates(pattern: dict, sponsors: list[dict], override: dict | None = 
     cc = pattern.get('confirmation_count') or 0
     if fp > cc:
         reasons.append(f'false_positive_count ({fp}) > confirmation_count ({cc})')
+
+    if not (pattern.get('source_language') or '').strip():
+        reasons.append('language unknown')
 
     sponsor_id = pattern.get('sponsor_id')
     if not sponsor_id:
@@ -437,6 +441,14 @@ def _readiness_warnings(pattern: dict, payload: dict) -> list[dict]:
     return []
 
 
+def _feed_language(db, slug: str | None, cache: dict) -> str | None:
+    """The feed's language_override, or None when unset or 'auto'."""
+    if slug not in cache:
+        lang = (get_feed_language_override(db, slug) or '').strip().lower()
+        cache[slug] = None if lang in ('', 'auto') else lang
+    return cache[slug]
+
+
 def build_bundle(
     pattern_ids: list[int],
     db,
@@ -454,6 +466,7 @@ def build_bundle(
     ready: list[dict] = []
     rejected: list[dict] = []
     warnings: list[dict] = []
+    feed_languages: dict = {}
     for pid in pattern_ids:
         pattern = patterns_by_id.get(pid)
         if not pattern:
@@ -466,6 +479,9 @@ def build_bundle(
                 'reasons': [f"pattern source is '{pattern.get('source')}', only 'local' can be submitted"],
             })
             continue
+        if not (pattern.get('source_language') or '').strip():
+            # Copy so the stored row stays untouched; the language goes into the payload only.
+            pattern = {**pattern, 'source_language': _feed_language(db, pattern.get('podcast_id'), feed_languages)}
         try:
             override = (overrides or {}).get(pid)
             payload = build_export_payload(pattern, sponsors, override=override)

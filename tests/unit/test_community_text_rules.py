@@ -255,7 +255,7 @@ def _sponsor(name='Acme', aliases=None):
 def _pattern(text=GOOD_TEXT):
     return dict(id=1, text_template=text, intro_variants='[]', outro_variants='[]', scope='global',
                 sponsor_id=1, confirmation_count=3, false_positive_count=0, avg_duration=20.0,
-                source='local')
+                source='local', source_language='en')
 
 
 def test_readiness_rejects_bad_sponsor_name():
