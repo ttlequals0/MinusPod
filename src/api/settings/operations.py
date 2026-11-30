@@ -291,10 +291,10 @@ def update_rate_limit_hold_settings():
         db.set_setting('rate_limit_probe_minutes', str(minutes), is_default=False)
     if data.get('enabled') is False:
         clear_all_rate_limit_streaks(db)
-    if data.get('enabled') is False and any_hold_active(db):
-        # Escape hatch: turning the hold off lifts every active pause,
-        # legacy and provider-scoped, not just the default provider's.
-        fire_queue_resumed_event(held_since=clear_all_holds(db))
+        if any_hold_active(db):
+            # Escape hatch: turning the hold off lifts every active pause,
+            # legacy and provider-scoped, not just the default provider's.
+            fire_queue_resumed_event(held_since=clear_all_holds(db))
     view = _rate_limit_hold_view(db)
     logger.info(f"Updated rate_limit_hold_enabled: {view['enabled']}")
     return json_response(view)

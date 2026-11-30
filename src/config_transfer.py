@@ -45,7 +45,7 @@ from pattern_cleanup import BATCH_SIZE_RANGE
 from pattern_usage import UNUSED_DAYS_RANGE
 from podping_listener import get_podping_nodes, normalize_podping_nodes
 from youtube.settings import validate_yt_int
-from rate_limit_hold import clear_hold_for_provider_change
+from rate_limit_hold import clear_holds_for_provider_change
 from secrets_crypto import SECRET_SETTING_KEYS, decrypt, is_available, is_ciphertext
 from utils.cron import is_valid_expression
 from utils.safe_http import validate_feed_source_url
@@ -1438,8 +1438,8 @@ def apply_config(db, document, scope, selected_feeds, preview_token):
                             raise ConfigTransferError('Destination secret encryption is unavailable', 409) from None
                         if key in primary_credentials and (old_secret or '') != (value or ''):
                             common.after_commit(
-                                partial(clear_hold_for_provider_change, db, 'Provider credentials restored',
-                                        provider_key=primary_credentials[key]), bucket='holds')
+                                partial(clear_holds_for_provider_change, db, 'Provider credentials restored',
+                                        [primary_credentials[key]]), bucket='holds')
                     elif key == 'pattern_cleanup_provider' and value == '':
                         db.clear_setting(key)
                     elif value is None:

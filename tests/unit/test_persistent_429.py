@@ -19,13 +19,17 @@ from llm_client import ProviderRateLimitedError
 from main_app import db
 from main_app.pipeline.failure import _handle_processing_failure
 from rate_limit_hold import (
-    RATE_LIMIT_STREAK_COOLDOWN_SECONDS, RATE_LIMIT_STREAK_THRESHOLD,
-    get_active_hold, get_rate_limit_streak, hold_queue_for_provider_limit,
+    RATE_LIMIT_STREAK_COOLDOWN_SECONDS, RATE_LIMIT_STREAK_KEY, RATE_LIMIT_STREAK_THRESHOLD,
+    get_active_hold, hold_queue_for_provider_limit,
 )
 from tests.unit.provider_error_fakes import FakeProviderError, FakeResponse, call_window
 from utils import llm_call
 
 _REAL_SLEEP = llm_call._sleep_before_retry
+
+
+def get_rate_limit_streak(database, provider_key, credential_slot):
+    return database.get_setting_int(f'{RATE_LIMIT_STREAK_KEY}:{provider_key}:{credential_slot}', 0)
 from utils.circuit_breaker import CircuitBreaker
 
 
