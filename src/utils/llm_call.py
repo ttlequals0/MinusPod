@@ -39,8 +39,9 @@ from llm_route import (
     Route, apply_failover, account_identity, client_for_route, SLOT_FAILOVER, PHASES,
 )
 from rate_limit_hold import (
-    MAX_RESET_SECONDS, MIN_HOLD_RESET_SECONDS, enforce_provider_rate_limit,
-    is_rate_limit_hold_enabled, reserve_provider_request,
+    MAX_RESET_SECONDS, MIN_HOLD_RESET_SECONDS, RATE_LIMIT_STREAK_COOLDOWN_SECONDS,
+    RATE_LIMIT_STREAK_THRESHOLD, clear_rate_limit_streak, count_unspecified_rate_limit,
+    enforce_provider_rate_limit, is_rate_limit_hold_enabled, reserve_provider_request,
 )
 from context_limits import CHARS_PER_TOKEN, ContextOverflowError
 from utils.shutdown import shutdown_event
@@ -594,6 +595,34 @@ def _fire_auth_failure_webhook(error, model, provider=None):
         logger.exception("Failed to fire auth-failure webhook")
 
 
+def _streak_hold_error(provider, credential_slot, phase, slug, episode_id, call_label):
+    """Count a 429 with no usable reset; the hold error once the account's streak reaches the threshold."""
+    try:
+        from database import Database
+        streak = count_unspecified_rate_limit(Database(), provider, credential_slot)
+    except Exception:
+        logger.exception("Could not record the consecutive 429 count")
+        return None
+    if streak < RATE_LIMIT_STREAK_THRESHOLD:
+        return None
+    logger.warning(
+        f"[{slug}:{episode_id}] {call_label} {streak} consecutive rate limits with no reset time: "
+        f"holding queue {RATE_LIMIT_STREAK_COOLDOWN_SECONDS}s"
+    )
+    return ProviderRateLimitedError(
+        f"{streak} consecutive rate limits with no reset time from {provider}",
+        retry_after_seconds=float(RATE_LIMIT_STREAK_COOLDOWN_SECONDS), provider_key=provider,
+        credential_slot=credential_slot, phase=phase)
+
+
+def _end_rate_limit_streak(provider, credential_slot):
+    try:
+        from database import Database
+        clear_rate_limit_streak(Database(), provider, credential_slot)
+    except Exception:
+        logger.exception("Could not clear the consecutive 429 count")
+
+
 def _terminal_error(error, *, model, slug, episode_id, call_label, provider=None,
                     credential_slot='primary', phase=None):
     """Return a terminal or normalized provider error, else None.
@@ -658,6 +687,10 @@ def _terminal_error(error, *, model, slug, episode_id, call_label, provider=None
                 f"holding queue {hold_after:.0f}s until provider reset"
             )
             return held
+        if hold_after is None:
+            held = _streak_hold_error(provider, credential_slot, phase, slug, episode_id, call_label)
+            if held is not None:
+                return held
 
     if _is_retryable(error):
         return None
@@ -873,6 +906,7 @@ def call_llm(
                 return None, held
             try:
                 response = dispatch()
+                _end_rate_limit_streak(provider_key, credential_slot)
                 return response, None
             except Exception as e:
                 last_error = e
@@ -950,6 +984,7 @@ def call_llm(
                         break
                 try:
                     response = dispatch()
+                    _end_rate_limit_streak(provider_key, credential_slot)
                     logger.info(
                         f"[{slug}:{episode_id}] {call_label} succeeded on retry {retry_num}"
                     )

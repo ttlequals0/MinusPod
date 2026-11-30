@@ -32,7 +32,7 @@ from transcript_differential import spans_overlapping
 from utils.http import redact_log_text
 from utils.language import get_pattern_language
 from utils.llm_call import (
-    LOSS_CONNECTIVITY, LOSS_SERVER_ERROR, _wait_past_breaker_cooldown,
+    LOSS_CONNECTIVITY, LOSS_OTHER, LOSS_SERVER_ERROR, _wait_past_breaker_cooldown,
     call_llm, call_llm_for_window, schema_format_for, window_loss_class,
 )
 from utils.markers import (
@@ -1503,7 +1503,7 @@ class AdDetector:
 
     def _run_windows(self, windows, *, max_workers, progress_callback,
                      progress_base, progress_range, worker=None,
-                     fail_fast=False, **kwargs):
+                     fail_fast=False, stop_when=None, **kwargs):
         """Execute one of the window loops sequentially or via thread pool.
 
         Returns the WindowResults in window-position order regardless of
@@ -1524,6 +1524,10 @@ class AdDetector:
         only burns tokens (up to concurrency-x during an outage). In-flight
         windows may complete but are not waited on; positions never run or
         collected stay None. Default False leaves detection/verification unchanged.
+
+        ``stop_when(failed_results)`` is asked after each failed window; True stops
+        dispatching and returns only the windows that ran, so the caller can count
+        the rest as unexamined.
         """
         total = len(windows)
         if total == 0:
@@ -1557,15 +1561,21 @@ class AdDetector:
         # spins up.
         if max_workers <= 1:
             results = []
+            failed_results = []
             for i in range(total):
                 res = _run_one(i)
                 results.append(res)
                 _report_progress()
                 if fail_fast and res.failed:
                     break
+                if res.failed:
+                    failed_results.append(res)
+                    if stop_when and stop_when(failed_results):
+                        break
             return results
 
         ordered = [None] * total
+        failed_results = []
         with ThreadPoolExecutor(max_workers=max_workers,
                                 thread_name_prefix='addet-window') as executor:
             futures = {executor.submit(run_in_worker_thread(_run_one), i): i
@@ -1580,6 +1590,14 @@ class AdDetector:
                     for pending in futures:
                         pending.cancel()
                     break
+                if ordered[i].failed:
+                    failed_results.append(ordered[i])
+                    if stop_when and stop_when(failed_results):
+                        for pending in futures:
+                            pending.cancel()
+                        break
+        if stop_when:
+            return [res for res in ordered if res is not None]
         return ordered
 
     def _sweep_lost_windows(self, *, windows, lost_results, worker_kwargs,
@@ -1723,9 +1741,26 @@ class AdDetector:
                 f"with concurrency={parallel_windows}"
             )
 
+        max_failed_ratio = _resolve_max_failed_window_ratio()
+
+        stopped_early = False
+
+        def _pass_is_lost(failed_results):
+            """True once the pass fails whatever the remaining windows return."""
+            nonlocal stopped_early
+            if any(isinstance(r.last_error, ProviderRateLimitedError) for r in failed_results):
+                stopped_early = True
+            elif len(failed_results) / len(windows) > max_failed_ratio:
+                # Transient 5xx and connectivity losses may still recover in the sweep below.
+                stopped_early = any(
+                    (r.loss_class or window_loss_class(r.last_error))
+                    not in (LOSS_SERVER_ERROR, LOSS_CONNECTIVITY) for r in failed_results)
+            return stopped_early
+
         window_results = self._run_windows(
             windows,
             max_workers=parallel_windows,
+            stop_when=_pass_is_lost,
             progress_callback=progress_callback,
             progress_base=progress_base,
             progress_range=progress_range,
@@ -1812,6 +1847,17 @@ class AdDetector:
                 continue
             if _merge_window_result(result):
                 break
+
+        # An early stop leaves windows unexamined; they count as failed, in the last loss class.
+        unexamined = len(windows) - len(window_results) if stopped_early else 0
+        if unexamined > 0:
+            failed_windows += unexamined
+            stop_loss = loss_by_idx[max(loss_by_idx)] if loss_by_idx else LOSS_OTHER
+            window_losses[stop_loss] = window_losses.get(stop_loss, 0) + unexamined
+            logger.warning(
+                f"[{slug}:{episode_id}] {pass_label} stopped early: "
+                f"{unexamined} of {len(windows)} windows skipped, the pass can no longer succeed"
+            )
 
         # A window lost to a transient outage (5xx/connectivity) is worth one
         # more try once the breaker clears; other loss classes would not.

@@ -361,12 +361,12 @@ class TestFailureHandlerHold:
         assert row['status'] == 'pending'
         assert db.get_episode(SLUG, seeded_episode)['status'] == 'pending'
 
-    def test_hold_disabled_keeps_rate_limited_failed_path(self, seeded_episode):
+    def test_hold_disabled_counts_the_rate_limited_failure(self, seeded_episode):
         _set_hold_enabled(False)
         _fail(seeded_episode, self._hold_error(600.0))
         episode = db.get_episode(SLUG, seeded_episode)
         assert episode['status'] == 'failed'
-        assert episode['retry_count'] == 1  # 429s never burn retry_count (#238)
+        assert episode['retry_count'] == 2  # a 429 counts toward the retry cap (#1122)
         assert not episode.get('deferred_at')
 
     def test_manual_limit_defers_even_with_hold_disabled(self, seeded_episode):

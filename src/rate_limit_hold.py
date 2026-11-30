@@ -60,6 +60,12 @@ MAX_HOLD_SECONDS = 30 * 24 * 3600
 # Below this, the in-process sleep-retry still handles it, so a lone
 # throttled window recovers without pausing the queue.
 MIN_HOLD_RESET_SECONDS = 300
+# Consecutive 429s with no usable reset before the provider is held (#1122).
+RATE_LIMIT_STREAK_THRESHOLD = 5
+RATE_LIMIT_STREAK_COOLDOWN_SECONDS = 600
+# A streak with no 429 for this long starts over, so stray 429s days apart never add up.
+RATE_LIMIT_STREAK_STALE_SECONDS = 900
+RATE_LIMIT_STREAK_KEY = 'rate_limit_429_streak'
 # Short: a hold probe running unusually long should not itself stall the
 # dispatcher, which calls it inline before its own 30s wait.
 PROBE_TIMEOUT_SECONDS = 8
@@ -893,3 +899,38 @@ def _probe_rate_limit(db) -> bool:
 
         return _probe_via_completion(db, provider_key, credential_slot)
     return False
+
+
+def _streak_key(provider_key: str, credential_slot: str) -> str:
+    return f'{RATE_LIMIT_STREAK_KEY}:{_slot_key(provider_key, credential_slot)}'
+
+
+def count_unspecified_rate_limit(db, provider_key: str, credential_slot: str) -> int:
+    """Record one 429 with no usable reset for the account; returns the consecutive count.
+
+    Stored in the shared settings table, so every worker adds to one count. One statement, so
+    racing workers cannot lose an increment.
+    """
+    conn = db.get_connection()
+    row = conn.execute(
+        """INSERT INTO settings (key, value, is_default, updated_at)
+           VALUES (?, '1', 0, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+           ON CONFLICT(key) DO UPDATE SET
+             value = CASE WHEN strftime('%s', 'now') - strftime('%s', settings.updated_at) > ?
+                          THEN '1' ELSE CAST(CAST(settings.value AS INTEGER) + 1 AS TEXT) END,
+             updated_at = excluded.updated_at
+           RETURNING value""",
+        (_streak_key(provider_key, credential_slot), RATE_LIMIT_STREAK_STALE_SECONDS)).fetchone()
+    conn.commit()
+    return int(row['value'])
+
+
+def get_rate_limit_streak(db, provider_key: str, credential_slot: str) -> int:
+    return db.get_setting_int(_streak_key(provider_key, credential_slot), 0)
+
+
+def clear_rate_limit_streak(db, provider_key: str, credential_slot: str) -> None:
+    """A successful call ends the streak; the read keeps the common case write-free."""
+    key = _streak_key(provider_key, credential_slot)
+    if db.get_setting(key) is not None:
+        db.clear_setting(key)

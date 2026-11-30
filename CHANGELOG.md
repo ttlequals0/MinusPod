@@ -63,6 +63,10 @@ release notes.
 - One community pattern started with a stray backspace character before its first word. The text now starts with "Brought", and the pattern updates on the next sync.
 - Sponsor names written in Chinese, Japanese, Thai, Lao, Khmer or Myanmar are now found inside running text. They used to need a space on both sides, which these scripts do not use, so the community export check rejected valid patterns. A Latin name next to these scripts, such as `Acme` followed by Japanese text, now matches too. Names in other scripts match as before.
 - Pattern dedupe and merge suggestions now compare patterns in any language. Japanese, Russian and Arabic patterns used to reduce to empty text and never matched anything, and accented Latin lost its accented letters. English patterns are compared as before, and the English stopword and date word lists are skipped for other languages.
+- A provider that answers 429 with no reset time for many minutes, such as a proxy at its parallel request limit, no longer burns attempts on every window of every retry (#1122).
+  - A detection or verification pass now stops as soon as it can no longer pass, once the failed windows exceed the failed-window ratio or a window met a rate-limit hold. The windows not sent count as failed, and the episode fails the way it would have at the end of the pass.
+  - With the Rate-Limit Hold on, five consecutive 429s with no usable reset time from one provider account hold that account's queue for 10 minutes. A successful call resets the count, and a count with no 429 for 15 minutes starts over. The count is shared by all workers. A 429 on Provider B or the failover provider holds only that account. A 429 that carries a reset time behaves as before.
+  - An episode that fails on a 429 now counts toward the retry limit like any other transient failure, so it no longer retries every hour with no end. At the limit it is marked permanently failed with a message that names rate limiting, and the Episode Failed webhook fires. Time spent waiting under a hold is not counted.
 
 ### Removed
 

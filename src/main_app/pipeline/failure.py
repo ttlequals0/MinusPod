@@ -180,8 +180,8 @@ def _handle_processing_failure(slug, episode_id, episode_title, podcast_name,
     transient = common.is_transient_error(error)
     current_retry = (episode_data.get('retry_count', 0) or 0) if episode_data else 0
 
-    # 429 retries don't burn retry_count (#238); the held-429 type counts too,
-    # so with the hold disabled it rides the legacy rate-limited path.
+    # A 429 counts toward the retry cap like any transient failure (#1122); a held
+    # 429 never gets here because the hold branch above requeues it uncounted.
     rate_limited = is_rate_limit_error(error)
 
     # Auth outages are operator-fixable and can outlast any retry ladder, so
@@ -197,23 +197,18 @@ def _handle_processing_failure(slug, episode_id, episode_title, podcast_name,
             f"unchanged ({current_retry}/{MAX_EPISODE_RETRIES})"
         )
     elif transient:
-        if rate_limited:
-            new_retry_count = current_retry
-            new_status = EpisodeStatus.FAILED.value
-            audio_logger.info(
-                f"[{slug}:{episode_id}] Rate-limited, will retry without incrementing "
-                f"retry_count (currently {current_retry}/{MAX_EPISODE_RETRIES})"
-            )
+        new_retry_count = current_retry + 1
+        if new_retry_count >= MAX_EPISODE_RETRIES:
+            new_status = EpisodeStatus.PERMANENTLY_FAILED.value
+            audio_logger.warning(f"[{slug}:{episode_id}] Max retries reached ({MAX_EPISODE_RETRIES}), marking as permanently failed")
+            if rate_limited:
+                error_text = (f"Giving up after {new_retry_count} attempts that ended in provider rate "
+                              f"limiting: {error_text}")
         else:
-            new_retry_count = current_retry + 1
-            if new_retry_count >= MAX_EPISODE_RETRIES:
-                new_status = EpisodeStatus.PERMANENTLY_FAILED.value
-                audio_logger.warning(f"[{slug}:{episode_id}] Max retries reached ({MAX_EPISODE_RETRIES}), marking as permanently failed")
-            else:
-                new_status = EpisodeStatus.FAILED.value
-                cause = ('Transcription model failed to load' if isinstance(error, ModelLoadError)
-                         else 'Transient error')
-                audio_logger.info(f"[{slug}:{episode_id}] {cause}, will retry (attempt {new_retry_count}/{MAX_EPISODE_RETRIES})")
+            new_status = EpisodeStatus.FAILED.value
+            cause = ('Transcription model failed to load' if isinstance(error, ModelLoadError)
+                     else 'Rate limited' if rate_limited else 'Transient error')
+            audio_logger.info(f"[{slug}:{episode_id}] {cause}, will retry (attempt {new_retry_count}/{MAX_EPISODE_RETRIES})")
     else:
         new_status = EpisodeStatus.PERMANENTLY_FAILED.value
         new_retry_count = current_retry
