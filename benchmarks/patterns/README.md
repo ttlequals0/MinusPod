@@ -4,8 +4,8 @@ Measures `TextPatternMatcher` at catalog scale: 1,000, 10,000 and 50,000 pattern
 
 | Measure | Unit | How |
 |---|---|---|
-| Matcher load | s | `_ensure_initialized`, split into database fetch and vectorizer fit plus bucket vectors |
-| Match time per episode | s | `find_matches`, split into catalog refresh, TF-IDF window scoring, fuzzy phrase search and the rest |
+| Matcher load | s | `_ensure_initialized`, split into database fetch and index build plus window buckets; then a fresh process loads the index the first one stored |
+| Match time per episode | s | `find_matches`, split into catalog refresh, content window scoring, fuzzy phrase search and the rest |
 | Memory | MiB | `VmHWM` (peak resident) of a fresh child process per size, plus RSS before and after load |
 | Surviving patterns | count | patterns left after scope and tag filtering, then after language filtering |
 
@@ -57,5 +57,8 @@ Match counts rise with catalog size because near-duplicate copies of one seed al
 |---|---|
 | `results/` | Baseline: before each distinct phrase was searched once per transcript |
 | `results/after-phrase-reuse/` | After that change, same machine, seed and transcripts; the matches found are identical |
+| `results/after-pattern-index/` | After the matcher stopped fitting TF-IDF on the catalog: each pattern is scored on raw n-gram counts over its own words and the base ad words, and the index is stored in the data directory. Match counts differ slightly because scores changed (25, 113 and 505 matches on the longest transcript instead of 23, 110 and 503) |
 
 Each synthetic sponsor has 5 patterns copied from one seed, so their intro and outro variants repeat exactly and the shared search removes most of the work. In the 197 seed patterns only 15 of 602 phrase searches repeat, so a real catalog gains much less than this benchmark shows. The benchmark now imports the loop-cue code, so its "RSS before load" is about 120 MiB higher than in the baseline run; compare load and peak memory by their growth, not their absolute values.
+
+In `after-pattern-index` the load columns are the index build (the first worker) and, in a fresh process, the load of the index that worker stored. "RSS before load" is about 64 MiB higher than in `after-phrase-reuse` because scikit-learn is now imported with the matcher module instead of on first use.
