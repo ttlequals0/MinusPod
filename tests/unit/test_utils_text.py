@@ -1,5 +1,7 @@
 """transcript_gaps: uncovered stretches between transcript segments."""
+import random
 import re
+import time
 
 import pytest
 
@@ -79,3 +81,34 @@ def test_mixed_terms_each_get_their_own_treatment():
     assert pattern.search('今日はスクエアスペースです')
     assert pattern.search('Try Ramp today')
     assert not pattern.search('the cramped room')
+
+
+def test_longest_term_wins_across_edge_groups():
+    pattern = word_boundary_re(['Ramp', 'Ramp社'])
+    assert pattern.search('Ramp社').group() == 'Ramp社'
+    assert pattern.search('今日はRamp社です').group() == 'Ramp社'
+    assert pattern.search('Ramp です').group() == 'Ramp'
+
+
+def _random_words(rng, count, length=(3, 9)):
+    letters = 'abcdefghijklmnopqrstuvwxyz'
+    return [''.join(rng.choice(letters) for _ in range(rng.randint(*length))) for _ in range(count)]
+
+
+def _best_of_three(pattern, text):
+    best = float('inf')
+    for _ in range(3):
+        start = time.perf_counter()
+        for _ in pattern.finditer(text):
+            pass
+        best = min(best, time.perf_counter() - start)
+    return best
+
+
+def test_large_term_set_is_not_much_slower_than_the_old_expression():
+    rng = random.Random(7)
+    terms = _random_words(rng, 300)
+    text = ' '.join(_random_words(rng, 10000))
+    old = _best_of_three(_old_re(terms), text)
+    new = _best_of_three(word_boundary_re(terms), text)
+    assert new <= 3 * old + 0.05

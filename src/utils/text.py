@@ -42,20 +42,18 @@ def is_timezone_drift(a: datetime, b: datetime) -> bool:
 
 
 # Han, Hiragana, Katakana, Thai, Lao, Khmer, Myanmar: written without spaces between words.
-_UNSPACED_CLASS = (
-    '[\u1000-\u109f\u1780-\u17ff\u0e00-\u0eff\u3040-\u30ff\u31f0-\u31ff'
-    '\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uff66-\uff9f\U00020000-\U0002fa1f]')
-_UNSPACED_SCRIPT_RE = re.compile(_UNSPACED_CLASS)
-# A boundary is a non-word character or an unspaced-script character.
-_START_EDGE = r'(?:(?<!\w)|(?<=' + _UNSPACED_CLASS + '))'
-_END_EDGE = r'(?:(?!\w)|(?=' + _UNSPACED_CLASS + '))'
+_UNSPACED_RANGES = (
+    '\u1000-\u109f\u1780-\u17ff\u0e00-\u0eff\u3040-\u30ff\u31f0-\u31ff'
+    '\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uff66-\uff9f\U00020000-\U0002fa1f')
+_UNSPACED_SCRIPT_RE = re.compile('[' + _UNSPACED_RANGES + ']')
+# A boundary is anything but a word character outside the unspaced scripts.
+_BEFORE = r'(?<![^\W' + _UNSPACED_RANGES + '])'
+_AFTER = r'(?![^\W' + _UNSPACED_RANGES + '])'
 
 
-def _term_re(term: str) -> str:
-    """Escaped term with a boundary check on each end whose character is not unspaced-script."""
-    start = '' if _UNSPACED_SCRIPT_RE.match(term[0]) else _START_EDGE
-    end = '' if _UNSPACED_SCRIPT_RE.match(term[-1]) else _END_EDGE
-    return start + re.escape(term) + end
+def _edges(term: str) -> tuple[bool, bool]:
+    """Whether the term's first and last characters need a boundary (they are not unspaced-script)."""
+    return (not _UNSPACED_SCRIPT_RE.match(term[0]), not _UNSPACED_SCRIPT_RE.match(term[-1]))
 
 
 def word_boundary_re(terms) -> re.Pattern | None:
@@ -67,11 +65,21 @@ def word_boundary_re(terms) -> re.Pattern | None:
     spacing (Han, kana, Thai...) count as a boundary, and a term end in such a
     script needs none, since its neighbors in running text are word characters.
     """
-    escaped = sorted({t.strip() for t in terms if t and t.strip()},
-                     key=len, reverse=True)
-    if not escaped:
+    ordered = sorted({t.strip() for t in terms if t and t.strip()},
+                     key=lambda t: (-len(t), _edges(t)))
+    if not ordered:
         return None
-    return re.compile('|'.join(_term_re(t) for t in escaped), re.IGNORECASE)
+    # Consecutive terms with the same edge checks share one hoisted lookaround pair.
+    runs: list[tuple[tuple[bool, bool], list[str]]] = []
+    for term in ordered:
+        edges = _edges(term)
+        if runs and runs[-1][0] == edges:
+            runs[-1][1].append(re.escape(term))
+        else:
+            runs.append((edges, [re.escape(term)]))
+    parts = [(_BEFORE if before else '') + '(?:' + '|'.join(group) + ')' + (_AFTER if after else '')
+             for (before, after), group in runs]
+    return re.compile('|'.join(parts), re.IGNORECASE)
 
 
 def pattern_offsets(text: str, patterns: dict) -> dict[str, list[int]]:
