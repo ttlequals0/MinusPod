@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from typing import Any
 
 import requests
@@ -54,6 +55,7 @@ MANIFEST_MAX_BYTES = 1024 * 1024
 # A pattern is a few KB (text_template is gated at 3500 chars); 256 KB is ample.
 PATTERN_FILE_MAX_BYTES = 256 * 1024
 DEFAULT_CRON = '0 3 * * 0'  # Sunday 3am UTC
+_PATTERN_FILE_NAME_RE = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]*\.json')
 
 
 def _fetch_manifest(url: str = COMMUNITY_MANIFEST_URL) -> dict[str, Any]:
@@ -85,11 +87,11 @@ def _fetch_manifest(url: str = COMMUNITY_MANIFEST_URL) -> dict[str, Any]:
 def _fetch_pattern_file(path: str) -> dict[str, Any]:
     """Fetch one per-pattern file referenced by a thin-index entry's `path`.
 
-    `path` is a bare filename from the trusted manifest; anything with a directory component is rejected so
-    a malformed/compromised manifest can't pull an arbitrary path. Uses the same SSRF-checked, size-capped
+    `path` must be a bare `name.json` (no separators, `..`, percent-escapes, query or fragment), so a
+    malformed/compromised manifest can't pull an arbitrary path. Uses the same SSRF-checked, size-capped
     path as the manifest fetch.
     """
-    if not path or '/' in path or '\\' in path or '..' in path or not path.endswith('.json'):
+    if not isinstance(path, str) or '..' in path or not _PATTERN_FILE_NAME_RE.fullmatch(path):
         raise ValueError(f'unsafe pattern path: {path!r}')
     resp = safe_get(
         COMMUNITY_PATTERN_BASE_URL + path,

@@ -2120,7 +2120,8 @@ def _apply_pattern_imports(db, conn, valid_patterns, mode, skipped_count=0):
         logger.info(f"Replace mode: deleted {len(existing)} existing patterns")
 
     for pattern_data in valid_patterns:
-        existing = _find_similar_pattern(db, pattern_data)
+        # Replace starts from an empty table: a lookup would match a row this import just created.
+        existing = None if mode == 'replace' else _find_similar_pattern(db, pattern_data)
         result = _upsert_import_pattern(db, conn, pattern_data, existing, mode)
         if result == 'imported':
             imported_count += 1

@@ -162,7 +162,7 @@ def has_sponsorship_cue(name: str, text: str) -> bool:
     """Whether a sponsorship cue directly introduces name ("sponsored by Acme")."""
     if not name or not text:
         return False
-    return bool(re.search(rf"\b{_SPONSOR_CUE}[\s,.:;\"'-]*(?:the\s+)?{re.escape(name)}\b",
+    return bool(re.search(rf"\b{_SPONSOR_CUE}[\s,.:;\"'-]*(?:the\s+)?{re.escape(name)}(?!\w)",
                           text, re.IGNORECASE))
 
 

@@ -1399,10 +1399,9 @@ class TextPatternMatcher:
         and anchor the trim on show content. Bounds use min/max, so segment order
         does not matter.
         """
-        candidates = brand_match_candidates(sponsor_row)
-        if not candidates:
+        brand_re = word_boundary_re(brand_match_candidates(sponsor_row))
+        if brand_re is None:
             return None, None
-        brand_re = re.compile('|'.join(rf'\b{re.escape(c)}\b' for c in candidates))
 
         first = None
         last = None
