@@ -247,7 +247,8 @@ def reprocess_all_episodes(slug):
                 reprocess_mode=mode,
                 reprocess_requested_at=utc_now_iso(),
                 retry_count=0,
-                error_message=None
+                error_message=None,
+                rate_limited_since=None,
             )
 
             queued.append({'episodeId': episode_id, 'title': episode.get('title', '')})
@@ -1048,6 +1049,7 @@ def _queue_recut(db, slug, episode_id, episode, podcast, *, bulk):
         reprocess_requested_at=utc_now_iso(),
         retry_count=0,
         error_message=None,
+        rate_limited_since=None,
     )
     started, _reason = start_background_processing(
         slug, episode_id, episode.get('original_url'),

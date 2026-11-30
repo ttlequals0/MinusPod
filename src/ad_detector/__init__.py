@@ -2692,7 +2692,8 @@ class AdDetector:
         # stats table shows those as unknown rather than a fabricated 0/0.
         if 'windows_total' in result:
             detection_stats['windows_total'] = result['windows_total']
-            detection_stats['windows_failed'] = result.get('windows_failed', 0)
+            detection_stats['windows_failed'] = (result.get('windows_failed', 0)
+                                                 + result.get('windows_not_sent', 0))
             detection_stats['windows_failure_classes'] = result.get(
                 'windows_failure_classes') or {}
 

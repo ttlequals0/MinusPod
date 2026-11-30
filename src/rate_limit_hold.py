@@ -971,7 +971,9 @@ def clear_rate_limit_streak(db, provider_key: str, credential_slot: str) -> None
     """Drop the streak, its start and its cooldown level; the read keeps the common case write-free."""
     keys = (_streak_key(provider_key, credential_slot), _streak_since_key(provider_key, credential_slot),
             _streak_level_key(provider_key, credential_slot))
-    if any(db.get_setting(key) is not None for key in keys):
+    present = db.get_connection().execute(
+        "SELECT 1 FROM settings WHERE key IN (?, ?, ?) LIMIT 1", keys).fetchone()
+    if present:
         for key in keys:
             db.clear_setting(key)
 

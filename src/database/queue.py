@@ -366,6 +366,7 @@ class QueueMixin:
                     """UPDATE episodes SET retry_count = 0, error_message = NULL,
                        reprocess_mode = NULL, reprocess_requested_at = ?,
                        reprocess_source = NULL, deferred_at = NULL, deferred_service = NULL,
+                       rate_limited_since = NULL,
                        updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
                        WHERE podcast_id = ? AND episode_id = ?""",
                     (reprocess_requested_at, podcast['id'], episode_id),

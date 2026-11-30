@@ -224,6 +224,15 @@ class TestConsecutive429Hold:
             "SELECT COUNT(*) AS n FROM settings WHERE key LIKE 'rate_limit_429_%'").fetchone()
         assert row['n'] == 0
 
+    def test_stop_signal_restores_the_previous_value(self):
+        outer, inner = threading.Event(), threading.Event()
+        with llm_call.window_stop_signal(outer):
+            with llm_call.window_stop_signal(inner):
+                pass
+            outer.set()
+            assert llm_call._retry_should_stop()
+        assert not llm_call._retry_should_stop()
+
     def test_a_stop_signal_ends_the_retry_wait(self, monkeypatch):
         monkeypatch.setattr(llm_call, '_sleep_before_retry', _REAL_SLEEP)
         _set_hold_enabled(False)
@@ -411,11 +420,11 @@ class TestRateLimitAge:
         assert episode['error_message'].startswith('Giving up after 48 hours of provider rate limiting')
         assert fired.call_count == 1
 
-    def test_a_different_failure_clears_the_stamp_and_uses_retry_count(self, seeded):
-        self._age(seeded, 5)
+    def test_a_different_failure_keeps_the_stamp_and_uses_retry_count(self, seeded):
+        stamp = self._age(seeded, 5)
         _fail(seeded, ConnectionError('network down'))
         episode = db.get_episode(SLUG, seeded)
-        assert episode['rate_limited_since'] is None
+        assert episode['rate_limited_since'] == stamp
         assert episode['retry_count'] == 1
 
     def test_a_success_clears_the_stamp(self, seeded):
@@ -436,6 +445,31 @@ class TestRateLimitAge:
         assert episode['status'] == 'pending'
         assert episode['retry_count'] == 0
         assert episode['rate_limited_since']
+        rate_limit_hold.clear_hold(db, 'anthropic:primary')
+        db.set_setting('rate_limit_hold_enabled', 'false')
+
+    def test_a_hold_due_past_the_limit_gives_the_episode_up_and_keeps_the_hold(self, seeded):
+        db.set_setting('rate_limit_hold_enabled', 'true')
+        self._age(seeded, 100)
+        with patch('main_app.pipeline.failure.fire_event') as fired:
+            _fail(seeded, ProviderRateLimitedError(
+                '5 consecutive rate limits', retry_after_seconds=3600.0,
+                provider_key='anthropic', credential_slot='primary'))
+        episode = db.get_episode(SLUG, seeded)
+        assert episode['status'] == 'permanently_failed'
+        assert episode['error_message'].startswith('Giving up after 48 hours of provider rate limiting')
+        assert fired.call_count == 1
+        assert rate_limit_hold.get_active_hold(db, 'anthropic', 'primary')[0]
+        rate_limit_hold.clear_hold(db, 'anthropic:primary')
+        db.set_setting('rate_limit_hold_enabled', 'false')
+
+    def test_a_hold_at_47_hours_is_still_held(self, seeded):
+        db.set_setting('rate_limit_hold_enabled', 'true')
+        self._age(seeded, 47)
+        _fail(seeded, ProviderRateLimitedError(
+            '5 consecutive rate limits', retry_after_seconds=3600.0,
+            provider_key='anthropic', credential_slot='primary'))
+        assert db.get_episode(SLUG, seeded)['status'] == 'pending'
         rate_limit_hold.clear_hold(db, 'anthropic:primary')
         db.set_setting('rate_limit_hold_enabled', 'false')
 
@@ -463,3 +497,98 @@ class TestRateLimitedSinceColumn:
         assert cols.count('rate_limited_since') == 1
         assert db.get_episode('column-feed', 'ep-1')['title'] == 'Keep me'
         db.delete_podcast('column-feed')
+
+
+class TestFreshStartsClearTheStamp:
+    """Operator and system restarts clear the stamp; automatic retries keep it."""
+    STAMP = '2020-01-01T00:00:00Z'
+
+    def _stamped(self, episode_id, **fields):
+        db.upsert_episode(SLUG, episode_id, rate_limited_since=self.STAMP, **fields)
+
+    def _since(self, episode_id):
+        return db.get_episode(SLUG, episode_id)['rate_limited_since']
+
+    def test_single_reprocess_clears_and_a_429_does_not_give_up_at_once(self, seeded):
+        from reprocess_modes import reset_episode_for_reprocess
+        self._stamped(seeded, status='permanently_failed')
+        reset_episode_for_reprocess(db, SLUG, seeded, 'reprocess')
+        assert self._since(seeded) is None
+        db.upsert_episode(SLUG, seeded, status='processing')
+        _fail(seeded, TestRateLimitAge.ERROR)
+        assert db.get_episode(SLUG, seeded)['status'] == 'failed'
+
+    def test_batch_reprocess_clears(self, seeded):
+        from main_app import app
+        self._stamped(seeded, status='processed')
+        with app.test_client() as client, \
+             patch('api.episodes.runs.clear_episode_for_mode'):
+            with client.session_transaction() as sess:
+                sess['authenticated'] = True
+            response = client.post(f'/api/v1/feeds/{SLUG}/reprocess-all', json={'mode': 'reprocess'})
+        assert response.status_code == 200
+        assert self._since(seeded) is None
+
+    def test_recut_clears(self, seeded):
+        from api.episodes import runs
+        self._stamped(seeded, status='failed')
+        with patch('main_app.processing.start_background_processing', return_value=(True, None)):
+            runs._queue_recut(db, SLUG, seeded, db.get_episode(SLUG, seeded),
+                              db.get_podcast_by_slug(SLUG), bulk=False)
+        assert self._since(seeded) is None
+
+    def test_stranded_pending_requeue_clears(self, seeded):
+        self._stamped(seeded, status='pending')
+        db.get_connection().execute("DELETE FROM auto_process_queue")
+        db.get_connection().commit()
+        db.requeue_stranded_pending_episodes(
+            SLUG, [{'episode_id': seeded, 'priority': 0}], '2026-01-01T00:00:00Z')
+        assert self._since(seeded) is None
+
+    def test_delete_episodes_reset_clears(self, seeded):
+        self._stamped(seeded, status='failed')
+        db.batch_reset_episodes_to_discovered(SLUG, [seeded])
+        assert self._since(seeded) is None
+
+    def test_automatic_retry_and_hold_requeue_keep_the_stamp(self, seeded):
+        db.set_setting('rate_limit_hold_enabled', 'true')
+        self._stamped(seeded, status='failed', retry_count=1)
+        podcast = db.get_podcast_by_slug(SLUG)
+        conn = db.get_connection()
+        conn.execute("DELETE FROM auto_process_queue")
+        conn.execute(
+            """INSERT INTO auto_process_queue (podcast_id, episode_id, original_url, title, status, attempts, updated_at)
+               VALUES (?, ?, 'https://example.com/ep1.mp3', 'E', 'failed', 1, '2000-01-01T00:00:00Z')""",
+            (podcast['id'], seeded))
+        conn.commit()
+        db.reset_failed_queue_items(max_retries=4, max_age_hours=10**6)
+        assert self._since(seeded) == self.STAMP
+        db.upsert_episode(SLUG, seeded, status='processing')
+        _fail(seeded, ProviderRateLimitedError(
+            'held', retry_after_seconds=600.0, provider_key='anthropic', credential_slot='primary'))
+        episode = db.get_episode(SLUG, seeded)
+        assert episode['rate_limited_since'] == self.STAMP or episode['status'] == 'permanently_failed'
+        rate_limit_hold.clear_hold(db, 'anthropic:primary')
+        db.set_setting('rate_limit_hold_enabled', 'false')
+
+
+class TestRealPassToDetectStage:
+    def test_stopped_pass_with_pattern_markers_ends_as_a_retryable_failure(self):
+        from tests.unit.test_degraded_detection import PATTERN_ADS, _call_detect
+        detector = AdDetector(api_key='test-key')
+        with patch('ad_detector._resolve_parallel_windows', return_value=1), \
+             patch.object(detector, '_call_llm_for_window', return_value=(None, _Throttled())):
+            out = detector._run_detection_pass(
+                _windows(10), pass_label='Detection', model='x', system_prompt='x',
+                description_section='x', podcast_name='p', episode_title='e', audio_analysis=None,
+                progress_callback=None, progress_base=0, progress_range=100, slug='s', episode_id='1',
+                pass_name=PASS_AD_DETECTION_1, window_label_prefix='Window', validate_timestamps=False)
+        envelope = out[3]
+        assert envelope['stopped_early'] is True
+        run_stats = {}
+        with pytest.raises(Exception, match='Ad detection failed') as raised:
+            _call_detect({**envelope, 'ads': list(PATTERN_ADS), 'detection_stats': {}}, run_stats)
+        assert 'detection_degraded' not in run_stats
+        assert envelope['retryable'] is True
+        from main_app.pipeline import common
+        assert common.is_transient_error(raised.value)

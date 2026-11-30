@@ -138,7 +138,10 @@ class VerificationPass:
         # stats can report coverage the verification scan never examined.
         window_counts = {
             'windows_total': verification_result.get('windows_total'),
-            'windows_failed': verification_result.get('windows_failed'),
+            # Windows a stopped pass never sent went unexamined too.
+            'windows_failed': (None if verification_result.get('windows_failed') is None
+                               else verification_result['windows_failed']
+                               + verification_result.get('windows_not_sent', 0)),
             'windows_failure_classes': verification_result.get(
                 'windows_failure_classes'),
         }

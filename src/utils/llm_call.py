@@ -512,11 +512,12 @@ _stop_signal = threading.local()
 @contextmanager
 def window_stop_signal(event):
     """Let the pass that owns this thread's window end its retry waits by setting `event`."""
+    previous = getattr(_stop_signal, 'event', None)
     _stop_signal.event = event
     try:
         yield
     finally:
-        _stop_signal.event = None
+        _stop_signal.event = previous
 
 
 def _retry_should_stop() -> bool:

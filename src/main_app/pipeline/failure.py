@@ -46,10 +46,13 @@ audio_logger = logging.getLogger('podcast.audio')
 RATE_LIMIT_GIVE_UP_HOURS = 48
 
 
-def _stamp_rate_limited(db, slug, episode_id):
-    """Record when this episode's rate limiting began, keeping an earlier stamp."""
-    if not (db.get_episode(slug, episode_id) or {}).get('rate_limited_since'):
-        db.upsert_episode(slug, episode_id, rate_limited_since=utc_now_iso())
+def _rate_limited_since(db, slug, episode_id):
+    return (db.get_episode(slug, episode_id) or {}).get('rate_limited_since')
+
+
+def _rate_limit_expired(since):
+    began = parse_iso_utc(since) if since else None
+    return bool(began) and utc_now() - began > timedelta(hours=RATE_LIMIT_GIVE_UP_HOURS)
 
 
 def _requeue_episode_after_hold(db, slug, episode_id, episode_title,
@@ -136,11 +139,18 @@ def _handle_processing_failure(slug, episode_id, episode_title, podcast_name,
                 provider_key=provider_key,
                 credential_slot=credential_slot)
         if hold_until:
-            if not getattr(error, 'manual', False):
-                _stamp_rate_limited(db, slug, episode_id)
-            _requeue_episode_after_hold(
-                db, slug, episode_id, episode_title, episode_data, hold_until, error)
-            return
+            if getattr(error, 'manual', False):
+                _requeue_episode_after_hold(
+                    db, slug, episode_id, episode_title, episode_data, hold_until, error)
+                return
+            since = _rate_limited_since(db, slug, episode_id)
+            # Past the limit the episode is given up below; the account's hold stays for the queue.
+            if not _rate_limit_expired(since):
+                if not since:
+                    db.upsert_episode(slug, episode_id, rate_limited_since=utc_now_iso())
+                _requeue_episode_after_hold(
+                    db, slug, episode_id, episode_title, episode_data, hold_until, error)
+                return
 
     # Offline queue (#482): endpoint-down failures defer instead of failing. Only
     # typed exceptions qualify (never string matching). retry_count is untouched
@@ -195,7 +205,7 @@ def _handle_processing_failure(slug, episode_id, episode_title, podcast_name,
 
     # A 429 never uses retry_count (#238); rate limiting is bounded by age instead (#1122).
     rate_limited = is_rate_limit_error(error)
-    rate_limited_since = None
+    rate_limited_since = None  # only a rate-limited failure writes the stamp; success and fresh starts clear it
 
     # Auth outages are operator-fixable and can outlast any retry ladder, so
     # they must not burn retry_count or trip permanently_failed, regardless
@@ -211,9 +221,8 @@ def _handle_processing_failure(slug, episode_id, episode_title, podcast_name,
         )
     elif transient and rate_limited:
         new_retry_count = current_retry
-        rate_limited_since = (episode_data or {}).get('rate_limited_since') or utc_now_iso()
-        began = parse_iso_utc(rate_limited_since)
-        if began and utc_now() - began > timedelta(hours=RATE_LIMIT_GIVE_UP_HOURS):
+        rate_limited_since = _rate_limited_since(db, slug, episode_id) or utc_now_iso()
+        if _rate_limit_expired(rate_limited_since):
             new_status = EpisodeStatus.PERMANENTLY_FAILED.value
             error_text = f"Giving up after {RATE_LIMIT_GIVE_UP_HOURS} hours of provider rate limiting: {error_text}"
             audio_logger.warning(f"[{slug}:{episode_id}] {error_text}")
@@ -250,7 +259,7 @@ def _handle_processing_failure(slug, episode_id, episode_title, podcast_name,
 
     db.upsert_episode(slug, episode_id, status=new_status,
         retry_count=new_retry_count, error_message=error_text,
-        rate_limited_since=rate_limited_since)
+        **({'rate_limited_since': rate_limited_since} if rate_limited_since else {}))
 
     token_totals = get_episode_token_totals()
     audio_logger.info(f"[{slug}:{episode_id}] Token totals: in={token_totals['input_tokens']} out={token_totals['output_tokens']} cost=${token_totals['cost']:.6f}")
