@@ -218,3 +218,18 @@ def test_import_does_not_make_a_synced_sponsor_local(app_client):
     assert body['imported'] == 1
     assert db.get_known_sponsor_by_name('Synced Acme')['origin'] == 'sync'
     assert db.get_known_sponsor_by_name('Synced Acme')['id'] == sid
+
+
+def test_import_looks_up_each_distinct_sponsor_name_once(app_client, monkeypatch):
+    db = get_database()
+    calls = []
+    real = db.get_known_sponsor_by_name
+    monkeypatch.setattr(db, 'get_known_sponsor_by_name',
+                        lambda name, conn=None: calls.append(name) or real(name, conn=conn))
+    rows = [_row(text=f'Brought to you by Zephyr Foods, visit zephyrfoods.com now, offer number {i}.',
+                 sponsor='Zephyr Foods') for i in range(4)]
+    resp = _import(app_client, rows)
+    assert resp.status_code == 200, resp.get_data(as_text=True)
+    assert resp.get_json()['imported'] == 4
+    # One miss to validate and one lookup inside the create; later rows reuse the memo.
+    assert calls.count('Zephyr Foods') <= 2

@@ -2024,7 +2024,14 @@ def _decode_variants(value):
     return None
 
 
-def _import_row_reasons(db, row):
+def _known_sponsor_id(db, raw, known_ids):
+    """Existing sponsor id for a raw import name, looked up once per distinct name in `known_ids`."""
+    if raw not in known_ids:
+        known_ids[raw] = find_known_sponsor(db, raw)
+    return known_ids[raw]
+
+
+def _import_row_reasons(db, row, known_ids):
     """Reasons an import row is refused: hostile characters, or a new sponsor name that fails the name rule."""
     reasons = []
     for field in _IMPORT_TEXT_FIELDS:
@@ -2039,7 +2046,7 @@ def _import_row_reasons(db, row):
         reason = validate_name_chars(row['sponsor'], 'sponsor')
         if reason:
             reasons.append(reason)
-        elif find_known_sponsor(db, row['sponsor']) is None:
+        elif _known_sponsor_id(db, row['sponsor'], known_ids) is None:
             # A name the import would create gets the rule synced names pass; existing sponsors are not rechecked.
             name = sanitize_sponsor_name(row['sponsor'])
             reason = validate_sponsor_name(name, 'sponsor') if name else None
@@ -2048,14 +2055,14 @@ def _import_row_reasons(db, row):
     return reasons
 
 
-def _refuse_hostile_import_rows(db, rows):
+def _refuse_hostile_import_rows(db, rows, known_ids):
     """Split rows into (clean_rows, rejected, warnings); entries are {'index', 'reasons'} by upload position.
 
     A variants field that cannot be read is dropped with a warning; the rest of the row still imports.
     """
     clean_rows, rejected, warnings = [], [], []
     for index, row in enumerate(rows):
-        reasons = _import_row_reasons(db, row)
+        reasons = _import_row_reasons(db, row, known_ids)
         if reasons:
             rejected.append({'index': index, 'reasons': reasons})
             logger.warning(f"Import row {index} refused: {reasons!r}")
@@ -2231,7 +2238,8 @@ def import_patterns():
     if err is not None:
         return err
 
-    valid_patterns, rejected, warnings = _refuse_hostile_import_rows(db, valid_patterns)
+    known_ids = {}
+    valid_patterns, rejected, warnings = _refuse_hostile_import_rows(db, valid_patterns, known_ids)
     if mode == 'replace' and rejected:
         return json_response({
             'error': (
@@ -2247,9 +2255,10 @@ def import_patterns():
     # transaction has no inner commits and replace-mode is truly all-or-nothing.
     for pattern_data in valid_patterns:
         sponsor = pattern_data.get('sponsor')
-        pattern_data['_sponsor_id'] = (
-            get_or_create_known_sponsor(db, sponsor) if sponsor else None
-        )
+        sponsor_id = _known_sponsor_id(db, sponsor, known_ids) if sponsor else None
+        if sponsor and sponsor_id is None:
+            sponsor_id = known_ids[sponsor] = get_or_create_known_sponsor(db, sponsor)
+        pattern_data['_sponsor_id'] = sponsor_id
 
     conn = db.get_connection()
     try:
