@@ -187,7 +187,8 @@ def _refusing_factory(*args, **kwargs):
 def test_topic_detection_lets_the_disabled_error_propagate(generator, monkeypatch):
     monkeypatch.setattr(chapters_generator, 'client_for_route', _refusing_factory)
     with pytest.raises(llm_client.LLMDisabledError):
-        generator._detect_topic_boundaries('[00:00] hi', 0.0, 600.0, 2)
+        generator._detect_topic_boundaries(
+            '[00:00] hi', 0.0, 600.0, chapters_generator._SplitBudget(2, 2, 600.0, 180.0))
 
 
 def test_title_generation_lets_the_disabled_error_propagate(generator, monkeypatch):
