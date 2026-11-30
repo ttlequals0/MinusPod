@@ -9,6 +9,7 @@ import userEvent from '@testing-library/user-event';
 import type { Sponsor } from '../api/types';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SponsorsSection } from './SponsorsPage';
+import { MARKUP, expectLiteralMarkup } from '../test/untrustedMarkup';
 
 const mockGetSponsors = vi.fn();
 
@@ -110,5 +111,18 @@ describe('SponsorsPage card layout', () => {
     expect(sort.value).toBe('created_at');
     expect(screen.getAllByText('Consumer goods').length).toBeGreaterThan(0);
     expect(screen.getByText(/^created /)).toBeTruthy();
+  });
+});
+
+describe('SponsorsPage untrusted markup', () => {
+  it('shows a sponsor name and aliases as literal text', async () => {
+    mockGetSponsors.mockResolvedValue([{
+      id: 1, name: `Acme ${MARKUP}`, aliases: [`Alias ${MARKUP}`, 'Plain'], category: null,
+      segment_category: null, common_ctas: [], tags: [], is_active: true, pattern_count: 0,
+      last_matched_at: null, created_at: '2026-01-01T00:00:00Z',
+    }]);
+    renderPage();
+    await screen.findAllByText(/Acme/);
+    expectLiteralMarkup();
   });
 });

@@ -140,10 +140,35 @@ def test_generator_client_hash_equivalence(tmp_path):
         assert e['content_hash'] == content_hash_for_bytes(raw)
 
 
-def test_fetch_pattern_file_rejects_unsafe_path():
-    for bad in ('../secrets.json', 'a/b.json', '..', 'index.txt'):
-        with pytest.raises(ValueError):
-            community_sync._fetch_pattern_file(bad)
+@pytest.mark.parametrize('bad', [
+    '../secrets.json', 'a/b.json', '..', 'index.txt', '', '..\\x.json', '/etc/passwd.json',
+    'https://example.com/x.json', '//example.com/x.json', '%2e%2e%2fx.json', 'x.json?y=1', 'x.json#z',
+    'x.json\n', '.hidden.json', 'a b.json', 'x@example.com.json:80', None, 5, ['a.json'],
+])
+def test_fetch_pattern_file_rejects_unsafe_path(monkeypatch, bad):
+    monkeypatch.setattr(community_sync, 'safe_get', lambda *a, **k: pytest.fail('fetched'))
+    with pytest.raises(ValueError):
+        community_sync._fetch_pattern_file(bad)
+
+
+def test_fetch_pattern_file_url_stays_under_community_base(monkeypatch):
+    urls = []
+
+    class _Resp:
+        headers = {}
+
+        def raise_for_status(self):
+            pass
+
+        def iter_content(self, chunk_size=65536):
+            yield b'{}'
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(community_sync, 'safe_get', lambda url, **k: urls.append(url) or _Resp())
+    community_sync._fetch_pattern_file('sponsor-1234.json')
+    assert urls == [community_sync.COMMUNITY_PATTERN_BASE_URL + 'sponsor-1234.json']
 
 
 def test_fetch_pattern_file_rejects_oversized(monkeypatch):
