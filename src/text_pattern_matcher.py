@@ -2028,7 +2028,8 @@ class TextPatternMatcher:
             existing_text = existing_pattern.get('text_template') or ''
             if not existing_text:
                 continue
-            sim = similarity(canonicalize_for_dedupe(ad_text), canonicalize_for_dedupe(existing_text))
+            lang = existing_pattern.get('source_language')
+            sim = similarity(canonicalize_for_dedupe(ad_text, lang), canonicalize_for_dedupe(existing_text, lang))
             if sim >= LEARNING_DEDUPE_SIMILARITY_THRESHOLD:
                 logger.info(
                     f"Near-duplicate of pattern #{existing_pattern['id']} "

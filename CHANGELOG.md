@@ -14,6 +14,10 @@ release notes.
 
 - The Patterns export dialog's Submit to community option is now Check readiness. It lists ready patterns, ready patterns with warnings, and rejected patterns with reasons, and produces no file. `POST /api/v1/patterns/preview-export` gains `warnings` and `warning_count`.
 
+### Fixed
+
+- Pattern dedupe and merge suggestions now compare patterns in any language. Japanese, Russian and Arabic patterns used to reduce to empty text and never matched anything, and accented Latin lost its accented letters. English patterns are compared as before, and the English stopword and date word lists are skipped for other languages.
+
 ### Removed
 
 - The Download bundle step and the git instructions that followed it. `POST /api/v1/patterns/submit-bundle` and `POST /api/v1/patterns/{id}/submit-to-community` are removed and return 404.
