@@ -2471,8 +2471,6 @@ class AdDetector:
         # Cancel check between stages
         _check_cancel(cancel_event, slug, episode_id)
 
-        pattern_language = get_pattern_language(self.db, slug=slug)
-
         # Stage 2: Text Pattern Matching (skip if skip_patterns=True)
         if not skip_patterns and self.text_pattern_matcher:
             try:
@@ -2482,7 +2480,7 @@ class AdDetector:
                     podcast_id=podcast_id,
                     network_id=network_id,
                     podcast_tags=podcast_tags,
-                    language=pattern_language,
+                    language=get_pattern_language(self.db, slug=slug),
                 )
 
                 tp_added = 0
@@ -2731,7 +2729,7 @@ class AdDetector:
                     ad_text = self._get_segment_text(segments, portion['start'], portion['end'])
                     if ad_text and len(ad_text) >= 50:
                         is_fp, similarity = self.text_pattern_matcher.matches_false_positive(
-                            ad_text, false_positive_texts, language=pattern_language
+                            ad_text, false_positive_texts
                         )
                         if is_fp:
                             logger.info(f"[{slug}:{episode_id}] Skipping portion "

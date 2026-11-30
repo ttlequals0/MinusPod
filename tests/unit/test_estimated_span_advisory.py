@@ -8,7 +8,6 @@ import pytest
 
 from ad_detector import AdDetector, _label_reach
 from ad_detector.boundaries import get_uncovered_portions, tighten_pattern_regions
-from pattern_index import PatternIndex
 from text_pattern_matcher import TextPatternMatcher, AdPattern, TextMatch
 from tests.unit.marker_test_utils import member_bases
 from utils.markers import note_fold
@@ -235,7 +234,8 @@ class TestOutroAnchoredSpanEstimation:
     def _matcher(self):
         matcher = TextPatternMatcher.__new__(TextPatternMatcher)
         matcher._patterns = []
-        matcher._index = None
+        matcher._pattern_vectors = None
+        matcher._vectorizer = None
         matcher._pattern_buckets = {}
         return matcher
 
@@ -275,6 +275,8 @@ def test_content_match_span_estimated_stays_false():
     # _score_windows (match_type='content') is a separate construction site
     # from the intro/outro phrase path; it never estimates a boundary, so
     # its matches must keep the dataclass default of span_estimated=False.
+    from sklearn.feature_extraction.text import TfidfVectorizer
+
     ad_copy = (
         "this episode is brought to you by acme mattress the best "
         "mattress for deep sleep visit acme dot com slash podcast "
@@ -289,13 +291,18 @@ def test_content_match_span_estimated_stays_false():
     segment_map = [(0, len(full_text), 0)]
 
     matcher = TextPatternMatcher.__new__(TextPatternMatcher)
+    vectorizer = TfidfVectorizer(
+        ngram_range=(1, 3), min_df=1, stop_words='english', lowercase=True)
+    vectorizer.fit([ad_copy])
+    matcher._vectorizer = vectorizer
+
     pattern = AdPattern(id=1, text_template=ad_copy, intro_variants=[],
                         outro_variants=[], sponsor='Acme', scope='global')
-    matcher._index = PatternIndex.build([(1, ad_copy, None)])
+    target_vectors = vectorizer.transform([pattern.text_template])
 
     matches = []
     matcher._score_windows(full_text, segment_map, segments, matches,
-                           [pattern], 180, 60)
+                           [pattern], target_vectors, 180, 60)
 
     assert matches, "expected the ad-copy window to match its own pattern"
     assert all(m.span_estimated is False for m in matches)

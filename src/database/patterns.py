@@ -21,9 +21,7 @@ _BUMP_CATALOG = 'BEGIN UPDATE pattern_catalog_version SET version = version + 1 
 PATTERN_CATALOG_VERSION_SQL = (
     'CREATE TABLE IF NOT EXISTS pattern_catalog_version ('
     'id INTEGER PRIMARY KEY CHECK (id = 1), version INTEGER NOT NULL)',
-    # A random start keeps a restored database from reusing a version a worker has seen.
-    'INSERT OR IGNORE INTO pattern_catalog_version (id, version) '
-    'VALUES (1, abs(random() % 1000000000000))',
+    'INSERT OR IGNORE INTO pattern_catalog_version (id, version) VALUES (1, 0)',
     f'CREATE TRIGGER IF NOT EXISTS pattern_catalog_patterns_insert AFTER INSERT ON ad_patterns {_BUMP_CATALOG}',
     f'CREATE TRIGGER IF NOT EXISTS pattern_catalog_patterns_delete AFTER DELETE ON ad_patterns {_BUMP_CATALOG}',
     'CREATE TRIGGER IF NOT EXISTS pattern_catalog_patterns_update AFTER UPDATE OF '

@@ -24,7 +24,7 @@ DUPLICATE_THRESHOLD = 0.95
 VARIANT_THRESHOLD = 0.75
 
 
-def is_english(language: str | None) -> bool:
+def _is_english(language: str | None) -> bool:
     return not language or language.strip().lower().replace('_', '-').split('-')[0] == 'en'
 
 
@@ -43,7 +43,7 @@ def canonicalize_for_dedupe(text: str, language: str | None = None) -> str:
     s = YEAR_REGEX.sub(' ', s)
     s = ''.join(ch if _keep_char(ch) else ' ' for ch in s)
     s = re.sub(r'\s+', ' ', s).strip()
-    if not s or not is_english(language):
+    if not s or not _is_english(language):
         return s
     tokens = s.split(' ')
     drop = CANONICAL_STOPWORDS | CANONICAL_DAYS | CANONICAL_MONTHS | CANONICAL_RELATIVE_TIME

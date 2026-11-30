@@ -77,27 +77,6 @@ def timed(obj, name, bucket):
     setattr(obj, name, wrapper)
 
 
-def run_stored_load(args):
-    """A later worker on the same data directory: load the stored index, report time and peak memory."""
-    from database import Database
-    import text_pattern_matcher as tpm
-
-    logging.disable(logging.CRITICAL)
-    db = Database(data_dir=args.data_dir)
-    load = {}
-    timed(db, "get_ad_patterns", load)
-    start = time.perf_counter()
-    tpm.TextPatternMatcher(db=db)._ensure_initialized()
-    total = time.perf_counter() - start
-    index_file = Path(args.data_dir) / tpm.INDEX_FILE
-    Path(args.out).write_text(json.dumps({
-        "stored_total_s": round(total, 3),
-        "stored_index_s": round(total - load.get("get_ad_patterns", 0.0), 3),
-        "stored_peak_rss_mib": rss_mib("VmHWM"),
-        "index_file_mib": round(index_file.stat().st_size / 2**20, 1) if index_file.exists() else None,
-    }))
-
-
 def run_child(args):
     from database import Database
     import text_pattern_matcher as tpm
@@ -119,13 +98,14 @@ def run_child(args):
     matcher = tpm.TextPatternMatcher(db=db)
     start = time.perf_counter()
     matcher._ensure_initialized()
+    vectorizer = matcher._vectorizer
     load["total"] = time.perf_counter() - start
     result["load"] = {
         "total_s": round(load["total"], 3),
         "db_fetch_s": round(load.get("get_ad_patterns", 0.0), 3),
         "vectorizer_and_buckets_s": round(load["total"] - load.get("get_ad_patterns", 0.0), 3),
         "patterns_loaded": len(matcher._patterns),
-        "index_columns": len(matcher._index.columns),
+        "vocabulary_terms": len(vectorizer.vocabulary_),
     }
     result["after_load_rss_mib"] = rss_mib("VmRSS")
     save()
@@ -220,11 +200,6 @@ def run_size(size, args):
         except subprocess.TimeoutExpired:
             status = f"stopped after {args.timeout} s without finishing"
         result = json.loads(out.read_text()) if out.exists() else {"size": size, "complete": False}
-        stored = Path(tmp) / "stored.json"
-        subprocess.run([sys.executable, str(HERE / "run_benchmark.py"), "--stored-load", "--data-dir", tmp,
-                        "--out", str(stored)], timeout=args.timeout, capture_output=True, text=True)
-        if stored.exists() and result.get("load"):
-            result["load"].update(json.loads(stored.read_text()))
         result["status"] = status
         result["wall_s"] = round(time.perf_counter() - wall, 1)
         result["catalog_build_s"] = round(wall - build_start, 1)
@@ -250,26 +225,22 @@ def render_markdown(report):
              f"Seed: {report['seed']}. Match times are the median of the repeats per transcript "
              f"(repeats: {', '.join(f'{r['size']}: {r['repeats']}' for r in report['sizes'])}).", "",
              "## Matcher load and memory", "",
-             "First load builds the index and stores it in the data directory; a second worker then loads the "
-             "stored index in a fresh process (stored load). Index columns: distinct hashed n-grams used by any pattern.", "",
-             "| Patterns | Load total (s) | DB fetch (s) | Index build and buckets (s) | Index columns | Stored load total (s) | Stored index load (s) | Stored load peak RSS (MiB) | Index file (MiB) | RSS before load (MiB) | RSS after load (MiB) | Peak RSS (MiB) | Status |",
-             "|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
+             "| Patterns | Load total (s) | DB fetch (s) | Vectorizer fit and buckets (s) | Vocabulary terms | RSS before load (MiB) | RSS after load (MiB) | Peak RSS (MiB) | Status |",
+             "|---|---|---|---|---|---|---|---|---|"]
     for r in report["sizes"]:
         ld = r.get("load")
         if ld:
             lines.append(f"| {r['size']} | {ld['total_s']} | {ld['db_fetch_s']} | {ld['vectorizer_and_buckets_s']} | "
-                         f"{ld['index_columns']} | {ld.get('stored_total_s', 'n/a')} | {ld.get('stored_index_s', 'n/a')} | "
-                         f"{ld.get('stored_peak_rss_mib', 'n/a')} | "
-                         f"{ld.get('index_file_mib', 'n/a')} | {r['baseline_rss_mib']} | {r['after_load_rss_mib']} | "
+                         f"{ld['vocabulary_terms']} | {r['baseline_rss_mib']} | {r['after_load_rss_mib']} | "
                          f"{r['peak_rss_mib']} | {r['status']} |")
         else:
-            lines.append(f"| {r['size']} | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | {r.get('baseline_rss_mib', 'n/a')} | n/a | "
+            lines.append(f"| {r['size']} | n/a | n/a | n/a | n/a | {r.get('baseline_rss_mib', 'n/a')} | n/a | "
                          f"{r.get('peak_rss_mib', 'n/a')} | {r['status']} |")
     lines += ["", "## Match time per episode", "",
-              "Split: catalog refresh (catalog version check, plus the database fetch and change check when the version moved), "
-              "content window scoring, "
+              "Split: catalog refresh (catalog version check, plus the database fetch and change check when the "
+              "version moved), TF-IDF window scoring, "
               "fuzzy phrase search, other (filtering, merge, boundary refinement).", "",
-              "| Patterns | Transcript | Transcript length (characters) | Total (s) | Catalog refresh (s) | Content scoring (s) | Fuzzy phrase (s) | Other (s) | Matches |",
+              "| Patterns | Transcript | Transcript length (characters) | Total (s) | Catalog refresh (s) | TF-IDF scoring (s) | Fuzzy phrase (s) | Other (s) | Matches |",
               "|---|---|---|---|---|---|---|---|---|"]
     for r in report["sizes"]:
         for e in r.get("episodes", []):
@@ -306,7 +277,6 @@ def main():
     ap.add_argument("--profile-size", type=int, default=10000)
     ap.add_argument("--out-dir", type=Path, default=HERE / "results")
     ap.add_argument("--child", action="store_true", help=argparse.SUPPRESS)
-    ap.add_argument("--stored-load", action="store_true", help=argparse.SUPPRESS)
     ap.add_argument("--build", help=argparse.SUPPRESS)
     ap.add_argument("--data-dir", help=argparse.SUPPRESS)
     ap.add_argument("--size", type=int, help=argparse.SUPPRESS)
@@ -318,8 +288,6 @@ def main():
         return build_db(args)
     if args.child:
         return run_child(args)
-    if args.stored_load:
-        return run_stored_load(args)
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
     report = {"machine": machine_info(), "seed": args.seed, "sizes": []}
