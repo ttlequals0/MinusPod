@@ -435,12 +435,13 @@ Validator-rejected segment: 200.0s - 215.0s (validator confidence 0.65)
 Output: []{sponsor_database}"""
 
 
-# Chapter topic-detection prompt. Rendered via utils.prompt.render_prompt with
-# the block placeholders below; must stay byte-identical to the pre-setting
-# f-string output when unset.
-DEFAULT_CHAPTER_PROMPT = """Analyze this podcast transcript segment and identify {num_splits} major topic changes.
+# Chapter topic-detection prompt, rendered with render_prompt_once. {num_splits} is a
+# maximum; {target_minutes} is optional density guidance.
+DEFAULT_CHAPTER_PROMPT = """Analyze this podcast transcript segment and identify the major topic changes, at most {num_splits}.
 
 The segment runs from {segment_start} to {segment_end}.
+
+A typical chapter runs about {target_minutes} minutes, but follow the actual topics. Return fewer when the conversation stays on one subject, and do not split a single topic to reach a number. Spread the topic changes across the whole segment; do not stop at the first change.
 
 For each topic change, provide the timestamp (from the [MM:SS] markers) and a short title (3-7 words).
 

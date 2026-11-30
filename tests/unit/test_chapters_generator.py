@@ -128,7 +128,7 @@ class TestDetectTopicBoundariesPromptSize:
             end_time=120.0,
             num_splits=4,
         )
-        assert 'identify 4 major topic changes' in stub.last_prompt
+        assert 'identify the major topic changes, at most 4' in stub.last_prompt
 
 
 class TestDetectTopicBoundariesParsing:

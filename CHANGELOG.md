@@ -25,6 +25,7 @@ release notes.
 
 ### Fixed
 
+- Short episodes with several topics got too few chapters, bunched at the start. The chapter prompt asked for an exact number of topic changes based on the target chapter length, so an 18-minute episode got a request for 1. It now asks for at most as many as the shortest chapter length allows (5 for that episode), gives the target length as a typical size, and lets the model return fewer when the conversation stays on one subject. `{num_splits}` is now a maximum and `{target_minutes}` is a new optional placeholder; customized chapter prompts keep working. A saved copy of the old default prompt is replaced with the new default once; edited prompts are left alone. Episodes already processed keep their chapters until you regenerate them.
 - Confirming or adjusting a span that already has a pattern, with a sponsor typed in the review dialog, now makes a sponsor created by a community sync local. Splitting a span onto an existing pattern does the same when you named the sponsor. Importing a pattern file still leaves a synced sponsor as it is.
 - Importing a pattern file exported from MinusPod stored its intro and outro variants as text instead of lists. They are now stored as lists.
 - The import dialog showed 0 for imported, updated and skipped rows. It now shows the real counts.

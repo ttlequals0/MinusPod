@@ -376,8 +376,11 @@ class ChaptersGenerator:
         hints: list[dict] | None = None,
         previous_title: str | None = None,
         listed: list[tuple[float, float, str]] | None = None,
+        target_seconds: float = 600.0,
     ) -> list[dict] | None:
         """Use the LLM to detect topic boundaries in a transcript range.
+
+        num_splits is a maximum; target_seconds is density guidance for the prompt.
 
         listed: (start, end, title) show-notes chapters overlapping the range; adds the listed-chapters
         block to the prompt (show-notes path only).
@@ -424,6 +427,7 @@ class ChaptersGenerator:
         prompt = render_prompt_once(
             apply_override(base_prompt, override),
             num_splits=str(num_splits),
+            target_minutes=f"{target_seconds / 60:g}",
             segment_start=f"{int(start_time/60)}:{int(start_time%60):02d}",
             segment_end=f"{int(end_time//60)}:{int(end_time%60):02d}",
             continuation_block=continuation_block,
@@ -511,6 +515,9 @@ class ChaptersGenerator:
                 else:
                     logger.debug(f"Line didn't match pattern: {cleaned[:80]}")
 
+            if len(chapters) > num_splits:
+                logger.info(f"Model returned {len(chapters)} topic boundaries; keeping the first {num_splits}")
+                chapters = sorted(chapters, key=lambda c: c['original_time'])[:num_splits]
             logger.info(f"AI detected {len(chapters)} topic boundaries")
             return chapters
 
@@ -776,8 +783,11 @@ class ChaptersGenerator:
         hints: list[dict] | None = None,
         description_anchors: list[tuple[float, str]] | None = None,
         listed_chapters: list[dict] | None = None,
+        min_duration: float = 180.0,
     ) -> list[dict]:
         """Detect topic boundaries a window at a time, earliest first.
+
+        Each window is asked for at most int(window / min_duration) - 1 boundaries; target only guides density.
 
         An empty window is legitimate (a stretch can be one topic); only a failed call or every window
         coming back empty degrades the run.
@@ -824,7 +834,7 @@ class ChaptersGenerator:
             ] or None
             remaining = max_boundaries - len(found)
             num_splits = max(
-                1, min(remaining, int((win_end - win_start) / target)))
+                1, min(remaining, int((win_end - win_start) / min_duration) - 1))
             calls += 1
             window_chapters = self._detect_topic_boundaries(
                 transcript_text, win_start, win_end, num_splits,
@@ -835,6 +845,7 @@ class ChaptersGenerator:
                 hints=window_hints,
                 previous_title=previous_title,
                 listed=window_listed,
+                target_seconds=target,
             )
             if window_chapters is None:
                 logger.warning(
@@ -992,7 +1003,7 @@ class ChaptersGenerator:
             found = self._detect_boundaries_windowed(
                 segments, episode_duration, target, window_span, max_boundaries,
                 episode_description=None, hints=hints, description_anchors=None,
-                listed_chapters=listed)
+                listed_chapters=listed, min_duration=min_duration)
         finally:
             (self._topic_detection_failed, self._model_not_configured_message,
              self._context_overflow_message) = saved
@@ -1210,7 +1221,8 @@ class ChaptersGenerator:
                         segments, episode_duration,
                         target, window_span, max_boundaries,
                         episode_description=episode_description, hints=hints,
-                        description_anchors=hint_anchors):
+                        description_anchors=hint_anchors,
+                        min_duration=min_duration):
                     chapters.append({
                         'startTime': ch['original_time'],
                         'title': ch.get('title'),

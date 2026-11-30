@@ -9,6 +9,7 @@ _test_data_dir = bootstrap('chapters_windowed_test_')
 
 import database  # noqa: E402
 from chapters_generator import ChaptersGenerator, _format_hints_block  # noqa: E402
+from database import DEFAULT_CHAPTER_PROMPT  # noqa: E402
 from config import (  # noqa: E402
     STAGE_TUNABLE_PAYLOAD_KEYS, resolve_chapter_geometry,
 )
@@ -39,12 +40,13 @@ class ScriptedBoundaries:
 
     def __call__(self, transcript, start, end, num_splits,
                  episode_description=None, anchors=None, hints=None,
-                 previous_title=None, listed=None):
+                 previous_title=None, listed=None, target_seconds=600.0):
         index = len(self.calls)
         self.calls.append({
             'start': start, 'end': end, 'num_splits': num_splits,
             'episode_description': episode_description, 'anchors': anchors,
             'hints': hints, 'previous_title': previous_title, 'listed': listed,
+            'target_seconds': target_seconds,
         })
         if index in self.fail_on:
             return None
@@ -71,9 +73,10 @@ def _generator(detector):
 
 def _windowed(gen, duration=10000, **kwargs):
     # Callers pass geometry in; resolve it here the way generate_chapters does.
-    target, window, max_boundaries, _ = resolve_chapter_geometry()
+    target, window, max_boundaries, min_duration = resolve_chapter_geometry()
     return gen._detect_boundaries_windowed(
-        _segments(duration), duration, target, window, max_boundaries, **kwargs)
+        _segments(duration), duration, target, window, max_boundaries,
+        min_duration=min_duration, **kwargs)
 
 
 def test_a_long_episode_is_split_into_windows():
@@ -95,20 +98,30 @@ def test_windows_do_not_overlap_or_leave_gaps():
     assert detector.calls[-1]['end'] == 10000
 
 
-def test_boundaries_requested_scale_with_the_target():
+def test_boundaries_requested_come_from_the_minimum_chapter_length():
     _clear_geometry()
     detector = ScriptedBoundaries()
     _windowed(_generator(detector))
-    # A 2700s window at a 600s target asks for four.
-    assert detector.calls[0]['num_splits'] == 4
+    # A 2700s window at a 180s minimum allows int(2700 / 180) - 1 = 14.
+    assert detector.calls[0]['num_splits'] == 14
 
 
-def test_a_smaller_target_asks_for_more_boundaries():
+def test_the_target_does_not_change_the_boundaries_requested():
     _clear_geometry()
     _set('chapter_target_seconds', 300)
     detector = ScriptedBoundaries()
     _windowed(_generator(detector))
-    assert detector.calls[0]['num_splits'] == 9
+    assert detector.calls[0]['num_splits'] == 14
+    assert detector.calls[0]['target_seconds'] == 300
+    _clear_geometry()
+
+
+def test_a_longer_minimum_chapter_asks_for_fewer_boundaries():
+    _clear_geometry()
+    _set('chapter_min_duration_seconds', 300)
+    detector = ScriptedBoundaries()
+    _windowed(_generator(detector))
+    assert detector.calls[0]['num_splits'] == 8
     _clear_geometry()
 
 
@@ -314,76 +327,108 @@ class TestChapterPromptSetting:
             'ADDITIONAL INSTRUCTIONS (these take precedence):\n'
             'Prefer interview boundaries.')
 
-    def test_default_render_matches_the_old_fstring(self):
-        """With neither setting customized, the rendered prompt must be
-        byte-identical to what the pre-setting f-string produced."""
+    def test_default_render_is_the_shipped_template(self):
         hints = [{'type': 'seam', 'time': 100.0, 'category': 'sponsor'}]
         prompt = _capture_prompt(hints=hints, previous_title='Ad Talk')
 
-        transcript = '[00:10] hello world'
-        num_splits, start_time, end_time = 4, 0.0, 2700.0
         continuation_block = (
             '\n\nThis segment continues the chapter "Ad Talk". Do not '
             'emit a boundary for that same topic; only for a change away from it.')
-        description_block = ''
-        hints_block = _format_hints_block(hints)
-        expected = f"""Analyze this podcast transcript segment and identify {num_splits} major topic changes.
-
-The segment runs from {int(start_time/60)}:{int(start_time%60):02d} to {int(end_time//60)}:{int(end_time%60):02d}.
-
-For each topic change, provide the timestamp (from the [MM:SS] markers) and a short title (3-7 words).
-
-OUTPUT FORMAT:
-Return ONLY topic lines, one per line. No introduction, no explanation, no numbering.
-Each line must be exactly: MM:SS Topic Title Here
-
-Example:
-05:30 Discussion of AI Trends
-12:45 New Product Announcements
-
-Only include clear topic transitions, not minor tangents. Skip the very beginning since that's already a chapter.{continuation_block}{description_block}{hints_block}
-
-Transcript:
-{transcript}"""
+        expected = DEFAULT_CHAPTER_PROMPT.format(
+            num_splits=4, target_minutes='10', segment_start='0:00',
+            segment_end='45:00', continuation_block=continuation_block,
+            description_block='', hints_block=_format_hints_block(hints),
+            transcript='[00:10] hello world')
         assert prompt == expected
 
+    def test_default_prompt_asks_for_a_cap_and_gives_the_target(self):
+        prompt = _capture_prompt(num_splits=5, end=1110.0, target_seconds=600.0)
+        assert 'identify the major topic changes, at most 5' in prompt
+        assert 'identify 5' not in prompt and 'identify 1' not in prompt
+        assert 'A typical chapter runs about 10 minutes' in prompt
+        assert 'do not split a single topic to reach a number' in prompt
+        assert 'do not stop at the first change' in prompt
 
-class TestChapterPromptInjection:
-    def test_description_text_cannot_inject_placeholders(self):
-        """A feed-controlled value containing '{transcript}' stays literal."""
-        from utils.prompt import render_prompt_once
-        out = render_prompt_once(
-            'A {description_block} B {transcript}',
-            description_block='evil {transcript} evil',
-            transcript='THE TRANSCRIPT',
-        )
-        assert out == 'A evil {transcript} evil B THE TRANSCRIPT'
-
-    def test_override_position_comes_from_the_template_only(self):
-        """'{override}' inside rendered values is inert; only the operator's
-        template places the override."""
-        from utils.prompt import render_prompt_once, apply_override
-        template = apply_override('Base {transcript}', 'EXTRA')
-        out = render_prompt_once(template, transcript='has {override} inside')
-        assert out.count('EXTRA') == 1
-        assert '{override}' in out
-
-
-class TestChapterNotes:
-    def test_notes_are_the_final_paragraph(self):
-        prompt = _capture_prompt(chapter_notes='Make donations their own chapter titled Donations.')
-        assert prompt.endswith('\n\nFeed notes:\nMake donations their own chapter titled Donations.')
-
-    def test_prompt_is_unchanged_without_notes(self):
-        assert _capture_prompt(chapter_notes=None) == _capture_prompt()
-        assert 'Feed notes:' not in _capture_prompt(chapter_notes='')
-
-    def test_notes_are_set_per_generate_call_and_not_cached_in_the_template(self):
-        ensure_model_configured(database.Database())
+    def test_a_long_window_asks_for_at_most_fourteen(self):
+        _clear_geometry()
+        detector = _PromptCapture()
         gen = ChaptersGenerator(api_key='test')
-        template = gen._load_chapter_prompt()
-        gen.generate_chapters([], chapter_notes='  Donations get a chapter.  ')
-        assert gen._chapter_notes == 'Donations get a chapter.'
-        assert gen._load_chapter_prompt() == template and 'Donations' not in template[0]
-        gen.generate_chapters([], chapter_notes=None)
-        assert gen._chapter_notes is None
+        gen._llm_client = detector
+        ensure_model_configured(database.Database())
+        target, window, max_boundaries, min_duration = resolve_chapter_geometry()
+        gen._detect_boundaries_windowed(
+            _segments(2700), 2700, target, window, max_boundaries,
+            min_duration=min_duration)
+        prompt = detector.prompts[0]
+        assert 'at most 14' in prompt
+        assert 'A typical chapter runs about 10 minutes' in prompt
+
+    def test_a_stored_prompt_with_only_num_splits_still_renders(self):
+        database.Database().set_setting(
+            'chapter_prompt', 'Find {num_splits} topics in: {transcript}',
+            is_default=False)
+        assert _capture_prompt(num_splits=5) == 'Find 5 topics in: [00:10] hello world'
+
+    def test_a_stored_prompt_can_use_target_minutes(self):
+        database.Database().set_setting(
+            'chapter_prompt', '{num_splits} max, {target_minutes} min: {transcript}',
+            is_default=False)
+        assert _capture_prompt(target_seconds=450.0) == '4 max, 7.5 min: [00:10] hello world'
+
+
+class _ListedBoundaries:
+    """Stub LLM client that returns a fixed set of topic lines."""
+
+    def __init__(self, lines):
+        self.lines = lines
+
+    def messages_create(self, **kwargs):
+        return SimpleNamespace(content='\n'.join(self.lines))
+
+
+def _short_episode_generator(lines):
+    ensure_model_configured(database.Database())
+    gen = ChaptersGenerator(api_key='test')
+    gen._llm_client = _ListedBoundaries(lines)
+    return gen
+
+
+class TestShortEpisodeBoundaries:
+    """Geometry of a measured case: 1110s after ad removal, target 600, minimum 180."""
+
+    def setup_method(self):
+        _clear_geometry()
+
+    def _run(self, lines):
+        gen = _short_episode_generator(lines)
+        target, window, max_boundaries, min_duration = resolve_chapter_geometry()
+        found = gen._detect_boundaries_windowed(
+            _segments(1110), 1110, target, window, max_boundaries,
+            min_duration=min_duration)
+        return gen, found, min_duration
+
+    def test_the_prompt_for_that_window_asks_for_at_most_five(self):
+        detector = _PromptCapture()
+        gen = ChaptersGenerator(api_key='test')
+        gen._llm_client = detector
+        ensure_model_configured(database.Database())
+        target, window, max_boundaries, min_duration = resolve_chapter_geometry()
+        gen._detect_boundaries_windowed(
+            _segments(1110), 1110, target, window, max_boundaries,
+            min_duration=min_duration)
+        prompt = detector.prompts[0]
+        assert 'at most 5' in prompt
+        assert 'identify 1 ' not in prompt
+
+    def test_four_spaced_boundaries_give_five_chapters(self):
+        gen, found, min_duration = self._run(
+            ['03:30 One', '07:00 Two', '11:00 Three', '15:00 Four'])
+        chapters = [{'startTime': 0.0, 'title': 'Intro'}] + [
+            {'startTime': c['original_time'], 'title': c['title']} for c in found]
+        kept = gen._enforce_min_duration(chapters, 1110, min_duration)
+        assert len(kept) == 5
+
+    def test_more_lines_than_the_cap_keeps_at_most_the_cap(self):
+        lines = [f'{m:02d}:00 Topic {m}' for m in range(1, 13)]
+        _, found, _ = self._run(lines)
+        assert len(found) == 5

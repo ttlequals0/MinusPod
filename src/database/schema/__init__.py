@@ -99,6 +99,27 @@ def _migration_file_lock(data_dir):
 _SPLIT_CHAIN_WINDOW_S = 60
 
 
+# Chapter prompt shipped through 2.103.3, kept to recognise a saved copy of it.
+_CHAPTER_PROMPT_THROUGH_2_103_3 = """Analyze this podcast transcript segment and identify {num_splits} major topic changes.
+
+The segment runs from {segment_start} to {segment_end}.
+
+For each topic change, provide the timestamp (from the [MM:SS] markers) and a short title (3-7 words).
+
+OUTPUT FORMAT:
+Return ONLY topic lines, one per line. No introduction, no explanation, no numbering.
+Each line must be exactly: MM:SS Topic Title Here
+
+Example:
+05:30 Discussion of AI Trends
+12:45 New Product Announcements
+
+Only include clear topic transitions, not minor tangents. Skip the very beginning since that's already a chapter.{continuation_block}{description_block}{hints_block}
+
+Transcript:
+{transcript}"""
+
+
 class SchemaMixin(DeferredUpgradeMixin):
     """Schema initialization and migration methods."""
 
@@ -1897,6 +1918,12 @@ class SchemaMixin(DeferredUpgradeMixin):
             self._refresh_shipped_prompt_defaults(conn)
         except Exception as e:
             logger.error(f"shipped prompt refresh failed: {e}")
+
+        try:
+            self._adopt_capped_chapter_prompt(conn)
+        except Exception as e:
+            conn.rollback()
+            logger.error(f"chapter prompt adoption failed: {e}")
 
         # One-shot backfill of processing_history.ads_detected (2.5.29); see
         # _run_backfill_history_ads_detected. Its rollback() only touches this
@@ -5113,6 +5140,27 @@ class SchemaMixin(DeferredUpgradeMixin):
             if cursor.rowcount:
                 logger.info("Refreshed %s to the shipped default", key)
         conn.commit()
+
+    def _adopt_capped_chapter_prompt(self, conn: 'sqlite3.Connection'):
+        """One-shot: a saved copy of the old chapter prompt becomes the shipped default.
+
+        The old wording asked for an exact count, so a copy saved before the refresh existed
+        (is_default = 0) would keep treating the cap as a quota. Edited prompts are untouched.
+        """
+        from database.settings import registry_default
+
+        gate = 'chapter_prompt_cap_wording_once'
+        if conn.execute("SELECT 1 FROM schema_migrations WHERE name = ?", (gate,)).fetchone():
+            return
+        adopted = conn.execute(
+            "UPDATE settings SET value = ?, is_default = 1, updated_at = CURRENT_TIMESTAMP "
+            "WHERE key = 'chapter_prompt' AND value = ?",
+            (registry_default('chapter_prompt'), _CHAPTER_PROMPT_THROUGH_2_103_3)
+        ).rowcount
+        conn.execute("INSERT OR IGNORE INTO schema_migrations (name) VALUES (?)", (gate,))
+        conn.commit()
+        if adopted:
+            logger.info("Migration: replaced a saved copy of the old chapter prompt with the shipped default")
 
     def _seed_default_settings(self, conn: 'sqlite3.Connection'):
         """Seed default settings from SETTINGS_REGISTRY.

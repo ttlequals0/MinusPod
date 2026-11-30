@@ -1999,3 +1999,53 @@ class TestAutoProcessQueueUpsert:
         row = self._row(temp_db, 'queue-podcast', 'a1b2c3d4e5f6')
         assert row['attempts'] == 0
         assert row['status'] == 'pending'
+
+
+class TestChapterPromptCapAdoption:
+    """A saved copy of the old exact-count chapter prompt moves to the cap wording once."""
+
+    def _stored(self, db):
+        r = db.get_connection().execute(
+            "SELECT value, is_default FROM settings WHERE key = 'chapter_prompt'").fetchone()
+        return r['value'], r['is_default']
+
+    def _reset_gate(self, conn):
+        conn.execute("DELETE FROM schema_migrations WHERE name = 'chapter_prompt_cap_wording_once'")
+        conn.commit()
+
+    def test_a_saved_copy_of_the_old_default_is_replaced(self, temp_db):
+        from database import DEFAULT_CHAPTER_PROMPT
+        from database.schema import _CHAPTER_PROMPT_THROUGH_2_103_3
+        conn = temp_db.get_connection()
+        conn.execute("INSERT OR REPLACE INTO settings (key, value, is_default)"
+                     " VALUES ('chapter_prompt', ?, 0)", (_CHAPTER_PROMPT_THROUGH_2_103_3,))
+        self._reset_gate(conn)
+
+        temp_db._adopt_capped_chapter_prompt(conn)
+
+        assert self._stored(temp_db) == (DEFAULT_CHAPTER_PROMPT, 1)
+
+    def test_a_customised_prompt_is_left_alone(self, temp_db):
+        from database.schema import _CHAPTER_PROMPT_THROUGH_2_103_3
+        custom = _CHAPTER_PROMPT_THROUGH_2_103_3 + '\nPrefer interviews.'
+        conn = temp_db.get_connection()
+        conn.execute("INSERT OR REPLACE INTO settings (key, value, is_default)"
+                     " VALUES ('chapter_prompt', ?, 0)", (custom,))
+        self._reset_gate(conn)
+
+        temp_db._adopt_capped_chapter_prompt(conn)
+
+        assert self._stored(temp_db) == (custom, 0)
+
+    def test_it_runs_once(self, temp_db):
+        from database.schema import _CHAPTER_PROMPT_THROUGH_2_103_3
+        conn = temp_db.get_connection()
+        self._reset_gate(conn)
+        temp_db._adopt_capped_chapter_prompt(conn)
+        conn.execute("INSERT OR REPLACE INTO settings (key, value, is_default)"
+                     " VALUES ('chapter_prompt', ?, 0)", (_CHAPTER_PROMPT_THROUGH_2_103_3,))
+        conn.commit()
+
+        temp_db._adopt_capped_chapter_prompt(conn)
+
+        assert self._stored(temp_db) == (_CHAPTER_PROMPT_THROUGH_2_103_3, 0)
