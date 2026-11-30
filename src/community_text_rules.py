@@ -7,6 +7,7 @@ import re
 import unicodedata
 
 from config import SEGMENT_CATEGORIES
+from sponsor_normalize import sanitize_sponsor_name
 
 MAX_SPONSOR_NAME_CHARS = 60
 MAX_SPONSOR_NAME_WORDS = 6
@@ -168,6 +169,33 @@ def validate_sponsor_name(name, label='sponsor'):
     return None
 
 
+def validate_sponsor_text(raw, label='sponsor', *, sanitize=False):
+    """Reason a sponsor name is refused, or None.
+
+    File import sanitizes first (sanitize=True) and skips a name that sanitizes away; sync judges the raw name.
+    """
+    if not sanitize:
+        return validate_sponsor_name(raw, label)
+    name = sanitize_sponsor_name(raw)
+    return validate_sponsor_name(name, label) if name else None
+
+
+def validate_text_fields(text_fields, list_fields):
+    """Reasons for hostile text in a row: scalar fields (None is skipped) then lists of strings."""
+    reasons = []
+    for label, value in text_fields.items():
+        if value is not None:
+            reason = validate_text(value, label)
+            if reason:
+                reasons.append(reason)
+    for label, values in list_fields.items():
+        if not isinstance(values, list):
+            reasons.append(f'{label} is not a list')
+            continue
+        reasons.extend(reason for reason in (validate_text(v, label) for v in values) if reason)
+    return reasons
+
+
 def valid_language(value):
     return isinstance(value, str) and bool(_LANGUAGE_RE.fullmatch(value))
 
@@ -191,19 +219,10 @@ def validate_pattern(data):
     category = data.get('category')
     if category is not None and category not in SEGMENT_CATEGORIES:
         reasons.append('category is not a known segment category')
-    reason = validate_text(data.get('text_template') or '', 'text_template')
-    if reason:
-        reasons.append(reason)
-    for field in _TEXT_LIST_FIELDS:
-        values = data.get(field) or []
-        if not isinstance(values, list):
-            reasons.append(f'{field} is not a list')
-            continue
-        for value in values:
-            reason = validate_text(value, field)
-            if reason:
-                reasons.append(reason)
-    reason = validate_sponsor_name(data.get('sponsor'), 'sponsor')
+    reasons.extend(validate_text_fields(
+        {'text_template': data.get('text_template') or ''},
+        {field: data.get(field) or [] for field in _TEXT_LIST_FIELDS}))
+    reason = validate_sponsor_text(data.get('sponsor'), 'sponsor')
     if reason:
         reasons.append(reason)
     aliases = data.get('sponsor_aliases') or []
