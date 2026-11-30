@@ -25,6 +25,12 @@ release notes.
 - The readiness check no longer rejects a pattern for having no confirmations. A pattern with more false positives than confirmations is still rejected. A language that is not a valid language code is now rejected as "language unknown".
 - The readiness check leaves out disabled patterns, including ones Pattern Cleanup retired, and patterns with no match within the Pattern Cleanup unused-days setting. A pattern that never matched counts from its creation date. They are not listed as rejections: `POST /api/v1/patterns/preview-export` adds `omitted_count` and `omitted_reasons` instead.
 
+- The readiness check now decides that another advertiser is in a pattern's text the same way pattern learning does: the other sponsor must be mentioned at least twice, and a one-word name needs a domain, a spoken "dot com", a promo code or a sponsorship cue. An ad that says "it's simple" or "your privacy" is no longer rejected because sponsors named Simple and Privacy exist.
+- The readiness check no longer counts the show's own title or its network name as another advertiser, and treats two sponsor names as one advertiser when one contains the other as whole words, such as Progressive and Progressive Insurance or Hims and Hims.com. Related names with no shared words, such as Rocket Mortgage and Quicken Loans, still need to be linked as aliases.
+- The readiness check now rejects a pattern whose category is not one MinusPod knows, instead of checking it as a sponsor pattern and exporting the unknown category.
+- A cross promo or self promo pattern is now prepared with the name the readiness check verified in its text. Before, a promo that named a different sponsor than the one it was linked to was prepared with the linked sponsor's name.
+- The readiness check compiles each sponsor's matcher once per run instead of once per pattern, so checking a large pattern list is faster.
+
 ### Security
 
 - Sponsor names that exist only because a community sync created them are no longer sent to the detection and review prompts, the known-pattern hint or the Pattern Cleanup prompt. They are still used for matching. A synced name that is on the built-in sponsor list stays in. A synced sponsor joins the prompts only after you act on it: edit the sponsor, create or edit a pattern that uses it, file a correction that names it, or approve a Pattern Cleanup proposal that names it. Learning, splitting, promotion and merging do not count. Sponsors that already exist are unaffected. `GET /api/v1/sponsors` rows carry a new `origin` field, `sync` or null.

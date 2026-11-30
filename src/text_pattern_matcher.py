@@ -18,13 +18,12 @@ from config import (
 )
 from community_export import (
     count_brand_occurrences, brand_match_candidates,
-    declared_sponsor_names_lower, find_foreign_sponsors,
-    first_brand_occurrence, get_sponsor_row_or_stub, normalize_aliases)
+    declared_sponsor_names_lower, first_brand_occurrence, get_sponsor_row_or_stub)
 from utils.text import extract_text_from_segments, timed_spans_from_segments, word_boundary_re
 from sponsor_normalize import get_or_create_known_sponsor, segment_category_for
 from sponsor_context import COMMERCIAL_CONTEXT_RE, domain_labels
 from sponsor_service import (
-    SponsorService, has_brand_evidence, has_sponsorship_cue, is_known_single_word_sponsor,
+    SponsorService, has_brand_evidence, is_known_single_word_sponsor,
     registry_name_set)
 from utils.constants import (
     canonical_sponsor,
@@ -1655,17 +1654,6 @@ class TextPatternMatcher:
                 seen.add(name.lower())
         return brands
 
-    @staticmethod
-    def _bare_word_without_evidence(row, text):
-        """Whether text names row only through single words that neither evidence nor a sponsorship cue backs."""
-        lowered = text.lower()
-        aliases = normalize_aliases(row.get('aliases')) if row else []
-        hits = [term for term in [row['name'], *aliases]
-                if word_boundary_re([term.lower()]).search(lowered)] if row else []
-        return (bool(hits) and all(len(term.split()) == 1 for term in hits)
-                and not has_brand_evidence(row['name'], text, aliases)
-                and not any(has_sponsorship_cue(term, text) for term in hits))
-
     def _contaminating_brands(self, ad_text: str, sponsor: str,
                               rows: list[dict] = None) -> list[str]:
         """Registry brands other than `sponsor` that are read inside the span.
@@ -1677,15 +1665,9 @@ class TextPatternMatcher:
         declared = (declared_sponsor_names_lower(self._get_sponsor_row(sponsor))
                     if sponsor else set())
         # split_planning imports this module, so the import stays local.
-        from split_planning import brand_mention_offsets
+        from split_planning import contaminating_brands
 
-        # Word-boundary hits, not substring counts: "cramped" is not a Ramp read.
-        mentions = brand_mention_offsets(ad_text, rows, self.brand_patterns())
-        by_name = {row['name']: row for row in rows}
-        return sorted(
-            name for name in find_foreign_sponsors(ad_text, declared, rows)
-            if len(mentions.get(name, ())) >= 2
-            and not self._bare_word_without_evidence(by_name.get(name), ad_text))
+        return contaminating_brands(ad_text, declared, rows, self.brand_patterns())
 
     def split_sources(self, marker: dict, sponsor: str = None,
                       rows: list[dict] = None) -> tuple[list[dict], list[float], list[dict]]:

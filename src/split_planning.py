@@ -7,9 +7,10 @@ handoffs in the text, and measured cut times on the marker. No Flask or DB impor
 """
 import re
 
-from community_export import brand_match_candidates, get_sponsor_row_or_stub
+from community_export import (
+    brand_match_candidates, find_foreign_sponsors, get_sponsor_row_or_stub, normalize_aliases)
 from config import MIN_AD_DURATION
-from sponsor_service import SponsorService
+from sponsor_service import SponsorService, has_brand_evidence, has_sponsorship_cue
 from text_pattern_matcher import AD_TRANSITION_PHRASES, find_transition_offsets
 from utils.constants import MIN_BRAND_MATCH_CHARS
 from utils.markers import DAI_CORE_SPANS, MERGED_MEMBER_SPANS, finite_number
@@ -78,6 +79,30 @@ def brand_mention_offsets(text: str, brands, compiled=None) -> dict[str, list[in
         if pattern is not None:
             patterns[row['name']] = pattern
     return pattern_offsets(text, patterns)
+
+
+def _bare_word_without_evidence(row, text) -> bool:
+    """Whether text names row only through single words that neither evidence nor a sponsorship cue backs."""
+    lowered = text.lower()
+    aliases = normalize_aliases(row.get('aliases')) if row else []
+    hits = [term for term in [row['name'], *aliases]
+            if word_boundary_re([term.lower()]).search(lowered)] if row else []
+    return (bool(hits) and all(len(term.split()) == 1 for term in hits)
+            and not has_brand_evidence(row['name'], text, aliases)
+            and not any(has_sponsorship_cue(term, text) for term in hits))
+
+
+def contaminating_brands(ad_text: str, declared: set, rows: list[dict], compiled=None) -> list[str]:
+    """Registry brands outside `declared` (lowercased names of the labeled sponsor) read inside the span.
+    Two mentions is the validator's bar for a real read, so a single passing name-drop does not count,
+    and a one-word name needs brand evidence. ``compiled`` is SponsorService's matcher cache."""
+    # Word-boundary hits, not substring counts: "cramped" is not a Ramp read.
+    mentions = brand_mention_offsets(ad_text, rows, compiled)
+    by_name = {row['name']: row for row in rows}
+    repeated = [by_name[name] for name, offsets in mentions.items() if len(offsets) >= 2 and name in by_name]
+    return sorted(
+        name for name in find_foreign_sponsors(ad_text, declared, repeated)
+        if not _bare_word_without_evidence(by_name.get(name), ad_text))
 
 
 def _brand_handoffs(text: str, brands, compiled=None) -> list[tuple[int, str, int]]:

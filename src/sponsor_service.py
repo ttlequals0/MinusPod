@@ -9,7 +9,6 @@ from rapidfuzz import fuzz
 from utils.constants import (
     INVALID_SPONSOR_VALUES,
     INVALID_SPONSOR_CAPTURE_WORDS,
-    MIN_BRAND_MATCH_CHARS,
     NON_BRAND_WORDS,
     is_brand_token,
     is_non_brand_name,
@@ -28,9 +27,9 @@ from utils.constants import (
     canonical_sponsor,
     SPONSOR_ALIASES,
 )
-from community_export import brand_match_candidates, normalize_aliases
+from community_export import compile_brand_matchers, normalize_aliases
 from utils.community_tags import sponsor_seed
-from utils.text import pattern_offsets, word_boundary_re
+from utils.text import pattern_offsets
 from utils.ttl_cache import TTLCache
 
 logger = logging.getLogger(__name__)
@@ -254,24 +253,7 @@ class SponsorService:
                     continue
                 transcript_corrections.append((compiled, replacement))
 
-            # Precompile word-boundary regex patterns for sponsor matching
-            compiled_patterns = {}
-            for sponsor in cache_sponsors:
-                name = sponsor['name']
-                if len(name) < MIN_BRAND_MATCH_CHARS:
-                    continue
-                # A junk row that predates the create-time gate must not match
-                # normal speech and force-confirm a false positive.
-                if is_non_brand_name(name):
-                    continue
-                # Name, aliases, and their whitespace-stripped forms, so a
-                # 'State Farm' row still matches 'statefarm'. Lookarounds, not
-                # \b, which never matches a brand ending in punctuation.
-                pattern = word_boundary_re(
-                    variant for variant in brand_match_candidates(sponsor)
-                    if len(variant) >= MIN_BRAND_MATCH_CHARS)
-                if pattern is not None:
-                    compiled_patterns[name] = pattern
+            compiled_patterns = compile_brand_matchers(cache_sponsors)
 
             # Publish all caches, then flip the freshness flag last so no reader
             # ever observes a partially-built cache.
