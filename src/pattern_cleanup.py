@@ -1281,11 +1281,12 @@ def _apply_trim(db, conn, pattern: dict, text: str, sponsor_name: str | None = N
     updates = {'text_template': text, 'intro_variants': intro, 'outro_variants': outro}
     if sponsor_name:
         updates['sponsor_id'] = sponsor_id
+        db._mark_sponsor_local(conn, sponsor_id)
     if category is not None:
         if category not in SEGMENT_CATEGORIES:
             raise SuggestionStateError('the category is invalid')
         updates['category'] = category
-    db._update_ad_pattern_conn(conn, pattern['id'], operator=True, **updates)
+    db._update_ad_pattern_conn(conn, pattern['id'], **updates)
     db.stamp_pattern_cleanup_reviewed(
         pattern['id'], review_hash(text, sponsor,
                                   category if category is not None else pattern.get('category')), conn=conn)
@@ -1320,7 +1321,8 @@ def _apply_rename(db, conn, pattern: dict, name: str, category: str | None = Non
         if category not in SEGMENT_CATEGORIES:
             raise SuggestionStateError('the category is invalid')
         updates['category'] = category
-    db._update_ad_pattern_conn(conn, pattern['id'], operator=True, **updates)
+    db._update_ad_pattern_conn(conn, pattern['id'], **updates)
+    db._mark_sponsor_local(conn, sponsor_id)
     canonical = conn.execute("SELECT name FROM known_sponsors WHERE id = ?", (sponsor_id,)).fetchone()
     db.stamp_pattern_cleanup_reviewed(
         pattern['id'], review_hash(pattern.get('text_template'), canonical['name'],
@@ -1358,10 +1360,10 @@ def _apply_split(db, conn, pattern: dict, pieces: list[dict]) -> dict:
             protected_from_sync=pattern['protected_from_sync'] or 0,
             source_language=pattern['source_language'],
             category=piece.get('category', pattern['category']),
-            operator=True,
         )
         if not new_id:
             raise RuntimeError('split did not create every pattern')
+        db._mark_sponsor_local(conn, sponsor_id)
         child = _pattern_on(conn, new_id)
         db.stamp_pattern_cleanup_reviewed(
             new_id, review_hash(piece['text'], child['sponsor'], child.get('category')), conn=conn)

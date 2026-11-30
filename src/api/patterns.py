@@ -435,8 +435,9 @@ def update_pattern(pattern_id):
         # auto-sync when the user edits them in the UI.
         if (pattern.get('source') or PATTERN_SOURCE_LOCAL) == PATTERN_SOURCE_COMMUNITY:
             updates.setdefault('protected_from_sync', 1)
-        db.update_ad_pattern(pattern_id, operator=True, **updates)
-        db.mark_sponsor_local(pattern.get('sponsor_id'))
+        db.update_ad_pattern(pattern_id, **updates)
+        for sponsor_id in {pattern.get('sponsor_id'), updates.get('sponsor_id')}:
+            db.mark_sponsor_local(sponsor_id)
         return json_response({'message': 'Pattern updated'})
 
     return error_response('No valid fields provided', 400)
@@ -816,8 +817,9 @@ def _create_patterns_from_segments(
             )
             if created_by:
                 create_kwargs['created_by'] = created_by
-            pid = db.create_ad_pattern(
-                operator=created_by == 'user' and vouched, **create_kwargs)
+            pid = db.create_ad_pattern(**create_kwargs)
+            if created_by == 'user' and vouched:
+                db.mark_sponsor_local(seg_sponsor_id)
             logger.info(
                 f"Created new pattern {pid} (sponsor: {seg_sponsor}) from "
                 f"auto-split {log_context}"
@@ -924,7 +926,6 @@ def _submit_correction_create(db, slug, episode_id, data):
             duration=end - start,
             created_by='user',
             category=category,
-            operator=True,
         )
         pattern_ids = [new_pattern_id]
     else:
@@ -936,6 +937,8 @@ def _submit_correction_create(db, slug, episode_id, data):
             category=category, sponsor_from_reviewer=True,
             log_context=f"create correction in {slug}/{episode_id}",
         )
+
+    db.mark_sponsor_local(sponsor_id)
 
     # A repeat only re-resolves patterns; the marker and correction rows already exist.
     if not repeat:
@@ -958,7 +961,6 @@ def _submit_correction_create(db, slug, episode_id, data):
             text_snippet=text_template[:500],
             sponsor_id=sponsor_id,
             podcast_id=podcast_id,
-            operator=True,
         )
         # An added ad is the user's newest decision: it outranks an earlier not-an-ad, a reviewer reject and the
         # validator's duration checks, as a confirm does.

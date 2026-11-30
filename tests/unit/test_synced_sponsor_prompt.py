@@ -99,26 +99,11 @@ def test_operator_sponsor_edit_makes_it_local_and_refreshes_the_cached_list(db):
     assert 'Acme' in service.get_claude_sponsor_list()
 
 
-def test_operator_created_pattern_makes_synced_sponsor_local(db):
-    _import(db)
-    db.create_ad_pattern(scope='global', text_template=TEXT, sponsor_id=_sid(db, 'Acme'),
-                         created_by='user', operator=True)
-    assert _origin(db, 'Acme') is None
-    assert 'Acme' in _prompt_names(db)
-
-
 def test_automatic_pattern_creation_keeps_synced_sponsor_synced(db):
     _import(db)
     db.create_ad_pattern(scope='podcast', text_template=TEXT, sponsor_id=_sid(db, 'Acme'))
     assert _origin(db, 'Acme') == 'sync'
     assert 'Acme' not in _prompt_names(db)
-
-
-def test_operator_pattern_edit_makes_synced_sponsor_local(db):
-    _import(db)
-    pid = db.create_ad_pattern(scope='global', text_template=TEXT, sponsor_id=None)
-    db.update_ad_pattern(pid, sponsor_id=_sid(db, 'Acme'), operator=True)
-    assert _origin(db, 'Acme') is None
 
 
 def test_automatic_pattern_update_keeps_synced_sponsor_synced(db):
@@ -132,12 +117,6 @@ def test_sync_update_of_community_pattern_keeps_sponsor_synced(db):
     _import(db)
     _import(db, version=2, text=TEXT + ' Thanks.')
     assert _origin(db, 'Acme') == 'sync'
-
-
-def test_operator_correction_makes_synced_sponsor_local(db):
-    _import(db)
-    db.create_pattern_correction('create', sponsor_id=_sid(db, 'Acme'), operator=True)
-    assert _origin(db, 'Acme') is None
 
 
 def test_automatic_correction_keeps_synced_sponsor_synced(db):

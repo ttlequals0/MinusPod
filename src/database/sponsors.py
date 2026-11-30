@@ -80,7 +80,8 @@ class SponsorMixin:
     sponsor_origin_epoch = 0
 
     def _mark_sponsor_local(self, conn, sponsor_id) -> None:
-        """An operator action turns a sync-created sponsor into a local one."""
+        """An operator action turns a sync-created sponsor into a local one. Operator entry points call this
+        (or mark_sponsor_local) for each sponsor they touch; the create and update methods never do."""
         if sponsor_id is not None and conn.execute(
                 "UPDATE known_sponsors SET origin = NULL WHERE id = ? AND origin IS NOT NULL",
                 (sponsor_id,)).rowcount:

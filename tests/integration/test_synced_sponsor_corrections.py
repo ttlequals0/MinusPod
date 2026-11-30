@@ -2,7 +2,9 @@
 import pytest
 
 from api.patterns import _create_patterns_from_segments
-from tests.integration.fingerprint_helpers import post_correction, seed_two_sponsor_transcript
+from tests.integration.fingerprint_helpers import (
+    FIRST_READ, SECOND_TEMPLATE, post_correction, seed_two_sponsor_transcript,
+)
 
 SYNCED = 'Syncedco'
 SYNCED_TEXT = 'Visit syncedco dot com today for a free trial, the easiest way to file your taxes online.'
@@ -12,8 +14,11 @@ SYNCED_TEXT = 'Visit syncedco dot com today for a free trial, the easiest way to
 def synced(fp_feed):
     sid = fp_feed.create_known_sponsor(name=SYNCED, origin='sync')
     yield fp_feed
-    fp_feed.get_connection().execute('DELETE FROM known_sponsors WHERE id = ?', (sid,))
-    fp_feed.get_connection().commit()
+    conn = fp_feed.get_connection()
+    for table in ('pattern_corrections', 'ad_patterns'):
+        conn.execute(f'DELETE FROM {table} WHERE sponsor_id = ?', (sid,))  # noqa: S608
+    conn.execute('DELETE FROM known_sponsors WHERE id = ?', (sid,))
+    conn.commit()
 
 
 def _origin(db, name=SYNCED):
@@ -95,3 +100,26 @@ def test_existing_segment_pattern_keeps_the_sponsor_synced_for_a_non_user_caller
     synced.create_ad_pattern(scope='podcast', text_template=SYNCED_TEXT)
     _segments_call(synced, created_by=None, sponsor_from_reviewer=True)
     assert _origin(synced) == 'sync'
+
+
+def test_add_ad_with_a_named_sponsor_makes_it_local(app_client, synced):
+    body = {'type': 'create', 'start': 10.0, 'end': 40.0, 'sponsor': SYNCED, 'text_template': SYNCED_TEXT}
+    assert post_correction(app_client, body).status_code == 200
+    assert _origin(synced) is None
+
+
+def test_add_ad_over_two_sponsors_flips_only_the_named_one(app_client, synced):
+    seed_two_sponsor_transcript(synced)
+    other = synced.create_known_sponsor(name='Beta Corp', origin='sync')
+    try:
+        body = {'type': 'create', 'start': 10.0, 'end': 70.0, 'sponsor': SYNCED,
+                'text_template': FIRST_READ.replace('Acme', SYNCED) + ' ' + SECOND_TEMPLATE}
+        assert post_correction(app_client, body).status_code == 200
+        assert _origin(synced) is None
+        assert _origin(synced, 'Beta Corp') == 'sync'
+    finally:
+        conn = synced.get_connection()
+        for table in ('pattern_corrections', 'ad_patterns'):
+            conn.execute(f'DELETE FROM {table} WHERE sponsor_id = ?', (other,))  # noqa: S608
+        conn.execute('DELETE FROM known_sponsors WHERE id = ?', (other,))
+        conn.commit()
