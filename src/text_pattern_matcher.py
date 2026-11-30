@@ -43,9 +43,34 @@ from utils.language import get_pattern_language
 from utils.markers import labels_compatible, member_label
 from utils.pattern_catalog import scoped_catalog
 from utils.pattern_similarity import similarity, canonicalize_for_dedupe
-from utils.time import overlap_seconds, utc_now_iso
+from utils.time import overlap_seconds, parse_iso_utc, utc_now_iso
 
 logger = logging.getLogger('podcast.textmatch')
+
+# Synced patterns loaded per sponsor; local, operator-created and protected ones are never capped.
+SYNCED_PATTERNS_PER_SPONSOR = 10
+
+
+def _recency_key(pattern: dict) -> tuple:
+    """Sort key, best first: latest community confirmation, then creation, then id; unknown dates last."""
+    confirmed = parse_iso_utc(pattern.get('community_last_confirmed_at'))
+    created = parse_iso_utc(pattern.get('created_at'))
+    return (confirmed is None, -(confirmed.timestamp() if confirmed else 0),
+            created is None, -(created.timestamp() if created else 0), -pattern['id'])
+
+
+def cap_synced_patterns(patterns: list[dict]) -> list[dict]:
+    """Drop all but the best SYNCED_PATTERNS_PER_SPONSOR synced patterns of each sponsor, keeping order."""
+    groups: dict = {}
+    for pattern in patterns:
+        if pattern.get('source') != 'community' or pattern.get('protected_from_sync'):
+            continue
+        sponsor = pattern.get('sponsor_id') or (pattern.get('sponsor') or '').casefold()
+        if sponsor:
+            groups.setdefault(sponsor, []).append(pattern)
+    dropped = {id(p) for group in groups.values()
+               for p in sorted(group, key=_recency_key)[SYNCED_PATTERNS_PER_SPONSOR:]}
+    return [p for p in patterns if id(p) not in dropped] if dropped else patterns
 
 
 def _align_segment_words(segment):
@@ -594,7 +619,7 @@ class TextPatternMatcher:
 
         try:
             if patterns is None:
-                patterns = self.db.get_ad_patterns(active_only=True)
+                patterns = cap_synced_patterns(self.db.get_ad_patterns(active_only=True))
             self._patterns = []
             self._pattern_vectors = None
             self._pattern_row_index = {}
@@ -729,8 +754,8 @@ class TextPatternMatcher:
                 try:
                     load = lambda: self.db.get_ad_patterns(active_only=True)
                     # An unknown version is never cached; a known one keys the run's cached rows.
-                    patterns = (scoped_catalog(id(self.db), load, version)
-                                if isinstance(version, int) else load())
+                    patterns = cap_synced_patterns(scoped_catalog(id(self.db), load, version)
+                                                   if isinstance(version, int) else load())
                 except Exception as e:
                     logger.warning(f"Pattern catalog refresh failed; skipping text matches: {e}")
                     return []

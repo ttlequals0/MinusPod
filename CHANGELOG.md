@@ -12,6 +12,8 @@ release notes.
 
 ### Changed
 
+- Text matching now loads at most 10 synced community patterns per sponsor, choosing the most recently confirmed (then the most recently created). Your own patterns, patterns you edited or protected from sync, and patterns with no sponsor are always loaded. Patterns left out are still stored and shown in the Patterns list, export checks and Pattern Cleanup. The bundled patterns are within the limit, so nothing changes today.
+
 - The Patterns export dialog's Submit to community option is now Check readiness. It lists ready patterns, ready patterns with warnings, and rejected patterns with reasons, and produces no file. `POST /api/v1/patterns/preview-export` gains `warnings` and `warning_count`.
 
 - Community patterns from another source are now refused when their text or sponsor name carries HTML tags, angle brackets, control characters, invisible characters or direction overrides, or when a sponsor name or alias is longer than 60 characters or 6 words, uses characters outside letters, digits and `& . ' - + ! / , ( )`, or has more than 10 aliases. A refused pattern is logged with its reason and does not stop the rest of a sync. Names typed in your own instance are not limited. Joiner characters inside words of scripts that use them, such as Persian and Hindi, are still accepted.

@@ -24,9 +24,12 @@ PATTERN_CATALOG_VERSION_SQL = (
     'INSERT OR IGNORE INTO pattern_catalog_version (id, version) VALUES (1, 0)',
     f'CREATE TRIGGER IF NOT EXISTS pattern_catalog_patterns_insert AFTER INSERT ON ad_patterns {_BUMP_CATALOG}',
     f'CREATE TRIGGER IF NOT EXISTS pattern_catalog_patterns_delete AFTER DELETE ON ad_patterns {_BUMP_CATALOG}',
-    'CREATE TRIGGER IF NOT EXISTS pattern_catalog_patterns_update AFTER UPDATE OF '
+    # Recreated on every start so a database made before the ranking columns were added picks them up.
+    'DROP TRIGGER IF EXISTS pattern_catalog_patterns_update',
+    'CREATE TRIGGER pattern_catalog_patterns_update AFTER UPDATE OF '
     'id, scope, network_id, podcast_id, text_template, intro_variants, outro_variants, sponsor_id, '
-    'created_at, is_active, avg_duration, created_by, source, source_language, category '
+    'created_at, is_active, avg_duration, created_by, source, source_language, category, '
+    'community_last_confirmed_at, protected_from_sync '
     f'ON ad_patterns {_BUMP_CATALOG}',
     f'CREATE TRIGGER IF NOT EXISTS pattern_catalog_sponsors_insert AFTER INSERT ON known_sponsors {_BUMP_CATALOG}',
     f'CREATE TRIGGER IF NOT EXISTS pattern_catalog_sponsors_delete AFTER DELETE ON known_sponsors {_BUMP_CATALOG}',
