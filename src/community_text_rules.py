@@ -15,7 +15,7 @@ MAX_NAME_MARK_RUN = 4
 NAME_PUNCTUATION = frozenset("&.'-+!/,()")
 
 _TEXT_WHITESPACE = frozenset('\t\n\r')
-_JOINERS = frozenset('‌‍')
+_JOINERS = frozenset('\u200C\u200D')
 # Scripts whose ordinary words use ZWNJ or ZWJ; elsewhere a joiner only hides characters.
 _JOINER_SCRIPTS = frozenset({
     'ARABIC', 'DEVANAGARI', 'BENGALI', 'GURMUKHI', 'GUJARATI', 'ORIYA', 'TAMIL', 'TELUGU',
@@ -48,7 +48,7 @@ def _nfkc(text):
 
 def _is_invisible(ch):
     cp = ord(ch)
-    if ch == '⠀' or unicodedata.category(ch) in _BAD_CATEGORIES:
+    if ch == '\u2800' or unicodedata.category(ch) in _BAD_CATEGORIES:
         return True
     return any(lo <= cp <= hi for lo, hi in _DEFAULT_IGNORABLE)
 
