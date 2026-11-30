@@ -165,7 +165,7 @@ class PatternMixin:
 
     def get_ad_patterns_by_ids(self, pattern_ids: list[int]) -> dict[int, dict]:
         """Batch-load ad patterns by id. Returns ``{id: row}`` for every
-        id that exists. Used by `build_bundle` to avoid 200+ single-row
+        id that exists. Used by `check_readiness` to avoid 200+ single-row
         SELECTs on the "select all" path."""
         if not pattern_ids:
             return {}

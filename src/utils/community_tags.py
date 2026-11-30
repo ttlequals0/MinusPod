@@ -8,7 +8,6 @@ import os
 import re
 from functools import lru_cache
 
-from utils.app_version import APP_VERSION
 
 _SEED_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'seed_data')
 
@@ -38,8 +37,7 @@ def content_hash_for_bytes(raw: bytes) -> str:
     row reads as changed each sync. Never hash a re-serialized dict (key order/whitespace diverge)."""
     return hashlib.sha256(raw).hexdigest()
 
-# Community submission bundle format and version, shared by community_export.build_bundle
-# and the manifest generator.
+# Community submission bundle format and version, read by the manifest generator and loader.
 BUNDLE_FORMAT = 'minuspod-community-submission'
 BUNDLE_VERSION = 1
 
@@ -242,11 +240,3 @@ def is_tollfree(phone_match: str) -> bool:
     if phone_match.startswith(TOLLFREE_PREFIX_UIFN):
         return True
     return False
-
-
-def app_version() -> str:
-    """Return the running app version.
-
-    Used by community_export for submitted_app_version.
-    """
-    return APP_VERSION

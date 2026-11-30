@@ -4,7 +4,7 @@ from collections import Counter
 
 import pytest
 
-from community_export import build_bundle
+from community_export import check_readiness
 from database.patterns import PATTERN_CATALOG_VERSION_SQL
 from text_pattern_matcher import SYNCED_PATTERNS_PER_SPONSOR, TextPatternMatcher
 from tests.unit.seed_corpus_support import (
@@ -182,8 +182,8 @@ def test_capped_out_patterns_stay_visible_to_everything_but_the_matcher(temp_db,
     ids = [_synced(temp_db, sponsor_id, confirmed=_day(day)) for day in range(1, 16)]
     assert len(_loaded(TextPatternMatcher(db=temp_db))) == CAP
     assert {p['id'] for p in temp_db.get_ad_patterns(active_only=False)} == set(ids)
-    bundle, rejected, _, omitted = build_bundle(ids, temp_db, unused_days=0)
-    assert bundle['pattern_count'] + len(rejected) + len(omitted) == len(ids)
+    ready, rejected, _, omitted = check_readiness(ids, temp_db, unused_days=0)
+    assert len(ready) + len(rejected) + len(omitted) == len(ids)
 
 
 def test_no_seed_sponsor_has_more_patterns_than_the_cap():

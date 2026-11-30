@@ -2469,7 +2469,7 @@ def preview_export_to_community():
     ``{ready, warnings, rejected, omitted_count, omitted_reasons, ready_count, warning_count,
     rejected_count, pattern_count}``. A pattern with warnings is also in ``ready``; disabled and
     unused patterns are counted in ``omitted_count`` and are in neither list."""
-    from community_export import build_bundle
+    from community_export import check_readiness
     body = request.get_json(silent=True) or {}
     ids = _coerce_int_ids(body.get('ids'))
     if not ids:
@@ -2479,7 +2479,7 @@ def preview_export_to_community():
     except ValueError as e:
         return error_response(str(e), 400)
     db = get_database()
-    bundle, rejected, warnings, omitted = build_bundle(
+    ready, rejected, warnings, omitted = check_readiness(
         ids, db, overrides=overrides, unused_days=unused_days_setting(db))
     left_out_ids = {r['id'] for r in rejected} | {o['id'] for o in omitted}
     ready_ids = [i for i in ids if i not in left_out_ids]
@@ -2493,7 +2493,7 @@ def preview_export_to_community():
         'ready_count': len(ready_ids),
         'warning_count': len(warnings),
         'rejected_count': len(rejected),
-        'pattern_count': bundle['pattern_count'],
+        'pattern_count': len(ready),
     })
 
 
