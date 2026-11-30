@@ -115,7 +115,7 @@ Tag categories (informal grouping for documentation only; they are all in one na
 
 ### Matching rule
 
-A community pattern is eligible for a podcast when ANY of the following is true:
+A community pattern is eligible for a podcast when any of the following is true:
 
 1. The sponsor has the `universal` tag
 1. The sponsor's tag set and the podcast's tag set share at least one tag
