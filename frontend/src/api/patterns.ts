@@ -390,6 +390,8 @@ export interface BundlePreview {
   ready: number[];
   warnings: BundlePreviewWarning[];
   rejected: BundlePreviewRejection[];
+  omitted_count: number;
+  omitted_reasons: { disabled: number; unused: number };
   ready_count: number;
   warning_count: number;
   rejected_count: number;

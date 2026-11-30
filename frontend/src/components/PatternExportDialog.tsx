@@ -14,13 +14,6 @@ import { btnBase, btnOutline, btnPrimary } from './buttonStyles';
 import { apiUrl } from '../urlPrefix';
 import { DemoDisabled } from './DemoDisabled';
 
-// Deterministic 8-char hex from the integer pattern id (Knuth multiplicative hash), for the live filename
-// preview so contributors see the slug shape in the readiness check. The real community_id is allocated server-side.
-function previewShortId(patternId: number): string {
-  const n = (patternId * 2654435761) >>> 0;
-  return n.toString(16).padStart(8, '0').slice(0, 8);
-}
-
 interface Props {
   open: boolean;
   patterns: AdPattern[];
@@ -137,7 +130,7 @@ function PatternExportDialogImpl({ patterns, onClose }: Omit<Props, 'open'>) {
       const result = await previewExportBundle(ids, overridesForIds(ids));
       setPreview(result);
     } catch (e) {
-      setError(getErrorMessage(e, 'Preview failed'));
+      setError(getErrorMessage(e, 'Check failed'));
     } finally {
       setBusy(false);
     }
@@ -156,7 +149,7 @@ function PatternExportDialogImpl({ patterns, onClose }: Omit<Props, 'open'>) {
         <div className="min-w-0">
           <h2 className="text-lg font-semibold mb-1">Export patterns</h2>
           <p className="text-sm text-muted-foreground">
-            Pick the patterns to include, then choose where they go.
+            Pick the patterns, then choose to download them or check them for sharing.
           </p>
         </div>
         <CloseButton onClick={handleClose} label="Close dialog" />
@@ -271,7 +264,6 @@ function PatternExportDialogImpl({ patterns, onClose }: Omit<Props, 'open'>) {
                   {destination === 'community' && expandedRowId === p.id && (
                     <PatternExportEditRow
                       patternId={p.id}
-                      communityIdHint={previewShortId(p.id)}
                       baseSponsor={p.sponsor || ''}
                       baseAliases={[]}
                       baseTags={[]}
@@ -362,20 +354,25 @@ function CommunityPreview({
   onBack: () => void;
   onClose: () => void;
 }) {
-  const { ready_count, warning_count, rejected_count, rejected, warnings } = preview;
+  const { ready_count, warning_count, rejected_count, rejected, warnings, omitted_count, omitted_reasons } = preview;
+  const leftOut = [
+    omitted_reasons.disabled > 0 && `${omitted_reasons.disabled} disabled`,
+    omitted_reasons.unused > 0 && `${omitted_reasons.unused} not matched recently`,
+  ].filter(Boolean).join(', ');
   return (
     <>
       <div className="px-6 py-3 border-b border-border text-sm">
         <p>
-          <span className="font-medium">{ready_count}</span> ready,{' '}
-          <span className="font-medium">{warning_count}</span> with warnings,{' '}
-          <span className="font-medium">{rejected_count}</span> rejected.
+          <span className="font-medium">{ready_count}</span> ready
+          {warning_count > 0 && <> ({warning_count} with warnings)</>},{' '}
+          <span className="font-medium">{rejected_count}</span> rejected
+          {omitted_count > 0 && <>, {omitted_count} left out: {leftOut}</>}.
         </p>
       </div>
       <div className="flex-1 overflow-y-auto p-3 space-y-3">
         {warnings.length === 0 && rejected.length === 0 && (
           <p className="text-sm text-muted-foreground text-center py-8">
-            All selected patterns are ready.
+            {ready_count > 0 ? 'All selected patterns are ready.' : 'No selected pattern could be checked.'}
           </p>
         )}
         {warnings.length > 0 && (

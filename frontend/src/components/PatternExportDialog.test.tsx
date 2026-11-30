@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { PatternExportDialog } from './PatternExportDialog';
 import type { AdPattern } from '../api/patterns';
 import { MARKUP, MARKUP_LONG, expectLiteralMarkup } from '../test/untrustedMarkup';
@@ -28,8 +28,9 @@ describe('PatternExportDialog untrusted markup', () => {
 
   it('shows readiness reasons and sponsors as literal text', async () => {
     mockPreview.mockResolvedValue({
-      ready: [], ready_count: 0, warning_count: 1, rejected_count: 1, pattern_count: 2,
-      warnings: [{ id: 3, sponsor: `Acme ${MARKUP}`, warnings: [{ code: 'w', message: `Warn ${MARKUP}` }] }],
+      ready: [3], ready_count: 1, warning_count: 1, rejected_count: 1, pattern_count: 2,
+      omitted_count: 0, omitted_reasons: { disabled: 0, unused: 0 },
+      warnings: [{ id: 3, sponsor: `Acme ${MARKUP}`, warnings: [{ code: 'missing_tag', message: `Warn ${MARKUP}` }] }],
       rejected: [{ id: 4, sponsor: `Beta ${MARKUP}`, reasons: [`Reason ${MARKUP}`] }],
     });
     render(<PatternExportDialog open patterns={[pattern]} onClose={() => {}} />);
@@ -37,5 +38,20 @@ describe('PatternExportDialog untrusted markup', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Check readiness' }));
     await screen.findByText(/Rejected patterns/);
     expectLiteralMarkup(document.querySelector('[role="dialog"]') ?? document.body);
+  });
+
+  it('reads the counts as one list and says why patterns were left out', async () => {
+    mockPreview.mockResolvedValue({
+      ready: [3], ready_count: 3, warning_count: 1, rejected_count: 1, pattern_count: 3,
+      omitted_count: 2, omitted_reasons: { disabled: 1, unused: 1 },
+      warnings: [{ id: 3, sponsor: 'Acme', warnings: [{ code: 'missing_tag', message: 'add a tag' }] }],
+      rejected: [{ id: 4, sponsor: 'Beta', reasons: ['too short'] }],
+    });
+    render(<PatternExportDialog open patterns={[pattern]} onClose={() => {}} />);
+    await userEvent.click(screen.getByRole('radio', { name: /Check readiness/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Check readiness' }));
+    await screen.findByText(/Rejected patterns/);
+    const line = screen.getByText(/left out/).textContent;
+    expect(line).toBe('3 ready (1 with warnings), 1 rejected, 2 left out: 1 disabled, 1 not matched recently.');
   });
 });

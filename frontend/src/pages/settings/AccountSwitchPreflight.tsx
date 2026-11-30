@@ -1,13 +1,13 @@
 import { useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { getAffectedRuns, type PendingAccountChange } from '../../api/providers';
-import { LLM_PROVIDER_LABELS, type AffectedRunsAction, type LlmProvider, type ProviderSlot } from '../../api/types';
+import { LLM_PROVIDER_LABELS, SLOT_LABELS, type AffectedRunsAction, type LlmProvider, type ProviderSlot } from '../../api/types';
 import SegmentedToggle from '../../components/SegmentedToggle';
 import { affectedRunsKey } from './accountSwitch';
 
 const ACTION_OPTIONS = [
-  { value: 'requeue' as const, label: 'Requeue' },
-  { value: 'cancel' as const, label: 'Cancel' },
+  { value: 'requeue' as const, label: 'Requeue jobs' },
+  { value: 'cancel' as const, label: 'Cancel jobs' },
 ];
 
 interface AccountSwitchPreflightProps {
@@ -22,8 +22,8 @@ interface AccountSwitchPreflightProps {
 
 const stateLabel = (state: string) => (state === 'cancel_requested' ? 'cancelling' : state);
 
-// A slot's endpoint changing moves in-flight work to another account, so the runs bound to the old one are
-// shown before Save and the operator picks what happens to them. Nothing renders when no run is bound.
+// A slot's endpoint changing moves in-flight work to another account, so the jobs bound to the old one are
+// shown before Save and the operator picks what happens to them. Nothing renders when no job is bound.
 function AccountSwitchPreflight({ slot, changed, pending, action, onActionChange }: AccountSwitchPreflightProps) {
   const { data, isLoading, isError } = useQuery({
     queryKey: affectedRunsKey(slot, pending),
@@ -45,7 +45,7 @@ function AccountSwitchPreflight({ slot, changed, pending, action, onActionChange
   if (isError) {
     return (
       <p className="text-sm text-muted-foreground">
-        This build cannot list the runs bound to the current account. They are requeued when you save.
+        Could not list the jobs on the current account. They are requeued when you save.
       </p>
     );
   }
@@ -54,7 +54,7 @@ function AccountSwitchPreflight({ slot, changed, pending, action, onActionChange
   return (
     <div className="rounded-lg border border-warning/50 bg-warning/10 p-4">
       <p className="text-sm font-medium text-foreground">
-        {data.count} {data.count === 1 ? 'run is' : 'runs are'} still bound to the current {slot} account
+        {data.count} {data.count === 1 ? 'job is' : 'jobs are'} still bound to the current {SLOT_LABELS[slot]} account
       </p>
       <ul className="mt-2 space-y-2 text-xs text-muted-foreground">
         {data.runs.map((run) => (
@@ -76,11 +76,11 @@ function AccountSwitchPreflight({ slot, changed, pending, action, onActionChange
           options={ACTION_OPTIONS}
           value={action}
           onChange={onActionChange}
-          ariaLabel={`What to do with runs on the old ${slot} account`}
+          ariaLabel={`What to do with jobs on the old ${SLOT_LABELS[slot]} account`}
         />
       </div>
       <p className="mt-2 text-xs text-muted-foreground">
-        Requeue sends each run back to the queue at its next model request. Cancel stops each run now.
+        Requeue jobs sends each job back to the queue at its next model request. Cancel jobs stops each job now.
       </p>
     </div>
   );

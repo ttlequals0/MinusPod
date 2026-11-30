@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { ApiError, apiRequest, getErrorMessage } from '../api/client';
 import { Modal, ConfirmModal, dialogFooterBtn } from './Modal';
 import CloseButton from './CloseButton';
@@ -23,15 +23,19 @@ const MODE_HELP: Record<ImportMode, string> = {
 };
 
 function RowNoteList({ label, notes, tone }: { label: string; notes?: RowNotes[]; tone: string }) {
+  const headingId = useId();
   if (!notes?.length) return null;
   return (
-    <ul aria-label={label} className="mt-2 max-h-40 overflow-y-auto space-y-1 text-xs text-muted-foreground">
-      {notes.map((r) => (
-        <li key={r.index} className={`border-l-2 ${tone} pl-2`}>
-          Row {r.index + 1}: {r.reasons.join('; ')}
-        </li>
-      ))}
-    </ul>
+    <div className="mt-3">
+      <p id={headingId} className="font-medium">{label} ({notes.length})</p>
+      <ul aria-labelledby={headingId} className="mt-1 max-h-40 overflow-y-auto space-y-1 text-xs text-muted-foreground">
+        {notes.map((r) => (
+          <li key={r.index} className={`border-l-2 ${tone} pl-2`}>
+            Row {r.index + 1}: {r.reasons.join('; ')}
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
@@ -44,6 +48,9 @@ export function PatternImportDialog({ open, onClose, onComplete }: Props) {
     imported?: number;
     updated?: number;
     skipped?: number;
+    kept?: number;
+    deleted?: number;
+    replaced?: boolean;
     rejected?: RowNotes[];
     warnings?: RowNotes[];
     error?: string;
@@ -73,10 +80,12 @@ export function PatternImportDialog({ open, onClose, onComplete }: Props) {
         imported: number;
         updated: number;
         skipped: number;
+        kept: number;
+        deleted: number;
         rejected: RowNotes[];
         warnings: RowNotes[];
       }>('/patterns/import', { method: 'POST', body });
-      setResult(res);
+      setResult({ ...res, replaced: mode === 'replace' });
       setConfirmReplace(false);
       onComplete();
     } catch (e) {
@@ -133,7 +142,8 @@ export function PatternImportDialog({ open, onClose, onComplete }: Props) {
           ) : (
             <p>
               Imported {result.imported ?? 0}, updated {result.updated ?? 0},
-              skipped {result.skipped ?? 0}, refused {result.rejected?.length ?? 0}.
+              skipped {result.skipped ?? 0}, refused {result.rejected?.length ?? 0}
+              {result.replaced && <>, kept {result.kept ?? 0}, deleted {result.deleted ?? 0}</>}.
             </p>
           )}
           <RowNoteList label="Refused" notes={result.rejected} tone="border-destructive" />

@@ -136,7 +136,7 @@ async function scrollTo(page: Page, selector: string) {
   await page.waitForTimeout(250);
 }
 
-const group = (page: Page) => page.getByRole('radiogroup', { name: /old primary account/ });
+const group = (page: Page) => page.getByRole('radiogroup', { name: /old Provider A account/ });
 const save = (page: Page) => page.getByRole('button', { name: /^Save changes$/i }).first();
 
 async function noOverflow(page: Page) {
@@ -159,20 +159,20 @@ test.describe('provider account switch dialog', () => {
     await page.locator('#openaiBaseUrl').fill(NEW_URL);
 
     await expect(group(page)).toBeVisible();
-    await expect(page.getByText('2 runs are still bound to the current primary account')).toBeVisible();
+    await expect(page.getByText('2 jobs are still bound to the current Provider A account')).toBeVisible();
     await expect(page.getByText('The Daily Tech Show: Episode 12')).toBeVisible();
     await expect(page.getByText('running, OpenAI Compatible')).toBeVisible();
     await expect(page.getByText('running, Ollama')).toBeVisible();
     expect(seen.preflights.at(-1)!.searchParams.get('openaiBaseUrl')).toBe(NEW_URL);
     await noOverflow(page);
-    if (coarse) await coarseTargets(page, ['Requeue', 'Cancel']);
+    if (coarse) await coarseTargets(page, ['Requeue jobs', 'Cancel jobs']);
     // Nothing in the dialog is clipped: every row's text fits its box.
     const clipped = await page.locator('li:has-text("running,")').evaluateAll(
       (els) => els.filter((el) => el.scrollWidth > el.clientWidth).length);
     expect(clipped).toBe(0);
 
     const shown = await page.locator('li:has-text("running,")').count();
-    await page.getByRole('radio', { name: 'Cancel' }).click();
+    await page.getByRole('radio', { name: 'Cancel jobs' }).click();
     await save(page).click();
     await expect.poll(() => seen.puts.length).toBe(1);
     // The ids sent are exactly the rows the dialog showed.
@@ -221,17 +221,17 @@ test.describe('provider account switch dialog', () => {
     await openAiSection(page);
     const url = page.locator('#openaiBaseUrl');
     await url.fill(NEW_URL);
-    await page.getByRole('radio', { name: 'Cancel' }).click();
+    await page.getByRole('radio', { name: 'Cancel jobs' }).click();
     await url.fill(OLD_URL);
     await expect(group(page)).toHaveCount(0);
 
     // A later change shows the dialog again: Requeue is selected, not the old Cancel.
     await url.fill('https://third.example/v1');
     await expect(group(page)).toBeVisible();
-    await expect(page.getByRole('radio', { name: 'Requeue' })).toHaveAttribute('aria-checked', 'true');
+    await expect(page.getByRole('radio', { name: 'Requeue jobs' })).toHaveAttribute('aria-checked', 'true');
 
     // And a later change with no runs sends no cancel even though Cancel was picked once.
-    await page.getByRole('radio', { name: 'Cancel' }).click();
+    await page.getByRole('radio', { name: 'Cancel jobs' }).click();
     answers.primary = { count: 0, runs: [] };
     await url.fill('https://fourth.example/v1');
     await expect(group(page)).toHaveCount(0);
@@ -247,7 +247,7 @@ test.describe('provider account switch dialog', () => {
     await page.locator('#secondaryProviderBaseUrl').fill(SECONDARY_NEW);
     await expect(group(page)).toBeVisible();
     await expect(page.getByText(/cannot list the runs bound to the current account/)).toBeVisible();
-    await page.getByRole('radio', { name: 'Cancel' }).click();
+    await page.getByRole('radio', { name: 'Cancel jobs' }).click();
     await save(page).click();
     await expect.poll(() => seen.puts.length).toBe(1);
     expect(seen.puts[0]).toMatchObject({
@@ -263,8 +263,8 @@ test.describe('provider account switch dialog', () => {
     await openAiSection(page);
     await page.locator('#openaiBaseUrl').fill(NEW_URL);
     await page.locator('#secondaryProviderBaseUrl').fill(SECONDARY_NEW);
-    await expect(page.getByRole('radiogroup', { name: /old secondary account/ })).toBeVisible();
-    await page.getByRole('radiogroup', { name: /old secondary account/ }).getByRole('radio', { name: 'Cancel' }).click();
+    await expect(page.getByRole('radiogroup', { name: /old Provider B account/ })).toBeVisible();
+    await page.getByRole('radiogroup', { name: /old Provider B account/ }).getByRole('radio', { name: 'Cancel jobs' }).click();
     await save(page).click();
     await expect.poll(() => seen.puts.length).toBe(1);
     expect(seen.puts[0]).toMatchObject({ affectedRunsAction: 'cancel', affectedRunsCancelIds: ['run-s1'] });
@@ -277,7 +277,7 @@ test.describe('provider account switch dialog', () => {
     await page.locator('#openaiBaseUrl').fill(NEW_URL);
     await expect(group(page)).toBeVisible();
     expect(seen.preflights.at(-1)!.searchParams.get('openaiBaseUrl')).toBe(NEW_URL);
-    await page.getByRole('radio', { name: 'Cancel' }).click();
+    await page.getByRole('radio', { name: 'Cancel jobs' }).click();
     await save(page).click();
     await expect.poll(() => seen.puts.length).toBe(1);
     expect(seen.puts[0]).toMatchObject({ affectedRunsAction: 'cancel' });
@@ -324,10 +324,10 @@ for (const width of WIDTHS) {
       await expect(group(page)).toBeVisible();
       await scrollTo(page, '[role="radiogroup"][aria-label*="old primary"]');
       await noOverflow(page);
-      if (touch) await coarseTargets(page, ['Requeue', 'Cancel']);
+      if (touch) await coarseTargets(page, ['Requeue jobs', 'Cancel jobs']);
       await shoot(page, 'dialog', width);
 
-      await page.getByRole('radio', { name: 'Cancel' }).click();
+      await page.getByRole('radio', { name: 'Cancel jobs' }).click();
       await shoot(page, 'cancel-chosen', width);
 
       await save(page).click();

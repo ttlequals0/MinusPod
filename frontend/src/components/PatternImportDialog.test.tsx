@@ -27,7 +27,8 @@ describe('PatternImportDialog untrusted markup', () => {
     render(<PatternImportDialog open onClose={() => {}} onComplete={() => {}} />);
     await pickFile();
     await userEvent.click(screen.getByRole('button', { name: 'Import' }));
-    await screen.findByLabelText('Refused');
+    await screen.findByRole('list', { name: 'Refused (1)' });
+    expect(screen.getByRole('list', { name: 'Imported with a note (1)' })).toBeTruthy();
     expectLiteralMarkup();
   });
 
@@ -64,5 +65,27 @@ describe('PatternImportDialog mode options', () => {
     expect(confirm.textContent).toContain('A pattern whose text or sponsor was changed in the file counts as a new pattern.');
     expect(confirm.textContent).toContain('Unchanged patterns keep their fingerprints and corrections.');
     expect(screen.getByRole('button', { name: 'Delete and import' })).toBeTruthy();
+  });
+});
+
+describe('PatternImportDialog result', () => {
+  async function importWith(mode: string) {
+    mockApiRequest.mockResolvedValue({
+      imported: 1, updated: 2, skipped: 3, kept: 5, deleted: 4, rejected: [], warnings: [],
+    });
+    render(<PatternImportDialog open onClose={() => {}} onComplete={() => {}} />);
+    await pickFile();
+    await userEvent.selectOptions(screen.getByLabelText('Mode'), mode);
+    await userEvent.click(screen.getByRole('button', { name: 'Import' }));
+    if (mode === 'replace') await userEvent.click(await screen.findByRole('button', { name: 'Delete and import' }));
+    return screen.findByRole('status');
+  }
+
+  it('reports kept and deleted after a replace', async () => {
+    expect((await importWith('replace')).textContent).toContain('Imported 1, updated 2, skipped 3, refused 0, kept 5, deleted 4.');
+  });
+
+  it('leaves kept and deleted out of a merge result', async () => {
+    expect((await importWith('merge')).textContent).not.toContain('deleted');
   });
 });

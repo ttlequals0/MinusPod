@@ -49,18 +49,18 @@ describe('AccountSwitchPreflight', () => {
     mockGetAffectedRuns.mockResolvedValue({ count: 2, runs: [run(1), run(2, { state: 'cancel_requested', provider: 'openai-compatible' })] });
     renderPreflight();
 
-    expect(await screen.findByText(/2 runs are still bound/)).toBeTruthy();
+    expect(await screen.findByText(/2 jobs are still bound/)).toBeTruthy();
     expect(screen.getByText('The Daily Tech Show: Episode 1')).toBeTruthy();
     expect(screen.getByText(/running, Ollama/)).toBeTruthy();
     expect(screen.getByText(/cancelling, OpenAI Compatible/)).toBeTruthy();
-    expect(screen.getByRole('radio', { name: 'Requeue' }).getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByRole('radio', { name: 'Requeue jobs' }).getAttribute('aria-checked')).toBe('true');
   });
 
   it('says so and blocks nothing when the preflight is unavailable', async () => {
     mockGetAffectedRuns.mockRejectedValue(new Error('404 Not Found'));
     renderPreflight();
 
-    expect(await screen.findByText(/cannot list the runs bound to the current account/)).toBeTruthy();
+    expect(await screen.findByText(/Could not list the jobs on the current account/)).toBeTruthy();
     expect(screen.queryByRole('radiogroup')).toBeNull();
   });
 
@@ -82,7 +82,7 @@ describe('AccountSwitchPreflight', () => {
   it('keeps a Cancel choice while its dialog is shown', async () => {
     mockGetAffectedRuns.mockResolvedValue({ count: 1, runs: [run(1)] });
     const { onActionChange } = renderPreflight({ action: 'cancel' });
-    await screen.findByText(/1 run is still bound/);
+    await screen.findByText(/1 job is still bound/);
     expect(onActionChange).not.toHaveBeenCalled();
   });
 });
