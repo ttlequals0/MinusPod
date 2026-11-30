@@ -7768,7 +7768,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProviderStatus' }
-        '400': { description: Invalid input (e.g., baseUrl failed SSRF validation, unknown affectedRunsAction) }
+        '400': { description: Invalid input (e.g., baseUrl failed SSRF validation, unknown affectedRunsAction, affectedRunsCancelIds that is not a list of run ids, or a body that is not an object) }
         '404': { description: Unknown provider }
         '409': { description: provider_crypto_unavailable (MINUSPOD_MASTER_PASSPHRASE unset) }
     delete:
@@ -7810,7 +7810,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProviderStatus' }
-        '400': { description: Unknown affectedRunsAction }
+        '400': { description: Unknown affectedRunsAction, affectedRunsCancelIds that is not a list of run ids, or a body that is not an object }
         '404': { description: Unknown provider }
   /settings/providers/{slot}/affected-runs:
     get:
@@ -8157,7 +8157,7 @@ paths:
                   default: requeue
                   description: >-
                     What to do with runs frozen against an account this save
-                    replaces (a changed primary or secondary endpoint). Applied
+                    replaces (a changed primary or secondary endpoint, or a changed secondary provider type). Applied
                     at save time, as on PUT /settings/providers/{provider}.
                     Ignored when the save moves no account. Anything else
                     returns 400.
@@ -9442,7 +9442,7 @@ paths:
                     description: Stored global value, present only when holdForReview was sent.
                   accountChanged:
                     type: boolean
-                    description: Present and true only when this save moved a primary or secondary account's endpoint.
+                    description: Present and true only when this save moved an account, by changing a primary or secondary endpoint or the secondary provider type.
                   affectedRuns:
                     $ref: '#/components/schemas/AffectedRuns'
         '400':
@@ -12343,8 +12343,10 @@ paths:
         Each warning has a stable snake_case `code` and a `message`. A
         pattern carries each code at most once. The codes are `long_duration`,
         `new_sponsor`, `missing_tag`, `foreign_domain`, `ragged_start`,
-        `ragged_end` and `episode_specific`. Disabled
-        patterns and patterns not matched within the
+        `ragged_end` and `episode_specific`. Duplicate ids count once.
+        `ready_count` includes the patterns with warnings, so `ready_count`
+        plus `rejected_count` plus `omitted_count` is the number of ids.
+        Disabled patterns and patterns not matched within the
         `pattern_cleanup_unused_days` setting (a pattern that never matched
         counts from its creation date) are left out: they are in neither
         `ready` nor `rejected` and are counted in `omitted_count`. No file is
@@ -12362,6 +12364,22 @@ paths:
                   type: array
                   items: { type: integer }
                   minItems: 1
+                overrides:
+                  type: object
+                  description: >-
+                    Optional per-pattern edits to check, keyed by pattern id.
+                    Each value may carry `sponsor`, `sponsor_aliases` and
+                    `sponsor_tags`.
+                  additionalProperties:
+                    type: object
+                    properties:
+                      sponsor: { type: string }
+                      sponsor_aliases:
+                        type: array
+                        items: { type: string }
+                      sponsor_tags:
+                        type: array
+                        items: { type: string }
       responses:
         '200':
           description: Preview result
@@ -12413,7 +12431,7 @@ paths:
                   rejected_count: { type: integer }
                   pattern_count: { type: integer }
         '400':
-          description: ids list missing or empty
+          description: ids list missing or empty, or overrides is not an object keyed by pattern id
 
   /patterns/{pattern_id}/protect:
     post:

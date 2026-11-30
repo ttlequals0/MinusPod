@@ -27,11 +27,11 @@ Opted-in MinusPod instances fetch:
 https://raw.githubusercontent.com/ttlequals0/MinusPod/main/patterns/community/index.json
 ```
 
-on a configurable cron schedule (default weekly). The manifest lists every published pattern with its `community_id` and `version`. The client:
+on a configurable cron schedule (default weekly). The index lists every published pattern with its `community_id`, `version`, `content_hash` and file `path`. The client:
 
-- Inserts patterns it has not seen before
-- Updates patterns whose `version` is higher than the local copy
-- Deletes patterns that are no longer in the manifest
+- Fetches the files of patterns it has not seen before
+- Fetches a pattern again when its `content_hash` differs from the local copy
+- Deletes patterns that are no longer in the index
 
 Patterns the user has edited locally or pinned with **Protect from sync** are skipped on update and delete.
 
@@ -43,20 +43,21 @@ Failed or partial fetches make zero changes. Deletion only happens on a fully su
 
 ```json
 {
-  "manifest_version": 1,
+  "manifest_version": 2,
   "published_at": "2026-05-14T00:00:00Z",
   "vocabulary_version": 1,
   "patterns": [
     {
       "community_id": "uuid-string",
       "version": 1,
-      "data": { ... full pattern JSON inline ... }
+      "content_hash": "sha256-of-the-file-bytes",
+      "path": "sponsor-name-1a2b3c4d.json"
     }
   ]
 }
 ```
 
-Patterns are embedded inline so the client fetches everything in a single request. The individual files in `community/` are the source of truth for review and curation; the manifest is regenerated from them on publish.
+The index is thin: each entry names a file in `community/` and the SHA-256 of that file's bytes, and the client fetches the files it needs one by one. The individual files in `community/` are the source of truth for review and curation; the index is regenerated from them on publish.
 
 `vocabulary_version` lets clients detect when the tag vocabulary has changed and refresh accordingly.
 
@@ -95,7 +96,7 @@ Fields:
 - `submitted_app_version` - version of the submitting MinusPod app, used for triage
 - `sponsor.name` / `sponsor.aliases` - sponsor identity, looked up against the seed list on import
 - `sponsor.tags` - multi-tag classification, all values must exist in the vocabulary
-- `sponsor_match` - set by the app on submission: `exact`, `alias`, `fuzzy`, or `unknown`
+- `sponsor_match` - how the sponsor name compares with the built-in sponsor list: `exact`, `alias`, `fuzzy`, or `unknown`
 - `scope` - always `global` for community patterns
 - `text_template` / `intro_variants` / `outro_variants` - the actual matched text
 - `matching_params` - pattern-level matching configuration
@@ -138,15 +139,15 @@ API:
 
 ## Submitting patterns
 
-Pull request submissions are closed and in-app submission is coming. See `CONTRIBUTING.md`. The Check readiness view in the Patterns export dialog shows which of your patterns pass the quality checks.
+Pull request submissions are closed. See `CONTRIBUTING.md`. The Check readiness view in the Patterns export dialog shows which of your patterns pass the quality checks.
 
 -----
 
-## How to add a sponsor to the seed list
+## The built-in sponsor list
 
-The authoritative seed list lives in `src/seed_data/sponsors_final.csv` and is loaded into `known_sponsors` by the v2.4.0 schema migration. Adding a sponsor is a PR to that CSV; the next instance startup picks it up via the reseed migration step.
+The built-in sponsor list lives in `src/seed_data/validator_known_sponsors.csv`. It was loaded into `known_sponsors` once by the v2.4.0 schema migration, so an edit to the CSV does not reach an existing instance. The readiness check reads it for the canonical spelling and tags of a sponsor and to tell a new sponsor from a known one.
 
-A pattern whose sponsor is not in the seed list is flagged for maintainer triage. The maintainer either adds the sponsor to the seed list, treats it as an alias of an existing sponsor, or declines the pattern.
+A pattern whose sponsor is not on the list is ready with the warning "new sponsor, check the spelling".
 
 -----
 
@@ -154,7 +155,7 @@ A pattern whose sponsor is not in the seed list is flagged for maintainer triage
 
 ### Publishing a new manifest
 
-The manifest at `community/index.json` is regenerated automatically on every push to `main` that touches `patterns/community/`. The `regenerate-manifest` GitHub Action scans `patterns/community/*.json`, bumps `published_at`, embeds all patterns inline, and commits the updated `index.json` back to `main`.
+The manifest at `community/index.json` is regenerated automatically on every push to `main` that touches `patterns/community/`. The `regenerate-manifest` GitHub Action scans `patterns/community/*.json`, bumps `published_at`, records each file's path and content hash, and commits the updated `index.json` back to `main`.
 
 Maintainers do not need to run anything manually. The manifest updates within a minute of a change to the pattern files.
 
