@@ -15,6 +15,7 @@ minimal LLM completion) and can clear or re-stamp it, since the 429's own
 reset can be wrong either way.
 """
 import logging
+import math
 import time
 from datetime import timedelta
 
@@ -62,6 +63,7 @@ MAX_HOLD_SECONDS = 30 * 24 * 3600
 MIN_HOLD_RESET_SECONDS = 300
 # Consecutive 429s with no usable reset before the provider is held (#1122).
 RATE_LIMIT_STREAK_THRESHOLD = 5
+# First streak hold; short because the 429 carries no reset time.
 RATE_LIMIT_STREAK_COOLDOWN_SECONDS = 600
 # Each further streak hold on the same account doubles the cooldown up to this cap.
 RATE_LIMIT_STREAK_COOLDOWN_MAX_SECONDS = 3600
@@ -72,6 +74,7 @@ RATE_LIMIT_STREAK_STALE_SECONDS = 900
 RATE_LIMIT_STREAK_KEY = 'rate_limit_429_streak'
 RATE_LIMIT_STREAK_SINCE_KEY = 'rate_limit_429_since'
 RATE_LIMIT_STREAK_LEVEL_KEY = 'rate_limit_429_level'
+RATE_LIMIT_STREAK_UNTIL_KEY = 'rate_limit_429_until'
 # Short: a hold probe running unusually long should not itself stall the
 # dispatcher, which calls it inline before its own 30s wait.
 PROBE_TIMEOUT_SECONDS = 8
@@ -923,11 +926,7 @@ def _streak_level_key(provider_key: str, credential_slot: str) -> str:
 
 
 def count_unspecified_rate_limit(db, provider_key: str, credential_slot: str) -> int:
-    """Record one 429 with no usable reset for the account; returns the consecutive count.
-
-    Stored in the shared settings table, so every worker adds to one count. One statement, so
-    racing workers cannot lose an increment.
-    """
+    """Record one 429 with no usable reset (one shared UPSERT, so workers cannot lose an increment); returns the count."""
     conn = db.get_connection()
     row = conn.execute(
         """INSERT INTO settings (key, value, is_default, updated_at)
@@ -952,15 +951,41 @@ def streak_age_seconds(db, provider_key: str, credential_slot: str) -> float:
     return max(0.0, (utc_now() - since).total_seconds()) if since else 0.0
 
 
-def next_streak_cooldown(db, provider_key: str, credential_slot: str) -> int:
-    """Cooldown for the next streak hold: doubles per consecutive hold, up to the cap.
+def claim_streak_hold(db, provider_key: str, credential_slot: str) -> tuple[int, bool]:
+    """Seconds to hold for a streak and whether this call began the hold.
 
-    The level survives the count going stale and resets only on a success or a lifted hold.
+    A 429 that lands inside a hold already claimed joins it; only a later hold doubles the cooldown.
     """
+    until_key = _streak_until_key(provider_key, credential_slot)
     level_key = _streak_level_key(provider_key, credential_slot)
-    level = db.get_setting_int(level_key, 0)
-    db.set_setting(level_key, str(level + 1))
-    return min(RATE_LIMIT_STREAK_COOLDOWN_SECONDS * 2 ** level, RATE_LIMIT_STREAK_COOLDOWN_MAX_SECONDS)
+    cooldown = min(RATE_LIMIT_STREAK_COOLDOWN_SECONDS * 2 ** db.get_setting_int(level_key, 0),
+                   RATE_LIMIT_STREAK_COOLDOWN_MAX_SECONDS)
+    until = (utc_now() + timedelta(seconds=cooldown)).strftime(ISO_FORMAT)
+    conn = db.get_connection()
+    now_iso = utc_now_iso()
+    # One statement per step so racing workers cannot both claim, or lose a level increment.
+    claimed = conn.execute(
+        """INSERT INTO settings (key, value, is_default, updated_at) VALUES (?, ?, 0, ?)
+           ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+             WHERE settings.value <= ?
+           RETURNING 1""", (until_key, until, now_iso, now_iso)).fetchone()
+    if claimed:
+        conn.execute(
+            """INSERT INTO settings (key, value, is_default, updated_at) VALUES (?, '1', 0, ?)
+               ON CONFLICT(key) DO UPDATE SET
+                 value = CAST(CAST(settings.value AS INTEGER) + 1 AS TEXT), updated_at = excluded.updated_at""",
+            (level_key, now_iso))
+    held = conn.execute("SELECT value FROM settings WHERE key = ?", (until_key,)).fetchone()
+    if not db.in_settings_transaction():
+        conn.commit()
+    if claimed:
+        return cooldown, True
+    remaining = (parse_iso_utc(held['value']) - utc_now()).total_seconds()
+    return max(1, math.ceil(remaining)), False
+
+
+def _streak_until_key(provider_key: str, credential_slot: str) -> str:
+    return f'{RATE_LIMIT_STREAK_UNTIL_KEY}:{_slot_key(provider_key, credential_slot)}'
 
 
 def get_rate_limit_streak(db, provider_key: str, credential_slot: str) -> int:
@@ -968,11 +993,11 @@ def get_rate_limit_streak(db, provider_key: str, credential_slot: str) -> int:
 
 
 def clear_rate_limit_streak(db, provider_key: str, credential_slot: str) -> None:
-    """Drop the streak, its start and its cooldown level; the read keeps the common case write-free."""
+    """Drop the streak, its start, cooldown level and claimed hold; the read keeps the common case write-free."""
     keys = (_streak_key(provider_key, credential_slot), _streak_since_key(provider_key, credential_slot),
-            _streak_level_key(provider_key, credential_slot))
+            _streak_level_key(provider_key, credential_slot), _streak_until_key(provider_key, credential_slot))
     present = db.get_connection().execute(
-        "SELECT 1 FROM settings WHERE key IN (?, ?, ?) LIMIT 1", keys).fetchone()
+        "SELECT 1 FROM settings WHERE key IN (?, ?, ?, ?) LIMIT 1", keys).fetchone()
     if present:
         for key in keys:
             db.clear_setting(key)

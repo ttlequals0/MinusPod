@@ -5,8 +5,8 @@ from cancel import request_cancellation
 from config import PROVIDER_ANTHROPIC, PROVIDERS_NON_ANTHROPIC
 from llm_client import clear_settings_cache
 from llm_route import (
-    _CACHED_SETTINGS, SLOT_PRIMARY, SLOT_SECONDARY, VALID_SLOTS,
-    account_identity_for_primary_provider, account_identity_for_slot,
+    SLOT_PRIMARY, SLOT_SECONDARY, VALID_SLOTS,
+    account_identity_for_primary_provider, account_identity_for_slot, cached_provider_setting,
 )
 
 logger = logging.getLogger(__name__)
@@ -48,7 +48,7 @@ class _PendingSettings:
     def get_setting(self, key: str):
         if key in self._pending:
             return self._pending[key]
-        return _CACHED_SETTINGS.get_setting(key)
+        return cached_provider_setting(key)
 
 
 def _pending_settings(params) -> _PendingSettings:
@@ -123,11 +123,11 @@ def apply_account_change(before: dict, action: str, cancel_ids: list[str] | None
         return None
     cancelled = 0
     for run in runs:
-        cancel = action == 'cancel' and (cancel_ids is None or run['runId'] in cancel_ids)
+        wanted = action == 'cancel' and (cancel_ids is None or run['runId'] in cancel_ids)
         clear_route_snapshot(run['runId'])
-        if cancel:
-            request_cancellation(run['slug'], run['episodeId'])
-            cancelled += 1
+        # A run that ended before the request has nothing to cancel and is not counted.
+        cancel = wanted and request_cancellation(run['slug'], run['episodeId']) is not None
+        cancelled += cancel
         run['action'] = 'cancel' if cancel else 'requeue'
     logger.info("account identity changed; %d run(s) cancelled, %d requeued", cancelled, len(runs) - cancelled)
     payload = affected_runs_payload(runs, 'cancel' if cancelled else 'requeue')

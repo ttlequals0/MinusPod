@@ -161,6 +161,15 @@ class TestSaveReportsAndResolvesAffectedRuns:
         cancel.assert_called_once_with('account-change-feed', 'a1b2c3d4e5f6')
         assert _persisted_snapshot(openai_primary) is None
 
+    def test_a_run_that_ended_before_the_cancel_is_not_counted(self, client, openai_primary):
+        with patch('account_switch.request_cancellation', return_value=None):
+            r = client.put('/api/v1/settings/providers/openai',
+                           json={'baseUrl': NEW_BASE, 'affectedRunsAction': 'cancel'})
+        affected = r.get_json()['affectedRuns']
+        assert affected['cancelled'] == 0 and affected['requeued'] == 1
+        assert affected['action'] == 'requeue'
+        assert affected['runs'][0]['action'] == 'requeue'
+
     def test_same_account_key_rotation_reports_no_change(self, client, openai_primary):
         r = client.put('/api/v1/settings/providers/openai',
                        json={'apiKey': 'sk-rotated-same-account'})

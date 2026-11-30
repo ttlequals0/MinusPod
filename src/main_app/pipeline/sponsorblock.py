@@ -124,15 +124,15 @@ def acquire_audio(slug, episode_id, video_id, episode_data, want_captions, langu
                     audio_logger.warning(f"[{slug}:{episode_id}] yt-dlp looks outdated; updating before retry")
                     ytdlp.update_after_failure(db, audio_logger, f"[{slug}:{episode_id}] ")
                 raise _download_failure(exc) from exc
-        _fill_metadata(slug, episode_id, episode_data, result.info, metadata_lang)
-        if result.captions_error:
-            audio_logger.warning(f"[{slug}:{episode_id}] Could not fetch YouTube captions, continuing without them "
-                                 f"(falls back to transcription when \"Transcribe when captions are missing\" is "
-                                 f"on): {result.captions_error}")
         work_dir = os.path.dirname(result.audio_path)
-        fd, audio_path = tempfile.mkstemp(suffix='.mp3')
-        os.close(fd)
         try:
+            _fill_metadata(slug, episode_id, episode_data, result.info, metadata_lang)
+            if result.captions_error:
+                audio_logger.warning(f"[{slug}:{episode_id}] Could not fetch YouTube captions, continuing without "
+                                     f"them (falls back to transcription when \"Transcribe when captions are "
+                                     f"missing\" is on): {result.captions_error}")
+            fd, audio_path = tempfile.mkstemp(suffix='.mp3')
+            os.close(fd)
             shutil.move(result.audio_path, audio_path)
             if want_captions:
                 segments = captions.load_segments(result.captions_path)

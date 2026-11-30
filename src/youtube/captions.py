@@ -96,5 +96,9 @@ def json3_to_segments(data: dict) -> list[dict]:
 def load_segments(path: str | None) -> list[dict]:
     if not path or not os.path.exists(path):
         return []
-    with open(path, encoding='utf-8') as fh:
-        return json3_to_segments(json.load(fh))
+    try:
+        with open(path, encoding='utf-8') as fh:
+            return json3_to_segments(json.load(fh))
+    except (OSError, ValueError, TypeError, AttributeError) as exc:
+        logger.warning(f"Could not read the caption file, continuing without captions: {exc}")
+        return []

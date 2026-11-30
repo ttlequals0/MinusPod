@@ -78,6 +78,11 @@ def _provider():
     return llm_client.get_effective_provider()
 
 
+def _expire_streak_hold():
+    database = Database()
+    database.set_setting(f'rate_limit_429_until:{_provider()}:primary', '2000-01-01T00:00:00Z')
+
+
 class TestWindowAttempts:
     def test_unspecified_429_spends_five_attempts_per_window(self):
         # Fixed by neither change: the per-window ladder is 3 loop attempts plus 2 rungs at max_retries=2.
@@ -178,6 +183,7 @@ class TestConsecutive429Hold:
         for _ in range(5):
             _response, error = call_window(_Client(_Throttled()), max_retries=5)
             cooldowns.append(error.retry_after_seconds)
+            _expire_streak_hold()
         assert cooldowns == [600.0, 1200.0, 2400.0, 3600.0, 3600.0]
         call_window(_Client(_Ok()), max_retries=5)
         _response, error = call_window(_Client(_Throttled()), max_retries=5)
@@ -207,6 +213,28 @@ class TestConsecutive429Hold:
             t.join()
         assert len(outcomes) == 5
         assert all(response is not None and error is None for response, error in outcomes)
+
+    def test_parallel_windows_after_a_hold_expires_share_one_hold_and_one_log_line(self, caplog):
+        call_window(_Client(_Throttled()), max_retries=5)
+        _expire_streak_hold()
+        caplog.clear()
+        outcomes = []
+        barrier = threading.Barrier(4)
+
+        def window():
+            barrier.wait()
+            outcomes.append(call_window(_Client(_Throttled()), max_retries=5)[1])
+
+        threads = [threading.Thread(target=window) for _ in range(4)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        assert len(outcomes) == 4
+        assert all(1190.0 <= error.retry_after_seconds <= 1200.0 for error in outcomes)
+        assert max(error.retry_after_seconds for error in outcomes) == 1200.0
+        assert sum('holding queue' in r.getMessage() for r in caplog.records) == 1
+        assert Database().get_setting_int(f'rate_limit_429_level:{_provider()}:primary', 0) == 2
 
     def test_lifting_a_hold_clears_the_streak(self):
         call_window(_Client(_Throttled()), max_retries=5)

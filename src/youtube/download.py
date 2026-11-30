@@ -9,7 +9,7 @@ from dataclasses import dataclass
 
 from youtube import cookies, ytdlp
 from youtube.captions import base_language, pick_file, video_language
-from youtube.urls import watch_url
+from youtube.urls import VIDEO_ID, watch_url
 
 logger = logging.getLogger(__name__)
 TIMEOUT_S = 1800
@@ -97,6 +97,11 @@ def _download_args(bitrate: str, auth: list[str], video_url: str) -> list[str]:
     return _ytdlp_args(flags, auth, video_url)
 
 
+def _require_video_id(video_id: str) -> None:
+    if not VIDEO_ID.match(video_id or ''):
+        raise DownloadError('not a YouTube video id')
+
+
 def _run_download(args: list[str], work_dir: str, lang: str | None = None) -> subprocess.CompletedProcess:
     try:
         return ytdlp.run(args, timeout=TIMEOUT_S, cwd=work_dir, lang=lang)
@@ -148,7 +153,7 @@ def _fetch_caption_track(video_id: str, work_dir: str, auth: list[str], override
     target = _caption_target(video_id, work_dir)
     result = _run_captions(_ytdlp_args(flags, auth, *target), work_dir)
     if result.returncode != 0 and target[0] == '--load-info-json':
-        logger.debug(f"yt-dlp could not load the saved info for {video_id}; extracting again for captions: "
+        logger.info(f"yt-dlp could not load the saved info for {video_id}; extracting again for captions: "
                      f"{ytdlp.trimmed_error(result.stderr)}")
         result = _run_captions(_ytdlp_args(flags, auth, watch_url(video_id)), work_dir)
     else:
@@ -168,6 +173,7 @@ def _fetch_caption_track(video_id: str, work_dir: str, auth: list[str], override
 def download(video_id: str, *, want_captions: bool, language: str | None, metadata_lang: str | None = None,
              fallback_language: str | None = None) -> DownloadResult:
     """Fetch audio as mp3 into a fresh temp dir the caller deletes; `metadata_lang` sets the title language."""
+    _require_video_id(video_id)
     auth = auth_args()
     args = _download_args(resolve_bitrate(), auth, watch_url(video_id))
     work_dir = tempfile.mkdtemp(prefix='minuspod-yt-')
@@ -196,6 +202,7 @@ def download(video_id: str, *, want_captions: bool, language: str | None, metada
 
 def fetch_captions(video_id: str, *, language: str | None, fallback_language: str | None = None) -> str | None:
     """Fetch only the json3 captions; the caller deletes the returned file's directory."""
+    _require_video_id(video_id)
     auth = auth_args()
     work_dir = tempfile.mkdtemp(prefix='minuspod-yt-')
     try:

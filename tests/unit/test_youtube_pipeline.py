@@ -709,7 +709,7 @@ def _passthrough_youtube(tmp_path, *, podcast=PODCAST, episode_data=None, url='h
     """Run recut._passthrough_episode for a feed with the yt-dlp download stubbed."""
     audio = tmp_path / 'vid.mp3'
     audio.write_bytes(b'ID3')
-    dl = MagicMock(audio_path=str(audio), info={'id': 'vid000000001'}, captions_path=None)
+    dl = MagicMock(audio_path=str(audio), info={'id': 'vid000000001'}, captions_path=None, captions_error=None)
     with ExitStack() as stack:
         p = lambda *a, **k: stack.enter_context(patch.object(*a, **k))
         p(processing, 'db')

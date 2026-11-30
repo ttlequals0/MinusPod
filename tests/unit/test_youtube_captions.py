@@ -1,3 +1,5 @@
+import pytest
+
 from youtube import captions
 
 JSON3 = {'events': [
@@ -63,3 +65,10 @@ def test_spoken_parentheticals_stay_but_sound_cues_go():
     assert [s['text'] for s in keep] == ['(you know) sure']
     cue = captions.json3_to_segments({'events': [_event(0, 2000, (0, '(upbeat music) sure'))]})
     assert [s['text'] for s in cue] == ['sure']
+
+
+@pytest.mark.parametrize('content', ['{not json', '{"events": [5]}', '{"events": "x"}', '[1, 2]'])
+def test_a_malformed_caption_file_gives_no_segments(tmp_path, content):
+    path = tmp_path / 'vid.en.json3'
+    path.write_text(content)
+    assert captions.load_segments(str(path)) == []

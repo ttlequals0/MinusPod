@@ -73,6 +73,11 @@ class _CachedProviderSettings:
 _CACHED_SETTINGS = _CachedProviderSettings()
 
 
+def cached_provider_setting(key: str) -> str | None:
+    """A setting through the provider cache, the same source the credential resolves from."""
+    return _CACHED_SETTINGS.get_setting(key)
+
+
 def account_identity(provider_key: str | None, base_url: str | None) -> str | None:
     """Non-secret identity of a provider account: provider type + endpoint.
 

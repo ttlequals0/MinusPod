@@ -42,7 +42,7 @@ from provider_probe import (
     probe_systemone_connection as _probe_systemone_connection,
     same_server as _same_server,
 )
-from rate_limit_hold import clear_hold_for_provider_change
+from rate_limit_hold import clear_holds_for_provider_change
 from secrets_crypto import is_available as crypto_available
 from utils.safe_http import URLTrust, safe_get
 from utils.secret_writes import SecretWriteRejected, set_or_clear_secret
@@ -78,6 +78,14 @@ _HOLD_PROVIDER_KEY = {
     'typesafe': PROVIDER_TYPESAFE,
     'systemone-compatible': PROVIDER_SYSTEMONE_COMPATIBLE,
 }
+
+
+def _hold_provider_keys(provider: str, cfg: dict, endpoint_changed: bool) -> set:
+    """Hold keys a save lifts: the provider's own, plus every type sharing the openai endpoint when it changed."""
+    keys = {_HOLD_PROVIDER_KEY.get(provider)}
+    if endpoint_changed and cfg['base_url'] == 'openai_base_url':
+        keys |= {PROVIDER_OPENAI_COMPATIBLE, PROVIDER_OLLAMA}
+    return keys
 
 
 def _source_for(db, cfg) -> str:
@@ -128,6 +136,7 @@ def update_provider(provider):
     cfg = _PROVIDERS[provider]
     db = Database()
     credentials_changed = False
+    endpoint_changed = False
 
     action, cancel_ids, action_error = parse_choice(body)
     if action_error:
@@ -167,6 +176,7 @@ def update_provider(provider):
                 if url:
                     db.set_setting(cfg['base_url'], url)
                     credentials_changed = True
+                    endpoint_changed = True
                 # Empty baseUrl ignored; clear via DELETE /providers/<name>. Issue #235.
 
             if cfg['model'] and 'model' in body:
@@ -186,9 +196,9 @@ def update_provider(provider):
         finish_settings_payload_after_commit(db, changed_stages, previous_calibration)
 
     if credentials_changed and provider in _LLM_PROVIDERS:
-        clear_hold_for_provider_change(
+        clear_holds_for_provider_change(
             db, f'{provider} credentials changed',
-            provider_key=_HOLD_PROVIDER_KEY.get(provider))
+            _hold_provider_keys(provider, cfg, endpoint_changed))
 
     logger.info("provider=%s updated source=%s", provider, _source_for(db, cfg))
     return json_response(payload, 200)
@@ -210,8 +220,6 @@ def _finish_provider_write(db, provider: str, cfg: dict,
         return payload
     payload['accountChanged'] = True
     payload['affectedRuns'] = affected
-    logger.info("provider=%s account identity changed; %d run(s) %sd",
-                provider, affected['count'], action)
     return payload
 
 
@@ -238,9 +246,9 @@ def clear_provider(provider):
         finish_settings_payload_after_commit(db, changed_stages, previous_calibration)
     if provider in _LLM_PROVIDERS:
         # Lift even with no key left: the next run fails for its own reason.
-        clear_hold_for_provider_change(
+        clear_holds_for_provider_change(
             db, f'{provider} credentials cleared',
-            provider_key=_HOLD_PROVIDER_KEY.get(provider))
+            _hold_provider_keys(provider, cfg, True))
     logger.info("provider=%s cleared", provider)
     return json_response(payload, 200)
 

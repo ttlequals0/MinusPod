@@ -43,7 +43,7 @@ from llm_route import (
 from rate_limit_hold import (
     MAX_RESET_SECONDS, MIN_HOLD_RESET_SECONDS,
     RATE_LIMIT_STREAK_MIN_SPAN_SECONDS, RATE_LIMIT_STREAK_THRESHOLD, clear_rate_limit_streak,
-    count_unspecified_rate_limit, enforce_provider_rate_limit, next_streak_cooldown,
+    count_unspecified_rate_limit, enforce_provider_rate_limit, claim_streak_hold,
     streak_age_seconds, is_rate_limit_hold_enabled, reserve_provider_request,
 )
 from context_limits import CHARS_PER_TOKEN, ContextOverflowError
@@ -627,14 +627,15 @@ def _streak_hold_error(provider, credential_slot, phase, slug, episode_id, call_
                 or streak_age_seconds(database, provider, credential_slot)
                 < RATE_LIMIT_STREAK_MIN_SPAN_SECONDS):
             return None
-        cooldown = next_streak_cooldown(database, provider, credential_slot)
+        cooldown, started = claim_streak_hold(database, provider, credential_slot)
     except Exception:
         logger.exception("Could not record the consecutive 429 count")
         return None
-    logger.warning(
-        f"[{slug}:{episode_id}] {call_label} {streak} consecutive rate limits with no reset time: "
-        f"holding queue {cooldown}s"
-    )
+    if started:
+        logger.warning(
+            f"[{slug}:{episode_id}] {call_label} {streak} consecutive rate limits with no reset time: "
+            f"holding queue {cooldown}s"
+        )
     return ProviderRateLimitedError(
         f"{streak} consecutive rate limits with no reset time from {provider}",
         retry_after_seconds=float(cooldown), provider_key=provider,
