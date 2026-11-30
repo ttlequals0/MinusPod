@@ -57,5 +57,6 @@ Match counts rise with catalog size because near-duplicate copies of one seed al
 |---|---|
 | `results/` | Baseline: before each distinct phrase was searched once per transcript |
 | `results/after-phrase-reuse/` | After that change, same machine, seed and transcripts; the matches found are identical |
+| `results/after-catalog-version/` | After the matcher stopped rereading an unchanged pattern catalog on every episode; the match counts are identical to `after-phrase-reuse` |
 
 Each synthetic sponsor has 5 patterns copied from one seed, so their intro and outro variants repeat exactly and the shared search removes most of the work. In the 197 seed patterns only 15 of 602 phrase searches repeat, so a real catalog gains much less than this benchmark shows. The benchmark now imports the loop-cue code, so its "RSS before load" is about 120 MiB higher than in the baseline run; compare load and peak memory by their growth, not their absolute values.
