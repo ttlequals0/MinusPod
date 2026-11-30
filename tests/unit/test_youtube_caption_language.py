@@ -20,11 +20,14 @@ DUBBED = [f'{code}-orig' for code in (
 class FakeYtDlp:
     """Answers audio, info-only and caption calls the way yt-dlp does for a video with the given tracks."""
 
-    def __init__(self, tracks, info=None, failing=(), stderr_for_failed='HTTP Error 429: Too Many Requests'):
+    def __init__(self, tracks, info=None, failing=(), stderr_for_failed='HTTP Error 429: Too Many Requests',
+                 load_fails=False, quiet=False):
         self.tracks = list(tracks)
         self.info = {'id': VID, 'title': 't', 'duration': 100, **(info or {})}
         self.failing = set(failing)
         self.stderr_for_failed = stderr_for_failed
+        self.load_fails = load_fails
+        self.quiet = quiet
         self.calls = []
 
     def _write_info(self, cwd):
@@ -49,6 +52,10 @@ class FakeYtDlp:
             return subprocess.CompletedProcess(args, 0, stdout='', stderr='')
         if '--write-info-json' in args:
             self._write_info(cwd)
+        if '--load-info-json' in args:
+            loaded = args[args.index('--load-info-json') + 1]
+            if self.load_fails or not os.path.exists(loaded):
+                return subprocess.CompletedProcess(args, 1, stdout='', stderr='ERROR: The info failed to load')
         if '--write-subs' not in args:
             return subprocess.CompletedProcess(args, 0, stdout='', stderr='')
         ignore = '--ignore-errors' in args
@@ -58,10 +65,14 @@ class FakeYtDlp:
                 msg = f"Unable to download video subtitles for '{track}': {self.stderr_for_failed}"
                 if not ignore:
                     return subprocess.CompletedProcess(args, 1, stdout='', stderr=f'ERROR: {msg}')
-                stderr += f'WARNING: {msg}\n'
+                stderr += '' if self.quiet else f'WARNING: {msg}\n'
                 continue
             json.dump({'events': []}, open(os.path.join(cwd, f'{VID}.{track}.json3'), 'w'))
         return subprocess.CompletedProcess(args, 0, stdout='', stderr=stderr)
+
+    def extractions(self):
+        """Calls that name the video page, which is what makes yt-dlp extract it."""
+        return [c for c in self.calls if any(a.startswith('https://') for a in c)]
 
     def sub_langs(self):
         return [a[a.index('--sub-langs') + 1] for a in self.calls if '--sub-langs' in a]
@@ -147,14 +158,14 @@ def test_regional_info_language_uses_the_base_code():
     assert _name(_download(fake).captions_path) == f'{VID}.en-orig.json3'
 
 
-def test_failed_machine_translated_track_does_not_lose_the_original_track():
+def test_failed_machine_translated_track_after_the_original_keeps_the_original():
     fake = FakeYtDlp(DUBBED + ['en'], info={'language': 'en'}, failing={'en'})
     result = _download(fake)
     assert _name(result.captions_path) == f'{VID}.en-orig.json3'
     assert '--ignore-errors' in next(c for c in fake.calls if '--write-subs' in c)
 
 
-def test_failed_original_track_falls_back_to_the_plain_track():
+def test_failed_original_track_does_not_stop_the_plain_track_from_downloading():
     fake = FakeYtDlp(['en-orig', 'en'], info={'language': 'en'}, failing={'en-orig'})
     assert _name(_download(fake).captions_path) == f'{VID}.en.json3'
 
@@ -174,16 +185,15 @@ def test_known_language_with_no_matching_track_falls_back_to_transcription():
     assert _download(FakeYtDlp(['de-orig'], info={'language': 'en'})).captions_path is None
 
 
-def test_caption_call_failure_keeps_the_audio_and_warns(caplog):
+def test_caption_call_failure_keeps_the_audio_and_reports_it():
     class Boom(FakeYtDlp):
         def __call__(self, args, timeout=None, cwd=None, **kw):
             if '--write-subs' in args:
                 raise subprocess.TimeoutExpired('yt-dlp', 300)
             return super().__call__(args, timeout=timeout, cwd=cwd, **kw)
-    with caplog.at_level(logging.WARNING):
-        result = _download(Boom(DUBBED, info={'language': 'en'}))
+    result = _download(Boom(DUBBED, info={'language': 'en'}))
     assert result.captions_path is None and result.audio_path.endswith('.mp3')
-    assert any('captions' in r.getMessage().lower() for r in caplog.records if r.levelname == 'WARNING')
+    assert 'timed out' in result.captions_error
 
 
 def test_retained_audio_fetch_reads_the_video_language_first():
@@ -224,12 +234,6 @@ def test_pick_file_never_takes_another_language(tmp_path):
     assert captions.pick_file(str(tmp_path), VID, 'en') is None
 
 
-def test_pick_file_without_a_language_uses_the_info_json_beside_the_files(tmp_path):
-    _touch(tmp_path, *(f'{VID}.{t}.json3' for t in DUBBED))
-    (tmp_path / f'{VID}.info.json').write_text(json.dumps({'language': 'fr'}))
-    assert _name(captions.pick_file(str(tmp_path), VID, None)) == f'{VID}.fr-orig.json3'
-
-
 def test_pick_file_without_a_language_refuses_to_guess_between_tracks(tmp_path, caplog):
     _touch(tmp_path, *(f'{VID}.{t}.json3' for t in DUBBED))
     with caplog.at_level(logging.WARNING):
@@ -252,3 +256,69 @@ def test_pick_file_without_a_language_takes_the_only_track_and_logs_it(tmp_path,
 ])
 def test_video_language(info, expected):
     assert download.video_language(info) == expected
+
+
+def test_download_extracts_the_video_once_and_loads_its_info_for_captions():
+    fake = FakeYtDlp(DUBBED, info={'language': 'en'})
+    assert _name(_download(fake).captions_path) == f'{VID}.en-orig.json3'
+    assert len(fake.calls) == 2 and len(fake.extractions()) == 1
+    assert '--load-info-json' in fake.calls[1]
+
+
+def test_retained_fetch_with_no_override_extracts_once():
+    fake = FakeYtDlp(DUBBED, info={'language': 'en'})
+    assert _name(_fetch(fake)) == f'{VID}.en-orig.json3'
+    assert len(fake.calls) == 2 and len(fake.extractions()) == 1
+
+
+def test_retained_fetch_with_an_override_has_no_info_and_extracts_once():
+    fake = FakeYtDlp(DUBBED)
+    assert _name(_fetch(fake, language='de')) == f'{VID}.de-orig.json3'
+    assert len(fake.calls) == 1 and len(fake.extractions()) == 1
+
+
+def test_failed_info_load_falls_back_to_one_page_extraction_for_captions():
+    fake = FakeYtDlp(DUBBED, info={'language': 'en'}, load_fails=True)
+    assert _name(_download(fake).captions_path) == f'{VID}.en-orig.json3'
+    assert [bool(c in fake.extractions()) for c in fake.calls] == [True, False, True]
+
+
+def test_loaded_info_carries_no_page_url_so_yt_dlp_cannot_extract_behind_our_back():
+    fake = FakeYtDlp(DUBBED, info={'language': 'en', 'webpage_url': f'https://www.youtube.com/watch?v={VID}'})
+    seen = {}
+    inner = fake.__call__
+
+    def spy(args, timeout=None, cwd=None, **kw):
+        if '--load-info-json' in args:
+            seen.update(json.load(open(args[args.index('--load-info-json') + 1])))
+        return inner(args, timeout=timeout, cwd=cwd, **kw)
+    _download(spy_wrap(fake, spy))
+    assert seen and 'webpage_url' not in seen and seen['language'] == 'en'
+
+
+def spy_wrap(fake, spy):
+    spy.calls, spy.extractions, spy.sub_langs = fake.calls, fake.extractions, fake.sub_langs
+    return spy
+
+
+def test_failed_track_under_ignore_errors_is_reported_without_an_exit_code(caplog):
+    fake = FakeYtDlp(['en'], info={'language': 'en'}, failing={'en'})
+    result = _download(fake)
+    assert result.captions_path is None
+    assert result.captions_error.startswith('Unable to download video subtitles')
+    assert 'exited' not in result.captions_error
+
+
+def test_silent_failed_track_is_logged_as_no_track_downloaded(caplog):
+    fake = FakeYtDlp(['en'], info={'language': 'en'}, failing={'en'}, quiet=True)
+    with caplog.at_level(logging.INFO, logger='youtube.download'):
+        assert _download(fake).captions_path is None
+    assert any('No caption track was downloaded' in r.getMessage() for r in caplog.records)
+
+
+def test_known_language_without_a_track_logs_what_was_present(tmp_path, caplog):
+    _touch(tmp_path, f'{VID}.de-orig.json3', f'{VID}.fr-orig.json3')
+    with caplog.at_level(logging.INFO):
+        assert captions.pick_file(str(tmp_path), VID, 'en') is None
+    msg = next(r.getMessage() for r in caplog.records if 'No en caption track' in r.getMessage())
+    assert 'de-orig' in msg and 'fr-orig' in msg

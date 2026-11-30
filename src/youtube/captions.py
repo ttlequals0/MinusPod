@@ -43,22 +43,17 @@ def video_language(info: dict) -> str | None:
     return None
 
 
-def _info_language(directory: str, video_id: str) -> str | None:
-    try:
-        with open(os.path.join(directory, f'{video_id}.info.json'), encoding='utf-8') as fh:
-            return video_language(json.load(fh))
-    except (OSError, ValueError, AttributeError):
-        return None
-
-
 def pick_file(directory: str, video_id: str, language: str | None) -> str | None:
-    """The caption file in `language`, original track first; with no language the video's own, else None."""
-    lang = base_language(language) or _info_language(directory, video_id)
+    """The caption file in `language`, original track first; with no language, the only track there is."""
+    lang = base_language(language)
     if lang:
         for name in (f'{video_id}.{lang}-orig.json3', f'{video_id}.{lang}.json3'):
             path = os.path.join(directory, name)
             if os.path.exists(path):
                 return path
+        present = sorted(os.path.basename(f)[len(video_id) + 1:-len('.json3')]
+                         for f in glob.glob(os.path.join(directory, f'{video_id}.*.json3')))
+        logger.info(f"No {lang} caption track for {video_id} (tracks present: {', '.join(present) or 'none'})")
         return None
     found = sorted(glob.glob(os.path.join(directory, f'{video_id}.*.json3')))
     if len(found) == 1:

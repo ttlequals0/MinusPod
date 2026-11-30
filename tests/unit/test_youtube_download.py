@@ -14,7 +14,7 @@ def _fake_run(tmp_dir_holder, stderr='', code=0, captions=True):
         tmp_dir_holder.append(cwd)
         if code:
             return subprocess.CompletedProcess(args, code, stdout='', stderr=stderr)
-        vid = args[-1].split('v=')[1]
+        vid = 'vid000000001'
         open(os.path.join(cwd, f'{vid}.mp3'), 'wb').write(b'ID3')
         info = {'id': vid, 'title': 't', 'duration': 100}
         json.dump(info, open(os.path.join(cwd, f'{vid}.info.json'), 'w'))
@@ -43,6 +43,7 @@ def test_download_returns_paths_and_passes_flags(tmp_path):
         assert flag in caption_args
     assert '--cookies' not in audio_args and '--cookies' not in caption_args
     assert caption_args[caption_args.index('--sub-langs') + 1] == 'en-orig,en,-live_chat'
+    assert '--load-info-json' in caption_args and not any(a.startswith('https://') for a in caption_args)
 
 
 def test_download_passes_metadata_lang_to_ytdlp():
@@ -190,7 +191,7 @@ def test_fetch_captions_raises_on_timeout():
         _fetch(subprocess.TimeoutExpired('yt-dlp', 300))
 
 
-def test_caption_failure_keeps_the_audio_and_warns(caplog):
+def test_caption_failure_keeps_the_audio_and_reports_it():
     dirs = []
 
     def run(args, timeout, cwd=None, **kw):
@@ -202,7 +203,7 @@ def test_caption_failure_keeps_the_audio_and_warns(caplog):
         return _fake_run([])(args, timeout, cwd=cwd)
 
     a, b, c = _patched()
-    with a, b, c, patch.object(download.ytdlp, 'run', side_effect=run), caplog.at_level('WARNING'):
+    with a, b, c, patch.object(download.ytdlp, 'run', side_effect=run):
         result = download.download('vid000000001', want_captions=True, language='de')
     try:
         assert dirs[0] == dirs[1]
@@ -210,10 +211,10 @@ def test_caption_failure_keeps_the_audio_and_warns(caplog):
         assert result.captions_path is None
     finally:
         shutil.rmtree(os.path.dirname(result.audio_path), ignore_errors=True)
-    assert any('429' in r.getMessage() for r in caplog.records if r.levelname == 'WARNING')
+    assert '429' in result.captions_error
 
 
-def test_download_does_not_retry_when_non_subtitle_error_present():
+def test_download_audio_failure_raises_once_with_the_real_error():
     dirs = []
     mixed_err = (
         "ERROR: Unable to download video subtitles for 'en': HTTP Error 429: Too Many Requests\n"
@@ -245,8 +246,6 @@ _BOT = ("ERROR: [youtube] vid000000001: Sign in to confirm you're not a bot. Use
     # Members-only wins: no retry or cookie hint for a bot check fixes a missing membership.
     ('ERROR: [youtube] vid000000001: Join this channel to get access to members-only content\n'
      'ERROR: unable to download video data: HTTP Error 403: Forbidden', download.KIND_MEMBERS_ONLY),
-    # A caption track's 403 says nothing about the audio.
-    ("ERROR: Unable to download video subtitles for 'de': HTTP Error 403: Forbidden", None),
     # Only ERROR lines count.
     ('[download] Got error: HTTP Error 403: Forbidden\nERROR: [youtube] vid000000001: Requested format is not '
      'available', None),

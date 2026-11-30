@@ -88,7 +88,7 @@ def _run(markers, *, llm_on_top=False, llm_fallback=True, episode_row=None, capt
             p(sb_stage.yt_settings, 'resolve_feed', return_value=_settings(llm_fallback=llm_fallback,
                                                                            transcribe_fallback=transcribe_fallback))
             dl = MagicMock(audio_path=audio, info=info or {'id': 'vid000000001'},
-                           captions_path='/tmp/c.json3' if captions else None)
+                           captions_path='/tmp/c.json3' if captions else None, captions_error=None)
             download_call = p(sb_stage.download, 'download', return_value=dl, side_effect=download_error)
             update_binary = p(sb_stage.ytdlp, 'update_binary')
             repair = p(transcribe, '_repair_transcript',
@@ -224,6 +224,18 @@ def test_full_and_llm_reprocess_force_pass_1_while_plain_reprocess_keeps_marks_o
         ok, whisper, detect, verification, ap, fin, after, diff = _run(MARKERS, reprocess_mode=mode)
         assert after.call_args.args[2].mode == expected
         assert detect.call_args.kwargs['skip_llm'] is (expected == 'sponsorblock')
+
+
+def test_fresh_download_caption_failure_is_warned_with_the_episode_prefix(caplog):
+    with patch.object(sb_stage.download, 'download', return_value=MagicMock(
+            audio_path='/tmp/a.mp3', info={}, captions_path=None, captions_error='HTTP Error 429')), \
+            patch.object(sb_stage, '_fill_metadata'), patch.object(sb_stage.shutil, 'move'), \
+            patch.object(sb_stage.shutil, 'rmtree'), patch.object(sb_stage.storage, 'get_original_path',
+                                                                  return_value=None), \
+            patch.object(sb_stage.common, '_publish_status'), caplog.at_level('WARNING'):
+        sb_stage.acquire_audio('yt-feed', 'ep1', 'vid000000001', {}, True, None)
+    msgs = [r.getMessage() for r in caplog.records if r.levelname == 'WARNING']
+    assert any(m.startswith('[yt-feed:ep1] Could not fetch YouTube captions') and '429' in m for m in msgs)
 
 
 def test_fresh_download_passes_the_instance_language_as_the_caption_fallback():

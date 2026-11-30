@@ -125,6 +125,10 @@ def acquire_audio(slug, episode_id, video_id, episode_data, want_captions, langu
                     ytdlp.update_after_failure(db, audio_logger, f"[{slug}:{episode_id}] ")
                 raise _download_failure(exc) from exc
         _fill_metadata(slug, episode_id, episode_data, result.info, metadata_lang)
+        if result.captions_error:
+            audio_logger.warning(f"[{slug}:{episode_id}] Could not fetch YouTube captions, continuing without them "
+                                 f"(falls back to transcription when \"Transcribe when captions are missing\" is "
+                                 f"on): {result.captions_error}")
         work_dir = os.path.dirname(result.audio_path)
         fd, audio_path = tempfile.mkstemp(suffix='.mp3')
         os.close(fd)
@@ -161,7 +165,7 @@ def acquire(slug, episode_id, episode_url, podcast, episode_data, reprocess_mode
         gap = timedelta(minutes=resolved.probe_interval_minutes)
         raise SponsorBlockDeferred('SponsorBlock is unreachable', (utc_now() + gap).isoformat())
 
-    # Used only when the feed has no override and the video names no language.
+    # The last argument is the caption language used only when the feed has no override and the video names none.
     audio_path, segments = acquire_audio(slug, episode_id, video_id, episode_data, want_captions, language,
                                          ytdlp.feed_lang(db, language),
                                          get_pattern_language(db, slug))
