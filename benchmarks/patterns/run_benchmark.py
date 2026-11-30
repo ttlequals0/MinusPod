@@ -18,11 +18,6 @@ import tempfile
 import time
 from pathlib import Path
 
-import numpy
-import rapidfuzz
-import scipy
-import sklearn
-
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 sys.path.insert(0, str(HERE))
@@ -54,6 +49,11 @@ def machine_info():
                 Path("/proc/cpuinfo").read_text().splitlines() if line.startswith("model name")), "unknown")
     mem_kib = next(int(line.split()[1]) for line in
                    Path("/proc/meminfo").read_text().splitlines() if line.startswith("MemTotal"))
+    # Imported here: at module top they would inflate the child's memory baseline.
+    import numpy
+    import rapidfuzz
+    import scipy
+    import sklearn
     return {
         "cpu": cpu, "cores": os.cpu_count(), "ram_gib": round(mem_kib / 1024 / 1024, 1),
         "os": f"{platform.system()} {platform.release()}", "python": platform.python_version(),

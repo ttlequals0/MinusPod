@@ -441,11 +441,10 @@ class ChaptersGenerator:
         # text can never inject or reposition a placeholder.
         base_prompt, override = self._load_chapter_prompt()
         template = apply_override(base_prompt, override)
-        if '{target_minutes}' not in template and legacy_splits is not None:
-            num_splits = legacy_splits
+        legacy = '{target_minutes}' not in template and legacy_splits is not None
         prompt = render_prompt_once(
             template,
-            num_splits=str(num_splits),
+            num_splits=str(legacy_splits if legacy else num_splits),
             target_minutes=f"{target_seconds / 60:g}",
             segment_start=f"{int(start_time/60)}:{int(start_time%60):02d}",
             segment_end=f"{int(end_time//60)}:{int(end_time%60):02d}",

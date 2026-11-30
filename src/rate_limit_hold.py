@@ -427,6 +427,9 @@ def _tick_one(db, provider_key: str | None) -> None:
     cleared, held_since = clear_hold_if_unchanged(db, hold_until, provider_key)
     if not cleared:
         return
+    # A probe that moved the reset earlier can leave a streak claim past the hold's end.
+    if provider_key and ':' in provider_key:
+        db.clear_setting(f'{RATE_LIMIT_STREAK_UNTIL_KEY}:{provider_key}')
     logger.info("Rate-limit hold: queue pause lifted after provider reset")
     fire_queue_resumed_event(held_since=held_since)
 
@@ -537,12 +540,14 @@ def hold_queue_for_provider_limit(db, error, *, slug: str, episode_id: str,
             seconds=max(0.0, float(error.retry_after_seconds)))).strftime(ISO_FORMAT)
     hold_until, started = record_hold_until(
         db, provider_key, hold_until_iso, credential_slot=credential_slot)
-    logger.warning(f"[{slug}:{episode_id}] Rate-limit hold: paused until "
-                   f"{hold_until} (provider reset)")
-    # One alert per pause: a later 429 under it only moves the reset out.
     if started:
+        cause = 'consecutive rate limits' if getattr(error, 'streak', False) else 'provider reset'
+        logger.warning(f"[{slug}:{episode_id}] Rate-limit hold: paused until {hold_until} ({cause})")
+        # One alert per pause: a later 429 under it only moves the reset out.
         fire_queue_held_event(hold_until=hold_until, error_message=error, slug=slug,
                               episode_id=episode_id, podcast_name=podcast_name)
+    else:
+        logger.info(f"[{slug}:{episode_id}] Rate-limit hold: joined the hold until {hold_until}")
     return hold_until
 
 

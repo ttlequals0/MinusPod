@@ -639,7 +639,7 @@ def _streak_hold_error(provider, credential_slot, phase, slug, episode_id, call_
     return ProviderRateLimitedError(
         f"{streak} consecutive rate limits with no reset time from {provider}",
         retry_after_seconds=float(cooldown), provider_key=provider,
-        credential_slot=credential_slot, phase=phase)
+        credential_slot=credential_slot, phase=phase, streak=True)
 
 
 def _end_rate_limit_streak(provider, credential_slot):

@@ -114,6 +114,26 @@ def sanitize_sponsor_name(name):
     return s
 
 
+def find_known_sponsor(db, name, conn=None):
+    """Id of the existing known_sponsors row `name` resolves to (case, whitespace, possessive), else None."""
+    s = sanitize_sponsor_name(name)
+    if s is None:
+        return None
+    existing = db.get_known_sponsor_by_name(s, conn=conn)
+    if existing:
+        return existing['id']
+    base = _possessive_base(s)
+    if base:
+        base_row = db.get_known_sponsor_by_name(base, conn=conn)
+        return base_row['id'] if base_row else None
+    # A possessive brand keeps its own spelling, so find it when the base name arrives.
+    for spelling in _POSSESSIVE_SPELLINGS:
+        possessive_row = db.get_known_sponsor_by_name(s + spelling, conn=conn)
+        if possessive_row:
+            return possessive_row['id']
+    return None
+
+
 def get_or_create_known_sponsor(db, name, conn=None, origin=None):
     """Resolve a free-text sponsor name to a `known_sponsors.id`.
 
@@ -128,22 +148,10 @@ def get_or_create_known_sponsor(db, name, conn=None, origin=None):
     Returns the existing row id on a case-insensitive match, a new row id if
     inserted, or `None` for rejected input.
     """
+    found = find_known_sponsor(db, name, conn=conn)
+    if found is not None:
+        return found
     s = sanitize_sponsor_name(name)
     if s is None:
         return None
-    existing = db.get_known_sponsor_by_name(s, conn=conn)
-    if existing:
-        return existing['id']
-    base = _possessive_base(s)
-    if base:
-        base_row = db.get_known_sponsor_by_name(base, conn=conn)
-        if base_row:
-            return base_row['id']
-    else:
-        # Symmetric: a possessive brand keeps its own spelling, so the row it
-        # created has to be found when the base name arrives later.
-        for spelling in _POSSESSIVE_SPELLINGS:
-            possessive_row = db.get_known_sponsor_by_name(s + spelling, conn=conn)
-            if possessive_row:
-                return possessive_row['id']
     return db.create_known_sponsor(name=s, origin=origin, conn=conn)

@@ -236,6 +236,31 @@ class TestConsecutive429Hold:
         assert sum('holding queue' in r.getMessage() for r in caplog.records) == 1
         assert Database().get_setting_int(f'rate_limit_429_level:{_provider()}:primary', 0) == 2
 
+    def test_the_hold_log_names_a_streak_once_and_a_later_episode_joins_quietly(self, caplog):
+        database = Database()
+        _response, error = call_window(_Client(_Throttled()), max_retries=5)
+        assert error.streak is True
+        caplog.clear()
+        with caplog.at_level('INFO', logger='rate_limit_hold'):
+            for slug in ('a', 'b'):
+                hold_queue_for_provider_limit(
+                    database, error, slug=slug, episode_id='e', podcast_name='p',
+                    provider_key=error.provider_key, credential_slot=error.credential_slot)
+        warned = [r for r in caplog.records if r.levelname == 'WARNING' and 'paused until' in r.getMessage()]
+        joined = [r for r in caplog.records if r.levelname == 'INFO' and 'joined the hold' in r.getMessage()]
+        assert len(warned) == 1 and 'consecutive rate limits' in warned[0].getMessage()
+        assert 'provider reset' not in warned[0].getMessage()
+        assert len(joined) == 1
+        rate_limit_hold.clear_hold(database, f'{error.provider_key}:{error.credential_slot}')
+
+    def test_an_expired_hold_clears_a_claim_that_outlives_it(self):
+        database = Database()
+        call_window(_Client(_Throttled()), max_retries=5)
+        key = f'{_provider()}:primary'
+        rate_limit_hold.record_hold_until(database, _provider(), '2000-01-01T00:00:00Z', force=True)
+        rate_limit_hold.rate_limit_hold_tick(database)
+        assert not database.get_setting(f'rate_limit_429_until:{key}')
+
     def test_lifting_a_hold_clears_the_streak(self):
         call_window(_Client(_Throttled()), max_retries=5)
         database = Database()

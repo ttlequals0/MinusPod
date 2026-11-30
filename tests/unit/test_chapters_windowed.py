@@ -440,6 +440,15 @@ class TestShortEpisodeBoundaries:
         assert all(b - a >= min_duration for a, b in zip(times, times[1:], strict=False))
         assert times[0] < 300 and times[-1] > 900
 
+    def test_a_saved_prompt_without_the_target_still_keeps_up_to_the_cap(self):
+        db = database.Database()
+        db.set_setting('chapter_prompt', 'Find {num_splits} topics in: {transcript}', is_default=False)
+        try:
+            _gen, found, _min = self._run(['03:30 One', '07:00 Two', '11:00 Three', '15:00 Four'])
+        finally:
+            db.reset_setting('chapter_prompt')
+        assert len(found) == 4
+
     def test_generate_chapters_gives_five_chapters_for_four_spaced_boundaries(self):
         gen = _short_episode_generator(
             ['03:30 One', '07:00 Two', '11:00 Three', '15:00 Four'])

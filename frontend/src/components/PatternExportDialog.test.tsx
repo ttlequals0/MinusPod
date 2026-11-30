@@ -28,7 +28,7 @@ describe('PatternExportDialog untrusted markup', () => {
 
   it('shows readiness reasons and sponsors as literal text', async () => {
     mockPreview.mockResolvedValue({
-      ready: [3], ready_count: 1, warning_count: 1, rejected_count: 1, pattern_count: 2,
+      ready: [3], ready_count: 1, warning_count: 1, rejected_count: 1, pattern_count: 1,
       omitted_count: 0, omitted_reasons: { disabled: 0, unused: 0 },
       warnings: [{ id: 3, sponsor: `Acme ${MARKUP}`, warnings: [{ code: 'missing_tag', message: `Warn ${MARKUP}` }] }],
       rejected: [{ id: 4, sponsor: `Beta ${MARKUP}`, reasons: [`Reason ${MARKUP}`] }],
@@ -42,7 +42,7 @@ describe('PatternExportDialog untrusted markup', () => {
 
   it('reads the counts as one list and says why patterns were left out', async () => {
     mockPreview.mockResolvedValue({
-      ready: [3], ready_count: 3, warning_count: 1, rejected_count: 1, pattern_count: 3,
+      ready: [3, 5, 6], ready_count: 3, warning_count: 1, rejected_count: 1, pattern_count: 3,
       omitted_count: 2, omitted_reasons: { disabled: 1, unused: 1 },
       warnings: [{ id: 3, sponsor: 'Acme', warnings: [{ code: 'missing_tag', message: 'add a tag' }] }],
       rejected: [{ id: 4, sponsor: 'Beta', reasons: ['too short'] }],

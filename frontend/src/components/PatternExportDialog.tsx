@@ -372,7 +372,9 @@ function CommunityPreview({
       <div className="flex-1 overflow-y-auto p-3 space-y-3">
         {warnings.length === 0 && rejected.length === 0 && (
           <p className="text-sm text-muted-foreground text-center py-8">
-            {ready_count > 0 ? 'All selected patterns are ready.' : 'No selected pattern could be checked.'}
+            {ready_count > 0
+              ? (omitted_count > 0 ? 'All checked patterns are ready.' : 'All selected patterns are ready.')
+              : 'No selected pattern could be checked.'}
           </p>
         )}
         {warnings.length > 0 && (

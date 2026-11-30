@@ -25,7 +25,7 @@ from utils.community_tags import PATTERN_SOURCE_COMMUNITY, PATTERN_SOURCE_LOCAL
 from utils.constants import EpisodeStatus
 from community_text_rules import validate_name_chars, validate_text
 from pattern_cleanup import unused_days_setting
-from sponsor_normalize import get_or_create_known_sponsor, sanitize_sponsor_name
+from sponsor_normalize import find_known_sponsor, get_or_create_known_sponsor
 from pattern_service import PatternService, compute_pattern_trust
 from pattern_variants import derive_intro_outro, merge_variants
 from pattern_clusters import merge_suggestions
@@ -1127,10 +1127,9 @@ def _modal_sponsor(data):
 
 def _mark_named_sponsor_local(db, sponsor_override):
     """The reviewer typed this sponsor, so an existing sync-created row for it becomes local; none is created."""
-    name = sanitize_sponsor_name(sponsor_override) if sponsor_override else None
-    row = db.get_known_sponsor_by_name(name) if name else None
-    if row:
-        db.mark_sponsor_local(row['id'])
+    sponsor_id = find_known_sponsor(db, sponsor_override) if sponsor_override else None
+    if sponsor_id is not None:
+        db.mark_sponsor_local(sponsor_id)
 
 
 def _resolve_or_create_pattern_from_text(
@@ -2501,7 +2500,6 @@ def preview_export_to_community():
 @log_request
 def protect_pattern(pattern_id: int):
     """Set protected_from_sync=1 on a community pattern."""
-    from utils.community_tags import PATTERN_SOURCE_COMMUNITY, PATTERN_SOURCE_LOCAL
     db = get_database()
     pattern = db.get_ad_pattern_by_id(pattern_id)
     if not pattern:

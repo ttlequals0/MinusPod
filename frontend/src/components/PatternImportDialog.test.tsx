@@ -70,8 +70,9 @@ describe('PatternImportDialog mode options', () => {
 
 describe('PatternImportDialog result', () => {
   async function importWith(mode: string) {
+    const replace = mode === 'replace';
     mockApiRequest.mockResolvedValue({
-      imported: 1, updated: 2, skipped: 3, kept: 5, deleted: 4, rejected: [], warnings: [],
+      imported: 1, updated: 2, skipped: 3, kept: replace ? 5 : 0, deleted: replace ? 4 : 0, rejected: [], warnings: [],
     });
     render(<PatternImportDialog open onClose={() => {}} onComplete={() => {}} />);
     await pickFile();
