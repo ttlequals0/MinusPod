@@ -15,25 +15,25 @@ Seed: 1234. Match times are the median of the repeats per transcript (repeats: 1
 
 | Patterns | Load total (s) | DB fetch (s) | Vectorizer fit and buckets (s) | Vocabulary terms | RSS before load (MiB) | RSS after load (MiB) | Peak RSS (MiB) | Status |
 |---|---|---|---|---|---|---|---|---|
-| 1000 | 0.928 | 0.012 | 0.916 | 28701 | 173.4 | 252.9 | 280.7 | finished |
-| 10000 | 4.183 | 0.171 | 4.011 | 103741 | 174.3 | 336.6 | 442.3 | finished |
-| 50000 | 20.206 | 1.474 | 18.732 | 302956 | 174.5 | 691.2 | 1120.2 | finished |
+| 1000 | 1.812 | 0.045 | 1.767 | 28701 | 173.3 | 251.8 | 279.1 | finished |
+| 10000 | 4.884 | 0.163 | 4.72 | 103741 | 174.3 | 341.8 | 435.2 | finished |
+| 50000 | 32.132 | 2.049 | 30.083 | 302956 | 174.8 | 687.8 | 1098.5 | finished |
 
 ## Match time per episode
 
 Split: catalog refresh (database fetch and change check, done on every call), TF-IDF window scoring, fuzzy phrase search, other (filtering, merge, boundary refinement).
 
-| Patterns | Transcript | Chars (characters) | Total (s) | Catalog refresh (s) | TF-IDF scoring (s) | Fuzzy phrase (s) | Other (s) | Matches |
+| Patterns | Transcript | Transcript length (characters) | Total (s) | Catalog refresh (s) | TF-IDF scoring (s) | Fuzzy phrase (s) | Other (s) | Matches |
 |---|---|---|---|---|---|---|---|---|
-| 1000 | ep-ai-cloud-essentials-e8dc897fbd6b | 15997 | 0.046 | 0.013 | 0.027 | 0.002 | 0.002 | 0 |
-| 1000 | ep-andy-and-ari-e774e8022fab | 68780 | 0.131 | 0.015 | 0.105 | 0.007 | 0.005 | 0 |
-| 1000 | ep-drink-champs-30c9a2d49f13 | 215448 | 0.315 | 0.014 | 0.278 | 0.015 | 0.008 | 4 |
-| 10000 | ep-ai-cloud-essentials-e8dc897fbd6b | 15997 | 0.364 | 0.197 | 0.059 | 0.017 | 0.027 | 0 |
-| 10000 | ep-andy-and-ari-e774e8022fab | 68780 | 0.451 | 0.155 | 0.196 | 0.066 | 0.028 | 0 |
-| 10000 | ep-drink-champs-30c9a2d49f13 | 215448 | 0.753 | 0.152 | 0.443 | 0.156 | 0.039 | 3 |
-| 50000 | ep-ai-cloud-essentials-e8dc897fbd6b | 15997 | 1.891 | 1.001 | 0.363 | 0.139 | 0.295 | 0 |
-| 50000 | ep-andy-and-ari-e774e8022fab | 68780 | 2.494 | 0.942 | 0.376 | 0.399 | 0.177 | 0 |
-| 50000 | ep-drink-champs-30c9a2d49f13 | 215448 | 2.702 | 1.067 | 0.775 | 0.807 | 0.094 | 4 |
+| 1000 | ep-ai-cloud-essentials-e8dc897fbd6b | 15997 | 0.157 | 0.017 | 0.068 | 0.049 | 0.006 | 0 |
+| 1000 | ep-andy-and-ari-e774e8022fab | 68780 | 0.362 | 0.019 | 0.135 | 0.177 | 0.009 | 3 |
+| 1000 | ep-drink-champs-30c9a2d49f13 | 215448 | 0.993 | 0.022 | 0.442 | 0.525 | 0.085 | 23 |
+| 10000 | ep-ai-cloud-essentials-e8dc897fbd6b | 15997 | 0.633 | 0.236 | 0.051 | 0.271 | 0.047 | 0 |
+| 10000 | ep-andy-and-ari-e774e8022fab | 68780 | 1.963 | 0.32 | 0.265 | 1.18 | 0.075 | 9 |
+| 10000 | ep-drink-champs-30c9a2d49f13 | 215448 | 5.095 | 0.259 | 0.635 | 3.384 | 0.942 | 110 |
+| 50000 | ep-ai-cloud-essentials-e8dc897fbd6b | 15997 | 4.919 | 1.816 | 1.224 | 1.589 | 0.267 | 0 |
+| 50000 | ep-andy-and-ari-e774e8022fab | 68780 | 9.973 | 1.59 | 2.076 | 5.997 | 0.428 | 54 |
+| 50000 | ep-drink-champs-30c9a2d49f13 | 215448 | 34.429 | 1.876 | 4.575 | 19.806 | 7.654 | 503 |
 
 ## Patterns that survive filtering
 

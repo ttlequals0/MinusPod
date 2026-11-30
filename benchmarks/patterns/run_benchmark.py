@@ -236,7 +236,7 @@ def render_markdown(report):
     lines += ["", "## Match time per episode", "",
               "Split: catalog refresh (database fetch and change check, done on every call), TF-IDF window scoring, "
               "fuzzy phrase search, other (filtering, merge, boundary refinement).", "",
-              "| Patterns | Transcript | Chars (characters) | Total (s) | Catalog refresh (s) | TF-IDF scoring (s) | Fuzzy phrase (s) | Other (s) | Matches |",
+              "| Patterns | Transcript | Transcript length (characters) | Total (s) | Catalog refresh (s) | TF-IDF scoring (s) | Fuzzy phrase (s) | Other (s) | Matches |",
               "|---|---|---|---|---|---|---|---|---|"]
     for r in report["sizes"]:
         for e in r.get("episodes", []):
