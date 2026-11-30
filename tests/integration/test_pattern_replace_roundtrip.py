@@ -106,10 +106,10 @@ def test_same_sponsor_rows_are_each_stored_into_an_empty_database(app_client, se
     assert _texts() == {t for t, _ in SHARED}
 
 
-def test_merge_twice_keeps_all_four_and_updates_them(app_client, seeded):
+def test_merge_twice_keeps_all_four_and_skips_them(app_client, seeded):
     _import(app_client, _rows(), 'merge')
     body = _import(app_client, _rows(), 'merge')
-    assert body['updated'] == 4 and body['imported'] == 0
+    assert body['skipped'] == 4 and body['updated'] == 0 and body['imported'] == 0
     assert _texts() == {t for t, _ in SHARED}
     assert len(_texts()) == len(get_database().get_ad_patterns(active_only=False))
 
@@ -117,7 +117,7 @@ def test_merge_twice_keeps_all_four_and_updates_them(app_client, seeded):
 def test_merge_into_a_database_that_holds_the_patterns_loses_none(app_client, seeded):
     _seed(seeded, [(t, sp, [], []) for t, sp in SHARED])
     body = _import(app_client, _rows(), 'merge')
-    assert body['updated'] == 4 and body['imported'] == 0
+    assert body['skipped'] == 4 and body['updated'] == 0 and body['imported'] == 0
     assert _texts() == {t for t, _ in SHARED}
 
 
@@ -156,7 +156,7 @@ def _stored():
     return {p['text_template']: p for p in get_database().get_ad_patterns(active_only=False)}
 
 
-@pytest.mark.parametrize('mode,counts', [('merge', (3, 2, 0)), ('supplement', (3, 0, 2))])
+@pytest.mark.parametrize('mode,counts', [('merge', (3, 0, 2)), ('supplement', (3, 0, 2))])
 def test_new_rows_never_replace_an_unrelated_pattern_of_the_same_sponsor(app_client, seeded, mode, counts):
     _seed(seeded, [(_text(n), 'Acme Widgets', [], []) for n in (1, 2, 3)])
     ids = {t: p['id'] for t, p in _stored().items()}
@@ -222,3 +222,58 @@ def test_merge_keeps_the_stored_text_bytes_on_a_whitespace_only_difference(app_c
     _import(app_client, [row], 'merge')
     current = next(p for p in get_database().get_ad_patterns(active_only=False) if p['id'] == pid)
     assert current['text_template'] == stored
+
+
+def _table():
+    return [dict(r) for r in get_database().get_connection().execute('SELECT * FROM ad_patterns ORDER BY id')]
+
+
+@pytest.mark.parametrize('blank', [[''], ['  '], ['', ' \t ']])
+def test_merge_with_blank_variant_lists_keeps_stored_ones(app_client, seeded, blank):
+    pid = _seed_with_variants(seeded)
+    body = _import(app_client, [_row(1, intro_variants=blank, outro_variants=blank)], 'merge')
+    assert _variants(pid) == (['i'], ['o'], 'sponsor')
+    assert body['skipped'] == 1 and body['updated'] == 0
+
+
+def test_merge_drops_blank_entries_from_a_non_empty_variant_list(app_client, seeded):
+    pid = _seed_with_variants(seeded)
+    body = _import(app_client, [_row(1, intro_variants=['a', ''], outro_variants=['  ', 'b'])], 'merge')
+    assert _variants(pid)[:2] == (['a'], ['b'])
+    assert body['updated'] == 1
+
+
+@pytest.mark.parametrize('mode', ['merge', 'supplement', 'replace'])
+def test_created_rows_never_store_blank_variants(app_client, seeded, mode):
+    _import(app_client, [_row(1, intro_variants=['', '  '], outro_variants=['b', ' '])], mode)
+    pid = next(iter(_stored().values()))['id']
+    assert _variants(pid)[:2] == ([], ['b'])
+
+
+def test_merge_with_a_different_valid_category_replaces_it(app_client, seeded):
+    pid = _seed_with_variants(seeded)
+    body = _import(app_client, [_row(1, category='cross_promo')], 'merge')
+    assert _variants(pid) == (['i'], ['o'], 'cross_promo')
+    assert body['updated'] == 1
+
+
+def test_merge_with_values_equal_to_the_stored_ones_counts_as_skipped(app_client, seeded):
+    pid = _seed_with_variants(seeded)
+    before = _table()
+    body = _import(app_client, [_row(1, intro_variants=['i'], outro_variants=['o'], category='sponsor')], 'merge')
+    assert body['skipped'] == 1 and body['updated'] == 0
+    assert _table() == before and _variants(pid) == (['i'], ['o'], 'sponsor')
+
+
+def test_merge_of_a_full_export_onto_itself_changes_nothing(app_client, seeded):
+    _seed_with_variants(seeded)
+    _seed(seeded, ROWS[1:2], scope='network', network_id='example-network')
+    _seed(seeded, ROWS[2:], scope='podcast', podcast_id='example-podcast')
+    seeded.create_ad_pattern(scope='global', text_template=_text(2), intro_variants=['x'], category='self_promo')
+    seeded.create_ad_pattern(scope='global', text_template=_text(3))
+    before = _table()
+    exported = app_client.get('/api/v1/patterns/export?include_disabled=true').get_json()['patterns']
+    assert len(exported) == len(before) == 5
+    body = _import(app_client, exported, 'merge')
+    assert body['skipped'] == 5 and body['updated'] == 0 and body['imported'] == 0
+    assert _table() == before

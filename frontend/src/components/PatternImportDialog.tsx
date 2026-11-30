@@ -112,7 +112,7 @@ export function PatternImportDialog({ open, onClose, onComplete }: Props) {
           onChange={(e) => setMode(e.target.value as ImportMode)}
           disabled={busy}
         >
-          <option value="supplement">Supplement: add only patterns that are not already stored</option>
+          <option value="supplement">Supplement: add only missing patterns</option>
           <option value="merge">Merge: update identical patterns, add the rest</option>
           <option value="replace">Replace: delete all patterns, then import</option>
         </select>

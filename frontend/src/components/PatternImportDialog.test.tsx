@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { PatternImportDialog } from './PatternImportDialog';
 import { ApiError } from '../api/client';
 import { MARKUP, expectLiteralMarkup } from '../test/untrustedMarkup';
@@ -40,5 +40,17 @@ describe('PatternImportDialog untrusted markup', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Import' }));
     await screen.findByRole('alert');
     expectLiteralMarkup();
+  });
+});
+
+describe('PatternImportDialog mode options', () => {
+  it('labels each import mode', () => {
+    render(<PatternImportDialog open onClose={() => {}} onComplete={() => {}} />);
+    const options = screen.getAllByRole('option').map((o) => o.textContent);
+    expect(options).toEqual([
+      'Supplement: add only missing patterns',
+      'Merge: update identical patterns, add the rest',
+      'Replace: delete all patterns, then import',
+    ]);
   });
 });

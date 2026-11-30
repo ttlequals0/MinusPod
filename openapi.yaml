@@ -5270,7 +5270,7 @@ paths:
                   type: string
                   enum: [merge, replace, supplement]
                   default: merge
-                  description: Update a pattern only when the same pattern (sponsor, scope, network, podcast and text) is in the file and add every other row (merge), delete all then import (replace), or add only rows with no identical pattern (supplement)
+                  description: "merge: a row matches a stored pattern only when sponsor, scope, network, podcast and text (whitespace-normalized) are all equal. The match gets the row's variants and category; an empty value in the file leaves the stored one alone and the stored text is kept. Every other row is added. replace: delete all patterns, then import. supplement: add only rows with no identical stored pattern."
       responses:
         '200':
           description: Patterns imported
@@ -5285,8 +5285,10 @@ paths:
                     type: integer
                   updated:
                     type: integer
+                    description: Merge rows that changed at least one stored field of their identical pattern
                   skipped:
                     type: integer
+                    description: "Rows that changed nothing: a merge row whose identical pattern already holds the same values, a supplement row with an identical stored pattern, or a row identical to an earlier row in the file"
                   rejectedCount:
                     type: integer
                     description: Rows refused for hostile characters

@@ -2059,6 +2059,8 @@ def _refuse_hostile_import_rows(rows):
             decoded = _decode_variants(row[field])
             if decoded is None:
                 notes.append(f'{field} could not be read and was not imported')
+            else:
+                decoded = [v for v in decoded if v.strip()]
             row[field] = decoded
         if notes:
             warnings.append({'index': index, 'reasons': notes})
@@ -2075,14 +2077,11 @@ def _upsert_import_pattern(db, conn, pattern_data, existing, mode):
     if existing:
         if mode == 'supplement':
             return 'skipped'
-        # An exact match keeps its stored text; an empty file value never clears a stored one.
-        updates = {
-            'intro_variants': pattern_data.get('intro_variants'),
-            'outro_variants': pattern_data.get('outro_variants'),
-            'sponsor_id': pattern_data.get('_sponsor_id'),
-            'category': pattern_data.get('category'),
-        }
-        updates = {k: v for k, v in updates.items() if v and v != '[]'}
+        # An exact match keeps its stored text and sponsor; an empty file value never clears a stored one.
+        stored = {f: _decode_variants(existing.get(f)) or [] for f in _IMPORT_LIST_FIELDS}
+        stored['category'] = existing.get('category')
+        updates = {k: pattern_data.get(k) for k in stored
+                   if pattern_data.get(k) and pattern_data.get(k) != stored[k]}
         if updates:
             db._update_ad_pattern_conn(conn, existing['id'], **updates)
             return 'updated'
@@ -2154,8 +2153,8 @@ def _apply_pattern_imports(db, conn, valid_patterns, mode, skipped_count=0):
 def import_patterns():
     """Import patterns from JSON.
 
-    Body: patterns (array) and mode: "merge" (default; update existing, add new), "replace"
-    (delete all existing, import all) or "supplement" (only add patterns that don't exist).
+    Body: patterns (array) and mode: "merge" (default; update identical patterns, add the rest), "replace"
+    (delete all existing, import all) or "supplement" (only add patterns not already stored).
     """
     db = get_database()
     data = request.get_json() or {}

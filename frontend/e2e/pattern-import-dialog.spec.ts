@@ -10,8 +10,8 @@ async function mockApi(page: Page) {
     const p = new URL(route.request().url()).pathname.replace(/^.*\/api\/v1/, '');
     let body: unknown;
     if (p === '/auth/status') body = { passwordSet: true, authenticated: true };
-    else if (p === '/patterns') body = [];
-    else if (p === '/sponsors') body = [];
+    else if (p === '/patterns') body = { patterns: [] };
+    else if (p === '/sponsors') body = { sponsors: [] };
     if (body === undefined) return route.fulfill({ status: 404, contentType: 'application/json', body: '{"error":"not mocked"}' });
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
   });
@@ -23,10 +23,11 @@ test('import dialog mode selector describes each mode and fits the viewport', as
   await page.getByRole('button', { name: 'Import', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Import patterns' });
   await expect(dialog).toBeVisible();
+  await expect(page.getByText(/Could not load patterns|could not be refreshed/)).toHaveCount(0);
 
   const select = dialog.getByLabel('Mode');
   await expect(select.locator('option')).toHaveText([
-    'Supplement: add only patterns that are not already stored',
+    'Supplement: add only missing patterns',
     'Merge: update identical patterns, add the rest',
     'Replace: delete all patterns, then import',
   ]);
