@@ -74,6 +74,14 @@ def first_brand_occurrence(text: str, sponsor_row: dict | None) -> int | None:
     return min(hits) if hits else None
 
 
+def brand_match_terms(row: dict) -> list[str]:
+    """The name variants compile_brand_matchers matches for `row`; empty for a short or junk name."""
+    name = row['name']
+    if len(name) < MIN_BRAND_MATCH_CHARS or is_non_brand_name(name):
+        return []
+    return [variant for variant in brand_match_candidates(row) if len(variant) >= MIN_BRAND_MATCH_CHARS]
+
+
 def compile_brand_matchers(rows: list[dict]) -> dict:
     """Word-boundary matcher per sponsor row, by canonical name. Short and junk names are left out.
 
@@ -82,13 +90,9 @@ def compile_brand_matchers(rows: list[dict]) -> dict:
     """
     compiled = {}
     for row in rows:
-        name = row['name']
-        if len(name) < MIN_BRAND_MATCH_CHARS or is_non_brand_name(name):
-            continue
-        pattern = word_boundary_re(
-            variant for variant in brand_match_candidates(row) if len(variant) >= MIN_BRAND_MATCH_CHARS)
+        pattern = word_boundary_re(brand_match_terms(row))
         if pattern is not None:
-            compiled[name] = pattern
+            compiled[row['name']] = pattern
     return compiled
 
 
