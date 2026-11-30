@@ -21,13 +21,17 @@ describe('PatternImportDialog untrusted markup', () => {
   it('shows refused and noted row reasons as literal text', async () => {
     mockApiRequest.mockResolvedValue({
       imported: 0, updated: 0, skipped: 0,
-      rejected: [{ index: 0, reasons: [`sponsor ${MARKUP} has a hostile character`] }],
+      rejected: [
+        { index: 0, reasons: [`sponsor ${MARKUP} has a hostile character`] },
+        { index: 3, reasons: ['sponsor is longer than 60 characters'] },
+      ],
       warnings: [{ index: 1, reasons: [`note ${MARKUP}`] }],
     });
     render(<PatternImportDialog open onClose={() => {}} onComplete={() => {}} />);
     await pickFile();
     await userEvent.click(screen.getByRole('button', { name: 'Import' }));
-    await screen.findByRole('list', { name: 'Refused (1)' });
+    await screen.findByRole('list', { name: 'Refused (2)' });
+    expect(screen.getByText(/Row 4: sponsor is longer than 60 characters/)).toBeTruthy();
     expect(screen.getByRole('list', { name: 'Imported with a note (1)' })).toBeTruthy();
     expectLiteralMarkup();
   });

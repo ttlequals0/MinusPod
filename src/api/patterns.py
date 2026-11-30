@@ -23,9 +23,9 @@ from utils.correction_guard import MIN_CORRECTION_SPAN_S
 from utils.time import utc_now_iso, utc_now, parse_iso_datetime
 from utils.community_tags import PATTERN_SOURCE_COMMUNITY, PATTERN_SOURCE_LOCAL
 from utils.constants import EpisodeStatus
-from community_text_rules import validate_name_chars, validate_text
+from community_text_rules import validate_name_chars, validate_sponsor_name, validate_text
 from pattern_cleanup import unused_days_setting
-from sponsor_normalize import find_known_sponsor, get_or_create_known_sponsor
+from sponsor_normalize import find_known_sponsor, get_or_create_known_sponsor, sanitize_sponsor_name
 from pattern_service import PatternService, compute_pattern_trust
 from pattern_variants import derive_intro_outro, merge_variants
 from pattern_clusters import merge_suggestions
@@ -2024,8 +2024,8 @@ def _decode_variants(value):
     return None
 
 
-def _import_row_reasons(row):
-    """Hostile-character reasons for the free-text fields an import row stores; empty = clean."""
+def _import_row_reasons(db, row):
+    """Reasons an import row is refused: hostile characters, or a new sponsor name that fails the name rule."""
     reasons = []
     for field in _IMPORT_TEXT_FIELDS:
         if row.get(field) is not None:
@@ -2039,17 +2039,23 @@ def _import_row_reasons(row):
         reason = validate_name_chars(row['sponsor'], 'sponsor')
         if reason:
             reasons.append(reason)
+        elif find_known_sponsor(db, row['sponsor']) is None:
+            # A name the import would create gets the rule synced names pass; existing sponsors are not rechecked.
+            name = sanitize_sponsor_name(row['sponsor'])
+            reason = validate_sponsor_name(name, 'sponsor') if name else None
+            if reason:
+                reasons.append(reason)
     return reasons
 
 
-def _refuse_hostile_import_rows(rows):
+def _refuse_hostile_import_rows(db, rows):
     """Split rows into (clean_rows, rejected, warnings); entries are {'index', 'reasons'} by upload position.
 
     A variants field that cannot be read is dropped with a warning; the rest of the row still imports.
     """
     clean_rows, rejected, warnings = [], [], []
     for index, row in enumerate(rows):
-        reasons = _import_row_reasons(row)
+        reasons = _import_row_reasons(db, row)
         if reasons:
             rejected.append({'index': index, 'reasons': reasons})
             logger.warning(f"Import row {index} refused: {reasons!r}")
@@ -2225,7 +2231,7 @@ def import_patterns():
     if err is not None:
         return err
 
-    valid_patterns, rejected, warnings = _refuse_hostile_import_rows(valid_patterns)
+    valid_patterns, rejected, warnings = _refuse_hostile_import_rows(db, valid_patterns)
     if mode == 'replace' and rejected:
         return json_response({
             'error': (

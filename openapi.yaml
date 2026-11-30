@@ -5247,7 +5247,10 @@ paths:
         Import patterns from a JSON export file. A row whose pattern text, variants, sponsor name,
         network id, podcast id or DAI platform carries an HTML tag, angle bracket, control character,
         invisible character or direction override is refused and listed in `rejected`; the other
-        rows are still imported. Sponsor names are not limited in length or punctuation here.
+        rows are still imported. A row whose sponsor name matches no existing sponsor (letter case,
+        spacing and a trailing possessive are ignored) is refused too when the name is longer than 60
+        characters or 6 words, uses characters outside letters, digits and `& . ' - + ! / , ( )`, or
+        otherwise fails the rule synced sponsor names pass. Rows naming an existing sponsor are not checked.
         With `mode` replace, any refused row makes the whole request fail with 400 before anything
         is deleted; the body lists the rows in `rejected`. Use `merge` to import the clean rows.
         Variants JSON-encoded by older exports (once or twice) are decoded. Variants that cannot be
