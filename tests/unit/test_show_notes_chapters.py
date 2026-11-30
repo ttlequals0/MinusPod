@@ -821,7 +821,7 @@ def test_raw_description_goes_to_window_zero_only_without_entries():
     with patch.object(gen, '_detect_topic_boundaries', side_effect=lambda *a, **k: prompts.append(
             k['episode_description']) or []):
         gen._detect_boundaries_windowed(
-            _segments(3000), 3000, 600, 1200, 20, episode_description=PROSE)
+            _segments(3000), 3000, 600, 1200, 20, 180.0, episode_description=PROSE)
     assert prompts[0] == PROSE and all(p is None for p in prompts[1:])
 
 

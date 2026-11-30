@@ -10,7 +10,7 @@ from tests.app_bootstrap import bootstrap, ensure_model_configured
 _test_data_dir = bootstrap('chapters_windowed_test_')
 
 import database  # noqa: E402
-from chapters_generator import ChaptersGenerator  # noqa: E402
+from chapters_generator import ChaptersGenerator, _SplitBudget  # noqa: E402
 from config import (  # noqa: E402
     STAGE_TUNABLE_PAYLOAD_KEYS, resolve_chapter_geometry,
 )
@@ -39,16 +39,15 @@ class ScriptedBoundaries:
         self.fail_on = set(fail_on)
         self.empty_on = set(empty_on)
 
-    def __call__(self, transcript, start, end, num_splits,
+    def __call__(self, transcript, start, end, budget,
                  episode_description=None, anchors=None, hints=None,
-                 previous_title=None, listed=None, target_seconds=600.0,
-                 min_duration=180.0, legacy_splits=None):
+                 previous_title=None, listed=None):
         index = len(self.calls)
         self.calls.append({
-            'start': start, 'end': end, 'num_splits': num_splits,
+            'start': start, 'end': end, 'num_splits': budget.maximum,
             'episode_description': episode_description, 'anchors': anchors,
             'hints': hints, 'previous_title': previous_title, 'listed': listed,
-            'target_seconds': target_seconds,
+            'target_seconds': budget.target_seconds,
         })
         if index in self.fail_on:
             return None
@@ -299,10 +298,12 @@ def _capture_prompt(**kwargs):
     stub = _PromptCapture()
     gen._llm_client = stub
     gen._chapter_notes = kwargs.pop('chapter_notes', None)
+    maximum = kwargs.pop('num_splits', 4)
+    budget = _SplitBudget(maximum=maximum, legacy_target=maximum,
+                          target_seconds=kwargs.pop('target_seconds', 600.0), min_duration=180.0)
     gen._detect_topic_boundaries(
         kwargs.pop('transcript', '[00:10] hello world'),
-        kwargs.pop('start', 0.0), kwargs.pop('end', 2700.0),
-        kwargs.pop('num_splits', 4), **kwargs)
+        kwargs.pop('start', 0.0), kwargs.pop('end', 2700.0), budget, **kwargs)
     return stub.prompts[0]
 
 

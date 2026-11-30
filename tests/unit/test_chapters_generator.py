@@ -14,7 +14,7 @@ bootstrap('chapters_generator_test_')
 
 import chapters_generator
 from chapters_generator import (
-    ChaptersGenerator, _pattern_show_notes_entries,
+    ChaptersGenerator, _SplitBudget, _pattern_show_notes_entries,
     build_segment_hints,
 )
 from llm_client import ProviderRateLimitedError
@@ -23,6 +23,10 @@ from cancel import ProcessingCancelled, ProcessingOwnershipLost
 from utils import llm_call
 import failover
 import llm_route
+
+
+def _budget(maximum):
+    return _SplitBudget(maximum=maximum, legacy_target=maximum, target_seconds=600.0, min_duration=180.0)
 
 
 @pytest.fixture(autouse=True)
@@ -109,7 +113,7 @@ class TestDetectTopicBoundariesPromptSize:
             transcript=transcript,
             start_time=0.0,
             end_time=7200.0,
-            num_splits=6,
+            budget=_budget(6),
         )
 
         assert marker in stub.last_prompt, (
@@ -126,7 +130,7 @@ class TestDetectTopicBoundariesPromptSize:
             transcript='[00:00] hello world',
             start_time=0.0,
             end_time=120.0,
-            num_splits=4,
+            budget=_budget(4),
         )
         assert 'identify the major topic changes, at most 4' in stub.last_prompt
 
@@ -141,7 +145,7 @@ class TestDetectTopicBoundariesParsing:
             transcript='[00:00] x',
             start_time=0.0,
             end_time=7200.0,
-            num_splits=3,
+            budget=_budget(3),
         )
         assert [c['title'] for c in chapters] == [
             'Opening segment', 'Guest interview', 'Closing',
@@ -155,7 +159,7 @@ class TestDetectTopicBoundariesParsing:
             transcript='[00:00] x',
             start_time=0.0,
             end_time=1800.0,
-            num_splits=3,
+            budget=_budget(3),
         )
         assert [c['title'] for c in chapters] == ['Inside']
 
@@ -168,7 +172,7 @@ class TestDetectTopicBoundariesParsing:
             transcript='[135:00] x',
             start_time=8100.0,
             end_time=10800.0,
-            num_splits=1,
+            budget=_budget(1),
         )
         assert chapters == [{'original_time': 8142.0, 'title': 'Late Show Topic'}]
 
@@ -182,7 +186,7 @@ class TestDetectTopicBoundariesDescription:
             transcript='[00:00] x',
             start_time=0.0,
             end_time=1800.0,
-            num_splits=3,
+            budget=_budget(3),
             episode_description='00:00 Intro\n05:30 Main\n15:00 Guest',
         )
         # No extracted anchors were passed -> the raw description is injected.
@@ -197,7 +201,7 @@ class TestDetectTopicBoundariesDescription:
             transcript='[00:00] x',
             start_time=0.0,
             end_time=1800.0,
-            num_splits=3,
+            budget=_budget(3),
             episode_description=None,
         )
         assert 'Episode description' not in stub.last_prompt
@@ -209,7 +213,7 @@ class TestDetectTopicBoundariesDescription:
             transcript='[00:00] x',
             start_time=0.0,
             end_time=1800.0,
-            num_splits=3,
+            budget=_budget(3),
             episode_description='   \n\t  ',
         )
         assert 'Episode description' not in stub.last_prompt
@@ -349,7 +353,7 @@ class TestDescriptionAnchorPromptInjection:
             transcript='[00:00] x',
             start_time=0.0,
             end_time=1800.0,
-            num_splits=3,
+            budget=_budget(3),
             episode_description="00:00 Intro\n05:30 Main\n15:00 Guest",
             anchors=[('00:00', 'Intro'), ('05:30', 'Main'), ('15:00', 'Guest')],
         )
@@ -366,7 +370,7 @@ class TestDescriptionAnchorPromptInjection:
             transcript='[00:00] x',
             start_time=0.0,
             end_time=1800.0,
-            num_splits=3,
+            budget=_budget(3),
             episode_description="A discussion about modern podcasting and AI.",
         )
         prompt = stub.last_prompt
@@ -386,7 +390,7 @@ class TestChapterTunablesAreConfigDriven:
 
         gen, stub = _make_generator_with_stub(canned_text='')
         gen._detect_topic_boundaries(
-            transcript='[00:00] x', start_time=0.0, end_time=1800.0, num_splits=3,
+            transcript='[00:00] x', start_time=0.0, end_time=1800.0, budget=_budget(3),
         )
         _clear_provider_cache()
         assert stub.calls[-1]['temperature'] == 0.05
@@ -411,7 +415,7 @@ class TestChapterTunablesAreConfigDriven:
 
         gen, stub = _make_generator_with_stub(canned_text='')
         gen._detect_topic_boundaries(
-            transcript='[00:00] x', start_time=0.0, end_time=1800.0, num_splits=3,
+            transcript='[00:00] x', start_time=0.0, end_time=1800.0, budget=_budget(3),
         )
         _clear_provider_cache()
         assert stub.calls[-1]['max_tokens'] == 512
@@ -501,7 +505,7 @@ class TestSharedLLMCallPath:
                 transcript='[00:00] x',
                 start_time=0.0,
                 end_time=1800.0,
-                num_splits=3,
+                budget=_budget(3),
             )
         # None signals a failed call (vs [] for a legitimately empty window).
         assert chapters is None
@@ -533,7 +537,7 @@ class TestSharedLLMCallPath:
                 transcript='[00:00] x',
                 start_time=0.0,
                 end_time=1800.0,
-                num_splits=3,
+                budget=_budget(3),
             )
         assert chapters is None
         assert client.calls == 1
@@ -713,7 +717,7 @@ def test_topic_boundary_control_errors_propagate(monkeypatch, error):
 
     with pytest.raises(type(error)):
         gen._detect_topic_boundaries(
-            transcript='[00:00] x', start_time=0, end_time=1800, num_splits=3)
+            transcript='[00:00] x', start_time=0, end_time=1800, budget=_budget(3))
 
 
 @pytest.mark.parametrize('error', [
@@ -733,7 +737,7 @@ def test_title_generation_control_errors_propagate(monkeypatch, error):
 def test_chapter_calls_do_not_force_json_response_format():
     gen, stub = _make_generator_with_stub(canned_text='05:30 Topic A\n')
     gen._detect_topic_boundaries(
-        transcript='[00:00] x', start_time=0.0, end_time=1800.0, num_splits=1)
+        transcript='[00:00] x', start_time=0.0, end_time=1800.0, budget=_budget(1))
     assert stub.calls[-1].get('response_format') is None
 
 
@@ -775,7 +779,7 @@ def test_chapter_calls_use_secondary_route_and_standby_model(monkeypatch, phase_
 
     if phase_call == 'boundaries':
         result = gen._detect_topic_boundaries(
-            transcript='[00:00] Topic starts', start_time=0, end_time=1800, num_splits=1)
+            transcript='[00:00] Topic starts', start_time=0, end_time=1800, budget=_budget(1))
         assert result == [{'original_time': 300, 'title': 'Topic'}]
     else:
         result = gen.generate_chapter_titles(
@@ -813,7 +817,7 @@ def test_chapter_transient_failure_without_standby_returns_fallback(monkeypatch)
     monkeypatch.setattr(llm_call, '_failover_route', lambda *_args, **_kwargs: None)
 
     assert gen._detect_topic_boundaries(
-        transcript='[00:00] Topic starts', start_time=0, end_time=1800, num_splits=1) is None
+        transcript='[00:00] Topic starts', start_time=0, end_time=1800, budget=_budget(1)) is None
     assert primary.messages_create.call_count == 1
 
 
@@ -915,7 +919,7 @@ class TestSegmentHintsPromptInjection:
             {'type': 'range', 'start': 300.0, 'end': 330.0, 'category': 'cross_promo'},
         ]
         gen._detect_topic_boundaries(
-            transcript='[00:00] x', start_time=0.0, end_time=1800.0, num_splits=3,
+            transcript='[00:00] x', start_time=0.0, end_time=1800.0, budget=_budget(3),
             hints=hints,
         )
         prompt = stub.last_prompt
@@ -928,7 +932,7 @@ class TestSegmentHintsPromptInjection:
     def test_no_hints_block_when_hints_none(self):
         gen, stub = _make_generator_with_stub(canned_text='')
         gen._detect_topic_boundaries(
-            transcript='[00:00] x', start_time=0.0, end_time=1800.0, num_splits=3,
+            transcript='[00:00] x', start_time=0.0, end_time=1800.0, budget=_budget(3),
             hints=None,
         )
         assert 'Detected ad/segment positions:' not in stub.last_prompt
@@ -936,13 +940,13 @@ class TestSegmentHintsPromptInjection:
     def test_prompt_byte_identical_with_empty_hints(self):
         gen, stub = _make_generator_with_stub(canned_text='')
         gen._detect_topic_boundaries(
-            transcript='[00:00] x', start_time=0.0, end_time=1800.0, num_splits=3,
+            transcript='[00:00] x', start_time=0.0, end_time=1800.0, budget=_budget(3),
         )
         baseline = stub.last_prompt
 
         gen2, stub2 = _make_generator_with_stub(canned_text='')
         gen2._detect_topic_boundaries(
-            transcript='[00:00] x', start_time=0.0, end_time=1800.0, num_splits=3,
+            transcript='[00:00] x', start_time=0.0, end_time=1800.0, budget=_budget(3),
             hints=[],
         )
         assert stub2.last_prompt == baseline
@@ -1019,7 +1023,7 @@ class TestProviderRateLimitPropagates:
         with pytest.raises(ProviderRateLimitedError) as raised:
             gen._detect_topic_boundaries(
                 transcript='[00:00] x', start_time=0.0, end_time=1800.0,
-                num_splits=3)
+                budget=_budget(3))
         assert raised.value is RATE_LIMITED
 
     def test_generate_chapters_propagates(self, monkeypatch):
@@ -1083,7 +1087,7 @@ class TestChapterLanguage:
         gen, stub = _make_generator_with_stub(canned_text='')
         gen._language_instruction = chapter_language_instruction('auto')
         gen._detect_topic_boundaries(
-            transcript='[00:00] x', start_time=0.0, end_time=1800.0, num_splits=3)
+            transcript='[00:00] x', start_time=0.0, end_time=1800.0, budget=_budget(3))
         assert stub.last_prompt.endswith(chapter_language_instruction('auto'))
 
     def test_generate_chapters_without_language_adds_nothing(self):
