@@ -9,10 +9,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', 'src'))
 from community_export import (  # noqa: E402
     BUNDLE_FORMAT,
     ExportError,
-    URL_LENGTH_LIMIT_BYTES,
     build_bundle,
     build_export_payload,
-    build_pr_url,
     strip_pii,
 )
 
@@ -123,17 +121,6 @@ def test_export_strips_non_tollfree_phones_keeps_tollfree():
     assert '[phone]' in out
 
 
-def test_pr_url_fits_for_typical_pattern():
-    p = _pattern()
-    s = _sponsor()
-    payload = build_export_payload(p, [s])
-    url, filename, too_large = build_pr_url(payload)
-    assert filename.startswith('squarespace-')
-    assert filename.endswith('.json')
-    assert url.startswith('https://github.com/ttlequals0/MinusPod/new/main/patterns/community')
-    assert too_large is False
-
-
 class _FakeDB:
     """Tiny stand-in for the DB facade build_bundle calls."""
 
@@ -228,16 +215,6 @@ def test_build_bundle_rejects_community_source():
     assert bundle['pattern_count'] == 0
     assert rejected[0]['id'] == 42
     assert 'only \'local\' can be submitted' in rejected[0]['reasons'][0]
-
-
-def test_pr_url_falls_back_when_too_large():
-    long_text = 'Squarespace ' + ('x ' * 1700)
-    p = _pattern(text=long_text)
-    s = _sponsor()
-    payload = build_export_payload(p, [s])
-    url, _, too_large = build_pr_url(payload)
-    # Force the size check
-    assert (len(url.encode('utf-8')) > URL_LENGTH_LIMIT_BYTES) == too_large
 
 
 def test_build_export_payload_applies_sponsor_override():

@@ -661,16 +661,16 @@ The feature is **opt-in** and **off by default**. When enabled, your MinusPod in
 - **Disable at any time** - flipping the toggle stops sync; existing community patterns remain unless you delete them
 - **Remove all at once** - "Remove all community patterns" in Settings wipes every community pattern (including any you marked Protect from sync). Useful for a clean reset before re-enabling sync.
 
-### What is shared if you submit
+### What the readiness check looks at
 
-Submitting a pattern is a separate action you trigger from the Export dialog and never automatic. Before submission, the app:
+Check readiness in the Export dialog is read-only: it sends nothing and produces no file. For each pattern, the app:
 
 - Strips local identifiers (which podcast, which network, your match counts, your timestamps)
 - Strips PII from pattern text (consumer email addresses, non-toll-free phone numbers)
 - Validates the pattern meets quality thresholds
-- Generates a JSON file and opens a prefilled GitHub PR in your browser
+- Reports the pattern as ready, ready with warnings, or rejected with the reasons
 
-You retain everything locally. Submission is a copy, not a move.
+Your local patterns are never changed.
 
 ### Full details
 

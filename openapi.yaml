@@ -12273,39 +12273,6 @@ paths:
         '400':
           description: ids list missing or empty
 
-  /patterns/{pattern_id}/submit-to-community:
-    post:
-      summary: Submit a local pattern to the community repository
-      description: |
-        Runs the community export pipeline: quality gates, tag validation,
-        PII strip, metadata strip, sponsor classification, and returns a
-        prefilled GitHub PR URL plus the JSON payload. When `too_large` is
-        true the URL exceeds GitHub's limit and the client should offer
-        the JSON file as a download instead.
-      tags: [Patterns]
-      parameters:
-        - in: path
-          name: pattern_id
-          required: true
-          schema: { type: integer }
-      responses:
-        '200':
-          description: Export result
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  payload: { type: object }
-                  filename: { type: string }
-                  pr_url: { type: string }
-                  too_large: { type: boolean }
-                  sponsor_match:
-                    type: string
-                    enum: [exact, alias, fuzzy, unknown]
-        '400':
-          description: Pattern failed export gates
-
   /patterns/{pattern_id}/protect:
     post:
       summary: Mark a community pattern as protected from sync

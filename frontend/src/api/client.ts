@@ -96,7 +96,7 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
 }
 
 // Turn a backend error body into a usable string so `new Error(...).message` never reads "[object Object]".
-// Bodies vary: `{error: 'string'}` or `{error: {message, reasons}}` (e.g. submit-to-community 400).
+// Bodies vary: `{error: 'string'}` or `{error: {message, reasons}}`.
 function extractErrorMessage(body: unknown, status: number): string {
   if (body && typeof body === 'object') {
     const err = (body as { error?: unknown }).error;

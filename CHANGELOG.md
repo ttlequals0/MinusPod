@@ -8,15 +8,15 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
-## [2.104.0] - 2026-11-29
+## [2.103.4] - 2026-11-29
 
 ### Changed
 
-- The Patterns export dialog's Submit to community option is now Check readiness. It runs the same quality gates and lists ready patterns, ready patterns with warnings, and rejected patterns with reasons. It produces no file. The readiness result from `POST /api/v1/patterns/preview-export` has a new `warnings` list and `warning_count`.
+- The Patterns export dialog's Submit to community option is now Check readiness. It lists ready patterns, ready patterns with warnings, and rejected patterns with reasons, and produces no file. `POST /api/v1/patterns/preview-export` gains `warnings` and `warning_count`.
 
 ### Removed
 
-- The Download bundle step and the git instructions that followed it. `POST /api/v1/patterns/submit-bundle` is removed and now returns 404.
+- The Download bundle step and the git instructions that followed it. `POST /api/v1/patterns/submit-bundle` and `POST /api/v1/patterns/{id}/submit-to-community` are removed and return 404.
 
 ### Fixed
 

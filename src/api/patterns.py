@@ -2342,23 +2342,6 @@ def preview_export_to_community():
     })
 
 
-@api.route(PATTERN_ROUTE + '/submit-to-community', methods=['POST'])
-@log_request
-def submit_pattern_to_community(pattern_id: int):
-    """Run the community export pipeline for a single local pattern.
-
-    Returns the JSON payload and a prefilled GitHub PR URL; when the encoded URL exceeds the
-    GitHub limit (`too_large=True`) the frontend offers the payload as a file download.
-    """
-    from community_export import run_export_pipeline, ExportError
-    db = get_database()
-    try:
-        result = run_export_pipeline(pattern_id, db)
-    except ExportError as e:
-        return error_response({'message': 'Export failed', 'reasons': e.reasons}, 400)
-    return json_response(result)
-
-
 @api.route(PATTERN_ROUTE + '/protect', methods=['POST'])
 @log_request
 def protect_pattern(pattern_id: int):

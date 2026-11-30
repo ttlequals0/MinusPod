@@ -22,7 +22,6 @@ from __future__ import annotations
 import json
 import logging
 import re
-import urllib.parse
 import uuid
 from datetime import datetime, timezone
 
@@ -32,8 +31,6 @@ from utils.community_tags import (
     BUNDLE_VERSION,
     CONSUMER_EMAIL_DOMAINS,
     EMAIL_REGEX,
-    expected_filename,
-    GITHUB_REPO,
     PHONE_REGEX,
     app_version,
     is_tollfree,
@@ -45,12 +42,6 @@ logger = logging.getLogger('podcast.community_export')
 MIN_TEXT_LEN = 50
 MAX_TEXT_LEN = 3500
 MAX_DURATION_SECONDS = 120
-URL_LENGTH_LIMIT_BYTES = 7 * 1024  # 7 KB
-
-PR_URL_TEMPLATE = (
-    'https://github.com/{repo}/new/main/patterns/community'
-    '?filename={filename}&value={value}'
-)
 
 
 class ExportError(Exception):
@@ -432,25 +423,6 @@ def build_export_payload(
     return payload
 
 
-def build_pr_url(payload: dict) -> tuple[str, str, bool]:
-    """Build the prefilled GitHub PR URL for this payload.
-
-    Returns (url, filename, too_large). When `too_large` is True the URL is still returned but must
-    not be opened; the caller should offer the JSON file as a download instead.
-    """
-    filename = expected_filename(payload.get('sponsor') or 'sponsor',
-                                payload['community_id'])
-    body = json.dumps(payload, indent=2, ensure_ascii=False)
-    encoded = urllib.parse.quote(body, safe='')
-    url = PR_URL_TEMPLATE.format(
-        repo=GITHUB_REPO,
-        filename=urllib.parse.quote(filename, safe=''),
-        value=encoded,
-    )
-    too_large = len(url.encode('utf-8')) > URL_LENGTH_LIMIT_BYTES
-    return url, filename, too_large
-
-
 def _sponsor_name_for(pattern: dict, sponsors: list[dict]) -> str | None:
     sponsor_id = pattern.get('sponsor_id')
     if sponsor_id is None:
@@ -516,29 +488,3 @@ def build_bundle(
         'patterns': ready,
     }
     return bundle, rejected, warnings
-
-
-def run_export_pipeline(pattern_id: int, db) -> dict:
-    """End-to-end: load pattern + sponsors, run pipeline, return result dict.
-
-    Result keys: payload (dict), filename ('<slug>-<short>.json'), pr_url, too_large (bool),
-    sponsor_match ('exact'|'alias'|'fuzzy'|'unknown').
-
-    Raises ExportError on quality / tag failures (callers convert to 400).
-    """
-    pattern = db.get_ad_pattern_by_id(pattern_id)
-    if not pattern:
-        raise ExportError([f'pattern {pattern_id} not found'])
-    if (pattern.get('source') or 'local') != 'local':
-        raise ExportError([f"pattern source is '{pattern.get('source')}', only 'local' can be submitted"])
-
-    sponsors = db.get_known_sponsors(active_only=False)
-    payload = build_export_payload(pattern, sponsors)
-    url, filename, too_large = build_pr_url(payload)
-    return {
-        'payload': payload,
-        'filename': filename,
-        'pr_url': url,
-        'too_large': too_large,
-        'sponsor_match': payload['sponsor_match'],
-    }

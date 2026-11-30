@@ -227,7 +227,6 @@ TOKEN_ALLOWED = frozenset({
     'api.sponsorblock_candidates',
     'api.sponsorblock_submit',
     'api.submit_correction',
-    'api.submit_pattern_to_community',
     'api.swagger_ui',
     'api.test_email_notifications',
     'api.test_failover_provider_connection',

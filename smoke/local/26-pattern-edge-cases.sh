@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # T26: pattern endpoints reject malformed/inapplicable requests cleanly.
-# Covers /patterns/<id>/split, /patterns/merge, /patterns/<id>/protect,
-# /patterns/<id>/submit-to-community on inputs that don't qualify so we
+# Covers /patterns/<id>/split, /patterns/merge and /patterns/<id>/protect
+# on inputs that don't qualify so we
 # exercise the route handlers' error paths without needing a contaminated
 # or community-sourced fixture pattern.
 set -euo pipefail
@@ -43,11 +43,6 @@ assert_eq "$code" "404" 'protect on missing id returns 404'
 # does NOT enforce the community-only source guard that POST does).
 code=$(auth_code DELETE "/api/v1/patterns/$pattern_id/protect" 26)
 assert_eq "$code" "200" 'unprotect on local pattern is idempotent (200)'
-
-# submit-to-community on a missing pattern -> 400. The export pipeline
-# raises ExportError before any 404 lookup.
-code=$(auth_code POST /api/v1/patterns/999999999/submit-to-community 26)
-assert_eq "$code" "400" 'submit-to-community on missing id returns 400 (ExportError, not 404)'
 
 bulk_delete_pattern 26 "$pattern_id"
 finish_test "T26-pattern-edge-cases"

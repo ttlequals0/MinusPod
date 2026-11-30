@@ -1,15 +1,52 @@
-"""Readiness preview keeps its three lists and the bundle download route is gone."""
+"""Readiness preview keeps its three lists; the bundle and per-pattern submit routes are gone."""
+import pytest
+
 from tests.integration.fingerprint_helpers import csrf
 
+TEXT = (
+    'This episode is brought to you by Zorbix. Go to zorbix.example.com and use code SHOW '
+    'to start your free trial today. Zorbix makes everything easier.'
+)
 
-def test_bundle_download_route_is_gone(app_client):
-    resp = app_client.post('/api/v1/patterns/submit-bundle', json={'ids': [1]}, headers=csrf(app_client))
-    assert resp.status_code in (404, 405)
+
+@pytest.fixture
+def ready_pattern(app_client):
+    from api import get_database
+    db = get_database()
+    sponsor_id = db.create_known_sponsor('Zorbix', tags=['universal'])
+    pid = db.create_ad_pattern(scope='global', text_template=TEXT, sponsor_id=sponsor_id)
+    db.update_ad_pattern(pid, confirmation_count=1)
+    yield pid
+    db.delete_ad_pattern(pid)
+    db.hard_delete_known_sponsor(sponsor_id)
 
 
-def test_preview_returns_ready_warnings_and_rejected(app_client):
-    resp = app_client.post('/api/v1/patterns/preview-export', json={'ids': [987654]}, headers=csrf(app_client))
-    assert resp.status_code == 200
-    body = resp.get_json()
-    assert body['warnings'] == [] and body['warning_count'] == 0
-    assert body['rejected_count'] == 1 and body['ready'] == []
+def _preview(client, ids):
+    return client.post('/api/v1/patterns/preview-export', json={'ids': ids}, headers=csrf(client))
+
+
+@pytest.mark.parametrize('path', ['/api/v1/patterns/submit-bundle', '/api/v1/patterns/1/submit-to-community'])
+def test_removed_submit_routes_are_404(app_client, path):
+    resp = app_client.post(path, json={'ids': [1]}, headers=csrf(app_client))
+    assert resp.status_code == 404
+
+
+def test_preview_lists_a_missing_pattern_as_rejected(app_client):
+    body = _preview(app_client, [987654]).get_json()
+    assert body['ready'] == [] and body['warnings'] == []
+    assert body['rejected_count'] == 1 and body['warning_count'] == 0
+
+
+def test_preview_ready_pattern_has_no_warnings(app_client, ready_pattern):
+    body = _preview(app_client, [ready_pattern]).get_json()
+    assert body['ready'] == [ready_pattern] and body['ready_count'] == 1
+    assert body['warnings'] == [] and body['rejected'] == []
+
+
+def test_preview_warning_keeps_pattern_ready(app_client, ready_pattern, monkeypatch):
+    import community_export
+    warning = {'code': 'example_warning', 'message': 'Example message.'}
+    monkeypatch.setattr(community_export, '_readiness_warnings', lambda pattern, payload: [warning])
+    body = _preview(app_client, [ready_pattern]).get_json()
+    assert body['ready'] == [ready_pattern] and body['warning_count'] == 1
+    assert body['warnings'] == [{'id': ready_pattern, 'sponsor': 'Zorbix', 'warnings': [warning]}]
