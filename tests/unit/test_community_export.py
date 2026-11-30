@@ -65,6 +65,20 @@ def test_export_accepts_unspaced_script_sponsor_inside_sentence():
     assert payload['sponsor'] == 'スクエアスペース'
 
 
+def test_export_accepts_punctuated_sponsor_name():
+    text = ('Go to Yahoo! dot com slash show to start your free trial. Save ten percent on your '
+            'first order with code SHOW. Yahoo! gives you the tools to launch any idea.')
+    assert build_export_payload(_pattern(text=text), [_sponsor(name='Yahoo!')])['sponsor'] == 'Yahoo!'
+
+
+def test_export_rejects_sponsor_name_embedded_in_longer_word():
+    text = ('Go to Squarespaces dot com slash show to start your free trial. Save ten percent on '
+            'your first website with code SHOW. Squarespaces gives you the tools to launch any idea.')
+    with pytest.raises(ExportError) as excinfo:
+        build_export_payload(_pattern(text=text), [_sponsor()])
+    assert any('does not appear' in r for r in excinfo.value.reasons)
+
+
 def test_export_rejects_short_text():
     p = _pattern(text='Squarespace dot com slash code')
     with pytest.raises(ExportError) as excinfo:

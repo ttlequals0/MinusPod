@@ -16,7 +16,7 @@ release notes.
 
 ### Fixed
 
-- Sponsor names written in Chinese, Japanese, Thai, Lao, Khmer or Myanmar are now found inside running text. They used to need a space on both sides, which these scripts do not use, so the community export check rejected valid patterns. Names in other scripts match as before.
+- Sponsor names written in Chinese, Japanese, Thai, Lao, Khmer or Myanmar are now found inside running text. They used to need a space on both sides, which these scripts do not use, so the community export check rejected valid patterns. A Latin name next to these scripts, such as `Acme` followed by Japanese text, now matches too. Names in other scripts match as before.
 - Pattern dedupe and merge suggestions now compare patterns in any language. Japanese, Russian and Arabic patterns used to reduce to empty text and never matched anything, and accented Latin lost its accented letters. English patterns are compared as before, and the English stopword and date word lists are skipped for other languages.
 
 ### Removed

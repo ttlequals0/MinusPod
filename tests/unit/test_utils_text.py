@@ -1,5 +1,9 @@
 """transcript_gaps: uncovered stretches between transcript segments."""
-from utils.text import transcript_gaps
+import re
+
+import pytest
+
+from utils.text import transcript_gaps, word_boundary_re
 
 
 def _seg(start, end):
@@ -23,28 +27,54 @@ def test_no_segments_no_gaps():
 
 
 def test_unspaced_script_term_matches_inside_a_sentence():
-    from utils.text import word_boundary_re
     assert word_boundary_re(['スクエアスペース']).search('今日のスポンサーはスクエアスペースです')
     assert word_boundary_re(['赞助商']).search('本期节目由赞助商提供')
     assert word_boundary_re(['สแควร์สเปซ']).search('วันนี้สปอนเซอร์คือสแควร์สเปซครับ')
 
 
 def test_spaced_script_term_still_needs_word_boundaries():
-    from utils.text import word_boundary_re
     assert word_boundary_re(['Ramp']).search('Try Ramp today')
     assert word_boundary_re(['Ramp']).search('Try Ramp.')
     assert not word_boundary_re(['Ramp']).search('the cramped room')
     assert not word_boundary_re(['Ramp']).search('Rampart')
 
 
-def test_spaced_only_pattern_is_unchanged():
-    from utils.text import word_boundary_re
-    assert word_boundary_re(['Acme', 'Acme Cloud']).pattern == (
-        r'(?<!\w)(?:Acme\ Cloud|Acme)(?!\w)')
+_ENGLISH_CASES = [
+    'Try Ramp today', 'Try Ramp.', 'the cramped room', 'Rampart', 'Ramp', 'ramp ramp',
+    'Ramp2', '2Ramp', 'Ramp_x', '_Ramp', "Ramp's deal", "the 'Ramp'", '(Ramp)', 'Ramp-based',
+    'Yahoo! news', 'Yahoo!news', 'RAMP and Acme Cloud', 'Acme Cloudy', 'xAcme Cloud', '',
+]
+
+
+def _old_re(terms):
+    ordered = sorted({t.strip() for t in terms if t and t.strip()}, key=len, reverse=True)
+    return re.compile(
+        r'(?<!\w)(?:' + '|'.join(re.escape(t) for t in ordered) + r')(?!\w)', re.IGNORECASE)
+
+
+@pytest.mark.parametrize('terms', [['Ramp'], ['Yahoo!'], ['Acme', 'Acme Cloud'], ['Ramp', 'Yahoo!']])
+@pytest.mark.parametrize('text', _ENGLISH_CASES)
+def test_english_matches_equal_the_old_expression(terms, text):
+    new = [m.span() for m in word_boundary_re(terms).finditer(text)]
+    assert new == [m.span() for m in _old_re(terms).finditer(text)]
+
+
+def test_latin_term_next_to_unspaced_script_matches():
+    pattern = word_boundary_re(['Squarespace'])
+    assert pattern.search('Squarespaceです').group() == 'Squarespace'
+    assert pattern.search('はSquarespaceです').group() == 'Squarespace'
+    assert not pattern.search('Squarespaces')
+    assert not word_boundary_re(['Ramp']).search('cramp社')
+
+
+def test_term_mixing_latin_and_unspaced_script_keeps_its_latin_edge():
+    pattern = word_boundary_re(['Ramp社'])
+    assert pattern.search('今日はRamp社です')
+    assert pattern.search('Ramp社です')
+    assert not pattern.search('cramp社')
 
 
 def test_mixed_terms_each_get_their_own_treatment():
-    from utils.text import word_boundary_re
     pattern = word_boundary_re(['Ramp', 'スクエアスペース'])
     assert pattern.search('今日はスクエアスペースです')
     assert pattern.search('Try Ramp today')
