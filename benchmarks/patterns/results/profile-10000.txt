@@ -1,0 +1,34 @@
+find_matches on ep-drink-champs-30c9a2d49f13, sorted by cumulative time
+         2603556 function calls (2603446 primitive calls) in 17.135 seconds
+
+   Ordered by: cumulative time
+   List reduced from 360 to 25 due to restriction <25>
+
+   ncalls  tottime  percall  cumtime  percall filename:lineno(function)
+        1    0.004    0.004   17.159   17.159 text_pattern_matcher.py:686(find_matches)
+        1    0.007    0.007   17.155   17.155 text_pattern_matcher.py:699(_find_matches_locked)
+        1    0.082    0.082   15.546   15.546 text_pattern_matcher.py:1020(_find_phrase_matches)
+    22352   14.494    0.001   14.509    0.001 text_pattern_matcher.py:1129(_fuzzy_find)
+     2311    1.119    0.000    1.129    0.000 text_pattern_matcher.py:1148(_fuzzy_find_all)
+        1    0.001    0.001    0.749    0.749 text_pattern_matcher.py:1530(_refine_boundaries)
+      220    0.003    0.000    0.730    0.003 text_pattern_matcher.py:1479(_refine_edge)
+      649    0.005    0.000    0.626    0.001 text_pattern_matcher.py:1180(_scan_for_boundary)
+        1    0.010    0.010    0.609    0.609 text_pattern_matcher.py:868(_find_content_matches)
+        4    0.006    0.001    0.582    0.146 text_pattern_matcher.py:944(_score_windows)
+      416    0.001    0.000    0.577    0.001 text_pattern_matcher.py:1243(_scan_for_outro)
+       30    0.000    0.000    0.479    0.016 text.py:2116(transform)
+       30    0.000    0.000    0.452    0.015 text.py:1409(transform)
+       30    0.170    0.006    0.451    0.015 text.py:1257(_count_vocab)
+     1419    0.194    0.000    0.409    0.000 text_pattern_matcher.py:1278(_char_pos_to_time)
+     2849    0.007    0.000    0.259    0.000 text.py:78(_analyze)
+  1224251    0.222    0.000    0.222    0.000 {method 'get' of 'dict' objects}
+     2849    0.109    0.000    0.178    0.000 text.py:248(_word_ngrams)
+        1    0.000    0.000    0.165    0.165 pattern_catalog.py:18(scoped_catalog)
+        1    0.000    0.000    0.165    0.165 text_pattern_matcher.py:723(<lambda>)
+        1    0.095    0.095    0.165    0.165 patterns.py:64(get_ad_patterns)
+    42/34    0.001    0.000    0.116    0.003 _param_validation.py:187(wrapper)
+        4    0.000    0.000    0.103    0.026 pairwise.py:1695(cosine_similarity)
+      460    0.000    0.000    0.088    0.000 text_pattern_matcher.py:1214(_phrase_start_time)
+        4    0.000    0.000    0.073    0.018 extmath.py:166(safe_sparse_dot)
+
+

@@ -1,0 +1,493 @@
+{
+  "machine": {
+    "cpu": "Intel(R) Xeon(R) 6527P",
+    "cores": 8,
+    "ram_gib": 15.6,
+    "os": "Linux 6.8.0-149-generic",
+    "python": "3.12.3",
+    "scikit_learn": "1.9.1",
+    "numpy": "1.26.4",
+    "scipy": "1.17.1",
+    "rapidfuzz": "3.14.6"
+  },
+  "seed": 1234,
+  "sizes": [
+    {
+      "size": 1000,
+      "peak_rss_mib": 177.9,
+      "complete": true,
+      "baseline_rss_mib": 52.6,
+      "load": {
+        "total_s": 0.914,
+        "db_fetch_s": 0.046,
+        "vectorizer_and_buckets_s": 0.868,
+        "patterns_loaded": 1000,
+        "vocabulary_terms": 28701
+      },
+      "after_load_rss_mib": 150.2,
+      "filtering": {
+        "loaded": 1000,
+        "after_scope_and_tags": 777,
+        "after_language": 749
+      },
+      "episodes": [
+        {
+          "transcript": "ep-ai-cloud-essentials-e8dc897fbd6b",
+          "chars": 15997,
+          "segments": 44,
+          "repeats": 3,
+          "median": {
+            "total_s": 0.24,
+            "catalog_refresh_s": 0.013,
+            "tfidf_scoring_s": 0.025,
+            "fuzzy_phrase_s": 0.201,
+            "other_s": 0.001,
+            "matches": 0
+          },
+          "runs": [
+            {
+              "total_s": 0.262,
+              "catalog_refresh_s": 0.017,
+              "tfidf_scoring_s": 0.037,
+              "fuzzy_phrase_s": 0.207,
+              "other_s": 0.001,
+              "matches": 0
+            },
+            {
+              "total_s": 0.24,
+              "catalog_refresh_s": 0.012,
+              "tfidf_scoring_s": 0.025,
+              "fuzzy_phrase_s": 0.201,
+              "other_s": 0.001,
+              "matches": 0
+            },
+            {
+              "total_s": 0.228,
+              "catalog_refresh_s": 0.013,
+              "tfidf_scoring_s": 0.023,
+              "fuzzy_phrase_s": 0.188,
+              "other_s": 0.003,
+              "matches": 0
+            }
+          ]
+        },
+        {
+          "transcript": "ep-andy-and-ari-e774e8022fab",
+          "chars": 68780,
+          "segments": 194,
+          "repeats": 3,
+          "median": {
+            "total_s": 0.834,
+            "catalog_refresh_s": 0.018,
+            "tfidf_scoring_s": 0.101,
+            "fuzzy_phrase_s": 0.688,
+            "other_s": 0.008,
+            "matches": 3
+          },
+          "runs": [
+            {
+              "total_s": 0.784,
+              "catalog_refresh_s": 0.015,
+              "tfidf_scoring_s": 0.101,
+              "fuzzy_phrase_s": 0.66,
+              "other_s": 0.008,
+              "matches": 3
+            },
+            {
+              "total_s": 0.835,
+              "catalog_refresh_s": 0.019,
+              "tfidf_scoring_s": 0.119,
+              "fuzzy_phrase_s": 0.688,
+              "other_s": 0.009,
+              "matches": 3
+            },
+            {
+              "total_s": 0.834,
+              "catalog_refresh_s": 0.018,
+              "tfidf_scoring_s": 0.081,
+              "fuzzy_phrase_s": 0.73,
+              "other_s": 0.005,
+              "matches": 3
+            }
+          ]
+        },
+        {
+          "transcript": "ep-drink-champs-30c9a2d49f13",
+          "chars": 215448,
+          "segments": 674,
+          "repeats": 3,
+          "median": {
+            "total_s": 2.322,
+            "catalog_refresh_s": 0.016,
+            "tfidf_scoring_s": 0.329,
+            "fuzzy_phrase_s": 1.901,
+            "other_s": 0.07,
+            "matches": 23
+          },
+          "runs": [
+            {
+              "total_s": 2.383,
+              "catalog_refresh_s": 0.016,
+              "tfidf_scoring_s": 0.389,
+              "fuzzy_phrase_s": 1.901,
+              "other_s": 0.077,
+              "matches": 23
+            },
+            {
+              "total_s": 1.976,
+              "catalog_refresh_s": 0.027,
+              "tfidf_scoring_s": 0.329,
+              "fuzzy_phrase_s": 1.55,
+              "other_s": 0.07,
+              "matches": 23
+            },
+            {
+              "total_s": 2.322,
+              "catalog_refresh_s": 0.016,
+              "tfidf_scoring_s": 0.313,
+              "fuzzy_phrase_s": 1.924,
+              "other_s": 0.07,
+              "matches": 23
+            }
+          ]
+        }
+      ],
+      "status": "finished",
+      "wall_s": 12.0,
+      "catalog_build_s": 0.5,
+      "mix": {
+        "patterns": 1000,
+        "sponsors": 200,
+        "global_community": 904,
+        "network_local": 47,
+        "podcast_local": 49,
+        "with_language": 37,
+        "text_chars_min": 155,
+        "text_chars_median": 541,
+        "text_chars_max": 1668,
+        "text_chars_mean": 645.8,
+        "seed_chars_median": 555,
+        "seed_chars_mean": 654.1
+      },
+      "repeats": 3
+    },
+    {
+      "size": 10000,
+      "peak_rss_mib": 332.9,
+      "complete": true,
+      "baseline_rss_mib": 53.5,
+      "load": {
+        "total_s": 3.404,
+        "db_fetch_s": 0.158,
+        "vectorizer_and_buckets_s": 3.246,
+        "patterns_loaded": 10000,
+        "vocabulary_terms": 103741
+      },
+      "after_load_rss_mib": 243.3,
+      "filtering": {
+        "loaded": 10000,
+        "after_scope_and_tags": 7791,
+        "after_language": 7379
+      },
+      "episodes": [
+        {
+          "transcript": "ep-ai-cloud-essentials-e8dc897fbd6b",
+          "chars": 15997,
+          "segments": 44,
+          "repeats": 3,
+          "median": {
+            "total_s": 2.141,
+            "catalog_refresh_s": 0.137,
+            "tfidf_scoring_s": 0.042,
+            "fuzzy_phrase_s": 1.944,
+            "other_s": 0.023,
+            "matches": 0
+          },
+          "runs": [
+            {
+              "total_s": 2.087,
+              "catalog_refresh_s": 0.137,
+              "tfidf_scoring_s": 0.058,
+              "fuzzy_phrase_s": 1.88,
+              "other_s": 0.012,
+              "matches": 0
+            },
+            {
+              "total_s": 2.325,
+              "catalog_refresh_s": 0.3,
+              "tfidf_scoring_s": 0.042,
+              "fuzzy_phrase_s": 1.948,
+              "other_s": 0.034,
+              "matches": 0
+            },
+            {
+              "total_s": 2.141,
+              "catalog_refresh_s": 0.135,
+              "tfidf_scoring_s": 0.039,
+              "fuzzy_phrase_s": 1.944,
+              "other_s": 0.023,
+              "matches": 0
+            }
+          ]
+        },
+        {
+          "transcript": "ep-andy-and-ari-e774e8022fab",
+          "chars": 68780,
+          "segments": 194,
+          "repeats": 3,
+          "median": {
+            "total_s": 7.223,
+            "catalog_refresh_s": 0.142,
+            "tfidf_scoring_s": 0.112,
+            "fuzzy_phrase_s": 6.898,
+            "other_s": 0.037,
+            "matches": 9
+          },
+          "runs": [
+            {
+              "total_s": 7.223,
+              "catalog_refresh_s": 0.182,
+              "tfidf_scoring_s": 0.106,
+              "fuzzy_phrase_s": 6.898,
+              "other_s": 0.037,
+              "matches": 9
+            },
+            {
+              "total_s": 7.575,
+              "catalog_refresh_s": 0.142,
+              "tfidf_scoring_s": 0.112,
+              "fuzzy_phrase_s": 7.306,
+              "other_s": 0.014,
+              "matches": 9
+            },
+            {
+              "total_s": 7.141,
+              "catalog_refresh_s": 0.141,
+              "tfidf_scoring_s": 0.117,
+              "fuzzy_phrase_s": 6.843,
+              "other_s": 0.039,
+              "matches": 9
+            }
+          ]
+        },
+        {
+          "transcript": "ep-drink-champs-30c9a2d49f13",
+          "chars": 215448,
+          "segments": 674,
+          "repeats": 3,
+          "median": {
+            "total_s": 16.844,
+            "catalog_refresh_s": 0.145,
+            "tfidf_scoring_s": 0.413,
+            "fuzzy_phrase_s": 15.611,
+            "other_s": 0.688,
+            "matches": 110
+          },
+          "runs": [
+            {
+              "total_s": 17.077,
+              "catalog_refresh_s": 0.19,
+              "tfidf_scoring_s": 0.524,
+              "fuzzy_phrase_s": 15.616,
+              "other_s": 0.747,
+              "matches": 110
+            },
+            {
+              "total_s": 16.844,
+              "catalog_refresh_s": 0.145,
+              "tfidf_scoring_s": 0.413,
+              "fuzzy_phrase_s": 15.611,
+              "other_s": 0.675,
+              "matches": 110
+            },
+            {
+              "total_s": 16.494,
+              "catalog_refresh_s": 0.132,
+              "tfidf_scoring_s": 0.3,
+              "fuzzy_phrase_s": 15.374,
+              "other_s": 0.688,
+              "matches": 110
+            }
+          ]
+        }
+      ],
+      "status": "finished",
+      "wall_s": 105.4,
+      "catalog_build_s": 1.0,
+      "mix": {
+        "patterns": 10000,
+        "sponsors": 2000,
+        "global_community": 9042,
+        "network_local": 475,
+        "podcast_local": 483,
+        "with_language": 516,
+        "text_chars_min": 100,
+        "text_chars_median": 545,
+        "text_chars_max": 1668,
+        "text_chars_mean": 651.5,
+        "seed_chars_median": 555,
+        "seed_chars_mean": 654.1
+      },
+      "repeats": 3
+    },
+    {
+      "size": 50000,
+      "peak_rss_mib": 997.7,
+      "complete": true,
+      "baseline_rss_mib": 54.1,
+      "load": {
+        "total_s": 14.92,
+        "db_fetch_s": 0.92,
+        "vectorizer_and_buckets_s": 14.0,
+        "patterns_loaded": 50000,
+        "vocabulary_terms": 302956
+      },
+      "after_load_rss_mib": 588.5,
+      "filtering": {
+        "loaded": 50000,
+        "after_scope_and_tags": 39120,
+        "after_language": 37128
+      },
+      "episodes": [
+        {
+          "transcript": "ep-ai-cloud-essentials-e8dc897fbd6b",
+          "chars": 15997,
+          "segments": 44,
+          "repeats": 3,
+          "median": {
+            "total_s": 10.607,
+            "catalog_refresh_s": 0.878,
+            "tfidf_scoring_s": 0.223,
+            "fuzzy_phrase_s": 9.414,
+            "other_s": 0.074,
+            "matches": 0
+          },
+          "runs": [
+            {
+              "total_s": 11.291,
+              "catalog_refresh_s": 0.881,
+              "tfidf_scoring_s": 0.175,
+              "fuzzy_phrase_s": 10.148,
+              "other_s": 0.087,
+              "matches": 0
+            },
+            {
+              "total_s": 10.607,
+              "catalog_refresh_s": 0.845,
+              "tfidf_scoring_s": 0.275,
+              "fuzzy_phrase_s": 9.414,
+              "other_s": 0.074,
+              "matches": 0
+            },
+            {
+              "total_s": 10.315,
+              "catalog_refresh_s": 0.878,
+              "tfidf_scoring_s": 0.223,
+              "fuzzy_phrase_s": 9.151,
+              "other_s": 0.064,
+              "matches": 0
+            }
+          ]
+        },
+        {
+          "transcript": "ep-andy-and-ari-e774e8022fab",
+          "chars": 68780,
+          "segments": 194,
+          "repeats": 3,
+          "median": {
+            "total_s": 34.485,
+            "catalog_refresh_s": 0.837,
+            "tfidf_scoring_s": 0.285,
+            "fuzzy_phrase_s": 33.311,
+            "other_s": 0.109,
+            "matches": 54
+          },
+          "runs": [
+            {
+              "total_s": 34.458,
+              "catalog_refresh_s": 0.837,
+              "tfidf_scoring_s": 0.228,
+              "fuzzy_phrase_s": 33.288,
+              "other_s": 0.105,
+              "matches": 54
+            },
+            {
+              "total_s": 35.064,
+              "catalog_refresh_s": 0.855,
+              "tfidf_scoring_s": 0.285,
+              "fuzzy_phrase_s": 33.815,
+              "other_s": 0.11,
+              "matches": 54
+            },
+            {
+              "total_s": 34.485,
+              "catalog_refresh_s": 0.728,
+              "tfidf_scoring_s": 0.336,
+              "fuzzy_phrase_s": 33.311,
+              "other_s": 0.109,
+              "matches": 54
+            }
+          ]
+        },
+        {
+          "transcript": "ep-drink-champs-30c9a2d49f13",
+          "chars": 215448,
+          "segments": 674,
+          "repeats": 3,
+          "median": {
+            "total_s": 84.088,
+            "catalog_refresh_s": 0.898,
+            "tfidf_scoring_s": 0.642,
+            "fuzzy_phrase_s": 78.439,
+            "other_s": 3.88,
+            "matches": 503
+          },
+          "runs": [
+            {
+              "total_s": 84.088,
+              "catalog_refresh_s": 0.88,
+              "tfidf_scoring_s": 0.501,
+              "fuzzy_phrase_s": 78.186,
+              "other_s": 4.521,
+              "matches": 503
+            },
+            {
+              "total_s": 86.355,
+              "catalog_refresh_s": 1.02,
+              "tfidf_scoring_s": 0.701,
+              "fuzzy_phrase_s": 80.753,
+              "other_s": 3.88,
+              "matches": 503
+            },
+            {
+              "total_s": 83.678,
+              "catalog_refresh_s": 0.898,
+              "tfidf_scoring_s": 0.642,
+              "fuzzy_phrase_s": 78.439,
+              "other_s": 3.699,
+              "matches": 503
+            }
+          ]
+        }
+      ],
+      "status": "finished",
+      "wall_s": 433.6,
+      "catalog_build_s": 3.4,
+      "mix": {
+        "patterns": 50000,
+        "sponsors": 10000,
+        "global_community": 45018,
+        "network_local": 2493,
+        "podcast_local": 2489,
+        "with_language": 2515,
+        "text_chars_min": 100,
+        "text_chars_median": 545,
+        "text_chars_max": 1668,
+        "text_chars_mean": 648.9,
+        "seed_chars_median": 555,
+        "seed_chars_mean": 654.1
+      },
+      "repeats": 3
+    }
+  ]
+}
