@@ -23,6 +23,7 @@ from utils.constants import (
 from utils.text import extract_text_from_segments
 from utils.pattern_scope import network_for_network_scope
 from utils.time import parse_iso_utc
+from community_text_rules import validate_pattern
 from sponsor_normalize import get_or_create_known_sponsor
 from community_export import (
     find_foreign_sponsors,
@@ -988,6 +989,14 @@ class PatternService:
         missing = [k for k in required if not data.get(k)]
         if missing:
             raise ValueError(f"import_community_pattern: missing fields {missing}")
+
+        rejections = validate_pattern(data)
+        if rejections:
+            logger.warning(
+                f"import_community_pattern: rejected community_id={data['community_id']}: "
+                f"{'; '.join(rejections)}"
+            )
+            raise ValueError(f"import_community_pattern: rejected: {'; '.join(rejections)}")
 
         community_id = data['community_id']
         version = int(data.get('version') or 1)

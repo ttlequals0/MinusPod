@@ -23,6 +23,7 @@ import re
 import uuid
 from datetime import datetime, timezone
 
+from community_text_rules import MAX_ALIASES, clean, validate_sponsor_name
 from utils.text import word_boundary_re
 from utils.community_tags import (
     BUNDLE_FORMAT,
@@ -209,7 +210,7 @@ def find_foreign_sponsors(
 def _quality_gates(pattern: dict, sponsors: list[dict], override: dict | None = None) -> list[str]:
     """Run quality gates. Returns a list of failure reasons (empty = pass)."""
     reasons: list[str] = []
-    text = pattern.get('text_template') or ''
+    text = clean(pattern.get('text_template') or '')
 
     if len(text) < MIN_TEXT_LEN:
         reasons.append(f'text_template too short ({len(text)} < {MIN_TEXT_LEN})')
@@ -254,6 +255,12 @@ def _quality_gates(pattern: dict, sponsors: list[dict], override: dict | None = 
     else:
         declared_aliases = normalize_aliases(sponsor_row.get('aliases'))
     sponsor_names = [sponsor_name] + declared_aliases
+    if len(declared_aliases) > MAX_ALIASES:
+        reasons.append(f'more than {MAX_ALIASES} sponsor aliases')
+    for i, name in enumerate(sponsor_names):
+        reason = validate_sponsor_name(name, 'sponsor' if i == 0 else 'sponsor alias')
+        if reason:
+            reasons.append(reason)
 
     name_re = word_boundary_re(sponsor_names)
     if name_re is None or not name_re.search(text):
@@ -347,9 +354,9 @@ def _strip_metadata(pattern: dict, sponsor_row: dict) -> dict:
     except (TypeError, ValueError):
         sponsor_aliases = []
 
-    text_template = strip_pii(pattern.get('text_template') or '')
-    intro_variants = [strip_pii(v) for v in intro_variants]
-    outro_variants = [strip_pii(v) for v in outro_variants]
+    text_template = clean(strip_pii(pattern.get('text_template') or ''))
+    intro_variants = [clean(strip_pii(v)) for v in intro_variants]
+    outro_variants = [clean(strip_pii(v)) for v in outro_variants]
 
     # Community patterns travel without a podcast_id / network_id, so a 'podcast' or 'network' scope
     # would never match on the receiver. Receiver eligibility is sponsor tags vs the podcast's tag set

@@ -14,6 +14,9 @@ release notes.
 
 - The Patterns export dialog's Submit to community option is now Check readiness. It lists ready patterns, ready patterns with warnings, and rejected patterns with reasons, and produces no file. `POST /api/v1/patterns/preview-export` gains `warnings` and `warning_count`.
 
+- Community patterns from another source are now refused when their text or sponsor name carries HTML tags, angle brackets, control characters, invisible characters or direction overrides, or when a sponsor name or alias is longer than 60 characters or 6 words, uses characters outside letters, digits and `& . ' - + ! / , ( )`, or has more than 10 aliases. A refused pattern is logged with its reason and does not stop the rest of a sync. Names typed in your own instance are not limited. Joiner characters inside words of scripts that use them, such as Persian and Hindi, are still accepted.
+- The readiness check applies the same name rule, and strips tags and invisible characters from the pattern text it prepares.
+
 ### Fixed
 
 - One community pattern started with a stray backspace character before its first word. The text now starts with "Brought", and the pattern updates on the next sync.
