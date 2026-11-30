@@ -10,6 +10,10 @@ release notes.
 
 ## [2.103.5] - 2026-11-30
 
+### Changed
+
+- The image build now retries the yt-dlp and Deno downloads when the download host returns an error.
+
 ### Fixed
 
 - With Hold for review off, the short piece left over when the verification pass approved only part of a held detection stayed in Pending review. It is now closed as not cut, like other holds.
