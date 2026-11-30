@@ -552,7 +552,8 @@ class TestFreshStartsClearTheStamp:
 
     def test_automatic_retry_and_hold_requeue_keep_the_stamp(self, seeded):
         db.set_setting('rate_limit_hold_enabled', 'true')
-        self._stamped(seeded, status='failed', retry_count=1)
+        recent = (datetime.now(timezone.utc) - timedelta(hours=5)).strftime('%Y-%m-%dT%H:%M:%SZ')
+        db.upsert_episode(SLUG, seeded, status='failed', retry_count=1, rate_limited_since=recent)
         podcast = db.get_podcast_by_slug(SLUG)
         conn = db.get_connection()
         conn.execute("DELETE FROM auto_process_queue")
@@ -562,14 +563,31 @@ class TestFreshStartsClearTheStamp:
             (podcast['id'], seeded))
         conn.commit()
         db.reset_failed_queue_items(max_retries=4, max_age_hours=10**6)
-        assert self._since(seeded) == self.STAMP
+        assert self._since(seeded) == recent
         db.upsert_episode(SLUG, seeded, status='processing')
         _fail(seeded, ProviderRateLimitedError(
             'held', retry_after_seconds=600.0, provider_key='anthropic', credential_slot='primary'))
         episode = db.get_episode(SLUG, seeded)
-        assert episode['rate_limited_since'] == self.STAMP or episode['status'] == 'permanently_failed'
+        assert episode['rate_limited_since'] == recent
+        assert episode['status'] == 'pending'
         rate_limit_hold.clear_hold(db, 'anthropic:primary')
         db.set_setting('rate_limit_hold_enabled', 'false')
+
+    def test_entering_the_offline_queue_clears_the_stamp(self, seeded):
+        from utils.errors import ServiceUnavailableError
+        db.set_setting('offline_queue_enabled', 'true')
+        self._stamped(seeded, status='processing')
+        _fail(seeded, ServiceUnavailableError('llm', 'endpoint down'))
+        episode = db.get_episode(SLUG, seeded)
+        assert episode['status'] == 'deferred'
+        assert episode['rate_limited_since'] is None
+        db.set_setting('offline_queue_enabled', 'false')
+
+    def test_a_sponsorblock_deferral_clears_the_stamp(self, seeded):
+        from main_app.pipeline.sponsorblock import SponsorBlockDeferred
+        self._stamped(seeded, status='processing')
+        _fail(seeded, SponsorBlockDeferred('No SponsorBlock marks yet', '2030-01-01T00:00:00Z'))
+        assert self._since(seeded) is None
 
 
 class TestRealPassToDetectStage:

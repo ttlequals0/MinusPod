@@ -169,6 +169,7 @@ def _handle_processing_failure(slug, episode_id, episode_title, podcast_name,
             error_message=f"Deferred ({service} endpoint unreachable): {error_text}",
             deferred_at=first_deferred_at,
             deferred_service=service,
+            rate_limited_since=None,  # waiting on the endpoint, not on a rate limit
         )
         audio_logger.warning(
             f"[{slug}:{episode_id}] Offline queue: deferred until the "
@@ -190,7 +191,7 @@ def _handle_processing_failure(slug, episode_id, episode_title, podcast_name,
             slug, episode_id,
             status=prior if prior not in (EpisodeStatus.PENDING.value, EpisodeStatus.PROCESSING.value, None)
             else EpisodeStatus.DISCOVERED.value,
-            error_message=None)
+            error_message=None, rate_limited_since=None)
         prior_state = (episode_data or {}).get('sb_state')
         state = 'exhausted' if prior_state == 'exhausted' else (
             'probing' if prior_state in ('waiting', 'probing') else 'watching')
