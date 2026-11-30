@@ -6,7 +6,7 @@ import math
 import sqlite3
 from collections.abc import Mapping
 from flask import request
-from account_switch import apply_account_change, parse_choice, snapshot_account_identities
+from account_switch import attach_account_change, parse_choice, snapshot_account_identities
 from api import (
     api, log_request, json_response, error_response,
     get_database,
@@ -144,10 +144,7 @@ def update_ad_detection_settings():
     finish_settings_payload_after_commit(db, changed_stages, previous_calibration)
 
     response = {'message': 'Settings updated'}
-    affected = apply_account_change(before_identities, action, cancel_ids)
-    if affected is not None:
-        response['accountChanged'] = True
-        response['affectedRuns'] = affected
+    attach_account_change(response, before_identities, action, cancel_ids)
     if 'snipShortAsks' in data:
         response['snipShortAsks'] = db.get_setting_bool('snip_short_asks')
     if 'holdForReview' in data:

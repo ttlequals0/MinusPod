@@ -12,7 +12,7 @@ from flask import request
 import failover
 import transcriber
 from account_switch import (
-    PENDING_KEYS, affected_runs_payload, apply_account_change, parse_choice,
+    PENDING_KEYS, affected_runs_payload, attach_account_change, parse_choice,
     pending_account_identities, runs_bound_to, snapshot_account_identities, stranded_runs,
 )
 from api import api, error_response, json_response, limiter
@@ -215,12 +215,7 @@ def _finish_provider_write(db, provider: str, cfg: dict,
     payload = _provider_status(db, cfg)
     if provider not in _LLM_PROVIDERS:
         return payload
-    affected = apply_account_change(before_identities, action, cancel_ids)
-    if affected is None:
-        return payload
-    payload['accountChanged'] = True
-    payload['affectedRuns'] = affected
-    return payload
+    return attach_account_change(payload, before_identities, action, cancel_ids)
 
 
 @api.route('/settings/providers/<provider>', methods=['DELETE'])

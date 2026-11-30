@@ -114,6 +114,15 @@ def affected_runs_payload(runs: list[dict], action: str | None = None) -> dict:
     return payload
 
 
+def attach_account_change(response: dict, before: dict, action: str, cancel_ids: list[str] | None = None) -> dict:
+    """Apply the change and add accountChanged and affectedRuns to `response` when an account moved."""
+    affected = apply_account_change(before, action, cancel_ids)
+    if affected is not None:
+        response['accountChanged'] = True
+        response['affectedRuns'] = affected
+    return response
+
+
 def apply_account_change(before: dict, action: str, cancel_ids: list[str] | None = None) -> dict | None:
     """Requeue or cancel the runs stranded since `before` (a cancel only for `cancel_ids` when given); None if no account moved."""
     from main_app.pipeline.admission import clear_route_snapshot  # imported lazily: main_app imports api
