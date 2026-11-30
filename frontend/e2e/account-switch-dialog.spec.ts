@@ -14,7 +14,7 @@ const secondaryRun = { ...affected.runs[0], runId: 'run-s1', slot: 'secondary', 
 const WIDTHS = [320, 390, 466, 626, 768, 890, 1024, 1280, 1440];
 
 // Fills every required Settings key from its declared type so the real page renders.
-function settingsFixture(secondary: boolean): Record<string, unknown> {
+function settingsFixture(secondary: boolean, primaryType: string): Record<string, unknown> {
   const src = readFileSync(path.resolve('src/api/types.ts'), 'utf8');
   const body = src.slice(src.indexOf('export interface Settings {')).split('\n}\n')[0];
   const fill: Record<string, unknown> = {
@@ -32,7 +32,7 @@ function settingsFixture(secondary: boolean): Record<string, unknown> {
     jitBlockedUserAgents: { value: [], isDefault: true },
     modelPricingOverrides: { value: {}, isDefault: true },
     llmEnabled: true,
-    llmProvider: { value: 'openai-compatible', isDefault: false },
+    llmProvider: { value: primaryType, isDefault: false },
     openaiBaseUrl: { value: OLD_URL, isDefault: false },
     defaults: {},
   });
@@ -49,9 +49,9 @@ function settingsFixture(secondary: boolean): Record<string, unknown> {
 interface Seen { puts: Record<string, unknown>[]; preflights: URL[] }
 type Answer = { count: number; runs: unknown[] } | 'error';
 
-async function mockApi(page: Page, answers: Partial<Record<'primary' | 'secondary', Answer>>, opts: { secondary?: boolean } = {}) {
+async function mockApi(page: Page, answers: Partial<Record<'primary' | 'secondary', Answer>>, opts: { secondary?: boolean; primaryType?: string } = {}) {
   const seen: Seen = { puts: [], preflights: [] };
-  const settings = settingsFixture(!!opts.secondary);
+  const settings = settingsFixture(!!opts.secondary, opts.primaryType ?? 'openai-compatible');
   await page.route('**/api/v1/**', async (route: Route) => {
     const req = route.request();
     const url = new URL(req.url());
@@ -65,7 +65,7 @@ async function mockApi(page: Page, answers: Partial<Record<'primary' | 'secondar
       for (const [key, value] of Object.entries(payload)) {
         if (typeof value === 'string') settings[key] = { value, isDefault: false };
       }
-      const cancelSlots = (payload.affectedRunsSlots as string[] | undefined) ?? [];
+      const cancelIds = (payload.affectedRunsCancelIds as string[] | undefined) ?? [];
       const stranded = (['primary', 'secondary'] as const).flatMap((slot) => {
         const answer = answers[slot];
         return answer && answer !== 'error' ? answer.runs : [];
@@ -80,7 +80,7 @@ async function mockApi(page: Page, answers: Partial<Record<'primary' | 'secondar
             action: payload.affectedRunsAction ?? 'requeue',
             runs: stranded.map((run) => ({
               ...run,
-              action: payload.affectedRunsAction === 'cancel' && cancelSlots.includes(run.slot as string) ? 'cancel' : 'requeue',
+              action: payload.affectedRunsAction === 'cancel' && cancelIds.includes(run.runId as string) ? 'cancel' : 'requeue',
             })),
           },
         };
@@ -171,11 +171,16 @@ test.describe('provider account switch dialog', () => {
       (els) => els.filter((el) => el.scrollWidth > el.clientWidth).length);
     expect(clipped).toBe(0);
 
+    const shown = await page.locator('li:has-text("running,")').count();
     await page.getByRole('radio', { name: 'Cancel' }).click();
     await save(page).click();
     await expect.poll(() => seen.puts.length).toBe(1);
-    expect(seen.puts[0]).toMatchObject({ openaiBaseUrl: NEW_URL, affectedRunsAction: 'cancel', affectedRunsSlots: ['primary'] });
-    await expect(page.getByRole('status').filter({ hasText: '2 jobs cancelled.' })).toBeVisible();
+    // The ids sent are exactly the rows the dialog showed.
+    expect(shown).toBe(affected.runs.length);
+    expect(seen.puts[0]).toMatchObject({ openaiBaseUrl: NEW_URL, affectedRunsAction: 'cancel' });
+    expect((seen.puts[0].affectedRunsCancelIds as string[]).sort()).toEqual(affected.runs.map((r: { runId: string }) => r.runId).sort());
+    expect(seen.puts[0]).not.toHaveProperty('affectedRunsSlots');
+    await expect(page.getByRole('status').filter({ hasText: 'Saved. 2 jobs cancelled.' })).toBeVisible();
     if (coarse) {
       const box = (await page.getByRole('button', { name: 'Dismiss' }).boundingBox())!;
       expect(box.height).toBeGreaterThanOrEqual(44);
@@ -192,8 +197,8 @@ test.describe('provider account switch dialog', () => {
     await expect.poll(() => seen.puts.length).toBe(1);
     expect(seen.puts[0]).toMatchObject({ openaiBaseUrl: NEW_URL });
     expect(seen.puts[0]).not.toHaveProperty('affectedRunsAction');
-    expect(seen.puts[0]).not.toHaveProperty('affectedRunsSlots');
-    await expect(page.getByRole('status').filter({ hasText: '2 jobs requeued.' })).toBeVisible();
+    expect(seen.puts[0]).not.toHaveProperty('affectedRunsCancelIds');
+    await expect(page.getByRole('status').filter({ hasText: 'Saved. 2 jobs requeued.' })).toBeVisible();
   });
 
   test('shows no dialog and sends no choice when the change moves no run', async ({ page }) => {
@@ -207,7 +212,7 @@ test.describe('provider account switch dialog', () => {
     await save(page).click();
     await expect.poll(() => seen.puts.length).toBe(1);
     expect(seen.puts[0]).not.toHaveProperty('affectedRunsAction');
-    expect(seen.puts[0]).not.toHaveProperty('affectedRunsSlots');
+    expect(seen.puts[0]).not.toHaveProperty('affectedRunsCancelIds');
   });
 
   test('a Cancel chosen earlier is neither sent nor preselected later', async ({ page }) => {
@@ -246,9 +251,9 @@ test.describe('provider account switch dialog', () => {
     await save(page).click();
     await expect.poll(() => seen.puts.length).toBe(1);
     expect(seen.puts[0]).toMatchObject({
-      affectedRunsAction: 'cancel', affectedRunsSlots: ['primary'],
-      openaiBaseUrl: NEW_URL, secondaryProviderBaseUrl: SECONDARY_NEW,
+      affectedRunsAction: 'cancel', openaiBaseUrl: NEW_URL, secondaryProviderBaseUrl: SECONDARY_NEW,
     });
+    expect((seen.puts[0].affectedRunsCancelIds as string[]).sort()).toEqual(['run-a1b2c3', 'run-d4e5f6']);
     expect(seen.preflights.some((u) => u.pathname.includes('/secondary/')
       && u.searchParams.get('secondaryProviderBaseUrl') === SECONDARY_NEW)).toBe(true);
   });
@@ -262,7 +267,31 @@ test.describe('provider account switch dialog', () => {
     await page.getByRole('radiogroup', { name: /old secondary account/ }).getByRole('radio', { name: 'Cancel' }).click();
     await save(page).click();
     await expect.poll(() => seen.puts.length).toBe(1);
-    expect(seen.puts[0]).toMatchObject({ affectedRunsAction: 'cancel', affectedRunsSlots: ['secondary'] });
+    expect(seen.puts[0]).toMatchObject({ affectedRunsAction: 'cancel', affectedRunsCancelIds: ['run-s1'] });
+  });
+
+  test('asks the server about an endpoint edit even when the saved type does not read it', async ({ page }) => {
+    const seen = await mockApi(page, { primary: affected }, { primaryType: 'anthropic' });
+    await openAiSection(page);
+    await page.getByLabel('Provider', { exact: true }).first().selectOption('openai-compatible');
+    await page.locator('#openaiBaseUrl').fill(NEW_URL);
+    await expect(group(page)).toBeVisible();
+    expect(seen.preflights.at(-1)!.searchParams.get('openaiBaseUrl')).toBe(NEW_URL);
+    await page.getByRole('radio', { name: 'Cancel' }).click();
+    await save(page).click();
+    await expect.poll(() => seen.puts.length).toBe(1);
+    expect(seen.puts[0]).toMatchObject({ affectedRunsAction: 'cancel' });
+  });
+
+  test('does not ask on every keystroke', async ({ page }) => {
+    const seen = await mockApi(page, { primary: affected });
+    await openAiSection(page);
+    const url = page.locator('#openaiBaseUrl');
+    await url.fill('');
+    await url.pressSequentially('https://typed.example/v1', { delay: 40 });
+    await expect(group(page)).toBeVisible();
+    expect(seen.preflights.length).toBeLessThanOrEqual(2);
+    expect(seen.preflights.at(-1)!.searchParams.get('openaiBaseUrl')).toBe('https://typed.example/v1');
   });
 
   test('switching the primary provider type asks nothing', async ({ page }) => {
@@ -302,8 +331,9 @@ for (const width of WIDTHS) {
       await shoot(page, 'cancel-chosen', width);
 
       await save(page).click();
-      await expect(page.getByRole('status').filter({ hasText: '2 jobs cancelled.' })).toBeVisible();
-      await scrollTo(page, '#openaiBaseUrl');
+      await expect(page.getByRole('status').filter({ hasText: 'Saved. 2 jobs cancelled.' })).toBeVisible();
+      await expect(group(page)).toHaveCount(0);
+      await scrollTo(page, '[role="status"]:has-text("Saved.")');
       await noOverflow(page);
       await shoot(page, 'saved-note', width);
 

@@ -1318,10 +1318,10 @@ export interface Settings {
 export type AffectedRunsAction = 'requeue' | 'cancel';
 
 export interface UpdateSettingsPayload {
-  // Sent only as 'cancel', for the slots whose dialog showed runs and the operator chose Cancel.
+  // Sent only as 'cancel', with the ids of the runs the dialogs listed where the operator chose Cancel.
   // Every other stranded run is requeued, the server default.
   affectedRunsAction?: AffectedRunsAction;
-  affectedRunsSlots?: ProviderSlot[];
+  affectedRunsCancelIds?: string[];
   systemPrompt?: string;
   verificationPrompt?: string;
   reviewPrompt?: string;

@@ -25,16 +25,18 @@ PENDING_KEYS = {
 
 
 def parse_choice(body) -> tuple[str, list[str] | None, str | None]:
-    """(action, cancel_slots, error); cancel_slots limits a cancel, None means every slot."""
-    body = body or {}
+    """(action, cancel_ids, error); cancel_ids limits a cancel to those runs, None means every stranded run."""
+    if body is None:
+        body = {}
+    if not isinstance(body, dict):
+        return 'requeue', None, 'request body must be a JSON object'
     action = body.get('affectedRunsAction', 'requeue')
     if action not in AFFECTED_RUNS_ACTIONS:
         return 'requeue', None, f'affectedRunsAction must be one of: {", ".join(AFFECTED_RUNS_ACTIONS)}'
-    slots = body.get('affectedRunsSlots')
-    if slots is not None and not (
-            isinstance(slots, list) and all(slot in VALID_SLOTS for slot in slots)):
-        return 'requeue', None, f'affectedRunsSlots must be a list of: {", ".join(VALID_SLOTS)}'
-    return action, slots, None
+    ids = body.get('affectedRunsCancelIds')
+    if ids is not None and not (isinstance(ids, list) and all(isinstance(run_id, str) for run_id in ids)):
+        return 'requeue', None, 'affectedRunsCancelIds must be a list of run ids'
+    return action, ids, None
 
 
 class _PendingSettings:
@@ -112,18 +114,22 @@ def affected_runs_payload(runs: list[dict], action: str | None = None) -> dict:
     return payload
 
 
-def apply_account_change(before: dict, action: str, cancel_slots: list[str] | None = None) -> dict | None:
-    """Requeue or cancel the runs stranded since `before` (a cancel only in `cancel_slots`); None if no account moved."""
+def apply_account_change(before: dict, action: str, cancel_ids: list[str] | None = None) -> dict | None:
+    """Requeue or cancel the runs stranded since `before` (a cancel only for `cancel_ids` when given); None if no account moved."""
     from main_app.pipeline.admission import clear_route_snapshot  # imported lazily: main_app imports api
     clear_settings_cache()
     changed, runs = stranded_runs(before, account_identities())
     if not changed:
         return None
+    cancelled = 0
     for run in runs:
-        cancel = action == 'cancel' and (cancel_slots is None or run['slot'] in cancel_slots)
+        cancel = action == 'cancel' and (cancel_ids is None or run['runId'] in cancel_ids)
         clear_route_snapshot(run['runId'])
         if cancel:
             request_cancellation(run['slug'], run['episodeId'])
+            cancelled += 1
         run['action'] = 'cancel' if cancel else 'requeue'
-    logger.info("account identity changed; %d run(s) handled", len(runs))
-    return affected_runs_payload(runs, action)
+    logger.info("account identity changed; %d run(s) cancelled, %d requeued", cancelled, len(runs) - cancelled)
+    payload = affected_runs_payload(runs, 'cancel' if cancelled else 'requeue')
+    payload.update(cancelled=cancelled, requeued=len(runs) - cancelled)
+    return payload

@@ -7750,10 +7750,10 @@ paths:
                     What to do with runs frozen against the old account when
                     this save moves the account identity. Ignored when the
                     identity is unchanged (a same-account key rotation).
-                affectedRunsSlots:
+                affectedRunsCancelIds:
                   type: array
-                  items: { type: string, enum: [primary, secondary] }
-                  description: Limits a cancel to these slots; other stranded runs are requeued.
+                  items: { type: string }
+                  description: Limits a cancel to these run ids; other stranded runs are requeued. Omit to cancel all.
       responses:
         '200':
           description: >-
@@ -7792,10 +7792,10 @@ paths:
                   description: >-
                     What to do with runs frozen against the cleared endpoint's
                     account. Clearing a base URL moves the account identity.
-                affectedRunsSlots:
+                affectedRunsCancelIds:
                   type: array
-                  items: { type: string, enum: [primary, secondary] }
-                  description: Limits a cancel to these slots; other stranded runs are requeued.
+                  items: { type: string }
+                  description: Limits a cancel to these run ids; other stranded runs are requeued. Omit to cancel all.
       responses:
         '200':
           description: >-
@@ -7824,19 +7824,19 @@ paths:
         - in: query
           name: openaiBaseUrl
           schema: { type: string }
-          description: Pending primary endpoint for openai-compatible and ollama. Empty means cleared.
+          description: Pending primary endpoint for openai-compatible and ollama. The save rejects an empty value.
         - in: query
           name: systemoneBaseUrl
           schema: { type: string }
-          description: Pending primary System One endpoint. Empty means cleared.
+          description: Pending primary System One endpoint. Empty means cleared, as on save.
         - in: query
           name: secondaryProvider
           schema: { type: string }
-          description: Pending secondary provider type. Empty means cleared.
+          description: Pending secondary provider type (`providerB` is accepted too). Empty means cleared, as on save.
         - in: query
           name: secondaryProviderBaseUrl
           schema: { type: string }
-          description: Pending secondary endpoint. Empty means cleared.
+          description: Pending secondary endpoint (`providerBBaseUrl` is accepted too). Empty means cleared, as on save.
         - in: path
           name: slot
           required: true
@@ -8155,13 +8155,16 @@ paths:
                     at save time, as on PUT /settings/providers/{provider}.
                     Ignored when the save moves no account. Anything else
                     returns 400.
-                affectedRunsSlots:
+                affectedRunsCancelIds:
                   type: array
-                  items: { type: string, enum: [primary, secondary] }
+                  items: { type: string }
                   description: >-
-                    Limits a cancel to the runs of these slots; every other
-                    stranded run is requeued. Omit to apply the action to all.
-                    Anything but a list of slot names returns 400.
+                    Limits a cancel to these run ids (the `runId`s the page
+                    showed); every other stranded run is requeued, and ids
+                    that match no stranded run are ignored. Omit to cancel
+                    every stranded run, the provider routes' original
+                    meaning. The Settings page always sends the ids it showed.
+                    Anything but a list of strings returns 400.
                 verificationPrompt:
                   type: string
                   description: System prompt for verification pass (post-cut re-detection of missed ads)
@@ -18535,14 +18538,22 @@ components:
           type: string
           enum: [requeue, cancel]
           description: >-
-            The action the save asked for (absent from the preflight); each
-            run's own `action` says what it got. requeue drops the run's frozen
-            routes, so the running job is refused at its next model request and
-            goes back to the queue. cancel also asks the owner to stop now.
+            What the save did (absent from the preflight): cancel when it
+            cancelled any run, else requeue. Each run's own `action` is exact.
+            requeue drops the run's frozen routes, so the running job is
+            refused at its next model request and goes back to the queue.
+            cancel also asks the owner to stop now.
+        cancelled:
+          type: integer
+          description: Runs the save cancelled (absent from the preflight)
+        requeued:
+          type: integer
+          description: Runs the save requeued (absent from the preflight)
         runs:
           type: array
           items:
             type: object
+            additionalProperties: false
             required: [runId, slug, episodeId, title, podcastTitle, state, phases, slot, provider]
             properties:
               runId: { type: string }

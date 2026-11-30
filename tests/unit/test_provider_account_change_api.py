@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pytest
+from jsonschema import Draft202012Validator
 
 from tests.app_bootstrap import bootstrap
 
@@ -451,24 +452,128 @@ class TestPreflightMatchesTheSave:
         assert r.get_json()['affectedRuns']['count'] == 0
 
 
-class TestCancelReachesOnlyTheNamedSlots:
-    def test_cancel_limited_to_primary_requeues_secondary(self, client, secondary_run):
+def _insert_run(db, run_id, episode_id, routes):
+    conn = db.get_connection()
+    podcast_id = conn.execute(
+        "SELECT id FROM podcasts WHERE slug = 'account-change-feed'").fetchone()['id']
+    conn.execute(
+        "INSERT INTO processing_runs (run_id, podcast_id, episode_id, owner_pid, "
+        "state, route_snapshot_json) VALUES (?, ?, ?, 1, 'running', ?)",
+        (run_id, podcast_id, episode_id, json.dumps(routes)))
+    conn.commit()
+
+
+def _route(slot, provider, base):
+    return {'provider_key': provider, 'configured_model': 'm', 'base_url': base,
+            'credential_slot': slot, 'account_id': account_identity(provider, base)}
+
+
+class TestCancelReachesOnlyTheListedRuns:
+    def test_a_run_that_started_after_the_list_was_shown_is_requeued(self, client, sibling_runs):
+        listed = [run['runId'] for run in client.get(
+            '/api/v1/settings/providers/primary/affected-runs',
+            query_string={'openaiBaseUrl': NEW_BASE}).get_json()['affectedRuns']['runs']]
+        assert len(listed) == 3
+        _insert_run(sibling_runs, 'run-late', 'e5f6a1b2c3d4',
+                    {'detection': _route('primary', 'openai-compatible', OLD_BASE)})
+        try:
+            with patch('account_switch.request_cancellation') as cancel:
+                r = client.put('/api/v1/settings/ad-detection', json={
+                    'openaiBaseUrl': NEW_BASE, 'affectedRunsAction': 'cancel',
+                    'affectedRunsCancelIds': listed})
+            assert r.status_code == 200
+            assert cancel.call_count == 3
+            affected = r.get_json()['affectedRuns']
+            assert (affected['count'], affected['cancelled'], affected['requeued']) == (4, 3, 1)
+            actions = {run['runId']: run['action'] for run in affected['runs']}
+            assert actions['run-late'] == 'requeue'
+            assert _persisted_snapshot(sibling_runs, 'run-late') is None
+        finally:
+            sibling_runs.get_connection().execute("DELETE FROM processing_runs WHERE run_id = 'run-late'")
+            sibling_runs.get_connection().commit()
+
+    def test_ids_of_runs_that_finished_are_ignored(self, client, openai_primary):
         with patch('account_switch.request_cancellation') as cancel:
             r = client.put('/api/v1/settings/ad-detection', json={
-                'openaiBaseUrl': NEW_BASE, 'secondaryProviderBaseUrl': SECONDARY_NEW,
-                'affectedRunsAction': 'cancel', 'affectedRunsSlots': ['primary']})
+                'openaiBaseUrl': NEW_BASE, 'affectedRunsAction': 'cancel',
+                'affectedRunsCancelIds': ['run-1', 'run-gone']})
         assert r.status_code == 200
-        cancel.assert_called_once_with('account-change-feed', 'a1b2c3d4e5f6')
-        actions = {run['runId']: run['action'] for run in r.get_json()['affectedRuns']['runs']}
-        assert actions == {'run-1': 'cancel', 'run-2': 'requeue'}
-        assert _persisted_snapshot(secondary_run, 'run-2') is None
+        assert cancel.call_count == 1
+        assert r.get_json()['affectedRuns']['cancelled'] == 1
 
-    def test_invalid_slots_are_rejected(self, client, openai_primary):
+    def test_an_empty_list_cancels_nothing(self, client, openai_primary):
+        with patch('account_switch.request_cancellation') as cancel:
+            r = client.put('/api/v1/settings/ad-detection', json={
+                'openaiBaseUrl': NEW_BASE, 'affectedRunsAction': 'cancel', 'affectedRunsCancelIds': []})
+        assert r.status_code == 200
+        cancel.assert_not_called()
+        assert r.get_json()['affectedRuns']['action'] == 'requeue'
+
+    def test_a_run_bound_to_both_slots_is_cancelled_when_listed_in_either(self, client, secondary_run):
+        _insert_run(secondary_run, 'run-both', 'f6a1b2c3d4e5', {
+            'detection': _route('primary', 'openai-compatible', OLD_BASE),
+            'verification': _route('secondary', 'openai-compatible', SECONDARY_OLD)})
+        try:
+            with patch('account_switch.request_cancellation') as cancel:
+                r = client.put('/api/v1/settings/ad-detection', json={
+                    'openaiBaseUrl': NEW_BASE, 'secondaryProviderBaseUrl': SECONDARY_NEW,
+                    'affectedRunsAction': 'cancel', 'affectedRunsCancelIds': ['run-both']})
+            assert r.status_code == 200
+            cancel.assert_called_once_with('account-change-feed', 'f6a1b2c3d4e5')
+            actions = {run['runId']: run['action'] for run in r.get_json()['affectedRuns']['runs']}
+            assert actions == {'run-1': 'requeue', 'run-2': 'requeue', 'run-both': 'cancel'}
+        finally:
+            secondary_run.get_connection().execute("DELETE FROM processing_runs WHERE run_id = 'run-both'")
+            secondary_run.get_connection().commit()
+
+    def test_action_without_ids_cancels_every_stranded_run(self, client, sibling_runs):
+        with patch('account_switch.request_cancellation') as cancel:
+            r = client.put('/api/v1/settings/ad-detection',
+                           json={'openaiBaseUrl': NEW_BASE, 'affectedRunsAction': 'cancel'})
+        assert r.status_code == 200
+        assert cancel.call_count == 3
+
+    @pytest.mark.parametrize('ids', ['run-1', [1, 2], [['run-1']], {'run-1': True}])
+    def test_invalid_ids_are_rejected_and_persist_nothing(self, client, openai_primary, ids):
         r = client.put('/api/v1/settings/ad-detection', json={
-            'openaiBaseUrl': NEW_BASE, 'affectedRunsAction': 'cancel', 'affectedRunsSlots': ['tertiary']})
+            'openaiBaseUrl': NEW_BASE, 'affectedRunsAction': 'cancel', 'affectedRunsCancelIds': ids})
         assert r.status_code == 400
-        assert 'affectedRunsSlots' in r.get_json()['error']
+        assert 'affectedRunsCancelIds' in r.get_json()['error']
         assert openai_primary.get_setting('openai_base_url') == OLD_BASE
+        assert _persisted_snapshot(openai_primary) is not None
+
+
+class TestNonObjectBodies:
+    @pytest.mark.parametrize('method,path', [
+        ('put', '/api/v1/settings/providers/openai'),
+        ('delete', '/api/v1/settings/providers/openai'),
+        ('put', '/api/v1/settings/ad-detection'),
+    ])
+    def test_a_json_array_body_is_a_400(self, client, openai_primary, method, path):
+        r = getattr(client, method)(path, json=['affectedRunsAction'])
+        assert r.status_code == 400
+        assert _persisted_snapshot(openai_primary) is not None
+
+
+class TestPreflightAcceptsTheSaveNames:
+    def test_provider_b_aliases_match_the_canonical_names(self, client, secondary_run):
+        canonical = client.get('/api/v1/settings/providers/secondary/affected-runs',
+                               query_string={'secondaryProviderBaseUrl': SECONDARY_NEW})
+        alias = client.get('/api/v1/settings/providers/b/affected-runs',
+                           query_string={'providerBBaseUrl': SECONDARY_NEW})
+        assert alias.get_json()['affectedRuns']['count'] == 1
+        assert alias.get_json()['affectedRuns'] == canonical.get_json()['affectedRuns']
+
+    def test_runs_left_on_an_unselected_types_endpoint_are_listed(self, client, openai_primary):
+        openai_primary.set_setting('llm_provider', 'anthropic', is_default=False)
+        invalidate_provider_cache()
+        r = client.get('/api/v1/settings/providers/primary/affected-runs',
+                       query_string={'openaiBaseUrl': NEW_BASE})
+        assert [run['runId'] for run in r.get_json()['affectedRuns']['runs']] == ['run-1']
+        with patch('account_switch.request_cancellation') as cancel:
+            saved = client.put('/api/v1/settings/ad-detection', json={'openaiBaseUrl': NEW_BASE})
+        assert saved.get_json()['affectedRuns']['requeued'] == 1
+        cancel.assert_not_called()
 
 
 class TestRejectedSaveCancelsNothing:
@@ -495,6 +600,14 @@ class TestOpenApiConformance:
                        json={'openaiBaseUrl': NEW_BASE, 'affectedRunsAction': 'drain'})
         assert_response_conforms('put', '/settings/ad-detection', r, status=400)
 
+    @pytest.mark.parametrize('body', [
+        {'openaiBaseUrl': NEW_BASE, 'affectedRunsCancelIds': 'run-1'},
+        {'openaiBaseUrl': NEW_BASE, 'affectedRunsCancelIds': [1]},
+    ])
+    def test_ad_detection_invalid_cancel_ids(self, client, openai_primary, body):
+        r = client.put('/api/v1/settings/ad-detection', json=body)
+        assert_response_conforms('put', '/settings/ad-detection', r, status=400)
+
     def test_affected_runs_with_pending_values(self, client, sibling_runs):
         r = client.get('/api/v1/settings/providers/primary/affected-runs',
                        query_string={'openaiBaseUrl': NEW_BASE})
@@ -507,7 +620,6 @@ class TestOpenApiConformance:
 
 
 def test_browser_fixture_matches_the_affected_runs_schema():
-    from jsonschema import Draft202012Validator
     fixture = json.loads(
         (Path(__file__).resolve().parents[2] / 'frontend/e2e/fixtures/affected-runs.json').read_text())
     schema = {'$ref': '#/components/schemas/AffectedRuns', 'components': _spec()['components']}

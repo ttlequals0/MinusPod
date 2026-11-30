@@ -28,8 +28,9 @@ import ConfirmResetButton from './settings/ConfirmResetButton';
 import AppearanceSection from './settings/AppearanceSection';
 import PodcastIndexSection from './settings/PodcastIndexSection';
 import YouTubeSection from './settings/YouTubeSection';
+import { useDebouncedValue } from '../hooks/useDebouncedValue';
 import LLMProviderSection from './settings/LLMProviderSection';
-import { accountChangeNote, affectedRunsKey, cancelSlots } from './settings/accountSwitch';
+import { ACCOUNT_PREFLIGHT_DEBOUNCE_MS, accountChangeNote, affectedRunsKey, cancelRunIds } from './settings/accountSwitch';
 import {
   listProviders,
   updateProvider,
@@ -79,7 +80,7 @@ import SearchableSectionGroup from '../components/SearchableSectionGroup';
 import { useSettingsSearch } from '../context/SettingsSearchContext';
 import { SettingsSectionTargetContext } from '../context/SettingsSectionTargetContext';
 import { reconcileStageSlotsForSecondaryToggle } from './settings/settingsUtils';
-import { btnLg, btnPrimary, btnSecondary, touchTarget } from '../components/buttonStyles';
+import { btnLg, btnPrimary, touchTarget } from '../components/buttonStyles';
 import { focusRing } from '../components/fieldStyles';
 import { pageHeader, pageTitle, pageDescription } from '../components/pageStyles';
 import { apiUrl, uiUrl } from '../urlPrefix';
@@ -1180,17 +1181,19 @@ function Settings() {
     'llmProvider', 'openaiBaseUrl', 'systemoneBaseUrl', 'secondaryProviderEnabled',
     'secondaryProvider', 'secondaryProviderBaseUrl', 'detectionProvider',
   ].some((key) => key in changedFields);
-  const savedLlmProvider = settings ? fieldBaseline(settings, FIELDS.find((f) => f.key === 'llmProvider')!) : undefined;
-  const primaryAccountChanged =
-    ('openaiBaseUrl' in changedFields
-      && (savedLlmProvider === LLM_PROVIDERS.OPENAI_COMPATIBLE || savedLlmProvider === LLM_PROVIDERS.OLLAMA))
-    || ('systemoneBaseUrl' in changedFields && savedLlmProvider === LLM_PROVIDERS.SYSTEMONE_COMPATIBLE);
-  const secondaryAccountChanged =
-    'secondaryProvider' in changedFields || 'secondaryProviderBaseUrl' in changedFields;
   const pendingFor = (keys: string[]): PendingAccountChange => Object.fromEntries(
     keys.filter((key) => key in changedFields).map((key) => [key, String(changedFields[key as keyof typeof changedFields] ?? '')]));
-  const primaryPending = pendingFor(['openaiBaseUrl', 'systemoneBaseUrl']);
-  const secondaryPending = pendingFor(['secondaryProvider', 'secondaryProviderBaseUrl']);
+  // The preflight asks the server which runs the pending values strand; the form holds no rule about it. Debounced
+  // so a keystroke does not refetch, and the same debounced values key the lookup at save time.
+  const rawPrimary = pendingFor(['openaiBaseUrl', 'systemoneBaseUrl']);
+  const rawSecondary = pendingFor(['secondaryProvider', 'secondaryProviderBaseUrl']);
+  const primaryPending: PendingAccountChange = JSON.parse(
+    useDebouncedValue(JSON.stringify(rawPrimary), ACCOUNT_PREFLIGHT_DEBOUNCE_MS));
+  const secondaryPending: PendingAccountChange = JSON.parse(
+    useDebouncedValue(JSON.stringify(rawSecondary), ACCOUNT_PREFLIGHT_DEBOUNCE_MS));
+  // A reverted or saved edit closes the dialog at once; a new one waits for the debounce.
+  const primaryAccountChanged = Object.keys(rawPrimary).length > 0 && Object.keys(primaryPending).length > 0;
+  const secondaryAccountChanged = Object.keys(rawSecondary).length > 0 && Object.keys(secondaryPending).length > 0;
 
   const updateMutation = useMutation({
     mutationFn: async () => {
@@ -1201,7 +1204,7 @@ function Settings() {
       if (podcastIndexApiSecret) payload.podcastIndexApiSecret = podcastIndexApiSecret;
       // Cancel goes only to the slots whose dialog listed runs for this exact change and where the operator chose
       // it. Everything else is requeued, the server default, so no run is cancelled unseen.
-      const cancelled = cancelSlots([
+      const cancelIds = cancelRunIds([
         { slot: SLOT_PRIMARY, changed: primaryAccountChanged,
           runs: queryClient.getQueryData<AffectedRuns>(affectedRunsKey(SLOT_PRIMARY, primaryPending)),
           action: affectedRunsActions[SLOT_PRIMARY] },
@@ -1209,9 +1212,9 @@ function Settings() {
           runs: queryClient.getQueryData<AffectedRuns>(affectedRunsKey(SLOT_SECONDARY, secondaryPending)),
           action: affectedRunsActions[SLOT_SECONDARY] },
       ]);
-      if (cancelled.length > 0) {
+      if (cancelIds.length > 0) {
         payload.affectedRunsAction = 'cancel';
-        payload.affectedRunsSlots = cancelled;
+        payload.affectedRunsCancelIds = cancelIds;
       }
 
       const tasks: Promise<unknown>[] = [];
@@ -1246,6 +1249,7 @@ function Settings() {
     // to a write that did land.
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ['settings'] });
+      queryClient.invalidateQueries({ queryKey: ['affected-runs'] });
       queryClient.invalidateQueries({ queryKey: ['models'] });
       queryClient.invalidateQueries({ queryKey: ['reviewerSettings'] });
       queryClient.invalidateQueries({ queryKey: ['whisperCapacity'] });
@@ -1624,6 +1628,8 @@ function Settings() {
         secondaryPending={secondaryPending}
         affectedRunsActions={affectedRunsActions}
         onAffectedRunsActionChange={setAffectedRunsAction}
+        accountNote={accountNote}
+        onDismissAccountNote={() => setAccountNote(null)}
         secondaryProviderTokensPerMin={secondaryProviderTokensPerMin}
         onSecondaryProviderTokensPerMinChange={setSecondaryProviderTokensPerMin}
       />
@@ -2075,20 +2081,6 @@ function Settings() {
       {(updateMutation.error || resetMutation.error || resetPromptsMutation.error || resetPromptMutation.error) && (
         <div className="p-4 rounded-lg bg-destructive/10 text-destructive">
           <p>{((updateMutation.error || resetMutation.error || resetPromptsMutation.error || resetPromptMutation.error) as Error).message}</p>
-        </div>
-      )}
-
-      {accountNote && !hasChanges && !hasInvalidField && (
-        <div
-          data-viewport-inset="bottom"
-          className="safe-x safe-x-fill safe-x-wide pb-[env(safe-area-inset-bottom)] max-md:pb-0 fixed above-bottom-nav left-0 right-0 z-40 border-t border-border bg-background/80 backdrop-blur-md"
-        >
-          <div className="max-w-3xl lg:max-w-5xl mx-auto flex items-center justify-between gap-4 py-3">
-            <p role="status" className="text-sm text-foreground">{accountNote}</p>
-            <button type="button" onClick={() => setAccountNote(null)} className={`${btnLg} ${btnSecondary}`}>
-              Dismiss
-            </button>
-          </div>
         </div>
       )}
 

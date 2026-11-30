@@ -92,6 +92,8 @@ def update_ad_detection_settings():
 
     if not data:
         return error_response('Request body required', 400)
+    if not isinstance(data, dict):
+        return error_response('request body must be a JSON object', 400)
 
     db = get_database()
 
@@ -108,7 +110,7 @@ def update_ad_detection_settings():
         if isinstance(data.get(key), str) and data[key] in common.SLOT_ALIASES:
             data[key] = common.SLOT_ALIASES[data[key]]
 
-    action, cancel_slots, action_error = parse_choice(data)
+    action, cancel_ids, action_error = parse_choice(data)
     if action_error:
         return error_response(action_error, 400)
 
@@ -142,7 +144,7 @@ def update_ad_detection_settings():
     finish_settings_payload_after_commit(db, changed_stages, previous_calibration)
 
     response = {'message': 'Settings updated'}
-    affected = apply_account_change(before_identities, action, cancel_slots)
+    affected = apply_account_change(before_identities, action, cancel_ids)
     if affected is not None:
         response['accountChanged'] = True
         response['affectedRuns'] = affected

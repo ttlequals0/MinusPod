@@ -1,3 +1,4 @@
+import { btnBase, btnSecondary, touchTarget } from '../../components/buttonStyles';
 import { useUnsavedChanges } from '../../hooks/useUnsavedChanges';
 import { useEffect, useRef, useState } from 'react';
 import type { AffectedRunsAction, LlmProvider, ProviderSlot, StageTunables, UpdateSettingsPayload } from '../../api/types';
@@ -81,6 +82,9 @@ interface LLMProviderSectionProps {
   secondaryPending: PendingAccountChange;
   affectedRunsActions: Record<ProviderSlot, AffectedRunsAction>;
   onAffectedRunsActionChange: (slot: ProviderSlot, action: AffectedRunsAction) => void;
+  // What the last save did to stranded runs, shown where the dialog was.
+  accountNote: string | null;
+  onDismissAccountNote: () => void;
 }
 
 const RATE_LIMIT_MAX = 1_000_000;
@@ -221,6 +225,8 @@ function LLMProviderSection({
   secondaryPending,
   affectedRunsActions,
   onAffectedRunsActionChange,
+  accountNote,
+  onDismissAccountNote,
 }: LLMProviderSectionProps) {
   const llmEnabled = useLlmEnabled();
   const keyProvider = keyProviderFor(llmProvider);
@@ -292,6 +298,15 @@ function LLMProviderSection({
           action={affectedRunsActions[SLOT_PRIMARY]}
           onActionChange={(action) => onAffectedRunsActionChange(SLOT_PRIMARY, action)}
         />
+
+        {accountNote && (
+          <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-success/40 bg-success/10 p-4">
+            <p className="text-sm text-foreground">Saved. {accountNote}</p>
+            <button type="button" onClick={onDismissAccountNote} className={`${btnBase} ${btnSecondary} ${touchTarget}`}>
+              Dismiss
+            </button>
+          </div>
+        )}
 
         {llmProvider === LLM_PROVIDERS.OLLAMA && ollamaNumCtx && onOllamaNumCtxUpdate && (
           <OllamaNumCtxField

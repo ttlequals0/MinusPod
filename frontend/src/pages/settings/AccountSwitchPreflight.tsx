@@ -80,7 +80,7 @@ function AccountSwitchPreflight({ slot, changed, pending, action, onActionChange
         />
       </div>
       <p className="mt-2 text-xs text-muted-foreground">
-        Requeue starts each run again on the new account. Cancel stops each run now.
+        Requeue sends each run back to the queue at its next model request. Cancel stops each run now.
       </p>
     </div>
   );

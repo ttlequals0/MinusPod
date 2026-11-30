@@ -13,12 +13,15 @@ export interface SlotChoice {
   action: AffectedRunsAction;
 }
 
-// Cancel goes only to slots whose dialog listed runs and where the operator chose it, so no run is cancelled
-// unseen. Everything else is requeued, the server default.
-export function cancelSlots(choices: SlotChoice[]): ProviderSlot[] {
-  return choices
-    .filter((c) => c.changed && (c.runs?.count ?? 0) > 0 && c.action === 'cancel')
-    .map((c) => c.slot);
+export const ACCOUNT_PREFLIGHT_DEBOUNCE_MS = 400;
+
+// Cancel goes only to the runs a dialog listed where the operator chose it, so no run is cancelled unseen.
+// Every other stranded run is requeued, the server default.
+export function cancelRunIds(choices: SlotChoice[]): string[] {
+  const ids = choices
+    .filter((c) => c.changed && c.action === 'cancel')
+    .flatMap((c) => (c.runs?.runs ?? []).map((run) => run.runId));
+  return [...new Set(ids)];
 }
 
 const jobs = (n: number) => `${n} ${n === 1 ? 'job' : 'jobs'}`;
