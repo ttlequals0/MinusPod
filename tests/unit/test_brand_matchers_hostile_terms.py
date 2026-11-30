@@ -8,6 +8,9 @@ from ad_validator import _sponsor_name_re
 from pattern_cleanup import _phrase_re
 from split_planning import brand_mention_offsets
 from sponsor_normalize import segment_category_for
+import re
+
+import sponsor_service
 from sponsor_service import SponsorService, has_brand_evidence, has_sponsorship_cue
 from systemone.adapter import _matched_sponsor_for_span
 from text_pattern_matcher import TextPatternMatcher
@@ -185,3 +188,54 @@ def test_punctuation_ending_brand_matches_cue_and_bounds():
     row = {'name': 'Liquid I.V.', 'aliases': []}
     assert TextPatternMatcher._brand_bearing_bounds(
         None, _segments('try liquid i.v. now'), 0.0, 10.0, row) == (0.0, 10.0)
+
+
+def test_brand_bounds_need_a_whole_word():
+    row = {'name': 'Hims', 'aliases': []}
+    assert TextPatternMatcher._brand_bearing_bounds(
+        None, _segments('a few whims and fancies'), 0.0, 10.0, row) == (None, None)
+    assert TextPatternMatcher._brand_bearing_bounds(
+        None, _segments('try Hims today'), 0.0, 10.0, row) == (0.0, 10.0)
+
+
+UNBROKEN_RUN = 'a' * 200000
+BOUNDED_RES = [sponsor_service._URL_BRAND_RE, sponsor_service._DOTCOM_RE,
+               sponsor_service._ANY_TLD_DOMAIN_RE, sponsor_service._PROMO_CODE_RE]
+
+
+@pytest.mark.parametrize('regex', BOUNDED_RES, ids=lambda r: r.pattern[:30])
+@pytest.mark.parametrize('run', [UNBROKEN_RUN, '9' * 200000, '-' * 200000, 'a ' * 100000])
+def test_evidence_regexes_stay_linear_on_an_unbroken_run(regex, run):
+    start = time.perf_counter()
+    for _ in regex.finditer(run):
+        pass
+    assert time.perf_counter() - start < 1.0
+
+
+_OLD_RES = {
+    '_URL_BRAND_RE': re.compile(r'(?:https?://)?(?:www\.)?([a-z0-9]+)(?:teams|\.com|\.tv|\.io|\.co|\.org)'),
+    '_DOTCOM_RE': re.compile(r'([a-z]+)\s*(?:dot\s*com|\.com)'),
+    '_ANY_TLD_DOMAIN_RE': re.compile(
+        r'([a-z0-9-]+)\s*(?:\.|\s+dot\s+)(?:%s)(?![\w-])' % '|'.join(sorted(sponsor_service.DOMAIN_TLDS))),
+    '_PROMO_CODE_RE': re.compile(
+        r'\b(?:(?:promo|coupon|offer|discount|referral)\s+code|'
+        r'(?:use|enter|with|using)\s+(?:the\s+)?code)\s+(?:is\s+)?([a-z0-9]+)'),
+}
+TRANSCRIPT_SENTENCES = [
+    'this episode is brought to you by acme, go to acme.com slash show for ten percent off',
+    'visit www.betacorp.com today and use code show at checkout',
+    'head to gamma dot com and enter the code podcast20 for a free trial',
+    'our friends at ventionteams make staffing easy, see ventionteams.io for details',
+    'promo code is save10 at delta dot co and also at delta.org',
+    'the co-founder said hello, then talked about his co founder dot net project',
+    'go to https://example.tv/offer or referral code abc123 with epsilon.io',
+    'we talked about weather and sports, nothing to see here',
+    'use the code alpha at zeta.com, discount code beta99 at eta dot com',
+]
+
+
+@pytest.mark.parametrize('name', sorted(_OLD_RES))
+def test_bounded_evidence_regexes_match_the_old_expressions_on_ordinary_text(name):
+    new, old = getattr(sponsor_service, name), _OLD_RES[name]
+    for sentence in TRANSCRIPT_SENTENCES:
+        assert [m.groups() for m in new.finditer(sentence)] == [m.groups() for m in old.finditer(sentence)]

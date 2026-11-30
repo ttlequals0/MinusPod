@@ -117,12 +117,14 @@ describe('SponsorsPage card layout', () => {
 describe('SponsorsPage untrusted markup', () => {
   it('shows a sponsor name and aliases as literal text', async () => {
     mockGetSponsors.mockResolvedValue([{
-      id: 1, name: `Acme ${MARKUP}`, aliases: [`Alias ${MARKUP}`, 'Plain'], category: null,
+      id: 1, name: `Acme ${MARKUP}`, aliases: ['Alias <u id="injected-alias">x</u>', 'Plain'], category: null,
       segment_category: null, common_ctas: [], tags: [], is_active: true, pattern_count: 0,
       last_matched_at: null, created_at: '2026-01-01T00:00:00Z',
     }]);
     renderPage();
     await screen.findAllByText(/Acme/);
     expectLiteralMarkup();
+    expect(document.querySelector('#injected-alias')).toBeNull();
+    expect(document.body.textContent).toContain('<u id="injected-alias">x</u>');
   });
 });

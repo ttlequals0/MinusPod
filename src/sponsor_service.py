@@ -51,13 +51,14 @@ _BRAND_RUN_RE = re.compile(r"%s(?:\s+%s)*" % (_BRAND_WORD, _BRAND_WORD))
 _DOMAIN_RE = re.compile(
     r'\b([A-Za-z0-9][A-Za-z0-9-]{0,62})\.(?:%s)\b' % '|'.join(sorted(SPONSOR_DOMAIN_TLDS)),
     re.IGNORECASE)
+# Labels are capped at 63 characters (the DNS limit) so an unbroken run cannot go quadratic.
 # Label before a TLD in a URL or bare domain ("ventionteams" counts too).
 _URL_BRAND_RE = re.compile(
-    r'(?:https?://)?(?:www\.)?([a-z0-9]+)(?:teams|\.com|\.tv|\.io|\.co|\.org)')
-_DOTCOM_RE = re.compile(r'([a-z]+)\s*(?:dot\s*com|\.com)')
+    r'(?:https?://)?(?:www\.)?([a-z0-9]{1,63})(?:teams|\.com|\.tv|\.io|\.co|\.org)')
+_DOTCOM_RE = re.compile(r'([a-z]{1,63})\s*(?:dot\s*com|\.com)')
 # Written or spoken domain on any spoken TLD; the lookahead keeps "co-founder" out.
 _ANY_TLD_DOMAIN_RE = re.compile(
-    r'([a-z0-9-]+)\s*(?:\.|\s+dot\s+)(?:%s)(?![\w-])' % '|'.join(sorted(DOMAIN_TLDS)))
+    r'([a-z0-9-]{1,63})\s*(?:\.|\s+dot\s+)(?:%s)(?![\w-])' % '|'.join(sorted(DOMAIN_TLDS)))
 _PROMO_CODE_RE = re.compile(
     r'\b(?:(?:promo|coupon|offer|discount|referral)\s+code|'
     r'(?:use|enter|with|using)\s+(?:the\s+)?code)\s+(?:is\s+)?([a-z0-9]+)')

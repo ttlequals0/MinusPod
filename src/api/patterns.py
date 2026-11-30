@@ -46,7 +46,6 @@ from flask import request
 from api import (
     api, limiter, log_request, json_response, error_response,
     get_database, extract_transcript_segment, extract_sponsor_from_text,
-    _find_similar_pattern,
 )
 
 logger = logging.getLogger('podcast.api')
@@ -2105,6 +2104,13 @@ def _upsert_import_pattern(db, conn, pattern_data, existing, mode):
     return 'imported'
 
 
+def _import_row_key(row):
+    """Identity of a pattern for import matching: sponsor, scope ids and whitespace-normalized text."""
+    return (row.get('sponsor') or None, row.get('scope'),
+            (row.get('network_id') or '').strip() or None, row.get('podcast_id') or None,
+            ' '.join((row.get('text_template') or '').split()))
+
+
 def _apply_pattern_imports(db, conn, valid_patterns, mode, skipped_count=0):
     """Apply the import on the caller's open transaction using the non-committing pattern
     primitives, so replace-mode deletes and creates are all-or-nothing: a mid-loop failure
@@ -2114,15 +2120,34 @@ def _apply_pattern_imports(db, conn, valid_patterns, mode, skipped_count=0):
     updated_count = 0
 
     if mode == 'replace':
-        existing = db.get_ad_patterns(active_only=False)
-        for p in existing:
+        for p in db.get_ad_patterns(active_only=False):
             db._delete_ad_pattern_conn(conn, p['id'])
-        logger.info(f"Replace mode: deleted {len(existing)} existing patterns")
+        logger.info("Replace mode: deleted all existing patterns")
+
+    # Replace starts from an empty table. Rows created in this import are never match targets.
+    existing = [] if mode == 'replace' else db.get_ad_patterns(active_only=False)
+    by_key = {}
+    for p in existing:
+        by_key.setdefault(_import_row_key(p), p)
+    claimed = set()
+    seen = set()
 
     for pattern_data in valid_patterns:
-        # Replace starts from an empty table: a lookup would match a row this import just created.
-        existing = None if mode == 'replace' else _find_similar_pattern(db, pattern_data)
-        result = _upsert_import_pattern(db, conn, pattern_data, existing, mode)
+        key = _import_row_key(pattern_data)
+        if key in seen:
+            skipped_count += 1
+            continue
+        seen.add(key)
+        match = by_key.get(key)
+        if match is not None and match['id'] in claimed:
+            match = None
+        if match is None and pattern_data.get('sponsor'):
+            match = next((p for p in existing
+                          if p['id'] not in claimed and p.get('sponsor') == pattern_data['sponsor']
+                          and p.get('scope') == pattern_data.get('scope')), None)
+        if match is not None:
+            claimed.add(match['id'])
+        result = _upsert_import_pattern(db, conn, pattern_data, match, mode)
         if result == 'imported':
             imported_count += 1
         elif result == 'updated':

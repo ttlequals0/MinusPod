@@ -619,23 +619,6 @@ def _enrich_models_with_pricing(models: list) -> None:
     models.sort(key=lambda m: (m.get('name') or m.get('id', '')).lower())
 
 
-def _find_similar_pattern(db, pattern_data: dict) -> dict | None:
-    """Find an existing pattern similar to the import data."""
-    # Look for exact sponsor match in same scope
-    sponsor = pattern_data.get('sponsor')
-    scope = pattern_data.get('scope')
-
-    if not sponsor:
-        return None
-
-    existing = db.get_ad_patterns(scope=scope, active_only=False)
-    for p in existing:
-        if p.get('sponsor') == sponsor:
-            return p
-
-    return None
-
-
 # Import all sub-modules to trigger route registration. `status` is aliased so
 # the submodule name does not shadow the `status` parameter of json_response /
 # error_response defined above.

@@ -19,7 +19,8 @@ ROWS = [
 
 def _snapshot():
     return sorted(
-        (p['text_template'], p.get('sponsor'), json.dumps(p.get('intro_variants')),
+        (p['text_template'], p.get('sponsor'), p.get('scope'), p.get('network_id'), p.get('podcast_id'),
+         json.dumps(p.get('intro_variants')),
          json.dumps(p.get('outro_variants')))
         for p in get_database().get_ad_patterns(active_only=False))
 
@@ -32,10 +33,10 @@ def seeded(app_client):
     return db
 
 
-def _seed(db, rows):
+def _seed(db, rows, **scope):
     for text, sponsor, intro, outro in rows:
         sid = get_or_create_known_sponsor(db, sponsor)
-        db.create_ad_pattern(scope='global', text_template=text, sponsor_id=sid,
+        db.create_ad_pattern(**{'scope': 'global', **scope}, text_template=text, sponsor_id=sid,
                              intro_variants=intro, outro_variants=outro)
 
 
@@ -49,7 +50,9 @@ def _roundtrip(app_client):
 
 
 def test_replace_import_of_own_export_keeps_every_pattern(app_client, seeded):
-    _seed(seeded, ROWS)
+    _seed(seeded, ROWS[:1])
+    _seed(seeded, ROWS[1:2], scope='network', network_id='example-network')
+    _seed(seeded, ROWS[2:], scope='podcast', podcast_id='example-podcast')
     before = _snapshot()
     exported, body = _roundtrip(app_client)
     assert _snapshot() == before
@@ -69,3 +72,73 @@ def test_replace_import_keeps_patterns_sharing_a_sponsor_and_scope(app_client, s
     exported, body = _roundtrip(app_client)
     assert _snapshot() == before
     assert body['imported'] + body['updated'] == len(exported['patterns'])
+
+
+SHARED = [
+    ('Brought to you by Acme Widgets, the easy way to order widgets online today.', 'Acme Widgets'),
+    ('Acme Widgets makes ordering easy, go to acmewidgets.com and save ten percent.', 'Acme Widgets'),
+    ('This episode is sponsored by Beta Corp, visit betacorp.com for a free trial offer.', 'Beta Corp'),
+    ('Our friends at Gamma Foods make dinner easy, use code SHOW for ten percent off.', 'Gamma Foods'),
+]
+
+
+def _rows(rows=SHARED):
+    return [{'scope': 'global', 'text_template': t, 'sponsor': sp} for t, sp in rows]
+
+
+def _import(app_client, rows, mode):
+    resp = app_client.post('/api/v1/patterns/import', json={'patterns': rows, 'mode': mode},
+                           headers=csrf(app_client))
+    assert resp.status_code == 200, resp.get_data(as_text=True)
+    body = resp.get_json()
+    assert body['imported'] + body['updated'] + body['skipped'] + body['rejectedCount'] == len(rows)
+    return body
+
+
+def _texts():
+    return {p['text_template'] for p in get_database().get_ad_patterns(active_only=False)}
+
+
+@pytest.mark.parametrize('mode', ['merge', 'supplement'])
+def test_same_sponsor_rows_are_each_stored_into_an_empty_database(app_client, seeded, mode):
+    body = _import(app_client, _rows(), mode)
+    assert body['imported'] == 4 and body['updated'] == 0
+    assert _texts() == {t for t, _ in SHARED}
+
+
+def test_merge_twice_keeps_all_four_and_updates_them(app_client, seeded):
+    _import(app_client, _rows(), 'merge')
+    body = _import(app_client, _rows(), 'merge')
+    assert body['updated'] == 4 and body['imported'] == 0
+    assert _texts() == {t for t, _ in SHARED}
+    assert len(_texts()) == len(get_database().get_ad_patterns(active_only=False))
+
+
+def test_merge_into_a_database_that_holds_the_patterns_loses_none(app_client, seeded):
+    _seed(seeded, [(t, sp, [], []) for t, sp in SHARED])
+    body = _import(app_client, _rows(), 'merge')
+    assert body['updated'] == 4 and body['imported'] == 0
+    assert _texts() == {t for t, _ in SHARED}
+
+
+def test_supplement_twice_does_not_duplicate(app_client, seeded):
+    _import(app_client, _rows(), 'supplement')
+    body = _import(app_client, _rows(), 'supplement')
+    assert body['skipped'] == 4 and body['imported'] == 0
+    assert len(get_database().get_ad_patterns(active_only=False)) == 4
+
+
+@pytest.mark.parametrize('mode', ['merge', 'supplement', 'replace'])
+def test_identical_rows_in_one_file_count_the_second_as_skipped(app_client, seeded, mode):
+    rows = _rows(SHARED[:1] * 2)
+    body = _import(app_client, rows, mode)
+    assert body['imported'] == 1 and body['skipped'] == 1 and body['updated'] == 0
+    assert len(get_database().get_ad_patterns(active_only=False)) == 1
+
+
+def test_identical_text_with_different_whitespace_matches_the_existing_pattern(app_client, seeded):
+    _seed(seeded, [(SHARED[0][0], SHARED[0][1], [], [])])
+    rows = _rows(SHARED[:1])
+    rows[0]['text_template'] = '  ' + SHARED[0][0].replace(' ', '  ') + '\n'
+    body = _import(app_client, rows, 'supplement')
+    assert body['skipped'] == 1 and len(_texts()) == 1
