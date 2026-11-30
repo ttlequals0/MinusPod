@@ -40,7 +40,7 @@ from text_pattern_matcher import (
     split_template_text, can_split_pattern, MAX_PATTERN_CHARS, TextPatternMatcher,
 )
 
-from flask import Response, request
+from flask import request
 
 from api import (
     api, limiter, log_request, json_response, error_response,
@@ -2315,9 +2315,9 @@ def _coerce_overrides(raw):
 @api.route('/patterns/preview-export', methods=['POST'])
 @log_request
 def preview_export_to_community():
-    """Dry-run: which pattern ids would pass quality gates. Body as for the bundle route
-    (``ids``, optional ``overrides``); returns ``{ready, rejected, ready_count, rejected_count,
-    pattern_count}``."""
+    """Dry-run: which pattern ids would pass quality gates. Body ``{ids, overrides?}``; returns
+    ``{ready, warnings, rejected, ready_count, warning_count, rejected_count, pattern_count}``.
+    A pattern with warnings is also in ``ready``."""
     from community_export import build_bundle
     body = request.get_json(silent=True) or {}
     ids = _coerce_int_ids(body.get('ids'))
@@ -2328,56 +2328,18 @@ def preview_export_to_community():
     except ValueError as e:
         return error_response(str(e), 400)
     db = get_database()
-    bundle, rejected = build_bundle(ids, db, overrides=overrides)
+    bundle, rejected, warnings = build_bundle(ids, db, overrides=overrides)
     rejected_id_set = {r['id'] for r in rejected}
     ready_ids = [i for i in ids if i not in rejected_id_set]
     return json_response({
         'ready': ready_ids,
+        'warnings': warnings,
         'rejected': rejected,
         'ready_count': len(ready_ids),
+        'warning_count': len(warnings),
         'rejected_count': len(rejected),
         'pattern_count': bundle['pattern_count'],
     })
-
-
-@api.route('/patterns/submit-bundle', methods=['POST'])
-@log_request
-def submit_bundle_to_community():
-    """Build a single-file community submission bundle for download.
-
-    Body: ``{"ids": [int, ...], "overrides"?: {<id>: {sponsor?, sponsor_aliases?, sponsor_tags?}}}``.
-    Returns ``application/json`` as an attachment; the user commits it into
-    ``patterns/community/`` to open one PR for all selected patterns.
-    """
-    from community_export import build_bundle
-    body = request.get_json(silent=True) or {}
-    ids = _coerce_int_ids(body.get('ids'))
-    if not ids:
-        return error_response('ids required (non-empty list of integers)', 400)
-    try:
-        overrides = _coerce_overrides(body.get('overrides'))
-    except ValueError as e:
-        return error_response(str(e), 400)
-    db = get_database()
-    bundle, rejected = build_bundle(ids, db, overrides=overrides)
-    if bundle['pattern_count'] == 0:
-        return error_response({
-            'message': 'No patterns passed quality gates',
-            'rejected': rejected,
-        }, 400)
-    from utils.community_tags import BUNDLE_NAME_PREFIX
-    first_cid = bundle['patterns'][0]['community_id']
-    filename = f'{BUNDLE_NAME_PREFIX}{first_cid.split("-")[0]}.json'
-    body_text = json.dumps(bundle, indent=2, ensure_ascii=False)
-    return Response(
-        body_text,
-        mimetype='application/json',
-        headers={
-            'Content-Disposition': f'attachment; filename="{filename}"',
-            'X-Bundle-Rejected-Count': str(len(rejected)),
-            'X-Bundle-Pattern-Count': str(bundle['pattern_count']),
-        },
-    )
 
 
 @api.route(PATTERN_ROUTE + '/submit-to-community', methods=['POST'])

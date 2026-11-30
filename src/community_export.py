@@ -459,6 +459,11 @@ def _sponsor_name_for(pattern: dict, sponsors: list[dict]) -> str | None:
     return row.get('name') if row else None
 
 
+def _readiness_warnings(pattern: dict, payload: dict) -> list[dict]:
+    """Non-blocking findings for a pattern that is ready: `[{code, message}]` with a stable snake_case code."""
+    return []
+
+
 def build_bundle(
     pattern_ids: list[int],
     db,
@@ -467,14 +472,15 @@ def build_bundle(
     """Run the export pipeline on each id and produce one bundle JSON.
 
     `overrides` maps pattern id -> partial field dict forwarded to build_export_payload (e.g. a corrected
-    sponsor name). Returns (bundle_payload, rejected); `rejected` is a list of `{id, sponsor, reasons:[str]}`
-    for patterns that failed pre-flight. The bundle is committed under `patterns/community/` and consumed
-    by the PR validator.
+    sponsor name). Returns (bundle_payload, rejected, warnings); `rejected` is a list of
+    `{id, sponsor, reasons:[str]}` for patterns that failed pre-flight, and `warnings` is a list of
+    `{id, sponsor, warnings:[{code, message}]}` for ready patterns that carry non-blocking findings.
     """
     sponsors = db.get_known_sponsors(active_only=False)
     patterns_by_id = db.get_ad_patterns_by_ids(pattern_ids)
     ready: list[dict] = []
     rejected: list[dict] = []
+    warnings: list[dict] = []
     for pid in pattern_ids:
         pattern = patterns_by_id.get(pid)
         if not pattern:
@@ -498,6 +504,9 @@ def build_bundle(
             })
             continue
         ready.append(payload)
+        found = _readiness_warnings(pattern, payload)
+        if found:
+            warnings.append({'id': pid, 'sponsor': _sponsor_name_for(pattern, sponsors), 'warnings': found})
     bundle = {
         'format': BUNDLE_FORMAT,
         'bundle_version': BUNDLE_VERSION,
@@ -506,7 +515,7 @@ def build_bundle(
         'pattern_count': len(ready),
         'patterns': ready,
     }
-    return bundle, rejected
+    return bundle, rejected, warnings
 
 
 def run_export_pipeline(pattern_id: int, db) -> dict:

@@ -8,11 +8,15 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
-## [Unreleased]
+## [2.104.0] - 2026-11-29
 
 ### Changed
 
-- In a feed's Segment actions, Inherit is the first choice in each category's selector and names the global action it follows, such as "Inherit (Remove)". Choosing it removes the feed's override, in place of the Clear button. The inherited action was shown in a color that matched the unselected choices, so a row without an override looked as if nothing was selected. On phones the selector shows "Inherit" and a line below it names the global action.
+- The Patterns export dialog's Submit to community option is now Check readiness. It runs the same quality gates and lists ready patterns, ready patterns with warnings, and rejected patterns with reasons. It produces no file. The readiness result from `POST /api/v1/patterns/preview-export` has a new `warnings` list and `warning_count`.
+
+### Removed
+
+- The Download bundle step and the git instructions that followed it. `POST /api/v1/patterns/submit-bundle` is removed and now returns 404.
 
 ### Fixed
 

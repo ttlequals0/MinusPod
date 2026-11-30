@@ -651,7 +651,7 @@ Reprocessing an episode re-runs detection without re-fetching it from the source
 
 MinusPod can share and receive ad patterns from a community-maintained seed list. Patterns describe recognized ad reads (sponsor scripts, host-read pre-rolls, etc.) so new MinusPod instances skip the LLM detection step for ads that have already been identified elsewhere.
 
-The feature is **opt-in** and **off by default**. When enabled, your MinusPod instance pulls a manifest of community patterns from this repo on a schedule you control. To submit your own patterns back, open the Patterns page Export dialog and pick **Submit to community**: the app runs quality gates over your selection, shows what will pass, and downloads a single bundle file. Drop it into your fork of `patterns/community/` and open one PR.
+The feature is **opt-in** and **off by default**. When enabled, your MinusPod instance pulls a manifest of community patterns from this repo on a schedule you control. To see whether your own patterns are ready to share, open the Patterns page Export dialog and pick **Check readiness**: the app runs quality gates over your selection and lists what is ready, what carries warnings and what is rejected. It produces no file.
 
 ### What you control
 

@@ -160,7 +160,7 @@ def test_build_bundle_groups_ready_and_rejected():
         patterns_by_id={42: good, 43: bad_short},
         sponsors=[_sponsor()],
     )
-    bundle, rejected = build_bundle([42, 43, 999], db)
+    bundle, rejected, warnings = build_bundle([42, 43, 999], db)
     assert bundle['format'] == BUNDLE_FORMAT
     assert bundle['pattern_count'] == 1
     assert len(bundle['patterns']) == 1
@@ -224,7 +224,7 @@ def test_build_export_payload_passes_single_encoded_through():
 def test_build_bundle_rejects_community_source():
     pattern = _pattern(source='community')
     db = _FakeDB(patterns_by_id={42: pattern}, sponsors=[_sponsor()])
-    bundle, rejected = build_bundle([42], db)
+    bundle, rejected, _warnings = build_bundle([42], db)
     assert bundle['pattern_count'] == 0
     assert rejected[0]['id'] == 42
     assert 'only \'local\' can be submitted' in rejected[0]['reasons'][0]
@@ -393,7 +393,7 @@ def _shopify_bundle_db(local_sponsor_name='Spotify'):
 def test_build_bundle_applies_per_pattern_overrides():
     """build_bundle threads overrides[pattern_id] to each build_export_payload call."""
     from community_export import build_bundle
-    bundle, rejected = build_bundle(
+    bundle, rejected, _warnings = build_bundle(
         [1], _shopify_bundle_db(), overrides={1: {'sponsor': 'Shopify'}},
     )
     assert rejected == []
@@ -403,7 +403,7 @@ def test_build_bundle_applies_per_pattern_overrides():
 def test_build_bundle_overrides_for_unknown_pattern_id_ignored():
     """An override entry whose key is not in the input ids is dropped silently."""
     from community_export import build_bundle
-    bundle, rejected = build_bundle(
+    bundle, rejected, _warnings = build_bundle(
         [1], _shopify_bundle_db(local_sponsor_name='Shopify'),
         overrides={9999: {'sponsor': 'Ignored'}},
     )
@@ -414,7 +414,7 @@ def test_build_bundle_overrides_for_unknown_pattern_id_ignored():
 def test_build_bundle_no_overrides_unchanged():
     """No overrides arg = same behavior as before this task."""
     from community_export import build_bundle
-    bundle, rejected = build_bundle(
+    bundle, rejected, _warnings = build_bundle(
         [1], _shopify_bundle_db(local_sponsor_name='Shopify'),
     )
     assert rejected == []
@@ -544,3 +544,27 @@ def test_an_unset_category_is_omitted_not_exported_as_null():
 def test_a_set_category_still_exports():
     payload = build_export_payload(_pattern(category='cross_promo'), [_sponsor()])
     assert payload['category'] == 'cross_promo'
+
+
+def test_build_bundle_has_no_warnings_by_default():
+    db = _FakeDB(patterns_by_id={42: _pattern()}, sponsors=[_sponsor()])
+    _bundle, rejected, warnings = build_bundle([42], db)
+    assert rejected == []
+    assert warnings == []
+
+
+def test_build_bundle_warning_keeps_pattern_ready(monkeypatch):
+    import community_export
+    monkeypatch.setattr(
+        community_export, '_readiness_warnings',
+        lambda pattern, payload: [{'code': 'example_warning', 'message': 'Example message.'}],
+    )
+    db = _FakeDB(patterns_by_id={42: _pattern()}, sponsors=[_sponsor()])
+    bundle, rejected, warnings = build_bundle([42], db)
+    assert rejected == []
+    assert bundle['pattern_count'] == 1
+    assert warnings == [{
+        'id': 42,
+        'sponsor': 'Squarespace',
+        'warnings': [{'code': 'example_warning', 'message': 'Example message.'}],
+    }]
