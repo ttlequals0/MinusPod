@@ -39,6 +39,7 @@ function SegmentActionToggle(props: SegmentActionToggleProps) {
       ariaLabel={ariaLabel}
       disabled={disabled}
       mobileTouchTarget
+      fillOnPhone={!!inherit}
     />
   );
 }

@@ -28,6 +28,8 @@ interface SegmentedToggleProps<T extends string | number> {
   // Id of a hint describing the whole group.
   describedBy?: string;
   mobileTouchTarget?: boolean;
+  // Below sm: segments fill the row with tighter padding, so five choices fit a 320 px phone.
+  fillOnPhone?: boolean;
 }
 
 const VARIANTS = {
@@ -47,7 +49,7 @@ const VARIANTS = {
 // group's overflow-hidden cannot clip it.
 function SegmentedToggle<T extends string | number>({
   options, value, onChange, ariaLabel, variant = 'settings', fill, tall, disabled: ownDisabled,
-  describedBy, mobileTouchTarget = false,
+  describedBy, mobileTouchTarget = false, fillOnPhone = false,
 }: SegmentedToggleProps<T>) {
   const groupDisabled = useGroupDisabled();
   const disabled = ownDisabled || groupDisabled;
@@ -98,7 +100,7 @@ function SegmentedToggle<T extends string | number>({
       aria-label={ariaLabel}
       aria-describedby={describedBy}
       // Inset outline, not a border, so the group is exactly the segments' height.
-      className={`${sizing.group} outline outline-1 -outline-offset-1 outline-border overflow-hidden${fill ? ' w-full' : ''}${tall ? ' h-11' : ''}`}
+      className={`${sizing.group} outline outline-1 -outline-offset-1 outline-border overflow-hidden${fill ? ' w-full' : ''}${fillOnPhone ? ' max-sm:flex max-sm:w-full' : ''}${tall ? ' h-11' : ''}`}
     >
       {options.map((option, i) => {
         const selected = option.value === value;
@@ -118,7 +120,7 @@ function SegmentedToggle<T extends string | number>({
             aria-disabled={disabled || undefined}
             onClick={() => { if (!disabled) onChange(option.value); }}
             onKeyDown={isRadio ? (e) => handleKeyDown(e, i) : undefined}
-            className={`${sizing.segment}${fill ? ' flex-1 min-w-11' : ''}${mobileTouchTarget ? ' max-sm:min-h-11' : ''} transition-colors aria-disabled:opacity-50 aria-disabled:cursor-not-allowed ${
+            className={`${sizing.segment}${fill ? ' flex-1 min-w-11' : ''}${mobileTouchTarget ? ' max-sm:min-h-11' : ''}${fillOnPhone ? ' max-sm:flex-auto max-sm:px-1' : ''} transition-colors aria-disabled:opacity-50 aria-disabled:cursor-not-allowed ${
               sizing.divided && i > 0 ? 'border-l border-border' : ''
             } ${selected ? selectedFill : btnSecondary} ${focusRing} focus-visible:ring-inset`}
           >

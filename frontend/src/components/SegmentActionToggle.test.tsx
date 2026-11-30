@@ -61,6 +61,15 @@ describe('SegmentActionToggle', () => {
     });
   });
 
+  it('fills the row on phones only for the five-choice per-feed selector', () => {
+    const { rerender } = render(
+      <SegmentActionToggle value="inherit" onChange={vi.fn()} ariaLabel="Sponsor action" inherit={{ label: 'Inherit', ariaLabel: 'Inherit global (Remove)' }} />,
+    );
+    expect(screen.getAllByRole('radio').every((r) => r.className.includes('max-sm:flex-auto'))).toBe(true);
+    rerender(<SegmentActionToggle value="remove" onChange={vi.fn()} ariaLabel="Sponsor action" />);
+    expect(screen.getAllByRole('radio').some((r) => r.className.includes('max-sm:flex-auto'))).toBe(false);
+  });
+
   // The fourth label (Mark) must render in full, never truncated, at 390px.
   // No width assertion is available in jsdom, so this pins the contract at
   // the class level instead: four full-text options, none truncating.
