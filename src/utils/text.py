@@ -41,19 +41,32 @@ def is_timezone_drift(a: datetime, b: datetime) -> bool:
     return delta < _TIMEZONE_DRIFT_MAX_SECONDS and delta % _TIMEZONE_DRIFT_STEP_SECONDS == 0
 
 
+# Han, Hiragana, Katakana, Thai, Lao, Khmer, Myanmar: written without spaces between words.
+_UNSPACED_SCRIPT_RE = re.compile(
+    '[\u1000-\u109f\u1780-\u17ff\u0e00-\u0eff\u3040-\u30ff\u31f0-\u31ff'
+    '\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uff66-\uff9f\U00020000-\U0002fa1f]')
+
+
 def word_boundary_re(terms) -> re.Pattern | None:
     """Case-insensitive alternation matching any of `terms` as whole words, or None if none.
 
     Longest first so an alternative that prefixes another cannot win.
     Lookarounds, not \\b: a term ending in a non-word character ("Yahoo!")
-    has no word boundary there.
+    has no word boundary there. A term containing a character from a script
+    written without word spacing is matched as a plain substring, since its
+    neighbors in running text are word characters too.
     """
     escaped = sorted({t.strip() for t in terms if t and t.strip()},
                      key=len, reverse=True)
     if not escaped:
         return None
+    if not any(_UNSPACED_SCRIPT_RE.search(t) for t in escaped):
+        return re.compile(
+            r'(?<!\w)(?:' + '|'.join(re.escape(t) for t in escaped) + r')(?!\w)',
+            re.IGNORECASE)
     return re.compile(
-        r'(?<!\w)(?:' + '|'.join(re.escape(t) for t in escaped) + r')(?!\w)',
+        '|'.join(re.escape(t) if _UNSPACED_SCRIPT_RE.search(t)
+                 else r'(?<!\w)' + re.escape(t) + r'(?!\w)' for t in escaped),
         re.IGNORECASE)
 
 

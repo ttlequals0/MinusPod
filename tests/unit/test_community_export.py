@@ -58,6 +58,13 @@ def test_export_happy_path():
     assert payload['sponsor_tags'] == ['tech', 'saas', 'universal']
 
 
+def test_export_accepts_unspaced_script_sponsor_inside_sentence():
+    text = ('今日のスポンサーはスクエアスペースです。プロモーションコードを使って最初のウェブサイトが'
+            '十パーセント割引になります。スクエアスペースで新しいアイデアを形にしましょう。')
+    payload = build_export_payload(_pattern(text=text), [_sponsor(name='スクエアスペース')])
+    assert payload['sponsor'] == 'スクエアスペース'
+
+
 def test_export_rejects_short_text():
     p = _pattern(text='Squarespace dot com slash code')
     with pytest.raises(ExportError) as excinfo:

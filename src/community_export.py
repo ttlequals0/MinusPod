@@ -255,12 +255,8 @@ def _quality_gates(pattern: dict, sponsors: list[dict], override: dict | None = 
         declared_aliases = normalize_aliases(sponsor_row.get('aliases'))
     sponsor_names = [sponsor_name] + declared_aliases
 
-    text_lower = text.lower()
-    name_present = any(
-        re.search(rf'\b{re.escape(n.lower())}\b', text_lower)
-        for n in sponsor_names if n
-    )
-    if not name_present:
+    name_re = word_boundary_re(sponsor_names)
+    if name_re is None or not name_re.search(text):
         reasons.append('sponsor name (or any alias) does not appear in text_template')
 
     declared_lower = {n.lower() for n in sponsor_names if n}
