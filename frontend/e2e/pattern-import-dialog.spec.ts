@@ -27,9 +27,9 @@ test('import dialog mode selector describes each mode and fits the viewport', as
 
   const select = dialog.getByLabel('Mode');
   await expect(select.locator('option')).toHaveText([
-    'Supplement: add only missing patterns',
-    'Merge: update identical patterns, add the rest',
-    'Replace: delete all patterns, then import',
+    'Supplement: add missing',
+    'Merge: update and add',
+    'Replace: keep file only',
   ]);
   const box = (await select.boundingBox())!;
   const panel = (await dialog.boundingBox())!;
@@ -37,8 +37,42 @@ test('import dialog mode selector describes each mode and fits the viewport', as
   expect(box.x + box.width).toBeLessThanOrEqual(panel.x + panel.width + 1);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
 
+  // Each closed label must fit the select's content box; a select does not report its own overflow.
+  for (const value of ['supplement', 'merge', 'replace']) {
+    await select.selectOption(value);
+    const fit = await select.evaluate((el) => {
+      const sel = el as HTMLSelectElement;
+      const cs = getComputedStyle(sel);
+      const ctx = document.createElement('canvas').getContext('2d')!;
+      ctx.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+      const text = sel.selectedOptions[0].textContent ?? '';
+      const room = sel.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+      return { text, width: ctx.measureText(text).width, room };
+    });
+    expect(fit.width, `${fit.text} clipped in ${info.project.name}`).toBeLessThanOrEqual(fit.room);
+  }
+  await select.selectOption('replace');
+
   if (SHOTS) {
     mkdirSync(SHOTS, { recursive: true });
-    await page.screenshot({ path: path.join(SHOTS, `import-dialog-${info.project.name}.png`), fullPage: false });
+    await page.screenshot({ path: path.join(SHOTS, `import-closed-select-${info.project.name}.png`), fullPage: false });
+    // A native popup is not captured, so list the options by giving the select a row count for one shot.
+    await select.evaluate((el) => { (el as HTMLSelectElement).size = 3; });
+    await page.screenshot({ path: path.join(SHOTS, `import-option-list-${info.project.name}.png`), fullPage: false });
+    await select.evaluate((el) => { (el as HTMLSelectElement).size = 0; });
   }
+
+  await dialog.getByLabel('Pattern JSON file').setInputFiles({
+    name: 'p.json', mimeType: 'application/json', buffer: Buffer.from('{"patterns":[{"scope":"global","text_template":"x"}]}'),
+  });
+  await dialog.getByRole('button', { name: 'Import', exact: true }).click();
+  const confirm = page.getByRole('dialog', { name: 'Delete patterns that are not in the file?' });
+  await expect(confirm).toBeVisible();
+  await expect(confirm).toContainText('Unchanged patterns keep their fingerprints and corrections.');
+  const cbox = (await confirm.boundingBox())!;
+  const vp = page.viewportSize()!;
+  expect(cbox.x).toBeGreaterThanOrEqual(0);
+  expect(cbox.x + cbox.width).toBeLessThanOrEqual(vp.width);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+  if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `import-confirm-${info.project.name}.png`), fullPage: false });
 });

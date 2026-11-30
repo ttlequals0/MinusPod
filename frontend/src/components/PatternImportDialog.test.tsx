@@ -48,9 +48,21 @@ describe('PatternImportDialog mode options', () => {
     render(<PatternImportDialog open onClose={() => {}} onComplete={() => {}} />);
     const options = screen.getAllByRole('option').map((o) => o.textContent);
     expect(options).toEqual([
-      'Supplement: add only missing patterns',
-      'Merge: update identical patterns, add the rest',
-      'Replace: delete patterns not in the file, then import',
+      'Supplement: add missing',
+      'Merge: update and add',
+      'Replace: keep file only',
     ]);
+  });
+
+  it('says what a replace import deletes and keeps before confirming', async () => {
+    render(<PatternImportDialog open onClose={() => {}} onComplete={() => {}} />);
+    await pickFile();
+    await userEvent.selectOptions(screen.getByLabelText('Mode'), 'replace');
+    await userEvent.click(screen.getByRole('button', { name: 'Import' }));
+    const confirm = await screen.findByRole('dialog', { name: 'Delete patterns that are not in the file?' });
+    expect(confirm.textContent).toContain('Patterns not in the file are deleted with their audio fingerprints, including disabled patterns if the export left them out.');
+    expect(confirm.textContent).toContain('A pattern whose text or sponsor was changed in the file counts as a new pattern.');
+    expect(confirm.textContent).toContain('Unchanged patterns keep their fingerprints and corrections.');
+    expect(screen.getByRole('button', { name: 'Delete patterns and import' })).toBeTruthy();
   });
 });

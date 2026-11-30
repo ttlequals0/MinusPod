@@ -284,6 +284,9 @@ MUTATIONS = [
     ('put', '/settings/provider-budget',
      {'enabled': False, 'dailyLimitMicrousd': 0, 'maxReservations': 8,
       'unknownCost': 'deny', 'unknownReserveMicrousd': 0}),
+    ('post', '/patterns/import',
+     {'mode': 'merge', 'patterns': [{'scope': 'global', 'sponsor': 'Acme',
+                                     'text_template': 'Conformance merge row, brought to you by Acme today.'}]}),
 ]
 
 ECHO_EXCLUDED = {}
@@ -297,6 +300,17 @@ def test_mutation_response_matches_spec(seeded, method, template, body):
     client, headers = seeded
     response = getattr(client, method)(f'/api/v1{_fill(template)}', json=body, headers=headers)
     assert_response_conforms(method, template, response)
+
+
+def test_replace_import_response_matches_spec(seeded):
+    client, headers = seeded
+    exported = client.get('/api/v1/patterns/export?include_disabled=true', headers=headers).get_json()['patterns']
+    rows = exported + [{'scope': 'global', 'sponsor': 'Acme',
+                        'text_template': 'Conformance replace row, brought to you by Acme today.'}]
+    response = client.post('/api/v1/patterns/import', json={'mode': 'replace', 'patterns': rows}, headers=headers)
+    assert_response_conforms('post', '/patterns/import', response)
+    body = response.get_json()
+    assert body['kept'] == len(exported) and body['imported'] == 1 and body['deleted'] == 0
 
 
 def test_delete_pattern_audio_matches_spec(seeded):

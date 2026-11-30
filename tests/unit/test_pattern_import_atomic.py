@@ -63,7 +63,7 @@ def test_replace_mode_commits_on_success(temp_db):
     _seed(db, 3)
     payload = [{'scope': 'global', 'text_template': 'kept', '_sponsor_id': None}]
 
-    imported, updated, skipped, kept, deleted = _run_import_like_route(db, payload, 'replace')
+    imported, updated, skipped, kept, deleted_ids = _run_import_like_route(db, payload, 'replace')
 
     assert imported == 1
     remaining = db.get_ad_patterns(active_only=False)

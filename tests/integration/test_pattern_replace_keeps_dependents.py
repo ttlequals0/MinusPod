@@ -152,3 +152,44 @@ def test_two_file_rows_with_one_key_keep_the_pattern_once(app_client, db):
     body = _replace(app_client, [row, dict(row)])
     assert body['kept'] == 1 and body['skipped'] == 2 and body['imported'] == 0
     assert _ids(db) == ids
+
+
+def _fp_count(db):
+    return db.get_connection().execute('SELECT COUNT(*) FROM audio_fingerprints').fetchone()[0]
+
+
+def test_two_stored_patterns_with_one_key_keep_the_lowest_id(app_client, db):
+    sid = get_or_create_known_sponsor(db, 'Acme Widgets')
+    first = db.create_ad_pattern(scope='global', text_template=TEXTS[0], sponsor_id=sid)
+    second = db.create_ad_pattern(scope='global', text_template=TEXTS[0], sponsor_id=sid)
+    db.create_audio_fingerprint(first, b'one', 5.0)
+    db.create_audio_fingerprint(second, b'two', 5.0)
+    body = _replace(app_client, [{'scope': 'global', 'text_template': TEXTS[0], 'sponsor': 'Acme Widgets'}])
+    assert _ids(db) == {TEXTS[0]: first}
+    assert set(_fp_ids(db)) == {first}
+    assert body['kept'] == 1 and body['deleted'] == 1
+    assert body['kept'] + body['deleted'] == 2
+
+
+def test_sponsor_capitalization_change_makes_a_new_pattern(app_client, db):
+    ids = _seed(db, TEXTS[:1])
+    rows = [{'scope': 'global', 'text_template': TEXTS[0], 'sponsor': 'ACME WIDGETS'}]
+    body = _replace(app_client, rows)
+    assert _ids(db)[TEXTS[0]] != ids[TEXTS[0]]
+    assert _fp_count(db) == 0
+    assert body['imported'] == 1 and body['kept'] == 0 and body['deleted'] == 1
+
+
+@pytest.mark.parametrize('stored,file_rows', [
+    (4, [0, 1, 2, 3]),
+    (4, [0, 1, 'new', 'new2', 0]),
+    (3, ['new']),
+])
+def test_counts_add_up_on_three_shapes(app_client, db, stored, file_rows):
+    _seed(db, TEXTS[:stored])
+    rows = [{'scope': 'global', 'sponsor': 'Acme Widgets',
+             'text_template': TEXTS[r] if isinstance(r, int) else f'Fresh {r} text, brought to you by Acme Widgets today.'}
+            for r in file_rows]
+    body = _replace(app_client, rows)
+    assert body['imported'] + body['updated'] + body['skipped'] == len(rows)
+    assert body['kept'] + body['deleted'] == stored

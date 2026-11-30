@@ -16,6 +16,12 @@ interface RowNotes { index: number; reasons: string[] }
 
 type ImportMode = 'merge' | 'replace' | 'supplement';
 
+const MODE_HELP: Record<ImportMode, string> = {
+  supplement: 'Adds patterns you do not have. Stored patterns are left alone.',
+  merge: 'Updates identical patterns and adds the rest.',
+  replace: 'Deletes patterns that are not in the file. Identical patterns are kept.',
+};
+
 function RowNoteList({ label, notes, tone }: { label: string; notes?: RowNotes[]; tone: string }) {
   if (!notes?.length) return null;
   return (
@@ -111,11 +117,13 @@ export function PatternImportDialog({ open, onClose, onComplete }: Props) {
           value={mode}
           onChange={(e) => setMode(e.target.value as ImportMode)}
           disabled={busy}
+          aria-describedby="pattern-import-mode-help"
         >
-          <option value="supplement">Supplement: add only missing patterns</option>
-          <option value="merge">Merge: update identical patterns, add the rest</option>
-          <option value="replace">Replace: delete patterns not in the file, then import</option>
+          <option value="supplement">Supplement: add missing</option>
+          <option value="merge">Merge: update and add</option>
+          <option value="replace">Replace: keep file only</option>
         </select>
+        <p id="pattern-import-mode-help" className="text-xs text-muted-foreground mt-1">{MODE_HELP[mode]}</p>
       </div>
 
       {result && (
@@ -153,9 +161,13 @@ export function PatternImportDialog({ open, onClose, onComplete }: Props) {
           </button>
         </DemoDisabled>
       </div>
-      {confirmReplace && <ConfirmModal title="Replace all patterns?" confirmLabel="Replace patterns" busyLabel="Importing..." pending={busy}
+      {confirmReplace && <ConfirmModal title="Delete patterns that are not in the file?" confirmLabel="Delete patterns and import" busyLabel="Importing..." pending={busy}
         onCancel={() => setConfirmReplace(false)} onConfirm={() => void handleImport(true)}>
-        <p>This deletes every pattern that is not in the selected file, with its audio fingerprint, and imports the file. Patterns in the file keep their fingerprints and corrections.</p>
+        <ul className="list-disc space-y-1 pl-5">
+          <li>Patterns not in the file are deleted with their audio fingerprints, including disabled patterns if the export left them out.</li>
+          <li>A pattern whose text or sponsor was changed in the file counts as a new pattern.</li>
+          <li>Unchanged patterns keep their fingerprints and corrections.</li>
+        </ul>
         {result?.error && <p role="alert" className="text-destructive">{result.error}</p>}
       </ConfirmModal>}
     </Modal>

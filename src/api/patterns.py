@@ -2112,12 +2112,12 @@ def _import_row_key(row):
 def _apply_pattern_imports(db, conn, valid_patterns, mode, skipped_count=0):
     """Apply the import on the caller's open transaction using the non-committing pattern
     primitives, so replace-mode deletes and creates are all-or-nothing: a mid-loop failure
-    rolls back via the caller. Returns (imported, updated, skipped, kept, deleted) or raises.
+    rolls back via the caller. Returns (imported, updated, skipped, kept, deleted_ids) or raises.
     """
     imported_count = 0
     updated_count = 0
     kept_count = 0
-    deleted_count = 0
+    deleted_ids = []
 
     # Only an identical pattern matches; sharing a sponsor does not.
     existing = db.get_ad_patterns(active_only=False)
@@ -2133,9 +2133,9 @@ def _apply_pattern_imports(db, conn, valid_patterns, mode, skipped_count=0):
         for p in existing:
             if p['id'] not in kept_ids:
                 db._delete_ad_pattern_conn(conn, p['id'])
-                deleted_count += 1
+                deleted_ids.append(p['id'])
         kept_count = len(kept_ids)
-        logger.info(f"Replace mode: kept {kept_count} patterns, deleted {deleted_count}")
+        logger.info(f"Replace mode: kept {kept_count} patterns, deleted {len(deleted_ids)}")
 
     seen = set()
 
@@ -2154,7 +2154,7 @@ def _apply_pattern_imports(db, conn, valid_patterns, mode, skipped_count=0):
         else:
             skipped_count += 1
 
-    return imported_count, updated_count, skipped_count, kept_count, deleted_count
+    return imported_count, updated_count, skipped_count, kept_count, deleted_ids
 
 
 @api.route('/patterns/import', methods=['POST'])
@@ -2240,7 +2240,7 @@ def import_patterns():
     conn = db.get_connection()
     try:
         conn.execute('BEGIN IMMEDIATE')
-        imported_count, updated_count, skipped_count, kept_count, deleted_count = _apply_pattern_imports(
+        imported_count, updated_count, skipped_count, kept_count, deleted_ids = _apply_pattern_imports(
             db, conn, valid_patterns, mode
         )
         conn.commit()
@@ -2248,6 +2248,9 @@ def import_patterns():
         conn.rollback()
         logger.exception("Import failed; rolled back")
         return error_response('Import failed', 500)
+
+    deleted_count = len(deleted_ids)
+    preview_cache.drop_cached_slices(deleted_ids)
 
     logger.info(
         f"Import complete: {imported_count} imported, {updated_count} updated, "
