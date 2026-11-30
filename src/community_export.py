@@ -21,6 +21,7 @@ import json
 import logging
 import re
 import uuid
+from functools import lru_cache
 from datetime import datetime, timezone
 
 from brand_contamination import contaminating_brands
@@ -28,7 +29,7 @@ from brand_matchers import BrandScan, brand_scan, normalize_aliases
 from config import SEGMENT_CATEGORIES
 from community_text_rules import MAX_ALIASES, clean, valid_language, validate_sponsor_name
 from pattern_usage import is_unused
-from utils.constants import names_the_show
+from utils.constants import canonical_sponsor, names_the_show
 from utils.language import get_pattern_language
 from utils.text import word_boundary_re
 from utils.community_tags import (
@@ -39,6 +40,7 @@ from utils.community_tags import (
     PHONE_REGEX,
     app_version,
     is_tollfree,
+    sponsor_seed,
     valid_tags,
 )
 
@@ -46,7 +48,8 @@ logger = logging.getLogger('podcast.community_export')
 
 MIN_TEXT_LEN = 50
 MAX_TEXT_LEN = 3500
-MAX_DURATION_SECONDS = 120
+LONG_DURATION_SECONDS = 120
+MAX_DURATION_SECONDS = 300
 SHOW_TIER_CATEGORIES = ('intro', 'outro', 'recap', 'interaction')
 NAMED_PROMO_CATEGORIES = ('cross_promo', 'self_promo')
 
@@ -164,7 +167,7 @@ def _quality_gates(
         reasons.append(f'text_template too long ({len(text)} > {MAX_TEXT_LEN})')
 
     duration = pattern.get('avg_duration') or 0
-    if duration and duration > MAX_DURATION_SECONDS:
+    if duration > MAX_DURATION_SECONDS:
         reasons.append(f'avg_duration too long ({duration:.0f}s > {MAX_DURATION_SECONDS}s)')
 
     fp = pattern.get('false_positive_count') or 0
@@ -249,27 +252,29 @@ def _validate_tags(pattern: dict, sponsor_row: dict, override: dict | None = Non
     return [f'unknown tag: {t}' for t in bad]
 
 
-def _classify_sponsor(sponsor_name: str, sponsors: list[dict]) -> str:
-    """Classify how the sponsor maps to the seed list: exact|alias|fuzzy|unknown."""
+@lru_cache(maxsize=1)
+def _seed_index() -> tuple[dict, dict]:
+    """Seed rows by lowercased name and by lowercased alias."""
+    rows = sponsor_seed()
+    by_name = {row['name'].lower(): row for row in rows}
+    by_alias = {a.lower(): row for row in rows for a in row['aliases']}
+    return by_name, by_alias
+
+
+def _classify_sponsor(sponsor_name: str) -> tuple[str, dict | None]:
+    """How the sponsor maps to the seed list, exact|alias|fuzzy|unknown, and the seed row for exact or alias."""
     if not sponsor_name:
-        return 'unknown'
-    lname = sponsor_name.lower()
-    for s in sponsors:
-        if s.get('name', '').lower() == lname:
-            return 'exact'
-        try:
-            aliases = json.loads(s.get('aliases') or '[]')
-        except (TypeError, ValueError):
-            aliases = []
-        for a in aliases or []:
-            if a.lower() == lname:
-                return 'alias'
+        return 'unknown', None
+    lname = canonical_sponsor(sponsor_name).strip().lower()
+    by_name, by_alias = _seed_index()
+    if lname in by_name:
+        return 'exact', by_name[lname]
+    if lname in by_alias:
+        return 'alias', by_alias[lname]
     # Cheap fuzzy: substring match in either direction.
-    for s in sponsors:
-        nm = s.get('name', '').lower()
-        if nm and (nm in lname or lname in nm):
-            return 'fuzzy'
-    return 'unknown'
+    if any(nm in lname or lname in nm for nm in by_name):
+        return 'fuzzy', None
+    return 'unknown', None
 
 
 def _safe_parse_variants(value) -> list[str]:
@@ -381,7 +386,10 @@ def build_export_payload(
         if isinstance(raw_tags, list):
             payload['sponsor_tags'] = list(raw_tags)
 
-    sponsor_match = _classify_sponsor(payload['sponsor'], sponsors)
+    sponsor_match, seed_row = _classify_sponsor(payload['sponsor'])
+    tags_overridden = isinstance((override or {}).get('sponsor_tags'), list)
+    if seed_row and seed_row['tags'] and not show_tier and not tags_overridden:
+        payload['sponsor_tags'] = list(seed_row['tags'])
 
     payload.update({
         'community_id': str(uuid.uuid4()),
@@ -403,7 +411,15 @@ def _sponsor_name_for(pattern: dict, sponsors: list[dict]) -> str | None:
 
 def _readiness_warnings(pattern: dict, payload: dict) -> list[dict]:
     """Non-blocking findings for a pattern that is ready: `[{code, message}]` with a stable snake_case code."""
-    return []
+    found = []
+    if (pattern.get('avg_duration') or 0) > LONG_DURATION_SECONDS:
+        found.append({'code': 'long_duration', 'message': 'long, check for more than one ad'})
+    if payload.get('tier_limit') != 'show':
+        if _gate_category(pattern) == 'sponsor' and payload['sponsor_match'] not in ('exact', 'alias'):
+            found.append({'code': 'new_sponsor', 'message': 'new sponsor, check the spelling'})
+        if not payload['sponsor_tags']:
+            found.append({'code': 'missing_tag', 'message': 'add a tag'})
+    return found
 
 
 def _learned_language(db, slug: str | None, cache: dict) -> str | None:

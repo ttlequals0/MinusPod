@@ -38,10 +38,11 @@ def test_preview_lists_a_missing_pattern_as_rejected(app_client):
     assert body['rejected_count'] == 1 and body['warning_count'] == 0
 
 
-def test_preview_ready_pattern_has_no_warnings(app_client, ready_pattern):
+def test_preview_carries_the_new_sponsor_warning_for_a_ready_pattern(app_client, ready_pattern):
     body = _preview(app_client, [ready_pattern]).get_json()
-    assert body['ready'] == [ready_pattern] and body['ready_count'] == 1
-    assert body['warnings'] == [] and body['rejected'] == []
+    assert body['ready'] == [ready_pattern] and body['ready_count'] == 1 and body['rejected'] == []
+    assert body['warnings'] == [{'id': ready_pattern, 'sponsor': 'Zorbix', 'warnings': [
+        {'code': 'new_sponsor', 'message': 'new sponsor, check the spelling'}]}]
 
 
 def test_preview_warning_keeps_pattern_ready(app_client, ready_pattern, monkeypatch):

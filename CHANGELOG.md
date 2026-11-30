@@ -30,6 +30,9 @@ release notes.
 - The readiness check now rejects a pattern whose category is not one MinusPod knows, instead of checking it as a sponsor pattern and exporting the unknown category.
 - A cross promo or self promo pattern is now prepared with the name the readiness check verified in its text. Before, a promo that named a different sponsor than the one it was linked to was prepared with the linked sponsor's name.
 - The readiness check compiles each sponsor's matcher once per run instead of once per pattern, so checking a large pattern list is faster.
+- The readiness check now accepts patterns up to 300 seconds long, where it used to reject anything over 120 seconds. A pattern from 121 to 300 seconds is ready with the warning "long, check for more than one ad", and one over 300 seconds is rejected. The 3,500 character text limit is unchanged.
+- The readiness check now compares the sponsor name with the built-in sponsor list, after correcting known misspellings, instead of your own sponsor table. A sponsor that is not on the list is ready with the warning "new sponsor, check the spelling".
+- A pattern for a sponsor on the built-in list is now prepared with that list's tags, unless you set tags in the export dialog. A pattern for any other sponsor with no tags is ready with the warning "add a tag", since an untagged pattern is eligible on every podcast. Show-level patterns need no tag. Your sponsor rows are not changed.
 
 ### Security
 

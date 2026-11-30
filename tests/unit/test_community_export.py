@@ -56,7 +56,7 @@ def test_export_happy_path():
     assert payload['version'] == 1
     assert payload['sponsor_match'] == 'exact'
     assert 'community_id' in payload
-    assert payload['sponsor_tags'] == ['tech', 'saas', 'universal']
+    assert payload['sponsor_tags'] == ['tech', 'saas', 'dtc', 'universal']
 
 
 def test_export_accepts_unspaced_script_sponsor_inside_sentence():
@@ -388,7 +388,7 @@ def test_build_export_payload_no_override_unchanged():
     payload = build_export_payload(pattern, sponsors)
     assert payload['sponsor'] == 'Shopify'
     assert payload['sponsor_aliases'] == ['Shop']
-    assert payload['sponsor_tags'] == ['universal']
+    assert payload['sponsor_tags'] == ['tech', 'saas', 'universal']
 
 
 def _shopify_bundle_db(local_sponsor_name='Spotify'):
@@ -493,8 +493,8 @@ def test_build_export_payload_override_string_tags_does_not_explode_to_chars():
     payload = build_export_payload(
         pattern, sponsors, override={'sponsor_tags': 'universal'}
     )
-    # The bad string is ignored, so the payload keeps the sponsor-row tags.
-    assert payload['sponsor_tags'] == ['universal']
+    # The bad string is ignored, so the payload takes the seed list's tags.
+    assert payload['sponsor_tags'] == ['tech', 'saas', 'universal']
 
 
 def test_build_export_payload_whitespace_only_sponsor_override_falls_back_to_db():
@@ -986,3 +986,109 @@ def test_an_unknown_category_is_rejected_not_exported():
     with pytest.raises(ExportError) as excinfo:
         build_export_payload(_pattern(category='bogus'), [_sponsor()])
     assert 'unknown category: bogus' in excinfo.value.reasons
+
+
+GLOBEX_TEXT = ('Globex Corp builds sturdy gear for every job. Visit globex dot com slash show today. '
+               'Globex Corp ships fast and Globex Corp stands behind it.')
+XERO_TEXT = ('Xerox keeps your books in order. Visit xero dot com slash show today. '
+             'Xerox ships a free trial and Xerox stands behind it.')
+
+
+def _bundle_for(pattern, sponsors, overrides=None):
+    return build_bundle([pattern['id']], _FakeDB({pattern['id']: pattern}, sponsors), overrides=overrides, unused_days=90)
+
+
+def _warning_codes(warnings):
+    return [w['code'] for item in warnings for w in item['warnings']]
+
+
+@pytest.mark.parametrize('seconds', [30, 120])
+def test_a_pattern_up_to_120_seconds_is_ready_with_no_duration_warning(seconds):
+    bundle, rejected, warnings, _o = _bundle_for(_pattern(avg_duration=seconds), [_sponsor()])
+    assert (bundle['pattern_count'], rejected, warnings) == (1, [], [])
+
+
+@pytest.mark.parametrize('seconds', [121, 300])
+def test_a_pattern_from_121_to_300_seconds_is_ready_with_the_long_warning(seconds):
+    bundle, rejected, warnings, _o = _bundle_for(_pattern(avg_duration=seconds), [_sponsor()])
+    assert bundle['pattern_count'] == 1 and rejected == []
+    assert warnings == [{'id': 42, 'sponsor': 'Squarespace', 'warnings': [
+        {'code': 'long_duration', 'message': 'long, check for more than one ad'}]}]
+
+
+def test_a_pattern_over_300_seconds_is_rejected():
+    bundle, rejected, _w, _o = _bundle_for(_pattern(avg_duration=301), [_sponsor()])
+    assert bundle['pattern_count'] == 0
+    assert any('avg_duration too long' in r for r in rejected[0]['reasons'])
+
+
+def test_a_pattern_with_no_duration_is_ready_with_no_duration_warning():
+    bundle, rejected, warnings, _o = _bundle_for(_pattern(avg_duration=None), [_sponsor()])
+    assert (bundle['pattern_count'], rejected, warnings) == (1, [], [])
+
+
+def test_the_text_length_limit_is_unchanged():
+    text = 'Squarespace ' + 'x' * 3488
+    assert len(text) == 3500
+    assert _bundle_for(_pattern(text=text), [_sponsor()])[0]['pattern_count'] == 1
+    _b, rejected, _w, _o = _bundle_for(_pattern(text=text + 'y'), [_sponsor()])
+    assert any('too long' in r for r in rejected[0]['reasons'])
+
+
+def test_a_misspelling_is_classified_by_its_canonical_name_against_the_seed_list():
+    sponsor = _sponsor(name='Xerox', tags=['finance'])
+    bundle, rejected, warnings, _o = _bundle_for(_pattern(text=XERO_TEXT), [sponsor])
+    assert rejected == []
+    assert bundle['patterns'][0]['sponsor_match'] == 'exact'
+    assert warnings == []
+
+
+def test_a_sponsor_not_in_the_seed_list_is_ready_with_the_new_sponsor_warning():
+    sponsor = _sponsor(name='Globex Corp', tags=['tech'])
+    bundle, rejected, warnings, _o = _bundle_for(_pattern(text=GLOBEX_TEXT), [sponsor])
+    assert bundle['pattern_count'] == 1 and rejected == []
+    assert bundle['patterns'][0]['sponsor_match'] == 'unknown'
+    assert warnings[0]['warnings'] == [{'code': 'new_sponsor', 'message': 'new sponsor, check the spelling'}]
+
+
+def test_a_seed_sponsor_has_no_new_sponsor_warning():
+    assert _bundle_for(_pattern(), [_sponsor()])[2] == []
+
+
+def test_an_all_tier_pattern_for_a_seed_sponsor_ships_the_seed_tags():
+    row = _sponsor(name='Xero')
+    row['tags'] = '[]'
+    text = 'Xero keeps your books in order. Visit xero dot com slash show. Xero ships a free trial today.'
+    bundle, _r, warnings, _o = _bundle_for(_pattern(text=text), [row])
+    assert bundle['patterns'][0]['sponsor_tags'] == ['finance', 'saas']
+    assert warnings == []
+    assert row['tags'] == '[]'
+
+
+def test_a_contributor_tag_override_beats_the_seed_tags():
+    bundle, _r, _w, _o = _bundle_for(_pattern(), [_sponsor()], overrides={42: {'sponsor_tags': ['tech']}})
+    assert bundle['patterns'][0]['sponsor_tags'] == ['tech']
+
+
+def test_an_all_tier_pattern_for_a_non_seed_sponsor_with_no_tags_gets_the_add_a_tag_warning():
+    row = _sponsor(name='Globex Corp')
+    row['tags'] = '[]'
+    bundle, rejected, warnings, _o = _bundle_for(_pattern(text=GLOBEX_TEXT), [row])
+    assert bundle['pattern_count'] == 1 and rejected == []
+    assert {'code': 'missing_tag', 'message': 'add a tag'} in warnings[0]['warnings']
+
+
+@pytest.mark.parametrize('category', ['intro', 'outro', 'recap', 'interaction'])
+def test_a_show_tier_pattern_needs_no_tag_or_seed_match(category):
+    text = 'Welcome back to the show everyone, we have a great episode for you today with a special guest.'
+    p = _pattern(text=text, category=category, sponsor_id=None)
+    bundle, rejected, warnings, _o = _bundle_for(p, [])
+    assert bundle['pattern_count'] == 1 and rejected == []
+    assert warnings == []
+
+
+def test_a_pattern_can_carry_several_warnings():
+    row = _sponsor(name='Globex Corp')
+    row['tags'] = '[]'
+    _b, _r, warnings, _o = _bundle_for(_pattern(text=GLOBEX_TEXT, avg_duration=200), [row])
+    assert sorted(_warning_codes(warnings)) == ['long_duration', 'missing_tag', 'new_sponsor']
