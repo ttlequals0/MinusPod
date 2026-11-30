@@ -170,7 +170,9 @@ def _detect_ads_first_pass(ctx, segments, audio_path,
         # would discard the successful windows' markers); only a total outage degrades.
         windows_total = ad_result.get('windows_total') or 0
         windows_failed = ad_result.get('windows_failed') or 0
-        partial_window_failure = 0 < windows_failed < windows_total
+        # A pass stopped early never saw most of the episode, so it is never a total outage.
+        partial_window_failure = (bool(ad_result.get('stopped_early'))
+                                  or 0 < windows_failed < windows_total)
         classification_error = Exception(error_msg)
         if (first_pass_ads and not partial_window_failure
                 and common.is_transient_error(classification_error)

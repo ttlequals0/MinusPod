@@ -97,6 +97,7 @@ def _persist_episode_state(slug, episode_id, pass1_cut_count, verification_count
         reprocess_requested_at=None,
         deferred_at=None,
         deferred_service=None,
+        rate_limited_since=None,
         # A clean run clears a degraded flag from an earlier failure; a
         # degraded run re-stamps its own reason so this unconditional
         # write does not clobber the flag detection just set.

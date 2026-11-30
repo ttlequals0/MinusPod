@@ -226,6 +226,8 @@ TABLE_DDL['episodes'] = """CREATE TABLE IF NOT EXISTS episodes (
     -- lifecycle; cleared on success, manual reprocess, and TTL expiry.
     deferred_at TEXT,
     deferred_service TEXT,
+    -- First rate-limited failure of the current streak; bounds how long 429s are retried (#1122).
+    rate_limited_since TEXT,
     ad_detection_status TEXT DEFAULT NULL CHECK(ad_detection_status IN (NULL, 'success', 'failed')),
     -- Low-ad-yield policy rerun stamp: set once, ever, when the policy
     -- requeues this episode. NULL means it has not fired.

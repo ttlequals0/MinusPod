@@ -1,8 +1,10 @@
 """Shared LLM-call helper with retry, rate-limit, and auth-error handling."""
 import logging
 import random
+import threading
 import time
 import uuid
+from contextlib import contextmanager
 from typing import Union
 
 import failover
@@ -39,9 +41,10 @@ from llm_route import (
     Route, apply_failover, account_identity, client_for_route, SLOT_FAILOVER, PHASES,
 )
 from rate_limit_hold import (
-    MAX_RESET_SECONDS, MIN_HOLD_RESET_SECONDS, RATE_LIMIT_STREAK_COOLDOWN_SECONDS,
-    RATE_LIMIT_STREAK_THRESHOLD, clear_rate_limit_streak, count_unspecified_rate_limit,
-    enforce_provider_rate_limit, is_rate_limit_hold_enabled, reserve_provider_request,
+    MAX_RESET_SECONDS, MIN_HOLD_RESET_SECONDS,
+    RATE_LIMIT_STREAK_MIN_SPAN_SECONDS, RATE_LIMIT_STREAK_THRESHOLD, clear_rate_limit_streak,
+    count_unspecified_rate_limit, enforce_provider_rate_limit, next_streak_cooldown,
+    streak_age_seconds, is_rate_limit_hold_enabled, reserve_provider_request,
 )
 from context_limits import CHARS_PER_TOKEN, ContextOverflowError
 from utils.shutdown import shutdown_event
@@ -503,6 +506,24 @@ def _log_window_loss(error, *, slug, episode_id, call_label):
     )
 
 
+_stop_signal = threading.local()
+
+
+@contextmanager
+def window_stop_signal(event):
+    """Let the pass that owns this thread's window end its retry waits by setting `event`."""
+    _stop_signal.event = event
+    try:
+        yield
+    finally:
+        _stop_signal.event = None
+
+
+def _retry_should_stop() -> bool:
+    event = getattr(_stop_signal, 'event', None)
+    return _shutdown_requested() or (event is not None and event.is_set())
+
+
 def _shutdown_requested() -> bool:
     """True once the process has been asked to shut down."""
     return shutdown_event.is_set()
@@ -515,7 +536,7 @@ def _sleep_before_retry(delay: float, *, before_wait=None,
     while remaining > 0:
         if before_wait:
             before_wait()
-        if _shutdown_requested():
+        if _retry_should_stop():
             return False
         if deadline_at is not None:
             remaining_deadline = deadline_at - time.monotonic()
@@ -528,7 +549,7 @@ def _sleep_before_retry(delay: float, *, before_wait=None,
         remaining -= slice_seconds
     if before_wait:
         before_wait()
-    return not _shutdown_requested() and (
+    return not _retry_should_stop() and (
         deadline_at is None or time.monotonic() < deadline_at)
 
 
@@ -596,22 +617,26 @@ def _fire_auth_failure_webhook(error, model, provider=None):
 
 
 def _streak_hold_error(provider, credential_slot, phase, slug, episode_id, call_label):
-    """Count a 429 with no usable reset; the hold error once the account's streak reaches the threshold."""
+    """Count a 429 with no usable reset; the hold error once the account's streak is long enough."""
     try:
         from database import Database
-        streak = count_unspecified_rate_limit(Database(), provider, credential_slot)
+        database = Database()
+        streak = count_unspecified_rate_limit(database, provider, credential_slot)
+        if (streak < RATE_LIMIT_STREAK_THRESHOLD
+                or streak_age_seconds(database, provider, credential_slot)
+                < RATE_LIMIT_STREAK_MIN_SPAN_SECONDS):
+            return None
+        cooldown = next_streak_cooldown(database, provider, credential_slot)
     except Exception:
         logger.exception("Could not record the consecutive 429 count")
         return None
-    if streak < RATE_LIMIT_STREAK_THRESHOLD:
-        return None
     logger.warning(
         f"[{slug}:{episode_id}] {call_label} {streak} consecutive rate limits with no reset time: "
-        f"holding queue {RATE_LIMIT_STREAK_COOLDOWN_SECONDS}s"
+        f"holding queue {cooldown}s"
     )
     return ProviderRateLimitedError(
         f"{streak} consecutive rate limits with no reset time from {provider}",
-        retry_after_seconds=float(RATE_LIMIT_STREAK_COOLDOWN_SECONDS), provider_key=provider,
+        retry_after_seconds=float(cooldown), provider_key=provider,
         credential_slot=credential_slot, phase=phase)
 
 

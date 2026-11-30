@@ -32,8 +32,8 @@ from transcript_differential import spans_overlapping
 from utils.http import redact_log_text
 from utils.language import get_pattern_language
 from utils.llm_call import (
-    LOSS_CONNECTIVITY, LOSS_OTHER, LOSS_SERVER_ERROR, _wait_past_breaker_cooldown,
-    call_llm, call_llm_for_window, schema_format_for, window_loss_class,
+    LOSS_CONNECTIVITY, LOSS_SERVER_ERROR, _wait_past_breaker_cooldown,
+    call_llm, call_llm_for_window, schema_format_for, window_loss_class, window_stop_signal,
 )
 from utils.markers import (
     DAI_CORE_SPANS,
@@ -353,7 +353,7 @@ def _model_not_found_hint(last_error, model) -> str:
 
 
 def _windows_failed_response(stage: str, failed_windows: int, num_windows: int,
-                              last_error, model, loss_classes=None) -> dict:
+                              last_error, model, loss_classes=None, not_sent: int = 0) -> dict:
     """Build the failure response for a pass whose failed-window count hit the fail threshold.
 
     Surfaces the last error so callers can tell rate-limit from generic failure
@@ -363,7 +363,9 @@ def _windows_failed_response(stage: str, failed_windows: int, num_windows: int,
     last_err_type = type(last_error).__name__ if last_error else 'Unknown'
     last_err_status = getattr(last_error, 'status_code', None)
     limit_exceeded = is_limit_exceeded_error(last_error) if last_error else False
-    if failed_windows >= num_windows:
+    if not_sent:
+        lead = f"{failed_windows}/{num_windows} {stage} windows failed and {not_sent} were not sent"
+    elif failed_windows >= num_windows:
         lead = f"All {num_windows} {stage} windows failed"
     else:
         lead = f"{failed_windows}/{num_windows} {stage} windows failed"
@@ -424,6 +426,9 @@ def _windows_failed_response(stage: str, failed_windows: int, num_windows: int,
         "windows_total": num_windows,
         "windows_failed": failed_windows,
         "windows_failure_classes": loss_classes or {},
+        # A pass stopped early is a partial failure: never a total outage.
+        "stopped_early": bool(not_sent),
+        "windows_not_sent": not_sent,
     }
 
 
@@ -1551,10 +1556,13 @@ class AdDetector:
         if worker is None:
             worker = self._process_single_window
 
+        stop_event = threading.Event()
+
         def _run_one(idx):
-            return worker(
-                window_idx=idx, window=windows[idx], total_windows=total, **kwargs
-            )
+            with window_stop_signal(stop_event):
+                return worker(
+                    window_idx=idx, window=windows[idx], total_windows=total, **kwargs
+                )
 
         # max_workers=1 preserves the original sequential semantics exactly,
         # including any per-call ordering side effects, since no executor
@@ -1593,10 +1601,15 @@ class AdDetector:
                 if ordered[i].failed:
                     failed_results.append(ordered[i])
                     if stop_when and stop_when(failed_results):
+                        stop_event.set()
                         for pending in futures:
                             pending.cancel()
                         break
         if stop_when:
+            # In-flight windows finished on executor exit; keep them so a hold one raised still defers the episode.
+            for fut, i in futures.items():
+                if ordered[i] is None and fut.done() and not fut.cancelled():
+                    ordered[i] = fut.result()
             return [res for res in ordered if res is not None]
         return ordered
 
@@ -1848,15 +1861,12 @@ class AdDetector:
             if _merge_window_result(result):
                 break
 
-        # An early stop leaves windows unexamined; they count as failed, in the last loss class.
-        unexamined = len(windows) - len(window_results) if stopped_early else 0
-        if unexamined > 0:
-            failed_windows += unexamined
-            stop_loss = loss_by_idx[max(loss_by_idx)] if loss_by_idx else LOSS_OTHER
-            window_losses[stop_loss] = window_losses.get(stop_loss, 0) + unexamined
+        # An early stop leaves windows never sent; they are reported apart from the failed ones.
+        not_sent = len(windows) - len(window_results) if stopped_early else 0
+        if not_sent > 0:
             logger.warning(
                 f"[{slug}:{episode_id}] {pass_label} stopped early: "
-                f"{unexamined} of {len(windows)} windows skipped, the pass can no longer succeed"
+                f"{not_sent} of {len(windows)} windows not sent, the pass can no longer succeed"
             )
 
         # A window lost to a transient outage (5xx/connectivity) is worth one
@@ -1901,16 +1911,16 @@ class AdDetector:
         if hold_error is not None:
             failure = _windows_failed_response(
                 pass_label.lower(), failed_windows, len(windows),
-                hold_error, model, window_losses)
+                hold_error, model, window_losses, not_sent=not_sent)
             return ([], all_raw_responses, failed_windows, failure,
                     0, 0, 0, window_losses, AddressingStats())
 
         failure_ratio = failed_windows / len(windows) if windows else 0.0
-        if failed_windows >= len(windows) or (
+        if not_sent or failed_windows >= len(windows) or (
                 failure_ratio > _resolve_max_failed_window_ratio()):
             failure = _windows_failed_response(
                 pass_label.lower(), failed_windows, len(windows),
-                provider_error or last_error, model, window_losses)
+                provider_error or last_error, model, window_losses, not_sent=not_sent)
             return ([], all_raw_responses, failed_windows, failure,
                     0, 0, 0, window_losses, AddressingStats())
 

@@ -389,6 +389,8 @@ class SchemaMixin(DeferredUpgradeMixin):
             # Offline queue (#482)
             ('deferred_at', 'TEXT'),
             ('deferred_service', 'TEXT'),
+            # First rate-limited failure of the current streak (#1122)
+            ('rate_limited_since', 'TEXT'),
             # RSS-declared duration for DAI fill comparison (#519)
             ('rss_duration', 'REAL'),
             # Upstream podcast:chapters JSON URL (#560)

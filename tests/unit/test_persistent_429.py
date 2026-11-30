@@ -1,6 +1,7 @@
 """A provider that answers 429 with no reset time for minutes (#1122): early pass stop, consecutive-429 hold,
 shared streak, and the retry cap."""
 import threading
+from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -23,6 +24,8 @@ from rate_limit_hold import (
 )
 from tests.unit.provider_error_fakes import FakeProviderError, FakeResponse, call_window
 from utils import llm_call
+
+_REAL_SLEEP = llm_call._sleep_before_retry
 from utils.circuit_breaker import CircuitBreaker
 
 
@@ -63,8 +66,10 @@ def _isolated(monkeypatch):
     monkeypatch.setattr(llm_call, '_sleep_before_retry', lambda delay, **kw: True)
     _set_hold_enabled(True)
     conn = Database().get_connection()
-    conn.execute("DELETE FROM settings WHERE key LIKE 'rate_limit_429_streak%'")
+    conn.execute("DELETE FROM settings WHERE key LIKE 'rate_limit_429_%'")
     conn.commit()
+    # Most tests need a streak old enough to hold; the span tests restore the real clock.
+    monkeypatch.setattr(llm_call, 'streak_age_seconds', lambda *a: 60.0)
     yield
     _set_hold_enabled(False)
 
@@ -168,6 +173,69 @@ class TestConsecutive429Hold:
         assert get_active_hold(database, 'openrouter', 'failover')[0]
         rate_limit_hold.clear_hold(database, 'openrouter:failover')
 
+    def test_cooldown_doubles_per_streak_hold_and_success_resets_it(self):
+        cooldowns = []
+        for _ in range(5):
+            _response, error = call_window(_Client(_Throttled()), max_retries=5)
+            cooldowns.append(error.retry_after_seconds)
+        assert cooldowns == [600.0, 1200.0, 2400.0, 3600.0, 3600.0]
+        call_window(_Client(_Ok()), max_retries=5)
+        _response, error = call_window(_Client(_Throttled()), max_retries=5)
+        assert error.retry_after_seconds == 600.0
+
+    def test_a_burst_inside_the_minimum_span_does_not_hold(self, monkeypatch):
+        monkeypatch.setattr(llm_call, 'streak_age_seconds', rate_limit_hold.streak_age_seconds)
+        client = _Client(_Throttled(), _Throttled(), _Throttled(), _Throttled(),
+                         _Throttled(), _Throttled(), _Ok())
+        response, error = call_window(client, max_retries=6)
+        assert response is not None and error is None
+
+    def test_parallel_windows_each_throttled_once_do_not_hold(self, monkeypatch):
+        monkeypatch.setattr(llm_call, 'streak_age_seconds', rate_limit_hold.streak_age_seconds)
+        outcomes = []
+        barrier = threading.Barrier(5)
+
+        def window():
+            client = _Client(_Throttled(), _Ok())
+            barrier.wait()
+            outcomes.append(call_window(client, max_retries=3))
+
+        threads = [threading.Thread(target=window) for _ in range(5)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        assert len(outcomes) == 5
+        assert all(response is not None and error is None for response, error in outcomes)
+
+    def test_lifting_a_hold_clears_the_streak(self):
+        call_window(_Client(_Throttled()), max_retries=5)
+        database = Database()
+        assert get_rate_limit_streak(database, _provider(), 'primary') >= RATE_LIMIT_STREAK_THRESHOLD
+        rate_limit_hold._lift_hold(database, _provider(), 'primary')
+        assert get_rate_limit_streak(database, _provider(), 'primary') == 0
+        _response, error = call_window(_Client(_Throttled()), max_retries=5)
+        assert error.retry_after_seconds == 600.0  # level reset too
+
+    def test_clearing_all_holds_clears_every_streak(self):
+        call_window(_Client(_Throttled()), max_retries=5)
+        rate_limit_hold.clear_all_holds(Database())
+        row = Database().get_connection().execute(
+            "SELECT COUNT(*) AS n FROM settings WHERE key LIKE 'rate_limit_429_%'").fetchone()
+        assert row['n'] == 0
+
+    def test_a_stop_signal_ends_the_retry_wait(self, monkeypatch):
+        monkeypatch.setattr(llm_call, '_sleep_before_retry', _REAL_SLEEP)
+        _set_hold_enabled(False)
+        stop = threading.Event()
+        stop.set()
+        client = _Client(_Throttled())
+        with llm_call.window_stop_signal(stop):
+            response, error = call_window(client, max_retries=5)
+        assert response is None
+        assert client.calls == 1
+        assert llm_client.is_rate_limit_error(error)
+
 
 def _windows(n):
     return [{'start': i * 60.0, 'end': i * 60.0 + 60.0,
@@ -217,10 +285,13 @@ class TestEarlyStop:
         failure = out[3]
         assert failure is not None and failure['status'] == 'failed'
         assert failure['retryable'] is True
-        assert 'windows failed' in failure['error'] and 'provider rate limit reached' in failure['error']
+        assert '3/10 detection windows failed and 7 were not sent' in failure['error']
+        assert 'provider rate limit reached' in failure['error']
+        assert 'All 10' not in failure['error']
+        assert failure['stopped_early'] is True and failure['windows_not_sent'] == 7
         assert visited == [0, 1, 2]  # 3/10 > 0.25
-        assert out[2] == 10  # the 7 skipped windows are unexamined, so counted failed
-        assert out[7] == {'rate_limit': 10}
+        assert out[2] == 3
+        assert out[7] == {'rate_limit': 3}
 
     def test_a_recoverable_outage_class_is_not_cut_short(self):
         detector = AdDetector(api_key='test-key')
@@ -239,6 +310,22 @@ class TestEarlyStop:
                           side_effect=self._worker(lambda i: _failed(i, err), visited)):
             out = _run(detector, 10)
         assert visited == [0]
+        assert out[3]['rate_limited_hold'] is True
+
+    def test_a_hold_from_an_in_flight_window_is_not_lost(self):
+        detector = AdDetector(api_key='test-key')
+        held = ProviderRateLimitedError('held', retry_after_seconds=600.0)
+
+        def worker(window_idx, **kwargs):
+            if window_idx == 0:
+                return _failed(0, _Throttled())
+            threading.Event().wait(0.1)
+            return _failed(window_idx, held if window_idx == 1 else _Throttled())
+
+        with patch.object(detector, '_process_single_window', side_effect=worker), \
+             patch('ad_detector._resolve_parallel_windows', return_value=2), \
+             patch('ad_detector._resolve_max_failed_window_ratio', return_value=0.0):
+            out = _run(detector, 6)
         assert out[3]['rate_limited_hold'] is True
 
     def test_a_passing_pass_still_runs_every_window(self):
@@ -265,7 +352,7 @@ class TestEarlyStop:
             out = _run(detector, 40)
         assert out[3] is not None
         assert len(visited) < 40
-        assert out[2] == 40  # unexamined windows count as failed
+        assert out[3]['stopped_early'] is True
 
 
 SLUG = 'persistent-429-feed'
@@ -287,29 +374,60 @@ def _fail(episode_id, error):
                                    episode_data, error, start_time=0.0)
 
 
-class TestRetryCap:
+class TestRateLimitAge:
     ERROR = Exception('Ad detection failed: 4/10 detection windows failed '
                       '(last error: FakeProviderError, status=429: provider rate limit reached)')
 
-    def test_rate_limited_failures_count_toward_the_cap(self, seeded):
+    def _since(self, episode_id):
+        return db.get_episode(SLUG, episode_id).get('rate_limited_since')
+
+    def _age(self, episode_id, hours):
+        stamp = (datetime.now(timezone.utc) - timedelta(hours=hours)).strftime('%Y-%m-%dT%H:%M:%SZ')
+        db.upsert_episode(SLUG, episode_id, rate_limited_since=stamp)
+        return stamp
+
+    def test_first_rate_limited_failure_stamps_and_keeps_retry_count(self, seeded):
         _fail(seeded, self.ERROR)
         episode = db.get_episode(SLUG, seeded)
-        assert episode['retry_count'] == 1
         assert episode['status'] == 'failed'
+        assert episode['retry_count'] == 0
+        assert episode['rate_limited_since']
 
-    def test_cap_ends_in_permanent_failure_naming_rate_limiting(self, seeded):
-        from config import MAX_EPISODE_RETRIES
-        db.upsert_episode(SLUG, seeded, retry_count=MAX_EPISODE_RETRIES - 1)
+    @pytest.mark.parametrize('hours', [1, 12, 47])
+    def test_retried_without_counting_inside_48_hours(self, seeded, hours):
+        stamp = self._age(seeded, hours)
+        _fail(seeded, self.ERROR)
+        episode = db.get_episode(SLUG, seeded)
+        assert episode['status'] == 'failed'
+        assert episode['retry_count'] == 0
+        assert episode['rate_limited_since'] == stamp
+
+    def test_given_up_after_48_hours_with_one_webhook(self, seeded):
+        self._age(seeded, 49)
         with patch('main_app.pipeline.failure.fire_event') as fired:
             _fail(seeded, self.ERROR)
         episode = db.get_episode(SLUG, seeded)
         assert episode['status'] == 'permanently_failed'
-        assert 'rate limit' in episode['error_message'].lower()
-        assert 'giving up' in episode['error_message'].lower()
-        assert fired.called
+        assert episode['error_message'].startswith('Giving up after 48 hours of provider rate limiting')
+        assert fired.call_count == 1
 
-    def test_a_held_episode_is_not_counted(self, seeded):
-        _set_hold_enabled(True)
+    def test_a_different_failure_clears_the_stamp_and_uses_retry_count(self, seeded):
+        self._age(seeded, 5)
+        _fail(seeded, ConnectionError('network down'))
+        episode = db.get_episode(SLUG, seeded)
+        assert episode['rate_limited_since'] is None
+        assert episode['retry_count'] == 1
+
+    def test_a_success_clears_the_stamp(self, seeded):
+        from main_app.pipeline import finalize
+        self._age(seeded, 5)
+        with patch.object(finalize.common, '_require_publication_owner'), \
+             patch.object(finalize, 'storage') as storage:
+            storage.get_episode_path.return_value.stat.side_effect = OSError
+            finalize._persist_episode_state(SLUG, seeded, 0, 0, 0, 60.0, 50.0, 1)
+        assert self._since(seeded) is None
+
+    def test_a_hold_stamps_the_age_but_is_not_a_failed_attempt(self, seeded):
         db.set_setting('rate_limit_hold_enabled', 'true')
         _fail(seeded, ProviderRateLimitedError(
             'provider rate limit reached', retry_after_seconds=600.0,
@@ -317,5 +435,31 @@ class TestRetryCap:
         episode = db.get_episode(SLUG, seeded)
         assert episode['status'] == 'pending'
         assert episode['retry_count'] == 0
+        assert episode['rate_limited_since']
         rate_limit_hold.clear_hold(db, 'anthropic:primary')
         db.set_setting('rate_limit_hold_enabled', 'false')
+
+    def test_the_jit_path_does_not_reach_permanent_failure_by_rate_limiting(self, seeded):
+        # The play-request path fails an episode at retry_count >= the cap; rate limiting never raises it.
+        for _ in range(8):
+            db.upsert_episode(SLUG, seeded, status='processing')
+            _fail(seeded, self.ERROR)
+        episode = db.get_episode(SLUG, seeded)
+        assert episode['retry_count'] == 0
+        assert episode['status'] == 'failed'
+
+
+class TestRateLimitedSinceColumn:
+    def test_an_older_database_gains_the_column_without_losing_rows(self):
+        conn = Database().get_connection()
+        conn.execute("ALTER TABLE episodes DROP COLUMN rate_limited_since")
+        conn.commit()
+        db.create_podcast('column-feed', 'https://example.com/feed.xml', title='Column')
+        db.upsert_episode('column-feed', 'ep-1', title='Keep me', status='failed',
+                          original_url='https://example.com/ep1.mp3')
+        for _ in range(2):
+            Database()._add_episode_columns(conn)
+        cols = [row['name'] for row in conn.execute("PRAGMA table_info(episodes)")]
+        assert cols.count('rate_limited_since') == 1
+        assert db.get_episode('column-feed', 'ep-1')['title'] == 'Keep me'
+        db.delete_podcast('column-feed')

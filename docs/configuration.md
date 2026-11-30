@@ -790,11 +790,11 @@ The feature is off by default. Configure it in **Queue > Queue Control**.
 
 | Setting | Default | Notes |
 |---|---|---|
-| Enabled | off | Pause the queue when the provider reports a 429 with a reset time. |
+| Enabled | off | Pause the queue when the provider reports a 429 with a reset time longer than five minutes, or answers 429 five times in a row with no reset time. |
 | Usage endpoint | (unset) | Optional URL returning provider usage/limit JSON (env `LLM_USAGE_URL`); checked first while a hold is active. |
 | Check every | 5 minutes | How often the probe re-checks an active hold. Range 0-60 minutes; 0 turns it off (env `RATE_LIMIT_PROBE_MINUTES`). |
 
-A 429 with no reset time at all, as a proxy at its parallel request limit sends, has no time to wait out. After five of them in a row from one provider account, with no successful call between, the account is held for 10 minutes instead. The count is kept in the database, so every worker adds to it, and it starts over after 15 minutes without a 429. The probe below can lift this hold early. A 429 on Provider B or the failover provider holds only that account.
+A 429 with no reset time at all, as a proxy at its parallel request limit sends, has no time to wait out. After five of them in a row from one provider account, spanning at least 30 seconds and with no successful call between, the account is held for 10 minutes instead. Each further hold on the same account doubles the cooldown, up to an hour, and a success or a lifted hold resets it. The count is kept in the database, so every worker adds to it, and it starts over after 15 minutes without a 429. The probe below can lift this hold early. A 429 on Provider B or the failover provider holds only that account. This needs the toggle above; it does not run with the hold off.
 
 Only a reset further out than five minutes triggers a hold. Shorter ones keep the existing in-process retry, so a single throttled window recovers without pausing the queue. The hold covers detection, review, and verification, so a throttle part-way through a run sends the whole episode back to the queue rather than skipping that stage. Nothing bypasses the pause: Play and Reprocess wait with the rest, because a hand-picked episode would only hit the same 429. Held episodes keep their queue position and status, so there is no give-up window and nothing to release. Turning the toggle off lifts an active pause at once.
 
@@ -804,7 +804,7 @@ A hold on one provider is lifted automatically when you update that provider's o
 
 Holds are scoped per credential, not just per provider type. If Provider A and Provider B use the same provider type, for example two Anthropic accounts, a 429 on one does not pause the other. Updating a slot's credentials lifts only that slot's hold.
 
-Whatever the hold setting, a detection or verification pass stops as soon as it can no longer pass: once the failed windows exceed the failed-window ratio, or one window met a hold, the remaining windows are not sent. They count as failed, so the episode fails as it would have at the end of the pass. An episode that fails on a rate limit counts toward the retry limit (4 attempts) like any other transient failure, and then ends as permanently failed with a message that names rate limiting. An episode waiting under a hold is not counted.
+Whatever the hold setting, a detection or verification pass stops as soon as it can no longer pass: once the failed windows exceed the failed-window ratio, or one window met a hold, the remaining windows are not sent. The episode fails with a message that counts the failed windows and the windows not sent, and is retried. A stopped pass never publishes on pattern markers alone. An episode that keeps failing on rate limits is retried without using up its retry count, and ends as permanently failed once its first rate-limited failure is more than 48 hours old, with a message that names rate limiting. An episode waiting under a hold is not a failed attempt, but the time it waits counts toward the 48 hours.
 
 A 429 never triggers failover: the rate-limit hold above handles it by waiting out the reset, since the provider answered and only needs time, not a different account. See [Failover > What triggers it](failover.md#what-triggers-it).
 

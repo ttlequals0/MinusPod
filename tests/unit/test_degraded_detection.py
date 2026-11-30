@@ -87,6 +87,26 @@ class TestDegradedContinue:
         assert count == 1
         assert run_stats['detection_degraded'].startswith('All 6 detection windows failed')
 
+    def test_an_early_stopped_pass_retries_instead_of_degrading(self):
+        from ad_detector import _windows_failed_response
+        failure_result = _windows_failed_response(
+            'detection', 3, 10, RuntimeError('provider rate limit reached 429'), 'm', not_sent=7)
+        ad_result = {**failure_result, 'ads': list(PATTERN_ADS), 'detection_stats': {}}
+        run_stats = {}
+        with pytest.raises(Exception, match='Ad detection failed'):
+            _call_detect(ad_result, run_stats)
+        assert 'detection_degraded' not in run_stats
+
+    def test_a_total_outage_with_every_window_sent_still_degrades(self):
+        from ad_detector import _windows_failed_response
+        failure_result = _windows_failed_response(
+            'detection', 6, 6, RuntimeError('provider rate limit reached 429'), 'm')
+        ad_result = {**failure_result, 'ads': list(PATTERN_ADS), 'detection_stats': {}}
+        run_stats = {}
+        (first_pass_ads, _count, _result), _db = _call_detect(ad_result, run_stats)
+        assert first_pass_ads == PATTERN_ADS
+        assert run_stats['detection_degraded'].startswith('All 6 detection windows failed')
+
     def test_zero_markers_still_hard_fails(self):
         ad_result = {'status': 'failed', 'error': 'Overloaded (server busy)',
                      'ads': [], 'detection_stats': {}}

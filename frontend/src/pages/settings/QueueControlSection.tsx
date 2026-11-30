@@ -607,7 +607,9 @@ function QueueControlSection({
                   When the provider answers 429 with a reset longer than five
                   minutes, the episode goes back to the queue and nothing else
                   is claimed until the reset passes; shorter resets keep
-                  retrying normally. Play and Reprocess wait with the rest.
+                  retrying normally. Five rate-limit responses in a row with no
+                  reset time pause that provider for 10 minutes, doubling each
+                  time up to an hour. Play and Reprocess wait with the rest.
                   Off by default. Turning the toggle off lifts an active pause.
                 </>
               ),

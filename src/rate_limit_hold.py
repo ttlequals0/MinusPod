@@ -63,9 +63,15 @@ MIN_HOLD_RESET_SECONDS = 300
 # Consecutive 429s with no usable reset before the provider is held (#1122).
 RATE_LIMIT_STREAK_THRESHOLD = 5
 RATE_LIMIT_STREAK_COOLDOWN_SECONDS = 600
+# Each further streak hold on the same account doubles the cooldown up to this cap.
+RATE_LIMIT_STREAK_COOLDOWN_MAX_SECONDS = 3600
+# The streak must span this long, so one burst of parallel windows hitting a per-minute limit never holds.
+RATE_LIMIT_STREAK_MIN_SPAN_SECONDS = 30
 # A streak with no 429 for this long starts over, so stray 429s days apart never add up.
 RATE_LIMIT_STREAK_STALE_SECONDS = 900
 RATE_LIMIT_STREAK_KEY = 'rate_limit_429_streak'
+RATE_LIMIT_STREAK_SINCE_KEY = 'rate_limit_429_since'
+RATE_LIMIT_STREAK_LEVEL_KEY = 'rate_limit_429_level'
 # Short: a hold probe running unusually long should not itself stall the
 # dispatcher, which calls it inline before its own 30s wait.
 PROBE_TIMEOUT_SECONDS = 8
@@ -271,6 +277,7 @@ def clear_all_holds(db) -> str | None:
     chain: they are literal stored keys, and a composite provider:slot suffix
     is not a resolvable provider_key.
     """
+    clear_all_rate_limit_streaks(db)
     held_since = clear_hold(db) if hold_is_active(get_hold_until(db)) else None
     for suffix in _provider_hold_suffixes(db):
         if hold_is_active(get_hold_until(db, suffix)):
@@ -296,6 +303,8 @@ def clear_hold_for_provider_change(db, reason: str, *,
 def _lift_hold(db, provider_key: str | None, credential_slot: str) -> tuple[bool, str | None]:
     """Clear the markers a change to (provider_key, credential_slot) may
     lift; returns whether one was active and when that pause began."""
+    if provider_key is not None:
+        clear_rate_limit_streak(db, provider_key, credential_slot)
     suffixes = _clear_chain(provider_key, credential_slot)
     active = [s for s in suffixes if hold_is_active(get_hold_until(db, s))]
     if not active:
@@ -905,6 +914,14 @@ def _streak_key(provider_key: str, credential_slot: str) -> str:
     return f'{RATE_LIMIT_STREAK_KEY}:{_slot_key(provider_key, credential_slot)}'
 
 
+def _streak_since_key(provider_key: str, credential_slot: str) -> str:
+    return f'{RATE_LIMIT_STREAK_SINCE_KEY}:{_slot_key(provider_key, credential_slot)}'
+
+
+def _streak_level_key(provider_key: str, credential_slot: str) -> str:
+    return f'{RATE_LIMIT_STREAK_LEVEL_KEY}:{_slot_key(provider_key, credential_slot)}'
+
+
 def count_unspecified_rate_limit(db, provider_key: str, credential_slot: str) -> int:
     """Record one 429 with no usable reset for the account; returns the consecutive count.
 
@@ -921,8 +938,29 @@ def count_unspecified_rate_limit(db, provider_key: str, credential_slot: str) ->
              updated_at = excluded.updated_at
            RETURNING value""",
         (_streak_key(provider_key, credential_slot), RATE_LIMIT_STREAK_STALE_SECONDS)).fetchone()
-    conn.commit()
-    return int(row['value'])
+    if not db.in_settings_transaction():
+        conn.commit()
+    count = int(row['value'])
+    if count == 1:
+        db.set_setting(_streak_since_key(provider_key, credential_slot), utc_now_iso())
+    return count
+
+
+def streak_age_seconds(db, provider_key: str, credential_slot: str) -> float:
+    """Seconds since the current streak's first 429; 0 when unknown."""
+    since = parse_iso_utc(db.get_setting(_streak_since_key(provider_key, credential_slot)) or '')
+    return max(0.0, (utc_now() - since).total_seconds()) if since else 0.0
+
+
+def next_streak_cooldown(db, provider_key: str, credential_slot: str) -> int:
+    """Cooldown for the next streak hold: doubles per consecutive hold, up to the cap.
+
+    The level survives the count going stale and resets only on a success or a lifted hold.
+    """
+    level_key = _streak_level_key(provider_key, credential_slot)
+    level = db.get_setting_int(level_key, 0)
+    db.set_setting(level_key, str(level + 1))
+    return min(RATE_LIMIT_STREAK_COOLDOWN_SECONDS * 2 ** level, RATE_LIMIT_STREAK_COOLDOWN_MAX_SECONDS)
 
 
 def get_rate_limit_streak(db, provider_key: str, credential_slot: str) -> int:
@@ -930,7 +968,16 @@ def get_rate_limit_streak(db, provider_key: str, credential_slot: str) -> int:
 
 
 def clear_rate_limit_streak(db, provider_key: str, credential_slot: str) -> None:
-    """A successful call ends the streak; the read keeps the common case write-free."""
-    key = _streak_key(provider_key, credential_slot)
-    if db.get_setting(key) is not None:
-        db.clear_setting(key)
+    """Drop the streak, its start and its cooldown level; the read keeps the common case write-free."""
+    keys = (_streak_key(provider_key, credential_slot), _streak_since_key(provider_key, credential_slot),
+            _streak_level_key(provider_key, credential_slot))
+    if any(db.get_setting(key) is not None for key in keys):
+        for key in keys:
+            db.clear_setting(key)
+
+
+def clear_all_rate_limit_streaks(db) -> None:
+    conn = db.get_connection()
+    conn.execute("DELETE FROM settings WHERE key LIKE 'rate_limit_429_%'")
+    if not db.in_settings_transaction():
+        conn.commit()

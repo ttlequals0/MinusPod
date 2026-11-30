@@ -2,7 +2,9 @@
 
 import logging
 import time
-from utils.time import utc_now_iso
+from datetime import timedelta
+
+from utils.time import parse_iso_utc, utc_now, utc_now_iso
 
 from config import MAX_EPISODE_RETRIES
 
@@ -39,6 +41,15 @@ from main_app.pipeline import sponsorblock as sb_stage
 from main_app.pipeline.shared import db
 
 audio_logger = logging.getLogger('podcast.audio')
+
+# Rate-limited failures are retried this long; it spans a daily quota reset with margin.
+RATE_LIMIT_GIVE_UP_HOURS = 48
+
+
+def _stamp_rate_limited(db, slug, episode_id):
+    """Record when this episode's rate limiting began, keeping an earlier stamp."""
+    if not (db.get_episode(slug, episode_id) or {}).get('rate_limited_since'):
+        db.upsert_episode(slug, episode_id, rate_limited_since=utc_now_iso())
 
 
 def _requeue_episode_after_hold(db, slug, episode_id, episode_title,
@@ -125,6 +136,8 @@ def _handle_processing_failure(slug, episode_id, episode_title, podcast_name,
                 provider_key=provider_key,
                 credential_slot=credential_slot)
         if hold_until:
+            if not getattr(error, 'manual', False):
+                _stamp_rate_limited(db, slug, episode_id)
             _requeue_episode_after_hold(
                 db, slug, episode_id, episode_title, episode_data, hold_until, error)
             return
@@ -180,9 +193,9 @@ def _handle_processing_failure(slug, episode_id, episode_title, podcast_name,
     transient = common.is_transient_error(error)
     current_retry = (episode_data.get('retry_count', 0) or 0) if episode_data else 0
 
-    # A 429 counts toward the retry cap like any transient failure (#1122); a held
-    # 429 never gets here because the hold branch above requeues it uncounted.
+    # A 429 never uses retry_count (#238); rate limiting is bounded by age instead (#1122).
     rate_limited = is_rate_limit_error(error)
+    rate_limited_since = None
 
     # Auth outages are operator-fixable and can outlast any retry ladder, so
     # they must not burn retry_count or trip permanently_failed, regardless
@@ -196,18 +209,29 @@ def _handle_processing_failure(slug, episode_id, episode_title, podcast_name,
             f"[{slug}:{episode_id}] Auth-class LLM failure; retry budget "
             f"unchanged ({current_retry}/{MAX_EPISODE_RETRIES})"
         )
+    elif transient and rate_limited:
+        new_retry_count = current_retry
+        rate_limited_since = (episode_data or {}).get('rate_limited_since') or utc_now_iso()
+        began = parse_iso_utc(rate_limited_since)
+        if began and utc_now() - began > timedelta(hours=RATE_LIMIT_GIVE_UP_HOURS):
+            new_status = EpisodeStatus.PERMANENTLY_FAILED.value
+            error_text = f"Giving up after {RATE_LIMIT_GIVE_UP_HOURS} hours of provider rate limiting: {error_text}"
+            audio_logger.warning(f"[{slug}:{episode_id}] {error_text}")
+        else:
+            new_status = EpisodeStatus.FAILED.value
+            audio_logger.info(
+                f"[{slug}:{episode_id}] Rate-limited, will retry without incrementing "
+                f"retry_count (currently {current_retry}/{MAX_EPISODE_RETRIES})"
+            )
     elif transient:
         new_retry_count = current_retry + 1
         if new_retry_count >= MAX_EPISODE_RETRIES:
             new_status = EpisodeStatus.PERMANENTLY_FAILED.value
             audio_logger.warning(f"[{slug}:{episode_id}] Max retries reached ({MAX_EPISODE_RETRIES}), marking as permanently failed")
-            if rate_limited:
-                error_text = (f"Giving up after {new_retry_count} attempts that ended in provider rate "
-                              f"limiting: {error_text}")
         else:
             new_status = EpisodeStatus.FAILED.value
             cause = ('Transcription model failed to load' if isinstance(error, ModelLoadError)
-                     else 'Rate limited' if rate_limited else 'Transient error')
+                     else 'Transient error')
             audio_logger.info(f"[{slug}:{episode_id}] {cause}, will retry (attempt {new_retry_count}/{MAX_EPISODE_RETRIES})")
     else:
         new_status = EpisodeStatus.PERMANENTLY_FAILED.value
@@ -225,7 +249,8 @@ def _handle_processing_failure(slug, episode_id, episode_title, podcast_name,
                      f"[{slug}:{episode_id}] Failed: {error_text} ({processing_time:.1f}s)")
 
     db.upsert_episode(slug, episode_id, status=new_status,
-        retry_count=new_retry_count, error_message=error_text)
+        retry_count=new_retry_count, error_message=error_text,
+        rate_limited_since=rate_limited_since)
 
     token_totals = get_episode_token_totals()
     audio_logger.info(f"[{slug}:{episode_id}] Token totals: in={token_totals['input_tokens']} out={token_totals['output_tokens']} cost=${token_totals['cost']:.6f}")

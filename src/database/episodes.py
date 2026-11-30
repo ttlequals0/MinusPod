@@ -70,7 +70,7 @@ _STATUS_MATCH_PRIORITY = {
 _REQUEUE_PENDING_SET_SQL = (
     "status = 'pending', retry_count = 0, error_message = NULL, "
     "reprocess_mode = ?, reprocess_requested_at = ?, reprocess_source = NULL, "
-    "deferred_at = NULL, deferred_service = NULL, "
+    "deferred_at = NULL, deferred_service = NULL, rate_limited_since = NULL, "
     "updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')"
 )
 
@@ -434,7 +434,7 @@ class EpisodeMixin:
                                'error_message', 'ad_detection_status', 'artwork_url',
                                'reprocess_mode', 'reprocess_requested_at', 'retry_count',
                                'published_at', 'episode_number',
-                               'deferred_at', 'deferred_service', 'detection_degraded',
+                               'deferred_at', 'deferred_service', 'rate_limited_since', 'detection_degraded',
                                'low_yield_rerun_at', 'reprocess_source',
                                'season_number', 'p20_item_json',
                                'pending_recut_at', 'chapters_regen_error',

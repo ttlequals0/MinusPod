@@ -24,7 +24,7 @@ from offline_queue import (
 )
 from rate_limit_hold import (
     get_any_active_hold, is_rate_limit_hold_enabled,
-    any_hold_active, clear_all_holds,
+    any_hold_active, clear_all_holds, clear_all_rate_limit_streaks,
     get_llm_usage_url, get_rate_limit_probe_minutes,
     RATE_LIMIT_PROBE_MINUTES_MIN, RATE_LIMIT_PROBE_MINUTES_MAX,
 )
@@ -289,6 +289,8 @@ def update_rate_limit_hold_settings():
                 'rateLimitProbeMinutes must be an integer between '
                 f'{RATE_LIMIT_PROBE_MINUTES_MIN} and {RATE_LIMIT_PROBE_MINUTES_MAX}', 400)
         db.set_setting('rate_limit_probe_minutes', str(minutes), is_default=False)
+    if data.get('enabled') is False:
+        clear_all_rate_limit_streaks(db)
     if data.get('enabled') is False and any_hold_active(db):
         # Escape hatch: turning the hold off lifts every active pause,
         # legacy and provider-scoped, not just the default provider's.
