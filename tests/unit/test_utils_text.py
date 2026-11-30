@@ -112,3 +112,23 @@ def test_large_term_set_is_not_much_slower_than_the_old_expression():
     old = _best_of_three(_old_re(terms), text)
     new = _best_of_three(word_boundary_re(terms), text)
     assert new <= 3 * old + 0.05
+
+
+def test_same_terms_return_the_same_compiled_pattern():
+    assert word_boundary_re(['Acme Corp', 'acme']) is word_boundary_re(['acme', 'Acme Corp ', 'acme'])
+
+
+def test_rebuild_over_unchanged_sponsor_rows_is_much_cheaper_the_second_time():
+    from brand_matchers import compile_brand_matchers
+    from utils.text import _compile_word_boundary
+
+    rows = [{'name': f'Cachetest Brand {i}', 'aliases': '[]'} for i in range(300)]
+    _compile_word_boundary.cache_clear()
+    start = time.perf_counter()
+    first = compile_brand_matchers(rows)
+    cold = time.perf_counter() - start
+    start = time.perf_counter()
+    second = compile_brand_matchers(rows)
+    warm = time.perf_counter() - start
+    assert all(second[name] is first[name] for name in first)
+    assert warm * 5 < cold

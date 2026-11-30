@@ -3,6 +3,7 @@
 import math
 import re
 from datetime import datetime
+from functools import lru_cache
 
 from utils.time import parse_timestamp
 
@@ -65,10 +66,13 @@ def word_boundary_re(terms) -> re.Pattern | None:
     spacing (Han, kana, Thai...) count as a boundary, and a term end in such a
     script needs none, since its neighbors in running text are word characters.
     """
-    ordered = sorted({t.strip() for t in terms if t and t.strip()},
-                     key=lambda t: (-len(t), _edges(t)))
-    if not ordered:
-        return None
+    ordered = tuple(sorted({t.strip() for t in terms if t and t.strip()},
+                           key=lambda t: (-len(t), _edges(t), t)))
+    return _compile_word_boundary(ordered) if ordered else None
+
+
+@lru_cache(maxsize=4096)
+def _compile_word_boundary(ordered: tuple[str, ...]) -> re.Pattern:
     # Consecutive terms with the same edge checks share one hoisted lookaround pair.
     runs: list[tuple[tuple[bool, bool], list[str]]] = []
     for term in ordered:
@@ -77,9 +81,10 @@ def word_boundary_re(terms) -> re.Pattern | None:
             runs[-1][1].append(re.escape(term))
         else:
             runs.append((edges, [re.escape(term)]))
-    parts = [(_BEFORE if before else '') + '(?:' + '|'.join(group) + ')' + (_AFTER if after else '')
+    # Only the terms are case-insensitive; the lookaround classes compile much faster without it.
+    parts = [(_BEFORE if before else '') + '(?i:' + '|'.join(group) + ')' + (_AFTER if after else '')
              for (before, after), group in runs]
-    return re.compile('|'.join(parts), re.IGNORECASE)
+    return re.compile('|'.join(parts))
 
 
 def pattern_offsets(text: str, patterns: dict) -> dict[str, list[int]]:
