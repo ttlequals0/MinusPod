@@ -1,0 +1,27 @@
+{
+  "count": 2,
+  "runs": [
+    {
+      "runId": "run-a1b2c3",
+      "slug": "example-podcast",
+      "episodeId": "a1b2c3d4e5f6",
+      "title": "Episode 12",
+      "podcastTitle": "The Daily Tech Show",
+      "state": "running",
+      "slot": "primary",
+      "provider": "openai-compatible",
+      "phases": ["detection", "verification"]
+    },
+    {
+      "runId": "run-d4e5f6",
+      "slug": "example-podcast",
+      "episodeId": "d4e5f6a1b2c3",
+      "title": "Episode 13",
+      "podcastTitle": "The Daily Tech Show",
+      "state": "running",
+      "slot": "primary",
+      "provider": "ollama",
+      "phases": ["detection"]
+    }
+  ]
+}

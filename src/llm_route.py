@@ -85,15 +85,12 @@ def account_identity(provider_key: str | None, base_url: str | None) -> str | No
     return hashlib.sha256(raw.encode('utf-8')).hexdigest()[:16]
 
 
-def account_identity_for_primary_provider(provider_key: str | None) -> str | None:
-    """Identity of the primary slot's account for one provider TYPE.
-
-    The primary slot keys its credential by provider type (anthropic_api_key, openai_api_key, ...), so
-    a primary route's key follows the route's own provider and only the endpoint can move the account.
-    """
+def account_identity_for_primary_provider(provider_key: str | None, settings=None) -> str | None:
+    """Identity of the primary slot's account for one provider TYPE (the credential is keyed by type, so
+    only the endpoint can move it). `settings` reads pending values instead of the saved ones."""
     if not provider_key:
         return None
-    return account_identity(provider_key, _base_url_for_primary(provider_key))
+    return account_identity(provider_key, _base_url_for_primary(provider_key, settings))
 
 
 def account_identity_for_slot(credential_slot: str, db=None) -> str | None:
@@ -198,7 +195,7 @@ def _secondary_enabled(db) -> bool:
     return coerce_bool_setting(db.get_setting('secondary_provider_enabled'))
 
 
-def _base_url_for_primary(provider: str) -> str | None:
+def _base_url_for_primary(provider: str, settings=None) -> str | None:
     """Non-secret endpoint for the primary slot, mirroring llm_client._build_client."""
     if provider == PROVIDER_ANTHROPIC:
         return None
@@ -206,11 +203,15 @@ def _base_url_for_primary(provider: str) -> str | None:
         return OPENROUTER_BASE_URL
     if provider == PROVIDER_TYPESAFE:
         return TYPESAFE_SYSTEMONE_URL
+    get = settings.get_setting if settings is not None else llm_client._get_cached_setting
     if provider == PROVIDER_SYSTEMONE_COMPATIBLE:
-        return (llm_client._get_cached_setting('systemone_base_url')
-                or os.getenv('SYSTEMONE_BASE_URL') or '')
+        return get('systemone_base_url') or os.getenv('SYSTEMONE_BASE_URL') or ''
     if provider in PROVIDERS_NON_ANTHROPIC:
-        return llm_client._normalize_base_url_for_provider(provider, llm_client.get_effective_base_url())
+        if settings is None:
+            raw = llm_client.get_effective_base_url()
+        else:
+            raw = get('openai_base_url') or os.environ.get('OPENAI_BASE_URL', DEFAULT_OPENAI_BASE_URL)
+        return llm_client._normalize_base_url_for_provider(provider, raw)
     return None
 
 

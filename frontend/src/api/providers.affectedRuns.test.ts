@@ -33,3 +33,18 @@ describe('getAffectedRuns', () => {
     expect(data).toEqual({ count: 0, runs: [] });
   });
 });
+
+describe('getAffectedRuns pending values', () => {
+  it('sends the pending endpoint as query parameters', async () => {
+    mockApiRequest.mockResolvedValue({ slot: 'primary', accountId: null });
+    await getAffectedRuns('primary', { openaiBaseUrl: 'https://new.example/v1' });
+    expect(mockApiRequest).toHaveBeenCalledWith(
+      '/settings/providers/primary/affected-runs?openaiBaseUrl=https%3A%2F%2Fnew.example%2Fv1');
+  });
+
+  it('sends a bare path when nothing is pending', async () => {
+    mockApiRequest.mockResolvedValue({ slot: 'primary', accountId: null });
+    await getAffectedRuns('primary');
+    expect(mockApiRequest).toHaveBeenCalledWith('/settings/providers/primary/affected-runs');
+  });
+});

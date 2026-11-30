@@ -1,31 +1,42 @@
+import { useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { getAffectedRuns } from '../../api/providers';
-import type { AffectedRunsAction, ProviderSlot } from '../../api/types';
+import { getAffectedRuns, type PendingAccountChange } from '../../api/providers';
+import { LLM_PROVIDER_LABELS, type AffectedRunsAction, type LlmProvider, type ProviderSlot } from '../../api/types';
 import SegmentedToggle from '../../components/SegmentedToggle';
+import { affectedRunsKey } from './accountSwitch';
 
 const ACTION_OPTIONS = [
-  { value: 'requeue' as const, label: 'Requeue on the new account' },
-  { value: 'cancel' as const, label: 'Cancel those runs' },
+  { value: 'requeue' as const, label: 'Requeue' },
+  { value: 'cancel' as const, label: 'Cancel' },
 ];
 
 interface AccountSwitchPreflightProps {
   slot: ProviderSlot;
   /** The form's endpoint differs from what is saved. */
   changed: boolean;
+  /** The values the save would write, so the list matches what the save acts on. */
+  pending: PendingAccountChange;
   action: AffectedRunsAction;
   onActionChange: (action: AffectedRunsAction) => void;
 }
 
-// A slot's endpoint changing moves in-flight work to another account, so the runs
-// bound to the old one are shown before Save and the operator picks what happens to
-// them. Nothing renders when no run is bound.
-function AccountSwitchPreflight({ slot, changed, action, onActionChange }: AccountSwitchPreflightProps) {
+const stateLabel = (state: string) => (state === 'cancel_requested' ? 'cancelling' : state);
+
+// A slot's endpoint changing moves in-flight work to another account, so the runs bound to the old one are
+// shown before Save and the operator picks what happens to them. Nothing renders when no run is bound.
+function AccountSwitchPreflight({ slot, changed, pending, action, onActionChange }: AccountSwitchPreflightProps) {
   const { data, isLoading, isError } = useQuery({
-    queryKey: ['affected-runs', slot],
-    queryFn: () => getAffectedRuns(slot),
+    queryKey: affectedRunsKey(slot, pending),
+    queryFn: () => getAffectedRuns(slot, pending),
     enabled: changed,
     retry: false,
   });
+  const gone = !changed || isError || (data !== undefined && data.count === 0);
+
+  // A choice made for a dialog that is gone must not carry into the next one.
+  useEffect(() => {
+    if (gone && action !== 'requeue') onActionChange('requeue');
+  }, [gone, action, onActionChange]);
 
   if (!changed) return null;
   if (isLoading) {
@@ -45,10 +56,13 @@ function AccountSwitchPreflight({ slot, changed, action, onActionChange }: Accou
       <p className="text-sm font-medium text-foreground">
         {data.count} {data.count === 1 ? 'run is' : 'runs are'} still bound to the current {slot} account
       </p>
-      <ul className="mt-2 space-y-1 text-xs text-muted-foreground">
+      <ul className="mt-2 space-y-2 text-xs text-muted-foreground">
         {data.runs.map((run) => (
-          <li key={run.id} className="truncate">
-            {run.title} <span className="text-foreground">({run.state})</span>
+          <li key={run.runId} className="break-words">
+            <span className="text-foreground">{run.podcastTitle}: {run.title}</span>
+            <br />
+            {stateLabel(run.state)}
+            {run.provider ? `, ${LLM_PROVIDER_LABELS[run.provider as LlmProvider] ?? run.provider}` : ''}
           </li>
         ))}
       </ul>
@@ -65,6 +79,9 @@ function AccountSwitchPreflight({ slot, changed, action, onActionChange }: Accou
           ariaLabel={`What to do with runs on the old ${slot} account`}
         />
       </div>
+      <p className="mt-2 text-xs text-muted-foreground">
+        Requeue starts each run again on the new account. Cancel stops each run now.
+      </p>
     </div>
   );
 }

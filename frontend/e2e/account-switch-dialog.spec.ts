@@ -6,9 +6,15 @@ import path from 'node:path';
 const SHOTS = process.env.MINUSPOD_SHOTS;
 const OLD_URL = 'https://old.example/v1';
 const NEW_URL = 'https://new.example/v1';
+const SECONDARY_OLD = 'https://secondary-old.example/v1';
+const SECONDARY_NEW = 'https://secondary-new.example/v1';
+// Shaped like the API's AffectedRuns schema (a pytest validates this file against openapi.yaml).
+const affected = JSON.parse(readFileSync(path.resolve('e2e/fixtures/affected-runs.json'), 'utf8'));
+const secondaryRun = { ...affected.runs[0], runId: 'run-s1', slot: 'secondary', provider: 'ollama' };
+const WIDTHS = [320, 390, 466, 626, 768, 890, 1024, 1280, 1440];
 
 // Fills every required Settings key from its declared type so the real page renders.
-function settingsFixture(): Record<string, unknown> {
+function settingsFixture(secondary: boolean): Record<string, unknown> {
   const src = readFileSync(path.resolve('src/api/types.ts'), 'utf8');
   const body = src.slice(src.indexOf('export interface Settings {')).split('\n}\n')[0];
   const fill: Record<string, unknown> = {
@@ -25,31 +31,59 @@ function settingsFixture(): Record<string, unknown> {
     segmentCategoryActions: { value: {}, isDefault: true },
     jitBlockedUserAgents: { value: [], isDefault: true },
     modelPricingOverrides: { value: {}, isDefault: true },
+    llmEnabled: true,
     llmProvider: { value: 'openai-compatible', isDefault: false },
     openaiBaseUrl: { value: OLD_URL, isDefault: false },
     defaults: {},
   });
+  if (secondary) {
+    Object.assign(out, {
+      secondaryProviderEnabled: { value: true, isDefault: false },
+      secondaryProvider: { value: 'ollama', isDefault: false },
+      secondaryProviderBaseUrl: { value: SECONDARY_OLD, isDefault: false },
+    });
+  }
   return out;
 }
 
-const runs = [
-  { id: 'r1', slug: 'example-podcast', episodeId: 'a1b2c3d4e5f6', title: 'The Daily Tech Show, episode one', state: 'running' },
-  { id: 'r2', slug: 'example-podcast', episodeId: 'f6e5d4c3b2a1', title: 'The Daily Tech Show, episode two', state: 'running' },
-];
+interface Seen { puts: Record<string, unknown>[]; preflights: URL[] }
+type Answer = { count: number; runs: unknown[] } | 'error';
 
-interface Seen { puts: Record<string, unknown>[]; affectedCalls: number }
-
-async function mockApi(page: Page, affected: typeof runs, seen: Seen) {
-  const settings = settingsFixture();
+async function mockApi(page: Page, answers: Partial<Record<'primary' | 'secondary', Answer>>, opts: { secondary?: boolean } = {}) {
+  const seen: Seen = { puts: [], preflights: [] };
+  const settings = settingsFixture(!!opts.secondary);
   await page.route('**/api/v1/**', async (route: Route) => {
     const req = route.request();
-    const p = new URL(req.url()).pathname.replace(/^.*\/api\/v1/, '');
+    const url = new URL(req.url());
+    const p = url.pathname.replace(/^.*\/api\/v1/, '');
     let body: unknown;
     if (p === '/auth/status') body = { passwordSet: true, authenticated: true };
     else if (p === '/settings' && req.method() === 'GET') body = settings;
     else if (p === '/settings/ad-detection' && req.method() === 'PUT') {
-      seen.puts.push(req.postDataJSON());
-      body = { message: 'Settings updated' };
+      const payload = req.postDataJSON() as Record<string, unknown>;
+      seen.puts.push(payload);
+      for (const [key, value] of Object.entries(payload)) {
+        if (typeof value === 'string') settings[key] = { value, isDefault: false };
+      }
+      const cancelSlots = (payload.affectedRunsSlots as string[] | undefined) ?? [];
+      const stranded = (['primary', 'secondary'] as const).flatMap((slot) => {
+        const answer = answers[slot];
+        return answer && answer !== 'error' ? answer.runs : [];
+      }) as Array<Record<string, unknown>>;
+      body = stranded.length === 0
+        ? { message: 'Settings updated' }
+        : {
+          message: 'Settings updated',
+          accountChanged: true,
+          affectedRuns: {
+            count: stranded.length,
+            action: payload.affectedRunsAction ?? 'requeue',
+            runs: stranded.map((run) => ({
+              ...run,
+              action: payload.affectedRunsAction === 'cancel' && cancelSlots.includes(run.slot as string) ? 'cancel' : 'requeue',
+            })),
+          },
+        };
     } else if (p === '/settings/providers') {
       const none = { configured: false, source: 'none' };
       body = {
@@ -70,19 +104,23 @@ async function mockApi(page: Page, affected: typeof runs, seen: Seen) {
       };
     } else if (p === '/settings/whisper-models') {
       body = { models: [] };
-    } else if (p === '/settings/providers/primary/affected-runs') {
-      seen.affectedCalls += 1;
-      body = { slot: 'primary', accountId: 'abc', affectedRuns: { count: affected.length, runs: affected } };
+    } else if (p.startsWith('/settings/providers/') && p.endsWith('/affected-runs')) {
+      seen.preflights.push(url);
+      const slot = p.split('/')[3] as 'primary' | 'secondary';
+      const answer = answers[slot] ?? { count: 0, runs: [] };
+      if (answer === 'error') return route.fulfill({ status: 404, contentType: 'application/json', body: '{"error":"not found"}' });
+      body = { slot, accountId: 'abc', affectedRuns: answer };
     }
     if (body === undefined) return route.fulfill({ status: 404, contentType: 'application/json', body: '{"error":"not mocked"}' });
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
   });
+  return seen;
 }
 
-async function shoot(page: Page, state: string, project: string) {
+async function shoot(page: Page, state: string, width: number) {
   if (!SHOTS) return;
   mkdirSync(SHOTS, { recursive: true });
-  await page.screenshot({ path: path.join(SHOTS, `account-switch-${state}-${project}.png`), fullPage: false });
+  await page.screenshot({ path: path.join(SHOTS, `account-switch-${state}-${width}.png`), fullPage: false });
 }
 
 async function openAiSection(page: Page) {
@@ -90,80 +128,192 @@ async function openAiSection(page: Page) {
   await page.getByRole('button', { name: /^AI and transcription/ }).locator('visible=true').click();
 }
 
-async function openAndEditEndpoint(page: Page) {
-  await openAiSection(page);
-  const url = page.locator('#openaiBaseUrl');
-  await expect(url).toBeVisible({ timeout: 15_000 });
-  await url.fill(NEW_URL);
-
+async function scrollTo(page: Page, selector: string) {
+  await page.locator(selector).first().evaluate((el) => {
+    const top = el.getBoundingClientRect().top + window.scrollY - window.innerHeight * 0.3;
+    window.scrollTo({ top, behavior: 'instant' });
+  });
+  await page.waitForTimeout(250);
 }
 
-async function noOverflow(page: Page, phone: boolean) {
-  if (!phone) return;
+const group = (page: Page) => page.getByRole('radiogroup', { name: /old primary account/ });
+const save = (page: Page) => page.getByRole('button', { name: /^Save changes$/i }).first();
+
+async function noOverflow(page: Page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
 }
 
+async function coarseTargets(page: Page, names: Array<string | RegExp>) {
+  for (const name of names) {
+    const box = (await page.getByRole('radio', { name }).boundingBox())!;
+    expect(box.height, `${name} height`).toBeGreaterThanOrEqual(44);
+    expect(box.width, `${name} width`).toBeGreaterThanOrEqual(44);
+  }
+}
+
 test.describe('provider account switch dialog', () => {
-  test('lists affected runs and sends Cancel with the save', async ({ page }, info) => {
-    const phone = info.project.name.startsWith('phone');
-    const seen: Seen = { puts: [], affectedCalls: 0 };
-    await mockApi(page, runs, seen);
-    await openAndEditEndpoint(page);
-
-    const group = page.getByRole('radiogroup', { name: /old primary account/ });
-    await expect(group).toBeVisible();
-    await expect(page.getByText('2 runs are still bound to the current primary account')).toBeVisible();
-    await group.evaluate((el) => window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 360, behavior: 'instant' }));
-    await page.waitForTimeout(300);
-    await noOverflow(page, phone);
-    if (phone) {
-      const box = (await page.getByRole('radio', { name: 'Cancel those runs' }).boundingBox())!;
-      expect(box.height).toBeGreaterThanOrEqual(44);
-    }
-    await shoot(page, 'requeue-default', info.project.name);
-
-    await page.getByRole('radio', { name: 'Cancel those runs' }).click();
-    await shoot(page, 'cancel-chosen', info.project.name);
-    await page.getByRole('button', { name: /^Save changes$/i }).first().click();
-    await expect.poll(() => seen.puts.length).toBe(1);
-    expect(seen.puts[0]).toMatchObject({ openaiBaseUrl: NEW_URL, affectedRunsAction: 'cancel' });
-  });
-
-  test('sends Requeue by default', async ({ page }) => {
-    const seen: Seen = { puts: [], affectedCalls: 0 };
-    await mockApi(page, runs, seen);
-    await openAndEditEndpoint(page);
-    await expect(page.getByRole('radiogroup', { name: /old primary account/ })).toBeVisible();
-    await page.getByRole('button', { name: /^Save changes$/i }).first().click();
-    await expect.poll(() => seen.puts.length).toBe(1);
-    expect(seen.puts[0]).toMatchObject({ openaiBaseUrl: NEW_URL, affectedRunsAction: 'requeue' });
-  });
-
-  test('shows no dialog when the change moves no run', async ({ page }, info) => {
-    const phone = info.project.name.startsWith('phone');
-    const seen: Seen = { puts: [], affectedCalls: 0 };
-    await mockApi(page, [], seen);
-    await openAndEditEndpoint(page);
-    await expect.poll(() => seen.affectedCalls).toBeGreaterThan(0);
-    await page.waitForTimeout(300);
-    await expect(page.getByRole('radiogroup', { name: /old primary account/ })).toHaveCount(0);
-    await expect(page.getByText(/still bound to the current/)).toHaveCount(0);
-    await noOverflow(page, phone);
-    await shoot(page, 'no-runs', info.project.name);
-  });
-
-  test('switching the primary provider type asks nothing', async ({ page }, info) => {
-    const phone = info.project.name.startsWith('phone');
-    const seen: Seen = { puts: [], affectedCalls: 0 };
-    await mockApi(page, runs, seen);
+  test('lists the runs, measures its targets and sends Cancel for the primary slot', async ({ page }, info) => {
+    const coarse = info.project.name !== 'desktop-1440';
+    const seen = await mockApi(page, { primary: affected });
     await openAiSection(page);
-    const select = page.locator('#llmProvider');
-    await expect(select).toBeVisible({ timeout: 15_000 });
-    await select.selectOption('anthropic');
-    await page.waitForTimeout(500);
-    expect(seen.affectedCalls).toBe(0);
-    await expect(page.getByRole('radiogroup', { name: /old primary account/ })).toHaveCount(0);
-    await noOverflow(page, phone);
-    await shoot(page, 'provider-type-switch', info.project.name);
+    await page.locator('#openaiBaseUrl').fill(NEW_URL);
+
+    await expect(group(page)).toBeVisible();
+    await expect(page.getByText('2 runs are still bound to the current primary account')).toBeVisible();
+    await expect(page.getByText('The Daily Tech Show: Episode 12')).toBeVisible();
+    await expect(page.getByText('running, OpenAI Compatible')).toBeVisible();
+    await expect(page.getByText('running, Ollama')).toBeVisible();
+    expect(seen.preflights.at(-1)!.searchParams.get('openaiBaseUrl')).toBe(NEW_URL);
+    await noOverflow(page);
+    if (coarse) await coarseTargets(page, ['Requeue', 'Cancel']);
+    // Nothing in the dialog is clipped: every row's text fits its box.
+    const clipped = await page.locator('li:has-text("running,")').evaluateAll(
+      (els) => els.filter((el) => el.scrollWidth > el.clientWidth).length);
+    expect(clipped).toBe(0);
+
+    await page.getByRole('radio', { name: 'Cancel' }).click();
+    await save(page).click();
+    await expect.poll(() => seen.puts.length).toBe(1);
+    expect(seen.puts[0]).toMatchObject({ openaiBaseUrl: NEW_URL, affectedRunsAction: 'cancel', affectedRunsSlots: ['primary'] });
+    await expect(page.getByRole('status').filter({ hasText: '2 jobs cancelled.' })).toBeVisible();
+    if (coarse) {
+      const box = (await page.getByRole('button', { name: 'Dismiss' }).boundingBox())!;
+      expect(box.height).toBeGreaterThanOrEqual(44);
+      expect(box.width).toBeGreaterThanOrEqual(44);
+    }
+  });
+
+  test('sends no choice when the operator leaves the default Requeue', async ({ page }) => {
+    const seen = await mockApi(page, { primary: affected });
+    await openAiSection(page);
+    await page.locator('#openaiBaseUrl').fill(NEW_URL);
+    await expect(group(page)).toBeVisible();
+    await save(page).click();
+    await expect.poll(() => seen.puts.length).toBe(1);
+    expect(seen.puts[0]).toMatchObject({ openaiBaseUrl: NEW_URL });
+    expect(seen.puts[0]).not.toHaveProperty('affectedRunsAction');
+    expect(seen.puts[0]).not.toHaveProperty('affectedRunsSlots');
+    await expect(page.getByRole('status').filter({ hasText: '2 jobs requeued.' })).toBeVisible();
+  });
+
+  test('shows no dialog and sends no choice when the change moves no run', async ({ page }) => {
+    const seen = await mockApi(page, { primary: { count: 0, runs: [] } });
+    await openAiSection(page);
+    await page.locator('#openaiBaseUrl').fill(NEW_URL);
+    await expect.poll(() => seen.preflights.length).toBeGreaterThan(0);
+    await page.waitForTimeout(300);
+    await expect(group(page)).toHaveCount(0);
+    await noOverflow(page);
+    await save(page).click();
+    await expect.poll(() => seen.puts.length).toBe(1);
+    expect(seen.puts[0]).not.toHaveProperty('affectedRunsAction');
+    expect(seen.puts[0]).not.toHaveProperty('affectedRunsSlots');
+  });
+
+  test('a Cancel chosen earlier is neither sent nor preselected later', async ({ page }) => {
+    const answers: Parameters<typeof mockApi>[1] = { primary: affected };
+    const seen = await mockApi(page, answers);
+    await openAiSection(page);
+    const url = page.locator('#openaiBaseUrl');
+    await url.fill(NEW_URL);
+    await page.getByRole('radio', { name: 'Cancel' }).click();
+    await url.fill(OLD_URL);
+    await expect(group(page)).toHaveCount(0);
+
+    // A later change shows the dialog again: Requeue is selected, not the old Cancel.
+    await url.fill('https://third.example/v1');
+    await expect(group(page)).toBeVisible();
+    await expect(page.getByRole('radio', { name: 'Requeue' })).toHaveAttribute('aria-checked', 'true');
+
+    // And a later change with no runs sends no cancel even though Cancel was picked once.
+    await page.getByRole('radio', { name: 'Cancel' }).click();
+    answers.primary = { count: 0, runs: [] };
+    await url.fill('https://fourth.example/v1');
+    await expect(group(page)).toHaveCount(0);
+    await save(page).click();
+    await expect.poll(() => seen.puts.length).toBe(1);
+    expect(seen.puts[0]).not.toHaveProperty('affectedRunsAction');
+  });
+
+  test('with two slots, Cancel reaches only the slot whose dialog showed it', async ({ page }) => {
+    const seen = await mockApi(page, { primary: affected, secondary: 'error' }, { secondary: true });
+    await openAiSection(page);
+    await page.locator('#openaiBaseUrl').fill(NEW_URL);
+    await page.locator('#secondaryProviderBaseUrl').fill(SECONDARY_NEW);
+    await expect(group(page)).toBeVisible();
+    await expect(page.getByText(/cannot list the runs bound to the current account/)).toBeVisible();
+    await page.getByRole('radio', { name: 'Cancel' }).click();
+    await save(page).click();
+    await expect.poll(() => seen.puts.length).toBe(1);
+    expect(seen.puts[0]).toMatchObject({
+      affectedRunsAction: 'cancel', affectedRunsSlots: ['primary'],
+      openaiBaseUrl: NEW_URL, secondaryProviderBaseUrl: SECONDARY_NEW,
+    });
+    expect(seen.preflights.some((u) => u.pathname.includes('/secondary/')
+      && u.searchParams.get('secondaryProviderBaseUrl') === SECONDARY_NEW)).toBe(true);
+  });
+
+  test('each slot follows its own choice', async ({ page }) => {
+    const seen = await mockApi(page, { primary: affected, secondary: { count: 1, runs: [secondaryRun] } }, { secondary: true });
+    await openAiSection(page);
+    await page.locator('#openaiBaseUrl').fill(NEW_URL);
+    await page.locator('#secondaryProviderBaseUrl').fill(SECONDARY_NEW);
+    await expect(page.getByRole('radiogroup', { name: /old secondary account/ })).toBeVisible();
+    await page.getByRole('radiogroup', { name: /old secondary account/ }).getByRole('radio', { name: 'Cancel' }).click();
+    await save(page).click();
+    await expect.poll(() => seen.puts.length).toBe(1);
+    expect(seen.puts[0]).toMatchObject({ affectedRunsAction: 'cancel', affectedRunsSlots: ['secondary'] });
+  });
+
+  test('switching the primary provider type asks nothing', async ({ page }) => {
+    const seen = await mockApi(page, { primary: affected });
+    await openAiSection(page);
+    await page.locator('#llmProvider').selectOption('anthropic');
+    await page.waitForTimeout(400);
+    expect(seen.preflights).toHaveLength(0);
+    await expect(group(page)).toHaveCount(0);
+    await save(page).click();
+    await expect.poll(() => seen.puts.length).toBe(1);
+    expect(seen.puts[0]).not.toHaveProperty('affectedRunsAction');
   });
 });
+
+for (const width of WIDTHS) {
+  test.describe(`account switch screenshots at ${width}`, () => {
+    const touch = width <= 890;
+    test.use({ viewport: { width, height: 900 }, hasTouch: touch, isMobile: width < 768 });
+
+    test.beforeEach(async ({ page: _page }, info) => {
+      test.skip(info.project.name !== 'desktop-1440', 'width is set by the describe, one project is enough');
+    });
+
+    test('dialog, cancel, saved note and no-runs states', async ({ page }) => {
+      const answers: Parameters<typeof mockApi>[1] = { primary: affected };
+      await mockApi(page, answers);
+      await openAiSection(page);
+      await page.locator('#openaiBaseUrl').fill(NEW_URL);
+      await expect(group(page)).toBeVisible();
+      await scrollTo(page, '[role="radiogroup"][aria-label*="old primary"]');
+      await noOverflow(page);
+      if (touch) await coarseTargets(page, ['Requeue', 'Cancel']);
+      await shoot(page, 'dialog', width);
+
+      await page.getByRole('radio', { name: 'Cancel' }).click();
+      await shoot(page, 'cancel-chosen', width);
+
+      await save(page).click();
+      await expect(page.getByRole('status').filter({ hasText: '2 jobs cancelled.' })).toBeVisible();
+      await scrollTo(page, '#openaiBaseUrl');
+      await noOverflow(page);
+      await shoot(page, 'saved-note', width);
+
+      answers.primary = { count: 0, runs: [] };
+      await page.locator('#openaiBaseUrl').fill('https://third.example/v1');
+      await expect(group(page)).toHaveCount(0);
+      await page.waitForTimeout(300);
+      await scrollTo(page, '#openaiBaseUrl');
+      await noOverflow(page);
+      await shoot(page, 'no-runs', width);
+    });
+  });
+}

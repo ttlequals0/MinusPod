@@ -6,7 +6,7 @@ import math
 import sqlite3
 from collections.abc import Mapping
 from flask import request
-from account_switch import apply_account_change, parse_action, snapshot_account_identities
+from account_switch import apply_account_change, parse_choice, snapshot_account_identities
 from api import (
     api, log_request, json_response, error_response,
     get_database,
@@ -108,7 +108,7 @@ def update_ad_detection_settings():
         if isinstance(data.get(key), str) and data[key] in common.SLOT_ALIASES:
             data[key] = common.SLOT_ALIASES[data[key]]
 
-    action, action_error = parse_action(data)
+    action, cancel_slots, action_error = parse_choice(data)
     if action_error:
         return error_response(action_error, 400)
 
@@ -142,7 +142,7 @@ def update_ad_detection_settings():
     finish_settings_payload_after_commit(db, changed_stages, previous_calibration)
 
     response = {'message': 'Settings updated'}
-    affected = apply_account_change(before_identities, action)
+    affected = apply_account_change(before_identities, action, cancel_slots)
     if affected is not None:
         response['accountChanged'] = True
         response['affectedRuns'] = affected

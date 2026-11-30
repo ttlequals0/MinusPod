@@ -7750,6 +7750,10 @@ paths:
                     What to do with runs frozen against the old account when
                     this save moves the account identity. Ignored when the
                     identity is unchanged (a same-account key rotation).
+                affectedRunsSlots:
+                  type: array
+                  items: { type: string, enum: [primary, secondary] }
+                  description: Limits a cancel to these slots; other stranded runs are requeued.
       responses:
         '200':
           description: >-
@@ -7788,6 +7792,10 @@ paths:
                   description: >-
                     What to do with runs frozen against the cleared endpoint's
                     account. Clearing a base URL moves the account identity.
+                affectedRunsSlots:
+                  type: array
+                  items: { type: string, enum: [primary, secondary] }
+                  description: Limits a cancel to these slots; other stranded runs are requeued.
       responses:
         '200':
           description: >-
@@ -7804,12 +7812,31 @@ paths:
         - Settings
       summary: Runs a change to this account slot would strand
       description: >-
-        Preflight for a provider or endpoint change: lists the active runs
-        whose frozen routes still name the slot's current account, so the UI
-        can show what a save is about to interrupt before writing anything.
-        A same-account key rotation strands nothing and needs no preflight.
+        Preflight for a provider or endpoint change. With pending values it
+        lists the active runs a save of those values would act on: the runs
+        bound to every account in this slot whose identity the change alters,
+        including a sibling provider type that reads the same endpoint
+        setting. This is the same set `PUT /settings/ad-detection` acts on.
+        Without pending values it lists the runs bound to the slot's current
+        account. A same-account key rotation strands nothing.
       operationId: getAccountAffectedRuns
       parameters:
+        - in: query
+          name: openaiBaseUrl
+          schema: { type: string }
+          description: Pending primary endpoint for openai-compatible and ollama. Empty means cleared.
+        - in: query
+          name: systemoneBaseUrl
+          schema: { type: string }
+          description: Pending primary System One endpoint. Empty means cleared.
+        - in: query
+          name: secondaryProvider
+          schema: { type: string }
+          description: Pending secondary provider type. Empty means cleared.
+        - in: query
+          name: secondaryProviderBaseUrl
+          schema: { type: string }
+          description: Pending secondary endpoint. Empty means cleared.
         - in: path
           name: slot
           required: true
@@ -8128,6 +8155,13 @@ paths:
                     at save time, as on PUT /settings/providers/{provider}.
                     Ignored when the save moves no account. Anything else
                     returns 400.
+                affectedRunsSlots:
+                  type: array
+                  items: { type: string, enum: [primary, secondary] }
+                  description: >-
+                    Limits a cancel to the runs of these slots; every other
+                    stranded run is requeued. Omit to apply the action to all.
+                    Anything but a list of slot names returns 400.
                 verificationPrompt:
                   type: string
                   description: System prompt for verification pass (post-cut re-detection of missed ads)
@@ -18501,26 +18535,40 @@ components:
           type: string
           enum: [requeue, cancel]
           description: >-
-            What the save did with them (absent from the preflight). requeue
-            drops their frozen routes so a resumed run re-resolves against the
-            new configuration; cancel also asks each owner to stop now.
+            The action the save asked for (absent from the preflight); each
+            run's own `action` says what it got. requeue drops the run's frozen
+            routes, so the running job is refused at its next model request and
+            goes back to the queue. cancel also asks the owner to stop now.
         runs:
           type: array
           items:
             type: object
+            required: [runId, slug, episodeId, title, podcastTitle, state, phases, slot, provider]
             properties:
               runId: { type: string }
               slug: { type: string }
               episodeId: { type: string }
+              title: { type: string, description: Episode title, or the episode id when it has none }
+              podcastTitle: { type: string, description: Feed title, or the slug when it has none }
               state:
                 type: string
                 enum: [running, cancel_requested]
+              slot:
+                type: string
+                enum: [primary, secondary]
+              provider:
+                type: [string, 'null']
+                description: Provider type the run's frozen route is bound to
+              action:
+                type: string
+                enum: [requeue, cancel]
+                description: What the save did with this run (absent from the preflight)
               phases:
                 type: array
                 description: Pipeline phases of this run that name the account
                 items:
                   type: string
-                  enum: [detection, review, verification, chapters]
+                  enum: [detection, review, verification, chapters, pattern_cleanup]
     Settings:
       type: object
       properties:

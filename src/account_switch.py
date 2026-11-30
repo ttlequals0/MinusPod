@@ -1,15 +1,12 @@
-"""Applies the operator's requeue or cancel choice to runs stranded by a provider-account change.
-
-Shared by every route that can change which account a slot points at, so the choice means the same
-thing wherever it is sent.
-"""
+"""Finds and acts on the runs a provider-account change strands."""
 import logging
 
+from cancel import request_cancellation
 from config import PROVIDER_ANTHROPIC, PROVIDERS_NON_ANTHROPIC
 from llm_client import clear_settings_cache
 from llm_route import (
-    SLOT_PRIMARY, SLOT_SECONDARY, account_identity_for_primary_provider,
-    account_identity_for_slot,
+    _CACHED_SETTINGS, SLOT_PRIMARY, SLOT_SECONDARY, VALID_SLOTS,
+    account_identity_for_primary_provider, account_identity_for_slot,
 )
 
 logger = logging.getLogger(__name__)
@@ -18,25 +15,61 @@ AFFECTED_RUNS_ACTIONS = ('requeue', 'cancel')
 
 _PRIMARY_TYPES = (PROVIDER_ANTHROPIC, *PROVIDERS_NON_ANTHROPIC)
 
+# Payload keys that move an account, mapped to the setting they write.
+PENDING_KEYS = {
+    'openaiBaseUrl': 'openai_base_url',
+    'systemoneBaseUrl': 'systemone_base_url',
+    'secondaryProvider': 'secondary_provider',
+    'secondaryProviderBaseUrl': 'secondary_provider_base_url',
+}
 
-def parse_action(body) -> tuple[str, str | None]:
-    """(action, error): the body's affectedRunsAction, 'requeue' when absent."""
-    action = (body or {}).get('affectedRunsAction', 'requeue')
+
+def parse_choice(body) -> tuple[str, list[str] | None, str | None]:
+    """(action, cancel_slots, error); cancel_slots limits a cancel, None means every slot."""
+    body = body or {}
+    action = body.get('affectedRunsAction', 'requeue')
     if action not in AFFECTED_RUNS_ACTIONS:
-        return 'requeue', f'affectedRunsAction must be one of: {", ".join(AFFECTED_RUNS_ACTIONS)}'
-    return action, None
+        return 'requeue', None, f'affectedRunsAction must be one of: {", ".join(AFFECTED_RUNS_ACTIONS)}'
+    slots = body.get('affectedRunsSlots')
+    if slots is not None and not (
+            isinstance(slots, list) and all(slot in VALID_SLOTS for slot in slots)):
+        return 'requeue', None, f'affectedRunsSlots must be a list of: {", ".join(VALID_SLOTS)}'
+    return action, slots, None
 
 
-def account_identities() -> dict[tuple[str, str | None], str | None]:
-    """Account identity per (slot, provider type) as the settings cache sees it now.
+class _PendingSettings:
+    """Saved settings with a save's pending values laid over them."""
 
-    A frozen primary route keeps its own provider type, so each type is tracked on its own:
-    selecting another type moves no run, changing a type's endpoint does.
-    """
+    def __init__(self, pending: dict):
+        self._pending = pending
+
+    def get_setting(self, key: str):
+        if key in self._pending:
+            return self._pending[key]
+        return _CACHED_SETTINGS.get_setting(key)
+
+
+def _pending_settings(params) -> _PendingSettings:
+    """Overlay of a request's pending values, normalised the way the save stores them."""
+    pending = {}
+    for param, setting in PENDING_KEYS.items():
+        if param not in params:
+            continue
+        value = params[param] or ''
+        if param == 'systemoneBaseUrl':
+            value = value.strip()
+        elif param == 'secondaryProviderBaseUrl' and not value.strip():
+            value = ''
+        pending[setting] = value or None
+    return _PendingSettings(pending)
+
+
+def account_identities(settings=None) -> dict[tuple[str, str | None], str | None]:
+    """Account identity per (slot, provider type); a frozen route keeps its type, so a type switch moves no run."""
     ids: dict[tuple[str, str | None], str | None] = {
-        (SLOT_PRIMARY, provider): account_identity_for_primary_provider(provider)
+        (SLOT_PRIMARY, provider): account_identity_for_primary_provider(provider, settings)
         for provider in _PRIMARY_TYPES}
-    ids[(SLOT_SECONDARY, None)] = account_identity_for_slot(SLOT_SECONDARY)
+    ids[(SLOT_SECONDARY, None)] = account_identity_for_slot(SLOT_SECONDARY, db=settings)
     return ids
 
 
@@ -46,22 +79,30 @@ def snapshot_account_identities() -> dict[tuple[str, str | None], str | None]:
     return account_identities()
 
 
+def pending_account_identities(params) -> dict[tuple[str, str | None], str | None]:
+    """Identities after a save of `params` (PENDING_KEYS) lands."""
+    clear_settings_cache()
+    return account_identities(_pending_settings(params))
+
+
 def runs_bound_to(account_id: str | None, credential_slot: str) -> list[dict]:
     if not account_id:
         return []
-    from main_app.pipeline.admission import runs_for_account
+    from main_app.pipeline.admission import runs_for_account  # imported lazily: main_app imports api
     return runs_for_account(account_id, credential_slot)
 
 
-def _apply_action(runs: list[dict], action: str) -> None:
-    """Detach or cancel the runs an account change stranded.
-    Both drop the frozen routes so a resumed run re-resolves; 'cancel' also asks the owner to stop now."""
-    from cancel import request_cancellation
-    from main_app.pipeline.admission import clear_route_snapshot
-    for run in runs:
-        clear_route_snapshot(run['runId'])
-        if action == 'cancel':
-            request_cancellation(run['slug'], run['episodeId'])
+def stranded_runs(before: dict, after: dict, slots=VALID_SLOTS) -> tuple[bool, list[dict]]:
+    """(an identity changed, runs bound to the replaced accounts): the one definition of "affected"."""
+    runs: dict[str, dict] = {}
+    changed = False
+    for key, old_id in before.items():
+        if key[0] not in slots or old_id is None or after.get(key) == old_id:
+            continue
+        changed = True
+        for run in runs_bound_to(old_id, key[0]):
+            runs.setdefault(run['runId'], run)
+    return changed, list(runs.values())
 
 
 def affected_runs_payload(runs: list[dict], action: str | None = None) -> dict:
@@ -71,22 +112,18 @@ def affected_runs_payload(runs: list[dict], action: str | None = None) -> dict:
     return payload
 
 
-def apply_account_change(before: dict, action: str) -> dict | None:
-    """Apply `action` to runs bound to any account that `before` names and no longer matches.
-    Returns the affectedRuns payload, or None when no account identity changed."""
+def apply_account_change(before: dict, action: str, cancel_slots: list[str] | None = None) -> dict | None:
+    """Requeue or cancel the runs stranded since `before` (a cancel only in `cancel_slots`); None if no account moved."""
+    from main_app.pipeline.admission import clear_route_snapshot  # imported lazily: main_app imports api
     clear_settings_cache()
-    after = account_identities()
-    runs: dict[str, dict] = {}
-    changed = False
-    for key, old_id in before.items():
-        if old_id is None or after.get(key) == old_id:
-            continue
-        changed = True
-        for run in runs_bound_to(old_id, key[0]):
-            runs.setdefault(run['runId'], run)
+    changed, runs = stranded_runs(before, account_identities())
     if not changed:
         return None
-    affected = list(runs.values())
-    _apply_action(affected, action)
-    logger.info("account identity changed; %d run(s) %sd", len(affected), action)
-    return affected_runs_payload(affected, action)
+    for run in runs:
+        cancel = action == 'cancel' and (cancel_slots is None or run['slot'] in cancel_slots)
+        clear_route_snapshot(run['runId'])
+        if cancel:
+            request_cancellation(run['slug'], run['episodeId'])
+        run['action'] = 'cancel' if cancel else 'requeue'
+    logger.info("account identity changed; %d run(s) handled", len(runs))
+    return affected_runs_payload(runs, action)

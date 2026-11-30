@@ -6,7 +6,7 @@ import { useSyncFromQuery } from '../hooks/useSyncFromQuery';
 import { useLocation } from 'react-router';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { getSettings, updateSettings, resetSettings, resetPrompts, resetPrompt, getWhisperModels, getSystemStatus, runCleanup, getRetention, updateRetention, getProcessingTimeouts, updateProcessingTimeouts, getAudioSettings, updateAudioSettings } from '../api/settings';
-import type { PromptName } from '../api/settings';
+import type { PromptName, UpdateSettingsResult } from '../api/settings';
 import { useModelCatalog } from '../hooks/useModelCatalog';
 import { useModelsRefresh } from '../hooks/useModelsRefresh';
 import { getReviewerSettings, updateReviewerSettings } from '../api/community';
@@ -29,6 +29,7 @@ import AppearanceSection from './settings/AppearanceSection';
 import PodcastIndexSection from './settings/PodcastIndexSection';
 import YouTubeSection from './settings/YouTubeSection';
 import LLMProviderSection from './settings/LLMProviderSection';
+import { accountChangeNote, affectedRunsKey, cancelSlots } from './settings/accountSwitch';
 import {
   listProviders,
   updateProvider,
@@ -38,6 +39,8 @@ import {
   testLlmConnection,
   testSecondaryProviderConnection,
   testPodcastIndex,
+  type AffectedRuns,
+  type PendingAccountChange,
   type ProviderName,
   type ProvidersResponse,
 } from '../api/providers';
@@ -76,7 +79,7 @@ import SearchableSectionGroup from '../components/SearchableSectionGroup';
 import { useSettingsSearch } from '../context/SettingsSearchContext';
 import { SettingsSectionTargetContext } from '../context/SettingsSectionTargetContext';
 import { reconcileStageSlotsForSecondaryToggle } from './settings/settingsUtils';
-import { btnLg, btnPrimary, touchTarget } from '../components/buttonStyles';
+import { btnLg, btnPrimary, btnSecondary, touchTarget } from '../components/buttonStyles';
 import { focusRing } from '../components/fieldStyles';
 import { pageHeader, pageTitle, pageDescription } from '../components/pageStyles';
 import { apiUrl, uiUrl } from '../urlPrefix';
@@ -372,7 +375,13 @@ function Settings() {
   const [secondaryProviderBaseUrl, setSecondaryProviderBaseUrl] = useState('');
   // What happens to runs still bound to the old account when a slot's
   // endpoint or provider type changes. Requeue keeps the work.
-  const [affectedRunsAction, setAffectedRunsAction] = useState<AffectedRunsAction>('requeue');
+  const [affectedRunsActions, setAffectedRunsActions] = useState<Record<ProviderSlot, AffectedRunsAction>>(
+    { primary: 'requeue', secondary: 'requeue' });
+  const [accountNote, setAccountNote] = useState<string | null>(null);
+  const setAffectedRunsAction = useCallback(
+    (slot: ProviderSlot, action: AffectedRunsAction) => setAffectedRunsActions((prev) => (
+      prev[slot] === action ? prev : { ...prev, [slot]: action })),
+    []);
   // True once the user edits or clears the secondary base URL, so an inline key
   // save can send an intentional clear ('') while a pre-hydration '' is skipped.
   const [secondaryBaseUrlDirty, setSecondaryBaseUrlDirty] = useState(false);
@@ -1164,15 +1173,13 @@ function Settings() {
     || (!!processingTimeouts && (softTimeoutMinutes !== Math.round(processingTimeouts.softTimeoutSeconds / 60)
       || hardTimeoutMinutes !== Math.round(processingTimeouts.hardTimeoutSeconds / 60))));
 
-  // An endpoint or provider-type change moves in-flight work to a different
-  // account, so the save carries the operator's decision about that work.
+  // An endpoint change moves in-flight work to a different account, so the save carries the operator's decision
+  // about that work. A provider type selection moves nothing: a job keeps the type it started with.
   const changedFields = computeChangedFields();
   const providerIdentityHasUnsavedChanges = [
     'llmProvider', 'openaiBaseUrl', 'systemoneBaseUrl', 'secondaryProviderEnabled',
     'secondaryProvider', 'secondaryProviderBaseUrl', 'detectionProvider',
   ].some((key) => key in changedFields);
-  // A running job keeps the provider type it started with, so picking another type moves nothing. Only a changed
-  // endpoint of the saved type strands jobs.
   const savedLlmProvider = settings ? fieldBaseline(settings, FIELDS.find((f) => f.key === 'llmProvider')!) : undefined;
   const primaryAccountChanged =
     ('openaiBaseUrl' in changedFields
@@ -1180,24 +1187,38 @@ function Settings() {
     || ('systemoneBaseUrl' in changedFields && savedLlmProvider === LLM_PROVIDERS.SYSTEMONE_COMPATIBLE);
   const secondaryAccountChanged =
     'secondaryProvider' in changedFields || 'secondaryProviderBaseUrl' in changedFields;
+  const pendingFor = (keys: string[]): PendingAccountChange => Object.fromEntries(
+    keys.filter((key) => key in changedFields).map((key) => [key, String(changedFields[key as keyof typeof changedFields] ?? '')]));
+  const primaryPending = pendingFor(['openaiBaseUrl', 'systemoneBaseUrl']);
+  const secondaryPending = pendingFor(['secondaryProvider', 'secondaryProviderBaseUrl']);
 
   const updateMutation = useMutation({
     mutationFn: async () => {
       if (!settings) throw new Error('Settings not loaded yet');
+      setAccountNote(null);
       const payload = computeChangedFields();
       if (podcastIndexApiKey) payload.podcastIndexApiKey = podcastIndexApiKey;
       if (podcastIndexApiSecret) payload.podcastIndexApiSecret = podcastIndexApiSecret;
-      // Only when the preflight answered: a build without that endpoint
-      // cannot act on the field, so it is not sent one.
-      if ((primaryAccountChanged || secondaryAccountChanged)
-          && queryClient.getQueryData(['affected-runs', primaryAccountChanged ? SLOT_PRIMARY : SLOT_SECONDARY])) {
-        payload.affectedRunsAction = affectedRunsAction;
+      // Cancel goes only to the slots whose dialog listed runs for this exact change and where the operator chose
+      // it. Everything else is requeued, the server default, so no run is cancelled unseen.
+      const cancelled = cancelSlots([
+        { slot: SLOT_PRIMARY, changed: primaryAccountChanged,
+          runs: queryClient.getQueryData<AffectedRuns>(affectedRunsKey(SLOT_PRIMARY, primaryPending)),
+          action: affectedRunsActions[SLOT_PRIMARY] },
+        { slot: SLOT_SECONDARY, changed: secondaryAccountChanged && secondaryProviderEnabled,
+          runs: queryClient.getQueryData<AffectedRuns>(affectedRunsKey(SLOT_SECONDARY, secondaryPending)),
+          action: affectedRunsActions[SLOT_SECONDARY] },
+      ]);
+      if (cancelled.length > 0) {
+        payload.affectedRunsAction = 'cancel';
+        payload.affectedRunsSlots = cancelled;
       }
 
       const tasks: Promise<unknown>[] = [];
       // Skip a PUT with an empty payload (e.g. only the reviewer-pattern
       // fields are dirty) to avoid a no-op request.
-      if (Object.keys(payload).length > 0) tasks.push(updateSettings(payload));
+      let result: UpdateSettingsResult | undefined;
+      if (Object.keys(payload).length > 0) tasks.push(updateSettings(payload).then((r) => { result = r; }));
       if (reviewerPatternsChanged()) {
         tasks.push(updateReviewerSettings({
           updatePatternsFromReviewerAdjustments: reviewer.updatePatterns,
@@ -1205,9 +1226,11 @@ function Settings() {
         }));
       }
       await Promise.all(tasks);
-      return payload;
+      return { payload, result };
     },
-    onSuccess: (payload) => {
+    onSuccess: ({ payload, result }) => {
+      setAffectedRunsActions({ primary: 'requeue', secondary: 'requeue' });
+      setAccountNote(accountChangeNote(result?.affectedRuns));
       setPodcastIndexApiKey('');
       setPodcastIndexApiSecret('');
       // Force a re-seed only when needed: a cleared ('') string field comes back as the restored default, so
@@ -1597,7 +1620,9 @@ function Settings() {
         onProviderBMaxRetriesChange={setProviderBMaxRetries}
         primaryAccountChanged={primaryAccountChanged}
         secondaryAccountChanged={secondaryAccountChanged}
-        affectedRunsAction={affectedRunsAction}
+        primaryPending={primaryPending}
+        secondaryPending={secondaryPending}
+        affectedRunsActions={affectedRunsActions}
         onAffectedRunsActionChange={setAffectedRunsAction}
         secondaryProviderTokensPerMin={secondaryProviderTokensPerMin}
         onSecondaryProviderTokensPerMinChange={setSecondaryProviderTokensPerMin}
@@ -2050,6 +2075,20 @@ function Settings() {
       {(updateMutation.error || resetMutation.error || resetPromptsMutation.error || resetPromptMutation.error) && (
         <div className="p-4 rounded-lg bg-destructive/10 text-destructive">
           <p>{((updateMutation.error || resetMutation.error || resetPromptsMutation.error || resetPromptMutation.error) as Error).message}</p>
+        </div>
+      )}
+
+      {accountNote && !hasChanges && !hasInvalidField && (
+        <div
+          data-viewport-inset="bottom"
+          className="safe-x safe-x-fill safe-x-wide pb-[env(safe-area-inset-bottom)] max-md:pb-0 fixed above-bottom-nav left-0 right-0 z-40 border-t border-border bg-background/80 backdrop-blur-md"
+        >
+          <div className="max-w-3xl lg:max-w-5xl mx-auto flex items-center justify-between gap-4 py-3">
+            <p role="status" className="text-sm text-foreground">{accountNote}</p>
+            <button type="button" onClick={() => setAccountNote(null)} className={`${btnLg} ${btnSecondary}`}>
+              Dismiss
+            </button>
+          </div>
         </div>
       )}
 

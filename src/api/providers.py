@@ -12,8 +12,8 @@ from flask import request
 import failover
 import transcriber
 from account_switch import (
-    affected_runs_payload, apply_account_change, parse_action, runs_bound_to,
-    snapshot_account_identities,
+    PENDING_KEYS, affected_runs_payload, apply_account_change, parse_choice,
+    pending_account_identities, runs_bound_to, snapshot_account_identities, stranded_runs,
 )
 from api import api, error_response, json_response, limiter
 from api.settings.common import SLOT_ALIASES
@@ -129,7 +129,7 @@ def update_provider(provider):
     db = Database()
     credentials_changed = False
 
-    action, action_error = parse_action(body)
+    action, cancel_slots, action_error = parse_choice(body)
     if action_error:
         return error_response(action_error, 400)
 
@@ -179,7 +179,7 @@ def update_provider(provider):
 
     # Identity is read either side of the cache flush: before the write the
     # cache is still current, and after it the next read is fresh.
-    payload = _finish_provider_write(db, provider, cfg, before_identities, action)
+    payload = _finish_provider_write(db, provider, cfg, before_identities, action, cancel_slots)
 
     if changed_stages:
         finish_settings_payload_after_commit(db, changed_stages, previous_calibration)
@@ -194,7 +194,7 @@ def update_provider(provider):
 
 
 def _finish_provider_write(db, provider: str, cfg: dict,
-                           before_identities: dict, action: str) -> dict:
+                           before_identities: dict, action: str, cancel_slots) -> dict:
     """Flush the provider cache, then report what the write did to account
     identities and to runs frozen against the old ones."""
     # Drop the TTL-cached provider settings so the next read sees this write
@@ -204,7 +204,7 @@ def _finish_provider_write(db, provider: str, cfg: dict,
     payload = _provider_status(db, cfg)
     if provider not in _LLM_PROVIDERS:
         return payload
-    affected = apply_account_change(before_identities, action)
+    affected = apply_account_change(before_identities, action, cancel_slots)
     if affected is None:
         return payload
     payload['accountChanged'] = True
@@ -220,7 +220,7 @@ def clear_provider(provider):
         return error_response('unknown provider', 404)
     cfg = _PROVIDERS[provider]
     db = Database()
-    action, action_error = parse_action(request.get_json(silent=True))
+    action, cancel_slots, action_error = parse_choice(request.get_json(silent=True))
     if action_error:
         return error_response(action_error, 400)
     before_identities = snapshot_account_identities()
@@ -232,7 +232,7 @@ def clear_provider(provider):
             db.set_setting(cfg['base_url'], '')
         changed_stages = _clear_models_for_identity_changes(
             db, previous_model_identities, {})
-    payload = _finish_provider_write(db, provider, cfg, before_identities, action)
+    payload = _finish_provider_write(db, provider, cfg, before_identities, action, cancel_slots)
     if changed_stages:
         finish_settings_payload_after_commit(db, changed_stages, previous_calibration)
     if provider in _LLM_PROVIDERS:
@@ -246,17 +246,22 @@ def clear_provider(provider):
 
 @api.route('/settings/providers/<slot>/affected-runs', methods=['GET'])
 def account_affected_runs(slot):
-    """Runs a change to this account slot would strand, for a pre-save check.
-    Lists active runs whose frozen routes still name the slot's current account, so the UI
-    can show what a change will interrupt before anything is written."""
+    """Runs a save would strand, for a pre-save check.
+    With pending values (openaiBaseUrl, systemoneBaseUrl, secondaryProvider, secondaryProviderBaseUrl) it
+    lists what that save would act on; without them, the runs bound to the slot's current account."""
     slot = SLOT_ALIASES.get(slot, slot)
     if slot not in VALID_SLOTS:
         return error_response('unknown provider slot', 404)
     account_id = account_identity_for_slot(slot)
+    if any(key in request.args for key in PENDING_KEYS):
+        _, runs = stranded_runs(snapshot_account_identities(),
+                                pending_account_identities(request.args), (slot,))
+    else:
+        runs = runs_bound_to(account_id, slot)
     return json_response({
         'slot': slot,
         'accountId': account_id,
-        'affectedRuns': affected_runs_payload(runs_bound_to(account_id, slot)),
+        'affectedRuns': affected_runs_payload(runs),
     }, 200)
 
 

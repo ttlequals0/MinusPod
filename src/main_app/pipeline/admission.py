@@ -344,9 +344,10 @@ def runs_for_account(account_id: str, credential_slot: str) -> list[dict]:
     try:
         rows = db.get_connection().execute(
             """SELECT r.run_id, r.episode_id, r.state, r.route_snapshot_json,
-                      p.slug
+                      p.slug, p.title AS podcast_title, e.title AS episode_title
                FROM processing_runs r
                JOIN podcasts p ON p.id = r.podcast_id
+               LEFT JOIN episodes e ON e.podcast_id = r.podcast_id AND e.episode_id = r.episode_id
                WHERE r.state IN ('running', 'cancel_requested')
                  AND r.route_snapshot_json IS NOT NULL""",
         ).fetchall()
@@ -359,15 +360,20 @@ def runs_for_account(account_id: str, credential_slot: str) -> list[dict]:
             snapshot = json.loads(row['route_snapshot_json'])
         except (TypeError, ValueError):
             continue
-        phases = sorted(
-            phase for phase, route in (snapshot or {}).items()
+        matched = {
+            phase: route for phase, route in (snapshot or {}).items()
             if isinstance(route, dict)
             and route.get('account_id') == account_id
-            and route.get('credential_slot', 'primary') == credential_slot)
-        if phases:
+            and route.get('credential_slot', 'primary') == credential_slot}
+        if matched:
+            phases = sorted(matched)
             affected.append({'runId': row['run_id'], 'slug': row['slug'],
                              'episodeId': row['episode_id'],
-                             'state': row['state'], 'phases': phases})
+                             'title': row['episode_title'] or row['episode_id'],
+                             'podcastTitle': row['podcast_title'] or row['slug'],
+                             'state': row['state'], 'phases': phases,
+                             'slot': credential_slot,
+                             'provider': matched[phases[0]].get('provider_key')})
     return affected
 
 

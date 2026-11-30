@@ -74,7 +74,9 @@ function renderSection(overrides: Partial<Parameters<typeof LLMProviderSection>[
       onProviderBMaxRetriesChange={vi.fn()}
       primaryAccountChanged={false}
       secondaryAccountChanged={false}
-      affectedRunsAction="requeue"
+      primaryPending={{}}
+      secondaryPending={{}}
+      affectedRunsActions={{ primary: 'requeue', secondary: 'requeue' }}
       onAffectedRunsActionChange={vi.fn()}
       {...overrides}
     />
