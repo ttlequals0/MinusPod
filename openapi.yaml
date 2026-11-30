@@ -17108,7 +17108,7 @@ components:
               type:
                 - object
                 - 'null'
-              description: Set when this episode removed far less ad time than the feed's recent average. Either the downloaded copy arrived with unfilled ad slots, or ads were missed.
+              description: Set when this episode removed far less ad time than the feed's recent average and than the low end of its recent episodes. Either the downloaded copy arrived with unfilled ad slots, or ads were missed.
               properties:
                 removedSeconds:
                   type: number

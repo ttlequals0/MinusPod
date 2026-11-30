@@ -60,6 +60,31 @@ class TestLowAdYieldHeuristic:
                    'original_duration': 3600.0, 'new_duration': 3600.0}
         assert low_ad_yield(_db([30.0, 40.0, 20.0]), episode, _runs()) is None
 
+    def _removed(self, seconds):
+        return {'podcast_id': 1, 'episode_id': 'ep1',
+                'original_duration': 3600.0, 'new_duration': 3600.0 - seconds}
+
+    BIMODAL = [3202.0, 157.0, 4266.0, 346.0, 3818.0]
+    UNIFORM = [290.0, 300.0, 310.0, 295.0, 305.0]
+
+    @pytest.mark.parametrize('removed', [244.0, 157.0])
+    def test_no_flag_for_an_ordinary_short_episode_on_a_mixed_feed(self, removed):
+        assert low_ad_yield(_db(self.BIMODAL), self._removed(removed), _runs()) is None
+
+    def test_mixed_feed_still_flags_a_truly_low_episode(self):
+        result = low_ad_yield(_db(self.BIMODAL), self._removed(40.0), _runs())
+        assert result['removedSeconds'] == 40.0
+        assert result['feedAverageSeconds'] == 2357.8
+        assert result['sampleSize'] == 5
+
+    def test_uniform_feed_flags_60_seconds_but_not_200(self):
+        assert low_ad_yield(_db(self.UNIFORM), self._removed(60.0), _runs()) is not None
+        assert low_ad_yield(_db(self.UNIFORM), self._removed(200.0), _runs()) is None
+
+    def test_no_flag_when_the_lower_quartile_is_zero(self):
+        db = _db([0.0, 0.0, 600.0, 0.0, 600.0])
+        assert low_ad_yield(db, self._removed(0.0), _runs()) is None
+
     def test_suppressed_for_passthrough_run(self):
         episode = {'podcast_id': 1, 'episode_id': 'ep1',
                    'original_duration': 3600.0, 'new_duration': 3600.0}
