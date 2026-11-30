@@ -89,11 +89,12 @@ def _run(markers, *, llm_on_top=False, llm_fallback=True, episode_row=None, capt
                                                                            transcribe_fallback=transcribe_fallback))
             dl = MagicMock(audio_path=audio, info=info or {'id': 'vid000000001'},
                            captions_path='/tmp/c.json3' if captions else None)
-            p(sb_stage.download, 'download', return_value=dl, side_effect=download_error)
+            download_call = p(sb_stage.download, 'download', return_value=dl, side_effect=download_error)
             update_binary = p(sb_stage.ytdlp, 'update_binary')
             repair = p(transcribe, '_repair_transcript',
                        side_effect=lambda slug, ep, path, segs, *a, **k: (segs, [], []))
             fetch_captions = p(sb_stage.download, 'fetch_captions', return_value=caption_file)
+            p(sb_stage, 'get_pattern_language', return_value='en')
             p(common, '_copy_retained_original_to_temp', return_value=audio)
             p(sb_stage.captions, 'load_segments', return_value=SEGMENTS if captions else [])
             p(sb_stage.sponsorblock, 'is_unreachable', return_value=False)
@@ -135,7 +136,7 @@ def _run(markers, *, llm_on_top=False, llm_fallback=True, episode_row=None, capt
             p(processing.os.path, 'exists', side_effect=lambda path: retained and path == RETAINED)
             ok = processing.process_episode('yt-feed', 'ep1', 'https://www.youtube.com/watch?v=vid000000001',
                                             'Ep', 'YT', None, None, None)
-            _run.extras = dict(fetch_captions=fetch_captions, db=db, sweeps=sweeps, storage=storage, update_binary=update_binary, repair=repair,
+            _run.extras = dict(download=download_call, fetch_captions=fetch_captions, db=db, sweeps=sweeps, storage=storage, update_binary=update_binary, repair=repair,
                           reviewer=reviewer, refine=refine, audio_analysis=audio_analysis)
             return ok, whisper, detect, verification, ap, fin, after, diff_spy
     finally:
@@ -223,6 +224,12 @@ def test_full_and_llm_reprocess_force_pass_1_while_plain_reprocess_keeps_marks_o
         ok, whisper, detect, verification, ap, fin, after, diff = _run(MARKERS, reprocess_mode=mode)
         assert after.call_args.args[2].mode == expected
         assert detect.call_args.kwargs['skip_llm'] is (expected == 'sponsorblock')
+
+
+def test_fresh_download_passes_the_instance_language_as_the_caption_fallback():
+    ok, *_ = _run(MARKERS)
+    assert ok is True
+    assert _run.extras['download'].call_args.kwargs['fallback_language'] == 'en'
 
 
 def test_download_fills_empty_description_and_date_only_published_at():
@@ -385,7 +392,7 @@ def test_retained_original_fetches_captions_as_the_transcript(tmp_path):
         ok, whisper, *_ = _run([], retained=True, caption_file=caption_file)
     assert ok is True
     rmtree.assert_any_call(os.path.dirname(caption_file), ignore_errors=True)
-    _run.extras['fetch_captions'].assert_called_once_with('vid000000001', language=None)
+    _run.extras['fetch_captions'].assert_called_once_with('vid000000001', language=None, fallback_language='en')
     whisper.assert_not_called()
     _run.extras['db'].clear_episode_details.assert_not_called()
 

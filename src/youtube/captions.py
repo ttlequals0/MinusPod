@@ -1,10 +1,18 @@
 """YouTube caption tracks (json3) as transcript segments."""
 import glob
 import json
+import logging
 import os
 import re
 
+from utils.language import LANGUAGE_CODE_RE
+
+logger = logging.getLogger(__name__)
+
 MIN_EVENT_S = 0.5
+# yt-dlp's language_preference for the original audio track; the default dub scores 5.
+ORIGINAL_LANGUAGE_PREFERENCE = 10
+_UNKNOWN_LANGUAGES = frozenset({'auto', 'und', 'mul', 'zxx', 'mis'})
 _CUE_WORDS = (r'music|applause|laughter|laughs|laughing|inaudible|crosstalk|cheering|singing|sighs|'
               r'foreign language|silence|noise')
 _NOISE = re.compile(
@@ -16,16 +24,50 @@ def _clean(text: str) -> str:
     return ' '.join(_NOISE.sub(' ', text or '').split())
 
 
-def pick_file(directory: str, video_id: str, language: str) -> str | None:
-    """Prefer the creator track, then the original auto track, then any json3 file."""
-    if language and language != 'auto':
-        lang = language.split('-')[0]
-        for name in (f'{video_id}.{lang}.json3', f'{video_id}.{lang}-orig.json3'):
+def base_language(value) -> str | None:
+    """Two or three letter language code of a tag like 'en-US'; None for auto, empty or an unknown-language marker."""
+    code = str(value or '').strip().lower().replace('_', '-').split('-')[0]
+    return code if LANGUAGE_CODE_RE.match(code) and code not in _UNKNOWN_LANGUAGES else None
+
+
+def video_language(info: dict) -> str | None:
+    """The video's original language from a yt-dlp info dict: its `language`, else the original audio format's."""
+    code = base_language(info.get('language')) if '+' not in str(info.get('language') or '') else None
+    if code:
+        return code
+    for fmt in info.get('formats') or []:
+        if (fmt.get('language_preference') or 0) >= ORIGINAL_LANGUAGE_PREFERENCE:
+            code = base_language(fmt.get('language'))
+            if code:
+                return code
+    return None
+
+
+def _info_language(directory: str, video_id: str) -> str | None:
+    try:
+        with open(os.path.join(directory, f'{video_id}.info.json'), encoding='utf-8') as fh:
+            return video_language(json.load(fh))
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
+def pick_file(directory: str, video_id: str, language: str | None) -> str | None:
+    """The caption file in `language`, original track first; with no language the video's own, else None."""
+    lang = base_language(language) or _info_language(directory, video_id)
+    if lang:
+        for name in (f'{video_id}.{lang}-orig.json3', f'{video_id}.{lang}.json3'):
             path = os.path.join(directory, name)
             if os.path.exists(path):
                 return path
-    others = sorted(glob.glob(os.path.join(directory, f'{video_id}.*.json3')))
-    return others[0] if others else None
+        return None
+    found = sorted(glob.glob(os.path.join(directory, f'{video_id}.*.json3')))
+    if len(found) == 1:
+        logger.info(f"No caption language known for {video_id}; using its only track {os.path.basename(found[0])}")
+        return found[0]
+    if found:
+        logger.warning(f"Cannot tell which of {len(found)} caption tracks is the original language of {video_id}; "
+                       f"not using any, so the episode is transcribed instead")
+    return None
 
 
 def json3_to_segments(data: dict) -> list[dict]:

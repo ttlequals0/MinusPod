@@ -8,7 +8,7 @@ import tempfile
 from dataclasses import dataclass
 
 from youtube import cookies, ytdlp
-from youtube.captions import pick_file
+from youtube.captions import base_language, pick_file, video_language
 from youtube.urls import watch_url
 
 logger = logging.getLogger(__name__)
@@ -72,10 +72,9 @@ def _impersonate_target() -> str | None:
 
 
 def _sub_langs(language: str | None) -> str:
-    if language and language != 'auto':
-        lang = language.split('-')[0]
-        return f'{lang},{lang}-orig,-live_chat'
-    return '.*-orig,-live_chat'
+    """Original-language track first, then the plain track; every `-orig` track when no language is known."""
+    lang = base_language(language)
+    return f'{lang}-orig,{lang},-live_chat' if lang else '.*-orig,-live_chat'
 
 
 def auth_args() -> list[str]:
@@ -89,26 +88,11 @@ def auth_args() -> list[str]:
     return args
 
 
-def _is_subtitle_error(stderr: str) -> bool:
-    """True when yt-dlp failed solely on subtitle download (e.g. caption HTTP 429)."""
-    lines = [ln.strip() for ln in (stderr or '').splitlines() if ln.strip()]
-    errors = [ln for ln in lines if ln.startswith('ERROR:')]
-    if not errors:
-        return False
-    return all(any(pat in ln.lower() for pat in _SUBTITLE_ERROR_PATTERNS) for ln in errors)
-
-
-def _download_args(bitrate: str, auth: list[str], video_url: str, *,
-                   want_captions: bool, language: str | None) -> list[str]:
-    args = ['-x', '--audio-format', 'mp3', '--audio-quality', bitrate, '--no-playlist',
+def _download_args(bitrate: str, auth: list[str], video_url: str) -> list[str]:
+    return ['-x', '--audio-format', 'mp3', '--audio-quality', bitrate, '--no-playlist',
             '--write-info-json', '--embed-chapters', '--no-write-playlist-metafiles', '--no-progress',
             '--no-warnings', '--sleep-requests', '1', '--sleep-interval', '2', '--max-sleep-interval', '8',
-            '-o', '%(id)s.%(ext)s']
-    if want_captions:
-        args += ['--write-subs', '--write-auto-subs', '--sub-langs', _sub_langs(language), '--sub-format', 'json3']
-    args += auth
-    args.append(video_url)
-    return args
+            '-o', '%(id)s.%(ext)s', *auth, video_url]
 
 
 def _run_download(args: list[str], work_dir: str, lang: str | None = None) -> subprocess.CompletedProcess:
@@ -118,59 +102,81 @@ def _run_download(args: list[str], work_dir: str, lang: str | None = None) -> su
         raise DownloadError('yt-dlp timed out downloading the video') from exc
 
 
-def download(video_id: str, *, want_captions: bool, language: str | None,
-             metadata_lang: str | None = None) -> DownloadResult:
+def _run_captions(args: list[str], work_dir: str) -> subprocess.CompletedProcess:
+    try:
+        return ytdlp.run(args, timeout=CAPTIONS_TIMEOUT_S, cwd=work_dir)
+    except subprocess.TimeoutExpired as exc:
+        raise DownloadError('yt-dlp timed out fetching captions') from exc
+
+
+def _read_info(work_dir: str, video_id: str) -> dict:
+    info_path = os.path.join(work_dir, f'{video_id}.info.json')
+    if not os.path.exists(info_path):
+        return {}
+    try:
+        with open(info_path) as fh:
+            return json.load(fh)
+    except (OSError, ValueError) as exc:
+        raise DownloadError('yt-dlp wrote an unreadable info file') from exc
+
+
+def _fetch_caption_track(video_id: str, work_dir: str, auth: list[str], override: str | None, info: dict,
+                         fallback: str | None) -> str | None:
+    """Caption file in the feed's language, else the video's own, else the instance's; None if there is none."""
+    language = base_language(override) or video_language(info) or base_language(fallback)
+    # --ignore-errors: a failed track (e.g. HTTP 429 on the machine-translated one) must not skip the next.
+    args = ['--skip-download', '--write-subs', '--write-auto-subs', '--sub-langs', _sub_langs(language),
+            '--sub-format', 'json3', '--ignore-errors', '--no-playlist', '--no-progress',
+            '--sleep-requests', '1', '-o', '%(id)s.%(ext)s', *auth, watch_url(video_id)]
+    result = _run_captions(args, work_dir)
+    path = pick_file(work_dir, video_id, language)
+    if path or not (result.returncode != 0 or 'unable to download' in (result.stderr or '').lower()):
+        return path
+    raise DownloadError(f"yt-dlp caption fetch exited {result.returncode}: {ytdlp.trimmed_error(result.stderr)}")
+
+
+def download(video_id: str, *, want_captions: bool, language: str | None, metadata_lang: str | None = None,
+             fallback_language: str | None = None) -> DownloadResult:
     """Fetch audio as mp3 into a fresh temp dir the caller deletes; `metadata_lang` sets the title language."""
-    bitrate = resolve_bitrate()
     auth = auth_args()
-    url = watch_url(video_id)
-    args = _download_args(bitrate, auth, url, want_captions=want_captions, language=language)
+    args = _download_args(resolve_bitrate(), auth, watch_url(video_id))
     work_dir = tempfile.mkdtemp(prefix='minuspod-yt-')
     try:
         result = _run_download(args, work_dir, metadata_lang)
-        if result.returncode != 0 and want_captions and _is_subtitle_error(result.stderr):
-            logger.warning(
-                f"yt-dlp caption download failed for {video_id}; retrying audio without captions, "
-                f"the run continues without captions: {ytdlp.trimmed_error(result.stderr)}"
-            )
-            retry_args = _download_args(bitrate, auth, url, want_captions=False, language=language)
-            result = _run_download(retry_args, work_dir, metadata_lang)
         if result.returncode != 0:
             raise DownloadError(ytdlp.trimmed_error(result.stderr), needs_update=ytdlp.needs_update(result.stderr),
                                 kind=classify_error(result.stderr))
         audio_path = os.path.join(work_dir, f'{video_id}.mp3')
         if not os.path.exists(audio_path):
             raise DownloadError('yt-dlp finished without producing an mp3')
-        info = {}
-        info_path = os.path.join(work_dir, f'{video_id}.info.json')
-        if os.path.exists(info_path):
+        info = _read_info(work_dir, video_id)
+        captions_path = None
+        if want_captions:
+            # A separate call: a caption failure never costs the audio download.
             try:
-                with open(info_path) as fh:
-                    info = json.load(fh)
-            except (OSError, ValueError) as exc:
-                raise DownloadError('yt-dlp wrote an unreadable info file') from exc
-        captions_path = pick_file(work_dir, video_id, language) if want_captions else None
+                captions_path = _fetch_caption_track(video_id, work_dir, auth, language, info, fallback_language)
+            except DownloadError as exc:
+                logger.warning(f"Could not fetch YouTube captions for {video_id}, continuing without them: {exc}")
         return DownloadResult(audio_path=audio_path, info=info, captions_path=captions_path)
     except BaseException:
         shutil.rmtree(work_dir, ignore_errors=True)
         raise
 
 
-def fetch_captions(video_id: str, *, language: str) -> str | None:
+def fetch_captions(video_id: str, *, language: str | None, fallback_language: str | None = None) -> str | None:
     """Fetch only the json3 captions; the caller deletes the returned file's directory."""
-    args = ['--skip-download', '--write-subs', '--write-auto-subs', '--sub-langs', _sub_langs(language),
-            '--sub-format', 'json3', '--no-playlist', '--no-warnings', '--no-progress',
-            '-o', '%(id)s.%(ext)s'] + auth_args() + [watch_url(video_id)]
+    auth = auth_args()
     work_dir = tempfile.mkdtemp(prefix='minuspod-yt-')
     try:
-        try:
-            result = ytdlp.run(args, timeout=CAPTIONS_TIMEOUT_S, cwd=work_dir)
-        except subprocess.TimeoutExpired as exc:
-            raise DownloadError('yt-dlp timed out fetching captions') from exc
-        path = pick_file(work_dir, video_id, language)
-        if not path and result.returncode != 0:
-            raise DownloadError(f"yt-dlp caption fetch exited {result.returncode}: "
-                                f"{ytdlp.trimmed_error(result.stderr)}")
+        info = {}
+        if not base_language(language):
+            # No feed language: read the video's own before choosing tracks.
+            probe = _run_captions(['--skip-download', '--write-info-json', '--no-playlist', '--no-progress',
+                                   '-o', '%(id)s.%(ext)s', *auth, watch_url(video_id)], work_dir)
+            if probe.returncode != 0:
+                raise DownloadError(f"yt-dlp info fetch exited {probe.returncode}: {ytdlp.trimmed_error(probe.stderr)}")
+            info = _read_info(work_dir, video_id)
+        path = _fetch_caption_track(video_id, work_dir, auth, language, info, fallback_language)
         if not path:
             shutil.rmtree(work_dir, ignore_errors=True)
         return path

@@ -11,6 +11,7 @@ from main_app.pipeline import common, keep_rules
 from main_app.pipeline.shared import audio_processor, db, sponsor_service, storage
 from reprocess_modes import FORCE_TRANSCRIBE_MODES
 from utils.errors import YouTubeAccessBlockedError, YouTubeVideoUnavailableError
+from utils.language import get_pattern_language
 from utils.markers import parse_ad_markers
 from utils.time import overlap_ratio, utc_now, utc_now_iso
 from youtube import captions, download, metadata, sponsorblock, ytdlp
@@ -67,10 +68,10 @@ def _name_marks(markers, segments):
             marker['label_sponsor'] = True
 
 
-def _fetch_retained_captions(slug, episode_id, video_id, language):
+def _fetch_retained_captions(slug, episode_id, video_id, language, fallback_language=None):
     """Captions for a run that reuses retained audio; a failed fetch leaves the run captionless."""
     try:
-        path = download.fetch_captions(video_id, language=language)
+        path = download.fetch_captions(video_id, language=language, fallback_language=fallback_language)
     except download.DownloadError as exc:
         audio_logger.warning(f"[{slug}:{episode_id}] Could not fetch YouTube captions, continuing without them "
                              f"(falls back to transcription when \"Transcribe when captions are missing\" is on): {exc}")
@@ -102,7 +103,8 @@ def _download_failure(exc: download.DownloadError) -> Exception:
     return Exception(str(exc))
 
 
-def acquire_audio(slug, episode_id, video_id, episode_data, want_captions, language, metadata_lang=None):
+def acquire_audio(slug, episode_id, video_id, episode_data, want_captions, language, metadata_lang=None,
+                  fallback_language=None):
     """Working mp3 and caption segments: the retained original if present, else a yt-dlp download."""
     original = storage.get_original_path(slug, episode_id)
     segments = []
@@ -110,13 +112,13 @@ def acquire_audio(slug, episode_id, video_id, episode_data, want_captions, langu
         audio_logger.info(f"[{slug}:{episode_id}] Reusing retained original audio (skipped download)")
         audio_path = common._copy_retained_original_to_temp(original)
         if want_captions:
-            segments = _fetch_retained_captions(slug, episode_id, video_id, language)
+            segments = _fetch_retained_captions(slug, episode_id, video_id, language, fallback_language)
     else:
         common._publish_status('update_job_stage', slug, episode_id, 'downloading', 5)
         with common._measure_run_stage('download'):
             try:
                 result = download.download(video_id, want_captions=want_captions, language=language,
-                                           metadata_lang=metadata_lang)
+                                           metadata_lang=metadata_lang, fallback_language=fallback_language)
             except download.DownloadError as exc:
                 if exc.needs_update:
                     audio_logger.warning(f"[{slug}:{episode_id}] yt-dlp looks outdated; updating before retry")
@@ -159,8 +161,10 @@ def acquire(slug, episode_id, episode_url, podcast, episode_data, reprocess_mode
         gap = timedelta(minutes=resolved.probe_interval_minutes)
         raise SponsorBlockDeferred('SponsorBlock is unreachable', (utc_now() + gap).isoformat())
 
+    # Used only when the feed has no override and the video names no language.
     audio_path, segments = acquire_audio(slug, episode_id, video_id, episode_data, want_captions, language,
-                                         ytdlp.feed_lang(db, language))
+                                         ytdlp.feed_lang(db, language),
+                                         get_pattern_language(db, slug))
     try:
         duration = audio_processor.get_audio_duration(audio_path)
         with common._measure_run_stage('sponsorblock'):
