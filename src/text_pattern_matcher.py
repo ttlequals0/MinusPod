@@ -60,10 +60,7 @@ def _recency_key(pattern: dict) -> tuple:
 
 
 def cap_synced_patterns(patterns: list[dict], keep_id: int | None = None) -> list[dict]:
-    """Keep the best SYNCED_PATTERNS_PER_SPONSOR synced patterns per sponsor and language; keep_id is never dropped.
-
-    Each language is its own group because the episode's language filter runs later.
-    """
+    """Keep the best SYNCED_PATTERNS_PER_SPONSOR synced patterns per sponsor and language (the language filter runs later); keep_id is never dropped."""
     groups: dict = {}
     for pattern in patterns:
         if (pattern.get('source') != 'community' or pattern.get('protected_from_sync')

@@ -165,8 +165,7 @@ def _is_subsequence(a: str, b: str) -> bool:
 def foreign_domain_labels(name: str, text: str, aliases=()) -> list[str]:
     """Labels of domains in text that do not belong to name or an alias, by the matching has_brand_evidence uses.
 
-    A spoken multi-word or spelled-out name ("state farm dot com", "a-c-m-e dot com") counts through
-    the words before the label, and so does a vanity abbreviation of the name.
+    Spoken or spelled-out names ("state farm dot com") and vanity abbreviations count as the name's own.
     """
     keys = _name_variants(name, aliases) if name else set()
     if not keys or not text:

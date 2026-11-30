@@ -313,12 +313,10 @@ def _lift_hold(db, provider_key: str | None, credential_slot: str) -> tuple[bool
 
 def clear_holds_for_provider_change(db, reason: str, provider_keys, *,
                                     credential_slot: str = 'primary') -> bool:
-    """Lift active holds after a provider, endpoint, or credential change, across the
-    accounts one save changed, firing a single queue-resumed event for the save.
+    """Lift active holds after a provider, endpoint or credential change, firing one queue-resumed event per save.
 
-    A hold belongs to the account and endpoint that returned the 429, so it is
-    meaningless once those change. A None provider_key lifts only the legacy unscoped
-    hold; otherwise the markers per _clear_chain. Returns whether any hold was lifted.
+    A hold belongs to the account that returned the 429. A None provider_key lifts only the legacy
+    unscoped hold. Returns whether any hold was lifted.
     """
     lifted = False
     held_since = None

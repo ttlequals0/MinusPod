@@ -1,8 +1,4 @@
-"""Community pattern readiness check.
-
-Runs the quality gates, tag validation, PII strip, sponsor classification and warnings on local
-patterns, and reports which are ready, rejected, left out or ready with warnings.
-"""
+"""Community pattern readiness check: quality gates, tag validation, PII strip and sponsor classification on local patterns."""
 from __future__ import annotations
 
 import json
@@ -99,11 +95,7 @@ def _names_contain(a: str, b: str) -> bool:
 
 
 def _foreign_advertisers(text: str, declared: list[str], own_names: tuple, scan: BrandScan) -> list[str]:
-    """Other advertisers read in `text`, by the test pattern learning uses.
-
-    The show's own name and network are not advertisers, and a name that holds the pattern's own
-    name (or the reverse) is the same advertiser.
-    """
+    """Other advertisers read in `text`, by the test pattern learning uses; the show, its network and the pattern's own sponsor do not count."""
     by_name = {row['name']: row for row in scan.rows}
     foreign = []
     for name in contaminating_brands(text, {n.lower() for n in declared if n}, scan.rows, scan.patterns):
@@ -357,10 +349,7 @@ def build_export_payload(
 
 
 def _use_seed_spelling(payload: dict, seed_name: str) -> None:
-    """Ship the seed list's spelling and keep the original as an alias so the name still appears in the text.
-
-    Left alone when the alias list is full, since the original is then the only spelling the text holds.
-    """
+    """Ship the seed list's spelling and keep the original as an alias so the name still appears in the text; left alone when the alias list is full."""
     original = payload['sponsor']
     if original == seed_name:
         return

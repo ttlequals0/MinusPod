@@ -91,7 +91,7 @@ def account_identity(provider_key: str | None, base_url: str | None) -> str | No
 
 
 def account_identity_for_primary_provider(provider_key: str | None, settings=None) -> str | None:
-    """Identity of the primary slot's account for one provider TYPE (the credential is keyed by type, so
+    """Identity of the primary slot's account for one provider type (the credential is keyed by type, so
     only the endpoint can move it). `settings` reads pending values instead of the saved ones."""
     if not provider_key:
         return None

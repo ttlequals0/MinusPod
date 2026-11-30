@@ -1530,9 +1530,8 @@ class AdDetector:
         windows may complete but are not waited on; positions never run or
         collected stay None. Default False leaves detection/verification unchanged.
 
-        ``stop_when(failed_results)`` is asked after each failed window; True stops
-        dispatching and returns only the windows that ran, so the caller can count
-        the rest as unexamined.
+        ``stop_when(failed_results)`` is asked after each failed window; True stops dispatching and
+        returns only the windows that ran.
         """
         total = len(windows)
         if total == 0:

@@ -1,7 +1,5 @@
 """Shared text-similarity helpers for ad-pattern dedupe and merge.
 
-Shared by the runtime merge, clustering and cleanup paths.
-
 Bands: `>= DUPLICATE_THRESHOLD` is a duplicate, `>= VARIANT_THRESHOLD` (and
 below duplicate) is a variant, below that is distinct.
 """

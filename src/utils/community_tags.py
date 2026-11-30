@@ -138,10 +138,9 @@ def sponsor_seed() -> list[dict[str, object]]:
     """List of {name, aliases: List[str], tags: List[str]} read from
     `src/seed_data/validator_known_sponsors.csv`.
 
-    The v2.4.0 DB seed (see `_reseed_known_sponsors`) is gated by `sponsor_seed_revision = '2.4.0'`,
-    so CSV edits no longer reach existing instances; the `known_sponsors` table is the app's source
-    of truth. This list sets the canonical spelling and tags a readiness check ships, flags a sponsor
-    as new when absent, and gives the prompt allowlist for synced sponsor names.
+    The DB seed (see `_reseed_known_sponsors`) is gated by `sponsor_seed_revision`, so CSV edits no longer reach existing
+    instances. This list sets the spelling and tags a readiness check ships, flags absent sponsors as new, and is the
+    prompt allowlist for synced sponsor names.
 
     Names and tags are verbatim; aliases and tags are pipe-delimited in the CSV.
     """

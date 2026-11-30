@@ -2118,9 +2118,9 @@ def _import_row_key(row):
 
 
 def _apply_pattern_imports(db, conn, valid_patterns, mode):
-    """Apply the import on the caller's open transaction using the non-committing pattern
-    primitives, so replace-mode deletes and creates are all-or-nothing: a mid-loop failure
-    rolls back via the caller. Returns (imported, updated, skipped, kept, deleted_ids) or raises.
+    """Apply the import on the caller's open transaction so replace-mode deletes and creates roll back together.
+
+    Returns (imported, updated, skipped, kept, deleted_ids).
     """
     imported_count = 0
     updated_count = 0
@@ -2172,9 +2172,8 @@ def _apply_pattern_imports(db, conn, valid_patterns, mode):
 def import_patterns():
     """Import patterns from JSON.
 
-    Body: patterns (array) and mode: "merge" (default; update identical patterns, add the rest), "replace"
-    (keep patterns the file contains and update them like merge, delete the rest, import the new rows)
-    or "supplement" (only add patterns not already stored).
+    Body: patterns (array) and mode: "merge" (default), "replace" (merge, then delete patterns the file
+    lacks) or "supplement" (only add patterns not already stored).
     """
     db = get_database()
     data = request.get_json() or {}
@@ -2467,10 +2466,10 @@ def _coerce_overrides(raw):
 @api.route('/patterns/preview-export', methods=['POST'])
 @log_request
 def preview_export_to_community():
-    """Dry-run: which pattern ids would pass quality gates. Body ``{ids, overrides?}``; returns
-    ``{ready, warnings, rejected, omitted_count, omitted_reasons, ready_count, warning_count,
-    rejected_count, pattern_count}``. A pattern with warnings is also in ``ready``; disabled and
-    unused patterns are counted in ``omitted_count`` and are in neither list."""
+    """Dry-run: which pattern ids would pass quality gates. Body ``{ids, overrides?}``.
+
+    A pattern with warnings is also in ``ready``; disabled and unused ones are only counted in ``omitted_count``.
+    """
     from community_export import check_readiness
     body = request.get_json(silent=True) or {}
     ids = _coerce_int_ids(body.get('ids'))

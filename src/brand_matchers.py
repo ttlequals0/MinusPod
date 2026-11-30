@@ -24,11 +24,7 @@ def normalize_aliases(value) -> list[str]:
 
 
 def brand_match_candidates(sponsor_row: dict | None) -> set:
-    """Lowercased sponsor name and aliases plus whitespace-stripped variants, for brand matching.
-
-    The stripped forms let a sponsor stored as 'statefarm' match 'State Farm' and vice versa.
-    Empty set when sponsor_row is missing or has no name.
-    """
+    """Lowercased name, aliases and whitespace-stripped variants ('statefarm' matches 'State Farm'); empty set without a name."""
     if not sponsor_row:
         return set()
     name = (sponsor_row.get('name') or '').strip()
@@ -49,12 +45,7 @@ def brand_match_candidates(sponsor_row: dict | None) -> set:
 
 
 def count_brand_occurrences(text: str, sponsor_row: dict | None) -> int:
-    """Maximum case-insensitive substring count of the sponsor's name or any alias against `text`.
-
-    Whitespace-stripped variants count too ('statefarm' vs 'State Farm'). Returns 0 when sponsor_row is
-    missing, has no name/aliases, or no variant appears. The 2.5.13 pattern-correctness guard rejects
-    patterns where the count is <2.
-    """
+    """Maximum case-insensitive substring count of the sponsor's name or any alias in `text`, whitespace-stripped variants included; 0 when none appear."""
     if not text:
         return 0
     candidates = brand_match_candidates(sponsor_row)
@@ -75,10 +66,9 @@ def first_brand_occurrence(text: str, sponsor_row: dict | None) -> int | None:
 
 
 def compile_brand_matchers(rows: list[dict]) -> dict:
-    """Word-boundary matcher per sponsor row, by canonical name. Short and junk names are left out.
+    """Word-boundary matcher per sponsor row, by canonical name; short and junk names are left out.
 
-    Lookarounds, not \\b, which never matches a brand ending in punctuation; whitespace-stripped
-    variants let a 'State Farm' row match 'statefarm'.
+    Lookarounds, not \\b, which never matches a brand ending in punctuation.
     """
     compiled = {}
     for row in rows:
@@ -104,10 +94,7 @@ def get_sponsor_row_or_stub(db, sponsor):
 
 
 def declared_sponsor_names_lower(sponsor_row: dict | None) -> set:
-    """Return the lowercased name + aliases set for a known_sponsors row (empty when missing or nameless).
-
-    Callers can pass this straight to find_foreign_sponsors as `declared_names_lower`.
-    """
+    """Return the lowercased name + aliases set for a known_sponsors row (empty when missing or nameless)."""
     if not sponsor_row:
         return set()
     name = (sponsor_row.get('name') or '').lower()
@@ -127,10 +114,7 @@ def find_foreign_sponsors(
 ) -> list[str]:
     """Return canonical names of sponsors whose name or any alias appears in `text` on a word boundary.
 
-    Rows whose own name/alias matches `declared_names_lower` are excluded; lookups are case-insensitive.
-    `declared_names_lower` should hold every lowercased name you consider "us" (the declared sponsor plus
-    aliases). Seed rows sharing an alias with the declared sponsor are skipped too, so the canonical name
-    alone suffices when the seed list is authoritative.
+    `declared_names_lower` holds every lowercased name of the declared sponsor; rows matching it, or sharing an alias with it, are skipped.
     """
     if not text:
         return []

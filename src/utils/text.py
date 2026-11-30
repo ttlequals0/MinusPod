@@ -60,11 +60,9 @@ def _edges(term: str) -> tuple[bool, bool]:
 def word_boundary_re(terms) -> re.Pattern | None:
     """Case-insensitive alternation matching any of `terms` as whole words, or None if none.
 
-    Longest first so an alternative that prefixes another cannot win.
-    Lookarounds, not \\b: a term ending in a non-word character ("Yahoo!")
-    has no word boundary there. Characters from scripts written without word
-    spacing (Han, kana, Thai...) count as a boundary, and a term end in such a
-    script needs none, since its neighbors in running text are word characters.
+    Longest first so an alternative that prefixes another cannot win. Lookarounds, not \\b: a term
+    ending in a non-word character ("Yahoo!") has no boundary there, and unspaced scripts (Han, kana, Thai...)
+    count as a boundary while a term end in such a script needs none.
     """
     ordered = tuple(sorted({t.strip() for t in terms if t and t.strip()},
                            key=lambda t: (-len(t), _edges(t), t)))

@@ -164,9 +164,7 @@ class PatternMixin:
         return _row_with_category(dict(row)) if row else None
 
     def get_ad_patterns_by_ids(self, pattern_ids: list[int]) -> dict[int, dict]:
-        """Batch-load ad patterns by id. Returns ``{id: row}`` for every
-        id that exists. Used by `check_readiness` to avoid 200+ single-row
-        SELECTs on the "select all" path."""
+        """Batch-load ad patterns by id; returns ``{id: row}`` for every id that exists."""
         if not pattern_ids:
             return {}
         placeholders = ','.join('?' * len(pattern_ids))

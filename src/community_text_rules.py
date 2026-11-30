@@ -1,7 +1,6 @@
 """Character and sponsor-name rules for text that crosses between instances.
 
-`clean` repairs text this instance sends; `validate_*` reject text it receives.
-Both judge the NFKC form so lookalike encodings are treated alike.
+`clean` repairs outgoing text; `validate_*` reject incoming text. Both judge the NFKC form.
 """
 import re
 import unicodedata

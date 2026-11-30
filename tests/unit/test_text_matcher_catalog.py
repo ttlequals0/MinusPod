@@ -16,8 +16,7 @@ AD_COPY = ("this episode is brought to you by acme mattress the best mattress fo
 FILLER = ("the hosts talk about the news of the week and answer listener questions about "
           "many different unrelated topics and stories ")
 
-# Coverage of the seed catalog on each corpus transcript, in seconds (labelled ad covered,
-# non-ad covered), measured before 2.103.4.
+# Seed-catalog coverage of each corpus transcript in seconds: (labelled ad covered, non-ad covered).
 TODAY_COVERAGE = {
     'ep-ai-cloud-essentials-e8dc897fbd6b': (0.0, 0.0),
     'ep-andy-and-ari-e774e8022fab': (119.7, 0.0),
@@ -37,7 +36,7 @@ TODAY_COVERAGE = {
 }
 
 # Non-ad seconds covered when one seed under 250 characters is read once in the middle of
-# 200 show-talk segments, with the whole seed catalog loaded; measured before 2.103.4.
+# 200 show-talk segments, with the whole seed catalog loaded.
 SHORT_READ_NON_AD_S = {
     '7-eleven-ae53b762': 53.66,
     'arizona-state-university-fdec9424': 53.66,

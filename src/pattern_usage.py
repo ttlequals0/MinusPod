@@ -9,10 +9,7 @@ UNUSED_DAYS_RANGE = (7, 3650)
 
 
 def is_unused(pattern: dict, unused_days: int, now=None) -> bool:
-    """True when the pattern is older than the window and has no match inside it.
-
-    A pattern that never matched counts from its creation date.
-    """
+    """True when the pattern is older than the window and has no match inside it (a never-matched one counts from creation)."""
     cutoff = (now or utc_now()) - timedelta(days=unused_days)
     created = parse_iso_utc(pattern.get('created_at'))
     last = parse_iso_utc(pattern.get('last_matched_at'))

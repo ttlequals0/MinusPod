@@ -14,11 +14,7 @@ def load_json_list(raw: str | None) -> list:
 
 
 def decode_json_list(value, max_decodes: int = 1) -> list | None:
-    """A list from a JSON-encoded column, or None when unreadable.
-
-    Older rows were encoded twice, so a string result is decoded again, up to `max_decodes` times.
-    An already-decoded list is returned as is.
-    """
+    """A list from a JSON-encoded column, or None when unreadable; a string result is decoded again, up to `max_decodes` times."""
     for _ in range(max_decodes):
         if not isinstance(value, str):
             break

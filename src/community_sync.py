@@ -87,9 +87,8 @@ def _fetch_manifest(url: str = COMMUNITY_MANIFEST_URL) -> dict[str, Any]:
 def _fetch_pattern_file(path: str) -> dict[str, Any]:
     """Fetch one per-pattern file referenced by a thin-index entry's `path`.
 
-    `path` must be a bare `name.json` (no separators, `..`, percent-escapes, query or fragment), so a
-    malformed/compromised manifest can't pull an arbitrary path. Uses the same SSRF-checked, size-capped
-    path as the manifest fetch.
+    `path` must be a bare `name.json` (no separators, `..`, percent-escapes, query or fragment) so a bad
+    manifest cannot pull an arbitrary path. Fetched through the same SSRF-checked, size-capped path as the manifest.
     """
     if not isinstance(path, str) or '..' in path or not _PATTERN_FILE_NAME_RE.fullmatch(path):
         raise ValueError(f'unsafe pattern path: {path!r}')
