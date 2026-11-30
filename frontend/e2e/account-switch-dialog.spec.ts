@@ -157,7 +157,7 @@ async function coarseTargets(page: Page, names: Array<string | RegExp>) {
 
 test.describe('provider account switch dialog', () => {
   test('lists the runs, measures its targets and sends Cancel for the primary slot', async ({ page }, info) => {
-    const coarse = info.project.name !== 'desktop-1440';
+    const coarse = !!info.project.use.hasTouch;
     const seen = await mockApi(page, { primary: affected });
     await openAiSection(page);
     await page.locator('#openaiBaseUrl').fill(NEW_URL);
