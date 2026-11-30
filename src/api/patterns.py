@@ -2112,21 +2112,31 @@ def _import_row_key(row):
 def _apply_pattern_imports(db, conn, valid_patterns, mode, skipped_count=0):
     """Apply the import on the caller's open transaction using the non-committing pattern
     primitives, so replace-mode deletes and creates are all-or-nothing: a mid-loop failure
-    rolls back via the caller. Returns (imported, updated, skipped) or raises.
+    rolls back via the caller. Returns (imported, updated, skipped, kept, deleted) or raises.
     """
     imported_count = 0
     updated_count = 0
+    kept_count = 0
+    deleted_count = 0
 
-    if mode == 'replace':
-        for p in db.get_ad_patterns(active_only=False):
-            db._delete_ad_pattern_conn(conn, p['id'])
-        logger.info("Replace mode: deleted all existing patterns")
-
-    # Only an identical pattern matches; sharing a sponsor does not. Replace starts from an empty table.
-    existing = [] if mode == 'replace' else db.get_ad_patterns(active_only=False)
+    # Only an identical pattern matches; sharing a sponsor does not.
+    existing = db.get_ad_patterns(active_only=False)
     by_key = {}
     for p in existing:
         by_key.setdefault(_import_row_key(p), p)
+
+    if mode == 'replace':
+        # A pattern the file brings back is updated in place so its id, fingerprint and corrections stay.
+        file_keys = {_import_row_key(p) for p in valid_patterns}
+        by_key = {k: p for k, p in by_key.items() if k in file_keys}
+        kept_ids = {p['id'] for p in by_key.values()}
+        for p in existing:
+            if p['id'] not in kept_ids:
+                db._delete_ad_pattern_conn(conn, p['id'])
+                deleted_count += 1
+        kept_count = len(kept_ids)
+        logger.info(f"Replace mode: kept {kept_count} patterns, deleted {deleted_count}")
+
     seen = set()
 
     for pattern_data in valid_patterns:
@@ -2144,7 +2154,7 @@ def _apply_pattern_imports(db, conn, valid_patterns, mode, skipped_count=0):
         else:
             skipped_count += 1
 
-    return imported_count, updated_count, skipped_count
+    return imported_count, updated_count, skipped_count, kept_count, deleted_count
 
 
 @api.route('/patterns/import', methods=['POST'])
@@ -2154,7 +2164,8 @@ def import_patterns():
     """Import patterns from JSON.
 
     Body: patterns (array) and mode: "merge" (default; update identical patterns, add the rest), "replace"
-    (delete all existing, import all) or "supplement" (only add patterns not already stored).
+    (keep patterns the file contains and update them like merge, delete the rest, import the new rows)
+    or "supplement" (only add patterns not already stored).
     """
     db = get_database()
     data = request.get_json() or {}
@@ -2194,6 +2205,8 @@ def import_patterns():
             'imported': 0,
             'updated': 0,
             'skipped': 0,
+            'kept': 0,
+            'deleted': 0,
             'rejectedCount': 0,
             'rejected': [],
             'warnings': [],
@@ -2227,7 +2240,7 @@ def import_patterns():
     conn = db.get_connection()
     try:
         conn.execute('BEGIN IMMEDIATE')
-        imported_count, updated_count, skipped_count = _apply_pattern_imports(
+        imported_count, updated_count, skipped_count, kept_count, deleted_count = _apply_pattern_imports(
             db, conn, valid_patterns, mode
         )
         conn.commit()
@@ -2238,12 +2251,14 @@ def import_patterns():
 
     logger.info(
         f"Import complete: {imported_count} imported, {updated_count} updated, "
-        f"{skipped_count} skipped, {len(rejected)} refused")
+        f"{skipped_count} skipped, {kept_count} kept, {deleted_count} deleted, {len(rejected)} refused")
     return json_response({
         'message': 'Import complete',
         'imported': imported_count,
         'updated': updated_count,
         'skipped': skipped_count,
+        'kept': kept_count,
+        'deleted': deleted_count,
         'rejectedCount': len(rejected),
         'rejected': rejected,
         'warnings': warnings,

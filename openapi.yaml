@@ -5270,7 +5270,7 @@ paths:
                   type: string
                   enum: [merge, replace, supplement]
                   default: merge
-                  description: "merge: a row matches a stored pattern only when sponsor, scope, network, podcast and text (whitespace-normalized) are all equal. The match gets the row's variants and category; an empty value in the file leaves the stored one alone and the stored text is kept. Every other row is added. replace: delete all patterns, then import. supplement: add only rows with no identical stored pattern."
+                  description: "merge: a row matches a stored pattern only when sponsor, scope, network, podcast and text (whitespace-normalized) are all equal. The match gets the row's variants and category; an empty value in the file leaves the stored one alone and the stored text is kept. Every other row is added. replace: patterns the file contains (identical by the same rule) are updated like merge and keep their id, audio fingerprint and corrections; stored patterns the file does not contain are deleted with their fingerprints (their corrections stay, as when a single pattern is deleted); the other rows are added, all in one transaction. supplement: add only rows with no identical stored pattern."
       responses:
         '200':
           description: Patterns imported
@@ -5285,10 +5285,16 @@ paths:
                     type: integer
                   updated:
                     type: integer
-                    description: Merge rows that changed at least one stored field of their identical pattern
+                    description: Merge or replace rows that changed at least one stored field of their identical pattern
                   skipped:
                     type: integer
-                    description: "Rows that changed nothing: a merge row whose identical pattern already holds the same values, a supplement row with an identical stored pattern, or a row identical to an earlier row in the file"
+                    description: "Rows that changed nothing: a merge or replace row whose identical pattern already holds the same values, a supplement row with an identical stored pattern, or a row identical to an earlier row in the file"
+                  kept:
+                    type: integer
+                    description: "Replace only: stored patterns the file contained, which were kept with their id, fingerprint and corrections. Always 0 in the other modes"
+                  deleted:
+                    type: integer
+                    description: "Replace only: stored patterns the file did not contain, which were deleted with their fingerprints. Always 0 in the other modes"
                   rejectedCount:
                     type: integer
                     description: Rows refused for hostile characters

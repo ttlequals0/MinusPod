@@ -50,7 +50,7 @@ describe('PatternImportDialog mode options', () => {
     expect(options).toEqual([
       'Supplement: add only missing patterns',
       'Merge: update identical patterns, add the rest',
-      'Replace: delete all patterns, then import',
+      'Replace: delete patterns not in the file, then import',
     ]);
   });
 });

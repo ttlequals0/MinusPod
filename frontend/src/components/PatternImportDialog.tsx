@@ -114,7 +114,7 @@ export function PatternImportDialog({ open, onClose, onComplete }: Props) {
         >
           <option value="supplement">Supplement: add only missing patterns</option>
           <option value="merge">Merge: update identical patterns, add the rest</option>
-          <option value="replace">Replace: delete all patterns, then import</option>
+          <option value="replace">Replace: delete patterns not in the file, then import</option>
         </select>
       </div>
 
@@ -155,7 +155,7 @@ export function PatternImportDialog({ open, onClose, onComplete }: Props) {
       </div>
       {confirmReplace && <ConfirmModal title="Replace all patterns?" confirmLabel="Replace patterns" busyLabel="Importing..." pending={busy}
         onCancel={() => setConfirmReplace(false)} onConfirm={() => void handleImport(true)}>
-        <p>This deletes the existing pattern catalog and imports the selected file.</p>
+        <p>This deletes every pattern that is not in the selected file, with its audio fingerprint, and imports the file. Patterns in the file keep their fingerprints and corrections.</p>
         {result?.error && <p role="alert" className="text-destructive">{result.error}</p>}
       </ConfirmModal>}
     </Modal>

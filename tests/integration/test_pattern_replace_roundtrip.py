@@ -56,8 +56,8 @@ def test_replace_import_of_own_export_keeps_every_pattern(app_client, seeded):
     before = _snapshot()
     exported, body = _roundtrip(app_client)
     assert _snapshot() == before
-    assert body['imported'] + body['updated'] == len(exported['patterns']) == len(ROWS)
-    assert body['imported'] == len(ROWS)
+    assert body['imported'] + body['updated'] + body['skipped'] == len(exported['patterns']) == len(ROWS)
+    assert body['kept'] == len(ROWS) and body['imported'] == 0
 
 
 def test_replace_import_keeps_patterns_sharing_a_sponsor_and_scope(app_client, seeded):
@@ -71,7 +71,7 @@ def test_replace_import_keeps_patterns_sharing_a_sponsor_and_scope(app_client, s
     assert len(before) == 2
     exported, body = _roundtrip(app_client)
     assert _snapshot() == before
-    assert body['imported'] + body['updated'] == len(exported['patterns'])
+    assert body['imported'] + body['updated'] + body['skipped'] == len(exported['patterns'])
 
 
 SHARED = [
