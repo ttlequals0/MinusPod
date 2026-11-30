@@ -35,6 +35,7 @@ from pattern_audio import (
     unresolved_audio_outcomes,
 )
 from pattern_cleanup_hash import INVALID_MARKER, review_hash, stats_evidence_hash
+from pattern_usage import UNUSED_DAYS_RANGE, is_unused
 from pattern_variants import derive_intro_outro
 from processing_queue import ProcessingQueue
 from sponsor_normalize import get_or_create_known_sponsor, sanitize_sponsor_name
@@ -60,7 +61,6 @@ LOCK_FILENAME = '.pattern_cleanup.lock'
 # Held briefly around every lock attempt so a status probe never makes a real start fail.
 GATE_FILENAME = '.pattern_cleanup.gate.lock'
 BATCH_SIZE_RANGE = (1, 200)
-UNUSED_DAYS_RANGE = (7, 3650)
 CONTEXT_SECONDS = 45.0
 RELOCATE_MIN_SCORE = 80
 NEAR_SUBSTRING_MIN_SIMILARITY = 0.9
@@ -144,6 +144,10 @@ class SuggestionStaleError(SuggestionStateError):
 def _clamped_int(db, key: str, bounds: tuple[int, int]) -> int:
     lo, hi = bounds
     return max(lo, min(hi, db.get_setting_int(key, registry_get_default(key))))
+
+
+def unused_days_setting(db) -> int:
+    return _clamped_int(db, 'pattern_cleanup_unused_days', UNUSED_DAYS_RANGE)
 
 
 def _system_prompt(db) -> str:
@@ -283,12 +287,9 @@ def _unnamed_sponsor_suggestion(db, pattern: dict) -> dict | None:
 
 def stats_suggestions(db, pattern: dict, unused_days: int, now=None) -> list[dict]:
     """Retire, high-false-positive and unnamed-sponsor suggestions from stored data alone (no LLM)."""
-    now = now or utc_now()
-    cutoff = now - timedelta(days=unused_days)
     out = []
-    created = parse_iso_utc(pattern.get('created_at'))
-    last = parse_iso_utc(pattern.get('last_matched_at'))
-    if created is not None and created < cutoff and (last is None or last < cutoff):
+    if is_unused(pattern, unused_days, now):
+        last = parse_iso_utc(pattern.get('last_matched_at'))
         reason = (f"No matches in {unused_days} days" if last
                   else f"Never matched in {unused_days} days")
         out.append(_suggestion('retire', 1.0, [reason], {
@@ -1111,7 +1112,7 @@ def _execute_run(db, run_id: int, started_at: str, *, force: bool, trigger: str,
         if force:
             db.reset_cleanup_force_state()
         batch_size = _clamped_int(db, 'pattern_cleanup_batch_size', BATCH_SIZE_RANGE)
-        unused_days = _clamped_int(db, 'pattern_cleanup_unused_days', UNUSED_DAYS_RANGE)
+        unused_days = unused_days_setting(db)
         segments_cache: dict = {}
         suggestion_keys.update(_run_stats_sweep(db, run_id, unused_days, segments_cache))
         db.supersede_orphaned_cleanup_suggestions()

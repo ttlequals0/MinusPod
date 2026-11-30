@@ -2439,9 +2439,11 @@ def _coerce_overrides(raw):
 @log_request
 def preview_export_to_community():
     """Dry-run: which pattern ids would pass quality gates. Body ``{ids, overrides?}``; returns
-    ``{ready, warnings, rejected, ready_count, warning_count, rejected_count, pattern_count}``.
-    A pattern with warnings is also in ``ready``."""
+    ``{ready, warnings, rejected, omitted_count, omitted_reasons, ready_count, warning_count,
+    rejected_count, pattern_count}``. A pattern with warnings is also in ``ready``; disabled and
+    unused patterns are counted in ``omitted_count`` and are in neither list."""
     from community_export import build_bundle
+    from pattern_cleanup import unused_days_setting
     body = request.get_json(silent=True) or {}
     ids = _coerce_int_ids(body.get('ids'))
     if not ids:
@@ -2451,13 +2453,17 @@ def preview_export_to_community():
     except ValueError as e:
         return error_response(str(e), 400)
     db = get_database()
-    bundle, rejected, warnings = build_bundle(ids, db, overrides=overrides)
-    rejected_id_set = {r['id'] for r in rejected}
-    ready_ids = [i for i in ids if i not in rejected_id_set]
+    bundle, rejected, warnings, omitted = build_bundle(
+        ids, db, overrides=overrides, unused_days=unused_days_setting(db))
+    left_out_ids = {r['id'] for r in rejected} | {o['id'] for o in omitted}
+    ready_ids = [i for i in ids if i not in left_out_ids]
     return json_response({
         'ready': ready_ids,
         'warnings': warnings,
         'rejected': rejected,
+        'omitted_count': len(omitted),
+        'omitted_reasons': {
+            reason: sum(1 for o in omitted if o['reason'] == reason) for reason in ('disabled', 'unused')},
         'ready_count': len(ready_ids),
         'warning_count': len(warnings),
         'rejected_count': len(rejected),

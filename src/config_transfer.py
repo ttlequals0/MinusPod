@@ -41,7 +41,8 @@ from systemone.tuning import (
 )
 from fx_rates import FxRateError, get_usd_rate
 from llm_route import SAME_AS_DETECTION, VALID_SLOTS
-from pattern_cleanup import BATCH_SIZE_RANGE, UNUSED_DAYS_RANGE
+from pattern_cleanup import BATCH_SIZE_RANGE
+from pattern_usage import UNUSED_DAYS_RANGE
 from podping_listener import get_podping_nodes, normalize_podping_nodes
 from youtube.settings import validate_yt_int
 from rate_limit_hold import clear_hold_for_provider_change

@@ -21,6 +21,10 @@ release notes.
 
 - The readiness check now rejects a pattern with the reason "language unknown" when it has no language and none can be resolved the way learning does (the feed's language override, then the global whisper language setting, which cannot be auto). A pattern with no language takes that language in the prepared payload. Your stored patterns are not changed.
 
+- The readiness check now judges a pattern by its category. Sponsor patterns still need a sponsor named in the text. Cross promo and self promo patterns need a name that appears in the text, and that name is not checked against the sponsor list. Intro, outro, recap and interaction patterns need no sponsor and are marked as show-level only. A pattern with no category is treated as a sponsor pattern.
+- The readiness check no longer rejects a pattern for having no confirmations. A pattern with more false positives than confirmations is still rejected. A language that is not a valid language code is now rejected as "language unknown".
+- The readiness check leaves out disabled patterns, including ones Pattern Cleanup retired, and patterns with no match within the Pattern Cleanup unused-days setting. A pattern that never matched counts from its creation date. They are not listed as rejections: `POST /api/v1/patterns/preview-export` adds `omitted_count` and `omitted_reasons` instead.
+
 ### Security
 
 - Sponsor names that exist only because a community sync created them are no longer sent to the detection and review prompts, the known-pattern hint or the Pattern Cleanup prompt. They are still used for matching. A synced name that is on the built-in sponsor list stays in. A synced sponsor joins the prompts only after you act on it: edit the sponsor, create or edit a pattern that uses it, file a correction that names it, or approve a Pattern Cleanup proposal that names it. Learning, splitting, promotion and merging do not count. Sponsors that already exist are unaffected. `GET /api/v1/sponsors` rows carry a new `origin` field, `sync` or null.

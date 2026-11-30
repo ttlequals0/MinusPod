@@ -87,11 +87,16 @@ def test_export_rejects_short_text():
     assert any('too short' in r for r in excinfo.value.reasons)
 
 
-def test_export_rejects_low_confirmation():
-    p = _pattern(confirmation_count=0)
+def test_export_accepts_zero_confirmations():
+    payload = build_export_payload(_pattern(confirmation_count=0), [_sponsor()])
+    assert payload['sponsor'] == 'Squarespace'
+
+
+def test_export_rejects_more_false_positives_than_confirmations():
+    p = _pattern(confirmation_count=1, false_positive_count=2)
     with pytest.raises(ExportError) as excinfo:
         build_export_payload(p, [_sponsor()])
-    assert any('confirmation_count' in r for r in excinfo.value.reasons)
+    assert any('false_positive_count' in r for r in excinfo.value.reasons)
 
 
 def test_export_rejects_when_sponsor_not_in_text():
@@ -164,6 +169,10 @@ class _FakeDB:
     def get_setting(self, key):
         return (getattr(self, 'settings', None) or {}).get(key)
 
+    def get_setting_int(self, key, default=0):
+        value = self.get_setting(key)
+        return default if value is None else int(value)
+
     def get_podcast_row(self, slug):
         return (getattr(self, 'podcasts', None) or {}).get(slug)
 
@@ -175,7 +184,7 @@ def test_build_bundle_groups_ready_and_rejected():
         patterns_by_id={42: good, 43: bad_short},
         sponsors=[_sponsor()],
     )
-    bundle, rejected, warnings = build_bundle([42, 43, 999], db)
+    bundle, rejected, warnings, _omitted = build_bundle([42, 43, 999], db)
     assert bundle['format'] == BUNDLE_FORMAT
     assert bundle['pattern_count'] == 1
     assert len(bundle['patterns']) == 1
@@ -239,7 +248,7 @@ def test_build_export_payload_passes_single_encoded_through():
 def test_build_bundle_rejects_community_source():
     pattern = _pattern(source='community')
     db = _FakeDB(patterns_by_id={42: pattern}, sponsors=[_sponsor()])
-    bundle, rejected, _warnings = build_bundle([42], db)
+    bundle, rejected, _warnings, _omitted = build_bundle([42], db)
     assert bundle['pattern_count'] == 0
     assert rejected[0]['id'] == 42
     assert 'only \'local\' can be submitted' in rejected[0]['reasons'][0]
@@ -398,7 +407,7 @@ def _shopify_bundle_db(local_sponsor_name='Spotify'):
 def test_build_bundle_applies_per_pattern_overrides():
     """build_bundle threads overrides[pattern_id] to each build_export_payload call."""
     from community_export import build_bundle
-    bundle, rejected, _warnings = build_bundle(
+    bundle, rejected, _warnings, _omitted = build_bundle(
         [1], _shopify_bundle_db(), overrides={1: {'sponsor': 'Shopify'}},
     )
     assert rejected == []
@@ -408,7 +417,7 @@ def test_build_bundle_applies_per_pattern_overrides():
 def test_build_bundle_overrides_for_unknown_pattern_id_ignored():
     """An override entry whose key is not in the input ids is dropped silently."""
     from community_export import build_bundle
-    bundle, rejected, _warnings = build_bundle(
+    bundle, rejected, _warnings, _omitted = build_bundle(
         [1], _shopify_bundle_db(local_sponsor_name='Shopify'),
         overrides={9999: {'sponsor': 'Ignored'}},
     )
@@ -419,7 +428,7 @@ def test_build_bundle_overrides_for_unknown_pattern_id_ignored():
 def test_build_bundle_no_overrides_unchanged():
     """No overrides arg = same behavior as before this task."""
     from community_export import build_bundle
-    bundle, rejected, _warnings = build_bundle(
+    bundle, rejected, _warnings, _omitted = build_bundle(
         [1], _shopify_bundle_db(local_sponsor_name='Shopify'),
     )
     assert rejected == []
@@ -553,7 +562,7 @@ def test_a_set_category_still_exports():
 
 def test_build_bundle_has_no_warnings_by_default():
     db = _FakeDB(patterns_by_id={42: _pattern()}, sponsors=[_sponsor()])
-    _bundle, rejected, warnings = build_bundle([42], db)
+    _bundle, rejected, warnings, _omitted = build_bundle([42], db)
     assert rejected == []
     assert warnings == []
 
@@ -565,7 +574,7 @@ def test_build_bundle_warning_keeps_pattern_ready(monkeypatch):
         lambda pattern, payload: [{'code': 'example_warning', 'message': 'Example message.'}],
     )
     db = _FakeDB(patterns_by_id={42: _pattern()}, sponsors=[_sponsor()])
-    bundle, rejected, warnings = build_bundle([42], db)
+    bundle, rejected, warnings, _omitted = build_bundle([42], db)
     assert rejected == []
     assert bundle['pattern_count'] == 1
     assert warnings == [{
@@ -585,7 +594,7 @@ def _bundle_db(pattern, podcasts=None, settings=None):
 def test_pattern_with_own_language_is_ready_and_keeps_it():
     p = _pattern(source_language='de', podcast_id='example-podcast')
     db = _bundle_db(p, {'example-podcast': {'language_override': 'fr'}})
-    bundle, rejected, _ = build_bundle([42], db)
+    bundle, rejected, _, _omitted = build_bundle([42], db)
     assert not rejected
     assert bundle['patterns'][0]['source_language'] == 'de'
 
@@ -593,7 +602,7 @@ def test_pattern_with_own_language_is_ready_and_keeps_it():
 def test_pattern_without_language_takes_podcast_language_in_payload_only():
     p = _pattern(source_language=None, podcast_id='example-podcast')
     db = _bundle_db(p, {'example-podcast': {'language_override': 'fr'}})
-    bundle, rejected, _ = build_bundle([42], db)
+    bundle, rejected, _, _omitted = build_bundle([42], db)
     assert not rejected
     assert bundle['patterns'][0]['source_language'] == 'fr'
     assert p['source_language'] is None
@@ -612,14 +621,14 @@ def _no_env_language(monkeypatch):
 ])
 def test_pattern_without_any_language_is_rejected(podcasts, settings):
     p = _pattern(source_language=None, podcast_id='example-podcast')
-    bundle, rejected, _ = build_bundle([42], _bundle_db(p, podcasts, settings))
+    bundle, rejected, _, _omitted = build_bundle([42], _bundle_db(p, podcasts, settings))
     assert bundle['patterns'] == []
     assert rejected[0]['reasons'] == ['language unknown']
 
 
 def test_pattern_without_podcast_or_language_is_rejected():
     p = _pattern(source_language=None, podcast_id=None)
-    bundle, rejected, _ = build_bundle([42], _bundle_db(p, settings={'whisper_language': 'auto'}))
+    bundle, rejected, _, _omitted = build_bundle([42], _bundle_db(p, settings={'whisper_language': 'auto'}))
     assert bundle['patterns'] == []
     assert rejected[0]['reasons'] == ['language unknown']
 
@@ -634,14 +643,14 @@ def test_export_payload_rejects_missing_language(lang):
 def test_global_setting_fills_missing_language():
     p = _pattern(source_language=None, podcast_id='example-podcast')
     db = _bundle_db(p, {'example-podcast': {'language_override': None}}, {'whisper_language': 'es'})
-    bundle, rejected, _ = build_bundle([42], db)
+    bundle, rejected, _, _omitted = build_bundle([42], db)
     assert not rejected
     assert bundle['patterns'][0]['source_language'] == 'es'
 
 
 def test_pattern_without_podcast_uses_global_setting():
     p = _pattern(source_language=None, podcast_id=None)
-    bundle, rejected, _ = build_bundle([42], _bundle_db(p, settings={'whisper_language': 'en'}))
+    bundle, rejected, _, _omitted = build_bundle([42], _bundle_db(p, settings={'whisper_language': 'en'}))
     assert not rejected
     assert bundle['patterns'][0]['source_language'] == 'en'
 
@@ -649,12 +658,140 @@ def test_pattern_without_podcast_uses_global_setting():
 def test_feed_override_wins_over_global_setting():
     p = _pattern(source_language=None, podcast_id='example-podcast')
     db = _bundle_db(p, {'example-podcast': {'language_override': 'fr'}}, {'whisper_language': 'en'})
-    bundle, _, _ = build_bundle([42], db)
+    bundle, _, _, _omitted = build_bundle([42], db)
     assert bundle['patterns'][0]['source_language'] == 'fr'
 
 
 def test_pattern_language_wins_over_feed_and_global():
     p = _pattern(source_language='de', podcast_id='example-podcast')
     db = _bundle_db(p, {'example-podcast': {'language_override': 'fr'}}, {'whisper_language': 'en'})
-    bundle, _, _ = build_bundle([42], db)
+    bundle, _, _, _omitted = build_bundle([42], db)
     assert bundle['patterns'][0]['source_language'] == 'de'
+
+
+SHOW_TEXT = 'Welcome back to the show, this is the weekly episode where we talk about everything new in the world.'
+PROMO_TEXT = 'Do not forget to check out the Acme Weekly newsletter, it lands in your inbox every Friday morning.'
+
+
+@pytest.mark.parametrize('category', ['intro', 'outro', 'recap', 'interaction'])
+def test_show_categories_ready_without_a_sponsor(category):
+    p = _pattern(text=SHOW_TEXT, sponsor_id=None, category=category)
+    payload = build_export_payload(p, [_sponsor()])
+    assert payload['category'] == category
+    assert payload['tier_limit'] == 'show'
+    assert payload['sponsor'] is None
+
+
+def test_show_category_ignores_a_stand_in_sponsor_missing_from_text():
+    p = _pattern(text=SHOW_TEXT, sponsor_id=1, category='intro')
+    payload = build_export_payload(p, [_sponsor(name='Patreon')])
+    assert payload['tier_limit'] == 'show'
+
+
+def test_sponsor_and_promo_categories_are_not_show_tier():
+    assert 'tier_limit' not in build_export_payload(_pattern(), [_sponsor()])
+    payload = build_export_payload(
+        _pattern(text=PROMO_TEXT, sponsor_id=None, sponsor='Acme Weekly', category='self_promo'), [_sponsor()])
+    assert 'tier_limit' not in payload
+
+
+def test_no_category_is_treated_as_sponsor():
+    p = _pattern(text=SHOW_TEXT, sponsor_id=None)
+    with pytest.raises(ExportError) as excinfo:
+        build_export_payload(p, [_sponsor()])
+    assert 'sponsor_id is required' in excinfo.value.reasons
+
+
+@pytest.mark.parametrize('category', ['cross_promo', 'self_promo'])
+def test_promo_categories_need_a_name_in_the_text(category):
+    ok = build_export_payload(_pattern(text=PROMO_TEXT, sponsor_id=None, sponsor='Acme Weekly', category=category),
+                              [_sponsor()])
+    assert ok['sponsor'] == 'Acme Weekly'
+    with pytest.raises(ExportError) as missing:
+        build_export_payload(_pattern(text=PROMO_TEXT, sponsor_id=None, category=category), [_sponsor()])
+    assert any('name' in r for r in missing.value.reasons)
+    with pytest.raises(ExportError) as absent:
+        build_export_payload(_pattern(text=SHOW_TEXT, sponsor_id=None, sponsor='Acme Weekly', category=category),
+                             [_sponsor()])
+    assert any('does not appear' in r for r in absent.value.reasons)
+
+
+def test_promo_category_skips_the_foreign_sponsor_check():
+    text = PROMO_TEXT + ' It is also sponsored by Squarespace this week.'
+    payload = build_export_payload(
+        _pattern(text=text, sponsor_id=None, sponsor='Acme Weekly', category='cross_promo'), [_sponsor()])
+    assert payload['sponsor'] == 'Acme Weekly'
+
+
+@pytest.mark.parametrize('lang', ['english!', 'e', 'en us', ' en', 'en_US'])
+def test_export_rejects_malformed_language(lang):
+    with pytest.raises(ExportError) as exc:
+        build_export_payload(_pattern(source_language=lang), [_sponsor()])
+    assert 'language unknown' in exc.value.reasons
+
+
+@pytest.mark.parametrize('lang', ['en', 'pt-BR', 'zh-Hans-CN'])
+def test_export_accepts_well_formed_language(lang):
+    assert build_export_payload(_pattern(source_language=lang), [_sponsor()])['source_language'] == lang
+
+
+OLD = '2020-01-01T00:00:00Z'
+
+
+def _run(pattern, days=90):
+    return build_bundle([42], _bundle_db(pattern), unused_days=days)
+
+
+def test_disabled_pattern_is_omitted_not_rejected():
+    bundle, rejected, warnings, omitted = _run(_pattern(is_active=0))
+    assert bundle['patterns'] == [] and rejected == [] and warnings == []
+    assert omitted == [{'id': 42, 'reason': 'disabled'}]
+
+
+def test_unmatched_old_pattern_is_omitted():
+    _bundle, rejected, _warnings, omitted = _run(_pattern(is_active=1, created_at=OLD, last_matched_at=None))
+    assert rejected == []
+    assert omitted == [{'id': 42, 'reason': 'unused'}]
+
+
+def test_pattern_matched_long_ago_is_omitted():
+    assert _run(_pattern(is_active=1, created_at=OLD, last_matched_at=OLD))[3] == [{'id': 42, 'reason': 'unused'}]
+
+
+def test_recently_created_or_matched_pattern_is_kept():
+    from utils.time import utc_now_iso
+    now = utc_now_iso()
+    for extra in ({'created_at': now, 'last_matched_at': None}, {'created_at': OLD, 'last_matched_at': now}):
+        bundle, _rejected, _warnings, omitted = _run(_pattern(is_active=1, **extra))
+        assert omitted == [] and bundle['pattern_count'] == 1
+
+
+def test_unused_window_follows_the_window_given():
+    from datetime import timedelta
+    from utils.time import utc_now
+    created = (utc_now() - timedelta(days=30)).strftime('%Y-%m-%dT%H:%M:%SZ')
+    p = _pattern(is_active=1, created_at=created, last_matched_at=None)
+    assert _run(p, days=90)[3] == []
+    assert _run(p, days=7)[3] == [{'id': 42, 'reason': 'unused'}]
+
+
+def test_unused_check_is_skipped_without_a_window():
+    p = _pattern(is_active=1, created_at=OLD, last_matched_at=None)
+    assert _run(p, days=None)[3] == []
+
+
+def test_unused_days_setting_reads_the_cleanup_setting_clamped():
+    from pattern_cleanup import unused_days_setting
+    assert unused_days_setting(_bundle_db(_pattern(), settings={'pattern_cleanup_unused_days': '30'})) == 30
+    assert unused_days_setting(_bundle_db(_pattern(), settings={'pattern_cleanup_unused_days': '1'})) == 7
+
+
+def test_shared_unused_rule_matches_cleanup_retire_suggestion():
+    from pattern_cleanup import stats_suggestions
+    from pattern_usage import is_unused
+    for extra in ({'created_at': OLD, 'last_matched_at': None}, {'created_at': OLD, 'last_matched_at': OLD},
+                  {'created_at': None, 'last_matched_at': None}):
+        p = _pattern(**extra)
+        db = type('D', (), {'get_known_sponsors': lambda self, **k: [], 'get_sponsor_by_name': lambda *a, **k: None})()
+        retire = any(i['kind'] == 'retire' for i in stats_suggestions(db, p, 90))
+        assert retire == is_unused(p, 90)

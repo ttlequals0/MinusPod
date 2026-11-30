@@ -161,6 +161,10 @@ def validate_sponsor_name(name, label='sponsor'):
     return None
 
 
+def valid_language(value):
+    return isinstance(value, str) and bool(_LANGUAGE_RE.fullmatch(value))
+
+
 def _check_format(data, field, pattern, reasons, allow_none=True):
     value = data.get(field)
     if value is None and allow_none:

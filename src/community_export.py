@@ -23,7 +23,8 @@ import re
 import uuid
 from datetime import datetime, timezone
 
-from community_text_rules import MAX_ALIASES, clean, validate_sponsor_name
+from community_text_rules import MAX_ALIASES, clean, valid_language, validate_sponsor_name
+from pattern_usage import is_unused
 from utils.language import get_pattern_language
 from utils.text import word_boundary_re
 from utils.community_tags import (
@@ -42,6 +43,8 @@ logger = logging.getLogger('podcast.community_export')
 MIN_TEXT_LEN = 50
 MAX_TEXT_LEN = 3500
 MAX_DURATION_SECONDS = 120
+SHOW_TIER_CATEGORIES = ('intro', 'outro', 'recap', 'interaction')
+NAMED_PROMO_CATEGORIES = ('cross_promo', 'self_promo')
 
 
 class ExportError(Exception):
@@ -208,6 +211,41 @@ def find_foreign_sponsors(
     return foreign
 
 
+def _gate_category(pattern: dict) -> str:
+    """The category the gates apply; unset or unknown counts as a sponsor read."""
+    category = pattern.get('category')
+    if category in SHOW_TIER_CATEGORIES or category in NAMED_PROMO_CATEGORIES:
+        return category
+    return 'sponsor'
+
+
+def _promo_name(pattern: dict, sponsors: list[dict], override: dict | None) -> tuple[str | None, list[str]]:
+    """The name and aliases a cross or self promo is checked against; the sponsor row is optional."""
+    row = next((s for s in sponsors if s['id'] == pattern.get('sponsor_id')), None)
+    name = ((override or {}).get('sponsor') or '').strip() or pattern.get('sponsor') or (row or {}).get('name')
+    aliases = (override or {}).get('sponsor_aliases')
+    if aliases is None:
+        aliases = normalize_aliases((row or {}).get('aliases'))
+    return name, list(aliases)
+
+
+def _promo_name_reasons(pattern: dict, sponsors: list[dict], text: str, override: dict | None) -> list[str]:
+    name, aliases = _promo_name(pattern, sponsors, override)
+    if not name:
+        return ['name is required']
+    reasons = []
+    if len(aliases) > MAX_ALIASES:
+        reasons.append(f'more than {MAX_ALIASES} sponsor aliases')
+    for i, value in enumerate([name] + aliases):
+        reason = validate_sponsor_name(value, 'name' if i == 0 else 'name alias')
+        if reason:
+            reasons.append(reason)
+    name_re = word_boundary_re([name] + aliases)
+    if name_re is None or not name_re.search(text):
+        reasons.append('name (or any alias) does not appear in text_template')
+    return reasons
+
+
 def _quality_gates(pattern: dict, sponsors: list[dict], override: dict | None = None) -> list[str]:
     """Run quality gates. Returns a list of failure reasons (empty = pass)."""
     reasons: list[str] = []
@@ -222,16 +260,20 @@ def _quality_gates(pattern: dict, sponsors: list[dict], override: dict | None = 
     if duration and duration > MAX_DURATION_SECONDS:
         reasons.append(f'avg_duration too long ({duration:.0f}s > {MAX_DURATION_SECONDS}s)')
 
-    if (pattern.get('confirmation_count') or 0) < 1:
-        reasons.append('confirmation_count must be >= 1')
-
     fp = pattern.get('false_positive_count') or 0
     cc = pattern.get('confirmation_count') or 0
     if fp > cc:
         reasons.append(f'false_positive_count ({fp}) > confirmation_count ({cc})')
 
-    if not (pattern.get('source_language') or '').strip():
+    if not valid_language(pattern.get('source_language')):
         reasons.append('language unknown')
+
+    category = _gate_category(pattern)
+    if category in SHOW_TIER_CATEGORIES:
+        return reasons
+
+    if category in NAMED_PROMO_CATEGORIES:
+        return reasons + _promo_name_reasons(pattern, sponsors, text, override)
 
     sponsor_id = pattern.get('sponsor_id')
     if not sponsor_id:
@@ -393,16 +435,25 @@ def build_export_payload(
     """Run the full pipeline and return the JSON payload + sponsor classification."""
     sponsor_id = pattern.get('sponsor_id')
     sponsor_row = next((s for s in sponsors if s['id'] == sponsor_id), None)
+    category = _gate_category(pattern)
+    show_tier = category in SHOW_TIER_CATEGORIES
 
     failures = _quality_gates(pattern, sponsors, override=override)
-    if sponsor_row:
+    if sponsor_row and not show_tier:
         failures.extend(_validate_tags(pattern, sponsor_row, override=override))
     if failures:
         raise ExportError(failures)
 
+    if show_tier:
+        sponsor_row = {}
+    elif sponsor_row is None:
+        name, aliases = _promo_name(pattern, sponsors, override)
+        sponsor_row = {'name': name, 'aliases': json.dumps(aliases), 'tags': '[]'}
     payload = _strip_metadata(pattern, sponsor_row)
+    if show_tier:
+        payload['tier_limit'] = 'show'
 
-    if override:
+    if override and not show_tier:
         # `or '').strip()` matches _quality_gates: an empty or whitespace-only sponsor override means
         # "no override", so the payload mirrors the gate's view. Aliases / tags only apply when the
         # override is a list (strings would silently coerce to chars).
@@ -452,19 +503,23 @@ def build_bundle(
     pattern_ids: list[int],
     db,
     overrides: dict[int, dict] | None = None,
+    unused_days: int | None = None,
 ) -> tuple[dict, list[dict]]:
     """Run the export pipeline on each id and produce one bundle JSON.
 
     `overrides` maps pattern id -> partial field dict forwarded to build_export_payload (e.g. a corrected
-    sponsor name). Returns (bundle_payload, rejected, warnings); `rejected` is a list of
+    sponsor name). Returns (bundle_payload, rejected, warnings, omitted); `rejected` is a list of
     `{id, sponsor, reasons:[str]}` for patterns that failed pre-flight, and `warnings` is a list of
-    `{id, sponsor, warnings:[{code, message}]}` for ready patterns that carry non-blocking findings.
+    `{id, sponsor, warnings:[{code, message}]}` for ready patterns that carry non-blocking findings, and
+    `unused_days` is the Pattern Cleanup window (None skips the unused check), and
+    `omitted` is `{id, reason}` ('disabled' or 'unused') for patterns left out of the list, not rejected.
     """
     sponsors = db.get_known_sponsors(active_only=False)
     patterns_by_id = db.get_ad_patterns_by_ids(pattern_ids)
     ready: list[dict] = []
     rejected: list[dict] = []
     warnings: list[dict] = []
+    omitted: list[dict] = []
     languages: dict = {}
     for pid in pattern_ids:
         pattern = patterns_by_id.get(pid)
@@ -477,6 +532,12 @@ def build_bundle(
                 'sponsor': _sponsor_name_for(pattern, sponsors),
                 'reasons': [f"pattern source is '{pattern.get('source')}', only 'local' can be submitted"],
             })
+            continue
+        if not pattern.get('is_active', 1):
+            omitted.append({'id': pid, 'reason': 'disabled'})
+            continue
+        if unused_days is not None and is_unused(pattern, unused_days):
+            omitted.append({'id': pid, 'reason': 'unused'})
             continue
         if not (pattern.get('source_language') or '').strip():
             # Copy so the stored row stays untouched; the language goes into the payload only.
@@ -503,4 +564,4 @@ def build_bundle(
         'pattern_count': len(ready),
         'patterns': ready,
     }
-    return bundle, rejected, warnings
+    return bundle, rejected, warnings, omitted

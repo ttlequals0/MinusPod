@@ -32,7 +32,8 @@ from processing_schedule import (
     DAY_KEYS, get_processing_schedule, save_processing_schedule, schedule_state,
 )
 from llm_route import VALID_SLOTS, SAME_AS_DETECTION
-from pattern_cleanup import BATCH_SIZE_RANGE, UNUSED_DAYS_RANGE
+from pattern_cleanup import BATCH_SIZE_RANGE
+from pattern_usage import UNUSED_DAYS_RANGE
 from utils.url import SSRFError, ssrf_reject_text, validate_base_url
 from webhook_service import fire_queue_resumed_event
 from db_backup_service import (

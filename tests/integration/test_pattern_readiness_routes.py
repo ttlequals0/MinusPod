@@ -51,3 +51,27 @@ def test_preview_warning_keeps_pattern_ready(app_client, ready_pattern, monkeypa
     body = _preview(app_client, [ready_pattern]).get_json()
     assert body['ready'] == [ready_pattern] and body['warning_count'] == 1
     assert body['warnings'] == [{'id': ready_pattern, 'sponsor': 'Zorbix', 'warnings': [warning]}]
+
+
+def test_preview_leaves_out_a_disabled_pattern_and_counts_it(app_client, ready_pattern):
+    from api import get_database
+    get_database().update_ad_pattern(ready_pattern, is_active=0)
+    body = _preview(app_client, [ready_pattern]).get_json()
+    assert body['ready'] == [] and body['rejected'] == []
+    assert body['omitted_count'] == 1
+    assert body['omitted_reasons'] == {'disabled': 1, 'unused': 0}
+    assert body['ready_count'] == 0 and body['rejected_count'] == 0
+
+
+def test_preview_leaves_out_an_unused_pattern(app_client, ready_pattern):
+    from api import get_database
+    conn = get_database().get_connection()
+    conn.execute("UPDATE ad_patterns SET created_at = '2020-01-01T00:00:00Z' WHERE id = ?", (ready_pattern,))
+    conn.commit()
+    body = _preview(app_client, [ready_pattern]).get_json()
+    assert body['ready'] == [] and body['omitted_reasons'] == {'disabled': 0, 'unused': 1}
+
+
+def test_preview_reports_no_omissions_for_a_ready_pattern(app_client, ready_pattern):
+    body = _preview(app_client, [ready_pattern]).get_json()
+    assert body['omitted_count'] == 0 and body['omitted_reasons'] == {'disabled': 0, 'unused': 0}

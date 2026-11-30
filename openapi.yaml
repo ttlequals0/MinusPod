@@ -12282,8 +12282,12 @@ paths:
         Read-only. Returns which patterns would pass the quality gates and
         which would be rejected, with per-id reasons. A pattern with
         warnings is ready: it is in `ready` and also listed in `warnings`.
-        Each warning has a stable snake_case `code` and a `message`. No file
-        is produced.
+        Each warning has a stable snake_case `code` and a `message`. Disabled
+        patterns and patterns not matched within the
+        `pattern_cleanup_unused_days` setting (a pattern that never matched
+        counts from its creation date) are left out: they are in neither
+        `ready` nor `rejected` and are counted in `omitted_count`. No file is
+        produced.
       tags: [Patterns]
       requestBody:
         required: true
@@ -12332,6 +12336,15 @@ paths:
                         reasons:
                           type: array
                           items: { type: string }
+                  omitted_count:
+                    type: integer
+                    description: Patterns left out of the list, neither ready nor rejected.
+                  omitted_reasons:
+                    type: object
+                    description: Left-out patterns by reason.
+                    properties:
+                      disabled: { type: integer }
+                      unused: { type: integer }
                   ready_count: { type: integer }
                   warning_count: { type: integer }
                   rejected_count: { type: integer }
