@@ -224,7 +224,8 @@ def _hold_stays_open(marker: dict, false_positives, confirmed) -> bool:
             or marker.get('approved') or marker.get('feed_cap_hold')
             or marker.get('hold_reason') in NEVER_CLOSE_HOLD_REASONS):
         return True
-    if covering_confirm(start, end, confirmed) is not None:
+    # The approved span decides; a trimmed confirm's wider original must not keep the trimmed-off piece open.
+    if covering_confirm(start, end, confirmed, prefer_confirmed_span=True) is not None:
         return True
     return any(overlap_ratio(fp['start'], fp['end'], start, end) >= CORRECTION_MATCH_MIN_COVERAGE
                for fp in false_positives)

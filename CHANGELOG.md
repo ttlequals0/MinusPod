@@ -8,6 +8,12 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
+## [2.103.5] - 2026-11-30
+
+### Fixed
+
+- With Hold for review off, the short piece left over when the verification pass approved only part of a held detection stayed in Pending review. It is now closed as not cut, like other holds.
+
 ## [2.103.4] - 2026-11-30
 
 ### Changed
