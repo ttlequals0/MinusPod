@@ -5,7 +5,7 @@ import logging
 import os
 import re
 
-from utils.language import LANGUAGE_CODE_RE
+from utils.language import LANGUAGE_CODE_RE, primary_language_subtag
 
 logger = logging.getLogger(__name__)
 
@@ -26,7 +26,7 @@ def _clean(text: str) -> str:
 
 def base_language(value) -> str | None:
     """Two or three letter language code of a tag like 'en-US'; None for auto, empty or an unknown-language marker."""
-    code = str(value or '').strip().lower().replace('_', '-').split('-')[0]
+    code = primary_language_subtag(value)
     return code if LANGUAGE_CODE_RE.match(code) and code not in _UNKNOWN_LANGUAGES else None
 
 

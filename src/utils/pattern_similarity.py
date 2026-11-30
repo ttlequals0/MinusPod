@@ -17,13 +17,14 @@ from utils.community_tags import (
     DATE_REGEX,
     YEAR_REGEX,
 )
+from utils.language import primary_language_subtag
 
 DUPLICATE_THRESHOLD = 0.95
 VARIANT_THRESHOLD = 0.75
 
 
 def _is_english(language: str | None) -> bool:
-    return not language or language.strip().lower().replace('_', '-').split('-')[0] == 'en'
+    return not language or primary_language_subtag(language) == 'en'
 
 
 def _keep_char(ch: str) -> bool:

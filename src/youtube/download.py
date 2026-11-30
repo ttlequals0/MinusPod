@@ -102,18 +102,11 @@ def _require_video_id(video_id: str) -> None:
         raise DownloadError('not a YouTube video id')
 
 
-def _run_download(args: list[str], work_dir: str, lang: str | None = None) -> subprocess.CompletedProcess:
+def _run_ytdlp(args: list[str], work_dir: str, timeout: int, doing: str, **run_kwargs) -> subprocess.CompletedProcess:
     try:
-        return ytdlp.run(args, timeout=TIMEOUT_S, cwd=work_dir, lang=lang)
+        return ytdlp.run(args, timeout=timeout, cwd=work_dir, **run_kwargs)
     except subprocess.TimeoutExpired as exc:
-        raise DownloadError('yt-dlp timed out downloading the video') from exc
-
-
-def _run_captions(args: list[str], work_dir: str) -> subprocess.CompletedProcess:
-    try:
-        return ytdlp.run(args, timeout=CAPTIONS_TIMEOUT_S, cwd=work_dir)
-    except subprocess.TimeoutExpired as exc:
-        raise DownloadError('yt-dlp timed out fetching captions') from exc
+        raise DownloadError(f'yt-dlp timed out {doing}') from exc
 
 
 def _read_info(work_dir: str, video_id: str) -> dict:
@@ -151,11 +144,12 @@ def _fetch_caption_track(video_id: str, work_dir: str, auth: list[str], override
     flags = ['--skip-download', '--write-subs', '--write-auto-subs', '--sub-langs', _sub_langs(language),
              '--sub-format', 'json3', '--ignore-errors', '--sleep-requests', '1']
     target = _caption_target(video_id, work_dir)
-    result = _run_captions(_ytdlp_args(flags, auth, *target), work_dir)
+    result = _run_ytdlp(_ytdlp_args(flags, auth, *target), work_dir, CAPTIONS_TIMEOUT_S, 'fetching captions')
     if result.returncode != 0 and target[0] == '--load-info-json':
         logger.info(f"yt-dlp could not load the saved info for {video_id}; extracting again for captions: "
                      f"{ytdlp.trimmed_error(result.stderr)}")
-        result = _run_captions(_ytdlp_args(flags, auth, watch_url(video_id)), work_dir)
+        result = _run_ytdlp(_ytdlp_args(flags, auth, watch_url(video_id)), work_dir, CAPTIONS_TIMEOUT_S,
+                            'fetching captions')
     else:
         logger.debug(f"Captions for {video_id} fetched with {'saved info' if len(target) > 1 else 'a page extraction'}")
     path = pick_file(work_dir, video_id, language)
@@ -178,7 +172,7 @@ def download(video_id: str, *, want_captions: bool, language: str | None, metada
     args = _download_args(resolve_bitrate(), auth, watch_url(video_id))
     work_dir = tempfile.mkdtemp(prefix='minuspod-yt-')
     try:
-        result = _run_download(args, work_dir, metadata_lang)
+        result = _run_ytdlp(args, work_dir, TIMEOUT_S, 'downloading the video', lang=metadata_lang)
         if result.returncode != 0:
             raise DownloadError(ytdlp.trimmed_error(result.stderr), needs_update=ytdlp.needs_update(result.stderr),
                                 kind=classify_error(result.stderr))
@@ -209,8 +203,8 @@ def fetch_captions(video_id: str, *, language: str | None, fallback_language: st
         info = {}
         if not base_language(language):
             # No feed language: read the video's own before choosing tracks.
-            probe = _run_captions(_ytdlp_args(['--skip-download', '--write-info-json'], auth, watch_url(video_id)),
-                                  work_dir)
+            probe = _run_ytdlp(_ytdlp_args(['--skip-download', '--write-info-json'], auth, watch_url(video_id)),
+                               work_dir, CAPTIONS_TIMEOUT_S, 'fetching captions')
             if probe.returncode != 0:
                 raise DownloadError(f"yt-dlp info fetch exited {probe.returncode}: {ytdlp.trimmed_error(probe.stderr)}")
             info = _read_info(work_dir, video_id)
