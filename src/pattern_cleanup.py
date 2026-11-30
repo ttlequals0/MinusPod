@@ -15,7 +15,7 @@ from contextlib import contextmanager
 from datetime import timedelta
 from pathlib import Path
 
-from community_export import count_brand_occurrences, get_sponsor_row_or_stub, normalize_aliases
+from brand_matchers import count_brand_occurrences, get_sponsor_row_or_stub, normalize_aliases
 from config import SEGMENT_CATEGORIES
 from rapidfuzz import fuzz
 

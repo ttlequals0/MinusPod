@@ -25,7 +25,7 @@ from utils.pattern_scope import network_for_network_scope
 from utils.time import parse_iso_utc
 from community_text_rules import validate_pattern
 from sponsor_normalize import get_or_create_known_sponsor
-from community_export import (
+from brand_matchers import (
     find_foreign_sponsors,
     declared_sponsor_names_lower,
     count_brand_occurrences,

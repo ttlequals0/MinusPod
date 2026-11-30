@@ -927,25 +927,35 @@ def test_an_inactive_sponsor_is_not_another_advertiser():
     assert _ready_and_rejected(text, [_sponsor(), other]) == (1, [])
 
 
-def test_the_gate_and_pattern_learning_agree_on_a_foreign_advertiser(temp_db):
+GLOBEX_READ = 'Globex Corp builds sturdy gear. Globex Corp ships fast. Globex Pro is the upgrade. '
+AGREEMENT_CASES = [
+    ('one mention', 'Acme Corp is mentioned once.', False),
+    ('two mentions of a multi-word name', 'Acme Corp is next. Acme Corp ships fast.', True),
+    ('another multi-word name', 'Quicken Loans is next. Quicken Loans has rates.', True),
+    ('bare word without evidence', 'Wise folks pick well. Wise choices matter.', False),
+    ('bare word with a domain', 'Wise is next. Send money at wise.com, that is wise.com today.', True),
+    ('short name', 'Ring is next. Ring keeps your door safe.', False),
+    ('name on the non-brand list', 'Day is next. Day returns are free.', False),
+    ('the declared sponsor alias', 'Globex Pro is back. Globex Pro is better.', False),
+    ('no other name', 'Order today and save ten percent on your first order.', False),
+]
+
+
+@pytest.mark.parametrize('label,tail,expected', AGREEMENT_CASES, ids=[c[0] for c in AGREEMENT_CASES])
+def test_the_gate_and_pattern_learning_agree_on_a_foreign_advertiser(temp_db, label, tail, expected):
     from text_pattern_matcher import TextPatternMatcher
-    for name in ('Acme Corp', 'Simple'):
+    temp_db.create_known_sponsor(name='Globex Corp', aliases=['Globex Pro'])
+    for name in ('Globex Pro', 'Acme Corp', 'Quicken Loans', 'Wise', 'Ring', 'Day'):
         if not temp_db.get_known_sponsor_by_name(name):
             temp_db.create_known_sponsor(name=name)
-    cases = [
-        COMMON_WORD_TEXT,
-        'Squarespace builds your site. Squarespace dot com slash show. Acme Corp ships fast. Acme Corp at acmecorp.com.',
-    ]
-    matcher = TextPatternMatcher(db=temp_db)
-    for text in cases:
-        learned = matcher._contaminating_brands(text, 'Squarespace')
-        sponsors = temp_db.get_known_sponsors(active_only=False)
-        row = next(s for s in sponsors if s['name'] == 'Squarespace')
-        pattern = _pattern(text=text, sponsor_id=row['id'], podcast_id=None)
-        db = _FakeDB({42: pattern}, sponsors)
-        _b, rejected, _w, _o = build_bundle([42], db, unused_days=90)
-        gated = any('foreign sponsor' in r for item in rejected for r in item['reasons'])
-        assert gated == bool(learned)
+    text = GLOBEX_READ + tail
+    learned = TextPatternMatcher(db=temp_db)._contaminating_brands(text, 'Globex Corp')
+    sponsors = temp_db.get_known_sponsors(active_only=False)
+    row = next(s for s in sponsors if s['name'] == 'Globex Corp')
+    pattern = _pattern(text=text, sponsor_id=row['id'], podcast_id=None)
+    _b, rejected, _w, _o = build_bundle([42], _FakeDB({42: pattern}, sponsors), unused_days=90)
+    gated = any('foreign sponsor' in r for item in rejected for r in item['reasons'])
+    assert gated == bool(learned) == expected
 
 
 @pytest.mark.parametrize('category', ['cross_promo', 'self_promo'])

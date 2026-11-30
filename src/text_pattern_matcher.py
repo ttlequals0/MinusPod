@@ -16,7 +16,8 @@ from config import (
     FUZZY_MATCH_THRESHOLD as FUZZY_THRESHOLD,
     SEGMENT_CATEGORIES, MIN_AD_DURATION,
 )
-from community_export import (
+from brand_contamination import brand_mention_offsets, contaminating_brands
+from brand_matchers import (
     count_brand_occurrences, brand_match_candidates,
     declared_sponsor_names_lower, first_brand_occurrence, get_sponsor_row_or_stub)
 from utils.text import extract_text_from_segments, timed_spans_from_segments, word_boundary_re
@@ -1664,9 +1665,6 @@ class TextPatternMatcher:
             return []
         declared = (declared_sponsor_names_lower(self._get_sponsor_row(sponsor))
                     if sponsor else set())
-        # split_planning imports this module, so the import stays local.
-        from split_planning import contaminating_brands
-
         return contaminating_brands(ad_text, declared, rows, self.brand_patterns())
 
     def split_sources(self, marker: dict, sponsor: str = None,
@@ -1707,8 +1705,7 @@ class TextPatternMatcher:
             return []
 
         # Local import: split_planning imports this module for its phrase list.
-        from split_planning import (HANDOFF_RE, brand_mention_offsets, build_split_candidates,
-                                    build_split_pieces)
+        from split_planning import HANDOFF_RE, build_split_candidates, build_split_pieces
 
         def create(piece_start, piece_end, piece_sponsor,
                    from_split=False, piece_text=None, piece_category=category):

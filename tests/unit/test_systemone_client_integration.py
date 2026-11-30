@@ -24,7 +24,7 @@ from systemone.protocol import JevReviewValidationError
 from utils.llm_call import call_llm
 from utils.circuit_breaker import CircuitBreaker
 from sponsor_service import SponsorService, SEED_SPONSORS
-from community_export import normalize_aliases
+from brand_matchers import normalize_aliases
 from tests.unit.test_systemone_adapter_detection import _fake as detection_answer_fixture
 
 

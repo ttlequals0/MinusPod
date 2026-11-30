@@ -3,7 +3,7 @@ import time
 
 import pytest
 
-from community_export import brand_match_candidates, count_brand_occurrences, find_foreign_sponsors
+from brand_matchers import brand_match_candidates, count_brand_occurrences, find_foreign_sponsors
 from ad_validator import _sponsor_name_re
 from pattern_cleanup import _phrase_re
 from split_planning import brand_mention_offsets

@@ -85,7 +85,7 @@ from systemone.client import response_payload
 from systemone.adapter import run_chat_completion
 from systemone.protocol import GUIDANCE as SYSTEMONE_GUIDANCE, jev_ask
 from sponsor_service import SponsorService
-from community_export import normalize_aliases
+from brand_matchers import normalize_aliases
 
 logger = logging.getLogger(__name__)
 io_logger = logging.getLogger('podcast.llm_io')

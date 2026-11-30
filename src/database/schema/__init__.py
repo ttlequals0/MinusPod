@@ -60,7 +60,7 @@ from database.search import (
     SEARCH_CHANGE_TRIGGERS_SQL,
     SEARCH_INDEX_DDL,
 )
-from community_export import find_foreign_sponsors, declared_sponsor_names_lower
+from brand_matchers import find_foreign_sponsors, declared_sponsor_names_lower
 from pattern_cleanup_hash import review_hash
 from config import (
     CORRECTION_ORIGIN_AUTO_PASS2, CORRECTION_ORIGIN_USER, HOLD_REASON_DIFFERENTIAL_UNCORROBORATED,
@@ -4154,7 +4154,7 @@ class SchemaMixin(DeferredUpgradeMixin):
             pass
 
         try:
-            from community_export import count_brand_occurrences
+            from brand_matchers import count_brand_occurrences
             from utils.constants import is_sponsor_reasoning_rationale
             SPONSOR_SUFFIX_TELLS = (
                 ' brand',

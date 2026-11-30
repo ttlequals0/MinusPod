@@ -27,7 +27,7 @@ from utils.constants import (
     canonical_sponsor,
     SPONSOR_ALIASES,
 )
-from community_export import compile_brand_matchers, normalize_aliases
+from brand_matchers import compile_brand_matchers, normalize_aliases
 from utils.community_tags import sponsor_seed
 from utils.text import pattern_offsets
 from utils.ttl_cache import TTLCache
