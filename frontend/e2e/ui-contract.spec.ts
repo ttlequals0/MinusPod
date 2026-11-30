@@ -52,7 +52,7 @@ test('nested import confirmation owns focus and Escape, then restores the trigge
   await dialog.getByLabel('Pattern JSON file').setInputFiles(path.resolve('package.json'));
   await dialog.getByLabel('Mode', { exact: true }).selectOption('replace');
   await dialog.getByRole('button', { name: 'Import', exact: true }).click();
-  const confirmation = page.getByRole('dialog', { name: 'Replace all patterns?' });
+  const confirmation = page.getByRole('dialog', { name: 'Delete patterns that are not in the file?' });
   await expect(confirmation).toBeVisible();
   for (let step = 0; step < 5; step++) {
     await page.keyboard.press('Tab');

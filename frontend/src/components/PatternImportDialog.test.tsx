@@ -63,6 +63,6 @@ describe('PatternImportDialog mode options', () => {
     expect(confirm.textContent).toContain('Patterns not in the file are deleted with their audio fingerprints, including disabled patterns if the export left them out.');
     expect(confirm.textContent).toContain('A pattern whose text or sponsor was changed in the file counts as a new pattern.');
     expect(confirm.textContent).toContain('Unchanged patterns keep their fingerprints and corrections.');
-    expect(screen.getByRole('button', { name: 'Delete patterns and import' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Delete and import' })).toBeTruthy();
   });
 });

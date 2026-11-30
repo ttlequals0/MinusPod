@@ -62,12 +62,19 @@ test('import dialog mode selector describes each mode and fits the viewport', as
     await select.evaluate((el) => { (el as HTMLSelectElement).size = 0; });
   }
 
+  const closeHeight = (await dialog.getByRole('button', { name: 'Close', exact: true }).last().boundingBox())!.height;
   await dialog.getByLabel('Pattern JSON file').setInputFiles({
     name: 'p.json', mimeType: 'application/json', buffer: Buffer.from('{"patterns":[{"scope":"global","text_template":"x"}]}'),
   });
   await dialog.getByRole('button', { name: 'Import', exact: true }).click();
   const confirm = page.getByRole('dialog', { name: 'Delete patterns that are not in the file?' });
   await expect(confirm).toBeVisible();
+  const cancel = (await confirm.getByRole('button', { name: 'Cancel' }).boundingBox())!;
+  const go = (await confirm.getByRole('button', { name: 'Delete and import' }).boundingBox())!;
+  expect(Math.abs(cancel.y - go.y)).toBeLessThanOrEqual(2);
+  expect(Math.abs(cancel.height - go.height)).toBeLessThanOrEqual(1);
+  expect(go.height).toBeLessThanOrEqual(closeHeight + 1);
+  if (info.project.use.hasTouch) expect(Math.min(cancel.height, go.height)).toBeGreaterThanOrEqual(44);
   await expect(confirm).toContainText('Unchanged patterns keep their fingerprints and corrections.');
   const cbox = (await confirm.boundingBox())!;
   const vp = page.viewportSize()!;

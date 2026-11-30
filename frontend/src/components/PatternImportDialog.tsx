@@ -161,7 +161,7 @@ export function PatternImportDialog({ open, onClose, onComplete }: Props) {
           </button>
         </DemoDisabled>
       </div>
-      {confirmReplace && <ConfirmModal title="Delete patterns that are not in the file?" confirmLabel="Delete patterns and import" busyLabel="Importing..." pending={busy}
+      {confirmReplace && <ConfirmModal title="Delete patterns that are not in the file?" confirmLabel="Delete and import" busyLabel="Importing..." pending={busy}
         onCancel={() => setConfirmReplace(false)} onConfirm={() => void handleImport(true)}>
         <ul className="list-disc space-y-1 pl-5">
           <li>Patterns not in the file are deleted with their audio fingerprints, including disabled patterns if the export left them out.</li>
