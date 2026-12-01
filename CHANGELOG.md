@@ -8,6 +8,12 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
+## [2.103.8] - 2026-12-01
+
+### Added
+
+- Parakeet can decode several 30 second windows at once on CPU. Set `PARAKEET_CPU_WORKERS` to the number of windows (default `1`, which keeps today's one-at-a-time decode). On a 6-core host, 4 windows decoded a 10-minute excerpt 1.3x faster with the same transcript. Each extra window uses about 0.4 GB more RAM, and the log states the estimate when the model loads. The GPU image always decodes one window at a time. Contributed by vonwerderc.
+
 ## [2.103.7] - 2026-12-01
 
 ### Fixed
