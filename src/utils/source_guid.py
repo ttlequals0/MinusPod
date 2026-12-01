@@ -26,7 +26,10 @@ _OPAQUE_SEGMENT_RE = re.compile(r'^[A-Za-z0-9_~=]{20,}$')
 _UUID_SEGMENT_RE = re.compile(r'^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$', re.I)
 _PRIVATE_HOST_RE = re.compile(
     r'patreon|supercast|memberful|supportingcast|supporting-cast|glow\.fm|steadyhq|steady\.fm|'
-    r'memberspace|substack|(^|[.-])(private|premium|members?|subscribers?|paid|paywall)([.-]|$)', re.I)
+    r'memberspace|substack|(^|[.-])(private|premium|members?|subscribers?|paid|paywall|access|plus)([.-]|$)', re.I)
+# Public feed hosts that put a show id in the path and are not in the ad platform signatures.
+# feeds.redcircle.com serves https://feeds.redcircle.com/<uuid> for a public show's feed.
+PUBLIC_FEED_HOSTS = ('feeds.redcircle.com',)
 _PRIVATE_PATH_WORDS = frozenset({'private', 'premium', 'member', 'members', 'subscriber',
                                  'subscribers', 'paid', 'paywall', 'secret', 'token', 'auth'})
 
@@ -45,8 +48,16 @@ def permanent_redirect_target(url: str, history: list, final_url: str) -> str:
     return current
 
 
-def private_reason(url: str | None, *, blocked: bool = False) -> str | None:
-    """Why a feed URL (or feed) is treated as private, or None. Anything doubtful counts as private."""
+def _on_public_host(host: str, public_hosts) -> bool:
+    return any(host == h or host.endswith('.' + h) for h in (*PUBLIC_FEED_HOSTS, *public_hosts))
+
+
+def private_reason(url: str | None, *, blocked: bool = False, public_hosts=()) -> str | None:
+    """Why a feed URL (or feed) is treated as private, or None. Anything doubtful counts as private.
+
+    `public_hosts` are host names (ad platform signatures) whose feeds carry a public show id in the
+    path; a URL on one skips the token-like path rule only.
+    """
     if blocked:
         return 'itunes:block'
     if not url or not isinstance(url, str):
@@ -77,12 +88,14 @@ def private_reason(url: str | None, *, blocked: bool = False) -> str | None:
             return 'credential-like query'
     if parts.query and not parse_qsl(parts.query, keep_blank_values=True):
         return 'credential-like query'
+    id_in_path_ok = _on_public_host(host, public_hosts)
     for segment in parts.path.split('/'):
         stem = segment.split('.')[0]
         if stem.lower() in _PRIVATE_PATH_WORDS:
             return 'member or private path'
-        if _UUID_SEGMENT_RE.match(stem) or (_OPAQUE_SEGMENT_RE.match(stem) and any(c.isdigit() for c in stem)
-                                            and any(c.isalpha() for c in stem)):
+        if not id_in_path_ok and (_UUID_SEGMENT_RE.match(stem) or (
+                _OPAQUE_SEGMENT_RE.match(stem) and any(c.isdigit() for c in stem)
+                and any(c.isalpha() for c in stem))):
             return 'token-like path'
     return None
 
@@ -97,7 +110,7 @@ def declared_guid(raw: str | None) -> str | None:
 
 def resolve_source_guid(feed_url: str, *, permanent_url: str | None = None, moved_url: str | None = None,
                         declared: str | None = None, blocked: bool = False,
-                        served_guid: str | None = None) -> tuple[str | None, str]:
+                        served_guid: str | None = None, public_hosts=()) -> tuple[str | None, str]:
     """(guid, status). Status is declared or derived with a guid, else private or self with None.
 
     The canonical URL is the feed's URL after permanent redirects, then the feed's own moved-feed notice.
@@ -108,7 +121,7 @@ def resolve_source_guid(feed_url: str, *, permanent_url: str | None = None, move
     if moved_url and moved_url.strip():
         canonical = moved_url.strip()
         candidates.append(canonical)
-    if any(private_reason(u, blocked=blocked) for u in candidates):
+    if any(private_reason(u, blocked=blocked, public_hosts=public_hosts) for u in candidates):
         return None, STATUS_PRIVATE
     guid = declared_guid(declared)
     status = STATUS_DECLARED

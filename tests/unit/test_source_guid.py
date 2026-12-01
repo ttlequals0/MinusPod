@@ -131,3 +131,69 @@ def test_channel_identity_is_read_from_the_feed():
     bare = RSSParser.extract_source_identity(RSSParser.find_channel_element(
         f'<rss version="2.0" {NS}><channel><title>T</title></channel></rss>'))
     assert bare == {'declared_guid': None, 'moved_url': None, 'blocked': False}
+
+
+from ad_scope_seed import SEED_PLATFORMS  # noqa: E402
+
+PLATFORM_HOSTS = [sig for sigs in SEED_PLATFORMS.values() for sig in sigs]
+UUID = 'aaaaaaaa-1111-4222-8333-444444444444'
+HEX24 = '5f1a2b3c4d5e6f7a8b9c0d1e'
+
+# (url, expected private?). Invented ids and show names; every host here is a real public feed host shape.
+VERDICTS = [
+    (f'https://feeds.acast.com/public/shows/{HEX24}', False),
+    (f'https://feeds.acast.com/public/shows/{UUID}', False),
+    ('https://feeds.acast.com/public/shows/example-show', False),
+    (f'https://feeds.redcircle.com/{UUID}', False),
+    (f'https://www.omnycontent.com/d/playlist/{UUID}/{UUID}/{UUID}/podcast.rss', False),
+    ('https://feeds.megaphone.fm/EXMPL1234567890', False),
+    ('https://feeds.simplecast.com/Ab3dEf9h', False),
+    ('https://rss.art19.com/example-show', False),
+    ('https://anchor.fm/s/1a2b3c4d/podcast/rss', False),
+    ('https://feeds.libsyn.com/123456/rss', False),
+    ('https://example.libsyn.com/rss', False),
+    ('https://feeds.buzzsprout.com/123456.rss', False),
+    ('https://feeds.transistor.fm/example-show', False),
+    ('https://feeds.captivate.fm/example-show/', False),
+    ('https://feeds.fireside.fm/example-show/rss', False),
+    ('https://feeds.soundcloud.com/users/soundcloud:users:123456/sounds.rss', False),
+    ('https://feeds.npr.org/510318/podcast.xml', False),
+    ('https://feeds.feedburner.com/ExampleShow', False),
+    ('https://audioboom.com/channels/1234567.rss', False),
+    ('https://www.spreaker.com/show/1234567/episodes/feed', False),
+    ('https://feed.podbean.com/exampleshow/feed.xml', False),
+    ('https://example.com/feed.xml', False),
+    ('https://example.com/?feed=podcast', False),
+    # private on a public host
+    (f'https://feeds.acast.com/public/shows/{HEX24}?token=abc', True),
+    (f'https://feeds.redcircle.com/{UUID}?key=abc', True),
+    (f'https://www.omnycontent.com/d/playlist/{UUID}/x/podcast.rss?auth=1', True),
+    ('https://access.acast.com/rss/example-show', True),
+    ('https://subscribers.transistor.fm/example-show', True),
+    ('https://plus.example.com/feed.xml', True),
+    ('https://feeds.acast.com/private/shows/example-show', True),
+    # id in the path on an unknown host
+    (f'https://feeds.unknown-host.example/{UUID}', True),
+    (f'https://example.com/{HEX24}/rss', True),
+    ('https://www.patreon.com/rss/example-show', True),
+    ('https://10.0.0.5/feed.xml', True),
+    ('https://example.com:8443/feed.xml', True),
+]
+
+
+@pytest.mark.parametrize('url, private', VERDICTS)
+def test_known_url_shapes_have_the_expected_verdict(url, private):
+    assert bool(private_reason(url, public_hosts=PLATFORM_HOSTS)) is private, url
+    guid, status = resolve_source_guid(url, public_hosts=PLATFORM_HOSTS)
+    assert (status == 'private') is private
+    assert (guid is None) is private
+
+
+def test_id_in_path_hosts_are_only_exempt_from_the_path_rule():
+    url = f'https://feeds.acast.com/public/shows/{HEX24}'
+    assert private_reason(url) == 'token-like path'
+    assert private_reason(url, public_hosts=PLATFORM_HOSTS) is None
+    assert private_reason(f'https://feeds.unknown-host.example/{UUID}', public_hosts=PLATFORM_HOSTS)
+    assert private_reason('https://evil.example/x/acast.com/' + HEX24, public_hosts=PLATFORM_HOSTS)
+    assert private_reason(url + '?itunes_block=1&x=' + 'a' * 30, public_hosts=PLATFORM_HOSTS)
+    assert private_reason(url, blocked=True, public_hosts=PLATFORM_HOSTS) == 'itunes:block'

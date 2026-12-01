@@ -154,3 +154,12 @@ def test_fetch_records_the_permanent_redirect_target(monkeypatch):
     content, _, _ = rss_parser_module.RSSParser().fetch_feed_conditional(url, meta=meta)
     assert content == '<rss/>'
     assert meta['permanent_url'] == 'https://b.example.com/f'
+
+
+def test_public_show_id_in_the_path_on_a_platform_host_still_gets_a_guid(refresh):
+    run, _ = refresh
+    url = 'https://feeds.acast.com/public/shows/5f1a2b3c4d5e6f7a8b9c0d1e'
+    row = run('sg-acast', url, _xml())
+    assert (row['source_guid'], row['source_guid_status']) == (compute_feed_guid(url), 'derived')
+    row = run('sg-acast-token', url + '?token=abc', _xml())
+    assert (row['source_guid'], row['source_guid_status']) == (None, 'private')

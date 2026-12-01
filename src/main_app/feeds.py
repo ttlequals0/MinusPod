@@ -377,7 +377,8 @@ def _refresh_source_guid(slug, prev, feed_url, meta, channel_elem):
     served = compute_feed_guid(f"{rss_parser._resolved_base_url().rstrip('/')}/{slug}")
     guid, status = resolve_source_guid(
         feed_url, permanent_url=meta.get('permanent_url'), moved_url=identity['moved_url'],
-        declared=identity['declared_guid'], blocked=identity['blocked'], served_guid=served)
+        declared=identity['declared_guid'], blocked=identity['blocked'], served_guid=served,
+        public_hosts=[sig for _, sigs in db.get_ad_scope_signatures('platforms') for sig in sigs])
     if (guid, status) == (prev.get('source_guid'), prev.get('source_guid_status')):
         return
     db.update_podcast(slug, source_guid=guid, source_guid_status=status)
