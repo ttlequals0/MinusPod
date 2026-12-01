@@ -12,7 +12,7 @@ release notes.
 
 ### Fixed
 
-- A show's intro or outro music right before or after an ad break could be cut along with the ad. A rule that folds a silent stretch into the neighbouring ad did not check for a show intro or outro cue, so it pulled the start of the ad back over the intro. It now leaves that audio in, and the detection log line for the rule names the episode.
+- A show's intro or outro music right before or after an ad break could be cut along with the ad. A rule that folds a silent stretch into the neighbouring ad did not check for a show intro or outro cue, so it pulled the start of the ad back over the intro. It now leaves that audio in, as it does for a silent stretch flagged on its own, and the detection log line for the rule names the episode.
 - As a second safeguard, the reviewer, which will not move an ad edge across 8 s or more of audio with no transcript in case a music-bed ad sits there, now lets the edge move when a confident show intro or outro cue covers that stretch. It still holds any part the cue does not cover.
 
 ### Changed
