@@ -513,6 +513,16 @@ export async function getNetworks(): Promise<Network[]> {
   return response.networks;
 }
 
+export interface DaiPlatform {
+  id: string;
+  name: string;
+}
+
+export async function getPlatforms(): Promise<DaiPlatform[]> {
+  const response = await apiRequest<{ platforms: DaiPlatform[] }>('/platforms');
+  return response.platforms;
+}
+
 export async function updateFeed(slug: string, data: UpdateFeedPayload): Promise<Feed> {
   return apiRequest<Feed>(`/feeds/${slug}`, {
     method: 'PATCH',

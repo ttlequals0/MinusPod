@@ -118,6 +118,7 @@ GET_ROUTES = [
     ('/search', 'q=episode'),
     ('/search/stats', ''),
     ('/networks', ''),
+    ('/platforms', ''),
     ('/status', ''),
     ('/status/processing-admission', ''),
     ('/detections', ''),

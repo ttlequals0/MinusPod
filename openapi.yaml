@@ -6936,6 +6936,28 @@ paths:
                     items:
                       $ref: '#/components/schemas/Network'
 
+  /platforms:
+    get:
+      tags:
+        - Feeds
+      summary: List ad-insertion platforms
+      description: >-
+        Returns the active ad-insertion platforms a pattern can be limited to, with display names.
+        A pattern with scope `platform` carries one of these ids as `daiPlatform`. Retired platforms are not listed.
+      operationId: listPlatforms
+      responses:
+        '200':
+          description: List of platforms
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  platforms:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Platform'
+
   /sponsors:
     get:
       tags:
@@ -16004,6 +16026,7 @@ components:
             id: { type: integer }
             name: { type: string }
             isActive: { type: boolean }
+            patternCount: { type: integer, description: Patterns linked to the sponsor row now, active or not; a merge moves all of them. }
 
     PatternCleanupRun:
       type: object
@@ -22008,6 +22031,16 @@ components:
         name:
           type: string
           description: Human-readable network name
+
+    Platform:
+      type: object
+      properties:
+        id:
+          type: string
+          description: Platform identifier (for example megaphone)
+        name:
+          type: string
+          description: Human-readable platform name
 
     AdCorrection:
       type: object

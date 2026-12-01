@@ -49,7 +49,7 @@ import { pageHeader, pageTitle } from '../components/pageStyles';
 import { tableActionBtn } from '../components/rowActionStyles';
 import { DemoDisabled } from '../components/DemoDisabled';
 
-type ScopeFilter = 'all' | 'global' | 'network' | 'podcast';
+type ScopeFilter = 'all' | 'global' | 'network' | 'platform' | 'podcast';
 type OriginFilter = 'all' | 'auto' | 'user';
 type SourceFilter = 'all' | 'local' | 'community' | 'imported';
 type PatternsTab = 'patterns' | 'ad-review' | 'detected-ads' | 'cleanup' | 'sponsors';
@@ -57,7 +57,7 @@ const OTHER_TABS: readonly string[] = ['ad-review', 'detected-ads', 'cleanup', '
 const SORT_FIELDS: readonly (keyof AdPattern)[] = [
   'id', 'scope', 'sponsor', 'confirmation_count', 'false_positive_count', 'created_at', 'last_matched_at',
 ];
-const SCOPE_FILTERS: readonly ScopeFilter[] = ['all', 'global', 'network', 'podcast'];
+const SCOPE_FILTERS: readonly ScopeFilter[] = ['all', 'global', 'network', 'platform', 'podcast'];
 const ORIGIN_FILTERS: readonly OriginFilter[] = ['all', 'auto', 'user'];
 type AudioFilter = 'all' | 'has' | 'on' | 'off' | 'none';
 const AUDIO_FILTERS: readonly AudioFilter[] = ['all', 'has', 'on', 'off', 'none'];
@@ -158,7 +158,7 @@ function PatternsPage() {
     queryFn: getPatternCleanupStatus,
     staleTime: 60_000,
   });
-  const cleanupPending = cleanupStatus?.pending.total ?? 0;
+  const cleanupPending = (cleanupStatus?.pending.total ?? 0) + (cleanupStatus?.sponsorPending?.total ?? 0);
 
   const { data: stats } = useQuery({
     queryKey: ['patternStats'],
@@ -215,6 +215,7 @@ function PatternsPage() {
           pattern.sponsor?.toLowerCase().includes(query) ||
           pattern.text_template?.toLowerCase().includes(query) ||
           pattern.network_id?.toLowerCase().includes(query) ||
+          pattern.dai_platform?.toLowerCase().includes(query) ||
           pattern.podcast_id?.toLowerCase().includes(query)
         );
       }
@@ -346,11 +347,12 @@ function PatternsPage() {
 
       {/* Stats Summary */}
       {stats && (
-        <section aria-label="Pattern statistics" className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-4 mb-6">
+        <section aria-label="Pattern statistics" className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-4 mb-6">
           <StatTile label="Total" value={stats.total} />
           <StatTile label="Active" value={stats.active} tone="success" />
           <StatTile label="Global" value={stats.by_scope.global} />
           <StatTile label="Network" value={stats.by_scope.network} />
+          <StatTile label="Ad platform" value={stats.by_scope.platform} />
           <StatTile label="Podcast" value={stats.by_scope.podcast} />
           <StatTile label="Unknown sponsor" value={stats.no_sponsor} tone={stats.no_sponsor > 0 ? 'warning' : 'default'} />
           <StatTile label="High false positives" value={stats.high_false_positive_count}
@@ -376,6 +378,7 @@ function PatternsPage() {
               <option value="all">All</option>
               <option value="global">Global</option>
               <option value="network">Network</option>
+              <option value="platform">Ad platform</option>
               <option value="podcast">Podcast</option>
             </select>
           </div>

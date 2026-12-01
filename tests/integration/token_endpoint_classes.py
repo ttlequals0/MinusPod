@@ -167,6 +167,7 @@ TOKEN_ALLOWED = frozenset({
     'api.list_feeds',
     'api.list_held_episodes',
     'api.list_networks',
+    'api.list_platforms',
     'api.list_normalizations',
     'api.list_pattern_audio_matches',
     'api.list_patterns',

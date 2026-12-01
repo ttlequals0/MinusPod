@@ -1,7 +1,12 @@
 import { render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { describe, expect, it, vi } from 'vitest';
 import { ScopeBadge } from './ScopeBadge';
 import { CommunityBadge } from './CommunityBadge';
+
+vi.mock('../api/feeds', () => ({
+  getPlatforms: () => Promise.resolve([{ id: 'example_dai', name: 'Example DAI' }]),
+}));
 
 const network = { scope: 'network' as const, network_id: 'example-network-with-a-long-name', podcast_name: null };
 
@@ -24,6 +29,22 @@ describe('ScopeBadge', () => {
     render(<><ScopeBadge pattern={{ scope: 'global', network_id: null, podcast_name: null }} truncate /><ScopeBadge pattern={{ scope: 'podcast', network_id: null, podcast_name: 'Example Podcast' }} truncate /></>);
     expect(screen.getByTitle('Global')).toBeDefined();
     expect(screen.getByTitle('Example Podcast')).toBeDefined();
+  });
+});
+
+describe('ScopeBadge platform scope', () => {
+  const wrap = (node: React.ReactNode) => (
+    <QueryClientProvider client={new QueryClient()}>{node}</QueryClientProvider>
+  );
+
+  it('shows the platform display name once the list loads', async () => {
+    render(wrap(<ScopeBadge pattern={{ scope: 'platform', network_id: null, podcast_name: null, dai_platform: 'example_dai' }} truncate />));
+    expect(await screen.findByTitle('Platform: Example DAI')).toBeDefined();
+  });
+
+  it('falls back to the id for a platform that is not on the list', async () => {
+    render(wrap(<ScopeBadge pattern={{ scope: 'platform', network_id: null, podcast_name: null, dai_platform: 'retired_dai' }} />));
+    expect(await screen.findByTitle('Platform: retired_dai')).toBeDefined();
   });
 });
 

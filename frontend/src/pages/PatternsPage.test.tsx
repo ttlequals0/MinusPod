@@ -26,7 +26,7 @@ vi.mock('../api/patterns', async (importOriginal) => ({
   getPattern: (...a: unknown[]) => mockGetPattern(...a),
   getPatternStats: vi.fn().mockResolvedValue({
     total: 0, active: 0, inactive: 0,
-    by_scope: { global: 0, network: 0, podcast: 0 },
+    by_scope: { global: 0, network: 0, platform: 4, podcast: 0 },
     no_sponsor: 0, never_matched: 0, stale_count: 0,
     high_false_positive_count: 0,
     stale_patterns: [], no_sponsor_patterns: [], high_false_positive_patterns: [],
@@ -60,6 +60,7 @@ vi.mock('../api/patternCleanup', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../api/patternCleanup')>()),
   getPatternCleanupStatus: (...a: unknown[]) => mockCleanupStatus(...a),
   getPatternCleanupSuggestions: (...a: unknown[]) => mockCleanupSuggestions(...a),
+  getSponsorCleanupSuggestions: vi.fn().mockResolvedValue([]),
 }));
 
 function LocationProbe() {
@@ -266,6 +267,15 @@ describe('PatternsPage cleanup tab', () => {
     expect(tab.getAttribute('aria-label')).toBe('Cleanup, 3 pending');
   });
 
+  it('counts sponsor name suggestions in the cleanup badge', async () => {
+    mockCleanupStatus.mockResolvedValueOnce({
+      pending: { total: 3, byKind: { trim: 3 } }, sponsorPending: { total: 2, byKind: { sponsor_merge: 2 } },
+    });
+    renderPage();
+    const tab = await screen.findByRole('tab', { name: /Cleanup/ });
+    await waitFor(() => expect(tab.getAttribute('aria-label')).toBe('Cleanup, 5 pending'));
+  });
+
   it('does not refetch the cleanup badge status on every visit to the page', async () => {
     mockCleanupStatus.mockClear();
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -291,6 +301,18 @@ describe('PatternsPage cleanup tab', () => {
     const tab = await screen.findByRole('tab', { name: /Cleanup/ });
     expect(tab.getAttribute('aria-selected')).toBe('true');
     await waitFor(() => expect(mockCleanupSuggestions).toHaveBeenCalled());
+  });
+});
+
+describe('PatternsPage platform scope', () => {
+  it('shows an Ad platform stat tile and filter option and requests that scope', async () => {
+    renderPage('/patterns?scope=platform');
+    const tiles = await screen.findByRole('region', { name: 'Pattern statistics' });
+    expect(within(tiles).getByText('Ad platform').parentElement?.textContent).toContain('4');
+    const select = await screen.findByLabelText('Scope') as HTMLSelectElement;
+    expect(select.value).toBe('platform');
+    expect(Array.from(select.options).map((o) => o.text)).toContain('Ad platform');
+    await waitFor(() => expect(mockGetPatterns).toHaveBeenCalledWith(expect.objectContaining({ scope: 'platform' })));
   });
 });
 

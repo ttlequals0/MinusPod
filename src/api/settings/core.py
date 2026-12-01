@@ -959,6 +959,15 @@ def list_networks():
     })
 
 
+@api.route('/platforms', methods=['GET'])
+@log_request
+def list_platforms():
+    """List the active ad-insertion platforms a pattern can be limited to."""
+    platforms = [{'id': platform_id, 'name': name}
+                 for platform_id, name in get_database().get_ad_scope_names('platforms')]
+    return json_response({'platforms': sorted(platforms, key=lambda x: x['name'])})
+
+
 @api.route('/community-patterns/sync', methods=['POST'])
 @limiter.limit('6/hour')
 @log_request

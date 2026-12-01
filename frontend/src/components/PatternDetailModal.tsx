@@ -7,6 +7,7 @@ import { AdPattern, updatePattern, deletePattern, splitPattern, describePatternA
 import { getSponsors, addSponsor } from '../api/sponsors';
 import { getErrorMessage } from '../api/client';
 import { ScopeBadge } from './ScopeBadge';
+import { usePlatformNames } from '../hooks/usePlatformNames';
 import { SegmentCategoryBadge } from './SegmentCategoryBadge';
 import { Modal, dialogFooterBtn, dialogFooterGrid } from './Modal';
 import Checkbox from './Checkbox';
@@ -106,6 +107,7 @@ function PatternDetailModal({ pattern, onClose, onSave }: PatternDetailModalProp
     },
   });
 
+  const platformName = usePlatformNames();
   const deleteMutation = useMutation({
     mutationFn: () => deletePattern(pattern.id),
     onSuccess: () => {
@@ -425,7 +427,7 @@ function PatternDetailModal({ pattern, onClose, onSave }: PatternDetailModalProp
             {pattern.dai_platform && (
               <div>
                 <span className="text-muted-foreground">DAI platform:</span>
-                <span className="ml-2 text-foreground break-words">{pattern.dai_platform}</span>
+                <span className="ml-2 text-foreground break-words">{platformName(pattern.dai_platform)}</span>
               </div>
             )}
             {pattern.podcast_slug && (

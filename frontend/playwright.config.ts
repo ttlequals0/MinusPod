@@ -1,6 +1,7 @@
 import { defineConfig } from '@playwright/test';
 
 const demoPort = process.env.MINUSPOD_DEMO_PORT || '4175';
+const e2ePort = process.env.MINUSPOD_E2E_PORT || '4174';
 
 export default defineConfig({
   testDir: './e2e',
@@ -8,7 +9,7 @@ export default defineConfig({
   workers: process.env.CI ? 2 : 4,
   timeout: 30_000,
   use: {
-    baseURL: 'http://127.0.0.1:4174/ui/',
+    baseURL: `http://127.0.0.1:${e2ePort}/ui/`,
     screenshot: 'only-on-failure',
     trace: 'retain-on-failure',
     storageState: process.env.MINUSPOD_STORAGE_STATE || undefined,
@@ -38,8 +39,8 @@ export default defineConfig({
         reuseExistingServer: false,
       }
     : {
-        command: 'npm run dev -- --host 127.0.0.1 --port 4174 --strictPort',
-        url: 'http://127.0.0.1:4174/ui/',
+        command: `npm run dev -- --host 127.0.0.1 --port ${e2ePort} --strictPort`,
+        url: `http://127.0.0.1:${e2ePort}/ui/`,
         env: { VITE_PROXY_TARGET: 'http://127.0.0.1:9', VITE_PROXY_COOKIE: '' },
         reuseExistingServer: false,
       },

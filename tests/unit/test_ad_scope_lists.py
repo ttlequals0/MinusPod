@@ -168,3 +168,20 @@ def test_operator_override_is_never_written_to_the_lists(temp_db):
 def test_list_networks_names_match_the_old_derivation(temp_db):
     assert dict(temp_db.get_ad_scope_names('networks')) == {
         n: n.replace('_', ' ').title() for n in NETWORKS}
+
+
+def test_platforms_route_lists_active_platforms_with_display_names(app_client):
+    import api
+    conn = api.get_database().get_connection()
+    conn.execute("UPDATE ad_scope_platforms SET retired = 1 WHERE id = 'megaphone'")
+    conn.commit()
+    try:
+        body = app_client.get('/api/v1/platforms').get_json()
+    finally:
+        conn.execute("UPDATE ad_scope_platforms SET retired = 0 WHERE id = 'megaphone'")
+        conn.commit()
+    ids = [p['id'] for p in body['platforms']]
+    assert 'acast' in ids and 'megaphone' not in ids
+    assert {'id': 'acast', 'name': 'Acast'} in body['platforms']
+    names = [p['name'] for p in body['platforms']]
+    assert names == sorted(names)

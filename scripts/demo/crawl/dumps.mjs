@@ -23,6 +23,7 @@ const STATIC_PATHS = [
   // settings sections and pattern tabs the crawl only reaches after their parent request succeeds
   '/failover',
   '/networks',
+  '/platforms',
   '/settings/offline-queue',
   '/settings/provider-budget',
   '/settings/rate-limit-hold',
