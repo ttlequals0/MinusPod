@@ -43,7 +43,8 @@ def _valid_guid(value) -> bool:
 def resolve_import_scope(db, data: dict) -> LocalScope:
     """The local scope for a pattern's tier; a tier this instance cannot place raises PatternSkipped.
 
-    A missing tier is the all tier. The id is checked for shape before any lookup.
+    A missing tier is the all tier. The id is checked for shape before any lookup. A pattern holds one show,
+    so a show tier with several feeds on one guid goes to the oldest.
     """
     tier = data.get('tier')
     tier_id = data.get('tier_id')

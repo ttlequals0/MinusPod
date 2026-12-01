@@ -1,9 +1,4 @@
-"""Sponsor-name review for Pattern Cleanup: selection, prompt, validation, approve, reject and undo.
-
-A proposal renames a sponsor row, merges it into another row as an alias, or marks it as not a sponsor.
-Rows and states mirror pattern_cleanup_suggestions; the model's output is checked against the database
-when it is stored and again when it is approved.
-"""
+"""Sponsor-name review for Pattern Cleanup: rename, merge as alias or not a sponsor, checked again on approval."""
 from __future__ import annotations
 
 import hashlib
@@ -125,11 +120,7 @@ def review_hash(sponsor: dict) -> str:
 
 
 def select_sponsors(db, *, batch_size: int) -> list[dict]:
-    """Sponsors due for review: local, active, with learned patterns, never reviewed first.
-
-    A sponsor is skipped while its review hash matches its name, aliases and learned pattern ids;
-    an unusable one is parked until a forced run. Seed-list and synced sponsors are not reviewed.
-    """
+    """Local active sponsors due for review, never reviewed first; unchanged and parked ones are skipped."""
     out = []
     for row in db.get_sponsor_cleanup_rows():
         sponsor = _view(row)
@@ -235,11 +226,7 @@ def _check_merge(db, subject: dict, raw: dict, claimed: set) -> dict | None:
 
 
 def validate_review(db, sponsor: dict, raw, claimed: set | None = None) -> dict | None:
-    """Gate the model's answer; None means unusable, a verdict with no kind means keep.
-
-    `claimed` holds the sponsor ids already used by a proposal in this run, so no sponsor is
-    changed twice and no merge can chain or loop; an accepted proposal adds its ids.
-    """
+    """Gate the model's answer: None is unusable, a verdict with no kind is keep; `claimed` stops chained merges."""
     if not isinstance(raw, dict):
         return None
     confidence = _confidence(raw.get('confidence'))

@@ -1,9 +1,4 @@
-"""Which sharing tiers a pattern can use, and the narrowest that fits.
-
-Wire names are the export vocabulary (all, network, ad_platform, show); local scopes keep their own
-names (global, network, platform, podcast). The mapping lives here and nowhere else.
-Pure: the caller passes the feed facts and the active ad scope ids, so one readiness run reads them once.
-"""
+"""Which sharing tiers a pattern can use and the narrowest that fits; wire tier names map to local scopes here only."""
 from dataclasses import dataclass
 
 TIER_ALL = 'all'
@@ -20,9 +15,7 @@ _REACH = {TIER_SHOW: 1, TIER_NETWORK: 2, TIER_AD_PLATFORM: 2, TIER_ALL: 3}
 _TIE_ORDER = (TIER_SHOW, TIER_NETWORK, TIER_AD_PLATFORM, TIER_ALL)
 
 SHOW_ONLY_CATEGORIES = ('intro', 'outro', 'recap', 'interaction')
-# open: the design lists self promo under the show tier and does not say it may not go wider; show only is the narrower reading.
 SELF_PROMO_TIERS = (TIER_SHOW,)
-# open: the design puts a cross-promo on the ad platform tier; all is left out as the wider reading.
 CROSS_PROMO_TIERS = (TIER_NETWORK, TIER_AD_PLATFORM, TIER_SHOW)
 SPONSOR_TIERS = (TIER_ALL, TIER_NETWORK, TIER_AD_PLATFORM, TIER_SHOW)
 
@@ -104,12 +97,9 @@ def _platform_reason(pattern: dict, facts: FeedFacts | None, platform_ids) -> st
 
 
 def pattern_tiers(pattern: dict, facts: FeedFacts | None, network_ids, platform_ids) -> TierResult:
-    """The tiers a pattern may use and the narrowest that fits.
+    """The tiers a pattern may use and the narrowest reaching at least its local scope, else the widest allowed.
 
-    `facts` is None for a pattern with no originating feed (its podcast is unknown or deleted): it then
-    gets a network or platform tier only when its own scope and stored id are on the active list, and no show tier.
-    The narrowest tier is the narrowest allowed one that reaches at least as far as the pattern's local scope;
-    when none does, the widest allowed one.
+    `facts` is None when the pattern's feed is unknown: only its own network or platform id can then qualify.
     """
     category = pattern.get('category')
     checks = {

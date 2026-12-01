@@ -26,7 +26,7 @@ This file tracks the hosted demo and its tooling, which are separate from the se
 - The snapshot export keeps the new `episode_marker_refs` table, which the app derives from episode markers, and drops its rows for episodes the snapshot removes. Emptying it would leave the marker index empty, because the upgrade step that fills it is recorded as done.
 - The snapshot export drops `llm_pre_none_identity`, the setting that remembers a model identity from before the LLM provider was set to None.
 - The snapshot export keeps the new `ad_scope_networks`, `ad_scope_platforms` and `ad_scope_version` tables, which hold the built-in network and ad platform lists and no instance data.
-- The snapshot export keeps the new `sponsor_cleanup_suggestions` table, which holds only sponsor-name proposals made from the instance's own sponsor rows.
+- The snapshot export keeps the new `sponsor_cleanup_suggestions` table in full, including the model's reason text, the same way it keeps `pattern_cleanup_suggestions`. The table has no feed or episode reference, so the feed window does not trim it, and the leak check covers it like the other kept tables.
 
 ## [2.101.34] - 2026-11-09
 
