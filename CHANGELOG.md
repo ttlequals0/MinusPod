@@ -12,14 +12,16 @@ release notes.
 
 ### Added
 
-- Parakeet can decode several 30 second windows at once on CPU. Set **Parallel decode workers** in Settings > Transcription (1 to 16, default 1, which keeps the one-at-a-time decode). The change applies from the next transcription without a restart, and the API exposes it as `parakeetCpuWorkers`. On a 6-core host, 4 windows decoded a 10-minute excerpt 1.3x faster with the same transcript. Each extra worker uses about 0.4 GB more RAM, and the log states the estimate when the count changes. The GPU image always decodes one window at a time, and the control says when it has no effect. Contributed by vonwerderc.
-- **Device** in Settings > Transcription (`auto`, `cpu` or `cuda`) replaces editing `WHISPER_DEVICE` for both local backends. The variable still seeds it. Changing it reloads the local models on the next transcription and does not interrupt one in progress, and `cuda` is refused when the container has no usable GPU. With `auto`, a GPU that is visible but fails to load the model falls back to the CPU for that load, with one warning in the log. Both local backends pick up a saved change at their next model load, in any worker.
-- **Concurrent GPU decodes** in Settings > Transcription (1 to 8, default 1) replaces `GPU_TRANSCRIBE_MAX_CONCURRENT`, which still seeds it. A change applies from the next transcription without a restart.
-- **Tail re-run minimum** and **Tail re-run maximum** in Settings > Transcription (seconds, defaults 10 and 600). When the transcript stops before the audio ends, an untranscribed tail between the two is transcribed again without voice-activity filtering, so a quiet ad break at the end still reaches ad detection. Installs that already set these values in the database keep them.
+- **Parallel decode workers** in Settings > Transcription (1 to 16, default 1, API field `parakeetCpuWorkers`). On CPU, Parakeet can decode several 30 second windows at once. On a 6-core host, 4 workers decoded a 10-minute excerpt 1.3x faster with the same transcript. Each extra worker uses about 0.4 GB more RAM. The GPU image always decodes one window at a time. Contributed by vonwerderc.
+- **Device** in Settings > Transcription (`auto`, `cpu` or `cuda`) for both local backends. `WHISPER_DEVICE` still seeds it. A change reloads the model on the next transcription and does not interrupt one in progress. `cuda` is refused when the container has no usable GPU. With `auto`, a GPU that fails to load the model falls back to CPU with one warning in the log.
+- **Concurrent GPU decodes** in Settings > Transcription (1 to 8, default 1). `GPU_TRANSCRIBE_MAX_CONCURRENT` still seeds it.
+- **Tail re-run minimum** and **Tail re-run maximum** in Settings > Transcription (seconds, defaults 10 and 600). When the transcript stops before the audio ends, an untranscribed tail between the two is transcribed again without voice-activity filtering, so a quiet ad break at the end still reaches ad detection. Values already set in the database are kept.
+
+All four apply from the next transcription without a restart.
 
 ### Changed
 
-- **Verification pass by default** moved from Global defaults to Settings > Transcription, next to the other transcription controls. The setting and the per-feed override are unchanged.
+- **Verification pass by default** moved from Global defaults to Settings > Transcription. The setting and the per-feed override are unchanged.
 
 ## [2.103.7] - 2026-12-01
 
