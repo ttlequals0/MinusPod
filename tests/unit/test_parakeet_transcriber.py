@@ -1392,3 +1392,45 @@ def test_decode_window_failure_propagates_without_partial_transcript(tmp_path, m
     monkeypatch.setattr(pt, 'PARAKEET_CPU_WORKERS', 2)
     with pytest.raises(RuntimeError, match='window 28 failed'):
         pt.decode(path, 'en')
+
+
+def _load_with_workers(monkeypatch, device, workers):
+    class _Loaded:
+        def with_timestamps(self):
+            return 'ts-model'
+
+    _fake_modules(monkeypatch, lambda name, quantization=None, providers=None, path=None: _Loaded())
+    monkeypatch.setattr(pt, 'resolve_whisper_device', lambda: device)
+    monkeypatch.setattr(pt, 'PARAKEET_CPU_WORKERS', workers)
+    pt.ParakeetModelSingleton.get_instance()
+
+
+def test_load_logs_extra_ram_for_parallel_cpu_workers(monkeypatch, clean_singleton, caplog):
+    with caplog.at_level('INFO', logger=pt.logger.name):
+        _load_with_workers(monkeypatch, 'cpu', 4)
+    assert any('4 windows at once' in r.getMessage() and '1.2 GB' in r.getMessage() for r in caplog.records)
+
+
+@pytest.mark.parametrize('device,workers', [('cpu', 1), ('cuda', 4)])
+def test_load_is_silent_without_parallel_workers(monkeypatch, clean_singleton, caplog, device, workers):
+    with caplog.at_level('INFO', logger=pt.logger.name):
+        _load_with_workers(monkeypatch, device, workers)
+    assert not any('windows at once' in r.getMessage() for r in caplog.records)
+
+
+@pytest.mark.parametrize('workers', [1, 4])
+def test_decode_window_memory_error_propagates_as_memory_error(tmp_path, monkeypatch, workers):
+    path = tmp_path / 'oom.wav'
+    _write_ramp_wav(path, 90.0)
+
+    class _OomModel:
+        def recognize(self, chunk, sample_rate):
+            if round(float(chunk[0]) * 32768 / 100) == 28:
+                raise MemoryError
+            return _Result([M + 'ok.'], [1.0])
+
+    monkeypatch.setattr(pt.ParakeetModelSingleton, 'get_instance', classmethod(lambda cls: _OomModel()))
+    monkeypatch.setattr(pt, 'resolve_whisper_device', lambda: 'cpu')
+    monkeypatch.setattr(pt, 'PARAKEET_CPU_WORKERS', workers)
+    with pytest.raises(MemoryError):
+        pt.decode(path, 'en')

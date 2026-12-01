@@ -23,7 +23,7 @@ import numpy as np
 from config import (
     PARAKEET_MODEL_DISK_MARGIN_BYTES, PARAKEET_MODEL_DOWNLOAD_WARN_SECONDS, PARAKEET_MODEL_NAME, PARAKEET_MODEL_PROBE_TIMEOUT_SECONDS,
     PARAKEET_MODEL_RECHECK_SECONDS, PARAKEET_MODEL_REPO, PARAKEET_MODEL_RETRY_SECONDS,
-    PARAKEET_CPU_WORKERS, PARAKEET_OVERLAP_S, PARAKEET_SEGMENT_MAX_S, PARAKEET_SEGMENT_PAUSE_S, PARAKEET_TOKEN_STEP_S,
+    PARAKEET_CPU_WORKER_EXTRA_RAM_GB, PARAKEET_CPU_WORKERS, PARAKEET_OVERLAP_S, PARAKEET_SEGMENT_MAX_S, PARAKEET_SEGMENT_PAUSE_S, PARAKEET_TOKEN_STEP_S,
     PARAKEET_WINDOW_S, PARAKEET_WORD_MAX_S, resolve_whisper_device,
 )
 from utils.errors import ModelLoadError
@@ -497,6 +497,10 @@ class ParakeetModelSingleton:
                 raise ModelLoadError(str(e)) from e
             logger.info("Loaded Parakeet %s on %s (providers=%s)",
                         PARAKEET_MODEL_NAME, device, providers)
+            workers = _decode_workers()
+            if workers > 1:
+                logger.info("Parakeet decodes %d windows at once; expect about %.1f GB more RAM than one",
+                            workers, (workers - 1) * PARAKEET_CPU_WORKER_EXTRA_RAM_GB)
             cls._instance = model
             if recheck:
                 _start_recheck(model_dir, quantization)

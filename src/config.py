@@ -1854,6 +1854,7 @@ def _parakeet_cpu_workers():
 # Opt-in: each extra window holds its own activations in RAM. CUDA always decodes one
 # window at a time (GPU_TRANSCRIBE_MAX_CONCURRENT guards GPU memory).
 PARAKEET_CPU_WORKERS = _parakeet_cpu_workers()
+PARAKEET_CPU_WORKER_EXTRA_RAM_GB = 0.4  # Measured planning value: peak RAM per worker beyond the first (1.5 GB at 1, 2.6 GB at 4, 3.3 GB at 6)
 
 # Failover targets by API name (#806); shared by failover and webhook_service.
 FAILOVER_API_TARGET_NAMES = {'llm-a': 'llm:primary', 'llm-b': 'llm:secondary', 'transcriber': 'whisper'}
