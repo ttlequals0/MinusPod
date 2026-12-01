@@ -24,6 +24,8 @@ from config import (
     HOLD_REASON_REVIEWER_REJECT_CONFLICT,
     AUDIO_CUE_ROLE_NON_AD,
     AUDIO_CUE_TYPE_CONTENT_TRANSITION,
+    AUDIO_CUE_TYPE_SHOW_INTRO,
+    AUDIO_CUE_TYPE_SHOW_OUTRO,
     AUDIO_CUE_SOURCE_TEMPLATE,
     AUDIO_CUE_START_EDGE_ROLES,
     AUDIO_CUE_END_EDGE_ROLES,
@@ -35,6 +37,7 @@ from config import (
     resolve_max_boundary_shift,
 )
 from audio_enforcer import content_anchors
+from differential_fetcher import XCORR_MIN_CORR
 from ad_detector.boundaries import timed_line_segments
 from ad_detector.cue_boundary_snap import (
     MIN_CUE_CONFIDENCE_FOR_SNAP, _cue_role, cue_removal_enabled,
@@ -64,7 +67,7 @@ from utils.markers import (
     dai_core_bounds, dai_core_spans, dai_probe_spans, edge_support,
     finite_number, hard_member_spans, hard_members, invalidate_tail_provenance,
     member_spans, precise_edge, reviewer_independent_spans, set_reviewer_locks, span_bounds, spans_match,
-    silent_absorbed_spans, union_cover,
+    silent_absorbed_spans, subtract_spans, union_cover,
 )
 from utils.prompt import (
     format_sponsor_block, render_prompt, apply_override, seed_sponsors_enabled,
@@ -683,10 +686,31 @@ def _measured_edges(ad: dict, original_start: float, original_end: float) -> tup
             and _template_cue_record(ad, 'end') is None)
 
 
+_SHOW_CUE_TYPES = (AUDIO_CUE_TYPE_SHOW_INTRO, AUDIO_CUE_TYPE_SHOW_OUTRO)
+
+
+def _non_ad_spans(audio_analysis) -> list[tuple[float, float]]:
+    """Spans positively not an ad: confident show intro/outro cues and measured identical cross-fetch regions."""
+    spans = [(cue.start, cue.end) for cue in _audio_cues(audio_analysis)
+             if is_template_cue(cue.details) and (cue.details or {}).get('cue_type') in _SHOW_CUE_TYPES
+             and cue.confidence >= MIN_CUE_CONFIDENCE_FOR_SNAP]
+    payload = getattr(audio_analysis, 'dai_differential', None) or {}
+    for region in payload.get('regions') or []:
+        corr = region.get('corr')
+        if (region.get('kind') == 'identical' and isinstance(corr, (int, float))
+                and not isinstance(corr, bool) and corr >= XCORR_MIN_CORR):
+            try:
+                spans.append((float(region['start_s']), float(region['end_s'])))
+            except (KeyError, TypeError, ValueError):
+                continue
+    return spans
+
+
 def _untranscribed_limits(index: TranscriptIndex, original_start: float,
-                          original_end: float, ad: dict) -> tuple[list, list]:
+                          original_end: float, ad: dict, audio_analysis=None) -> tuple[list, list]:
     """Edge limits from wordless stretches: interior gaps from UNREVIEWABLE_GAP_SECONDS, any length
-    when the gap touches a measured edge or lies before the first or after the last speech unit."""
+    when the gap touches a measured edge or lies before the first or after the last speech unit.
+    Only the part of a gap not covered by non-ad evidence holds an edge; slivers within EDGE_TOLERANCE are covered."""
     units = index.end.units
     start_measured, end_measured = _measured_edges(ad, original_start, original_end)
     # (stretch, minimum length) before clipping to the span.
@@ -694,13 +718,15 @@ def _untranscribed_limits(index: TranscriptIndex, original_start: float,
     if any(lo < original_end and hi > original_start for lo, hi in units):
         candidates += [((original_start, units[0][0]), EDGE_TOLERANCE),
                        ((index.end.max_his[-1], original_end), EDGE_TOLERANCE)]
+    non_ad = _non_ad_spans(audio_analysis)
     inside = []
     for (lo, hi), min_len in candidates:
         lo, hi = max(lo, original_start), min(hi, original_end)
         if (start_measured and lo == original_start) or (end_measured and hi == original_end):
             min_len = EDGE_TOLERANCE
         if hi - lo >= min_len:
-            inside.append((lo, hi))
+            inside += [(a, b) for a, b in subtract_spans([(lo, hi)], non_ad)
+                       if b - a > EDGE_TOLERANCE]
     return [(lo, lo) for lo, _hi in inside], [(hi, hi) for _lo, hi in inside]
 
 
@@ -755,7 +781,7 @@ def _hold_inward_limits(ad: dict, start: float, end: float, original_start: floa
                         original_end: float, index: TranscriptIndex,
                         barriers, audio_analysis=None) -> tuple[float, float]:
     """Apply the transcript-gap, boundary-cue and absorbed-silence no-cross rules in one call."""
-    limits = (_untranscribed_limits(index, original_start, original_end, ad),
+    limits = (_untranscribed_limits(index, original_start, original_end, ad, audio_analysis),
               _cue_snap_limits(ad, original_start, original_end, audio_analysis),
               _silence_limits(ad, original_start, original_end))
     return _hold_inward_edges(start, end, [lim for st, _ in limits for lim in st],
@@ -844,8 +870,8 @@ def _warn_prose_boundary_mismatch(
     slug: str | None,
     episode_id: str | None,
 ) -> None:
-    """Log when adjust reasoning names a boundary figure far from the emitted number (e.g. 28.4s vs
-    an emitted end of 20.0s).
+    """Log when adjust reasoning names a boundary figure far from the reviewer's own proposed number (e.g. 28.4s vs
+    a proposed end of 20.0s); callers pass the pre-clamp proposal so a later hold is not blamed on the reviewer.
 
     Observability only: auto-arbitrating between two model numbers would be guesswork. The regexes key on boundary
     words, not the sentence subject, so a figure landing on any real boundary is treated as context.
@@ -1902,7 +1928,7 @@ class AdReviewer:
 
         if verdict == "adjust":
             _warn_prose_boundary_mismatch(
-                reason, clamped_start, clamped_end,
+                reason, new_start, new_end,
                 original_start=original_start, original_end=original_end,
                 slug=slug, episode_id=episode_id,
             )
@@ -1991,7 +2017,8 @@ class AdReviewer:
         proposed = (clamped_start, clamped_end)
         clamped_start, clamped_end = _hold_inward_edges(
             clamped_start, clamped_end,
-            *_untranscribed_limits(index, original_start, original_end, ad), barriers)
+            *_untranscribed_limits(index, original_start, original_end, ad, audio_analysis),
+            barriers)
         gap_start, gap_end = clamped_start, clamped_end
         clamped_start, clamped_end = _hold_inward_edges(
             clamped_start, clamped_end,
