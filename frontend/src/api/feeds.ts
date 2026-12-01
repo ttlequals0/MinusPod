@@ -471,8 +471,8 @@ export async function reprocessEpisode(
 }
 
 type FeedPatchKey =
-  | 'sourceUrl' | 'title' | 'description' | 'p20' | 'networkId' | 'daiPlatform'
-  | 'networkIdOverride' | 'autoProcessOverride' | 'autoProcessMaxAgeHoursOverride'
+  | 'sourceUrl' | 'title' | 'description' | 'p20' | 'networkId'
+  | 'networkIdOverride' | 'daiPlatformOverride' | 'autoProcessOverride' | 'autoProcessMaxAgeHoursOverride'
   | 'languageOverride' | 'downloadUserAgentOverride' | 'feedUserAgentOverride' | 'titleOverride'
   | 'descriptionOverride' | 'detectionNotes' | 'chapterNotes' | 'showNotesChapters' | 'detectionMode' | 'chaptersMode'
   | 'differentialFetchMode' | 'chaptersInNotes' | 'reviewLinksInNotes' | 'queuePriority'

@@ -26,6 +26,9 @@ const mockGetSubscriberKeys = vi.fn().mockResolvedValue([]);
 
 vi.mock('../../api/feeds', () => ({
   getNetworks: vi.fn().mockResolvedValue([]),
+  getPlatforms: vi.fn().mockResolvedValue([
+    { id: 'acast', name: 'Acast' }, { id: 'megaphone', name: 'Megaphone' }, { id: 'omny', name: 'Omny Studio' },
+  ]),
   updateFeed: (...args: unknown[]) => mockUpdateFeed(...args),
   rerenderSegments: (...args: unknown[]) => mockRerenderSegments(...args),
   ALL_SUBSCRIBER_KEYS_QUERY_KEY: ['subscriber-keys-all'],
@@ -2179,25 +2182,56 @@ describe('FeedSettingsPanel under LLM provider None', () => {
   });
 });
 
-describe('FeedSettingsPanel ad platform hint', () => {
+describe('FeedSettingsPanel ad platform override', () => {
   beforeEach(() => mockUpdateFeed.mockClear());
-
-  it('shows a text-only platform as a hint and does not send it back on save', async () => {
-    renderPanel(makeFeed({ daiPlatform: null, daiPlatformHint: 'acast' }));
-    expect(screen.getByText('Text hint: acast')).toBeDefined();
-    expect(screen.queryByText('DAI: acast')).toBeNull();
-    await userEvent.click(screen.getByRole('button', { name: 'Add network' }));
+  const payload = () => mockUpdateFeed.mock.calls[0][1] as Record<string, unknown>;
+  const saveFromEditor = async (name: string) => {
+    await userEvent.click(screen.getAllByRole('button', { name })[0]);
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
-    expect(mockUpdateFeed).toHaveBeenCalledTimes(1);
-    expect((mockUpdateFeed.mock.calls[0][1] as { daiPlatform?: string }).daiPlatform).toBeUndefined();
+  };
+
+  it('nothing known: Add network opens an auto-detect select and saves a null override', async () => {
+    renderPanel(makeFeed({ daiPlatform: null, daiPlatformHint: null, daiPlatformOverride: null }));
+    await saveFromEditor('Add network');
+    expect(payload()).toHaveProperty('daiPlatformOverride', null);
+    expect(payload()).not.toHaveProperty('daiPlatform');
   });
 
-  it('shows a URL-derived platform as the setting and sends it on save', async () => {
-    renderPanel(makeFeed({ daiPlatform: 'megaphone', daiPlatformHint: 'acast' }));
-    expect(screen.getByText('DAI: megaphone')).toBeDefined();
-    expect(screen.queryByText('Text hint: acast')).toBeNull();
+  it('detected only: shows the detected platform and keeps the override empty on save', async () => {
+    renderPanel(makeFeed({ daiPlatform: 'megaphone', daiPlatformHint: null, daiPlatformOverride: null }));
+    expect(await screen.findByText('Platform: Megaphone')).toBeDefined();
+    await saveFromEditor('Edit');
+    expect(payload()).toHaveProperty('daiPlatformOverride', null);
+  });
+
+  it('override set: shows both values and sends the override; Auto-detect returns to detection', async () => {
+    renderPanel(makeFeed({ daiPlatform: 'megaphone', daiPlatformOverride: 'acast' }));
+    expect(await screen.findByText('Platform override: Acast')).toBeDefined();
+    expect(screen.getByText('Detected: Megaphone')).toBeDefined();
     await userEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0]);
+    const select = (await screen.findByLabelText('Platform')) as HTMLSelectElement;
+    expect(select.value).toBe('acast');
+    await userEvent.selectOptions(select, 'omny');
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
-    expect(mockUpdateFeed.mock.calls[0][1]).toHaveProperty('daiPlatform', 'megaphone');
+    expect(payload()).toHaveProperty('daiPlatformOverride', 'omny');
+    mockUpdateFeed.mockClear();
+    await userEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0]);
+    await userEvent.selectOptions(await screen.findByLabelText('Platform'), 'Auto-detect (Megaphone)');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(payload()).toHaveProperty('daiPlatformOverride', null);
+  });
+
+  it('hint only: Use as platform sets the override to the hinted platform', async () => {
+    renderPanel(makeFeed({ daiPlatform: null, daiPlatformHint: 'acast', daiPlatformOverride: null }));
+    expect(screen.getByText('Text hint: acast')).toBeDefined();
+    await userEvent.click(await screen.findByRole('button', { name: 'Use as platform' }));
+    expect(mockUpdateFeed.mock.calls[0][1]).toEqual({ daiPlatformOverride: 'acast' });
+  });
+
+  it('hint that is not a known platform has no Use as platform action', async () => {
+    renderPanel(makeFeed({ daiPlatform: null, daiPlatformHint: 'unlisted-host' }));
+    expect(screen.getByText('Text hint: unlisted-host')).toBeDefined();
+    await screen.findByText('Add network');
+    expect(screen.queryByRole('button', { name: 'Use as platform' })).toBeNull();
   });
 });
