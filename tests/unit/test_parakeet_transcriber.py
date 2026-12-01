@@ -22,13 +22,13 @@ import parakeet_transcriber as pt
 from utils.errors import ModelLoadError
 
 M = ' '  # onnx-asr replaces the SentencePiece marker with a space
+MARK = '\u2581'
 
 
 @pytest.fixture(autouse=True)
 def _sequential_windows(monkeypatch):
     """Fake models below answer by call order, so decode windows one at a time unless a test opts in."""
     monkeypatch.setattr(pt, 'PARAKEET_CPU_WORKERS', 1)
-MARK = '\u2581'
 
 
 def test_plan_windows_two_windows_for_31s():
@@ -1340,19 +1340,55 @@ def test_decode_stays_sequential_on_cuda(tmp_path, monkeypatch):
     assert model.threads == {threading.current_thread().name}
 
 
-@pytest.mark.parametrize('raw,expected', [('3', 3), ('0', 1), ('-2', 1), (' 6 ', 6)])
-def test_parakeet_cpu_workers_env_override(monkeypatch, raw, expected):
+@pytest.mark.parametrize('raw,expected', [('3', 3), ('0', 1), ('-2', 1), (' 6 ', 6), ('', 1), ('many', 1)])
+def test_parakeet_cpu_workers_env(monkeypatch, raw, expected):
     import config
     monkeypatch.setenv('PARAKEET_CPU_WORKERS', raw)
     assert config._parakeet_cpu_workers() == expected
 
 
-@pytest.mark.parametrize('raw', ['', 'many'])
-def test_parakeet_cpu_workers_auto_caps_at_four(monkeypatch, raw):
+def test_parakeet_cpu_workers_default_is_sequential(monkeypatch):
     import config
-    monkeypatch.setenv('PARAKEET_CPU_WORKERS', raw)
-    monkeypatch.setattr(config.os, 'sched_getaffinity', lambda pid: set(range(16)), raising=False)
-    assert config._parakeet_cpu_workers() == 4
-    monkeypatch.setattr(config.os, 'sched_getaffinity', lambda pid: {0, 1}, raising=False)
-    assert config._parakeet_cpu_workers() == 2
+    monkeypatch.delenv('PARAKEET_CPU_WORKERS', raising=False)
+    assert config._parakeet_cpu_workers() == 1
 
+
+class _BarrierModel:
+    """Every call waits until two calls are in flight at once; a lone call times out."""
+
+    def __init__(self, fail_start=None):
+        self.barrier = threading.Barrier(2, timeout=5)
+        self.fail_start = fail_start
+
+    def recognize(self, chunk, sample_rate):
+        start = round(float(chunk[0]) * 32768 / 100)
+        try:
+            self.barrier.wait()
+        except threading.BrokenBarrierError:
+            pass  # the final odd window has no partner
+        if start == self.fail_start:
+            raise RuntimeError(f'window {start} failed')
+        return _Result([M + f'w{start}.'], [1.0])
+
+
+def test_decode_runs_windows_concurrently(tmp_path, monkeypatch):
+    path = tmp_path / 'pair.wav'
+    _write_ramp_wav(path, 58.0)  # exactly two windows
+    model = _BarrierModel()
+    monkeypatch.setattr(pt.ParakeetModelSingleton, 'get_instance', classmethod(lambda cls: model))
+    monkeypatch.setattr(pt, 'resolve_whisper_device', lambda: 'cpu')
+    monkeypatch.setattr(pt, 'PARAKEET_CPU_WORKERS', 2)
+    segs = pt.decode(path, 'en')
+    assert [s['text'] for s in segs] == ['w0.', 'w28.']
+    assert not model.barrier.broken  # both calls met: they overlapped
+
+
+def test_decode_window_failure_propagates_without_partial_transcript(tmp_path, monkeypatch):
+    path = tmp_path / 'fail.wav'
+    _write_ramp_wav(path, 58.0)
+    model = _BarrierModel(fail_start=28)
+    monkeypatch.setattr(pt.ParakeetModelSingleton, 'get_instance', classmethod(lambda cls: model))
+    monkeypatch.setattr(pt, 'resolve_whisper_device', lambda: 'cpu')
+    monkeypatch.setattr(pt, 'PARAKEET_CPU_WORKERS', 2)
+    with pytest.raises(RuntimeError, match='window 28 failed'):
+        pt.decode(path, 'en')

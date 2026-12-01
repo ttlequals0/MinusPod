@@ -10,9 +10,9 @@ release notes.
 
 ## [Unreleased]
 
-### Changed
+### Added
 
-- On CPU, Parakeet decodes up to four 30-second windows at once (fewer on hosts with fewer CPUs), with the same transcript as before. `PARAKEET_CPU_WORKERS` sets the number; `1` restores one window at a time. CUDA is unchanged.
+- `PARAKEET_CPU_WORKERS` lets Parakeet decode several 30-second windows at once on CPU, sharing one model. The default, `1`, keeps the current one-at-a-time decode. CUDA is unchanged.
 
 ## [2.103.5] - 2026-11-30
 
