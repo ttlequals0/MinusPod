@@ -6,13 +6,34 @@ TIER_NETWORK = 'network'
 TIER_AD_PLATFORM = 'ad_platform'
 TIER_SHOW = 'show'
 
-SCOPE_TO_TIER = {'global': TIER_ALL, 'network': TIER_NETWORK, 'platform': TIER_AD_PLATFORM, 'podcast': TIER_SHOW}
-TIER_TO_SCOPE = {tier: scope for scope, tier in SCOPE_TO_TIER.items()}
 
-# How far a tier reaches: a show, one network or ad platform, everyone.
-_REACH = {TIER_SHOW: 1, TIER_NETWORK: 2, TIER_AD_PLATFORM: 2, TIER_ALL: 3}
-# Tie order between equally wide tiers when the local scope does not decide.
-_TIE_ORDER = (TIER_SHOW, TIER_NETWORK, TIER_AD_PLATFORM, TIER_ALL)
+@dataclass(frozen=True)
+class Tier:
+    name: str
+    scope: str
+    reach: int  # how far it reaches: a show, one network or ad platform, everyone
+    pattern_field: str | None = None  # pattern column holding its id when no feed is known
+    facts_field: str | None = None  # FeedFacts field holding its id
+    shareable_field: str | None = None  # FeedFacts flag saying the feed may use it
+    no_feed_reason: str | None = None
+    blocked_reason: str | None = None
+
+
+# Narrowest first; the order is also the tie order between equally wide tiers.
+TIERS = (
+    Tier(TIER_SHOW, 'podcast', 1, facts_field='source_guid'),
+    Tier(TIER_NETWORK, 'network', 2, 'network_id', 'network_id', 'network_shareable',
+         'no network is known for this pattern, so it cannot be shared at network level',
+         "this show's network was typed in or not detected, so the pattern cannot be shared at network level"),
+    Tier(TIER_AD_PLATFORM, 'platform', 2, 'dai_platform', 'dai_platform', 'platform_shareable',
+         'no ad platform is known for this pattern, so it cannot be shared at ad platform level',
+         "this show's ad platform was not detected, so the pattern cannot be shared at ad platform level"),
+    Tier(TIER_ALL, 'global', 3),
+)
+_BY_NAME = {t.name: t for t in TIERS}
+_ORDER = {t.name: i for i, t in enumerate(TIERS)}
+SCOPE_TO_TIER = {t.scope: t.name for t in TIERS}
+TIER_TO_SCOPE = {tier: scope for scope, tier in SCOPE_TO_TIER.items()}
 
 SHOW_ONLY_CATEGORIES = ('intro', 'outro', 'recap', 'interaction')
 SELF_PROMO_TIERS = (TIER_SHOW,)
@@ -76,24 +97,16 @@ def _show_reason(facts: FeedFacts | None) -> str | None:
     return "this show has no source guid yet; refresh the feed and check again"
 
 
-def _network_reason(pattern: dict, facts: FeedFacts | None, network_ids) -> str | None:
-    if facts is None:
-        own = pattern.get('network_id')
-        return None if pattern.get('scope') == 'network' and own in network_ids else \
-            'no network is known for this pattern, so it cannot be shared at network level'
-    if facts.network_shareable:
+def _blocked_reason(tier: Tier, pattern: dict, facts: FeedFacts | None, known_ids: dict) -> str | None:
+    """Why the feed or pattern cannot use the tier, else None."""
+    if tier.name == TIER_ALL:
         return None
-    return "this show's network was typed in or not detected, so the pattern cannot be shared at network level"
-
-
-def _platform_reason(pattern: dict, facts: FeedFacts | None, platform_ids) -> str | None:
+    if tier.name == TIER_SHOW:
+        return _show_reason(facts)
     if facts is None:
-        own = pattern.get('dai_platform')
-        return None if pattern.get('scope') == 'platform' and own in platform_ids else \
-            'no ad platform is known for this pattern, so it cannot be shared at ad platform level'
-    if facts.platform_shareable:
-        return None
-    return "this show's ad platform was not detected, so the pattern cannot be shared at ad platform level"
+        own = pattern.get(tier.pattern_field)
+        return None if pattern.get('scope') == tier.scope and own in known_ids[tier.name] else tier.no_feed_reason
+    return None if getattr(facts, tier.shareable_field) else tier.blocked_reason
 
 
 def pattern_tiers(pattern: dict, facts: FeedFacts | None, network_ids, platform_ids) -> TierResult:
@@ -101,21 +114,15 @@ def pattern_tiers(pattern: dict, facts: FeedFacts | None, network_ids, platform_
 
     `facts` is None when the pattern's feed is unknown: only its own network or platform id can then qualify.
     """
-    category = pattern.get('category')
-    checks = {
-        TIER_SHOW: lambda: _show_reason(facts),
-        TIER_NETWORK: lambda: _network_reason(pattern, facts, network_ids),
-        TIER_AD_PLATFORM: lambda: _platform_reason(pattern, facts, platform_ids),
-        TIER_ALL: lambda: None,
-    }
+    known_ids = {TIER_NETWORK: network_ids, TIER_AD_PLATFORM: platform_ids}
     allowed, blocked = [], {}
-    for tier in _category_tiers(category):
-        reason = checks[tier]()
+    for name in _category_tiers(pattern.get('category')):
+        reason = _blocked_reason(_BY_NAME[name], pattern, facts, known_ids)
         if reason is None:
-            allowed.append(tier)
+            allowed.append(name)
         else:
-            blocked[tier] = reason
-    allowed.sort(key=_TIE_ORDER.index)
+            blocked[name] = reason
+    allowed.sort(key=_ORDER.__getitem__)
     return TierResult(tuple(allowed), _narrowest(allowed, pattern.get('scope')), blocked)
 
 
@@ -123,11 +130,11 @@ def _narrowest(allowed: list, scope: str | None) -> str | None:
     if not allowed:
         return None
     local = SCOPE_TO_TIER.get(scope, TIER_SHOW)
-    need = _REACH[local]
-    reaching = [t for t in allowed if _REACH[t] >= need]
+    need = _BY_NAME[local].reach
+    reaching = [t for t in allowed if _BY_NAME[t].reach >= need]
     if reaching:
-        return min(reaching, key=lambda t: (_REACH[t], t != local, _TIE_ORDER.index(t)))
-    return max(allowed, key=lambda t: (_REACH[t], t == local, -_TIE_ORDER.index(t)))
+        return min(reaching, key=lambda t: (_BY_NAME[t].reach, t != local, _ORDER[t]))
+    return max(allowed, key=lambda t: (_BY_NAME[t].reach, t == local, -_ORDER[t]))
 
 
 def tier_id(tier: str | None, pattern: dict, facts: FeedFacts | None) -> str | None:
@@ -135,10 +142,9 @@ def tier_id(tier: str | None, pattern: dict, facts: FeedFacts | None) -> str | N
 
     Never the local slug or a URL. Without a feed the pattern's own stored ids stand in, as pattern_tiers allows.
     """
-    if tier == TIER_SHOW:
-        return facts.source_guid if facts else None
-    if tier == TIER_NETWORK:
-        return facts.network_id if facts else pattern.get('network_id')
-    if tier == TIER_AD_PLATFORM:
-        return facts.dai_platform if facts else pattern.get('dai_platform')
-    return None
+    spec = _BY_NAME.get(tier)
+    if spec is None or spec.facts_field is None:
+        return None
+    if facts:
+        return getattr(facts, spec.facts_field)
+    return pattern.get(spec.pattern_field) if spec.pattern_field else None
