@@ -1565,8 +1565,6 @@ function Settings() {
         onEpisodeLogLevelChange={setEpisodeLogLevel}
         textRecurrenceHints={settings?.textRecurrenceHints?.value ?? settings?.defaults?.textRecurrenceHints ?? false}
         onTextRecurrenceHintsChange={(v) => tunableMutation.mutate({ textRecurrenceHints: v })}
-        skipSecondPass={settings?.skipSecondPass?.value ?? settings?.defaults?.skipSecondPass ?? false}
-        onSkipSecondPassChange={(v) => tunableMutation.mutate({ skipSecondPass: v })}
         differentialFetchMode={(settings?.differentialFetchMode?.value ?? settings?.defaults?.differentialFetchMode ?? 'auto') as 'auto' | 'on' | 'off'}
         onDifferentialFetchModeChange={(v) => tunableMutation.mutate({ differentialFetchMode: v })}
       />
@@ -1762,6 +1760,8 @@ function Settings() {
         onTranscribeMaxChunkSecondsChange={setTranscribeMaxChunkSeconds}
         transcribeConcurrentChunks={transcribeConcurrentChunks}
         onTranscribeConcurrentChunksChange={setTranscribeConcurrentChunks}
+        skipSecondPass={settings?.skipSecondPass?.value ?? settings?.defaults?.skipSecondPass ?? false}
+        onSkipSecondPassChange={(v) => tunableMutation.mutate({ skipSecondPass: v })}
         parakeetCpuWorkers={parakeetCpuWorkers}
         onParakeetCpuWorkersChange={setParakeetCpuWorkers}
         parakeetCpuWorkersApplies={settings?.parakeetCpuWorkersApplies ?? false}

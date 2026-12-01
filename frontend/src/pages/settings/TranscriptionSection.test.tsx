@@ -3,6 +3,10 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import TranscriptionSection from './TranscriptionSection';
 import { getWhisperCapacity } from '../../api/settings';
+import { llmState } from '../../test/llmEnabled';
+import { expectGatedByLlm } from '../../test/llmGate';
+
+vi.mock('../../hooks/useLlmEnabled', async () => (await import('../../test/llmEnabled')).llmEnabledMock);
 
 vi.mock('../../api/settings', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../api/settings')>()),
@@ -31,6 +35,7 @@ function renderSection(
     localModelIdleUnloadSeconds: 300, onLocalModelIdleUnloadSecondsChange: noop,
     transcribeMaxChunkSeconds: 600, onTranscribeMaxChunkSecondsChange: noop,
     transcribeConcurrentChunks: 4, onTranscribeConcurrentChunksChange: noop,
+    skipSecondPass: false, onSkipSecondPassChange: noop,
     parakeetCpuWorkers: 4, onParakeetCpuWorkersChange: noop, parakeetCpuWorkersApplies: true,
     transcribeChunkOverlapSeconds: 30, onTranscribeChunkOverlapSecondsChange: noop,
     whisperApiTimeoutSeconds: 600, onWhisperApiTimeoutSecondsChange: noop,
@@ -301,5 +306,28 @@ describe('TranscriptionSection parallel decode workers', () => {
     renderSection({ whisperBackend: 'local', parakeetCpuWorkersApplies: false });
     expect(screen.getByText(/no effect unless the backend is Parakeet running on CPU/)).toBeTruthy();
     expect(screen.getByLabelText('Parallel decode workers')).toBeTruthy();
+  });
+});
+
+describe('TranscriptionSection verification pass default', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    llmState.enabled = true;
+  });
+
+  it('shows the stored choice and reports a change', () => {
+    const onSkipSecondPassChange = vi.fn();
+    renderSection({ skipSecondPass: true, onSkipSecondPassChange });
+    const select = screen.getByLabelText('Verification pass by default') as HTMLSelectElement;
+    expect(select.value).toBe('skip');
+    fireEvent.change(select, { target: { value: 'run' } });
+    expect(onSkipSecondPassChange).toHaveBeenCalledWith(false);
+  });
+
+  it('is disabled with the reason when the LLM provider is None', () => {
+    llmState.enabled = false;
+    renderSection();
+    expectGatedByLlm(screen.getByLabelText('Verification pass by default'));
+    llmState.enabled = true;
   });
 });

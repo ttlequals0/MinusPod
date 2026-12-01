@@ -15,6 +15,8 @@ import { btnLg, btnPrimary } from '../../components/buttonStyles';
 import { focusRing, inputBase, selectBase, labelBase } from '../../components/fieldStyles';
 import { subHeading } from '../../components/pageStyles';
 import { DemoDisabled } from '../../components/DemoDisabled';
+import { LlmGate } from './LlmGate';
+import { useLlmEnabled } from '../../hooks/useLlmEnabled';
 
 interface TranscriptionSectionProps {
   whisperModel: string;
@@ -39,6 +41,8 @@ interface TranscriptionSectionProps {
   onTranscribeMaxChunkSecondsChange: (value: number) => void;
   transcribeConcurrentChunks: number;
   onTranscribeConcurrentChunksChange: (value: number) => void;
+  skipSecondPass: boolean;
+  onSkipSecondPassChange: (enabled: boolean) => void;
   parakeetCpuWorkers: number;
   onParakeetCpuWorkersChange: (value: number) => void;
   parakeetCpuWorkersApplies: boolean;
@@ -96,6 +100,8 @@ function TranscriptionSection({
   onTranscribeMaxChunkSecondsChange,
   transcribeConcurrentChunks,
   onTranscribeConcurrentChunksChange,
+  skipSecondPass,
+  onSkipSecondPassChange,
   parakeetCpuWorkers,
   onParakeetCpuWorkersChange,
   parakeetCpuWorkersApplies,
@@ -133,6 +139,7 @@ function TranscriptionSection({
   // still match "whisper", "chunk", "overlap", etc.
   const [open, setOpen] = useCollapsibleOpen(STORAGE_KEY);
   const visible = useSectionVisible(STORAGE_KEY, open);
+  const llmEnabled = useLlmEnabled();
   return (
     <CollapsibleSection title="Transcription" storageKey={STORAGE_KEY} onToggle={setOpen}>
       <div className="space-y-4">
@@ -182,6 +189,25 @@ function TranscriptionSection({
             )}
           </p>
         </div>
+
+        <LlmGate disabled={!llmEnabled} id="global-verification">
+          <label htmlFor="globalVerificationPass" className={labelBase}>
+            Verification pass by default
+          </label>
+          <select
+            id="globalVerificationPass"
+            value={skipSecondPass ? 'skip' : 'run'}
+            onChange={(e) => onSkipSecondPassChange(e.target.value === 'skip')}
+            className={`w-full ${selectBase}`}
+            aria-describedby="globalVerificationPass-help"
+          >
+            <option value="run">Run verification</option>
+            <option value="skip">Skip verification</option>
+          </select>
+          <p id="globalVerificationPass-help" className="mt-2 text-sm text-muted-foreground">
+            Verification transcribes the processed audio a second time and scans it for missed ads. Feeds can override this setting.
+          </p>
+        </LlmGate>
 
         {whisperBackend === WHISPER_BACKENDS.LOCAL && (
           <div>

@@ -6,8 +6,6 @@ import NumberInput from '../../components/NumberInput';
 import ToggleSwitch from '../../components/ToggleSwitch';
 import PodpingServersSection from './PodpingServersSection';
 import { selectBase, labelBase } from '../../components/fieldStyles';
-import { LlmGate } from './LlmGate';
-import { useLlmEnabled } from '../../hooks/useLlmEnabled';
 
 interface GlobalDefaultsSectionProps {
   autoProcessEnabled: boolean;
@@ -42,8 +40,6 @@ interface GlobalDefaultsSectionProps {
   onEpisodeLogLevelChange: (level: EpisodeLogLevel) => void;
   textRecurrenceHints: boolean;
   onTextRecurrenceHintsChange: (enabled: boolean) => void;
-  skipSecondPass: boolean;
-  onSkipSecondPassChange: (enabled: boolean) => void;
   differentialFetchMode: 'auto' | 'on' | 'off';
   onDifferentialFetchModeChange: (mode: 'auto' | 'on' | 'off') => void;
 }
@@ -81,38 +77,16 @@ function GlobalDefaultsSection({
   onEpisodeLogLevelChange,
   textRecurrenceHints,
   onTextRecurrenceHintsChange,
-  skipSecondPass,
-  onSkipSecondPassChange,
   differentialFetchMode,
   onDifferentialFetchModeChange,
 }: GlobalDefaultsSectionProps) {
-  const llmEnabled = useLlmEnabled();
   return (
     <CollapsibleSection
       title="Global defaults"
       subtitle="Applied to every feed unless overridden on the feed's own settings."
     >
       <div className="space-y-6">
-        <LlmGate disabled={!llmEnabled} id="global-verification" className="pt-4 border-t border-border">
-          <label htmlFor="globalVerificationPass" className={labelBase}>
-            Verification pass by default
-          </label>
-          <select
-            id="globalVerificationPass"
-            value={skipSecondPass ? 'skip' : 'run'}
-            onChange={(e) => onSkipSecondPassChange(e.target.value === 'skip')}
-            className={`w-full ${selectBase}`}
-            aria-describedby="globalVerificationPass-help"
-          >
-            <option value="run">Run verification</option>
-            <option value="skip">Skip verification</option>
-          </select>
-          <p id="globalVerificationPass-help" className="mt-2 text-sm text-muted-foreground">
-            Verification scans the processed audio a second time. Feeds can override this setting.
-          </p>
-        </LlmGate>
-
-        <div className="pt-4 border-t border-border">
+        <div>
           <label htmlFor="differentialFetchMode" className={labelBase}>
             Cross-fetch differential default
           </label>
