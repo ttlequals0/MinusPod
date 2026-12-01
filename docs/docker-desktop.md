@@ -32,7 +32,7 @@ This guide runs MinusPod on a Windows or Mac computer with Docker Desktop. You d
    - Mac: [Install Docker Desktop on Mac](https://docs.docker.com/desktop/setup/install/mac-install/)
 2. On a Mac, pick the download that matches your chip. The page offers both. To check your chip, open the Apple menu and choose About This Mac.
 3. On Windows, the installer sets up the WSL 2 backend itself. You never have to open WSL.
-4. Start Docker Desktop and wait until it says it is running. Restart the computer first if the installer asks.
+4. If the installer asks, restart the computer. Then start Docker Desktop and wait until it says it is running.
 
 Check that it works. Open PowerShell on Windows, or Terminal on a Mac, and run:
 
@@ -141,12 +141,12 @@ The port is open to your whole network by default, so set the application passwo
 | Logs | In Containers, click the MinusPod container and open Logs. Or run `docker compose -f docker-compose.cpu.yml logs --tail 100`. |
 | Update | Run the two commands below. |
 
+Take a backup before you update. Database changes are applied on start. [Deployment](DEPLOYMENT.md) has the update notes.
+
 ```bash
 docker compose -f docker-compose.cpu.yml pull
 docker compose -f docker-compose.cpu.yml up -d
 ```
-
-Database changes are applied on start. Take a backup before you update. [Deployment](DEPLOYMENT.md) has the update notes.
 
 Your data is in the `data` folder next to the compose file. It holds the database, episodes, artwork and settings. To back it up, stop MinusPod and copy the whole folder. You can also turn on scheduled backups in Settings > Data and security > Scheduled backups. See [Security and storage](security-and-storage.md#scheduled-database-backups).
 
@@ -162,7 +162,7 @@ curl.exe -fsSLO https://raw.githubusercontent.com/ttlequals0/MinusPod/main/docke
 docker compose up -d
 ```
 
-The GPU image uses the same `.env` and `data` folder. It is around 12 GB. There is no GPU path for Macs, so use the CPU image there.
+The GPU image uses the same `.env` and `data` folder. It is around 8 GB. There is no GPU path for Macs, so use the CPU image there.
 
 ## Troubleshooting
 
