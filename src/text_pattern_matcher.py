@@ -16,15 +16,15 @@ from config import (
     FUZZY_MATCH_THRESHOLD as FUZZY_THRESHOLD,
     SEGMENT_CATEGORIES, MIN_AD_DURATION,
 )
-from community_export import (
+from brand_contamination import brand_mention_offsets, contaminating_brands
+from brand_matchers import (
     count_brand_occurrences, brand_match_candidates,
-    declared_sponsor_names_lower, find_foreign_sponsors,
-    first_brand_occurrence, get_sponsor_row_or_stub, normalize_aliases)
+    declared_sponsor_names_lower, first_brand_occurrence, get_sponsor_row_or_stub)
 from utils.text import extract_text_from_segments, timed_spans_from_segments, word_boundary_re
 from sponsor_normalize import get_or_create_known_sponsor, segment_category_for
 from sponsor_context import COMMERCIAL_CONTEXT_RE, domain_labels
 from sponsor_service import (
-    SponsorService, has_brand_evidence, has_sponsorship_cue, is_known_single_word_sponsor,
+    SponsorService, has_brand_evidence, is_known_single_word_sponsor,
     registry_name_set)
 from utils.constants import (
     canonical_sponsor,
@@ -43,9 +43,34 @@ from utils.language import get_pattern_language
 from utils.markers import labels_compatible, member_label
 from utils.pattern_catalog import scoped_catalog
 from utils.pattern_similarity import similarity, canonicalize_for_dedupe
-from utils.time import overlap_seconds, utc_now_iso
+from utils.time import overlap_seconds, parse_iso_utc, utc_now_iso
 
 logger = logging.getLogger('podcast.textmatch')
+
+# Synced patterns loaded per sponsor; local, operator-created and protected ones are never capped.
+SYNCED_PATTERNS_PER_SPONSOR = 10
+
+
+def _recency_key(pattern: dict) -> tuple:
+    """Sort key, best first: latest community confirmation, then creation, then id; unknown dates last."""
+    confirmed = parse_iso_utc(pattern.get('community_last_confirmed_at'))
+    created = parse_iso_utc(pattern.get('created_at'))
+    return (confirmed is None, -(confirmed.timestamp() if confirmed else 0),
+            created is None, -(created.timestamp() if created else 0), -pattern['id'])
+
+
+def cap_synced_patterns(patterns: list[dict], keep_id: int | None = None) -> list[dict]:
+    """Keep the best SYNCED_PATTERNS_PER_SPONSOR synced patterns per sponsor and language (the language filter runs later); keep_id is never dropped."""
+    groups: dict = {}
+    for pattern in patterns:
+        if (pattern.get('source') != 'community' or pattern.get('protected_from_sync')
+                or not pattern.get('sponsor_id')):
+            continue
+        groups.setdefault((pattern['sponsor_id'], pattern.get('source_language')), []).append(pattern)
+    dropped = {id(p) for group in groups.values()
+               for p in sorted(group, key=_recency_key)[SYNCED_PATTERNS_PER_SPONSOR:]
+               if p['id'] != keep_id}
+    return [p for p in patterns if id(p) not in dropped] if dropped else patterns
 
 
 def _align_segment_words(segment):
@@ -534,6 +559,10 @@ class TextPatternMatcher:
         self._pattern_buckets = {}
         self._initialized = False
         self._pattern_snapshot = None
+        # Catalog version the loaded patterns were read at; None forces a read.
+        self._catalog_version = None
+        # Pattern the loaded catalog was exempted from the cap for (only_pattern_id), if any.
+        self._catalog_exempt = None
         # sponsor_id -> set of tags; populated alongside _load_patterns.
         self._sponsor_tags: dict[int, set] = {}
 
@@ -581,6 +610,11 @@ class TextPatternMatcher:
         return tuple(sorted(tuple(p.get(field) for field in fields)
                             for p in patterns))
 
+    @staticmethod
+    def _log_capped(skipped):
+        if skipped:
+            logger.info(f"{skipped} synced patterns skipped by the per-sponsor cap")
+
     def _load_patterns(self, patterns=None):
         with self._match_lock:
             return self._load_patterns_locked(patterns)
@@ -592,7 +626,9 @@ class TextPatternMatcher:
 
         try:
             if patterns is None:
-                patterns = self.db.get_ad_patterns(active_only=True)
+                rows = self.db.get_ad_patterns(active_only=True)
+                patterns = cap_synced_patterns(rows)
+                self._log_capped(len(rows) - len(patterns))
             self._patterns = []
             self._pattern_vectors = None
             self._pattern_row_index = {}
@@ -696,6 +732,36 @@ class TextPatternMatcher:
             return self._find_matches_locked(
                 segments, podcast_id, network_id, podcast_tags, language, only_pattern_id)
 
+    def _refresh_catalog(self, only_pattern_id: int | None) -> bool:
+        """Reload when the catalog version or cap exemption changed; False if the read failed."""
+        try:
+            version = self.db.get_pattern_catalog_version()
+        except Exception as e:
+            logger.warning(f"Pattern catalog version unavailable; rereading patterns: {e}")
+            version = None
+        if not isinstance(version, int):
+            version = None
+        elif version == self._catalog_version and only_pattern_id == self._catalog_exempt:
+            return True
+
+        def load():
+            return self.db.get_ad_patterns(active_only=True)
+
+        try:
+            # An unknown version is never cached; a known one keys the run's cached rows.
+            rows = load() if version is None else scoped_catalog(id(self.db), load, version)
+            patterns = cap_synced_patterns(rows, keep_id=only_pattern_id)
+        except Exception as e:
+            logger.warning(f"Pattern catalog refresh failed; skipping text matches: {e}")
+            return False
+        if self._matching_pattern_snapshot(patterns) != self._pattern_snapshot:
+            if not self._load_patterns(patterns):
+                return False
+            self._log_capped(len(rows) - len(patterns))
+        # Any later commit that changes the catalog moves the version past this value.
+        self._catalog_version, self._catalog_exempt = version, only_pattern_id
+        return True
+
     def _find_matches_locked(
         self,
         segments: list[dict],
@@ -717,16 +783,8 @@ class TextPatternMatcher:
         """
         if not self.is_available():
             return []
-        if self.db:
-            try:
-                patterns = scoped_catalog(
-                    id(self.db), lambda: self.db.get_ad_patterns(active_only=True))
-            except Exception as e:
-                logger.warning(f"Pattern catalog refresh failed; skipping text matches: {e}")
-                return []
-            if (self._matching_pattern_snapshot(patterns) != self._pattern_snapshot
-                    and not self._load_patterns(patterns)):
-                return []
+        if self.db and not self._refresh_catalog(only_pattern_id):
+            return []
         if not self._patterns:
             return []
 
@@ -1017,6 +1075,16 @@ class TextPatternMatcher:
             score_row(all_similarities[i], start_pos, end_pos,
                       len(window_texts[i]))
 
+    def _phrase_search(self, text_lower: str):
+        """Fuzzy search of one transcript that runs each distinct phrase once."""
+        found = {}
+
+        def find(phrase_lower, required_score):
+            if phrase_lower not in found:
+                found[phrase_lower] = self._fuzzy_find(text_lower, phrase_lower, required_score)
+            return found[phrase_lower]
+        return find
+
     def _find_phrase_matches(
         self,
         full_text: str,
@@ -1029,6 +1097,7 @@ class TextPatternMatcher:
 
         try:
             full_text_lower = full_text.lower()
+            find = self._phrase_search(full_text_lower)
 
             for pattern in patterns:
                 # Check intro phrases
@@ -1038,9 +1107,7 @@ class TextPatternMatcher:
 
                     intro_lower = intro.lower()
                     required_score = required_fuzzy_score(len(intro_lower))
-                    best_pos, best_score, matched = self._fuzzy_find(
-                        full_text_lower, intro_lower, required_score
-                    )
+                    best_pos, best_score, matched = find(intro_lower, required_score)
 
                     if best_score >= required_score:
                         # Found intro - scan for paired outro or estimate from duration
@@ -1078,9 +1145,7 @@ class TextPatternMatcher:
 
                     outro_lower = outro.lower()
                     required_score = required_fuzzy_score(len(outro_lower))
-                    best_pos, best_score, matched = self._fuzzy_find(
-                        full_text_lower, outro_lower, required_score
-                    )
+                    best_pos, best_score, matched = find(outro_lower, required_score)
 
                     if best_score >= required_score:
                         outro_text_start, end_time = self._char_pos_to_time(
@@ -1399,10 +1464,9 @@ class TextPatternMatcher:
         and anchor the trim on show content. Bounds use min/max, so segment order
         does not matter.
         """
-        candidates = brand_match_candidates(sponsor_row)
-        if not candidates:
+        brand_re = word_boundary_re(brand_match_candidates(sponsor_row))
+        if brand_re is None:
             return None, None
-        brand_re = re.compile('|'.join(rf'\b{re.escape(c)}\b' for c in candidates))
 
         first = None
         last = None
@@ -1656,17 +1720,6 @@ class TextPatternMatcher:
                 seen.add(name.lower())
         return brands
 
-    @staticmethod
-    def _bare_word_without_evidence(row, text):
-        """Whether text names row only through single words that neither evidence nor a sponsorship cue backs."""
-        lowered = text.lower()
-        aliases = normalize_aliases(row.get('aliases')) if row else []
-        hits = [term for term in [row['name'], *aliases]
-                if word_boundary_re([term.lower()]).search(lowered)] if row else []
-        return (bool(hits) and all(len(term.split()) == 1 for term in hits)
-                and not has_brand_evidence(row['name'], text, aliases)
-                and not any(has_sponsorship_cue(term, text) for term in hits))
-
     def _contaminating_brands(self, ad_text: str, sponsor: str,
                               rows: list[dict] = None) -> list[str]:
         """Registry brands other than `sponsor` that are read inside the span.
@@ -1677,16 +1730,7 @@ class TextPatternMatcher:
             return []
         declared = (declared_sponsor_names_lower(self._get_sponsor_row(sponsor))
                     if sponsor else set())
-        # split_planning imports this module, so the import stays local.
-        from split_planning import brand_mention_offsets
-
-        # Word-boundary hits, not substring counts: "cramped" is not a Ramp read.
-        mentions = brand_mention_offsets(ad_text, rows, self.brand_patterns())
-        by_name = {row['name']: row for row in rows}
-        return sorted(
-            name for name in find_foreign_sponsors(ad_text, declared, rows)
-            if len(mentions.get(name, ())) >= 2
-            and not self._bare_word_without_evidence(by_name.get(name), ad_text))
+        return contaminating_brands(ad_text, declared, rows, self.brand_patterns())
 
     def split_sources(self, marker: dict, sponsor: str = None,
                       rows: list[dict] = None) -> tuple[list[dict], list[float], list[dict]]:
@@ -1726,8 +1770,7 @@ class TextPatternMatcher:
             return []
 
         # Local import: split_planning imports this module for its phrase list.
-        from split_planning import (HANDOFF_RE, brand_mention_offsets, build_split_candidates,
-                                    build_split_pieces)
+        from split_planning import HANDOFF_RE, build_split_candidates, build_split_pieces
 
         def create(piece_start, piece_end, piece_sponsor,
                    from_split=False, piece_text=None, piece_category=category):
@@ -2028,7 +2071,8 @@ class TextPatternMatcher:
             existing_text = existing_pattern.get('text_template') or ''
             if not existing_text:
                 continue
-            sim = similarity(canonicalize_for_dedupe(ad_text), canonicalize_for_dedupe(existing_text))
+            lang = existing_pattern.get('source_language')
+            sim = similarity(canonicalize_for_dedupe(ad_text, lang), canonicalize_for_dedupe(existing_text, lang))
             if sim >= LEARNING_DEDUPE_SIMILARITY_THRESHOLD:
                 logger.info(
                     f"Near-duplicate of pattern #{existing_pattern['id']} "

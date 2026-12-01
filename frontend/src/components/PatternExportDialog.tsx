@@ -3,7 +3,6 @@ import type { AdPattern, BundlePreview, PatternOverride, PatternOverrides } from
 import {
   PATTERN_SOURCE_COMMUNITY,
   previewExportBundle,
-  downloadCommunityBundle,
 } from '../api/patterns';
 import { PatternExportEditRow } from './PatternExportEditRow';
 import { getErrorMessage } from '../api/client';
@@ -14,13 +13,6 @@ import { focusRing } from './fieldStyles';
 import { btnBase, btnOutline, btnPrimary } from './buttonStyles';
 import { apiUrl } from '../urlPrefix';
 import { DemoDisabled } from './DemoDisabled';
-
-// Deterministic 8-char hex from the integer pattern id (Knuth multiplicative hash), for the live filename
-// preview so contributors see the slug shape before submitting. The real community_id is allocated server-side.
-function previewShortId(patternId: number): string {
-  const n = (patternId * 2654435761) >>> 0;
-  return n.toString(16).padStart(8, '0').slice(0, 8);
-}
 
 interface Props {
   open: boolean;
@@ -42,17 +34,9 @@ function PatternExportDialogImpl({ patterns, onClose }: Omit<Props, 'open'>) {
   const [includeCorrections, setIncludeCorrections] = useState(false);
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState<BundlePreview | null>(null);
-  const [downloadedFilename, setDownloadedFilename] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [patternOverrides, setPatternOverrides] = useState<PatternOverrides>({});
   const [expandedRowId, setExpandedRowId] = useState<number | null>(null);
-  // Stage is fully derivable from the two artifacts; making it a separate
-  // useState would let it drift out of sync (preview=null but stage='preview').
-  const stage: 'pick' | 'preview' | 'done' = downloadedFilename
-    ? 'done'
-    : preview
-      ? 'preview'
-      : 'pick';
 
   // Re-sharing community-sourced patterns just round-trips them; filter them
   // out of the eligible set. Local and imported are both eligible.
@@ -104,7 +88,6 @@ function PatternExportDialogImpl({ patterns, onClose }: Omit<Props, 'open'>) {
   function changeDestination(d: Destination) {
     setDestination(d);
     setPreview(null);
-    setDownloadedFilename(null);
     setError(null);
     // Overrides only apply in community mode; switching destinations
     // resets the workflow surface, including any pending edits.
@@ -145,21 +128,7 @@ function PatternExportDialogImpl({ patterns, onClose }: Omit<Props, 'open'>) {
       const result = await previewExportBundle(ids, overridesForIds(ids));
       setPreview(result);
     } catch (e) {
-      setError(getErrorMessage(e, 'Preview failed'));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function downloadBundle() {
-    if (!preview || preview.ready_count === 0 || busy) return;
-    setBusy(true);
-    setError(null);
-    try {
-      const { filename } = await downloadCommunityBundle(preview.ready, overridesForIds(preview.ready));
-      setDownloadedFilename(filename);
-    } catch (e) {
-      setError(getErrorMessage(e, 'Download failed'));
+      setError(getErrorMessage(e, 'Check failed'));
     } finally {
       setBusy(false);
     }
@@ -178,7 +147,7 @@ function PatternExportDialogImpl({ patterns, onClose }: Omit<Props, 'open'>) {
         <div className="min-w-0">
           <h2 className="text-lg font-semibold mb-1">Export patterns</h2>
           <p className="text-sm text-muted-foreground">
-            Pick the patterns to include, then choose where they go.
+            Pick the patterns, then choose to download them or check them for sharing.
           </p>
         </div>
         <CloseButton onClick={handleClose} label="Close dialog" />
@@ -209,28 +178,23 @@ function PatternExportDialogImpl({ patterns, onClose }: Omit<Props, 'open'>) {
             className={`mt-0.5 accent-primary ${focusRing}`}
           />
           <span>
-            <span className="font-medium">Submit to community</span>
+            <span className="font-medium">Check readiness</span>
             <span className="block text-xs text-muted-foreground">
-              Bundle everything that passes the quality gates. Commit it to a fork and open a PR. Community patterns are excluded.
+              See which patterns pass the quality gates for sharing. Nothing is exported or sent. Community patterns are excluded.
             </span>
           </span>
         </label>
       </div>
 
-      {destination === 'community' && stage === 'preview' && preview && (
+      {destination === 'community' && preview && (
         <CommunityPreview
           preview={preview}
           onBack={() => setPreview(null)}
-          onDownload={downloadBundle}
-          busy={busy}
+          onClose={handleClose}
         />
       )}
 
-      {destination === 'community' && stage === 'done' && downloadedFilename && (
-        <CommunityDone filename={downloadedFilename} onClose={onClose} />
-      )}
-
-      {(destination === 'download' || stage === 'pick') && (
+      {(destination === 'download' || !preview) && (
         <>
           <div className="px-6 py-2 border-b border-border flex items-center justify-between text-sm">
             <Checkbox
@@ -248,7 +212,7 @@ function PatternExportDialogImpl({ patterns, onClose }: Omit<Props, 'open'>) {
             {visiblePatterns.length === 0 && (
               <p className="text-sm text-muted-foreground text-center py-8">
                 {destination === 'community'
-                  ? 'Nothing to submit. Only local or imported patterns can be shared.'
+                  ? 'Nothing to check. Only local or imported patterns can be shared.'
                   : 'No patterns match the current filters.'}
               </p>
             )}
@@ -298,16 +262,13 @@ function PatternExportDialogImpl({ patterns, onClose }: Omit<Props, 'open'>) {
                   {destination === 'community' && expandedRowId === p.id && (
                     <PatternExportEditRow
                       patternId={p.id}
-                      communityIdHint={previewShortId(p.id)}
                       baseSponsor={p.sponsor || ''}
                       baseAliases={[]}
                       baseTags={[]}
                       override={patternOverrides[p.id]}
                       onChange={(next: PatternOverride | undefined) => {
-                        // Any edit invalidates the last preview; the next download must re-run preview against the new override map
-                        // to surface fresh rejections.
+                        // Any edit invalidates the last check; it must re-run against the new override map.
                         setPreview(null);
-                        setDownloadedFilename(null);
                         setPatternOverrides((prev) => {
                           const copy = { ...prev };
                           if (next) copy[p.id] = next;
@@ -372,7 +333,7 @@ function PatternExportDialogImpl({ patterns, onClose }: Omit<Props, 'open'>) {
                     disabled={effectiveSelection.size === 0 || busy}
                     className={`${dialogFooterBtn} ${btnPrimary}`}
                   >
-                    {busy ? 'Checking...' : 'Continue'}
+                    {busy ? 'Checking...' : 'Check readiness'}
                   </button>
                 </DemoDisabled>
               )}
@@ -385,28 +346,56 @@ function PatternExportDialogImpl({ patterns, onClose }: Omit<Props, 'open'>) {
 }
 
 function CommunityPreview({
-  preview, onBack, onDownload, busy,
+  preview, onBack, onClose,
 }: {
   preview: BundlePreview;
   onBack: () => void;
-  onDownload: () => void;
-  busy: boolean;
+  onClose: () => void;
 }) {
-  const { ready_count, rejected_count, rejected } = preview;
+  const { ready_count, warning_count, rejected_count, rejected, warnings, omitted_count, omitted_reasons } = preview;
+  const leftOut = [
+    omitted_reasons.disabled > 0 && `${omitted_reasons.disabled} disabled`,
+    omitted_reasons.unused > 0 && `${omitted_reasons.unused} not matched recently`,
+  ].filter(Boolean).join(', ');
   return (
     <>
       <div className="px-6 py-3 border-b border-border text-sm">
         <p>
-          <span className="font-medium">{ready_count}</span> ready to submit,{' '}
-          <span className="font-medium">{rejected_count}</span> will be rejected.
+          <span className="font-medium">{ready_count}</span> ready
+          {warning_count > 0 && <> ({warning_count} with warnings)</>},{' '}
+          <span className="font-medium">{rejected_count}</span> rejected
+          {omitted_count > 0 && <>, {omitted_count} left out: {leftOut}</>}.
         </p>
       </div>
-      <div className="flex-1 overflow-y-auto p-3">
-        {rejected.length === 0 ? (
+      <div className="flex-1 overflow-y-auto p-3 space-y-3">
+        {warnings.length === 0 && rejected.length === 0 && (
           <p className="text-sm text-muted-foreground text-center py-8">
-            All selected patterns pass the quality gates.
+            {ready_count > 0
+              ? (omitted_count > 0 ? 'All checked patterns are ready.' : 'All selected patterns are ready.')
+              : 'No selected pattern could be checked.'}
           </p>
-        ) : (
+        )}
+        {warnings.length > 0 && (
+          <details open className="text-sm">
+            <summary className={`cursor-pointer font-medium mb-2 ${focusRing}`}>
+              Ready with warnings ({warnings.length})
+            </summary>
+            <ul className="space-y-2 pl-3">
+              {warnings.map((w) => (
+                <li key={w.id} className="border-l-2 border-warning pl-2">
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-xs text-muted-foreground">#{w.id}</span>
+                    <span className="font-medium">{w.sponsor || '(unknown sponsor)'}</span>
+                  </div>
+                  <ul className="text-xs text-muted-foreground list-disc pl-5">
+                    {w.warnings.map((item) => <li key={item.code}>{item.message}</li>)}
+                  </ul>
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
+        {rejected.length > 0 && (
           <details open className="text-sm">
             <summary className={`cursor-pointer font-medium mb-2 ${focusRing}`}>
               Rejected patterns ({rejected.length})
@@ -431,49 +420,10 @@ function CommunityPreview({
         <button
           type="button"
           onClick={onBack}
-          disabled={busy}
           className={`${dialogFooterBtn} ${btnOutline}`}
         >
           Back
         </button>
-        <DemoDisabled>
-          <button
-            type="button"
-            onClick={onDownload}
-            disabled={ready_count === 0 || busy}
-            className={`${dialogFooterBtn} ${btnPrimary}`}
-          >
-            {busy ? 'Building bundle...' : `Download bundle (${ready_count})`}
-          </button>
-        </DemoDisabled>
-      </div>
-    </>
-  );
-}
-
-function CommunityDone({ filename, onClose }: { filename: string; onClose: () => void }) {
-  const snippet = [
-    '# 1. Fork ttlequals0/MinusPod and clone your fork',
-    '# 2. Drop the file into patterns/community/, then:',
-    `mv ~/Downloads/${filename} patterns/community/`,
-    'git checkout -b community-submission',
-    `git add patterns/community/${filename}`,
-    'git commit -m "Submit community ad patterns"',
-    'git push -u origin community-submission',
-    'gh pr create --fill --label pattern',
-  ].join('\n');
-  return (
-    <>
-      <div className="px-6 py-3 border-b border-border space-y-2">
-        <p className="text-sm">
-          Bundle downloaded as <code className="font-mono text-xs">{filename}</code>. Open a PR with it
-          via your usual git flow, or copy the commands below:
-        </p>
-      </div>
-      <div className="flex-1 overflow-y-auto p-3">
-        <pre className="text-xs font-mono bg-muted p-3 rounded whitespace-pre-wrap">{snippet}</pre>
-      </div>
-      <div className="p-6 pt-3 border-t border-border flex justify-end">
         <button
           type="button"
           onClick={onClose}

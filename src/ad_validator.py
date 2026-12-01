@@ -69,7 +69,7 @@ from utils.markers import (
     union_cover,
 )
 from differential_fetcher import differential_region_overlapping, identical_coverage
-from community_export import brand_match_candidates
+from brand_matchers import brand_match_candidates
 from text_pattern_matcher import AD_TRANSITION_PHRASES, bounded_segment_texts
 from transcriber.segments import LOOP_MIN_COVERAGE, drop_loop_cues, find_loop_runs, loop_coverage, loop_cues
 from sponsor_context import (BARE_LINK_RE, BRAND_LINK_RE, COMMERCIAL_CONTEXT_RE, CTA_LINK_RE,

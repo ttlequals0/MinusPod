@@ -1,13 +1,10 @@
 """Shared text-similarity helpers for ad-pattern dedupe and merge.
 
-One implementation shared by the community-pattern validator (CI + import
-endpoint, which re-exports these names) and the runtime merge/clustering
-paths (`pattern_service`, `api/patterns`).
-
 Bands: `>= DUPLICATE_THRESHOLD` is a duplicate, `>= VARIANT_THRESHOLD` (and
 below duplicate) is a variant, below that is distinct.
 """
 import re
+import unicodedata
 from difflib import SequenceMatcher
 
 from utils.community_tags import (
@@ -18,27 +15,33 @@ from utils.community_tags import (
     DATE_REGEX,
     YEAR_REGEX,
 )
+from utils.language import primary_language_subtag
 
 DUPLICATE_THRESHOLD = 0.95
 VARIANT_THRESHOLD = 0.75
 
 
-def canonicalize_for_dedupe(text: str) -> str:
-    """Return the canonical form of `text` used for dedupe comparison only.
+def _is_english(language: str | None) -> bool:
+    return not language or primary_language_subtag(language) == 'en'
 
-    Lowercase, strip date/year tokens (before punctuation removal, or '12/31'
-    becomes '12 31' and slips past), punctuation to space, collapse whitespace,
-    strip stopwords and day/month/relative-time tokens, trim.
-    """
+
+def _keep_char(ch: str) -> bool:
+    return ch.isalnum() or ch.isspace() or unicodedata.category(ch)[0] == 'M'
+
+
+def canonicalize_for_dedupe(text: str, language: str | None = None) -> str:
+    """Canonical form for dedupe comparison only: NFKC, casefold, punctuation removed.
+    Date and year tokens go for every language; English stopword and day/month
+    lists apply only when `language` is English or unknown."""
     if not text:
         return ''
-    s = text.lower()
+    s = unicodedata.normalize('NFKC', unicodedata.normalize('NFKC', text).casefold())
     s = DATE_REGEX.sub(' ', s)
     s = YEAR_REGEX.sub(' ', s)
-    s = re.sub(r'[^a-z0-9\s]+', ' ', s)
+    s = ''.join(ch if _keep_char(ch) else ' ' for ch in s)
     s = re.sub(r'\s+', ' ', s).strip()
-    if not s:
-        return ''
+    if not s or not _is_english(language):
+        return s
     tokens = s.split(' ')
     drop = CANONICAL_STOPWORDS | CANONICAL_DAYS | CANONICAL_MONTHS | CANONICAL_RELATIVE_TIME
     kept = [t for t in tokens if t and t not in drop]

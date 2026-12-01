@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# T25: community-pattern submission flow. preview-export reports which
-# patterns pass the quality gate; submit-bundle hands back the JSON the
-# user would commit to the community repo PR.
+# T25: community-pattern readiness check. preview-export reports which
+# patterns are ready, ready with warnings, or rejected.
 # /community-patterns/sync-status is the read endpoint reporting whether
 # the in-repo manifest was fetched and how many patterns it carries.
 # (/community-patterns/all is DELETE-only and destructive; not exercised.)
@@ -22,34 +21,22 @@ if [ -z "$pattern_id" ]; then
 fi
 note "test pattern id=$pattern_id"
 
-# preview-export returns ready/rejected shape.
+# preview-export returns the ready, warnings and rejected lists.
 body=$(auth_json POST /api/v1/patterns/preview-export 25 "{\"ids\":[$pattern_id]}")
 if printf '%s' "$body" | python3 -c '
 import json, sys
 d=json.load(sys.stdin)
-assert isinstance(d.get("ready"), (list, int)) or "ready_count" in d, "no ready/ready_count"
-assert isinstance(d.get("rejected"), (list, int)) or "rejected_count" in d, "no rejected/rejected_count"
+for key in ("ready", "warnings", "rejected"):
+    assert isinstance(d.get(key), list), "no " + key + " list"
 ' 2>/dev/null; then
-    pass_step '/patterns/preview-export returns ready/rejected shape'
+    pass_step '/patterns/preview-export returns ready/warnings/rejected lists'
 else
     fail_step "preview-export bad shape: $(printf '%s' "$body" | head -c 200)"
 fi
 
-# submit-bundle returns a JSON object describing the bundle.
-fmt=$(auth_json POST /api/v1/patterns/submit-bundle 25 "{\"ids\":[$pattern_id]}" \
-    | python3 -c '
-import json, sys
-try:
-    d=json.load(sys.stdin)
-    print(d.get("format") or d.get("type") or "ok")
-except Exception:
-    pass
-' 2>/dev/null)
-if [ -n "$fmt" ]; then
-    pass_step "/patterns/submit-bundle returns bundle JSON (format='$fmt')"
-else
-    fail_step 'submit-bundle returned non-JSON or empty body'
-fi
+# The removed bundle download route is gone.
+code=$(auth_code POST /api/v1/patterns/submit-bundle 25 "{\"ids\":[$pattern_id]}")
+assert_eq "$code" "404" 'POST /patterns/submit-bundle returns 404'
 
 # /community-patterns/sync-status GET.
 code=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" \

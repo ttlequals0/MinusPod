@@ -455,6 +455,8 @@ def _apply_provider_fields(db, data):
     if 'openaiBaseUrl' in data:
         db.set_setting('openai_base_url', data['openaiBaseUrl'], is_default=False)
         logger.info(f"Updated OpenAI base URL to: {data['openaiBaseUrl']}")
+        # Every type that reads openai_base_url changes account with it.
+        affected_providers.update((PROVIDER_OPENAI_COMPATIBLE, PROVIDER_OLLAMA))
         provider_changed = True
         credentials_changed = True
 

@@ -177,7 +177,7 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 **Long-form playlist** - The channel uploads list without Shorts that a YouTube channel feed reads by default. Turn on Shorts for the feed to read the full list. [YouTube Feeds > Shorts and duration filters](youtube-feeds.md#shorts-and-duration-filters)
 
-**Low ad yield** - The amber episode badge shown when a run removed far less ad time than the feed's recent average. Usually a lightly filled DAI download, occasionally a missed ad worth a look. [Web Interface > Processing stats](web-interface.md#processing-stats)
+**Low ad yield** - The amber episode badge shown when a run removed far less ad time than the feed's recent average and also under 35 percent of the low end of its recent episodes. A feed that mixes long and short ad loads therefore does not flag its ordinary short episodes. Usually a lightly filled DAI download, occasionally a missed ad worth a look. [Web Interface > Processing stats](web-interface.md#processing-stats)
 
 ## M
 

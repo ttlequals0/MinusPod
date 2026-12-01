@@ -68,7 +68,7 @@ jobs:
   frontend-build:
     name: Frontend build (tsc + vite)
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: frontend

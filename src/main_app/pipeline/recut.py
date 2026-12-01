@@ -190,7 +190,8 @@ def _build_recut_ad_list(slug, episode_id, segments, episode_duration,
         if reviewer_reject_stands(a, confirmed_corrections):
             continue  # AdValidator derives and finalizes the reject
         if reviewer_hold_stands(a, confirmed_corrections) or (
-                is_auto_closed(a) and covering_confirm(a['start'], a['end'], confirmed_corrections) is None):
+                is_auto_closed(a) and covering_confirm(
+                    a['start'], a['end'], confirmed_corrections, prefer_confirmed_span=True) is None):
             # A closed hold returns to its hold unless a person confirmed it; the end-of-recut close redoes it.
             a['_reviewer_held'] = stored_hold_reason(a)
         elif a.get('was_cut'):

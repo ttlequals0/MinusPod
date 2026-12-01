@@ -108,8 +108,8 @@ function PromptsSection({
           label="Chapter prompt"
           value={chapterPrompt}
           onChange={onChapterPromptChange}
-          helpText={'Instructions for chapter topic detection. Placeholders: {num_splits}, '
-            + '{segment_start}, {segment_end}, {continuation_block}, {description_block}, '
+          helpText={'Instructions for chapter topic detection. Placeholders: {num_splits} (a maximum), '
+            + '{target_minutes}, {segment_start}, {segment_end}, {continuation_block}, {description_block}, '
             + '{hints_block}, {transcript}.'}
           onReset={onResetChapterPrompt}
           isDefault={chapterPromptIsDefault}

@@ -52,7 +52,7 @@ def test_page_clamp_on_an_empty_history_is_page_two(app_client, fp_audio_pattern
 
 @pytest.mark.parametrize('method,suffix', [
     ('get', ''), ('put', ''), ('delete', ''), ('post', '/split'),
-    ('post', '/protect'), ('delete', '/protect'), ('post', '/submit-to-community'),
+    ('post', '/protect'), ('delete', '/protect'),
     ('get', '/audio'), ('put', '/audio'), ('delete', '/audio'), ('get', '/audio/preview'),
     ('get', '/audio/matches'), ('post', '/audio/rebuild'),
 ])

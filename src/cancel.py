@@ -42,11 +42,13 @@ def _check_cancel(cancel_event, slug, episode_id, run_id=None):
                 f"Processing ownership lost for {slug}:{episode_id} ({run_id})")
 
 
-def request_cancellation(slug, episode_id) -> str | None:
+def request_cancellation(slug, episode_id, *, expected_run_id=None) -> str | None:
     """Persist a cancellation request and wake its local owner when present."""
     try:
         run_id = ProcessingQueue().active_run_id(slug, episode_id)
         if not run_id or run_id == '__database_unavailable__':
+            return None
+        if expected_run_id is not None and run_id != expected_run_id:
             return None
         conn = ProcessingQueue()._database().get_connection()
         cursor = conn.execute(

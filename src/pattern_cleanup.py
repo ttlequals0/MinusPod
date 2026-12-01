@@ -15,7 +15,7 @@ from contextlib import contextmanager
 from datetime import timedelta
 from pathlib import Path
 
-from community_export import count_brand_occurrences, get_sponsor_row_or_stub, normalize_aliases
+from brand_matchers import count_brand_occurrences, get_sponsor_row_or_stub, normalize_aliases
 from config import SEGMENT_CATEGORIES
 from rapidfuzz import fuzz
 
@@ -35,13 +35,15 @@ from pattern_audio import (
     unresolved_audio_outcomes,
 )
 from pattern_cleanup_hash import INVALID_MARKER, review_hash, stats_evidence_hash
+from pattern_usage import UNUSED_DAYS_RANGE, is_unused
 from pattern_variants import derive_intro_outro
 from processing_queue import ProcessingQueue
 from sponsor_normalize import get_or_create_known_sponsor, sanitize_sponsor_name
-from sponsor_service import SponsorService, has_brand_evidence
+from sponsor_service import SponsorService, has_brand_evidence, prompt_sponsor_name
 from text_pattern_matcher import MIN_TEXT_LENGTH
 from utils.constants import names_the_show, sanitize_sponsor_label
 from utils.cron import is_due, is_valid_expression
+from utils.json_fields import decode_json_list
 from utils.llm_call import call_llm, schema_format_for
 from utils.llm_response import extract_json_object
 from utils.pattern_catalog import invalidate_pattern_catalog_scope
@@ -60,7 +62,6 @@ LOCK_FILENAME = '.pattern_cleanup.lock'
 # Held briefly around every lock attempt so a status probe never makes a real start fail.
 GATE_FILENAME = '.pattern_cleanup.gate.lock'
 BATCH_SIZE_RANGE = (1, 200)
-UNUSED_DAYS_RANGE = (7, 3650)
 CONTEXT_SECONDS = 45.0
 RELOCATE_MIN_SCORE = 80
 NEAR_SUBSTRING_MIN_SIMILARITY = 0.9
@@ -146,18 +147,16 @@ def _clamped_int(db, key: str, bounds: tuple[int, int]) -> int:
     return max(lo, min(hi, db.get_setting_int(key, registry_get_default(key))))
 
 
+def unused_days_setting(db) -> int:
+    return _clamped_int(db, 'pattern_cleanup_unused_days', UNUSED_DAYS_RANGE)
+
+
 def _system_prompt(db) -> str:
     return db.get_setting('pattern_cleanup_prompt') or registry_default('pattern_cleanup_prompt')
 
 
 def _decode_list(value) -> list:
-    if isinstance(value, list):
-        return value
-    try:
-        parsed = json.loads(value or '[]')
-    except (TypeError, ValueError):
-        return []
-    return parsed if isinstance(parsed, list) else []
+    return decode_json_list(value) or []
 
 
 def _before_snapshot(pattern: dict, context: str | None = None) -> dict:
@@ -283,12 +282,9 @@ def _unnamed_sponsor_suggestion(db, pattern: dict) -> dict | None:
 
 def stats_suggestions(db, pattern: dict, unused_days: int, now=None) -> list[dict]:
     """Retire, high-false-positive and unnamed-sponsor suggestions from stored data alone (no LLM)."""
-    now = now or utc_now()
-    cutoff = now - timedelta(days=unused_days)
     out = []
-    created = parse_iso_utc(pattern.get('created_at'))
-    last = parse_iso_utc(pattern.get('last_matched_at'))
-    if created is not None and created < cutoff and (last is None or last < cutoff):
+    if is_unused(pattern, unused_days, now):
+        last = parse_iso_utc(pattern.get('last_matched_at'))
         reason = (f"No matches in {unused_days} days" if last
                   else f"Never matched in {unused_days} days")
         out.append(_suggestion('retire', 1.0, [reason], {
@@ -395,7 +391,7 @@ def _tighten(original: str, start: int, end: int, frag: str) -> tuple[int, int]:
     return start, end
 
 
-def _locate(fragment, original: str) -> tuple[int, int, str] | None:
+def _locate(fragment, original: str, language: str | None = None) -> tuple[int, int, str] | None:
     """(start, end, exact original window) when `fragment` is a near-substring of `original`."""
     if not isinstance(fragment, str):
         return None
@@ -410,8 +406,8 @@ def _locate(fragment, original: str) -> tuple[int, int, str] | None:
     start, end = _snap_to_words(original, align.dest_start, align.dest_end)
     start, end = _tighten(original, start, end, frag)
     window = original[start:end]
-    if similarity(canonicalize_for_dedupe(frag),
-                  canonicalize_for_dedupe(window)) < NEAR_SUBSTRING_MIN_SIMILARITY:
+    if similarity(canonicalize_for_dedupe(frag, language),
+                  canonicalize_for_dedupe(window, language)) < NEAR_SUBSTRING_MIN_SIMILARITY:
         return None
     return start, end, window
 
@@ -458,7 +454,7 @@ def _validate_pieces(pieces, original: str, pattern: dict | None = None,
     for piece in pieces:
         if not isinstance(piece, dict):
             return None
-        loc = _locate(piece.get('text'), original)
+        loc = _locate(piece.get('text'), original, pattern.get('source_language'))
         sponsor = _clean_sponsor(piece.get('sponsor'), pattern)
         if (loc is None or sponsor is None or len(loc[2]) < MIN_TEXT_LENGTH
                 or not _has_phrase(sponsor, loc[2])):
@@ -520,7 +516,7 @@ def validate_review(pattern: dict, raw: dict, sponsors=None) -> dict | None:
     if action == 'keep':
         return verdict
     if action == 'trim':
-        loc = _locate(raw.get('text'), original)
+        loc = _locate(raw.get('text'), original, pattern.get('source_language'))
         if loc is None or len(loc[2]) < MIN_TEXT_LENGTH:
             logger.warning("pattern_cleanup: pattern %s trim failed validation", pid)
             return verdict if contaminated else None
@@ -565,7 +561,8 @@ def validate_review(pattern: dict, raw: dict, sponsors=None) -> dict | None:
 
 
 def _user_prompt(pattern: dict, context: str | None) -> str:
-    body = (f"Sponsor on record: {pattern.get('sponsor') or 'unknown'}\n"
+    sponsor = prompt_sponsor_name(pattern.get('sponsor'), pattern.get('sponsor_origin'))
+    body = (f"Sponsor on record: {sponsor or 'unknown'}\n"
             f"Category on record: {pattern.get('category') or 'uncategorized'}\n\n"
             f"Pattern text:\n<<<\n{pattern.get('text_template') or ''}\n>>>\n\n")
     if context:
@@ -1110,7 +1107,7 @@ def _execute_run(db, run_id: int, started_at: str, *, force: bool, trigger: str,
         if force:
             db.reset_cleanup_force_state()
         batch_size = _clamped_int(db, 'pattern_cleanup_batch_size', BATCH_SIZE_RANGE)
-        unused_days = _clamped_int(db, 'pattern_cleanup_unused_days', UNUSED_DAYS_RANGE)
+        unused_days = unused_days_setting(db)
         segments_cache: dict = {}
         suggestion_keys.update(_run_stats_sweep(db, run_id, unused_days, segments_cache))
         db.supersede_orphaned_cleanup_suggestions()
@@ -1284,6 +1281,7 @@ def _apply_trim(db, conn, pattern: dict, text: str, sponsor_name: str | None = N
     updates = {'text_template': text, 'intro_variants': intro, 'outro_variants': outro}
     if sponsor_name:
         updates['sponsor_id'] = sponsor_id
+        db._mark_sponsor_local(conn, sponsor_id)
     if category is not None:
         if category not in SEGMENT_CATEGORIES:
             raise SuggestionStateError('the category is invalid')
@@ -1324,6 +1322,7 @@ def _apply_rename(db, conn, pattern: dict, name: str, category: str | None = Non
             raise SuggestionStateError('the category is invalid')
         updates['category'] = category
     db._update_ad_pattern_conn(conn, pattern['id'], **updates)
+    db._mark_sponsor_local(conn, sponsor_id)
     canonical = conn.execute("SELECT name FROM known_sponsors WHERE id = ?", (sponsor_id,)).fetchone()
     db.stamp_pattern_cleanup_reviewed(
         pattern['id'], review_hash(pattern.get('text_template'), canonical['name'],
@@ -1364,6 +1363,7 @@ def _apply_split(db, conn, pattern: dict, pieces: list[dict]) -> dict:
         )
         if not new_id:
             raise RuntimeError('split did not create every pattern')
+        db._mark_sponsor_local(conn, sponsor_id)
         child = _pattern_on(conn, new_id)
         db.stamp_pattern_cleanup_reviewed(
             new_id, review_hash(piece['text'], child['sponsor'], child.get('category')), conn=conn)

@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, useLocation } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import PatternsPage from './PatternsPage';
+import { MARKUP, MARKUP_LONG, expectLiteralMarkup } from '../test/untrustedMarkup';
 
 const mockGetPatterns = vi.fn().mockResolvedValue([]);
 const mockGetPattern = vi.fn();
@@ -606,5 +607,16 @@ describe('PatternsPage search across tabs', () => {
     for (const [params] of mockGetDetections.mock.calls) {
       expect(JSON.stringify(params)).not.toContain('foo');
     }
+  });
+});
+
+describe('PatternsPage untrusted markup', () => {
+  it('shows pattern rows with markup in the text and sponsor as literal text', async () => {
+    mockGetPatterns.mockResolvedValueOnce([
+      { ...basePattern, id: 7, sponsor: `Acme ${MARKUP}`, text_template: MARKUP_LONG },
+    ]);
+    renderPage();
+    await screen.findAllByText(/Acme/);
+    expectLiteralMarkup();
   });
 });

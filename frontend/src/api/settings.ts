@@ -1,13 +1,20 @@
 import { apiRequest, apiFileRequest } from './client';
 import { downloadBlob } from './history';
+import type { SavedAffectedRuns } from './providers';
 import { Settings, ClaudeModel, WhisperModel, SystemStatus, UpdateSettingsPayload, RetentionSettings, ProcessingTimeouts, ReplacementAudio, WhisperCapacity, ProviderSlot, QueueAdmission, PodpingCheck, ChangelogResponse, HealthResponse, SLOT_PRIMARY } from './types';
 
 export async function getSettings(): Promise<Settings> {
   return apiRequest<Settings>('/settings');
 }
 
-export async function updateSettings(settings: UpdateSettingsPayload): Promise<{ message: string }> {
-  return apiRequest<{ message: string }>('/settings/ad-detection', {
+export interface UpdateSettingsResult {
+  message: string;
+  accountChanged?: boolean;
+  affectedRuns?: SavedAffectedRuns;
+}
+
+export async function updateSettings(settings: UpdateSettingsPayload): Promise<UpdateSettingsResult> {
+  return apiRequest<UpdateSettingsResult>('/settings/ad-detection', {
     method: 'PUT',
     body: settings,
   });

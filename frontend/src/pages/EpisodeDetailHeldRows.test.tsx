@@ -3,6 +3,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import EpisodeDetail from './EpisodeDetail';
 import type { EpisodeDetail as EpisodeDetailType } from '../api/types';
+import { MARKUP, expectLiteralMarkup } from '../test/untrustedMarkup';
 
 // Bounds the AdReviewModal stub's adjust button submits; set per test.
 const adjustBounds = vi.hoisted(() => ({ start: 0, end: 0 }));
@@ -204,5 +205,15 @@ describe('Held rows: hold badge', () => {
     const badge = section.getByText('Reviewer contradiction');
     expect(badge.getAttribute('title')).toBe(
       'The reviewer disagreed with the detected boundaries');
+  });
+});
+
+describe('Held rows: untrusted markup', () => {
+  it('shows an ad card sponsor and match reason as literal text', async () => {
+    renderDetail(makeEpisode({ pendingReviewMarkers: [
+      { ...heldMarker, sponsor: `Acme ${MARKUP}`, reason: `pattern text ${MARKUP}` } as typeof heldMarker,
+    ] }));
+    const section = await screen.findByTestId('held-for-review-section');
+    expectLiteralMarkup(section);
   });
 });

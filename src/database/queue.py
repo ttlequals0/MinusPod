@@ -7,7 +7,7 @@ from config import (
     AUTO_PROCESS_MAX_AGE_HOURS_BOUNDS, AUTO_PROCESS_MAX_AGE_HOURS_DEFAULT,
     DEFER_SERVICE_LLM, QUEUE_ORDERS, resolve_dormant_feed_days,
 )
-from database.episodes import HAS_TRANSCRIPT_SQL, normalize_published_at
+from database.episodes import EPISODE_FRESH_START_SET_SQL, HAS_TRANSCRIPT_SQL, normalize_published_at
 from database.error_text import redact_error
 from database.podcasts import has_upstream
 from utils.time import ISO_FORMAT, utc_now, utc_now_iso
@@ -363,11 +363,11 @@ class QueueMixin:
                     continue
 
                 conn.execute(
-                    """UPDATE episodes SET retry_count = 0, error_message = NULL,
+                    f"""UPDATE episodes SET {EPISODE_FRESH_START_SET_SQL},
                        reprocess_mode = NULL, reprocess_requested_at = ?,
-                       reprocess_source = NULL, deferred_at = NULL, deferred_service = NULL,
+                       reprocess_source = NULL,
                        updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
-                       WHERE podcast_id = ? AND episode_id = ?""",
+                       WHERE podcast_id = ? AND episode_id = ?""",  # noqa: S608
                     (reprocess_requested_at, podcast['id'], episode_id),
                 )
                 conn.execute(

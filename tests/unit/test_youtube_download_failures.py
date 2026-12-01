@@ -13,11 +13,11 @@ from utils.constants import EpisodeStatus  # noqa: E402
 from utils.errors import YouTubeAccessBlockedError, YouTubeVideoUnavailableError  # noqa: E402
 from youtube import download  # noqa: E402
 
-BOT = ("ERROR: [youtube] vid000000001: Sign in to confirm you're not a bot. Use --cookies-from-browser or "
+BOT = ("ERROR: [youtube] vid00000001: Sign in to confirm you're not a bot. Use --cookies-from-browser or "
        "--cookies for the authentication.")
 FORBIDDEN = 'ERROR: unable to download video data: HTTP Error 403: Forbidden'
-MEMBERS = 'ERROR: [youtube] vid000000001: Join this channel to get access to members-only content like this video'
-AGE = ('ERROR: [youtube] vid000000001: Sign in to confirm your age. This video may be inappropriate for some '
+MEMBERS = 'ERROR: [youtube] vid00000001: Join this channel to get access to members-only content like this video'
+AGE = ('ERROR: [youtube] vid00000001: Sign in to confirm your age. This video may be inappropriate for some '
        'users. Use --cookies-from-browser or --cookies for the authentication.')
 
 
@@ -34,7 +34,7 @@ def _acquire_error(exc):
          patch.object(common, '_publish_status'), \
          patch.object(common, '_measure_run_stage', side_effect=lambda *_: contextlib.nullcontext()):
         try:
-            sb_stage.acquire_audio('yt-feed', 'ep1', 'vid000000001', {}, False, 'en')
+            sb_stage.acquire_audio('yt-feed', 'ep1', 'vid00000001', {}, False, 'en')
         except Exception as raised:  # noqa: BLE001 - the test inspects whatever came out
             return raised, update
     raise AssertionError('acquire_audio did not raise')

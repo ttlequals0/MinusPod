@@ -2,13 +2,13 @@
 import re
 import logging
 import threading
+import unicodedata
 
 from rapidfuzz import fuzz
 
 from utils.constants import (
     INVALID_SPONSOR_VALUES,
     INVALID_SPONSOR_CAPTURE_WORDS,
-    MIN_BRAND_MATCH_CHARS,
     NON_BRAND_WORDS,
     is_brand_token,
     is_non_brand_name,
@@ -27,8 +27,9 @@ from utils.constants import (
     canonical_sponsor,
     SPONSOR_ALIASES,
 )
-from community_export import brand_match_candidates, normalize_aliases
-from utils.text import pattern_offsets, word_boundary_re
+from brand_matchers import compile_brand_matchers, normalize_aliases
+from utils.community_tags import CANONICAL_STOPWORDS, sponsor_seed
+from utils.text import pattern_offsets
 from utils.ttl_cache import TTLCache
 
 logger = logging.getLogger(__name__)
@@ -49,13 +50,14 @@ _BRAND_RUN_RE = re.compile(r"%s(?:\s+%s)*" % (_BRAND_WORD, _BRAND_WORD))
 _DOMAIN_RE = re.compile(
     r'\b([A-Za-z0-9][A-Za-z0-9-]{0,62})\.(?:%s)\b' % '|'.join(sorted(SPONSOR_DOMAIN_TLDS)),
     re.IGNORECASE)
+# Labels are capped at 63 characters (the DNS limit) so an unbroken run cannot go quadratic.
 # Label before a TLD in a URL or bare domain ("ventionteams" counts too).
 _URL_BRAND_RE = re.compile(
-    r'(?:https?://)?(?:www\.)?([a-z0-9]+)(?:teams|\.com|\.tv|\.io|\.co|\.org)')
-_DOTCOM_RE = re.compile(r'([a-z]+)\s*(?:dot\s*com|\.com)')
+    r'(?:https?://)?(?:www\.)?([a-z0-9]{1,63})(?:teams|\.com|\.tv|\.io|\.co|\.org)')
+_DOTCOM_RE = re.compile(r'([a-z]{1,63})\s*(?:dot\s*com|\.com)')
 # Written or spoken domain on any spoken TLD; the lookahead keeps "co-founder" out.
 _ANY_TLD_DOMAIN_RE = re.compile(
-    r'([a-z0-9-]+)\s*(?:\.|\s+dot\s+)(?:%s)(?![\w-])' % '|'.join(sorted(DOMAIN_TLDS)))
+    r'([a-z0-9-]{1,63})(?:\s*\.|\s+dot\s+)(?:%s)(?![\w-])' % '|'.join(sorted(DOMAIN_TLDS)))
 _PROMO_CODE_RE = re.compile(
     r'\b(?:(?:promo|coupon|offer|discount|referral)\s+code|'
     r'(?:use|enter|with|using)\s+(?:the\s+)?code)\s+(?:is\s+)?([a-z0-9]+)')
@@ -64,6 +66,20 @@ _LABELER_STOPWORDS = NON_BRAND_WORDS | REASON_DESCRIPTION_WORDS
 # Parts allowed inside a leading hyphenated descriptor ("Host-read") that is
 # dropped whole; a single non-descriptor part (Full-Circle) keeps the token.
 _HYPHEN_DESCRIPTOR_WORDS = INVALID_SPONSOR_CAPTURE_WORDS | NON_BRAND_WORDS
+
+
+# NFKC form of each seed name to the seed's own spelling. No case folding: SQLite and
+# Python lower-case differently, so only the exact seed spelling counts.
+_SEED_SPELLINGS = {unicodedata.normalize('NFKC', name): name
+                   for name in [*(s['name'] for s in SEED_SPONSORS),
+                                *(s['name'] for s in sponsor_seed())]}
+
+
+def prompt_sponsor_name(name, origin):
+    """The sponsor name an LLM prompt may carry, or None for a name only a sync created."""
+    if origin != 'sync':
+        return name
+    return _SEED_SPELLINGS.get(unicodedata.normalize('NFKC', name or ''))
 
 
 SEED_BRAND_NAMES = frozenset(
@@ -122,19 +138,60 @@ def _label_backs_name(key: str, label: str, strip_digits: bool) -> bool:
         fuzz.ratio(key, f) >= BRAND_FUZZY_FLOOR for f in forms)
 
 
+def _domain_matches(lowered: str) -> list[re.Match]:
+    """Written or spoken domains in lowercased text; group 1 is the label before the TLD."""
+    return [m for regex in (_URL_BRAND_RE, _DOTCOM_RE, _ANY_TLD_DOMAIN_RE) for m in regex.finditer(lowered)]
+
+
 def has_brand_evidence(name: str, text: str, aliases=()) -> bool:
     """Whether text ties name (or an alias) to a brand: a domain on it, a spoken domain, or a promo code."""
     keys = _name_variants(name, aliases) if name else set()
     if not keys or not text:
         return False
     lowered = text.lower()
-    domains = [m.group(1) for regex in (_URL_BRAND_RE, _DOTCOM_RE, _ANY_TLD_DOMAIN_RE)
-               for m in regex.finditer(lowered)]
+    domains = [m.group(1) for m in _domain_matches(lowered)]
     codes = [m.group(1) for m in _PROMO_CODE_RE.finditer(lowered)]
     return any(_label_backs_name(key, label, strip_digits)
                for key in keys
                for labels, strip_digits in ((domains, False), (codes, True))
                for label in labels)
+
+
+def _is_subsequence(a: str, b: str) -> bool:
+    it = iter(b)
+    return all(ch in it for ch in a)
+
+
+def foreign_domain_labels(name: str, text: str, aliases=()) -> list[str]:
+    """Labels of domains in text that do not belong to name or an alias, by the matching has_brand_evidence uses.
+
+    Spoken or spelled-out names ("state farm dot com") and vanity abbreviations count as the name's own.
+    """
+    keys = _name_variants(name, aliases) if name else set()
+    if not keys or not text:
+        return []
+    # A brand drops its legal or generic tail in its domain: "Globex Corp" owns globex.com.
+    runs = {squash_brand(' '.join(words[i:j]))
+            for n in (name, canonical_sponsor(name), *aliases) if n
+            for words in [n.split()] for i in range(len(words)) for j in range(i + 1, len(words) + 1)}
+    owned = keys | runs
+    lowered = text.lower()
+    foreign = []
+    for m in _domain_matches(lowered):
+        label = m.group(1)
+        # One or two letters is a spelled-out name or a transcription scrap, not a domain.
+        if len(label) < 3 or label in CANONICAL_STOPWORDS or any(_label_backs_name(key, label, False) for key in owned):
+            continue
+        squashed = squash_brand(label)
+        if len(squashed) >= 4 and any(
+                squashed in k or (k[:1] == squashed[:1] and _is_subsequence(squashed, k)) for k in keys):
+            continue
+        before = re.findall(r'[^\W_]+', lowered[:m.start(1)])[-12:]
+        spoken = {squash_brand(''.join(before[i:]) + label) for i in range(len(before))}
+        if not keys.isdisjoint(spoken):
+            continue
+        foreign.append(label)
+    return list(dict.fromkeys(foreign))
 
 
 # Sponsorship cues that introduce a brand; "thanks to" is deliberately absent.
@@ -146,7 +203,7 @@ def has_sponsorship_cue(name: str, text: str) -> bool:
     """Whether a sponsorship cue directly introduces name ("sponsored by Acme")."""
     if not name or not text:
         return False
-    return bool(re.search(rf"\b{_SPONSOR_CUE}[\s,.:;\"'-]*(?:the\s+)?{re.escape(name)}\b",
+    return bool(re.search(rf"\b{_SPONSOR_CUE}[\s,.:;\"'-]*(?:the\s+)?{re.escape(name)}(?!\w)",
                           text, re.IGNORECASE))
 
 
@@ -192,6 +249,7 @@ class SponsorService:
         # Cache freshness gate; payload lives on instance attrs above and
         # _compiled_patterns below. Single key '_loaded'.
         self._freshness = TTLCache(ttl_seconds=300.0)  # 5 minutes
+        self._seen_origin_epoch = self.db.sponsor_origin_epoch
         self._cache_lock = threading.Lock()  # guards the cache rebuild
         self._compiled_patterns = {}  # {canonical_name: compiled_regex}
         # Display corrections are normalizations whose replacement has an uppercase
@@ -204,6 +262,9 @@ class SponsorService:
         Rebuild holds a lock and sets the freshness flag last, so parallel threads
         neither double-rebuild nor read a half-built cache.
         """
+        if self._seen_origin_epoch != self.db.sponsor_origin_epoch:
+            self._seen_origin_epoch = self.db.sponsor_origin_epoch
+            self.invalidate_cache()
         if self._freshness.get('_loaded') is not None:
             return
 
@@ -233,24 +294,7 @@ class SponsorService:
                     continue
                 transcript_corrections.append((compiled, replacement))
 
-            # Precompile word-boundary regex patterns for sponsor matching
-            compiled_patterns = {}
-            for sponsor in cache_sponsors:
-                name = sponsor['name']
-                if len(name) < MIN_BRAND_MATCH_CHARS:
-                    continue
-                # A junk row that predates the create-time gate must not match
-                # normal speech and force-confirm a false positive.
-                if is_non_brand_name(name):
-                    continue
-                # Name, aliases, and their whitespace-stripped forms, so a
-                # 'State Farm' row still matches 'statefarm'. Lookarounds, not
-                # \b, which never matches a brand ending in punctuation.
-                pattern = word_boundary_re(
-                    variant for variant in brand_match_candidates(sponsor)
-                    if len(variant) >= MIN_BRAND_MATCH_CHARS)
-                if pattern is not None:
-                    compiled_patterns[name] = pattern
+            compiled_patterns = compile_brand_matchers(cache_sponsors)
 
             # Publish all caches, then flip the freshness flag last so no reader
             # ever observes a partially-built cache.
@@ -394,9 +438,9 @@ class SponsorService:
     # ========== Export for Claude prompt / Whisper ==========
 
     def get_claude_sponsor_list(self) -> str:
-        """Format sponsors for Claude prompt."""
-        sponsors = self.get_sponsors()
-        return ', '.join(s['name'] for s in sponsors)
+        """Format sponsors for the prompt, leaving out names only a sync created."""
+        names = (prompt_sponsor_name(s['name'], s.get('origin')) for s in self.get_sponsors())
+        return ', '.join(n for n in names if n)
 
     # ========== Sponsor Extraction from Text ==========
 

@@ -147,7 +147,8 @@ class TestChaptersDegradeOnUnconfiguredModel:
         generator._llm_client = MagicMock()
         error = ModelNotConfiguredError('chapters_model')
         with patch.object(chapters_generator, 'get_chapters_model', side_effect=error):
-            result = generator._detect_topic_boundaries('transcript text', 0.0, 100.0, 2)
+            result = generator._detect_topic_boundaries(
+                'transcript text', 0.0, 100.0, chapters_generator._SplitBudget(2, 2, 600.0, 180.0))
         assert result is None
         assert generator._model_not_configured_message == chapters_generator.CHAPTERS_AI_UNAVAILABLE
 

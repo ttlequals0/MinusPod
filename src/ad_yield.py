@@ -1,11 +1,16 @@
 """Feed-relative low-ad-yield heuristic (#519), shared by the episode API
 badge and the pipeline's low-ad-yield response policy."""
 
+import math
+
 # Flagged when the feed averages 2+ minutes of ads over 3+ recent episodes and this
-# one removed under 35% of that (unfilled DAI slots trip it, as would a real miss).
+# one removed under 35% of that mean and of the feed's lower quartile (unfilled DAI
+# slots trip it, as would a real miss). The quartile test keeps a feed that mixes
+# long and short ad loads from flagging every short episode against the skewed mean.
 LOW_YIELD_MIN_AVG_SECONDS = 120
 LOW_YIELD_MIN_SAMPLES = 3
 LOW_YIELD_FRACTION = 0.35
+LOW_YIELD_QUANTILE = 0.25
 
 
 def latest_completed_run(runs):
@@ -46,6 +51,10 @@ def low_ad_yield(db, episode, runs):
         return None
     average = sum(yields) / len(yields)
     if average < LOW_YIELD_MIN_AVG_SECONDS or removed >= average * LOW_YIELD_FRACTION:
+        return None
+    ranked = sorted(yields)
+    low_end = ranked[math.ceil(LOW_YIELD_QUANTILE * len(ranked)) - 1]
+    if removed >= low_end * LOW_YIELD_FRACTION:
         return None
     return {
         'removedSeconds': round(removed, 1),

@@ -92,12 +92,12 @@ RUN set -eu; \
       *) echo "unsupported TARGETARCH ${TARGETARCH}" >&2; exit 1 ;; \
     esac; \
     base="https://github.com/yt-dlp/yt-dlp/releases/download/${YTDLP_VERSION}"; \
-    curl -fsSL -o /tmp/yt-dlp "${base}/${YTDLP_ASSET}"; \
-    curl -fsSL -o /tmp/SHA2-256SUMS "${base}/SHA2-256SUMS"; \
+    curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 -o /tmp/yt-dlp "${base}/${YTDLP_ASSET}"; \
+    curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 -o /tmp/SHA2-256SUMS "${base}/SHA2-256SUMS"; \
     grep " ${YTDLP_ASSET}\$" /tmp/SHA2-256SUMS | sed "s| ${YTDLP_ASSET}| /tmp/yt-dlp|" | sha256sum -c -; \
     install -m 0755 /tmp/yt-dlp /usr/local/bin/yt-dlp; \
-    curl -fsSL -o /tmp/deno.zip "https://github.com/denoland/deno/releases/download/${DENO_VERSION}/${DENO_ASSET}"; \
-    curl -fsSL -o /tmp/deno.zip.sha256sum "https://github.com/denoland/deno/releases/download/${DENO_VERSION}/${DENO_ASSET}.sha256sum"; \
+    curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 -o /tmp/deno.zip "https://github.com/denoland/deno/releases/download/${DENO_VERSION}/${DENO_ASSET}"; \
+    curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 -o /tmp/deno.zip.sha256sum "https://github.com/denoland/deno/releases/download/${DENO_VERSION}/${DENO_ASSET}.sha256sum"; \
     (cd /tmp && sed 's|  .*| deno.zip|' deno.zip.sha256sum | sha256sum -c -); \
     unzip -q /tmp/deno.zip -d /usr/local/bin && chmod 0755 /usr/local/bin/deno; \
     rm -f /tmp/yt-dlp /tmp/SHA2-256SUMS /tmp/deno.zip /tmp/deno.zip.sha256sum /tmp/ytdlp-version.txt; \

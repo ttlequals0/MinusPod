@@ -90,3 +90,43 @@ def test_changing_a_primary_stage_model_leaves_a_secondary_hold(app_client, _db)
     assert r.status_code == 200
     assert get_active_hold(
         _db, 'openai-compatible', credential_slot='secondary')[0] == future
+
+
+def _hold_for(db, provider_key):
+    from datetime import timedelta
+    from rate_limit_hold import record_hold_until
+    from utils.time import utc_now
+    db.set_setting('rate_limit_hold_enabled', 'true')
+    future = (utc_now() + timedelta(hours=6)).strftime('%Y-%m-%dT%H:%M:%SZ')
+    record_hold_until(db, provider_key, future)
+
+
+def test_a_changed_openai_endpoint_lifts_the_hold_of_every_type_that_reads_it(app_client, _db):
+    from rate_limit_hold import get_active_hold
+    hdr = _csrf(app_client, _db)
+    _db.set_setting('llm_provider', 'openai-compatible', is_default=False)
+    _db.set_setting('openai_base_url', 'http://localhost:11434/v1', is_default=False)
+    _hold_for(_db, 'openai-compatible')
+    _hold_for(_db, 'ollama')
+    r = app_client.put('/api/v1/settings/ad-detection',
+                       json={'openaiBaseUrl': 'http://localhost:8080/v1'}, headers=hdr)
+    assert r.status_code == 200, r.get_data(as_text=True)
+    assert get_active_hold(_db, 'openai-compatible') == (None, None)
+    assert get_active_hold(_db, 'ollama') == (None, None)
+    for key in ('openai-compatible', 'ollama'):
+        _db.clear_setting(f'rate_limit_hold_until:{key}')
+    _db.set_setting('llm_provider', 'anthropic', is_default=False)
+    _db.set_setting('openai_base_url', '', is_default=False)
+
+
+def test_a_provider_endpoint_save_lifts_the_sibling_type_hold_too(app_client, _db, monkeypatch):
+    from rate_limit_hold import get_active_hold
+    monkeypatch.setattr('api.providers.crypto_available', lambda: True)
+    hdr = _csrf(app_client, _db)
+    _db.set_setting('openai_base_url', 'http://localhost:11434/v1', is_default=False)
+    _hold_for(_db, 'ollama')
+    r = app_client.put('/api/v1/settings/providers/openai',
+                       json={'baseUrl': 'http://localhost:8080/v1'}, headers=hdr)
+    assert r.status_code == 200, r.get_data(as_text=True)
+    assert get_active_hold(_db, 'ollama') == (None, None)
+    _db.set_setting('openai_base_url', '', is_default=False)

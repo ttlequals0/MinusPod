@@ -7,13 +7,11 @@ handoffs in the text, and measured cut times on the marker. No Flask or DB impor
 """
 import re
 
-from community_export import brand_match_candidates, get_sponsor_row_or_stub
+from brand_contamination import brand_mention_offsets
 from config import MIN_AD_DURATION
 from sponsor_service import SponsorService
 from text_pattern_matcher import AD_TRANSITION_PHRASES, find_transition_offsets
-from utils.constants import MIN_BRAND_MATCH_CHARS
 from utils.markers import DAI_CORE_SPANS, MERGED_MEMBER_SPANS, finite_number
-from utils.text import pattern_offsets, word_boundary_re
 
 # A host opening a new read: "(Hey,) this is <Name> from ..." or a sponsor credit phrase other than
 # "thanks to", which also closes reads ("thanks to Acme for supporting the show").
@@ -51,33 +49,6 @@ def _phrase_at_offset(text: str, offset: int) -> str:
     lowered = text.lower()
     matches = [p for p in AD_TRANSITION_PHRASES if lowered.startswith(p, offset)]
     return max(matches, key=len) if matches else ''
-
-
-def _brand_row(brand) -> dict | None:
-    """A sponsor-row shape for a registry row or a bare brand string."""
-    if isinstance(brand, dict):
-        return brand if (brand.get('name') or '').strip() else None
-    name = str(brand).strip() if brand else ''
-    return get_sponsor_row_or_stub(None, name) if name else None
-
-
-def brand_mention_offsets(text: str, brands, compiled=None) -> dict[str, list[int]]:
-    """Word-boundary offsets of each brand's mentions in `text`, by name.
-    Absent brands are omitted, so len() counts distinct advertisers. ``compiled`` is
-    SponsorService's matcher cache by canonical name; brands missing from it are compiled here."""
-    if not text or not brands:
-        return {}
-    patterns = {}
-    for brand in brands:
-        row = _brand_row(brand)
-        if row is None:
-            continue
-        pattern = (compiled or {}).get(row['name']) or word_boundary_re(
-            variant for variant in brand_match_candidates(row)
-            if len(variant) >= MIN_BRAND_MATCH_CHARS)
-        if pattern is not None:
-            patterns[row['name']] = pattern
-    return pattern_offsets(text, patterns)
 
 
 def _brand_handoffs(text: str, brands, compiled=None) -> list[tuple[int, str, int]]:

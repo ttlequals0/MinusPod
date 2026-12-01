@@ -1,3 +1,5 @@
+import pytest
+
 from youtube import captions
 
 JSON3 = {'events': [
@@ -18,17 +20,17 @@ def test_json3_to_segments_merges_short_events_and_keeps_words():
     assert segs[1]['words'][1]['start'] == 5.7
 
 
-def test_pick_file_prefers_creator_track(tmp_path):
+def test_pick_file_prefers_original_track_then_plain_track(tmp_path):
     for name in ('v.en-orig.json3', 'v.en.json3', 'v.de.json3'):
         (tmp_path / name).write_text('{}')
-    assert captions.pick_file(str(tmp_path), 'v', 'en').endswith('v.en.json3')
-    (tmp_path / 'v.en.json3').unlink()
     assert captions.pick_file(str(tmp_path), 'v', 'en').endswith('v.en-orig.json3')
-    assert captions.pick_file(str(tmp_path), 'v', 'fr').endswith('.json3')
+    (tmp_path / 'v.en-orig.json3').unlink()
+    assert captions.pick_file(str(tmp_path), 'v', 'en').endswith('v.en.json3')
+    assert captions.pick_file(str(tmp_path), 'v', 'fr') is None
     assert captions.pick_file(str(tmp_path), 'zz', 'en') is None
 
 
-def test_pick_file_auto_or_empty_accepts_any_track(tmp_path):
+def test_pick_file_auto_or_empty_accepts_the_only_track(tmp_path):
     (tmp_path / 'v.de-orig.json3').write_text('{}')
     for lang in ('auto', '', None):
         assert captions.pick_file(str(tmp_path), 'v', lang).endswith('v.de-orig.json3')
@@ -63,3 +65,10 @@ def test_spoken_parentheticals_stay_but_sound_cues_go():
     assert [s['text'] for s in keep] == ['(you know) sure']
     cue = captions.json3_to_segments({'events': [_event(0, 2000, (0, '(upbeat music) sure'))]})
     assert [s['text'] for s in cue] == ['sure']
+
+
+@pytest.mark.parametrize('content', ['{not json', '{"events": [5]}', '{"events": "x"}', '[1, 2]'])
+def test_a_malformed_caption_file_gives_no_segments(tmp_path, content):
+    path = tmp_path / 'vid.en.json3'
+    path.write_text(content)
+    assert captions.load_segments(str(path)) == []

@@ -1,7 +1,7 @@
 """Tests for `sponsor_normalize.get_or_create_known_sponsor`."""
 import pytest
 
-from sponsor_normalize import get_or_create_known_sponsor
+from sponsor_normalize import find_known_sponsor, get_or_create_known_sponsor
 
 
 # --- Non-string and empty input rejection --------------------------------
@@ -211,3 +211,19 @@ def test_audio_signal_labels_rejected(temp_db, label):
 @pytest.mark.parametrize('brand', ['Digital Ocean', 'Athletic Greens', 'Deep Sentinel'])
 def test_brands_sharing_a_signal_word_accepted(temp_db, brand):
     assert get_or_create_known_sponsor(temp_db, brand) is not None
+
+
+def test_find_known_sponsor_never_creates_a_row(temp_db):
+    assert find_known_sponsor(temp_db, 'Zorblexx') is None
+    assert temp_db.get_known_sponsor_by_name('Zorblexx') is None
+
+
+@pytest.mark.parametrize('typed', ["Acme", "acme", "  ACME ", "Acme's"])
+def test_find_known_sponsor_matches_case_space_and_possessive(temp_db, typed):
+    base = get_or_create_known_sponsor(temp_db, 'Acme')
+    assert find_known_sponsor(temp_db, typed) == base
+
+
+def test_find_known_sponsor_matches_a_possessive_row_from_the_base_name(temp_db):
+    row = get_or_create_known_sponsor(temp_db, "Acme's")
+    assert find_known_sponsor(temp_db, 'Acme') == row

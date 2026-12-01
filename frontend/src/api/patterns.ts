@@ -1,6 +1,5 @@
 import type { QueryClient } from '@tanstack/react-query';
-import { apiRequest, apiFileRequest, buildQueryString } from './client';
-import { downloadBlob } from './history';
+import { apiRequest, buildQueryString } from './client';
 import type { SegmentCategory } from '../utils/segmentCategory';
 import { apiUrl } from '../urlPrefix';
 import { mediaUrl } from '../utils/mediaUrl';
@@ -381,10 +380,20 @@ interface BundlePreviewRejection {
   reasons: string[];
 }
 
+interface BundlePreviewWarning {
+  id: number;
+  sponsor: string | null;
+  warnings: { code: string; message: string }[];
+}
+
 export interface BundlePreview {
   ready: number[];
+  warnings: BundlePreviewWarning[];
   rejected: BundlePreviewRejection[];
+  omitted_count: number;
+  omitted_reasons: { disabled: number; unused: number };
   ready_count: number;
+  warning_count: number;
   rejected_count: number;
   pattern_count: number;
 }
@@ -397,21 +406,6 @@ export async function previewExportBundle(
     method: 'POST',
     body: overrides ? { ids, overrides } : { ids },
   });
-}
-
-// apiRequest assumes JSON; the bundle endpoint streams a file, so use apiFileRequest (keeps CSRF and error
-// stringification). The browser download happens here; callers only get the filename.
-export async function downloadCommunityBundle(
-  ids: number[],
-  overrides?: PatternOverrides,
-): Promise<{ filename: string }> {
-  const { blob, filename } = await apiFileRequest('/patterns/submit-bundle', {
-    method: 'POST',
-    body: overrides ? { ids, overrides } : { ids },
-    fallbackFilename: 'minuspod-community-submission.json',
-  });
-  downloadBlob(blob, filename);
-  return { filename };
 }
 
 export async function protectPattern(id: number): Promise<void> {

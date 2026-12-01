@@ -215,7 +215,8 @@ def _process_episode_background(slug, episode_id, original_url, title, podcast_n
                     if not replacement_published:
                         db.upsert_episode(
                             slug, episode_id, status=EpisodeStatus.PENDING.value,
-                            error_message=CANCELED_ERROR_MESSAGE)
+                            error_message=CANCELED_ERROR_MESSAGE,
+                            rate_limited_since=None)
                     status_service.complete_job(slug, episode_id, run_id=run_id)
             except Exception as db_err:
                 audio_logger.warning(f"[{slug}:{episode_id}] Failed to reset status after cancel: {db_err}")

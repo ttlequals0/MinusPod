@@ -9,7 +9,7 @@ from tests.app_bootstrap import bootstrap
 bootstrap("systemone_adapter_detection_")
 
 from ad_detector.prompts import format_window_prompt
-from community_export import brand_match_candidates
+from brand_matchers import brand_match_candidates
 from config import SEGMENT_CATEGORIES
 from sponsor_service import SponsorService
 from systemone.adapter import SystemOneSettings, parse_transcript, run_chat_completion

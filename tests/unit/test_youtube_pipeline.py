@@ -88,12 +88,13 @@ def _run(markers, *, llm_on_top=False, llm_fallback=True, episode_row=None, capt
             p(sb_stage.yt_settings, 'resolve_feed', return_value=_settings(llm_fallback=llm_fallback,
                                                                            transcribe_fallback=transcribe_fallback))
             dl = MagicMock(audio_path=audio, info=info or {'id': 'vid000000001'},
-                           captions_path='/tmp/c.json3' if captions else None)
-            p(sb_stage.download, 'download', return_value=dl, side_effect=download_error)
+                           captions_path='/tmp/c.json3' if captions else None, captions_error=None)
+            download_call = p(sb_stage.download, 'download', return_value=dl, side_effect=download_error)
             update_binary = p(sb_stage.ytdlp, 'update_binary')
             repair = p(transcribe, '_repair_transcript',
                        side_effect=lambda slug, ep, path, segs, *a, **k: (segs, [], []))
             fetch_captions = p(sb_stage.download, 'fetch_captions', return_value=caption_file)
+            p(sb_stage, 'get_pattern_language', return_value='en')
             p(common, '_copy_retained_original_to_temp', return_value=audio)
             p(sb_stage.captions, 'load_segments', return_value=SEGMENTS if captions else [])
             p(sb_stage.sponsorblock, 'is_unreachable', return_value=False)
@@ -135,7 +136,7 @@ def _run(markers, *, llm_on_top=False, llm_fallback=True, episode_row=None, capt
             p(processing.os.path, 'exists', side_effect=lambda path: retained and path == RETAINED)
             ok = processing.process_episode('yt-feed', 'ep1', 'https://www.youtube.com/watch?v=vid000000001',
                                             'Ep', 'YT', None, None, None)
-            _run.extras = dict(fetch_captions=fetch_captions, db=db, sweeps=sweeps, storage=storage, update_binary=update_binary, repair=repair,
+            _run.extras = dict(download=download_call, fetch_captions=fetch_captions, db=db, sweeps=sweeps, storage=storage, update_binary=update_binary, repair=repair,
                           reviewer=reviewer, refine=refine, audio_analysis=audio_analysis)
             return ok, whisper, detect, verification, ap, fin, after, diff_spy
     finally:
@@ -223,6 +224,24 @@ def test_full_and_llm_reprocess_force_pass_1_while_plain_reprocess_keeps_marks_o
         ok, whisper, detect, verification, ap, fin, after, diff = _run(MARKERS, reprocess_mode=mode)
         assert after.call_args.args[2].mode == expected
         assert detect.call_args.kwargs['skip_llm'] is (expected == 'sponsorblock')
+
+
+def test_fresh_download_caption_failure_is_warned_with_the_episode_prefix(caplog):
+    with patch.object(sb_stage.download, 'download', return_value=MagicMock(
+            audio_path='/tmp/a.mp3', info={}, captions_path=None, captions_error='HTTP Error 429')), \
+            patch.object(sb_stage, '_fill_metadata'), patch.object(sb_stage.shutil, 'move'), \
+            patch.object(sb_stage.shutil, 'rmtree'), patch.object(sb_stage.storage, 'get_original_path',
+                                                                  return_value=None), \
+            patch.object(sb_stage.common, '_publish_status'), caplog.at_level('WARNING'):
+        sb_stage.acquire_audio('yt-feed', 'ep1', 'vid000000001', {}, True, None)
+    msgs = [r.getMessage() for r in caplog.records if r.levelname == 'WARNING']
+    assert any(m.startswith('[yt-feed:ep1] Could not fetch YouTube captions') and '429' in m for m in msgs)
+
+
+def test_fresh_download_passes_the_instance_language_as_the_caption_fallback():
+    ok, *_ = _run(MARKERS)
+    assert ok is True
+    assert _run.extras['download'].call_args.kwargs['fallback_language'] == 'en'
 
 
 def test_download_fills_empty_description_and_date_only_published_at():
@@ -385,7 +404,7 @@ def test_retained_original_fetches_captions_as_the_transcript(tmp_path):
         ok, whisper, *_ = _run([], retained=True, caption_file=caption_file)
     assert ok is True
     rmtree.assert_any_call(os.path.dirname(caption_file), ignore_errors=True)
-    _run.extras['fetch_captions'].assert_called_once_with('vid000000001', language=None)
+    _run.extras['fetch_captions'].assert_called_once_with('vid000000001', language=None, fallback_language='en')
     whisper.assert_not_called()
     _run.extras['db'].clear_episode_details.assert_not_called()
 
@@ -690,7 +709,7 @@ def _passthrough_youtube(tmp_path, *, podcast=PODCAST, episode_data=None, url='h
     """Run recut._passthrough_episode for a feed with the yt-dlp download stubbed."""
     audio = tmp_path / 'vid.mp3'
     audio.write_bytes(b'ID3')
-    dl = MagicMock(audio_path=str(audio), info={'id': 'vid000000001'}, captions_path=None)
+    dl = MagicMock(audio_path=str(audio), info={'id': 'vid000000001'}, captions_path=None, captions_error=None)
     with ExitStack() as stack:
         p = lambda *a, **k: stack.enter_context(patch.object(*a, **k))
         p(processing, 'db')

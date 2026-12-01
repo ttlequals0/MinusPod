@@ -22,7 +22,7 @@ const CHAPTER_GEOMETRY_FIELDS = [
   {
     key: 'chapterTargetSeconds', label: 'Target chapter length (seconds)',
     min: 120, max: 3600, step: 30,
-    help: '120 to 3600. Default 600 (10 min). Lower means more chapters.',
+    help: '120 to 3600. Default 600 (10 min). A typical chapter length the prompt aims for; the shortest chapter caps the count.',
   },
   {
     key: 'chapterWindowSeconds', label: 'Transcript window (seconds)',
@@ -37,7 +37,7 @@ const CHAPTER_GEOMETRY_FIELDS = [
   {
     key: 'chapterMinDurationSeconds', label: 'Shortest chapter (seconds)',
     min: 30, max: 900, step: 15,
-    help: '30 to 900. Default 180 (3 min). Shorter chapters merge into the previous one.',
+    help: '30 to 900. Default 180 (3 min). Shorter chapters merge into the previous one. Also caps how many boundaries a window is asked for.',
   },
 ] as const;
 
@@ -88,8 +88,8 @@ function ChapterGeometryBlock({
       <div>
         <h4 className={subHeading}>Chapter density</h4>
         <p className="text-xs text-muted-foreground mt-0.5">
-          How many chapters a long episode gets, and how much transcript each
-          detection call sees. Applies on the next episode.
+          How long a typical chapter runs, the shortest one kept, and how much
+          transcript each detection call sees. Applies on the next episode.
         </p>
       </div>
 

@@ -12,6 +12,7 @@ from config import (
     episode_matches_feed_filters, is_keep_like, is_pending_review, normalize_segment_category, resolve_processing_mode, DEFAULT_SEGMENT_ACTION,
     PROCESSING_MODE_PASSTHROUGH, PROCESSING_MODE_SKIP_DETECTION, PROCESSING_MODE_CUE_ONLY,
 )
+from database.episodes import EPISODE_FRESH_START
 from database.podcasts import is_local_feed, is_youtube_feed
 from ad_validator import user_trimmed_keep_ranges
 from audio_processor import AudioProcessor
@@ -246,8 +247,7 @@ def reprocess_all_episodes(slug):
                 status=EpisodeStatus.PENDING.value,
                 reprocess_mode=mode,
                 reprocess_requested_at=utc_now_iso(),
-                retry_count=0,
-                error_message=None
+                **EPISODE_FRESH_START,
             )
 
             queued.append({'episodeId': episode_id, 'title': episode.get('title', '')})
@@ -1046,8 +1046,7 @@ def _queue_recut(db, slug, episode_id, episode, podcast, *, bulk):
         status=EpisodeStatus.PENDING.value,
         reprocess_mode='recut',
         reprocess_requested_at=utc_now_iso(),
-        retry_count=0,
-        error_message=None,
+        **EPISODE_FRESH_START,
     )
     started, _reason = start_background_processing(
         slug, episode_id, episode.get('original_url'),

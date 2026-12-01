@@ -1314,13 +1314,14 @@ export interface Settings {
 }
 
 // What to do with runs still bound to the old provider account when a save
-// changes a slot's endpoint or provider type.
+// changes a slot's endpoint.
 export type AffectedRunsAction = 'requeue' | 'cancel';
 
 export interface UpdateSettingsPayload {
-  // Sent only when the affected-runs preflight answered, so a build without
-  // that endpoint never receives a field it cannot act on.
+  // Sent only as 'cancel', with the ids of the runs the dialogs listed where the operator chose Cancel.
+  // Every other stranded run is requeued, the server default.
   affectedRunsAction?: AffectedRunsAction;
+  affectedRunsCancelIds?: string[];
   systemPrompt?: string;
   verificationPrompt?: string;
   reviewPrompt?: string;

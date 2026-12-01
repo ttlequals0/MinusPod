@@ -909,7 +909,7 @@ def test_outro_sponsor_lookup_runs_once_per_sponsor_per_pass(temp_db, monkeypatc
 def test_catalog_read_failure_skips_stale_patterns_then_recovers(temp_db, monkeypatch):
     transcript = ('This episode is sponsored by Acme. '
                   'Visit acme.com and use code PODCAST for a free trial.')
-    temp_db.create_ad_pattern(
+    pattern_id = temp_db.create_ad_pattern(
         scope='global', text_template=transcript,
         intro_variants=[transcript], duration=30.0)
     matcher = TextPatternMatcher(db=temp_db)
@@ -917,11 +917,19 @@ def test_catalog_read_failure_skips_stale_patterns_then_recovers(temp_db, monkey
     assert matcher.find_matches(segments)
 
     original_get = temp_db.get_ad_patterns
+    original_version = temp_db.get_pattern_catalog_version
     def unavailable(*args, **kwargs):
         raise sqlite3.OperationalError('database temporarily unavailable')
     monkeypatch.setattr(temp_db, 'get_ad_patterns', unavailable)
+    # The version moved, so the catalog must be reread, and that read fails.
+    with sqlite3.connect(temp_db.db_path) as other_worker:
+        other_worker.execute('UPDATE ad_patterns SET scope = scope WHERE id = ?', (pattern_id,))
+    assert matcher.find_matches(segments) == []
+    # The version itself cannot be read either.
+    monkeypatch.setattr(temp_db, 'get_pattern_catalog_version', unavailable)
     assert matcher.find_matches(segments) == []
     monkeypatch.setattr(temp_db, 'get_ad_patterns', original_get)
+    monkeypatch.setattr(temp_db, 'get_pattern_catalog_version', original_version)
     assert matcher.find_matches(segments)
 
 
@@ -1012,8 +1020,9 @@ def test_catalog_scope_reads_active_patterns_once_until_a_pattern_write(temp_db,
         temp_db.update_ad_pattern(pattern_id, scope='global')
         assert matcher.find_matches(segments)
         assert len(reads) == 2
+    # Outside the scope an unchanged catalog is not reread.
     matcher.find_matches(segments)
-    assert len(reads) == 3
+    assert len(reads) == 2
 
 
 class TestRefineBoundariesWholeSpan:

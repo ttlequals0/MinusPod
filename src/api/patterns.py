@@ -21,8 +21,12 @@ from utils.markers import (
     restore_merge_spans, spans_match, stash_merge_spans)
 from utils.correction_guard import MIN_CORRECTION_SPAN_S
 from utils.time import utc_now_iso, utc_now, parse_iso_datetime
+from utils.community_tags import PATTERN_SOURCE_COMMUNITY, PATTERN_SOURCE_LOCAL
 from utils.constants import EpisodeStatus
-from sponsor_normalize import get_or_create_known_sponsor
+from utils.json_fields import decode_json_list
+from community_text_rules import validate_name_chars, validate_sponsor_text, validate_text_fields
+from pattern_cleanup import unused_days_setting
+from sponsor_normalize import find_known_sponsor, get_or_create_known_sponsor
 from pattern_service import PatternService, compute_pattern_trust
 from pattern_variants import derive_intro_outro, merge_variants
 from pattern_clusters import merge_suggestions
@@ -40,12 +44,11 @@ from text_pattern_matcher import (
     split_template_text, can_split_pattern, MAX_PATTERN_CHARS, TextPatternMatcher,
 )
 
-from flask import Response, request
+from flask import request
 
 from api import (
     api, limiter, log_request, json_response, error_response,
     get_database, extract_transcript_segment, extract_sponsor_from_text,
-    _find_similar_pattern,
 )
 
 logger = logging.getLogger('podcast.api')
@@ -430,10 +433,11 @@ def update_pattern(pattern_id):
     if updates:
         # Auto-protect community patterns from being clobbered by the next
         # auto-sync when the user edits them in the UI.
-        from utils.community_tags import PATTERN_SOURCE_COMMUNITY, PATTERN_SOURCE_LOCAL
         if (pattern.get('source') or PATTERN_SOURCE_LOCAL) == PATTERN_SOURCE_COMMUNITY:
             updates.setdefault('protected_from_sync', 1)
         db.update_ad_pattern(pattern_id, **updates)
+        for sponsor_id in {pattern.get('sponsor_id'), updates.get('sponsor_id')}:
+            db.mark_sponsor_local(sponsor_id)
         return json_response({'message': 'Pattern updated'})
 
     return error_response('No valid fields provided', 400)
@@ -549,7 +553,10 @@ def merge_patterns():
     # pair below the variant-similarity threshold. The user may be folding
     # genuinely different reads of the same sponsor on purpose.
     all_patterns = [keep_pattern] + merge_patterns_list
-    canon = [canonicalize_for_dedupe(p.get('text_template') or '') for p in all_patterns]
+    canon = [
+        canonicalize_for_dedupe(p.get('text_template') or '', p.get('source_language'))
+        for p in all_patterns
+    ]
     low_similarity = any(
         similarity(a, b) < VARIANT_THRESHOLD for a, b in combinations(canon, 2)
     )
@@ -770,15 +777,20 @@ def _create_patterns_from_segments(
 
         is_primary_segment = primary_sponsor_lower in seg_text.lower()
 
+        seg_sponsor = primary_sponsor if is_primary_segment else seg['sponsor']
+        is_reviewer_name = sponsor_from_reviewer and (seg_sponsor or '').lower() == primary_sponsor_lower
+        vouched = is_reviewer_name or (is_primary_segment and primary_sponsor_id is not None)
+
         existing = db.find_pattern_by_text(seg_text, podcast_id_str)
         if existing:
             pid = existing['id']
+            if created_by == 'user' and vouched and seg_sponsor:
+                db.mark_sponsor_local(
+                    primary_sponsor_id if is_primary_segment and primary_sponsor_id is not None
+                    else get_or_create_known_sponsor(db, seg_sponsor))
             if pattern_service:
                 pattern_service.record_pattern_match(pid, episode_id)
         else:
-            seg_sponsor = primary_sponsor if is_primary_segment else seg['sponsor']
-            is_reviewer_name = sponsor_from_reviewer and (seg_sponsor or '').lower() == primary_sponsor_lower
-            vouched = is_reviewer_name or (is_primary_segment and primary_sponsor_id is not None)
             if seg_sponsor and not vouched and matcher.unbacked_new_brand(seg_sponsor, seg_text):
                 logger.info(
                     f"Creating pattern without a sponsor: '{seg_sponsor}' has no brand "
@@ -806,6 +818,8 @@ def _create_patterns_from_segments(
             if created_by:
                 create_kwargs['created_by'] = created_by
             pid = db.create_ad_pattern(**create_kwargs)
+            if created_by == 'user' and vouched:
+                db.mark_sponsor_local(seg_sponsor_id)
             logger.info(
                 f"Created new pattern {pid} (sponsor: {seg_sponsor}) from "
                 f"auto-split {log_context}"
@@ -923,6 +937,8 @@ def _submit_correction_create(db, slug, episode_id, data):
             category=category, sponsor_from_reviewer=True,
             log_context=f"create correction in {slug}/{episode_id}",
         )
+
+    db.mark_sponsor_local(sponsor_id)
 
     # A repeat only re-resolves patterns; the marker and correction rows already exist.
     if not repeat:
@@ -1112,6 +1128,13 @@ def _modal_sponsor(data):
     return sponsor.strip() or None, None
 
 
+def _mark_named_sponsor_local(db, sponsor_override):
+    """The reviewer typed this sponsor, so an existing sync-created row for it becomes local; none is created."""
+    sponsor_id = find_known_sponsor(db, sponsor_override) if sponsor_override else None
+    if sponsor_id is not None:
+        db.mark_sponsor_local(sponsor_id)
+
+
 def _resolve_or_create_pattern_from_text(
     db, pattern_service, slug, episode_id, ad_text, original_ad, *, label,
     sponsor_override=None, category=None,
@@ -1132,6 +1155,8 @@ def _resolve_or_create_pattern_from_text(
     """
     podcast = db.get_podcast_row(slug)
     podcast_id_str = slug if podcast else None
+
+    _mark_named_sponsor_local(db, sponsor_override)
 
     existing_pattern = db.find_pattern_by_text(ad_text, podcast_id_str)
     if existing_pattern:
@@ -1295,6 +1320,7 @@ def _handle_confirm_correction(
     pattern_ids = [pattern_id] if pattern_id else []
     resolved_text = None
     if pattern_id:
+        _mark_named_sponsor_local(db, sponsor_override)
         pattern_service.record_pattern_match(pattern_id, episode_id)
         if has_trim:
             # A human-approved trim is at least as strong a signal as a
@@ -1687,6 +1713,7 @@ def _handle_adjust_correction(db, pattern_service, slug, episode_id, original_ad
     pattern_ids = [pattern_id] if pattern_id else []
     resolved_text = None
     if pattern_id:
+        _mark_named_sponsor_local(db, sponsor_override)
         pattern_service.record_pattern_match(pattern_id, episode_id)
         logger.info(f"Recorded adjustment as confirmation for pattern {pattern_id}")
 
@@ -1962,7 +1989,7 @@ def _validate_import_items(patterns):
                 400,
             )
         scope = pattern_data.get('scope')
-        if scope not in ('global', 'network', 'podcast', 'dai_platform'):
+        if scope not in ('global', 'network', 'podcast'):
             return None, error_response(
                 f'patterns[{idx}] has missing or invalid scope',
                 400,
@@ -1979,6 +2006,72 @@ def _validate_import_items(patterns):
     return valid_patterns, None
 
 
+_IMPORT_TEXT_FIELDS = ('text_template', 'network_id', 'podcast_id', 'dai_platform')
+_IMPORT_LIST_FIELDS = ('intro_variants', 'outro_variants')
+
+
+def _decode_variants(value):
+    """Variants as a list of strings, or None when unreadable. Older exports carry them JSON-encoded, some twice."""
+    decoded = decode_json_list(value, 3)
+    return decoded if decoded is not None and all(isinstance(v, str) for v in decoded) else None
+
+
+def _known_sponsor_id(db, raw, known_ids):
+    """Existing sponsor id for a raw import name, looked up once per distinct name in `known_ids`."""
+    if raw not in known_ids:
+        known_ids[raw] = find_known_sponsor(db, raw)
+    return known_ids[raw]
+
+
+def _import_row_reasons(db, row, known_ids, variants):
+    """Reasons an import row is refused: hostile characters, or a new sponsor name that fails the name rule.
+
+    `variants` maps each present variants field to its decoded list, or None when unreadable.
+    """
+    reasons = validate_text_fields(
+        {field: row.get(field) for field in _IMPORT_TEXT_FIELDS},
+        {field: variants.get(field) or [] for field in _IMPORT_LIST_FIELDS})
+    if row.get('sponsor') is not None:
+        reason = validate_name_chars(row['sponsor'], 'sponsor')
+        if reason:
+            reasons.append(reason)
+        elif _known_sponsor_id(db, row['sponsor'], known_ids) is None:
+            # A name the import would create gets the sync name rule, applied after sanitizing;
+            # sync judges the raw name. Existing sponsors are not rechecked.
+            reason = validate_sponsor_text(row['sponsor'], 'sponsor', sanitize=True)
+            if reason:
+                reasons.append(reason)
+    return reasons
+
+
+def _refuse_hostile_import_rows(db, rows, known_ids):
+    """Split rows into (clean_rows, rejected, warnings); entries are {'index', 'reasons'} by upload position.
+
+    A variants field that cannot be read is dropped with a warning; the rest of the row still imports.
+    """
+    clean_rows, rejected, warnings = [], [], []
+    for index, row in enumerate(rows):
+        variants = {field: _decode_variants(row[field])
+                    for field in _IMPORT_LIST_FIELDS if row.get(field) is not None}
+        reasons = _import_row_reasons(db, row, known_ids, variants)
+        if reasons:
+            rejected.append({'index': index, 'reasons': reasons})
+            logger.warning(f"Import row {index} refused: {reasons!r}")
+            continue
+        notes = []
+        for field, decoded in variants.items():
+            if decoded is None:
+                notes.append(f'{field} could not be read and was not imported')
+            else:
+                decoded = [v for v in decoded if v.strip()]
+            row[field] = decoded
+        if notes:
+            warnings.append({'index': index, 'reasons': notes})
+            logger.warning(f"Import row {index} imported without some fields: {notes!r}")
+        clean_rows.append(row)
+    return clean_rows, rejected, warnings
+
+
 def _upsert_import_pattern(db, conn, pattern_data, existing, mode):
     """Apply one validated import item against an existing match (if any) on the caller's open
     transaction (no inner commit) so the whole import is atomic. Sponsor ids are
@@ -1987,16 +2080,14 @@ def _upsert_import_pattern(db, conn, pattern_data, existing, mode):
     if existing:
         if mode == 'supplement':
             return 'skipped'
-        # merge or replace
-        updates = {
-            'text_template': pattern_data.get('text_template'),
-            'intro_variants': pattern_data.get('intro_variants'),
-            'outro_variants': pattern_data.get('outro_variants'),
-            'sponsor_id': pattern_data.get('_sponsor_id'),
-            'category': pattern_data.get('category'),
-        }
-        updates = {k: v for k, v in updates.items() if v is not None}
+        # An exact match keeps its stored text and sponsor; an empty file value never clears a stored one.
+        stored = {f: _decode_variants(existing.get(f)) or [] for f in _IMPORT_LIST_FIELDS}
+        stored['category'] = existing.get('category')
+        updates = {k: pattern_data.get(k) for k in stored
+                   if pattern_data.get(k) and pattern_data.get(k) != stored[k]}
         if updates:
+            if existing.get('source') == PATTERN_SOURCE_COMMUNITY:
+                updates['protected_from_sync'] = 1
             db._update_ad_pattern_conn(conn, existing['id'], **updates)
             return 'updated'
         return 'skipped'
@@ -2016,23 +2107,55 @@ def _upsert_import_pattern(db, conn, pattern_data, existing, mode):
     return 'imported'
 
 
-def _apply_pattern_imports(db, conn, valid_patterns, mode, skipped_count=0):
-    """Apply the import on the caller's open transaction using the non-committing pattern
-    primitives, so replace-mode deletes and creates are all-or-nothing: a mid-loop failure
-    rolls back via the caller. Returns (imported, updated, skipped) or raises.
+def _import_row_key(row):
+    """Identity of a pattern for import matching: resolved sponsor id, scope ids and whitespace-normalized text.
+
+    A file row carries the id in '_sponsor_id'; a stored row in 'sponsor_id'.
+    """
+    return (row['_sponsor_id'] if '_sponsor_id' in row else row.get('sponsor_id'), row.get('scope'),
+            (row.get('network_id') or '').strip() or None, row.get('podcast_id') or None,
+            ' '.join((row.get('text_template') or '').split()))
+
+
+def _apply_pattern_imports(db, conn, valid_patterns, mode):
+    """Apply the import on the caller's open transaction so replace-mode deletes and creates roll back together.
+
+    Returns (imported, updated, skipped, kept, deleted_ids).
     """
     imported_count = 0
     updated_count = 0
+    kept_count = 0
+    skipped_count = 0
+    deleted_ids = []
+
+    # Only an identical pattern matches; sharing a sponsor does not.
+    existing = db.get_ad_patterns(active_only=False)
+    by_key = {}
+    for p in existing:
+        by_key.setdefault(_import_row_key(p), p)
 
     if mode == 'replace':
-        existing = db.get_ad_patterns(active_only=False)
+        # A pattern the file brings back is updated in place so its id, fingerprint and corrections stay.
+        file_keys = {_import_row_key(p) for p in valid_patterns}
+        by_key = {k: p for k, p in by_key.items() if k in file_keys}
+        kept_ids = {p['id'] for p in by_key.values()}
         for p in existing:
-            db._delete_ad_pattern_conn(conn, p['id'])
-        logger.info(f"Replace mode: deleted {len(existing)} existing patterns")
+            if p['id'] not in kept_ids:
+                db._delete_ad_pattern_conn(conn, p['id'])
+                deleted_ids.append(p['id'])
+        kept_count = len(kept_ids)
+        logger.info(f"Replace mode: kept {kept_count} patterns, deleted {len(deleted_ids)}")
+
+    seen = set()
 
     for pattern_data in valid_patterns:
-        existing = _find_similar_pattern(db, pattern_data)
-        result = _upsert_import_pattern(db, conn, pattern_data, existing, mode)
+        key = _import_row_key(pattern_data)
+        if key in seen:
+            skipped_count += 1
+            continue
+        seen.add(key)
+        match = by_key.get(key)
+        result = _upsert_import_pattern(db, conn, pattern_data, match, mode)
         if result == 'imported':
             imported_count += 1
         elif result == 'updated':
@@ -2040,7 +2163,7 @@ def _apply_pattern_imports(db, conn, valid_patterns, mode, skipped_count=0):
         else:
             skipped_count += 1
 
-    return imported_count, updated_count, skipped_count
+    return imported_count, updated_count, skipped_count, kept_count, deleted_ids
 
 
 @api.route('/patterns/import', methods=['POST'])
@@ -2049,8 +2172,8 @@ def _apply_pattern_imports(db, conn, valid_patterns, mode, skipped_count=0):
 def import_patterns():
     """Import patterns from JSON.
 
-    Body: patterns (array) and mode: "merge" (default; update existing, add new), "replace"
-    (delete all existing, import all) or "supplement" (only add patterns that don't exist).
+    Body: patterns (array) and mode: "merge" (default), "replace" (merge, then delete patterns the file
+    lacks) or "supplement" (only add patterns not already stored).
     """
     db = get_database()
     data = request.get_json() or {}
@@ -2087,9 +2210,14 @@ def import_patterns():
         # safe even though it originated as user input.
         return json_response({
             'mode': mode,
-            'importedCount': 0,
-            'updatedCount': 0,
-            'skippedCount': 0,
+            'imported': 0,
+            'updated': 0,
+            'skipped': 0,
+            'kept': 0,
+            'deleted': 0,
+            'rejectedCount': 0,
+            'rejected': [],
+            'warnings': [],
             'message': 'No patterns in payload; nothing to do',
         })
 
@@ -2097,19 +2225,32 @@ def import_patterns():
     if err is not None:
         return err
 
+    known_ids = {}
+    valid_patterns, rejected, warnings = _refuse_hostile_import_rows(db, valid_patterns, known_ids)
+    if mode == 'replace' and rejected:
+        return json_response({
+            'error': (
+                f'{len(rejected)} row(s) were refused, so mode=replace would delete patterns the file '
+                'cannot restore. Nothing was changed. Use mode=merge to import the clean rows, '
+                'or fix the listed rows and retry.'),
+            'status': 400,
+            'rejected': rejected,
+        }, 400)
+
     # Resolve sponsor ids up front (this may create known_sponsors rows that commit
     # independently; an orphan is harmless if the import rolls back) so the atomic pattern
     # transaction has no inner commits and replace-mode is truly all-or-nothing.
     for pattern_data in valid_patterns:
         sponsor = pattern_data.get('sponsor')
-        pattern_data['_sponsor_id'] = (
-            get_or_create_known_sponsor(db, sponsor) if sponsor else None
-        )
+        sponsor_id = _known_sponsor_id(db, sponsor, known_ids) if sponsor else None
+        if sponsor and sponsor_id is None:
+            sponsor_id = known_ids[sponsor] = get_or_create_known_sponsor(db, sponsor)
+        pattern_data['_sponsor_id'] = sponsor_id
 
     conn = db.get_connection()
     try:
         conn.execute('BEGIN IMMEDIATE')
-        imported_count, updated_count, skipped_count = _apply_pattern_imports(
+        imported_count, updated_count, skipped_count, kept_count, deleted_ids = _apply_pattern_imports(
             db, conn, valid_patterns, mode
         )
         conn.commit()
@@ -2118,12 +2259,22 @@ def import_patterns():
         logger.exception("Import failed; rolled back")
         return error_response('Import failed', 500)
 
-    logger.info(f"Import complete: {imported_count} imported, {updated_count} updated, {skipped_count} skipped")
+    deleted_count = len(deleted_ids)
+    preview_cache.drop_cached_slices(deleted_ids)
+
+    logger.info(
+        f"Import complete: {imported_count} imported, {updated_count} updated, "
+        f"{skipped_count} skipped, {kept_count} kept, {deleted_count} deleted, {len(rejected)} refused")
     return json_response({
         'message': 'Import complete',
         'imported': imported_count,
         'updated': updated_count,
-        'skipped': skipped_count
+        'skipped': skipped_count,
+        'kept': kept_count,
+        'deleted': deleted_count,
+        'rejectedCount': len(rejected),
+        'rejected': rejected,
+        'warnings': warnings,
     })
 
 
@@ -2271,7 +2422,7 @@ def _coerce_int_ids(raw) -> list:
             out.append(int(v))
         except (TypeError, ValueError):
             continue
-    return out
+    return list(dict.fromkeys(out))
 
 
 _ALLOWED_OVERRIDE_FIELDS = ('sponsor', 'sponsor_aliases', 'sponsor_tags')
@@ -2315,10 +2466,11 @@ def _coerce_overrides(raw):
 @api.route('/patterns/preview-export', methods=['POST'])
 @log_request
 def preview_export_to_community():
-    """Dry-run: which pattern ids would pass quality gates. Body as for the bundle route
-    (``ids``, optional ``overrides``); returns ``{ready, rejected, ready_count, rejected_count,
-    pattern_count}``."""
-    from community_export import build_bundle
+    """Dry-run: which pattern ids would pass quality gates. Body ``{ids, overrides?}``.
+
+    A pattern with warnings is also in ``ready``; disabled and unused ones are only counted in ``omitted_count``.
+    """
+    from community_export import check_readiness
     body = request.get_json(silent=True) or {}
     ids = _coerce_int_ids(body.get('ids'))
     if not ids:
@@ -2328,80 +2480,28 @@ def preview_export_to_community():
     except ValueError as e:
         return error_response(str(e), 400)
     db = get_database()
-    bundle, rejected = build_bundle(ids, db, overrides=overrides)
-    rejected_id_set = {r['id'] for r in rejected}
-    ready_ids = [i for i in ids if i not in rejected_id_set]
+    ready, rejected, warnings, omitted = check_readiness(
+        ids, db, overrides=overrides, unused_days=unused_days_setting(db))
+    left_out_ids = {r['id'] for r in rejected} | {o['id'] for o in omitted}
+    ready_ids = [i for i in ids if i not in left_out_ids]
     return json_response({
         'ready': ready_ids,
+        'warnings': warnings,
         'rejected': rejected,
+        'omitted_count': len(omitted),
+        'omitted_reasons': {
+            reason: sum(1 for o in omitted if o['reason'] == reason) for reason in ('disabled', 'unused')},
         'ready_count': len(ready_ids),
+        'warning_count': len(warnings),
         'rejected_count': len(rejected),
-        'pattern_count': bundle['pattern_count'],
+        'pattern_count': len(ready),
     })
-
-
-@api.route('/patterns/submit-bundle', methods=['POST'])
-@log_request
-def submit_bundle_to_community():
-    """Build a single-file community submission bundle for download.
-
-    Body: ``{"ids": [int, ...], "overrides"?: {<id>: {sponsor?, sponsor_aliases?, sponsor_tags?}}}``.
-    Returns ``application/json`` as an attachment; the user commits it into
-    ``patterns/community/`` to open one PR for all selected patterns.
-    """
-    from community_export import build_bundle
-    body = request.get_json(silent=True) or {}
-    ids = _coerce_int_ids(body.get('ids'))
-    if not ids:
-        return error_response('ids required (non-empty list of integers)', 400)
-    try:
-        overrides = _coerce_overrides(body.get('overrides'))
-    except ValueError as e:
-        return error_response(str(e), 400)
-    db = get_database()
-    bundle, rejected = build_bundle(ids, db, overrides=overrides)
-    if bundle['pattern_count'] == 0:
-        return error_response({
-            'message': 'No patterns passed quality gates',
-            'rejected': rejected,
-        }, 400)
-    from utils.community_tags import BUNDLE_NAME_PREFIX
-    first_cid = bundle['patterns'][0]['community_id']
-    filename = f'{BUNDLE_NAME_PREFIX}{first_cid.split("-")[0]}.json'
-    body_text = json.dumps(bundle, indent=2, ensure_ascii=False)
-    return Response(
-        body_text,
-        mimetype='application/json',
-        headers={
-            'Content-Disposition': f'attachment; filename="{filename}"',
-            'X-Bundle-Rejected-Count': str(len(rejected)),
-            'X-Bundle-Pattern-Count': str(bundle['pattern_count']),
-        },
-    )
-
-
-@api.route(PATTERN_ROUTE + '/submit-to-community', methods=['POST'])
-@log_request
-def submit_pattern_to_community(pattern_id: int):
-    """Run the community export pipeline for a single local pattern.
-
-    Returns the JSON payload and a prefilled GitHub PR URL; when the encoded URL exceeds the
-    GitHub limit (`too_large=True`) the frontend offers the payload as a file download.
-    """
-    from community_export import run_export_pipeline, ExportError
-    db = get_database()
-    try:
-        result = run_export_pipeline(pattern_id, db)
-    except ExportError as e:
-        return error_response({'message': 'Export failed', 'reasons': e.reasons}, 400)
-    return json_response(result)
 
 
 @api.route(PATTERN_ROUTE + '/protect', methods=['POST'])
 @log_request
 def protect_pattern(pattern_id: int):
     """Set protected_from_sync=1 on a community pattern."""
-    from utils.community_tags import PATTERN_SOURCE_COMMUNITY, PATTERN_SOURCE_LOCAL
     db = get_database()
     pattern = db.get_ad_pattern_by_id(pattern_id)
     if not pattern:

@@ -85,7 +85,7 @@ from systemone.client import response_payload
 from systemone.adapter import run_chat_completion
 from systemone.protocol import GUIDANCE as SYSTEMONE_GUIDANCE, jev_ask
 from sponsor_service import SponsorService
-from community_export import normalize_aliases
+from brand_matchers import normalize_aliases
 
 logger = logging.getLogger(__name__)
 io_logger = logging.getLogger('podcast.llm_io')
@@ -2883,9 +2883,11 @@ class ProviderRateLimitedError(Exception):
     def __init__(self, message: str, retry_after_seconds: float,
                  provider_key: str | None = None,
                  credential_slot: str = 'primary', manual: bool = False,
-                 phase: str | None = None):
+                 phase: str | None = None, streak: bool = False):
         super().__init__(message)
         self.retry_after_seconds = float(retry_after_seconds)
+        # streak=True marks a hold set by consecutive 429s with no reset time, not by a provider reset.
+        self.streak = streak
         self.provider_key = provider_key
         self.credential_slot = credential_slot
         # Pipeline phase the call belonged to, so a hold can be scoped from

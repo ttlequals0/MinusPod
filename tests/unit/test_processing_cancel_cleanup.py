@@ -249,3 +249,25 @@ def test_unstamped_version_zero_publication_uses_new_version_on_cancel(db):
 
     assert published.read_bytes() == b'published audio'
     assert not replacement.exists()
+
+
+def test_cancel_starts_the_rate_limit_clock_over(db):
+    db.upsert_episode(SLUG, EPISODE_ID, status='processing',
+                      rate_limited_since='2020-01-01T00:00:00Z')
+    queue = MagicMock()
+    queue.owns.return_value = True
+
+    _cancel_run(db, queue)
+
+    episode = db.get_episode(SLUG, EPISODE_ID)
+    assert episode['status'] == 'pending'
+    assert episode['rate_limited_since'] is None
+    # A 429 failure after the cancel is an ordinary retryable one with a new stamp.
+    from main_app.pipeline.failure import _handle_processing_failure
+    with patch('main_app.processing.status_service'):
+        _handle_processing_failure(
+            SLUG, EPISODE_ID, 'Episode', 'Cancel cleanup', db.get_episode(SLUG, EPISODE_ID),
+            Exception('Ad detection failed: provider rate limit reached 429'), start_time=0.0)
+    episode = db.get_episode(SLUG, EPISODE_ID)
+    assert episode['status'] == 'failed'
+    assert episode['rate_limited_since'] and episode['rate_limited_since'] > '2021'

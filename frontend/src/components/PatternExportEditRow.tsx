@@ -1,14 +1,11 @@
-import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { getTagVocabulary } from '../api/community';
 import type { PatternOverride } from '../api/patterns';
-import { expectedFilename } from '../api/communitySlug';
 import { TagChips } from './TagChips';
 import { inputBase } from './fieldStyles';
 
 interface Props {
   patternId: number;
-  communityIdHint: string;
   baseSponsor: string;
   baseAliases: string[];
   baseTags: string[];
@@ -25,7 +22,6 @@ function chips(value: string): string[] {
 
 export function PatternExportEditRow({
   patternId,
-  communityIdHint,
   baseSponsor,
   baseAliases,
   baseTags,
@@ -41,10 +37,6 @@ export function PatternExportEditRow({
   const sponsor = override?.sponsor ?? baseSponsor;
   const aliases = override?.sponsor_aliases ?? baseAliases;
   const tags = override?.sponsor_tags ?? baseTags;
-  const filename = useMemo(
-    () => expectedFilename(sponsor, communityIdHint) ?? '(filename unavailable)',
-    [sponsor, communityIdHint],
-  );
   const allowed = new Set(vocab?.all_tags ?? []);
   const unknownTags = tags.filter((t) => !allowed.has(t));
 
@@ -133,12 +125,6 @@ export function PatternExportEditRow({
             </p>
           )}
         </div>
-      </div>
-      <div className="flex flex-col sm:flex-row sm:items-center gap-2">
-        <label className="w-24 shrink-0 text-muted-foreground">Filename</label>
-        <code className="flex-1 font-mono text-xs px-2 py-1 rounded bg-background border border-border text-muted-foreground break-all">
-          {filename}
-        </code>
       </div>
     </div>
   );

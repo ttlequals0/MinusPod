@@ -1740,7 +1740,7 @@ class StatsMixin:
         # treat any exception from this function as "row not written" and skip
         # downstream webhooks. The row is committed at this point.
         try:
-            logger.info(f"Recorded processing history: {podcast_slug}/{episode_id} - {status} (reprocess #{reprocess_number})")
+            logger.info(f"Recorded processing history: {podcast_slug}/{episode_id} - {status} (run #{reprocess_number})")
         except Exception:
             pass
         return cursor.lastrowid

@@ -1,5 +1,5 @@
-import { useRef, useState } from 'react';
-import { apiRequest, getErrorMessage } from '../api/client';
+import { useId, useRef, useState } from 'react';
+import { ApiError, apiRequest, getErrorMessage } from '../api/client';
 import { Modal, ConfirmModal, dialogFooterBtn } from './Modal';
 import CloseButton from './CloseButton';
 import { btnOutline, btnPrimary } from './buttonStyles';
@@ -12,7 +12,32 @@ interface Props {
   onComplete: () => void;
 }
 
+interface RowNotes { index: number; reasons: string[] }
+
 type ImportMode = 'merge' | 'replace' | 'supplement';
+
+const MODE_HELP: Record<ImportMode, string> = {
+  supplement: 'Adds patterns you do not have. Stored patterns are left alone.',
+  merge: 'Updates identical patterns and adds the rest.',
+  replace: 'Deletes patterns that are not in the file. Identical patterns are kept.',
+};
+
+function RowNoteList({ label, notes, tone }: { label: string; notes?: RowNotes[]; tone: string }) {
+  const headingId = useId();
+  if (!notes?.length) return null;
+  return (
+    <div className="mt-3">
+      <p id={headingId} className="font-medium">{label} ({notes.length})</p>
+      <ul aria-labelledby={headingId} className="mt-1 max-h-40 overflow-y-auto space-y-1 text-xs text-muted-foreground">
+        {notes.map((r) => (
+          <li key={r.index} className={`border-l-2 ${tone} pl-2`}>
+            Row {r.index + 1}: {r.reasons.join('; ')}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
 
 export function PatternImportDialog({ open, onClose, onComplete }: Props) {
   const fileRef = useRef<HTMLInputElement>(null);
@@ -20,9 +45,14 @@ export function PatternImportDialog({ open, onClose, onComplete }: Props) {
   const [busy, setBusy] = useState(false);
   const [confirmReplace, setConfirmReplace] = useState(false);
   const [result, setResult] = useState<{
-    importedCount?: number;
-    updatedCount?: number;
-    skippedCount?: number;
+    imported?: number;
+    updated?: number;
+    skipped?: number;
+    kept?: number;
+    deleted?: number;
+    replaced?: boolean;
+    rejected?: RowNotes[];
+    warnings?: RowNotes[];
     error?: string;
   } | null>(null);
 
@@ -47,15 +77,21 @@ export function PatternImportDialog({ open, onClose, onComplete }: Props) {
             ? { ...parsed, mode }
             : { patterns: [parsed], mode };
       const res = await apiRequest<{
-        importedCount: number;
-        updatedCount: number;
-        skippedCount: number;
+        imported: number;
+        updated: number;
+        skipped: number;
+        kept: number;
+        deleted: number;
+        rejected: RowNotes[];
+        warnings: RowNotes[];
       }>('/patterns/import', { method: 'POST', body });
-      setResult(res);
+      setResult({ ...res, replaced: mode === 'replace' });
       setConfirmReplace(false);
       onComplete();
     } catch (e) {
-      setResult({ error: getErrorMessage(e, 'Import failed') });
+      const body = e instanceof ApiError ? (e.body as { rejected?: RowNotes[] } | null) : null;
+      setResult({ error: getErrorMessage(e, 'Import failed'), rejected: body?.rejected });
+      setConfirmReplace(false);
     } finally {
       setBusy(false);
     }
@@ -90,11 +126,13 @@ export function PatternImportDialog({ open, onClose, onComplete }: Props) {
           value={mode}
           onChange={(e) => setMode(e.target.value as ImportMode)}
           disabled={busy}
+          aria-describedby="pattern-import-mode-help"
         >
-          <option value="supplement">Supplement: add only new patterns</option>
-          <option value="merge">Merge: update existing, add new</option>
-          <option value="replace">Replace: delete all patterns, then import</option>
+          <option value="supplement">Supplement: add missing</option>
+          <option value="merge">Merge: update and add</option>
+          <option value="replace">Replace: keep file only</option>
         </select>
+        <p id="pattern-import-mode-help" className="text-xs text-muted-foreground mt-1">{MODE_HELP[mode]}</p>
       </div>
 
       {result && (
@@ -103,10 +141,13 @@ export function PatternImportDialog({ open, onClose, onComplete }: Props) {
             <p className="text-destructive">{result.error}</p>
           ) : (
             <p>
-              Imported {result.importedCount ?? 0}, updated {result.updatedCount ?? 0},
-              skipped {result.skippedCount ?? 0}.
+              Imported {result.imported ?? 0}, updated {result.updated ?? 0},
+              skipped {result.skipped ?? 0}, refused {result.rejected?.length ?? 0}
+              {result.replaced && <>, kept {result.kept ?? 0}, deleted {result.deleted ?? 0}</>}.
             </p>
           )}
+          <RowNoteList label="Refused" notes={result.rejected} tone="border-destructive" />
+          <RowNoteList label="Imported with a note" notes={result.warnings} tone="border-warning" />
         </div>
       )}
 
@@ -130,10 +171,13 @@ export function PatternImportDialog({ open, onClose, onComplete }: Props) {
           </button>
         </DemoDisabled>
       </div>
-      {confirmReplace && <ConfirmModal title="Replace all patterns?" confirmLabel="Replace patterns" busyLabel="Importing..." pending={busy}
+      {confirmReplace && <ConfirmModal title="Delete patterns that are not in the file?" confirmLabel="Delete and import" busyLabel="Importing..." pending={busy}
         onCancel={() => setConfirmReplace(false)} onConfirm={() => void handleImport(true)}>
-        <p>This deletes the existing pattern catalog and imports the selected file.</p>
-        {result?.error && <p role="alert" className="text-destructive">{result.error}</p>}
+        <ul className="list-disc space-y-1 pl-5">
+          <li>Patterns not in the file are deleted with their audio fingerprints, including disabled patterns if the export left them out.</li>
+          <li>A pattern whose text or sponsor was changed in the file counts as a new pattern.</li>
+          <li>Unchanged patterns keep their fingerprints and corrections.</li>
+        </ul>
       </ConfirmModal>}
     </Modal>
   );

@@ -57,19 +57,31 @@ export function clearProvider(name: ProviderName) {
   });
 }
 
-// Work still bound to a slot's current account, read before a save that
-// changes that slot's endpoint or provider type.
-interface AffectedRun {
-  id: string;
+// Work still bound to an account a pending save would replace, read before
+// that save.
+export interface AffectedRun {
+  runId: string;
   slug: string;
   episodeId: string;
   title: string;
+  podcastTitle: string;
   state: string;
+  slot: ProviderSlot;
+  provider: LlmProvider | null;
+  phases: string[];
+  // Present on a save response: what that save did with this run.
+  action?: 'requeue' | 'cancel';
 }
 
-interface AffectedRuns {
+export interface AffectedRuns {
   count: number;
   runs: AffectedRun[];
+}
+
+// What a save did with the runs its change stranded; the preflight carries no counts.
+export interface SavedAffectedRuns extends AffectedRuns {
+  cancelled: number;
+  requeued: number;
 }
 
 interface AffectedRunsResponse {
@@ -78,8 +90,13 @@ interface AffectedRunsResponse {
   affectedRuns?: AffectedRuns;
 }
 
-export async function getAffectedRuns(slot: ProviderSlot): Promise<AffectedRuns> {
-  const res = await apiRequest<AffectedRunsResponse>(`/settings/providers/${slot}/affected-runs`);
+// The pending endpoint or provider values of the save, keyed like its payload.
+export type PendingAccountChange = Record<string, string>;
+
+export async function getAffectedRuns(slot: ProviderSlot, pending: PendingAccountChange = {}): Promise<AffectedRuns> {
+  const query = new URLSearchParams(pending).toString();
+  const res = await apiRequest<AffectedRunsResponse>(
+    `/settings/providers/${slot}/affected-runs${query ? `?${query}` : ''}`);
   return res.affectedRuns ?? { count: 0, runs: [] };
 }
 

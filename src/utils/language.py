@@ -7,6 +7,11 @@ import re
 LANGUAGE_CODE_RE = re.compile(r'^[a-z]{2,3}$')
 
 
+def primary_language_subtag(value) -> str:
+    """Lowercased first subtag of a language tag ('en_US' -> 'en'); '' for an empty value."""
+    return str(value or '').strip().lower().replace('_', '-').split('-')[0]
+
+
 def get_feed_language_override(db, slug: str | None) -> str | None:
     """A feed's raw `language_override` (or None), never raising; shared by transcription and pattern stamping."""
     if not db or not slug:

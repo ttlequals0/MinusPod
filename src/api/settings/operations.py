@@ -24,7 +24,7 @@ from offline_queue import (
 )
 from rate_limit_hold import (
     get_any_active_hold, is_rate_limit_hold_enabled,
-    any_hold_active, clear_all_holds,
+    any_hold_active, clear_all_holds, clear_all_rate_limit_streaks,
     get_llm_usage_url, get_rate_limit_probe_minutes,
     RATE_LIMIT_PROBE_MINUTES_MIN, RATE_LIMIT_PROBE_MINUTES_MAX,
 )
@@ -32,7 +32,8 @@ from processing_schedule import (
     DAY_KEYS, get_processing_schedule, save_processing_schedule, schedule_state,
 )
 from llm_route import VALID_SLOTS, SAME_AS_DETECTION
-from pattern_cleanup import BATCH_SIZE_RANGE, UNUSED_DAYS_RANGE
+from pattern_cleanup import BATCH_SIZE_RANGE
+from pattern_usage import UNUSED_DAYS_RANGE
 from utils.url import SSRFError, ssrf_reject_text, validate_base_url
 from webhook_service import fire_queue_resumed_event
 from db_backup_service import (
@@ -288,10 +289,12 @@ def update_rate_limit_hold_settings():
                 'rateLimitProbeMinutes must be an integer between '
                 f'{RATE_LIMIT_PROBE_MINUTES_MIN} and {RATE_LIMIT_PROBE_MINUTES_MAX}', 400)
         db.set_setting('rate_limit_probe_minutes', str(minutes), is_default=False)
-    if data.get('enabled') is False and any_hold_active(db):
-        # Escape hatch: turning the hold off lifts every active pause,
-        # legacy and provider-scoped, not just the default provider's.
-        fire_queue_resumed_event(held_since=clear_all_holds(db))
+    if data.get('enabled') is False:
+        clear_all_rate_limit_streaks(db)
+        if any_hold_active(db):
+            # Escape hatch: turning the hold off lifts every active pause,
+            # legacy and provider-scoped, not just the default provider's.
+            fire_queue_resumed_event(held_since=clear_all_holds(db))
     view = _rate_limit_hold_view(db)
     logger.info(f"Updated rate_limit_hold_enabled: {view['enabled']}")
     return json_response(view)

@@ -8,17 +8,12 @@ import os
 import re
 from functools import lru_cache
 
-from utils.app_version import APP_VERSION
-# Re-exported: community_pattern_validator imports DOMAIN_TLDS from here.
-from utils.constants import DOMAIN_TLDS  # noqa: F401
 
 _SEED_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'seed_data')
 
 UNIVERSAL_TAG = 'universal'
 
-# Single source of truth for the upstream MinusPod repo identity. Used by
-# both the export pipeline's prefilled-PR URL builder and the sync job's
-# manifest fetch URL.
+# Upstream MinusPod repo identity, used for the sync manifest fetch URL and the update checker.
 GITHUB_REPO = 'ttlequals0/MinusPod'
 # Per-pattern files and the index live side by side under this directory; the
 # sync client builds each per-pattern fetch URL as COMMUNITY_PATTERN_BASE_URL +
@@ -42,11 +37,8 @@ def content_hash_for_bytes(raw: bytes) -> str:
     row reads as changed each sync. Never hash a re-serialized dict (key order/whitespace diverge)."""
     return hashlib.sha256(raw).hexdigest()
 
-# Community submission bundle format and version, shared by community_export.build_bundle,
-# the PR validator and the manifest generator.
+# Legacy bundle format read by the manifest generator.
 BUNDLE_FORMAT = 'minuspod-community-submission'
-BUNDLE_VERSION = 1
-BUNDLE_NAME_PREFIX = 'minuspod-submission-'
 
 
 def iter_bundle_patterns(raw):
@@ -145,10 +137,9 @@ def sponsor_seed() -> list[dict[str, object]]:
     """List of {name, aliases: List[str], tags: List[str]} read from
     `src/seed_data/validator_known_sponsors.csv`.
 
-    The v2.4.0 DB seed (see `_reseed_known_sponsors`) is gated by `sponsor_seed_revision = '2.4.0'`,
-    so CSV edits no longer reach existing instances; the `known_sponsors` table is the app's source
-    of truth. Only the PR validator's `find_foreign_sponsors` check still reads this. Add a row only
-    when a brand commonly appears as a foreign mention in other sponsors' ad copy.
+    The DB seed (see `_reseed_known_sponsors`) is gated by `sponsor_seed_revision`, so CSV edits no longer reach existing
+    instances. This list sets the spelling and tags a readiness check ships, flags absent sponsors as new, and is the
+    prompt allowlist for synced sponsor names.
 
     Names and tags are verbatim; aliases and tags are pipe-delimited in the CSV.
     """
@@ -209,11 +200,6 @@ CANONICAL_STOPWORDS: frozenset[str] = frozenset({
     'you', 'your', 'we', 'our', 'my', 'me', 'it', 'its', 'as',
 })
 
-TRAILING_TRUNCATION_STOPWORDS: frozenset[str] = frozenset({
-    'a', 'an', 'and', 'at', 'com', 'for', 'in', 'of', 'on', 'or',
-    'slash', 'the', 'to',
-})
-
 
 CANONICAL_DAYS: frozenset[str] = frozenset({
     'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday',
@@ -252,34 +238,3 @@ def is_tollfree(phone_match: str) -> bool:
     if phone_match.startswith(TOLLFREE_PREFIX_UIFN):
         return True
     return False
-
-
-def slugify(name: str) -> str:
-    """Lowercase, hyphenated, ASCII-safe slug used for community pattern filenames.
-
-    Shared by the exporter, PR validator, scaffold helper and bundle-split helper so on-disk names
-    match what the validator expects.
-    """
-    if not isinstance(name, str):
-        return 'sponsor'
-    s = re.sub(r'[^a-z0-9]+', '-', name.lower())
-    return s.strip('-') or 'sponsor'
-
-
-def app_version() -> str:
-    """Return the running app version.
-
-    Shared by community_export and the scaffold tool so submitted_app_version is consistent.
-    """
-    return APP_VERSION
-
-
-def expected_filename(sponsor: str, community_id: str) -> str | None:
-    """Build the canonical per-pattern filename: `<slug(sponsor)>-<short_uuid>.json`.
-
-    Returns None when `community_id` is empty; the required-field check reports that.
-    """
-    if not community_id:
-        return None
-    short = community_id.split('-')[0]
-    return f'{slugify(sponsor)}-{short}.json'

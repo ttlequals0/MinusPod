@@ -250,7 +250,9 @@ Before doing a `replace` import, export first so there's a round-trip backup:
 curl -b cookies.txt https://your-minuspod/api/v1/patterns/export?include_corrections=true > patterns-backup.json
 ```
 
-`POST /api/v1/patterns/import` runs validation on the entire payload before any writes and wraps the delete/update/insert pass in a single `BEGIN IMMEDIATE` transaction. A malformed entry or mid-transaction error rolls back to the pre-import state, so `replace` mode cannot leave an empty pattern table on a bad payload. Modes are `merge` (update matches, add new), `replace` (wipe then import), or `supplement` (add new only).
+A pattern import refuses a row whose text or sponsor name carries hostile characters, and a row that would create a new sponsor with a name over 60 characters or 6 words or with unusual punctuation, so a shared file cannot add free-form text to your sponsor list.
+
+`POST /api/v1/patterns/import` runs validation on the whole upload before any writes and wraps the delete/update/insert pass in a single `BEGIN IMMEDIATE` transaction. A malformed entry or mid-transaction error rolls back to the pre-import state, so `replace` mode cannot leave an empty pattern table on a bad upload. Modes are `merge` (update matches, add new), `replace` (patterns the file contains are updated in place and keep their id, fingerprint and corrections; patterns not in the file are deleted with their fingerprints, including disabled patterns when the export left them out; a pattern whose text or sponsor was changed in the file counts as a new pattern; corrections of deleted patterns stay), or `supplement` (add new only).
 
 ## Custom assets (optional)
 

@@ -16,6 +16,7 @@ from config import (  # noqa: E402
 from detection_review import flatten_detections  # noqa: E402
 from main_app import processing  # noqa: E402
 from main_app.pipeline import recut  # noqa: E402
+from tests.unit.db_test_utils import _seed  # noqa: E402
 from utils.markers import close_holds, finalize_holds, reviewer_hold_stands  # noqa: E402
 
 
@@ -85,6 +86,56 @@ class TestCloseHolds:
         markers = [_held()]
         assert close_holds(markers) == 1
         assert close_holds(markers) == 0
+
+
+class TestHoldCoveredByConfirmSpan:
+    """A confirm keeps a hold open only through the span it approved, not its wider original bounds."""
+
+    REMAINDER = (2342.6, 2351.62)
+
+    @staticmethod
+    def _load(temp_db, corrected=None, origin='auto_pass2'):
+        podcast_id, eid = _seed(temp_db)
+        temp_db.create_pattern_correction(
+            correction_type='confirm', episode_id=eid, podcast_id=podcast_id,
+            original_bounds={'start': 2342.6, 'end': 2436.88},
+            corrected_bounds=corrected, origin=origin,
+            source_hold_reason=HOLD_REASON_UNCORROBORATED_TAIL)
+        return ([], temp_db.get_confirmed_corrections(podcast_id, eid))
+
+    def test_a_trimmed_auto_confirm_does_not_keep_the_excluded_remainder(self, temp_db):
+        corrections = self._load(temp_db, {'start': 2351.62, 'end': 2436.88})
+        marker = _held(*self.REMAINDER, pass2_hold_remainder=True)
+        assert finalize_holds([marker], corrections, False) == 1
+        assert not is_pending_review(marker)
+
+    def test_a_confirm_without_a_corrected_span_keeps_the_hold(self, temp_db):
+        corrections = self._load(temp_db)
+        marker = _held(*self.REMAINDER)
+        assert close_holds([marker], corrections) == 0
+        assert is_pending_review(marker)
+
+    def test_a_confirm_whose_corrected_span_covers_the_hold_keeps_it(self, temp_db):
+        corrections = self._load(temp_db, {'start': 2342.6, 'end': 2351.62}, origin='user')
+        marker = _held(*self.REMAINDER)
+        assert close_holds([marker], corrections) == 0
+        assert is_pending_review(marker)
+
+    def test_a_false_positive_still_keeps_the_hold(self, temp_db):
+        _, confirmed = self._load(temp_db, {'start': 2351.62, 'end': 2436.88})
+        marker = _held(*self.REMAINDER)
+        assert close_holds([marker], ([{'start': 2340.0, 'end': 2355.0}], confirmed)) == 0
+
+    def test_a_never_close_reason_stays_open(self, temp_db):
+        corrections = self._load(temp_db, {'start': 2351.62, 'end': 2436.88})
+        marker = _held(*self.REMAINDER, reason=HOLD_REASON_NO_CUE)
+        assert close_holds([marker], corrections) == 0
+
+    def test_holds_on_closes_nothing(self, temp_db):
+        corrections = self._load(temp_db, {'start': 2351.62, 'end': 2436.88})
+        marker = _held(*self.REMAINDER)
+        assert finalize_holds([marker], corrections, True) == 0
+        assert is_pending_review(marker)
 
 
 class TestValidatorOverLength:
@@ -371,6 +422,13 @@ class TestRecutFinalSave:
         saved, finalize_kwargs = self._run(True, [_held(10.0, 40.0)])
         assert is_pending_review(saved[0])
         assert finalize_kwargs['ads_held'] == 1
+
+    def test_holds_off_closes_a_remainder_a_trimmed_confirm_excluded(self):
+        trimmed = {'start': 10.0, 'end': 100.0, 'auto_filed': True,
+                   'confirmed_span': {'start': 40.0, 'end': 100.0}}
+        saved, _ = self._run(False, [_held(10.0, 40.0, pass2_hold_remainder=True)], confirmed=[trimmed])
+        assert saved[0]['closed_hold_reason'] == HOLD_REASON_UNCORROBORATED_TAIL
+        assert count_pending_review(saved) == 0
 
     def test_holds_off_keeps_a_cue_gated_hold(self):
         saved, finalize_kwargs = self._run(False, [_held(10.0, 40.0, reason=HOLD_REASON_NO_CUE)])

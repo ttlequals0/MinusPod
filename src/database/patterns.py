@@ -15,6 +15,29 @@ from utils.pattern_catalog import invalidate_pattern_catalog_scope
 logger = logging.getLogger(__name__)
 
 
+# Triggers bump one counter on every write that can change what the text matcher
+# loads, so a worker can skip rereading an unchanged catalog.
+_BUMP_CATALOG = 'BEGIN UPDATE pattern_catalog_version SET version = version + 1 WHERE id = 1; END'
+PATTERN_CATALOG_VERSION_SQL = (
+    'CREATE TABLE IF NOT EXISTS pattern_catalog_version ('
+    'id INTEGER PRIMARY KEY CHECK (id = 1), version INTEGER NOT NULL)',
+    'INSERT OR IGNORE INTO pattern_catalog_version (id, version) VALUES (1, 0)',
+    f'CREATE TRIGGER IF NOT EXISTS pattern_catalog_patterns_insert AFTER INSERT ON ad_patterns {_BUMP_CATALOG}',
+    f'CREATE TRIGGER IF NOT EXISTS pattern_catalog_patterns_delete AFTER DELETE ON ad_patterns {_BUMP_CATALOG}',
+    # Recreated on every start so a database made before the ranking columns were added picks them up.
+    'DROP TRIGGER IF EXISTS pattern_catalog_patterns_update',
+    'CREATE TRIGGER pattern_catalog_patterns_update AFTER UPDATE OF '
+    'id, scope, network_id, podcast_id, text_template, intro_variants, outro_variants, sponsor_id, '
+    'created_at, is_active, avg_duration, created_by, source, source_language, category, '
+    'community_last_confirmed_at, protected_from_sync '
+    f'ON ad_patterns {_BUMP_CATALOG}',
+    f'CREATE TRIGGER IF NOT EXISTS pattern_catalog_sponsors_insert AFTER INSERT ON known_sponsors {_BUMP_CATALOG}',
+    f'CREATE TRIGGER IF NOT EXISTS pattern_catalog_sponsors_delete AFTER DELETE ON known_sponsors {_BUMP_CATALOG}',
+    'CREATE TRIGGER IF NOT EXISTS pattern_catalog_sponsors_update AFTER UPDATE OF '
+    f'id, name, segment_category, tags, is_active ON known_sponsors {_BUMP_CATALOG}',
+)
+
+
 def _parse_bounds(raw: str | None) -> dict | None:
     """Parse a bounds JSON string to {'start': float, 'end': float}, or None."""
     if not raw:
@@ -70,7 +93,8 @@ class PatternMixin:
         # Join with podcasts for podcast name + known_sponsors for sponsor name
         # (podcast_id stores slugs since v0.1.194; sponsor moved to FK in v2.2.0)
         query = """
-            SELECT ap.*, ks.name AS sponsor, ks.segment_category AS sponsor_segment_category,
+            SELECT ap.*, ks.name AS sponsor, ks.origin AS sponsor_origin,
+                   ks.segment_category AS sponsor_segment_category,
                    ks.tags AS sponsor_tags, ks.is_active AS sponsor_active,
                    p.title as podcast_name, p.slug as podcast_slug
             FROM ad_patterns ap
@@ -127,7 +151,8 @@ class PatternMixin:
         """Get a single ad pattern by ID with podcast info."""
         conn = self.get_connection()
         cursor = conn.execute(
-            """SELECT ap.*, ks.name AS sponsor, ks.segment_category AS sponsor_segment_category,
+            """SELECT ap.*, ks.name AS sponsor, ks.origin AS sponsor_origin,
+                      ks.segment_category AS sponsor_segment_category,
                       p.title as podcast_name, p.slug as podcast_slug
                FROM ad_patterns ap
                LEFT JOIN podcasts p ON ap.podcast_id = p.slug
@@ -139,9 +164,7 @@ class PatternMixin:
         return _row_with_category(dict(row)) if row else None
 
     def get_ad_patterns_by_ids(self, pattern_ids: list[int]) -> dict[int, dict]:
-        """Batch-load ad patterns by id. Returns ``{id: row}`` for every
-        id that exists. Used by `build_bundle` to avoid 200+ single-row
-        SELECTs on the "select all" path."""
+        """Batch-load ad patterns by id; returns ``{id: row}`` for every id that exists."""
         if not pattern_ids:
             return {}
         placeholders = ','.join('?' * len(pattern_ids))
@@ -335,6 +358,15 @@ class PatternMixin:
         )
         conn.commit()
         return cursor.rowcount
+
+    def get_pattern_catalog_version(self) -> int | None:
+        """Counter that changes whenever a write can change the active pattern catalog."""
+        conn = self.get_connection()
+        # Inside a transaction the count can include a write that later rolls back.
+        if conn.in_transaction:
+            return None
+        row = conn.execute('SELECT version FROM pattern_catalog_version WHERE id = 1').fetchone()
+        return row[0] if row else None
 
     def get_sponsor_tags_map(self) -> dict[int, list[str]]:
         """Return {sponsor_id: [tags]} for all active sponsors. Used by matcher."""

@@ -8,6 +8,7 @@ import PatternDetailModal from './PatternDetailModal';
 import { ApiError } from '../api/client';
 import type { AdPattern } from '../api/patterns';
 import { formatDateTimeParts } from '../utils/format';
+import { MARKUP, MARKUP_LONG, expectLiteralMarkup } from '../test/untrustedMarkup';
 
 const mockSplitPattern = vi.fn();
 const mockUpdatePattern = vi.fn();
@@ -736,5 +737,17 @@ describe('Audio tab reasons', () => {
     renderAudioModal(makePattern());
     expect(await screen.findByRole('button', { name: 'Edit edges' })).toBeDefined();
     expect(screen.queryByText('Edit edges needs source audio.')).toBeNull();
+  });
+});
+
+describe('Untrusted markup', () => {
+  it('shows pattern text, sponsor and variants as literal text', () => {
+    renderModal(makePattern({
+      text_template: MARKUP_LONG,
+      sponsor: `Acme ${MARKUP}`,
+      intro_variants: JSON.stringify([`Intro ${MARKUP}`]),
+      outro_variants: JSON.stringify([`Outro ${MARKUP}`]),
+    }));
+    expectLiteralMarkup();
   });
 });

@@ -1,6 +1,8 @@
+import { btnBase, btnSecondary, touchTarget } from '../../components/buttonStyles';
 import { useUnsavedChanges } from '../../hooks/useUnsavedChanges';
 import { useEffect, useRef, useState } from 'react';
-import type { AffectedRunsAction, LlmProvider, StageTunables, UpdateSettingsPayload } from '../../api/types';
+import type { AffectedRunsAction, LlmProvider, ProviderSlot, StageTunables, UpdateSettingsPayload } from '../../api/types';
+import type { PendingAccountChange } from '../../api/providers';
 import { LLM_PROVIDERS, SLOT_LABELS, SLOT_PRIMARY, SLOT_SECONDARY } from '../../api/types';
 import AccountSwitchPreflight from './AccountSwitchPreflight';
 import CollapsibleSection from '../../components/CollapsibleSection';
@@ -71,12 +73,18 @@ interface LLMProviderSectionProps {
   onProviderBTimeoutSecondsChange: (value: number | null) => void;
   providerBMaxRetries: number | null;
   onProviderBMaxRetriesChange: (value: number | null) => void;
-  // Set when the form's endpoint or provider type for that slot differs from
-  // what is saved, which is what moves in-flight work to another account.
+  // Set when the form's endpoint for that slot differs from what is saved, which is what
+  // moves in-flight work to another account.
   primaryAccountChanged: boolean;
   secondaryAccountChanged: boolean;
-  affectedRunsAction: AffectedRunsAction;
-  onAffectedRunsActionChange: (action: AffectedRunsAction) => void;
+  // Pending endpoint values the preflight sends, so its list matches what the save acts on.
+  primaryPending: PendingAccountChange;
+  secondaryPending: PendingAccountChange;
+  affectedRunsActions: Record<ProviderSlot, AffectedRunsAction>;
+  onAffectedRunsActionChange: (slot: ProviderSlot, action: AffectedRunsAction) => void;
+  // What the last save did to stranded runs, shown where the dialog was.
+  accountNote: string | null;
+  onDismissAccountNote: () => void;
 }
 
 const RATE_LIMIT_MAX = 1_000_000;
@@ -213,8 +221,12 @@ function LLMProviderSection({
   onProviderBMaxRetriesChange,
   primaryAccountChanged,
   secondaryAccountChanged,
-  affectedRunsAction,
+  primaryPending,
+  secondaryPending,
+  affectedRunsActions,
   onAffectedRunsActionChange,
+  accountNote,
+  onDismissAccountNote,
 }: LLMProviderSectionProps) {
   const llmEnabled = useLlmEnabled();
   const keyProvider = keyProviderFor(llmProvider);
@@ -282,9 +294,19 @@ function LLMProviderSection({
         <AccountSwitchPreflight
           slot={SLOT_PRIMARY}
           changed={primaryAccountChanged}
-          action={affectedRunsAction}
-          onActionChange={onAffectedRunsActionChange}
+          pending={primaryPending}
+          action={affectedRunsActions[SLOT_PRIMARY]}
+          onActionChange={(action) => onAffectedRunsActionChange(SLOT_PRIMARY, action)}
         />
+
+        {accountNote && (
+          <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-success/40 bg-success/10 p-4">
+            <p className="text-sm text-foreground">Saved. {accountNote}</p>
+            <button type="button" onClick={onDismissAccountNote} className={`${btnBase} ${btnSecondary} ${touchTarget}`}>
+              Dismiss
+            </button>
+          </div>
+        )}
 
         {llmProvider === LLM_PROVIDERS.OLLAMA && ollamaNumCtx && onOllamaNumCtxUpdate && (
           <OllamaNumCtxField
@@ -386,8 +408,9 @@ function LLMProviderSection({
               <AccountSwitchPreflight
                 slot={SLOT_SECONDARY}
                 changed={secondaryAccountChanged}
-                action={affectedRunsAction}
-                onActionChange={onAffectedRunsActionChange}
+                pending={secondaryPending}
+                action={affectedRunsActions[SLOT_SECONDARY]}
+                onActionChange={(action) => onAffectedRunsActionChange(SLOT_SECONDARY, action)}
               />
             )}
 

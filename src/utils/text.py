@@ -3,6 +3,7 @@
 import math
 import re
 from datetime import datetime
+from functools import lru_cache
 
 from utils.time import parse_timestamp
 
@@ -41,20 +42,47 @@ def is_timezone_drift(a: datetime, b: datetime) -> bool:
     return delta < _TIMEZONE_DRIFT_MAX_SECONDS and delta % _TIMEZONE_DRIFT_STEP_SECONDS == 0
 
 
+# Han, Hiragana, Katakana, Thai, Lao, Khmer, Myanmar: written without spaces between words.
+_UNSPACED_RANGES = (
+    '\u1000-\u109f\u1780-\u17ff\u0e00-\u0eff\u3040-\u30ff\u31f0-\u31ff'
+    '\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uff66-\uff9f\U00020000-\U0002fa1f')
+_UNSPACED_SCRIPT_RE = re.compile('[' + _UNSPACED_RANGES + ']')
+# A boundary is anything but a word character outside the unspaced scripts.
+_BEFORE = r'(?<![^\W' + _UNSPACED_RANGES + '])'
+_AFTER = r'(?![^\W' + _UNSPACED_RANGES + '])'
+
+
+def _edges(term: str) -> tuple[bool, bool]:
+    """Whether the term's first and last characters need a boundary (they are not unspaced-script)."""
+    return (not _UNSPACED_SCRIPT_RE.match(term[0]), not _UNSPACED_SCRIPT_RE.match(term[-1]))
+
+
 def word_boundary_re(terms) -> re.Pattern | None:
     """Case-insensitive alternation matching any of `terms` as whole words, or None if none.
 
-    Longest first so an alternative that prefixes another cannot win.
-    Lookarounds, not \\b: a term ending in a non-word character ("Yahoo!")
-    has no word boundary there.
+    Longest first so an alternative that prefixes another cannot win. Lookarounds, not \\b: a term
+    ending in a non-word character ("Yahoo!") has no boundary there, and unspaced scripts (Han, kana, Thai...)
+    count as a boundary while a term end in such a script needs none.
     """
-    escaped = sorted({t.strip() for t in terms if t and t.strip()},
-                     key=len, reverse=True)
-    if not escaped:
-        return None
-    return re.compile(
-        r'(?<!\w)(?:' + '|'.join(re.escape(t) for t in escaped) + r')(?!\w)',
-        re.IGNORECASE)
+    ordered = tuple(sorted({t.strip() for t in terms if t and t.strip()},
+                           key=lambda t: (-len(t), _edges(t), t)))
+    return _compile_word_boundary(ordered) if ordered else None
+
+
+@lru_cache(maxsize=4096)
+def _compile_word_boundary(ordered: tuple[str, ...]) -> re.Pattern:
+    # Consecutive terms with the same edge checks share one hoisted lookaround pair.
+    runs: list[tuple[tuple[bool, bool], list[str]]] = []
+    for term in ordered:
+        edges = _edges(term)
+        if runs and runs[-1][0] == edges:
+            runs[-1][1].append(re.escape(term))
+        else:
+            runs.append((edges, [re.escape(term)]))
+    # Only the terms are case-insensitive; the lookaround classes compile much faster without it.
+    parts = [(_BEFORE if before else '') + '(?i:' + '|'.join(group) + ')' + (_AFTER if after else '')
+             for (before, after), group in runs]
+    return re.compile('|'.join(parts))
 
 
 def pattern_offsets(text: str, patterns: dict) -> dict[str, list[int]]:

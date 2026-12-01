@@ -114,17 +114,8 @@ def sanitize_sponsor_name(name):
     return s
 
 
-def get_or_create_known_sponsor(db, name, conn=None):
-    """Resolve a free-text sponsor name to a `known_sponsors.id`.
-
-    Sanitization, in order: must be a string; strip outer whitespace, quotes
-    and punctuation; reject non-whitespace control chars (0x00-0x1F minus
-    \\t \\n \\r, plus 0x7F); collapse internal whitespace; reject empty or
-    over 100 characters.
-
-    Returns the existing row id on a case-insensitive match, a new row id if
-    inserted, or `None` for rejected input.
-    """
+def find_known_sponsor(db, name, conn=None):
+    """Id of the existing known_sponsors row `name` resolves to (case, whitespace, possessive), else None."""
     s = sanitize_sponsor_name(name)
     if s is None:
         return None
@@ -134,13 +125,33 @@ def get_or_create_known_sponsor(db, name, conn=None):
     base = _possessive_base(s)
     if base:
         base_row = db.get_known_sponsor_by_name(base, conn=conn)
-        if base_row:
-            return base_row['id']
-    else:
-        # Symmetric: a possessive brand keeps its own spelling, so the row it
-        # created has to be found when the base name arrives later.
-        for spelling in _POSSESSIVE_SPELLINGS:
-            possessive_row = db.get_known_sponsor_by_name(s + spelling, conn=conn)
-            if possessive_row:
-                return possessive_row['id']
-    return db.create_known_sponsor(name=s, conn=conn)
+        return base_row['id'] if base_row else None
+    # A possessive brand keeps its own spelling, so find it when the base name arrives.
+    for spelling in _POSSESSIVE_SPELLINGS:
+        possessive_row = db.get_known_sponsor_by_name(s + spelling, conn=conn)
+        if possessive_row:
+            return possessive_row['id']
+    return None
+
+
+def get_or_create_known_sponsor(db, name, conn=None, origin=None):
+    """Resolve a free-text sponsor name to a `known_sponsors.id`.
+
+    Sanitization, in order: must be a string; strip outer whitespace, quotes
+    and punctuation; reject non-whitespace control chars (0x00-0x1F minus
+    \\t \\n \\r, plus 0x7F); collapse internal whitespace; reject empty or
+    over 100 characters.
+
+    origin is stored on a newly created row only; callers that import from
+    another instance pass 'sync'.
+
+    Returns the existing row id on a case-insensitive match, a new row id if
+    inserted, or `None` for rejected input.
+    """
+    found = find_known_sponsor(db, name, conn=conn)
+    if found is not None:
+        return found
+    s = sanitize_sponsor_name(name)
+    if s is None:
+        return None
+    return db.create_known_sponsor(name=s, origin=origin, conn=conn)

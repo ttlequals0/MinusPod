@@ -64,13 +64,21 @@ _STATUS_MATCH_PRIORITY = {
     EpisodeStatus.PROCESSING.value: 1,
 }
 
+# What a fresh start clears on an episode. Paths that keep part of it (crash resets, cancel,
+# deferrals, failures) set their own columns.
+EPISODE_FRESH_START = {
+    'retry_count': 0, 'error_message': None, 'deferred_at': None, 'deferred_service': None,
+    'rate_limited_since': None,
+}
+EPISODE_FRESH_START_SET_SQL = ', '.join(
+    f"{column} = {'NULL' if value is None else value}" for column, value in EPISODE_FRESH_START.items())
+
 # Shared SET clause for requeueing an episode to 'pending' (params: reprocess_mode,
 # reprocess_requested_at). One definition so a new reset column cannot be added to
 # one requeue path and missed by the other.
 _REQUEUE_PENDING_SET_SQL = (
-    "status = 'pending', retry_count = 0, error_message = NULL, "
+    f"status = 'pending', {EPISODE_FRESH_START_SET_SQL}, "
     "reprocess_mode = ?, reprocess_requested_at = ?, reprocess_source = NULL, "
-    "deferred_at = NULL, deferred_service = NULL, "
     "updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')"
 )
 
@@ -434,7 +442,7 @@ class EpisodeMixin:
                                'error_message', 'ad_detection_status', 'artwork_url',
                                'reprocess_mode', 'reprocess_requested_at', 'retry_count',
                                'published_at', 'episode_number',
-                               'deferred_at', 'deferred_service', 'detection_degraded',
+                               'deferred_at', 'deferred_service', 'rate_limited_since', 'detection_degraded',
                                'low_yield_rerun_at', 'reprocess_source',
                                'season_number', 'p20_item_json',
                                'pending_recut_at', 'chapters_regen_error',
@@ -1689,7 +1697,7 @@ class EpisodeMixin:
                 processed_size_bytes = NULL, first_fetched_at = NULL,
                 original_duration = NULL, new_duration = NULL,
                 ads_removed = 0, ads_removed_firstpass = 0, ads_removed_secondpass = 0,
-                error_message = NULL, ad_detection_status = NULL,
+                error_message = NULL, ad_detection_status = NULL, rate_limited_since = NULL,
                 updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
             WHERE podcast_id = ? AND episode_id IN ({placeholders})""",  # noqa: S608
             [podcast['id']] + list(episode_ids)

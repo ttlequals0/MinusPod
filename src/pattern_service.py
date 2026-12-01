@@ -23,8 +23,9 @@ from utils.constants import (
 from utils.text import extract_text_from_segments
 from utils.pattern_scope import network_for_network_scope
 from utils.time import parse_iso_utc
+from community_text_rules import validate_pattern
 from sponsor_normalize import get_or_create_known_sponsor
-from community_export import (
+from brand_matchers import (
     find_foreign_sponsors,
     declared_sponsor_names_lower,
     count_brand_occurrences,
@@ -989,12 +990,18 @@ class PatternService:
         if missing:
             raise ValueError(f"import_community_pattern: missing fields {missing}")
 
+        rejections = validate_pattern(data)
+        if rejections:
+            raise ValueError(f"import_community_pattern: rejected: {'; '.join(rejections)}")
+
         community_id = data['community_id']
         version = int(data.get('version') or 1)
         content_hash = data.get('content_hash')
 
         sponsor_name = data['sponsor']
-        sponsor_id = get_or_create_known_sponsor(self.db, sponsor_name)
+        sponsor_id = get_or_create_known_sponsor(self.db, sponsor_name, origin='sync')
+        if sponsor_id is None:
+            raise ValueError("import_community_pattern: rejected: sponsor name is not usable")
 
         existing = self.db.find_pattern_by_community_id(community_id)
         if existing:

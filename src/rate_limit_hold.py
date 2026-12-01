@@ -15,6 +15,7 @@ minimal LLM completion) and can clear or re-stamp it, since the 429's own
 reset can be wrong either way.
 """
 import logging
+import math
 import time
 from datetime import timedelta
 
@@ -60,6 +61,20 @@ MAX_HOLD_SECONDS = 30 * 24 * 3600
 # Below this, the in-process sleep-retry still handles it, so a lone
 # throttled window recovers without pausing the queue.
 MIN_HOLD_RESET_SECONDS = 300
+# Consecutive 429s with no usable reset before the provider is held (#1122).
+RATE_LIMIT_STREAK_THRESHOLD = 5
+# First streak hold; short because the 429 carries no reset time.
+RATE_LIMIT_STREAK_COOLDOWN_SECONDS = 600
+# Each further streak hold on the same account doubles the cooldown up to this cap.
+RATE_LIMIT_STREAK_COOLDOWN_MAX_SECONDS = 3600
+# The streak must span this long, so one burst of parallel windows hitting a per-minute limit never holds.
+RATE_LIMIT_STREAK_MIN_SPAN_SECONDS = 30
+# A streak with no 429 for this long starts over, so stray 429s days apart never add up.
+RATE_LIMIT_STREAK_STALE_SECONDS = 900
+RATE_LIMIT_STREAK_KEY = 'rate_limit_429_streak'
+RATE_LIMIT_STREAK_SINCE_KEY = 'rate_limit_429_since'
+RATE_LIMIT_STREAK_LEVEL_KEY = 'rate_limit_429_level'
+RATE_LIMIT_STREAK_UNTIL_KEY = 'rate_limit_429_until'
 # Short: a hold probe running unusually long should not itself stall the
 # dispatcher, which calls it inline before its own 30s wait.
 PROBE_TIMEOUT_SECONDS = 8
@@ -116,6 +131,12 @@ def _probe_at_key(provider_key: str | None) -> str:
 def _slot_key(provider_key: str, credential_slot: str) -> str:
     """Marker suffix for one (provider, credential_slot) pair."""
     return f'{provider_key}:{credential_slot}'
+
+
+def _split_suffix(suffix: str) -> tuple[str, str]:
+    """(provider_key, credential_slot) of a stored provider-scoped suffix; a bare provider is its primary."""
+    provider, _, slot = suffix.rpartition(':')
+    return (provider, slot) if slot in ALL_CREDENTIAL_SLOTS else (suffix, 'primary')
 
 
 def _hold_chain(provider_key: str | None, credential_slot: str) -> list[str | None]:
@@ -189,13 +210,17 @@ def record_hold_until(db, provider_key: str | None, retry_at_iso: str,
 def clear_hold(db, provider_key: str | None = None) -> str | None:
     """Drop provider_key's pause marker, start stamp, and probe cadence
     stamp; returns when that hold began."""
-    since_key = _hold_since_key(provider_key)
-    held_since = db.get_setting(since_key)
+    held_since = db.get_setting(_hold_since_key(provider_key))
     db.clear_setting(_hold_until_key(provider_key))
-    db.clear_setting(since_key)
+    _clear_hold_companions(db, provider_key)
+    return held_since
+
+
+def _clear_hold_companions(db, provider_key: str | None) -> None:
+    """Drop the start stamp, manual flag and probe cadence stamp that go with a pause marker."""
+    db.clear_setting(_hold_since_key(provider_key))
     db.clear_setting(_hold_manual_key(provider_key))
     db.clear_setting(_probe_at_key(provider_key))
-    return held_since
 
 
 def _provider_hold_suffixes(db) -> list[str]:
@@ -241,10 +266,7 @@ def active_held_pairs(db) -> set[tuple[str, str]]:
     for suffix in _provider_hold_suffixes(db):
         if not hold_is_active(get_hold_until(db, suffix)):
             continue
-        provider, _, slot = suffix.rpartition(':')
-        if slot not in ALL_CREDENTIAL_SLOTS:
-            provider, slot = suffix, 'primary'
-        pairs.add((provider, slot))
+        pairs.add(_split_suffix(suffix))
     return pairs
 
 
@@ -265,6 +287,7 @@ def clear_all_holds(db) -> str | None:
     chain: they are literal stored keys, and a composite provider:slot suffix
     is not a resolvable provider_key.
     """
+    clear_all_rate_limit_streaks(db)
     held_since = clear_hold(db) if hold_is_active(get_hold_until(db)) else None
     for suffix in _provider_hold_suffixes(db):
         if hold_is_active(get_hold_until(db, suffix)):
@@ -273,23 +296,11 @@ def clear_all_holds(db) -> str | None:
     return held_since
 
 
-def clear_hold_for_provider_change(db, reason: str, *,
-                                   provider_key: str | None = None,
-                                   credential_slot: str = 'primary') -> bool:
-    """Lift an active hold after a provider, endpoint, or credential change.
-
-    A hold belongs to the account and endpoint that returned the 429, so it
-    is meaningless once those change. provider_key=None lifts only the legacy
-    unscoped hold; otherwise the markers per _clear_chain. Returns whether
-    any hold was lifted.
-    """
-    return clear_holds_for_provider_change(db, reason, [provider_key],
-                                           credential_slot=credential_slot)
-
-
 def _lift_hold(db, provider_key: str | None, credential_slot: str) -> tuple[bool, str | None]:
     """Clear the markers a change to (provider_key, credential_slot) may
     lift; returns whether one was active and when that pause began."""
+    if provider_key is not None:
+        clear_rate_limit_streak(db, provider_key, credential_slot)
     suffixes = _clear_chain(provider_key, credential_slot)
     active = [s for s in suffixes if hold_is_active(get_hold_until(db, s))]
     if not active:
@@ -302,9 +313,11 @@ def _lift_hold(db, provider_key: str | None, credential_slot: str) -> tuple[bool
 
 def clear_holds_for_provider_change(db, reason: str, provider_keys, *,
                                     credential_slot: str = 'primary') -> bool:
-    """clear_hold_for_provider_change across the accounts one save changed,
-    firing a single queue-resumed event for the save rather than one per
-    account. Returns whether any hold was lifted."""
+    """Lift active holds after a provider, endpoint or credential change, firing one queue-resumed event per save.
+
+    A hold belongs to the account that returned the 429. A None provider_key lifts only the legacy
+    unscoped hold. Returns whether any hold was lifted.
+    """
     lifted = False
     held_since = None
     for provider_key in provider_keys:
@@ -325,13 +338,10 @@ def clear_hold_if_unchanged(db, hold_until: str,
     A 429 landing between a caller's read and this call owns a newer marker,
     and resuming on it would put the queue straight back into the limit.
     """
-    since_key = _hold_since_key(provider_key)
-    held_since = db.get_setting(since_key)
+    held_since = db.get_setting(_hold_since_key(provider_key))
     if not db.clear_setting_if_equal(_hold_until_key(provider_key), hold_until):
         return False, None
-    db.clear_setting(since_key)
-    db.clear_setting(_hold_manual_key(provider_key))
-    db.clear_setting(_probe_at_key(provider_key))
+    _clear_hold_companions(db, provider_key)
     return True, held_since
 
 
@@ -377,8 +387,7 @@ def active_hold_reason(db, provider_key: str | None = None,
         hold_until = get_hold_until(db, suffix)
         if not hold_is_active(hold_until):
             continue
-        manual = coerce_bool_setting(db.get_setting(_hold_manual_key(suffix)))
-        return (HOLD_REASON_MANUAL if manual else HOLD_REASON_PROVIDER), hold_until
+        return (HOLD_REASON_MANUAL if _hold_is_manual(db, suffix) else HOLD_REASON_PROVIDER), hold_until
     return None, None
 
 
@@ -409,6 +418,9 @@ def _tick_one(db, provider_key: str | None) -> None:
     cleared, held_since = clear_hold_if_unchanged(db, hold_until, provider_key)
     if not cleared:
         return
+    # A probe that moved the reset earlier can leave a streak claim past the hold's end.
+    if provider_key and ':' in provider_key:
+        db.clear_setting(_streak_setting_key(RATE_LIMIT_STREAK_UNTIL_KEY, *_split_suffix(provider_key)))
     logger.info("Rate-limit hold: queue pause lifted after provider reset")
     fire_queue_resumed_event(held_since=held_since)
 
@@ -519,12 +531,14 @@ def hold_queue_for_provider_limit(db, error, *, slug: str, episode_id: str,
             seconds=max(0.0, float(error.retry_after_seconds)))).strftime(ISO_FORMAT)
     hold_until, started = record_hold_until(
         db, provider_key, hold_until_iso, credential_slot=credential_slot)
-    logger.warning(f"[{slug}:{episode_id}] Rate-limit hold: paused until "
-                   f"{hold_until} (provider reset)")
-    # One alert per pause: a later 429 under it only moves the reset out.
     if started:
+        cause = 'consecutive rate limits' if getattr(error, 'streak', False) else 'provider reset'
+        logger.warning(f"[{slug}:{episode_id}] Rate-limit hold: paused until {hold_until} ({cause})")
+        # One alert per pause: a later 429 under it only moves the reset out.
         fire_queue_held_event(hold_until=hold_until, error_message=error, slug=slug,
                               episode_id=episode_id, podcast_name=podcast_name)
+    else:
+        logger.info(f"[{slug}:{episode_id}] Rate-limit hold: joined the hold until {hold_until}")
     return hold_until
 
 
@@ -702,6 +716,19 @@ def _probe_route_target(provider_key: str, credential_slot: str) -> tuple[str | 
     return None, None
 
 
+def _restamp_hold_after_429(db, error, provider_key: str | None, credential_slot: str) -> bool:
+    """On a rate-limit error, move the hold to the reset it names; returns whether `error` was one."""
+    if not is_rate_limit_error(error):
+        return False
+    hold_after = extract_retry_after(error, max_seconds=MAX_RESET_SECONDS)
+    if hold_after is not None:
+        hold_until_iso = (utc_now() + timedelta(seconds=max(0.0, hold_after))).strftime(ISO_FORMAT)
+        record_hold_until(db, provider_key, hold_until_iso,
+                          credential_slot=credential_slot, force=True)
+        logger.info(f"Rate-limit probe: completion probe re-stamped hold to {hold_until_iso}")
+    return True
+
+
 def _probe_via_completion(db, provider_key: str | None, credential_slot: str) -> bool:
     """Tier 2: one minimal completion against the held (provider, slot).
 
@@ -756,14 +783,7 @@ def _probe_via_completion(db, provider_key: str | None, credential_slot: str) ->
                 )
             if cap_refused:
                 return False
-            if is_rate_limit_error(error):
-                hold_after = extract_retry_after(error, max_seconds=MAX_RESET_SECONDS)
-                if hold_after is not None:
-                    hold_until_iso = (utc_now() + timedelta(
-                        seconds=max(0.0, hold_after))).strftime(ISO_FORMAT)
-                    record_hold_until(db, provider_key, hold_until_iso,
-                                      credential_slot=credential_slot, force=True)
-                    logger.info(f"Rate-limit probe: completion probe re-stamped hold to {hold_until_iso}")
+            _restamp_hold_after_429(db, error, provider_key, credential_slot)
             logger.debug(f"Rate-limit probe: completion probe failed, leaving hold: {error}")
             return False
         finalize_probe_success(db, attempts, started)
@@ -785,13 +805,7 @@ def _probe_via_completion(db, provider_key: str | None, credential_slot: str) ->
         )
     except Exception as e:
         db.finalize_llm_attempt(attempt_id, state='failure')
-        if is_rate_limit_error(e):
-            hold_after = extract_retry_after(e, max_seconds=MAX_RESET_SECONDS)
-            if hold_after is not None:
-                hold_until_iso = (utc_now() + timedelta(seconds=max(0.0, hold_after))).strftime(ISO_FORMAT)
-                record_hold_until(db, provider_key, hold_until_iso,
-                                  credential_slot=credential_slot, force=True)
-                logger.info(f"Rate-limit probe: completion probe re-stamped hold to {hold_until_iso}")
+        if _restamp_hold_after_429(db, e, provider_key, credential_slot):
             return False
         logger.debug(f"Rate-limit probe: completion probe failed, leaving hold: {e}")
         return False
@@ -844,9 +858,7 @@ def _active_hold_sources(db) -> list[tuple[str, str | None, str, str | None]]:
         hold_until = get_hold_until(db, suffix)
         if not hold_is_active(hold_until):
             continue
-        held_provider, _, slot = suffix.rpartition(':')
-        if slot not in ALL_CREDENTIAL_SLOTS:
-            held_provider, slot = suffix, 'primary'
+        held_provider, slot = _split_suffix(suffix)
         sources.append((hold_until, held_provider, slot, suffix))
     return sources
 
@@ -868,7 +880,7 @@ def _probe_due(db, suffix: str | None, minutes: int) -> bool:
 def _hold_is_manual(db, suffix: str | None) -> bool:
     """True when suffix's hold is a manual MinusPod cap (#747)."""
     try:
-        return bool(db.get_setting(_hold_manual_key(suffix)))
+        return coerce_bool_setting(db.get_setting(_hold_manual_key(suffix)))
     except Exception:
         return False
 
@@ -893,3 +905,85 @@ def _probe_rate_limit(db) -> bool:
 
         return _probe_via_completion(db, provider_key, credential_slot)
     return False
+
+
+def _streak_setting_key(prefix: str, provider_key: str, credential_slot: str) -> str:
+    return f'{prefix}:{_slot_key(provider_key, credential_slot)}'
+
+
+def count_unspecified_rate_limit(db, provider_key: str, credential_slot: str) -> int:
+    """Record one 429 with no usable reset (one shared UPSERT, so workers cannot lose an increment); returns the count."""
+    conn = db.get_connection()
+    row = conn.execute(
+        """INSERT INTO settings (key, value, is_default, updated_at)
+           VALUES (?, '1', 0, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+           ON CONFLICT(key) DO UPDATE SET
+             value = CASE WHEN strftime('%s', 'now') - strftime('%s', settings.updated_at) > ?
+                          THEN '1' ELSE CAST(CAST(settings.value AS INTEGER) + 1 AS TEXT) END,
+             updated_at = excluded.updated_at
+           RETURNING value""",
+        (_streak_setting_key(RATE_LIMIT_STREAK_KEY, provider_key, credential_slot), RATE_LIMIT_STREAK_STALE_SECONDS)).fetchone()
+    if not db.in_settings_transaction():
+        conn.commit()
+    count = int(row['value'])
+    if count == 1:
+        db.set_setting(_streak_setting_key(RATE_LIMIT_STREAK_SINCE_KEY, provider_key, credential_slot), utc_now_iso())
+    return count
+
+
+def streak_age_seconds(db, provider_key: str, credential_slot: str) -> float:
+    """Seconds since the current streak's first 429; 0 when unknown."""
+    since = parse_iso_utc(db.get_setting(_streak_setting_key(RATE_LIMIT_STREAK_SINCE_KEY, provider_key, credential_slot)) or '')
+    return max(0.0, (utc_now() - since).total_seconds()) if since else 0.0
+
+
+def claim_streak_hold(db, provider_key: str, credential_slot: str) -> tuple[int, bool]:
+    """Seconds to hold for a streak and whether this call began the hold.
+
+    A 429 that lands inside a hold already claimed joins it; only a later hold doubles the cooldown.
+    """
+    until_key = _streak_setting_key(RATE_LIMIT_STREAK_UNTIL_KEY, provider_key, credential_slot)
+    level_key = _streak_setting_key(RATE_LIMIT_STREAK_LEVEL_KEY, provider_key, credential_slot)
+    cooldown = min(RATE_LIMIT_STREAK_COOLDOWN_SECONDS * 2 ** db.get_setting_int(level_key, 0),
+                   RATE_LIMIT_STREAK_COOLDOWN_MAX_SECONDS)
+    until = (utc_now() + timedelta(seconds=cooldown)).strftime(ISO_FORMAT)
+    conn = db.get_connection()
+    now_iso = utc_now_iso()
+    # One statement per step so racing workers cannot both claim, or lose a level increment.
+    claimed = conn.execute(
+        """INSERT INTO settings (key, value, is_default, updated_at) VALUES (?, ?, 0, ?)
+           ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+             WHERE settings.value <= ?
+           RETURNING 1""", (until_key, until, now_iso, now_iso)).fetchone()
+    if claimed:
+        conn.execute(
+            """INSERT INTO settings (key, value, is_default, updated_at) VALUES (?, '1', 0, ?)
+               ON CONFLICT(key) DO UPDATE SET
+                 value = CAST(CAST(settings.value AS INTEGER) + 1 AS TEXT), updated_at = excluded.updated_at""",
+            (level_key, now_iso))
+    held = conn.execute("SELECT value FROM settings WHERE key = ?", (until_key,)).fetchone()
+    if not db.in_settings_transaction():
+        conn.commit()
+    if claimed:
+        return cooldown, True
+    remaining = (parse_iso_utc(held['value']) - utc_now()).total_seconds()
+    return max(1, math.ceil(remaining)), False
+
+
+def clear_rate_limit_streak(db, provider_key: str, credential_slot: str) -> None:
+    """Drop the streak, its start, cooldown level and claimed hold; the read keeps the common case write-free."""
+    keys = tuple(_streak_setting_key(prefix, provider_key, credential_slot) for prefix in (
+        RATE_LIMIT_STREAK_KEY, RATE_LIMIT_STREAK_SINCE_KEY, RATE_LIMIT_STREAK_LEVEL_KEY,
+        RATE_LIMIT_STREAK_UNTIL_KEY))
+    present = db.get_connection().execute(
+        "SELECT 1 FROM settings WHERE key IN (?, ?, ?, ?) LIMIT 1", keys).fetchone()
+    if present:
+        for key in keys:
+            db.clear_setting(key)
+
+
+def clear_all_rate_limit_streaks(db) -> None:
+    conn = db.get_connection()
+    conn.execute("DELETE FROM settings WHERE key LIKE 'rate_limit_429_%'")
+    if not db.in_settings_transaction():
+        conn.commit()

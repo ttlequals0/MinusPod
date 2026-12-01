@@ -3,6 +3,7 @@ import logging
 import math
 import re
 from itertools import pairwise
+from typing import NamedTuple
 
 from config import (
     ModelNotConfiguredError,
@@ -254,6 +255,27 @@ def get_chapters_model() -> str:
     raise ModelNotConfiguredError('chapters_model')
 
 
+def _thin_boundaries(chapters: list[dict], cap: int, min_gap: float) -> list[dict]:
+    """Drop boundaries closer than min_gap to the last kept one, then spread cap picks evenly."""
+    kept: list[dict] = []
+    for ch in sorted(chapters, key=lambda c: c['original_time']):
+        if not kept or ch['original_time'] - kept[-1]['original_time'] >= min_gap:
+            kept.append(ch)
+    if len(kept) <= cap:
+        return kept
+    if cap == 1:
+        return kept[:1]
+    return [kept[round(i * (len(kept) - 1) / (cap - 1))] for i in range(cap)]
+
+
+class _SplitBudget(NamedTuple):
+    """How many boundaries one window may return and how far apart they must sit."""
+    maximum: int
+    legacy_target: int  # the old target count, for a saved prompt that predates the maximum
+    target_seconds: float
+    min_duration: float
+
+
 class ChaptersGenerator:
     """Generate JSON chapters from episode content."""
 
@@ -370,7 +392,7 @@ class ChaptersGenerator:
         transcript: str,
         start_time: float,
         end_time: float,
-        num_splits: int,
+        budget: _SplitBudget,
         episode_description: str = None,
         anchors: list[tuple[str, str]] | None = None,
         hints: list[dict] | None = None,
@@ -378,6 +400,9 @@ class ChaptersGenerator:
         listed: list[tuple[float, float, str]] | None = None,
     ) -> list[dict] | None:
         """Use the LLM to detect topic boundaries in a transcript range.
+
+        budget.maximum caps the boundaries; target_seconds is density guidance for the prompt. A saved prompt
+        without {target_minutes} predates the maximum and gets budget.legacy_target as {num_splits}.
 
         listed: (start, end, title) show-notes chapters overlapping the range; adds the listed-chapters
         block to the prompt (show-notes path only).
@@ -421,9 +446,12 @@ class ChaptersGenerator:
         # substitution is single-pass: transcript, description, and title
         # text can never inject or reposition a placeholder.
         base_prompt, override = self._load_chapter_prompt()
+        template = apply_override(base_prompt, override)
+        legacy = '{target_minutes}' not in template
         prompt = render_prompt_once(
-            apply_override(base_prompt, override),
-            num_splits=str(num_splits),
+            template,
+            num_splits=str(budget.legacy_target if legacy else budget.maximum),
+            target_minutes=f"{budget.target_seconds / 60:g}",
             segment_start=f"{int(start_time/60)}:{int(start_time%60):02d}",
             segment_end=f"{int(end_time//60)}:{int(end_time%60):02d}",
             continuation_block=continuation_block,
@@ -511,6 +539,10 @@ class ChaptersGenerator:
                 else:
                     logger.debug(f"Line didn't match pattern: {cleaned[:80]}")
 
+            if len(chapters) > budget.maximum:
+                returned = len(chapters)
+                chapters = _thin_boundaries(chapters, budget.maximum, budget.min_duration)
+                logger.info(f"Model returned {returned} topic boundaries; kept {len(chapters)}")
             logger.info(f"AI detected {len(chapters)} topic boundaries")
             return chapters
 
@@ -772,12 +804,15 @@ class ChaptersGenerator:
         target: float,
         window_span: float,
         max_boundaries: int,
+        min_duration: float,
         episode_description: str = None,
         hints: list[dict] | None = None,
         description_anchors: list[tuple[float, str]] | None = None,
         listed_chapters: list[dict] | None = None,
     ) -> list[dict]:
         """Detect topic boundaries a window at a time, earliest first.
+
+        Each window is asked for at most int(window / min_duration) - 1 boundaries; target only guides density.
 
         An empty window is legitimate (a stretch can be one topic); only a failed call or every window
         coming back empty degrades the run.
@@ -823,11 +858,14 @@ class ChaptersGenerator:
                 if c['startTime'] < win_end and end > win_start
             ] or None
             remaining = max_boundaries - len(found)
-            num_splits = max(
-                1, min(remaining, int((win_end - win_start) / target)))
+            budget = _SplitBudget(
+                maximum=max(1, min(remaining, int((win_end - win_start) / min_duration) - 1)),
+                legacy_target=max(1, min(remaining, int((win_end - win_start) / target))),
+                target_seconds=target,
+                min_duration=min_duration)
             calls += 1
             window_chapters = self._detect_topic_boundaries(
-                transcript_text, win_start, win_end, num_splits,
+                transcript_text, win_start, win_end, budget,
                 episode_description=(episode_description
                                      if index == 0 and not all_anchors
                                      else None),
@@ -992,7 +1030,7 @@ class ChaptersGenerator:
             found = self._detect_boundaries_windowed(
                 segments, episode_duration, target, window_span, max_boundaries,
                 episode_description=None, hints=hints, description_anchors=None,
-                listed_chapters=listed)
+                listed_chapters=listed, min_duration=min_duration)
         finally:
             (self._topic_detection_failed, self._model_not_configured_message,
              self._context_overflow_message) = saved
@@ -1018,11 +1056,11 @@ class ChaptersGenerator:
         episode_duration: float,
         anchors: list[tuple[float, str]],
         window_span: float,
-        episode_description: str | None = None,
-        hints: list[dict] | None = None,
-        target: float = 600.0,
-        max_boundaries: int = 20,
-        min_duration: float = 180.0,
+        episode_description: str | None,
+        hints: list[dict] | None,
+        target: float,
+        max_boundaries: int,
+        min_duration: float,
     ) -> list[dict]:
         """One chapter per (processed seconds, title) anchor, titles verbatim, each time aligned to the transcript."""
         # Anchors at the very start stay at 0; the rest are grouped so each
@@ -1210,7 +1248,8 @@ class ChaptersGenerator:
                         segments, episode_duration,
                         target, window_span, max_boundaries,
                         episode_description=episode_description, hints=hints,
-                        description_anchors=hint_anchors):
+                        description_anchors=hint_anchors,
+                        min_duration=min_duration):
                     chapters.append({
                         'startTime': ch['original_time'],
                         'title': ch.get('title'),

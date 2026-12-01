@@ -9,6 +9,7 @@
 - [Configuration](#configuration)
 - [Global feed defaults](#global-feed-defaults)
 - [Audio leveling](#audio-leveling)
+- [When a settings change takes effect](#when-a-settings-change-takes-effect)
 - [Output audio](#output-audio)
 - [Experiments](#experiments)
 - [Reprocessing](#reprocessing)
@@ -288,7 +289,7 @@ Each run snapshots its routing when it starts: for every phase, the provider, th
 
 Credentials are the deliberate exception, as described above: the snapshot holds endpoints and model ids, never keys, and keys resolve when a client is built. Rotating a key changes what an in-flight run authenticates with; changing an endpoint does not change where it sends.
 
-Changing a slot's provider or endpoint together with its key can therefore send the new key to the old endpoint from an active or recovered run. Until credentials are bound to the snapshot's account identity, finish or cancel affected runs before switching accounts. Pausing new work alone does not stop an active run.
+Changing a slot's endpoint, or the secondary slot's provider type, moves it to a different account. A run frozen against the old account is requeued or cancelled rather than sent to the old endpoint with the new key; see [Switching the provider account](#switching-the-provider-account). Pausing new work alone does not stop an active run. For every other setting, see [When a settings change takes effect](#when-a-settings-change-takes-effect).
 
 ### Budgets when a cost is unknown
 
@@ -556,6 +557,73 @@ With **Only expose processed episodes** on, a dormant feed's new episodes are le
 
 API: `dormantFeedDays` (integer, 0 to 3650) on `PUT /api/v1/settings/ad-detection`. `GET /api/v1/feeds` and `GET /api/v1/feeds/{slug}` return `dormant` and `lastFeedRequestAt` for each feed.
 
+## When a settings change takes effect
+
+A saved setting is written to the database at once. An episode in the queue carries no copy of your settings, so what matters is when a job reads each setting.
+
+| Job | What it uses |
+|---|---|
+| Running now | Depends on the setting. Each one is read when the job starts, when a step starts, or on every use. The table below says which. |
+| Already queued | The values saved at the moment it starts. Nothing is frozen when an episode is queued, except the priority numbers (see Queue and schedule below). If no provider routes could be worked out at job start (for example no model is chosen yet), model settings are read live instead of frozen. |
+| Added later | The values saved at the moment it starts. |
+
+Reprocessing an episode queues a new job, so it also uses the values saved when it starts.
+
+| Setting group | When it is read | Effect on a running job |
+|---|---|---|
+| AI provider, model per stage and endpoint (AI models, LLM provider) | Once, when the job starts. Covers detection, verification, chapters and the ad reviewer. A job recovered after a restart keeps the values it started with. | None. The next job uses the change. See "Switching the provider account" below for the exception. |
+| API keys (LLM provider) | On every model request, within about 5 seconds of the save. | The next request uses the new key. |
+| LLM tunables: temperature, max tokens, reasoning, request timeout, retries | On every model request, within about 5 seconds of the save. | Takes effect part way through a step. In one detection pass, windows already sent used the old value and later windows use the new one. |
+| Detection window size, overlap, parallel windows | When a detection pass starts, within about 5 seconds of the save. | The current pass is unchanged. A pass that starts later reads them again. |
+| Prompts (detection, verification, ad reviewer, chapters) | Detection and verification: when that pass starts. Ad reviewer: when each review run starts. Chapters: when chapters are generated. | The step already running keeps its prompt. Steps that start later use the new one. |
+| Transcription: backend, remote URL, key, model, language, chunk sizes, upload timeout, attempts | When transcription of the audio starts, then held for all of its chunks. | The transcription in progress is unchanged. Gap repair and the verification pass transcribe again and read them again. |
+| Transcription: local model and compute type | Before each chunk of local transcription. | A change applies from the next chunk, which reloads the model. One transcript can mix two models. |
+| Feed settings covering processing mode (pass-through, skip detection, cue only), skip second pass, hold for review, output audio overrides, description trim and chapter overrides | Once, when the job starts. | None. |
+| Feed settings: keep-content detection, language override | Keep-content: when detection starts. Language: when each transcription starts. | A keep-content change made during download or transcription applies. One made after detection starts does not. |
+| Aggressiveness (minimum cut confidence) | Once, when the job starts. | None. |
+| Segment actions (global and per feed) | Once, just before detection. Detection, validation, review and verification all use that copy. | A change made after that point waits for the next job. |
+| Silence snap tunables | Once, when audio analysis runs. Later steps reuse that result. | A mid-job change does not reach later steps. |
+| Detection rules and thresholds, global and per feed: max ad duration, splice check, opening exclusion, boundary and cue snapping | When each validation or snapping step runs. The verification pass builds its own. | Later steps use the new value, so the first pass and the verification pass can apply different rules. Unlike the feed settings above, these feed overrides are not held from job start. |
+| Ad reviewer on or off | When each review run starts. | Applies to a run that has not started yet. |
+| Output audio: bitrate, compression, MP3 stream copy | When cutting starts. | A change made during cutting waits for the next job. |
+| Loudness normalization | When cutting starts (to decide stream copy) and again after verification (to decide whether to normalize). | A change between the two reads can skip normalization or apply it to stream-copied audio. |
+| Chapters on or off, chapter prompt, ad-chapter settings, segment actions as the chapter step uses them | When chapters are generated, at the end of the job. The chapter step reads segment actions again, so it can differ from the map the cuts used. | Applies if the job has not reached that step. The chapters model is fixed at job start. |
+| Chapter tunables: target length, window, maximum boundaries, minimum duration | Once when chapter generation starts, within about 5 seconds of the save. | Applies if the job has not reached that step. |
+| Chapter title language | When chapters are generated. It follows the feed's language override, else the Whisper language setting. | Can differ from the language the transcript was made in if that setting changed mid-job. |
+| Learned and community patterns | Each match checks whether a pattern or sponsor changed and reloads the pattern list if so, so an edit, import or sync applies to the next match. Audio fingerprinting on or off is checked on each use. | A pattern change applies to the next match in the job, which can fall in the verification pass. |
+| Community pattern sync settings | By the background sync, not by episode jobs. | None directly. Patterns a sync adds follow the row above. |
+| Queue and schedule: pause, processing schedule | When a job is about to start. | None. A running job is not stopped by Pause or by the schedule window closing. |
+| Queue and schedule: processing order | Each time the next episode is picked. | None on a running job. It reorders the queued episodes. |
+| Queue and schedule: priority boosts, feed priority | Stamped on an episode when it is queued. Changing a feed's priority restamps that feed's waiting episodes, and the restamp drops any manual or bulk boost they carried. | None. Boost changes apply to episodes queued afterwards. |
+| Queue and schedule: episodes at once (Whisper pool) | When a job is about to start; the queue re-reads it on every pass. Used only while the pool is on with a remote Whisper backend, otherwise one episode runs at a time. | None. Lowering the limit never stops a running job. |
+| Whisper pool: max requests to backend | Re-read on every queue pass, and each transcription request checks the capacity set at the last refresh (a save, a job start or the queue's pass). Only while the pool is on with a remote backend. | Changes how many requests the running job can have in flight. A request already in flight is not cut off. |
+| Provider budgets | When the job reserves budget, just before its first model step. | A change made before that step applies. After it, the job keeps its reservation. |
+| Request and token caps | Before a job starts, and before every model request. | Applies to the running job's next request. |
+| Processing timeouts (soft and hard) | Soft limit: whenever the status list is refreshed. Hard limit: once, when auto-process starts waiting for a job. | Neither stops a running job. The soft limit only clears the job from the status display if no worker owns it, and drops waiting entries older than the limit from the status list; the hard limit only ends how long auto-process waits and the job carries on. |
+
+### Switching the provider account
+
+A job's account is its provider type plus its endpoint (base URL), never its key. Rotating a key within the same account does not affect jobs. See [Rotating or clearing a provider key](#rotating-or-clearing-a-provider-key).
+
+- **Changing the endpoint** of a slot moves it to a different account. A running job bound to the old account is refused at its next model request, goes back to the queue in its place and starts again. A transcript it already saved is normally reused, so transcription is not repeated. A job that makes no further model request is not affected. When you change an endpoint and running jobs would be left on the old account, the settings page lists them, with each job's podcast, episode, state and provider, and offers Requeue jobs (the default) or Cancel jobs. The list covers every provider type that reads the endpoint you changed, so a job on a sibling type (for example Ollama and OpenAI Compatible share one base URL) is listed and acted on too. Save Changes applies your choice when the save commits. Requeue drops the job's stored route, so the running job is refused at its next model request and goes back to the queue; it does not stop right away. Cancel asks the job to stop at once. Only running jobs bound to the old account are listed and acted on. Queued jobs hold no account and need nothing. The page shows no choice when no running job would be left on the old account, and Cancel applies only to the jobs the page listed. A job that started after the list was shown is requeued. After the save the page says how many jobs were cancelled or requeued. Without a choice, such as an API save that omits `affectedRunsAction`, jobs are requeued.
+- **Choosing a different primary provider** does not move a running job. It keeps the provider it started with, and the next job uses the new one. The settings page asks nothing in that case.
+- **Choosing a different secondary provider** affects only jobs whose stages use that slot. A job that never calls it again keeps running.
+
+A standby provider can also take over part way through a job when failover activates. That is not a settings change; see [Failover](failover.md#what-happens-mid-run).
+
+### Several workers
+
+MinusPod runs several worker processes, and each keeps its own short-lived copy of provider settings, LLM tunables, timeouts and retries for 5 seconds. For provider settings, the worker that handled the save sees the change at once and the others within about 5 seconds. LLM tunables and chapter tunables are not refreshed on save, so every worker, including the one that handled the save, can lag by up to 5 seconds. Processing timeouts and Whisper pool settings apply at once in the worker that handled the save and within about 5 seconds in the others. The worker running your job is the one that matters, so allow about 5 seconds. Settings read straight from the database, such as the pattern list, queue order and feed settings, have no copy and are seen at the next read. The processing timeouts and the Whisper pool settings each keep their own 5-second copy, and the download User-Agent keeps a 30-second copy.
+
+### Environment variables
+
+An environment variable is read when the app starts, so changing one needs a restart. For the per-stage LLM controls the variable only sets the default: a value saved in Settings takes over from it; see [Environment variables](environment-variables.md#llm-stage-tunables). `WHISPER_DEVICE` has no stored setting, so it changes only with a restart.
+
+### Changing settings safely
+
+- To change a setting for every stage of one episode, use Queue control to pause the queue, let the running job finish, save the change, then resume. Pause stops new jobs from starting and does not interrupt a running one.
+- Avoid changing Transcription or detection thresholds while a job runs. Several are read twice per episode, once for the first pass and once for verification, so a mid-job change can give one episode a transcript or cut rules from two different configurations.
+
 ## Output audio
 
 Settings > Output > Audio has independent **Replacement sound** and **MP3 stream
@@ -651,7 +719,7 @@ Reprocessing an episode re-runs detection without re-fetching it from the source
 
 MinusPod can share and receive ad patterns from a community-maintained seed list. Patterns describe recognized ad reads (sponsor scripts, host-read pre-rolls, etc.) so new MinusPod instances skip the LLM detection step for ads that have already been identified elsewhere.
 
-The feature is **opt-in** and **off by default**. When enabled, your MinusPod instance pulls a manifest of community patterns from this repo on a schedule you control. To submit your own patterns back, open the Patterns page Export dialog and pick **Submit to community**: the app runs quality gates over your selection, shows what will pass, and downloads a single bundle file. Drop it into your fork of `patterns/community/` and open one PR.
+The feature is **opt-in** and **off by default**. When enabled, your MinusPod instance pulls a manifest of community patterns from this repo on a schedule you control. To see whether your own patterns are ready to share, open the Patterns page Export dialog and pick **Check readiness**: the app runs quality gates over your selection and lists what is ready, what carries warnings and what is rejected. It produces no file.
 
 ### What you control
 
@@ -661,20 +729,19 @@ The feature is **opt-in** and **off by default**. When enabled, your MinusPod in
 - **Disable at any time** - flipping the toggle stops sync; existing community patterns remain unless you delete them
 - **Remove all at once** - "Remove all community patterns" in Settings wipes every community pattern (including any you marked Protect from sync). Useful for a clean reset before re-enabling sync.
 
-### What is shared if you submit
+### What the readiness check looks at
 
-Submitting a pattern is a separate action you trigger from the Export dialog and never automatic. Before submission, the app:
+Check readiness in the Export dialog is read-only: it sends nothing and produces no file. For each pattern, the app:
 
-- Strips local identifiers (which podcast, which network, your match counts, your timestamps)
-- Strips PII from pattern text (consumer email addresses, non-toll-free phone numbers)
-- Validates the pattern meets quality thresholds
-- Generates a JSON file and opens a prefilled GitHub PR in your browser
+- Checks the text, language, category and sponsor against the quality rules
+- Checks the sponsor name and aliases against the name rules
+- Reports the pattern as ready, ready with warnings, or rejected with the reasons
 
-You retain everything locally. Submission is a copy, not a move.
+Disabled patterns and patterns with no match within the Pattern Cleanup unused-days setting are left out. The result says how many and why. Your local patterns are never changed.
 
 ### Full details
 
-See [`patterns/README.md`](../patterns/README.md) for the technical reference (sync mechanics, file formats, tag vocabulary) and [`patterns/CONTRIBUTING.md`](../patterns/CONTRIBUTING.md) for what happens when you submit a pattern.
+See [`patterns/README.md`](../patterns/README.md) for the technical reference (sync mechanics, file formats, tag vocabulary) and [`patterns/CONTRIBUTING.md`](../patterns/CONTRIBUTING.md) for the notice on contributing patterns.
 
 ### Splice check
 
@@ -722,17 +789,21 @@ The feature is off by default. Configure it in **Queue > Queue Control**.
 
 | Setting | Default | Notes |
 |---|---|---|
-| Enabled | off | Pause the queue when the provider reports a 429 with a reset time. |
+| Enabled | off | Pause the queue when the provider reports a 429 with a reset time longer than five minutes, or answers 429 five times in a row with no reset time. |
 | Usage endpoint | (unset) | Optional URL returning provider usage/limit JSON (env `LLM_USAGE_URL`); checked first while a hold is active. |
 | Check every | 5 minutes | How often the probe re-checks an active hold. Range 0-60 minutes; 0 turns it off (env `RATE_LIMIT_PROBE_MINUTES`). |
 
-Only a reset further out than five minutes triggers a hold. Shorter ones keep the existing in-process retry, so a single throttled window recovers without pausing the queue. The hold covers detection, review, and verification, so a throttle part-way through a run sends the whole episode back to the queue rather than skipping that stage. Nothing bypasses the pause: Play and Reprocess wait with the rest, because a hand-picked episode would only hit the same 429. Held episodes keep their queue position and status, so there is no give-up window and nothing to release. Turning the toggle off lifts an active pause at once.
+A 429 with no reset time at all, as a proxy at its parallel request limit sends, has no time to wait out. After five of them in a row from one provider account, spanning at least 30 seconds and with no successful call between, the account is held for 10 minutes instead. Each further hold on the same account doubles the cooldown, up to an hour, and a success or a lifted hold resets it. Windows that hit the limit together share one hold. After a hold runs out, the next hold on that account from a run of 429s uses the doubled cooldown. A 429 within 15 minutes of the last one still counts toward the old streak, so after a short hold one more can start it. The count is kept in the database, so every worker adds to it, and it starts over after 15 minutes without a 429. The probe below can lift this hold early. A 429 on Provider B or the failover provider holds only that account. This needs the toggle above; it does not run with the hold off.
+
+A reset further out than five minutes triggers a hold, and so does the run of 429s with no reset described above. A shorter reset keeps the existing in-process retry, so a single throttled window recovers without pausing the queue. The hold covers detection, review, and verification, so a throttle part-way through a run sends the whole episode back to the queue rather than skipping that stage. Nothing bypasses the pause: Play and Reprocess wait with the rest, because a hand-picked episode would only hit the same 429. Held episodes keep their queue position and status, so nothing needs releasing. An episode that keeps failing on 429s is still given up once its first rate-limited failure is more than 48 hours old, and time spent under a hold counts toward that. Turning the toggle off lifts an active pause at once.
 
 While a hold is active, a probe re-checks it instead of waiting out the provider's stated reset. With a usage endpoint configured it is checked first and can clear the hold early or push it out to a fresher reset; without one, a single minimal completion call does the same check.
 
 A hold on one provider is lifted automatically when you update that provider's own credentials in Settings > AI and transcription > LLM provider, or when you turn this toggle off. Changing several provider settings together in one save does not clear a hold that belongs to just one of them.
 
 Holds are scoped per credential, not just per provider type. If Provider A and Provider B use the same provider type, for example two Anthropic accounts, a 429 on one does not pause the other. Updating a slot's credentials lifts only that slot's hold.
+
+Whatever the hold setting, a detection or verification pass stops as soon as it can no longer pass: once the failed windows exceed the failed-window ratio, or one window met a hold, the remaining windows are not sent. The episode fails with a message that counts the failed windows and the windows not sent, and is retried. A stopped pass never publishes on pattern markers alone. An episode that keeps failing on rate limits is retried without using up its retry count, and ends as permanently failed once its first rate-limited failure is more than 48 hours old, with a message that names rate limiting. An episode waiting under a hold is not a failed attempt, but the time it waits counts toward the 48 hours: when a hold is due for an episode already past the limit, the episode is given up instead of requeued, and the provider's hold stays so the rest of the queue keeps waiting. Reprocess, recut, cancel and bulk Process start the 48 hours over, and so does an episode that waits in the offline queue or for SponsorBlock marks. An automatic retry or a retry triggered by a podcast app does not; other failures leave the clock running.
 
 A 429 never triggers failover: the rate-limit hold above handles it by waiting out the reset, since the provider answered and only needs time, not a different account. See [Failover > What triggers it](failover.md#what-triggers-it).
 

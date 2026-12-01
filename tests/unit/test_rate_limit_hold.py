@@ -24,7 +24,7 @@ from main_app.pipeline import admission
 from rate_limit_hold import (
     _probe_at_key,
     active_held_pairs,
-    clear_hold_for_provider_change,
+    clear_holds_for_provider_change,
     get_active_hold,
     get_any_active_hold,
     hold_message,
@@ -781,20 +781,20 @@ class TestProviderChangeClear:
         future = (datetime.now(timezone.utc) + timedelta(hours=2)).strftime('%Y-%m-%dT%H:%M:%SZ')
         db.set_setting('rate_limit_hold_until', future)
         db.set_setting('rate_limit_hold_since', '2026-01-01T00:00:00Z')
-        assert clear_hold_for_provider_change(db, 'provider changed') is True
+        assert clear_holds_for_provider_change(db, 'provider changed', [None]) is True
         assert is_queue_paused(db) is False
         assert db.get_setting('rate_limit_hold_since') is None
         mock_fire.assert_called_once_with(held_since='2026-01-01T00:00:00Z')
 
     @patch('rate_limit_hold.fire_queue_resumed_event')
     def test_no_hold_is_a_no_op(self, mock_fire, seeded_episode):
-        assert clear_hold_for_provider_change(db, 'provider changed') is False
+        assert clear_holds_for_provider_change(db, 'provider changed', [None]) is False
         mock_fire.assert_not_called()
 
     @patch('rate_limit_hold.fire_queue_resumed_event')
     def test_lapsed_marker_is_not_a_hold(self, mock_fire, seeded_episode):
         db.set_setting('rate_limit_hold_until', '2020-01-01T00:00:00Z')
-        assert clear_hold_for_provider_change(db, 'provider changed') is False
+        assert clear_holds_for_provider_change(db, 'provider changed', [None]) is False
         mock_fire.assert_not_called()
 
 
@@ -830,8 +830,8 @@ class TestProviderScopedHoldStorage:
         future = (datetime.now(timezone.utc) + timedelta(hours=1)).strftime('%Y-%m-%dT%H:%M:%SZ')
         record_hold_until(db, 'provider-a', future)
         record_hold_until(db, 'provider-b', future)
-        assert clear_hold_for_provider_change(
-            db, 'provider-a credentials changed', provider_key='provider-a') is True
+        assert clear_holds_for_provider_change(
+            db, 'provider-a credentials changed', ['provider-a']) is True
         assert is_queue_paused(db, 'provider-a') is False
         assert is_queue_paused(db, 'provider-b') is True
 
@@ -911,9 +911,9 @@ class TestCredentialSlotScopedHolds:
         future = (datetime.now(timezone.utc) + timedelta(hours=1)).strftime('%Y-%m-%dT%H:%M:%SZ')
         record_hold_until(db, 'anthropic', future, credential_slot='primary')
         record_hold_until(db, 'anthropic', future, credential_slot='secondary')
-        assert clear_hold_for_provider_change(
+        assert clear_holds_for_provider_change(
             db, 'secondary provider settings changed',
-            provider_key='anthropic', credential_slot='secondary') is True
+            ['anthropic'], credential_slot='secondary') is True
         assert is_queue_paused(db, 'anthropic', 'secondary') is False
         assert is_queue_paused(db, 'anthropic', 'primary') is True
 
@@ -924,9 +924,9 @@ class TestCredentialSlotScopedHolds:
         genuinely belong to primary) untouched."""
         future = (datetime.now(timezone.utc) + timedelta(hours=1)).strftime('%Y-%m-%dT%H:%M:%SZ')
         record_hold_until(db, 'anthropic', future)  # pre-slot-scoping marker
-        assert clear_hold_for_provider_change(
+        assert clear_holds_for_provider_change(
             db, 'secondary provider settings changed',
-            provider_key='anthropic', credential_slot='secondary') is False
+            ['anthropic'], credential_slot='secondary') is False
         assert is_queue_paused(db, 'anthropic', 'primary') is True
 
     def test_clear_for_secondary_change_keeps_the_blanket_hold(self, seeded_episode):
@@ -934,9 +934,9 @@ class TestCredentialSlotScopedHolds:
         primary, so a secondary credential change must not lift it."""
         future = (datetime.now(timezone.utc) + timedelta(hours=1)).strftime('%Y-%m-%dT%H:%M:%SZ')
         db.set_setting('rate_limit_hold_until', future)
-        clear_hold_for_provider_change(
+        clear_holds_for_provider_change(
             db, 'secondary provider settings changed',
-            provider_key='anthropic', credential_slot='secondary')
+            ['anthropic'], credential_slot='secondary')
         assert db.get_setting('rate_limit_hold_until') == future
 
     def test_status_hold_block_reflects_a_slot_scoped_hold(self, seeded_episode):
@@ -1064,8 +1064,8 @@ class TestProbeRoutesToTheHeldAccount:
         record_hold_until(db, 'provider-a', future)
         record_hold_until(db, 'provider-b', future)
         db.set_setting(_probe_at_key('provider-b:primary'), '2026-01-01T00:00:00Z')
-        clear_hold_for_provider_change(
-            db, 'provider-a credentials changed', provider_key='provider-a')
+        clear_holds_for_provider_change(
+            db, 'provider-a credentials changed', ['provider-a'])
         assert db.get_setting(_probe_at_key('provider-b:primary')) == '2026-01-01T00:00:00Z'
 
 

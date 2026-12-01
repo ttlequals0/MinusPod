@@ -23,7 +23,7 @@ from pattern_audio import (
 from audio_fingerprinter import (
     clamped_fingerprint_setting, decode_fingerprint_ints, fingerprint_is_matchable,
 )
-from community_export import normalize_aliases
+from brand_matchers import normalize_aliases
 from config import FFMPEG_SHORT_TIMEOUT, MIN_AD_DURATION
 from storage import PathContainmentError
 from text_pattern_matcher import MAX_MATCH_DURATION
@@ -166,6 +166,7 @@ def _transcript_source(db, storage, pattern):
             if slug not in contexts:
                 contexts[slug] = _search_context(db, slug)
             network_id, tags, language = contexts[slug]
+            # A capped-out pattern refits the shared matcher on each switch between this call and a pipeline call.
             matches = matcher.find_matches(
                 segments, podcast_id=slug, network_id=network_id, podcast_tags=tags,
                 language=language, only_pattern_id=pattern['id'])

@@ -5243,7 +5243,18 @@ paths:
       tags:
         - Patterns
       summary: Import patterns
-      description: Import patterns from a JSON export file
+      description: |
+        Import patterns from a JSON export file. A row whose pattern text, variants, sponsor name,
+        network id, podcast id or DAI platform carries an HTML tag, angle bracket, control character,
+        invisible character or direction override is refused and listed in `rejected`; the other
+        rows are still imported. A row whose sponsor name matches no existing sponsor (letter case,
+        spacing and a trailing possessive are ignored) is refused too when the name is longer than 60
+        characters or 6 words, uses characters outside letters, digits and `& . ' - + ! / , ( )`, or
+        otherwise fails the rule synced sponsor names pass. Rows naming an existing sponsor are not checked.
+        With `mode` replace, any refused row makes the whole request fail with 400 before anything
+        is deleted; the body lists the rows in `rejected`. Use `merge` to import the clean rows.
+        Variants JSON-encoded by older exports (once or twice) are decoded. Variants that cannot be
+        read are skipped and reported in `warnings`; the rest of the row still imports.
       operationId: importPatterns
       requestBody:
         required: true
@@ -5258,10 +5269,11 @@ paths:
                   type: array
                   items:
                     $ref: '#/components/schemas/Pattern'
-                merge:
-                  type: boolean
-                  default: true
-                  description: Merge with existing patterns (true) or replace all (false)
+                mode:
+                  type: string
+                  enum: [merge, replace, supplement]
+                  default: merge
+                  description: "merge: a row matches a stored pattern only when sponsor, scope, network, podcast and text (whitespace-normalized) are all equal. The match gets the row's variants and category; an empty value in the file leaves the stored one alone and the stored text is kept. Every other row is added. replace: patterns the file contains (identical by the same rule; a row whose text, sponsor, scope, network or podcast differs is a new pattern, and a default export leaves out disabled patterns, which replace then deletes) are updated like merge and keep their id, audio fingerprint and corrections; stored patterns the file does not contain are deleted with their fingerprints (their corrections stay, as when a single pattern is deleted); the other rows are added, all in one transaction. supplement: add only rows with no identical stored pattern."
       responses:
         '200':
           description: Patterns imported
@@ -5274,8 +5286,68 @@ paths:
                     type: string
                   imported:
                     type: integer
+                  updated:
+                    type: integer
+                    description: Merge or replace rows that changed at least one stored field of their identical pattern
                   skipped:
                     type: integer
+                    description: "Rows that changed nothing: a merge or replace row whose identical pattern already holds the same values, a supplement row with an identical stored pattern, or a row identical to an earlier row in the file"
+                  kept:
+                    type: integer
+                    description: "Replace only: stored patterns the file contained, which were kept with their id, fingerprint and corrections. Always 0 in the other modes"
+                  deleted:
+                    type: integer
+                    description: "Replace only: stored patterns the file did not contain, which were deleted with their fingerprints. Always 0 in the other modes"
+                  rejectedCount:
+                    type: integer
+                    description: Rows refused for hostile characters
+                  rejected:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        index:
+                          type: integer
+                          description: Position of the row in the uploaded `patterns` array
+                        reasons:
+                          type: array
+                          items:
+                            type: string
+                  warnings:
+                    type: array
+                    description: Rows imported without a field that could not be read
+                    items:
+                      type: object
+                      properties:
+                        index:
+                          type: integer
+                        reasons:
+                          type: array
+                          items:
+                            type: string
+        '400':
+          description: Invalid request, or mode replace with refused rows (nothing changed)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  status:
+                    type: integer
+                  rejected:
+                    type: array
+                    description: Refused rows, present when mode replace was stopped
+                    items:
+                      type: object
+                      properties:
+                        index:
+                          type: integer
+                        reasons:
+                          type: array
+                          items:
+                            type: string
         '429':
           $ref: '#/components/responses/RateLimited'
 
@@ -7687,6 +7759,10 @@ paths:
                     What to do with runs frozen against the old account when
                     this save moves the account identity. Ignored when the
                     identity is unchanged (a same-account key rotation).
+                affectedRunsCancelIds:
+                  type: array
+                  items: { type: string }
+                  description: Limits a cancel to these run ids; other stranded runs are requeued. Omit to cancel all.
       responses:
         '200':
           description: >-
@@ -7695,7 +7771,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProviderStatus' }
-        '400': { description: Invalid input (e.g., baseUrl failed SSRF validation, unknown affectedRunsAction) }
+        '400': { description: Invalid input (e.g., baseUrl failed SSRF validation, unknown affectedRunsAction, affectedRunsCancelIds that is not a list of run ids, or a body that is not an object) }
         '404': { description: Unknown provider }
         '409': { description: provider_crypto_unavailable (MINUSPOD_MASTER_PASSPHRASE unset) }
     delete:
@@ -7725,6 +7801,10 @@ paths:
                   description: >-
                     What to do with runs frozen against the cleared endpoint's
                     account. Clearing a base URL moves the account identity.
+                affectedRunsCancelIds:
+                  type: array
+                  items: { type: string }
+                  description: Limits a cancel to these run ids; other stranded runs are requeued. Omit to cancel all.
       responses:
         '200':
           description: >-
@@ -7733,7 +7813,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProviderStatus' }
-        '400': { description: Unknown affectedRunsAction }
+        '400': { description: Unknown affectedRunsAction, affectedRunsCancelIds that is not a list of run ids, or a body that is not an object }
         '404': { description: Unknown provider }
   /settings/providers/{slot}/affected-runs:
     get:
@@ -7741,12 +7821,31 @@ paths:
         - Settings
       summary: Runs a change to this account slot would strand
       description: >-
-        Preflight for a provider or endpoint change: lists the active runs
-        whose frozen routes still name the slot's current account, so the UI
-        can show what a save is about to interrupt before writing anything.
-        A same-account key rotation strands nothing and needs no preflight.
+        Preflight for a provider or endpoint change. With pending values it
+        lists the active runs a save of those values would act on: the runs
+        bound to every account in this slot whose identity the change alters,
+        including a sibling provider type that reads the same endpoint
+        setting. This is the same set `PUT /settings/ad-detection` acts on.
+        Without pending values it lists the runs bound to the slot's current
+        account. A same-account key rotation strands nothing.
       operationId: getAccountAffectedRuns
       parameters:
+        - in: query
+          name: openaiBaseUrl
+          schema: { type: string }
+          description: Pending primary endpoint for openai-compatible and ollama. The save rejects an empty value.
+        - in: query
+          name: systemoneBaseUrl
+          schema: { type: string }
+          description: Pending primary System One endpoint. Empty means cleared, as on save.
+        - in: query
+          name: secondaryProvider
+          schema: { type: string }
+          description: Pending secondary provider type (`providerB` is accepted too). Empty means cleared, as on save.
+        - in: query
+          name: secondaryProviderBaseUrl
+          schema: { type: string }
+          description: Pending secondary endpoint (`providerBBaseUrl` is accepted too). Empty means cleared, as on save.
         - in: path
           name: slot
           required: true
@@ -8055,12 +8154,32 @@ paths:
                 systemPrompt:
                   type: string
                   description: System prompt for AI ad detection (first pass)
+                affectedRunsAction:
+                  type: string
+                  enum: [requeue, cancel]
+                  default: requeue
+                  description: >-
+                    What to do with runs frozen against an account this save
+                    replaces (a changed primary or secondary endpoint, or a changed secondary provider type). Applied
+                    at save time, as on PUT /settings/providers/{provider}.
+                    Ignored when the save moves no account. Anything else
+                    returns 400.
+                affectedRunsCancelIds:
+                  type: array
+                  items: { type: string }
+                  description: >-
+                    Limits a cancel to these run ids (the `runId`s the page
+                    showed); every other stranded run is requeued, and ids
+                    that match no stranded run are ignored. Omit to cancel
+                    every stranded run, the provider routes' original
+                    meaning. The Settings page always sends the ids it showed.
+                    Anything but a list of strings returns 400.
                 verificationPrompt:
                   type: string
                   description: System prompt for verification pass (post-cut re-detection of missed ads)
                 chapterPrompt:
                   type: string
-                  description: Prompt template for chapter topic detection with placeholders {num_splits}, {segment_start}, {segment_end}, {continuation_block}, {description_block}, {hints_block}, {transcript}
+                  description: Prompt template for chapter topic detection with placeholders {num_splits} (a maximum when the prompt also uses {target_minutes}, otherwise the earlier target count), {target_minutes} (optional), {segment_start}, {segment_end}, {continuation_block}, {description_block}, {hints_block}, {transcript}
                 chapterPromptOverride:
                   type: string
                   description: Optional override appended to the chapter topic-detection prompt (empty by default)
@@ -9130,8 +9249,9 @@ paths:
                   type: integer
                   description: >-
                     Target chapter length in seconds (120-3600, default 600).
-                    Sets how many boundaries each transcript window is asked
-                    for. Must not exceed chapterWindowSeconds.
+                    Guidance in the chapter prompt ({target_minutes}) for a
+                    typical chapter; it does not set the boundary count. Must
+                    not exceed chapterWindowSeconds.
                 chapterWindowSeconds:
                   type: integer
                   description: >-
@@ -9146,8 +9266,10 @@ paths:
                   type: integer
                   description: >-
                     Shortest chapter in seconds (30-900, default 180). Shorter
-                    chapters are absorbed into the previous one. Must not exceed
-                    chapterTargetSeconds.
+                    chapters are absorbed into the previous one. Each window is
+                    asked for at most its length divided by this, minus one
+                    (the chapter prompt's {num_splits}, when the prompt also
+                    uses {target_minutes}). Must not exceed chapterTargetSeconds.
                 chapterTitleTemperature:
                   type: number
                   description: Temperature (0.0-2.0) for chapter title generation.
@@ -9321,9 +9443,14 @@ paths:
                   holdForReview:
                     type: boolean
                     description: Stored global value, present only when holdForReview was sent.
+                  accountChanged:
+                    type: boolean
+                    description: Present and true only when this save moved an account, by changing a primary or secondary endpoint or the secondary provider type.
+                  affectedRuns:
+                    $ref: '#/components/schemas/AffectedRuns'
         '400':
           description: |
-            Invalid payload. A reviewProvider, reviewModel, failoverLlmReviewModel or provider
+            Invalid payload, or an unknown affectedRunsAction. A reviewProvider, reviewModel, failoverLlmReviewModel or provider
             change that routes the review stage to System One or TypeSafe returns
             "System One cannot be used for the reviewer. Choose an LLM provider."
           content:
@@ -12211,11 +12338,22 @@ paths:
 
   /patterns/preview-export:
     post:
-      summary: Dry-run the community export pipeline for a list of pattern ids
+      summary: Check which patterns are ready to share with the community
       description: |
-        Returns which patterns would pass the quality gates and which would
-        be rejected, with per-id reasons. Used by the UI to show a preview
-        before the user builds the actual submission bundle.
+        Read-only. Returns which patterns would pass the quality gates and
+        which would be rejected, with per-id reasons. A pattern with
+        warnings is ready: it is in `ready` and also listed in `warnings`.
+        Each warning has a stable snake_case `code` and a `message`. A
+        pattern carries each code at most once. The codes are `long_duration`,
+        `new_sponsor`, `missing_tag`, `foreign_domain`, `ragged_start`,
+        `ragged_end` and `episode_specific`. Duplicate ids count once.
+        `ready_count` includes the patterns with warnings, so `ready_count`
+        plus `rejected_count` plus `omitted_count` is the number of ids.
+        Disabled patterns and patterns not matched within the
+        `pattern_cleanup_unused_days` setting (a pattern that never matched
+        counts from its creation date) are left out: they are in neither
+        `ready` nor `rejected` and are counted in `omitted_count`. No file is
+        produced.
       tags: [Patterns]
       requestBody:
         required: true
@@ -12229,6 +12367,22 @@ paths:
                   type: array
                   items: { type: integer }
                   minItems: 1
+                overrides:
+                  type: object
+                  description: >-
+                    Optional per-pattern edits to check, keyed by pattern id.
+                    Each value may carry `sponsor`, `sponsor_aliases` and
+                    `sponsor_tags`.
+                  additionalProperties:
+                    type: object
+                    properties:
+                      sponsor: { type: string }
+                      sponsor_aliases:
+                        type: array
+                        items: { type: string }
+                      sponsor_tags:
+                        type: array
+                        items: { type: string }
       responses:
         '200':
           description: Preview result
@@ -12240,6 +12394,22 @@ paths:
                   ready:
                     type: array
                     items: { type: integer }
+                  warnings:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: integer }
+                        sponsor: {type: [string, 'null']}
+                        warnings:
+                          type: array
+                          items:
+                            type: object
+                            properties:
+                              code:
+                                type: string
+                                enum: [long_duration, new_sponsor, missing_tag, foreign_domain, ragged_start, ragged_end, episode_specific]
+                              message: { type: string }
                   rejected:
                     type: array
                     items:
@@ -12250,95 +12420,21 @@ paths:
                         reasons:
                           type: array
                           items: { type: string }
+                  omitted_count:
+                    type: integer
+                    description: Patterns left out of the list, neither ready nor rejected.
+                  omitted_reasons:
+                    type: object
+                    description: Left-out patterns by reason.
+                    properties:
+                      disabled: { type: integer }
+                      unused: { type: integer }
                   ready_count: { type: integer }
+                  warning_count: { type: integer }
                   rejected_count: { type: integer }
                   pattern_count: { type: integer }
         '400':
-          description: ids list missing or empty
-
-  /patterns/submit-bundle:
-    post:
-      summary: Build a downloadable community-submission bundle
-      description: |
-        Runs the export pipeline on each id and returns a single JSON file
-        (Content-Disposition: attachment) containing every pattern that
-        passed quality gates. The file is the artifact the contributor
-        commits into `patterns/community/` to open one PR for all the
-        selected patterns. The PR-side validator and the manifest builder
-        both handle the bundle format natively, so the maintainer does
-        not need to split it after merge.
-      tags: [Patterns]
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [ids]
-              properties:
-                ids:
-                  type: array
-                  items: { type: integer }
-                  minItems: 1
-      responses:
-        '200':
-          description: Bundle JSON file (downloaded as attachment)
-          headers:
-            Content-Disposition:
-              schema: { type: string }
-              description: 'attachment; filename="minuspod-submission-XXXX.json"'
-            X-Bundle-Pattern-Count:
-              schema: { type: integer }
-            X-Bundle-Rejected-Count:
-              schema: { type: integer }
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  format: { type: string, example: minuspod-community-submission }
-                  bundle_version: { type: integer }
-                  submitted_at: { type: string, format: date-time }
-                  submitted_app_version: { type: string }
-                  pattern_count: { type: integer }
-                  patterns:
-                    type: array
-                    items: { type: object }
-        '400':
-          description: ids missing, or every pattern failed quality gates
-
-  /patterns/{pattern_id}/submit-to-community:
-    post:
-      summary: Submit a local pattern to the community repository
-      description: |
-        Runs the community export pipeline: quality gates, tag validation,
-        PII strip, metadata strip, sponsor classification, and returns a
-        prefilled GitHub PR URL plus the JSON payload. When `too_large` is
-        true the URL exceeds GitHub's limit and the client should offer
-        the JSON file as a download instead.
-      tags: [Patterns]
-      parameters:
-        - in: path
-          name: pattern_id
-          required: true
-          schema: { type: integer }
-      responses:
-        '200':
-          description: Export result
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  payload: { type: object }
-                  filename: { type: string }
-                  pr_url: { type: string }
-                  too_large: { type: boolean }
-                  sponsor_match:
-                    type: string
-                    enum: [exact, alias, fuzzy, unknown]
-        '400':
-          description: Pattern failed export gates
+          description: ids list missing or empty, or overrides is not an object keyed by pattern id
 
   /patterns/{pattern_id}/protect:
     post:
@@ -17012,7 +17108,7 @@ components:
               type:
                 - object
                 - 'null'
-              description: Set when this episode removed far less ad time than the feed's recent average. Either the downloaded copy arrived with unfilled ad slots, or ads were missed.
+              description: Set when this episode removed far less ad time than the feed's recent average and than the low end of its recent episodes. Either the downloaded copy arrived with unfilled ad slots, or ads were missed.
               properties:
                 removedSeconds:
                   type: number
@@ -18469,26 +18565,49 @@ components:
           type: string
           enum: [requeue, cancel]
           description: >-
-            What the save did with them (absent from the preflight). requeue
-            drops their frozen routes so a resumed run re-resolves against the
-            new configuration; cancel also asks each owner to stop now.
+            What the operator asked for (absent from the preflight). Each
+            run's own `action` and the `cancelled` and `requeued` counts say
+            what happened.
+            requeue drops the run's frozen routes, so the running job is
+            refused at its next model request and goes back to the queue.
+            cancel also asks the owner to stop now.
+        cancelled:
+          type: integer
+          description: Runs the save cancelled (absent from the preflight)
+        requeued:
+          type: integer
+          description: Runs the save requeued (absent from the preflight)
         runs:
           type: array
           items:
             type: object
+            additionalProperties: false
+            required: [runId, slug, episodeId, title, podcastTitle, state, phases, slot, provider]
             properties:
               runId: { type: string }
               slug: { type: string }
               episodeId: { type: string }
+              title: { type: string, description: Episode title, or the episode id when it has none }
+              podcastTitle: { type: string, description: Feed title, or the slug when it has none }
               state:
                 type: string
                 enum: [running, cancel_requested]
+              slot:
+                type: string
+                enum: [primary, secondary]
+              provider:
+                type: [string, 'null']
+                description: Provider type the run's frozen route is bound to
+              action:
+                type: string
+                enum: [requeue, cancel]
+                description: What the save did with this run (absent from the preflight)
               phases:
                 type: array
                 description: Pipeline phases of this run that name the account
                 items:
                   type: string
-                  enum: [detection, review, verification, chapters]
+                  enum: [detection, review, verification, chapters, pattern_cleanup]
     Settings:
       type: object
       properties:
@@ -18570,7 +18689,7 @@ components:
               type: boolean
         chapterPrompt:
           type: object
-          description: Prompt template for chapter topic detection with placeholders {num_splits}, {segment_start}, {segment_end}, {continuation_block}, {description_block}, {hints_block}, {transcript}.
+          description: Prompt template for chapter topic detection with placeholders {num_splits} (a maximum when the prompt also uses {target_minutes}, otherwise the earlier target count), {target_minutes} (optional), {segment_start}, {segment_end}, {continuation_block}, {description_block}, {hints_block}, {transcript}.
           properties:
             value:
               type: string
@@ -21917,6 +22036,16 @@ components:
         is_active:
           type: boolean
           description: Whether the sponsor is active
+        origin:
+          type:
+            - string
+            - 'null'
+          enum: [sync, null]
+          description: >-
+            'sync' when only a community sync created this sponsor; it stays out of the
+            LLM prompts until you edit it, use it in a pattern you create or edit, file a
+            correction naming it, or approve a cleanup proposal naming it. Null for every
+            other sponsor.
         pattern_count:
           type: integer
           description: Number of active ad patterns linked to this sponsor

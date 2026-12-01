@@ -52,15 +52,15 @@ from database.schema.tables import (
 from database.fingerprint_cleanup import delete_matches_for_missing_episodes
 from database.fingerprint_matches import BACKFILL_GATE, OUT_OF_SCOPE_LOG_CAP
 from database.schema.deferred import DeferredUpgradeMixin
-from database.patterns import _parse_bounds
+from database.patterns import PATTERN_CATALOG_VERSION_SQL, _parse_bounds
 from database.podcasts import normalize_network_id
-from database.settings import HOLD_FOR_REVIEW_UPGRADE_MARKER, migration_recorded as _migration_done
+from database.settings import HOLD_FOR_REVIEW_UPGRADE_MARKER, migration_recorded as _migration_done, registry_default
 from database.search import (
     SEARCH_CHANGE_JOURNAL_DDL,
     SEARCH_CHANGE_TRIGGERS_SQL,
     SEARCH_INDEX_DDL,
 )
-from community_export import find_foreign_sponsors, declared_sponsor_names_lower
+from brand_matchers import find_foreign_sponsors, declared_sponsor_names_lower
 from pattern_cleanup_hash import review_hash
 from config import (
     CORRECTION_ORIGIN_AUTO_PASS2, CORRECTION_ORIGIN_USER, HOLD_REASON_DIFFERENTIAL_UNCORROBORATED,
@@ -97,6 +97,27 @@ def _migration_file_lock(data_dir):
 
 
 _SPLIT_CHAIN_WINDOW_S = 60
+
+
+# Chapter prompt shipped through 2.103.3, kept to recognise a saved copy of it.
+_CHAPTER_PROMPT_THROUGH_2_103_3 = """Analyze this podcast transcript segment and identify {num_splits} major topic changes.
+
+The segment runs from {segment_start} to {segment_end}.
+
+For each topic change, provide the timestamp (from the [MM:SS] markers) and a short title (3-7 words).
+
+OUTPUT FORMAT:
+Return ONLY topic lines, one per line. No introduction, no explanation, no numbering.
+Each line must be exactly: MM:SS Topic Title Here
+
+Example:
+05:30 Discussion of AI Trends
+12:45 New Product Announcements
+
+Only include clear topic transitions, not minor tangents. Skip the very beginning since that's already a chapter.{continuation_block}{description_block}{hints_block}
+
+Transcript:
+{transcript}"""
 
 
 class SchemaMixin(DeferredUpgradeMixin):
@@ -189,8 +210,9 @@ class SchemaMixin(DeferredUpgradeMixin):
                    if name not in installed and self._table_exists(conn, 'episode_details')]
         for statement in missing:
             conn.execute(statement)
-        if missing:
-            conn.commit()
+        for statement in PATTERN_CATALOG_VERSION_SQL:
+            conn.execute(statement)
+        conn.commit()
 
     # Tables created on existing databases that pre-date them, using the current-shape
     # DDL from tables.py (TABLE_DDL), so later column ALTERs are no-ops for them. The
@@ -367,6 +389,8 @@ class SchemaMixin(DeferredUpgradeMixin):
             # Offline queue (#482)
             ('deferred_at', 'TEXT'),
             ('deferred_service', 'TEXT'),
+            # First rate-limited failure of the current streak (#1122)
+            ('rate_limited_since', 'TEXT'),
             # RSS-declared duration for DAI fill comparison (#519)
             ('rss_duration', 'REAL'),
             # Upstream podcast:chapters JSON URL (#560)
@@ -1042,6 +1066,8 @@ class SchemaMixin(DeferredUpgradeMixin):
         # known_sponsors.segment_category (2.94.11): operator-set category
         # every read naming the sponsor is filed under.
         self._add_column_if_missing(conn, 'known_sponsors', 'segment_category', 'TEXT', ks_cols)
+        # known_sponsors.origin: 'sync' when only a community sync created the row; NULL is local.
+        self._add_column_if_missing(conn, 'known_sponsors', 'origin', 'TEXT', ks_cols)
 
         # podcasts.tags and podcasts.user_tags (2.4.0)
         pod_cols = self._get_table_columns(conn, 'podcasts')
@@ -1895,6 +1921,12 @@ class SchemaMixin(DeferredUpgradeMixin):
             self._refresh_shipped_prompt_defaults(conn)
         except Exception as e:
             logger.error(f"shipped prompt refresh failed: {e}")
+
+        try:
+            self._adopt_capped_chapter_prompt(conn)
+        except Exception as e:
+            conn.rollback()
+            logger.error(f"chapter prompt adoption failed: {e}")
 
         # One-shot backfill of processing_history.ads_detected (2.5.29); see
         # _run_backfill_history_ads_detected. Its rollback() only touches this
@@ -3983,10 +4015,8 @@ class SchemaMixin(DeferredUpgradeMixin):
         (is_active=0) sponsors absent from the CSV. Stamps `sponsor_seed_revision`
         so later boots at the same revision are a no-op.
 
-        After this runs the live known_sponsors table, not the CSV, is the
-        classifier's source of truth; CSV edits reach only the PR validator's
-        multi-sponsor check (see `sponsor_seed()`). Bump SEED_REVISION below only to
-        deliberately replay the seed against existing installs.
+        Afterwards the known_sponsors table is the classifier's source of truth; CSV edits reach only the
+        readiness check (see `sponsor_seed()`). Bump SEED_REVISION only to replay the seed.
         """
         from utils.community_tags import sponsor_seed
 
@@ -4125,7 +4155,7 @@ class SchemaMixin(DeferredUpgradeMixin):
             pass
 
         try:
-            from community_export import count_brand_occurrences
+            from brand_matchers import count_brand_occurrences
             from utils.constants import is_sponsor_reasoning_rationale
             SPONSOR_SUFFIX_TELLS = (
                 ' brand',
@@ -5111,6 +5141,21 @@ class SchemaMixin(DeferredUpgradeMixin):
             if cursor.rowcount:
                 logger.info("Refreshed %s to the shipped default", key)
         conn.commit()
+
+    def _adopt_capped_chapter_prompt(self, conn: 'sqlite3.Connection'):
+        """One-shot: replace a saved copy of the old chapter prompt with the shipped default."""
+        gate = 'chapter_prompt_cap_wording_once'
+        if conn.execute("SELECT 1 FROM schema_migrations WHERE name = ?", (gate,)).fetchone():
+            return
+        adopted = conn.execute(
+            "UPDATE settings SET value = ?, is_default = 1, updated_at = CURRENT_TIMESTAMP "
+            "WHERE key = 'chapter_prompt' AND value = ?",
+            (registry_default('chapter_prompt'), _CHAPTER_PROMPT_THROUGH_2_103_3)
+        ).rowcount
+        conn.execute("INSERT OR IGNORE INTO schema_migrations (name) VALUES (?)", (gate,))
+        conn.commit()
+        if adopted:
+            logger.info("Migration: replaced a saved copy of the old chapter prompt with the shipped default")
 
     def _seed_default_settings(self, conn: 'sqlite3.Connection'):
         """Seed default settings from SETTINGS_REGISTRY.

@@ -1,42 +1,30 @@
-"""Community pattern export pipeline.
-
-Given a local pattern's id, runs quality gates, PII stripping, metadata stripping and sponsor
-classification, and produces a JSON document for submission to the upstream patterns/community/
-directory. Returns a structured dict the API layer hands to the frontend.
-
-Pipeline:
-
-1. Quality gates
-2. Tag validation
-3. PII strip (consumer emails by domain whitelist; phone numbers, keep
-   toll-free, strip all else)
-4. Metadata strip
-5. Sponsor name classification (exact / alias / fuzzy / unknown)
-6. Generate fresh fields (community_id, version=1, submitted_at,
-   submitted_app_version)
-7. JSON output
-8. Prefilled GitHub PR URL with a 7KB fallback to file-download
-"""
+"""Community pattern readiness check: quality gates, tag validation, PII strip and sponsor classification on local patterns."""
 from __future__ import annotations
 
 import json
 import logging
 import re
-import urllib.parse
-import uuid
-from datetime import datetime, timezone
+import unicodedata
+from functools import lru_cache
+from typing import NamedTuple
 
+from brand_contamination import contaminating_brands
+from brand_matchers import BrandScan, brand_scan, normalize_aliases
+from config import SEGMENT_CATEGORIES
+from community_text_rules import MAX_ALIASES, clean, valid_language, validate_sponsor_name
+from pattern_usage import is_unused
+from sponsor_service import foreign_domain_labels
+from utils.constants import canonical_sponsor, names_the_show
+from utils.language import get_pattern_language
+from utils.json_fields import decode_json_list
 from utils.text import word_boundary_re
 from utils.community_tags import (
-    BUNDLE_FORMAT,
-    BUNDLE_VERSION,
+    CANONICAL_MONTHS,
     CONSUMER_EMAIL_DOMAINS,
     EMAIL_REGEX,
-    expected_filename,
-    GITHUB_REPO,
     PHONE_REGEX,
-    app_version,
     is_tollfree,
+    sponsor_seed,
     valid_tags,
 )
 
@@ -44,13 +32,25 @@ logger = logging.getLogger('podcast.community_export')
 
 MIN_TEXT_LEN = 50
 MAX_TEXT_LEN = 3500
-MAX_DURATION_SECONDS = 120
-URL_LENGTH_LIMIT_BYTES = 7 * 1024  # 7 KB
-
-PR_URL_TEMPLATE = (
-    'https://github.com/{repo}/new/main/patterns/community'
-    '?filename={filename}&value={value}'
-)
+LONG_DURATION_SECONDS = 120
+MAX_DURATION_SECONDS = 300
+SHOW_TIER_CATEGORIES = ('intro', 'outro', 'recap', 'interaction')
+NAMED_PROMO_CATEGORIES = ('cross_promo', 'self_promo')
+EPISODE_SPECIFIC_CATEGORIES = ('intro', 'outro')
+# Words that open a clause rather than a sentence.
+FRAGMENT_START_WORDS = frozenset({'and', 'but', 'or', 'nor', 'because', 'which', 'whose', 'then', 'of'})
+# Full stops, question and exclamation marks of Latin, CJK, Indic, Arabic, Armenian, Ethiopic and Khmer text.
+SENTENCE_END_CHARS = frozenset('.!?\u2026\u3002\uff01\uff1f\uff0e\uff61\u0964\u0965\u06d4\u061f\u0589\u1362\u1367\u1368'
+                               '\u104b\u17d4\u17d5\u203c\u2047\u2048\u2049\u05c3\u037e\u055e')
+# Only the capitalized "May" is a month, so "may 3 differ" is not a date.
+_MONTH_NAMES = '|'.join('(?-i:May)' if m == 'may' else m for m in sorted(CANONICAL_MONTHS, key=len, reverse=True))
+_EPISODE_RE = re.compile(
+    r'(?:\b(?:episodes?|ep|episodio|\u00e9pisode|folge|aflevering|odcinek)\.?\s*#?\s*\d|(?<!\w)#\d{2,})',
+    re.IGNORECASE)
+_DATE_RE = re.compile(
+    rf'\b(?:(?:{_MONTH_NAMES})\.?\s+\d{{1,2}}(?:st|nd|rd|th)?\b|\d{{1,2}}(?:st|nd|rd|th)?\s+(?:of\s+)?(?:{_MONTH_NAMES})\b'
+    rf'|(?:{_MONTH_NAMES})\.?,?\s+(?:19|20)\d{{2}}\b|\d{{1,2}}[/.-]\d{{1,2}}[/.-]\d{{2,4}}|(?:19|20)\d{{2}}-\d{{2}}-\d{{2}})',
+    re.IGNORECASE)
 
 
 class ExportError(Exception):
@@ -59,7 +59,6 @@ class ExportError(Exception):
     def __init__(self, reasons: list[str]):
         super().__init__('; '.join(reasons))
         self.reasons = reasons
-
 
 
 def _strip_emails(text: str) -> str:
@@ -89,138 +88,101 @@ def strip_pii(text: str) -> str:
     return _strip_phones(_strip_emails(text))
 
 
-def normalize_aliases(value) -> list[str]:
-    """Accept aliases as either a list (CSV-derived seed) or a JSON string
-    (DB rows). Return a plain list of non-empty strings."""
-    if isinstance(value, list):
-        return [str(a) for a in value if a]
-    if isinstance(value, str):
-        try:
-            parsed = json.loads(value)
-        except (TypeError, ValueError):
-            return []
-        if isinstance(parsed, list):
-            return [str(a) for a in parsed if a]
-    return []
+def _names_contain(a: str, b: str) -> bool:
+    """Whether either name holds the other as whole words, case-folded."""
+    a, b = a.lower(), b.lower()
+    return bool(word_boundary_re([a]).search(b) or word_boundary_re([b]).search(a))
 
 
-def brand_match_candidates(sponsor_row: dict | None) -> set:
-    """Lowercased sponsor name and aliases plus whitespace-stripped variants, for brand matching.
-
-    The stripped forms let a sponsor stored as 'statefarm' match 'State Farm' and vice versa.
-    Empty set when sponsor_row is missing or has no name.
-    """
-    if not sponsor_row:
-        return set()
-    name = (sponsor_row.get('name') or '').strip()
-    if not name:
-        return set()
-    candidates = {name.lower()}
-    no_ws = name.replace(' ', '').lower()
-    if no_ws:
-        candidates.add(no_ws)
-    for alias in normalize_aliases(sponsor_row.get('aliases')):
-        if not alias:
+def _foreign_advertisers(text: str, declared: list[str], own_names: tuple, scan: BrandScan) -> list[str]:
+    """Other advertisers read in `text`, by the test pattern learning uses; the show, its network and the pattern's own sponsor do not count."""
+    by_name = {row['name']: row for row in scan.rows}
+    foreign = []
+    for name in contaminating_brands(text, {n.lower() for n in declared if n}, scan.rows, scan.patterns):
+        names = [name, *normalize_aliases(by_name[name].get('aliases'))]
+        if any(names_the_show(n, own) for n in names for own in own_names):
             continue
-        candidates.add(alias.lower())
-        alias_no_ws = alias.replace(' ', '').lower()
-        if alias_no_ws:
-            candidates.add(alias_no_ws)
-    return candidates
-
-
-def count_brand_occurrences(text: str, sponsor_row: dict | None) -> int:
-    """Maximum case-insensitive substring count of the sponsor's name or any alias against `text`.
-
-    Whitespace-stripped variants count too ('statefarm' vs 'State Farm'). Returns 0 when sponsor_row is
-    missing, has no name/aliases, or no variant appears. The 2.5.13 pattern-correctness guard rejects
-    patterns where the count is <2.
-    """
-    if not text:
-        return 0
-    candidates = brand_match_candidates(sponsor_row)
-    if not candidates:
-        return 0
-    text_lower = text.lower()
-    return max((text_lower.count(c) for c in candidates), default=0)
-
-
-def first_brand_occurrence(text: str, sponsor_row: dict | None) -> int | None:
-    """Earliest offset of any brand variant in `text`, or None when absent."""
-    if not text:
-        return None
-    candidates = brand_match_candidates(sponsor_row)
-    lowered = text.lower()
-    hits = [p for p in (lowered.find(c) for c in candidates) if p >= 0]
-    return min(hits) if hits else None
-
-
-def get_sponsor_row_or_stub(db, sponsor):
-    """Return the known-sponsor row for `sponsor`, or a name-only stub ({'name': sponsor, 'aliases': '[]'})
-    when there is no DB or stored sponsor, so brand matching still works against the bare string.
-    """
-    if db:
-        row = db.get_known_sponsor_by_name(sponsor)
-        if row:
-            return row
-    return {'name': sponsor, 'aliases': '[]'}
-
-
-def declared_sponsor_names_lower(sponsor_row: dict | None) -> set:
-    """Return the lowercased name + aliases set for a known_sponsors row (empty when missing or nameless).
-
-    Callers can pass this straight to find_foreign_sponsors as `declared_names_lower`.
-    """
-    if not sponsor_row:
-        return set()
-    name = (sponsor_row.get('name') or '').lower()
-    declared = {name} if name else set()
-    for alias in normalize_aliases(sponsor_row.get('aliases')):
-        if alias:
-            declared.add(alias.lower())
-    return declared
-
-
-def find_foreign_sponsors(
-    text: str,
-    declared_names_lower: set,
-    sponsors: list[dict],
-    *,
-    require_active: bool = False,
-) -> list[str]:
-    """Return canonical names of sponsors whose name or any alias appears in `text` on a word boundary.
-
-    Rows whose own name/alias matches `declared_names_lower` are excluded; lookups are case-insensitive.
-    `declared_names_lower` should hold every lowercased name you consider "us" (the declared sponsor plus
-    aliases). Seed rows sharing an alias with the declared sponsor are skipped too, so the canonical name
-    alone suffices when the seed list is authoritative.
-    """
-    if not text:
-        return []
-    text_l = text.lower()
-    foreign: list[str] = []
-    for s in sponsors:
-        if require_active and not s.get('is_active'):
+        if any(_names_contain(n, d) for n in names for d in declared if n):
             continue
-        name = s.get('name') or ''
-        name_l = name.lower()
-        if not name_l:
-            continue
-        candidates = [name_l] + [a.lower() for a in normalize_aliases(s.get('aliases'))]
-        if any(c in declared_names_lower for c in candidates):
-            continue
-        # Lookarounds, not \b: a brand ending in punctuation ("Liquid I.V.")
-        # has no word boundary after it and \b would never match it.
-        pattern = word_boundary_re(candidates)
-        if pattern is not None and pattern.search(text_l):
-            foreign.append(name)
+        foreign.append(name)
     return foreign
 
 
-def _quality_gates(pattern: dict, sponsors: list[dict], override: dict | None = None) -> list[str]:
+def _gate_category(pattern: dict) -> str:
+    """The category the gates apply; unset or unknown counts as a sponsor read."""
+    category = pattern.get('category')
+    if category in SHOW_TIER_CATEGORIES or category in NAMED_PROMO_CATEGORIES:
+        return category
+    return 'sponsor'
+
+
+class _Subject(NamedTuple):
+    """What a pattern is exported as: its tier, its stored sponsor row, and the name, aliases and tags it ships."""
+    category: str
+    row: dict | None
+    name: str | None
+    aliases: list[str]
+    tags_override: list | None
+
+    @property
+    def show_tier(self) -> bool:
+        return self.category in SHOW_TIER_CATEGORIES
+
+
+def _resolve_subject(pattern: dict, sponsors: list[dict], override: dict | None) -> _Subject:
+    """The one place the category, stored sponsor row and contributor override are combined."""
+    category = _gate_category(pattern)
+    if category in SHOW_TIER_CATEGORIES:
+        return _Subject(category, None, None, [], None)
+    override = override or {}
+    row = next((s for s in sponsors if s['id'] == pattern.get('sponsor_id')), None)
+    override_name = (override.get('sponsor') or '').strip() or None
+    override_aliases = override.get('sponsor_aliases')
+    override_tags = override.get('sponsor_tags')
+    tags_override = list(override_tags) if isinstance(override_tags, list) else None
+    if category in NAMED_PROMO_CATEGORIES:
+        name = override_name or pattern.get('sponsor') or (row or {}).get('name')
+        if isinstance(override_aliases, list):
+            aliases = list(override_aliases)
+        elif row and (name or '').lower() == (row.get('name') or '').lower():
+            aliases = normalize_aliases(row.get('aliases'))
+        else:
+            aliases = []
+    else:
+        name = override_name or (row['name'] if row else None)
+        if isinstance(override_aliases, list):
+            aliases = list(override_aliases)
+        else:
+            aliases = normalize_aliases(row.get('aliases')) if row else []
+    return _Subject(category, row, name, aliases, tags_override)
+
+
+def _promo_name_reasons(subject: _Subject, text: str) -> list[str]:
+    if not subject.name:
+        return ['name is required']
+    reasons = []
+    if len(subject.aliases) > MAX_ALIASES:
+        reasons.append(f'more than {MAX_ALIASES} sponsor aliases')
+    for i, value in enumerate([subject.name] + subject.aliases):
+        reason = validate_sponsor_name(value, 'name' if i == 0 else 'name alias')
+        if reason:
+            reasons.append(reason)
+    name_re = word_boundary_re([subject.name] + subject.aliases)
+    if name_re is None or not name_re.search(text):
+        reasons.append('name (or any alias) does not appear in text_template')
+    return reasons
+
+
+def _quality_gates(
+    pattern: dict,
+    subject: _Subject,
+    sponsors: list[dict],
+    scan: BrandScan | None = None,
+    own_names: tuple = (),
+) -> list[str]:
     """Run quality gates. Returns a list of failure reasons (empty = pass)."""
     reasons: list[str] = []
-    text = pattern.get('text_template') or ''
+    text = clean(pattern.get('text_template') or '')
 
     if len(text) < MIN_TEXT_LEN:
         reasons.append(f'text_template too short ({len(text)} < {MIN_TEXT_LEN})')
@@ -228,162 +190,127 @@ def _quality_gates(pattern: dict, sponsors: list[dict], override: dict | None = 
         reasons.append(f'text_template too long ({len(text)} > {MAX_TEXT_LEN})')
 
     duration = pattern.get('avg_duration') or 0
-    if duration and duration > MAX_DURATION_SECONDS:
+    if duration > MAX_DURATION_SECONDS:
         reasons.append(f'avg_duration too long ({duration:.0f}s > {MAX_DURATION_SECONDS}s)')
-
-    if (pattern.get('confirmation_count') or 0) < 1:
-        reasons.append('confirmation_count must be >= 1')
 
     fp = pattern.get('false_positive_count') or 0
     cc = pattern.get('confirmation_count') or 0
     if fp > cc:
         reasons.append(f'false_positive_count ({fp}) > confirmation_count ({cc})')
 
-    sponsor_id = pattern.get('sponsor_id')
-    if not sponsor_id:
+    if not valid_language(pattern.get('source_language')):
+        reasons.append('language unknown')
+
+    if pattern.get('category') and pattern['category'] not in SEGMENT_CATEGORIES:
+        return reasons + [f"unknown category: {pattern['category']}"]
+
+    if subject.show_tier:
+        return reasons
+
+    if subject.category in NAMED_PROMO_CATEGORIES:
+        return reasons + _promo_name_reasons(subject, text)
+
+    if not pattern.get('sponsor_id'):
         reasons.append('sponsor_id is required')
         return reasons
 
-    sponsor_row = next((s for s in sponsors if s['id'] == sponsor_id), None)
-    if not sponsor_row:
+    if not subject.row:
         reasons.append('sponsor not found')
         return reasons
 
-    # Per-export override: the contributor refined the sponsor in the Export dialog. Re-run the
-    # sponsor-in-text check on the overridden values so an edit that strips the brand name from the
-    # text fails the gate like the original would.
-    if override:
-        override_name = (override.get('sponsor') or '').strip() or None
-        override_aliases = override.get('sponsor_aliases')
-    else:
-        override_name = None
-        override_aliases = None
+    # The contributor may have refined the sponsor in the Export dialog, so the name check runs on
+    # the overridden values: an edit that strips the brand name from the text fails like the original.
+    sponsor_names = [subject.name] + subject.aliases
+    if len(subject.aliases) > MAX_ALIASES:
+        reasons.append(f'more than {MAX_ALIASES} sponsor aliases')
+    for i, name in enumerate(sponsor_names):
+        reason = validate_sponsor_name(name, 'sponsor' if i == 0 else 'sponsor alias')
+        if reason:
+            reasons.append(reason)
 
-    sponsor_name = override_name if override_name else sponsor_row['name']
-    if override_aliases is not None:
-        declared_aliases = list(override_aliases)
-    else:
-        declared_aliases = normalize_aliases(sponsor_row.get('aliases'))
-    sponsor_names = [sponsor_name] + declared_aliases
-
-    text_lower = text.lower()
-    name_present = any(
-        re.search(rf'\b{re.escape(n.lower())}\b', text_lower)
-        for n in sponsor_names if n
-    )
-    if not name_present:
+    name_re = word_boundary_re(sponsor_names)
+    if name_re is None or not name_re.search(text):
         reasons.append('sponsor name (or any alias) does not appear in text_template')
 
-    declared_lower = {n.lower() for n in sponsor_names if n}
-    foreign = find_foreign_sponsors(text, declared_lower, sponsors, require_active=True)
+    foreign = _foreign_advertisers(text, sponsor_names, own_names, scan or brand_scan(sponsors))
     if foreign:
         reasons.append(f'foreign sponsor names appear in text: {", ".join(foreign[:3])}')
 
     return reasons
 
 
-def _validate_tags(pattern: dict, sponsor_row: dict, override: dict | None = None) -> list[str]:
-    """Reject any tag not in VALID_TAGS."""
-    bad: list[str] = []
-    vt = valid_tags()
-    if override and override.get('sponsor_tags') is not None:
-        # Refuse to coerce a non-list (`list("universal")` would explode into single chars and yield
-        # nonsense "unknown tag" rejections). The route layer filters allowed fields; this is defense in depth.
-        raw_tags = override['sponsor_tags']
-        tags = list(raw_tags) if isinstance(raw_tags, list) else []
+def _row_tags(row: dict | None) -> list:
+    try:
+        return json.loads((row or {}).get('tags') or '[]')
+    except (TypeError, ValueError):
+        return []
+
+
+def _validate_tags(subject: _Subject) -> list[str]:
+    """Reject any tag not in VALID_TAGS, among the tags the payload will carry."""
+    if subject.tags_override is not None:
+        tags = subject.tags_override
+    elif _seed_tags(subject.name or '') is not None:
+        return []
     else:
-        try:
-            tags = json.loads(sponsor_row.get('tags') or '[]')
-        except (TypeError, ValueError):
-            tags = []
-    for t in tags or []:
-        if t not in vt:
-            bad.append(t)
-    return [f'unknown tag: {t}' for t in bad]
+        tags = _row_tags(subject.row)
+    vt = valid_tags()
+    return [f'unknown tag: {t}' for t in tags or [] if t not in vt]
 
 
-def _classify_sponsor(sponsor_name: str, sponsors: list[dict]) -> str:
-    """Classify how the sponsor maps to the seed list: exact|alias|fuzzy|unknown."""
+@lru_cache(maxsize=1)
+def _seed_index() -> tuple[dict, dict]:
+    """Seed rows by lowercased name and by lowercased alias."""
+    rows = sponsor_seed()
+    by_name = {row['name'].lower(): row for row in rows}
+    by_alias = {a.lower(): row for row in rows for a in row['aliases']}
+    return by_name, by_alias
+
+
+def _classify_sponsor(sponsor_name: str) -> tuple[str, dict | None]:
+    """How the sponsor maps to the seed list, exact|alias|fuzzy|unknown, and the seed row for exact or alias."""
     if not sponsor_name:
-        return 'unknown'
-    lname = sponsor_name.lower()
-    for s in sponsors:
-        if s.get('name', '').lower() == lname:
-            return 'exact'
-        try:
-            aliases = json.loads(s.get('aliases') or '[]')
-        except (TypeError, ValueError):
-            aliases = []
-        for a in aliases or []:
-            if a.lower() == lname:
-                return 'alias'
+        return 'unknown', None
+    lname = canonical_sponsor(sponsor_name).strip().lower()
+    by_name, by_alias = _seed_index()
+    if lname in by_name:
+        return 'exact', by_name[lname]
+    if lname in by_alias:
+        return 'alias', by_alias[lname]
     # Cheap fuzzy: substring match in either direction.
-    for s in sponsors:
-        nm = s.get('name', '').lower()
-        if nm and (nm in lname or lname in nm):
-            return 'fuzzy'
-    return 'unknown'
+    if any(nm in lname or lname in nm for nm in by_name):
+        return 'fuzzy', None
+    return 'unknown', None
+
+
+def _seed_tags(sponsor_name: str) -> list[str] | None:
+    """The seed list's tags for the sponsor, or None when the seed has none."""
+    _, seed_row = _classify_sponsor(sponsor_name)
+    return list(seed_row['tags']) if seed_row and seed_row['tags'] else None
 
 
 def _safe_parse_variants(value) -> list[str]:
-    """Decode the JSON-encoded intro/outro_variants column into a list[str].
-
-    Older `text_pattern_matcher.py` paths pre-encoded the list with `json.dumps` before
-    `Database.create_ad_pattern` encoded it again, so existing rows hold a double-encoded value that one
-    `json.loads` turns into a string. Detect that by decoding a second time when the first returned a
-    string. Idempotent on correctly-encoded rows.
-    """
-    if not value:
-        return []
-    try:
-        parsed = json.loads(value)
-    except (TypeError, ValueError):
-        return []
-    if isinstance(parsed, str):
-        try:
-            parsed = json.loads(parsed)
-        except (TypeError, ValueError):
-            return []
-    if not isinstance(parsed, list):
-        return []
-    return [v for v in parsed if isinstance(v, str)]
+    """The string items of the intro/outro_variants column, which older rows hold encoded twice."""
+    parsed = decode_json_list(value, 2) if isinstance(value, str) else None
+    return [v for v in parsed or [] if isinstance(v, str)]
 
 
-def _strip_metadata(pattern: dict, sponsor_row: dict) -> dict:
-    """Build the export payload, omitting fields the plan lists as stripped."""
-    intro_variants = _safe_parse_variants(pattern.get('intro_variants'))
-    outro_variants = _safe_parse_variants(pattern.get('outro_variants'))
-    try:
-        sponsor_tags = json.loads(sponsor_row.get('tags') or '[]')
-    except (TypeError, ValueError):
-        sponsor_tags = []
-    try:
-        sponsor_aliases = json.loads(sponsor_row.get('aliases') or '[]')
-    except (TypeError, ValueError):
-        sponsor_aliases = []
-
-    text_template = strip_pii(pattern.get('text_template') or '')
-    intro_variants = [strip_pii(v) for v in intro_variants]
-    outro_variants = [strip_pii(v) for v in outro_variants]
-
-    # Community patterns travel without a podcast_id / network_id, so a 'podcast' or 'network' scope
-    # would never match on the receiver. Receiver eligibility is sponsor tags vs the podcast's tag set
-    # (text_pattern_matcher._filter_patterns_by_scope), not the legacy scope column. Force global here.
-
+def _strip_metadata(pattern: dict, subject: _Subject) -> dict:
+    """Build the export payload from the pattern and its resolved subject, leaving out local metadata."""
+    sponsor_tags = subject.tags_override if subject.tags_override is not None else _row_tags(subject.row)
     payload = {
+        # No podcast or network id travels, so only a global scope can match on the receiver.
         'scope': 'global',
-        'text_template': text_template,
-        'intro_variants': intro_variants,
-        'outro_variants': outro_variants,
+        'text_template': clean(strip_pii(pattern.get('text_template') or '')),
+        'intro_variants': [clean(strip_pii(v)) for v in _safe_parse_variants(pattern.get('intro_variants'))],
+        'outro_variants': [clean(strip_pii(v)) for v in _safe_parse_variants(pattern.get('outro_variants'))],
         'avg_duration': pattern.get('avg_duration'),
-        'sponsor': sponsor_row.get('name'),
-        'sponsor_aliases': sponsor_aliases,
-        'sponsor_tags': sponsor_tags,
+        'sponsor': subject.name,
+        'sponsor_aliases': list(subject.aliases),
+        'sponsor_tags': list(sponsor_tags),
         'source_language': pattern.get('source_language'),
     }
-    # Segment category (#565) only when set. Emitting an explicit null would
-    # re-import as a present-and-None category, the representation the pattern
-    # read layer exists to keep out; a missing key defaults to 'sponsor'.
+    # An explicit null category would re-import as present-and-None; a missing key defaults to 'sponsor'.
     if pattern.get('category'):
         payload['category'] = pattern['category']
     return payload
@@ -393,62 +320,45 @@ def build_export_payload(
     pattern: dict,
     sponsors: list[dict],
     override: dict | None = None,
+    scan: BrandScan | None = None,
+    own_names: tuple = (),
 ) -> dict:
-    """Run the full pipeline and return the JSON payload + sponsor classification."""
-    sponsor_id = pattern.get('sponsor_id')
-    sponsor_row = next((s for s in sponsors if s['id'] == sponsor_id), None)
+    """Run the gates and strips and return the cleaned payload with its sponsor classification.
 
-    failures = _quality_gates(pattern, sponsors, override=override)
-    if sponsor_row:
-        failures.extend(_validate_tags(pattern, sponsor_row, override=override))
+    `scan` and `own_names` (the show's title and network) let a batch share one compiled sponsor scan.
+    """
+    subject = _resolve_subject(pattern, sponsors, override)
+    failures = _quality_gates(pattern, subject, sponsors, scan=scan, own_names=own_names)
+    if not subject.show_tier:
+        failures.extend(_validate_tags(subject))
     if failures:
         raise ExportError(failures)
 
-    payload = _strip_metadata(pattern, sponsor_row)
-
-    if override:
-        # `or '').strip()` matches _quality_gates: an empty or whitespace-only sponsor override means
-        # "no override", so the payload mirrors the gate's view. Aliases / tags only apply when the
-        # override is a list (strings would silently coerce to chars).
-        sponsor_override = (override.get('sponsor') or '').strip()
-        if sponsor_override:
-            payload['sponsor'] = sponsor_override
-        raw_aliases = override.get('sponsor_aliases')
-        if isinstance(raw_aliases, list):
-            payload['sponsor_aliases'] = list(raw_aliases)
-        raw_tags = override.get('sponsor_tags')
-        if isinstance(raw_tags, list):
-            payload['sponsor_tags'] = list(raw_tags)
-
-    sponsor_match = _classify_sponsor(payload['sponsor'], sponsors)
-
-    payload.update({
-        'community_id': str(uuid.uuid4()),
-        'version': 1,
-        'submitted_at': datetime.now(timezone.utc).isoformat(),
-        'submitted_app_version': app_version(),
-        'sponsor_match': sponsor_match,
-    })
+    payload = _strip_metadata(pattern, subject)
+    sponsor_match, seed_row = _classify_sponsor(payload['sponsor'])
+    if subject.show_tier:
+        payload['tier_limit'] = 'show'
+    else:
+        if sponsor_match == 'exact':
+            _use_seed_spelling(payload, seed_row['name'])
+        seed_tags = _seed_tags(payload['sponsor']) if subject.tags_override is None else None
+        if seed_tags:
+            payload['sponsor_tags'] = seed_tags
+    payload['sponsor_match'] = sponsor_match
     return payload
 
 
-def build_pr_url(payload: dict) -> tuple[str, str, bool]:
-    """Build the prefilled GitHub PR URL for this payload.
-
-    Returns (url, filename, too_large). When `too_large` is True the URL is still returned but must
-    not be opened; the caller should offer the JSON file as a download instead.
-    """
-    filename = expected_filename(payload.get('sponsor') or 'sponsor',
-                                payload['community_id'])
-    body = json.dumps(payload, indent=2, ensure_ascii=False)
-    encoded = urllib.parse.quote(body, safe='')
-    url = PR_URL_TEMPLATE.format(
-        repo=GITHUB_REPO,
-        filename=urllib.parse.quote(filename, safe=''),
-        value=encoded,
-    )
-    too_large = len(url.encode('utf-8')) > URL_LENGTH_LIMIT_BYTES
-    return url, filename, too_large
+def _use_seed_spelling(payload: dict, seed_name: str) -> None:
+    """Ship the seed list's spelling and keep the original as an alias so the name still appears in the text; left alone when the alias list is full."""
+    original = payload['sponsor']
+    if original == seed_name:
+        return
+    aliases = payload['sponsor_aliases']
+    if any(a.lower() == original.lower() for a in aliases):
+        payload['sponsor'] = seed_name
+    elif len(aliases) < MAX_ALIASES:
+        payload['sponsor'] = seed_name
+        payload['sponsor_aliases'] = [*aliases, original]
 
 
 def _sponsor_name_for(pattern: dict, sponsors: list[dict]) -> str | None:
@@ -459,22 +369,104 @@ def _sponsor_name_for(pattern: dict, sponsors: list[dict]) -> str | None:
     return row.get('name') if row else None
 
 
-def build_bundle(
+def _readiness_warnings(pattern: dict, payload: dict) -> list[dict]:
+    """Non-blocking findings for a pattern that is ready: `[{code, message}]` with a stable snake_case code."""
+    found = []
+    if (pattern.get('avg_duration') or 0) > LONG_DURATION_SECONDS:
+        found.append({'code': 'long_duration', 'message': 'long, check for more than one ad'})
+    if payload.get('tier_limit') != 'show':
+        if _gate_category(pattern) == 'sponsor' and payload['sponsor_match'] not in ('exact', 'alias'):
+            found.append({'code': 'new_sponsor', 'message': 'new sponsor, check the spelling'})
+        if not payload['sponsor_tags']:
+            found.append({'code': 'missing_tag', 'message': 'add a tag'})
+        if foreign_domain_labels(payload['sponsor'], payload['text_template'], payload['sponsor_aliases']):
+            found.append({'code': 'foreign_domain', 'message': "names a web domain that is not the sponsor's"})
+    found.extend(_ragged_edge_warnings(payload['text_template'], pattern.get('category')))
+    return found
+
+
+def _starts_mid_sentence(text: str) -> bool:
+    first = text[0]
+    if first.isalpha():
+        words = text.split(None, 1)[0].strip(',;:').lower()
+        return first.islower() or words in FRAGMENT_START_WORDS
+    return unicodedata.category(first).startswith('P') and first not in '"\'([{\u201c\u2018\u00bf\u00a1\u300c\u300e'
+
+
+def _ends_mid_sentence(text: str) -> bool:
+    end = text.rstrip()
+    while end and (unicodedata.category(end[-1]) in ('Pe', 'Pf') or end[-1] in '"\''):
+        end = end[:-1].rstrip()
+    return not end or end[-1] not in SENTENCE_END_CHARS
+
+
+def _ragged_edge_warnings(text: str, category: str | None) -> list[dict]:
+    text = text.strip()
+    if not text:
+        return []
+    found = []
+    # Without any sentence punctuation the transcript is unpunctuated and edges cannot be judged.
+    punctuated = any(ch in SENTENCE_END_CHARS for ch in text)
+    if punctuated and _starts_mid_sentence(text):
+        found.append({'code': 'ragged_start', 'message': 'may start mid-sentence'})
+    if punctuated and _ends_mid_sentence(text):
+        found.append({'code': 'ragged_end', 'message': 'may end mid-sentence'})
+    if category in EPISODE_SPECIFIC_CATEGORIES and (_EPISODE_RE.search(text) or _DATE_RE.search(text)):
+        found.append({'code': 'episode_specific', 'message': 'names an episode number or date'})
+    return found
+
+
+def _learned_language(db, slug: str | None, cache: dict) -> str | None:
+    """The language learning would stamp for this feed; None for 'auto' or empty."""
+    if slug not in cache:
+        cache[slug] = (get_pattern_language(db, slug=slug) or '').strip().lower() or None
+    return cache[slug]
+
+
+def _own_show_names(db, slug: str | None, cache: dict) -> tuple:
+    """The show's title and effective network name; empty for a pattern with no podcast."""
+    if slug not in cache:
+        row = (db.get_podcast_row(slug) if slug else None) or {}
+        names = (row.get('title'), row.get('network_id_override') or row.get('network_id'))
+        cache[slug] = tuple(n.strip() for n in names if isinstance(n, str) and n.strip())
+    return cache[slug]
+
+
+class Readiness(NamedTuple):
+    """Outcome of a readiness check.
+
+    ready: the cleaned payload of each ready pattern.
+    rejected: `{id, sponsor, reasons:[str]}` for patterns that failed pre-flight.
+    warnings: `{id, sponsor, warnings:[{code, message}]}` for ready patterns with non-blocking findings.
+    omitted: `{id, reason}` ('disabled' or 'unused') for patterns left out of the list, not rejected.
+    """
+    ready: list[dict]
+    rejected: list[dict]
+    warnings: list[dict]
+    omitted: list[dict]
+
+
+def check_readiness(
     pattern_ids: list[int],
     db,
     overrides: dict[int, dict] | None = None,
-) -> tuple[dict, list[dict]]:
-    """Run the export pipeline on each id and produce one bundle JSON.
+    *,
+    unused_days: int,
+) -> Readiness:
+    """Run the export checks on each id.
 
     `overrides` maps pattern id -> partial field dict forwarded to build_export_payload (e.g. a corrected
-    sponsor name). Returns (bundle_payload, rejected); `rejected` is a list of `{id, sponsor, reasons:[str]}`
-    for patterns that failed pre-flight. The bundle is committed under `patterns/community/` and consumed
-    by the PR validator.
+    sponsor name). `unused_days` is the Pattern Cleanup window for leaving out long-unused patterns.
     """
     sponsors = db.get_known_sponsors(active_only=False)
+    scan = brand_scan(sponsors)
+    show_names: dict = {}
     patterns_by_id = db.get_ad_patterns_by_ids(pattern_ids)
     ready: list[dict] = []
     rejected: list[dict] = []
+    warnings: list[dict] = []
+    omitted: list[dict] = []
+    languages: dict = {}
     for pid in pattern_ids:
         pattern = patterns_by_id.get(pid)
         if not pattern:
@@ -487,9 +479,20 @@ def build_bundle(
                 'reasons': [f"pattern source is '{pattern.get('source')}', only 'local' can be submitted"],
             })
             continue
+        if not pattern.get('is_active', 1):
+            omitted.append({'id': pid, 'reason': 'disabled'})
+            continue
+        if is_unused(pattern, unused_days):
+            omitted.append({'id': pid, 'reason': 'unused'})
+            continue
+        if not (pattern.get('source_language') or '').strip():
+            # Copy so the stored row stays untouched; the language goes into the payload only.
+            pattern = {**pattern, 'source_language': _learned_language(db, pattern.get('podcast_id'), languages)}
         try:
             override = (overrides or {}).get(pid)
-            payload = build_export_payload(pattern, sponsors, override=override)
+            payload = build_export_payload(
+                pattern, sponsors, override=override, scan=scan,
+                own_names=_own_show_names(db, pattern.get('podcast_id'), show_names))
         except ExportError as e:
             rejected.append({
                 'id': pid,
@@ -498,38 +501,7 @@ def build_bundle(
             })
             continue
         ready.append(payload)
-    bundle = {
-        'format': BUNDLE_FORMAT,
-        'bundle_version': BUNDLE_VERSION,
-        'submitted_at': datetime.now(timezone.utc).isoformat(),
-        'submitted_app_version': app_version(),
-        'pattern_count': len(ready),
-        'patterns': ready,
-    }
-    return bundle, rejected
-
-
-def run_export_pipeline(pattern_id: int, db) -> dict:
-    """End-to-end: load pattern + sponsors, run pipeline, return result dict.
-
-    Result keys: payload (dict), filename ('<slug>-<short>.json'), pr_url, too_large (bool),
-    sponsor_match ('exact'|'alias'|'fuzzy'|'unknown').
-
-    Raises ExportError on quality / tag failures (callers convert to 400).
-    """
-    pattern = db.get_ad_pattern_by_id(pattern_id)
-    if not pattern:
-        raise ExportError([f'pattern {pattern_id} not found'])
-    if (pattern.get('source') or 'local') != 'local':
-        raise ExportError([f"pattern source is '{pattern.get('source')}', only 'local' can be submitted"])
-
-    sponsors = db.get_known_sponsors(active_only=False)
-    payload = build_export_payload(pattern, sponsors)
-    url, filename, too_large = build_pr_url(payload)
-    return {
-        'payload': payload,
-        'filename': filename,
-        'pr_url': url,
-        'too_large': too_large,
-        'sponsor_match': payload['sponsor_match'],
-    }
+        found = _readiness_warnings(pattern, payload)
+        if found:
+            warnings.append({'id': pid, 'sponsor': _sponsor_name_for(pattern, sponsors), 'warnings': found})
+    return Readiness(ready, rejected, warnings, omitted)
