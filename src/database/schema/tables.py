@@ -77,6 +77,8 @@ TABLE_DDL['podcasts'] = """CREATE TABLE IF NOT EXISTS podcasts (
     dai_platform TEXT,
     -- Platform found only in feed text; shown, never used for matching or sharing.
     dai_platform_hint TEXT,
+    -- Operator-set ad platform id; wins over dai_platform and survives refresh.
+    dai_platform_override TEXT,
     -- The source show's podcast:guid (declared upstream or derived from its canonical URL);
     -- NULL with a status (private, self) when it must not be shared.
     source_guid TEXT,

@@ -33,6 +33,7 @@ from db_backup_service import (
     DEFAULT_CRON as DB_BACKUP_DEFAULT_CRON,
     KEEP_COUNT_MAX, KEEP_COUNT_MIN, validate_backup_dest,
 )
+from database.ad_scope import UnknownPlatform, validate_platform_override
 from database.podcasts import FEED_TYPES, MAX_NETWORK_ID_CHARS, normalize_network_id
 from database.settings import SETTINGS_REGISTRY, registry_default
 from systemone.tuning import (
@@ -147,7 +148,7 @@ YOUTUBE_BOOL_COLUMNS = (
 _YOUTUBE_COLUMN_ORDER = ('youtube_source_kind', 'youtube_source_id', *YOUTUBE_BOOL_COLUMNS, *YT_INT_COLUMNS)
 YOUTUBE_COLUMNS = frozenset(_YOUTUBE_COLUMN_ORDER)
 FEED_COLUMNS = (
-    'title', 'description', 'source_url', 'network_id', 'dai_platform',
+    'title', 'description', 'source_url', 'network_id', 'dai_platform', 'dai_platform_override',
     'network_id_override', 'audio_analysis_override', 'auto_process_override',
     'auto_process_max_age_hours_override',
     'language_override', 'download_user_agent_override', 'feed_user_agent_override',
@@ -1211,6 +1212,11 @@ def _validated_feed_updates(db, podcast, payload, feed_type, *, confirmed_ceilin
             if value is not None and not valid_auto_process_max_age(value):
                 raise ConfigTransferError(
                     f'auto_process_max_age_hours_override {AUTO_PROCESS_MAX_AGE_ERROR}')
+        elif key == 'dai_platform_override':
+            try:
+                value = validate_platform_override(db, value)
+            except UnknownPlatform:
+                raise ConfigTransferError('dai_platform_override must be a known ad platform id or null') from None
         elif key in ('title', 'description', 'author', 'network_id', 'dai_platform',
                      'network_id_override', 'website_url', 'auto_process_override'):
             if value is not None and not isinstance(value, str):

@@ -349,7 +349,7 @@ class _PatternDb:
     def get_effective_network_id(self, slug):
         return None
 
-    def get_dai_platform(self, slug):
+    def get_effective_dai_platform(self, slug):
         return None
 
     def get_false_positive_corrections(self, podcast_id, episode_id):

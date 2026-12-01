@@ -25,6 +25,7 @@ from audio_fingerprinter import (
 )
 from brand_matchers import normalize_aliases
 from config import FFMPEG_SHORT_TIMEOUT, MIN_AD_DURATION
+from database.podcasts import effective_dai_platform
 from storage import PathContainmentError
 from text_pattern_matcher import MAX_MATCH_DURATION
 from utils.ffmpeg_run import SAFE_MEDIA_INPUT_ARGS
@@ -129,7 +130,7 @@ def _search_context(db, slug):
     except (TypeError, ValueError):
         tags = None
     return (row.get('network_id_override') or row.get('network_id') or None,
-            tags, get_pattern_language(db, slug=slug), row.get('dai_platform') or None)
+            tags, get_pattern_language(db, slug=slug), effective_dai_platform(row))
 
 
 def _transcript_candidates(db, pattern):

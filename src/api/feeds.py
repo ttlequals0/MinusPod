@@ -22,6 +22,7 @@ from api import (
     _normalize_nullable_finite_float,
 )
 from cancel import request_cancellation, wait_for_cancellation
+from database.ad_scope import UnknownPlatform, validate_platform_override
 from database.error_text import redact_error
 import feed_problems
 from processing_queue import ProcessingQueue
@@ -983,6 +984,7 @@ def _podcast_base_json(podcast, feed_url, db, global_actions=None) -> dict:
         'networkId': podcast.get('network_id'),
         'daiPlatform': podcast.get('dai_platform') or None,
         'daiPlatformHint': podcast.get('dai_platform_hint') or None,
+        'daiPlatformOverride': podcast.get('dai_platform_override') or None,
         'sourceGuid': podcast.get('source_guid'),
         'sourceGuidStatus': podcast.get('source_guid_status'),
         'maxEpisodes': podcast.get('max_episodes'),
@@ -2020,6 +2022,25 @@ def _youtube_override_updates(podcast, data, updates):
     return None
 
 
+def _platform_override_update(db, podcast, data, updates) -> str | None:
+    """Put the validated platform override in `updates`; returns an error message, else None.
+
+    The legacy `daiPlatform` body field sets the override only when it differs from the detected platform.
+    """
+    field = 'daiPlatformOverride' if 'daiPlatformOverride' in data else 'daiPlatform'
+    value = data[field]
+    if field == 'daiPlatform':
+        if not isinstance(value, str) or not value.strip() or value.strip() == podcast.get('dai_platform'):
+            return None
+    try:
+        updates['dai_platform_override'] = validate_platform_override(db, value)
+    except UnknownPlatform:
+        if not isinstance(value, str):
+            return f'{field} must be a string or null'
+        return f"{field} '{value.strip()}' is not a known ad platform"
+    return None
+
+
 @api.route('/feeds/<slug>', methods=['PATCH'])
 @log_request
 def update_feed(slug):
@@ -2045,7 +2066,6 @@ def update_feed(slug):
     # here; user renames go through `titleOverride` below (#375).
     field_map = {
         'networkId': 'network_id',
-        'daiPlatform': 'dai_platform',
         'networkIdOverride': 'network_id_override',
         'description': 'description'
     }
@@ -2054,6 +2074,11 @@ def update_feed(slug):
     for api_field, db_field in field_map.items():
         if api_field in data:
             updates[db_field] = data[api_field]
+
+    if 'daiPlatformOverride' in data or 'daiPlatform' in data:
+        platform_error = _platform_override_update(db, podcast, data, updates)
+        if platform_error:
+            return error_response(platform_error, 400)
 
     if 'network_id_override' in updates:
         network_override = updates['network_id_override']

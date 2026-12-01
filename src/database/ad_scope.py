@@ -47,6 +47,15 @@ def validate_platform_scope(db, dai_platform) -> str:
     return dai_platform.strip()
 
 
+def validate_platform_override(db, value) -> str | None:
+    """A feed's platform override: the stripped id of a known platform, None for null or blank; else UnknownPlatform."""
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return None
+    if not isinstance(value, str) or not db.ad_platform_exists(value.strip()):
+        raise UnknownPlatform(value)
+    return value.strip()
+
+
 def _title_name(entry_id: str) -> str:
     return entry_id.replace('_', ' ').title()
 

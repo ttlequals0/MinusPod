@@ -4,6 +4,7 @@ import logging
 
 from config import is_keep_like, is_pending_review
 from database.fingerprint_cleanup import delete_matches_for_episode
+from database.podcasts import EFFECTIVE_PLATFORM_SQL
 from database.stats import _date_range_clauses
 from utils.json_fields import load_json_list
 from utils.markers import MERGED_MEMBER_SPANS, finite_number, marker_stages, merge_stages_unrecorded, parse_ad_markers
@@ -178,10 +179,11 @@ class FingerprintMatchMixin:
     def _episode_scope(self, podcast_slug: str) -> dict:
         """The scope identifiers the matchers use for this feed."""
         row = self.get_connection().execute(
-            "SELECT tags, dai_platform FROM podcasts WHERE slug = ?", (podcast_slug,)).fetchone()
+            f"SELECT tags, {EFFECTIVE_PLATFORM_SQL} AS platform FROM podcasts WHERE slug = ?",  # noqa: S608
+            (podcast_slug,)).fetchone()
         return {'podcast_id': podcast_slug,
                 'network_id': self.get_effective_network_id(podcast_slug),
-                'platform': (row['dai_platform'] or None) if row else None,
+                'platform': (row['platform'] or None) if row else None,
                 'podcast_tag_set': set(load_json_list(row['tags'] if row else None))}
 
     def _patterns_for_scope(self, pattern_ids: set) -> dict:

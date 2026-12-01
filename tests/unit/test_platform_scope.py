@@ -93,8 +93,8 @@ def test_episode_scope_reads_the_feed_platform(temp_db):
     assert temp_db._episode_scope('show')['platform'] is None
     temp_db.update_podcast('show', dai_platform='megaphone')
     assert temp_db._episode_scope('show')['platform'] == 'megaphone'
-    assert temp_db.get_dai_platform('show') == 'megaphone'
-    assert temp_db.get_dai_platform('missing') is None
+    assert temp_db.get_effective_dai_platform('show') == 'megaphone'
+    assert temp_db.get_effective_dai_platform('missing') is None
 
 
 def test_match_history_scope_uses_the_platform(temp_db, platform_pattern):
@@ -181,7 +181,7 @@ SHOW_NOTES = '<rss><channel><description>Sponsored by <a href="https://acast.com
     ('https://feeds.megaphone.fm/show', None, 'megaphone'),
     ('https://FEEDS.MEGAPHONE.FM/show', None, 'megaphone'),
     ('https://example.com/f.xml', '<enclosure url="https://traffic.megaphone.fm/a.mp3" length="1"/>', 'megaphone'),
-    ("https://example.com/f.xml", "<enclosure type='audio/mpeg' url='https://dts.podtrac.com/redirect.mp3/www.acast.com/a.mp3'/>", None),
+    ("https://example.com/f.xml", "<enclosure type='audio/mpeg' url='https://dts.podtrac.com/redirect.mp3/www.acast.com/a.mp3'/>", 'acast'),
     ('https://example.com/f.xml', SHOW_NOTES, None),
     ('https://example.com/f.xml', '<item><link>https://acast.com/ep</link></item> acast.com', None),
     ('https://example.com/megaphone.fm/f.xml', None, None),
@@ -201,8 +201,8 @@ def test_a_show_notes_link_is_a_label_and_never_scopes_or_shares(temp_db):
     assert detected['dai_platform'] is None and detected['dai_platform_hint'] == 'acast'
     row = temp_db.get_podcast_row('show')
     assert row['dai_platform'] is None and row['dai_platform_hint'] == 'acast'
-    assert temp_db.get_dai_platform('show') is None and temp_db._episode_scope('show')['platform'] is None
-    assert [p['text_template'] for p in service.get_patterns_for_podcast('show', None, temp_db.get_dai_platform('show'))] == []
+    assert temp_db.get_effective_dai_platform('show') is None and temp_db._episode_scope('show')['platform'] is None
+    assert [p['text_template'] for p in service.get_patterns_for_podcast('show', None, temp_db.get_effective_dai_platform('show'))] == []
     assert feed_facts(row, set(), {'acast'}).platform_shareable is False
 
 

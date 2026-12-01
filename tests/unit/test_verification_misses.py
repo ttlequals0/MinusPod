@@ -81,7 +81,7 @@ class TestRecordVerificationMisses:
         ])
 
         # Patterns loaded once, not per-ad
-        svc.get_patterns_for_podcast.assert_called_once_with("slug", dai_platform=svc.db.get_dai_platform.return_value)
+        svc.get_patterns_for_podcast.assert_called_once_with("slug", dai_platform=svc.db.get_effective_dai_platform.return_value)
         # Acme matched twice
         assert svc.record_pattern_match.call_count == 2
 

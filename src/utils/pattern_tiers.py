@@ -1,6 +1,8 @@
 """Which sharing tiers a pattern can use and the narrowest that fits; wire tier names map to local scopes here only."""
 from dataclasses import dataclass
 
+from database.podcasts import effective_dai_platform
+
 TIER_ALL = 'all'
 TIER_NETWORK = 'network'
 TIER_AD_PLATFORM = 'ad_platform'
@@ -67,12 +69,13 @@ def feed_facts(podcast_row: dict, network_ids, platform_ids) -> FeedFacts:
     A typed-in network (an override), a network that is not an active list row, or a retired one cannot be shared.
     """
     network = podcast_row.get('network_id')
+    platform = effective_dai_platform(podcast_row)
     return FeedFacts(
         source_guid=podcast_row.get('source_guid') or None,
         source_guid_status=podcast_row.get('source_guid_status'),
         network_shareable=not podcast_row.get('network_id_override') and bool(network) and network in network_ids,
-        platform_shareable=bool(podcast_row.get('dai_platform')) and podcast_row['dai_platform'] in platform_ids,
-        network_id=network, dai_platform=podcast_row.get('dai_platform'))
+        platform_shareable=bool(platform) and platform in platform_ids,
+        network_id=network, dai_platform=platform)
 
 
 def _category_tiers(category: str | None) -> tuple:

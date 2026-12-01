@@ -70,6 +70,7 @@ CORRECTION_EPISODES_SQL = """SELECT p.slug, e.episode_id FROM pattern_correction
 
 
 _NETWORK_SQL = "COALESCE(NULLIF(p.network_id_override, ''), p.network_id) = ?"
+_PLATFORM_SQL = "COALESCE(NULLIF(p.dai_platform_override, ''), p.dai_platform)"
 
 
 def _pattern_scope_sql(pattern: dict) -> tuple[str, list]:
@@ -81,7 +82,7 @@ def _pattern_scope_sql(pattern: dict) -> tuple[str, list]:
     if pattern.get('scope') == 'platform':
         if not pattern.get('dai_platform'):
             return " AND 0", []
-        return " AND p.dai_platform = ?", [pattern.get('dai_platform')]
+        return f" AND {_PLATFORM_SQL} = ?", [pattern.get('dai_platform')]
     return "", []
 
 

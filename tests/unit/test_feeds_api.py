@@ -1144,4 +1144,41 @@ def test_feed_api_keeps_the_text_hint_out_of_the_editable_platform(app_client, s
     assert row['dai_platform'] is None and row['dai_platform_hint'] == 'acast'
     app_client.patch(url, json={'daiPlatform': 'megaphone', 'daiPlatformHint': 'x'}, headers=hdr)
     row = db.get_podcast_row(seeded_feed['slug'])
-    assert row['dai_platform'] == 'megaphone' and row['dai_platform_hint'] == 'acast'
+    assert row['dai_platform'] is None and row['dai_platform_override'] == 'megaphone'
+    assert row['dai_platform_hint'] == 'acast'
+
+
+def _patch(client, seeded_feed, body):
+    _authed(client)
+    return client.patch(f"/api/v1/feeds/{seeded_feed['slug']}", json=body, headers=_csrf_headers(client))
+
+
+def test_platform_override_set_clear_and_exposed(app_client, seeded_feed):
+    db, slug = seeded_feed['db'], seeded_feed['slug']
+    db.update_podcast(slug, dai_platform='acast')
+    body = _patch(app_client, seeded_feed, {'daiPlatformOverride': ' megaphone '}).get_json()
+    assert (body['daiPlatform'], body['daiPlatformOverride']) == ('acast', 'megaphone')
+    assert db.get_effective_dai_platform(slug) == 'megaphone'
+    got = app_client.get(f'/api/v1/feeds/{slug}').get_json()
+    assert (got['daiPlatform'], got['daiPlatformOverride']) == ('acast', 'megaphone')
+    body = _patch(app_client, seeded_feed, {'daiPlatformOverride': None}).get_json()
+    assert body['daiPlatformOverride'] is None
+    assert db.get_effective_dai_platform(slug) == 'acast'
+
+
+@pytest.mark.parametrize('value', ['not-a-platform', 5, ['acast']])
+def test_platform_override_unknown_id_is_a_400(app_client, seeded_feed, value):
+    resp = _patch(app_client, seeded_feed, {'daiPlatformOverride': value})
+    assert resp.status_code == 400
+    assert seeded_feed['db'].get_podcast_row(seeded_feed['slug'])['dai_platform_override'] is None
+
+
+def test_legacy_platform_field_sets_the_override_only_when_it_differs_from_detected(app_client, seeded_feed):
+    db, slug = seeded_feed['db'], seeded_feed['slug']
+    db.update_podcast(slug, dai_platform='acast')
+    assert _patch(app_client, seeded_feed, {'daiPlatform': 'acast', 'networkIdOverride': 'Acme'}).status_code == 200
+    assert db.get_podcast_row(slug)['dai_platform_override'] is None
+    assert _patch(app_client, seeded_feed, {'daiPlatform': 'omny'}).status_code == 200
+    row = db.get_podcast_row(slug)
+    assert (row['dai_platform'], row['dai_platform_override']) == ('acast', 'omny')
+    assert _patch(app_client, seeded_feed, {'daiPlatform': 'nope'}).status_code == 400

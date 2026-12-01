@@ -2453,7 +2453,7 @@ class AdDetector:
             podcast_row = self.db.get_podcast_row(slug)
             podcast_db_id = podcast_row['id'] if podcast_row else None
         network_id = self.db.get_effective_network_id(slug) if self.db and slug else None
-        dai_platform = self.db.get_dai_platform(slug) if self.db and slug else None
+        dai_platform = self.db.get_effective_dai_platform(slug) if self.db and slug else None
         if action_map is None:
             action_map = self._resolve_segment_action_map(slug)
         all_ads = []

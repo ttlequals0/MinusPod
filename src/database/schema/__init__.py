@@ -474,8 +474,7 @@ class SchemaMixin(DeferredUpgradeMixin):
                                 "WHERE dai_platform IS NOT NULL AND dai_platform != ''").fetchall():
             episodes = conn.execute('SELECT original_url FROM episodes WHERE podcast_id = ? ORDER BY id DESC LIMIT 10',
                                     (row['id'],)) if has_episodes else []
-            urls = [row['source_url'], *(r['original_url'] for r in episodes)]
-            found = platform_for_urls(urls, platforms)
+            found = platform_for_urls([row['source_url']], platforms, [r['original_url'] for r in episodes])
             if found != row['dai_platform']:
                 conn.execute('UPDATE podcasts SET dai_platform = ?, dai_platform_hint = ? WHERE id = ?',
                              (found, row['dai_platform'], row['id']))
@@ -651,6 +650,7 @@ class SchemaMixin(DeferredUpgradeMixin):
             ('network_id', 'TEXT'),
             ('dai_platform', 'TEXT'),
             ('dai_platform_hint', 'TEXT'),
+            ('dai_platform_override', 'TEXT'),
             ('source_guid', 'TEXT'),
             ('source_guid_status', 'TEXT'),
             ('network_id_override', 'TEXT'),

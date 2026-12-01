@@ -131,7 +131,7 @@ class PatternService:
 
     def detect_platform_from_urls(self, feed_url: str, feed_content: str = None) -> str | None:
         """The platform id named by the host of the feed URL or an enclosure URL, else None; text never counts."""
-        return platform_for_urls([feed_url, *enclosure_urls(feed_content)], self._ad_scope_signatures('platforms'))
+        return platform_for_urls([feed_url], self._ad_scope_signatures('platforms'), enclosure_urls(feed_content))
 
     def detect_network(self, feed_url: str, feed_title: str = None,
                        feed_description: str = None, feed_author: str = None) -> str | None:
@@ -726,7 +726,7 @@ class PatternService:
             return
 
         # Load patterns once for all missed ads (avoid N+1 queries)
-        patterns = self.get_patterns_for_podcast(slug, dai_platform=self.db.get_dai_platform(slug))
+        patterns = self.get_patterns_for_podcast(slug, dai_platform=self.db.get_effective_dai_platform(slug))
         matcher = self.text_pattern_matcher() if segments else None
 
         # Read at call time (not cached) so settings changes apply on the
