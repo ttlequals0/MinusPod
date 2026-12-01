@@ -592,8 +592,8 @@ def test_transcribe_routes_to_parakeet_decoder(monkeypatch, tmp_path):
     assert t.last_transcription_stats['model'] == 'nemo-parakeet-tdt-0.6b-v3'
 
 
-@pytest.mark.parametrize('stored,expected', [(None, 1), ('4', 4), ('16', 16), ('0', 1), ('17', 1), ('abc', 1)])
-def test_parakeet_cpu_workers_setting_falls_back_to_one(monkeypatch, stored, expected):
+@pytest.mark.parametrize('stored,expected', [(None, 1), ('4', 4), ('16', 16), ('0', 1), ('17', 16), ('-3', 1), ('abc', 1)])
+def test_parakeet_cpu_workers_setting_clamps_to_its_range(monkeypatch, stored, expected):
     fake_db = MagicMock()
     fake_db.get_setting_int.side_effect = lambda key, default: default if stored is None else _to_int(stored, default)
     monkeypatch.setattr(transcriber_mod.settings.database, 'Database', lambda: fake_db)

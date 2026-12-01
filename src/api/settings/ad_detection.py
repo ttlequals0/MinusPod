@@ -21,7 +21,6 @@ from config import (
     WHISPER_API_TIMEOUT_MIN, WHISPER_API_TIMEOUT_MAX,
     LOCAL_MODEL_IDLE_UNLOAD_SECONDS_MIN, LOCAL_MODEL_IDLE_UNLOAD_SECONDS_MAX,
     WHISPER_POOL_MAX_REQUESTS_RANGE, WHISPER_POOL_MAX_EPISODES_RANGE,
-    GPU_TRANSCRIBE_MAX_CONCURRENT_RANGE, PARAKEET_CPU_WORKERS_RANGE, TAIL_RETRANSCRIBE_SECONDS_RANGE,
     resolve_tail_retranscribe_tunables,
     SYSTEMONE_PROVIDERS, coerce_bool_setting,
     apply_ad_chapter_compat, MAX_AD_DURATION, MAX_AD_DURATION_CONFIRMED,
@@ -64,6 +63,7 @@ from llm_route import (
     SLOT_PRIMARY, SLOT_SECONDARY, resolved_stage_slot,
 )
 from tools.reviewer_calibration import calibration_revision, trigger_reviewer_calibration
+from utils.gpu import cuda_available
 from utils.secret_writes import SecretWriteRejected, set_or_clear_secret
 from api.auth_state import recheck_auth
 from api.settings import common, systemone_phases, provider_phases
@@ -187,7 +187,6 @@ def apply_settings_payload_in_transaction(db, data, *, allow_inactive_tunables=F
         provider_phases._apply_provider_fields,
         provider_phases._apply_whisper_fields,
         _apply_vad_gap_fields,
-        _apply_tail_retranscribe_fields,
         _apply_audio_cue_fields,
         _apply_positional_prior_fields,
         _apply_podcast_index_fields,
@@ -1326,8 +1325,6 @@ def _transcribe_chunk_values(db, data):
         ('transcribeMaxChunkSeconds', 'transcribe_max_chunk_seconds', 1, 7200),
         ('transcribeConcurrentChunks', 'transcribe_concurrent_chunks', 1, 32),
         ('transcribeChunkOverlapSeconds', 'transcribe_chunk_overlap_seconds', 1, 600),
-        ('parakeetCpuWorkers', 'parakeet_cpu_workers', *PARAKEET_CPU_WORKERS_RANGE),
-        ('gpuTranscribeMaxConcurrent', 'gpu_transcribe_max_concurrent', *GPU_TRANSCRIBE_MAX_CONCURRENT_RANGE),
         ('whisperApiTimeoutSeconds', 'whisper_api_timeout_seconds',
          WHISPER_API_TIMEOUT_MIN, WHISPER_API_TIMEOUT_MAX),
         ('localModelIdleUnloadSeconds', 'local_model_idle_unload_seconds',
@@ -1474,9 +1471,9 @@ def validate_settings_payload(
     issue = _validate_vad_gap_payload(data)
     if issue is not None:
         return issue
-    _writes, issue = _tail_retranscribe_writes(db, data)
-    if issue is not None:
-        return issue
+    for issue in (_validate_tail_window_payload(db, data), _validate_whisper_device_payload(data)):
+        if issue is not None:
+            return issue
     for validate in (
         lambda payload: _validate_segment_actions_payload(db, payload),
         _validate_community_sync_payload,
@@ -1535,40 +1532,21 @@ def _vad_gap_writes(data):
     return writes, None
 
 
-def _tail_retranscribe_writes(db, data):
-    """Validated tail window writes; min must not exceed max once both are resolved."""
-    parsed = {}
-    for field_name, db_key in (
-        ('tailRetranscribeMinSeconds', 'tail_retranscribe_min_seconds'),
-        ('tailRetranscribeMaxSeconds', 'tail_retranscribe_max_seconds'),
-    ):
-        if field_name not in data:
-            continue
-        try:
-            value = float(data[field_name])
-        except (TypeError, ValueError):
-            return None, (f'{field_name} must be a number', 400)
-        if not math.isfinite(value) or not TAIL_RETRANSCRIBE_SECONDS_RANGE[0] <= value <= TAIL_RETRANSCRIBE_SECONDS_RANGE[1]:
-            return None, (
-                f'{field_name} must be between {TAIL_RETRANSCRIBE_SECONDS_RANGE[0]:g} '
-                f'and {TAIL_RETRANSCRIBE_SECONDS_RANGE[1]:g}', 400)
-        parsed[db_key] = value
-    if parsed:
-        tunables = resolve_tail_retranscribe_tunables(db)
-        low = parsed.get('tail_retranscribe_min_seconds', tunables['min_seconds'])
-        high = parsed.get('tail_retranscribe_max_seconds', tunables['max_seconds'])
-        if low > high:
-            return None, ('tailRetranscribeMinSeconds must not exceed tailRetranscribeMaxSeconds', 400)
-    return list(parsed.items()), None
+def _validate_tail_window_payload(db, data):
+    """Min must not exceed max once the saved and submitted values are combined; ranges are checked by the constraints."""
+    if 'tailRetranscribeMinSeconds' not in data and 'tailRetranscribeMaxSeconds' not in data:
+        return None
+    stored = resolve_tail_retranscribe_tunables(db)
+    low = float(data.get('tailRetranscribeMinSeconds', stored['min_seconds']))
+    high = float(data.get('tailRetranscribeMaxSeconds', stored['max_seconds']))
+    if low > high:
+        return 'tailRetranscribeMinSeconds must not exceed tailRetranscribeMaxSeconds', 400
+    return None
 
 
-def _apply_tail_retranscribe_fields(db, data):
-    writes, issue = _tail_retranscribe_writes(db, data)
-    if issue is not None:
-        return error_response(*issue)
-    for db_key, value in writes:
-        db.set_setting(db_key, str(value), is_default=False)
-        logger.info(f"Updated {db_key} to: {value}")
+def _validate_whisper_device_payload(data):
+    if data.get('whisperDevice') == 'cuda' and not cuda_available():
+        return 'whisperDevice cuda needs a CUDA GPU, and none is available to this container', 400
     return None
 
 

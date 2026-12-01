@@ -18,7 +18,6 @@ from utils.gpu import clear_gpu_memory, get_gpu_device_name, get_gpu_memory_info
 import parakeet_transcriber
 from parakeet_transcriber import ParakeetModelSingleton
 from config import (
-    GPU_TRANSCRIBE_MAX_CONCURRENT_RANGE,
     LOCAL_MODEL_IDLE_UNLOAD_SECONDS_MIN,
     WHISPER_BACKEND_LOCAL,
     WHISPER_BACKEND_PARAKEET,
@@ -62,13 +61,13 @@ def _require_local_transcription(backend: str) -> None:
 
 
 # Limit concurrent CUDA decodes to protect shared model memory; CPU work is unaffected.
-_GPU_ADMISSION_LIMITER = ResizableLimiter(1)
+_GPU_ADMISSION_LIMITER = ResizableLimiter(1)  # The saved limit is applied before every acquire.
 
 
 def _refresh_gpu_admission_limit() -> int:
-    """Apply the stored gpu_transcribe_max_concurrent (env-seeded) to the limiter and return it."""
-    limit = get_env_backed_int('gpu_transcribe_max_concurrent', floor=GPU_TRANSCRIBE_MAX_CONCURRENT_RANGE[0],
-                               ceiling=GPU_TRANSCRIBE_MAX_CONCURRENT_RANGE[1])
+    """Apply the saved gpu_transcribe_max_concurrent to the limiter and return it."""
+    # Read per acquire: a PUT handled by one gunicorn worker cannot push the new limit to the others.
+    limit = get_env_backed_int('gpu_transcribe_max_concurrent')
     _GPU_ADMISSION_LIMITER.set_limit(limit)
     return limit
 

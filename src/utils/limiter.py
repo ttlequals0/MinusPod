@@ -17,9 +17,11 @@ class ResizableLimiter:
 
     def set_limit(self, limit: int) -> None:
         """Apply a new limit; holders keep running, waiters re-check against it."""
+        limit = max(1, int(limit))
         with self._cond:
-            self._limit = max(1, int(limit))
-            self._cond.notify_all()
+            if limit != self._limit:
+                self._limit = limit
+                self._cond.notify_all()
 
     def acquire(self, blocking: bool = True) -> bool:
         with self._cond:

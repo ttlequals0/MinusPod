@@ -1,4 +1,5 @@
 """Centralized configuration constants: magic numbers and thresholds live here for tuning and consistency."""
+import contextvars
 import fnmatch
 import json
 import logging
@@ -7,6 +8,7 @@ import os
 import re
 import sqlite3
 import string
+from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import lru_cache
 from typing import Any
@@ -813,7 +815,6 @@ TERMINAL_SNAP_EOF_TOLERANCE_SECONDS = 2.0  # Marker end within this of EOF count
 # tail_retranscribe_min_seconds / tail_retranscribe_max_seconds settings.
 TAIL_RETRANSCRIBE_MIN_SECONDS = 10.0
 TAIL_RETRANSCRIBE_MAX_SECONDS = 600.0
-TAIL_RETRANSCRIBE_SECONDS_RANGE = (0.0, 7200.0)  # Accepted tail window bounds from the API
 # Mid-episode holes re-transcribed without VAD: per-episode caps and the
 # mean volume below which a hole is treated as silence.
 HOLE_RETRANSCRIBE_MAX_HOLES = 20
@@ -1601,19 +1602,14 @@ def resolve_silence_snap_tunables(db):
         return dict(_SILENCE_SNAP_DEFAULTS)
 
 
-_TAIL_RETRANSCRIBE_DEFAULTS = {
-    'min_seconds': TAIL_RETRANSCRIBE_MIN_SECONDS,
-    'max_seconds': TAIL_RETRANSCRIBE_MAX_SECONDS,
-}
-
-
 def resolve_tail_retranscribe_tunables(db):
     """Tail no-VAD re-transcription window: min/max untranscribed-tail length.
 
     Falls back to code defaults when db is None or a read fails.
     """
+    defaults = {'min_seconds': TAIL_RETRANSCRIBE_MIN_SECONDS, 'max_seconds': TAIL_RETRANSCRIBE_MAX_SECONDS}
     if not db:
-        return dict(_TAIL_RETRANSCRIBE_DEFAULTS)
+        return defaults
     try:
         return {
             'min_seconds': db.get_setting_float(
@@ -1624,7 +1620,7 @@ def resolve_tail_retranscribe_tunables(db):
     except Exception:
         _tunable_logger.warning(
             'resolve_tail_retranscribe_tunables: read failed; using defaults')
-        return dict(_TAIL_RETRANSCRIBE_DEFAULTS)
+        return defaults
 
 
 # Cue template types (#350): a fixed set chosen from a dropdown, never freeform text, so the LLM phrase is
@@ -1846,8 +1842,6 @@ PARAKEET_WORD_MAX_S = 1.5  # Cap on a word's end past its start
 PARAKEET_TOKEN_STEP_S = 0.08  # Token timestamp resolution
 
 
-GPU_TRANSCRIBE_MAX_CONCURRENT_RANGE = (1, 8)  # Allowed gpu_transcribe_max_concurrent values; default 1
-PARAKEET_CPU_WORKERS_RANGE = (1, 16)  # Allowed parakeet_cpu_workers setting values
 PARAKEET_CPU_WORKER_EXTRA_RAM_GB = 0.4  # Measured planning value: peak RAM per worker beyond the first (1.5 GB at 1, 2.6 GB at 4, 3.3 GB at 6)
 
 # Failover targets by API name (#806); shared by failover and webhook_service.
@@ -1872,6 +1866,7 @@ WHISPER_COMPUTE_TYPE_FALLBACK_CHAIN = ('int8_float16', 'int8', 'float32')
 # Devices CTranslate2 accepts from us. Anything else reaches it as an unknown
 # device string and kills model init, so resolve_whisper_device() drops to CPU.
 WHISPER_DEVICES = ('cpu', 'cuda')
+WHISPER_DEVICE_CHOICES = ('auto', *WHISPER_DEVICES)  # whisper_device setting values; auto picks cuda when usable
 WHISPER_DEVICE_DEFAULT = 'cpu'
 
 
@@ -1881,27 +1876,13 @@ def normalize_whisper_device(raw: str | None) -> str | None:
     return value if value in WHISPER_DEVICES else None
 
 
-WHISPER_DEVICE_CHOICES = ('auto', *WHISPER_DEVICES)  # whisper_device setting values; auto picks cuda when usable
+_PINNED_DEVICE: contextvars.ContextVar = contextvars.ContextVar('whisper_device_pin', default=None)
 
 
-def _customized_setting(key: str):
-    """Stored value only when an operator saved it; a seeded default row defers to the env var."""
-    try:
-        from database import Database
-        row = Database().get_connection().execute(
-            "SELECT value, is_default FROM settings WHERE key = ?", (key,)).fetchone()
-    except Exception as e:
-        _tunable_logger.warning("Could not read setting %s from DB, using env/default: %s", key, e)
-        return None
-    return row[0] if row is not None and not row[1] else None
-
-
-def resolve_whisper_device():
-    """Effective device: the whisper_device setting, else WHISPER_DEVICE. An unrecognized value degrades to CPU (#605)."""
-    stored = _customized_setting('whisper_device')
-    if stored is not None and str(stored).strip().lower() == 'auto':
+def _device_from_setting(raw):
+    """Effective device for a stored or env value: auto follows GPU detection, an unrecognized value is CPU (#605)."""
+    if raw is not None and str(raw).strip().lower() == 'auto':
         return 'cuda' if cuda_available() else 'cpu'
-    raw = stored if stored is not None and str(stored).strip() else os.environ.get('WHISPER_DEVICE')
     device = normalize_whisper_device(raw)
     if device is not None:
         return device
@@ -1909,6 +1890,27 @@ def resolve_whisper_device():
         "Whisper device %r is not one of %s; transcribing on CPU instead",
         raw, ', '.join(WHISPER_DEVICES))
     return WHISPER_DEVICE_DEFAULT
+
+
+def resolve_whisper_device():
+    """Effective device: the one pinned for this transcription, else the saved setting, else WHISPER_DEVICE."""
+    pinned = _PINNED_DEVICE.get()
+    if pinned is not None:
+        return pinned
+    return _device_from_setting(get_env_backed_str('whisper_device'))
+
+
+@contextmanager
+def pinned_whisper_device():
+    """Resolve the device once; resolve_whisper_device() returns it inside the block."""
+    if _PINNED_DEVICE.get() is not None:
+        yield _PINNED_DEVICE.get()
+        return
+    token = _PINNED_DEVICE.set(resolve_whisper_device())
+    try:
+        yield _PINNED_DEVICE.get()
+    finally:
+        _PINNED_DEVICE.reset(token)
 
 
 # VAD gap detector: catches audio regions Whisper's VAD dropped (sped-up
@@ -2686,14 +2688,6 @@ def ad_chapter_compat_view(resolved: dict[str, str]) -> tuple[bool, dict[str, bo
     )
 
 
-def _validate_gpu_transcribe_max_concurrent(value: str) -> bool:
-    try:
-        n = int(value)
-    except (ValueError, TypeError):
-        return False
-    return GPU_TRANSCRIBE_MAX_CONCURRENT_RANGE[0] <= n <= GPU_TRANSCRIBE_MAX_CONCURRENT_RANGE[1]
-
-
 def _validate_parallel_windows(value: str) -> bool:
     try:
         n = int(value)
@@ -2819,6 +2813,11 @@ SETTING_CONSTRAINTS = {
     'session_remember_days': SettingConstraint(
         'int', SESSION_REMEMBER_DAYS_MIN, SESSION_REMEMBER_DAYS_MAX, null_resets=True),
     'queue_order': SettingConstraint('choice', options=QUEUE_ORDERS),
+    'parakeet_cpu_workers': SettingConstraint('int', 1, 16),
+    'gpu_transcribe_max_concurrent': SettingConstraint('int', 1, 8),
+    'tail_retranscribe_min_seconds': SettingConstraint('float', 0.0, 7200.0),
+    'tail_retranscribe_max_seconds': SettingConstraint('float', 0.0, 7200.0),
+    'whisper_device': SettingConstraint('choice', options=WHISPER_DEVICE_CHOICES),
 }
 
 
@@ -2866,6 +2865,16 @@ def _db_setting(key: str):
         return None
 
 
+def _db_customized_setting(key: str):
+    """A value an operator saved; None for a missing row or one still at its seeded default."""
+    try:
+        from database import Database
+        return Database().get_customized_setting(key)
+    except Exception as e:
+        _tunable_logger.warning("Could not read setting %s from DB, using env/default: %s", key, e)
+        return None
+
+
 def log_download_query_enabled() -> bool:
     """Whether download logs may include URL query strings. Off by default."""
     raw = _db_setting('log_download_query')
@@ -2874,25 +2883,41 @@ def log_download_query_enabled() -> bool:
     return coerce_bool_setting(raw)
 
 
+def _customized_value(key: str, settings: dict = None):
+    """Value an operator saved, or None; a seeded default row defers to the env var, which seeded it at boot."""
+    if settings is None:
+        return _db_customized_setting(key)
+    entry = settings.get(key)
+    if isinstance(entry, dict):
+        return None if entry.get('is_default') else entry.get('value')
+    if getattr(entry, 'is_default', False):
+        return None
+    return getattr(entry, 'value', entry)
+
+
+def _stored_or_env(key: str, settings: dict = None):
+    """A saved value wins, then the validated env var, then the registry fallback."""
+    raw = _customized_value(key, settings)
+    if raw is None or str(raw).strip() == '':
+        raw = resolve_env_backed_default(key)
+    return raw
+
+
+def get_env_backed_str(key: str, *, settings: dict = None) -> str:
+    """Resolve an env-backed string setting: saved value > env var > fallback."""
+    return str(_stored_or_env(key, settings)).strip()
+
+
 def get_env_backed_int(key: str, *, floor: int = None, ceiling: int = None,
                        settings: dict = None) -> int:
-    """Resolve an env-backed integer setting: DB value > env seed > fallback.
+    """Resolve an env-backed integer setting: saved value > env var > fallback.
 
     The single read path for the ENV_BACKED_SETTINGS integer keys: a Settings UI value wins, the env var seeds the
     default at boot, malformed stored values fall back to the validated registry default, and the result is
-    clamped to [floor, ceiling]. settings is an optional pre-loaded dict from db.get_all_settings().
+    clamped to the key's SETTING_CONSTRAINTS bounds, else [floor, ceiling]. settings is an optional pre-loaded
+    dict from db.get_all_settings().
     """
-    raw = None
-    if settings is not None:
-        entry = settings.get(key)
-        if isinstance(entry, dict):
-            raw = entry.get('value')
-        else:
-            raw = getattr(entry, 'value', entry)
-    else:
-        raw = _db_setting(key)
-    if raw is None or str(raw).strip() == '':
-        raw = resolve_env_backed_default(key)
+    raw = _stored_or_env(key, settings)
     try:
         n = int(raw)
     except (TypeError, ValueError):
@@ -2928,7 +2953,8 @@ ENV_BACKED_SETTINGS = (
     ),
     ('skip_flac_compression', 'SKIP_FLAC_COMPRESSION', 'false', _validate_bool_string),
     ('whisper_device', 'WHISPER_DEVICE', WHISPER_DEVICE_DEFAULT, lambda value: normalize_whisper_device(value) is not None),
-    ('gpu_transcribe_max_concurrent', 'GPU_TRANSCRIBE_MAX_CONCURRENT', '1', _validate_gpu_transcribe_max_concurrent),
+    ('gpu_transcribe_max_concurrent', 'GPU_TRANSCRIBE_MAX_CONCURRENT', '1',
+     lambda value: SETTING_CONSTRAINTS['gpu_transcribe_max_concurrent'].stored_valid(value)),
     ('transcribe_raw_api_chunks', 'MINUSPOD_RAW_API_CHUNKS', 'false', _validate_bool_string),
     (
         'ad_detection_parallel_windows',
@@ -2998,6 +3024,9 @@ ENV_BACKED_SETTINGS = (
 )
 
 
+_warned_invalid_env: set = set()
+
+
 def resolve_env_backed_default(key: str) -> str | None:
     """Return the validated env_var value for a registered key, or its
     fallback default. Returns None if the key is not in ENV_BACKED_SETTINGS.
@@ -3009,6 +3038,9 @@ def resolve_env_backed_default(key: str) -> str | None:
         if raw is None:
             return fallback
         if validator is not None and not validator(raw):
+            if (env_var, raw) not in _warned_invalid_env:
+                _warned_invalid_env.add((env_var, raw))
+                _tunable_logger.warning("%s=%r is not valid; using %s", env_var, raw, fallback)
             return fallback
         return raw
     return None

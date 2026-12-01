@@ -75,3 +75,15 @@ def test_limit_floor_is_one():
     assert limiter.limit == 1
     limiter.set_limit(-3)
     assert limiter.limit == 1
+
+
+def test_an_unchanged_limit_does_not_wake_waiters():
+    limiter = ResizableLimiter(1)
+    limiter.acquire()
+    wakeups = []
+    original = limiter._cond.notify_all
+    limiter._cond.notify_all = lambda: (wakeups.append(1), original())[1]
+    limiter.set_limit(1)
+    assert wakeups == []
+    limiter.set_limit(2)
+    assert wakeups == [1]

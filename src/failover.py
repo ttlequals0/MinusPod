@@ -19,7 +19,7 @@ import transcriber
 from config import (
     FAILOVER_API_TARGET_NAMES, HTTP_TIMEOUT_PROBE, WHISPER_BACKEND_API, WHISPER_BACKEND_LOCAL,
     PARAKEET_MODEL_NAME, WHISPER_BACKEND_PARAKEET, WHISPER_LOCAL_BACKENDS,
-    WHISPER_DEVICE_DEFAULT, DEFAULT_OPENAI_BASE_URL, coerce_bool_setting, normalize_whisper_device,
+    DEFAULT_OPENAI_BASE_URL, coerce_bool_setting, resolve_whisper_device,
     PROVIDER_TYPESAFE, PROVIDER_SYSTEMONE_COMPATIBLE, TYPESAFE_SYSTEMONE_URL,
 )
 from utils.http import redact_exc, redact_log_text
@@ -300,14 +300,14 @@ _PROBE_CONFIG = {
     ),
     'whisper:active': (
         ('whisper_backend', 'whisper_api_base_url', 'whisper_api_key',
-         'whisper_model', 'whisper_compute_type'),
+         'whisper_model', 'whisper_compute_type', 'whisper_device'),
         ('WHISPER_BACKEND', 'WHISPER_API_BASE_URL', 'WHISPER_API_KEY',
          'WHISPER_MODEL', 'WHISPER_DEVICE', 'WHISPER_COMPUTE_TYPE'),
     ),
     'whisper:failover': (
         ('failover_whisper_enabled', 'failover_whisper_backend',
          'failover_whisper_api_base_url', 'failover_whisper_api_key',
-         'failover_whisper_model', 'whisper_model', 'whisper_compute_type'),
+         'failover_whisper_model', 'whisper_model', 'whisper_compute_type', 'whisper_device'),
         ('WHISPER_MODEL', 'WHISPER_DEVICE', 'WHISPER_COMPUTE_TYPE'),
     ),
 }
@@ -549,7 +549,7 @@ def _probe_request_config(db, target: str, settings: dict[str, str],
 
 def _local_runtime_config(settings: dict, environment: dict, backend: str) -> dict:
     """Device and compute type normalized the way the runtime loads them."""
-    device = normalize_whisper_device(environment.get('WHISPER_DEVICE')) or WHISPER_DEVICE_DEFAULT
+    device = resolve_whisper_device()
     if backend == WHISPER_BACKEND_PARAKEET:
         return {'device': device}
     return {

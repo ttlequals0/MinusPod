@@ -59,5 +59,5 @@ def test_api_fields():
 
 
 def test_env_backed_int_clamps_to_the_constraint(monkeypatch):
-    monkeypatch.setattr(config, '_db_setting', lambda key: '99999')
+    monkeypatch.setattr(config, '_db_customized_setting', lambda key: '99999')
     assert config.get_env_backed_int('session_lifetime_hours') == 8760

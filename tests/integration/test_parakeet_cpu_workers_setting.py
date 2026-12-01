@@ -100,15 +100,15 @@ def test_gpu_concurrency_env_seeds_the_default(monkeypatch, env, expected):
 
 
 def test_whisper_device_validation_and_cuda_guard(app_client, monkeypatch):
-    from api.settings import provider_phases
+    from api.settings import ad_detection
     hdr = _csrf(app_client)
     assert _put_tail(app_client, hdr, whisperDevice='gpu').status_code == 400
-    monkeypatch.setattr(provider_phases, 'cuda_available', lambda: False)
+    monkeypatch.setattr(ad_detection, 'cuda_available', lambda: False)
     resp = _put_tail(app_client, hdr, whisperDevice='cuda')
     assert resp.status_code == 400 and 'CUDA' in resp.get_json()['error']
     assert _put_tail(app_client, hdr, whisperDevice='auto').status_code == 200
     assert app_client.get('/api/v1/settings').get_json()['whisperDevice']['value'] == 'auto'
-    monkeypatch.setattr(provider_phases, 'cuda_available', lambda: True)
+    monkeypatch.setattr(ad_detection, 'cuda_available', lambda: True)
     assert _put_tail(app_client, hdr, whisperDevice='cuda').status_code == 200
     assert _put_tail(app_client, hdr, whisperDevice='cpu').status_code == 200
 
