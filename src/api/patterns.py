@@ -31,7 +31,7 @@ from pattern_service import PatternService, compute_pattern_trust
 from pattern_variants import derive_intro_outro, merge_variants
 from pattern_clusters import merge_suggestions
 from split_planning import build_split_pieces
-from utils.pattern_scope import network_for_network_scope
+from utils.pattern_scope import PATTERN_SCOPES, network_for_network_scope
 from utils.pattern_similarity import VARIANT_THRESHOLD, canonicalize_for_dedupe, similarity
 from utils.text import (
     BOUNDARY_SNAP_TOLERANCE_S, extract_timed_spans_in_range,
@@ -63,7 +63,7 @@ PATTERN_ROUTE = '/patterns/<int(max=9223372036854775807):pattern_id>'
 @api.route('/patterns', methods=['GET'])
 @log_request
 def list_patterns():
-    """List ad patterns. Query: scope (all|global|network|podcast, default all), podcast_id,
+    """List ad patterns. Query: scope (all|global|network|platform|podcast, default all), podcast_id,
     network_id, active_only (bool; 'active' is a legacy alias), source (local|community|imported).
     """
     from utils.community_tags import PATTERN_SOURCES
@@ -111,7 +111,7 @@ def get_pattern_stats():
         'total': len(patterns),
         'active': 0,
         'inactive': 0,
-        'by_scope': {'global': 0, 'network': 0, 'podcast': 0},
+        'by_scope': {'global': 0, 'network': 0, 'platform': 0, 'podcast': 0},
         'no_sponsor': 0,
         'never_matched': 0,
         'stale_count': 0,
@@ -376,6 +376,26 @@ def get_pattern(pattern_id):
     return json_response(pattern)
 
 
+def _unknown_platform_error(dai_platform):
+    return error_response(f"daiPlatform '{dai_platform}' is not a known ad platform", 400)
+
+
+def _platform_scope_update(db, pattern, updates, given):
+    """Validate a platform-scope change in place; returns an error response or None."""
+    scope = updates.get('scope', pattern.get('scope'))
+    if given is not None and scope != 'platform':
+        return error_response("daiPlatform only applies to scope 'platform'", 400)
+    if scope != 'platform' or not ('scope' in updates or given is not None):
+        return None
+    if given is not None and not isinstance(given, str):
+        return error_response('daiPlatform must be a string', 400)
+    dai_platform = (given if given is not None else pattern.get('dai_platform') or '').strip()
+    if not db.ad_platform_exists(dai_platform):
+        return _unknown_platform_error(dai_platform)
+    updates['dai_platform'] = dai_platform
+    return None
+
+
 @api.route(PATTERN_ROUTE, methods=['PUT'])
 @log_request
 def update_pattern(pattern_id):
@@ -396,6 +416,13 @@ def update_pattern(pattern_id):
                'is_active', 'disabled_reason', 'scope', 'category'}
 
     updates = {k: v for k, v in data.items() if k in allowed}
+
+    if 'scope' in updates and updates['scope'] not in PATTERN_SCOPES:
+        return error_response(f"scope must be one of {', '.join(PATTERN_SCOPES)}", 400)
+
+    platform_error = _platform_scope_update(db, pattern, updates, data.get('daiPlatform'))
+    if platform_error:
+        return platform_error
 
     if updates.get('scope') == 'network':
         given = data.get('networkId')
@@ -1974,7 +2001,7 @@ def _is_empty_replace_request(patterns, mode) -> bool:
     return mode == 'replace' and not patterns
 
 
-def _validate_import_items(patterns):
+def _validate_import_items(db, patterns):
     """Validate up front so a malformed payload is rejected before any write.
 
     Replace-mode must not half-apply: deleting every pattern then failing on a bad item would
@@ -1989,11 +2016,19 @@ def _validate_import_items(patterns):
                 400,
             )
         scope = pattern_data.get('scope')
-        if scope not in ('global', 'network', 'podcast'):
+        if scope not in PATTERN_SCOPES:
             return None, error_response(
                 f'patterns[{idx}] has missing or invalid scope',
                 400,
             )
+        if scope == 'platform':
+            dai_platform = pattern_data.get('dai_platform')
+            if not isinstance(dai_platform, str) or not db.ad_platform_exists(dai_platform.strip()):
+                return None, error_response(
+                    f'patterns[{idx}] has scope platform without a known dai_platform',
+                    400,
+                )
+            pattern_data['dai_platform'] = dai_platform.strip()
         # Category resolves to a segment action at detection time; an
         # unrecognized value would silently fall back to the default action.
         category = pattern_data.get('category')
@@ -2114,6 +2149,7 @@ def _import_row_key(row):
     """
     return (row['_sponsor_id'] if '_sponsor_id' in row else row.get('sponsor_id'), row.get('scope'),
             (row.get('network_id') or '').strip() or None, row.get('podcast_id') or None,
+            (row.get('dai_platform') or None) if row.get('scope') == 'platform' else None,
             ' '.join((row.get('text_template') or '').split()))
 
 
@@ -2221,7 +2257,7 @@ def import_patterns():
             'message': 'No patterns in payload; nothing to do',
         })
 
-    valid_patterns, err = _validate_import_items(patterns)
+    valid_patterns, err = _validate_import_items(db, patterns)
     if err is not None:
         return err
 

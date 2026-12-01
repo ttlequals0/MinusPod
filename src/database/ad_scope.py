@@ -73,6 +73,11 @@ class AdScopeMixin:
             _cache[key] = (row[0], rows)
         return rows
 
+    def ad_platform_exists(self, dai_platform: str) -> bool:
+        """True when ad_scope_platforms has the id, retired or not."""
+        return bool(dai_platform) and self.get_connection().execute(
+            'SELECT 1 FROM ad_scope_platforms WHERE id = ?', (dai_platform,)).fetchone() is not None
+
     def get_ad_scope_signatures(self, kind: str) -> list[tuple[str, list[str]]]:
         """(id, signatures) for each active row, in the order detection tries them."""
         return [(r['id'], r['signatures']) for r in self._ad_scope_rows(kind)]

@@ -90,7 +90,7 @@ class PatternService:
     """Manages the pattern hierarchy and promotion.
 
     Lookup priority: podcast, then network (shared within a network), then
-    global (all podcasts, typically DAI ads).
+    ad platform (shared by feeds on one DAI platform), then global (all podcasts, typically DAI ads).
     """
 
     def __init__(self, db=None):
@@ -145,9 +145,10 @@ class PatternService:
     def get_patterns_for_podcast(
         self,
         podcast_id: str,
-        network_id: str = None
+        network_id: str = None,
+        dai_platform: str = None
     ) -> list[dict]:
-        """Applicable patterns for a podcast: podcast scope first, then network, then global."""
+        """Applicable patterns for a podcast: podcast scope first, then network, platform, global."""
         if not self.db:
             return []
 
@@ -174,13 +175,23 @@ class PatternService:
                 p['_priority'] = 1
             patterns.extend(network_patterns)
 
-        # Priority 3: Global patterns
+        # Priority 3: Ad platform patterns (only on a feed with a detected platform)
+        if dai_platform:
+            platform_patterns = [
+                p for p in self.db.get_ad_patterns(scope='platform', active_only=True)
+                if p.get('dai_platform') == dai_platform
+            ]
+            for p in platform_patterns:
+                p['_priority'] = 2
+            patterns.extend(platform_patterns)
+
+        # Priority 4: Global patterns
         global_patterns = self.db.get_ad_patterns(
             scope='global',
             active_only=True
         )
         for p in global_patterns:
-            p['_priority'] = 2
+            p['_priority'] = 3
         patterns.extend(global_patterns)
 
         # Sort by priority, then by confirmation count

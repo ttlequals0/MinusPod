@@ -11,7 +11,7 @@ type PatternSource = 'local' | typeof PATTERN_SOURCE_COMMUNITY | 'imported';
 // Mirrors the scope discriminator on ad_patterns rows; PatternsPage filters and backend get_ad_patterns accept
 // the same values. 'network' is omitted from PatternCorrection.scope because user-driven creation only offers
 // podcast vs global; network patterns are made server-side.
-export type PatternScope = 'podcast' | 'network' | 'global';
+export type PatternScope = 'podcast' | 'network' | 'platform' | 'global';
 
 // Mirrors pattern_service.compute_pattern_trust's return values. Computed
 // server-side, not stored; local (non-community) patterns are never 'stale'.
@@ -124,6 +124,7 @@ interface PatternStats {
   by_scope: {
     global: number;
     network: number;
+    platform: number;
     podcast: number;
   };
   no_sponsor: number;
@@ -190,6 +191,8 @@ export async function updatePattern(
     is_active?: boolean;
     disabled_reason?: string;
     scope?: PatternScope;
+    // Ad platform id for scope 'platform'; must exist in the platform list.
+    daiPlatform?: string;
     // null clears the category (uncategorized resolves as Sponsor).
     category?: SegmentCategory | null;
   }

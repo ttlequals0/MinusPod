@@ -4401,7 +4401,8 @@ paths:
         With `podcastSlug`, the row counts cover that feed's rows and the two
         pattern counts cover the patterns whose scope applies to that feed,
         by the same scope rule both matchers use (global, the feed's own
-        podcast scope, its effective network, and community tag eligibility).
+        podcast scope, its effective network, its detected ad platform, and
+        community tag eligibility).
         An unknown `podcastSlug` answers 200 with every count 0.
 
         Dates work as on the other ledger Stats routes. `from` is the start of
@@ -4807,7 +4808,7 @@ paths:
       summary: List ad patterns
       description: |
         Returns all ad patterns from the cross-episode pattern database.
-        Patterns are organized by scope (global, network, podcast) and can be
+        Patterns are organized by scope (global, network, platform, podcast) and can be
         filtered to show only active patterns.
       operationId: listPatterns
       parameters:
@@ -4816,7 +4817,7 @@ paths:
           description: Filter by pattern scope
           schema:
             type: string
-            enum: [all, global, network, podcast]
+            enum: [all, global, network, platform, podcast]
             default: all
         - name: active_only
           in: query
@@ -5084,15 +5085,28 @@ paths:
                   description: Sponsor name for this pattern
                 scope:
                   type: string
-                  enum: [global, network, podcast]
+                  enum: [global, network, platform, podcast]
                   description: >-
-                    Scope of the pattern. Network scope also sets the pattern's
+                    Scope of the pattern. Platform scope limits the pattern to
+                    feeds served by one ad-insertion platform: it needs a
+                    daiPlatform (sent, or already stored on the pattern) that
+                    is in the platform list, or the request is rejected with
+                    400. Leaving platform scope keeps the stored dai_platform.
+                    A feed with no detected platform matches no platform-scope
+                    pattern. A value outside this list is rejected with 400.
+                    Network scope also sets the pattern's
                     network to networkId when sent. Otherwise a pattern that is
                     already network scope keeps its network, and any other
                     pattern takes the effective network of its feed (the
                     network override when set, else the detected network). A pattern with no feed network and no
                     networkId is rejected with 400. The global and podcast
                     scopes leave the network as it is.
+                daiPlatform:
+                  type: string
+                  description: >-
+                    Ad platform id for a pattern at or becoming platform scope.
+                    Rejected with 400 when the id is not in the platform list,
+                    or when the pattern is not at platform scope.
                 networkId:
                   type: string
                   description: >-
@@ -5258,6 +5272,8 @@ paths:
         is deleted; the body lists the rows in `rejected`. Use `merge` to import the clean rows.
         Variants JSON-encoded by older exports (once or twice) are decoded. Variants that cannot be
         read are skipped and reported in `warnings`; the rest of the row still imports.
+        A row with scope `platform` needs a `dai_platform` in the platform list, or the whole request
+        fails with 400 before anything is written.
       operationId: importPatterns
       requestBody:
         required: true
@@ -5384,6 +5400,8 @@ paths:
                       global:
                         type: integer
                       network:
+                        type: integer
+                      platform:
                         type: integer
                       podcast:
                         type: integer
@@ -21417,7 +21435,7 @@ components:
           description: Pattern ID
         scope:
           type: string
-          enum: [global, network, podcast]
+          enum: [global, network, platform, podcast]
           description: Pattern scope level
         network_id:
           type:
@@ -21429,6 +21447,11 @@ components:
             - string
             - 'null'
           description: Podcast slug for podcast-scoped patterns
+        dai_platform:
+          type:
+            - string
+            - 'null'
+          description: Ad platform id; the match key for platform-scoped patterns, a recorded fact for the others
         text_template:
           type: string
           description: Text pattern template for matching

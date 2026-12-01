@@ -219,7 +219,7 @@ def test_patterns_list_params_match_handler():
     assert documented == {'scope', 'active_only', 'podcast_id', 'network_id', 'source'}
 
     scope_schema = next(p for p in params if p['name'] == 'scope')['schema']
-    assert scope_schema['enum'] == ['all', 'global', 'network', 'podcast']
+    assert scope_schema['enum'] == ['all', 'global', 'network', 'platform', 'podcast']
     assert scope_schema['default'] == 'all'
 
     active_only_schema = next(p for p in params if p['name'] == 'active_only')['schema']

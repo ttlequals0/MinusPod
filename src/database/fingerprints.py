@@ -71,7 +71,7 @@ class FingerprintMixin:
         cursor = conn.execute(
             """SELECT af.pattern_id, af.fingerprint, af.duration, ks.name AS sponsor,
                       COALESCE(ks.segment_category, ap.category) AS category,
-                      ap.scope, ap.network_id, ap.podcast_id, ap.source,
+                      ap.scope, ap.network_id, ap.podcast_id, ap.dai_platform, ap.source,
                       ap.sponsor_id, CASE WHEN ks.is_active = 1 THEN ks.tags END AS sponsor_tags
                FROM audio_fingerprints af
                JOIN ad_patterns ap ON af.pattern_id = ap.id

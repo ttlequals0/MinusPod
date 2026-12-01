@@ -8,6 +8,15 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
+## [2.104.0] - 2026-12-01
+
+### Added
+
+- A pattern can now be limited to one ad-insertion platform. Set its scope to `platform` through the API, with a `daiPlatform` from the platform list, and it matches only feeds served by that platform. A feed with no detected platform never matches it. Nothing creates platform patterns automatically.
+
+### Changed
+
+- The first start after upgrading rebuilds the patterns table once to allow the new scope. Every pattern and the rows that reference it are copied unchanged. On a test database with 3,800 patterns the rebuild took 0.03 seconds.
 ## [2.103.8] - 2026-12-01
 
 ### Added

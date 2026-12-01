@@ -178,6 +178,12 @@ class PodcastMixin:
         ).fetchone()
         return (row['network'] or None) if row else None
 
+    def get_dai_platform(self, slug: str) -> str | None:
+        """The feed's detected ad platform id, else None."""
+        row = self.get_connection().execute(
+            "SELECT dai_platform FROM podcasts WHERE slug = ?", (slug,)).fetchone()
+        return (row['dai_platform'] or None) if row else None
+
     def get_podcast_by_slug(self, slug: str) -> dict | None:
         """Get podcast by slug with episode counts."""
         conn = self.get_connection()

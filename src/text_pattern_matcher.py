@@ -525,9 +525,10 @@ class AdPattern:
     intro_variants: list[str]
     outro_variants: list[str]
     sponsor: str | None
-    scope: str  # "global", "network", "podcast"
+    scope: str  # "global", "network", "platform", "podcast"
     podcast_id: str | None = None
     network_id: str | None = None
+    dai_platform: str | None = None
     avg_duration: float | None = None
     sponsor_id: int | None = None
     source: str = 'local'  # "local", "community", "imported"
@@ -653,6 +654,7 @@ class TextPatternMatcher:
                     scope=p.get('scope', 'podcast'),
                     podcast_id=p.get('podcast_id'),
                     network_id=p.get('network_id'),
+                    dai_platform=p.get('dai_platform'),
                     avg_duration=p.get('avg_duration'),
                     sponsor_id=p.get('sponsor_id'),
                     source=p.get('source') or 'local',
@@ -727,10 +729,12 @@ class TextPatternMatcher:
         podcast_tags: set | None = None,
         language: str | None = None,
         only_pattern_id: int | None = None,
+        dai_platform: str | None = None,
     ) -> list[TextMatch]:
         with self._match_lock:
             return self._find_matches_locked(
-                segments, podcast_id, network_id, podcast_tags, language, only_pattern_id)
+                segments, podcast_id, network_id, podcast_tags, language, only_pattern_id,
+                dai_platform)
 
     def _refresh_catalog(self, only_pattern_id: int | None) -> bool:
         """Reload when the catalog version or cap exemption changed; False if the read failed."""
@@ -770,11 +774,12 @@ class TextPatternMatcher:
         podcast_tags: set | None = None,
         language: str | None = None,
         only_pattern_id: int | None = None,
+        dai_platform: str | None = None,
     ) -> list[TextMatch]:
         """Search transcript segments ('start', 'end', 'text') for known ad patterns; returns TextMatch list.
 
         Args:
-            podcast_id / network_id: Optional scope filters.
+            podcast_id / network_id / dai_platform: Optional scope filters.
             podcast_tags: Community patterns are dropped when their sponsor tags do
                 not overlap (unless either side has no tags or the sponsor is 'universal').
             language: Optional ISO 639-1 code. Patterns with a different source_language
@@ -799,7 +804,7 @@ class TextPatternMatcher:
 
         # Filter patterns by scope (+ tag eligibility for community patterns)
         applicable_patterns = self._filter_patterns_by_scope(
-            podcast_id, network_id, podcast_tags
+            podcast_id, network_id, podcast_tags, dai_platform
         )
 
         # Filter by source_language (#252).
@@ -900,12 +905,14 @@ class TextPatternMatcher:
         podcast_id: str = None,
         network_id: str = None,
         podcast_tags: set | None = None,
+        dai_platform: str | None = None,
     ) -> list[AdPattern]:
         """Filter patterns by scope hierarchy and (for community) tag eligibility.
 
         Scope rules:
         - Global patterns apply to all podcasts.
         - Network patterns apply to podcasts in the same network.
+        - Platform patterns apply to podcasts on the same ad platform; no platform, no match.
         - Podcast patterns apply only to the specific podcast.
 
         Tag eligibility (community patterns only):
@@ -920,7 +927,8 @@ class TextPatternMatcher:
             if pattern_passes_scope(
                 pattern.scope, pattern.network_id, pattern.podcast_id, pattern.source,
                 self._sponsor_tags.get(pattern.sponsor_id, set()),
-                podcast_id=podcast_id, network_id=network_id, podcast_tag_set=podcast_tag_set)
+                podcast_id=podcast_id, network_id=network_id, podcast_tag_set=podcast_tag_set,
+                pattern_platform=pattern.dai_platform, platform=dai_platform)
         ]
 
     def _find_content_matches(

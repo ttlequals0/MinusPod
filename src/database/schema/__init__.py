@@ -2711,8 +2711,89 @@ class SchemaMixin(DeferredUpgradeMixin):
 
         self._run_trim_podcast_network_id_overrides(conn)
 
+        self._run_ad_patterns_platform_scope(conn)
+
         self._run_fetch_tracking_baseline(conn)
         self._run_adaptive_refresh_baseline(conn)
+
+    def _run_ad_patterns_platform_scope(self, conn, gate='ad_patterns_platform_scope_v1'):
+        """One-shot: rebuild ad_patterns so its scope CHECK allows 'platform'; never raises."""
+        try:
+            if conn.execute("SELECT 1 FROM schema_migrations WHERE name = ?", (gate,)).fetchone():
+                return
+            table_sql = conn.execute(
+                "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'ad_patterns'").fetchone()
+            if table_sql is None:
+                return
+            if "'platform'" in (table_sql['sql'] or ''):
+                conn.execute("INSERT OR IGNORE INTO schema_migrations (name) VALUES (?)", (gate,))
+                conn.commit()
+                return
+        except Exception as e:
+            conn.rollback()
+            logger.error(f"ad_patterns platform scope check failed, retrying on the next start: {e}")
+            return
+        conn.commit()
+        conn.execute('PRAGMA foreign_keys = OFF')
+        try:
+            conn.execute('BEGIN IMMEDIATE')
+            started = time.monotonic()
+            copied = self._rebuild_ad_patterns(conn)
+            conn.execute("INSERT INTO schema_migrations (name) VALUES (?)", (gate,))
+            conn.commit()
+            logger.info(f"Migration: rebuilt ad_patterns for platform scope ({copied} rows, "
+                        f"{time.monotonic() - started:.2f}s)")
+        except Exception as e:
+            conn.rollback()
+            logger.error(f"ad_patterns platform scope rebuild failed, retrying on the next start: {e}")
+        finally:
+            conn.execute('PRAGMA foreign_keys = ON')
+
+    @staticmethod
+    def _copy_table_rows(conn, source: str, target: str, columns: list[str]) -> None:
+        names = ', '.join(columns)
+        conn.execute(f"INSERT INTO {target} ({names}) SELECT {names} FROM {source}")  # noqa: S608
+
+    def _rebuild_ad_patterns(self, conn) -> int:
+        """Recreate ad_patterns from TABLE_DDL on the open transaction; returns the row count copied."""
+        conn.execute("DROP TABLE IF EXISTS ad_patterns_new")
+        live = [r['name'] for r in conn.execute("PRAGMA table_info(ad_patterns)")]
+        conn.execute(TABLE_DDL['ad_patterns'].replace(
+            'CREATE TABLE IF NOT EXISTS ad_patterns', 'CREATE TABLE ad_patterns_new', 1))
+        defined = {r['name'] for r in conn.execute("PRAGMA table_info(ad_patterns_new)")}
+        dropped = [c for c in live if c not in defined]
+        if dropped:
+            raise RuntimeError(f"ad_patterns has columns the new definition lacks: {dropped}")
+        # Triggers and views that name the table must go before the rename and return after it.
+        dependents = conn.execute(
+            "SELECT type, name, sql FROM sqlite_master WHERE sql IS NOT NULL AND name != 'ad_patterns' "
+            "AND ((type = 'index' AND tbl_name = 'ad_patterns') "
+            "OR (type IN ('trigger', 'view') AND (tbl_name = 'ad_patterns' OR sql LIKE '%ad_patterns%'))) "
+            "ORDER BY CASE type WHEN 'index' THEN 0 WHEN 'view' THEN 1 ELSE 2 END, name").fetchall()
+        for row in dependents:
+            if row['type'] != 'index':
+                conn.execute(f"DROP {row['type'].upper()} IF EXISTS \"{row['name']}\"")
+        sequence = conn.execute("SELECT seq FROM sqlite_sequence WHERE name = 'ad_patterns'").fetchone()
+        existing_violations = len(conn.execute("PRAGMA foreign_key_check").fetchall())
+        before = conn.execute("SELECT COUNT(*) FROM ad_patterns").fetchone()[0]
+        self._copy_table_rows(conn, 'ad_patterns', 'ad_patterns_new', live)
+        copied = conn.execute("SELECT COUNT(*) FROM ad_patterns_new").fetchone()[0]
+        if copied != before:
+            raise RuntimeError(f"ad_patterns copy kept {copied} of {before} rows")
+        conn.execute("DROP TABLE ad_patterns")
+        conn.execute("ALTER TABLE ad_patterns_new RENAME TO ad_patterns")
+        if sequence:
+            updated = conn.execute("UPDATE sqlite_sequence SET seq = MAX(seq, ?) WHERE name = 'ad_patterns'",
+                                   (sequence['seq'],)).rowcount
+            if not updated:
+                conn.execute("INSERT INTO sqlite_sequence (name, seq) VALUES ('ad_patterns', ?)",
+                             (sequence['seq'],))
+        for row in dependents:
+            conn.execute(row['sql'])
+        violations = len(conn.execute("PRAGMA foreign_key_check").fetchall())
+        if violations > existing_violations:
+            raise RuntimeError(f"foreign_key_check found {violations - existing_violations} new violations")
+        return copied
 
     def _run_reviewer_systemone_reset(self, conn, gate='reviewer_systemone_reset_v1'):
         """One-shot: reset review-stage settings that name System One to their defaults; never raises."""

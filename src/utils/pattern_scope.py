@@ -1,11 +1,16 @@
 """Scope and community-tag gate shared by the text and audio matchers."""
 from utils.community_tags import UNIVERSAL_TAG
 
+PATTERN_SCOPES = ("global", "network", "platform", "podcast")
+
 
 def pattern_passes_scope(scope, pattern_network_id, pattern_podcast_id, source, sponsor_tags, *,
-                         podcast_id, network_id, podcast_tag_set):
+                         podcast_id, network_id, podcast_tag_set, pattern_platform=None, platform=None):
     """True when a pattern applies to this podcast; community patterns also need tag eligibility."""
-    if scope == 'network':
+    if scope == 'platform':
+        if not (platform and pattern_platform == platform):
+            return False
+    elif scope == 'network':
         if not (network_id and pattern_network_id == network_id):
             return False
     elif scope == 'podcast':

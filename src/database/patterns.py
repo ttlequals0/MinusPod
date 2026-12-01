@@ -78,6 +78,8 @@ def _pattern_scope_sql(pattern: dict) -> tuple[str, list]:
         return " AND p.slug = ?", [pattern.get('podcast_id')]
     if pattern.get('scope') == 'network':
         return f" AND {_NETWORK_SQL}", [pattern.get('network_id')]
+    if pattern.get('scope') == 'platform':
+        return " AND p.dai_platform = ?", [pattern.get('dai_platform')]
     return "", []
 
 

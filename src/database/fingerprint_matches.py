@@ -127,7 +127,7 @@ def fingerprint_match_rows(planned: list[tuple], patterns: dict, scope: dict | N
         seen.add((pattern_id, lo, hi))
         in_scope = pattern_passes_scope(
             pattern['scope'], pattern['network_id'], pattern['podcast_id'], pattern['source'],
-            pattern['sponsor_tags'], **scope)
+            pattern['sponsor_tags'], pattern_platform=pattern['dai_platform'], **scope)
         rows.append((pattern_id, lo, hi, finite_number(member.get('fingerprint_similarity')),
                      finite_number(member.get('fingerprint_coverage')), in_scope, audio_only))
     return rows
@@ -178,9 +178,10 @@ class FingerprintMatchMixin:
     def _episode_scope(self, podcast_slug: str) -> dict:
         """The scope identifiers the matchers use for this feed."""
         row = self.get_connection().execute(
-            "SELECT tags FROM podcasts WHERE slug = ?", (podcast_slug,)).fetchone()
+            "SELECT tags, dai_platform FROM podcasts WHERE slug = ?", (podcast_slug,)).fetchone()
         return {'podcast_id': podcast_slug,
                 'network_id': self.get_effective_network_id(podcast_slug),
+                'platform': (row['dai_platform'] or None) if row else None,
                 'podcast_tag_set': set(load_json_list(row['tags'] if row else None))}
 
     def _patterns_for_scope(self, pattern_ids: set) -> dict:
@@ -192,11 +193,12 @@ class FingerprintMatchMixin:
         found = {}
         for chunk in _chunked(ids, SUMMARY_ID_CHUNK):
             rows = self.get_connection().execute(
-                f"SELECT id, scope, network_id, podcast_id, source, sponsor_id "  # noqa: S608
+                f"SELECT id, scope, network_id, podcast_id, dai_platform, source, sponsor_id "  # noqa: S608
                 f"FROM ad_patterns WHERE id IN ({','.join('?' * len(chunk))})", chunk).fetchall()
             for r in rows:
                 found[r['id']] = {'scope': r['scope'], 'network_id': r['network_id'],
-                                  'podcast_id': r['podcast_id'], 'source': r['source'],
+                                  'podcast_id': r['podcast_id'], 'dai_platform': r['dai_platform'],
+                                  'source': r['source'],
                                   'sponsor_tags': set(tags_map.get(r['sponsor_id'], []))}
         return found
 
@@ -377,7 +379,7 @@ class FingerprintMatchMixin:
                    WHERE ap.is_active = 1""").fetchone()
             return row['total'], row['with_audio']
         rows = self.get_connection().execute(
-            """SELECT ap.id, ap.scope, ap.network_id, ap.podcast_id, ap.source, ap.sponsor_id,
+            """SELECT ap.id, ap.scope, ap.network_id, ap.podcast_id, ap.dai_platform, ap.source, ap.sponsor_id,
                       EXISTS(SELECT 1 FROM audio_fingerprints af
                              WHERE af.pattern_id = ap.id AND af.enabled = 1) AS has_audio
                FROM ad_patterns ap WHERE ap.is_active = 1""").fetchall()
@@ -386,7 +388,7 @@ class FingerprintMatchMixin:
             tags_map = self.get_sponsor_tags_map()
             rows = [r for r in rows if pattern_passes_scope(
                 r['scope'], r['network_id'], r['podcast_id'], r['source'],
-                set(tags_map.get(r['sponsor_id'], [])), **scope)]
+                set(tags_map.get(r['sponsor_id'], [])), pattern_platform=r['dai_platform'], **scope)]
         return len(rows), sum(r['has_audio'] for r in rows)
 
     def _fingerprint_marker_rows(self, after_row_id: int, limit: int | None) -> list:

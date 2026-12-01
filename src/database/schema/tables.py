@@ -434,7 +434,7 @@ TABLE_DDL['system_settings'] = """CREATE TABLE IF NOT EXISTS system_settings (
 
 TABLE_DDL['ad_patterns'] = """CREATE TABLE IF NOT EXISTS ad_patterns (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    scope TEXT NOT NULL CHECK(scope IN ('global', 'network', 'podcast')),
+    scope TEXT NOT NULL CHECK(scope IN ('global', 'network', 'podcast', 'platform')),
     network_id TEXT,
     podcast_id TEXT,
     dai_platform TEXT,

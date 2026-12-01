@@ -7,7 +7,7 @@ from text_pattern_matcher import TextPatternMatcher, pattern_passes_scope, UNIVE
 
 def _filter_result(scope, pat_net, net, pat_pod, pod, source, stags, ptags):
     matcher = TextPatternMatcher.__new__(TextPatternMatcher)
-    matcher._patterns = [SimpleNamespace(scope=scope, network_id=pat_net, podcast_id=pat_pod,
+    matcher._patterns = [SimpleNamespace(scope=scope, network_id=pat_net, podcast_id=pat_pod, dai_platform=None,
                                          source=source, sponsor_id=7)]
     matcher._sponsor_tags = {7: set(stags)}
     return bool(matcher._filter_patterns_by_scope(pod, net, ptags))
@@ -62,7 +62,7 @@ def test_filter_table(case):
 
 def test_filter_passes_none_podcast_tags():
     matcher = TextPatternMatcher.__new__(TextPatternMatcher)
-    matcher._patterns = [SimpleNamespace(scope='global', network_id=None, podcast_id=None,
+    matcher._patterns = [SimpleNamespace(scope='global', network_id=None, podcast_id=None, dai_platform=None,
                                          source='community', sponsor_id=7)]
     matcher._sponsor_tags = {7: {'tech'}}
     assert matcher._filter_patterns_by_scope('p', None, None) == matcher._patterns
