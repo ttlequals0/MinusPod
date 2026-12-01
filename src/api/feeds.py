@@ -2025,13 +2025,15 @@ def _youtube_override_updates(podcast, data, updates):
 def _platform_override_update(db, podcast, data, updates) -> str | None:
     """Put the validated platform override in `updates`; returns an error message, else None.
 
-    The legacy `daiPlatform` body field sets the override only when it differs from the detected platform.
+    The legacy `daiPlatform` body field sets the override when it differs from the detected platform
+    and clears it when it equals the detected platform or is empty.
     """
     field = 'daiPlatformOverride' if 'daiPlatformOverride' in data else 'daiPlatform'
     value = data[field]
-    if field == 'daiPlatform':
-        if not isinstance(value, str) or not value.strip() or value.strip() == podcast.get('dai_platform'):
-            return None
+    if field == 'daiPlatform' and (value is None or (isinstance(value, str) and (
+            not value.strip() or value.strip() == podcast.get('dai_platform')))):
+        updates['dai_platform_override'] = None
+        return None
     try:
         updates['dai_platform_override'] = validate_platform_override(db, value)
     except UnknownPlatform:

@@ -1173,7 +1173,7 @@ def test_platform_override_unknown_id_is_a_400(app_client, seeded_feed, value):
     assert seeded_feed['db'].get_podcast_row(seeded_feed['slug'])['dai_platform_override'] is None
 
 
-def test_legacy_platform_field_sets_the_override_only_when_it_differs_from_detected(app_client, seeded_feed):
+def test_legacy_platform_field_sets_a_differing_override_and_clears_on_detected_or_empty(app_client, seeded_feed):
     db, slug = seeded_feed['db'], seeded_feed['slug']
     db.update_podcast(slug, dai_platform='acast')
     assert _patch(app_client, seeded_feed, {'daiPlatform': 'acast', 'networkIdOverride': 'Acme'}).status_code == 200
@@ -1182,3 +1182,8 @@ def test_legacy_platform_field_sets_the_override_only_when_it_differs_from_detec
     row = db.get_podcast_row(slug)
     assert (row['dai_platform'], row['dai_platform_override']) == ('acast', 'omny')
     assert _patch(app_client, seeded_feed, {'daiPlatform': 'nope'}).status_code == 400
+    assert _patch(app_client, seeded_feed, {'daiPlatform': 'acast'}).status_code == 200
+    assert db.get_podcast_row(slug)['dai_platform_override'] is None
+    db.update_podcast(slug, dai_platform_override='omny')
+    assert _patch(app_client, seeded_feed, {'daiPlatform': ''}).status_code == 200
+    assert db.get_podcast_row(slug)['dai_platform_override'] is None

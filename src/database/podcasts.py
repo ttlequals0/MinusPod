@@ -17,7 +17,13 @@ from utils.validation import nullable_bool
 # The feed's network: the override, else the detected network. Writers store the override trimmed.
 EFFECTIVE_NETWORK_SQL = "COALESCE(network_id_override, network_id)"
 # The feed's ad platform: the override, else the one its URLs name. Writers store the override trimmed.
-EFFECTIVE_PLATFORM_SQL = "COALESCE(NULLIF(dai_platform_override, ''), dai_platform)"
+def effective_platform_sql(alias: str = '') -> str:
+    """SQL for the feed's effective platform, with the podcasts table alias when the query uses one."""
+    prefix = f'{alias}.' if alias else ''
+    return f"COALESCE(NULLIF({prefix}dai_platform_override, ''), {prefix}dai_platform)"
+
+
+EFFECTIVE_PLATFORM_SQL = effective_platform_sql()
 MAX_NETWORK_ID_CHARS = 100
 
 
@@ -106,7 +112,10 @@ def effective_dai_platform(podcast: dict | None) -> str | None:
 
 
 def display_dai_platform(podcast: dict | None) -> str | None:
-    """The effective platform, else the text-only hint; for display and the differential gate, never scope or sharing."""
+    """The effective platform, else the text-only hint; for display and the differential gate, never scope or sharing.
+
+    An override counts for the gate: setting a platform states that the feed uses its ad insertion.
+    """
     return (effective_dai_platform(podcast) or podcast.get('dai_platform_hint')) if podcast else None
 
 

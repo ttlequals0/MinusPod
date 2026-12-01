@@ -7,7 +7,7 @@ from config import (
     SNIPPET_EXCLUDED_SQL, SNIPPET_EXCLUDED_SQL_PARAMS,
 )
 from database.fingerprint_cleanup import delete_pattern_dependents, delete_pattern_dependents_in
-from database.podcasts import normalize_network_id
+from database.podcasts import effective_platform_sql, normalize_network_id
 from utils.json_fields import load_json_list
 from utils.markers import normalize_sponsor_key, parse_ad_markers
 from utils.pattern_catalog import invalidate_pattern_catalog_scope
@@ -70,7 +70,7 @@ CORRECTION_EPISODES_SQL = """SELECT p.slug, e.episode_id FROM pattern_correction
 
 
 _NETWORK_SQL = "COALESCE(NULLIF(p.network_id_override, ''), p.network_id) = ?"
-_PLATFORM_SQL = "COALESCE(NULLIF(p.dai_platform_override, ''), p.dai_platform)"
+_PLATFORM_SQL = effective_platform_sql('p')
 
 
 def _pattern_scope_sql(pattern: dict) -> tuple[str, list]:
