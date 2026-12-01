@@ -88,9 +88,8 @@ def _valid_guid(value) -> bool:
 def resolve_import_scope(db, data: dict, lookups: ScopeLookups | None = None) -> LocalScope:
     """The local scope for a pattern's tier; a tier this instance cannot place raises PatternSkipped.
 
-    A missing tier is the all tier. The id is checked for shape before any lookup. A pattern holds one show,
-    so a show tier with several feeds on one guid goes to the oldest. `lookups` is shared across a batch;
-    alone, the lists are read fresh.
+    A missing tier is the all tier; a show tier with several feeds on one guid goes to the oldest.
+    `lookups` is shared across a batch, else read fresh.
     """
     lookups = lookups or ScopeLookups(db)
     tier = data.get('tier')
