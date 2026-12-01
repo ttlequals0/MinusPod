@@ -376,7 +376,7 @@ function YouTubeSection() {
               </label>
               <p className="text-xs text-muted-foreground">
                 Off serves an episode with no marks as published once the watch ceiling passes.
-                {data.llmFallback && ' This has no effect while the fallback above is on.'}
+                {!data.ceilingLlmFallbackApplies && ' This has no effect while the fallback above is on.'}
               </p>
             </div>
             <label className="flex items-center gap-3 cursor-pointer">

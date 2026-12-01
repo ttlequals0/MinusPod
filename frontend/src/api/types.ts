@@ -40,6 +40,8 @@ export interface Feed {
   ytProbeIntervalMinutesOverride?: number | null;
   ytLlmFallbackOverride?: boolean | null;
   ytCeilingLlmFallbackOverride?: boolean | null;
+  // False while the LLM fallback is on, so the setting has no effect; feed detail only.
+  ytCeilingLlmFallbackApplies?: boolean | null;
   ytLlmOnTopOverride?: boolean | null;
   ytCaptionsOverride?: boolean | null;
   ytHidePrivateOverride?: boolean | null;

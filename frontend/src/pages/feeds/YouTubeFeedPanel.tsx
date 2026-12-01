@@ -126,7 +126,6 @@ function YouTubeFeedPanel({ feed, slug }: { feed: Feed; slug: string }) {
   const bound = (key: keyof YouTubeSettings['bounds']) => globals?.bounds[key];
   const pending = mutation.isPending;
   const demoTitle = IS_DEMO ? DEMO_WRITE_TOOLTIP : undefined;
-  const llmFallbackOn = feed.ytLlmFallbackOverride ?? globals?.llmFallback ?? false;
   const llmEnabled = useLlmEnabled();
   const noModelNote = llmEnabled ? '' : ` ${LLM_DISABLED_REASON} Detection then uses text patterns, audio fingerprints and audio cues.`;
 
@@ -182,7 +181,7 @@ function YouTubeFeedPanel({ feed, slug }: { feed: Feed; slug: string }) {
             onChange={setBool('ytCeilingLlmFallbackOverride')}
           >
             Run the ad detector when the watch ceiling passes with no marks. Off serves the episode as published.
-            {llmFallbackOn && ' This has no effect while the LLM fallback is on.'}{noModelNote}
+            {feed.ytCeilingLlmFallbackApplies === false && ' This has no effect while the LLM fallback is on.'}{noModelNote}
           </GlobalOverrideRow>
           <GlobalOverrideRow
             label="Pass 1 detection"

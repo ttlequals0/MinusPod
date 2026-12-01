@@ -15,6 +15,7 @@ export interface YouTubeSettings {
   sbWatchMaxDays: number;
   llmFallback: boolean;
   ceilingLlmFallback: boolean;
+  ceilingLlmFallbackApplies: boolean;
   captionsAsTranscript: boolean;
   hidePrivate: boolean;
   transcribeFallback: boolean;

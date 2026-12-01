@@ -50,6 +50,11 @@ describe('sponsorBlockLabel', () => {
       .toBe('No SponsorBlock marks, served unmodified');
   });
 
+  it('labels an exhausted episode whose lookup failed at the ceiling', () => {
+    expect(sponsorBlockLabel({ ...base, state: 'exhausted', attempts: 3, note: 'lookup_failed' }, 6, now))
+      .toBe('SponsorBlock lookup failed at the watch ceiling, served unmodified');
+  });
+
   it('labels an exhausted no-caption episode as served unmodified', () => {
     expect(sponsorBlockLabel({ ...base, state: 'exhausted', attempts: 3, note: 'no_captions' }, 6, now))
       .toBe('No marks and no captions, served unmodified');
