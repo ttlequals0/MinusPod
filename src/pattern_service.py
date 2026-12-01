@@ -1035,7 +1035,7 @@ class PatternService:
                 update_kwargs['category'] = data.get('category')
             if 'last_confirmed_at' in data:
                 update_kwargs['community_last_confirmed_at'] = data.get('last_confirmed_at')
-            self.db.update_ad_pattern(existing['id'], **update_kwargs)
+            self.db.update_community_pattern(existing['id'], **update_kwargs)
             return existing['id']
 
         # A podcast_id or network_id carried by an older bundle is never read: only the tier places the row.

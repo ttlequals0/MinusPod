@@ -58,7 +58,7 @@ def disable_for_sync(db, row: dict, reason: str) -> bool:
     """Turn an active community row off for a sync reason; True when it was active."""
     if not row.get('is_active'):
         return False
-    db.update_ad_pattern(row['id'], is_active=0, disabled_reason=reason, disabled_at=utc_now_iso())
+    db.update_community_pattern(row['id'], is_active=0, disabled_reason=reason, disabled_at=utc_now_iso())
     return True
 
 
@@ -73,7 +73,7 @@ def reenable_for_sync(db, row: dict, reason: str) -> bool:
     """Turn a row back on when a sync disabled it for `reason`; True when it did."""
     fields = reenable_fields(row, reason)
     if fields:
-        db.update_ad_pattern(row['id'], **fields)
+        db.update_community_pattern(row['id'], **fields)
     return bool(fields)
 
 

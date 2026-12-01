@@ -290,8 +290,9 @@ class PatternMixin:
         with self.transaction() as conn:
             return self._create_ad_pattern_conn(conn, *args, **kwargs)
 
-    def _update_ad_pattern_conn(self, conn, pattern_id: int, **kwargs) -> bool:
-        """Update an ad pattern on the caller's connection without committing."""
+    @staticmethod
+    def _pattern_update_assignments(kwargs: dict) -> tuple[list[str], list]:
+        """SET fragments and values for the updatable ad_patterns columns in kwargs."""
         fields = []
         values = []
         for key, value in kwargs.items():
@@ -320,15 +321,31 @@ class PatternMixin:
                     "THEN strftime('%Y-%m-%dT%H:%M:%SZ', 'now') "
                     "ELSE COALESCE(disabled_at, strftime('%Y-%m-%dT%H:%M:%SZ', 'now')) END")
 
+        return fields, values
+
+    def _update_ad_pattern_conn(self, conn, pattern_id: int, **kwargs) -> bool:
+        """Update an ad pattern on the caller's connection without committing."""
+        fields, values = self._pattern_update_assignments(kwargs)
         if not fields:
             return False
-
         values.append(pattern_id)
         conn.execute(
             f"UPDATE ad_patterns SET {', '.join(fields)} WHERE id = ?",  # noqa: S608
             values
         )
         return True
+
+    def update_community_pattern(self, pattern_id: int, **kwargs) -> bool:
+        """Sync's update path: changes the row only while it is source = 'community'."""
+        fields, values = self._pattern_update_assignments(kwargs)
+        if not fields:
+            return False
+        invalidate_pattern_catalog_scope()
+        values.append(pattern_id)
+        with self.transaction() as conn:
+            return conn.execute(
+                f"UPDATE ad_patterns SET {', '.join(fields)} WHERE id = ? AND source = 'community'",  # noqa: S608
+                values).rowcount > 0
 
     def update_ad_pattern(self, pattern_id: int, **kwargs) -> bool:
         """Update an ad pattern in its own transaction."""
@@ -461,6 +478,15 @@ class PatternMixin:
         invalidate_pattern_catalog_scope()
         with self.transaction() as conn:
             return self._delete_ad_pattern_conn(conn, pattern_id)
+
+    def delete_community_pattern(self, pattern_id: int) -> bool:
+        """Sync's delete path: removes the row and its fingerprints only while it is source = 'community'."""
+        invalidate_pattern_catalog_scope()
+        with self.transaction() as conn:
+            delete_pattern_dependents_in(
+                conn, "(SELECT id FROM ad_patterns WHERE id = ? AND source = 'community')", (pattern_id,))
+            return conn.execute(
+                "DELETE FROM ad_patterns WHERE id = ? AND source = 'community'", (pattern_id,)).rowcount > 0
 
     def delete_all_community_patterns(self) -> int:
         """Hard-delete every pattern with source='community'. Returns the rowcount.

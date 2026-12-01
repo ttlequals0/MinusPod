@@ -296,7 +296,7 @@ def _apply_manifest(db, manifest: dict[str, Any]) -> dict[str, int]:
             skips += 1
             continue
         try:
-            db.delete_ad_pattern(row['id'])
+            db.delete_community_pattern(row['id'])
             deletes += 1
         except Exception as e:
             errors += 1

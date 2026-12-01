@@ -184,12 +184,13 @@ def test_sync_that_writes_a_local_row_is_refused(db, monkeypatch):
     local_id = _local(db)
     apply_manifest(db, {'manifest_version': 1, 'patterns': [_entry('c-1')]})
     real = db.update_ad_pattern
+    real_community = db.update_community_pattern
 
     def buggy(pattern_id, **kwargs):
         real(local_id, **kwargs)
-        return real(pattern_id, **kwargs)
+        return real_community(pattern_id, **kwargs)
 
-    monkeypatch.setattr(db, 'update_ad_pattern', buggy)
+    monkeypatch.setattr(db, 'update_community_pattern', buggy)
     summary = apply_manifest(db, {'manifest_version': 2, 'patterns': [_entry('c-1', 'changed text', 2)]})
     assert summary['errors'] == 1
     row = db.get_connection().execute('SELECT text_template, is_active FROM ad_patterns WHERE id = ?',
