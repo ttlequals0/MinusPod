@@ -11278,6 +11278,10 @@ paths:
                 ceilingLlmFallback:
                   type: boolean
                   description: Run the LLM pipeline when the watch ceiling passes with no marks. False serves the episode as published. No effect while llmFallback is on.
+                ceilingLlmFallbackApplies:
+                  type: boolean
+                  readOnly: true
+                  description: False while llmFallback is on, because ceilingLlmFallback then has no effect. Read-only.
                 captionsAsTranscript:
                   type: boolean
                 hidePrivate:
@@ -14491,6 +14495,9 @@ components:
         ceilingLlmFallback:
           type: boolean
           description: Run the LLM pipeline when the watch ceiling passes with no marks. False serves the episode as published. No effect while llmFallback is on.
+        ceilingLlmFallbackApplies:
+          type: boolean
+          description: False while llmFallback is on, because ceilingLlmFallback then has no effect.
         captionsAsTranscript:
           type: boolean
         hidePrivate:
@@ -16609,6 +16616,9 @@ components:
         ytCeilingLlmFallbackOverride:
           type: [boolean, 'null']
           description: YouTube feeds only. Run the LLM pipeline when the watch ceiling passes with no marks; false serves the episode as published. No effect while the LLM fallback is on. Null follows the global setting.
+        ytCeilingLlmFallbackApplies:
+          type: [boolean, 'null']
+          description: YouTube feed detail only. False while the feed's resolved LLM fallback is on, because the ceiling setting then has no effect. Null on other feed types.
         ytLlmOnTopOverride:
           type: [boolean, 'null']
           description: YouTube feeds only. Run LLM detection on top of SponsorBlock segments. Null follows the global setting.
@@ -16808,7 +16818,7 @@ components:
             attempts: { type: integer }
             nextCheckAt: { type: [string, 'null'] }
             segmentCount: { type: [integer, 'null'] }
-            note: { type: [string, 'null'], description: 'Comma-separated flags: full, no_captions, no_marks (served as published at the watch ceiling), duration_mismatch.' }
+            note: { type: [string, 'null'], description: 'Comma-separated flags: full, no_captions, duration_mismatch, no_marks (no marks at the watch ceiling, served as published), lookup_failed (the SponsorBlock lookup failed during the run at the watch ceiling, served as published).' }
             lastError: { type: [string, 'null'] }
             submitAllowed:
               type: boolean

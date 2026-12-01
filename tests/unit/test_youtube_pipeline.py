@@ -530,12 +530,13 @@ def test_ceiling_serve_as_published_treats_a_duration_mismatch_as_no_marks():
     assert run.mode == 'passthrough' and run.note == 'duration_mismatch,no_marks'
 
 
-def test_ceiling_serve_as_published_treats_a_failed_lookup_as_no_marks():
+def test_ceiling_serve_as_published_after_a_failed_lookup_says_so():
     ok, whisper, detect, verification, ap, fin, after, diff = _run(
         [], llm_fallback=False, ceiling_llm=False, episode_row=CEILING_ROW, fetch_result=None)
     assert ok is True
     detect.assert_not_called()
-    assert _served_run(after).mode == 'passthrough'
+    run = _served_run(after)
+    assert run.mode == 'passthrough' and run.note == 'lookup_failed'
 
 
 def test_no_captions_at_the_ceiling_keeps_its_own_note():

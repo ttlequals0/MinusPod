@@ -30,6 +30,7 @@ def test_get_defaults(app_client):
     assert body['sbWatchMaxDays'] == 7
     assert body['llmFallback'] is True
     assert body['ceilingLlmFallback'] is True
+    assert body['ceilingLlmFallbackApplies'] is False
     assert body['captionsAsTranscript'] is True
     assert body['transcribeFallback'] is False
     assert body['apiKeyConfigured'] is False
@@ -54,6 +55,7 @@ def test_put_round_trips_and_masks_key(app_client, monkeypatch):
     assert body['processDelayMinutes'] == 0 and body['sbProbeAttempts'] == 3
     assert body['llmFallback'] is False and body['captionsAsTranscript'] is False
     assert body['ceilingLlmFallback'] is False
+    assert body['ceilingLlmFallbackApplies'] is True
     assert body['transcribeFallback'] is True
     from api import get_database
     assert get_database().get_secret('youtube_api_key') == 'AIzaSyTESTKEY'
@@ -83,6 +85,8 @@ def test_feed_override_resolution(app_client):
     assert resolved.llm_fallback is False
     assert resolved.ceiling_llm_fallback is False
     assert load_global(db).ceiling_llm_fallback is True
+    assert resolved.ceiling_applies is True and resolved.llm_at_ceiling is False
+    assert load_global(db).ceiling_applies is False and load_global(db).llm_at_ceiling is True
     assert resolved.captions_as_transcript is False
     assert resolved.transcribe_fallback is True
     assert load_global(db).transcribe_fallback is False

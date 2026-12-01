@@ -159,6 +159,10 @@ def test_add_youtube_feed_and_patch_overrides(app_client):
         assert body['ytProcessDelayMinutesOverride'] == 5 and body['ytLlmOnTopOverride'] is True
         assert body['ytCeilingLlmFallbackOverride'] is False
         assert feed['ytCeilingLlmFallbackOverride'] is None
+        assert feed['ytCeilingLlmFallbackApplies'] is False
+        app_client.patch(f'/api/v1/feeds/{slug}', json={'ytLlmFallbackOverride': False}, headers=headers)
+        assert app_client.get(f'/api/v1/feeds/{slug}').get_json()['ytCeilingLlmFallbackApplies'] is True
+        app_client.patch(f'/api/v1/feeds/{slug}', json={'ytLlmFallbackOverride': None}, headers=headers)
         assert body['ytTranscribeOverride'] is True and body['ytCaptionsOverride'] is False and body['youtubeIncludeShorts'] is True
 
         bad = app_client.patch(f'/api/v1/feeds/{slug}', json={'ytProbeIntervalMinutesOverride': 2}, headers=headers)

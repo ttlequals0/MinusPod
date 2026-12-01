@@ -73,7 +73,7 @@ from database.podcasts import (EPISODE_STATUSES, MAX_NETWORK_ID_CHARS, RECENTS_S
                                is_recents_feed, is_youtube_feed, recents_cutoff)
 import local_feed_builder
 import recents_feed
-from youtube import urls as yt_urls
+from youtube import settings as yt_settings, urls as yt_urls
 from youtube.feed import source_link as youtube_source_link
 from youtube.settings import enabled as youtube_enabled, validate_yt_int
 from podping_listener import feed_url_domain
@@ -1957,6 +1957,8 @@ def get_feed(slug):
         **_podcast_listing_fields(podcast, _podping_context_for_feed(db)),
         'description': podcast.get('description'),
         'daiLikely': dai_likely,
+        'ytCeilingLlmFallbackApplies': (
+            yt_settings.resolve_feed(db, podcast).ceiling_applies if is_youtube_feed(podcast) else None),
         'websiteUrl': podcast.get('website_url'),
         'networkIdOverride': podcast.get('network_id_override'),
         'autoProcessOverride': auto_process_override_result,

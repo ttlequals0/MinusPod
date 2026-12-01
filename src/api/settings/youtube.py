@@ -45,6 +45,7 @@ def youtube_status_payload(db) -> dict:
         'sbWatchMaxDays': s.watch_max_days,
         'llmFallback': s.llm_fallback,
         'ceilingLlmFallback': s.ceiling_llm_fallback,
+        'ceilingLlmFallbackApplies': s.ceiling_applies,
         'captionsAsTranscript': s.captions_as_transcript,
         'hidePrivate': s.hide_private,
         'transcribeFallback': s.transcribe_fallback,

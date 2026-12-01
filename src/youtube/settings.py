@@ -71,6 +71,16 @@ class YouTubeSettings:
     sb_submit_enabled: bool = False
     ceiling_llm_fallback: bool = True
 
+    @property
+    def ceiling_applies(self) -> bool:
+        """The ceiling setting only matters while the LLM fallback is off."""
+        return not self.llm_fallback
+
+    @property
+    def llm_at_ceiling(self) -> bool:
+        """True when an episode with no marks goes to the LLM once the watch ceiling passes."""
+        return self.llm_fallback or self.ceiling_llm_fallback
+
 
 def load_global(db) -> YouTubeSettings:
     d = DEFAULTS
