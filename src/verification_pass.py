@@ -6,6 +6,8 @@ original-audio for UI/DB, processed-audio for cutting.
 """
 
 import logging
+import math
+import re
 from copy import deepcopy
 
 from audio_processor import get_replacement_duration
@@ -13,83 +15,139 @@ from config import UNREVIEWABLE_GAP_SECONDS, resolve_audio_analysis_enabled
 from transcript_generator import TranscriptGenerator
 from utils.errors import ServiceUnavailableError, AudioExtractionError
 from utils.language import get_feed_language_override
-from utils.time import adjust_timestamp
+from utils.segments import join_word_segments, word_spans
+from utils.time import adjust_timestamp, merge_cut_spans, shift_for_merged_cuts
+
+logger = logging.getLogger('podcast.verification')
 
 
-def _timed_words(segment):
-    """The segment's words if every one has numeric start/end, else None."""
-    words = segment.get('words') or []
-    if words and all(isinstance(w.get('start'), (int, float))
-                     and isinstance(w.get('end'), (int, float)) for w in words):
-        return words
-    return None
+def _finite(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
 
-def _join_words(words):
-    """Rebuild text from words: faster-whisper words carry their leading space, Parakeet's do not."""
-    parts = []
-    for w in words:
-        text = w.get('word', '')
-        if parts and text and not text[0].isspace():
-            text = ' ' + text
-        parts.append(text)
-    return ''.join(parts).strip()
+def _reliable_words(segment):
+    """The segment's words when they time its whole text, else None.
+
+    Same rules as the detector's word-timed lines (ad_detector.boundaries): every word a
+    non-empty string with finite, ordered times inside the segment, and together the
+    words spell the segment text. Text edited after transcription (learned sponsor-name
+    corrections) no longer matches its words and fails the check.
+    """
+    words = segment.get('words')
+    text = segment.get('text')
+    if not isinstance(words, list) or not words or not isinstance(text, str):
+        return None
+    seg_start, seg_end = segment['start'], segment['end']
+    previous = seg_start
+    for word in words:
+        if (not isinstance(word, dict) or not isinstance(word.get('word'), str)
+                or not word['word'].strip()):
+            return None
+        start, end = word.get('start'), word.get('end')
+        if (not _finite(start) or not _finite(end) or end < start
+                or start < previous - 0.05 or start < seg_start - 0.05 or end > seg_end + 0.05):
+            return None
+        previous = start
+    if re.findall(r'\w+', join_word_segments(words).lower()) != re.findall(r'\w+', text.lower()):
+        return None
+    return words
+
+
+def _time_extent(segment):
+    """(start, end) of the segment widened by any finite word times, so stray words count."""
+    lo, hi = segment['start'], segment['end']
+    words = segment.get('words')
+    for word in words if isinstance(words, list) else []:
+        if isinstance(word, dict):
+            for key in ('start', 'end'):
+                if _finite(word.get(key)):
+                    lo, hi = min(lo, word[key]), max(hi, word[key])
+    return lo, hi
+
+
+def _surviving_intervals(lo, hi, spans):
+    """Parts of [lo, hi] outside the merged cut spans, in order."""
+    intervals, cur = [], lo
+    for start, end in spans:
+        if end <= cur or start >= hi:
+            continue
+        if start > cur:
+            intervals.append((cur, start))
+        cur = max(cur, end)
+    if cur < hi:
+        intervals.append((cur, hi))
+    return intervals
+
+
+def without_unreliable_words(segments):
+    """Copies of segments whose word timing fails _reliable_words, minus that timing."""
+    return [
+        seg if not isinstance(seg.get('words'), list) or _reliable_words(seg) is not None
+        else {k: v for k, v in seg.items() if k != 'words'}
+        for seg in segments
+    ]
 
 
 def map_timed_segments_through_cuts(segments, cuts, replacement_duration):
     """Map pass-1 segments onto the processed (cut) timeline for verification.
 
-    Unlike the transcript-asset mapper this keeps word timing: segments no cut touches
-    are shifted whole, words whose midpoint sits inside a cut are dropped, and a segment a
-    cut runs through is split there, so text on both sides survives with its own times.
+    Unlike the transcript-asset mapper this keeps word timing. A segment no cut touches is
+    shifted whole. A segment a cut touches is split into the parts outside the cuts: each
+    word goes to the part holding its midpoint (a midpoint at a cut's start counts as cut,
+    one at its end does not), each part is clipped to its interval and shifted, and the
+    words in a cut are dropped. Text is sliced from the full word join, so spacing follows
+    the backend's convention.
 
-    Returns None when a segment touching a cut has no usable word timing (its surviving
-    text cannot be told apart from the removed ad's) or when nothing survives; the
-    caller then transcribes the processed audio instead.
+    Returns None when a segment touching a cut lacks complete, reliable word timing (its
+    surviving text cannot be told apart from the removed ad), when a segment is malformed,
+    or when nothing survives; the caller then transcribes the processed audio instead.
     """
+    merged = merge_cut_spans(cuts, default_replacement=replacement_duration)
+    spans = [(m[0], m[1]) for m in merged]
+
     def shift(t):
-        return adjust_timestamp(t, cuts, replacement_duration)
-
-    def inside_cut(t):
-        return any(c.get('start', 0) < t < c.get('end', 0) for c in cuts)
-
-    def shifted_words(words):
-        return [{**w, 'start': shift(w['start']), 'end': shift(w['end'])} for w in words]
+        return shift_for_merged_cuts(t, merged)
 
     out = []
     for seg in segments:
-        start, end = seg.get('start', 0), seg.get('end', 0)
-        touched = any(c.get('start', 0) < end and c.get('end', 0) > start for c in cuts)
-        words = _timed_words(seg)
-        if not touched:
-            mapped = {**seg, 'start': shift(start), 'end': shift(end)}
+        if not isinstance(seg, dict) or not _finite(seg.get('start')) or not _finite(seg.get('end')):
+            return None
+        words = _reliable_words(seg)
+        lo, hi = _time_extent(seg)
+        if not any(start < hi and end > lo for start, end in spans):
+            text = seg.get('text')
+            mapped = {k: v for k, v in seg.items() if k != 'words'}
+            mapped['start'], mapped['end'] = shift(seg['start']), shift(seg['end'])
             if words:
-                mapped['words'] = shifted_words(words)
-            if mapped['end'] > mapped['start'] and (mapped.get('text') or '').strip():
+                mapped['words'] = [{**w, 'start': shift(w['start']), 'end': shift(w['end'])} for w in words]
+            if isinstance(text, str) and text.strip() and mapped['end'] > mapped['start']:
                 out.append(mapped)
             continue
         if words is None:
             return None
-        runs, run = [], []
-        for w in words:
-            if inside_cut((w['start'] + w['end']) / 2):
-                if run:
-                    runs.append(run)
-                run = []
-            else:
-                run.append(w)
-        if run:
-            runs.append(run)
-        for run in runs:
-            text = _join_words(run)
-            mapped = {**seg, 'start': shift(run[0]['start']), 'end': shift(run[-1]['end']),
-                      'text': text, 'words': shifted_words(run)}
-            if text and mapped['end'] > mapped['start']:
-                out.append(mapped)
+        full_text, positions = word_spans(words)
+        intervals = _surviving_intervals(lo, hi, spans)
+        groups = {}
+        for i, w in enumerate(words):
+            mid = (w['start'] + w['end']) / 2
+            if any(start <= mid < end for start, end in spans):
+                continue
+            for k, (a, b) in enumerate(intervals):
+                if a <= mid < b or (mid == b and k == len(intervals) - 1):
+                    groups.setdefault(k, []).append(i)
+                    break
+        for k in sorted(groups):
+            a, b = intervals[k]
+            idx = groups[k]
+            part = [words[i] for i in idx]
+            text = full_text[positions[idx[0]][0]:positions[idx[-1]][1]].strip()
+            start = shift(max(part[0]['start'], a))
+            end = shift(min(part[-1]['end'], b))
+            if text and end > start:
+                out.append({**seg, 'start': start, 'end': end, 'text': text, 'words': [
+                    {**w, 'start': shift(max(w['start'], a)), 'end': shift(min(w['end'], b))}
+                    for w in part]})
     return out or None
-
-logger = logging.getLogger('podcast.verification')
-
 
 class VerificationPass:
     """Runs detection on processed audio to find missed ads.
@@ -164,7 +222,7 @@ class VerificationPass:
             else:
                 # LLM-only reprocess never re-transcribes: use the segment-level mapping.
                 verification_segments = TranscriptGenerator().compute_final_segments(
-                    original_segments, pass1_cuts, replacement
+                    without_unreliable_words(original_segments), pass1_cuts, replacement
                 )
                 logger.info(
                     f"[{slug}:{episode_id}] Verification: mapped saved transcript "

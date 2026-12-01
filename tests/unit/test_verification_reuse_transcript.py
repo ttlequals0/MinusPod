@@ -338,6 +338,51 @@ class TestTimedMapping:
         assert map_timed_segments_through_cuts([seg], [{'start': 0.0, 'end': 10.0}], 0.0) is None
 
 
+    def test_partial_word_list_is_unusable(self):
+        seg = {'start': 0.0, 'end': 10.0, 'text': 'before after', 'words': [_w('before', 1.0, 2.0)]}
+        assert map_timed_segments_through_cuts([seg], [{'start': 4.0, 'end': 6.0}], 0.0) is None
+
+    def test_malformed_word_entries_are_unusable_not_an_error(self):
+        seg = {'start': 0.0, 'end': 10.0, 'text': 'x', 'words': [None]}
+        assert map_timed_segments_through_cuts([seg], [{'start': 4.0, 'end': 6.0}], 0.0) is None
+
+    def test_word_outside_segment_bounds_in_a_cut_is_unusable(self):
+        # The segment's own span misses the cut, but a stray word sits inside it.
+        seg = {'start': 0.0, 'end': 3.0, 'text': 'show ad',
+               'words': [_w('show', 1.0, 2.0), _w('ad', 5.0, 6.0)]}
+        assert map_timed_segments_through_cuts([seg], [{'start': 4.0, 'end': 8.0}], 0.0) is None
+
+    def test_corrected_text_is_kept_when_untouched_and_unusable_when_cut(self):
+        # A learned sponsor correction edits text but not words.
+        seg = {'start': 20.0, 'end': 22.0, 'text': 'Athletic Greens',
+               'words': [_w('athletic', 20.0, 21.0), _w('greenz', 21.0, 22.0)]}
+        out = map_timed_segments_through_cuts([seg], [{'start': 0.0, 'end': 10.0}], 0.0)
+        assert out == [{'start': 10.0, 'end': 12.0, 'text': 'Athletic Greens'}]
+        assert map_timed_segments_through_cuts([seg], [{'start': 20.5, 'end': 21.2}], 0.0) is None
+
+    def test_cut_between_words_splits_and_beep_keeps_them_apart(self):
+        seg = _timed([_w('left', 1.0, 2.0), _w('right', 9.0, 10.0)])
+        out = map_timed_segments_through_cuts([seg], [{'start': 4.0, 'end': 8.0}], 2.0)
+        assert [(s['text'], s['start'], s['end']) for s in out] == [('left', 1.0, 2.0), ('right', 7.0, 8.0)]
+
+    def test_survivor_overlapping_a_cut_is_clipped_to_audible_speech(self):
+        # 'right' spans 7-10 but 7-8 was cut; its audible part starts at processed 6 (4 + 2 s beep).
+        seg = _timed([_w('left', 1.0, 2.0), _w('right', 7.0, 10.0)])
+        out = map_timed_segments_through_cuts([seg], [{'start': 4.0, 'end': 8.0}], 2.0)
+        assert [(s['text'], s['start'], s['end']) for s in out] == [('left', 1.0, 2.0), ('right', 6.0, 8.0)]
+
+    def test_midpoint_at_cut_start_counts_as_cut(self):
+        seg = _timed([_w('keep', 0.0, 1.0), _w('edge', 3.0, 5.0), _w('after', 9.0, 10.0)])
+        out = map_timed_segments_through_cuts([seg], [{'start': 4.0, 'end': 8.0}], 0.0)
+        assert [s['text'] for s in out] == ['keep', 'after']
+
+    def test_whisper_continuation_tokens_keep_their_spacing(self):
+        seg = {'start': 0.0, 'end': 10.0, 'text': ' ad AT&T deal',
+               'words': [_w(' ad', 0.0, 1.0), _w(' AT', 6.0, 6.5), _w('&T', 6.5, 7.0), _w(' deal', 7.0, 8.0)]}
+        out = map_timed_segments_through_cuts([seg], [{'start': 0.0, 'end': 3.0}], 0.0)
+        assert out[0]['text'] == 'AT&T deal'
+
+
 def test_normal_run_re_transcribes_when_mapping_is_unusable(monkeypatch):
     monkeypatch.setattr('verification_pass.get_replacement_duration', lambda: 0.0)
     v = _verifier()
@@ -361,4 +406,3 @@ def test_normal_run_uses_timed_mapping_without_transcribing(monkeypatch):
     v.transcriber.transcribe_chunked.assert_not_called()
     passed = v.ad_detector.run_verification_detection.call_args[0][0]
     assert [(s['text'], s['start']) for s in passed] == [('show', 10.0)]
-
