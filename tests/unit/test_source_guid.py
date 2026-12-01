@@ -93,7 +93,6 @@ def test_private_urls_get_no_guid(url):
 
 @pytest.mark.parametrize('url', [
     'https://feeds.example.com/show/rss.xml',
-    'https://feeds.megaphone.fm/ADL9840290619',
     'https://example.com/the-daily-tech-news-show-2024/feed',
     'https://example.com/feed?format=rss',
     'https://example.com/?feed=podcast',
@@ -213,3 +212,75 @@ def test_other_generators_do_not_change_the_guid(generator):
 
 def test_private_wins_over_the_minuspod_generator():
     assert resolve_source_guid('https://x.example.com/f?token=1', generator='MinusPod') == (None, 'private')
+
+
+# (url, why it is private); every probe must be private with and without the platform host list
+PRIVATE_PROBES = [
+    ('https://feeds.example.com/f.xml?t=A1b2C3d4E5f6G7h8', 'short mixed token under an unlisted key'),
+    ('https://feeds.example.com/f.xml?k=abc', 'one-letter key'),
+    ('https://feeds.example.com/f.xml?p=ab12cd34', 'short hex value'),
+    ('https://feeds.example.com/f.xml?x=Zq81Lm40', 'mixed value'),
+    ('https://example.com/feed/a1b2c3d4e5f6a7b8', 'hex path id under 20 chars'),
+    ('https://example.com/feeds/2fa48b7d1e/feed', 'mixed path id under 20 chars'),
+    ('https://example.com/feeds/show-a1b2c3d4e5/feed', 'token chunk inside a slug'),
+    ('https://example.com/feed.xml#a1b2', 'fragment'),
+    ('https://a1b2c3d4e5f6.example.com/feed.xml', 'token-like subdomain'),
+    ('https://feeds.u9f3k2m4x8.example.com/feed.xml', 'token-like inner subdomain'),
+    ('https://nas.local/feed.xml', '.local'),
+    ('https://nas.lan/feed.xml', '.lan'),
+    ('https://nas.internal/feed.xml', '.internal'),
+    ('https://nas.home.arpa/feed.xml', '.home.arpa'),
+    ('https://box.tail1234.ts.net/feed.xml', '.ts.net'),
+    ('http://abcdefghij234567.onion/feed.xml', '.onion'),
+    ('https://intranet/feed.xml', 'single label'),
+    ('http://192.168.1.20/feed.xml', 'private range'),
+    ('http://127.0.0.1/feed.xml', 'loopback'),
+    ('http://169.254.169.254/feed.xml', 'link local'),
+    ('http://100.64.0.9/feed.xml', 'CGNAT'),
+    ('http://[::1]/feed.xml', 'IPv6 loopback'),
+    ('http://[fd00::5]/feed.xml', 'IPv6 unique local'),
+    ('http://2130706433/feed.xml', 'decimal IP'),
+    ('http://0x7f.0.0.1/feed.xml', 'hex IP'),
+    ('https://example.com/%70rivate/feed.xml', 'percent-encoded path word'),
+    ('https://example.com/%2570rivate/feed.xml', 'double percent-encoded path word'),
+    ('https://example.com/feed/%61%31b2c3d4e5f6/feed', 'percent-encoded token'),
+    ('https://example.com/feed;jsessionid=1/feed.xml', 'path parameter'),
+    (f'https://feeds.acast.com/public/shows/{HEX24}/{HEX24}', 'opaque segment outside the host path shape'),
+    (f'https://feeds.acast.com/x/{HEX24}', 'acast id outside /public/shows'),
+    (f'https://feeds.redcircle.com/x/{UUID}', 'redcircle id outside its shape'),
+    (f'https://feeds.megaphone.fm/{HEX24}', 'megaphone opaque path longer than its ids'),
+    (f'https://www.omnycontent.com/d/playlist/{UUID}/{UUID}/{UUID}/podcast.rss/{HEX24}', 'extra opaque segment'),
+    ('https://anchor.fm/s/1a2b3c4d/podcast/rss/a1b2c3d4e5f6', 'extra opaque segment on anchor'),
+]
+
+
+@pytest.mark.parametrize('url, why', PRIVATE_PROBES)
+def test_private_probes_are_private(url, why):
+    assert private_reason(url, public_hosts=PLATFORM_HOSTS), why
+    assert private_reason(url), why
+    assert resolve_source_guid(url, public_hosts=PLATFORM_HOSTS) == (None, 'private')
+
+
+def test_an_empty_fragment_marker_alone_is_not_private():
+    assert private_reason('https://example.com/feed.xml#') is None
+
+
+@pytest.mark.parametrize('url', [
+    f'https://feeds.acast.com/public/shows/{HEX24}',
+    f'https://feeds.redcircle.com/{UUID}',
+    f'https://www.omnycontent.com/d/playlist/{UUID}/{UUID}/{UUID}/podcast.rss',
+    'https://anchor.fm/s/1a2b3c4d/podcast/rss',
+    'https://feeds.megaphone.fm/ADL9840290619',
+    'https://feeds.simplecast.com/Ab3dEf9h',
+])
+def test_each_exempt_host_keeps_its_own_public_shape(url):
+    assert private_reason(url, public_hosts=PLATFORM_HOSTS) is None
+
+
+def test_an_explicit_default_port_does_not_change_the_derived_guid():
+    plain = resolve_source_guid('https://feeds.example.com/show/rss.xml')
+    assert resolve_source_guid('https://feeds.example.com:443/show/rss.xml') == plain
+    assert resolve_source_guid('http://feeds.example.com:80/show/rss.xml') == plain
+    assert resolve_source_guid('https://FEEDS.Example.com/show/rss.xml') == plain
+    assert resolve_source_guid('https://feeds.example.com/show/rss.xml', permanent_url='https://feeds.example.com:443/show/rss.xml') == plain
+    assert resolve_source_guid('https://feeds.example.com:8443/show/rss.xml') == (None, 'private')
