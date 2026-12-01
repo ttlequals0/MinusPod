@@ -2,7 +2,7 @@
 import re
 from urllib.parse import urlsplit
 
-from utils.url import normalize_host
+from utils.url import host_matches, normalize_host
 
 _ENCLOSURE_URL_RE = re.compile(r'<enclosure\b[^>]*?\burl\s*=\s*["\']([^"\']+)["\']', re.I)
 MAX_ENCLOSURES = 200
@@ -18,7 +18,7 @@ def enclosure_urls(feed_content: str | None) -> list[str]:
 def _signature_matches(signature: str, host: str, host_path: str) -> bool:
     if '/' in signature:
         return host_path.startswith(signature)
-    return host == signature or host.endswith('.' + signature)
+    return host_matches(host, signature)
 
 
 def platform_for_urls(urls, platforms) -> str | None:

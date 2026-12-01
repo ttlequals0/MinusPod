@@ -81,6 +81,11 @@ def normalize_host(host: str) -> str:
     return host.strip().strip('[]').lower().rstrip('.')
 
 
+def host_matches(host: str, listed: str) -> bool:
+    """True when host is the listed host or a subdomain of it."""
+    return host == listed or host.endswith('.' + listed)
+
+
 def _is_sensitive_address(addr) -> bool:
     """Loopback, link-local, unspecified and cloud metadata addresses."""
     return (addr.is_loopback or addr.is_link_local or addr.is_unspecified

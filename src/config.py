@@ -16,6 +16,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 from utils.gpu import cuda_available
+from utils.url import host_matches
 
 _tunable_logger = logging.getLogger(__name__)
 
@@ -2229,11 +2230,11 @@ def get_pricing_sources(provider: str, base_url: str = '') -> list:
     domain = urlparse(base_url or '').hostname or ''
 
     for known_domain, models_url in OPENROUTER_FORMAT_PRICING_URLS.items():
-        if domain == known_domain or domain.endswith('.' + known_domain):
+        if host_matches(domain, known_domain):
             return [{'type': 'openrouter_api', 'url': models_url}, dict(_LITELLM_SOURCE)]
 
     for known_domain, slug_info in PROVIDER_PRICING_SLUGS.items():
-        if domain == known_domain or domain.endswith('.' + known_domain):
+        if host_matches(domain, known_domain):
             if slug_info is None:
                 return [_openrouter_source(), dict(_LITELLM_SOURCE)]
             url_type, slug = slug_info

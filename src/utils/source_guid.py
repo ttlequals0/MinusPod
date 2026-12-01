@@ -8,7 +8,7 @@ import uuid
 from urllib.parse import parse_qsl, unquote, urlsplit, urlunsplit
 
 from utils.feed_guid import compute_feed_guid
-from utils.url import get_private_feed_hosts, normalize_host
+from utils.url import get_private_feed_hosts, host_matches, normalize_host
 
 STATUS_DECLARED = 'declared'
 STATUS_DERIVED = 'derived'
@@ -65,19 +65,15 @@ def permanent_redirect_target(url: str, history: list, final_url: str) -> str:
     return current
 
 
-def _host_matches(host: str, listed: str) -> bool:
-    return host == listed or host.endswith('.' + listed)
-
-
 def _on_public_host(host: str, public_hosts) -> bool:
-    return any(_host_matches(host, h) for h in (*PUBLIC_FEED_HOSTS, *public_hosts))
+    return any(host_matches(host, h) for h in (*PUBLIC_FEED_HOSTS, *public_hosts))
 
 
 def _public_shape(host: str, path: str, public_hosts) -> bool:
     """True when a listed public host serves this path in the shape of its known public feeds."""
     if not _on_public_host(host, public_hosts):
         return False
-    return any(_host_matches(host, family) and shape.match(path) for family, shape in _PUBLIC_PATH_SHAPES.items())
+    return any(host_matches(host, family) and shape.match(path) for family, shape in _PUBLIC_PATH_SHAPES.items())
 
 
 def _mixed(token: str) -> bool:
