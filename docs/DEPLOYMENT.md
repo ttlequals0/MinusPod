@@ -146,7 +146,7 @@ A worker killed by the kernel's OOM handler is recovered at the next restart or 
 docker info | grep -i nvidia
 
 # Check GPU visibility in container
-docker exec minuspod nvidia-smi
+docker compose exec minuspod nvidia-smi
 ```
 
 If GPU not available, set `WHISPER_DEVICE=cpu` (slower but works).
@@ -212,13 +212,13 @@ Portainer and similar stack managers keep a saved Compose definition. Pulling a 
 
 ```bash
 # View all logs
-docker logs minuspod
+docker compose logs minuspod
 
 # Follow logs
-docker logs -f minuspod
+docker compose logs -f minuspod
 
 # Last 100 lines
-docker logs --tail 100 minuspod
+docker compose logs --tail 100 minuspod
 ```
 
 ## Resource usage
