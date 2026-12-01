@@ -1,6 +1,7 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
 import { readFileSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
+import { ACCOUNT_PREFLIGHT_DEBOUNCE_MS } from '../src/pages/settings/accountSwitch';
 
 // Screenshots are written only when MINUSPOD_SHOTS names a directory.
 const SHOTS = process.env.MINUSPOD_SHOTS;
@@ -288,8 +289,6 @@ test.describe('provider account switch dialog', () => {
   });
 
   test('does not ask on every keystroke', async ({ page }) => {
-    const debounceMs = Number(/ACCOUNT_PREFLIGHT_DEBOUNCE_MS = (\d+)/.exec(
-      readFileSync(path.resolve('src/pages/settings/accountSwitch.ts'), 'utf8'))![1]);
     const start = new Date('2026-01-01T00:00:00Z');
     await page.clock.install({ time: start });
     const seen = await mockApi(page, { primary: affected });
@@ -304,14 +303,16 @@ test.describe('provider account switch dialog', () => {
     const url = page.locator('#openaiBaseUrl');
     await url.fill('');
     await url.pressSequentially(typed);
-    await page.clock.runFor(debounceMs - 1);
+    await page.clock.runFor(ACCOUNT_PREFLIGHT_DEBOUNCE_MS - 1);
     await flush();
     expect(seen.preflights.length).toBe(before);
 
     await page.clock.runFor(1);
-    await expect.poll(async () => { await page.clock.runFor(50); await flush(); return seen.preflights.length; }).toBe(before + 1);
+    await flush();
+    expect(seen.preflights.length).toBe(before + 1);
     expect(seen.preflights.at(-1)!.searchParams.get('openaiBaseUrl')).toBe(typed);
-    await expect.poll(async () => { await page.clock.runFor(50); return group(page).count(); }).toBe(1);
+    await page.clock.runFor(50); // flushes react-query's faked setTimeout so the answer renders
+    await expect(group(page)).toBeVisible();
   });
 
   test('switching the primary provider type asks nothing', async ({ page }) => {
