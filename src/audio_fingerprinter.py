@@ -117,6 +117,9 @@ FPCALC_MIN_CLIP_S = 3.0
 FINGERPRINT_LOOKAHEAD_POINTS = 26
 # A clip whose decoded duration falls short of the requested length by more than this ran into the file end
 FPCALC_END_OF_FILE_TOLERANCE_S = 0.1
+# A full-file fingerprint short of the audio by more than max(this, FRACTION of the audio) is partial
+PARTIAL_FINGERPRINT_MIN_SHORTFALL_S = 30.0
+PARTIAL_FINGERPRINT_SHORTFALL_FRACTION = 0.02
 # Fewest points kept for a span too short to hold more, the same floor discovery windows use
 FINGERPRINT_MIN_SPAN_POINTS = 4
 # A point that differs from its predecessor by fewer bits counts as that share of a point of evidence
@@ -1264,6 +1267,20 @@ class AudioFingerprinter:
             keep=lambda result: result is not None,
         )
 
+    def _warn_if_partial_fingerprint(self, audio_path: str, fp_duration: float, audio_duration: float,
+                                     label: str | None = None) -> None:
+        """Warn once per file when the fingerprint ends well before the audio (fpcalc exit 3 mid-file)."""
+        if audio_duration - fp_duration <= max(PARTIAL_FINGERPRINT_MIN_SHORTFALL_S,
+                                               PARTIAL_FINGERPRINT_SHORTFALL_FRACTION * audio_duration):
+            return
+        warned = self.__dict__.setdefault('_partial_fp_warned', set())
+        if audio_path in warned:
+            return
+        warned.add(audio_path)
+        logger.warning(
+            f"[{label or 'unknown episode'}] Partial full-file fingerprint: covers {fp_duration:.1f}s of "
+            f"{audio_duration:.1f}s of audio; the last {audio_duration - fp_duration:.1f}s was not matched")
+
     def _full_fp_cache(self):
         """Per-instance one-entry cache, created lazily so __new__-built instances work."""
         return self.__dict__.setdefault('_full_fp', _PatternCache(1))
@@ -1590,6 +1607,7 @@ class AudioFingerprinter:
             logger.warning("Full-file fingerprint failed, skipping the in-episode repeat search")
             return []
         raw_ints, fp_duration = full_fp
+        self._warn_if_partial_fingerprint(audio_path, fp_duration, duration)
         strictness, min_coverage, gap_tolerance_s = self._matching_settings()
         return find_episode_repeats(
             raw_ints, fp_duration or duration, spans, blocked,
@@ -1724,6 +1742,7 @@ class AudioFingerprinter:
             audio_path, timeout=self._full_fingerprint_timeout(total_duration), quiet=True)
         if full_fp is not None:
             raw_ints, fp_duration = full_fp
+            self._warn_if_partial_fingerprint(audio_path, fp_duration, total_duration, label)
             decoded_known = self._decode_known_fingerprints(known_fingerprints)
             if decoded_known:
                 logger.debug(
