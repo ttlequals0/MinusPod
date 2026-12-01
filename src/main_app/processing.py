@@ -1135,6 +1135,12 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
             if skip_second_pass and not skip_detection:
                 audio_logger.info(
                     f"[{slug}:{episode_id}] Verification pass skipped (configured setting)")
+            # The reuse setting maps the saved pass-1 transcript through the
+            # cuts for pass 2 instead of re-transcribing (issue #349), roughly
+            # halving transcription time on local/CPU backends.
+            verification_reuses_transcript = (
+                db.get_setting('verification_reuse_transcript') or 'false'
+            ).lower() == 'true'
             with (common._measure_run_stage('verification')
                   if not verification_skipped else nullcontext()):
                 verification_count, v_ads_for_ui, v_cuts_for_assets, v_ads_held, processed_path, verification_cue_count, verification_ok, v_corroborated_count = verify._run_verification_pass(
@@ -1142,9 +1148,11 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
                     skip_patterns, min_cut_confidence,
                     local_audio_processor, detection_progress_callback,
                     original_segments=segments,
-                    # LLM-only reprocess maps the saved transcript through the cuts
-                    # for pass 2 instead of re-transcribing (issue #349).
-                    reuse_transcript=(reprocess_mode == 'llm'),
+                    # LLM-only reprocess and the verification reuse setting map
+                    # the saved transcript through the cuts for pass 2 instead
+                    # of re-transcribing (issue #349).
+                    reuse_transcript=(
+                        reprocess_mode == 'llm' or verification_reuses_transcript),
                     max_ad_duration_override=max_ad_duration_override,
                     cue_gate_enabled=cue_gate_enabled,
                     pass1_held_markers=pass1_held_markers,

@@ -116,6 +116,9 @@ def _build_settings_payload():
         settings, 'queue_order', registry_default('queue_order'))
     skip_second_pass = coerce_bool_setting(common._setting_value(
         settings, 'skip_second_pass', registry_default('skip_second_pass')))
+    verification_reuse_transcript = coerce_bool_setting(common._setting_value(
+        settings, 'verification_reuse_transcript',
+        registry_default('verification_reuse_transcript')))
     transcript_differential_enabled = coerce_bool_setting(common._setting_value(
         settings, 'transcript_differential_enabled',
         registry_default('transcript_differential_enabled')))
@@ -684,6 +687,8 @@ def _build_settings_payload():
         'chaptersInNotes': _sv('chapters_in_notes', chapters_in_notes),
         'reviewLinksInNotes': _sv('review_links_in_notes', review_links_in_notes),
         'skipSecondPass': _sv('skip_second_pass', skip_second_pass),
+        'verificationReuseTranscript': _sv(
+            'verification_reuse_transcript', verification_reuse_transcript),
         'transcriptDifferentialEnabled': _sv(
             'transcript_differential_enabled', transcript_differential_enabled),
         'differentialFetchMode': _sv(

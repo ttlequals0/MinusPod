@@ -1084,6 +1084,7 @@ export interface Settings {
   chaptersInNotes: SettingValueBoolean;
   reviewLinksInNotes: SettingValueBoolean;
   skipSecondPass: SettingValueBoolean;
+  verificationReuseTranscript: SettingValueBoolean;
   transcriptDifferentialEnabled: SettingValueBoolean;
   differentialFetchMode: SettingValue;
   adChaptersIncludeHeld: SettingValueBoolean;
@@ -1210,6 +1211,7 @@ export interface Settings {
     chaptersEnabled: boolean;
     chaptersMode: string;
     skipSecondPass: boolean;
+    verificationReuseTranscript: boolean;
     transcriptDifferentialEnabled: boolean;
     differentialFetchMode: string;
     adChaptersIncludeHeld: boolean;
@@ -1462,6 +1464,7 @@ export interface UpdateSettingsPayload {
   chaptersInNotes?: boolean;
   reviewLinksInNotes?: boolean;
   skipSecondPass?: boolean;
+  verificationReuseTranscript?: boolean;
   transcriptDifferentialEnabled?: boolean;
   differentialFetchMode?: 'auto' | 'on' | 'off';
   adChaptersIncludeHeld?: boolean;

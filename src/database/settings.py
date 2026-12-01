@@ -664,6 +664,12 @@ SETTINGS_REGISTRY: dict[str, SettingSpec] = {
     'skip_second_pass': SettingSpec(
         default='false', seeded=True, in_ad_reset=True,
         payload_key='skipSecondPass', payload_kind='bool'),
+    # Pass 2 maps the saved pass-1 transcript through the cuts instead of
+    # re-transcribing the processed audio (issue #349); roughly halves
+    # transcription time on local/CPU backends.
+    'verification_reuse_transcript': SettingSpec(
+        default='false', seeded=True, in_ad_reset=True,
+        payload_key='verificationReuseTranscript', payload_kind='bool'),
     'transcript_differential_enabled': SettingSpec(
         default='true', seeded=True, in_ad_reset=True,
         payload_key='transcriptDifferentialEnabled', payload_kind='bool'),

@@ -8754,6 +8754,10 @@ paths:
                 skipSecondPass:
                   type: boolean
                   description: When true, feeds that inherit this setting skip the pass-2 verification scan.
+                verificationReuseTranscript:
+                  type: boolean
+                  description: When true, the verification pass maps the saved pass-1 transcript through the cuts instead of re-transcribing the processed audio. Pass 2 still runs ad detection.
+                  example: false
                 transcriptDifferentialEnabled:
                   type: boolean
                   description: Default for the upstream-transcript differential; feeds that inherit this setting follow it. Diffs the upstream podcast:transcript against the transcript to help locate ads.
@@ -19971,6 +19975,14 @@ components:
         skipSecondPass:
           type: object
           description: Skip the pass-2 verification scan by default for feeds that inherit this setting.
+          properties:
+            value:
+              type: boolean
+            isDefault:
+              type: boolean
+        verificationReuseTranscript:
+          type: object
+          description: Verification pass maps the saved pass-1 transcript through the cuts instead of re-transcribing the processed audio.
           properties:
             value:
               type: boolean

@@ -1,12 +1,23 @@
 """LLM-only pass 2 maps the saved transcript through cuts instead of
-re-transcribing the processed audio (issue #349)."""
+re-transcribing the processed audio (issue #349); the global
+verification_reuse_transcript setting extends that path to normal runs."""
 import os
 import sys
+import tempfile
+from contextlib import ExitStack
 from copy import deepcopy
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
+
+os.environ.setdefault('MINUSPOD_DATA_DIR', tempfile.mkdtemp(prefix='reuse_test_'))
+os.environ.setdefault('SECRET_KEY', 'test-secret')
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', 'src'))
 
+import main_app.processing as processing
+from main_app.pipeline import verify as verify_stage
+from main_app.pipeline import finalize as finalize_stage
+from main_app.pipeline import common, transcribe, signals, detect, review, cuts, publish
+from main_app.pipeline import recut
 from verification_pass import VerificationPass
 
 
@@ -186,3 +197,82 @@ def test_pass2_transcription_repairs_skipped_holes(monkeypatch):
     assert [s['text'] for s in segments] == ['a', 'recovered', 'b']
     args = v.transcriber.repair_gaps.call_args.args
     assert args[0] == '/processed.mp3' and args[2] == 8.0
+
+
+# --- Global setting wiring: verification_reuse_transcript -> reuse_transcript ---
+
+SEGMENTS = [{'start': 0.0, 'end': 5.0, 'text': 'hello'},
+            {'start': 5.0, 'end': 10.0, 'text': 'world'}]
+
+
+def _run_pipeline(verification_reuse_transcript):
+    """Drive process_episode's pass-1 flow with the stages around the
+    verification call mocked, the way test_skip_second_pass does."""
+    podcast_row = {'id': 1, 'slug': 'reuse-feed', 'description': None,
+                   'tags': None, 'dai_platform': None,
+                   'passthrough_enabled': None, 'skip_ad_detection': None,
+                   'skip_second_pass': None}
+    with ExitStack() as stack:
+        p = lambda *a, **k: stack.enter_context(patch.object(*a, **k))
+        db = p(processing, 'db')
+        p(processing, 'status_service')
+        storage = p(processing, 'storage')
+        audio_processor = p(processing, 'audio_processor')
+        p(processing.ad_detector, 'get_model', return_value='test-model')
+        p(processing.ad_detector, 'get_verification_model', return_value='test-model')
+        p(processing, 'start_episode_token_tracking')
+        p(processing, 'get_available_memory_gb', return_value=None)
+        p(finalize_stage, 'get_available_memory_gb', return_value=None)
+        p(common, 'get_min_cut_confidence', return_value=0.8)
+        p(transcribe, '_download_and_transcribe',
+          return_value=('/tmp/reuse.mp3', SEGMENTS))
+        p(signals, '_run_differential_fetch', return_value=None)
+        p(signals, '_run_audio_analysis', return_value=None)
+        p(processing, 'load_positional_prior', return_value=None)
+        p(detect, '_detect_ads_first_pass', return_value=([], 0, None))
+        p(detect, '_refine_and_validate', return_value=([], []))
+        p(review, '_run_ad_reviewer', return_value=([], []))
+        p(cuts, '_snap_terminal_starts', return_value=[])
+        p(cuts, '_complete_cut_tails', return_value=[])
+        local_ap_cls = p(processing, 'AudioProcessor')
+        p(recut, 'AudioProcessor', new=local_ap_cls)
+        verify = p(verify_stage, '_run_verification_pass',
+                   return_value=(0, [], [], [], '/tmp/cut.mp3', 0, True, 0))
+        p(publish, '_generate_assets')
+        p(finalize_stage, '_finalize_episode')
+        p(processing.shutil, 'move')
+        p(processing.os, 'unlink')
+        p(processing.os.path, 'exists', return_value=False)
+
+        db.get_episode.return_value = {}
+        db.get_podcast_by_slug.return_value = podcast_row
+        db.get_podcast_row.return_value = podcast_row
+        db.get_setting.side_effect = lambda key: (
+            'true' if key == 'verification_reuse_transcript'
+            and verification_reuse_transcript else 'false')
+        db.get_setting_bool.return_value = False
+        db.get_all_settings.return_value = {}
+        audio_processor.get_audio_duration.return_value = 100.0
+        local_ap = local_ap_cls.return_value
+        local_ap.process_episode.return_value = ('/tmp/cut.mp3', [])
+        local_ap.get_audio_duration.return_value = 100.0
+        storage.get_episode_path.return_value = '/tmp/final.mp3'
+        result = processing.process_episode(
+            'reuse-feed', 'ep1', 'https://example.com/ep1.mp3')
+    return {'result': result, 'verify': verify}
+
+
+class TestReuseSettingWiring:
+    def test_setting_on_maps_transcript(self):
+        m = _run_pipeline(verification_reuse_transcript=True)
+
+        assert m['result'] is True
+        assert m['verify'].call_args.kwargs['reuse_transcript'] is True
+
+    def test_setting_off_re_transcribes(self):
+        # A normal run with the setting off must keep re-transcribing:
+        # the mapping is only for LLM-only reprocess unless enabled.
+        m = _run_pipeline(verification_reuse_transcript=False)
+
+        assert m['result'] is True
+        assert m['verify'].call_args.kwargs['reuse_transcript'] is False

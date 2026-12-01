@@ -194,7 +194,7 @@ _ALLOW_GENERAL = (
     'process_new_episodes_first', 'volume_threshold_db',
     'transition_threshold_db', 'min_cut_confidence', 'vtt_transcripts_enabled',
     'chapters_enabled', 'chapters_mode', 'chapters_in_notes',
-    'review_links_in_notes', 'skip_second_pass',
+    'review_links_in_notes', 'skip_second_pass', 'verification_reuse_transcript',
     'transcript_differential_enabled', 'differential_fetch_mode',
     'ad_chapters_include_held', 'ad_chapter_title_format',
     'ad_chapter_held_title_format', 'ad_chapter_resume_title',

@@ -907,6 +907,13 @@ def _apply_processing_flags(db, data):
                        'true' if data['skipSecondPass'] else 'false',
                        is_default=False)
 
+    if 'verificationReuseTranscript' in data:
+        if not isinstance(data['verificationReuseTranscript'], bool):
+            return error_response('verificationReuseTranscript must be a boolean', 400)
+        db.set_setting('verification_reuse_transcript',
+                       'true' if data['verificationReuseTranscript'] else 'false',
+                       is_default=False)
+
     if 'transcriptDifferentialEnabled' in data:
         if not isinstance(data['transcriptDifferentialEnabled'], bool):
             return error_response('transcriptDifferentialEnabled must be a boolean', 400)

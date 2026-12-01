@@ -41,7 +41,7 @@ See detailed sections below for configuration and usage.
 
 After the first pass detects and removes ads, a verification pipeline runs on the processed audio, unless verification is skipped for the feed (see [Skipping the verification pass](#skipping-the-verification-pass)):
 
-1. **Re-transcribe** - The processed audio is re-transcribed with the active transcription backend
+1. **Re-transcribe** - The processed audio is re-transcribed with the active transcription backend. With the "Reuse transcript for verification" setting (Settings > Transcription) the saved pass-1 transcript is mapped through the cuts instead, which skips the second transcription; pass 2 still runs ad detection.
 2. **Audio Analysis** - Volume analysis and transition detection run on the processed audio
 3. **LLM Detection** - A "what doesn't belong" prompt detects any remaining ad content
 4. **Audio Enforcement** - Programmatic signal matching validates and extends detections

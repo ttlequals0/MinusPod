@@ -49,6 +49,8 @@ interface TranscriptionSectionProps {
   onSkipFlacCompressionChange: (value: boolean) => void;
   transcribeRawApiChunks: boolean;
   onTranscribeRawApiChunksChange: (value: boolean) => void;
+  verificationReuseTranscript: boolean;
+  onVerificationReuseTranscriptChange: (value: boolean) => void;
   whisperPoolEnabled: boolean;
   onWhisperPoolEnabledChange: (value: boolean) => void;
   whisperPoolMaxRequests: number;
@@ -103,6 +105,8 @@ function TranscriptionSection({
   onSkipFlacCompressionChange,
   transcribeRawApiChunks,
   onTranscribeRawApiChunksChange,
+  verificationReuseTranscript,
+  onVerificationReuseTranscriptChange,
   whisperPoolEnabled,
   onWhisperPoolEnabledChange,
   whisperPoolMaxRequests,
@@ -414,6 +418,24 @@ function TranscriptionSection({
           <p className="mt-1 text-sm text-muted-foreground">
             API backend and MP3 episodes only. Sends each chunk copied from the original, with no loudness
             filtering or re-encode. Saves CPU on small hosts; the server must handle quiet audio on its own.
+          </p>
+        </div>
+
+        <div className="pt-2 border-t border-border">
+          <label className="flex items-center gap-3 cursor-pointer">
+            <ToggleSwitch
+              checked={verificationReuseTranscript}
+              onChange={onVerificationReuseTranscriptChange}
+              ariaLabel={verificationReuseTranscript ? 'Reuse transcript for verification enabled' : 'Reuse transcript for verification disabled'}
+            />
+            <span className="text-sm font-medium text-foreground">
+              Reuse transcript for verification
+            </span>
+          </label>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Verification maps the first transcript through the cuts instead of transcribing the
+            processed audio again, roughly halving transcription time on local/CPU backends. Pass 2
+            still runs ad detection.
           </p>
         </div>
 

@@ -86,6 +86,7 @@ SEED_SNAPSHOT = {
     'differential_measured_corr_max': '0.60',
     'differential_fetch_mode': 'auto',
     'skip_second_pass': 'false',
+    'verification_reuse_transcript': 'false',
     'transcript_differential_enabled': 'true',
     'enable_ad_review': 'false',
     'keep_original_audio': 'true',
@@ -207,7 +208,7 @@ EXPECTED_AD_RESET_KEYS = {
     'verification_model', 'whisper_model', 'vtt_transcripts_enabled',
     'chapters_enabled', 'chapters_mode', 'chapters_in_notes', 'queue_order',
     'review_links_in_notes', 'chapters_model',
-    'skip_second_pass', 'differential_fetch_mode',
+    'skip_second_pass', 'verification_reuse_transcript', 'differential_fetch_mode',
     'transcript_differential_enabled',
     'ad_chapters_include_held', 'ad_chapter_title_format',
     'ad_chapter_held_title_format', 'ad_chapter_resume_title',
@@ -485,6 +486,7 @@ class TestGetDefaults:
             'reviewModel': 'same_as_pass',
             'reviewMaxBoundaryShift': 60,
             'vttTranscriptsEnabled': True,
+            'verificationReuseTranscript': False,
             'onlyExposeProcessedDefault': False,
             'whisperModel': 'small',
             'whisperBackend': 'local',
@@ -545,7 +547,7 @@ class TestGetDefaults:
             spec.payload_key for spec in SETTINGS_REGISTRY.values()
             if spec.payload_key
         }
-        assert len(payload_keys) == 196
+        assert len(payload_keys) == 197
         assert 'systemoneBaseUrl' in payload_keys
         assert 'failoverWhisperMaxAttempts' in payload_keys
         assert 'audioCuePairOrientWindowSeconds' not in payload_keys

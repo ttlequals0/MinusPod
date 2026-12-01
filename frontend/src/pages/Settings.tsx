@@ -328,6 +328,7 @@ function Settings() {
   const [audioNormalizeIntensity, setAudioNormalizeIntensity] = useState('normal');
   const [skipFlacCompression, setSkipFlacCompression] = useState(false);
   const [transcribeRawApiChunks, setTranscribeRawApiChunks] = useState(false);
+  const [verificationReuseTranscript, setVerificationReuseTranscript] = useState(false);
   const [maxArtworkBytes, setMaxArtworkBytes] = useState(26214400);
   const [maxRssBytes, setMaxRssBytes] = useState(209715200);
   const [maxAudioDownloadMb, setMaxAudioDownloadMb] = useState(500);
@@ -997,6 +998,7 @@ function Settings() {
     { key: 'audioNormalizeIntensity', kind: 'str', useDefault: true, value: audioNormalizeIntensity, set: setAudioNormalizeIntensity },
     { key: 'skipFlacCompression', kind: 'val', useDefault: true, value: skipFlacCompression, set: setSkipFlacCompression },
     { key: 'transcribeRawApiChunks', kind: 'val', useDefault: true, value: transcribeRawApiChunks, set: setTranscribeRawApiChunks },
+    { key: 'verificationReuseTranscript', kind: 'val', useDefault: true, value: verificationReuseTranscript, set: setVerificationReuseTranscript },
     { key: 'maxArtworkBytes', kind: 'val', useDefault: true, value: maxArtworkBytes, set: setMaxArtworkBytes },
     { key: 'maxRssBytes', kind: 'val', useDefault: true, value: maxRssBytes, set: setMaxRssBytes },
     { key: 'maxAudioDownloadMb', kind: 'val', useDefault: true, value: maxAudioDownloadMb, set: setMaxAudioDownloadMb },
@@ -1770,6 +1772,8 @@ function Settings() {
         onSkipFlacCompressionChange={setSkipFlacCompression}
         transcribeRawApiChunks={transcribeRawApiChunks}
         onTranscribeRawApiChunksChange={setTranscribeRawApiChunks}
+        verificationReuseTranscript={verificationReuseTranscript}
+        onVerificationReuseTranscriptChange={setVerificationReuseTranscript}
         whisperPoolEnabled={whisperPoolEnabled}
         onWhisperPoolEnabledChange={setWhisperPoolEnabled}
         whisperPoolMaxRequests={whisperPoolMaxRequests}
