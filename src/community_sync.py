@@ -25,7 +25,8 @@ from typing import Any
 import requests
 
 from community_import_scope import (
-    DISABLED_CATEGORY_FILTERED, DISABLED_TIER_UNPLACEABLE, PatternSkipped, disable_for_sync, reenable_for_sync,
+    DISABLED_CATEGORY_FILTERED, DISABLED_TIER_UNPLACEABLE, PatternSkipped, ScopeLookups, disable_for_sync,
+    reenable_for_sync,
 )
 from config import normalize_segment_category, resolve_community_sync_categories
 from utils.community_tags import (
@@ -149,6 +150,7 @@ def apply_manifest(db, manifest: dict[str, Any]) -> dict[str, int]:
     from pattern_service import PatternService
 
     pattern_service = PatternService(db)
+    lookups = ScopeLookups(db)
     inserts = updates = deletes = skips = errors = filtered = deactivated = 0
     skipped_reasons: Counter = Counter()
 
@@ -204,12 +206,12 @@ def apply_manifest(db, manifest: dict[str, Any]) -> dict[str, int]:
                 data_with_version['community_id'] = community_id
                 data_with_version['version'] = manifest_version
                 if existing is None:
-                    pattern_service.import_community_pattern(data_with_version)
+                    pattern_service.import_community_pattern(data_with_version, lookups=lookups)
                     inserts += 1
                 elif existing.get('protected_from_sync'):
                     skips += 1
                 elif recheck or int(manifest_version) > int(existing.get('version') or 1):
-                    pattern_service.import_community_pattern(data_with_version, recheck=recheck)
+                    pattern_service.import_community_pattern(data_with_version, recheck=recheck, lookups=lookups)
                     updates += 1
                 else:
                     skips += 1
@@ -235,7 +237,7 @@ def apply_manifest(db, manifest: dict[str, Any]) -> dict[str, int]:
             # pins it to content_hash_for_bytes of the published file, so an
             # unchanged file reads as unchanged next sync.
             fetched['content_hash'] = content_hash
-            pattern_service.import_community_pattern(fetched, recheck=recheck)
+            pattern_service.import_community_pattern(fetched, recheck=recheck, lookups=lookups)
             if existing is None:
                 inserts += 1
             else:

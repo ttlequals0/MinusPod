@@ -195,11 +195,13 @@ class PodcastMixin:
             found.update({r['episode_id']: r['slug'] for r in rows})
         return found
 
-    def get_podcast_slugs_by_source_guid(self, guid: str) -> list[str]:
-        """Slugs of the feeds whose stored source guid is `guid`, oldest first."""
-        rows = self.get_connection().execute(
-            "SELECT slug FROM podcasts WHERE source_guid = ? ORDER BY id", (guid,)).fetchall()
-        return [r['slug'] for r in rows]
+    def get_slugs_by_source_guid(self) -> dict[str, list[str]]:
+        """{source guid: feed slugs, oldest first} for every feed that stores one."""
+        slugs: dict[str, list[str]] = {}
+        for r in self.get_connection().execute(
+                "SELECT source_guid, slug FROM podcasts WHERE source_guid IS NOT NULL ORDER BY id"):
+            slugs.setdefault(r['source_guid'], []).append(r['slug'])
+        return slugs
 
     def get_dai_platform(self, slug: str) -> str | None:
         """The ad platform id a feed or enclosure URL host names, else None; the one pattern scope uses."""

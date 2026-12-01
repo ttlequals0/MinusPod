@@ -25,7 +25,7 @@ from utils.pattern_scope import network_for_network_scope, pattern_passes_scope
 from utils.platform_hosts import enclosure_urls, platform_for_urls
 from utils.time import parse_iso_utc
 from community_import_scope import (
-    DISABLED_TIER_UNPLACEABLE, PatternSkipped, disable_for_sync, reenable_fields, resolve_import_scope,
+    DISABLED_TIER_UNPLACEABLE, PatternSkipped, ScopeLookups, disable_for_sync, reenable_fields, resolve_import_scope,
 )
 from community_text_rules import validate_pattern
 from sponsor_normalize import get_or_create_known_sponsor
@@ -954,13 +954,15 @@ class PatternService:
         self._text_pattern_matcher = None
         return True
 
-    def import_community_pattern(self, data: dict, *, recheck: bool = False) -> int:
+    def import_community_pattern(self, data: dict, *, recheck: bool = False,
+                                 lookups: ScopeLookups | None = None) -> int:
         """Insert or update an ad pattern carrying a community_id.
 
         New community_id inserts with source='community'; an existing one with a
         higher `version` (or a different content_hash) updates in place unless `protected_from_sync = 1`.
         The pattern's `tier` and `tier_id` pick the local scope; no tier is the all tier (global).
-        `recheck` skips the unchanged-content gate so a row a sync turned off can be placed again.
+        `recheck` skips the unchanged-content gate so a row a sync turned off can be placed again;
+        `lookups` lets a batch share one read of the network, platform and show lists.
         Returns the pattern id; raises ValueError on missing required fields and
         PatternSkipped when this instance has no network, platform or show for the tier.
         """
@@ -999,7 +1001,7 @@ class PatternService:
 
         # Before the sponsor row is created, so a pattern this instance cannot place leaves nothing behind.
         try:
-            target = resolve_import_scope(self.db, data)
+            target = resolve_import_scope(self.db, data, lookups)
         except PatternSkipped as skipped:
             # An update that cannot be placed must not leave the older, wider row matching.
             if existing:

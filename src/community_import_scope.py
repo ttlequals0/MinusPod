@@ -1,5 +1,6 @@
 """Maps the sharing tier of an incoming community pattern to a local scope, or refuses it."""
 import re
+from functools import cached_property
 from typing import NamedTuple
 
 from utils.pattern_tiers import TIER_ALL, TIER_AD_PLATFORM, TIER_NETWORK, TIER_SHOW
@@ -34,6 +35,25 @@ class LocalScope(NamedTuple):
     dai_platform: str | None = None
 
 
+class ScopeLookups:
+    """Network ids, platform ids and show guids read once and shared by a batch of imports."""
+
+    def __init__(self, db):
+        self._db = db
+
+    @cached_property
+    def network_ids(self) -> set[str]:
+        return {i for i, _ in self._db.get_ad_scope_names('networks')}
+
+    @cached_property
+    def platform_ids(self) -> set[str]:
+        return {i for i, _ in self._db.get_ad_scope_names('platforms')}
+
+    @cached_property
+    def slugs_by_guid(self) -> dict[str, list[str]]:
+        return self._db.get_slugs_by_source_guid()
+
+
 def disable_for_sync(db, row: dict, reason: str) -> bool:
     """Turn an active community row off for a sync reason; True when it was active."""
     if not row.get('is_active'):
@@ -65,12 +85,14 @@ def _valid_guid(value) -> bool:
     return isinstance(value, str) and declared_guid(value) == value
 
 
-def resolve_import_scope(db, data: dict) -> LocalScope:
+def resolve_import_scope(db, data: dict, lookups: ScopeLookups | None = None) -> LocalScope:
     """The local scope for a pattern's tier; a tier this instance cannot place raises PatternSkipped.
 
     A missing tier is the all tier. The id is checked for shape before any lookup. A pattern holds one show,
-    so a show tier with several feeds on one guid goes to the oldest.
+    so a show tier with several feeds on one guid goes to the oldest. `lookups` is shared across a batch;
+    alone, the lists are read fresh.
     """
+    lookups = lookups or ScopeLookups(db)
     tier = data.get('tier')
     tier_id = data.get('tier_id')
     if tier is None or tier == TIER_ALL:
@@ -78,13 +100,13 @@ def resolve_import_scope(db, data: dict) -> LocalScope:
     if tier == TIER_NETWORK:
         if not _valid_id(tier_id):
             raise PatternSkipped(REASON_INVALID_ID)
-        if tier_id not in {i for i, _ in db.get_ad_scope_names('networks')}:
+        if tier_id not in lookups.network_ids:
             raise PatternSkipped(REASON_NO_NETWORK)
         return LocalScope('network', network_id=tier_id)
     if tier == TIER_AD_PLATFORM:
         if not _valid_id(tier_id):
             raise PatternSkipped(REASON_INVALID_ID)
-        if tier_id not in {i for i, _ in db.get_ad_scope_names('platforms')}:
+        if tier_id not in lookups.platform_ids:
             raise PatternSkipped(REASON_NO_PLATFORM)
         if not db.platform_scope_ready():
             raise PatternSkipped(REASON_NO_PLATFORM_SCOPE)
@@ -92,7 +114,7 @@ def resolve_import_scope(db, data: dict) -> LocalScope:
     if tier == TIER_SHOW:
         if not _valid_guid(tier_id):
             raise PatternSkipped(REASON_INVALID_ID)
-        slugs = db.get_podcast_slugs_by_source_guid(tier_id)
+        slugs = lookups.slugs_by_guid.get(tier_id)
         if not slugs:
             raise PatternSkipped(REASON_NO_SHOW)
         return LocalScope('podcast', podcast_id=slugs[0])
