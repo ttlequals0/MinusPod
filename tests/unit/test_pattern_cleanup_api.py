@@ -1,6 +1,7 @@
 """Pattern cleanup HTTP surface: status, run-now, runs, suggestions, bulk, settings."""
 import fcntl
 import os
+import sqlite3
 import sys
 import tempfile
 from datetime import timedelta
@@ -18,6 +19,7 @@ import config_transfer  # noqa: E402
 import api  # noqa: E402
 from api.settings import operations  # noqa: E402
 import pattern_cleanup  # noqa: E402
+import sponsor_cleanup  # noqa: E402
 from llm_client import clear_settings_cache  # noqa: E402
 from utils.time import ISO_FORMAT, utc_now  # noqa: E402
 
@@ -373,6 +375,25 @@ def test_reject_returns_updated_suggestion(app_client, podcast):
     sid = _suggest(podcast, p, kind='trim', payload={'text': 'Acme'})
     r = app_client.post(f'/api/v1/patterns/cleanup/suggestions/{sid}/reject')
     assert r.status_code == 200 and r.get_json()['status'] == 'rejected'
+
+
+@pytest.mark.parametrize('route', ['suggestions', 'sponsor-suggestions'])
+def test_only_typed_state_errors_put_text_in_details(app_client, hdr, monkeypatch, route):
+    module = pattern_cleanup if route == 'suggestions' else sponsor_cleanup
+    url = f'/api/v1/patterns/cleanup/{route}/1/approve'
+
+    def typed(db, suggestion_id):
+        raise pattern_cleanup.SuggestionStateError('the sponsor changed after this suggestion was applied')
+
+    def raw(db, suggestion_id):
+        raise sqlite3.OperationalError('database is locked: /data/minuspod.db')
+
+    monkeypatch.setattr(module, 'apply_suggestion', typed)
+    body = app_client.post(url, headers=hdr).get_json()
+    assert body['error'] == 'invalid_transition' and body['details'] == 'the sponsor changed after this suggestion was applied'
+    monkeypatch.setattr(module, 'apply_suggestion', raw)
+    response = app_client.post(url, headers=hdr)
+    assert response.status_code == 500 and 'locked' not in response.get_data(as_text=True)
 
 
 def test_undo_requires_approved(app_client, podcast):

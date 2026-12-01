@@ -102,9 +102,11 @@ class SponsorCleanupMixin:
                                         before_id: int | None = None) -> list[dict]:
         """Newest first; `before_id` pages by id and takes precedence over `offset`."""
         query = """SELECT s.*, ks.name AS k_name, ks.is_active AS k_is_active, ks.origin AS k_origin,
-                          (SELECT COUNT(*) FROM ad_patterns ap WHERE ap.sponsor_id = s.sponsor_id) AS k_patterns
+                          COALESCE(pc.n, 0) AS k_patterns
                    FROM sponsor_cleanup_suggestions s
                    JOIN known_sponsors ks ON ks.id = s.sponsor_id
+                   LEFT JOIN (SELECT sponsor_id, COUNT(*) AS n FROM ad_patterns GROUP BY sponsor_id) pc
+                          ON pc.sponsor_id = s.sponsor_id
                    WHERE s.superseded_at IS NULL"""
         params: list = []
         if status:
