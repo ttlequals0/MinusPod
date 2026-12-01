@@ -1,5 +1,8 @@
 """Built-in network and DAI platform lists. Read only to seed the ad_scope tables."""
 
+# Bump when a list below changes so existing databases seed again; tests/unit/test_ad_scope_lists.py pins the data hash.
+SEED_VERSION = 1
+
 # Built-in DAI platforms and their feed signatures; seed data for ad_scope_platforms.
 SEED_PLATFORMS = {
     'megaphone': [

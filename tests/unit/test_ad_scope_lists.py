@@ -1,11 +1,12 @@
 """Network and DAI platform lists live in tables; the seed dictionaries are not read at runtime."""
+import hashlib
 import json
 import sqlite3
 
 import pytest
 
 import ad_scope_seed
-from database.ad_scope import seed_ad_scope_tables
+from database.ad_scope import seed_ad_scope_tables, seed_ad_scope_tables_once
 from pattern_service import PatternService
 from utils.app_version import APP_VERSION
 
@@ -203,3 +204,23 @@ def test_platforms_route_lists_active_platforms_with_display_names(app_client):
     assert {'id': 'acast', 'name': 'Acast'} in body['platforms']
     names = [p['name'] for p in body['platforms']]
     assert names == sorted(names)
+
+
+# Changing a seed list changes the hash: bump SEED_VERSION and update both values here.
+PINNED_SEED = ('58d037691444b1421b6cd60de47ce8a4c0ca77f62e00c6e98b9ee6e51c7e5f1e', 1)
+
+
+def test_seed_version_moves_with_the_seed_data():
+    data = json.dumps([ad_scope_seed.SEED_PLATFORMS, ad_scope_seed.SEED_NETWORKS, ad_scope_seed.SEED_DISPLAY_NAMES],
+                      sort_keys=True)
+    assert (hashlib.sha256(data.encode()).hexdigest(), ad_scope_seed.SEED_VERSION) == PINNED_SEED
+
+
+def test_startup_seeding_runs_once_per_seed_version(temp_db):
+    conn = temp_db.get_connection()
+    conn.execute("DELETE FROM ad_scope_platforms WHERE id = 'acast'")
+    seed_ad_scope_tables_once(conn)
+    assert conn.execute("SELECT COUNT(*) FROM ad_scope_platforms WHERE id = 'acast'").fetchone()[0] == 0
+    conn.execute("DELETE FROM schema_migrations WHERE name = ?", (f'ad_scope_seed_v{ad_scope_seed.SEED_VERSION}',))
+    seed_ad_scope_tables_once(conn)
+    assert conn.execute("SELECT COUNT(*) FROM ad_scope_platforms WHERE id = 'acast'").fetchone()[0] == 1

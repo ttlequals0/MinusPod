@@ -53,7 +53,7 @@ from database.fingerprint_cleanup import delete_matches_for_missing_episodes
 from database.fingerprint_matches import BACKFILL_GATE, OUT_OF_SCOPE_LOG_CAP
 from database.schema.deferred import DeferredUpgradeMixin
 from utils.platform_hosts import platform_for_urls
-from database.ad_scope import AD_SCOPE_VERSION_SQL, PLATFORM_SCOPE_GATE, seed_ad_scope_tables
+from database.ad_scope import AD_SCOPE_VERSION_SQL, PLATFORM_SCOPE_GATE, seed_ad_scope_tables_once
 from database.patterns import PATTERN_CATALOG_VERSION_SQL, _parse_bounds
 from database.podcasts import normalize_network_id
 from database.settings import HOLD_FOR_REVIEW_UPGRADE_MARKER, migration_recorded as _migration_done, registry_default
@@ -214,7 +214,7 @@ class SchemaMixin(DeferredUpgradeMixin):
             conn.execute(statement)
         for statement in PATTERN_CATALOG_VERSION_SQL + AD_SCOPE_VERSION_SQL:
             conn.execute(statement)
-        seed_ad_scope_tables(conn)
+        seed_ad_scope_tables_once(conn)
         self._backfill_platform_from_urls(conn)
         conn.commit()
 
@@ -460,13 +460,13 @@ class SchemaMixin(DeferredUpgradeMixin):
         A platform that was found in feed text moves to dai_platform_hint, so no pattern scope or share uses it.
         """
         gate = 'podcasts_dai_platform_from_urls_v1'
+        if conn.execute("SELECT 1 FROM schema_migrations WHERE name = ?", (gate,)).fetchone():
+            return
         if not (self._table_exists(conn, 'ad_scope_platforms') and self._table_exists(conn, 'podcasts')
                 and {'source_url', 'dai_platform', 'dai_platform_hint'} <= set(self._get_table_columns(conn, 'podcasts'))):
             return
         has_episodes = (self._table_exists(conn, 'episodes')
                         and {'podcast_id', 'original_url'} <= set(self._get_table_columns(conn, 'episodes')))
-        if conn.execute("SELECT 1 FROM schema_migrations WHERE name = ?", (gate,)).fetchone():
-            return
         platforms = [(r['id'], json.loads(r['signatures'])) for r in conn.execute(
             'SELECT id, signatures FROM ad_scope_platforms WHERE retired = 0 ORDER BY position, id')]
         moved = 0

@@ -74,6 +74,15 @@ def seed_ad_scope_tables(conn) -> None:
                     (display_name(entry_id), entry_id, _title_name(entry_id)))
 
 
+def seed_ad_scope_tables_once(conn) -> None:
+    """Seed once per SEED_VERSION so a worker start does not rewrite the lists."""
+    gate = f'ad_scope_seed_v{ad_scope_seed.SEED_VERSION}'
+    if conn.execute('SELECT 1 FROM schema_migrations WHERE name = ?', (gate,)).fetchone():
+        return
+    seed_ad_scope_tables(conn)
+    conn.execute('INSERT OR IGNORE INTO schema_migrations (name) VALUES (?)', (gate,))
+
+
 class AdScopeMixin:
     """Cached reads of the network and DAI platform tables."""
 
