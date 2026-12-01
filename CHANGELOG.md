@@ -12,7 +12,7 @@ release notes.
 
 ### Added
 
-- A Reuse transcript for verification setting (Settings > Transcription, `verificationReuseTranscript`). When on, the verification pass maps the pass-1 transcript through the cuts instead of transcribing the processed audio again, the way an LLM-only reprocess already does (#349). On CPU backends that removes about half of the transcription work. Off by default.
+- A Reuse transcript for verification setting (Settings > Transcription, `verificationReuseTranscript`). When on, the verification pass maps the pass-1 transcript through the cuts instead of transcribing the processed audio again, keeping word timing and dropping the words inside each cut. It transcribes as before when a segment at a cut has no word timing. On CPU backends that removes about half of the transcription work. Off by default. An LLM-only reprocess (#349) now uses the same word-level mapping when word timing is available, so text on either side of a cut survives.
 
 ## [2.103.5] - 2026-11-30
 

@@ -20621,6 +20621,8 @@ components:
               type: boolean
             transcribeRawApiChunks:
               type: boolean
+            verificationReuseTranscript:
+              type: boolean
             vadGapDetectionEnabled:
               type: boolean
             vadGapStartMinSeconds:

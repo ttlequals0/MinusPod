@@ -18,7 +18,7 @@ from main_app.pipeline import verify as verify_stage
 from main_app.pipeline import finalize as finalize_stage
 from main_app.pipeline import common, transcribe, signals, detect, review, cuts, publish
 from main_app.pipeline import recut
-from verification_pass import VerificationPass
+from verification_pass import VerificationPass, map_timed_segments_through_cuts
 
 
 def _seg(start, end, text):
@@ -268,6 +268,7 @@ class TestReuseSettingWiring:
 
         assert m['result'] is True
         assert m['verify'].call_args.kwargs['reuse_transcript'] is True
+        assert m['verify'].call_args.kwargs['retranscribe_fallback'] is True
 
     def test_setting_off_re_transcribes(self):
         # A normal run with the setting off must keep re-transcribing:
@@ -276,3 +277,88 @@ class TestReuseSettingWiring:
 
         assert m['result'] is True
         assert m['verify'].call_args.kwargs['reuse_transcript'] is False
+
+
+def _w(word, start, end):
+    return {'word': word, 'start': start, 'end': end}
+
+
+def _timed(words, **extra):
+    return {'start': words[0]['start'], 'end': words[-1]['end'],
+            'text': ' '.join(w['word'] for w in words), 'words': words, **extra}
+
+
+class TestTimedMapping:
+    def test_untouched_segments_shift_whole_and_keep_word_timing(self):
+        seg = _timed([_w('back', 200.0, 200.5), _w('again', 200.6, 201.0)], avg_logprob=-0.1)
+        out = map_timed_segments_through_cuts([seg], [{'start': 95.0, 'end': 165.0}], 2.0)
+        assert out == [{**seg, 'start': 132.0, 'end': 133.0,
+                        'words': [_w('back', 132.0, 132.5), _w('again', 132.6, 133.0)]}]
+        assert seg['start'] == 200.0  # input not mutated
+
+    def test_partial_cut_drops_only_words_inside_it(self):
+        # A 30 s segment with a 20 s cut over its first part keeps only the tail words.
+        seg = _timed([_w('buy', 1.0, 2.0), _w('acme', 10.0, 11.0), _w('now', 18.0, 19.0),
+                      _w('anyway', 22.0, 23.0), _w('the', 24.0, 24.5), _w('game', 25.0, 26.0)])
+        out = map_timed_segments_through_cuts([seg], [{'start': 0.0, 'end': 20.0}], 0.0)
+        assert [s['text'] for s in out] == ['anyway the game']
+        assert out[0]['start'] == 2.0 and out[0]['end'] == 6.0
+        assert [w['word'] for w in out[0]['words']] == ['anyway', 'the', 'game']
+
+    def test_mostly_cut_segment_keeps_surviving_phrase(self):
+        # 27 of 30 s are cut; the audible 3 s phrase must survive (the asset mapper drops it).
+        seg = _timed([_w('ad', 2.0, 3.0), _w('copy', 20.0, 21.0),
+                      _w('still', 27.5, 28.0), _w('audible', 28.2, 29.0)])
+        out = map_timed_segments_through_cuts([seg], [{'start': 0.0, 'end': 27.0}], 0.0)
+        assert [s['text'] for s in out] == ['still audible']
+
+    def test_cut_through_the_middle_splits_the_segment(self):
+        seg = _timed([_w('before', 1.0, 2.0), _w('sponsor', 5.0, 6.0), _w('after', 9.0, 10.0)])
+        out = map_timed_segments_through_cuts([seg], [{'start': 4.0, 'end': 8.0}], 1.0)
+        assert [(s['text'], s['start'], s['end']) for s in out] == [
+            ('before', 1.0, 2.0), ('after', 6.0, 7.0)]
+
+    def test_whisper_words_with_leading_spaces_join_cleanly(self):
+        seg = {'start': 0.0, 'end': 10.0, 'text': ' ad here and more',
+               'words': [_w(' ad', 0.0, 1.0), _w(' here', 1.0, 2.0), _w(' and', 6.0, 7.0), _w(' more', 7.0, 8.0)]}
+        out = map_timed_segments_through_cuts([seg], [{'start': 0.0, 'end': 3.0}], 0.0)
+        assert out[0]['text'] == 'and more'
+
+    def test_untimed_segment_at_a_cut_is_unusable(self):
+        segs = [_seg(0.0, 30.0, 'intro'), _seg(25.0, 55.0, 'ad then show')]
+        assert map_timed_segments_through_cuts(segs, [{'start': 30.0, 'end': 50.0}], 0.0) is None
+
+    def test_untimed_segments_away_from_cuts_still_map(self):
+        segs = [_seg(0.0, 20.0, 'intro'), _seg(100.0, 120.0, 'outro')]
+        out = map_timed_segments_through_cuts(segs, [{'start': 40.0, 'end': 60.0}], 0.0)
+        assert [(s['text'], s['start']) for s in out] == [('intro', 0.0), ('outro', 80.0)]
+
+    def test_nothing_surviving_is_unusable(self):
+        seg = _timed([_w('all', 1.0, 2.0), _w('ad', 3.0, 4.0)])
+        assert map_timed_segments_through_cuts([seg], [{'start': 0.0, 'end': 10.0}], 0.0) is None
+
+
+def test_normal_run_re_transcribes_when_mapping_is_unusable(monkeypatch):
+    monkeypatch.setattr('verification_pass.get_replacement_duration', lambda: 0.0)
+    v = _verifier()
+    v.transcriber.transcribe_chunked.return_value = [_seg(0.0, 10.0, 'fresh')]
+    v.verify(**_kwargs(
+        pass1_cuts=[{'start': 5.0, 'end': 15.0}],
+        original_segments=[_seg(0.0, 30.0, 'untimed ad and show')],
+        reuse_transcript=True, retranscribe_fallback=True))
+    v.transcriber.transcribe_chunked.assert_called_once()
+    passed = v.ad_detector.run_verification_detection.call_args[0][0]
+    assert [s['text'] for s in passed] == ['fresh']
+
+
+def test_normal_run_uses_timed_mapping_without_transcribing(monkeypatch):
+    monkeypatch.setattr('verification_pass.get_replacement_duration', lambda: 0.0)
+    v = _verifier()
+    seg = _timed([_w('ad', 6.0, 7.0), _w('show', 20.0, 21.0)])
+    v.verify(**_kwargs(
+        pass1_cuts=[{'start': 5.0, 'end': 15.0}], original_segments=[seg],
+        reuse_transcript=True, retranscribe_fallback=True))
+    v.transcriber.transcribe_chunked.assert_not_called()
+    passed = v.ad_detector.run_verification_detection.call_args[0][0]
+    assert [(s['text'], s['start']) for s in passed] == [('show', 10.0)]
+

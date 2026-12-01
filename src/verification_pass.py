@@ -15,6 +15,79 @@ from utils.errors import ServiceUnavailableError, AudioExtractionError
 from utils.language import get_feed_language_override
 from utils.time import adjust_timestamp
 
+
+def _timed_words(segment):
+    """The segment's words if every one has numeric start/end, else None."""
+    words = segment.get('words') or []
+    if words and all(isinstance(w.get('start'), (int, float))
+                     and isinstance(w.get('end'), (int, float)) for w in words):
+        return words
+    return None
+
+
+def _join_words(words):
+    """Rebuild text from words: faster-whisper words carry their leading space, Parakeet's do not."""
+    parts = []
+    for w in words:
+        text = w.get('word', '')
+        if parts and text and not text[0].isspace():
+            text = ' ' + text
+        parts.append(text)
+    return ''.join(parts).strip()
+
+
+def map_timed_segments_through_cuts(segments, cuts, replacement_duration):
+    """Map pass-1 segments onto the processed (cut) timeline for verification.
+
+    Unlike the transcript-asset mapper this keeps word timing: segments no cut touches
+    are shifted whole, words whose midpoint sits inside a cut are dropped, and a segment a
+    cut runs through is split there, so text on both sides survives with its own times.
+
+    Returns None when a segment touching a cut has no usable word timing (its surviving
+    text cannot be told apart from the removed ad's) or when nothing survives; the
+    caller then transcribes the processed audio instead.
+    """
+    def shift(t):
+        return adjust_timestamp(t, cuts, replacement_duration)
+
+    def inside_cut(t):
+        return any(c.get('start', 0) < t < c.get('end', 0) for c in cuts)
+
+    def shifted_words(words):
+        return [{**w, 'start': shift(w['start']), 'end': shift(w['end'])} for w in words]
+
+    out = []
+    for seg in segments:
+        start, end = seg.get('start', 0), seg.get('end', 0)
+        touched = any(c.get('start', 0) < end and c.get('end', 0) > start for c in cuts)
+        words = _timed_words(seg)
+        if not touched:
+            mapped = {**seg, 'start': shift(start), 'end': shift(end)}
+            if words:
+                mapped['words'] = shifted_words(words)
+            if mapped['end'] > mapped['start'] and (mapped.get('text') or '').strip():
+                out.append(mapped)
+            continue
+        if words is None:
+            return None
+        runs, run = [], []
+        for w in words:
+            if inside_cut((w['start'] + w['end']) / 2):
+                if run:
+                    runs.append(run)
+                run = []
+            else:
+                run.append(w)
+        if run:
+            runs.append(run)
+        for run in runs:
+            text = _join_words(run)
+            mapped = {**seg, 'start': shift(run[0]['start']), 'end': shift(run[-1]['end']),
+                      'text': text, 'words': shifted_words(run)}
+            if text and mapped['end'] > mapped['start']:
+                out.append(mapped)
+    return out or None
+
 logger = logging.getLogger('podcast.verification')
 
 
@@ -43,10 +116,15 @@ class VerificationPass:
                progress_callback=None,
                original_segments: list[dict] = None,
                reuse_transcript: bool = False,
+               retranscribe_fallback: bool = False,
                feed_id: int | None = None,
                action_map: dict[str, str] | None = None) -> dict:
         """Run detection on processed audio to find missed ads.
 
+        reuse_transcript: map original_segments through pass1_cuts instead of
+        re-transcribing. retranscribe_fallback: when that mapping is unusable,
+        re-transcribe (normal runs) rather than use the untimed mapping
+        (LLM-only reprocess).
         pass1_cuts: ad dicts removed in pass 1 (start/end), used to map back to
         original audio. action_map: the run's category actions, passed to detection.
 
@@ -67,17 +145,36 @@ class VerificationPass:
             # and downstream can't mutate the caller's segment list in place.
             verification_segments = list(original_segments)
         elif reuse_transcript and pass1_cuts and original_segments:
-            # LLM-only reprocess (#349): map the saved transcript through the cuts onto the
-            # beeped timeline instead of re-transcribing; pass 2 only sees what it captured.
-            verification_segments = TranscriptGenerator().compute_final_segments(
-                original_segments, pass1_cuts, get_replacement_duration()
-            )
-            logger.info(
-                f"[{slug}:{episode_id}] Verification: mapped saved transcript "
-                f"through {len(pass1_cuts)} cuts -> {len(verification_segments)} "
-                f"segments (no re-transcription, issue #349)"
-            )
+            # Map the saved transcript through the cuts onto the beeped timeline instead of
+            # re-transcribing (#349); pass 2 only sees what pass 1 captured.
+            replacement = get_replacement_duration()
+            verification_segments = map_timed_segments_through_cuts(
+                original_segments, pass1_cuts, replacement)
+            if verification_segments is not None:
+                logger.info(
+                    f"[{slug}:{episode_id}] Verification: mapped saved transcript "
+                    f"through {len(pass1_cuts)} cuts -> {len(verification_segments)} "
+                    f"segments (no re-transcription, issue #349)"
+                )
+            elif retranscribe_fallback:
+                logger.info(
+                    f"[{slug}:{episode_id}] Verification: saved transcript lacks word timing "
+                    f"at a cut or maps to nothing; re-transcribing instead"
+                )
+            else:
+                # LLM-only reprocess never re-transcribes: use the segment-level mapping.
+                verification_segments = TranscriptGenerator().compute_final_segments(
+                    original_segments, pass1_cuts, replacement
+                )
+                logger.info(
+                    f"[{slug}:{episode_id}] Verification: mapped saved transcript "
+                    f"(segment level) through {len(pass1_cuts)} cuts -> "
+                    f"{len(verification_segments)} segments (no re-transcription, issue #349)"
+                )
         else:
+            verification_segments = None
+
+        if verification_segments is None:
             if progress_callback:
                 progress_callback("transcribing", 85)
             logger.info(f"[{slug}:{episode_id}] Verification: Re-transcribing processed audio")

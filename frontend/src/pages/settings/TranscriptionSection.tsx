@@ -433,9 +433,10 @@ function TranscriptionSection({
             </span>
           </label>
           <p className="mt-1 text-sm text-muted-foreground">
-            Verification maps the first transcript through the cuts instead of transcribing the
-            processed audio again, roughly halving transcription time on local/CPU backends. Pass 2
-            still runs ad detection.
+            Verification reuses the first transcript, mapped through the cuts, instead of transcribing
+            the processed audio again. That saves about half the transcription work on local/CPU
+            backends. Pass 2 still looks for missed ads in that transcript, but speech the first
+            transcription missed is not heard again. Without word timing at a cut, it transcribes as before.
           </p>
         </div>
 
