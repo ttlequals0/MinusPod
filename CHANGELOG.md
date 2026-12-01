@@ -10,6 +10,10 @@ release notes.
 
 ## [2.103.6] - 2026-12-01
 
+### Added
+
+- A YouTube feed can serve an episode as published when the watch ceiling passes with no SponsorBlock marks, instead of running the LLM pipeline. Turn off Run the LLM pipeline when the watch ceiling passes in Settings > YouTube, or set the feed's Watch ceiling to Off. It only applies while the LLM fallback is off, and the default is unchanged. A manual Process or Reprocess still runs the LLM. The episode shows "No SponsorBlock marks, served unmodified". The API adds `ceilingLlmFallback` to `/api/v1/settings/youtube` and `ytCeilingLlmFallbackOverride` to feeds. (#1125)
+
 ### Changed
 
 - The episode and feed page headers no longer have hard lines cutting through them, and the chapter selector on the episode page is unframed. The accent glow in the top-left corner is stronger, so it is easier to see on phones.

@@ -1521,6 +1521,9 @@ paths:
                 ytLlmFallbackOverride:
                   type: [boolean, 'null']
                   description: YouTube feeds only. Run LLM detection when SponsorBlock has no data. Null follows the global setting.
+                ytCeilingLlmFallbackOverride:
+                  type: [boolean, 'null']
+                  description: YouTube feeds only. Run the LLM pipeline when the watch ceiling passes with no marks; false serves the episode as published. No effect while the LLM fallback is on. Null follows the global setting.
                 ytLlmOnTopOverride:
                   type: [boolean, 'null']
                   description: YouTube feeds only. Run LLM detection on top of SponsorBlock segments. Null follows the global setting.
@@ -11272,6 +11275,9 @@ paths:
                   maximum: 60
                 llmFallback:
                   type: boolean
+                ceilingLlmFallback:
+                  type: boolean
+                  description: Run the LLM pipeline when the watch ceiling passes with no marks. False serves the episode as published. No effect while llmFallback is on.
                 captionsAsTranscript:
                   type: boolean
                 hidePrivate:
@@ -14482,6 +14488,9 @@ components:
           type: integer
         llmFallback:
           type: boolean
+        ceilingLlmFallback:
+          type: boolean
+          description: Run the LLM pipeline when the watch ceiling passes with no marks. False serves the episode as published. No effect while llmFallback is on.
         captionsAsTranscript:
           type: boolean
         hidePrivate:
@@ -16597,6 +16606,9 @@ components:
         ytLlmFallbackOverride:
           type: [boolean, 'null']
           description: YouTube feeds only. Run LLM detection when SponsorBlock has no data. Null follows the global setting.
+        ytCeilingLlmFallbackOverride:
+          type: [boolean, 'null']
+          description: YouTube feeds only. Run the LLM pipeline when the watch ceiling passes with no marks; false serves the episode as published. No effect while the LLM fallback is on. Null follows the global setting.
         ytLlmOnTopOverride:
           type: [boolean, 'null']
           description: YouTube feeds only. Run LLM detection on top of SponsorBlock segments. Null follows the global setting.
@@ -16796,7 +16808,7 @@ components:
             attempts: { type: integer }
             nextCheckAt: { type: [string, 'null'] }
             segmentCount: { type: [integer, 'null'] }
-            note: { type: [string, 'null'] }
+            note: { type: [string, 'null'], description: 'Comma-separated flags: full, no_captions, no_marks (served as published at the watch ceiling), duration_mismatch.' }
             lastError: { type: [string, 'null'] }
             submitAllowed:
               type: boolean

@@ -53,6 +53,7 @@ To turn the behavior down, use any of these:
 |---|---|
 | Stop waiting for marks sooner | Lower **Watch ceiling (days)** in Settings > YouTube (global only) |
 | Have the LLM review every episode as well | Turn on **Pass 1 detection** for the feed |
+| Never run the LLM on an episode with no marks | Turn off **LLM fallback** and **Run the LLM pipeline when the watch ceiling passes** (Watch ceiling per feed). An episode with no marks is served as published once the ceiling passes |
 | Skip the wait for marks | Set **SponsorBlock probe attempts** to 0 with the LLM fallback on; episodes with no marks at the first check go straight to the LLM |
 | Never trust marks for one category | Set that category's segment action to Keep in Settings > Detection > Segment actions, or per feed |
 
@@ -101,7 +102,7 @@ A YouTube episode does not process the moment it is discovered. MinusPod gives t
 1. **Delay.** The episode waits **Processing delay (minutes)** (default 60, range 0 to 1440) counted from the video's publish time; 0 means as soon as discovered. A video already older than the delay is checked on the next watcher pass. Without a Data API key a listing can carry only the upload date, and the delay then counts from midnight UTC on that date.
 2. **Probe loop.** MinusPod asks SponsorBlock for marks up to **SponsorBlock probe attempts** times (default 6, range 0 to 48), **Probe interval (minutes)** apart (default 30, range 5 to 1440). The first attempt that finds marks queues the episode.
 3. **No marks after the last probe.** If **Fall back to the LLM pipeline when no marks appear** is on (default), the episode is queued for the normal LLM pipeline. If it is off, the episode enters the watch window and keeps waiting.
-4. **Watch window.** Every **Watch interval (hours)** (default 6, range 1 to 48) MinusPod checks again. When marks appear the episode is queued. If none appear by the **Watch ceiling (days)** (default 7, range 1 to 60), measured from the publish date, the episode is processed with the LLM pipeline.
+4. **Watch window.** Every **Watch interval (hours)** (default 6, range 1 to 48) MinusPod checks again. When marks appear the episode is queued. If none appear by the **Watch ceiling (days)** (default 7, range 1 to 60), measured from the publish date, the episode is processed with the LLM pipeline. If **Run the LLM pipeline when the watch ceiling passes** is off (global, default on, with a per-feed override), the episode is served as published with no cuts instead. A duration mismatch counts as no marks. A failed lookup by the watcher is retried at the watch interval and does not count as no marks, so an outage does not serve an episode unmodified. If a lookup fails during the run itself at the ceiling, it counts as no marks.
 5. **Pass 1 detection.** A per-feed switch. When on, the LLM detector runs in addition to SponsorBlock even when marks exist, and both sets of segments are cut.
 
 A failed SponsorBlock lookup is retried at the state's normal interval, capped at 24 hours. If a queued episode reaches the pipeline and no usable marks are left, or the lookup fails, the run steps aside instead of failing. The episode goes back to waiting and the watcher checks again.
@@ -110,7 +111,7 @@ The served feed lists every discovered episode, up to the feed's episode cap, wi
 
 Processed YouTube episodes also appear in the combined Recents feed.
 
-Manual **Process** or **Reprocess** on a waiting episode skips the wait. With no marks yet it runs the LLM pipeline; with marks it uses them like an automatic run.
+Manual **Process** or **Reprocess** on a waiting episode skips the wait. With no marks yet it runs the LLM pipeline, even when the watch ceiling setting is off; with marks it uses them like an automatic run. The same holds for an episode already served as published.
 
 ### Episode states
 
@@ -123,6 +124,7 @@ The episode list and episode page show one of these lines.
 | watching | `Watching SponsorBlock, next check in 6 h` | Probes finished with fallback off; checking every watch interval |
 | done | `SponsorBlock: N segments` | Processed from SponsorBlock marks; no further checks. Reprocess fetches fresh marks |
 | exhausted | `SponsorBlock timed out, processed with LLM` | The watch ceiling passed with no marks |
+| exhausted, no marks | `No SponsorBlock marks, served unmodified` | The watch ceiling passed with no marks and **Run the LLM pipeline when the watch ceiling passes** is off; the audio is served as published. Reprocess runs the LLM pipeline |
 | llm | `No SponsorBlock marks, processed with LLM` | The probe loop found nothing and the LLM fallback ran |
 | exhausted, no captions | `No marks and no captions, served unmodified` | No marks and no captions with transcription off, after the watch ceiling or a manual reprocess; the audio is served as published |
 
@@ -228,6 +230,7 @@ The feed page has a **YouTube** tab. Each field inherits the global setting unti
 | Field | API field | Effect |
 |---|---|---|
 | LLM fallback | `ytLlmFallbackOverride` | Run the LLM pipeline when no marks appear |
+| Watch ceiling | `ytCeilingLlmFallbackOverride` | Run the LLM pipeline when the watch ceiling passes with no marks; off serves the episode as published. No effect while LLM fallback is on |
 | Pass 1 detection | `ytLlmOnTopOverride` | Run the LLM detector in addition to SponsorBlock marks and cut both |
 | Captions | `ytCaptionsOverride` | Use YouTube captions as the transcript |
 | Hide private and deleted episodes | `ytHidePrivateOverride` | Drop playlist entries the listing cannot see |
@@ -259,7 +262,7 @@ SponsorBlock data is licensed CC BY-NC-SA 4.0. Markers that come from it are tag
 | "Playlist not found or private" | The playlist id is wrong, or the playlist is private |
 | "yt-dlp finished without producing an mp3" | ffmpeg failed to convert the download. Check the container log for the ffmpeg error and confirm the image has ffmpeg |
 | Downloads worked, then began failing | Cookies went stale, or yt-dlp is outdated. Try **Update now**, then fresh cookies |
-| Episode stays in "Waiting for SponsorBlock" | Working as designed. Raise **Watch ceiling** only if you want to wait longer; process it by hand to use the LLM now |
+| Episode stays in "Waiting for SponsorBlock" | Working as designed. Raise **Watch ceiling** only if you want to wait longer; process it by hand to use the LLM now. To serve such episodes as published instead of running the LLM at the ceiling, turn off **LLM fallback** and **Run the LLM pipeline when the watch ceiling passes** |
 
 ## Reference
 
