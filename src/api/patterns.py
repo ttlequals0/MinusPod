@@ -111,7 +111,7 @@ def get_pattern_stats():
         'total': len(patterns),
         'active': 0,
         'inactive': 0,
-        'by_scope': {'global': 0, 'network': 0, 'platform': 0, 'podcast': 0},
+        'by_scope': dict.fromkeys(PATTERN_SCOPES, 0),
         'no_sponsor': 0,
         'never_matched': 0,
         'stale_count': 0,

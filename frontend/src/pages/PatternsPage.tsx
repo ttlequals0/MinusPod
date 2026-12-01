@@ -57,7 +57,10 @@ const OTHER_TABS: readonly string[] = ['ad-review', 'detected-ads', 'cleanup', '
 const SORT_FIELDS: readonly (keyof AdPattern)[] = [
   'id', 'scope', 'sponsor', 'confirmation_count', 'false_positive_count', 'created_at', 'last_matched_at',
 ];
-const SCOPE_FILTERS: readonly ScopeFilter[] = ['all', 'global', 'network', 'platform', 'podcast'];
+const SCOPE_LABELS: Record<ScopeFilter, string> = {
+  all: 'All', global: 'Global', network: 'Network', platform: 'Ad platform', podcast: 'Podcast',
+};
+const SCOPE_FILTERS = Object.keys(SCOPE_LABELS) as ScopeFilter[];
 const ORIGIN_FILTERS: readonly OriginFilter[] = ['all', 'auto', 'user'];
 type AudioFilter = 'all' | 'has' | 'on' | 'off' | 'none';
 const AUDIO_FILTERS: readonly AudioFilter[] = ['all', 'has', 'on', 'off', 'none'];
@@ -375,11 +378,9 @@ function PatternsPage() {
               onChange={(e) => write({ scope: e.target.value })}
               className={`${filterControl} ${selectBase}`}
             >
-              <option value="all">All</option>
-              <option value="global">Global</option>
-              <option value="network">Network</option>
-              <option value="platform">Ad platform</option>
-              <option value="podcast">Podcast</option>
+              {SCOPE_FILTERS.map((scope) => (
+                <option key={scope} value={scope}>{SCOPE_LABELS[scope]}</option>
+              ))}
             </select>
           </div>
 
