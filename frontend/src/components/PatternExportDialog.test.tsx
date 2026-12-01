@@ -54,4 +54,29 @@ describe('PatternExportDialog untrusted markup', () => {
     const line = screen.getByText(/left out/).textContent;
     expect(line).toBe('3 ready (1 with warnings), 1 rejected, 2 left out: 1 disabled, 1 not matched recently.');
   });
+
+  it('shows the narrowest sharing tier and the wider ones on each ready row', async () => {
+    mockPreview.mockResolvedValue({
+      ready: [3, 5], ready_count: 2, warning_count: 0, rejected_count: 1, pattern_count: 3,
+      omitted_count: 0, omitted_reasons: { disabled: 0, unused: 0 },
+      tiers: [
+        { id: 3, allowed: ['show', 'ad_platform', 'network', 'all'], narrowest: 'show' },
+        { id: 5, allowed: ['network'], narrowest: 'network' },
+      ],
+      warnings: [],
+      rejected: [{ id: 4, sponsor: 'Beta', reasons: ["this show's feed is private, so the pattern cannot be shared at show level"] }],
+    });
+    render(<PatternExportDialog open patterns={[pattern, { ...pattern, id: 5, sponsor: 'Widgetco' }]} onClose={() => {}} />);
+    await userEvent.click(screen.getByRole('radio', { name: /Check readiness/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Check readiness' }));
+    await screen.findByText('Ready (2)');
+    const rows = screen.getAllByRole('listitem');
+    expect(rows[0].textContent).toContain('#3');
+    expect(rows[0].textContent).toContain('Show');
+    expect(rows[0].textContent).toContain('also Ad platform, Network, All');
+    expect(rows[1].textContent).toContain('Widgetco');
+    expect(rows[1].textContent).toContain('Network');
+    expect(rows[1].textContent).not.toContain('also');
+    expect(screen.getByText(/feed is private/)).toBeDefined();
+  });
 });

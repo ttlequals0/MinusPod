@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import type { AdPattern, BundlePreview, PatternOverride, PatternOverrides } from '../api/patterns';
+import type { AdPattern, BundlePreview, PatternOverride, PatternOverrides, ShareTier } from '../api/patterns';
 import {
   PATTERN_SOURCE_COMMUNITY,
   previewExportBundle,
@@ -13,6 +13,7 @@ import { focusRing } from './fieldStyles';
 import { btnBase, btnOutline, btnPrimary } from './buttonStyles';
 import { apiUrl } from '../urlPrefix';
 import { DemoDisabled } from './DemoDisabled';
+import { Badge } from './Badge';
 
 interface Props {
   open: boolean;
@@ -189,6 +190,7 @@ function PatternExportDialogImpl({ patterns, onClose }: Omit<Props, 'open'>) {
       {destination === 'community' && preview && (
         <CommunityPreview
           preview={preview}
+          sponsors={new Map(patterns.map((p) => [p.id, p.sponsor]))}
           onBack={() => setPreview(null)}
           onClose={handleClose}
         />
@@ -345,14 +347,38 @@ function PatternExportDialogImpl({ patterns, onClose }: Omit<Props, 'open'>) {
   );
 }
 
+const TIER_LABEL: Record<ShareTier, string> = {
+  all: 'All', network: 'Network', ad_platform: 'Ad platform', show: 'Show',
+};
+
+// Narrowest tier as a badge, then the wider ones the pattern could also use, on the row's one meta line.
+function TierLabel({ tier }: { tier: BundlePreview['tiers'][number] | undefined }) {
+  if (!tier) return null;
+  const wider = tier.allowed.filter((t) => t !== tier.narrowest);
+  return (
+    <>
+      <Badge tone="secondary" title={`Shared at the ${TIER_LABEL[tier.narrowest]} tier`}>
+        {TIER_LABEL[tier.narrowest]}
+      </Badge>
+      {wider.length > 0 && (
+        <span className="text-xs text-muted-foreground">also {wider.map((t) => TIER_LABEL[t]).join(', ')}</span>
+      )}
+    </>
+  );
+}
+
 function CommunityPreview({
-  preview, onBack, onClose,
+  preview, sponsors, onBack, onClose,
 }: {
   preview: BundlePreview;
+  sponsors: Map<number, string | null>;
   onBack: () => void;
   onClose: () => void;
 }) {
   const { ready_count, warning_count, rejected_count, rejected, warnings, omitted_count, omitted_reasons } = preview;
+  const tierById = new Map((preview.tiers ?? []).map((t) => [t.id, t]));
+  const warned = new Set(warnings.map((w) => w.id));
+  const clean = preview.ready.filter((id) => !warned.has(id));
   const leftOut = [
     omitted_reasons.disabled > 0 && `${omitted_reasons.disabled} disabled`,
     omitted_reasons.unused > 0 && `${omitted_reasons.unused} not matched recently`,
@@ -368,12 +394,30 @@ function CommunityPreview({
         </p>
       </div>
       <div className="flex-1 overflow-y-auto p-3 space-y-3">
-        {warnings.length === 0 && rejected.length === 0 && (
+        {warnings.length === 0 && rejected.length === 0 && clean.length === 0 && (
           <p className="text-sm text-muted-foreground text-center py-8">
             {ready_count > 0
               ? (omitted_count > 0 ? 'All checked patterns are ready.' : 'All selected patterns are ready.')
               : 'No selected pattern could be checked.'}
           </p>
+        )}
+        {clean.length > 0 && (
+          <details open className="text-sm">
+            <summary className={`cursor-pointer font-medium mb-2 ${focusRing}`}>
+              Ready ({clean.length})
+            </summary>
+            <ul className="space-y-2 pl-3">
+              {clean.map((id) => (
+                <li key={id} className="border-l-2 border-success pl-2">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <span className="font-mono text-xs text-muted-foreground">#{id}</span>
+                    <span className="font-medium min-w-0 break-words">{sponsors.get(id) || '(unknown sponsor)'}</span>
+                    <TierLabel tier={tierById.get(id)} />
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </details>
         )}
         {warnings.length > 0 && (
           <details open className="text-sm">
@@ -383,9 +427,10 @@ function CommunityPreview({
             <ul className="space-y-2 pl-3">
               {warnings.map((w) => (
                 <li key={w.id} className="border-l-2 border-warning pl-2">
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                     <span className="font-mono text-xs text-muted-foreground">#{w.id}</span>
                     <span className="font-medium">{w.sponsor || '(unknown sponsor)'}</span>
+                    <TierLabel tier={tierById.get(w.id)} />
                   </div>
                   <ul className="text-xs text-muted-foreground list-disc pl-5">
                     {w.warnings.map((item) => <li key={item.code}>{item.message}</li>)}
