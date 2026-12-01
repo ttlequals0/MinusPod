@@ -1,5 +1,5 @@
 import { useTransientState } from '../hooks/useTransientState';
-import { pageTitle, heroCard } from '../components/pageStyles';
+import { pageTitle, heroCard, sectionPad } from '../components/pageStyles';
 import { DEMO_AUDIO_TOOLTIP } from '../demo/copy';
 import { mediaUrl } from '../utils/mediaUrl';
 import { redetectOffTooltip, reprocessMenuCopy, reprocessMenuItems } from '../utils/reprocessMenu';
@@ -1280,7 +1280,7 @@ function EpisodeDetail() {
         </div>
       )}
 
-      <div className={`${heroCard} p-4 sm:p-6 mb-6`}>
+      <div className={`${heroCard} p-4 sm:${sectionPad} mb-6`}>
         <div className="grid grid-cols-[4rem_minmax(0,1fr)] sm:grid-cols-[6rem_minmax(0,1fr)] sm:grid-rows-[auto_1fr] gap-x-4 gap-y-2">
           <div className="w-16 h-16 sm:w-24 sm:h-24 shrink-0 sm:row-span-2">
             <Artwork
@@ -1519,7 +1519,7 @@ function EpisodeDetail() {
         )}
 
         {failureReason && (
-          <div className="mt-4 pt-4 border-t border-transparent">
+          <div className="mt-4 pt-4">
             <div className="p-4 rounded-lg bg-destructive/10 text-destructive text-sm">
               <p className="font-medium mb-1">
                 {episode.status === 'permanently_failed'
@@ -1532,7 +1532,7 @@ function EpisodeDetail() {
         )}
 
         {episode.partialDetection && (
-          <div className="mt-4 pt-4 border-t border-transparent">
+          <div className="mt-4 pt-4">
             <div className="flex items-center justify-between gap-3 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-warning">
               <span>
                 The AI detection pass failed during processing. Ads were removed using pattern and cross-fetch evidence only, so some ads may remain.
@@ -1552,7 +1552,7 @@ function EpisodeDetail() {
         )}
 
         {coverageGaps.length > 0 && (
-          <div className="mt-4 pt-4 border-t border-transparent">
+          <div className="mt-4 pt-4">
             <div className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-warning">
               {coverageGaps.join(' and ')}; that part of the episode was not examined for ads.
             </div>
@@ -1560,7 +1560,7 @@ function EpisodeDetail() {
         )}
 
         {thinkingNoticePasses.length > 0 && (
-          <div className="mt-4 pt-4 border-t border-transparent">
+          <div className="mt-4 pt-4">
             <div
               role="status"
               aria-live="polite"
@@ -1572,7 +1572,7 @@ function EpisodeDetail() {
         )}
 
         {episode.status === 'completed' && (
-          <div className="mt-4 pt-4 border-t border-transparent">
+          <div className="mt-4 pt-4">
             <EpisodePlayer
               src={audioUrl}
               chaptersUrl={episode.chaptersAvailable && !IS_DEMO ? episode.chaptersUrl : undefined}
@@ -1589,7 +1589,7 @@ function EpisodeDetail() {
             that episode would misleadingly show "ad removal hasn't run yet". */}
         {episode.status !== 'completed' && !episode.processedAt
           && feed?.feedType === 'local' && episode.hasOriginalAudio && (
-          <div className="mt-4 pt-4 border-t border-transparent">
+          <div className="mt-4 pt-4">
             <EpisodePlayer src={markerAudioUrl} />
             <p className="mt-2 text-xs text-muted-foreground">
               Original audio; ad removal hasn&apos;t run yet.

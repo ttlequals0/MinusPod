@@ -100,7 +100,7 @@ export default function EpisodePlayer({ src, chaptersUrl, timeSaved, originalDur
       aria-label="Episode player"
       tabIndex={0}
       onKeyDown={onKeyDown}
-      className={`@container rounded-xl border border-transparent p-3 sm:p-4 ${focusRing}`}
+      className={`@container rounded-xl p-3 sm:p-4 ${focusRing}`}
     >
       {!noAudio && <audio ref={audioRef} src={src} preload="metadata" {...p.audioProps} />}
 
@@ -122,7 +122,7 @@ export default function EpisodePlayer({ src, chaptersUrl, timeSaved, originalDur
       )}
 
       {hasChapters && (
-        <div ref={chapterMenuRef} className="relative z-20 flex items-center gap-1 rounded-lg border border-transparent px-1 py-0.5">
+        <div ref={chapterMenuRef} className="relative z-20 flex items-center gap-1 rounded-lg px-1 py-0.5">
           <button type="button" aria-label="Previous chapter" disabled={!canSeek || p.prevTarget === null} onClick={() => p.prevTarget !== null && p.seek(p.prevTarget)} className={ghostBtn}>
             <ChevronLeft className="h-5 w-5" aria-hidden="true" />
           </button>
