@@ -16162,6 +16162,20 @@ components:
           type: string
           format: uri
           description: Original RSS feed URL. For a local feed this is the internal local://<slug> sentinel, never a real URL; never surfaced as the feed's subscribe URL.
+        sourceGuid:
+          type: [string, 'null']
+          readOnly: true
+          description: >-
+            The source show's podcast:guid: the one its feed declares when it is a valid UUID, else one derived from
+            the feed's canonical URL (after permanent redirects and any moved-feed notice). It never equals the
+            guid MinusPod serves. Null until the feed has refreshed, and for a private or paid feed.
+        sourceGuidStatus:
+          type: [string, 'null']
+          readOnly: true
+          enum: [declared, derived, private, self, null]
+          description: >-
+            How sourceGuid was found. private: the feed looks private or paid (credentials or a token in its URL, a
+            member host, itunes:block), so no guid is kept. self: the source resolves to the guid MinusPod serves for it.
         feedUrl:
           type: string
           format: uri

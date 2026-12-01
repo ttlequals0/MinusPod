@@ -616,6 +616,8 @@ class SchemaMixin(DeferredUpgradeMixin):
         podcasts_migrations = [
             ('network_id', 'TEXT'),
             ('dai_platform', 'TEXT'),
+            ('source_guid', 'TEXT'),
+            ('source_guid_status', 'TEXT'),
             ('network_id_override', 'TEXT'),
             ('audio_analysis_override', 'TEXT'),
             ('created_at', "TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))"),

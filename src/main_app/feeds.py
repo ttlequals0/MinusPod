@@ -29,7 +29,9 @@ import feed_problems
 import feed_schedule
 import local_feed_builder
 import recents_feed
+from utils.feed_guid import compute_feed_guid
 from utils.http import redact_exc_urls, safe_url_for_log
+from utils.source_guid import resolve_source_guid
 from utils.retry import calculate_backoff
 from utils.time import ISO_FORMAT, parse_iso_utc, utc_now_iso
 from youtube import settings as yt_settings
@@ -369,6 +371,21 @@ def _refresh_youtube_feed(slug, podcast, force, record_failure) -> RefreshOutcom
         return RefreshOutcome(False, 'internal_error', error='Internal refresh error')
 
 
+def _refresh_source_guid(slug, prev, feed_url, meta, channel_elem):
+    """Store the source show's guid and how it was found; one UPDATE, only when either changed."""
+    identity = rss_parser.extract_source_identity(channel_elem)
+    served = compute_feed_guid(f"{rss_parser._resolved_base_url().rstrip('/')}/{slug}")
+    guid, status = resolve_source_guid(
+        feed_url, permanent_url=meta.get('permanent_url'), moved_url=identity['moved_url'],
+        declared=identity['declared_guid'], blocked=identity['blocked'], served_guid=served)
+    if (guid, status) == (prev.get('source_guid'), prev.get('source_guid_status')):
+        return
+    db.update_podcast(slug, source_guid=guid, source_guid_status=status)
+    if prev.get('source_guid'):
+        detail = f"{prev['source_guid']} -> {guid} ({status})" if guid else f"no longer shared ({status})"
+        refresh_logger.info(f"[{slug}] Source guid changed: {detail}")
+
+
 def refresh_rss_feed(slug: str, feed_url: str, force: bool = False,
                       record_failure: bool = True, meta: dict | None = None,
                       manual: bool = False):
@@ -606,6 +623,7 @@ def _refresh_rss_feed(slug: str, feed_url: str, force: bool, record_failure: boo
                 **_update_hint_columns(channel_elem),
             )
             db.update_podcast(slug, **update_kwargs)
+            _refresh_source_guid(slug, prev, feed_url, meta, channel_elem)
 
             # Map iTunes categories to MinusPod vocabulary tags, then refresh the
             # RSS layer of the podcast's tags. set_podcast_tags also folds in

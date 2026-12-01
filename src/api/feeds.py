@@ -982,6 +982,8 @@ def _podcast_base_json(podcast, feed_url, db, global_actions=None) -> dict:
         'awaitingApprovalCount': podcast.get('awaiting_approval_count') or 0,
         'networkId': podcast.get('network_id'),
         'daiPlatform': podcast.get('dai_platform'),
+        'sourceGuid': podcast.get('source_guid'),
+        'sourceGuidStatus': podcast.get('source_guid_status'),
         'maxEpisodes': podcast.get('max_episodes'),
         'onlyExposeProcessedEpisodes': _deserialize_nullable_bool(podcast.get('only_expose_processed_episodes')),
         'retentionDaysOverride': podcast.get('retention_days_override'),

@@ -13,9 +13,11 @@ release notes.
 ### Added
 
 - A pattern can now be limited to one ad-insertion platform. Set its scope to `platform` through the API, with a `daiPlatform` from the platform list, and it matches only feeds served by that platform. A feed with no detected platform never matches it. Nothing creates platform patterns automatically.
+- Each feed now records the source show's `podcast:guid` as `sourceGuid`, and `sourceGuidStatus` says whether the feed declared it or MinusPod derived it from the feed's canonical URL. Feeds fill in as they refresh. A feed that looks private or paid keeps none. Both fields are read only in the feed API.
 
 ### Changed
 
+- The first start after upgrading rebuilds the patterns table once to allow the new scope. It needs free disk space about the size of the database and takes about 2 seconds per 100,000 patterns. Every pattern and the rows that reference it are copied unchanged. If the rebuild fails, for example when the disk is full, it rolls back and tries again on the next start. Until it succeeds, asking for platform scope through the API returns 409.
 - The first start after upgrading rebuilds the patterns table once to allow the new scope. Every pattern and the rows that reference it are copied unchanged. On a test database with 3,800 patterns the rebuild took 0.03 seconds.
 ## [2.103.8] - 2026-12-01
 
