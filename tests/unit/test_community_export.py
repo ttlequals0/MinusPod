@@ -236,23 +236,18 @@ def test_build_export_payload_repairs_double_encoded_variants():
     assert payload['outro_variants'] == outros
 
 
-def test_export_forces_scope_global_even_when_source_is_podcast():
-    """Source instances mostly run patterns at scope='podcast', but podcast_id is stripped on export,
-    so the payload must normalize to 'global' (a podcast-scoped row without podcast_id never matches).
-    Also confirm podcast_id / network_id never leak into the payload."""
-    pattern = _pattern(scope='podcast', podcast_id='cordkillers-only-audio')
-    payload = build_export_payload(pattern, [_sponsor()])
-    assert payload['scope'] == 'global'
+def test_export_replaces_the_local_scope_with_a_tier_and_never_leaks_local_ids():
+    pattern = _pattern(scope='podcast', podcast_id='example-podcast', network_id='some-network')
+    payload = build_export_payload(pattern, [_sponsor()], tier='show', shared_id='aaaaaaaa-1111-4222-8333-444444444444')
+    assert (payload['tier'], payload['tier_id']) == ('show', 'aaaaaaaa-1111-4222-8333-444444444444')
+    assert 'scope' not in payload
     assert 'podcast_id' not in payload
     assert 'network_id' not in payload
 
 
-def test_export_forces_scope_global_for_network_scope_too():
-    pattern = _pattern(scope='network', network_id='some-network')
-    payload = build_export_payload(pattern, [_sponsor()])
-    assert payload['scope'] == 'global'
-    assert 'podcast_id' not in payload
-    assert 'network_id' not in payload
+def test_export_defaults_to_the_all_tier_with_no_id():
+    payload = build_export_payload(_pattern(scope='network', network_id='some-network'), [_sponsor()])
+    assert payload['tier'] == 'all' and 'tier_id' not in payload
 
 
 def test_build_export_payload_passes_single_encoded_through():

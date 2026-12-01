@@ -15628,6 +15628,15 @@ components:
         updated:  { type: integer }
         deleted:  { type: integer }
         skipped:  { type: integer }
+        skipped_reasons:
+          type: object
+          additionalProperties: { type: integer }
+          description: >-
+            Count of skipped patterns by reason for patterns this instance cannot place:
+            unknown_tier, invalid_tier_id, network_not_on_instance, platform_not_on_instance,
+            show_not_on_instance and platform_scope_unavailable. Skipped patterns are not stored, so a
+            later sync places them once the network, platform or show exists. Other skips (protected,
+            unchanged) are counted in skipped only.
         errors:   { type: integer }
         filtered:
           type: integer

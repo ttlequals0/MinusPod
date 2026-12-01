@@ -36,6 +36,8 @@ class FeedFacts:
     source_guid_status: str | None
     network_shareable: bool
     platform_shareable: bool
+    network_id: str | None = None
+    dai_platform: str | None = None
 
 
 @dataclass(frozen=True)
@@ -55,7 +57,8 @@ def feed_facts(podcast_row: dict, network_ids, platform_ids) -> FeedFacts:
         source_guid=podcast_row.get('source_guid') or None,
         source_guid_status=podcast_row.get('source_guid_status'),
         network_shareable=not podcast_row.get('network_id_override') and bool(network) and network in network_ids,
-        platform_shareable=bool(podcast_row.get('dai_platform')) and podcast_row['dai_platform'] in platform_ids)
+        platform_shareable=bool(podcast_row.get('dai_platform')) and podcast_row['dai_platform'] in platform_ids,
+        network_id=network, dai_platform=podcast_row.get('dai_platform'))
 
 
 def _category_tiers(category: str | None) -> tuple:
@@ -135,3 +138,17 @@ def _narrowest(allowed: list, scope: str | None) -> str | None:
     if reaching:
         return min(reaching, key=lambda t: (_REACH[t], t != local, _TIE_ORDER.index(t)))
     return max(allowed, key=lambda t: (_REACH[t], t == local, -_TIE_ORDER.index(t)))
+
+
+def tier_id(tier: str | None, pattern: dict, facts: FeedFacts | None) -> str | None:
+    """The id that travels with a tier: the feed's source guid, network id or platform id; the all tier has none.
+
+    Never the local slug or a URL. Without a feed the pattern's own stored ids stand in, as pattern_tiers allows.
+    """
+    if tier == TIER_SHOW:
+        return facts.source_guid if facts else None
+    if tier == TIER_NETWORK:
+        return facts.network_id if facts else pattern.get('network_id')
+    if tier == TIER_AD_PLATFORM:
+        return facts.dai_platform if facts else pattern.get('dai_platform')
+    return None

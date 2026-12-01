@@ -17,7 +17,7 @@ from sponsor_service import foreign_domain_labels
 from utils.constants import canonical_sponsor, names_the_show
 from utils.language import get_pattern_language
 from utils.json_fields import decode_json_list
-from utils.pattern_tiers import feed_facts, pattern_tiers
+from utils.pattern_tiers import TIER_ALL, feed_facts, pattern_tiers, tier_id
 from utils.text import word_boundary_re
 from utils.community_tags import (
     CANONICAL_MONTHS,
@@ -296,12 +296,12 @@ def _safe_parse_variants(value) -> list[str]:
     return [v for v in parsed or [] if isinstance(v, str)]
 
 
-def _strip_metadata(pattern: dict, subject: _Subject) -> dict:
+def _strip_metadata(pattern: dict, subject: _Subject, tier: str, shared_id: str | None) -> dict:
     """Build the export payload from the pattern and its resolved subject, leaving out local metadata."""
     sponsor_tags = subject.tags_override if subject.tags_override is not None else _row_tags(subject.row)
     payload = {
-        # No podcast or network id travels, so only a global scope can match on the receiver.
-        'scope': 'global',
+        # The tier and its shared id replace the local scope; no slug, podcast id or URL travels.
+        'tier': tier,
         'text_template': clean(strip_pii(pattern.get('text_template') or '')),
         'intro_variants': [clean(strip_pii(v)) for v in _safe_parse_variants(pattern.get('intro_variants'))],
         'outro_variants': [clean(strip_pii(v)) for v in _safe_parse_variants(pattern.get('outro_variants'))],
@@ -311,6 +311,8 @@ def _strip_metadata(pattern: dict, subject: _Subject) -> dict:
         'sponsor_tags': list(sponsor_tags),
         'source_language': pattern.get('source_language'),
     }
+    if shared_id:
+        payload['tier_id'] = shared_id
     # An explicit null category would re-import as present-and-None; a missing key defaults to 'sponsor'.
     if pattern.get('category'):
         payload['category'] = pattern['category']
@@ -323,10 +325,13 @@ def build_export_payload(
     override: dict | None = None,
     scan: BrandScan | None = None,
     own_names: tuple = (),
+    tier: str = TIER_ALL,
+    shared_id: str | None = None,
 ) -> dict:
     """Run the gates and strips and return the cleaned payload with its sponsor classification.
 
     `scan` and `own_names` (the show's title and network) let a batch share one compiled sponsor scan.
+    `tier` and `shared_id` are the sharing tier and the id that goes with it.
     """
     subject = _resolve_subject(pattern, sponsors, override)
     failures = _quality_gates(pattern, subject, sponsors, scan=scan, own_names=own_names)
@@ -335,7 +340,7 @@ def build_export_payload(
     if failures:
         raise ExportError(failures)
 
-    payload = _strip_metadata(pattern, subject)
+    payload = _strip_metadata(pattern, subject, tier, shared_id)
     sponsor_match, seed_row = _classify_sponsor(payload['sponsor'])
     if subject.show_tier:
         payload['tier_limit'] = 'show'
@@ -515,11 +520,13 @@ def check_readiness(
         if not (pattern.get('source_language') or '').strip():
             # Copy so the stored row stays untouched; the language goes into the payload only.
             pattern = {**pattern, 'source_language': _learned_language(db, pattern.get('podcast_id'), languages)}
+        tier = pattern_tiers(pattern, facts.get(pid), network_ids, platform_ids)
         try:
             override = (overrides or {}).get(pid)
             payload = build_export_payload(
                 pattern, sponsors, override=override, scan=scan,
-                own_names=_own_show_names(db, pattern.get('podcast_id'), show_names, podcast_rows))
+                own_names=_own_show_names(db, pattern.get('podcast_id'), show_names, podcast_rows),
+                tier=tier.narrowest or TIER_ALL, shared_id=tier_id(tier.narrowest, pattern, facts.get(pid)))
         except ExportError as e:
             rejected.append({
                 'id': pid,
@@ -527,7 +534,6 @@ def check_readiness(
                 'reasons': list(e.reasons),
             })
             continue
-        tier = pattern_tiers(pattern, facts.get(pid), network_ids, platform_ids)
         if not tier.allowed:
             rejected.append({'id': pid, 'sponsor': _sponsor_name_for(pattern, sponsors),
                              'reasons': list(tier.blocked.values())})

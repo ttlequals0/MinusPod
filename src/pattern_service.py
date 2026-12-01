@@ -23,6 +23,7 @@ from utils.constants import (
 from utils.text import extract_text_from_segments
 from utils.pattern_scope import network_for_network_scope
 from utils.time import parse_iso_utc
+from community_import_scope import resolve_import_scope
 from community_text_rules import validate_pattern
 from sponsor_normalize import get_or_create_known_sponsor
 from brand_matchers import (
@@ -935,13 +936,15 @@ class PatternService:
         """Insert or update an ad pattern carrying a community_id.
 
         New community_id inserts with source='community'; an existing one with a
-        higher `version` updates in place unless `protected_from_sync = 1`.
-        Returns the pattern id; raises ValueError on missing required fields.
+        higher `version` (or a different content_hash) updates in place unless `protected_from_sync = 1`.
+        The pattern's `tier` and `tier_id` pick the local scope; no tier is the all tier (global).
+        Returns the pattern id; raises ValueError on missing required fields and
+        PatternSkipped when this instance has no network, platform or show for the tier.
         """
         if not self.db:
             raise ValueError("import_community_pattern requires a database")
 
-        required = ('community_id', 'text_template', 'sponsor', 'scope')
+        required = ('community_id', 'text_template', 'sponsor')
         missing = [k for k in required if not data.get(k)]
         if missing:
             raise ValueError(f"import_community_pattern: missing fields {missing}")
@@ -953,11 +956,6 @@ class PatternService:
         community_id = data['community_id']
         version = int(data.get('version') or 1)
         content_hash = data.get('content_hash')
-
-        sponsor_name = data['sponsor']
-        sponsor_id = get_or_create_known_sponsor(self.db, sponsor_name, origin='sync')
-        if sponsor_id is None:
-            raise ValueError("import_community_pattern: rejected: sponsor name is not usable")
 
         existing = self.db.find_pattern_by_community_id(community_id)
         if existing:
@@ -975,6 +973,15 @@ class PatternService:
             elif version <= int(existing.get('version') or 1):
                 return existing['id']
 
+        # Before the sponsor row is created, so a pattern this instance cannot place leaves nothing behind.
+        target = resolve_import_scope(self.db, data)
+
+        sponsor_name = data['sponsor']
+        sponsor_id = get_or_create_known_sponsor(self.db, sponsor_name, origin='sync')
+        if sponsor_id is None:
+            raise ValueError("import_community_pattern: rejected: sponsor name is not usable")
+
+        if existing:
             update_kwargs = dict(
                 text_template=data['text_template'],
                 intro_variants=data.get('intro_variants') or [],
@@ -985,6 +992,10 @@ class PatternService:
                 source_language=data.get('source_language'),
                 content_hash=content_hash,
             )
+            # A payload without a tier keeps the stored scope, which the operator may have changed.
+            if data.get('tier') is not None:
+                update_kwargs.update(scope=target.scope, podcast_id=target.podcast_id,
+                                     network_id=target.network_id, dai_platform=target.dai_platform)
             # Overwrite category/last_confirmed_at only when the payload carries the
             # key: an old-format payload lacking it must not null out a stored value.
             if 'category' in data:
@@ -994,16 +1005,14 @@ class PatternService:
             self.db.update_ad_pattern(existing['id'], **update_kwargs)
             return existing['id']
 
-        # Force scope=global: older bundles carried scope='podcast' without the
-        # (stripped) podcast_id, which would make the row un-matchable. Tag
-        # eligibility handles per-podcast filtering.
+        # A podcast_id or network_id carried by an older bundle is never read: only the tier places the row.
         pattern_id = self.db.create_ad_pattern(
-            scope='global',
+            scope=target.scope,
             text_template=data['text_template'],
             sponsor_id=sponsor_id,
-            podcast_id=None,
-            network_id=None,
-            dai_platform=None,
+            podcast_id=target.podcast_id,
+            network_id=target.network_id,
+            dai_platform=target.dai_platform,
             intro_variants=data.get('intro_variants') or [],
             outro_variants=data.get('outro_variants') or [],
             created_by='community',

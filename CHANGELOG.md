@@ -18,6 +18,7 @@ release notes.
 
 ### Changed
 
+- Community patterns now carry a sharing tier (all, network, ad platform or show) and the network id, platform id or show guid that goes with it. The readiness check uses the narrowest tier that fits, and no feed name, feed URL or local id is included. On import, a network or ad platform pattern is stored at that scope only when the id is on this instance's list, and a show pattern only for a feed whose source guid matches. Any other pattern is not stored and is counted by reason in the sync summary (`skipped_reasons`). It arrives on a later sync once the network, platform or show exists. A pattern with no tier is stored at global scope as before, so the bundled patterns import unchanged.
 - The first start after upgrading rebuilds the patterns table once to allow the new scope. It needs free disk space about the size of the database and takes about 2 seconds per 100,000 patterns. Every pattern and the rows that reference it are copied unchanged. If the rebuild fails, for example when the disk is full, it rolls back and tries again on the next start. Until it succeeds, asking for platform scope through the API returns 409.
 - The first start after upgrading rebuilds the patterns table once to allow the new scope. Every pattern and the rows that reference it are copied unchanged. On a test database with 3,800 patterns the rebuild took 0.03 seconds.
 ## [2.103.8] - 2026-12-01

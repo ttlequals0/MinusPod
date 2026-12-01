@@ -19,10 +19,12 @@ from __future__ import annotations
 import json
 import logging
 import re
+from collections import Counter
 from typing import Any
 
 import requests
 
+from community_import_scope import PatternSkipped
 from config import normalize_segment_category, resolve_community_sync_categories
 from utils.community_tags import (
     COMMUNITY_MANIFEST_URL,
@@ -132,6 +134,9 @@ def apply_manifest(db, manifest: dict[str, Any]) -> dict[str, int]:
     Reconcile: a community_id missing from the manifest is deleted unless protected_from_sync=1 or the
     anti-mass-delete guard trips.
 
+    Tier: a pattern whose network, ad platform or show this instance lacks is skipped and counted in
+    `skipped` and `skipped_reasons`; nothing is stored, so a later sync places it once the row exists.
+
     Category filter: entries outside community_sync_categories (default all) are skipped on insert/update
     and counted in `filtered`. An existing row outside it is deactivated (category_filtered), not deleted,
     so it reactivates once the category is allowed again.
@@ -140,6 +145,7 @@ def apply_manifest(db, manifest: dict[str, Any]) -> dict[str, int]:
 
     pattern_service = PatternService(db)
     inserts = updates = deletes = skips = errors = filtered = 0
+    skipped_reasons: Counter = Counter()
 
     accepted_categories = set(resolve_community_sync_categories(
         db.get_setting('community_sync_categories')))
@@ -234,6 +240,11 @@ def apply_manifest(db, manifest: dict[str, Any]) -> dict[str, int]:
                 inserts += 1
             else:
                 updates += 1
+        except PatternSkipped as e:
+            # No row is stored, so the next sync fetches and places it again.
+            skips += 1
+            skipped_reasons[e.reason] += 1
+            logger.info(f"community_sync: skipped {community_id!r}: {e.reason}")
         except Exception as e:
             errors += 1
             logger.warning(f"community_sync: failed to apply {community_id!r}: {e}")
@@ -287,6 +298,7 @@ def apply_manifest(db, manifest: dict[str, Any]) -> dict[str, int]:
         'updated': updates,
         'deleted': deletes,
         'skipped': skips,
+        'skipped_reasons': dict(skipped_reasons),
         'errors': errors,
         'filtered': filtered,
     }
