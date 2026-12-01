@@ -486,7 +486,7 @@ export default function CleanupTab() {
           ) : 'No suggestions match these filters.'}
         </div>
       )}
-      {sponsors.items.length > 0 && (
+      {sponsors.showSection && (
         <SponsorSuggestionList
           items={sponsors.items}
           busy={busy}

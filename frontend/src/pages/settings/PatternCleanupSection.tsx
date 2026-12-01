@@ -158,6 +158,7 @@ function PatternCleanupSection({
   const running = run.isPending || !!data?.inProgress;
   const runDisabled = running || save.isPending || hasUnsavedChanges || !!data?.modelMissing || cleanupUsesSystemOne;
   const summary = data?.lastSummary;
+  const waiting = data ? data.pending.total + (data.sponsorPending?.total ?? 0) : 0;
 
   return (
     <CollapsibleSection
@@ -335,11 +336,11 @@ function PatternCleanupSection({
                 </>
               )}
             </div>
-            {data.pending.total + data.sponsorPending.total > 0 && (
+            {waiting > 0 && (
               <div>
                 <span className="font-medium text-foreground">Waiting for review:</span>{' '}
                 <Link to="/patterns?tab=cleanup" className={`text-primary hover:underline ${focusRing}`}>
-                  {data.pending.total + data.sponsorPending.total} {data.pending.total + data.sponsorPending.total === 1 ? 'suggestion' : 'suggestions'}
+                  {waiting} {waiting === 1 ? 'suggestion' : 'suggestions'}
                 </Link>
               </div>
             )}

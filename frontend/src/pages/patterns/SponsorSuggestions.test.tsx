@@ -110,10 +110,10 @@ describe('Sponsor name suggestions', () => {
     const user = userEvent.setup();
     renderTab();
     await screen.findByTestId('sponsor-suggestion-1');
-    await user.click(within(card(1)).getByRole('button', { name: 'Approve' }));
+    await user.click(within(card(1)).getByRole('button', { name: /^Approve / }));
     await waitFor(() => expect(mockApprove).toHaveBeenCalledWith(1));
     await waitFor(() => expect(mockList.mock.calls.length).toBeGreaterThan(1));
-    await user.click(within(card(2)).getByRole('button', { name: 'Reject' }));
+    await user.click(within(card(2)).getByRole('button', { name: /^Reject / }));
     await waitFor(() => expect(mockReject).toHaveBeenCalledWith(2));
   });
 
@@ -125,10 +125,47 @@ describe('Sponsor name suggestions', () => {
     }]);
     renderTab();
     await screen.findByTestId('sponsor-suggestion-2');
-    expect(within(card(2)).queryByRole('button', { name: 'Approve' })).toBeNull();
+    expect(within(card(2)).queryByRole('button', { name: /^Approve / })).toBeNull();
     expect(within(card(2)).getByText('Moved 2 patterns to Acme Corp. Akme Holdings is retired and kept there as an alias.')).toBeDefined();
-    await user.click(within(card(2)).getByRole('button', { name: 'Undo' }));
+    await user.click(within(card(2)).getByRole('button', { name: /^Undo / }));
     await waitFor(() => expect(mockUndo).toHaveBeenCalledWith(2));
+  });
+
+  it('names each action after its sponsor', async () => {
+    renderTab();
+    await screen.findByTestId('sponsor-suggestion-1');
+    expect(within(card(1)).getByRole('button', { name: 'Approve Akme Holdings' })).toBeDefined();
+    expect(within(card(1)).getByRole('button', { name: 'Reject Akme Holdings' })).toBeDefined();
+    expect(within(card(3)).getByRole('button', { name: 'Approve Security Hour' })).toBeDefined();
+  });
+
+  it('states the tags a merge gives the kept sponsor and says nothing when there are none', async () => {
+    mockList.mockResolvedValue([
+      suggestion(2, 'sponsor_merge', { intoId: 99, into: 'Acme Corp', gainedTags: ['finance', 'tech'] }),
+      suggestion(4, 'sponsor_merge', { intoId: 99, into: 'Acme Corp', gainedTags: [] }),
+    ]);
+    renderTab();
+    await screen.findByTestId('sponsor-suggestion-2');
+    expect(within(card(2)).getByText('Acme Corp also gains the tags: finance, tech.')).toBeDefined();
+    expect(within(card(4)).queryByText(/also gains/)).toBeNull();
+  });
+
+  it('moves focus to the next card heading after an action removes a card, then to the section heading', async () => {
+    const user = userEvent.setup();
+    let remaining = [RENAME, MERGE];
+    mockList.mockImplementation(async () => remaining);
+    mockApprove.mockImplementation(async (id: number) => {
+      remaining = remaining.filter((s) => s.id !== id);
+      return { ...RENAME, id, status: 'approved' };
+    });
+    renderTab();
+    await screen.findByTestId('sponsor-suggestion-1');
+    await user.click(within(card(1)).getByRole('button', { name: /^Approve / }));
+    await waitFor(() => expect(screen.queryByTestId('sponsor-suggestion-1')).toBeNull());
+    await waitFor(() => expect(document.activeElement?.id).toBe('sponsor-suggestion-2-heading'));
+    await user.click(within(card(2)).getByRole('button', { name: /^Approve / }));
+    await waitFor(() => expect(screen.queryByTestId('sponsor-suggestion-2')).toBeNull());
+    await waitFor(() => expect(document.activeElement?.id).toBe('sponsor-suggestions-heading'));
   });
 
   it('shows rejected suggestions without actions', async () => {
@@ -145,7 +182,7 @@ describe('Sponsor name suggestions', () => {
     renderTab();
     await screen.findByTestId('sponsor-suggestion-2');
     const before = mockList.mock.calls.length;
-    await user.click(within(card(2)).getByRole('button', { name: 'Approve' }));
+    await user.click(within(card(2)).getByRole('button', { name: /^Approve / }));
     expect((await screen.findByRole('alert')).textContent).toContain(
       'This suggestion is out of date because a sponsor changed, so it was removed.',
     );
@@ -159,9 +196,9 @@ describe('Sponsor name suggestions', () => {
     mockApprove.mockRejectedValue(new ApiError('invalid_transition', 409));
     renderTab();
     await screen.findByTestId('sponsor-suggestion-1');
-    await user.click(within(card(1)).getByRole('button', { name: 'Undo' }));
+    await user.click(within(card(1)).getByRole('button', { name: /^Undo / }));
     expect((await screen.findByRole('alert')).textContent).toContain('Undo is unavailable because the sponsor or its patterns changed after the approval.');
-    await user.click(within(card(2)).getByRole('button', { name: 'Approve' }));
+    await user.click(within(card(2)).getByRole('button', { name: /^Approve / }));
     await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('already handled'));
   });
 

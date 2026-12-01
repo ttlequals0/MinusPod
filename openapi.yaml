@@ -16006,7 +16006,7 @@ components:
             type: string
         payload:
           type: object
-          description: 'sponsor_rename {name}, the corrected name; sponsor_merge {intoId, into}, the surviving sponsor; sponsor_not_sponsor {}.'
+          description: 'sponsor_rename {name}, the corrected name; sponsor_merge {intoId, into, gainedTags}, the surviving sponsor and the tags it gains from the merged row; sponsor_not_sponsor {}.'
         before:
           type: [object, 'null']
           description: Snapshot of the sponsor (and for a merge, the target) at review time, with id, name, aliases, tags, isActive and origin.

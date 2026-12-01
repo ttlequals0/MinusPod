@@ -373,11 +373,9 @@ class PatternMixin:
         return row[0] if row else None
 
     def get_sponsor_tags_map(self) -> dict[int, list[str]]:
-        """Return {sponsor_id: [tags]} for all active sponsors. Used by matcher."""
+        """Return {sponsor_id: [tags]} for every sponsor, retired ones included so their patterns keep their gate."""
         conn = self.get_connection()
-        cursor = conn.execute(
-            "SELECT id, tags FROM known_sponsors WHERE is_active = 1"
-        )
+        cursor = conn.execute("SELECT id, tags FROM known_sponsors")
         result: dict[int, list[str]] = {}
         for row in cursor.fetchall():
             result[row['id']] = load_json_list(row['tags'])

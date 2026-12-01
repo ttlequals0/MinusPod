@@ -200,6 +200,11 @@ def _merged_aliases(subject: dict, target: dict) -> tuple[list[str], list[str]] 
     return (merged, added) if len(merged) <= MAX_ALIASES else None
 
 
+def _gained_tags(subject: dict, target: dict) -> list[str]:
+    """Tags a merge adds to the kept sponsor."""
+    return list(dict.fromkeys(t for t in subject['tags'] if t not in target['tags']))
+
+
 def _check_rename(db, subject: dict, raw: dict) -> dict | None:
     name = raw.get('name')
     if not isinstance(name, str) or validate_sponsor_name(name) is not None:
@@ -224,7 +229,8 @@ def _check_merge(db, subject: dict, raw: dict, claimed: set) -> dict | None:
         return None
     if claimed & {subject['id'], target['id']} or _merged_aliases(subject, target) is None:
         return None
-    return {'payload': {'into_id': target['id'], 'into': target['name']},
+    return {'payload': {'into_id': target['id'], 'into': target['name'],
+                        'gained_tags': _gained_tags(subject, target)},
             'touches': {subject['id'], target['id']}}
 
 
@@ -292,7 +298,7 @@ def _load(db, conn, suggestion_id: int, required_status: str) -> dict:
     return suggestion
 
 
-_COMPARED = ('name', 'aliases', 'is_active', 'origin')
+_COMPARED = ('name', 'aliases', 'tags', 'is_active', 'origin')
 
 
 def _same(current: dict | None, snapshot: dict | None) -> bool:
@@ -343,7 +349,7 @@ def _apply_rename(db, conn, suggestion: dict, plan: dict) -> dict:
 def _apply_merge(db, conn, suggestion: dict, plan: dict) -> dict:
     subject, target = plan['subject'], plan['target']
     merged, added = _merged_aliases(subject, target)
-    tags = [t for t in subject['tags'] if t not in target['tags']]
+    tags = _gained_tags(subject, target)
     patterns = [r['id'] for r in conn.execute("SELECT id FROM ad_patterns WHERE sponsor_id = ? ORDER BY id", (subject['id'],))]
     corrections = [r['id'] for r in conn.execute(
         "SELECT id FROM pattern_corrections WHERE sponsor_id = ? ORDER BY id", (subject['id'],))]

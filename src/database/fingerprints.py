@@ -66,13 +66,13 @@ class FingerprintMixin:
         return cursor.rowcount > 0
 
     def get_active_fingerprints_with_scope(self) -> list[dict]:
-        """Enabled fingerprints of active patterns with scope, sponsor and tags of the sponsor when it is active."""
+        """Enabled fingerprints of active patterns with scope, sponsor and the sponsor's tags, retired sponsors included."""
         conn = self.get_connection()
         cursor = conn.execute(
             """SELECT af.pattern_id, af.fingerprint, af.duration, ks.name AS sponsor,
                       COALESCE(ks.segment_category, ap.category) AS category,
                       ap.scope, ap.network_id, ap.podcast_id, ap.dai_platform, ap.source,
-                      ap.sponsor_id, CASE WHEN ks.is_active = 1 THEN ks.tags END AS sponsor_tags
+                      ap.sponsor_id, ks.tags AS sponsor_tags
                FROM audio_fingerprints af
                JOIN ad_patterns ap ON af.pattern_id = ap.id
                LEFT JOIN known_sponsors ks ON ap.sponsor_id = ks.id

@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   approveSponsorCleanupSuggestion, getSponsorCleanupSuggestions, patternCleanupQueryKey,
@@ -87,10 +87,14 @@ export function useSponsorSuggestions(
     enabled,
   });
 
+  const queryScope = `${status}/${kind ?? 'all'}`;
+  const [clearedScope, setClearedScope] = useState<string | null>(null);
+
   const act = useMutation({
     mutationFn: ({ id, action }: { id: number; action: Action }) => ACTIONS[action](id),
     onMutate: () => onMessage(null),
     onSuccess: () => {
+      setClearedScope(queryScope);
       queryClient.invalidateQueries({ queryKey: patternCleanupQueryKey });
       queryClient.invalidateQueries({ queryKey: ['patterns'] });
       queryClient.invalidateQueries({ queryKey: ['sponsors'] });
@@ -102,7 +106,9 @@ export function useSponsorSuggestions(
   });
 
   const items = Array.from(new Map((query.data?.pages.flat() ?? []).map((s) => [s.id, s])).values());
-  return { ...query, items, act, busy: act.isPending };
+  // The section stays after an action empties it so focus has a place to land.
+  const showSection = items.length > 0 || clearedScope === queryScope;
+  return { ...query, items, act, busy: act.isPending, showSection };
 }
 
 function Consequence({ children }: { children: ReactNode }) {
@@ -113,6 +119,10 @@ function movedCount(s: SponsorCleanupSuggestion): number | null {
   const moved = s.applied?.movedPatternIds;
   if (Array.isArray(moved)) return moved.length;
   return s.sponsor?.patternCount ?? null;
+}
+
+function tagList(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((t): t is string => typeof t === 'string') : [];
 }
 
 function Change({ s }: { s: SponsorCleanupSuggestion }) {
@@ -130,6 +140,7 @@ function Change({ s }: { s: SponsorCleanupSuggestion }) {
   if (s.kind === 'sponsor_merge') {
     const into = s.payload.into ?? s.before?.target?.name ?? '(Unknown)';
     const moves = count == null ? 'its patterns' : plural(count, 'pattern');
+    const gained = s.status === 'undone' ? [] : tagList(s.status === 'pending' ? s.payload.gainedTags : s.applied?.addedTags);
     return (
       <div className="space-y-2">
         <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">
@@ -143,6 +154,9 @@ function Change({ s }: { s: SponsorCleanupSuggestion }) {
             ? `Approving moves ${moves} to ${into}, adds ${from} there as an alias and retires ${from}.`
             : `Moved ${moves} to ${into}. ${from} is retired and kept there as an alias.`}
         </Consequence>
+        {gained.length > 0 && (
+          <Consequence>{`${into} also gains the ${gained.length === 1 ? 'tag' : 'tags'}: ${gained.join(', ')}.`}</Consequence>
+        )}
       </div>
     );
   }
@@ -173,7 +187,8 @@ function SponsorSuggestionCard({ s, onAction, busy }: {
       <div className="min-w-0 space-y-1">
         <div className="flex flex-wrap items-center gap-2">
           <span className={`${badgeBase} ${kindCls}`}>{kindLabel}</span>
-          <span className="text-sm font-medium text-foreground min-w-0 break-words">{name}</span>
+          <h3 id={`sponsor-suggestion-${s.id}-heading`} tabIndex={-1}
+            className={`text-sm font-medium text-foreground min-w-0 break-words ${focusRing}`}>{name}</h3>
           {s.status !== 'pending' && (
             <span className={`${badgeBase} ${STATUS_BADGE[s.status][1]}`}>
               {STATUS_BADGE[s.status][0]}
@@ -201,12 +216,14 @@ function SponsorSuggestionCard({ s, onAction, busy }: {
             <>
               <DemoDisabled>
                 <button type="button" disabled={busy} onClick={() => onAction('approve')}
+                  aria-label={`Approve ${name}`}
                   className={`${actionBtn} ${btnPrimary}`}>
                   Approve
                 </button>
               </DemoDisabled>
               <DemoDisabled>
                 <button type="button" disabled={busy} onClick={() => onAction('reject')}
+                  aria-label={`Reject ${name}`}
                   className={`${actionBtn} ${btnOutline}`}>
                   Reject
                 </button>
@@ -215,6 +232,7 @@ function SponsorSuggestionCard({ s, onAction, busy }: {
           ) : (
             <DemoDisabled>
               <button type="button" disabled={busy} onClick={() => onAction('undo')}
+                  aria-label={`Undo ${name}`}
                 className={`${actionBtn} ${btnOutline}`}>
                 Undo
               </button>
@@ -231,12 +249,34 @@ export function SponsorSuggestionList({ items, busy, onAction }: {
   busy: boolean;
   onAction: (id: number, action: Action) => void;
 }) {
+  const sectionRef = useRef<HTMLElement>(null);
+  const handoff = useRef<{ id: number; next: number | null } | null>(null);
+
+  useEffect(() => {
+    const pending = handoff.current;
+    if (!pending || items.some((s) => s.id === pending.id)) return;
+    handoff.current = null;
+    const active = document.activeElement;
+    if (active && active !== document.body && !sectionRef.current?.contains(active)) return;
+    const target = pending.next != null
+      ? document.getElementById(`sponsor-suggestion-${pending.next}-heading`)
+      : document.getElementById('sponsor-suggestions-heading');
+    target?.focus();
+  }, [items]);
+
+  const act = (id: number, action: Action) => {
+    const at = items.findIndex((s) => s.id === id);
+    handoff.current = { id, next: (items[at + 1] ?? items[at - 1])?.id ?? null };
+    onAction(id, action);
+  };
+
   return (
-    <section aria-labelledby="sponsor-suggestions-heading" className="mb-4 space-y-3">
-      <h2 id="sponsor-suggestions-heading" className="text-sm font-medium text-foreground">Sponsor names</h2>
+    <section ref={sectionRef} aria-labelledby="sponsor-suggestions-heading" className="mb-4 space-y-3">
+      <h2 id="sponsor-suggestions-heading" tabIndex={-1}
+        className={`text-sm font-medium text-foreground ${focusRing}`}>Sponsor names</h2>
       <div role="list" aria-label="Sponsor name suggestions" className="space-y-3">
         {items.map((s) => (
-          <SponsorSuggestionCard key={s.id} s={s} busy={busy} onAction={(action) => onAction(s.id, action)} />
+          <SponsorSuggestionCard key={s.id} s={s} busy={busy} onAction={(action) => act(s.id, action)} />
         ))}
       </div>
     </section>
