@@ -1,0 +1,82 @@
+"""Network and DAI platform lists kept in ad_scope_networks and ad_scope_platforms."""
+import json
+import logging
+import threading
+
+import ad_scope_seed
+from utils.app_version import APP_VERSION
+
+logger = logging.getLogger(__name__)
+
+AD_SCOPE_KINDS = {'networks': 'ad_scope_networks', 'platforms': 'ad_scope_platforms'}
+
+# One counter moved by any write to either table, so every worker sees a change on its next read.
+_BUMP = 'BEGIN UPDATE ad_scope_version SET version = version + 1 WHERE id = 1; END'
+AD_SCOPE_VERSION_SQL = (
+    'CREATE TABLE IF NOT EXISTS ad_scope_version ('
+    'id INTEGER PRIMARY KEY CHECK (id = 1), version INTEGER NOT NULL)',
+    'INSERT OR IGNORE INTO ad_scope_version (id, version) VALUES (1, 0)',
+    *(f'CREATE TRIGGER IF NOT EXISTS {table}_{event.lower()} AFTER {event} ON {table} {_BUMP}'
+      for table in AD_SCOPE_KINDS.values() for event in ('INSERT', 'UPDATE', 'DELETE')),
+)
+
+_cache: dict[tuple[str, str], tuple[int, list[dict]]] = {}
+_cache_lock = threading.Lock()
+
+
+def display_name(entry_id: str) -> str:
+    return entry_id.replace('_', ' ').title()
+
+
+def seed_ad_scope_tables(conn) -> None:
+    """Insert built-in rows that are missing; an existing row is never touched."""
+    for kind, seed in (('networks', ad_scope_seed.SEED_NETWORKS),
+                       ('platforms', ad_scope_seed.SEED_PLATFORMS)):
+        table = AD_SCOPE_KINDS[kind]
+        for position, (entry_id, signatures) in enumerate(seed.items()):
+            conn.execute(
+                f'INSERT OR IGNORE INTO {table} '  # noqa: S608
+                '(id, name, signatures, position, added_in_version, retired, source) '
+                "VALUES (?, ?, ?, ?, ?, 0, 'builtin')",
+                (entry_id, display_name(entry_id), json.dumps(signatures), position, APP_VERSION))
+
+
+class AdScopeMixin:
+    """Cached reads of the network and DAI platform tables."""
+
+    def _ad_scope_rows(self, kind: str) -> list[dict]:
+        """Active rows in match order, cached per database file until the counter moves."""
+        table = AD_SCOPE_KINDS[kind]
+        conn = self.get_connection()
+
+        def load() -> list[dict]:
+            return [
+                {'id': r['id'], 'name': r['name'], 'signatures': json.loads(r['signatures'])}
+                for r in conn.execute(
+                    f'SELECT id, name, signatures FROM {table} '  # noqa: S608
+                    'WHERE retired = 0 ORDER BY position, id')
+            ]
+
+        # Inside a transaction the counter can include a write that later rolls back.
+        if conn.in_transaction:
+            return load()
+        row = conn.execute('SELECT version FROM ad_scope_version WHERE id = 1').fetchone()
+        if row is None:
+            return load()
+        key = (str(self.db_path), kind)
+        with _cache_lock:
+            cached = _cache.get(key)
+            if cached and cached[0] == row[0]:
+                return cached[1]
+        rows = load()
+        with _cache_lock:
+            _cache[key] = (row[0], rows)
+        return rows
+
+    def get_ad_scope_signatures(self, kind: str) -> list[tuple[str, list[str]]]:
+        """(id, signatures) for each active row, in the order detection tries them."""
+        return [(r['id'], r['signatures']) for r in self._ad_scope_rows(kind)]
+
+    def get_ad_scope_names(self, kind: str) -> list[tuple[str, str]]:
+        """(id, display name) for each active row."""
+        return [(r['id'], r['name']) for r in self._ad_scope_rows(kind)]

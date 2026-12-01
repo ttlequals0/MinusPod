@@ -949,6 +949,28 @@ TABLE_DDL['podping_hosts'] = """CREATE TABLE IF NOT EXISTS podping_hosts (
     ping_count INTEGER NOT NULL DEFAULT 0
 )"""
 
+# Network and DAI platform lists. signatures is a JSON array of lowercase substrings; position
+# keeps first-match order; a retired row stays so a later sync can upsert it by id.
+TABLE_DDL['ad_scope_networks'] = """CREATE TABLE IF NOT EXISTS ad_scope_networks (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    signatures TEXT NOT NULL DEFAULT '[]',
+    position INTEGER NOT NULL DEFAULT 0,
+    added_in_version TEXT,
+    retired INTEGER NOT NULL DEFAULT 0,
+    source TEXT NOT NULL DEFAULT 'builtin' CHECK (source IN ('builtin', 'server'))
+)"""
+
+TABLE_DDL['ad_scope_platforms'] = """CREATE TABLE IF NOT EXISTS ad_scope_platforms (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    signatures TEXT NOT NULL DEFAULT '[]',
+    position INTEGER NOT NULL DEFAULT 0,
+    added_in_version TEXT,
+    retired INTEGER NOT NULL DEFAULT 0,
+    source TEXT NOT NULL DEFAULT 'builtin' CHECK (source IN ('builtin', 'server'))
+)"""
+
 # addressing_log: one row per detection/verification pass that judged a window,
 # recording whether the effective addressing mode's contract was honored (random
 # addressing mode A/B tracking). No FK on podcast_slug, as with ad_reviewer_log
@@ -1275,4 +1297,7 @@ CREATE INDEX IF NOT EXISTS idx_llm_call_usage_logical ON llm_call_usage(logical_
 """ + TABLE_DDL['addressing_log'] + """;
 CREATE INDEX IF NOT EXISTS idx_addressing_log_episode ON addressing_log(episode_id);
 CREATE INDEX IF NOT EXISTS idx_addressing_log_podcast ON addressing_log(podcast_slug);
+
+""" + TABLE_DDL['ad_scope_networks'] + """;
+""" + TABLE_DDL['ad_scope_platforms'] + """;
 """

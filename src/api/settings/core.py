@@ -945,14 +945,11 @@ def list_networks():
     network created on one feed is selectable on every other. For a custom network the id
     and display name are the same string; known networks win id collisions.
     """
-    from pattern_service import KNOWN_NETWORKS
-
-    networks = {
-        network_id: {'id': network_id, 'name': network_id.replace('_', ' ').title()}
-        for network_id in KNOWN_NETWORKS.keys()
-    }
-
     db = get_database()
+    networks = {
+        network_id: {'id': network_id, 'name': name}
+        for network_id, name in db.get_ad_scope_names('networks')
+    }
     for override in db.get_custom_network_overrides():
         if override not in networks:
             networks[override] = {'id': override, 'name': override}

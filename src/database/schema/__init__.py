@@ -52,6 +52,7 @@ from database.schema.tables import (
 from database.fingerprint_cleanup import delete_matches_for_missing_episodes
 from database.fingerprint_matches import BACKFILL_GATE, OUT_OF_SCOPE_LOG_CAP
 from database.schema.deferred import DeferredUpgradeMixin
+from database.ad_scope import AD_SCOPE_VERSION_SQL, seed_ad_scope_tables
 from database.patterns import PATTERN_CATALOG_VERSION_SQL, _parse_bounds
 from database.podcasts import normalize_network_id
 from database.settings import HOLD_FOR_REVIEW_UPGRADE_MARKER, migration_recorded as _migration_done, registry_default
@@ -210,8 +211,9 @@ class SchemaMixin(DeferredUpgradeMixin):
                    if name not in installed and self._table_exists(conn, 'episode_details')]
         for statement in missing:
             conn.execute(statement)
-        for statement in PATTERN_CATALOG_VERSION_SQL:
+        for statement in PATTERN_CATALOG_VERSION_SQL + AD_SCOPE_VERSION_SQL:
             conn.execute(statement)
+        seed_ad_scope_tables(conn)
         conn.commit()
 
     # Tables created on existing databases that pre-date them, using the current-shape
@@ -251,6 +253,8 @@ class SchemaMixin(DeferredUpgradeMixin):
         'episode_detection_markers',
         'episode_marker_refs',
         'deferred_upgrade_steps',
+        'ad_scope_networks',
+        'ad_scope_platforms',
     )
 
     def _create_new_tables_only(self, conn):

@@ -86,76 +86,6 @@ def _splice_suffix(text: str, suffix: str) -> tuple[str, bool]:
         return text, False
     return stripped[:-len(suffix)].rstrip(), True
 
-# Known DAI platforms and their RSS signatures
-DAI_PLATFORMS = {
-    'megaphone': [
-        'megaphone.fm',
-        'megaphone.co',
-        'traffic.megaphone.fm',
-        'cdn.megaphone.fm'
-    ],
-    'acast': [
-        'acast.com',
-        'shows.acast.com',
-        'open.acast.com'
-    ],
-    'art19': [
-        'art19.com',
-        'rss.art19.com',
-        'content.art19.com'
-    ],
-    'omny': [
-        'omny.fm',
-        'omnycontent.com',
-        'omnyfm.com'
-    ],
-    'simplecast': [
-        'simplecast.com',
-        'cdn.simplecast.com'
-    ],
-    'spreaker': [
-        'spreaker.com',
-        'www.spreaker.com'
-    ],
-    'podbean': [
-        'podbean.com',
-        'www.podbean.com'
-    ],
-    'anchor': [
-        'anchor.fm',
-        'd3t3ozftmdmh3i.cloudfront.net'  # Anchor CDN
-    ],
-    'spotify': [
-        'spotify.com',
-        'spotifyanchor-web.app.link'
-    ],
-    'triton': [
-        'tritondigital.com',
-        'tdsdk.com'
-    ]
-}
-
-# Known podcast networks and their identifiers
-KNOWN_NETWORKS = {
-    'twit': ['twit.tv', 'twit.am', 'twit network'],
-    'relay_fm': ['relay.fm', 'relay fm'],
-    'gimlet': ['gimlet', 'gimletmedia'],
-    'the_ringer': ['theringer.com', 'ringer podcast network'],
-    'wondery': ['wondery.com', 'wondery'],
-    'npr': ['npr.org', 'national public radio'],
-    'nyt': ['nytimes.com', 'new york times'],
-    'parcast': ['parcast.com', 'parcast network'],
-    'pushkin': ['pushkin.fm', 'pushkin industries'],
-    'crooked_media': ['crooked.com', 'crooked media'],
-    'earwolf': ['earwolf.com', 'earwolf'],
-    'maximum_fun': ['maximumfun.org', 'maximum fun'],
-    'radiotopia': ['radiotopia.fm', 'radiotopia'],
-    'vox': ['vox.com', 'vox media podcast network'],
-    'slate': ['slate.com', 'slate podcasts'],
-    'iheart': ['iheart.com', 'iheartradio', 'iheartpodcast'],
-}
-
-
 class PatternService:
     """Manages the pattern hierarchy and promotion.
 
@@ -166,12 +96,17 @@ class PatternService:
     def __init__(self, db=None):
         self.db = db
 
+    def _ad_scope_signatures(self, kind: str) -> list[tuple[str, list[str]]]:
+        """Active (id, signatures) rows of the network or platform table, in match order."""
+        return self.db.get_ad_scope_signatures(kind) if self.db else []
+
     def detect_dai_platform(self, feed_url: str, feed_content: str = None) -> str | None:
         """Detect the DAI (Dynamic Ad Insertion) platform id from the feed URL or XML, else None."""
         feed_url_lower = feed_url.lower()
 
         # Check URL against known platform domains
-        for platform, signatures in DAI_PLATFORMS.items():
+        platforms = self._ad_scope_signatures('platforms')
+        for platform, signatures in platforms:
             for sig in signatures:
                 if sig in feed_url_lower:
                     logger.debug(f"Detected DAI platform '{platform}' from URL")
@@ -180,7 +115,7 @@ class PatternService:
         # Check feed content for platform indicators
         if feed_content:
             content_lower = feed_content.lower()
-            for platform, signatures in DAI_PLATFORMS.items():
+            for platform, signatures in platforms:
                 for sig in signatures:
                     if sig in content_lower:
                         logger.debug(f"Detected DAI platform '{platform}' from feed content")
@@ -199,7 +134,7 @@ class PatternService:
             (feed_author or '').lower()
         ]))
 
-        for network, signatures in KNOWN_NETWORKS.items():
+        for network, signatures in self._ad_scope_signatures('networks'):
             for sig in signatures:
                 if sig in searchable:
                     logger.debug(f"Detected network '{network}' from feed metadata")

@@ -30,6 +30,7 @@ from database.upload_reservations import UploadReservationMixin
 from database.failover_events import FailoverEventsMixin
 from database.pattern_cleanup import PatternCleanupMixin
 from database.youtube import YouTubeMixin
+from database.ad_scope import AdScopeMixin
 from utils.paths import resolve_data_dir
 
 logger = logging.getLogger(__name__)
@@ -486,7 +487,7 @@ class Database(SchemaMixin, PodcastMixin, EpisodeMixin, SettingsMixin,
                CueDetectionMixin, QueueMixin, SearchMixin, AuthLockoutMixin, PodpingHostMixin,
                FeedSubscriberMixin, ApiTokenMixin, ProviderAdmissionMixin,
                UploadReservationMixin, FailoverEventsMixin, PatternCleanupMixin,
-               DownloadHistoryMixin, YouTubeMixin):
+               DownloadHistoryMixin, YouTubeMixin, AdScopeMixin):
     """SQLite database manager with thread-safe connections."""
 
     _instance = None

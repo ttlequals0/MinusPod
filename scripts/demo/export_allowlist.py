@@ -69,7 +69,8 @@ _KEPT_ALL = (
     'cue_detections', 'cue_candidate_dismissals', 'podping_hosts',
     'addressing_log', 'pattern_cleanup_suggestions', 'pattern_cleanup_checks',
     'pattern_cleanup_deleted_actions', 'audio_fingerprints', 'failover_events',
-    'episode_marker_refs', 'pattern_catalog_version',
+    'episode_marker_refs', 'pattern_catalog_version', 'ad_scope_networks',
+    'ad_scope_platforms', 'ad_scope_version',
 )
 
 
