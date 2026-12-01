@@ -1884,9 +1884,21 @@ def normalize_whisper_device(raw: str | None) -> str | None:
 WHISPER_DEVICE_CHOICES = ('auto', *WHISPER_DEVICES)  # whisper_device setting values; auto picks cuda when usable
 
 
+def _customized_setting(key: str):
+    """Stored value only when an operator saved it; a seeded default row defers to the env var."""
+    try:
+        from database import Database
+        row = Database().get_connection().execute(
+            "SELECT value, is_default FROM settings WHERE key = ?", (key,)).fetchone()
+    except Exception as e:
+        _tunable_logger.warning("Could not read setting %s from DB, using env/default: %s", key, e)
+        return None
+    return row[0] if row is not None and not row[1] else None
+
+
 def resolve_whisper_device():
     """Effective device: the whisper_device setting, else WHISPER_DEVICE. An unrecognized value degrades to CPU (#605)."""
-    stored = _db_setting('whisper_device')
+    stored = _customized_setting('whisper_device')
     if stored is not None and str(stored).strip().lower() == 'auto':
         return 'cuda' if cuda_available() else 'cpu'
     raw = stored if stored is not None and str(stored).strip() else os.environ.get('WHISPER_DEVICE')
