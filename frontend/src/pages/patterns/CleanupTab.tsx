@@ -16,8 +16,9 @@ import Checkbox from '../../components/Checkbox';
 import { ActiveBadge } from '../../components/ActiveBadge';
 import { ScopeBadge } from '../../components/ScopeBadge';
 import { SkeletonRows } from '../../components/Skeleton';
-import { formatDate, formatPercent } from '../../utils/format';
+import { formatDate, formatPercent, plural } from '../../utils/format';
 import { SEGMENT_CATEGORY_LABELS, type SegmentCategory } from '../../utils/segmentCategory';
+import { PAGE_SIZE, STATUS_BADGE, isStaleSuggestion } from './cleanupShared';
 import { TrimDiff } from './TrimDiff';
 import { SponsorRename } from './SponsorRename';
 import {
@@ -61,18 +62,6 @@ const STATUS_OPTIONS: Array<[CleanupStatus, string]> = [
   ['undone', 'Undone'],
 ];
 
-const STATUS_BADGE: Record<Exclude<CleanupStatus, 'pending'>, [string, string]> = {
-  approved: ['Approved', tint.success],
-  rejected: ['Rejected', tint.secondary],
-  undone: ['Undone', tint.neutral],
-};
-
-const PAGE_SIZE = 200;
-
-function isStaleSuggestion(err: unknown): boolean {
-  return err instanceof ApiError && err.status === 409 && err.message === 'stale_suggestion';
-}
-
 function actionError(err: unknown, action?: 'approve' | 'reject' | 'undo'): string {
   if (err instanceof ApiError && err.status === 409) {
     if (isStaleSuggestion(err)) {
@@ -83,10 +72,6 @@ function actionError(err: unknown, action?: 'approve' | 'reject' | 'undo'): stri
       : 'This suggestion cannot be applied: the pattern changed or the suggestion was already handled.';
   }
   return getErrorMessage(err, 'Could not complete the action.');
-}
-
-function plural(n: number, word: string) {
-  return `${n} ${word}${n === 1 ? '' : 's'}`;
 }
 
 function CategoryChange({ from, to }: { from?: SegmentCategory | null; to: SegmentCategory }) {
@@ -358,7 +343,7 @@ export default function CleanupTab() {
     queryKey: [...patternCleanupQueryKey, 'suggestions', status, kind],
     enabled: !sponsorKind,
     queryFn: ({ pageParam }) => getPatternCleanupSuggestions({
-      status, kind: kind === 'all' || isSponsorKind(kind) ? undefined : kind, limit: PAGE_SIZE,
+      status, kind: kind === 'all' || sponsorKind ? undefined : kind, limit: PAGE_SIZE,
       ...(pageParam != null ? { beforeId: pageParam } : {}),
     }),
     initialPageParam: null as number | null,
@@ -367,7 +352,7 @@ export default function CleanupTab() {
   });
 
   const sponsors = useSponsorSuggestions({
-    status, kind: isSponsorKind(kind) ? kind : undefined, enabled: kind === 'all' || sponsorKind, onMessage: setMessage,
+    status, kind: sponsorKind ? kind : undefined, enabled: kind === 'all' || sponsorKind, onMessage: setMessage,
   });
 
   const refresh = () => {

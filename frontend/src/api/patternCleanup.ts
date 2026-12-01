@@ -141,25 +141,28 @@ export async function runPatternCleanup(force = false): Promise<{ runId: number 
   });
 }
 
-export async function getPatternCleanupSuggestions(
-  query: SuggestionQuery = {},
-): Promise<PatternCleanupSuggestion[]> {
+const PATTERN_SUGGESTIONS_PATH = '/patterns/cleanup/suggestions';
+const SPONSOR_SUGGESTIONS_PATH = '/patterns/cleanup/sponsor-suggestions';
+
+async function listSuggestions<T>(basePath: string, query: object): Promise<T[]> {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(query)) {
     if (value === undefined) continue;
     params.set(key === 'beforeId' ? 'before_id' : key, String(value));
   }
   const qs = params.toString();
-  const res = await apiRequest<{ suggestions: PatternCleanupSuggestion[] }>(
-    `/patterns/cleanup/suggestions${qs ? `?${qs}` : ''}`,
-  );
+  const res = await apiRequest<{ suggestions: T[] }>(`${basePath}${qs ? `?${qs}` : ''}`);
   return res.suggestions;
 }
 
-function suggestionAction(id: number, action: 'approve' | 'reject' | 'undo') {
-  return apiRequest<PatternCleanupSuggestion>(`/patterns/cleanup/suggestions/${id}/${action}`, {
-    method: 'POST',
-  });
+function suggestionAction<T>(basePath: string, id: number, action: 'approve' | 'reject' | 'undo') {
+  return apiRequest<T>(`${basePath}/${id}/${action}`, { method: 'POST' });
+}
+
+export function getPatternCleanupSuggestions(
+  query: SuggestionQuery = {},
+): Promise<PatternCleanupSuggestion[]> {
+  return listSuggestions<PatternCleanupSuggestion>(PATTERN_SUGGESTIONS_PATH, query);
 }
 
 export interface SponsorState {
@@ -188,34 +191,25 @@ export interface SponsorCleanupSuggestion {
   sponsor?: { id: number; name: string; isActive: boolean; patternCount?: number };
 }
 
-export async function getSponsorCleanupSuggestions(
+export function getSponsorCleanupSuggestions(
   query: Omit<SuggestionQuery, 'kind'> & { kind?: SponsorCleanupKind } = {},
 ): Promise<SponsorCleanupSuggestion[]> {
-  const params = new URLSearchParams();
-  for (const [key, value] of Object.entries(query)) {
-    if (value === undefined) continue;
-    params.set(key === 'beforeId' ? 'before_id' : key, String(value));
-  }
-  const qs = params.toString();
-  const res = await apiRequest<{ suggestions: SponsorCleanupSuggestion[] }>(
-    `/patterns/cleanup/sponsor-suggestions${qs ? `?${qs}` : ''}`,
-  );
-  return res.suggestions;
+  return listSuggestions<SponsorCleanupSuggestion>(SPONSOR_SUGGESTIONS_PATH, query);
 }
 
-function sponsorSuggestionAction(id: number, action: 'approve' | 'reject' | 'undo') {
-  return apiRequest<SponsorCleanupSuggestion>(`/patterns/cleanup/sponsor-suggestions/${id}/${action}`, {
-    method: 'POST',
-  });
-}
+export const approveSponsorCleanupSuggestion = (id: number) =>
+  suggestionAction<SponsorCleanupSuggestion>(SPONSOR_SUGGESTIONS_PATH, id, 'approve');
+export const rejectSponsorCleanupSuggestion = (id: number) =>
+  suggestionAction<SponsorCleanupSuggestion>(SPONSOR_SUGGESTIONS_PATH, id, 'reject');
+export const undoSponsorCleanupSuggestion = (id: number) =>
+  suggestionAction<SponsorCleanupSuggestion>(SPONSOR_SUGGESTIONS_PATH, id, 'undo');
 
-export const approveSponsorCleanupSuggestion = (id: number) => sponsorSuggestionAction(id, 'approve');
-export const rejectSponsorCleanupSuggestion = (id: number) => sponsorSuggestionAction(id, 'reject');
-export const undoSponsorCleanupSuggestion = (id: number) => sponsorSuggestionAction(id, 'undo');
-
-export const approveCleanupSuggestion = (id: number) => suggestionAction(id, 'approve');
-export const rejectCleanupSuggestion = (id: number) => suggestionAction(id, 'reject');
-export const undoCleanupSuggestion = (id: number) => suggestionAction(id, 'undo');
+export const approveCleanupSuggestion = (id: number) =>
+  suggestionAction<PatternCleanupSuggestion>(PATTERN_SUGGESTIONS_PATH, id, 'approve');
+export const rejectCleanupSuggestion = (id: number) =>
+  suggestionAction<PatternCleanupSuggestion>(PATTERN_SUGGESTIONS_PATH, id, 'reject');
+export const undoCleanupSuggestion = (id: number) =>
+  suggestionAction<PatternCleanupSuggestion>(PATTERN_SUGGESTIONS_PATH, id, 'undo');
 
 export async function bulkCleanupSuggestions(
   ids: number[],

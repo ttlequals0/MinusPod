@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import {
   approveSponsorCleanupSuggestion, getSponsorCleanupSuggestions, patternCleanupQueryKey,
   rejectSponsorCleanupSuggestion, undoSponsorCleanupSuggestion,
@@ -11,7 +11,8 @@ import { btnPrimary, btnOutline } from '../../components/buttonStyles';
 import { focusRing } from '../../components/fieldStyles';
 import { badgeBase, tint } from '../../components/badgeStyles';
 import { DemoDisabled } from '../../components/DemoDisabled';
-import { formatDate, formatPercent } from '../../utils/format';
+import { formatDate, formatPercent, plural } from '../../utils/format';
+import { PAGE_SIZE, STATUS_BADGE, isStaleSuggestion } from './cleanupShared';
 import { SponsorRename } from './SponsorRename';
 
 export const SPONSOR_KIND_OPTIONS: Array<{ value: SponsorCleanupKind; label: string }> = [
@@ -30,16 +31,10 @@ const KIND_BADGE: Record<SponsorCleanupKind, [string, string]> = {
   sponsor_not_sponsor: ['Not a sponsor', tint.warning],
 };
 
-const STATUS_BADGE: Record<Exclude<CleanupStatus, 'pending'>, [string, string]> = {
-  approved: ['Approved', tint.success],
-  rejected: ['Rejected', tint.secondary],
-  undone: ['Undone', tint.neutral],
-};
-
 export const actionBtn = `${scopedCardActionBtn} grow basis-0 sm:grow-0 sm:basis-auto disabled:opacity-50 transition-colors ${focusRing}`;
-const PAGE_SIZE = 200;
 
 type Action = 'approve' | 'reject' | 'undo';
+const SPONSOR_SUGGESTIONS_KEY = [...patternCleanupQueryKey, 'sponsor-suggestions'] as const;
 const ACTIONS = {
   approve: approveSponsorCleanupSuggestion,
   reject: rejectSponsorCleanupSuggestion,
@@ -49,12 +44,8 @@ const ACTIONS = {
 export const SPONSOR_STALE_MESSAGE =
   'This suggestion is out of date because a sponsor changed, so it was removed. Run cleanup again for a fresh one.';
 
-function isStale(err: unknown): boolean {
-  return err instanceof ApiError && err.status === 409 && err.message === 'stale_suggestion';
-}
-
 function sponsorActionError(err: unknown, action: Action): string {
-  if (isStale(err)) return SPONSOR_STALE_MESSAGE;
+  if (isStaleSuggestion(err)) return SPONSOR_STALE_MESSAGE;
   if (err instanceof ApiError && err.status === 409) {
     const reason = (err.body as { details?: unknown } | null)?.details;
     if (action === 'undo' && typeof reason === 'string' && reason) return `Undo is unavailable: ${reason}.`;
@@ -65,8 +56,10 @@ function sponsorActionError(err: unknown, action: Action): string {
   return getErrorMessage(err, 'Could not complete the action.');
 }
 
-function plural(n: number, word: string) {
-  return `${n} ${word}${n === 1 ? '' : 's'}`;
+// The sponsor lists and the status counts; the pattern suggestion pages are untouched by a sponsor action.
+function refreshSponsorSuggestions(queryClient: QueryClient) {
+  queryClient.invalidateQueries({ queryKey: SPONSOR_SUGGESTIONS_KEY });
+  queryClient.invalidateQueries({ queryKey: patternCleanupQueryKey, exact: true });
 }
 
 export function useSponsorSuggestions(
@@ -79,7 +72,7 @@ export function useSponsorSuggestions(
 ) {
   const queryClient = useQueryClient();
   const query = useInfiniteQuery({
-    queryKey: [...patternCleanupQueryKey, 'sponsor-suggestions', status, kind ?? 'all'],
+    queryKey: [...SPONSOR_SUGGESTIONS_KEY, status, kind ?? 'all'],
     queryFn: ({ pageParam }) => getSponsorCleanupSuggestions({
       status, kind, limit: PAGE_SIZE, ...(pageParam != null ? { beforeId: pageParam } : {}),
     }),
@@ -97,13 +90,13 @@ export function useSponsorSuggestions(
     onMutate: () => onMessage(null),
     onSuccess: () => {
       setClearedScope(queryScope);
-      queryClient.invalidateQueries({ queryKey: patternCleanupQueryKey });
+      refreshSponsorSuggestions(queryClient);
       queryClient.invalidateQueries({ queryKey: ['patterns'] });
       queryClient.invalidateQueries({ queryKey: ['sponsors'] });
     },
     onError: (err, { action }) => {
       onMessage(sponsorActionError(err, action));
-      if (isStale(err)) queryClient.invalidateQueries({ queryKey: patternCleanupQueryKey });
+      if (isStaleSuggestion(err)) refreshSponsorSuggestions(queryClient);
     },
   });
 
