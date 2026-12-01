@@ -317,12 +317,8 @@ def _plan(db, conn, suggestion: dict) -> dict | None:
     return {'subject': subject, 'target': target}
 
 
-def _write_aliases(conn, sponsor_id: int, aliases: list[str]) -> None:
-    conn.execute("UPDATE known_sponsors SET aliases = ? WHERE id = ?", (json.dumps(aliases), sponsor_id))
-
-
-def _apply_rename(db, conn, suggestion: dict, plan: dict) -> dict:
-    subject, new_name = plan['subject'], suggestion['payload']['name']
+def _apply_rename(conn, plan: dict, payload: dict) -> dict:
+    subject, new_name = plan['subject'], payload['name']
     aliases = _renamed_aliases(subject, new_name)
     conn.execute("UPDATE known_sponsors SET name = ?, aliases = ? WHERE id = ?",
                  (new_name, json.dumps(aliases), subject['id']))
@@ -330,7 +326,7 @@ def _apply_rename(db, conn, suggestion: dict, plan: dict) -> dict:
     return {'added_aliases': [subject['name']], 'removed_aliases': removed, 'after_aliases': aliases}
 
 
-def _apply_merge(db, conn, suggestion: dict, plan: dict) -> dict:
+def _apply_merge(conn, plan: dict, payload: dict) -> dict:
     subject, target = plan['subject'], plan['target']
     merged, added = _merged_aliases(subject, target)
     tags = _gained_tags(subject, target)
@@ -346,7 +342,7 @@ def _apply_merge(db, conn, suggestion: dict, plan: dict) -> dict:
             'added_aliases': added, 'added_tags': tags, 'after_aliases': merged}
 
 
-def _apply_not_sponsor(db, conn, suggestion: dict, plan: dict) -> dict:
+def _apply_not_sponsor(conn, plan: dict, payload: dict) -> dict:
     conn.execute("UPDATE known_sponsors SET is_active = 0 WHERE id = ?", (plan['subject']['id'],))
     return {}
 
@@ -382,7 +378,7 @@ def apply_suggestion(db, suggestion_id: int) -> dict:
         if plan is None:
             db.supersede_sponsor_cleanup_suggestion(suggestion_id, conn=conn)
         else:
-            applied = _APPLY[suggestion['kind']](db, conn, suggestion, plan)
+            applied = _APPLY[suggestion['kind']](conn, plan, suggestion['payload'])
             applied['review_stamp'] = [plan['subject'].get('cleanup_name_reviewed_at'),
                                        plan['subject'].get('cleanup_name_reviewed_hash')]
             applied['after'] = _state(get_sponsor(db, plan['subject']['id'], conn=conn))

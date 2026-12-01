@@ -1004,11 +1004,6 @@ def _process_pattern(db, run_id: int, pattern: dict, unused_days: int, live: Liv
     return {item['kind'] for item in suggestions}, False
 
 
-def _sponsor_review_slots(batch_size: int) -> int:
-    """Sponsors take a fifth of the run's batch; the patterns fill whatever the sponsors leave."""
-    return max(1, batch_size // 5) if batch_size >= 2 else 0
-
-
 def _record_sponsor_invalid(db, sponsor: dict, conn=None) -> None:
     """Count an unusable sponsor review; after INVALID_LIMIT the sponsor is parked until a forced run."""
     marker = next_invalid_marker(sponsor.get('cleanup_name_reviewed_hash'))
@@ -1191,7 +1186,9 @@ def _execute_run(db, run_id: int, started_at: str, *, force: bool, trigger: str,
         system_prompt = _system_prompt(db)
         sponsors = SponsorService(db)
         streak = {'call_errors': 0}
-        due = sponsor_cleanup.select_sponsors(db, batch_size=_sponsor_review_slots(batch_size))
+        # Sponsors take a fifth of the batch; the patterns fill whatever they leave.
+        sponsor_slots = max(1, batch_size // 5) if batch_size >= 2 else 0
+        due = sponsor_cleanup.select_sponsors(db, batch_size=sponsor_slots)
         claimed: set = set()
         for sponsor in due:
             live = _live_route(original_route)

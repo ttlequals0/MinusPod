@@ -6,6 +6,12 @@ from utils.markers import normalize_sponsor_key
 
 logger = logging.getLogger(__name__)
 
+# True when the row's aliases JSON holds the bound name; NULL (falsy) when the aliases are not valid JSON.
+_ALIAS_MATCH_SQL = (
+    "CASE WHEN json_valid(aliases) THEN EXISTS (SELECT 1 FROM json_each(aliases) "
+    "WHERE LOWER(TRIM(value)) = LOWER(?)) END"
+)
+
 
 class SponsorMixin:
     """Known sponsors and normalization management methods."""
@@ -46,8 +52,7 @@ class SponsorMixin:
         ).fetchone()
         if row is None:
             row = conn.execute(
-                "SELECT * FROM known_sponsors WHERE is_active = 1 AND CASE WHEN json_valid(aliases) THEN "
-                "EXISTS (SELECT 1 FROM json_each(aliases) WHERE LOWER(TRIM(value)) = LOWER(?)) END "
+                f"SELECT * FROM known_sponsors WHERE is_active = 1 AND {_ALIAS_MATCH_SQL} "  # noqa: S608
                 "ORDER BY id LIMIT 1", (name.strip(),)
             ).fetchone()
         return dict(row) if row else None
@@ -56,9 +61,8 @@ class SponsorMixin:
         """Another row, active or not, with this name, or an active one that carries it as an alias (case-insensitive)."""
         conn = conn if conn is not None else self.get_connection()
         row = conn.execute(
-            "SELECT * FROM known_sponsors WHERE id IS NOT ? AND (LOWER(name) = LOWER(?) OR (is_active = 1 AND "
-            "CASE WHEN json_valid(aliases) THEN EXISTS (SELECT 1 FROM json_each(aliases) "
-            "WHERE LOWER(TRIM(value)) = LOWER(?)) END)) ORDER BY id LIMIT 1",
+            "SELECT * FROM known_sponsors WHERE id IS NOT ? AND (LOWER(name) = LOWER(?) OR (is_active = 1 AND "  # noqa: S608
+            f"{_ALIAS_MATCH_SQL})) ORDER BY id LIMIT 1",
             (exclude_id, name.strip(), name.strip())).fetchone()
         return dict(row) if row else None
 
