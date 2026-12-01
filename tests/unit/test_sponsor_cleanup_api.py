@@ -10,6 +10,7 @@ os.environ.setdefault('MINUSPOD_DATA_DIR', tempfile.mkdtemp(prefix='sponsor-clea
 
 import api  # noqa: E402
 import sponsor_cleanup  # noqa: E402
+from api.pattern_cleanup import KNOWN_KINDS  # noqa: E402
 
 BASE = '/api/v1/patterns/cleanup/sponsor-suggestions'
 TEXT = 'This episode is brought to you by {name}. Visit {name} dot com slash show for twenty percent off today.'
@@ -63,7 +64,9 @@ def test_list_rejects_unknown_filters(app_client, query):
 
 def test_pattern_suggestion_list_never_carries_sponsor_kinds(app_client, db):
     _propose(db, _sponsor(db, 'Apitest Akme'), action='not_sponsor')
-    assert app_client.get('/api/v1/patterns/cleanup/suggestions').get_json()['suggestions'] == []
+    # The app database is shared across test files, so other pattern suggestions may exist.
+    kinds = {s['kind'] for s in app_client.get('/api/v1/patterns/cleanup/suggestions?limit=200').get_json()['suggestions']}
+    assert kinds <= set(KNOWN_KINDS)
     assert app_client.get('/api/v1/patterns/cleanup/suggestions?kind=sponsor_rename').status_code == 400
 
 

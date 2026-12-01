@@ -12,6 +12,7 @@ import tempfile
 import time
 import wave
 import zipfile
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import numpy as np
@@ -370,10 +371,20 @@ def test_settings_validation_for_new_keys(app_client):
     db.reset_setting('audio_cue_template_score')
 
 
-def test_xep_intro_max_duration_from_db(app_client, seeded):
+def test_xep_intro_max_duration_from_db(app_client, seeded, monkeypatch):
     """DB setting audio_cue_capture_max_intro_seconds flows into discover_cross_episode_cues as intro_max_duration."""
     import audio_fingerprinter as afp_module
+    from api import cue_templates
 
+    class InlineThread:
+        """Runs the scan on the request thread, so the spy has been called when the response returns."""
+        def __init__(self, target=None, args=(), **kwargs):
+            self._target, self._args = target, args
+
+        def start(self):
+            self._target(*self._args)
+
+    monkeypatch.setattr(cue_templates, 'threading', SimpleNamespace(Thread=InlineThread))
     hdr = _csrf(app_client)
     seeded['db'].set_setting('audio_cue_capture_max_intro_seconds', '45')
 
@@ -393,10 +404,6 @@ def test_xep_intro_max_duration_from_db(app_client, seeded):
                     headers=hdr,
                 )
                 assert r.status_code == 200
-                for _ in range(50):  # poll the background thread, not a fixed wait
-                    if captured:
-                        break
-                    time.sleep(0.1)
 
     assert captured.get('intro_max_duration') == 45.0, (
         f"Expected intro_max_duration=45.0 from DB setting, got {captured}"

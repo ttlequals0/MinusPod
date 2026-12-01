@@ -1252,17 +1252,20 @@ def test_tick_returns_promptly_while_run_works_in_background(temp_db):
     release = threading.Event()
     entered = threading.Event()
 
+    ran_on = []
+
     def slow_run(db, run_id, started_at, *, force, trigger, original_route=None):
+        ran_on.append(threading.current_thread())
         entered.set()
         release.wait(10)
         return {}
     with patch.object(pattern_cleanup, '_execute_run', side_effect=slow_run), \
             patch.object(pattern_cleanup, '_busy_slots', return_value=0):
-        t0 = time.monotonic()
         run_id = pattern_cleanup_tick(temp_db)
-        assert time.monotonic() - t0 < 2.0
         assert isinstance(run_id, int)
         assert entered.wait(5)
+        # An inline run would have blocked this thread on the event instead.
+        assert ran_on[0] is not threading.current_thread()
         assert pattern_cleanup.is_cleanup_running(temp_db) is True
         assert pattern_cleanup.start_cleanup_run(temp_db) is None
         release.set()
