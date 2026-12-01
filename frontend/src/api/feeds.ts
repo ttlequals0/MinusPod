@@ -482,7 +482,7 @@ type FeedPatchKey =
   | 'cueSnapLeadOverride' | 'cueSnapLagOverride' | 'silenceSnapEnabled' | 'spliceVetoEnabled'
   | 'transitionSnapEnabled' | 'maxAdDurationOverride' | 'youtubeIncludeShorts'
   | 'ytProcessDelayMinutesOverride' | 'ytProbeAttemptsOverride' | 'ytProbeIntervalMinutesOverride'
-  | 'ytLlmFallbackOverride' | 'ytLlmOnTopOverride' | 'ytCaptionsOverride' | 'ytHidePrivateOverride'
+  | 'ytLlmFallbackOverride' | 'ytCeilingLlmFallbackOverride' | 'ytLlmOnTopOverride' | 'ytCaptionsOverride' | 'ytHidePrivateOverride'
   | 'ytTranscribeOverride' | 'maxAdDurationRejectOverride' | 'adDetectionExcludeStartOverride'
   | 'cueGatedApproval' | 'differentialFetchEnabled' | 'passthroughEnabled' | 'skipAdDetection'
   | 'processingMode' | 'cueOnlySafety' | 'skipTranscription' | 'maxEpisodes'

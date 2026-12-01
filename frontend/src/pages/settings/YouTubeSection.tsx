@@ -364,6 +364,21 @@ function YouTubeSection() {
               />
               <span className="text-sm text-foreground">Fall back to the LLM pipeline when no marks appear</span>
             </label>
+            <div className="space-y-1">
+              <label className="flex items-center gap-3 cursor-pointer">
+                <ToggleSwitch
+                  checked={data.ceilingLlmFallback}
+                  onChange={(ceilingLlmFallback) => saveSettings.mutate({ ceilingLlmFallback })}
+                  disabled={settingsBusy}
+                  ariaLabel="Run the LLM pipeline when the watch ceiling passes"
+                />
+                <span className="text-sm text-foreground">Run the LLM pipeline when the watch ceiling passes</span>
+              </label>
+              <p className="text-xs text-muted-foreground">
+                Off serves an episode with no marks as published once the watch ceiling passes.
+                {data.llmFallback && ' This has no effect while the fallback above is on.'}
+              </p>
+            </div>
             <label className="flex items-center gap-3 cursor-pointer">
               <ToggleSwitch
                 checked={data.captionsAsTranscript}

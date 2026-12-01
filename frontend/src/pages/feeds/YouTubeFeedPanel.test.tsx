@@ -23,13 +23,14 @@ vi.mock('../../api/feeds', () => ({
 }));
 
 let mockEnabled = true;
+let mockLlmFallback = true;
 const mockGetSettings = vi.fn();
 vi.mock('../../api/youtube', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../api/youtube')>()),
   getYouTubeSettings: () => mockGetSettings().then(() => ({
     enabled: mockEnabled,
     processDelayMinutes: 60, sbProbeAttempts: 6, sbProbeIntervalMinutes: 30,
-    llmFallback: true, captionsAsTranscript: false, hidePrivate: true, transcribeFallback: true,
+    llmFallback: mockLlmFallback, ceilingLlmFallback: true, captionsAsTranscript: false, hidePrivate: true, transcribeFallback: true,
     bounds: { processDelayMinutes: [0, 1440], sbProbeAttempts: [1, 48], sbProbeIntervalMinutes: [1, 720] },
   })),
 }));
@@ -39,7 +40,7 @@ const feed = {
   youtubeSourceUrl: 'https://www.youtube.com/playlist?list=PL1',
   youtubeIncludeShorts: null, ytProcessDelayMinutesOverride: null,
   ytProbeAttemptsOverride: null, ytProbeIntervalMinutesOverride: null,
-  ytLlmFallbackOverride: null, ytLlmOnTopOverride: null, ytCaptionsOverride: null, ytHidePrivateOverride: null,
+  ytLlmFallbackOverride: null, ytCeilingLlmFallbackOverride: null, ytLlmOnTopOverride: null, ytCaptionsOverride: null, ytHidePrivateOverride: null,
   ytTranscribeOverride: null, author: 'Old', explicit: false, categories: [],
 } as unknown as Feed;
 
@@ -58,6 +59,7 @@ function renderPanel(overrides: Partial<Feed> = {}) {
 describe('YouTubeFeedPanel', () => {
   beforeEach(() => {
     mockEnabled = true;
+    mockLlmFallback = true;
     mockSettings.mockResolvedValue({ llmEnabled: true });
     mockGetSettings.mockReset();
     mockGetSettings.mockResolvedValue(undefined);
@@ -199,6 +201,31 @@ describe('YouTubeFeedPanel', () => {
     renderPanel();
     await user.selectOptions(await screen.findByLabelText('Include Shorts'), 'Off');
     await waitFor(() => expect(mockUpdateFeed).toHaveBeenCalledWith('yt', { youtubeIncludeShorts: false }));
+  });
+
+  it('offers Use global, On and Off for the ceiling setting and saves each', async () => {
+    const user = userEvent.setup();
+    renderPanel();
+    const select = await screen.findByLabelText('LLM at the watch ceiling') as HTMLSelectElement;
+    expect(select.selectedOptions[0].textContent).toBe('Use global (on)');
+    await user.selectOptions(select, 'Off');
+    await waitFor(() => expect(mockUpdateFeed).toHaveBeenCalledWith('yt', { ytCeilingLlmFallbackOverride: false }));
+    await user.selectOptions(select, 'On');
+    await waitFor(() => expect(mockUpdateFeed).toHaveBeenCalledWith('yt', { ytCeilingLlmFallbackOverride: true }));
+    await user.selectOptions(select, 'Use global (on)');
+    await waitFor(() => expect(mockUpdateFeed).toHaveBeenCalledWith('yt', { ytCeilingLlmFallbackOverride: null }));
+  });
+
+  it('says the ceiling setting has no effect while the LLM fallback is on', async () => {
+    renderPanel();
+    await screen.findByLabelText('LLM at the watch ceiling');
+    expect(screen.getByText(/has no effect while the LLM fallback is on/)).toBeTruthy();
+  });
+
+  it('drops that note when the feed turns the LLM fallback off', async () => {
+    renderPanel({ ytLlmFallbackOverride: false });
+    await screen.findByLabelText('LLM at the watch ceiling');
+    expect(screen.queryByText(/has no effect while the LLM fallback is on/)).toBeNull();
   });
 
   it('does not claim globals are off when the request fails', async () => {

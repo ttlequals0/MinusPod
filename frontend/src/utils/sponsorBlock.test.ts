@@ -43,6 +43,13 @@ describe('sponsorBlockLabel', () => {
       .toBe('SponsorBlock: 1 segment, marked whole video as sponsored, no captions (transcription off)');
   });
 
+  it('labels an exhausted episode with no marks as served unmodified', () => {
+    expect(sponsorBlockLabel({ ...base, state: 'exhausted', attempts: 3, note: 'no_marks' }, 6, now))
+      .toBe('No SponsorBlock marks, served unmodified');
+    expect(sponsorBlockLabel({ ...base, state: 'exhausted', attempts: 3, note: 'duration_mismatch,no_marks' }, 6, now))
+      .toBe('No SponsorBlock marks, served unmodified');
+  });
+
   it('labels an exhausted no-caption episode as served unmodified', () => {
     expect(sponsorBlockLabel({ ...base, state: 'exhausted', attempts: 3, note: 'no_captions' }, 6, now))
       .toBe('No marks and no captions, served unmodified');

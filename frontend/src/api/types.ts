@@ -39,6 +39,7 @@ export interface Feed {
   ytProbeAttemptsOverride?: number | null;
   ytProbeIntervalMinutesOverride?: number | null;
   ytLlmFallbackOverride?: boolean | null;
+  ytCeilingLlmFallbackOverride?: boolean | null;
   ytLlmOnTopOverride?: boolean | null;
   ytCaptionsOverride?: boolean | null;
   ytHidePrivateOverride?: boolean | null;

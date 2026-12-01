@@ -47,6 +47,7 @@ export function sponsorBlockLabel(
       break;
     case 'exhausted':
       if (sb.note?.split(',').includes('no_captions')) return 'No marks and no captions, served unmodified';
+      if (sb.note?.split(',').includes('no_marks')) return 'No SponsorBlock marks, served unmodified';
       label = 'SponsorBlock timed out, processed with LLM';
       break;
     case 'llm':

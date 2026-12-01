@@ -14,6 +14,7 @@ export interface YouTubeSettings {
   sbWatchIntervalHours: number;
   sbWatchMaxDays: number;
   llmFallback: boolean;
+  ceilingLlmFallback: boolean;
   captionsAsTranscript: boolean;
   hidePrivate: boolean;
   transcribeFallback: boolean;
@@ -36,7 +37,7 @@ export interface YouTubeSettings {
 
 export type YouTubeSettingsUpdate = Partial<Pick<YouTubeSettings,
   'enabled' | 'processDelayMinutes' | 'sbProbeAttempts' | 'sbProbeIntervalMinutes'
-  | 'sbWatchIntervalHours' | 'sbWatchMaxDays' | 'llmFallback' | 'captionsAsTranscript' | 'hidePrivate' | 'transcribeFallback' | 'ytdlpExtraArgs' | 'proxyUrl'>>
+  | 'sbWatchIntervalHours' | 'sbWatchMaxDays' | 'llmFallback' | 'ceilingLlmFallback' | 'captionsAsTranscript' | 'hidePrivate' | 'transcribeFallback' | 'ytdlpExtraArgs' | 'proxyUrl'>>
   & { apiKey?: string | null; ytdlpAutoUpdate?: boolean; sbSubmitEnabled?: boolean; sbUserId?: string | null };
 
 export interface YouTubePreview {
