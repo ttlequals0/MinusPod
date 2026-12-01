@@ -288,3 +288,22 @@ def test_update_podcast_metadata_writes_once_when_platform_or_network_changed(
     assert (row['dai_platform'], row['network_id']) == (new_platform, new_network)
     logged = [r.getMessage() for r in caplog.records if 'Updated podcast' in r.getMessage()]
     assert len(logged) == 1 and 'megaphone' in logged[0] and new_network in logged[0]
+
+
+def test_update_podcast_metadata_resyncs_drifted_templates_without_rewriting_the_podcast(db, monkeypatch):
+    slug = 'drift-feed'
+    db.create_podcast(slug, 'http://x/drift.xml', 'Drift Feed')
+    db.update_podcast(slug, dai_platform='megaphone', network_id='example-network')
+    podcast_id = db.get_podcast_by_slug(slug)['id']
+    tid = db.create_cue_template(
+        podcast_id=podcast_id, cue_type='ad_break_boundary', source_episode_id='ep-1',
+        source_offset_s=1.0, duration_s=0.5, sample_rate=16000, n_coeffs=13, mfcc_blob=b'',
+        scope='network', network_id='other-network')
+    svc = PatternService(db)
+    calls = _metadata_spies(db, svc, monkeypatch, 'megaphone', 'example-network')
+    calls['update'] = calls['retag'] = 0
+    svc.update_podcast_metadata(podcast_id=slug, feed_url='http://x/drift.xml')
+    assert calls == {'update': 0, 'retag': 1}
+    assert db.get_cue_template(tid)['network_id'] == 'example-network'
+    svc.update_podcast_metadata(podcast_id=slug, feed_url='http://x/drift.xml')
+    assert calls == {'update': 0, 'retag': 1}

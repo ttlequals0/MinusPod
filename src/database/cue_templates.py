@@ -221,6 +221,17 @@ class CueTemplateMixin:
         conn.commit()
         return cursor.rowcount > 0
 
+    def network_cue_templates_stale(self, podcast_id: int, network_id: str | None) -> bool:
+        """True when retag_network_cue_templates would change a row for this feed."""
+        if network_id:
+            query = ("SELECT 1 FROM audio_cue_templates "
+                     "WHERE scope = 'network' AND podcast_id = ? AND network_id != ? LIMIT 1")
+            params = (podcast_id, network_id)
+        else:
+            query = "SELECT 1 FROM audio_cue_templates WHERE scope = 'network' AND podcast_id = ? LIMIT 1"
+            params = (podcast_id,)
+        return self.get_connection().execute(query, params).fetchone() is not None
+
     def retag_network_cue_templates(self, podcast_id: int, network_id: str | None,
                                     conn=None) -> int:
         """Re-tag a feed's own network-scope templates to its new effective network

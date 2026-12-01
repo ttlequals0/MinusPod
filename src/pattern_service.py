@@ -605,6 +605,11 @@ class PatternService:
                 old = (stored.get('dai_platform') or None, stored.get('network_id') or None)
                 new = (dai_platform or None, network_id or None)
                 if stored and old == new:
+                    # Templates created or promoted with a different network can drift; re-sync only then.
+                    effective = stored.get('network_id_override') or stored.get('network_id') or None
+                    if self.db.network_cue_templates_stale(stored['id'], effective):
+                        with self.db.transaction(immediate=True) as conn:
+                            self.db.retag_network_cue_templates(stored['id'], effective, conn=conn)
                     return result
                 # Same transaction: a failed retag must not leave the
                 # podcast on the new network with stranded templates.
