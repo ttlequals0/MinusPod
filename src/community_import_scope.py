@@ -4,6 +4,7 @@ from typing import NamedTuple
 
 from utils.pattern_tiers import TIER_ALL, TIER_AD_PLATFORM, TIER_NETWORK, TIER_SHOW
 from utils.source_guid import declared_guid
+from utils.time import utc_now_iso
 
 _ID_RE = re.compile(r'[a-z0-9][a-z0-9_-]{0,63}')
 
@@ -14,6 +15,7 @@ REASON_NO_PLATFORM = 'platform_not_on_instance'
 REASON_NO_SHOW = 'show_not_on_instance'
 REASON_NO_PLATFORM_SCOPE = 'platform_scope_unavailable'
 DISABLED_TIER_UNPLACEABLE = 'tier_unplaceable'
+DISABLED_CATEGORY_FILTERED = 'category_filtered'
 
 
 class PatternSkipped(Exception):
@@ -30,6 +32,29 @@ class LocalScope(NamedTuple):
     podcast_id: str | None = None
     network_id: str | None = None
     dai_platform: str | None = None
+
+
+def disable_for_sync(db, row: dict, reason: str) -> bool:
+    """Turn an active community row off for a sync reason; True when it was active."""
+    if not row.get('is_active'):
+        return False
+    db.update_ad_pattern(row['id'], is_active=0, disabled_reason=reason, disabled_at=utc_now_iso())
+    return True
+
+
+def reenable_fields(row: dict, reason: str) -> dict:
+    """The update that turns a row back on when a sync disabled it for `reason`, else nothing."""
+    if row.get('is_active') or row.get('disabled_reason') != reason:
+        return {}
+    return {'is_active': 1, 'disabled_reason': None, 'disabled_at': None}
+
+
+def reenable_for_sync(db, row: dict, reason: str) -> bool:
+    """Turn a row back on when a sync disabled it for `reason`; True when it did."""
+    fields = reenable_fields(row, reason)
+    if fields:
+        db.update_ad_pattern(row['id'], **fields)
+    return bool(fields)
 
 
 def _valid_id(value) -> bool:

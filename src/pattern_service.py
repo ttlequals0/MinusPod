@@ -23,8 +23,10 @@ from utils.constants import (
 from utils.text import extract_text_from_segments
 from utils.pattern_scope import network_for_network_scope
 from utils.platform_hosts import enclosure_urls, platform_for_urls
-from utils.time import parse_iso_utc, utc_now_iso
-from community_import_scope import DISABLED_TIER_UNPLACEABLE, PatternSkipped, resolve_import_scope
+from utils.time import parse_iso_utc
+from community_import_scope import (
+    DISABLED_TIER_UNPLACEABLE, PatternSkipped, disable_for_sync, reenable_fields, resolve_import_scope,
+)
 from community_text_rules import validate_pattern
 from sponsor_normalize import get_or_create_known_sponsor
 from brand_matchers import (
@@ -950,12 +952,13 @@ class PatternService:
         self._text_pattern_matcher = None
         return True
 
-    def import_community_pattern(self, data: dict) -> int:
+    def import_community_pattern(self, data: dict, *, recheck: bool = False) -> int:
         """Insert or update an ad pattern carrying a community_id.
 
         New community_id inserts with source='community'; an existing one with a
         higher `version` (or a different content_hash) updates in place unless `protected_from_sync = 1`.
         The pattern's `tier` and `tier_id` pick the local scope; no tier is the all tier (global).
+        `recheck` skips the unchanged-content gate so a row a sync turned off can be placed again.
         Returns the pattern id; raises ValueError on missing required fields and
         PatternSkipped when this instance has no network, platform or show for the tier.
         """
@@ -985,21 +988,20 @@ class PatternService:
                 return existing['id']
             # Update gate: with a content_hash (thin-index sync) update when it differs;
             # without one (manual import) fall back to version-greater-than.
-            if content_hash is not None:
-                if content_hash == existing.get('content_hash'):
+            if not recheck:
+                if content_hash is not None:
+                    if content_hash == existing.get('content_hash'):
+                        return existing['id']
+                elif version <= int(existing.get('version') or 1):
                     return existing['id']
-            elif version <= int(existing.get('version') or 1):
-                return existing['id']
 
         # Before the sponsor row is created, so a pattern this instance cannot place leaves nothing behind.
         try:
             target = resolve_import_scope(self.db, data)
         except PatternSkipped as skipped:
             # An update that cannot be placed must not leave the older, wider row matching.
-            if existing and existing.get('is_active'):
-                self.db.update_ad_pattern(existing['id'], is_active=0, disabled_reason=DISABLED_TIER_UNPLACEABLE,
-                                          disabled_at=utc_now_iso())
-                skipped.deactivated = True
+            if existing:
+                skipped.deactivated = disable_for_sync(self.db, existing, DISABLED_TIER_UNPLACEABLE)
             raise
 
         sponsor_name = data['sponsor']
@@ -1018,8 +1020,7 @@ class PatternService:
                 source_language=data.get('source_language'),
                 content_hash=content_hash,
             )
-            if existing.get('disabled_reason') == DISABLED_TIER_UNPLACEABLE and not existing.get('is_active'):
-                update_kwargs.update(is_active=1, disabled_reason=None, disabled_at=None)
+            update_kwargs.update(reenable_fields(existing, DISABLED_TIER_UNPLACEABLE))
             # A payload without a tier keeps the stored scope, which the operator may have changed.
             if data.get('tier') is not None:
                 update_kwargs.update(scope=target.scope, podcast_id=target.podcast_id,

@@ -24,7 +24,9 @@ from typing import Any
 
 import requests
 
-from community_import_scope import PatternSkipped
+from community_import_scope import (
+    DISABLED_CATEGORY_FILTERED, DISABLED_TIER_UNPLACEABLE, PatternSkipped, disable_for_sync, reenable_for_sync,
+)
 from config import normalize_segment_category, resolve_community_sync_categories
 from utils.community_tags import (
     COMMUNITY_MANIFEST_URL,
@@ -137,7 +139,8 @@ def apply_manifest(db, manifest: dict[str, Any]) -> dict[str, int]:
     Tier: a pattern whose network, ad platform or show this instance lacks is skipped and counted in
     `skipped` and `skipped_reasons`; nothing is stored, so a later sync places it once the row exists.
     An existing unprotected row whose update cannot be placed is deactivated (tier_unplaceable) and counted
-    in `deactivated`, so the older wider row stops matching; a later sync that can place it reactivates it.
+    in `deactivated`, so the older wider row stops matching; every later sync places it again, unchanged hash or not,
+    and reactivates it once it fits.
 
     Category filter: entries outside community_sync_categories (default all) are skipped on insert/update
     and counted in `filtered`. An existing row outside it is deactivated (category_filtered), not deleted,
@@ -176,25 +179,20 @@ def apply_manifest(db, manifest: dict[str, Any]) -> dict[str, int]:
     for community_id, data, content_hash, path, manifest_version in valid_entries:
         existing = existing_by_cid.get(community_id)
         try:
-            # Gate on the row's own stored category, not the incoming manifest
-            # entry, so a hash-unchanged row still gets (de)activated without a fetch.
+            # Gate on the row's own state, not the incoming manifest entry, so a hash-unchanged
+            # row still gets (de)activated without a fetch. A row a sync turned off for its tier is
+            # fetched again and placed again even when its hash is unchanged.
+            recheck = False
             if existing is not None:
                 existing_category = normalize_segment_category(existing.get('category'))
                 if existing_category not in accepted_categories:
                     filtered += 1
-                    if existing.get('is_active'):
-                        db.update_ad_pattern(
-                            existing['id'], is_active=0,
-                            disabled_reason='category_filtered',
-                            disabled_at=utc_now_iso(),
-                        )
+                    disable_for_sync(db, existing, DISABLED_CATEGORY_FILTERED)
                     continue
-                if (not existing.get('is_active')
-                        and existing.get('disabled_reason') == 'category_filtered'):
-                    db.update_ad_pattern(
-                        existing['id'], is_active=1,
-                        disabled_reason=None, disabled_at=None,
-                    )
+                reenable_for_sync(db, existing, DISABLED_CATEGORY_FILTERED)
+                recheck = (not existing.get('is_active')
+                           and existing.get('disabled_reason') == DISABLED_TIER_UNPLACEABLE
+                           and not existing.get('protected_from_sync'))
 
             if data is not None:
                 # v1 inline: apply the embedded body with the version gate.
@@ -210,8 +208,8 @@ def apply_manifest(db, manifest: dict[str, Any]) -> dict[str, int]:
                     inserts += 1
                 elif existing.get('protected_from_sync'):
                     skips += 1
-                elif int(manifest_version) > int(existing.get('version') or 1):
-                    pattern_service.import_community_pattern(data_with_version)
+                elif recheck or int(manifest_version) > int(existing.get('version') or 1):
+                    pattern_service.import_community_pattern(data_with_version, recheck=recheck)
                     updates += 1
                 else:
                     skips += 1
@@ -222,7 +220,7 @@ def apply_manifest(db, manifest: dict[str, Any]) -> dict[str, int]:
                 if existing.get('protected_from_sync'):
                     skips += 1
                     continue
-                if existing.get('content_hash') == content_hash:
+                if existing.get('content_hash') == content_hash and not recheck:
                     skips += 1
                     continue
 
@@ -237,7 +235,7 @@ def apply_manifest(db, manifest: dict[str, Any]) -> dict[str, int]:
             # pins it to content_hash_for_bytes of the published file, so an
             # unchanged file reads as unchanged next sync.
             fetched['content_hash'] = content_hash
-            pattern_service.import_community_pattern(fetched)
+            pattern_service.import_community_pattern(fetched, recheck=recheck)
             if existing is None:
                 inserts += 1
             else:
