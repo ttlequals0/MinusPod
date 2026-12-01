@@ -499,3 +499,29 @@ def test_timed_utterances_are_computed_once_per_stage(monkeypatch):
     segment['text'] = ' '.join(tokens)
     boundaries.align_ad_quote_bounds(ads, [segment])
     assert len(computed) == 3
+
+
+def _leading_music_segment(text):
+    tokens = ['This', 'episode', 'is', 'brought', 'to', 'you', 'by', 'Acme.']
+    return {'start': 37.7, 'end': 68.3, 'text': text,
+            'words': [{'start': 55.28 + i, 'end': 55.78 + i, 'word': t}
+                      for i, t in enumerate(tokens)]}
+
+
+def test_line_with_unreliable_text_timing_starts_at_its_first_word():
+    """A segment that begins before its first word keeps that wordless head out of an id-addressed ad."""
+    segment = _leading_music_segment('This episode is brought to you by Acme')
+    segment['text'] = 'This episode is brought to you by Acme Corp.'
+    lines = boundaries.timed_line_segments([segment])
+    assert len(lines) == 1 and not lines[0].get('word_timed_line')
+    assert lines[0]['start'] == 55.28 and lines[0]['end'] == 68.3
+    lines[0]['sid'] = 0
+    ads = resolve_segment_id_ads(
+        [{'start_id': 0, 'end_id': 0, 'confidence': 0.95, 'category': 'sponsor',
+          'sponsor': 'Acme', 'reason': 'Acme sponsor read'}], lines)
+    assert ads[0]['start'] == 55.28
+
+
+def test_line_without_usable_word_times_keeps_its_segment_start():
+    segment = {'start': 37.7, 'end': 68.3, 'text': 'This episode is brought to you by Acme.'}
+    assert boundaries.timed_line_segments([segment])[0]['start'] == 37.7
