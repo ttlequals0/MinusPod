@@ -1,11 +1,14 @@
 """Ad platform detection from URL hosts only: the feed URL and the enclosure URLs."""
 import re
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 from utils.url import host_matches, normalize_host
 
 _ENCLOSURE_URL_RE = re.compile(r'<enclosure\b[^>]*?\burl\s*=\s*["\']([^"\']+)["\']', re.I)
 MAX_ENCLOSURES = 200
+# A host-shaped path segment: dotted labels ending in a letters-only label, optional port.
+_HOST_SEGMENT_RE = re.compile(r'^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,24}(?::\d{1,5})?$')
+_AUDIO_EXTENSIONS = frozenset({'wav', 'aac', 'ogg', 'flac', 'opus', 'mpeg', 'mpga'})
 
 
 def enclosure_urls(feed_content: str | None) -> list[str]:
@@ -21,10 +24,38 @@ def _signature_matches(signature: str, host: str, host_path: str) -> bool:
     return host_matches(host, signature)
 
 
-def platform_for_urls(urls, platforms) -> str | None:
-    """First platform id whose signature names the host of a URL; earlier URLs and platforms win.
+def _match(platforms, host: str, host_path: str) -> str | None:
+    for platform, signatures in platforms:
+        if any(_signature_matches(sig.lower(), host, host_path) for sig in signatures):
+            return platform
+    return None
 
-    `platforms` is (id, signatures) in match order. Query strings, fragments and text elsewhere never count.
+
+def _chain_candidates(url: str) -> list[tuple[str, str]]:
+    """(host, host plus path) for the URL host and each later path segment that looks like a host, in order.
+
+    Tracking prefixes carry the real URL in the path, with or without a scheme and percent-encoded; the query is ignored.
+    """
+    parts = urlsplit((url or '').strip())
+    host = normalize_host(parts.hostname or '')
+    if not host:
+        return []
+    path = unquote(parts.path).lower()
+    candidates = [(host, host + path)]
+    segments = [seg.split('?')[0].split('#')[0] for seg in path.split('/')]
+    for i, seg in enumerate(segments):
+        if not _HOST_SEGMENT_RE.match(seg) or seg.rsplit(':', 1)[0].rsplit('.', 1)[-1] in _AUDIO_EXTENSIONS:
+            continue
+        candidates.append((normalize_host(seg.rsplit(':', 1)[0] if ':' in seg else seg), '/'.join(segments[i:])))
+    return candidates
+
+
+def platform_for_urls(urls, platforms, enclosures=()) -> str | None:
+    """The platform id a feed URL host names, else the one an enclosure URL names.
+
+    `platforms` is (id, signatures) in match order; earlier URLs and platforms win. Only the URL host counts for `urls`.
+    An enclosure may sit behind tracking prefixes, so every host-shaped path segment is a candidate and the last match
+    wins, since the innermost URL is the one that serves the audio. Query strings, fragments and text never count.
     """
     for url in urls:
         try:
@@ -32,10 +63,14 @@ def platform_for_urls(urls, platforms) -> str | None:
             host = normalize_host(parts.hostname or '')
         except ValueError:
             continue
-        if not host:
+        if host and (found := _match(platforms, host, host + parts.path.lower())):
+            return found
+    for url in enclosures:
+        try:
+            candidates = _chain_candidates(url)
+        except ValueError:
             continue
-        host_path = host + parts.path.lower()
-        for platform, signatures in platforms:
-            if any(_signature_matches(sig.lower(), host, host_path) for sig in signatures):
-                return platform
+        found = [m for host, host_path in candidates if (m := _match(platforms, host, host_path))]
+        if found:
+            return found[-1]
     return None
