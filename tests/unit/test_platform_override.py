@@ -120,3 +120,28 @@ def test_backfill_keeps_a_platform_named_by_an_enclosure_behind_trackers(feed):
     feed._backfill_platform_from_urls(conn)
     row = feed.get_podcast_row('show')
     assert (row['dai_platform'], row['dai_platform_hint']) == ('megaphone', None)
+
+
+@pytest.mark.parametrize('alias', ['', 'p'])
+def test_sql_and_python_effective_platform_agree(feed, alias):
+    from database.podcasts import effective_platform_sql
+    rows = [(None, None), ('', ''), (' ', 'acast'), ('omny', None), (None, 'acast'), ('omny', 'acast'), ('', 'acast')]
+    conn = feed.get_connection()
+    for i, (override, detected) in enumerate(rows):
+        feed.create_podcast(f's{i}', f'https://example.com/{i}.xml', 't')
+        conn.execute('UPDATE podcasts SET dai_platform_override = ?, dai_platform = ? WHERE slug = ?',
+                     (override, detected, f's{i}'))
+    prefix = f'{alias}.' if alias else ''
+    got = conn.execute(f'SELECT slug, {effective_platform_sql(alias)} AS v FROM podcasts {alias} '  # noqa: S608
+                       "WHERE slug LIKE 's%' ORDER BY slug").fetchall()
+    for row in got:
+        python = effective_dai_platform(dict(feed.get_podcast_row(row['slug'])))
+        assert (row['v'] or None) == python, (prefix, row['slug'])
+
+
+def test_differential_gate_follows_an_override_alone():
+    from config import differential_fetch_effective
+    assert differential_fetch_effective(None, dai_platform=display_dai_platform({})) is False
+    gate = differential_fetch_effective(None, dai_platform=display_dai_platform({'dai_platform_override': 'omny'}))
+    assert gate is True
+    assert differential_fetch_effective('off', dai_platform='omny') is False
