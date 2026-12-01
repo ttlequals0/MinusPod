@@ -228,6 +228,7 @@ _ALLOW_LLM_PROVIDER = (
     'skip_flac_compression', 'transcribe_raw_api_chunks', 'ad_detection_max_failed_window_ratio',
     'low_ad_yield_action', 'episode_log_retention_days', 'episode_log_level',
     'local_upload_max_mb', 'youtube_enabled', 'youtube_llm_fallback',
+    'youtube_ceiling_llm_fallback',
     'youtube_captions_as_transcript', 'youtube_hide_private',
     'youtube_transcribe_fallback', 'youtube_ytdlp_auto_update',
     'youtube_process_delay_minutes', 'youtube_sb_probe_attempts',

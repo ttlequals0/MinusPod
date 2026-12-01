@@ -172,6 +172,7 @@ TABLE_DDL['podcasts'] = """CREATE TABLE IF NOT EXISTS podcasts (
     yt_probe_attempts_override INTEGER,
     yt_probe_interval_minutes_override INTEGER,
     yt_llm_fallback_override INTEGER,
+    yt_ceiling_llm_fallback_override INTEGER,
     yt_llm_on_top_override INTEGER,
     yt_captions_override INTEGER,
     yt_hide_private_override INTEGER,

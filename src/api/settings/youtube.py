@@ -20,6 +20,7 @@ _SB_USER_ID_RE = re.compile(r'[\x21-\x7e]{32,200}')
 _BOOL_KEYS = {
     'enabled': 'youtube_enabled',
     'llmFallback': 'youtube_llm_fallback',
+    'ceilingLlmFallback': 'youtube_ceiling_llm_fallback',
     'captionsAsTranscript': 'youtube_captions_as_transcript',
     'hidePrivate': 'youtube_hide_private',
     'transcribeFallback': 'youtube_transcribe_fallback',
@@ -43,6 +44,7 @@ def youtube_status_payload(db) -> dict:
         'sbWatchIntervalHours': s.watch_interval_hours,
         'sbWatchMaxDays': s.watch_max_days,
         'llmFallback': s.llm_fallback,
+        'ceilingLlmFallback': s.ceiling_llm_fallback,
         'captionsAsTranscript': s.captions_as_transcript,
         'hidePrivate': s.hide_private,
         'transcribeFallback': s.transcribe_fallback,

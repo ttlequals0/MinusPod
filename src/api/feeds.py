@@ -994,6 +994,7 @@ def _podcast_base_json(podcast, feed_url, db, global_actions=None) -> dict:
         'ytProbeAttemptsOverride': podcast.get('yt_probe_attempts_override'),
         'ytProbeIntervalMinutesOverride': podcast.get('yt_probe_interval_minutes_override'),
         'ytLlmFallbackOverride': _deserialize_nullable_bool(podcast.get('yt_llm_fallback_override')),
+        'ytCeilingLlmFallbackOverride': _deserialize_nullable_bool(podcast.get('yt_ceiling_llm_fallback_override')),
         'ytLlmOnTopOverride': _deserialize_nullable_bool(podcast.get('yt_llm_on_top_override')),
         'ytCaptionsOverride': _deserialize_nullable_bool(podcast.get('yt_captions_override')),
         'ytHidePrivateOverride': _deserialize_nullable_bool(podcast.get('yt_hide_private_override')),
@@ -1979,6 +1980,7 @@ _YT_INT_OVERRIDES = (
 )
 _YT_BOOL_OVERRIDES = (
     ('ytLlmFallbackOverride', 'yt_llm_fallback_override'),
+    ('ytCeilingLlmFallbackOverride', 'yt_ceiling_llm_fallback_override'),
     ('ytLlmOnTopOverride', 'yt_llm_on_top_override'),
     ('ytCaptionsOverride', 'yt_captions_override'),
     ('ytHidePrivateOverride', 'yt_hide_private_override'),
