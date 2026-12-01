@@ -601,6 +601,11 @@ class PatternService:
         # Update podcast in database
         if self.db and (dai_platform or network_id):
             try:
+                stored = self.db.get_podcast_row(podcast_id) or {}
+                old = (stored.get('dai_platform') or None, stored.get('network_id') or None)
+                new = (dai_platform or None, network_id or None)
+                if stored and old == new:
+                    return result
                 # Same transaction: a failed retag must not leave the
                 # podcast on the new network with stranded templates.
                 with self.db.transaction(immediate=True) as conn:
@@ -614,9 +619,9 @@ class PatternService:
                         effective_network = row.get('network_id_override') or row.get('network_id') or None
                         self.db.retag_network_cue_templates(
                             row['id'], effective_network, conn=conn)
-                logger.debug(
-                    f"Updated podcast {podcast_id}: "
-                    f"platform={dai_platform}, network={network_id}"
+                logger.info(
+                    f"Updated podcast {podcast_id}: platform {old[0]} -> {new[0]}, "
+                    f"network {old[1]} -> {new[1]}"
                 )
             except Exception as e:
                 logger.error(f"Failed to update podcast metadata: {e}")
