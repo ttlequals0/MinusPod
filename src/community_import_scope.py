@@ -13,6 +13,7 @@ REASON_NO_NETWORK = 'network_not_on_instance'
 REASON_NO_PLATFORM = 'platform_not_on_instance'
 REASON_NO_SHOW = 'show_not_on_instance'
 REASON_NO_PLATFORM_SCOPE = 'platform_scope_unavailable'
+DISABLED_TIER_UNPLACEABLE = 'tier_unplaceable'
 
 
 class PatternSkipped(Exception):
@@ -21,6 +22,7 @@ class PatternSkipped(Exception):
     def __init__(self, reason: str):
         super().__init__(reason)
         self.reason = reason
+        self.deactivated = False
 
 
 class LocalScope(NamedTuple):

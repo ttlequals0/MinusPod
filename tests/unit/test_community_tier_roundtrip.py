@@ -211,6 +211,70 @@ def test_update_that_no_longer_maps_keeps_the_row_untouched(db):
     assert db.get_ad_pattern_by_id(pid)['text_template'] == TEXT
 
 
+def test_a_tier_narrowed_to_an_unplaceable_show_deactivates_the_wider_row(db):
+    pid = _import(db, _data(content_hash='1' * 64))
+    assert _scope_of(db, pid)[0] == 'global'
+    with pytest.raises(PatternSkipped) as exc:
+        _import(db, _data('show', GUID, content_hash='2' * 64))
+    assert exc.value.reason == 'show_not_on_instance'
+    row = db.get_ad_pattern_by_id(pid)
+    assert row['is_active'] == 0 and row['disabled_reason'] == 'tier_unplaceable'
+    assert row['scope'] == 'global' and row['content_hash'] == '1' * 64
+
+
+def test_a_deactivated_row_returns_at_show_scope_once_the_feed_exists(db):
+    pid = _import(db, _data(content_hash='1' * 64))
+    with pytest.raises(PatternSkipped):
+        _import(db, _data('show', GUID, content_hash='2' * 64))
+    _feed(db, 'daily-tech', source_guid=GUID, source_guid_status='declared')
+    assert _import(db, _data('show', GUID, content_hash='2' * 64)) == pid
+    row = db.get_ad_pattern_by_id(pid)
+    assert row['is_active'] == 1 and row['disabled_reason'] is None and row['disabled_at'] is None
+    assert _scope_of(db, pid) == ('podcast', 'daily-tech', None, None)
+
+
+def test_narrowing_to_a_known_network_rescopes_without_disabling(db):
+    pid = _import(db, _data(content_hash='1' * 64))
+    _import(db, _data('network', 'npr', content_hash='2' * 64))
+    assert db.get_ad_pattern_by_id(pid)['is_active'] == 1
+    assert _scope_of(db, pid)[0] == 'network'
+
+
+def test_a_protected_row_keeps_its_scope_when_the_tier_narrows(db):
+    pid = _import(db, _data(content_hash='1' * 64))
+    db.update_ad_pattern(pid, protected_from_sync=1)
+    assert _import(db, _data('show', GUID, content_hash='2' * 64)) == pid
+    row = db.get_ad_pattern_by_id(pid)
+    assert row['is_active'] == 1 and row['scope'] == 'global'
+
+
+def test_an_operator_disabled_row_keeps_its_reason_when_the_tier_is_unplaceable(db):
+    pid = _import(db, _data(content_hash='1' * 64))
+    db.update_ad_pattern(pid, is_active=0, disabled_reason='operator')
+    with pytest.raises(PatternSkipped):
+        _import(db, _data('show', GUID, content_hash='2' * 64))
+    assert db.get_ad_pattern_by_id(pid)['disabled_reason'] == 'operator'
+    _feed(db, 'daily-tech', source_guid=GUID, source_guid_status='declared')
+    _import(db, _data('show', GUID, content_hash='2' * 64))
+    assert db.get_ad_pattern_by_id(pid)['is_active'] == 0
+
+
+def test_sync_deactivates_then_reactivates_a_narrowed_row_and_counts_it(db):
+    wide = {'manifest_version': 1, 'patterns': [_manifest_entry('c-1')]}
+    narrow = {'manifest_version': 1, 'patterns': [
+        {'community_id': 'c-1', 'version': 2, 'data': {**_data('show', GUID), 'community_id': 'c-1', 'version': 2}}]}
+    apply_manifest(db, wide)
+    summary = apply_manifest(db, narrow)
+    assert summary['skipped'] == 1 and summary['deactivated'] == 1
+    assert summary['skipped_reasons'] == {'show_not_on_instance': 1}
+    assert db.find_pattern_by_community_id('c-1')['disabled_reason'] == 'tier_unplaceable'
+    _feed(db, 'daily-tech', source_guid=GUID, source_guid_status='declared')
+    summary = apply_manifest(db, narrow)
+    assert summary['updated'] == 1 and summary['deactivated'] == 0
+    row = db.find_pattern_by_community_id('c-1')
+    assert row['is_active'] == 1 and row['podcast_id'] == 'daily-tech'
+
+
 # --- round trip ---
 
 @pytest.mark.parametrize('local_scope, kwargs, expected', [

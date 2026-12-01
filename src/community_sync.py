@@ -136,6 +136,8 @@ def apply_manifest(db, manifest: dict[str, Any]) -> dict[str, int]:
 
     Tier: a pattern whose network, ad platform or show this instance lacks is skipped and counted in
     `skipped` and `skipped_reasons`; nothing is stored, so a later sync places it once the row exists.
+    An existing unprotected row whose update cannot be placed is deactivated (tier_unplaceable) and counted
+    in `deactivated`, so the older wider row stops matching; a later sync that can place it reactivates it.
 
     Category filter: entries outside community_sync_categories (default all) are skipped on insert/update
     and counted in `filtered`. An existing row outside it is deactivated (category_filtered), not deleted,
@@ -144,7 +146,7 @@ def apply_manifest(db, manifest: dict[str, Any]) -> dict[str, int]:
     from pattern_service import PatternService
 
     pattern_service = PatternService(db)
-    inserts = updates = deletes = skips = errors = filtered = 0
+    inserts = updates = deletes = skips = errors = filtered = deactivated = 0
     skipped_reasons: Counter = Counter()
 
     accepted_categories = set(resolve_community_sync_categories(
@@ -243,6 +245,7 @@ def apply_manifest(db, manifest: dict[str, Any]) -> dict[str, int]:
         except PatternSkipped as e:
             # No row is stored, so the next sync fetches and places it again.
             skips += 1
+            deactivated += e.deactivated
             skipped_reasons[e.reason] += 1
             logger.info(f"community_sync: skipped {community_id!r}: {e.reason}")
         except Exception as e:
@@ -299,6 +302,7 @@ def apply_manifest(db, manifest: dict[str, Any]) -> dict[str, int]:
         'deleted': deletes,
         'skipped': skips,
         'skipped_reasons': dict(skipped_reasons),
+        'deactivated': deactivated,
         'errors': errors,
         'filtered': filtered,
     }

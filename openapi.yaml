@@ -15806,6 +15806,12 @@ components:
             show_not_on_instance and platform_scope_unavailable. Skipped patterns are not stored, so a
             later sync places them once the network, platform or show exists. Other skips (protected,
             unchanged) are counted in skipped only.
+        deactivated:
+          type: integer
+          description: >-
+            Existing unprotected patterns deactivated in this sync (disabled_reason tier_unplaceable)
+            because an update named a network, platform or show this instance cannot place. A later
+            sync reactivates them once it can.
         errors:   { type: integer }
         filtered:
           type: integer

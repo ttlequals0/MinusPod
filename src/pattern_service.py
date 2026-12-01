@@ -22,8 +22,8 @@ from utils.constants import (
 )
 from utils.text import extract_text_from_segments
 from utils.pattern_scope import network_for_network_scope
-from utils.time import parse_iso_utc
-from community_import_scope import resolve_import_scope
+from utils.time import parse_iso_utc, utc_now_iso
+from community_import_scope import DISABLED_TIER_UNPLACEABLE, PatternSkipped, resolve_import_scope
 from community_text_rules import validate_pattern
 from sponsor_normalize import get_or_create_known_sponsor
 from brand_matchers import (
@@ -974,7 +974,15 @@ class PatternService:
                 return existing['id']
 
         # Before the sponsor row is created, so a pattern this instance cannot place leaves nothing behind.
-        target = resolve_import_scope(self.db, data)
+        try:
+            target = resolve_import_scope(self.db, data)
+        except PatternSkipped as skipped:
+            # An update that cannot be placed must not leave the older, wider row matching.
+            if existing and existing.get('is_active'):
+                self.db.update_ad_pattern(existing['id'], is_active=0, disabled_reason=DISABLED_TIER_UNPLACEABLE,
+                                          disabled_at=utc_now_iso())
+                skipped.deactivated = True
+            raise
 
         sponsor_name = data['sponsor']
         sponsor_id = get_or_create_known_sponsor(self.db, sponsor_name, origin='sync')
@@ -992,6 +1000,8 @@ class PatternService:
                 source_language=data.get('source_language'),
                 content_hash=content_hash,
             )
+            if existing.get('disabled_reason') == DISABLED_TIER_UNPLACEABLE and not existing.get('is_active'):
+                update_kwargs.update(is_active=1, disabled_reason=None, disabled_at=None)
             # A payload without a tier keeps the stored scope, which the operator may have changed.
             if data.get('tier') is not None:
                 update_kwargs.update(scope=target.scope, podcast_id=target.podcast_id,
