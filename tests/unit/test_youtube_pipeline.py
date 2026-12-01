@@ -44,7 +44,7 @@ def _pass_through_ads(slug, episode_id, ads_to_remove, *a, **k):
     return ads_to_remove
 
 
-def _run(markers, *, llm_on_top=False, llm_fallback=True, episode_row=None, captions=True,
+def _run(markers, *, llm_on_top=False, llm_fallback=True, ceiling_llm=True, episode_row=None, captions=True,
          saved_transcript=False, download_error=None, fetch_result=..., info=None, transcribe_fallback=True,
          retained=False, caption_file=None, reprocess_mode=None, pattern_hits=()):
     """Drive process_episode for a YouTube feed; extra mocks land in _run.extras."""
@@ -86,6 +86,7 @@ def _run(markers, *, llm_on_top=False, llm_fallback=True, episode_row=None, capt
             p(finalize_stage, 'get_available_memory_gb', return_value=None)
             p(common, 'get_min_cut_confidence', return_value=0.8)
             p(sb_stage.yt_settings, 'resolve_feed', return_value=_settings(llm_fallback=llm_fallback,
+                                                                           ceiling_llm_fallback=ceiling_llm,
                                                                            transcribe_fallback=transcribe_fallback))
             dl = MagicMock(audio_path=audio, info=info or {'id': 'vid000000001'},
                            captions_path='/tmp/c.json3' if captions else None, captions_error=None)
@@ -463,6 +464,87 @@ def test_forced_episode_runs_llm_without_marks_or_fallback(override):
     ok, whisper, detect, *_ = _run([], llm_fallback=False, episode_row=row)
     assert ok is True
     detect.assert_called_once()
+
+
+CEILING_ROW = {'episode_id': 'ep1', 'status': 'pending', 'sb_state': 'exhausted',
+               'youtube_video_id': 'vid000000001'}
+MISMATCH = [{'UUID': 'u1', 'segment': [1, 2], 'category': 'sponsor', 'actionType': 'skip', 'votes': 1,
+             'locked': 0, 'videoDuration': 100}]
+
+
+def _served_run(after):
+    return after.call_args.args[2]
+
+
+def test_ceiling_serve_as_published_skips_the_llm_and_notes_no_marks():
+    ok, whisper, detect, verification, ap, fin, after, diff = _run(
+        [], llm_fallback=False, ceiling_llm=False, episode_row=CEILING_ROW)
+    assert ok is True
+    whisper.assert_not_called()
+    detect.assert_not_called()
+    ap.return_value.process_episode.assert_not_called()
+    run = _served_run(after)
+    assert run.mode == 'passthrough' and run.note == 'no_marks'
+
+
+def test_ceiling_default_still_runs_the_llm():
+    ok, whisper, detect, *_ = _run([], llm_fallback=False, ceiling_llm=True, episode_row=CEILING_ROW)
+    assert ok is True
+    detect.assert_called_once()
+
+
+def test_ceiling_serve_as_published_is_ignored_while_the_llm_fallback_is_on():
+    ok, whisper, detect, *_ = _run([], llm_fallback=True, ceiling_llm=False, episode_row=CEILING_ROW)
+    assert ok is True
+    detect.assert_called_once()
+
+
+def test_ceiling_serve_as_published_uses_marks_that_appeared():
+    ok, whisper, detect, verification, ap, fin, after, diff = _run(
+        MARKERS, llm_fallback=False, ceiling_llm=False, episode_row=CEILING_ROW)
+    assert ok is True
+    assert _served_run(after).mode == 'sponsorblock'
+
+
+def test_ceiling_serve_as_published_does_not_apply_before_the_ceiling():
+    row = dict(CEILING_ROW, sb_state='watching')
+    _deferred(ceiling_llm=False, episode_row=row)
+
+
+@pytest.mark.parametrize('override', [{'reprocess_mode': 'llm'}, {'reprocess_source': 'jit'},
+                                      {'reprocess_mode': 'reprocess'}])
+def test_manual_run_on_a_ceiling_episode_still_forces_the_llm(override):
+    row = dict(CEILING_ROW, **override)
+    ok, whisper, detect, *_ = _run([], llm_fallback=False, ceiling_llm=False, episode_row=row,
+                                   reprocess_mode=override.get('reprocess_mode'))
+    assert ok is True
+    detect.assert_called_once()
+
+
+def test_ceiling_serve_as_published_treats_a_duration_mismatch_as_no_marks():
+    ok, whisper, detect, verification, ap, fin, after, diff = _run(
+        [], llm_fallback=False, ceiling_llm=False, episode_row=CEILING_ROW, fetch_result=MISMATCH)
+    assert ok is True
+    detect.assert_not_called()
+    run = _served_run(after)
+    assert run.mode == 'passthrough' and run.note == 'duration_mismatch,no_marks'
+
+
+def test_ceiling_serve_as_published_treats_a_failed_lookup_as_no_marks():
+    ok, whisper, detect, verification, ap, fin, after, diff = _run(
+        [], llm_fallback=False, ceiling_llm=False, episode_row=CEILING_ROW, fetch_result=None)
+    assert ok is True
+    detect.assert_not_called()
+    assert _served_run(after).mode == 'passthrough'
+
+
+def test_no_captions_at_the_ceiling_keeps_its_own_note():
+    with patch.object(recut, 'get_audio_codec', return_value='mp3'), patch.object(recut.shutil, 'move'):
+        ok, whisper, detect, verification, ap, fin, after, diff = _run(
+            [], captions=False, transcribe_fallback=False, llm_fallback=False, ceiling_llm=False,
+            episode_row=CEILING_ROW)
+    assert ok is True
+    assert _served_run(after).note == 'no_captions'
 
 
 def test_differential_fetch_skips_youtube_feeds():

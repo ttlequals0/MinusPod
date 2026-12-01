@@ -186,6 +186,11 @@ def acquire(slug, episode_id, episode_url, podcast, episode_data, reprocess_mode
             note = f'{note},no_captions' if note else 'no_captions'
         elif markers and not (llm_on_top(podcast) or reprocess_mode in ('full', 'llm')):
             mode = 'sponsorblock'
+        elif (exhausted and not manual and not markers
+              and not resolved.llm_fallback and not resolved.ceiling_llm_fallback):
+            # Watch ceiling with no marks: serve as published instead of the LLM run.
+            mode = 'passthrough'
+            note = f'{note},no_marks' if note else 'no_marks'
         elif markers or forced:
             mode = 'llm'
         elif note == 'duration_mismatch' and not resolved.llm_fallback:

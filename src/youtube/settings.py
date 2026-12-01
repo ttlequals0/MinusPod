@@ -27,6 +27,7 @@ DEFAULTS = {
     'youtube_sb_watch_interval_hours': 6,
     'youtube_sb_watch_max_days': 7,
     'youtube_llm_fallback': True,
+    'youtube_ceiling_llm_fallback': True,
     'youtube_captions_as_transcript': True,
     'youtube_hide_private': True,
     'youtube_transcribe_fallback': False,
@@ -68,6 +69,7 @@ class YouTubeSettings:
     ytdlp_extra_args: str
     proxy_url: str = ''
     sb_submit_enabled: bool = False
+    ceiling_llm_fallback: bool = True
 
 
 def load_global(db) -> YouTubeSettings:
@@ -90,6 +92,8 @@ def load_global(db) -> YouTubeSettings:
         ytdlp_extra_args=db.get_setting('youtube_ytdlp_extra_args') or '',
         proxy_url=db.get_setting('youtube_proxy_url') or '',
         sb_submit_enabled=db.get_setting_bool('youtube_sb_submit_enabled', d['youtube_sb_submit_enabled']),
+        ceiling_llm_fallback=db.get_setting_bool(
+            'youtube_ceiling_llm_fallback', d['youtube_ceiling_llm_fallback']),
     )
 
 
@@ -110,6 +114,8 @@ def resolve_feed(db, podcast: dict | None, base: YouTubeSettings | None = None) 
         probe_attempts=_override(podcast, 'yt_probe_attempts_override', base.probe_attempts),
         probe_interval_minutes=_override(podcast, 'yt_probe_interval_minutes_override', base.probe_interval_minutes),
         llm_fallback=_override(podcast, 'yt_llm_fallback_override', base.llm_fallback, bool),
+        ceiling_llm_fallback=_override(
+            podcast, 'yt_ceiling_llm_fallback_override', base.ceiling_llm_fallback, bool),
         captions_as_transcript=_override(podcast, 'yt_captions_override', base.captions_as_transcript, bool),
         hide_private=_override(podcast, 'yt_hide_private_override', base.hide_private, bool),
         transcribe_fallback=_override(podcast, 'yt_transcribe_override', base.transcribe_fallback, bool),
