@@ -288,16 +288,30 @@ test.describe('provider account switch dialog', () => {
   });
 
   test('does not ask on every keystroke', async ({ page }) => {
+    const debounceMs = Number(/ACCOUNT_PREFLIGHT_DEBOUNCE_MS = (\d+)/.exec(
+      readFileSync(path.resolve('src/pages/settings/accountSwitch.ts'), 'utf8'))![1]);
+    const start = new Date('2026-01-01T00:00:00Z');
+    await page.clock.install({ time: start });
     const seen = await mockApi(page, { primary: affected });
     await openAiSection(page);
+    await page.clock.pauseAt(new Date(start.getTime() + 3_600_000));
+    // Requests reach the route handler in order, so a settled sentinel means earlier ones were counted.
+    const flush = () => page.evaluate(() => fetch('/api/v1/auth/status').then((r) => r.status));
+    await flush();
+    const before = seen.preflights.length;
+
+    const typed = 'https://typed.example/v1';
     const url = page.locator('#openaiBaseUrl');
     await url.fill('');
-    const typed = 'https://typed.example/v1';
     await url.pressSequentially(typed);
-    await expect.poll(() => seen.preflights.at(-1)?.searchParams.get('openaiBaseUrl')).toBe(typed);
-    await expect(group(page)).toBeVisible();
-    // A loaded runner can stall past the debounce once or twice; one request per keystroke would be typed.length.
-    expect(seen.preflights.length).toBeLessThan(typed.length / 2);
+    await page.clock.runFor(debounceMs - 1);
+    await flush();
+    expect(seen.preflights.length).toBe(before);
+
+    await page.clock.runFor(1);
+    await expect.poll(async () => { await page.clock.runFor(50); await flush(); return seen.preflights.length; }).toBe(before + 1);
+    expect(seen.preflights.at(-1)!.searchParams.get('openaiBaseUrl')).toBe(typed);
+    await expect.poll(async () => { await page.clock.runFor(50); return group(page).count(); }).toBe(1);
   });
 
   test('switching the primary provider type asks nothing', async ({ page }) => {
