@@ -8,6 +8,12 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
+## [Unreleased]
+
+### Changed
+
+- On CPU, Parakeet decodes up to four 30-second windows at once (fewer on hosts with fewer CPUs), with the same transcript as before. `PARAKEET_CPU_WORKERS` sets the number; `1` restores one window at a time. CUDA is unchanged.
+
 ## [2.103.5] - 2026-11-30
 
 ### Changed
