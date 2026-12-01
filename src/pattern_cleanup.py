@@ -1131,6 +1131,11 @@ def _finish(db, run_id: int, summary: dict, live: LiveRoute | None) -> None:
             logger.warning("pattern_cleanup: run %s could not be marked failed: %s", run_id, again)
 
 
+def sponsor_review_slots(batch_size: int) -> int:
+    """Sponsors take a fifth of the batch (none when it is 1); the patterns fill whatever they leave."""
+    return max(1, batch_size // 5) if batch_size >= 2 else 0
+
+
 _STOP = object()
 _FAILED = object()
 
@@ -1186,9 +1191,7 @@ def _execute_run(db, run_id: int, started_at: str, *, force: bool, trigger: str,
         system_prompt = _system_prompt(db)
         sponsors = SponsorService(db)
         streak = {'call_errors': 0}
-        # Sponsors take a fifth of the batch; the patterns fill whatever they leave.
-        sponsor_slots = max(1, batch_size // 5) if batch_size >= 2 else 0
-        due = sponsor_cleanup.select_sponsors(db, batch_size=sponsor_slots)
+        due = sponsor_cleanup.select_sponsors(db, batch_size=sponsor_review_slots(batch_size))
         claimed: set = set()
         for sponsor in due:
             live = _live_route(original_route)

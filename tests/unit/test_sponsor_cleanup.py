@@ -845,3 +845,23 @@ def test_upgrade_adds_the_columns_and_table_and_keeps_every_row(temp_db):
     assert after['ad_patterns'] == before['ad_patterns'] and after['pattern_corrections'] == before['pattern_corrections']
     assert [{k: v for k, v in r.items() if not k.startswith('cleanup_name')} for r in after['known_sponsors']] == [
         {k: v for k, v in r.items() if not k.startswith('cleanup_name')} for r in before['known_sponsors']]
+
+
+def test_select_sponsors_returns_nothing_for_a_non_positive_batch(temp_db):
+    add_sponsor(temp_db, 'Akme Core')
+    assert sponsor_cleanup.select_sponsors(temp_db, batch_size=0) == []
+    assert sponsor_cleanup.select_sponsors(temp_db, batch_size=-1) == []
+
+
+@pytest.mark.parametrize('batch, slots', [(1, 0), (2, 1), (5, 1), (25, 5), (200, 40)])
+def test_a_run_never_reviews_more_than_the_batch_size(temp_db, live_route, batch, slots):
+    assert pattern_cleanup.sponsor_review_slots(batch) == slots
+    temp_db.set_setting('pattern_cleanup_batch_size', str(batch))
+    for i in range(4):
+        add_sponsor(temp_db, f'Akme Co {i}', patterns=3)
+    fake, calls = _fake({})
+    with patch.object(pattern_cleanup, 'call_llm', fake):
+        summary = run_cleanup(temp_db)
+    assert len(calls) == summary['reviewed'] <= batch
+    assert len(_sponsor_calls(calls)) == min(slots, 4)
+    assert len(calls) - len(_sponsor_calls(calls)) == min(batch - len(_sponsor_calls(calls)), 12)

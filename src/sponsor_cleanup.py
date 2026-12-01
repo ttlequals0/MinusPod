@@ -123,6 +123,8 @@ def review_hash(sponsor: dict) -> str:
 def select_sponsors(db, *, batch_size: int) -> list[dict]:
     """Local active sponsors due for review, never reviewed first; unchanged and parked ones are skipped."""
     out = []
+    if batch_size <= 0:
+        return out
     for row in db.get_sponsor_cleanup_rows():
         sponsor = _view(row)
         if is_protected(sponsor):
