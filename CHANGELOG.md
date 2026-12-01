@@ -12,7 +12,7 @@ release notes.
 
 ### Added
 
-- Parakeet can decode several 30 second windows at once on CPU. Set `PARAKEET_CPU_WORKERS` to the number of windows (default `1`, which keeps today's one-at-a-time decode). On a 6-core host, 4 windows decoded a 10-minute excerpt 1.3x faster with the same transcript. Each extra window uses about 0.4 GB more RAM, and the log states the estimate when the model loads. The GPU image always decodes one window at a time. Contributed by vonwerderc.
+- Parakeet can decode several 30 second windows at once on CPU. Set **Parallel decode workers** in Settings > Transcription (1 to 16, default 1, which keeps the one-at-a-time decode). The change applies from the next transcription without a restart, and the API exposes it as `parakeetCpuWorkers`. On a 6-core host, 4 windows decoded a 10-minute excerpt 1.3x faster with the same transcript. Each extra worker uses about 0.4 GB more RAM, and the log states the estimate when the count changes. The GPU image always decodes one window at a time, and the control says when it has no effect. Contributed by vonwerderc.
 
 ## [2.103.7] - 2026-12-01
 

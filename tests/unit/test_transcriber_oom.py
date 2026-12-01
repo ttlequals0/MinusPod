@@ -577,12 +577,28 @@ def test_transcribe_routes_to_parakeet_decoder(monkeypatch, tmp_path):
     seg = {'start': 0.0, 'end': 1.0, 'text': 'Hello there', 'words': []}
     decode = MagicMock(return_value=[seg])
     monkeypatch.setattr(transcriber_mod.parakeet_transcriber, 'decode', decode)
+    monkeypatch.setattr(transcriber_mod.settings, 'parakeet_cpu_workers', lambda: 3)
     settings = {'backend': 'parakeet', 'language': 'en'}
     with patch.object(transcriber_mod.local.WhisperModelSingleton, 'get_batched_pipeline',
                       side_effect=AssertionError('faster-whisper must not load')):
         t = transcriber_mod.Transcriber()
         result = t.transcribe(str(wav), preprocessed=True, whisper_settings=settings)
     assert [s['text'] for s in result] == ['Hello there']
-    decode.assert_called_once_with(str(wav), 'en')
+    decode.assert_called_once_with(str(wav), 'en', 3)
     assert t.last_transcription_stats['backend'] == 'parakeet'
     assert t.last_transcription_stats['model'] == 'nemo-parakeet-tdt-0.6b-v3'
+
+
+@pytest.mark.parametrize('stored,expected', [(None, 1), ('4', 4), ('16', 16), ('0', 1), ('17', 1), ('abc', 1)])
+def test_parakeet_cpu_workers_setting_falls_back_to_one(monkeypatch, stored, expected):
+    fake_db = MagicMock()
+    fake_db.get_setting_int.side_effect = lambda key, default: default if stored is None else _to_int(stored, default)
+    monkeypatch.setattr(transcriber_mod.settings.database, 'Database', lambda: fake_db)
+    assert transcriber_mod.settings.parakeet_cpu_workers() == expected
+
+
+def _to_int(raw, default):
+    try:
+        return int(float(raw))
+    except ValueError:
+        return default

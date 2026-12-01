@@ -8292,6 +8292,16 @@ paths:
                   maximum: 600
                   description: Overlap, in seconds, between consecutive transcription chunks.
                   example: 30
+                parakeetCpuWorkers:
+                  type: integer
+                  minimum: 1
+                  maximum: 16
+                  description: |
+                    Parakeet 30 second windows decoded at once on CPU. Each extra
+                    window adds about 0.4 GB of peak RAM. The GPU image always
+                    decodes one window at a time. Takes effect on the next
+                    transcription without a restart.
+                  example: 1
                 whisperPoolEnabled:
                   type: boolean
                   description: Bound concurrent requests to the remote transcription API to avoid rate limits.
@@ -18953,6 +18963,18 @@ components:
               type: integer
             isDefault:
               type: boolean
+        parakeetCpuWorkers:
+          type: object
+          description: Parakeet 30 second windows decoded at once on CPU (1 to 16, default 1).
+          properties:
+            value:
+              type: integer
+            isDefault:
+              type: boolean
+        parakeetCpuWorkersApplies:
+          type: boolean
+          readOnly: true
+          description: True only when the active transcription backend is local Parakeet and the resolved device is CPU; otherwise parakeetCpuWorkers has no effect.
         whisperPoolEnabled:
           type: object
           description: Bound concurrent requests to the remote transcription API to avoid rate limits.

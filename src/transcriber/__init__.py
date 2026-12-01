@@ -443,7 +443,8 @@ class Transcriber:
                 if whisper_settings['backend'] == WHISPER_BACKEND_PARAKEET:
                     settings._note_whisper_settings(whisper_settings)
                     return parakeet_transcriber.decode(
-                        preprocessed_path or audio_path, language_setting or 'en')
+                        preprocessed_path or audio_path, language_setting or 'en',
+                        settings.parakeet_cpu_workers())
                 model, _batched = local.WhisperModelSingleton.get_instance()
                 settings._note_whisper_settings(whisper_settings)
                 segments, _info = model.transcribe(
@@ -860,7 +861,8 @@ class Transcriber:
                     preprocessed_path = self.preprocess_audio(audio_path)
                 settings._note_whisper_settings(whisper_settings)
                 result = segments.filter_hallucinations(parakeet_transcriber.decode(
-                    preprocessed_path or audio_path, language_setting or 'en'))
+                    preprocessed_path or audio_path, language_setting or 'en',
+                    settings.parakeet_cpu_workers()))
                 self._record_local_stats('success', None, 0, device, current_model,
                                          backend=WHISPER_BACKEND_PARAKEET)
                 return result

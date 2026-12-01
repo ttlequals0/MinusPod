@@ -23,7 +23,7 @@ import numpy as np
 from config import (
     PARAKEET_MODEL_DISK_MARGIN_BYTES, PARAKEET_MODEL_DOWNLOAD_WARN_SECONDS, PARAKEET_MODEL_NAME, PARAKEET_MODEL_PROBE_TIMEOUT_SECONDS,
     PARAKEET_MODEL_RECHECK_SECONDS, PARAKEET_MODEL_REPO, PARAKEET_MODEL_RETRY_SECONDS,
-    PARAKEET_CPU_WORKER_EXTRA_RAM_GB, PARAKEET_CPU_WORKERS, PARAKEET_OVERLAP_S, PARAKEET_SEGMENT_MAX_S, PARAKEET_SEGMENT_PAUSE_S, PARAKEET_TOKEN_STEP_S,
+    PARAKEET_CPU_WORKER_EXTRA_RAM_GB, PARAKEET_OVERLAP_S, PARAKEET_SEGMENT_MAX_S, PARAKEET_SEGMENT_PAUSE_S, PARAKEET_TOKEN_STEP_S,
     PARAKEET_WINDOW_S, PARAKEET_WORD_MAX_S, resolve_whisper_device,
 )
 from utils.errors import ModelLoadError
@@ -497,10 +497,6 @@ class ParakeetModelSingleton:
                 raise ModelLoadError(str(e)) from e
             logger.info("Loaded Parakeet %s on %s (providers=%s)",
                         PARAKEET_MODEL_NAME, device, providers)
-            workers = _decode_workers()
-            if workers > 1:
-                logger.info("Parakeet decodes %d windows at once; expect about %.1f GB more RAM than one",
-                            workers, (workers - 1) * PARAKEET_CPU_WORKER_EXTRA_RAM_GB)
             cls._instance = model
             if recheck:
                 _start_recheck(model_dir, quantization)
@@ -662,9 +658,19 @@ def _merge_windows(decoded):
     return words
 
 
-def _decode_workers():
-    """Window decodes to run at once: PARAKEET_CPU_WORKERS on CPU, one on CUDA."""
-    return 1 if resolve_whisper_device() == 'cuda' else PARAKEET_CPU_WORKERS
+_logged_workers = 1
+
+
+def _decode_workers(requested):
+    """Window decodes to run at once: the setting on CPU, one on CUDA; logs the RAM estimate when it changes."""
+    global _logged_workers
+    workers = 1 if resolve_whisper_device() == 'cuda' else max(1, int(requested))
+    if workers != _logged_workers:
+        _logged_workers = workers
+        if workers > 1:
+            logger.info("Parakeet decodes %d windows at once; expect about %.1f GB more RAM than one",
+                        workers, (workers - 1) * PARAKEET_CPU_WORKER_EXTRA_RAM_GB)
+    return workers
 
 
 def _decode_window(model, samples, rate, window):
@@ -675,14 +681,14 @@ def _decode_window(model, samples, rate, window):
     return core_lo, core_hi, words_from_tokens(result.tokens, result.timestamps, start)
 
 
-def decode(wav_path, language):
-    """Transcribe a preprocessed WAV into segments shaped like faster-whisper output."""
+def decode(wav_path, language, workers=1):
+    """Transcribe a preprocessed WAV into segments shaped like faster-whisper output; workers is the CPU window concurrency."""
     samples, rate = read_wav_float32(wav_path)
     total_s = len(samples) / rate
     model = ParakeetModelSingleton.get_instance()
     plan = plan_windows(total_s, PARAKEET_WINDOW_S, PARAKEET_OVERLAP_S)
     decode_one = partial(_decode_window, model, samples, rate)
-    workers = min(_decode_workers(), len(plan))
+    workers = min(_decode_workers(workers), len(plan))
     if workers > 1:
         # Threads share one ONNX model (encoder and decoder sessions); map keeps window order for the merge.
         with ThreadPoolExecutor(max_workers=workers, thread_name_prefix='parakeet-window') as pool:

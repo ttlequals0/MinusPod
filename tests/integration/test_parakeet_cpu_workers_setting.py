@@ -1,0 +1,51 @@
+"""parakeetCpuWorkers in GET /settings and PUT /settings/ad-detection."""
+import os
+import sys
+import tempfile
+
+import pytest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', 'src'))
+os.environ.setdefault('MINUSPOD_DATA_DIR', tempfile.mkdtemp(prefix='parakeet-workers-settings-'))
+
+from api.settings import core as settings_core  # noqa: E402
+
+
+def _csrf(app_client):
+    with app_client.session_transaction() as sess:
+        sess['authenticated'] = True
+    app_client.get('/api/v1/auth/status')
+    cookie = app_client.get_cookie('minuspod_csrf')
+    return {'X-CSRF-Token': cookie.value} if cookie else {}
+
+
+def _put(app_client, hdr, value):
+    return app_client.put('/api/v1/settings/ad-detection', json={'parakeetCpuWorkers': value}, headers=hdr)
+
+
+def test_default_and_roundtrip(app_client):
+    hdr = _csrf(app_client)
+    assert app_client.get('/api/v1/settings').get_json()['parakeetCpuWorkers']['value'] == 1
+    assert _put(app_client, hdr, 4).status_code == 200
+    body = app_client.get('/api/v1/settings').get_json()
+    assert body['parakeetCpuWorkers']['value'] == 4
+    assert body['parakeetCpuWorkers']['isDefault'] is False
+
+
+@pytest.mark.parametrize('value', [0, 17, 'many', None])
+def test_rejects_out_of_range_and_non_integer(app_client, value):
+    hdr = _csrf(app_client)
+    resp = _put(app_client, hdr, value)
+    assert resp.status_code == 400
+    assert resp.get_json()['error'].startswith('parakeetCpuWorkers must be')
+
+
+@pytest.mark.parametrize('backend,device,expected', [
+    ('parakeet', 'cpu', True), ('parakeet', 'cuda', False), ('local', 'cpu', False)])
+def test_applies_only_for_parakeet_on_cpu(app_client, monkeypatch, backend, device, expected):
+    hdr = _csrf(app_client)
+    assert app_client.put('/api/v1/settings/ad-detection', json={'whisperBackend': backend}, headers=hdr).status_code == 200
+    monkeypatch.setattr(settings_core, 'resolve_whisper_device', lambda: device)
+    body = app_client.get('/api/v1/settings').get_json()
+    assert body['whisperBackend']['value'] == backend
+    assert body['parakeetCpuWorkersApplies'] is expected

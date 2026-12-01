@@ -1843,17 +1843,7 @@ PARAKEET_WORD_MAX_S = 1.5  # Cap on a word's end past its start
 PARAKEET_TOKEN_STEP_S = 0.08  # Token timestamp resolution
 
 
-def _parakeet_cpu_workers():
-    """Concurrent 30 s window decodes on CPU from PARAKEET_CPU_WORKERS; 1 (sequential) when unset or invalid."""
-    try:
-        return max(1, int(os.environ.get('PARAKEET_CPU_WORKERS', '').strip() or 1))
-    except ValueError:
-        return 1
-
-
-# Opt-in: each extra window holds its own activations in RAM. CUDA always decodes one
-# window at a time (GPU_TRANSCRIBE_MAX_CONCURRENT guards GPU memory).
-PARAKEET_CPU_WORKERS = _parakeet_cpu_workers()
+PARAKEET_CPU_WORKERS_RANGE = (1, 16)  # Allowed parakeet_cpu_workers setting values
 PARAKEET_CPU_WORKER_EXTRA_RAM_GB = 0.4  # Measured planning value: peak RAM per worker beyond the first (1.5 GB at 1, 2.6 GB at 4, 3.3 GB at 6)
 
 # Failover targets by API name (#806); shared by failover and webhook_service.

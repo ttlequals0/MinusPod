@@ -152,6 +152,7 @@ SEED_SNAPSHOT = {
     'system_prompt': ('sha256', '20ed55333d9e12d653308a379cb8c69a354fe04fd4e62c90abf749fec7d9031e'),  # Updated for cross_promo semantics change
     'transcribe_chunk_overlap_seconds': '30',
     'transcribe_concurrent_chunks': '4',
+    'parakeet_cpu_workers': '1',
     'whisper_api_timeout_seconds': '600',
     'transcribe_max_chunk_seconds': '600',
     'local_model_idle_unload_seconds': '300',
@@ -219,7 +220,7 @@ EXPECTED_AD_RESET_KEYS = {
     'audio_replacement_sound_enabled', 'audio_mp3_stream_copy_enabled',
     'whisper_api_timeout_seconds', 'local_model_idle_unload_seconds',
     'transcribe_max_chunk_seconds', 'transcribe_concurrent_chunks',
-    'transcribe_chunk_overlap_seconds',
+    'transcribe_chunk_overlap_seconds', 'parakeet_cpu_workers',
     'whisper_pool_enabled', 'whisper_pool_max_requests', 'whisper_pool_max_episodes',
     'ad_detection_parallel_windows',
     'ad_reviewer_parallel_ads', 'max_artwork_bytes', 'max_rss_bytes',
@@ -514,6 +515,7 @@ class TestGetDefaults:
             'localModelIdleUnloadSeconds': 300,
             'transcribeConcurrentChunks': 4,
             'transcribeChunkOverlapSeconds': 30,
+            'parakeetCpuWorkers': 1,
             'llmProvider': 'anthropic',
             'openaiBaseUrl': 'http://localhost:8000/v1',
             'systemoneBaseUrl': '',
@@ -546,7 +548,7 @@ class TestGetDefaults:
             spec.payload_key for spec in SETTINGS_REGISTRY.values()
             if spec.payload_key
         }
-        assert len(payload_keys) == 196
+        assert len(payload_keys) == 197
         assert 'systemoneBaseUrl' in payload_keys
         assert 'failoverWhisperMaxAttempts' in payload_keys
         assert 'audioCuePairOrientWindowSeconds' not in payload_keys

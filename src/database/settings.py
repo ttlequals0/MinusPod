@@ -740,6 +740,9 @@ SETTINGS_REGISTRY: dict[str, SettingSpec] = {
         default='30', seeded=True, in_ad_reset=True,
         reset_factory=lambda: os.environ.get('TRANSCRIBE_CHUNK_OVERLAP_SECONDS', '30'),
         payload_key='transcribeChunkOverlapSeconds', payload_kind='int'),
+    'parakeet_cpu_workers': SettingSpec(
+        default='1', seeded=True, in_ad_reset=True,
+        payload_key='parakeetCpuWorkers', payload_kind='int'),
 
     # Whisper pool (parallel processing against a remote backend)
     'whisper_pool_enabled': SettingSpec(
