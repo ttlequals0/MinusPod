@@ -1,5 +1,7 @@
 """Limits, errors and small helpers shared by the pattern and sponsor halves of Pattern Cleanup."""
 from database.settings import registry_get_default
+from pattern_cleanup_hash import INVALID_MARKER
+from utils.text import collapse_whitespace
 
 PHASE = 'pattern_cleanup'
 MIN_CONFIDENCE = 0.5
@@ -34,3 +36,16 @@ def clamped_int(db, key: str, bounds: tuple[int, int]) -> int:
 
 def short(value) -> str | None:
     return value.strip()[:MAX_REASON_CHARS] if isinstance(value, str) and value.strip() else None
+
+
+def next_invalid_marker(prior: str | None) -> str:
+    """The stamp after one more unusable review; INVALID_MARKER once INVALID_LIMIT is reached."""
+    prior = prior or ''
+    tail = prior[len(INVALID_PREFIX):] if prior.startswith(INVALID_PREFIX) else ''
+    count = int(tail) + 1 if tail.isdigit() else 1
+    return INVALID_MARKER if count >= INVALID_LIMIT else f'{INVALID_PREFIX}{count}'
+
+
+def norm_name(text: str | None) -> str:
+    """Lowercase, whitespace-collapsed form for comparing names and aliases."""
+    return collapse_whitespace(text).lower()

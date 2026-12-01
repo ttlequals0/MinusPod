@@ -10,6 +10,7 @@ from config import (
 from database.error_text import redact_error
 from database.fingerprint_cleanup import delete_matches_for_podcast, delete_pattern_dependents_in
 from utils.constants import EpisodeStatus
+from utils.sql import chunked
 from utils.time import ISO_FORMAT, parse_iso_utc, utc_now_iso
 from utils.validation import nullable_bool
 
@@ -182,8 +183,7 @@ class PodcastMixin:
         """{episode_id: feed slug} for the episodes that still exist, in one query per 500 ids."""
         found: dict[str, str] = {}
         ids = list(dict.fromkeys(i for i in episode_ids if i))
-        for start in range(0, len(ids), 500):
-            chunk = ids[start:start + 500]
+        for chunk in chunked(ids):
             rows = self.get_connection().execute(
                 "SELECT e.episode_id, p.slug FROM episodes e JOIN podcasts p ON p.id = e.podcast_id "  # noqa: S608
                 f"WHERE e.episode_id IN ({','.join('?' * len(chunk))})", chunk).fetchall()

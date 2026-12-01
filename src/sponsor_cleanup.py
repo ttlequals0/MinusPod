@@ -11,7 +11,7 @@ from rapidfuzz import fuzz, process
 
 from brand_matchers import normalize_aliases
 from cleanup_shared import (
-    MAX_REASONS, MIN_CONFIDENCE, SuggestionNotFoundError, SuggestionStaleError, SuggestionStateError, short,
+    MAX_REASONS, MIN_CONFIDENCE, SuggestionNotFoundError, SuggestionStaleError, SuggestionStateError, norm_name, short,
 )
 from community_text_rules import MAX_ALIASES, validate_sponsor_name
 from pattern_cleanup_hash import INVALID_MARKER
@@ -20,6 +20,7 @@ from sponsor_service import SEED_SPONSORS
 from utils.community_tags import sponsor_seed
 from utils.json_fields import decode_json_list
 from utils.pattern_catalog import invalidate_pattern_catalog_scope
+from utils.sql import chunked
 from utils.time import utc_now_iso
 
 KIND_RENAME = 'sponsor_rename'
@@ -73,7 +74,7 @@ def _seed_display_names() -> tuple[str, ...]:
 @lru_cache(maxsize=1)
 def _seed_names_lower() -> frozenset[str]:
     return frozenset(
-        ' '.join(name.split()).lower()
+        norm_name(name)
         for name in (*_seed_display_names(), *(row['name'] for row in SEED_SPONSORS)))
 
 
@@ -83,7 +84,7 @@ def is_protected(sponsor: dict) -> bool:
     Startup seeding re-adds a seed name that is missing, and a sync re-creates a synced name and re-links its patterns.
     """
     return (sponsor.get('origin') is not None
-            or ' '.join((sponsor.get('name') or '').split()).lower() in _seed_names_lower())
+            or norm_name(sponsor.get('name')) in _seed_names_lower())
 
 
 def nearest_seed_names(name: str, limit: int = MAX_NEAREST) -> list[str]:
@@ -113,7 +114,7 @@ def _state(sponsor: dict) -> dict:
 
 def review_hash(sponsor: dict) -> str:
     """Hash of what a review judged: the name, the aliases and the set of learned patterns."""
-    raw = json.dumps([' '.join((sponsor.get('name') or '').split()).lower(),
+    raw = json.dumps([norm_name(sponsor.get('name')),
                       sorted(a.strip().lower() for a in sponsor.get('aliases') or []),
                       sorted(sponsor.get('pattern_ids') or [])], ensure_ascii=True, separators=(',', ':'))
     return hashlib.sha256(raw.encode('utf-8')).hexdigest()
@@ -150,10 +151,6 @@ def build_prompt(db, sponsor: dict) -> str:
 
 # Validation of the model's answer
 
-def _norm(text: str | None) -> str:
-    return ' '.join((text or '').lower().split())
-
-
 def _confidence(raw) -> float | None:
     if isinstance(raw, bool) or not isinstance(raw, (int, float)):
         return None
@@ -172,7 +169,7 @@ def _renamed_aliases(sponsor: dict, new_name: str) -> list[str] | None:
     """The alias list after a rename: the old name first, the new name dropped; None when it no longer fits."""
     if not _alias_ok(sponsor['name']):
         return None
-    kept = [a for a in sponsor['aliases'] if _norm(a) not in (_norm(new_name), _norm(sponsor['name']))]
+    kept = [a for a in sponsor['aliases'] if norm_name(a) not in (norm_name(new_name), norm_name(sponsor['name']))]
     aliases = [sponsor['name'], *kept]
     return aliases if len(aliases) <= MAX_ALIASES else None
 
@@ -181,12 +178,12 @@ def _merged_aliases(subject: dict, target: dict) -> tuple[list[str], list[str]] 
     """(target aliases after the merge, the aliases added); None when the result would be too long or the name unusable."""
     if not _alias_ok(subject['name']):
         return None
-    have = {_norm(target['name']), *(_norm(a) for a in target['aliases'])}
+    have = {norm_name(target['name']), *(norm_name(a) for a in target['aliases'])}
     added = []
     for name in (subject['name'], *subject['aliases']):
-        if _norm(name) not in have and _alias_ok(name):
+        if norm_name(name) not in have and _alias_ok(name):
             added.append(name)
-            have.add(_norm(name))
+            have.add(norm_name(name))
     merged = [*target['aliases'], *added]
     return (merged, added) if len(merged) <= MAX_ALIASES else None
 
@@ -200,7 +197,7 @@ def _check_rename(db, subject: dict, raw: dict) -> dict | None:
     name = raw.get('name')
     if not isinstance(name, str) or validate_sponsor_name(name) is not None:
         return None
-    if sanitize_sponsor_name(name) != name or _norm(name) == _norm(subject['name']):
+    if sanitize_sponsor_name(name) != name or norm_name(name) == norm_name(subject['name']):
         return None
     # A name another row already holds is a merge, never a rename.
     if find_known_sponsor(db, name) not in (None, subject['id']):
@@ -329,7 +326,7 @@ def _apply_rename(db, conn, suggestion: dict, plan: dict) -> dict:
     aliases = _renamed_aliases(subject, new_name)
     conn.execute("UPDATE known_sponsors SET name = ?, aliases = ? WHERE id = ?",
                  (new_name, json.dumps(aliases), subject['id']))
-    removed = [a for a in subject['aliases'] if _norm(a) == _norm(new_name)]
+    removed = [a for a in subject['aliases'] if norm_name(a) == norm_name(new_name)]
     return {'added_aliases': [subject['name']], 'removed_aliases': removed, 'after_aliases': aliases}
 
 
@@ -426,9 +423,9 @@ def _restore_aliases(current: list[str], applied: dict, before: list[str]) -> li
     """The pre-change list when nothing touched it since; otherwise this change's aliases taken out and put back."""
     if current == applied.get('after_aliases'):
         return list(before)
-    added = {_norm(a) for a in applied.get('added_aliases') or []}
-    kept = [a for a in current if _norm(a) not in added]
-    return kept + [a for a in applied.get('removed_aliases') or [] if _norm(a) not in {_norm(k) for k in kept}]
+    added = {norm_name(a) for a in applied.get('added_aliases') or []}
+    kept = [a for a in current if norm_name(a) not in added]
+    return kept + [a for a in applied.get('removed_aliases') or [] if norm_name(a) not in {norm_name(k) for k in kept}]
 
 
 def _undo_rename(db, conn, suggestion: dict, subject: dict) -> None:
@@ -444,8 +441,7 @@ def _undo_rename(db, conn, suggestion: dict, subject: dict) -> None:
 
 
 def _moved_still_on(conn, table: str, ids: list[int], sponsor_id: int) -> bool:
-    for start in range(0, len(ids), 500):
-        chunk = ids[start:start + 500]
+    for chunk in chunked(ids):
         rows = conn.execute(
             f"SELECT sponsor_id FROM {table} WHERE id IN ({','.join('?' * len(chunk))})", chunk)  # noqa: S608
         if any(r['sponsor_id'] != sponsor_id for r in rows):
@@ -454,8 +450,7 @@ def _moved_still_on(conn, table: str, ids: list[int], sponsor_id: int) -> bool:
 
 
 def _set_sponsor(conn, table: str, ids: list[int], sponsor_id: int) -> None:
-    for start in range(0, len(ids), 500):
-        chunk = ids[start:start + 500]
+    for chunk in chunked(ids):
         conn.execute(f"UPDATE {table} SET sponsor_id = ? WHERE id IN ({','.join('?' * len(chunk))})",  # noqa: S608
                      (sponsor_id, *chunk))
 

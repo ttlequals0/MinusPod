@@ -9,9 +9,9 @@ from decimal import Decimal
 from typing import NamedTuple
 
 from config import SYSTEMONE_PROVIDERS, normalize_model_key
-from database.maintenance import _chunked
 from database.error_text import STATS_ERROR_FIELDS as _STATS_ERROR_FIELDS, redact_error, redact_json_fields
 from utils.app_version import APP_VERSION as __version__
+from utils.sql import chunked
 from utils.time import parse_iso_utc
 
 logger = logging.getLogger(__name__)
@@ -2467,7 +2467,7 @@ class StatsMixin:
         out: dict = {}
         texts: dict = {}
         conn = self.get_connection()
-        for chunk in _chunked(episode_pks):
+        for chunk in chunked(episode_pks):
             for r in conn.execute(
                 f"""
                 SELECT episode_id, ad_markers_json,
@@ -2501,7 +2501,7 @@ class StatsMixin:
         if not texts or self.get_connection().in_transaction:
             return
         try:
-            for chunk in _chunked(list(texts.items())):
+            for chunk in chunked(list(texts.items())):
                 with self.transaction(immediate=True, busy_timeout_ms=_SNAP_FILL_BUSY_MS) as conn:
                     conn.executemany(
                         "INSERT OR IGNORE INTO episode_snap_stats "

@@ -13,20 +13,13 @@ from config import (
     resolve_unfetched_retention_days,
 )
 from database.fingerprint_cleanup import delete_pattern_dependents, move_matches
+from utils.sql import chunked
 from utils.text import extract_text_in_range
 from utils.time import ISO_FORMAT, utc_now
 
 logger = logging.getLogger(__name__)
 
-# SQLite caps bound variables per statement, so IN clauses are chunked.
-_SQL_VAR_CHUNK = 500
 _TRUNCATE_BUSY_TIMEOUT_MS = 250
-
-
-def _chunked(items, size: int = _SQL_VAR_CHUNK):
-    """Yield successive slices small enough for one SQLite IN clause."""
-    for i in range(0, len(items), size):
-        yield items[i:i + size]
 
 
 class MaintenanceMixin:
@@ -198,7 +191,7 @@ class MaintenanceMixin:
         # Original past its window, processed file still inside it; the
         # processed_cutoff bound skips rows the main pass is about to reset.
         rows = []
-        for chunk in _chunked(slugs):
+        for chunk in chunked(slugs):
             placeholders = ','.join('?' * len(chunk))
             rows.extend(conn.execute(
                 f"""SELECT e.id, e.episode_id, p.slug
@@ -232,8 +225,7 @@ class MaintenanceMixin:
         if cleared_ids:
             # Clear original_file so the Ad Review play button and original.mp3 route
             # don't point at a deleted file (#517). Chunked for SQLite's variable cap.
-            for i in range(0, len(cleared_ids), 500):
-                chunk = cleared_ids[i:i + 500]
+            for chunk in chunked(cleared_ids):
                 placeholders = ','.join('?' * len(chunk))
                 conn.execute(
                     f"UPDATE episodes SET original_file = NULL WHERE id IN ({placeholders})",  # noqa: S608
@@ -283,7 +275,7 @@ class MaintenanceMixin:
                 cutoff_str = self._retention_cutoff_str(retention_days)
                 kept_sql, kept_params = self._unfetched_keep_clause(retention_days)
                 kept_sql = f" AND NOT {kept_sql}" if kept_sql else ''
-                for chunk in _chunked(slugs):
+                for chunk in chunked(slugs):
                     placeholders = ','.join('?' * len(chunk))
                     episodes_to_reset.extend(conn.execute(
                         f"""SELECT e.episode_id, p.slug

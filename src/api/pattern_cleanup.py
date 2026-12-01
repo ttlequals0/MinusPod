@@ -65,11 +65,11 @@ def _pattern_summary_view(pattern: dict) -> dict:
     }
 
 
-def _suggestion_view(s: dict) -> dict:
-    view = {
+def _common_view(s: dict, owner_key: str, owner_field: str) -> dict:
+    return {
         'id': s['id'],
         'runId': s.get('run_id'),
-        'patternId': s['pattern_id'],
+        owner_key: s[owner_field],
         'kind': s['kind'],
         'status': s['status'],
         'confidence': s.get('confidence'),
@@ -80,6 +80,10 @@ def _suggestion_view(s: dict) -> dict:
         'createdAt': s.get('created_at'),
         'reviewedAt': s.get('reviewed_at'),
     }
+
+
+def _suggestion_view(s: dict) -> dict:
+    view = _common_view(s, 'patternId', 'pattern_id')
     if 'pattern' in s:
         view['pattern'] = _pattern_summary_view(s['pattern'])
     view.update(fingerprint_response_fields(s.get('fingerprint_outcomes') or []))
@@ -87,20 +91,7 @@ def _suggestion_view(s: dict) -> dict:
 
 
 def _sponsor_suggestion_view(s: dict) -> dict:
-    view = {
-        'id': s['id'],
-        'runId': s.get('run_id'),
-        'sponsorId': s['sponsor_id'],
-        'kind': s['kind'],
-        'status': s['status'],
-        'confidence': s.get('confidence'),
-        'reasons': s.get('reasons') or [],
-        'payload': _camelize(s.get('payload') or {}),
-        'before': _camelize(s.get('before')),
-        'applied': _camelize(s.get('applied')),
-        'createdAt': s.get('created_at'),
-        'reviewedAt': s.get('reviewed_at'),
-    }
+    view = _common_view(s, 'sponsorId', 'sponsor_id')
     if 'sponsor' in s:
         view['sponsor'] = {'id': s['sponsor']['id'], 'name': s['sponsor']['name'],
                            'isActive': bool(s['sponsor']['is_active']),

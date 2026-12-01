@@ -35,9 +35,9 @@ from pattern_audio import (
     unresolved_audio_outcomes,
 )
 from cleanup_shared import (
-    INVALID_LIMIT, INVALID_PREFIX, MAX_REASONS, MAX_TOKENS, MIN_CONFIDENCE, PHASE,
+    MAX_REASONS, MAX_TOKENS, MIN_CONFIDENCE, PHASE,
     PatternCleanupCallError, SuggestionNotFoundError, SuggestionStaleError, SuggestionStateError,
-    clamped_int as _clamped_int, short as _short,
+    clamped_int as _clamped_int, next_invalid_marker, norm_name as _norm, short as _short,
 )
 from pattern_cleanup_hash import INVALID_MARKER, review_hash, stats_evidence_hash
 from pattern_usage import UNUSED_DAYS_RANGE, is_unused
@@ -389,10 +389,6 @@ def _locate(fragment, original: str, language: str | None = None) -> tuple[int, 
     return start, end, window
 
 
-def _norm(text: str) -> str:
-    return ' '.join((text or '').lower().split())
-
-
 def _clean_sponsor(raw, pattern: dict) -> str | None:
     slug = pattern.get('podcast_id')
     label = sanitize_sponsor_label(raw, show_name=pattern.get('podcast_title') or slug)
@@ -678,10 +674,7 @@ def _suggestions_for(pattern: dict, stats: list[dict], verdict: dict | None) -> 
 
 def _record_invalid(db, pattern: dict, conn) -> None:
     """Count an unusable review; after INVALID_LIMIT the pattern is parked until a forced run."""
-    prior = pattern.get('cleanup_reviewed_hash') or ''
-    tail = prior[len(INVALID_PREFIX):] if prior.startswith(INVALID_PREFIX) else ''
-    count = int(tail) + 1 if tail.isdigit() else 1
-    marker = INVALID_MARKER if count >= INVALID_LIMIT else f'{INVALID_PREFIX}{count}'
+    marker = next_invalid_marker(pattern.get('cleanup_reviewed_hash'))
     db.stamp_pattern_cleanup_reviewed(pattern['id'], marker, conn=conn)
 
 
@@ -1018,10 +1011,7 @@ def _sponsor_review_slots(batch_size: int) -> int:
 
 def _record_sponsor_invalid(db, sponsor: dict, conn=None) -> None:
     """Count an unusable sponsor review; after INVALID_LIMIT the sponsor is parked until a forced run."""
-    prior = sponsor.get('cleanup_name_reviewed_hash') or ''
-    tail = prior[len(INVALID_PREFIX):] if prior.startswith(INVALID_PREFIX) else ''
-    count = int(tail) + 1 if tail.isdigit() else 1
-    marker = INVALID_MARKER if count >= INVALID_LIMIT else f'{INVALID_PREFIX}{count}'
+    marker = next_invalid_marker(sponsor.get('cleanup_name_reviewed_hash'))
     db.stamp_sponsor_cleanup_reviewed(sponsor['id'], marker, conn=conn)
 
 
@@ -1146,6 +1136,39 @@ def _finish(db, run_id: int, summary: dict, live: LiveRoute | None) -> None:
             logger.warning("pattern_cleanup: run %s could not be marked failed: %s", run_id, again)
 
 
+_STOP = object()
+_FAILED = object()
+
+
+def _guarded_review(db, run_id: int, counts: dict, streak: dict, label: str, item_id, review,
+                    *, on_failure, on_disabled=lambda: None, on_rate_limited=lambda: None):
+    """Run one review; return its result, _STOP when the provider is off, or _FAILED after a recorded failure."""
+    try:
+        result = review()
+    except LLMDisabledError:
+        # The provider became none mid-run: stop with what finished, as a normal completed run.
+        db.clear_leaked_transaction(logger, 'pattern cleanup')
+        on_disabled()
+        logger.debug("pattern_cleanup: run %s stopped, the LLM provider is none", run_id)
+        return _STOP
+    except ProviderRateLimitedError:
+        db.clear_leaked_transaction(logger, 'pattern cleanup')
+        on_rate_limited()
+        raise
+    except Exception as e:
+        counts['errors'] += 1
+        logger.warning("pattern_cleanup: %s %s review failed: %s", label, item_id, e)
+        db.clear_leaked_transaction(logger, 'pattern cleanup')
+        on_failure()
+        streak['call_errors'] = streak['call_errors'] + 1 if isinstance(e, PatternCleanupCallError) else 0
+        if streak['call_errors'] >= MAX_CONSECUTIVE_CALL_ERRORS:
+            raise PatternCleanupCallError(
+                f"{streak['call_errors']} review calls failed in a row: {e}") from e
+        return _FAILED
+    streak['call_errors'] = 0
+    return result
+
+
 def _execute_run(db, run_id: int, started_at: str, *, force: bool, trigger: str, original_route=None) -> dict:
     """Body of a run; the caller holds the lock and created the run row."""
     start = time.monotonic()
@@ -1167,64 +1190,41 @@ def _execute_run(db, run_id: int, started_at: str, *, force: bool, trigger: str,
         original_live = live_route_from(original_route)
         system_prompt = _system_prompt(db)
         sponsors = SponsorService(db)
-        call_errors = 0
+        streak = {'call_errors': 0}
         due = sponsor_cleanup.select_sponsors(db, batch_size=_sponsor_review_slots(batch_size))
         claimed: set = set()
         for sponsor in due:
             live = _live_route(original_route)
-            try:
-                stored, skipped = _process_sponsor(db, run_id, sponsor, live, claimed)
-            except LLMDisabledError:
-                db.clear_leaked_transaction(logger, 'pattern cleanup')
-                logger.debug("pattern_cleanup: run %s stopped, the LLM provider is none", run_id)
+            outcome = _guarded_review(
+                db, run_id, counts, streak, 'sponsor', sponsor['id'],
+                lambda: _process_sponsor(db, run_id, sponsor, live, claimed),
+                on_failure=lambda: _record_sponsor_failure(db, sponsor))
+            if outcome is _STOP:
                 break
-            except ProviderRateLimitedError:
-                db.clear_leaked_transaction(logger, 'pattern cleanup')
-                raise
-            except Exception as e:
-                counts['errors'] += 1
-                logger.warning("pattern_cleanup: sponsor %s review failed: %s", sponsor['id'], e)
-                db.clear_leaked_transaction(logger, 'pattern cleanup')
-                _record_sponsor_failure(db, sponsor)
-                call_errors = call_errors + 1 if isinstance(e, PatternCleanupCallError) else 0
-                if call_errors >= MAX_CONSECUTIVE_CALL_ERRORS:
-                    raise PatternCleanupCallError(
-                        f'{call_errors} review calls failed in a row: {e}') from e
+            if outcome is _FAILED:
                 continue
-            call_errors = 0
+            stored, skipped = outcome
             counts['reviewed'] += 1
             suggestion_keys.update(('sponsor', sponsor['id'], kind) for kind in stored)
             counts['skipped'] += int(skipped)
         for pattern in select_candidates(db, force=force, batch_size=batch_size - len(due)):
             live = _live_route(original_route)
             db.record_cleanup_check(run_id, pattern, model_status='running')
-            try:
-                stored, skipped = _process_pattern(
+            outcome = _guarded_review(
+                db, run_id, counts, streak, 'pattern', pattern['id'],
+                lambda: _process_pattern(
                     db, run_id, pattern, unused_days, live, system_prompt,
-                    sponsors=sponsors, segments_cache=segments_cache)
-            except LLMDisabledError:
-                # The provider became none mid-run: stop with what finished, as a normal completed run.
-                db.clear_leaked_transaction(logger, 'pattern cleanup')
-                db.record_cleanup_check(run_id, pattern, model_status='stale')
-                logger.debug("pattern_cleanup: run %s stopped, the LLM provider is none", run_id)
+                    sponsors=sponsors, segments_cache=segments_cache),
+                on_disabled=lambda: db.record_cleanup_check(run_id, pattern, model_status='stale'),
+                on_rate_limited=lambda: db.record_cleanup_check(run_id, pattern, model_status='failed'),
+                on_failure=lambda: (db.record_cleanup_check(run_id, pattern, model_status='failed'),
+                                    _record_failure(db, pattern)))
+            if outcome is _STOP:
                 break
-            except ProviderRateLimitedError:
-                db.clear_leaked_transaction(logger, 'pattern cleanup')
-                db.record_cleanup_check(run_id, pattern, model_status='failed')
-                raise
-            except Exception as e:
-                counts['errors'] += 1
-                logger.warning("pattern_cleanup: pattern %s review failed: %s", pattern['id'], e)
-                db.clear_leaked_transaction(logger, 'pattern cleanup')
-                db.record_cleanup_check(run_id, pattern, model_status='failed')
-                _record_failure(db, pattern)
-                call_errors = call_errors + 1 if isinstance(e, PatternCleanupCallError) else 0
-                if call_errors >= MAX_CONSECUTIVE_CALL_ERRORS:
-                    raise PatternCleanupCallError(
-                        f'{call_errors} review calls failed in a row: {e}') from e
+            if outcome is _FAILED:
                 continue
+            stored, skipped = outcome
             db.record_cleanup_check(run_id, pattern, model_status='stale' if skipped else 'completed')
-            call_errors = 0
             counts['reviewed'] += 1
             suggestion_keys.update((pattern['id'], kind) for kind in stored)
             counts['skipped'] += int(skipped)
