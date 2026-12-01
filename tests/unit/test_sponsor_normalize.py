@@ -82,15 +82,15 @@ def test_outer_quotes_and_punct_stripped(temp_db, payload, expected):
 
 
 def test_internal_whitespace_collapsed(temp_db):
-    sid = get_or_create_known_sponsor(temp_db, 'Better    Help')
+    sid = get_or_create_known_sponsor(temp_db, 'Acme    Widgets')
     row = temp_db.get_known_sponsor_by_id(sid)
-    assert row['name'] == 'Better Help'
+    assert row['name'] == 'Acme Widgets'
 
 
 def test_mixed_internal_whitespace_collapsed(temp_db):
-    sid = get_or_create_known_sponsor(temp_db, 'Better\t \n  Help')
+    sid = get_or_create_known_sponsor(temp_db, 'Acme\t \n  Widgets')
     row = temp_db.get_known_sponsor_by_id(sid)
-    assert row['name'] == 'Better Help'
+    assert row['name'] == 'Acme Widgets'
 
 
 def test_internal_punctuation_preserved(temp_db):

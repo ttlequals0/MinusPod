@@ -14,6 +14,7 @@ from community_text_rules import MAX_ALIASES
 from llm_route import LiveRoute, Route
 from pattern_cleanup import run_cleanup
 from sponsor_service import SponsorService
+from sponsor_normalize import find_known_sponsor, get_or_create_known_sponsor
 from text_pattern_matcher import TextPatternMatcher
 from utils.community_tags import sponsor_seed
 
@@ -367,6 +368,36 @@ def test_merge_approve_and_undo_restore_every_table_exactly(temp_db):
 
     sponsor_cleanup.undo_suggestion(temp_db, suggestion)
     assert dump(temp_db) == before
+
+
+def test_a_merged_name_learns_onto_the_winner_and_resolves_to_the_loser_again_after_undo(temp_db):
+    winner, loser, *_ = _merge_fixture(temp_db)
+    suggestion = propose(temp_db, loser, action='merge', into='Acme Corp')
+    sponsor_cleanup.apply_suggestion(temp_db, suggestion)
+    assert find_known_sponsor(temp_db, 'Akme Holdings') == winner
+    assert get_or_create_known_sponsor(temp_db, 'akme holdings') == winner
+    assert find_known_sponsor(temp_db, 'AKMEHOLDINGS.COM') == winner
+    pattern_id = temp_db.create_ad_pattern(scope='global', text_template=TEXT.format(name='Akme Holdings') + ' new',
+                                           sponsor_id=get_or_create_known_sponsor(temp_db, 'Akme Holdings'),
+                                           created_by='auto', source='local', source_language='en')
+    assert temp_db.get_ad_pattern_by_id(pattern_id)['sponsor_id'] == winner
+    sponsor_cleanup.undo_suggestion(temp_db, suggestion)
+    assert find_known_sponsor(temp_db, 'Akme Holdings') == loser
+
+
+def test_a_name_retired_as_not_a_sponsor_is_reused_not_recreated(temp_db):
+    sid, _ = add_sponsor(temp_db, 'Security Hour')
+    sponsor_cleanup.apply_suggestion(temp_db, propose(temp_db, sid, action='not_sponsor'))
+    count = len(temp_db.get_known_sponsors(active_only=False))
+    assert get_or_create_known_sponsor(temp_db, 'security hour') == sid
+    assert len(temp_db.get_known_sponsors(active_only=False)) == count
+    assert temp_db.get_known_sponsor_by_id(sid)['is_active'] == 0
+
+
+def test_a_renamed_sponsors_old_name_resolves_to_it(temp_db):
+    sid, _ = add_sponsor(temp_db, 'Akme Core')
+    sponsor_cleanup.apply_suggestion(temp_db, propose(temp_db, sid, action='rename', name='Acme Core'))
+    assert find_known_sponsor(temp_db, 'Akme Core') == sid
 
 
 def test_merge_leaves_unrelated_rows_and_other_sponsors_patterns_alone(temp_db):

@@ -114,23 +114,33 @@ def sanitize_sponsor_name(name):
     return s
 
 
+def _lookup_spellings(s):
+    """Spellings find_known_sponsor tries for a cleaned name, in order."""
+    base = _possessive_base(s)
+    if base:
+        return [s, base]
+    # A possessive brand keeps its own spelling, so find it when the base name arrives.
+    return [s] + [s + spelling for spelling in _POSSESSIVE_SPELLINGS]
+
+
 def find_known_sponsor(db, name, conn=None):
-    """Id of the existing known_sponsors row `name` resolves to (case, whitespace, possessive), else None."""
+    """Id of the known_sponsors row `name` resolves to (case, whitespace, possessive), else None.
+
+    An active row wins by its name or any alias, so a merged-away name reaches the winner. A retired
+    row matches by name only when no active row does, so a name retired as not a sponsor is reused, not recreated.
+    """
     s = sanitize_sponsor_name(name)
     if s is None:
         return None
-    existing = db.get_known_sponsor_by_name(s, conn=conn)
-    if existing:
-        return existing['id']
-    base = _possessive_base(s)
-    if base:
-        base_row = db.get_known_sponsor_by_name(base, conn=conn)
-        return base_row['id'] if base_row else None
-    # A possessive brand keeps its own spelling, so find it when the base name arrives.
-    for spelling in _POSSESSIVE_SPELLINGS:
-        possessive_row = db.get_known_sponsor_by_name(s + spelling, conn=conn)
-        if possessive_row:
-            return possessive_row['id']
+    spellings = _lookup_spellings(s)
+    for spelling in spellings:
+        active = db.get_active_sponsor_by_name_or_alias(spelling, conn=conn)
+        if active:
+            return active['id']
+    for spelling in spellings:
+        existing = db.get_known_sponsor_by_name(spelling, conn=conn)
+        if existing:
+            return existing['id']
     return None
 
 

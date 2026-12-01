@@ -207,7 +207,7 @@ def _check_rename(db, subject: dict, raw: dict) -> dict | None:
     if sanitize_sponsor_name(name) != name or _norm(name) == _norm(subject['name']):
         return None
     # A name another row already holds is a merge, never a rename.
-    if find_known_sponsor(db, name) is not None:
+    if find_known_sponsor(db, name) not in (None, subject['id']):
         return None
     if _renamed_aliases(subject, name) is None:
         return None
