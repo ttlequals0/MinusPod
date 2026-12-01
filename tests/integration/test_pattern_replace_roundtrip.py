@@ -309,9 +309,11 @@ def test_replace_keeps_the_pattern_when_the_sponsor_differs_only_in_case(app_cli
         'SELECT COUNT(*) FROM audio_fingerprints WHERE pattern_id = ?', (pid,)).fetchone()[0] == 1
 
 
-def test_merge_that_updates_a_community_pattern_protects_it_from_sync(app_client, seeded):
+def test_merge_never_edits_a_community_pattern(app_client, seeded):
     pid = _seed_with_variants(seeded)
     seeded.update_ad_pattern(pid, source='community')
-    _import(app_client, [_row(1, intro_variants=['a new intro'])], 'merge')
+    before = next(p for p in seeded.get_ad_patterns(active_only=False) if p['id'] == pid)
+    body = _import(app_client, [_row(1, intro_variants=['a new intro'])], 'merge')
     row = next(p for p in seeded.get_ad_patterns(active_only=False) if p['id'] == pid)
-    assert row['protected_from_sync'] == 1
+    assert (body['updated'], body['skipped']) == (0, 1)
+    assert row == before and row['protected_from_sync'] == 0

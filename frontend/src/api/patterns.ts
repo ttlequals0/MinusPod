@@ -330,6 +330,7 @@ interface MergeSuggestionMember {
   confirmation_count: number;
   false_positive_count: number;
   category?: SegmentCategory;
+  source?: 'local' | 'community' | 'imported';
 }
 
 export interface MergeSuggestion {

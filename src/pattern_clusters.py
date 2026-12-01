@@ -8,6 +8,7 @@ import hashlib
 import json
 from collections.abc import Sequence
 
+from utils.pattern_merge import source_of
 from utils.pattern_similarity import VARIANT_THRESHOLD, canonicalize_for_dedupe, similarity
 
 # sponsor_id -> (signature, clusters). Per-process cache; a signature mismatch
@@ -88,7 +89,7 @@ def _cluster_group(patterns: list[dict]) -> list[dict]:
 
 
 def merge_suggestions(patterns: Sequence[dict]) -> list[dict]:
-    """All merge suggestions across sponsor groups, cached per group signature.
+    """All merge suggestions across (sponsor, source) groups, cached per group signature.
     Patterns without a sponsor_id are never clustered (cross-sponsor folding is
     unsafe)."""
     groups: dict[object, list[dict]] = {}
@@ -96,7 +97,7 @@ def merge_suggestions(patterns: Sequence[dict]) -> list[dict]:
         sid = p.get('sponsor_id')
         if sid is None:
             continue
-        groups.setdefault(sid, []).append(p)
+        groups.setdefault((sid, source_of(p)), []).append(p)
 
     out: list[dict] = []
     for sid, group in groups.items():

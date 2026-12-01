@@ -246,14 +246,14 @@ class PatternMixin:
         return {row['id']: _row_with_category(dict(row)) for row in cursor.fetchall()}
 
     def find_pattern_by_text(self, text_template: str, podcast_id: str = None) -> dict | None:
-        """Find an existing pattern with the same text_template (for deduplication)."""
+        """Find an existing local pattern with the same text_template (for deduplication)."""
         conn = self.get_connection()
         if podcast_id:
             cursor = conn.execute(
                 """SELECT ap.*, ks.name AS sponsor, ks.segment_category AS sponsor_segment_category
                    FROM ad_patterns ap
                    LEFT JOIN known_sponsors ks ON ap.sponsor_id = ks.id
-                   WHERE ap.text_template = ? AND ap.podcast_id = ?""",
+                   WHERE ap.text_template = ? AND ap.podcast_id = ? AND ap.source = 'local'""",
                 (text_template, podcast_id)
             )
         else:
@@ -261,7 +261,7 @@ class PatternMixin:
                 """SELECT ap.*, ks.name AS sponsor, ks.segment_category AS sponsor_segment_category
                    FROM ad_patterns ap
                    LEFT JOIN known_sponsors ks ON ap.sponsor_id = ks.id
-                   WHERE ap.text_template = ? AND ap.podcast_id IS NULL""",
+                   WHERE ap.text_template = ? AND ap.podcast_id IS NULL AND ap.source = 'local'""",
                 (text_template,)
             )
         row = cursor.fetchone()

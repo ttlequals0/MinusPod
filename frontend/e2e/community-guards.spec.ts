@@ -166,3 +166,36 @@ for (const matching of [true, false]) {
     }
   });
 }
+
+test('merge suggestion that mixes local and community rows is disabled and explains why', async ({ page }) => {
+  await mockApi(page);
+  const cluster = (members: { id: number; source: string }[]) => ({
+    sponsor_id: 1, sponsor: 'Acme', suggested_keep_id: members[0].id, pattern_ids: members.map((m) => m.id),
+    count: members.length, result_intro_variant_count: 2, result_outro_variant_count: 1,
+    members: members.map((m) => ({ ...m, text_template: 'This episode is brought to you by Acme. Visit acme dot com.',
+      confirmation_count: 2, false_positive_count: 0, category: 'sponsor' })),
+  });
+  await page.route('**/api/v1/patterns/merge-suggestions', (route) => route.fulfill({
+    status: 200, contentType: 'application/json',
+    body: JSON.stringify({ suggestions: [
+      cluster([{ id: 1, source: 'local' }, { id: 2, source: 'community' }]),
+      cluster([{ id: 3, source: 'local' }, { id: 4, source: 'local' }]),
+    ] }),
+  }));
+  await page.goto('patterns');
+  const heading = page.getByRole('heading', { name: 'Merge suggestions' });
+  await expect(heading).toBeVisible();
+  const mixed = page.getByRole('button', { name: 'Merge 2 into 1' });
+  await expect(mixed).toHaveCount(2);
+  await expect(mixed.first()).toBeDisabled();
+  await expect(mixed.nth(1)).toBeEnabled();
+  await expect(page.getByText(/never merged with each other/)).toBeVisible();
+  await heading.evaluate((el) => el.scrollIntoView({ block: 'start' }));
+  await page.evaluate(() => window.scrollBy(0, -90));
+  await page.waitForTimeout(300);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+  await shoot(page, 'g5-merge-mixed');
+  const coarse = await page.evaluate(() => window.matchMedia('(pointer: coarse)').matches);
+  record(page, 'g5', { disabledMerge: await box(mixed.first()), enabledMerge: await box(mixed.nth(1)), coarsePointer: coarse });
+  if (coarse) expect((await box(mixed.first())).height).toBeGreaterThanOrEqual(44);
+});

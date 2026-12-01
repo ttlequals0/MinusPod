@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   getMergeSuggestions,
@@ -24,6 +24,7 @@ function SuggestionCard({
   onMerged: () => void;
 }) {
   const queryClient = useQueryClient();
+  const mixedId = useId();
   const keepId = suggestion.suggested_keep_id;
   // Every member is folded by default; the user can drop individual rows. The
   // keep target is always kept.
@@ -38,6 +39,14 @@ function SuggestionCard({
     (id) => id !== keepId && included.has(id),
   );
 
+  // The server never builds a mixed cluster; this keeps the action off if one ever arrives.
+  const chosenSources = new Set(
+    suggestion.members
+      .filter((m) => m.id === keepId || included.has(m.id))
+      .map((m) => m.source ?? 'local'),
+  );
+  const mixedSources = chosenSources.size > 1;
+
   const toggle = (id: number) => {
     if (id === keepId) return; // keep target cannot be dropped
     setIncluded((prev) => {
@@ -49,7 +58,7 @@ function SuggestionCard({
   };
 
   const doMerge = async () => {
-    if (mergeIds.length === 0) return;
+    if (mergeIds.length === 0 || mixedSources) return;
     setBusy(true);
     setError(null);
     setWarning(null);
@@ -87,6 +96,7 @@ function SuggestionCard({
             <span className="text-muted-foreground">
               <span className="font-mono text-foreground">#{m.id}</span>
               {m.id === keepId && <span className="ml-1 text-primary">(keep)</span>}
+              {m.source === 'community' && <span className="ml-1">(community)</span>}
               <span className="ml-2">{m.text_template}</span>
             </span>
           </li>
@@ -96,7 +106,8 @@ function SuggestionCard({
         <DemoDisabled>
           <button
             onClick={doMerge}
-            disabled={busy || mergeIds.length === 0}
+            disabled={busy || mergeIds.length === 0 || mixedSources}
+            aria-describedby={mixedSources ? mixedId : undefined}
             className={`${cardActionBtnMobileOnly} py-1.5 max-sm:w-full ${btnPrimary} disabled:opacity-50 ${focusRing}`}
           >
             {busy
@@ -107,6 +118,11 @@ function SuggestionCard({
           </button>
         </DemoDisabled>
       </div>
+      {mixedSources && (
+        <p id={mixedId} className="mt-2 text-xs text-muted-foreground">
+          Local and community patterns are never merged with each other. Clear one group to merge the rest.
+        </p>
+      )}
       {warning && (
         <p className="mt-2 text-xs text-warning">{warning}</p>
       )}

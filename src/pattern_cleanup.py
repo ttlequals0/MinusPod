@@ -1499,6 +1499,7 @@ def _apply_kind(db, conn, kind: str, pattern: dict, payload: dict) -> dict:
 def _is_stale(pattern: dict | None, suggestion: dict, fields: tuple[str, ...],
               need_active: bool = False) -> bool:
     return (pattern is None
+            or pattern['source'] != 'local'
             or (need_active and not pattern['is_active'])
             or not _matches_snapshot(pattern, suggestion['before'] or {}, fields))
 

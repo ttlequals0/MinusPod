@@ -326,7 +326,8 @@ class MaintenanceMixin:
     def deduplicate_patterns(self) -> int:
         """Remove duplicate patterns, merging stats into the highest-tier survivor.
 
-        Duplicates share text_template and podcast_id, regardless of sponsor.
+        Duplicates share text_template, podcast_id and source, regardless of sponsor; local and
+        community rows are never duplicates of each other.
         Precedence: active over disabled (a switched-off row must not delete the
         live one), then user or community over auto-learned, then confirmation
         count. A duplicate's audio fingerprint and match history move to the
@@ -341,7 +342,7 @@ class MaintenanceMixin:
             SELECT text_template, podcast_id, GROUP_CONCAT(id) as all_ids
             FROM ad_patterns
             WHERE text_template IS NOT NULL
-            GROUP BY text_template, podcast_id
+            GROUP BY text_template, podcast_id, source
             HAVING COUNT(*) > 1
         ''')
         duplicates = cursor.fetchall()
@@ -500,7 +501,7 @@ class MaintenanceMixin:
                     # Check for existing pattern with same text (deduplication)
                     existing = conn.execute(
                         '''SELECT id FROM ad_patterns
-                           WHERE text_template = ? AND podcast_id = ?''',
+                           WHERE text_template = ? AND podcast_id = ? AND source = 'local\'''',
                         (ad_text, str(podcast_id))
                     ).fetchone()
 

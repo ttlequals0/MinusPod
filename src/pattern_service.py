@@ -12,6 +12,7 @@ from config import (
 )
 from text_pattern_matcher import TextPatternMatcher
 from pattern_variants import merge_variants
+from utils.pattern_merge import merge_refusal
 from utils.constants import (
     canonical_sponsor,
     is_sponsor_reasoning_rationale,
@@ -287,6 +288,8 @@ class PatternService:
             template = pattern.get('text_template', '')
             similar_ids = [pattern_id]
             for p in scope_patterns:
+                if merge_refusal(pattern, p):
+                    continue
                 if p['id'] != pattern_id and self._patterns_similar(template, p.get('text_template', '')):
                     similar_ids.append(p['id'])
             if len(similar_ids) > 1:
@@ -322,6 +325,11 @@ class PatternService:
             patterns = [p for p in patterns if p is not None]
 
             if len(patterns) < 2:
+                return None
+
+            refusal = merge_refusal(*patterns)
+            if refusal:
+                logger.warning(f"Refusing to merge patterns {pattern_ids}: {refusal}")
                 return None
 
             # Union intro/outro variants through the shared helper so they are
