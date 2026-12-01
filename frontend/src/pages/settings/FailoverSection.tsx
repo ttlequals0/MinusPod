@@ -219,6 +219,7 @@ function FailoverSection({
   return (
     <CollapsibleSection
       title="Failover"
+      anchorId="failover"
       storageKey={storageKey}
       onToggle={onToggle}
       subtitle="Switch to a standby provider when one is down. Both LLM providers and the transcriber can fail over."

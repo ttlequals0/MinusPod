@@ -1108,6 +1108,8 @@ export interface Settings {
   whisperApiModel: SettingValue;
   whisperLanguage: SettingValue;
   whisperComputeType: SettingValue;
+  whisperDevice: SettingValue;
+  whisperDeviceCudaAvailable: boolean;
   llmProvider: SettingValue;
   // False when the primary provider is None; the UI reads this, never the provider string.
   llmEnabled: boolean;
@@ -1239,6 +1241,7 @@ export interface Settings {
     whisperApiModel: string;
     whisperLanguage: string;
     whisperComputeType: string;
+    whisperDevice: string;
     audioBitrate: string;
     audioEncoderCompressionLevel: string;
     audioReplacementSoundEnabled: boolean;
@@ -1540,6 +1543,7 @@ export interface UpdateSettingsPayload {
   whisperApiModel?: string;
   whisperLanguage?: string;
   whisperComputeType?: string;
+  whisperDevice?: string;
   podcastIndexApiKey?: string;
   podcastIndexApiSecret?: string;
   podcastSearchProvider?: string;

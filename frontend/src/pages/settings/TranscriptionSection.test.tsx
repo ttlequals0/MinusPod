@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
+import { MemoryRouter } from 'react-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import TranscriptionSection from './TranscriptionSection';
 import { getWhisperCapacity } from '../../api/settings';
@@ -31,6 +32,7 @@ function renderSection(
     apiConfig: { baseUrl: 'https://whisper.example.com/v1', model: 'whisper-1' }, onApiConfigChange: noop,
     providersState: null, onProviderKeySave: noop, onProviderKeyClear: noop, onProviderKeyTest: noop,
     onConnectionTest: noop, whisperLanguage: 'en', onWhisperLanguageChange: noop,
+    whisperDevice: 'cpu', onWhisperDeviceChange: noop, whisperDeviceCudaAvailable: false,
     whisperComputeType: 'auto', onWhisperComputeTypeChange: noop,
     localModelIdleUnloadSeconds: 300, onLocalModelIdleUnloadSecondsChange: noop,
     transcribeMaxChunkSeconds: 600, onTranscribeMaxChunkSecondsChange: noop,
@@ -54,7 +56,7 @@ function renderSection(
     ...overrides,
   } as React.ComponentProps<typeof TranscriptionSection>;
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const result = render(<QueryClientProvider client={client}><TranscriptionSection {...props} /></QueryClientProvider>);
+  const result = render(<MemoryRouter><QueryClientProvider client={client}><TranscriptionSection {...props} /></QueryClientProvider></MemoryRouter>);
   // Section starts collapsed; the capacity poll only runs once visible, so
   // open it for cases that need the query to fire. Content itself stays in
   // the DOM either way (search must be able to match it while collapsed).
@@ -374,5 +376,36 @@ describe('TranscriptionSection concurrent GPU decodes', () => {
   it('is not shown for the remote API backend', () => {
     renderSection({ whisperBackend: 'openai-api' });
     expect(screen.queryByLabelText('Concurrent GPU decodes')).toBeNull();
+  });
+});
+
+describe('TranscriptionSection device and failover link', () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  it('disables CUDA with the reason when no GPU is available', () => {
+    renderSection({ whisperBackend: 'local' });
+    const cuda = screen.getByRole('option', { name: /GPU \(CUDA\)/ }) as HTMLOptionElement;
+    expect(cuda.disabled).toBe(true);
+    expect(screen.getByText(/no usable GPU, so CUDA cannot be selected/)).toBeTruthy();
+  });
+
+  it('enables CUDA when a GPU is available and reports a change', () => {
+    const onWhisperDeviceChange = vi.fn();
+    renderSection({ whisperBackend: 'parakeet', whisperDeviceCudaAvailable: true, onWhisperDeviceChange });
+    expect((screen.getByRole('option', { name: 'GPU (CUDA)' }) as HTMLOptionElement).disabled).toBe(false);
+    fireEvent.change(screen.getByLabelText('Device'), { target: { value: 'cuda' } });
+    expect(onWhisperDeviceChange).toHaveBeenCalledWith('cuda');
+  });
+
+  it('is hidden for the remote API backend', () => {
+    renderSection({ whisperBackend: 'openai-api' });
+    expect(screen.queryByLabelText('Device')).toBeNull();
+  });
+
+  it('links to the Failover section', () => {
+    renderSection();
+    expect(screen.getByRole('link', { name: 'Failover' }).getAttribute('href')).toBe('/settings#failover');
   });
 });

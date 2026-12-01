@@ -430,6 +430,7 @@ function Settings() {
   });
   const [whisperLanguage, setWhisperLanguage] = useState('');
   const [whisperComputeType, setWhisperComputeType] = useState('');
+  const [whisperDevice, setWhisperDevice] = useState('');
   const [localModelIdleUnloadSeconds, setLocalModelIdleUnloadSeconds] = useState(300);
   const [transcribeMaxChunkSeconds, setTranscribeMaxChunkSeconds] = useState(600);
   const [transcribeConcurrentChunks, setTranscribeConcurrentChunks] = useState(4);
@@ -982,6 +983,7 @@ function Settings() {
     { key: 'whisperApiBaseUrl', kind: 'str', value: whisperApiConfig.baseUrl, obj: 'whisperApi', prop: 'baseUrl' },
     { key: 'whisperApiModel', kind: 'str', useDefault: true, value: whisperApiConfig.model, obj: 'whisperApi', prop: 'model' },
     { key: 'whisperLanguage', kind: 'str', useDefault: true, value: whisperLanguage, set: setWhisperLanguage },
+    { key: 'whisperDevice', kind: 'str', useDefault: true, value: whisperDevice, set: setWhisperDevice },
     { key: 'whisperComputeType', kind: 'str', useDefault: true, value: whisperComputeType, set: setWhisperComputeType },
     { key: 'localModelIdleUnloadSeconds', kind: 'val', useDefault: true, literal: 300, value: localModelIdleUnloadSeconds, set: setLocalModelIdleUnloadSeconds },
     { key: 'transcribeMaxChunkSeconds', kind: 'val', useDefault: true, literal: 600, value: transcribeMaxChunkSeconds, set: setTranscribeMaxChunkSeconds },
@@ -1758,6 +1760,9 @@ function Settings() {
         onConnectionTest={testWhisperConnection}
         whisperLanguage={whisperLanguage}
         onWhisperLanguageChange={setWhisperLanguage}
+        whisperDevice={whisperDevice}
+        onWhisperDeviceChange={setWhisperDevice}
+        whisperDeviceCudaAvailable={settings?.whisperDeviceCudaAvailable ?? false}
         whisperComputeType={whisperComputeType}
         onWhisperComputeTypeChange={setWhisperComputeType}
         localModelIdleUnloadSeconds={localModelIdleUnloadSeconds}

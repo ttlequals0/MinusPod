@@ -8513,6 +8513,18 @@ paths:
                     Minimum post-transcript tail gap that the VAD detector
                     will cut when no postroll marker already covers it.
                   example: 3.0
+                whisperDevice:
+                  type: string
+                  enum: [auto, cpu, cuda]
+                  description: |
+                    Device for the local transcription backends (faster-whisper and
+                    Parakeet). auto uses CUDA when a GPU is usable and CPU otherwise.
+                    cuda returns 400 when no CUDA GPU is available to the container.
+                    WHISPER_DEVICE seeds the default. A change reloads the local
+                    models on the next transcription and never interrupts a run in
+                    progress. This is the configured value; the effective device is
+                    the status endpoint's whisperDevice.
+                  example: cpu
                 gpuTranscribeMaxConcurrent:
                   type: integer
                   minimum: 1
@@ -19496,6 +19508,19 @@ components:
               format: float
             isDefault:
               type: boolean
+        whisperDevice:
+          type: object
+          description: Configured device for the local transcription backends (auto, cpu or cuda).
+          properties:
+            value:
+              type: string
+              enum: [auto, cpu, cuda]
+            isDefault:
+              type: boolean
+        whisperDeviceCudaAvailable:
+          type: boolean
+          readOnly: true
+          description: True when a CUDA GPU is usable by the container, which is what whisperDevice cuda requires.
         gpuTranscribeMaxConcurrent:
           type: object
           description: Local CUDA transcriptions allowed to decode at once (1 to 8, default 1).
@@ -20723,6 +20748,8 @@ components:
             vadGapTailMinSeconds:
               type: number
               format: float
+            whisperDevice:
+              type: string
             gpuTranscribeMaxConcurrent:
               type: integer
             tailRetranscribeMinSeconds:

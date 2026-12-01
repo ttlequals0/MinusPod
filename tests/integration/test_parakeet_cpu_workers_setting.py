@@ -97,3 +97,26 @@ def test_gpu_concurrency_env_seeds_the_default(monkeypatch, env, expected):
     else:
         monkeypatch.setenv('GPU_TRANSCRIBE_MAX_CONCURRENT', env)
     assert config.resolve_env_backed_default('gpu_transcribe_max_concurrent') == expected
+
+
+def test_whisper_device_validation_and_cuda_guard(app_client, monkeypatch):
+    from api.settings import provider_phases
+    hdr = _csrf(app_client)
+    assert _put_tail(app_client, hdr, whisperDevice='gpu').status_code == 400
+    monkeypatch.setattr(provider_phases, 'cuda_available', lambda: False)
+    resp = _put_tail(app_client, hdr, whisperDevice='cuda')
+    assert resp.status_code == 400 and 'CUDA' in resp.get_json()['error']
+    assert _put_tail(app_client, hdr, whisperDevice='auto').status_code == 200
+    assert app_client.get('/api/v1/settings').get_json()['whisperDevice']['value'] == 'auto'
+    monkeypatch.setattr(provider_phases, 'cuda_available', lambda: True)
+    assert _put_tail(app_client, hdr, whisperDevice='cuda').status_code == 200
+    assert _put_tail(app_client, hdr, whisperDevice='cpu').status_code == 200
+
+
+def test_whisper_device_change_marks_models_for_reload(app_client, monkeypatch):
+    from api.settings import provider_phases
+    hdr = _csrf(app_client)
+    marked = []
+    monkeypatch.setattr(provider_phases, '_mark_whisper_for_reload', lambda: marked.append(1))
+    assert _put_tail(app_client, hdr, whisperDevice='cpu').status_code == 200
+    assert marked == [1]

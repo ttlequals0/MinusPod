@@ -7,6 +7,7 @@ from api import (
     get_database, limiter,
 )
 from api import preview_cache
+from utils.gpu import cuda_available
 from config import (
     OPENROUTER_BASE_URL, FINGERPRINT_SETTING_RANGES, DEFAULT_AUDIO_BITRATE,
     DEFAULT_AUDIO_ENCODER_COMPRESSION_LEVEL,
@@ -877,6 +878,8 @@ def _build_settings_payload():
         'transcribeChunkOverlapSeconds': _sv('transcribe_chunk_overlap_seconds', transcribe_chunk_overlap_seconds),
         'tailRetranscribeMinSeconds': _sv('tail_retranscribe_min_seconds', tail_retranscribe_min),
         'tailRetranscribeMaxSeconds': _sv('tail_retranscribe_max_seconds', tail_retranscribe_max),
+        'whisperDevice': _sv('whisper_device', common._setting_value(settings, 'whisper_device', registry_default('whisper_device'))),
+        'whisperDeviceCudaAvailable': cuda_available(),
         'gpuTranscribeMaxConcurrent': _sv('gpu_transcribe_max_concurrent', gpu_transcribe_max_concurrent),
         'gpuTranscribeMaxConcurrentApplies': resolve_whisper_device() == 'cuda',
         'parakeetCpuWorkers': _sv('parakeet_cpu_workers', parakeet_cpu_workers),

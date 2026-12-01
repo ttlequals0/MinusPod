@@ -8,7 +8,7 @@ from urllib.parse import urlsplit
 from api import json_response, error_response
 from config import (
     WHISPER_BACKENDS,
-    WHISPER_COMPUTE_TYPES,
+    WHISPER_COMPUTE_TYPES, WHISPER_DEVICE_CHOICES,
     PROVIDER_OPENAI_COMPATIBLE, PROVIDER_OLLAMA,
     SYSTEMONE_PROVIDERS,
     WHISPER_API_TIMEOUT_MIN, WHISPER_API_TIMEOUT_MAX,
@@ -33,6 +33,7 @@ from llm_route import (
     VALID_SLOTS, SAME_AS_DETECTION, SLOT_SECONDARY,
 )
 import failover
+from utils.gpu import cuda_available
 from utils.language import LANGUAGE_CODE_RE
 from utils.url import (
     BASE_URL_USERINFO_ERROR, SSRFError, url_has_userinfo, validate_base_url,
@@ -797,6 +798,16 @@ def _apply_whisper_fields(db, data):
         db.set_setting('whisper_compute_type', ct_val, is_default=False)
         common.after_commit(_mark_whisper_for_reload)
         logger.info(f"Updated whisper compute type to: {ct_val}")
+
+    if 'whisperDevice' in data:
+        device_val = str(data['whisperDevice']).strip().lower()
+        if device_val not in WHISPER_DEVICE_CHOICES:
+            return error_response(f'whisperDevice must be one of: {", ".join(WHISPER_DEVICE_CHOICES)}', 400)
+        if device_val == 'cuda' and not cuda_available():
+            return error_response('whisperDevice cuda needs a CUDA GPU, and none is available to this container', 400)
+        db.set_setting('whisper_device', device_val, is_default=False)
+        common.after_commit(_mark_whisper_for_reload)
+        logger.info(f"Updated whisper device to: {device_val}")
 
     if 'skipFlacCompression' in data:
         enabled = coerce_bool_setting(data['skipFlacCompression'])

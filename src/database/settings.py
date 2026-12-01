@@ -749,6 +749,9 @@ SETTINGS_REGISTRY: dict[str, SettingSpec] = {
     'tail_retranscribe_max_seconds': SettingSpec(
         default=str(TAIL_RETRANSCRIBE_MAX_SECONDS), in_ad_reset=True,
         payload_key='tailRetranscribeMaxSeconds', payload_kind='float'),
+    'whisper_device': SettingSpec(
+        env_backed=True, in_ad_reset=True, payload_key='whisperDevice',
+        payload_factory=lambda: resolve_env_backed_default('whisper_device')),
     'gpu_transcribe_max_concurrent': SettingSpec(
         env_backed=True, in_ad_reset=True, payload_key='gpuTranscribeMaxConcurrent',
         payload_factory=lambda: get_env_backed_int(

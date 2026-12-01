@@ -12,6 +12,8 @@ from functools import lru_cache
 from typing import Any
 from urllib.parse import urlparse
 
+from utils.gpu import cuda_available
+
 _tunable_logger = logging.getLogger(__name__)
 
 _URL_PREFIX_RE = re.compile(r'^/[A-Za-z0-9_~-]+(/[A-Za-z0-9_~-]+)*$')
@@ -1879,16 +1881,23 @@ def normalize_whisper_device(raw: str | None) -> str | None:
     return value if value in WHISPER_DEVICES else None
 
 
+WHISPER_DEVICE_CHOICES = ('auto', *WHISPER_DEVICES)  # whisper_device setting values; auto picks cuda when usable
+
+
 def resolve_whisper_device():
-    """Validated WHISPER_DEVICE. An unrecognized value degrades to CPU (#605)."""
-    raw = os.environ.get('WHISPER_DEVICE')
+    """Effective device: the whisper_device setting, else WHISPER_DEVICE. An unrecognized value degrades to CPU (#605)."""
+    stored = _db_setting('whisper_device')
+    if stored is not None and str(stored).strip().lower() == 'auto':
+        return 'cuda' if cuda_available() else 'cpu'
+    raw = stored if stored is not None and str(stored).strip() else os.environ.get('WHISPER_DEVICE')
     device = normalize_whisper_device(raw)
     if device is not None:
         return device
     _tunable_logger.warning(
-        "WHISPER_DEVICE=%r is not one of %s; transcribing on CPU instead",
+        "Whisper device %r is not one of %s; transcribing on CPU instead",
         raw, ', '.join(WHISPER_DEVICES))
     return WHISPER_DEVICE_DEFAULT
+
 
 # VAD gap detector: catches audio regions Whisper's VAD dropped (sped-up
 # disclaimers, distorted ad tails) that the transcript-based ad detectors
@@ -2906,6 +2915,7 @@ ENV_BACKED_SETTINGS = (
         _validate_audio_encoder_compression_level,
     ),
     ('skip_flac_compression', 'SKIP_FLAC_COMPRESSION', 'false', _validate_bool_string),
+    ('whisper_device', 'WHISPER_DEVICE', WHISPER_DEVICE_DEFAULT, lambda value: normalize_whisper_device(value) is not None),
     ('gpu_transcribe_max_concurrent', 'GPU_TRANSCRIBE_MAX_CONCURRENT', '1', _validate_gpu_transcribe_max_concurrent),
     ('transcribe_raw_api_chunks', 'MINUSPOD_RAW_API_CHUNKS', 'false', _validate_bool_string),
     (

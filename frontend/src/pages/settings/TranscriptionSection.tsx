@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
+import { Link } from 'react-router';
 import { WHISPER_BACKENDS, type WhisperModel, type WhisperBackend, type WhisperApiConfig, type WhisperHealthProbe } from '../../api/types';
 import { getWhisperCapacity } from '../../api/settings';
 import CollapsibleSection, {
@@ -33,6 +34,9 @@ interface TranscriptionSectionProps {
   onConnectionTest: (baseUrl: string, model: string, skipFlacCompression: boolean) => Promise<ConnectionTestResult>;
   whisperLanguage: string;
   onWhisperLanguageChange: (language: string) => void;
+  whisperDevice: string;
+  onWhisperDeviceChange: (device: string) => void;
+  whisperDeviceCudaAvailable: boolean;
   whisperComputeType: string;
   onWhisperComputeTypeChange: (computeType: string) => void;
   localModelIdleUnloadSeconds: number;
@@ -99,6 +103,9 @@ function TranscriptionSection({
   onConnectionTest,
   whisperLanguage,
   onWhisperLanguageChange,
+  whisperDevice,
+  onWhisperDeviceChange,
+  whisperDeviceCudaAvailable,
   whisperComputeType,
   onWhisperComputeTypeChange,
   localModelIdleUnloadSeconds,
@@ -564,6 +571,36 @@ function TranscriptionSection({
             {' '}<a href="https://whisper-api.com/docs/languages/" target="_blank" rel="noreferrer" className={`underline hover:text-foreground ${focusRing}`}>supported languages</a>.
           </p>
         </div>
+
+        <p className="text-sm text-muted-foreground">
+          A standby transcriber for when this one is down is set in{' '}
+          <Link to="/settings#failover" className={`text-primary hover:underline ${focusRing}`}>Failover</Link>.
+        </p>
+
+        {whisperBackend !== WHISPER_BACKENDS.OPENAI_API && (
+          <div className="pt-2 border-t border-border">
+            <label htmlFor="whisperDevice" className={labelBase}>
+              Device
+            </label>
+            <select
+              id="whisperDevice"
+              value={whisperDevice || 'cpu'}
+              onChange={(e) => onWhisperDeviceChange(e.target.value)}
+              className={`w-full ${selectBase}`}
+              aria-describedby="whisperDevice-help"
+            >
+              <option value="auto">Auto (GPU when one is available)</option>
+              <option value="cpu">CPU</option>
+              <option value="cuda" disabled={!whisperDeviceCudaAvailable}>
+                {whisperDeviceCudaAvailable ? 'GPU (CUDA)' : 'GPU (CUDA) - no GPU available'}
+              </option>
+            </select>
+            <p id="whisperDevice-help" className="mt-1 text-sm text-muted-foreground">
+              Applies to faster-whisper and Parakeet. Changing it reloads the model on the next transcription; one already running finishes where it started.
+              {!whisperDeviceCudaAvailable && ' This container has no usable GPU, so CUDA cannot be selected.'}
+            </p>
+          </div>
+        )}
 
         {whisperBackend === WHISPER_BACKENDS.LOCAL && (
           <div className="pt-2 border-t border-border">
