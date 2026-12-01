@@ -233,6 +233,8 @@ def is_known_ad(marker: dict) -> bool:
 # Per-category community-sync acceptance (issue #565): which categories this
 # install pulls from community sync. Defaults to every category, so an
 # upgrade with an unset setting syncs exactly as it did before this feature.
+# Community pattern snapshots kept for rollback; older ones are pruned.
+COMMUNITY_SNAPSHOTS_KEEP = 3
 DEFAULT_COMMUNITY_SYNC_CATEGORIES_JSON = json.dumps(list(SEGMENT_CATEGORIES))
 
 

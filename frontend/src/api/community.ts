@@ -59,6 +59,29 @@ export async function purgeAllCommunityPatterns(): Promise<{ deleted: number }> 
   });
 }
 
+export interface CommunitySnapshot {
+  id: number;
+  takenAt: string;
+  patternCount: number;
+  cursor: string | null;
+}
+
+export interface CommunityRestoreResult {
+  restored: number;
+  reinserted: number;
+  reinsertedNewId: number;
+  removed: number;
+  skippedProtected: number;
+}
+
+export async function getCommunitySnapshots(): Promise<{ snapshots: CommunitySnapshot[] }> {
+  return apiRequest<{ snapshots: CommunitySnapshot[] }>('/community-patterns/snapshots');
+}
+
+export async function restoreCommunitySnapshot(id: number): Promise<CommunityRestoreResult> {
+  return apiRequest<CommunityRestoreResult>(`/community-patterns/snapshots/${id}/restore`, { method: 'POST' });
+}
+
 interface ReviewerSettings {
   updatePatternsFromReviewerAdjustments: boolean;
   minTrimThreshold: number;

@@ -13366,6 +13366,68 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/CommunitySyncSettings' }
 
+  /community-patterns/snapshots:
+    get:
+      summary: List community-pattern snapshots
+      description: |
+        A snapshot of the community rows is saved before each sync that writes; the newest three are kept.
+      tags: [CommunityPatterns]
+      responses:
+        '200':
+          description: Snapshots, newest first
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [snapshots]
+                properties:
+                  snapshots:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, takenAt, patternCount, cursor]
+                      properties:
+                        id: { type: integer }
+                        takenAt: { type: string }
+                        patternCount: { type: integer }
+                        cursor:
+                          type: [string, 'null']
+                          description: Manifest version in effect when the snapshot was taken
+
+  /community-patterns/snapshots/{snapshot_id}/restore:
+    post:
+      summary: Roll community patterns back to a snapshot
+      description: |
+        Restores the community rows to the snapshot in place, keeping their ids and the operator's own
+        fields (protected flag, active state, match stats). Rows the sync deleted are re-inserted; rows it
+        added are removed unless protected. Local patterns are never touched. The sync cursor is reset to the
+        snapshot's, so the next sync replays.
+      tags: [CommunityPatterns]
+      parameters:
+        - name: snapshot_id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Counts
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [restored, reinserted, reinsertedNewId, removed, skippedProtected]
+                properties:
+                  restored: { type: integer, description: Rows restored in place }
+                  reinserted: { type: integer, description: Deleted rows inserted again }
+                  reinsertedNewId: { type: integer, description: Of those, rows whose old id was taken and got a new id }
+                  removed: { type: integer, description: Rows added since the snapshot that were removed }
+                  skippedProtected: { type: integer, description: Protected rows left as they are }
+        '404':
+          description: No such snapshot
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
   /community-patterns/all:
     delete:
       summary: Remove every community pattern on this instance

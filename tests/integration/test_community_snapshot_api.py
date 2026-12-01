@@ -1,0 +1,31 @@
+"""GET /community-patterns/snapshots and POST .../restore."""
+from community_sync import apply_manifest
+from tests.integration.fingerprint_helpers import csrf
+
+
+def _manifest(*cids, version=1):
+    return {'manifest_version': version, 'patterns': [{'community_id': c, 'version': version, 'data': {
+        'community_id': c, 'version': version, 'scope': 'global', 'sponsor': 'Acme',
+        'text_template': f'{c} for Acme dot com slash show promo SHOW save ten percent today extra body',
+        'intro_variants': [], 'outro_variants': []}} for c in cids]}
+
+
+def test_list_then_restore(app_client, fp_feed):
+    db = fp_feed
+    db.delete_all_community_patterns()
+    apply_manifest(db, _manifest('c-1', 'c-2', 'c-3', 'c-4'))
+    apply_manifest(db, _manifest('c-1', 'c-2', version=2))
+    listing = app_client.get('/api/v1/community-patterns/snapshots').get_json()['snapshots']
+    assert set(listing[0]) == {'id', 'takenAt', 'patternCount', 'cursor'}
+    assert listing[0]['patternCount'] == 4
+    r = app_client.post(f"/api/v1/community-patterns/snapshots/{listing[0]['id']}/restore", headers=csrf(app_client))
+    assert r.status_code == 200
+    assert r.get_json()['reinserted'] == 2
+    assert len(db.get_patterns_by_source('community', active_only=False)) == 4
+
+
+def test_restore_of_missing_snapshot_is_404(app_client):
+    r = app_client.post('/api/v1/community-patterns/snapshots/999999/restore', headers=csrf(app_client))
+    assert r.status_code == 404
+
+

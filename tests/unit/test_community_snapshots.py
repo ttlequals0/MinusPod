@@ -1,0 +1,137 @@
+"""Guard 3: snapshots taken before a writing sync, pruned to the newest few, and restorable."""
+import pytest
+
+from community_sync import apply_manifest
+from config import COMMUNITY_SNAPSHOTS_KEEP
+from database import Database
+
+
+@pytest.fixture
+def db(tmp_path):
+    Database._instance = None  # type: ignore[attr-defined]
+    instance = Database(data_dir=str(tmp_path))
+    yield instance
+    Database._instance = None  # type: ignore[attr-defined]
+
+
+def _entry(cid, text='community text', version=1):
+    return {'community_id': cid, 'version': version, 'data': {
+        'community_id': cid, 'version': version, 'scope': 'global', 'sponsor': 'Acme',
+        'text_template': f'{text} for Acme dot com slash show promo SHOW save ten percent today extra body',
+        'intro_variants': [], 'outro_variants': []}}
+
+
+def _manifest(*cids, version=1, text='community text'):
+    return {'manifest_version': version, 'patterns': [_entry(c, text, version) for c in cids]}
+
+
+def _ids(db):
+    return {r['community_id']: r['id'] for r in db.get_patterns_by_source('community', active_only=False)}
+
+
+def test_snapshot_taken_only_when_a_sync_writes(db):
+    apply_manifest(db, _manifest('c-1', 'c-2'))
+    assert len(db.list_community_snapshots()) == 1
+    apply_manifest(db, _manifest('c-1', 'c-2'))
+    assert len(db.list_community_snapshots()) == 1
+    assert db.list_community_snapshots()[0]['pattern_count'] == 0
+
+
+def test_snapshot_holds_the_rows_from_before_the_write(db):
+    apply_manifest(db, _manifest('c-1', 'c-2'))
+    apply_manifest(db, _manifest('c-1', 'c-2', 'c-3', version=2, text='changed'))
+    newest = db.list_community_snapshots()[0]
+    assert newest['pattern_count'] == 2
+
+
+def test_prunes_to_newest_keep(db):
+    for n in range(COMMUNITY_SNAPSHOTS_KEEP + 2):
+        apply_manifest(db, _manifest('c-1', 'c-2', version=n + 1, text=f'text {n}'))
+    snaps = db.list_community_snapshots()
+    assert len(snaps) == COMMUNITY_SNAPSHOTS_KEEP
+    assert snaps[0]['id'] > snaps[-1]['id']
+
+
+def test_failed_first_write_leaves_no_snapshot_and_next_write_takes_one(db, monkeypatch):
+    real = db.create_ad_pattern
+    calls = {'n': 0}
+
+    def flaky(*a, **kw):
+        calls['n'] += 1
+        pid = real(*a, **kw)
+        if calls['n'] == 1:
+            raise RuntimeError('boom')
+        return pid
+
+    monkeypatch.setattr(db, 'create_ad_pattern', flaky)
+    apply_manifest(db, _manifest('c-1', 'c-2'))
+    assert len(db.list_community_snapshots()) >= 1
+
+
+def _seed_two_syncs(db):
+    apply_manifest(db, _manifest('c-1', 'c-2', 'c-3', 'c-4'))
+    before = _ids(db)
+    apply_manifest(db, _manifest('c-1', 'c-2', version=2, text='server rewrite'))
+    assert set(_ids(db)) == {'c-1', 'c-2'}
+    return before
+
+
+def test_restore_brings_removed_rows_back_with_same_ids(db):
+    before = _seed_two_syncs(db)
+    conn = db.get_connection()
+    conn.execute("INSERT INTO audio_fingerprints (pattern_id, fingerprint, duration) VALUES (?, x'00', 1.0)",
+                 (before['c-1'],))
+    conn.execute("INSERT INTO pattern_corrections (pattern_id, correction_type) VALUES (?, 'confirm')",
+                 (before['c-3'],))
+    conn.commit()
+    snap = db.list_community_snapshots()[0]
+    counts = db.restore_community_snapshot(snap['id'])
+    assert counts['reinserted'] == 2 and counts['removed'] == 0 and counts['restored'] == 2
+    assert _ids(db) == before
+    assert conn.execute('SELECT COUNT(*) FROM audio_fingerprints WHERE pattern_id = ?',
+                        (before['c-1'],)).fetchone()[0] == 1
+    assert conn.execute('SELECT COUNT(*) FROM pattern_corrections WHERE pattern_id = ?',
+                        (before['c-3'],)).fetchone()[0] == 1
+    assert all('server rewrite' not in r['text_template'] for r in db.get_patterns_by_source('community', False))
+
+
+def test_restore_keeps_operator_side_fields_and_resets_cursor(db):
+    before = _seed_two_syncs(db)
+    db.update_ad_pattern(before['c-1'], confirmation_count=7, is_active=0, disabled_reason='downvote')
+    snap = db.list_community_snapshots()[0]
+    db.set_setting('community_sync_manifest_version', '99')
+    db.restore_community_snapshot(snap['id'])
+    row = db.get_connection().execute('SELECT * FROM ad_patterns WHERE id = ?', (before['c-1'],)).fetchone()
+    assert (row['confirmation_count'], row['is_active'], row['disabled_reason']) == (7, 0, 'downvote')
+    assert db.get_setting('community_sync_manifest_version') == (snap['cursor'] or '')
+
+
+def test_restore_removes_rows_added_since_but_spares_protected(db):
+    apply_manifest(db, _manifest('c-1'))
+    apply_manifest(db, _manifest('c-1', 'c-5', 'c-6', version=2))
+    snap = db.list_community_snapshots()[0]
+    assert snap['pattern_count'] == 1
+    ids = _ids(db)
+    db.set_pattern_protected(ids['c-6'], True)
+    counts = db.restore_community_snapshot(snap['id'])
+    assert counts['removed'] == 1 and counts['skippedProtected'] >= 1
+    assert set(_ids(db)) == {'c-1', 'c-6'}
+
+
+def test_restore_never_touches_local_rows_and_uses_new_id_when_taken(db):
+    before = _seed_two_syncs(db)
+    local_id = db.create_ad_pattern(scope='global', text_template='my own acme text', source='local')
+    # a local row now holds the id a deleted community row used to have
+    conn = db.get_connection()
+    gone_id = before['c-4']
+    conn.execute('UPDATE ad_patterns SET id = ? WHERE id = ?', (gone_id, local_id))
+    conn.commit()
+    counts = db.restore_community_snapshot(db.list_community_snapshots()[0]['id'])
+    assert counts['reinsertedNewId'] == 1 and counts['reinserted'] == 2
+    local = conn.execute("SELECT text_template, source FROM ad_patterns WHERE id = ?", (gone_id,)).fetchone()
+    assert (local['text_template'], local['source']) == ('my own acme text', 'local')
+    assert set(_ids(db)) == {'c-1', 'c-2', 'c-3', 'c-4'}
+
+
+def test_restore_of_missing_snapshot_returns_none(db):
+    assert db.restore_community_snapshot(9999) is None

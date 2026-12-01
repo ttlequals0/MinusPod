@@ -984,6 +984,15 @@ TABLE_DDL['podping_hosts'] = """CREATE TABLE IF NOT EXISTS podping_hosts (
 
 # Network and DAI platform lists. signatures is a JSON array of lowercase substrings; position
 # keeps first-match order; a retired row stays so a later sync can upsert it by id.
+# Whole-row copies of the community rows taken before a sync writes, so a bad sync can be rolled back.
+TABLE_DDL['community_pattern_snapshots'] = """CREATE TABLE IF NOT EXISTS community_pattern_snapshots (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    taken_at TEXT NOT NULL,
+    cursor TEXT,
+    pattern_count INTEGER NOT NULL,
+    rows_json TEXT NOT NULL
+)"""
+
 TABLE_DDL['ad_scope_networks'] = """CREATE TABLE IF NOT EXISTS ad_scope_networks (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
@@ -1334,4 +1343,5 @@ CREATE INDEX IF NOT EXISTS idx_addressing_log_podcast ON addressing_log(podcast_
 
 """ + TABLE_DDL['ad_scope_networks'] + """;
 """ + TABLE_DDL['ad_scope_platforms'] + """;
+""" + TABLE_DDL['community_pattern_snapshots'] + """;
 """

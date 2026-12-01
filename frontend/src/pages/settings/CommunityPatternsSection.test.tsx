@@ -19,6 +19,8 @@ vi.mock('../../api/community', () => ({
   updateCommunitySyncSettings: (...args: unknown[]) => mockUpdate(...args),
   triggerCommunitySync: (...args: unknown[]) => mockSyncNow(...args),
   purgeAllCommunityPatterns: (...args: unknown[]) => mockPurge(...args),
+  getCommunitySnapshots: () => Promise.resolve({ snapshots: [] }),
+  restoreCommunitySnapshot: vi.fn(),
 }));
 
 function makeSettings(overrides: Partial<CommunitySyncSettings> = {}): CommunitySyncSettings {

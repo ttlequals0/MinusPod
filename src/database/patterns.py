@@ -497,7 +497,7 @@ class PatternMixin:
         """
         invalidate_pattern_catalog_scope()
         conn = self.get_connection()
-        with self.community_sync_guard():
+        with self.community_sync_guard(before_first_write=self.take_community_snapshot):
             delete_pattern_dependents_in(conn, "(SELECT id FROM ad_patterns WHERE source = 'community')")
             cursor = conn.execute(
                 "DELETE FROM ad_patterns WHERE source = 'community'"

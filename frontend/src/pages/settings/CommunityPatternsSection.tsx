@@ -15,6 +15,7 @@ import {
 } from '../../api/community';
 import { SEGMENT_CATEGORIES, SEGMENT_CATEGORY_LABELS, type SegmentCategory } from '../../utils/segmentCategory';
 import SavedBadge from './SavedBadge';
+import CommunitySnapshotList from './CommunitySnapshotList';
 import CronScheduleField from './CronScheduleField';
 import { btnBase, btnLg, btnPrimary, btnSecondary, btnDestructive, btnDestructiveOutline } from '../../components/buttonStyles';
 import { subHeading } from '../../components/pageStyles';
@@ -210,6 +211,8 @@ function CommunityPatternsSection() {
               </div>
             )}
           </div>
+
+          <CommunitySnapshotList />
 
           <div className="pt-3 border-t border-border space-y-2">
             <h4 className={subHeading}>Remove all community patterns</h4>

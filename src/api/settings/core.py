@@ -1004,6 +1004,28 @@ def community_pattern_sync_status():
     return operations.get_community_sync_settings()
 
 
+@api.route('/community-patterns/snapshots', methods=['GET'])
+@log_request
+def list_community_pattern_snapshots():
+    """List the saved community-pattern snapshots, newest first."""
+    return json_response({'snapshots': [
+        {'id': s['id'], 'takenAt': s['taken_at'], 'patternCount': s['pattern_count'], 'cursor': s['cursor']}
+        for s in get_database().list_community_snapshots()]})
+
+
+@api.route('/community-patterns/snapshots/<int:snapshot_id>/restore', methods=['POST'])
+@log_request
+def restore_community_pattern_snapshot(snapshot_id):
+    """Roll the community patterns back to a snapshot; local patterns are never touched."""
+    db = get_database()
+    community_ids = [p['id'] for p in db.get_ad_patterns(active_only=False, source='community')]
+    counts = db.restore_community_snapshot(snapshot_id)
+    if counts is None:
+        return error_response({'message': 'Snapshot not found'}, 404)
+    preview_cache.drop_cached_slices(community_ids)
+    return json_response(counts)
+
+
 @api.route('/community-patterns/all', methods=['DELETE'])
 @log_request
 def delete_all_community_patterns():

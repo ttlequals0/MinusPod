@@ -12,6 +12,8 @@ SYNC_FUNCTIONS = {
     ('database/patterns.py', 'update_community_pattern'),
     ('database/patterns.py', 'delete_community_pattern'),
     ('database/patterns.py', 'delete_all_community_patterns'),
+    ('database/community_snapshots.py', 'restore_community_snapshot'),
+    ('database/community_snapshots.py', '_restore_community_row'),
 }
 # function name -> reason a statement without the predicate is acceptable
 ALLOWLIST: dict[str, str] = {}

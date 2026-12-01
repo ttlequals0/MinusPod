@@ -29,6 +29,7 @@ from database.downloads import DownloadHistoryMixin
 from database.provider_admission import ProviderAdmissionMixin
 from database.upload_reservations import UploadReservationMixin
 from database.failover_events import FailoverEventsMixin
+from database.community_snapshots import CommunitySnapshotMixin
 from database.pattern_cleanup import PatternCleanupMixin
 from database.sponsor_cleanup import SponsorCleanupMixin
 from database.youtube import YouTubeMixin
@@ -84,10 +85,20 @@ class TracedConnection(sqlite3.Connection):
     # Set by Database.community_sync_guard; armed means this transaction carries sync_guard.active = 1.
     _sync_guard_wanted = False
     _sync_guard_armed = False
+    # Runs once, inside the first transaction that writes ad_patterns, before that write.
+    _sync_before_write = None
+    _sync_hook_done = False
+    _sync_hook_uncommitted = False
 
     def _arm_sync_guard(self):
         sqlite3.Connection.execute(self, "UPDATE sync_guard SET active = 1 WHERE id = 1")
         self._sync_guard_armed = True
+
+    def _reset_sync_transaction_state(self):
+        self._sync_guard_armed = False
+        # A rolled-back first write takes its snapshot with it, so the next write must take one again.
+        if self._sync_hook_uncommitted:
+            self._sync_hook_done = self._sync_hook_uncommitted = False
 
     def disarm_sync_guard(self):
         """Write active = 0 on the open transaction so no commit can publish the flag as 1."""
@@ -105,8 +116,12 @@ class TracedConnection(sqlite3.Connection):
         was_in_tx = self.in_transaction
         started = time.monotonic()
         verb = str(sql).lstrip()[:7].upper()
-        if self._sync_guard_wanted and not self._sync_guard_armed and verb.startswith(_WRITE_VERBS):
-            self._arm_sync_guard()
+        if self._sync_guard_wanted and verb.startswith(_WRITE_VERBS):
+            if not self._sync_guard_armed:
+                self._arm_sync_guard()
+            if self._sync_before_write and not self._sync_hook_done and 'ad_patterns' in str(sql):
+                self._sync_hook_done = self._sync_hook_uncommitted = True
+                self._sync_before_write(self)
         try:
             result = run(sql, *args)
             if self._sync_guard_wanted and not self._sync_guard_armed and verb.startswith('BEGIN'):
@@ -117,7 +132,7 @@ class TracedConnection(sqlite3.Connection):
             # leave it open on this thread with nothing to roll it back (#566).
             if not was_in_tx and self.in_transaction:
                 super().rollback()
-                self._sync_guard_armed = False
+                self._reset_sync_transaction_state()
             raise
         finally:
             self._note_statement(sql, started, was_in_tx)
@@ -129,6 +144,7 @@ class TracedConnection(sqlite3.Connection):
         try:
             self.disarm_sync_guard()
             super().commit()
+            self._sync_hook_uncommitted = False
         except Exception:
             _record_sqlite_metric('failedCommits')
             raise
@@ -142,7 +158,7 @@ class TracedConnection(sqlite3.Connection):
         try:
             super().rollback()
         finally:
-            self._sync_guard_armed = False
+            self._reset_sync_transaction_state()
             self._note_transaction_end('rollback', tx_started, tx_opener)
 
     def __exit__(self, exc_type, exc_value, traceback):
@@ -514,7 +530,7 @@ class Database(SchemaMixin, PodcastMixin, EpisodeMixin, SettingsMixin,
                CueDetectionMixin, QueueMixin, SearchMixin, AuthLockoutMixin, PodpingHostMixin,
                FeedSubscriberMixin, ApiTokenMixin, ProviderAdmissionMixin,
                UploadReservationMixin, FailoverEventsMixin, PatternCleanupMixin, SponsorCleanupMixin,
-               DownloadHistoryMixin, YouTubeMixin, AdScopeMixin):
+               DownloadHistoryMixin, YouTubeMixin, AdScopeMixin, CommunitySnapshotMixin):
     """SQLite database manager with thread-safe connections."""
 
     _instance = None
@@ -660,17 +676,20 @@ class Database(SchemaMixin, PodcastMixin, EpisodeMixin, SettingsMixin,
                                         busy_timeout_ms=busy_timeout_ms)
 
     @contextmanager
-    def community_sync_guard(self):
-        """Fence local ad_patterns rows from every write this thread makes, for the sync's own transactions."""
+    def community_sync_guard(self, before_first_write=None):
+        """Fence local ad_patterns rows from this thread's writes; before_first_write(conn) runs before the first ad_patterns write."""
         conn = self.get_connection()
         if conn._sync_guard_wanted:
             yield
             return
         conn._sync_guard_wanted = True
+        conn._sync_before_write = before_first_write
+        conn._sync_hook_done = conn._sync_hook_uncommitted = False
         try:
             yield
         finally:
             conn._sync_guard_wanted = False
+            conn._sync_before_write = None
             conn.disarm_sync_guard()
 
     def rollback_open_transaction(self) -> bool:

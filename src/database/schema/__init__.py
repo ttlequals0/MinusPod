@@ -258,6 +258,7 @@ class SchemaMixin(DeferredUpgradeMixin):
         'deferred_upgrade_steps',
         'ad_scope_networks',
         'ad_scope_platforms',
+        'community_pattern_snapshots',
     )
 
     def _create_new_tables_only(self, conn):
