@@ -185,7 +185,7 @@ export interface SponsorCleanupSuggestion {
   applied: Record<string, unknown> | null;
   createdAt: string;
   reviewedAt: string | null;
-  sponsor?: { id: number; name: string; isActive: boolean };
+  sponsor?: { id: number; name: string; isActive: boolean; patternCount?: number };
 }
 
 export async function getSponsorCleanupSuggestions(

@@ -5,7 +5,7 @@ import { ArrowRight } from 'lucide-react';
 import {
   approveCleanupSuggestion, bulkCleanupSuggestions, getPatternCleanupSuggestions,
   patternCleanupQueryKey, rejectCleanupSuggestion, undoCleanupSuggestion,
-  type CleanupKind, type CleanupStatus, type FlagPayload, type PatternCleanupSuggestion,
+  type CleanupKind, type CleanupStatus, type SponsorCleanupKind, type FlagPayload, type PatternCleanupSuggestion,
   type RenamePayload, type RetirePayload, type SplitPayload, type TrimPayload,
   type CategoryPayload,
   type UnnamedSponsorPayload,
@@ -17,9 +17,12 @@ import { ActiveBadge } from '../../components/ActiveBadge';
 import { ScopeBadge } from '../../components/ScopeBadge';
 import { SkeletonRows } from '../../components/Skeleton';
 import { formatDate, formatPercent } from '../../utils/format';
-import { cardActionBtnMobileOnly as scopedCardActionBtn } from '../../components/rowActionStyles';
 import { SEGMENT_CATEGORY_LABELS, type SegmentCategory } from '../../utils/segmentCategory';
 import { TrimDiff } from './TrimDiff';
+import { SponsorRename } from './SponsorRename';
+import {
+  actionBtn, isSponsorKind, SPONSOR_KIND_OPTIONS, SponsorSuggestionList, useSponsorSuggestions,
+} from './SponsorSuggestions';
 import { btnBase, btnPrimary, btnOutline } from '../../components/buttonStyles';
 import { focusRing, selectBase, filterLabel, filterControl } from '../../components/fieldStyles';
 import { badgeBase, tint } from '../../components/badgeStyles';
@@ -27,7 +30,7 @@ import { DemoDisabled } from '../../components/DemoDisabled';
 import { useLlmEnabled } from '../../hooks/useLlmEnabled';
 import { LLM_DISABLED_REASON } from '../settings/LlmGate';
 
-type KindFilter = CleanupKind | 'all';
+type KindFilter = CleanupKind | SponsorCleanupKind | 'all';
 
 const KIND_OPTIONS: Array<{ value: KindFilter; label: string }> = [
   { value: 'all', label: 'All' },
@@ -38,6 +41,7 @@ const KIND_OPTIONS: Array<{ value: KindFilter; label: string }> = [
   { value: 'flag', label: 'Flag' },
   { value: 'category', label: 'Category' },
   { value: 'unnamed_sponsor', label: 'Unnamed sponsor' },
+  ...SPONSOR_KIND_OPTIONS,
 ];
 
 const KIND_BADGE: Record<CleanupKind, [string, string]> = {
@@ -63,7 +67,6 @@ const STATUS_BADGE: Record<Exclude<CleanupStatus, 'pending'>, [string, string]> 
   undone: ['Undone', tint.neutral],
 };
 
-const actionBtn = `${scopedCardActionBtn} grow basis-0 sm:grow-0 sm:basis-auto disabled:opacity-50 transition-colors ${focusRing}`;
 const PAGE_SIZE = 200;
 
 function isStaleSuggestion(err: unknown): boolean {
@@ -84,20 +87,6 @@ function actionError(err: unknown, action?: 'approve' | 'reject' | 'undo'): stri
 
 function plural(n: number, word: string) {
   return `${n} ${word}${n === 1 ? '' : 's'}`;
-}
-
-function SponsorRename({ from, to, combined = false }: { from: string; to: string; combined?: boolean }) {
-  return (
-    <div className="space-y-1">
-      {combined && <span className={`${badgeBase} ${tint.blue}`}>Trim and rename</span>}
-      <p className="flex flex-wrap items-center gap-2 text-sm">
-        <span className="text-muted-foreground line-through">{from}</span>
-        <ArrowRight className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
-        <span className="sr-only">to</span>
-        <span className="font-medium text-foreground">{to}</span>
-      </p>
-    </div>
-  );
 }
 
 function CategoryChange({ from, to }: { from?: SegmentCategory | null; to: SegmentCategory }) {
@@ -364,15 +353,21 @@ export default function CleanupTab() {
 
   // Keyset on suggestion id: a decision removing a row from an earlier page cannot shift
   // later pages' boundaries the way an offset would, so "Load older" never skips or repeats rows.
+  const sponsorKind = isSponsorKind(kind);
   const { data, isLoading, error, fetchNextPage, hasNextPage, isFetchingNextPage } = useInfiniteQuery({
     queryKey: [...patternCleanupQueryKey, 'suggestions', status, kind],
+    enabled: !sponsorKind,
     queryFn: ({ pageParam }) => getPatternCleanupSuggestions({
-      status, kind: kind === 'all' ? undefined : kind, limit: PAGE_SIZE,
+      status, kind: kind === 'all' || isSponsorKind(kind) ? undefined : kind, limit: PAGE_SIZE,
       ...(pageParam != null ? { beforeId: pageParam } : {}),
     }),
     initialPageParam: null as number | null,
     getNextPageParam: (lastPage) =>
       lastPage.length === PAGE_SIZE ? lastPage[lastPage.length - 1].id : undefined,
+  });
+
+  const sponsors = useSponsorSuggestions({
+    status, kind: isSponsorKind(kind) ? kind : undefined, enabled: kind === 'all' || sponsorKind, onMessage: setMessage,
   });
 
   const refresh = () => {
@@ -426,7 +421,10 @@ export default function CleanupTab() {
   const pendingIds = items.filter((s) => s.status === 'pending').map((s) => s.id);
   const chosen = pendingIds.filter((id) => selected.has(id));
   const allChosen = pendingIds.length > 0 && chosen.length === pendingIds.length;
-  const busy = single.isPending || bulk.isPending;
+  const busy = single.isPending || bulk.isPending || sponsors.busy;
+  const loading = isLoading || sponsors.isLoading;
+  const failed = error || sponsors.error;
+  const none = items.length === 0 && sponsors.items.length === 0;
 
   const toggle = (id: number, checked: boolean) => {
     setSelected((prev) => {
@@ -465,6 +463,51 @@ export default function CleanupTab() {
         </div>
       </div>
 
+      {message && <div role="alert" className="text-destructive text-sm mb-3">{message}</div>}
+      {audioNotice && (
+        <div role="status" className="mb-3 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-warning">
+          {audioNotice}
+        </div>
+      )}
+      {loading && <SkeletonRows count={4} />}
+      {failed && <div className="text-destructive text-sm">Could not load suggestions.</div>}
+      {!loading && !failed && none && (
+        <div className="bg-card rounded-lg border border-border p-8 text-center text-sm text-muted-foreground">
+          {status === 'pending' && kind === 'all' && !llmEnabled ? (
+            <>No suggestions yet. Pattern cleanup is unavailable. {LLM_DISABLED_REASON}</>
+          ) : status === 'pending' && kind === 'all' ? (
+            <>
+              No suggestions yet. Run cleanup from{' '}
+              <Link to="/settings#pattern-cleanup-section" className={`text-primary hover:underline ${focusRing}`}>
+                {'Settings > Experiments'}
+              </Link>
+              .
+            </>
+          ) : 'No suggestions match these filters.'}
+        </div>
+      )}
+      {sponsors.items.length > 0 && (
+        <SponsorSuggestionList
+          items={sponsors.items}
+          busy={busy}
+          onAction={(id, action) => sponsors.act.mutate({ id, action })}
+        />
+      )}
+      {sponsors.hasNextPage && (
+        <div className="mb-4 flex justify-center">
+          <button
+            type="button"
+            disabled={sponsors.isFetchingNextPage}
+            onClick={() => sponsors.fetchNextPage()}
+            className={`${btnBase} ${btnOutline}`}
+          >
+            {sponsors.isFetchingNextPage ? 'Loading...' : 'Load older sponsor suggestions'}
+          </button>
+        </div>
+      )}
+      {sponsors.items.length > 0 && items.length > 0 && (
+        <h2 className="mb-3 text-sm font-medium text-foreground">Pattern suggestions</h2>
+      )}
       {pendingIds.length > 0 && (
         <div className="flex flex-wrap items-center gap-3 mb-3">
           <Checkbox
@@ -499,29 +542,6 @@ export default function CleanupTab() {
         </div>
       )}
 
-      {message && <div role="alert" className="text-destructive text-sm mb-3">{message}</div>}
-      {audioNotice && (
-        <div role="status" className="mb-3 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-warning">
-          {audioNotice}
-        </div>
-      )}
-      {isLoading && <SkeletonRows count={4} />}
-      {error && <div className="text-destructive text-sm">Could not load suggestions.</div>}
-      {!isLoading && !error && items.length === 0 && (
-        <div className="bg-card rounded-lg border border-border p-8 text-center text-sm text-muted-foreground">
-          {status === 'pending' && kind === 'all' && !llmEnabled ? (
-            <>No suggestions yet. Pattern cleanup is unavailable. {LLM_DISABLED_REASON}</>
-          ) : status === 'pending' && kind === 'all' ? (
-            <>
-              No suggestions yet. Run cleanup from{' '}
-              <Link to="/settings#pattern-cleanup-section" className={`text-primary hover:underline ${focusRing}`}>
-                {'Settings > Experiments'}
-              </Link>
-              .
-            </>
-          ) : 'No suggestions match these filters.'}
-        </div>
-      )}
       {items.length > 0 && (
         <div role="list" aria-label="Cleanup suggestions" className="space-y-3">
           {items.map((s) => (

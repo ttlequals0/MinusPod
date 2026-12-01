@@ -24,6 +24,10 @@ vi.mock('../../api/patternCleanup', () => ({
   rejectCleanupSuggestion: (...a: unknown[]) => mockReject(...a),
   undoCleanupSuggestion: (...a: unknown[]) => mockUndo(...a),
   bulkCleanupSuggestions: (...a: unknown[]) => mockBulk(...a),
+  getSponsorCleanupSuggestions: () => Promise.resolve([]),
+  approveSponsorCleanupSuggestion: vi.fn(),
+  rejectSponsorCleanupSuggestion: vi.fn(),
+  undoSponsorCleanupSuggestion: vi.fn(),
 }));
 
 const ORIGINAL = 'and we are back after this. This episode is brought to you by Acme, visit acme dot com. Okay so anyway';

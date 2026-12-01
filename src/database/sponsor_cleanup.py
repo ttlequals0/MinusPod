@@ -101,7 +101,8 @@ class SponsorCleanupMixin:
                                         limit: int = 50, offset: int = 0,
                                         before_id: int | None = None) -> list[dict]:
         """Newest first; `before_id` pages by id and takes precedence over `offset`."""
-        query = """SELECT s.*, ks.name AS k_name, ks.is_active AS k_is_active, ks.origin AS k_origin
+        query = """SELECT s.*, ks.name AS k_name, ks.is_active AS k_is_active, ks.origin AS k_origin,
+                          (SELECT COUNT(*) FROM ad_patterns ap WHERE ap.sponsor_id = s.sponsor_id) AS k_patterns
                    FROM sponsor_cleanup_suggestions s
                    JOIN known_sponsors ks ON ks.id = s.sponsor_id
                    WHERE s.superseded_at IS NULL"""
@@ -124,7 +125,8 @@ class SponsorCleanupMixin:
         for row in self.get_connection().execute(query, params).fetchall():
             raw = dict(row)
             summary = {'id': raw['sponsor_id'], 'name': raw.pop('k_name'),
-                       'is_active': raw.pop('k_is_active'), 'origin': raw.pop('k_origin')}
+                       'is_active': raw.pop('k_is_active'), 'origin': raw.pop('k_origin'),
+                       'pattern_count': raw.pop('k_patterns')}
             item = _decode_suggestion(raw)
             item['sponsor'] = summary
             out.append(item)

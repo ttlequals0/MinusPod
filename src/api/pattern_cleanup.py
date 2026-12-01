@@ -103,7 +103,8 @@ def _sponsor_suggestion_view(s: dict) -> dict:
     }
     if 'sponsor' in s:
         view['sponsor'] = {'id': s['sponsor']['id'], 'name': s['sponsor']['name'],
-                           'isActive': bool(s['sponsor']['is_active'])}
+                           'isActive': bool(s['sponsor']['is_active']),
+                           'patternCount': s['sponsor']['pattern_count']}
     return view
 
 

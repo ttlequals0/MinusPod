@@ -335,11 +335,11 @@ function PatternCleanupSection({
                 </>
               )}
             </div>
-            {data.pending.total > 0 && (
+            {data.pending.total + data.sponsorPending.total > 0 && (
               <div>
                 <span className="font-medium text-foreground">Waiting for review:</span>{' '}
                 <Link to="/patterns?tab=cleanup" className={`text-primary hover:underline ${focusRing}`}>
-                  {data.pending.total} {data.pending.total === 1 ? 'suggestion' : 'suggestions'}
+                  {data.pending.total + data.sponsorPending.total} {data.pending.total + data.sponsorPending.total === 1 ? 'suggestion' : 'suggestions'}
                 </Link>
               </div>
             )}

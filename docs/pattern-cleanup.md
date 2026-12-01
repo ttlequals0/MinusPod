@@ -117,7 +117,7 @@ The default prompt classifies the intended segment first. An intro, outro, or re
 
 ## Sponsor names
 
-Sponsor names learned from transcripts carry transcription errors, and a show or network can be stored as a sponsor. Each run also reviews sponsor rows with the same model, route and run limits. These suggestions are listed apart from the pattern ones, through `GET /patterns/cleanup/sponsor-suggestions`, and use the same approve, reject and undo flow.
+Sponsor names learned from transcripts carry transcription errors, and a show or network can be stored as a sponsor. Each run also reviews sponsor rows with the same model, route and run limits. These suggestions appear on the Cleanup tab of the Patterns page, above the pattern suggestions, and through `GET /patterns/cleanup/sponsor-suggestions`. They use the same approve, reject and undo flow. Each card states the consequence before you approve: a rename shows the old and new name, a merge shows which sponsor is kept, which is retired and how many patterns move, and not a sponsor says the name stops being used while its patterns stay. The Kind filter can show one sponsor kind. Sponsor suggestions are decided one at a time; the bulk buttons apply to pattern suggestions.
 
 | Kind | What it proposes | What approving does |
 |---|---|---|

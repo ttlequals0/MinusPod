@@ -49,7 +49,7 @@ def test_list_shape_filters_and_paging(app_client, db):
     item = body['suggestions'][1]
     assert item['kind'] == 'sponsor_rename' and item['sponsorId'] == a
     assert item['payload'] == {'name': 'Apitest Acme'}
-    assert item['sponsor'] == {'id': a, 'name': 'Apitest Akme', 'isActive': True}
+    assert item['sponsor'] == {'id': a, 'name': 'Apitest Akme', 'isActive': True, 'patternCount': 1}
     assert item['before']['sponsor']['name'] == 'Apitest Akme' and item['before']['sponsor']['isActive'] is True
     only = app_client.get(f'{BASE}?kind=sponsor_not_sponsor').get_json()['suggestions']
     assert [s['id'] for s in only] == [second]
