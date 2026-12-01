@@ -458,3 +458,39 @@ class TestMidGapShowCue:
         detect_vad_gaps(segments, existing_ads=existing, episode_duration=200.0,
                         show_cues={'show_outro': [(59.5, 80.5)]})
         assert existing[0]['end'] == pytest.approx(60.0)
+
+
+class TestMidGapShowCueDifferentialShape:
+    """A differential ad starting at 54.8 s after a 17.1 s wordless show intro."""
+
+    @staticmethod
+    def _segments():
+        return [_seg(34.8, 37.68, "Okay, let's get into today's story."),
+                _seg(55.28, 68.3, 'This episode is brought to you by Acme.'),
+                _seg(68.3, 120.0, 'Back to the show.')]
+
+    @staticmethod
+    def _ad():
+        return {'start': 54.8, 'end': 68.3, 'detection_stage': 'dai_differential',
+                'dai_core_spans': [{'start': 54.8, 'end': 68.3}]}
+
+    def test_show_intro_cue_keeps_the_differential_start(self, caplog):
+        existing = [self._ad()]
+        with caplog.at_level('INFO', logger='vad_gap_detector'):
+            detect_vad_gaps(self._segments(), existing_ads=existing, episode_duration=120.0,
+                            show_cues={'show_intro': [(37.3, 55.9)]}, label='example-podcast:a1b2c3d4e5f6')
+        assert existing[0]['start'] == pytest.approx(54.8)
+        assert 'vad_gap_extended' not in existing[0]
+        assert 'vad_gap_adjacency_extension_seconds' not in existing[0]
+        lines = [r.getMessage() for r in caplog.records if 'VAD mid gap' in r.getMessage()]
+        assert lines and all(m.startswith('[example-podcast:a1b2c3d4e5f6] ') for m in lines)
+
+    def test_without_the_cue_the_gap_still_extends_and_is_logged_with_the_episode(self, caplog):
+        existing = [self._ad()]
+        with caplog.at_level('INFO', logger='vad_gap_detector'):
+            detect_vad_gaps(self._segments(), existing_ads=existing, episode_duration=120.0,
+                            label='example-podcast:a1b2c3d4e5f6')
+        assert existing[0]['start'] == pytest.approx(37.68)
+        assert existing[0]['vad_gap_adjacency_extension_seconds'] == pytest.approx(17.12)
+        assert any(r.getMessage().startswith('[example-podcast:a1b2c3d4e5f6] VAD mid gap merged into adjacent ad')
+                   for r in caplog.records)

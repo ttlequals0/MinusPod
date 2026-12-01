@@ -482,6 +482,7 @@ def _apply_heuristic_rolls(slug, episode_id, all_ads, segments, podcast_name,
             mid_min_seconds=common._setting_float(db, 'vad_gap_mid_min_seconds', 8.0),
             tail_min_seconds=common._setting_float(db, 'vad_gap_tail_min_seconds', 3.0),
             show_cues=show_cue_spans(audio_analysis),
+            label=f"{slug}:{episode_id}",
         )
         if vad_gap_ads:
             all_ads.extend(vad_gap_ads)

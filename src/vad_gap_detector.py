@@ -182,7 +182,7 @@ def _split_by_show_cue(
 
 def _edge_gap_markers(
     gap_start: float, gap_end: float, cue_type: str,
-    show_cues: dict | None, min_seconds: float,
+    show_cues: dict | None, min_seconds: float, tag: str = '',
 ) -> list[dict]:
     """Markers for a head or tail gap, with the show-cue-covered part categorised."""
     edge = 'head' if cue_type == AUDIO_CUE_TYPE_SHOW_INTRO else 'tail'
@@ -196,7 +196,7 @@ def _edge_gap_markers(
             f'VAD gap at episode {edge}{covered} ({end - start:.1f}s untranscribed)')
         if is_show:
             marker['category'] = category
-        logger.info(f"VAD {edge} gap: {start:.1f}s-{end:.1f}s{covered}")
+        logger.info(f"{tag}VAD {edge} gap: {start:.1f}s-{end:.1f}s{covered}")
         markers.append(marker)
     return markers
 
@@ -210,6 +210,7 @@ def detect_vad_gaps(
     tail_min_seconds: float = 3.0,
     adjacent_auto_extend_max_seconds: float = MAX_ADJACENT_AUTO_EXTENSION_SECONDS,
     show_cues: dict[str, list[tuple[float, float]]] | None = None,
+    label: str = '',
 ) -> list[dict]:
     """Return new ad markers (possibly empty) for suspicious untranscribed audio spans.
 
@@ -221,9 +222,11 @@ def detect_vad_gaps(
     adjacent gap that can extend an ad on adjacency alone; larger ones need context or become
     held review candidates. show_cues: template show intro/outro cue spans by cue type (see
     `show_cue_spans`); the part of a head/tail gap they cover gets the intro/outro category.
+    label: "slug:episode_id", prefixed to every log line.
     """
     if not segments:
         return []
+    tag = f"[{label}] " if label else ''
 
     new_markers: list[dict] = []
 
@@ -231,7 +234,7 @@ def detect_vad_gaps(
     head_end = segments[0].get('start', 0.0)
     if head_end >= start_min_seconds and not _region_covered(0.0, head_end, existing_ads):
         new_markers.extend(_edge_gap_markers(
-            0.0, head_end, AUDIO_CUE_TYPE_SHOW_INTRO, show_cues, start_min_seconds))
+            0.0, head_end, AUDIO_CUE_TYPE_SHOW_INTRO, show_cues, start_min_seconds, tag))
 
     # Mid gaps
     starts = [seg.get('start', 0.0) for seg in segments]
@@ -247,7 +250,7 @@ def detect_vad_gaps(
         if adjacent is not None:
             if _dai_seam_detected(segments, gap_start, gap_end, adjacent, side):
                 logger.info(
-                    f"VAD mid gap {gap_start:.1f}-{gap_end:.1f}s: DAI seam "
+                    f"{tag}VAD mid gap {gap_start:.1f}-{gap_end:.1f}s: DAI seam "
                     f"duplicate beyond boundary; not extending ad "
                     f"{adjacent.get('start', 0.0):.1f}-{adjacent.get('end', 0.0):.1f}s"
                 )
@@ -265,7 +268,7 @@ def detect_vad_gaps(
             ext_end = min([gap_end] + [s for s, _ in cue_spans]) if side == 'before' else gap_end
             if ext_end - ext_start <= EDGE_TOLERANCE:
                 logger.info(
-                    f"VAD mid gap {gap_start:.1f}-{gap_end:.1f}s covered by a show cue; "
+                    f"{tag}VAD mid gap {gap_start:.1f}-{gap_end:.1f}s covered by a show cue; "
                     f"not extending ad")
                 continue
             old_start = adjacent.get('start', 0.0)
@@ -296,7 +299,7 @@ def detect_vad_gaps(
                 marker['hold_reason'] = HOLD_REASON_LARGE_VAD_GAP
                 new_markers.append(marker)
                 logger.warning(
-                    f"VAD mid gap {gap_start:.1f}-{gap_end:.1f}s is too "
+                    f"{tag}VAD mid gap {gap_start:.1f}-{gap_end:.1f}s is too "
                     f"large for cumulative adjacency-only extension; "
                     f"holding separately"
                 )
@@ -308,7 +311,7 @@ def detect_vad_gaps(
                 adjacent['vad_gap_adjacency_extension_seconds'] = (
                     cumulative_auto_extension)
             logger.info(
-                f"VAD mid gap merged into adjacent ad: "
+                f"{tag}VAD mid gap merged into adjacent ad: "
                 f"{old_start:.1f}-{old_end:.1f}s -> "
                 f"{adjacent['start']:.1f}-{adjacent['end']:.1f}s"
             )
@@ -324,7 +327,7 @@ def detect_vad_gaps(
                 gap_start, gap_end,
                 'VAD gap with signoff and resume context',
             ))
-            logger.info(f"VAD mid gap: {gap_start:.1f}s-{gap_end:.1f}s")
+            logger.info(f"{tag}VAD mid gap: {gap_start:.1f}s-{gap_end:.1f}s")
 
     # Tail gap
     if episode_duration > 0:
@@ -332,6 +335,6 @@ def detect_vad_gaps(
         tail_span = episode_duration - tail_start
         if tail_span >= tail_min_seconds and not _region_covered(tail_start, episode_duration, existing_ads):
             new_markers.extend(_edge_gap_markers(
-                tail_start, episode_duration, AUDIO_CUE_TYPE_SHOW_OUTRO, show_cues, tail_min_seconds))
+                tail_start, episode_duration, AUDIO_CUE_TYPE_SHOW_OUTRO, show_cues, tail_min_seconds, tag))
 
     return new_markers
