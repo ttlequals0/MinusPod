@@ -82,6 +82,7 @@ import { SettingsSectionTargetContext } from '../context/SettingsSectionTargetCo
 import { reconcileStageSlotsForSecondaryToggle } from './settings/settingsUtils';
 import { btnLg, btnPrimary, touchTarget } from '../components/buttonStyles';
 import { focusRing } from '../components/fieldStyles';
+import { limitsOf } from '../utils/settingLimits';
 import { pageHeader, pageTitle, pageDescription } from '../components/pageStyles';
 import { apiUrl, uiUrl } from '../urlPrefix';
 import { IS_DEMO } from '../demo/flag';
@@ -753,6 +754,21 @@ function Settings() {
 
   // The saved flag, not the select, so a pending choice cannot flip the sections before Save.
   const llmEnabled = isLlmEnabled(settings);
+  // Bounds and defaults come from the server; the literals only cover an older server.
+  const transcriptionLimit = (
+    entry: { min?: number; max?: number } | undefined, dflt: number | undefined,
+    fallback: { min: number; max: number; fallback: number },
+  ) => ({ ...limitsOf(entry, fallback), fallback: dflt ?? fallback.fallback });
+  const transcriptionLimits = {
+    gpuTranscribeMaxConcurrent: transcriptionLimit(
+      settings?.gpuTranscribeMaxConcurrent, settings?.defaults?.gpuTranscribeMaxConcurrent, { min: 1, max: 8, fallback: 1 }),
+    parakeetCpuWorkers: transcriptionLimit(
+      settings?.parakeetCpuWorkers, settings?.defaults?.parakeetCpuWorkers, { min: 1, max: 16, fallback: 1 }),
+    tailRetranscribeMinSeconds: transcriptionLimit(
+      settings?.tailRetranscribeMinSeconds, settings?.defaults?.tailRetranscribeMinSeconds, { min: 0, max: 7200, fallback: 10 }),
+    tailRetranscribeMaxSeconds: transcriptionLimit(
+      settings?.tailRetranscribeMaxSeconds, settings?.defaults?.tailRetranscribeMaxSeconds, { min: 0, max: 7200, fallback: 600 }),
+  };
   const catalogsEnabled = !settingsLoading && llmEnabled && llmProvider !== LLM_PROVIDERS.NONE;
   const detectionCatalog = useModelCatalog(effectiveDetectionProvider, detectionSlot, catalogsEnabled);
   const verificationCatalog = useModelCatalog(effectiveVerificationProvider, verificationSlot, catalogsEnabled);
@@ -1744,6 +1760,7 @@ function Settings() {
       )}
 
       <TranscriptionSection
+        limits={transcriptionLimits}
         whisperModel={whisperModel}
         whisperModels={whisperModels}
         onWhisperModelChange={setWhisperModel}

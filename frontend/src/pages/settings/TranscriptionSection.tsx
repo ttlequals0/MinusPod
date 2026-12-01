@@ -19,7 +19,53 @@ import { DemoDisabled } from '../../components/DemoDisabled';
 import { LlmGate } from './LlmGate';
 import { useLlmEnabled } from '../../hooks/useLlmEnabled';
 
+export interface NumberLimits {
+  min: number;
+  max: number;
+  fallback: number;
+}
+
+export interface TranscriptionLimits {
+  gpuTranscribeMaxConcurrent: NumberLimits;
+  parakeetCpuWorkers: NumberLimits;
+  tailRetranscribeMinSeconds: NumberLimits;
+  tailRetranscribeMaxSeconds: NumberLimits;
+}
+
+// Label, number input and optional unit on one wrapping row; the caller renders the help text with helpId.
+function NumberRow({ id, label, value, limits, onCommit, helpId, unit }: {
+  id: string;
+  label: string;
+  value: number;
+  limits: NumberLimits;
+  onCommit: (value: number) => void;
+  helpId: string;
+  unit?: string;
+}) {
+  const fractional = unit !== undefined;
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <label htmlFor={id} className={`${labelBase} mb-0! w-44`}>
+        {label}
+      </label>
+      <NumberInput
+        id={id}
+        value={value}
+        min={limits.min}
+        max={limits.max}
+        fallback={limits.fallback}
+        step={fractional ? 'any' : undefined}
+        parse={(s) => (fractional ? parseFloat(s) : parseInt(s, 10))}
+        onCommit={onCommit}
+        ariaDescribedBy={helpId}
+      />
+      {unit && <span className="text-sm text-muted-foreground">{unit}</span>}
+    </div>
+  );
+}
+
 interface TranscriptionSectionProps {
+  limits: TranscriptionLimits;
   whisperModel: string;
   whisperModels: WhisperModel[] | undefined;
   onWhisperModelChange: (model: string) => void;
@@ -89,6 +135,7 @@ const NONE_STATUS: ProviderStatus = { configured: false, source: 'none' };
 const STORAGE_KEY = 'settings-section-transcription';
 
 function TranscriptionSection({
+  limits,
   whisperModel,
   whisperModels,
   onWhisperModelChange,
@@ -518,21 +565,14 @@ function TranscriptionSection({
         <div className="space-y-4 pt-2 border-t border-border">
           {whisperBackend !== WHISPER_BACKENDS.OPENAI_API && (
             <div>
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                <label htmlFor="gpuTranscribeMaxConcurrent" className={`${labelBase} mb-0! w-44`}>
-                  Concurrent GPU decodes
-                </label>
-                <NumberInput
-                  id="gpuTranscribeMaxConcurrent"
-                  value={gpuTranscribeMaxConcurrent}
-                  min={1}
-                  max={8}
-                  fallback={1}
-                  parse={(s) => parseInt(s, 10)}
-                  onCommit={onGpuTranscribeMaxConcurrentChange}
-                  ariaDescribedBy="gpuTranscribeMaxConcurrent-help"
-                />
-              </div>
+              <NumberRow
+                id="gpuTranscribeMaxConcurrent"
+                label="Concurrent GPU decodes"
+                value={gpuTranscribeMaxConcurrent}
+                limits={limits.gpuTranscribeMaxConcurrent}
+                onCommit={onGpuTranscribeMaxConcurrentChange}
+                helpId="gpuTranscribeMaxConcurrent-help"
+              />
               <p id="gpuTranscribeMaxConcurrent-help" className="mt-1 text-sm text-muted-foreground">
                 Local transcriptions allowed to decode on the GPU at once. Each one holds more GPU memory, so raise it only with memory to spare. Applies from the next transcription.
                 {!gpuTranscribeMaxConcurrentApplies && ' This has no effect while transcription runs on the CPU.'}
@@ -541,21 +581,14 @@ function TranscriptionSection({
           )}
 
           <div>
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <label htmlFor="parakeetCpuWorkers" className={`${labelBase} mb-0! w-44`}>
-                Parallel decode workers
-              </label>
-              <NumberInput
-                id="parakeetCpuWorkers"
-                value={parakeetCpuWorkers}
-                min={1}
-                max={16}
-                fallback={1}
-                parse={(s) => parseInt(s, 10)}
-                onCommit={onParakeetCpuWorkersChange}
-                ariaDescribedBy="parakeetCpuWorkers-help"
-              />
-            </div>
+            <NumberRow
+              id="parakeetCpuWorkers"
+              label="Parallel decode workers"
+              value={parakeetCpuWorkers}
+              limits={limits.parakeetCpuWorkers}
+              onCommit={onParakeetCpuWorkersChange}
+              helpId="parakeetCpuWorkers-help"
+            />
             <p id="parakeetCpuWorkers-help" className="mt-1 text-sm text-muted-foreground">
               Parakeet windows decoded at once on CPU. More workers are faster on multi-core hosts and use about 0.4 GB more RAM each. 1 decodes one window at a time.
               {!parakeetCpuWorkersApplies && (
@@ -609,40 +642,24 @@ function TranscriptionSection({
           </LlmGate>
 
           <div className="space-y-3">
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <label htmlFor="tailRetranscribeMinSeconds" className={`${labelBase} mb-0! w-44`}>
-                Tail re-run minimum
-              </label>
-              <NumberInput
-                id="tailRetranscribeMinSeconds"
-                value={tailRetranscribeMinSeconds}
-                min={0}
-                max={7200}
-                fallback={10}
-                step="any"
-                parse={(s) => parseFloat(s)}
-                onCommit={onTailRetranscribeMinSecondsChange}
-                ariaDescribedBy="tailRetranscribe-help"
-              />
-              <span className="text-sm text-muted-foreground">seconds</span>
-            </div>
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <label htmlFor="tailRetranscribeMaxSeconds" className={`${labelBase} mb-0! w-44`}>
-                Tail re-run maximum
-              </label>
-              <NumberInput
-                id="tailRetranscribeMaxSeconds"
-                value={tailRetranscribeMaxSeconds}
-                min={0}
-                max={7200}
-                fallback={600}
-                step="any"
-                parse={(s) => parseFloat(s)}
-                onCommit={onTailRetranscribeMaxSecondsChange}
-                ariaDescribedBy="tailRetranscribe-help"
-              />
-              <span className="text-sm text-muted-foreground">seconds</span>
-            </div>
+            <NumberRow
+              id="tailRetranscribeMinSeconds"
+              label="Tail re-run minimum"
+              value={tailRetranscribeMinSeconds}
+              limits={limits.tailRetranscribeMinSeconds}
+              onCommit={onTailRetranscribeMinSecondsChange}
+              helpId="tailRetranscribe-help"
+              unit="seconds"
+            />
+            <NumberRow
+              id="tailRetranscribeMaxSeconds"
+              label="Tail re-run maximum"
+              value={tailRetranscribeMaxSeconds}
+              limits={limits.tailRetranscribeMaxSeconds}
+              onCommit={onTailRetranscribeMaxSecondsChange}
+              helpId="tailRetranscribe-help"
+              unit="seconds"
+            />
             <p id="tailRetranscribe-help" className="text-sm text-muted-foreground">
               When the transcript stops before the audio ends, an untranscribed tail between the minimum and maximum is transcribed again without voice-activity filtering, so quiet ad breaks at the end still reach ad detection. The minimum must not exceed the maximum.
             </p>

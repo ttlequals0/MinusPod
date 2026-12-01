@@ -27,6 +27,12 @@ function renderSection(
 ) {
   const noop = () => {};
   const props = {
+    limits: {
+      gpuTranscribeMaxConcurrent: { min: 1, max: 8, fallback: 1 },
+      parakeetCpuWorkers: { min: 1, max: 16, fallback: 1 },
+      tailRetranscribeMinSeconds: { min: 0, max: 7200, fallback: 10 },
+      tailRetranscribeMaxSeconds: { min: 0, max: 7200, fallback: 600 },
+    },
     whisperModel: 'small', whisperModels: [], onWhisperModelChange: noop,
     whisperBackend: 'openai-api', onWhisperBackendChange: noop,
     apiConfig: { baseUrl: 'https://whisper.example.com/v1', model: 'whisper-1' }, onApiConfigChange: noop,

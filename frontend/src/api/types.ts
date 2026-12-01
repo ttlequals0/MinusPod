@@ -1029,11 +1029,11 @@ export interface Settings {
   localModelIdleUnloadSeconds: SettingValueNumber;
   transcribeMaxChunkSeconds: SettingValueNumber;
   transcribeConcurrentChunks: SettingValueNumber;
-  parakeetCpuWorkers: SettingValueNumber;
-  gpuTranscribeMaxConcurrent: SettingValueNumber;
+  parakeetCpuWorkers: SettingValueRange;
+  gpuTranscribeMaxConcurrent: SettingValueRange;
   gpuTranscribeMaxConcurrentApplies: boolean;
-  tailRetranscribeMinSeconds: SettingValueNumber;
-  tailRetranscribeMaxSeconds: SettingValueNumber;
+  tailRetranscribeMinSeconds: SettingValueRange;
+  tailRetranscribeMaxSeconds: SettingValueRange;
   parakeetCpuWorkersApplies: boolean;
   transcribeChunkOverlapSeconds: SettingValueNumber;
   whisperApiTimeoutSeconds: SettingValueNumber;
