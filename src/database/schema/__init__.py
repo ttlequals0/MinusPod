@@ -52,7 +52,7 @@ from database.schema.tables import (
 from database.fingerprint_cleanup import delete_matches_for_missing_episodes
 from database.fingerprint_matches import BACKFILL_GATE, OUT_OF_SCOPE_LOG_CAP
 from database.schema.deferred import DeferredUpgradeMixin
-from database.ad_scope import AD_SCOPE_VERSION_SQL, seed_ad_scope_tables
+from database.ad_scope import AD_SCOPE_VERSION_SQL, PLATFORM_SCOPE_GATE, seed_ad_scope_tables
 from database.patterns import PATTERN_CATALOG_VERSION_SQL, _parse_bounds
 from database.podcasts import normalize_network_id
 from database.settings import HOLD_FOR_REVIEW_UPGRADE_MARKER, migration_recorded as _migration_done, registry_default
@@ -2716,7 +2716,7 @@ class SchemaMixin(DeferredUpgradeMixin):
         self._run_fetch_tracking_baseline(conn)
         self._run_adaptive_refresh_baseline(conn)
 
-    def _run_ad_patterns_platform_scope(self, conn, gate='ad_patterns_platform_scope_v1'):
+    def _run_ad_patterns_platform_scope(self, conn, gate=PLATFORM_SCOPE_GATE):
         """One-shot: rebuild ad_patterns so its scope CHECK allows 'platform'; never raises."""
         try:
             if conn.execute("SELECT 1 FROM schema_migrations WHERE name = ?", (gate,)).fetchone():
@@ -2745,7 +2745,14 @@ class SchemaMixin(DeferredUpgradeMixin):
                         f"{time.monotonic() - started:.2f}s)")
         except Exception as e:
             conn.rollback()
-            logger.error(f"ad_patterns platform scope rebuild failed, retrying on the next start: {e}")
+            if getattr(e, 'sqlite_errorcode', None) == sqlite3.SQLITE_FULL or 'disk is full' in str(e).lower():
+                logger.error(
+                    "The ad_patterns upgrade ran out of free disk space and was rolled back; no data "
+                    "changed. Free disk space of about the size of the database and restart. "
+                    f"Platform scope stays unavailable until then: {e}")
+            else:
+                logger.error(f"ad_patterns platform scope rebuild failed and was rolled back, "
+                             f"retrying on the next start: {e}")
         finally:
             conn.execute('PRAGMA foreign_keys = ON')
 

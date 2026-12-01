@@ -13,6 +13,7 @@ from audio_processor import AudioProcessor
 
 @pytest.fixture
 def source(tmp_path, monkeypatch):
+    monkeypatch.setattr(tempfile, 'tempdir', str(tmp_path))
     path = tmp_path / 'in.mp3'
     path.write_bytes(b'x')
     monkeypatch.setattr(audio_processor, 'probe_render_input', lambda p: None)

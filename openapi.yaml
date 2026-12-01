@@ -5146,6 +5146,21 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          description: >-
+            Scope platform is not available yet: the patterns table upgrade
+            has not completed. The body carries code patterns_upgrade_incomplete.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  status:
+                    type: integer
+                  code:
+                    type: string
     delete:
       tags:
         - Patterns
@@ -5292,7 +5307,7 @@ paths:
                   type: string
                   enum: [merge, replace, supplement]
                   default: merge
-                  description: "merge: a row matches a stored pattern only when sponsor, scope, network, podcast and text (whitespace-normalized) are all equal. The match gets the row's variants and category; an empty value in the file leaves the stored one alone and the stored text is kept. Every other row is added. replace: patterns the file contains (identical by the same rule; a row whose text, sponsor, scope, network or podcast differs is a new pattern, and a default export leaves out disabled patterns, which replace then deletes) are updated like merge and keep their id, audio fingerprint and corrections; stored patterns the file does not contain are deleted with their fingerprints (their corrections stay, as when a single pattern is deleted); the other rows are added, all in one transaction. supplement: add only rows with no identical stored pattern."
+                  description: "merge: a row matches a stored pattern only when sponsor, scope, network, podcast, platform (for platform rows) and text (whitespace-normalized) are all equal. The match gets the row's variants and category; an empty value in the file leaves the stored one alone and the stored text is kept. Every other row is added. replace: patterns the file contains (identical by the same rule; a row whose text, sponsor, scope, network, podcast or (for platform rows) platform differs is a new pattern, and a default export leaves out disabled patterns, which replace then deletes) are updated like merge and keep their id, audio fingerprint and corrections; stored patterns the file does not contain are deleted with their fingerprints (their corrections stay, as when a single pattern is deleted); the other rows are added, all in one transaction. supplement: add only rows with no identical stored pattern."
       responses:
         '200':
           description: Patterns imported
@@ -5367,6 +5382,21 @@ paths:
                           type: array
                           items:
                             type: string
+        '409':
+          description: >-
+            Scope platform is not available yet: the patterns table upgrade
+            has not completed. The body carries code patterns_upgrade_incomplete.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  status:
+                    type: integer
+                  code:
+                    type: string
         '429':
           $ref: '#/components/responses/RateLimited'
 

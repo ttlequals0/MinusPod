@@ -603,7 +603,7 @@ class TextPatternMatcher:
         """Track fields used by matching, excluding match counters."""
         fields = (
             'id', 'text_template', 'intro_variants', 'outro_variants',
-            'sponsor_id', 'sponsor', 'scope', 'podcast_id', 'network_id',
+            'sponsor_id', 'sponsor', 'scope', 'podcast_id', 'network_id', 'dai_platform',
             'avg_duration', 'source', 'source_language', 'category',
             'sponsor_segment_category', 'sponsor_tags', 'sponsor_active',
             'created_by',

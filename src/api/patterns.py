@@ -47,7 +47,7 @@ from text_pattern_matcher import (
 from flask import request
 
 from api import (
-    api, limiter, log_request, json_response, error_response,
+    api, limiter, log_request, json_response, error_response, coded_error_response,
     get_database, extract_transcript_segment, extract_sponsor_from_text,
 )
 
@@ -376,6 +376,12 @@ def get_pattern(pattern_id):
     return json_response(pattern)
 
 
+def _upgrade_incomplete_response():
+    return coded_error_response(
+        'Platform scope is not available yet: the patterns table upgrade has not completed. '
+        'Check the startup log.', 409, 'patterns_upgrade_incomplete')
+
+
 def _unknown_platform_error(dai_platform):
     return error_response(f"daiPlatform '{dai_platform}' is not a known ad platform", 400)
 
@@ -387,6 +393,8 @@ def _platform_scope_update(db, pattern, updates, given):
         return error_response("daiPlatform only applies to scope 'platform'", 400)
     if scope != 'platform' or not ('scope' in updates or given is not None):
         return None
+    if not db.platform_scope_ready():
+        return _upgrade_incomplete_response()
     if given is not None and not isinstance(given, str):
         return error_response('daiPlatform must be a string', 400)
     dai_platform = (given if given is not None else pattern.get('dai_platform') or '').strip()
@@ -2022,6 +2030,8 @@ def _validate_import_items(db, patterns):
                 400,
             )
         if scope == 'platform':
+            if not db.platform_scope_ready():
+                return None, _upgrade_incomplete_response()
             dai_platform = pattern_data.get('dai_platform')
             if not isinstance(dai_platform, str) or not db.ad_platform_exists(dai_platform.strip()):
                 return None, error_response(

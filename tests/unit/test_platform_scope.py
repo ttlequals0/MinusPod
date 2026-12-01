@@ -157,3 +157,16 @@ def test_community_import_cannot_arrive_with_platform_scope(temp_db):
     })
     row = temp_db.get_ad_pattern_by_id(pattern_id)
     assert (row['scope'], row['dai_platform']) == ('global', None)
+
+
+@pytest.mark.parametrize('platform', [None, ''])
+def test_empty_platform_scope_covers_no_feed(temp_db, platform):
+    from database.patterns import _pattern_scope_sql
+    temp_db.create_podcast('blank', 'https://example.com/a.xml', 'A')
+    temp_db.get_connection().execute("UPDATE podcasts SET dai_platform = '' WHERE slug = 'blank'")
+    clause, params = _pattern_scope_sql({'scope': 'platform', 'dai_platform': platform})
+    rows = temp_db.get_connection().execute(
+        f'SELECT slug FROM podcasts p WHERE 1=1{clause}', params).fetchall()  # noqa: S608
+    assert rows == []
+    clause, params = _pattern_scope_sql({'scope': 'platform', 'dai_platform': 'megaphone'})
+    assert params == ['megaphone']

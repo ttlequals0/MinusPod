@@ -20,6 +20,8 @@ AD_SCOPE_VERSION_SQL = (
       for table in AD_SCOPE_KINDS.values() for event in ('INSERT', 'UPDATE', 'DELETE')),
 )
 
+PLATFORM_SCOPE_GATE = 'ad_patterns_platform_scope_v1'
+_platform_scope_ready: set[str] = set()
 _cache: dict[tuple[str, str], tuple[int, list[dict]]] = {}
 _cache_lock = threading.Lock()
 
@@ -72,6 +74,17 @@ class AdScopeMixin:
         with _cache_lock:
             _cache[key] = (row[0], rows)
         return rows
+
+    def platform_scope_ready(self) -> bool:
+        """True once the ad_patterns rebuild that allows scope 'platform' has completed; a yes is cached."""
+        path = str(self.db_path)
+        if path in _platform_scope_ready:
+            return True
+        ready = self.get_connection().execute(
+            'SELECT 1 FROM schema_migrations WHERE name = ?', (PLATFORM_SCOPE_GATE,)).fetchone() is not None
+        if ready:
+            _platform_scope_ready.add(path)
+        return ready
 
     def ad_platform_exists(self, dai_platform: str) -> bool:
         """True when ad_scope_platforms has the id, retired or not."""

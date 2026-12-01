@@ -27,7 +27,7 @@ PATTERN_CATALOG_VERSION_SQL = (
     # Recreated on every start so a database made before the ranking columns were added picks them up.
     'DROP TRIGGER IF EXISTS pattern_catalog_patterns_update',
     'CREATE TRIGGER pattern_catalog_patterns_update AFTER UPDATE OF '
-    'id, scope, network_id, podcast_id, text_template, intro_variants, outro_variants, sponsor_id, '
+    'id, scope, network_id, podcast_id, dai_platform, text_template, intro_variants, outro_variants, sponsor_id, '
     'created_at, is_active, avg_duration, created_by, source, source_language, category, '
     'community_last_confirmed_at, protected_from_sync '
     f'ON ad_patterns {_BUMP_CATALOG}',
@@ -79,6 +79,8 @@ def _pattern_scope_sql(pattern: dict) -> tuple[str, list]:
     if pattern.get('scope') == 'network':
         return f" AND {_NETWORK_SQL}", [pattern.get('network_id')]
     if pattern.get('scope') == 'platform':
+        if not pattern.get('dai_platform'):
+            return " AND 0", []
         return " AND p.dai_platform = ?", [pattern.get('dai_platform')]
     return "", []
 

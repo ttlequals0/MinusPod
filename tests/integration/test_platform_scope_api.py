@@ -126,3 +126,55 @@ def test_export_carries_the_platform(app_client):
     body = app_client.get(f'{URL}/export?ids={pid}').get_json()
     assert json.dumps(body['patterns'][0]['dai_platform']) == '"simplecast"'
     assert body['patterns'][0]['scope'] == 'platform'
+
+
+_AD_COPY = ("this episode is brought to you by acme mattress the best mattress for deep sleep "
+            "visit acme dot com slash podcast for twenty percent off your first order")
+_SEGMENTS = [{'start': 0.0, 'end': 60.0, 'text': 'the hosts talk about the news of the week and answer '
+              'listener questions about many different unrelated topics ' + _AD_COPY}]
+
+
+def test_changing_the_platform_refreshes_a_live_matcher(app_client):
+    from api import get_database
+    from text_pattern_matcher import TextPatternMatcher
+    db = get_database()
+    hdr = _csrf(app_client)
+    for start, body in (('platform', {'daiPlatform': 'acast'}),
+                        ('global', {'scope': 'platform', 'daiPlatform': 'acast'})):
+        pid = db.create_ad_pattern(scope=start, text_template=_AD_COPY + ' ' + start,
+                                   dai_platform='megaphone', duration=30.0)
+        matcher = TextPatternMatcher(db=db)
+        before = {m.pattern_id for m in matcher.find_matches(_SEGMENTS, dai_platform='megaphone')}
+        assert pid in before
+        r = app_client.put(f'{URL}/{pid}', json=body, headers=hdr)
+        assert r.status_code == 200, r.get_data(as_text=True)
+        assert pid not in {m.pattern_id for m in matcher.find_matches(_SEGMENTS, dai_platform='megaphone')}
+        assert pid in {m.pattern_id for m in matcher.find_matches(_SEGMENTS, dai_platform='acast')}
+        db.delete_ad_pattern(pid)
+
+
+def _without_gate(db, monkeypatch):
+    from database import ad_scope
+    monkeypatch.setattr(ad_scope, '_platform_scope_ready', set())
+    conn = db.get_connection()
+    conn.execute("DELETE FROM schema_migrations WHERE name = 'ad_patterns_platform_scope_v1'")
+    conn.commit()
+
+
+def test_platform_scope_is_409_while_the_upgrade_has_not_completed(app_client, monkeypatch):
+    from api import get_database
+    db = get_database()
+    hdr = _csrf(app_client)
+    pid = _pattern(db)
+    _without_gate(db, monkeypatch)
+    r = _put(app_client, pid, {'scope': 'platform', 'daiPlatform': 'megaphone'})
+    assert r.status_code == 409
+    assert r.get_json()['code'] == 'patterns_upgrade_incomplete'
+    assert 'startup log' in r.get_json()['error']
+    row = {'scope': 'platform', 'text_template': 'blocked row', 'dai_platform': 'art19'}
+    r = app_client.post(f'{URL}/import', json={'patterns': [row]}, headers=hdr)
+    assert r.status_code == 409
+    assert _put(app_client, pid, {'scope': 'podcast'}).status_code == 200
+    db.get_connection().execute("INSERT INTO schema_migrations (name) VALUES ('ad_patterns_platform_scope_v1')")
+    db.get_connection().commit()
+    assert _put(app_client, pid, {'scope': 'platform', 'daiPlatform': 'megaphone'}).status_code == 200

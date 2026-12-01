@@ -262,3 +262,33 @@ def test_columns_in_a_different_order_are_copied_by_name(legacy):
                == {k: v for k, v in before[i].items() if k != 'category'} for i in after)
     assert [r['name'] for r in conn.execute('PRAGMA table_info(ad_patterns)')] == cols
     json.dumps(after[ids[0]]['intro_variants'])
+
+
+def test_update_trigger_carries_dai_platform_after_a_start_on_an_old_database(legacy):
+    db, *_ = legacy
+    conn = db.get_connection()
+    conn.execute('DROP TRIGGER pattern_catalog_patterns_update')
+    conn.execute('CREATE TRIGGER pattern_catalog_patterns_update AFTER UPDATE OF id, scope, network_id '
+                 'ON ad_patterns BEGIN UPDATE pattern_catalog_version SET version = version + 1 WHERE id = 1; END')
+    conn.commit()
+    db._init_schema_inner()
+    sql = conn.execute("SELECT sql FROM sqlite_master WHERE name = 'pattern_catalog_patterns_update'").fetchone()[0]
+    assert 'dai_platform' in sql
+    version = db.get_pattern_catalog_version()
+    conn.execute("UPDATE ad_patterns SET dai_platform = 'acast' WHERE id = 1")
+    conn.commit()
+    assert db.get_pattern_catalog_version() == version + 1
+
+
+@pytest.mark.parametrize('error, expect_words', [
+    (sqlite3.OperationalError('database or disk is full'), 'free disk space'),
+    (sqlite3.OperationalError('disk I/O error'), 'rolled back'),
+])
+def test_failure_log_names_the_cause(legacy, monkeypatch, caplog, error, expect_words):
+    db, *_ = legacy
+    monkeypatch.setattr(Database, '_copy_table_rows', staticmethod(lambda *a: (_ for _ in ()).throw(error)))
+    with caplog.at_level('ERROR'):
+        _run(db)
+    text = ' '.join(r.getMessage() for r in caplog.records).lower()
+    assert expect_words in text
+    assert ('retry' in text) or ('restart' in text)
