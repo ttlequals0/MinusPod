@@ -15,6 +15,7 @@ import pytest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', 'src'))
 
 import pattern_cleanup  # noqa: E402
+import sponsor_cleanup  # noqa: E402
 import failover  # noqa: E402
 from llm_client import LLMDisabledError, ProviderRateLimitedError  # noqa: E402
 from llm_route import LiveRoute, Route  # noqa: E402
@@ -77,6 +78,12 @@ def _reply(**body):
             'reasons': ['looks clean']}
     base.update(body)
     return SimpleNamespace(content=json.dumps(base))
+
+
+@pytest.fixture(autouse=True)
+def no_sponsor_review(monkeypatch):
+    """These tests count pattern reviews; sponsor review has its own tests."""
+    monkeypatch.setattr(sponsor_cleanup, 'select_sponsors', lambda *args, **kwargs: [])
 
 
 def _fake_llm(*replies):

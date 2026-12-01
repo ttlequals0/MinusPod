@@ -6,11 +6,18 @@ import pytest
 
 import pattern_cleanup
 import run_context
+import sponsor_cleanup
 from database import Database
 from llm_client import ProviderRateLimitedError
 from pattern_cleanup import SuggestionNotFoundError, apply_suggestion, reject_suggestion, undo_suggestion
 from tests.integration.test_stats_lists_api import _authed
 from tests.unit.test_pattern_cleanup_service import AD, LIVE, ORIGINAL_ROUTE, _pattern, _reply
+
+
+@pytest.fixture(autouse=True)
+def no_sponsor_review(monkeypatch):
+    """These tests count pattern reviews; sponsor review has its own tests."""
+    monkeypatch.setattr(sponsor_cleanup, 'select_sponsors', lambda *args, **kwargs: [])
 
 
 def _attempt(db, run_id, pattern, *, state='failure', known=False, provider='anthropic'):

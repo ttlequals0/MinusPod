@@ -642,6 +642,29 @@ TABLE_DDL['pattern_cleanup_suggestions'] = """CREATE TABLE IF NOT EXISTS pattern
     podcast_slug TEXT
 )"""
 
+# Sponsor-name proposals of Pattern Cleanup; same states and JSON fields as pattern_cleanup_suggestions.
+TABLE_DDL['sponsor_cleanup_suggestions'] = """CREATE TABLE IF NOT EXISTS sponsor_cleanup_suggestions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_id INTEGER REFERENCES pattern_cleanup_runs(id) ON DELETE SET NULL,
+    sponsor_id INTEGER NOT NULL REFERENCES known_sponsors(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL CHECK(kind IN ('sponsor_rename', 'sponsor_merge', 'sponsor_not_sponsor')),
+    status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'approved', 'rejected', 'undone')),
+    confidence REAL,
+    reasons TEXT NOT NULL DEFAULT '[]',
+    payload TEXT NOT NULL DEFAULT '{}',
+    before TEXT,
+    applied TEXT,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+    reviewed_at TEXT,
+    superseded_at TEXT
+)"""
+SPONSOR_CLEANUP_INDEXES = (
+    "CREATE INDEX IF NOT EXISTS idx_sponsor_cleanup_status "
+    "ON sponsor_cleanup_suggestions(status, created_at)",
+    "CREATE UNIQUE INDEX IF NOT EXISTS idx_sponsor_cleanup_pending "
+    "ON sponsor_cleanup_suggestions(sponsor_id, kind) WHERE status = 'pending' AND superseded_at IS NULL",
+)
+
 TABLE_DDL['pattern_cleanup_checks'] = """CREATE TABLE IF NOT EXISTS pattern_cleanup_checks (
     run_id INTEGER NOT NULL REFERENCES pattern_cleanup_runs(id) ON DELETE CASCADE,
     pattern_id INTEGER NOT NULL,
@@ -729,7 +752,9 @@ TABLE_DDL['known_sponsors'] = """CREATE TABLE IF NOT EXISTS known_sponsors (
     is_active INTEGER DEFAULT 1,
     tags TEXT NOT NULL DEFAULT '[]',
     origin TEXT,
-    created_at TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    created_at TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+    cleanup_name_reviewed_at TEXT,
+    cleanup_name_reviewed_hash TEXT
 )"""
 
 TABLE_DDL['sponsor_normalizations'] = """CREATE TABLE IF NOT EXISTS sponsor_normalizations (
@@ -1150,7 +1175,8 @@ CREATE INDEX IF NOT EXISTS idx_failover_events_created
 """ + TABLE_DDL['pattern_cleanup_suggestions'] + """;
 """ + TABLE_DDL['pattern_cleanup_checks'] + """;
 """ + TABLE_DDL['pattern_cleanup_deleted_actions'] + """;
-""" + ';\n'.join(PATTERN_CLEANUP_INDEXES) + """;
+""" + TABLE_DDL['sponsor_cleanup_suggestions'] + """;
+""" + ';\n'.join(PATTERN_CLEANUP_INDEXES + SPONSOR_CLEANUP_INDEXES) + """;
 
 -- audio_fingerprints table (Chromaprint hashes for DAI-inserted ads)
 """ + TABLE_DDL['audio_fingerprints'] + """;

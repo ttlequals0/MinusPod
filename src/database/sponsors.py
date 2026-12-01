@@ -79,6 +79,10 @@ class SponsorMixin:
     # Bumped on each flip so SponsorService drops its cached prompt list.
     sponsor_origin_epoch = 0
 
+    def note_sponsors_changed(self) -> None:
+        """Make every SponsorService drop its cached sponsors after a write that did not go through it."""
+        self.sponsor_origin_epoch += 1
+
     def _mark_sponsor_local(self, conn, sponsor_id) -> None:
         """An operator action turns a sync-created sponsor into a local one; the create and update methods never do."""
         if sponsor_id is not None and conn.execute(

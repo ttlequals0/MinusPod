@@ -29,6 +29,7 @@ from database.provider_admission import ProviderAdmissionMixin
 from database.upload_reservations import UploadReservationMixin
 from database.failover_events import FailoverEventsMixin
 from database.pattern_cleanup import PatternCleanupMixin
+from database.sponsor_cleanup import SponsorCleanupMixin
 from database.youtube import YouTubeMixin
 from database.ad_scope import AdScopeMixin
 from utils.paths import resolve_data_dir
@@ -486,7 +487,7 @@ class Database(SchemaMixin, PodcastMixin, EpisodeMixin, SettingsMixin,
                FingerprintMixin, FingerprintMatchMixin, CueTemplateMixin,
                CueDetectionMixin, QueueMixin, SearchMixin, AuthLockoutMixin, PodpingHostMixin,
                FeedSubscriberMixin, ApiTokenMixin, ProviderAdmissionMixin,
-               UploadReservationMixin, FailoverEventsMixin, PatternCleanupMixin,
+               UploadReservationMixin, FailoverEventsMixin, PatternCleanupMixin, SponsorCleanupMixin,
                DownloadHistoryMixin, YouTubeMixin, AdScopeMixin):
     """SQLite database manager with thread-safe connections."""
 

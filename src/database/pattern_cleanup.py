@@ -221,7 +221,7 @@ class PatternCleanupMixin:
             target.commit()
 
     def reset_cleanup_force_state(self, conn=None) -> int:
-        """Clear completion and pending state for the active learned backlog."""
+        """Clear completion and pending state for the active learned backlog and for sponsor reviews."""
         if conn is None:
             with self.transaction(immediate=True) as own:
                 return self.reset_cleanup_force_state(conn=own)
@@ -234,6 +234,10 @@ class PatternCleanupMixin:
             "WHERE status = 'pending' AND superseded_at IS NULL AND pattern_id IN ("
             "SELECT id FROM ad_patterns WHERE created_by = 'auto' AND source = 'local' "
             "AND is_active = 1)", (utc_now_iso(),))
+        conn.execute("UPDATE known_sponsors SET cleanup_name_reviewed_at = NULL, cleanup_name_reviewed_hash = NULL")
+        conn.execute(
+            "UPDATE sponsor_cleanup_suggestions SET superseded_at = ? "
+            "WHERE status = 'pending' AND superseded_at IS NULL", (utc_now_iso(),))
         return cursor.rowcount
 
     def get_cleanup_stats_rows(self, conn=None) -> list[dict]:

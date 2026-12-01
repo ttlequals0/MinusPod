@@ -70,7 +70,7 @@ _KEPT_ALL = (
     'addressing_log', 'pattern_cleanup_suggestions', 'pattern_cleanup_checks',
     'pattern_cleanup_deleted_actions', 'audio_fingerprints', 'failover_events',
     'episode_marker_refs', 'pattern_catalog_version', 'ad_scope_networks',
-    'ad_scope_platforms', 'ad_scope_version',
+    'ad_scope_platforms', 'ad_scope_version', 'sponsor_cleanup_suggestions',
 )
 
 

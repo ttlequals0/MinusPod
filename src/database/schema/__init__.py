@@ -47,7 +47,7 @@ from database.schema.tables import (
     EPISODE_DETECTION_MARKERS_TRIGGERS, EPISODE_MARKER_REFS_TRIGGERS,
     EPISODE_SNAP_STATS_TRIGGERS,
     CLEANUP_PATTERN_INDEX, CLEANUP_PENDING_ACTIVE_INDEX, CLEANUP_STATUS_INDEX,
-    FINGERPRINT_MATCH_INDEXES, PATTERN_CLEANUP_INDEXES, SCHEMA_SQL, TABLE_DDL,
+    FINGERPRINT_MATCH_INDEXES, PATTERN_CLEANUP_INDEXES, SCHEMA_SQL, SPONSOR_CLEANUP_INDEXES, TABLE_DDL,
 )
 from database.fingerprint_cleanup import delete_matches_for_missing_episodes
 from database.fingerprint_matches import BACKFILL_GATE, OUT_OF_SCOPE_LOG_CAP
@@ -248,6 +248,7 @@ class SchemaMixin(DeferredUpgradeMixin):
         'pattern_cleanup_suggestions',
         'pattern_cleanup_checks',
         'pattern_cleanup_deleted_actions',
+        'sponsor_cleanup_suggestions',
         'episode_feed_details',
         'episode_snap_stats',
         'episode_detection_markers',
@@ -313,7 +314,7 @@ class SchemaMixin(DeferredUpgradeMixin):
             "CREATE INDEX IF NOT EXISTS idx_failover_events_created "
             "ON failover_events(created_at DESC)"
         )
-        for statement in PATTERN_CLEANUP_INDEXES + DOWNLOAD_INDEX_SQL + FINGERPRINT_MATCH_INDEXES:
+        for statement in PATTERN_CLEANUP_INDEXES + SPONSOR_CLEANUP_INDEXES + DOWNLOAD_INDEX_SQL + FINGERPRINT_MATCH_INDEXES:
             conn.execute(statement)
         conn.execute("DROP INDEX IF EXISTS idx_upload_reservations_active_target")
         conn.execute(
@@ -1075,6 +1076,8 @@ class SchemaMixin(DeferredUpgradeMixin):
         self._add_column_if_missing(conn, 'known_sponsors', 'segment_category', 'TEXT', ks_cols)
         # known_sponsors.origin: 'sync' when only a community sync created the row; NULL is local.
         self._add_column_if_missing(conn, 'known_sponsors', 'origin', 'TEXT', ks_cols)
+        for name in ('cleanup_name_reviewed_at', 'cleanup_name_reviewed_hash'):
+            self._add_column_if_missing(conn, 'known_sponsors', name, 'TEXT', ks_cols)
 
         # podcasts.tags and podcasts.user_tags (2.4.0)
         pod_cols = self._get_table_columns(conn, 'podcasts')
