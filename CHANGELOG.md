@@ -12,7 +12,7 @@ release notes.
 
 ### Added
 
-- A YouTube feed can serve an episode as published when the watch ceiling passes with no SponsorBlock marks, instead of running the LLM pipeline. Turn off Run the LLM pipeline when the watch ceiling passes in Settings > YouTube, or set the feed's Watch ceiling to Off. It only applies while the LLM fallback is off, and the default is unchanged. A manual Process or Reprocess still runs the LLM. The episode shows "No SponsorBlock marks, served unmodified". The API adds `ceilingLlmFallback` to `/api/v1/settings/youtube` and `ytCeilingLlmFallbackOverride` to feeds. (#1125)
+- A YouTube feed can serve an episode as published when the watch ceiling passes with no SponsorBlock marks, instead of running the LLM pipeline. Turn off Run the LLM pipeline when the watch ceiling passes in Settings > YouTube, or set the feed's Watch ceiling to Off. It only applies while the LLM fallback is off, and the default is unchanged. A manual Process or Reprocess still runs the LLM. The episode shows "No SponsorBlock marks, served unmodified", or "SponsorBlock lookup failed at the watch ceiling, served unmodified" when the lookup itself failed during that run. The API adds `ceilingLlmFallback` and `ceilingLlmFallbackApplies` to `/api/v1/settings/youtube`, and `ytCeilingLlmFallbackOverride` and `ytCeilingLlmFallbackApplies` to feeds. (#1125)
 
 ### Changed
 

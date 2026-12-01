@@ -148,7 +148,7 @@ If you only follow YouTube sources, MinusPod can cut sponsor segments from commu
    ```
 
 2. Open Settings > YouTube and turn on **Enable YouTube feeds**. Leave **Use YouTube captions as the transcript** on and **Transcribe when captions are missing** off (both are the defaults).
-3. Turn off **LLM fallback** in Settings > YouTube, or per feed under the feed's YouTube section. With it on, an episode with no marks goes to the LLM pipeline. With it off, the episode keeps waiting for marks and is served unmodified once the watch ceiling passes.
+3. Turn off **LLM fallback** and **Run the LLM pipeline when the watch ceiling passes** in Settings > YouTube, or per feed under the feed's YouTube section. With the fallback on, an episode with no marks goes to the LLM pipeline. With both off, the episode keeps waiting for marks and is served unmodified once the watch ceiling passes.
 4. Leave **Pass 1 detection** off for each feed (the default), so the LLM does not run on top of the marks.
 
 With these settings, cuts come from SponsorBlock marks plus learned audio and text patterns. Whisper does not run: captions become the transcript, and a video with no captions is cut from its marks alone with no transcript at all. The configured transcription backend runs only if you turn on **Transcribe when captions are missing**.

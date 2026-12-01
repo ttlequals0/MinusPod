@@ -6,6 +6,7 @@ This file tracks the hosted demo and its tooling, which are separate from the se
 
 ### Added
 
+- The demo export allowlist carries the `youtube_ceiling_llm_fallback` setting, next to `youtube_llm_fallback`.
 - The demo answers the new pattern audio routes (`/patterns/{id}/audio` and `/patterns/{id}/audio/matches`) and `/stats/audio-matching`, so the Audio section, Recent matches and the Audio matching stats tiles render in the hosted demo. A route with no recorded fixture gets empty data. Audio playback is disabled in the demo.
 
 ### Changed
