@@ -37,7 +37,6 @@ from config import (
     resolve_max_boundary_shift,
 )
 from audio_enforcer import content_anchors
-from differential_fetcher import XCORR_MIN_CORR
 from ad_detector.boundaries import timed_line_segments
 from ad_detector.cue_boundary_snap import (
     MIN_CUE_CONFIDENCE_FOR_SNAP, _cue_role, cue_removal_enabled,
@@ -690,20 +689,10 @@ _SHOW_CUE_TYPES = (AUDIO_CUE_TYPE_SHOW_INTRO, AUDIO_CUE_TYPE_SHOW_OUTRO)
 
 
 def _non_ad_spans(audio_analysis) -> list[tuple[float, float]]:
-    """Spans positively not an ad: confident show intro/outro cues and measured identical cross-fetch regions."""
-    spans = [(cue.start, cue.end) for cue in _audio_cues(audio_analysis)
-             if is_template_cue(cue.details) and (cue.details or {}).get('cue_type') in _SHOW_CUE_TYPES
-             and cue.confidence >= MIN_CUE_CONFIDENCE_FOR_SNAP]
-    payload = getattr(audio_analysis, 'dai_differential', None) or {}
-    for region in payload.get('regions') or []:
-        corr = region.get('corr')
-        if (region.get('kind') == 'identical' and isinstance(corr, (int, float))
-                and not isinstance(corr, bool) and corr >= XCORR_MIN_CORR):
-            try:
-                spans.append((float(region['start_s']), float(region['end_s'])))
-            except (KeyError, TypeError, ValueError):
-                continue
-    return spans
+    """Spans positively not an ad: confident template show intro/outro cues."""
+    return [(cue.start, cue.end) for cue in _audio_cues(audio_analysis)
+            if is_template_cue(cue.details) and (cue.details or {}).get('cue_type') in _SHOW_CUE_TYPES
+            and cue.confidence >= MIN_CUE_CONFIDENCE_FOR_SNAP]
 
 
 def _untranscribed_limits(index: TranscriptIndex, original_start: float,

@@ -295,19 +295,6 @@ def test_cue_covering_part_of_the_gap_moves_the_start_only_that_far():
     assert _head_clamp(_analysis([_cue(37.3, 45.0)])) == (45.0, 115.2)
 
 
-def test_identical_differential_region_alone_releases_the_start():
-    assert _head_clamp(_analysis(regions=[_identical(0.0, 55.4)])) == (55.3, 115.2)
-
-
-def test_cue_and_identical_region_together_cover_the_gap():
-    analysis = _analysis([_cue(37.3, 46.0)], [_identical(45.9, 55.4)])
-    assert _head_clamp(analysis) == (55.3, 115.2)
-
-
-def test_low_correlation_identical_region_does_not_release_the_hold():
-    assert _head_clamp(_analysis(regions=[_identical(0.0, 55.4, corr=0.5)])) == (37.7, 115.2)
-
-
 @pytest.mark.parametrize('cue', [
     _cue(37.3, 55.9, cue_type='ad_break_boundary', role='boundary'),
     _cue(37.3, 55.9, cue_type='content_transition'),
@@ -315,6 +302,11 @@ def test_low_correlation_identical_region_does_not_release_the_hold():
 ])
 def test_cue_that_is_not_a_confident_show_cue_keeps_the_hold(cue):
     assert _head_clamp(_analysis([cue])) == (37.7, 115.2)
+
+
+def test_identical_differential_region_alone_does_not_release_the_hold():
+    # A baked-in ad with a wordless music bed is identical across fetches.
+    assert _head_clamp(_analysis(regions=[_identical(0.0, 55.4)])) == (37.7, 115.2)
 
 
 def test_show_outro_cue_over_the_tail_gap_releases_the_end():
