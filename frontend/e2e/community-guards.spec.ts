@@ -10,6 +10,16 @@ const SETTINGS = {
   lastSummary: null, categories: ['sponsor', 'cross_promo'], categoryBreakdown: { sponsor: 312, cross_promo: 24 },
   communityPatternsMatchingEnabled: true,
 };
+const community = (id: number, protectedFromSync: number) => ({
+  id, scope: 'global', network_id: null, podcast_id: null, podcast_name: null, dai_platform: null,
+  text_template: 'This episode is brought to you by Acme. Visit acme dot com slash show for twenty percent off.',
+  intro_variants: '[]', outro_variants: '[]', sponsor: 'Acme', confirmation_count: 5, false_positive_count: 0,
+  last_matched_at: '2026-10-01T00:00:00Z', created_at: '2026-09-01T00:00:00Z', created_from_episode_id: null,
+  is_active: true, can_split: false, disabled_at: null, disabled_reason: null, created_by: 'community',
+  source: 'community', community_id: `abc1234${id}`, version: 2, protected_from_sync: protectedFromSync,
+  category: 'sponsor', trust: 'trusted',
+});
+const PATTERNS = [community(1, 0), community(2, 1), { ...community(3, 0), source: 'local', community_id: null, created_by: 'auto' }];
 const SNAPSHOTS = [
   { id: 7, takenAt: '2026-11-30T03:00:00Z', patternCount: 412, cursor: '31' },
   { id: 6, takenAt: '2026-11-23T03:00:00Z', patternCount: 398, cursor: '30' },
@@ -39,7 +49,8 @@ async function mockApi(page: Page, matching = true) {
     if (p === '/auth/status') body = { passwordSet: true, authenticated: true };
     else if (p === '/settings/community-sync') body = { ...SETTINGS, communityPatternsMatchingEnabled: matching };
     else if (p === '/community-patterns/snapshots') body = { snapshots: SNAPSHOTS };
-    else if (p === '/patterns') body = { patterns: [] };
+    else if (p === '/community-patterns/sync-status') body = { ...SETTINGS, communityPatternsMatchingEnabled: matching };
+    else if (p === '/patterns') body = { patterns: PATTERNS };
     else if (p === '/patterns/stats') {
       body = { total: 0, active: 0, inactive: 0, by_scope: {}, no_sponsor: 0, never_matched: 0, stale_count: 0,
         high_false_positive_count: 0, stale_patterns: [], no_sponsor_patterns: [], high_false_positive_patterns: [] };
@@ -113,3 +124,45 @@ test('sync history lists snapshots and restores through a confirm dialog', async
   await expect(page.getByRole('status').filter({ hasText: 'Restored 400 patterns' })).toBeVisible();
   expect(restored).toContain('/snapshots/7/restore');
 });
+
+for (const matching of [true, false]) {
+  test(`kill switch ${matching ? 'on' : 'off'}: toggle in settings and the Patterns page`, async ({ page }) => {
+    await mockApi(page, matching);
+    let sent: unknown = null;
+    await page.route('**/api/v1/settings/community-sync', async (route) => {
+      if (route.request().method() === 'PUT') {
+        sent = route.request().postDataJSON();
+        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...SETTINGS, communityPatternsMatchingEnabled: !matching }) });
+      }
+      return route.fallback();
+    });
+    await openSection(page);
+    const toggle = page.getByRole('switch', { name: 'Use community patterns to find ads' });
+    await expect(toggle).toHaveAttribute('aria-checked', String(matching));
+    await toggle.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+    await page.waitForTimeout(300);
+    await shoot(page, `g4-settings-${matching ? 'on' : 'off'}`);
+    const coarse = await page.evaluate(() => window.matchMedia('(pointer: coarse)').matches);
+    const toggleBox = await box(toggle);
+    record(page, `g4-toggle-${matching ? 'on' : 'off'}`, { toggle: toggleBox, coarsePointer: coarse });
+    if (coarse) expect(toggleBox.height).toBeGreaterThanOrEqual(44);
+    await toggle.click();
+    await expect.poll(() => sent).toEqual({ communityPatternsMatchingEnabled: !matching });
+
+    await page.goto('patterns');
+    const banner = page.getByText(/Synced patterns are not used to find ads/);
+    if (matching) await expect(banner).toHaveCount(0);
+    else {
+      await expect(banner).toBeVisible();
+      await expect(page.getByText('Not used for matching').locator('visible=true')).toHaveCount(1);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+    await shoot(page, `g4-patterns-${matching ? 'on' : 'off'}`);
+    if (!matching) {
+      const badge = page.getByText('Not used for matching').locator('visible=true');
+      await badge.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+      await page.waitForTimeout(300);
+      await shoot(page, 'g4-patterns-off-badge');
+    }
+  });
+}

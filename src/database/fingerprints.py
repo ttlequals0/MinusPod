@@ -75,7 +75,7 @@ class FingerprintMixin:
                FROM audio_fingerprints af
                JOIN ad_patterns ap ON af.pattern_id = ap.id
                LEFT JOIN known_sponsors ks ON ap.sponsor_id = ks.id
-               WHERE ap.is_active = 1 AND af.enabled = 1"""
+               WHERE ap.is_active = 1 AND af.enabled = 1""" + self._matching_exclusion_sql('ap')  # noqa: S608
         )
         tags_map = self.get_sponsor_tags_map()
         rows = []

@@ -74,6 +74,7 @@ EXCLUDED_SETTINGS = frozenset({
 EXTRA_SETTINGS = frozenset({
     'model_pricing_overrides', 'retention_days', 'original_retention_days',
     'podcast_search_provider', 'community_sync_enabled', 'community_sync_cron',
+    'community_patterns_matching_enabled',
     'update_check_enabled', 'update_channel',
     'update_patterns_from_reviewer_adjustments', 'min_trim_threshold',
     'email_enabled', 'email_events', 'email_smtp_host', 'email_smtp_port',
@@ -130,7 +131,7 @@ SECRET_ENV = {
     'email_smtp_password': 'EMAIL_SMTP_PASSWORD',
 }
 BOOLEAN_EXTRA_SETTINGS = frozenset({
-    'community_sync_enabled', 'update_check_enabled',
+    'community_sync_enabled', 'community_patterns_matching_enabled', 'update_check_enabled',
     'update_patterns_from_reviewer_adjustments', 'email_enabled', 'db_backup_enabled',
     'adaptive_refresh_enabled',
 })
@@ -259,6 +260,8 @@ def _setting_raw_value(db, key, raw_settings=None):
         return db.get_setting_bool(key, default=True)
     if key == 'community_sync_enabled':
         return db.get_setting_bool(key, default=False)
+    if key == 'community_patterns_matching_enabled':
+        return db.get_setting_bool(key, default=True)
     if key == 'community_sync_cron':
         return db.get_setting(key) or COMMUNITY_SYNC_DEFAULT_CRON
     if key == 'db_backup_enabled':

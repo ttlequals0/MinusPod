@@ -1170,7 +1170,7 @@ class AdDetector:
             return ""
         self._ensure_deps()
         try:
-            patterns = self.db.get_ad_patterns(podcast_id=podcast_slug)
+            patterns = self.db.get_ad_patterns(podcast_id=podcast_slug, for_matching=True)
             sponsor_categories = self.db.get_sponsor_segment_categories()
         except Exception as e:
             logger.warning(f"Could not fetch patterns for hint ({podcast_slug}): {e}")

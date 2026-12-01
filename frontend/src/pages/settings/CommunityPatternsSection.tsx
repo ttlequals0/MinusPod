@@ -19,6 +19,7 @@ import CommunitySnapshotList from './CommunitySnapshotList';
 import CronScheduleField from './CronScheduleField';
 import { btnBase, btnLg, btnPrimary, btnSecondary, btnDestructive, btnDestructiveOutline } from '../../components/buttonStyles';
 import { subHeading } from '../../components/pageStyles';
+import { underToggle } from '../../components/fieldStyles';
 import { DemoDisabled } from '../../components/DemoDisabled';
 
 interface Draft {
@@ -64,6 +65,15 @@ function CommunityPatternsSection() {
       return { ...d, categories: next };
     });
   }
+
+  const setMatching = useMutation({
+    mutationFn: (value: boolean) => updateCommunitySyncSettings({ communityPatternsMatchingEnabled: value }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['communitySync'] });
+      qc.invalidateQueries({ queryKey: ['communitySyncStatus'] });
+    },
+  });
+  const matching = setMatching.isPending ? setMatching.variables : (data?.communityPatternsMatchingEnabled ?? true);
 
   const syncNow = useMutation({
     mutationFn: triggerCommunitySync,
@@ -134,6 +144,27 @@ function CommunityPatternsSection() {
           {cronError && (
             <p className="text-sm text-destructive">{cronError}</p>
           )}
+
+          <div className="pt-2 border-t border-border space-y-2">
+            <label className="flex items-center gap-3 cursor-pointer">
+              <DemoDisabled>
+                <ToggleSwitch
+                  checked={matching}
+                  onChange={(v) => setMatching.mutate(v)}
+                  disabled={setMatching.isPending}
+                  ariaLabel="Use community patterns to find ads"
+                />
+              </DemoDisabled>
+              <span className="text-sm font-medium text-foreground">Use community patterns to find ads</span>
+            </label>
+            <p className={`text-sm text-muted-foreground ${underToggle}`}>
+              Stops using synced patterns to find ads. They stay on this instance and keep syncing.
+              This takes effect on the next episode and is saved as soon as you change it.
+            </p>
+            {setMatching.isError && (
+              <p className="text-sm text-destructive">{getErrorMessage(setMatching.error, 'Could not change this setting.')}</p>
+            )}
+          </div>
 
           <div className="pt-2 border-t border-border space-y-2">
             <h4 className={subHeading}>Categories to sync</h4>

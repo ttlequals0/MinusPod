@@ -369,6 +369,7 @@ SETTINGS_FORCE: dict[str, str] = {
 SETTINGS_FORCE_UNREGISTERED: dict[str, str] = {
     'update_check_enabled': 'false',
     'community_sync_enabled': 'false',
+    'community_patterns_matching_enabled': 'true',
     'podcast_search_provider': 'itunes',
     'db_backup_enabled': 'false',
     'email_enabled': 'false',

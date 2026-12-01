@@ -36,6 +36,7 @@ function makeSettings(overrides: Partial<CommunitySyncSettings> = {}): Community
       sponsor: 312, cross_promo: 24, self_promo: 8, interaction: 0,
       intro: 0, outro: 0, recap: 0,
     },
+    communityPatternsMatchingEnabled: true,
     ...overrides,
   };
 }
@@ -125,6 +126,23 @@ describe('CommunityPatternsSection', () => {
     expect(
       await screen.findByText(/deactivates its already-synced community patterns/i),
     ).toBeDefined();
+  });
+});
+
+describe('CommunityPatternsSection matching switch', () => {
+  it('saves the kill switch on its own, without the draft Save', async () => {
+    mockUpdate.mockResolvedValue(makeSettings({ communityPatternsMatchingEnabled: false }));
+    const user = userEvent.setup();
+    renderSection();
+    const toggle = await screen.findByRole('switch', { name: 'Use community patterns to find ads' });
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
+    await user.click(toggle);
+    await waitFor(() => expect(mockUpdate).toHaveBeenCalledWith({ communityPatternsMatchingEnabled: false }));
+  });
+
+  it('shows the help text', async () => {
+    renderSection();
+    expect(await screen.findByText(/Stops using synced patterns to find ads\. They stay on this instance and keep syncing/)).toBeDefined();
   });
 });
 

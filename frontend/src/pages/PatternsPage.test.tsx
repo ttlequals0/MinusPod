@@ -43,16 +43,18 @@ vi.mock('../api/sponsors', () => ({
 }));
 vi.mock('../api/community', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../api/community')>()),
-  getCommunitySyncStatus: vi.fn().mockResolvedValue({
-    enabled: false, cron: '', lastRun: null, lastError: null,
-    manifestVersion: null, lastSummary: null,
-  }),
+  getCommunitySyncStatus: (...a: unknown[]) => mockSyncStatus(...a),
   getTagVocabulary: vi.fn().mockResolvedValue({
     vocabulary_version: 1, all_tags: [], podcast_genres: [],
     sponsor_industries: [], special_tags: [],
   }),
   updateSponsorTags: vi.fn(),
 }));
+
+const mockSyncStatus = vi.fn().mockResolvedValue({
+  enabled: false, cron: '', lastRun: null, lastError: null,
+  manifestVersion: null, lastSummary: null,
+});
 
 const mockCleanupStatus = vi.fn().mockResolvedValue({ pending: { total: 0, byKind: {} } });
 const mockCleanupSuggestions = vi.fn().mockResolvedValue([]);
@@ -247,6 +249,31 @@ describe('PatternsPage tabs', () => {
   it('selects Cleanup from its deep link', async () => {
     renderPage('/patterns?tab=cleanup');
     expect(await screen.findByRole('tab', { name: 'Cleanup', selected: true })).toBeDefined();
+  });
+});
+
+describe('PatternsPage community matching switch', () => {
+  const community = (id: number, protectedFromSync: number) => ({
+    ...basePattern, id, sponsor: 'Acme', source: 'community', community_id: `abc1234${id}`, version: 1,
+    protected_from_sync: protectedFromSync, trust: 'active',
+  });
+
+  it('shows the banner and a Not used for matching badge on unprotected community rows only', async () => {
+    mockSyncStatus.mockResolvedValueOnce({ communityPatternsMatchingEnabled: false, lastRun: null });
+    mockGetPatterns.mockResolvedValueOnce([community(1, 0), community(2, 1)]);
+    renderPage();
+    expect(await screen.findByText(/Synced patterns are not used to find ads/)).toBeDefined();
+    // One badge in the card list and one in the table, for the unprotected row only.
+    expect(screen.getAllByText('Not used for matching')).toHaveLength(2);
+  });
+
+  it('shows neither while the switch is on', async () => {
+    mockSyncStatus.mockResolvedValueOnce({ communityPatternsMatchingEnabled: true, lastRun: null });
+    mockGetPatterns.mockResolvedValueOnce([community(1, 0)]);
+    renderPage();
+    await screen.findAllByText('Acme');
+    expect(screen.queryByText(/Synced patterns are not used to find ads/)).toBeNull();
+    expect(screen.queryByText('Not used for matching')).toBeNull();
   });
 });
 

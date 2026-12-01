@@ -627,7 +627,7 @@ class TextPatternMatcher:
 
         try:
             if patterns is None:
-                rows = self.db.get_ad_patterns(active_only=True)
+                rows = self.db.get_ad_patterns(active_only=True, for_matching=True)
                 patterns = cap_synced_patterns(rows)
                 self._log_capped(len(rows) - len(patterns))
             self._patterns = []
@@ -749,7 +749,7 @@ class TextPatternMatcher:
             return True
 
         def load():
-            return self.db.get_ad_patterns(active_only=True)
+            return self.db.get_ad_patterns(active_only=True, for_matching=True)
 
         try:
             # An unknown version is never cached; a known one keys the run's cached rows.

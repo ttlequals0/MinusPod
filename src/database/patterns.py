@@ -14,6 +14,8 @@ from utils.pattern_catalog import invalidate_pattern_catalog_scope
 
 logger = logging.getLogger(__name__)
 
+COMMUNITY_MATCHING_SETTING = 'community_patterns_matching_enabled'
+
 
 # Triggers bump one counter on every write that can change what the text matcher
 # loads, so a worker can skip rereading an unchanged catalog.
@@ -126,10 +128,29 @@ def _pattern_scope_sql(pattern: dict) -> tuple[str, list]:
 class PatternMixin:
     """Ad pattern and correction management methods."""
 
+    def community_matching_enabled(self) -> bool:
+        """Whether synced patterns take part in matching (the kill switch)."""
+        return self.get_setting_bool(COMMUNITY_MATCHING_SETTING, default=True)
+
+    def set_community_matching_enabled(self, enabled: bool) -> None:
+        """Store the switch and bump the catalog counter so every worker reloads on its next episode."""
+        invalidate_pattern_catalog_scope()
+        with self.transaction() as conn:
+            self._upsert_setting(conn, COMMUNITY_MATCHING_SETTING, 'true' if enabled else 'false', False)
+            conn.execute('UPDATE pattern_catalog_version SET version = version + 1 WHERE id = 1')
+
+    def _matching_exclusion_sql(self, alias: str) -> str:
+        """AND clause dropping unprotected community rows while the switch is off; a protected row is the operator's copy."""
+        if self.community_matching_enabled():
+            return ''
+        return f" AND NOT ({alias}.source = 'community' AND {alias}.protected_from_sync = 0)"
+
     def get_ad_patterns(self, scope: str = None, podcast_id: str = None,
                         network_id: str = None, active_only: bool = True,
-                        source: str = None) -> list[dict]:
-        """Get ad patterns with optional filtering. Includes podcast_name when available."""
+                        source: str = None, for_matching: bool = False) -> list[dict]:
+        """Get ad patterns with optional filtering. Includes podcast_name when available.
+
+        for_matching drops the community rows the kill switch turned off."""
         conn = self.get_connection()
 
         # Join with podcasts for podcast name + known_sponsors for sponsor name
@@ -160,6 +181,8 @@ class PatternMixin:
         if source:
             query += " AND ap.source = ?"
             params.append(source)
+        if for_matching:
+            query += self._matching_exclusion_sql('ap')
 
         query += " ORDER BY ap.created_at DESC"
 

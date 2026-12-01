@@ -13,6 +13,8 @@ export interface CommunitySyncSettings {
   categories: SegmentCategory[];
   // Count of currently-active (synced) community patterns per category.
   categoryBreakdown: Record<string, number>;
+  // Kill switch: false keeps synced patterns out of matching while they stay on the instance and keep syncing.
+  communityPatternsMatchingEnabled: boolean;
 }
 
 interface CommunitySyncSummary {
@@ -35,6 +37,7 @@ export async function updateCommunitySyncSettings(args: {
   enabled?: boolean;
   cron?: string;
   categories?: SegmentCategory[];
+  communityPatternsMatchingEnabled?: boolean;
 }): Promise<CommunitySyncSettings> {
   return apiRequest<CommunitySyncSettings>('/settings/community-sync', {
     method: 'PUT',

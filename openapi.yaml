@@ -13142,6 +13142,9 @@ paths:
               properties:
                 enabled: { type: boolean }
                 cron: { type: string }
+                communityPatternsMatchingEnabled:
+                  type: boolean
+                  description: Kill switch for matching with synced patterns (see the GET field). Must be a boolean.
                 categories:
                   type: array
                   items:
@@ -15864,6 +15867,11 @@ components:
           description: |
             Segment categories this install accepts from community sync
             (community_sync_categories setting). Default is every category.
+        communityPatternsMatchingEnabled:
+          type: boolean
+          description: |
+            Kill switch (default true). False stops using synced patterns for text, audio and hint matching;
+            they stay on this instance and keep syncing. Protected community patterns keep matching.
         categoryBreakdown:
           type: object
           description: Count of currently-active (synced) community patterns per category.

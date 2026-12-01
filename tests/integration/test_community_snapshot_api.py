@@ -29,3 +29,14 @@ def test_restore_of_missing_snapshot_is_404(app_client):
     assert r.status_code == 404
 
 
+
+
+def test_matching_switch_roundtrip_and_validation(app_client):
+    url = '/api/v1/settings/community-sync'
+    assert app_client.get(url).get_json()['communityPatternsMatchingEnabled'] is True
+    r = app_client.put(url, json={'communityPatternsMatchingEnabled': False}, headers=csrf(app_client))
+    assert r.status_code == 200 and r.get_json()['communityPatternsMatchingEnabled'] is False
+    assert app_client.get(url).get_json()['communityPatternsMatchingEnabled'] is False
+    bad = app_client.put(url, json={'communityPatternsMatchingEnabled': 'no'}, headers=csrf(app_client))
+    assert bad.status_code == 400
+    app_client.put(url, json={'communityPatternsMatchingEnabled': True}, headers=csrf(app_client))

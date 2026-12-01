@@ -560,6 +560,7 @@ def get_community_sync_settings():
         'categories': resolve_community_sync_categories(
             db.get_setting('community_sync_categories')),
         'categoryBreakdown': _community_category_breakdown(db),
+        'communityPatternsMatchingEnabled': db.community_matching_enabled(),
     })
 
 
@@ -567,13 +568,17 @@ def get_community_sync_settings():
 @log_request
 def update_community_sync_settings():
     """Update community-pattern sync settings.
-    Body: {enabled?: bool, cron?: str, categories?: string[]}. The cron expression is
+    Body: {enabled?: bool, cron?: str, categories?: string[], communityPatternsMatchingEnabled?: bool}. The cron expression is
     validated; categories must be a subset of the known segment categories."""
     from utils.cron import is_valid_expression
     db = get_database()
     data = request.get_json() or {}
     if 'enabled' in data:
         db.set_setting('community_sync_enabled', 'true' if bool(data['enabled']) else 'false')
+    if 'communityPatternsMatchingEnabled' in data:
+        if not isinstance(data['communityPatternsMatchingEnabled'], bool):
+            return error_response('communityPatternsMatchingEnabled must be true or false', 400)
+        db.set_community_matching_enabled(data['communityPatternsMatchingEnabled'])
     if 'cron' in data:
         cron = (data['cron'] or '').strip()
         if not is_valid_expression(cron):

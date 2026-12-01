@@ -48,6 +48,7 @@ import { countPill, tint } from '../components/badgeStyles';
 import { pageHeader, pageTitle } from '../components/pageStyles';
 import { tableActionBtn } from '../components/rowActionStyles';
 import { DemoDisabled } from '../components/DemoDisabled';
+import { Link } from 'react-router';
 
 type ScopeFilter = 'all' | 'global' | 'network' | 'platform' | 'podcast';
 type OriginFilter = 'all' | 'auto' | 'user';
@@ -81,6 +82,9 @@ function ShortDate({ value }: { value: string | null }) {
 }
 
 const hasExtraBadges = (p: AdPattern) => p.created_by === 'user' || p.source === PATTERN_SOURCE_COMMUNITY;
+// An unprotected synced pattern is left out of matching while the community kill switch is off.
+const isSwitchedOff = (p: AdPattern, matchingOff: boolean) =>
+  matchingOff && p.source === PATTERN_SOURCE_COMMUNITY && !p.protected_from_sync;
 
 function PatternsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -130,6 +134,8 @@ function PatternsPage() {
     queryFn: getCommunitySyncStatus,
     refetchInterval: 60_000,
   });
+
+  const matchingOff = syncStatus?.communityPatternsMatchingEnabled === false;
 
   async function handleSyncNow() {
     try {
@@ -338,6 +344,13 @@ function PatternsPage() {
 
       {activeTab === 'patterns' && (<>
 
+      {matchingOff && (
+        <div role="status" className="mb-4 rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm text-foreground">
+          Synced patterns are not used to find ads. They stay on this instance and keep syncing.{' '}
+          <Link to="/settings" className="text-primary underline underline-offset-2">Change this in Settings</Link>.
+        </div>
+      )}
+
       <UnresolvedCorrectionsPanel />
 
       {isLoading && <SkeletonRows count={6} />}
@@ -510,6 +523,9 @@ function PatternsPage() {
               {pattern.source === PATTERN_SOURCE_COMMUNITY && (
                 <PatternTrustBadge trust={pattern.trust} />
               )}
+              {isSwitchedOff(pattern, matchingOff) && (
+                <Badge tone="warning" title="Community patterns are switched off for matching">Not used for matching</Badge>
+              )}
             </div>
             <button
               type="button"
@@ -630,6 +646,9 @@ function PatternsPage() {
                       )}
                       {pattern.source === PATTERN_SOURCE_COMMUNITY && (
                         <PatternTrustBadge trust={pattern.trust} />
+                      )}
+                      {isSwitchedOff(pattern, matchingOff) && (
+                        <Badge tone="warning" title="Community patterns are switched off for matching">Not used for matching</Badge>
                       )}
                     </div>
                   </td>

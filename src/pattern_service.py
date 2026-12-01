@@ -168,7 +168,8 @@ class PatternService:
         podcast_patterns = self.db.get_ad_patterns(
             scope='podcast',
             podcast_id=podcast_id,
-            active_only=True
+            active_only=True,
+            for_matching=True
         )
         for p in podcast_patterns:
             p['_priority'] = 0
@@ -179,7 +180,8 @@ class PatternService:
             network_patterns = self.db.get_ad_patterns(
                 scope='network',
                 network_id=network_id,
-                active_only=True
+                active_only=True,
+                for_matching=True
             )
             for p in network_patterns:
                 p['_priority'] = 1
@@ -188,7 +190,7 @@ class PatternService:
         # Priority 3: Ad platform patterns; the scope rule (no platform, no match) is pattern_passes_scope's
         if dai_platform:
             platform_patterns = [
-                p for p in self.db.get_ad_patterns(scope='platform', active_only=True)
+                p for p in self.db.get_ad_patterns(scope='platform', active_only=True, for_matching=True)
                 if pattern_passes_scope('platform', None, None, None, set(), podcast_id=podcast_id,
                                         network_id=network_id, podcast_tag_set=set(),
                                         pattern_platform=p.get('dai_platform'), platform=dai_platform)
@@ -200,7 +202,8 @@ class PatternService:
         # Priority 4: Global patterns
         global_patterns = self.db.get_ad_patterns(
             scope='global',
-            active_only=True
+            active_only=True,
+            for_matching=True
         )
         for p in global_patterns:
             p['_priority'] = 3
