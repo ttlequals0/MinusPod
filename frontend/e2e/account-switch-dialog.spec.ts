@@ -294,8 +294,12 @@ test.describe('provider account switch dialog', () => {
     const seen = await mockApi(page, { primary: affected });
     await openAiSection(page);
     await page.clock.pauseAt(new Date(start.getTime() + 3_600_000));
-    // Requests reach the route handler in order, so a settled sentinel means earlier ones were counted.
-    const flush = () => page.evaluate(() => fetch('/api/v1/auth/status').then((r) => r.status));
+    // Two real MessageChannel hops let React's scheduler commit pending updates; requests reach the route
+    // handler in order, so the settled sentinel means any request they triggered was counted.
+    const flush = () => page.evaluate(async () => {
+      for (let i = 0; i < 2; i++) await new Promise<void>((done) => { const c = new MessageChannel(); c.port1.onmessage = () => done(); c.port2.postMessage(0); });
+      return fetch('/api/v1/auth/status').then((r) => r.status);
+    });
     await flush();
     const before = seen.preflights.length;
 
@@ -308,6 +312,7 @@ test.describe('provider account switch dialog', () => {
     expect(seen.preflights.length).toBe(before);
 
     await page.clock.runFor(1);
+    await expect.poll(() => seen.preflights.length).toBe(before + 1);
     await flush();
     expect(seen.preflights.length).toBe(before + 1);
     expect(seen.preflights.at(-1)!.searchParams.get('openaiBaseUrl')).toBe(typed);
