@@ -14,6 +14,7 @@ from database.error_text import redact_setting_value
 
 from config import (
     TAIL_RETRANSCRIBE_MIN_SECONDS, TAIL_RETRANSCRIBE_MAX_SECONDS,
+    GPU_TRANSCRIBE_MAX_CONCURRENT_RANGE,
     PRICING_OVERRIDE_OPTIONAL, PRICING_OVERRIDE_REQUIRED,
     AUTO_PROCESS_MAX_AGE_HOURS_BOUNDS, AUTO_PROCESS_MAX_AGE_HOURS_DEFAULT,
     normalize_model_key, ENV_BACKED_SETTINGS, resolve_env_backed_default,
@@ -748,6 +749,11 @@ SETTINGS_REGISTRY: dict[str, SettingSpec] = {
     'tail_retranscribe_max_seconds': SettingSpec(
         default=str(TAIL_RETRANSCRIBE_MAX_SECONDS), in_ad_reset=True,
         payload_key='tailRetranscribeMaxSeconds', payload_kind='float'),
+    'gpu_transcribe_max_concurrent': SettingSpec(
+        env_backed=True, in_ad_reset=True, payload_key='gpuTranscribeMaxConcurrent',
+        payload_factory=lambda: get_env_backed_int(
+            'gpu_transcribe_max_concurrent', floor=GPU_TRANSCRIBE_MAX_CONCURRENT_RANGE[0],
+            ceiling=GPU_TRANSCRIBE_MAX_CONCURRENT_RANGE[1], settings={})),
     'parakeet_cpu_workers': SettingSpec(
         default='1', seeded=True, in_ad_reset=True,
         payload_key='parakeetCpuWorkers', payload_kind='int'),

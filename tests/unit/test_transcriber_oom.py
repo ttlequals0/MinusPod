@@ -27,6 +27,7 @@ import transcriber as transcriber_mod  # noqa: E402
 from transcriber import Transcriber, local  # noqa: E402
 from main_app.pipeline.common import is_transient_error
 from utils.errors import ModelLoadError  # noqa: E402
+from utils.limiter import ResizableLimiter  # noqa: E402
 
 
 def _db():
@@ -324,7 +325,8 @@ def test_chunk_oom_after_reductions_stays_permanent():
 def test_admission_guard_serializes_concurrent_cuda_transcriptions(monkeypatch):
     """Two local CUDA transcriptions must never run inside the pipeline at
     the same time: they would double-allocate VRAM on the same device."""
-    monkeypatch.setattr(transcriber_mod.local, '_GPU_ADMISSION_SEMAPHORE', threading.Semaphore(1))
+    monkeypatch.setattr(transcriber_mod.local, '_GPU_ADMISSION_LIMITER', ResizableLimiter(1))
+    monkeypatch.setattr(transcriber_mod.local, '_refresh_gpu_admission_limit', lambda: 1)
     monkeypatch.setenv('WHISPER_DEVICE', 'cuda')
     monkeypatch.setattr(transcriber_mod.local.WhisperModelSingleton,
                         'get_current_model_name', classmethod(lambda cls: 'fake-model'))
@@ -364,7 +366,8 @@ def test_admission_guard_serializes_concurrent_cuda_transcriptions(monkeypatch):
 
 def test_admission_guard_is_a_pass_through_on_cpu(monkeypatch):
     """CPU transcription shares no VRAM, so the guard must not serialize it."""
-    monkeypatch.setattr(transcriber_mod.local, '_GPU_ADMISSION_SEMAPHORE', threading.Semaphore(1))
+    monkeypatch.setattr(transcriber_mod.local, '_GPU_ADMISSION_LIMITER', ResizableLimiter(1))
+    monkeypatch.setattr(transcriber_mod.local, '_refresh_gpu_admission_limit', lambda: 1)
     pipeline = _FakePipeline(failures=0)
     _patch_common(monkeypatch, pipeline)
     monkeypatch.setenv('WHISPER_DEVICE', 'cpu')
@@ -373,11 +376,11 @@ def test_admission_guard_is_a_pass_through_on_cpu(monkeypatch):
     t = _fresh()
     # A held permit (simulating another in-flight CUDA run) must not block a
     # CPU run at all.
-    transcriber_mod.local._GPU_ADMISSION_SEMAPHORE.acquire()
+    transcriber_mod.local._GPU_ADMISSION_LIMITER.acquire()
     try:
         result = t.transcribe('/nonexistent/audio.mp3')
     finally:
-        transcriber_mod.local._GPU_ADMISSION_SEMAPHORE.release()
+        transcriber_mod.local._GPU_ADMISSION_LIMITER.release()
 
     assert result == []
 

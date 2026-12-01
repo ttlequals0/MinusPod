@@ -8513,6 +8513,15 @@ paths:
                     Minimum post-transcript tail gap that the VAD detector
                     will cut when no postroll marker already covers it.
                   example: 3.0
+                gpuTranscribeMaxConcurrent:
+                  type: integer
+                  minimum: 1
+                  maximum: 8
+                  description: |
+                    Local CUDA transcriptions allowed to decode at once (default 1;
+                    GPU_TRANSCRIBE_MAX_CONCURRENT seeds it). Takes effect on the next
+                    transcription without a restart and has no effect on CPU.
+                  example: 1
                 tailRetranscribeMinSeconds:
                   type: number
                   format: float
@@ -19487,6 +19496,18 @@ components:
               format: float
             isDefault:
               type: boolean
+        gpuTranscribeMaxConcurrent:
+          type: object
+          description: Local CUDA transcriptions allowed to decode at once (1 to 8, default 1).
+          properties:
+            value:
+              type: integer
+            isDefault:
+              type: boolean
+        gpuTranscribeMaxConcurrentApplies:
+          type: boolean
+          readOnly: true
+          description: True only when the resolved transcription device is CUDA; otherwise gpuTranscribeMaxConcurrent has no effect.
         tailRetranscribeMinSeconds:
           type: object
           description: Shortest untranscribed tail, in seconds, re-transcribed without voice-activity filtering (default 10).
@@ -20702,6 +20723,8 @@ components:
             vadGapTailMinSeconds:
               type: number
               format: float
+            gpuTranscribeMaxConcurrent:
+              type: integer
             tailRetranscribeMinSeconds:
               type: number
               format: float

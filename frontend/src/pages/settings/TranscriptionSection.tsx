@@ -41,6 +41,9 @@ interface TranscriptionSectionProps {
   onTranscribeMaxChunkSecondsChange: (value: number) => void;
   transcribeConcurrentChunks: number;
   onTranscribeConcurrentChunksChange: (value: number) => void;
+  gpuTranscribeMaxConcurrent: number;
+  onGpuTranscribeMaxConcurrentChange: (value: number) => void;
+  gpuTranscribeMaxConcurrentApplies: boolean;
   tailRetranscribeMinSeconds: number;
   onTailRetranscribeMinSecondsChange: (value: number) => void;
   tailRetranscribeMaxSeconds: number;
@@ -104,6 +107,9 @@ function TranscriptionSection({
   onTranscribeMaxChunkSecondsChange,
   transcribeConcurrentChunks,
   onTranscribeConcurrentChunksChange,
+  gpuTranscribeMaxConcurrent,
+  onGpuTranscribeMaxConcurrentChange,
+  gpuTranscribeMaxConcurrentApplies,
   tailRetranscribeMinSeconds,
   onTailRetranscribeMinSecondsChange,
   tailRetranscribeMaxSeconds,
@@ -171,6 +177,30 @@ function TranscriptionSection({
             </p>
           )}
         </div>
+
+        {whisperBackend !== WHISPER_BACKENDS.OPENAI_API && (
+          <div>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <label htmlFor="gpuTranscribeMaxConcurrent" className={`${labelBase} mb-0! w-44`}>
+                Concurrent GPU decodes
+              </label>
+              <NumberInput
+                id="gpuTranscribeMaxConcurrent"
+                value={gpuTranscribeMaxConcurrent}
+                min={1}
+                max={8}
+                fallback={1}
+                parse={(s) => parseInt(s, 10)}
+                onCommit={onGpuTranscribeMaxConcurrentChange}
+                ariaDescribedBy="gpuTranscribeMaxConcurrent-help"
+              />
+            </div>
+            <p id="gpuTranscribeMaxConcurrent-help" className="mt-1 text-sm text-muted-foreground">
+              Local transcriptions allowed to decode on the GPU at once. Each one holds more GPU memory, so raise it only with memory to spare. Applies from the next transcription.
+              {!gpuTranscribeMaxConcurrentApplies && ' This has no effect while transcription runs on the CPU.'}
+            </p>
+          </div>
+        )}
 
         <div>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">

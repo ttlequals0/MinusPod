@@ -36,7 +36,7 @@ _SEED_ENV_VARS = (
     'ARTWORK_WATERMARK_ENABLED', 'ARTWORK_BADGE_POSITION',
     'VAD_GAP_DETECTION_ENABLED', 'VAD_GAP_START_MIN_SECONDS',
     'VAD_GAP_MID_MIN_SECONDS', 'VAD_GAP_TAIL_MIN_SECONDS',
-    'TRANSCRIBE_MAX_CHUNK_SECONDS', 'TRANSCRIBE_CONCURRENT_CHUNKS',
+    'TRANSCRIBE_MAX_CHUNK_SECONDS', 'TRANSCRIBE_CONCURRENT_CHUNKS', 'GPU_TRANSCRIBE_MAX_CONCURRENT',
     'TRANSCRIBE_CHUNK_OVERLAP_SECONDS', 'TZ',
     'LLM_USAGE_URL', 'RATE_LIMIT_PROBE_MINUTES',
 )
@@ -222,6 +222,7 @@ EXPECTED_AD_RESET_KEYS = {
     'transcribe_max_chunk_seconds', 'transcribe_concurrent_chunks',
     'transcribe_chunk_overlap_seconds', 'parakeet_cpu_workers',
     'tail_retranscribe_min_seconds', 'tail_retranscribe_max_seconds',
+    'gpu_transcribe_max_concurrent',
     'whisper_pool_enabled', 'whisper_pool_max_requests', 'whisper_pool_max_episodes',
     'ad_detection_parallel_windows',
     'ad_reviewer_parallel_ads', 'max_artwork_bytes', 'max_rss_bytes',
@@ -388,6 +389,7 @@ class TestSeedSnapshot:
             'llm_provider': 'anthropic',
             'max_artwork_bytes': '26214400',
             'max_audio_download_mb': '500',
+            'gpu_transcribe_max_concurrent': '1',
             'max_rss_bytes': '209715200',
             'review_max_boundary_shift': '60',
             'review_model': 'same_as_pass',
@@ -517,6 +519,7 @@ class TestGetDefaults:
             'transcribeConcurrentChunks': 4,
             'transcribeChunkOverlapSeconds': 30,
             'parakeetCpuWorkers': 1,
+            'gpuTranscribeMaxConcurrent': 1,
             'tailRetranscribeMinSeconds': 10.0,
             'tailRetranscribeMaxSeconds': 600.0,
             'llmProvider': 'anthropic',
@@ -551,7 +554,7 @@ class TestGetDefaults:
             spec.payload_key for spec in SETTINGS_REGISTRY.values()
             if spec.payload_key
         }
-        assert len(payload_keys) == 199
+        assert len(payload_keys) == 200
         assert 'systemoneBaseUrl' in payload_keys
         assert 'failoverWhisperMaxAttempts' in payload_keys
         assert 'audioCuePairOrientWindowSeconds' not in payload_keys

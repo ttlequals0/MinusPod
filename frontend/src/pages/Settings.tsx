@@ -435,6 +435,7 @@ function Settings() {
   const [transcribeConcurrentChunks, setTranscribeConcurrentChunks] = useState(4);
   const [transcribeChunkOverlapSeconds, setTranscribeChunkOverlapSeconds] = useState(30);
   const [parakeetCpuWorkers, setParakeetCpuWorkers] = useState(1);
+  const [gpuTranscribeMaxConcurrent, setGpuTranscribeMaxConcurrent] = useState(1);
   const [tailRetranscribeMinSeconds, setTailRetranscribeMinSeconds] = useState(10);
   const [tailRetranscribeMaxSeconds, setTailRetranscribeMaxSeconds] = useState(600);
   const [whisperApiTimeoutSeconds, setWhisperApiTimeoutSeconds] = useState(600);
@@ -985,6 +986,7 @@ function Settings() {
     { key: 'localModelIdleUnloadSeconds', kind: 'val', useDefault: true, literal: 300, value: localModelIdleUnloadSeconds, set: setLocalModelIdleUnloadSeconds },
     { key: 'transcribeMaxChunkSeconds', kind: 'val', useDefault: true, literal: 600, value: transcribeMaxChunkSeconds, set: setTranscribeMaxChunkSeconds },
     { key: 'transcribeConcurrentChunks', kind: 'val', useDefault: true, literal: 4, value: transcribeConcurrentChunks, set: setTranscribeConcurrentChunks },
+    { key: 'gpuTranscribeMaxConcurrent', kind: 'val', useDefault: true, literal: 1, value: gpuTranscribeMaxConcurrent, set: setGpuTranscribeMaxConcurrent },
     { key: 'tailRetranscribeMinSeconds', kind: 'val', useDefault: true, literal: 10, value: tailRetranscribeMinSeconds, set: setTailRetranscribeMinSeconds },
     { key: 'tailRetranscribeMaxSeconds', kind: 'val', useDefault: true, literal: 600, value: tailRetranscribeMaxSeconds, set: setTailRetranscribeMaxSeconds },
     { key: 'parakeetCpuWorkers', kind: 'val', useDefault: true, literal: 1, value: parakeetCpuWorkers, set: setParakeetCpuWorkers },
@@ -1766,6 +1768,9 @@ function Settings() {
         onTranscribeConcurrentChunksChange={setTranscribeConcurrentChunks}
         skipSecondPass={settings?.skipSecondPass?.value ?? settings?.defaults?.skipSecondPass ?? false}
         onSkipSecondPassChange={(v) => tunableMutation.mutate({ skipSecondPass: v })}
+        gpuTranscribeMaxConcurrent={gpuTranscribeMaxConcurrent}
+        onGpuTranscribeMaxConcurrentChange={setGpuTranscribeMaxConcurrent}
+        gpuTranscribeMaxConcurrentApplies={settings?.gpuTranscribeMaxConcurrentApplies ?? false}
         tailRetranscribeMinSeconds={tailRetranscribeMinSeconds}
         onTailRetranscribeMinSecondsChange={setTailRetranscribeMinSeconds}
         tailRetranscribeMaxSeconds={tailRetranscribeMaxSeconds}

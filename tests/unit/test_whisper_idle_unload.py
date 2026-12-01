@@ -35,12 +35,12 @@ def stale(monkeypatch):
 
 def test_idle_unload_skips_while_a_transcription_holds_the_gpu(loaded, stale):
     _state, unload = loaded
-    with patch.object(transcriber_mod.local, 'GPU_TRANSCRIBE_MAX_CONCURRENT', 1):
-        transcriber_mod.local._GPU_ADMISSION_SEMAPHORE.acquire()
+    with patch.object(transcriber_mod.local, '_refresh_gpu_admission_limit', return_value=1):
+        transcriber_mod.local._GPU_ADMISSION_LIMITER.acquire()
         try:
             assert unload_whisper_if_idle() is False
         finally:
-            transcriber_mod.local._GPU_ADMISSION_SEMAPHORE.release()
+            transcriber_mod.local._GPU_ADMISSION_LIMITER.release()
         unload.assert_not_called()
         assert unload_whisper_if_idle() is True
     unload.assert_called_once()

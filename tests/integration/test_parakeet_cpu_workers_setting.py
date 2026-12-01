@@ -69,3 +69,31 @@ def test_tail_window_defaults_roundtrip_and_cross_field(app_client):
     assert _put_tail(app_client, hdr, tailRetranscribeMaxSeconds=-1).status_code == 400
     assert _put_tail(app_client, hdr, tailRetranscribeMinSeconds='soon').status_code == 400
     assert app_client.get('/api/v1/settings').get_json()['tailRetranscribeMinSeconds']['value'] == 20.0
+
+
+@pytest.mark.parametrize('value', [0, 9, 'many'])
+def test_gpu_concurrency_rejects_bad_values(app_client, value):
+    hdr = _csrf(app_client)
+    resp = _put_tail(app_client, hdr, gpuTranscribeMaxConcurrent=value)
+    assert resp.status_code == 400 and 'gpuTranscribeMaxConcurrent' in resp.get_json()['error']
+
+
+def test_gpu_concurrency_roundtrip_and_applies(app_client, monkeypatch):
+    hdr = _csrf(app_client)
+    assert _put_tail(app_client, hdr, gpuTranscribeMaxConcurrent=2).status_code == 200
+    monkeypatch.setattr(settings_core, 'resolve_whisper_device', lambda: 'cuda')
+    body = app_client.get('/api/v1/settings').get_json()
+    assert body['gpuTranscribeMaxConcurrent']['value'] == 2
+    assert body['gpuTranscribeMaxConcurrentApplies'] is True
+    monkeypatch.setattr(settings_core, 'resolve_whisper_device', lambda: 'cpu')
+    assert app_client.get('/api/v1/settings').get_json()['gpuTranscribeMaxConcurrentApplies'] is False
+
+
+@pytest.mark.parametrize('env,expected', [('3', '3'), ('99', '1'), ('x', '1'), (None, '1')])
+def test_gpu_concurrency_env_seeds_the_default(monkeypatch, env, expected):
+    import config
+    if env is None:
+        monkeypatch.delenv('GPU_TRANSCRIBE_MAX_CONCURRENT', raising=False)
+    else:
+        monkeypatch.setenv('GPU_TRANSCRIBE_MAX_CONCURRENT', env)
+    assert config.resolve_env_backed_default('gpu_transcribe_max_concurrent') == expected

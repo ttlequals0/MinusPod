@@ -321,6 +321,7 @@ DEMO_SETTINGS_EXCLUDE: frozenset[str] = frozenset({
     # Transcription and Whisper backend wiring
     'whisper_api_timeout_seconds', 'local_model_idle_unload_seconds', 'transcribe_concurrent_chunks', 'parakeet_cpu_workers',
     'tail_retranscribe_min_seconds', 'tail_retranscribe_max_seconds',
+    'gpu_transcribe_max_concurrent',
     'whisper_pool_enabled', 'whisper_pool_max_requests',
     'whisper_pool_max_episodes', 'whisper_backend', 'whisper_api_model',
     'whisper_compute_type',

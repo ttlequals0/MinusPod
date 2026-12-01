@@ -35,6 +35,7 @@ function renderSection(
     localModelIdleUnloadSeconds: 300, onLocalModelIdleUnloadSecondsChange: noop,
     transcribeMaxChunkSeconds: 600, onTranscribeMaxChunkSecondsChange: noop,
     transcribeConcurrentChunks: 4, onTranscribeConcurrentChunksChange: noop,
+    gpuTranscribeMaxConcurrent: 2, onGpuTranscribeMaxConcurrentChange: noop, gpuTranscribeMaxConcurrentApplies: true,
     tailRetranscribeMinSeconds: 10, onTailRetranscribeMinSecondsChange: noop,
     tailRetranscribeMaxSeconds: 600, onTailRetranscribeMaxSecondsChange: noop,
     skipSecondPass: false, onSkipSecondPassChange: noop,
@@ -347,5 +348,31 @@ describe('TranscriptionSection tail re-transcription window', () => {
     expect(max.value).toBe('600');
     fireEvent.change(max, { target: { value: '300' } });
     expect(onTailRetranscribeMaxSecondsChange).toHaveBeenCalledWith(300);
+  });
+});
+
+describe('TranscriptionSection concurrent GPU decodes', () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  it('shows the value for a local backend and commits an edit', () => {
+    const onGpuTranscribeMaxConcurrentChange = vi.fn();
+    renderSection({ whisperBackend: 'local', onGpuTranscribeMaxConcurrentChange });
+    const input = screen.getByLabelText('Concurrent GPU decodes') as HTMLInputElement;
+    expect(input.value).toBe('2');
+    expect(screen.queryByText(/no effect while transcription runs on the CPU/)).toBeNull();
+    fireEvent.change(input, { target: { value: '3' } });
+    expect(onGpuTranscribeMaxConcurrentChange).toHaveBeenCalledWith(3);
+  });
+
+  it('explains the CPU case and hides for the remote API', () => {
+    renderSection({ whisperBackend: 'local', gpuTranscribeMaxConcurrentApplies: false });
+    expect(screen.getByText(/no effect while transcription runs on the CPU/)).toBeTruthy();
+  });
+
+  it('is not shown for the remote API backend', () => {
+    renderSection({ whisperBackend: 'openai-api' });
+    expect(screen.queryByLabelText('Concurrent GPU decodes')).toBeNull();
   });
 });

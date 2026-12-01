@@ -12,6 +12,7 @@ bootstrap('local_recovery_test_')
 
 import run_context
 import transcriber
+from utils.limiter import ResizableLimiter
 
 local_state_reader = transcriber.local._latest_local_outcome
 
@@ -26,8 +27,8 @@ def local_state(monkeypatch):
     monkeypatch.setattr(transcriber.local, '_latest_local_outcome', lambda device, backend: None)
     monkeypatch.setattr(transcriber.local, '_local_decode_count', 0)
     monkeypatch.setattr(transcriber.local, '_local_probe_active', False)
-    monkeypatch.setattr(transcriber.local, '_GPU_ADMISSION_SEMAPHORE', threading.Semaphore(1))
-    monkeypatch.setattr(transcriber.local, 'GPU_TRANSCRIBE_MAX_CONCURRENT', 1)
+    monkeypatch.setattr(transcriber.local, '_GPU_ADMISSION_LIMITER', ResizableLimiter(1))
+    monkeypatch.setattr(transcriber.local, '_refresh_gpu_admission_limit', lambda: 1)
     monkeypatch.setattr(run_context, 'in_background_thread', lambda: True)
 
 

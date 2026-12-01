@@ -1844,6 +1844,7 @@ PARAKEET_WORD_MAX_S = 1.5  # Cap on a word's end past its start
 PARAKEET_TOKEN_STEP_S = 0.08  # Token timestamp resolution
 
 
+GPU_TRANSCRIBE_MAX_CONCURRENT_RANGE = (1, 8)  # Allowed gpu_transcribe_max_concurrent values; default 1
 PARAKEET_CPU_WORKERS_RANGE = (1, 16)  # Allowed parakeet_cpu_workers setting values
 PARAKEET_CPU_WORKER_EXTRA_RAM_GB = 0.4  # Measured planning value: peak RAM per worker beyond the first (1.5 GB at 1, 2.6 GB at 4, 3.3 GB at 6)
 
@@ -2664,6 +2665,14 @@ def ad_chapter_compat_view(resolved: dict[str, str]) -> tuple[bool, dict[str, bo
     )
 
 
+def _validate_gpu_transcribe_max_concurrent(value: str) -> bool:
+    try:
+        n = int(value)
+    except (ValueError, TypeError):
+        return False
+    return GPU_TRANSCRIBE_MAX_CONCURRENT_RANGE[0] <= n <= GPU_TRANSCRIBE_MAX_CONCURRENT_RANGE[1]
+
+
 def _validate_parallel_windows(value: str) -> bool:
     try:
         n = int(value)
@@ -2897,6 +2906,7 @@ ENV_BACKED_SETTINGS = (
         _validate_audio_encoder_compression_level,
     ),
     ('skip_flac_compression', 'SKIP_FLAC_COMPRESSION', 'false', _validate_bool_string),
+    ('gpu_transcribe_max_concurrent', 'GPU_TRANSCRIBE_MAX_CONCURRENT', '1', _validate_gpu_transcribe_max_concurrent),
     ('transcribe_raw_api_chunks', 'MINUSPOD_RAW_API_CHUNKS', 'false', _validate_bool_string),
     (
         'ad_detection_parallel_windows',

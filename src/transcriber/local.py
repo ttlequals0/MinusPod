@@ -13,14 +13,17 @@ import database
 import run_context
 from utils.errors import LocalTranscriptionUnavailableError, ModelLoadError
 from utils.time import parse_iso_utc, utc_now, utc_now_iso
+from utils.limiter import ResizableLimiter
 from utils.gpu import clear_gpu_memory, get_gpu_device_name, get_gpu_memory_info
 import parakeet_transcriber
 from parakeet_transcriber import ParakeetModelSingleton
 from config import (
+    GPU_TRANSCRIBE_MAX_CONCURRENT_RANGE,
     LOCAL_MODEL_IDLE_UNLOAD_SECONDS_MIN,
     WHISPER_BACKEND_LOCAL,
     WHISPER_BACKEND_PARAKEET,
     WHISPER_COMPUTE_TYPE_FALLBACK_CHAIN,
+    get_env_backed_int,
     resolve_whisper_device,
 )
 from transcriber import common, settings
@@ -59,8 +62,15 @@ def _require_local_transcription(backend: str) -> None:
 
 
 # Limit concurrent CUDA decodes to protect shared model memory; CPU work is unaffected.
-GPU_TRANSCRIBE_MAX_CONCURRENT = max(1, int(os.getenv('GPU_TRANSCRIBE_MAX_CONCURRENT', '1')))
-_GPU_ADMISSION_SEMAPHORE = threading.Semaphore(GPU_TRANSCRIBE_MAX_CONCURRENT)
+_GPU_ADMISSION_LIMITER = ResizableLimiter(1)
+
+
+def _refresh_gpu_admission_limit() -> int:
+    """Apply the stored gpu_transcribe_max_concurrent (env-seeded) to the limiter and return it."""
+    limit = get_env_backed_int('gpu_transcribe_max_concurrent', floor=GPU_TRANSCRIBE_MAX_CONCURRENT_RANGE[0],
+                               ceiling=GPU_TRANSCRIBE_MAX_CONCURRENT_RANGE[1])
+    _GPU_ADMISSION_LIMITER.set_limit(limit)
+    return limit
 
 _local_activity = threading.Condition()
 _local_decode_count = 0
@@ -109,27 +119,28 @@ def _gpu_admission_acquire(device: str) -> bool:
     the caller releases only what it acquired."""
     if device != "cuda":
         return False
-    _GPU_ADMISSION_SEMAPHORE.acquire()
+    _refresh_gpu_admission_limit()
+    _GPU_ADMISSION_LIMITER.acquire()
     return True
 
 
 def _gpu_admission_release() -> None:
-    _GPU_ADMISSION_SEMAPHORE.release()
+    _GPU_ADMISSION_LIMITER.release()
 
 
 @contextmanager
 def _all_admission_permits():
     """Yield whether every admission permit was taken without blocking; they are released on exit."""
     taken = 0
+    wanted = _refresh_gpu_admission_limit()
     try:
         # Holding every permit means no local transcription is running or can start meanwhile.
-        while (taken < GPU_TRANSCRIBE_MAX_CONCURRENT
-               and _GPU_ADMISSION_SEMAPHORE.acquire(blocking=False)):
+        while taken < wanted and _GPU_ADMISSION_LIMITER.acquire(blocking=False):
             taken += 1
-        yield taken == GPU_TRANSCRIBE_MAX_CONCURRENT
+        yield taken == wanted
     finally:
         for _ in range(taken):
-            _GPU_ADMISSION_SEMAPHORE.release()
+            _GPU_ADMISSION_LIMITER.release()
 
 
 def _unload_local_models() -> bool:
