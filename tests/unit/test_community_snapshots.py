@@ -135,3 +135,80 @@ def test_restore_never_touches_local_rows_and_uses_new_id_when_taken(db):
 
 def test_restore_of_missing_snapshot_returns_none(db):
     assert db.restore_community_snapshot(9999) is None
+
+
+def _seed_audio(db, pid, matches=2):
+    db.create_audio_fingerprint(pid, b'AQAAfingerprint-bytes', 12.5, 'example-podcast', 'a1b2c3d4e5f6', 1.0, 13.5)
+    conn = db.get_connection()
+    for n in range(matches):
+        conn.execute(
+            "INSERT INTO audio_fingerprint_matches (pattern_id, episode_id, podcast_slug, match_start, match_end, "
+            "similarity, coverage) VALUES (?, ?, 'example-podcast', ?, ?, 0.9, 0.8)",
+            (pid, f'ep{n}', 10.0 * n, 10.0 * n + 5))
+    conn.commit()
+
+
+def _audio(db, pid):
+    conn = db.get_connection()
+    fp = conn.execute('SELECT fingerprint, duration, enabled FROM audio_fingerprints WHERE pattern_id = ?', (pid,)).fetchone()
+    n = conn.execute('SELECT COUNT(*) FROM audio_fingerprint_matches WHERE pattern_id = ?', (pid,)).fetchone()[0]
+    return (bytes(fp['fingerprint']), fp['duration'], fp['enabled']) if fp else None, n
+
+
+def test_restore_brings_back_fingerprints_and_matches_of_deleted_patterns(db):
+    apply_manifest(db, _manifest('c-1', 'c-2', 'c-3', 'c-4'))
+    ids = _ids(db)
+    for pid in ids.values():
+        _seed_audio(db, pid)
+    expected = _audio(db, ids['c-3'])
+    apply_manifest(db, _manifest('c-1', 'c-2', version=2, text='server rewrite'))
+    assert _audio(db, ids['c-3']) == (None, 0)
+    counts = db.restore_community_snapshot(db.list_community_snapshots()[0]['id'])
+    assert counts['reinserted'] == 2
+    assert _audio(db, ids['c-3']) == expected
+    assert _audio(db, ids['c-1'])[1] == 2
+    loaded = {r['pattern_id'] for r in db.get_active_fingerprints_with_scope()}
+    assert set(ids.values()) <= loaded
+
+
+def test_restore_does_not_duplicate_dependents_that_still_exist(db):
+    apply_manifest(db, _manifest('c-1', 'c-2'))
+    ids = _ids(db)
+    _seed_audio(db, ids['c-1'])
+    apply_manifest(db, _manifest('c-1', 'c-2', version=2, text='server rewrite'))
+    db.restore_community_snapshot(db.list_community_snapshots()[0]['id'])
+    assert _audio(db, ids['c-1'])[1] == 2
+    assert db.get_connection().execute('SELECT COUNT(*) FROM audio_fingerprints').fetchone()[0] == 1
+
+
+def test_new_id_repoints_dependents_and_corrections(db):
+    apply_manifest(db, _manifest('c-1', 'c-2', 'c-3', 'c-4'))
+    ids = _ids(db)
+    _seed_audio(db, ids['c-4'])
+    conn = db.get_connection()
+    conn.execute("INSERT INTO pattern_corrections (pattern_id, correction_type, created_at) "
+                 "VALUES (?, 'confirm', '2000-01-01T00:00:00Z')", (ids['c-4'],))
+    conn.commit()
+    apply_manifest(db, _manifest('c-1', 'c-2', 'c-3', version=2, text='server rewrite'))
+    local_id = db.create_ad_pattern(scope='global', text_template='my own acme text', source='local')
+    conn.execute('UPDATE ad_patterns SET id = ? WHERE id = ?', (ids['c-4'], local_id))
+    conn.commit()
+    counts = db.restore_community_snapshot(db.list_community_snapshots()[0]['id'])
+    assert counts['reinsertedNewId'] == 1
+    new_id = _ids(db)['c-4']
+    assert new_id != ids['c-4']
+    assert _audio(db, new_id)[1] == 2 and _audio(db, new_id)[0] is not None
+    assert conn.execute('SELECT COUNT(*) FROM pattern_corrections WHERE pattern_id = ?', (new_id,)).fetchone()[0] == 1
+    assert _audio(db, ids['c-4']) == (None, 0)
+
+
+def test_snapshot_without_a_dependents_section_still_restores(db):
+    apply_manifest(db, _manifest('c-1', 'c-2'))
+    ids = _ids(db)
+    apply_manifest(db, _manifest('c-1', version=2, text='server rewrite'))
+    snap = db.list_community_snapshots()[0]
+    conn = db.get_connection()
+    conn.execute('UPDATE community_pattern_snapshots SET dependents_z = NULL WHERE id = ?', (snap['id'],))
+    conn.commit()
+    assert db.restore_community_snapshot(snap['id'])['reinserted'] == 1
+    assert _ids(db) == ids

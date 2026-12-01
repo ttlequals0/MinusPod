@@ -21,9 +21,11 @@ function CommunitySnapshotList() {
   const restore = useMutation({
     mutationFn: (id: number) => restoreCommunitySnapshot(id),
     onSuccess: (r) => {
+      const newId = r.reinsertedNewId ? ` (${r.reinsertedNewId} under a new id)` : '';
       setResult({
         ok: true,
-        text: `Restored ${plural(r.restored, 'pattern')}, added back ${r.reinserted}, removed ${r.removed}, left ${r.skippedProtected} protected as they were.`,
+        text: `Restored ${plural(r.restored, 'pattern')} in place. Added back ${plural(r.reinserted, 'removed pattern')}${newId}. `
+          + `Removed ${plural(r.removed, 'pattern')} the sync added. Left ${plural(r.skippedProtected, 'protected pattern')} as ${r.skippedProtected === 1 ? 'it was' : 'they were'}.`,
       });
       setTarget(null);
       for (const key of ['patterns', 'patternStats', 'communitySync', 'communitySnapshots']) {
@@ -67,9 +69,9 @@ function CommunitySnapshotList() {
           </li>
         ))}
       </ul>
-      {result && (
-        <p role="status" className={`text-sm ${result.ok ? 'text-success' : 'text-destructive'}`}>{result.text}</p>
-      )}
+      <p role="status" className={`text-sm break-words ${result?.ok === false ? 'text-destructive' : 'text-success'}`}>
+        {result?.text}
+      </p>
       {target && (
         <ConfirmModal
           title="Restore this snapshot?"

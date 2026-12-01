@@ -99,7 +99,7 @@ test('sync history lists snapshots and restores through a confirm dialog', async
   await page.route('**/api/v1/community-patterns/snapshots/*/restore', async (route) => {
     restored = route.request().url();
     await route.fulfill({ status: 200, contentType: 'application/json',
-      body: JSON.stringify({ restored: 400, reinserted: 12, reinsertedNewId: 0, removed: 0, skippedProtected: 1 }) });
+      body: JSON.stringify({ restored: 400, reinserted: 12, reinsertedNewId: 2, removed: 3, skippedProtected: 1 }) });
   });
   await openSection(page);
   const history = page.getByRole('heading', { name: 'Sync history' });
@@ -121,7 +121,15 @@ test('sync history lists snapshots and restores through a confirm dialog', async
     for (const b of [await box(restore), dialogButtons.cancel, dialogButtons.confirm]) expect(b.height).toBeGreaterThanOrEqual(44);
   }
   await dialog.getByRole('button', { name: 'Restore' }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'Restored 400 patterns' })).toBeVisible();
+  const result = page.getByRole('status').filter({ hasText: 'Restored 400 patterns in place' });
+  await expect(result).toBeVisible();
+  await expect(result).toHaveText('Restored 400 patterns in place. Added back 12 removed patterns (2 under a new id). Removed 3 patterns the sync added. Left 1 protected pattern as it was.');
+  await result.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  await page.waitForTimeout(300);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+  const resultBox = (await result.boundingBox())!;
+  expect(resultBox.x + resultBox.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+  await shoot(page, 'g3-result');
   expect(restored).toContain('/snapshots/7/restore');
 });
 

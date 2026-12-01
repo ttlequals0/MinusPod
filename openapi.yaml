@@ -13404,7 +13404,7 @@ paths:
         Restores the community rows to the snapshot in place, keeping their ids and the operator's own
         fields (protected flag, active state, match stats). Rows the sync deleted are re-inserted; rows it
         added are removed unless protected. Local patterns are never touched. The sync cursor is reset to the
-        snapshot's, so the next sync replays.
+        snapshot's, so the next sync replays. Audio fingerprints and match history of re-inserted rows come back with them, and corrections follow a row that gets a new id.
       tags: [CommunityPatterns]
       parameters:
         - name: snapshot_id

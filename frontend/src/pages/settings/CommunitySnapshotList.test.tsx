@@ -53,7 +53,18 @@ describe('CommunitySnapshotList', () => {
     expect(screen.getByRole('dialog').textContent).toContain('Your own patterns, protected patterns');
     await user.click(screen.getByRole('button', { name: 'Restore' }));
     await waitFor(() => expect(mockRestore).toHaveBeenCalledWith(7));
-    expect((await screen.findByRole('status')).textContent).toContain('Restored 10 patterns, added back 3, removed 1, left 2 protected');
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe(
+      'Restored 10 patterns in place. Added back 3 removed patterns. Removed 1 pattern the sync added. Left 2 protected patterns as they were.'));
+  });
+
+  it('names a new-id re-insert and uses singular forms', async () => {
+    mockRestore.mockResolvedValue({ restored: 1, reinserted: 1, reinsertedNewId: 1, removed: 1, skippedProtected: 1 });
+    const user = userEvent.setup();
+    renderList();
+    await user.click((await screen.findAllByRole('button', { name: /Restore the snapshot/ }))[0]);
+    await user.click(screen.getByRole('button', { name: 'Restore' }));
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe(
+      'Restored 1 pattern in place. Added back 1 removed pattern (1 under a new id). Removed 1 pattern the sync added. Left 1 protected pattern as it was.'));
   });
 
   it('cancel closes the dialog without restoring', async () => {
@@ -71,6 +82,6 @@ describe('CommunitySnapshotList', () => {
     renderList();
     await user.click((await screen.findAllByRole('button', { name: /Restore the snapshot/ }))[0]);
     await user.click(screen.getByRole('button', { name: 'Restore' }));
-    expect((await screen.findByRole('status')).className).toContain('text-destructive');
+    await waitFor(() => expect(screen.getByRole('status').className).toContain('text-destructive'));
   });
 });
