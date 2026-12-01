@@ -22,6 +22,7 @@ from utils.constants import (
 )
 from utils.text import extract_text_from_segments
 from utils.pattern_scope import network_for_network_scope
+from utils.platform_hosts import enclosure_urls, platform_for_urls
 from utils.time import parse_iso_utc, utc_now_iso
 from community_import_scope import DISABLED_TIER_UNPLACEABLE, PatternSkipped, resolve_import_scope
 from community_text_rules import validate_pattern
@@ -124,6 +125,10 @@ class PatternService:
 
         return None
 
+    def detect_platform_from_urls(self, feed_url: str, feed_content: str = None) -> str | None:
+        """The platform id named by the host of the feed URL or an enclosure URL, else None; text never counts."""
+        return platform_for_urls([feed_url, *enclosure_urls(feed_content)], self._ad_scope_signatures('platforms'))
+
     def detect_network(self, feed_url: str, feed_title: str = None,
                        feed_description: str = None, feed_author: str = None) -> str | None:
         """Detect the podcast network id from feed metadata, else None."""
@@ -211,6 +216,10 @@ class PatternService:
 
         current_scope = pattern.get('scope')
 
+        # A community row keeps the scope its tier placed it at.
+        if pattern.get('source') == 'community':
+            return None
+
         if current_scope == 'podcast':
             # Check if pattern matches across multiple podcasts in same network
             similar_count = self._count_similar_patterns_in_network(pattern)
@@ -240,7 +249,7 @@ class PatternService:
 
         try:
             pattern = self.db.get_ad_pattern_by_id(pattern_id)
-            if not pattern:
+            if not pattern or pattern.get('source') == 'community':
                 return False
 
             # A network pattern matches only feeds on its network_id.
@@ -527,16 +536,21 @@ class PatternService:
         feed_description: str = None,
         feed_author: str = None
     ) -> dict[str, str | None]:
-        """Detect and store DAI platform and network; returns {'dai_platform', 'network_id'}."""
+        """Detect and store DAI platform and network; returns {'dai_platform', 'network_id'}.
+
+        `dai_platform` on the row is the platform named by a feed or enclosure URL host, the only one
+        matching and sharing use; a platform found only in feed text is kept as `dai_platform_hint`.
+        """
         result = {
             'dai_platform': None,
             'network_id': None
         }
 
         # Detect DAI platform
-        dai_platform = self.detect_dai_platform(feed_url, feed_content)
-        if dai_platform:
-            result['dai_platform'] = dai_platform
+        dai_platform = self.detect_platform_from_urls(feed_url, feed_content)
+        platform_hint = None if dai_platform else self.detect_dai_platform(feed_url, feed_content)
+        if dai_platform or platform_hint:
+            result['dai_platform'] = dai_platform or platform_hint
 
         # Detect network
         network_id = self.detect_network(
@@ -546,7 +560,7 @@ class PatternService:
             result['network_id'] = network_id
 
         # Update podcast in database
-        if self.db and (dai_platform or network_id):
+        if self.db and (dai_platform or platform_hint or network_id):
             try:
                 stored = self.db.get_podcast_row(podcast_id) or {}
                 old = (stored.get('dai_platform') or None, stored.get('network_id') or None)
@@ -564,6 +578,7 @@ class PatternService:
                     self.db.update_podcast(
                         podcast_id, conn=conn,
                         dai_platform=dai_platform,
+                        dai_platform_hint=platform_hint,
                         network_id=network_id
                     )
                     row = self.db.get_podcast_row(podcast_id)
@@ -704,7 +719,7 @@ class PatternService:
             return
 
         # Load patterns once for all missed ads (avoid N+1 queries)
-        patterns = self.get_patterns_for_podcast(slug)
+        patterns = self.get_patterns_for_podcast(slug, dai_platform=self.db.get_dai_platform(slug))
         matcher = self.text_pattern_matcher() if segments else None
 
         # Read at call time (not cached) so settings changes apply on the

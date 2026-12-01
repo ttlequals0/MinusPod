@@ -981,7 +981,7 @@ def _podcast_base_json(podcast, feed_url, db, global_actions=None) -> dict:
         'statusCounts': _status_counts(podcast),
         'awaitingApprovalCount': podcast.get('awaiting_approval_count') or 0,
         'networkId': podcast.get('network_id'),
-        'daiPlatform': podcast.get('dai_platform'),
+        'daiPlatform': podcast.get('dai_platform') or podcast.get('dai_platform_hint'),
         'sourceGuid': podcast.get('source_guid'),
         'sourceGuidStatus': podcast.get('source_guid_status'),
         'maxEpisodes': podcast.get('max_episodes'),
@@ -1971,7 +1971,7 @@ def get_feed(slug):
         # own enclosure URL, so this is a prediction, not a guarantee.
         'differentialFetchEffective': differential_fetch_effective(
             resolve_differential_fetch_mode(db, podcast['id']),
-            dai_platform=podcast.get('dai_platform'),
+            dai_platform=podcast.get('dai_platform') or podcast.get('dai_platform_hint'),
             dai_likely=dai_likely,
         ),
     })

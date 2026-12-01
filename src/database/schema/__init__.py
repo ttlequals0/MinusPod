@@ -52,6 +52,7 @@ from database.schema.tables import (
 from database.fingerprint_cleanup import delete_matches_for_missing_episodes
 from database.fingerprint_matches import BACKFILL_GATE, OUT_OF_SCOPE_LOG_CAP
 from database.schema.deferred import DeferredUpgradeMixin
+from utils.platform_hosts import platform_for_urls
 from database.ad_scope import AD_SCOPE_VERSION_SQL, PLATFORM_SCOPE_GATE, seed_ad_scope_tables
 from database.patterns import PATTERN_CATALOG_VERSION_SQL, _parse_bounds
 from database.podcasts import normalize_network_id
@@ -214,6 +215,7 @@ class SchemaMixin(DeferredUpgradeMixin):
         for statement in PATTERN_CATALOG_VERSION_SQL + AD_SCOPE_VERSION_SQL:
             conn.execute(statement)
         seed_ad_scope_tables(conn)
+        self._backfill_platform_from_urls(conn)
         conn.commit()
 
     # Tables created on existing databases that pre-date them, using the current-shape
@@ -452,6 +454,34 @@ class SchemaMixin(DeferredUpgradeMixin):
         ('llm_call_usage', 'lu', 'lu.podcast_id = e.podcast_id AND lu.episode_id = e.episode_id'),
     )
 
+    def _backfill_platform_from_urls(self, conn) -> None:
+        """One-shot: a feed keeps its ad platform only when its feed or recent enclosure URL names it.
+
+        A platform that was found in feed text moves to dai_platform_hint, so no pattern scope or share uses it.
+        """
+        gate = 'podcasts_dai_platform_from_urls_v1'
+        if not (self._table_exists(conn, 'ad_scope_platforms')
+                and 'dai_platform_hint' in self._get_table_columns(conn, 'podcasts')):
+            return
+        if conn.execute("SELECT 1 FROM schema_migrations WHERE name = ?", (gate,)).fetchone():
+            return
+        platforms = [(r['id'], json.loads(r['signatures'])) for r in conn.execute(
+            'SELECT id, signatures FROM ad_scope_platforms WHERE retired = 0 ORDER BY position, id')]
+        moved = 0
+        for row in conn.execute("SELECT id, source_url, dai_platform FROM podcasts "
+                                "WHERE dai_platform IS NOT NULL AND dai_platform != ''").fetchall():
+            urls = [row['source_url'], *(r['original_url'] for r in conn.execute(
+                'SELECT original_url FROM episodes WHERE podcast_id = ? ORDER BY id DESC LIMIT 10', (row['id'],)))]
+            found = platform_for_urls(urls, platforms)
+            if found != row['dai_platform']:
+                conn.execute('UPDATE podcasts SET dai_platform = ?, dai_platform_hint = ? WHERE id = ?',
+                             (found, row['dai_platform'], row['id']))
+                moved += 1
+        conn.execute("INSERT OR IGNORE INTO schema_migrations (name) VALUES (?)", (gate,))
+        if moved:
+            logger.info(f"Migration: {moved} feed(s) had an ad platform found only in feed text; "
+                        "kept as a label, not used for matching or sharing")
+
     def _dedup_orphan_discovered_episodes(self, conn) -> None:
         """One-shot cleanup: removes the state-free orphan of a discovered
         duplicate pair left by a stale pre-fix published_at (see
@@ -617,6 +647,7 @@ class SchemaMixin(DeferredUpgradeMixin):
         podcasts_migrations = [
             ('network_id', 'TEXT'),
             ('dai_platform', 'TEXT'),
+            ('dai_platform_hint', 'TEXT'),
             ('source_guid', 'TEXT'),
             ('source_guid_status', 'TEXT'),
             ('network_id_override', 'TEXT'),

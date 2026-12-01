@@ -26,12 +26,16 @@ _cache: dict[tuple[str, str], tuple[int, list[dict]]] = {}
 _cache_lock = threading.Lock()
 
 
-def display_name(entry_id: str) -> str:
+def _title_name(entry_id: str) -> str:
     return entry_id.replace('_', ' ').title()
 
 
+def display_name(entry_id: str) -> str:
+    return ad_scope_seed.SEED_DISPLAY_NAMES.get(entry_id) or _title_name(entry_id)
+
+
 def seed_ad_scope_tables(conn) -> None:
-    """Insert built-in rows that are missing; an existing row is never touched."""
+    """Insert built-in rows that are missing; an existing row is never touched except an old default name."""
     for kind, seed in (('networks', ad_scope_seed.SEED_NETWORKS),
                        ('platforms', ad_scope_seed.SEED_PLATFORMS)):
         table = AD_SCOPE_KINDS[kind]
@@ -41,6 +45,11 @@ def seed_ad_scope_tables(conn) -> None:
                 '(id, name, signatures, position, added_in_version, retired, source) '
                 "VALUES (?, ?, ?, ?, ?, 0, 'builtin')",
                 (entry_id, display_name(entry_id), json.dumps(signatures), position, APP_VERSION))
+            # A built-in still carrying the title-cased name an earlier build gave it takes the proper name;
+            # a name an operator changed no longer equals the old one and stays.
+            conn.execute(
+                f"UPDATE {table} SET name = ? WHERE id = ? AND source = 'builtin' AND name = ?",  # noqa: S608
+                (display_name(entry_id), entry_id, _title_name(entry_id)))
 
 
 class AdScopeMixin:

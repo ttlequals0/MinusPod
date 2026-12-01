@@ -49,6 +49,11 @@ SEED_PLATFORMS = {
     ]
 }
 
+# Display names that title-casing the id gets wrong; every other built-in uses the title-cased id.
+SEED_DISPLAY_NAMES = {
+    'art19': 'ART19', 'twit': 'TWiT', 'relay_fm': 'Relay FM', 'npr': 'NPR', 'nyt': 'NYT', 'iheart': 'iHeart',
+}
+
 # Built-in podcast networks and their identifiers; seed data for ad_scope_networks.
 SEED_NETWORKS = {
     'twit': ['twit.tv', 'twit.am', 'twit network'],

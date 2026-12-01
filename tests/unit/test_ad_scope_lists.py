@@ -165,9 +165,27 @@ def test_operator_override_is_never_written_to_the_lists(temp_db):
     assert sorted(ids) == sorted(NETWORKS)
 
 
-def test_list_networks_names_match_the_old_derivation(temp_db):
-    assert dict(temp_db.get_ad_scope_names('networks')) == {
-        n: n.replace('_', ' ').title() for n in NETWORKS}
+CORRECTED = {'networks': {'twit': 'TWiT', 'relay_fm': 'Relay FM', 'npr': 'NPR', 'nyt': 'NYT', 'iheart': 'iHeart'},
+             'platforms': {'art19': 'ART19'}}
+
+
+def test_builtin_names_are_the_proper_display_names(temp_db):
+    for kind, seed in (('networks', NETWORKS), ('platforms', PLATFORMS)):
+        expected = {n: n.replace('_', ' ').title() for n in seed} | CORRECTED[kind]
+        assert dict(temp_db.get_ad_scope_names(kind)) == expected
+
+
+def test_existing_databases_get_corrected_names_unless_the_operator_changed_them(temp_db):
+    conn = temp_db.get_connection()
+    conn.execute("UPDATE ad_scope_networks SET name = 'Nyt' WHERE id = 'nyt'")
+    conn.execute("UPDATE ad_scope_networks SET name = 'National Public Radio' WHERE id = 'npr'")
+    conn.execute("UPDATE ad_scope_platforms SET name = 'Art19' WHERE id = 'art19'")
+    conn.execute("UPDATE ad_scope_platforms SET name = 'Art19', source = 'server' WHERE id = 'omny'")
+    conn.commit()
+    seed_ad_scope_tables(conn)
+    names = dict(temp_db.get_ad_scope_names('networks')) | dict(temp_db.get_ad_scope_names('platforms'))
+    assert names['nyt'] == 'NYT' and names['art19'] == 'ART19'
+    assert names['npr'] == 'National Public Radio' and names['omny'] == 'Art19'
 
 
 def test_platforms_route_lists_active_platforms_with_display_names(app_client):

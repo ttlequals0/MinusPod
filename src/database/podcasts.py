@@ -197,7 +197,7 @@ class PodcastMixin:
         return [r['slug'] for r in rows]
 
     def get_dai_platform(self, slug: str) -> str | None:
-        """The feed's detected ad platform id, else None."""
+        """The ad platform id a feed or enclosure URL host names, else None; the one pattern scope uses."""
         row = self.get_connection().execute(
             "SELECT dai_platform FROM podcasts WHERE slug = ?", (slug,)).fetchone()
         return (row['dai_platform'] or None) if row else None
@@ -492,7 +492,7 @@ class PodcastMixin:
             if key in (
                 'title', 'description', 'artwork_url', 'artwork_cached',
                 'last_checked_at', 'last_refresh_attempt_at',
-                'source_url', 'network_id', 'dai_platform', 'source_guid', 'source_guid_status',
+                'source_url', 'network_id', 'dai_platform', 'dai_platform_hint', 'source_guid', 'source_guid_status',
                 'network_id_override', 'audio_analysis_override', 'auto_process_override',
                 'auto_process_max_age_hours_override',
                 'language_override', 'download_user_agent_override', 'feed_user_agent_override',

@@ -1,6 +1,8 @@
 """Ad platform pattern scope: the gate, both matchers, ordering, the API and unchanged learning."""
 import pytest
 
+from utils.pattern_tiers import feed_facts
+
 from audio_fingerprinter import AudioFingerprinter
 from pattern_service import PatternService
 from text_pattern_matcher import TextPatternMatcher
@@ -170,3 +172,92 @@ def test_empty_platform_scope_covers_no_feed(temp_db, platform):
     assert rows == []
     clause, params = _pattern_scope_sql({'scope': 'platform', 'dai_platform': 'megaphone'})
     assert params == ['megaphone']
+
+
+SHOW_NOTES = '<rss><channel><description>Sponsored by <a href="https://acast.com/x">acast.com</a></description></channel></rss>'
+
+
+@pytest.mark.parametrize('url, content, expected', [
+    ('https://feeds.megaphone.fm/show', None, 'megaphone'),
+    ('https://FEEDS.MEGAPHONE.FM/show', None, 'megaphone'),
+    ('https://example.com/f.xml', '<enclosure url="https://traffic.megaphone.fm/a.mp3" length="1"/>', 'megaphone'),
+    ("https://example.com/f.xml", "<enclosure type='audio/mpeg' url='https://dts.podtrac.com/redirect.mp3/www.acast.com/a.mp3'/>", None),
+    ('https://example.com/f.xml', SHOW_NOTES, None),
+    ('https://example.com/f.xml', '<item><link>https://acast.com/ep</link></item> acast.com', None),
+    ('https://example.com/megaphone.fm/f.xml', None, None),
+    ('https://example.com/f.xml?src=acast.com', None, None),
+    ('https://notacast.com/f.xml', None, None),
+])
+def test_platform_comes_only_from_feed_and_enclosure_hosts(temp_db, url, content, expected):
+    assert PatternService(temp_db).detect_platform_from_urls(url, content) == expected
+
+
+def test_a_show_notes_link_is_a_label_and_never_scopes_or_shares(temp_db):
+    temp_db.create_podcast('show', 'https://example.com/a.xml', 'A')
+    temp_db.create_ad_pattern(scope='platform', text_template='pl', dai_platform='acast')
+    service = PatternService(temp_db)
+    assert service.detect_dai_platform('https://example.com/a.xml', SHOW_NOTES) == 'acast'
+    assert service.update_podcast_metadata('show', 'https://example.com/a.xml', SHOW_NOTES)['dai_platform'] == 'acast'
+    row = temp_db.get_podcast_row('show')
+    assert row['dai_platform'] is None and row['dai_platform_hint'] == 'acast'
+    assert temp_db.get_dai_platform('show') is None and temp_db._episode_scope('show')['platform'] is None
+    assert [p['text_template'] for p in service.get_patterns_for_podcast('show', None, temp_db.get_dai_platform('show'))] == []
+    assert feed_facts(row, set(), {'acast'}).platform_shareable is False
+
+
+def test_an_enclosure_host_scopes_and_shares(temp_db):
+    temp_db.create_podcast('show', 'https://example.com/a.xml', 'A')
+    service = PatternService(temp_db)
+    service.update_podcast_metadata('show', 'https://example.com/a.xml', '<enclosure url="https://acast.com/a.mp3"/>')
+    row = temp_db.get_podcast_row('show')
+    assert row['dai_platform'] == 'acast' and row['dai_platform_hint'] is None
+    assert feed_facts(row, set(), {'acast'}).platform_shareable is True
+    service.update_podcast_metadata('show', 'https://example.com/a.xml', SHOW_NOTES)
+    row = temp_db.get_podcast_row('show')
+    assert row['dai_platform'] is None and row['dai_platform_hint'] == 'acast'
+
+
+def test_existing_feeds_keep_a_platform_only_when_their_urls_name_it(temp_db):
+    conn = temp_db.get_connection()
+    for slug, url, platform in [('by-feed', 'https://feeds.megaphone.fm/a', 'megaphone'),
+                                ('by-text', 'https://example.com/b.xml', 'acast'),
+                                ('by-enclosure', 'https://example.com/c.xml', 'acast'),
+                                ('no-platform', 'https://example.com/d.xml', None)]:
+        temp_db.create_podcast(slug, url, slug)
+        temp_db.update_podcast(slug, dai_platform=platform)
+    temp_db.upsert_episode('by-enclosure', 'e1', title='t', original_url='https://acast.com/a.mp3')
+    conn.execute("DELETE FROM schema_migrations WHERE name = 'podcasts_dai_platform_from_urls_v1'")
+    conn.commit()
+    temp_db._backfill_platform_from_urls(conn)
+    got = {s: (temp_db.get_podcast_row(s)['dai_platform'], temp_db.get_podcast_row(s)['dai_platform_hint'])
+           for s in ('by-feed', 'by-text', 'by-enclosure', 'no-platform')}
+    assert got == {'by-feed': ('megaphone', None), 'by-text': (None, 'acast'),
+                   'by-enclosure': ('acast', None), 'no-platform': (None, None)}
+    temp_db.update_podcast('by-text', dai_platform='acast')
+    temp_db._backfill_platform_from_urls(conn)
+    assert temp_db.get_podcast_row('by-text')['dai_platform'] == 'acast'
+
+
+def test_missed_ad_learning_counts_platform_patterns_as_coverage(temp_db, monkeypatch):
+    temp_db.create_podcast('show', 'https://feeds.megaphone.fm/a', 'A')
+    temp_db.update_podcast('show', dai_platform='megaphone')
+    service = PatternService(temp_db)
+    seen = []
+    monkeypatch.setattr(service, 'get_patterns_for_podcast',
+                        lambda slug, network_id=None, dai_platform=None: seen.append(dai_platform) or [])
+    service.record_verification_misses('show', 'ep', [])
+    assert seen == ['megaphone']
+
+
+def test_community_rows_are_never_promoted(temp_db):
+    service = PatternService(temp_db)
+    for scope, kw in (('podcast', {'podcast_id': 'show'}), ('network', {'network_id': 'npr'})):
+        pid = temp_db.create_ad_pattern(scope=scope, text_template='community ' + scope, source='community',
+                                        created_by='community', community_id=f'c-{scope}', **kw)
+        service._count_similar_patterns_in_network = lambda p: 99
+        service._count_networks_with_similar_pattern = lambda p: 99
+        assert service.check_for_promotion(pid) is None
+        assert service.promote_pattern(pid, 'global') is False
+        assert temp_db.get_ad_pattern_by_id(pid)['scope'] == scope
+    local = temp_db.create_ad_pattern(scope='podcast', text_template='local', podcast_id='show')
+    assert service.check_for_promotion(local) == 'network'
