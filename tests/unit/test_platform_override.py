@@ -1,5 +1,4 @@
 """Feed ad platform override: wins over detection, survives refresh, and every consumer reads the effective value."""
-import json
 
 import pytest
 
