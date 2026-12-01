@@ -8,6 +8,19 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
+## [2.103.7] - 2026-12-01
+
+### Fixed
+
+- A show's intro music at the start of an ad break could be cut along with the ad when the intro had no speech. The reviewer will not move an ad edge across 8 s or more of audio with no transcript, in case a music-bed ad sits there, so it held the start at the last spoken line. It now lets the edge move when audio cues or the cross-fetch comparison mark that stretch as not an ad, and still holds any part they do not cover. The same applies to an outro at the end of a break.
+- Detection no longer extends an ad over a silent stretch next to it when a show intro or outro cue covers that stretch.
+
+### Changed
+
+- When the audio fingerprint of an episode covers only part of the audio, because decoding failed partway through, the log now carries one warning naming both lengths and saying the remainder was not matched against known ads.
+- Feed refresh no longer writes to the database when the detected platform and network match what is stored.
+- The warning about a reviewer's reasoning disagreeing with its own boundary numbers now compares against the numbers the reviewer gave, so it no longer fires when a later rule moved the edge.
+
 ## [2.103.6] - 2026-12-01
 
 ### Added
