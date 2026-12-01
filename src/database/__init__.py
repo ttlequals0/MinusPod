@@ -4,6 +4,7 @@ import sqlite3
 import threading
 import time
 import logging
+from contextlib import contextmanager
 from pathlib import Path
 
 from database.schema import SchemaMixin
@@ -71,12 +72,28 @@ def _record_sqlite_metric(name: str, value: float | None = None) -> None:
                 _sqlite_metrics['slowCommits'] += 1
 
 
+_WRITE_VERBS = ('INSERT', 'UPDATE', 'DELETE', 'REPLACE')
+
+
 class TracedConnection(sqlite3.Connection):
     """sqlite3.Connection that logs slow statements and long transactions."""
 
     _tx_started = None
     _tx_opener = None
     _tx_start_includes_wait = False
+    # Set by Database.community_sync_guard; armed means this transaction carries sync_guard.active = 1.
+    _sync_guard_wanted = False
+    _sync_guard_armed = False
+
+    def _arm_sync_guard(self):
+        sqlite3.Connection.execute(self, "UPDATE sync_guard SET active = 1 WHERE id = 1")
+        self._sync_guard_armed = True
+
+    def disarm_sync_guard(self):
+        """Write active = 0 on the open transaction so no commit can publish the flag as 1."""
+        if self._sync_guard_armed:
+            sqlite3.Connection.execute(self, "UPDATE sync_guard SET active = 0 WHERE id = 1")
+            self._sync_guard_armed = False
 
     def execute(self, sql, *args):
         return self._traced(super().execute, sql, *args)
@@ -87,13 +104,20 @@ class TracedConnection(sqlite3.Connection):
     def _traced(self, run, sql, *args):
         was_in_tx = self.in_transaction
         started = time.monotonic()
+        verb = str(sql).lstrip()[:7].upper()
+        if self._sync_guard_wanted and not self._sync_guard_armed and verb.startswith(_WRITE_VERBS):
+            self._arm_sync_guard()
         try:
-            return run(sql, *args)
+            result = run(sql, *args)
+            if self._sync_guard_wanted and not self._sync_guard_armed and verb.startswith('BEGIN'):
+                self._arm_sync_guard()
+            return result
         except Exception:
             # A statement that opened the transaction and then failed would
             # leave it open on this thread with nothing to roll it back (#566).
             if not was_in_tx and self.in_transaction:
                 super().rollback()
+                self._sync_guard_armed = False
             raise
         finally:
             self._note_statement(sql, started, was_in_tx)
@@ -103,6 +127,7 @@ class TracedConnection(sqlite3.Connection):
         tx_opener = self._tx_opener
         started = time.monotonic()
         try:
+            self.disarm_sync_guard()
             super().commit()
         except Exception:
             _record_sqlite_metric('failedCommits')
@@ -117,6 +142,7 @@ class TracedConnection(sqlite3.Connection):
         try:
             super().rollback()
         finally:
+            self._sync_guard_armed = False
             self._note_transaction_end('rollback', tx_started, tx_opener)
 
     def __exit__(self, exc_type, exc_value, traceback):
@@ -632,6 +658,20 @@ class Database(SchemaMixin, PodcastMixin, EpisodeMixin, SettingsMixin,
             raise ValueError("busy_timeout_ms requires immediate=True")
         return self._TransactionContext(self.get_connection(), immediate=immediate,
                                         busy_timeout_ms=busy_timeout_ms)
+
+    @contextmanager
+    def community_sync_guard(self):
+        """Fence local ad_patterns rows from every write this thread makes, for the sync's own transactions."""
+        conn = self.get_connection()
+        if conn._sync_guard_wanted:
+            yield
+            return
+        conn._sync_guard_wanted = True
+        try:
+            yield
+        finally:
+            conn._sync_guard_wanted = False
+            conn.disarm_sync_guard()
 
     def rollback_open_transaction(self) -> bool:
         """Roll back a transaction left open on this thread's connection.

@@ -126,6 +126,12 @@ def _validate_manifest(manifest: dict[str, Any]) -> None:
 
 
 def apply_manifest(db, manifest: dict[str, Any]) -> dict[str, int]:
+    """Apply manifest entries with local rows fenced off at the database level."""
+    with db.community_sync_guard():
+        return _apply_manifest(db, manifest)
+
+
+def _apply_manifest(db, manifest: dict[str, Any]) -> dict[str, int]:
     """Apply manifest entries against ad_patterns. Returns summary counts.
 
     Handles both manifest shapes:
