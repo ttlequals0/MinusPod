@@ -3,7 +3,7 @@ import pytest
 
 from utils.platform_hosts import platform_for_urls
 
-PLATFORMS = [('megaphone', ['megaphone.fm']), ('acast', ['acast.com']), ('omny', ['omny.fm']),
+PLATFORMS = [('idn', ['xn--80ak6aa92e.xn--p1ai']), ('megaphone', ['megaphone.fm']), ('acast', ['acast.com']), ('omny', ['omny.fm']),
              ('prefixed', ['pathy.example/audio/'])]
 FEED = 'https://feeds.example.com/show.xml'
 
@@ -25,7 +25,12 @@ FEED = 'https://feeds.example.com/show.xml'
     ('https://tracker.example/a.mp3#acast.com', None),
     ('https://tracker.example/measure/not-a-host/acast.com.mp3', None),
     ('https://tracker.example/pathy.example/audio/e.mp3', 'prefixed'),
-    ('https://omny.fm/track/acast.com/e.mp3', 'acast'),
+    ('https://omny.fm/track/acast.com/e.mp3', 'omny'),
+    ('https://traffic.megaphone.fm/show/acast.com/ep.mp3', 'megaphone'),
+    ('https://acast.com/s/omny.fm/megaphone.fm/ep.mp3', 'acast'),
+    ('https://cdn.omny.fm:8443/d/traffic.megaphone.fm/ep.mp3', 'omny'),
+    ('https://dts.podtrac.com/redirect.mp3/xn--80ak6aa92e.xn--p1ai/acast.com/ep.mp3', 'acast'),
+    ('https://tracker.example/measure/xn--p1ai.example.xn--p1ai/ep.mp3', None),
     ('https://traffic.megaphone.fm/ABC123.mp3?x=omny.fm', 'megaphone'),
     ('not a url', None),
     ('', None),

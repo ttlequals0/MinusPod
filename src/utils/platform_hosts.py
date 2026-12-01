@@ -6,8 +6,8 @@ from utils.url import host_matches, normalize_host
 
 _ENCLOSURE_URL_RE = re.compile(r'<enclosure\b[^>]*?\burl\s*=\s*["\']([^"\']+)["\']', re.I)
 MAX_ENCLOSURES = 200
-# A host-shaped path segment: dotted labels ending in a letters-only label, optional port.
-_HOST_SEGMENT_RE = re.compile(r'^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,24}(?::\d{1,5})?$')
+# A host-shaped path segment: dotted labels ending in a letters-only or xn-- label, optional port. Longer exotic labels are out of scope.
+_HOST_SEGMENT_RE = re.compile(r'^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?:[a-z]{2,24}|xn--[a-z0-9-]{1,59})(?::\d{1,5})?$')
 _AUDIO_EXTENSIONS = frozenset({'wav', 'aac', 'ogg', 'flac', 'opus', 'mpeg', 'mpga'})
 
 
@@ -54,8 +54,9 @@ def platform_for_urls(urls, platforms, enclosures=()) -> str | None:
     """The platform id a feed URL host names, else the one an enclosure URL names.
 
     `platforms` is (id, signatures) in match order; earlier URLs and platforms win. Only the URL host counts for `urls`.
-    An enclosure may sit behind tracking prefixes, so every host-shaped path segment is a candidate and the last match
-    wins, since the innermost URL is the one that serves the audio. Query strings, fragments and text never count.
+    An enclosure whose own host is a platform is that platform's. Otherwise the host is a tracker or unknown, so every
+    host-shaped path segment is a candidate and the last match wins, since the innermost URL serves the audio.
+    Query strings, fragments and text never count.
     """
     for url in urls:
         try:
@@ -70,7 +71,12 @@ def platform_for_urls(urls, platforms, enclosures=()) -> str | None:
             candidates = _chain_candidates(url)
         except ValueError:
             continue
-        found = [m for host, host_path in candidates if (m := _match(platforms, host, host_path))]
+        if not candidates:
+            continue
+        own = _match(platforms, *candidates[0])
+        if own:
+            return own
+        found = [m for host, host_path in candidates[1:] if (m := _match(platforms, host, host_path))]
         if found:
             return found[-1]
     return None
