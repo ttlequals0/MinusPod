@@ -424,37 +424,3 @@ class TestShowCueCategory:
         assert len(tail) == 1
         assert tail[0]['end'] == pytest.approx(256.1)
         assert tail[0]['category'] == 'outro'
-
-
-class TestMidGapShowCue:
-    """A wordless mid gap covered by a show intro/outro cue is show audio, not ad audio."""
-
-    @staticmethod
-    def _segments():
-        return [_seg(0.0, 37.7, 'welcome to the show'), _seg(55.3, 90.0, 'Acme sponsor read'),
-                _seg(90.0, 200.0, 'back to the show')]
-
-    def test_cue_covering_the_gap_keeps_the_ad_start(self):
-        existing = [{'start': 55.3, 'end': 90.0, 'reason': 'Sponsor'}]
-        detect_vad_gaps(self._segments(), existing_ads=existing, episode_duration=200.0,
-                        show_cues={'show_intro': [(37.3, 55.9)]})
-        assert existing[0]['start'] == pytest.approx(55.3)
-        assert 'vad_gap_extended' not in existing[0]
-
-    def test_cue_covering_part_extends_only_over_the_uncovered_part(self):
-        existing = [{'start': 55.3, 'end': 90.0, 'reason': 'Sponsor'}]
-        detect_vad_gaps(self._segments(), existing_ads=existing, episode_duration=200.0,
-                        show_cues={'show_intro': [(37.3, 45.0)]})
-        assert existing[0]['start'] == pytest.approx(45.0)
-
-    def test_no_cue_extends_over_the_whole_gap(self):
-        existing = [{'start': 55.3, 'end': 90.0, 'reason': 'Sponsor'}]
-        detect_vad_gaps(self._segments(), existing_ads=existing, episode_duration=200.0)
-        assert existing[0]['start'] == pytest.approx(37.7)
-
-    def test_outro_cue_after_an_ad_end_keeps_the_end(self):
-        segments = [_seg(0.0, 60.0, 'Acme sponsor read'), _seg(80.0, 200.0, 'more')]
-        existing = [{'start': 20.0, 'end': 60.0, 'reason': 'Sponsor'}]
-        detect_vad_gaps(segments, existing_ads=existing, episode_duration=200.0,
-                        show_cues={'show_outro': [(59.5, 80.5)]})
-        assert existing[0]['end'] == pytest.approx(60.0)

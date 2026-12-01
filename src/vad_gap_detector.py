@@ -26,7 +26,6 @@ from roll_detector import (
     _region_covered,
 )
 from utils.text import get_transcript_text_for_range, transcript_gaps
-from utils.markers import EDGE_TOLERANCE
 from config import (
     AUDIO_CUE_TYPE_SHOW_INTRO, AUDIO_CUE_TYPE_SHOW_OUTRO, CUE_CUT_CATEGORY,
     HOLD_REASON_LARGE_VAD_GAP, MAX_ADJACENT_AUTO_EXTENSION_SECONDS, VAD_GAP_CONFIDENCE,
@@ -258,20 +257,10 @@ def detect_vad_gaps(
                 _ends_with_signoff(before_text)
                 and _starts_with_resume(after_text)
             )
-            # Show intro/outro audio next to the ad stays out of it: extend only over the uncovered part.
-            cue_spans = [(s, e) for spans in (show_cues or {}).values() for s, e in spans
-                         if s < gap_end and e > gap_start]
-            ext_start = max([gap_start] + [e for _, e in cue_spans]) if side == 'after' else gap_start
-            ext_end = min([gap_end] + [s for s, _ in cue_spans]) if side == 'before' else gap_end
-            if ext_end - ext_start <= EDGE_TOLERANCE:
-                logger.info(
-                    f"VAD mid gap {gap_start:.1f}-{gap_end:.1f}s covered by a show cue; "
-                    f"not extending ad")
-                continue
             old_start = adjacent.get('start', 0.0)
             old_end = adjacent.get('end', 0.0)
-            proposed_start = min(old_start, ext_start)
-            proposed_end = max(old_end, ext_end)
+            proposed_start = min(old_start, gap_start)
+            proposed_end = max(old_end, gap_end)
             added_extension = (
                 max(0.0, old_start - proposed_start)
                 + max(0.0, proposed_end - old_end)
