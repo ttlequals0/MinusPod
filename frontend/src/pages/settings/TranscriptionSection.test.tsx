@@ -31,6 +31,7 @@ function renderSection(
     localModelIdleUnloadSeconds: 300, onLocalModelIdleUnloadSecondsChange: noop,
     transcribeMaxChunkSeconds: 600, onTranscribeMaxChunkSecondsChange: noop,
     transcribeConcurrentChunks: 4, onTranscribeConcurrentChunksChange: noop,
+    parakeetCpuWorkers: 4, onParakeetCpuWorkersChange: noop, parakeetCpuWorkersApplies: true,
     transcribeChunkOverlapSeconds: 30, onTranscribeChunkOverlapSecondsChange: noop,
     whisperApiTimeoutSeconds: 600, onWhisperApiTimeoutSecondsChange: noop,
     whisperMaxAttempts: 2, onWhisperMaxAttemptsChange: noop,
@@ -270,5 +271,35 @@ describe('TranscriptionSection raw MP3 chunks toggle', () => {
     expect(toggle.getAttribute('aria-checked')).toBe('false');
     fireEvent.click(toggle);
     expect(onChange).toHaveBeenCalledWith(true);
+  });
+});
+
+describe('TranscriptionSection parallel decode workers', () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  it('shows the stored value and no hint when it applies', () => {
+    renderSection({ whisperBackend: 'parakeet' });
+    expect((screen.getByLabelText('Parallel decode workers') as HTMLInputElement).value).toBe('4');
+    expect(screen.queryByText(/This has no effect/)).toBeNull();
+  });
+
+  it('commits an edited value', () => {
+    const onParakeetCpuWorkersChange = vi.fn();
+    renderSection({ whisperBackend: 'parakeet', onParakeetCpuWorkersChange });
+    fireEvent.change(screen.getByLabelText('Parallel decode workers'), { target: { value: '6' } });
+    expect(onParakeetCpuWorkersChange).toHaveBeenCalledWith(6);
+  });
+
+  it('explains the GPU case on the Parakeet backend', () => {
+    renderSection({ whisperBackend: 'parakeet', parakeetCpuWorkersApplies: false });
+    expect(screen.getByText(/no effect on a GPU/)).toBeTruthy();
+  });
+
+  it('explains the backend case and keeps the control visible', () => {
+    renderSection({ whisperBackend: 'local', parakeetCpuWorkersApplies: false });
+    expect(screen.getByText(/no effect unless the backend is Parakeet running on CPU/)).toBeTruthy();
+    expect(screen.getByLabelText('Parallel decode workers')).toBeTruthy();
   });
 });

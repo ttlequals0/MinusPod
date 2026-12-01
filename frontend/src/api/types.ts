@@ -1029,6 +1029,8 @@ export interface Settings {
   localModelIdleUnloadSeconds: SettingValueNumber;
   transcribeMaxChunkSeconds: SettingValueNumber;
   transcribeConcurrentChunks: SettingValueNumber;
+  parakeetCpuWorkers: SettingValueNumber;
+  parakeetCpuWorkersApplies: boolean;
   transcribeChunkOverlapSeconds: SettingValueNumber;
   whisperApiTimeoutSeconds: SettingValueNumber;
   whisperPoolEnabled: SettingValueBoolean;
@@ -1256,6 +1258,7 @@ export interface Settings {
     localModelIdleUnloadSeconds: number;
     transcribeMaxChunkSeconds: number;
     transcribeConcurrentChunks: number;
+    parakeetCpuWorkers: number;
     transcribeChunkOverlapSeconds: number;
     whisperApiTimeoutSeconds: number;
     whisperMaxAttempts: number;
@@ -1407,6 +1410,7 @@ export interface UpdateSettingsPayload {
   localModelIdleUnloadSeconds?: number;
   transcribeMaxChunkSeconds?: number;
   transcribeConcurrentChunks?: number;
+  parakeetCpuWorkers?: number;
   transcribeChunkOverlapSeconds?: number;
   whisperApiTimeoutSeconds?: number;
   whisperPoolEnabled?: boolean;

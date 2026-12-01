@@ -39,6 +39,9 @@ interface TranscriptionSectionProps {
   onTranscribeMaxChunkSecondsChange: (value: number) => void;
   transcribeConcurrentChunks: number;
   onTranscribeConcurrentChunksChange: (value: number) => void;
+  parakeetCpuWorkers: number;
+  onParakeetCpuWorkersChange: (value: number) => void;
+  parakeetCpuWorkersApplies: boolean;
   transcribeChunkOverlapSeconds: number;
   whisperApiTimeoutSeconds: number;
   onWhisperApiTimeoutSecondsChange: (value: number) => void;
@@ -93,6 +96,9 @@ function TranscriptionSection({
   onTranscribeMaxChunkSecondsChange,
   transcribeConcurrentChunks,
   onTranscribeConcurrentChunksChange,
+  parakeetCpuWorkers,
+  onParakeetCpuWorkersChange,
+  parakeetCpuWorkersApplies,
   transcribeChunkOverlapSeconds,
   onTranscribeChunkOverlapSecondsChange,
   whisperApiTimeoutSeconds,
@@ -149,6 +155,32 @@ function TranscriptionSection({
               Runs in this container on the configured device. The model downloads into the data directory on first use. English transcripts drop words in other scripts.
             </p>
           )}
+        </div>
+
+        <div>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <label htmlFor="parakeetCpuWorkers" className={`${labelBase} mb-0! w-44`}>
+              Parallel decode workers
+            </label>
+            <NumberInput
+              id="parakeetCpuWorkers"
+              value={parakeetCpuWorkers}
+              min={1}
+              max={16}
+              fallback={1}
+              parse={(s) => parseInt(s, 10)}
+              onCommit={onParakeetCpuWorkersChange}
+              ariaDescribedBy="parakeetCpuWorkers-help"
+            />
+          </div>
+          <p id="parakeetCpuWorkers-help" className="mt-1 text-sm text-muted-foreground">
+            Parakeet windows decoded at once on CPU. More workers are faster on multi-core hosts and use about 0.4 GB more RAM each. 1 decodes one window at a time.
+            {!parakeetCpuWorkersApplies && (
+              whisperBackend === WHISPER_BACKENDS.PARAKEET
+                ? ' This has no effect on a GPU, which always decodes one window at a time.'
+                : ' This has no effect unless the backend is Parakeet running on CPU.'
+            )}
+          </p>
         </div>
 
         {whisperBackend === WHISPER_BACKENDS.LOCAL && (

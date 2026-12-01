@@ -434,6 +434,7 @@ function Settings() {
   const [transcribeMaxChunkSeconds, setTranscribeMaxChunkSeconds] = useState(600);
   const [transcribeConcurrentChunks, setTranscribeConcurrentChunks] = useState(4);
   const [transcribeChunkOverlapSeconds, setTranscribeChunkOverlapSeconds] = useState(30);
+  const [parakeetCpuWorkers, setParakeetCpuWorkers] = useState(1);
   const [whisperApiTimeoutSeconds, setWhisperApiTimeoutSeconds] = useState(600);
   const [whisperMaxAttempts, setWhisperMaxAttempts] = useState(2);
   const [whisperPoolEnabled, setWhisperPoolEnabled] = useState(false);
@@ -982,6 +983,7 @@ function Settings() {
     { key: 'localModelIdleUnloadSeconds', kind: 'val', useDefault: true, literal: 300, value: localModelIdleUnloadSeconds, set: setLocalModelIdleUnloadSeconds },
     { key: 'transcribeMaxChunkSeconds', kind: 'val', useDefault: true, literal: 600, value: transcribeMaxChunkSeconds, set: setTranscribeMaxChunkSeconds },
     { key: 'transcribeConcurrentChunks', kind: 'val', useDefault: true, literal: 4, value: transcribeConcurrentChunks, set: setTranscribeConcurrentChunks },
+    { key: 'parakeetCpuWorkers', kind: 'val', useDefault: true, literal: 1, value: parakeetCpuWorkers, set: setParakeetCpuWorkers },
     { key: 'transcribeChunkOverlapSeconds', kind: 'val', useDefault: true, literal: 30, value: transcribeChunkOverlapSeconds, set: setTranscribeChunkOverlapSeconds },
     { key: 'whisperApiTimeoutSeconds', kind: 'val', useDefault: true, literal: 600, value: whisperApiTimeoutSeconds, set: setWhisperApiTimeoutSeconds },
     { key: 'whisperMaxAttempts', kind: 'val', useDefault: true, literal: 2, value: whisperMaxAttempts, set: setWhisperMaxAttempts },
@@ -1760,6 +1762,9 @@ function Settings() {
         onTranscribeMaxChunkSecondsChange={setTranscribeMaxChunkSeconds}
         transcribeConcurrentChunks={transcribeConcurrentChunks}
         onTranscribeConcurrentChunksChange={setTranscribeConcurrentChunks}
+        parakeetCpuWorkers={parakeetCpuWorkers}
+        onParakeetCpuWorkersChange={setParakeetCpuWorkers}
+        parakeetCpuWorkersApplies={settings?.parakeetCpuWorkersApplies ?? false}
         transcribeChunkOverlapSeconds={transcribeChunkOverlapSeconds}
         whisperApiTimeoutSeconds={whisperApiTimeoutSeconds}
         onWhisperApiTimeoutSecondsChange={setWhisperApiTimeoutSeconds}
