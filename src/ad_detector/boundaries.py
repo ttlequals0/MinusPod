@@ -555,16 +555,6 @@ def _compute_timed_utterances(segment: dict) -> list[dict] | None:
     ]
 
 
-def _first_word_start(segment: dict) -> float | None:
-    """Start of a segment's first word when it lies inside the segment after a wordless head, else None."""
-    words = segment.get('words')
-    first = words[0].get('start') if isinstance(words, list) and words and isinstance(words[0], dict) else None
-    if (isinstance(first, (int, float)) and not isinstance(first, bool) and math.isfinite(first)
-            and segment['start'] + EDGE_TOLERANCE < first < segment['end']):
-        return first
-    return None
-
-
 def timed_line_segments(segments: list[dict]) -> list[dict]:
     """Split reliable word timing into transcript lines without losing words."""
     lines = []
@@ -572,11 +562,7 @@ def timed_line_segments(segments: list[dict]) -> list[dict]:
         # An already split line re-splits to itself; windows are built from split lines.
         utterances = None if seg.get('word_timed_line') else _timed_utterances(seg)
         if utterances is None:
-            line = seg.copy()
-            first = _first_word_start(seg)
-            if first is not None:
-                line['start'] = first
-            lines.append(line)
+            lines.append(seg.copy())
             continue
         for utterance in utterances:
             words = utterance['words']
