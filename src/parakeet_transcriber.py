@@ -15,13 +15,15 @@ import threading
 import time
 import unicodedata
 import wave
+from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 
 import numpy as np
 
 from config import (
     PARAKEET_MODEL_DISK_MARGIN_BYTES, PARAKEET_MODEL_DOWNLOAD_WARN_SECONDS, PARAKEET_MODEL_NAME, PARAKEET_MODEL_PROBE_TIMEOUT_SECONDS,
     PARAKEET_MODEL_RECHECK_SECONDS, PARAKEET_MODEL_REPO, PARAKEET_MODEL_RETRY_SECONDS,
-    PARAKEET_OVERLAP_S, PARAKEET_SEGMENT_MAX_S, PARAKEET_SEGMENT_PAUSE_S, PARAKEET_TOKEN_STEP_S,
+    PARAKEET_CPU_WORKERS, PARAKEET_OVERLAP_S, PARAKEET_SEGMENT_MAX_S, PARAKEET_SEGMENT_PAUSE_S, PARAKEET_TOKEN_STEP_S,
     PARAKEET_WINDOW_S, PARAKEET_WORD_MAX_S, resolve_whisper_device,
 )
 from utils.errors import ModelLoadError
@@ -656,16 +658,33 @@ def _merge_windows(decoded):
     return words
 
 
+def _decode_workers():
+    """Window decodes to run at once: PARAKEET_CPU_WORKERS on CPU, one on CUDA."""
+    return 1 if resolve_whisper_device() == 'cuda' else PARAKEET_CPU_WORKERS
+
+
+def _decode_window(model, samples, rate, window):
+    """Decode one planned window into (core_lo, core_hi, words) with absolute times."""
+    start, end, core_lo, core_hi = window
+    chunk = samples[int(start * rate):int(end * rate)]
+    result = model.recognize(chunk, sample_rate=rate)
+    return core_lo, core_hi, words_from_tokens(result.tokens, result.timestamps, start)
+
+
 def decode(wav_path, language):
     """Transcribe a preprocessed WAV into segments shaped like faster-whisper output."""
     samples, rate = read_wav_float32(wav_path)
     total_s = len(samples) / rate
     model = ParakeetModelSingleton.get_instance()
-    decoded = []
-    for start, end, core_lo, core_hi in plan_windows(total_s, PARAKEET_WINDOW_S, PARAKEET_OVERLAP_S):
-        chunk = samples[int(start * rate):int(end * rate)]
-        result = model.recognize(chunk, sample_rate=rate)
-        decoded.append((core_lo, core_hi, words_from_tokens(result.tokens, result.timestamps, start)))
+    plan = plan_windows(total_s, PARAKEET_WINDOW_S, PARAKEET_OVERLAP_S)
+    decode_one = partial(_decode_window, model, samples, rate)
+    workers = min(_decode_workers(), len(plan))
+    if workers > 1:
+        # One ONNX session serves all threads; map keeps window order for the merge.
+        with ThreadPoolExecutor(max_workers=workers, thread_name_prefix='parakeet-window') as pool:
+            decoded = list(pool.map(decode_one, plan))
+    else:
+        decoded = [decode_one(window) for window in plan]
     words = _merge_windows(decoded)
     if language in _ENGLISH:
         words, dropped = drop_non_latin_words(words)
