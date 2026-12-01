@@ -1104,12 +1104,21 @@ paths:
                     at most 100 characters. The
                     effective network is the override when set, else the
                     auto-detected one.
+                daiPlatformOverride:
+                  type:
+                    - string
+                    - 'null'
+                  description: >-
+                    Ad platform to use for this feed: an id from GET /api/v1/platforms (null or blank
+                    uses the detected platform). An unknown id is a 400. A refresh never changes it.
+                    The effective platform, which pattern scope and sharing use, is the override when
+                    set, else daiPlatform.
                 daiPlatform:
                   type: string
                   description: >-
-                    DAI platform identifier (e.g., megaphone, acast). This is the platform pattern scope
-                    and sharing use. A refresh that detects a platform or network replaces it. The
-                    read-only daiPlatformHint is never accepted here.
+                    Legacy field. It is read as daiPlatformOverride only when it differs from the
+                    detected daiPlatform, and otherwise ignored. The read-only daiPlatformHint is
+                    never accepted here.
                 autoProcessOverride:
                   type:
                     - boolean
@@ -16435,7 +16444,11 @@ components:
           description: Original RSS feed URL. For a local feed this is the internal local://<slug> sentinel, never a real URL; never surfaced as the feed's subscribe URL.
         daiPlatform:
           type: [string, 'null']
-          description: The ad platform id named by the host of the feed URL or an enclosure URL, else null. Pattern scope and sharing use only this value.
+          readOnly: true
+          description: The ad platform id detected from the host of the feed URL or an enclosure URL (looking through tracking prefixes), else null. Pattern scope and sharing use the override when set, else this value.
+        daiPlatformOverride:
+          type: [string, 'null']
+          description: The ad platform id set by hand, or null. It wins over daiPlatform and a refresh never changes it. Set it with PATCH.
         daiPlatformHint:
           type: [string, 'null']
           readOnly: true
