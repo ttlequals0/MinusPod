@@ -42,7 +42,7 @@ import { focusRing, inputBase, selectBase, textareaBase } from '../components/fi
 import { badgeBase, tint } from '../components/badgeStyles';
 import PageTabs from '../components/PageTabs';
 import { revealSection } from '../utils/revealSection';
-import { pageTitle, cardTitle, sectionPad } from '../components/pageStyles';
+import { pageTitle, cardTitle, sectionPad, heroCard } from '../components/pageStyles';
 import { iconTarget, iconVisual } from '../components/rowActionStyles';
 import { DemoDisabled } from '../components/DemoDisabled';
 
@@ -549,7 +549,7 @@ function FeedDetail() {
         )}
       </div>
 
-      <div className={`bg-card bg-gradient-to-br from-primary/[0.06] via-card to-card rounded-lg border border-border p-4 sm:${sectionPad} mb-6`}>
+      <div className={`${heroCard} p-4 sm:${sectionPad} mb-6`}>
         <div className="flex items-start gap-4 sm:gap-6">
           <div className="w-16 h-16 sm:w-32 sm:h-32 shrink-0">
             {feed.websiteUrl ? (
@@ -710,7 +710,7 @@ function FeedDetail() {
           </div>
         </div>
 
-        <div className="mt-6 pt-4 border-t border-border grid grid-cols-2 sm:flex sm:flex-wrap gap-2 sm:gap-4 items-center sm:justify-between">
+        <div className="mt-6 pt-4 border-t border-transparent grid grid-cols-2 sm:flex sm:flex-wrap gap-2 sm:gap-4 items-center sm:justify-between">
           <div className={`flex items-center gap-2 min-w-0 shrink-0 sm:shrink ${feedHasUpstream(feed) ? 'max-sm:col-span-2' : ''}`}>
             <span className="hidden sm:inline text-sm text-muted-foreground shrink-0">Feed URL</span>
             <code className="hidden sm:block text-sm bg-secondary px-2 py-1 rounded truncate min-w-0">

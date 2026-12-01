@@ -100,7 +100,7 @@ export default function EpisodePlayer({ src, chaptersUrl, timeSaved, originalDur
       aria-label="Episode player"
       tabIndex={0}
       onKeyDown={onKeyDown}
-      className={`@container rounded-xl border border-border bg-gradient-to-b from-secondary/35 to-secondary/15 p-3 sm:p-4 shadow-xs ${focusRing}`}
+      className={`@container rounded-xl border border-transparent p-3 sm:p-4 ${focusRing}`}
     >
       {!noAudio && <audio ref={audioRef} src={src} preload="metadata" {...p.audioProps} />}
 

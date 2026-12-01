@@ -8,6 +8,12 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
+## [2.103.6] - 2026-12-01
+
+### Changed
+
+- The episode and feed page headers no longer have hard lines cutting through them, and the accent glow in the top-left corner is stronger, so it is easier to see on phones.
+
 ## [2.103.5] - 2026-11-30
 
 ### Changed
