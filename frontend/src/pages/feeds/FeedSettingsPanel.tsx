@@ -677,6 +677,14 @@ function FeedSettingsPanel({ feed, slug }: Props) {
                       DAI: {feed.daiPlatform}
                     </span>
                   )}
+                  {!feed.daiPlatform && feed.daiPlatformHint && (
+                    <span
+                      className={`${badgeBase} ${tint.neutral}`}
+                      title="Named in the feed text only. It is a label and is not used for matching or sharing."
+                    >
+                      Text hint: {feed.daiPlatformHint}
+                    </span>
+                  )}
                   <span className="text-muted-foreground">
                     Feed cap: <span className="text-foreground">
                       {feed.maxEpisodes || (isLocal ? 'unlimited' : 300)}

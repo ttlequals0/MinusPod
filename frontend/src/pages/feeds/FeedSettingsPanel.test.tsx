@@ -2178,3 +2178,26 @@ describe('FeedSettingsPanel under LLM provider None', () => {
     expectNotGatedByLlm(screen.getByLabelText('Detection notes'));
   });
 });
+
+describe('FeedSettingsPanel ad platform hint', () => {
+  beforeEach(() => mockUpdateFeed.mockClear());
+
+  it('shows a text-only platform as a hint and does not send it back on save', async () => {
+    renderPanel(makeFeed({ daiPlatform: null, daiPlatformHint: 'acast' }));
+    expect(screen.getByText('Text hint: acast')).toBeDefined();
+    expect(screen.queryByText('DAI: acast')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Add network' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(mockUpdateFeed).toHaveBeenCalledTimes(1);
+    expect((mockUpdateFeed.mock.calls[0][1] as { daiPlatform?: string }).daiPlatform).toBeUndefined();
+  });
+
+  it('shows a URL-derived platform as the setting and sends it on save', async () => {
+    renderPanel(makeFeed({ daiPlatform: 'megaphone', daiPlatformHint: 'acast' }));
+    expect(screen.getByText('DAI: megaphone')).toBeDefined();
+    expect(screen.queryByText('Text hint: acast')).toBeNull();
+    await userEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0]);
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(mockUpdateFeed.mock.calls[0][1]).toHaveProperty('daiPlatform', 'megaphone');
+  });
+});

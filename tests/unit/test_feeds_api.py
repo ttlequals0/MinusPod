@@ -1129,3 +1129,19 @@ def test_patch_rejects_a_non_boolean_show_notes_chapters(app_client, seeded_feed
                             headers=_csrf_headers(app_client))
     assert resp.status_code == 400
     assert seeded_feed['db'].get_podcast_by_slug(slug)['show_notes_chapters'] is None
+
+
+def test_feed_api_keeps_the_text_hint_out_of_the_editable_platform(app_client, seeded_feed):
+    _authed(app_client)
+    hdr = _csrf_headers(app_client)
+    db, url = seeded_feed['db'], f"/api/v1/feeds/{seeded_feed['slug']}"
+    db.update_podcast(seeded_feed['slug'], dai_platform_hint='acast')
+    body = app_client.get(url, headers=hdr).get_json()
+    assert body['daiPlatform'] is None and body['daiPlatformHint'] == 'acast'
+    edit = {'networkIdOverride': 'Acme', 'daiPlatformHint': body['daiPlatformHint']}
+    assert app_client.patch(url, json=edit, headers=hdr).status_code == 200
+    row = db.get_podcast_row(seeded_feed['slug'])
+    assert row['dai_platform'] is None and row['dai_platform_hint'] == 'acast'
+    app_client.patch(url, json={'daiPlatform': 'megaphone', 'daiPlatformHint': 'x'}, headers=hdr)
+    row = db.get_podcast_row(seeded_feed['slug'])
+    assert row['dai_platform'] == 'megaphone' and row['dai_platform_hint'] == 'acast'

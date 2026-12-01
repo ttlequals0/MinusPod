@@ -1106,7 +1106,10 @@ paths:
                     auto-detected one.
                 daiPlatform:
                   type: string
-                  description: DAI platform identifier (e.g., megaphone, acast)
+                  description: >-
+                    DAI platform identifier (e.g., megaphone, acast). This is the platform pattern scope
+                    and sharing use. A refresh that detects a platform or network replaces it. The
+                    read-only daiPlatformHint is never accepted here.
                 autoProcessOverride:
                   type:
                     - boolean
@@ -16430,6 +16433,13 @@ components:
           type: string
           format: uri
           description: Original RSS feed URL. For a local feed this is the internal local://<slug> sentinel, never a real URL; never surfaced as the feed's subscribe URL.
+        daiPlatform:
+          type: [string, 'null']
+          description: The ad platform id named by the host of the feed URL or an enclosure URL, else null. Pattern scope and sharing use only this value.
+        daiPlatformHint:
+          type: [string, 'null']
+          readOnly: true
+          description: A platform named only in the feed text. A label for display; it never scopes or shares a pattern, and PATCH ignores it.
         sourceGuid:
           type: [string, 'null']
           readOnly: true
