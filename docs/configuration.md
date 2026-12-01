@@ -740,10 +740,6 @@ Check readiness in the Export dialog is read-only: it sends nothing and produces
 
 Disabled patterns and patterns with no match within the Pattern Cleanup unused-days setting are left out. The result says how many and why. Your local patterns are never changed.
 
-### Full details
-
-See [`patterns/README.md`](../patterns/README.md) for the technical reference (sync mechanics, file formats, tag vocabulary) and [`patterns/CONTRIBUTING.md`](../patterns/CONTRIBUTING.md) for the notice on contributing patterns.
-
 ### Splice check
 
 A long cut is held for review unless the audio carries evidence of an insertion point near its edges. See [How It Works > Held for Review](how-it-works.md#held-for-review) for what counts as evidence, and why a feed whose ads are read straight through in one take has every long cut held.
