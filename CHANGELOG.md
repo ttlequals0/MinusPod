@@ -8,6 +8,12 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
+## [Unreleased]
+
+### Added
+
+- A Reuse transcript for verification setting (Settings > Transcription, `verificationReuseTranscript`). When on, the verification pass maps the pass-1 transcript through the cuts instead of transcribing the processed audio again, the way an LLM-only reprocess already does (#349). On CPU backends that removes about half of the transcription work. Off by default.
+
 ## [2.103.5] - 2026-11-30
 
 ### Changed
