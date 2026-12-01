@@ -13,6 +13,7 @@ from config import (
     SNIPPET_EXCLUDED_STAGE_REASONS,
 )
 from api import preview_cache
+from database.ad_scope import PlatformScopeNotReady, UnknownPlatform, validate_platform_scope
 from database.fingerprint_cleanup import delete_pattern_dependents
 from database.fingerprint_matches import fingerprint_member_pattern_ids
 from database.podcasts import MAX_NETWORK_ID_CHARS
@@ -393,14 +394,15 @@ def _platform_scope_update(db, pattern, updates, given):
         return error_response("daiPlatform only applies to scope 'platform'", 400)
     if scope != 'platform' or not ('scope' in updates or given is not None):
         return None
-    if not db.platform_scope_ready():
+    try:
+        updates['dai_platform'] = validate_platform_scope(
+            db, given if given is not None else pattern.get('dai_platform') or '')
+    except PlatformScopeNotReady:
         return _upgrade_incomplete_response()
-    if given is not None and not isinstance(given, str):
-        return error_response('daiPlatform must be a string', 400)
-    dai_platform = (given if given is not None else pattern.get('dai_platform') or '').strip()
-    if not db.ad_platform_exists(dai_platform):
-        return _unknown_platform_error(dai_platform)
-    updates['dai_platform'] = dai_platform
+    except UnknownPlatform as e:
+        if not isinstance(e.value, str):
+            return error_response('daiPlatform must be a string', 400)
+        return _unknown_platform_error(e.value.strip())
     return None
 
 
@@ -2030,15 +2032,15 @@ def _validate_import_items(db, patterns):
                 400,
             )
         if scope == 'platform':
-            if not db.platform_scope_ready():
+            try:
+                pattern_data['dai_platform'] = validate_platform_scope(db, pattern_data.get('dai_platform'))
+            except PlatformScopeNotReady:
                 return None, _upgrade_incomplete_response()
-            dai_platform = pattern_data.get('dai_platform')
-            if not isinstance(dai_platform, str) or not db.ad_platform_exists(dai_platform.strip()):
+            except UnknownPlatform:
                 return None, error_response(
                     f'patterns[{idx}] has scope platform without a known dai_platform',
                     400,
                 )
-            pattern_data['dai_platform'] = dai_platform.strip()
         # Category resolves to a segment action at detection time; an
         # unrecognized value would silently fall back to the default action.
         category = pattern_data.get('category')

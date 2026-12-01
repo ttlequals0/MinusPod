@@ -103,11 +103,13 @@ class PatternService:
         return self.db.get_ad_scope_signatures(kind) if self.db else []
 
     def detect_dai_platform(self, feed_url: str, feed_content: str = None) -> str | None:
-        """Detect the DAI (Dynamic Ad Insertion) platform id from the feed URL or XML, else None."""
+        """The platform id named anywhere in the feed URL or XML text, else None: a hint, never used for scope or sharing."""
+        platforms = self._ad_scope_signatures('platforms')
+        if not platforms:
+            return None
         feed_url_lower = feed_url.lower()
 
         # Check URL against known platform domains
-        platforms = self._ad_scope_signatures('platforms')
         for platform, signatures in platforms:
             for sig in signatures:
                 if sig in feed_url_lower:
@@ -536,21 +538,22 @@ class PatternService:
         feed_description: str = None,
         feed_author: str = None
     ) -> dict[str, str | None]:
-        """Detect and store DAI platform and network; returns {'dai_platform', 'network_id'}.
+        """Detect and store DAI platform and network; returns {'dai_platform', 'dai_platform_hint', 'network_id'}.
 
-        `dai_platform` on the row is the platform named by a feed or enclosure URL host, the only one
-        matching and sharing use; a platform found only in feed text is kept as `dai_platform_hint`.
+        `dai_platform` is the platform named by a feed or enclosure URL host, the only one
+        matching and sharing use; a platform found only in feed text is `dai_platform_hint`.
         """
         result = {
             'dai_platform': None,
+            'dai_platform_hint': None,
             'network_id': None
         }
 
         # Detect DAI platform
         dai_platform = self.detect_platform_from_urls(feed_url, feed_content)
         platform_hint = None if dai_platform else self.detect_dai_platform(feed_url, feed_content)
-        if dai_platform or platform_hint:
-            result['dai_platform'] = dai_platform or platform_hint
+        result['dai_platform'] = dai_platform
+        result['dai_platform_hint'] = platform_hint
 
         # Detect network
         network_id = self.detect_network(

@@ -197,7 +197,8 @@ def test_a_show_notes_link_is_a_label_and_never_scopes_or_shares(temp_db):
     temp_db.create_ad_pattern(scope='platform', text_template='pl', dai_platform='acast')
     service = PatternService(temp_db)
     assert service.detect_dai_platform('https://example.com/a.xml', SHOW_NOTES) == 'acast'
-    assert service.update_podcast_metadata('show', 'https://example.com/a.xml', SHOW_NOTES)['dai_platform'] == 'acast'
+    detected = service.update_podcast_metadata('show', 'https://example.com/a.xml', SHOW_NOTES)
+    assert detected['dai_platform'] is None and detected['dai_platform_hint'] == 'acast'
     row = temp_db.get_podcast_row('show')
     assert row['dai_platform'] is None and row['dai_platform_hint'] == 'acast'
     assert temp_db.get_dai_platform('show') is None and temp_db._episode_scope('show')['platform'] is None

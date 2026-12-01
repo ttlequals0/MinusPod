@@ -26,6 +26,27 @@ _cache: dict[tuple[str, str], tuple[int, list[dict]]] = {}
 _cache_lock = threading.Lock()
 
 
+class PlatformScopeNotReady(Exception):
+    """The patterns table upgrade that allows scope 'platform' has not completed."""
+
+
+class UnknownPlatform(Exception):
+    """The value is not the id of a known ad platform; `value` is what was given."""
+
+    def __init__(self, value):
+        super().__init__(value)
+        self.value = value
+
+
+def validate_platform_scope(db, dai_platform) -> str:
+    """The stripped id of a known ad platform; raises PlatformScopeNotReady, then UnknownPlatform."""
+    if not db.platform_scope_ready():
+        raise PlatformScopeNotReady()
+    if not isinstance(dai_platform, str) or not db.ad_platform_exists(dai_platform.strip()):
+        raise UnknownPlatform(dai_platform)
+    return dai_platform.strip()
+
+
 def _title_name(entry_id: str) -> str:
     return entry_id.replace('_', ' ').title()
 

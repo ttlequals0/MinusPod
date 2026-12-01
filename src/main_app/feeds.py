@@ -651,9 +651,10 @@ def _refresh_rss_feed(slug: str, feed_url: str, force: bool, record_failure: boo
                 feed_description=description,
                 feed_author=feed_author
             )
-            if network_info.get('dai_platform') or network_info.get('network_id'):
+            platform_found = network_info.get('dai_platform') or network_info.get('dai_platform_hint')
+            if platform_found or network_info.get('network_id'):
                 refresh_logger.debug(
-                    f"[{slug}] Detected: platform={network_info.get('dai_platform')}, "
+                    f"[{slug}] Detected: platform={platform_found}, "
                     f"network={network_info.get('network_id')}"
                 )
 

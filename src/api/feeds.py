@@ -69,7 +69,7 @@ from utils.paths import RECENTS_ARTWORK_PATH
 from utils.text import truncate
 from api.episodes.core import _episode_base_json
 from api.episodes.common import _job_state
-from database.podcasts import (EPISODE_STATUSES, MAX_NETWORK_ID_CHARS, RECENTS_SLUG, PodcastMixin, normalize_network_id, has_upstream, has_upstream_audio, is_local_feed,
+from database.podcasts import (EPISODE_STATUSES, display_dai_platform, MAX_NETWORK_ID_CHARS, RECENTS_SLUG, PodcastMixin, normalize_network_id, has_upstream, has_upstream_audio, is_local_feed,
                                is_recents_feed, is_youtube_feed, recents_cutoff)
 import local_feed_builder
 import recents_feed
@@ -981,7 +981,7 @@ def _podcast_base_json(podcast, feed_url, db, global_actions=None) -> dict:
         'statusCounts': _status_counts(podcast),
         'awaitingApprovalCount': podcast.get('awaiting_approval_count') or 0,
         'networkId': podcast.get('network_id'),
-        'daiPlatform': podcast.get('dai_platform') or podcast.get('dai_platform_hint'),
+        'daiPlatform': display_dai_platform(podcast),
         'sourceGuid': podcast.get('source_guid'),
         'sourceGuidStatus': podcast.get('source_guid_status'),
         'maxEpisodes': podcast.get('max_episodes'),
@@ -1971,7 +1971,7 @@ def get_feed(slug):
         # own enclosure URL, so this is a prediction, not a guarantee.
         'differentialFetchEffective': differential_fetch_effective(
             resolve_differential_fetch_mode(db, podcast['id']),
-            dai_platform=podcast.get('dai_platform') or podcast.get('dai_platform_hint'),
+            dai_platform=display_dai_platform(podcast),
             dai_likely=dai_likely,
         ),
     })

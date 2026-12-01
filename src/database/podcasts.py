@@ -98,6 +98,11 @@ def is_recents_feed(podcast: dict | None) -> bool:
     return bool(podcast) and podcast.get('feed_type') == 'recents'
 
 
+def display_dai_platform(podcast: dict | None) -> str | None:
+    """The URL-derived platform, else the text-only hint; for display and the differential gate, never scope or sharing."""
+    return (podcast.get('dai_platform') or podcast.get('dai_platform_hint')) if podcast else None
+
+
 def is_youtube_feed(podcast: dict | None) -> bool:
     return bool(podcast) and podcast.get('feed_type') == 'youtube'
 
