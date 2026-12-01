@@ -104,6 +104,8 @@ For an offline installation, first complete a transcription on a connected insta
 
 Parakeet v3 is multilingual and cannot be pinned to a language. With the transcription language set to `en`, words written in other scripts (Cyrillic, Greek, CJK, Arabic and so on) are dropped before the transcript is built, and the count is logged at INFO. With `auto` or a non-English language, nothing is dropped.
 
+On CPU, Parakeet decodes up to four 30-second windows at once (fewer on hosts with fewer CPUs); set `PARAKEET_CPU_WORKERS` to change that, or `1` for one window at a time. On a 6-core CPU, four windows ran 1.3x to 1.7x faster than one with identical output, and each extra window held about 0.4 GB more RAM at peak. CUDA decodes one window at a time.
+
 The faster-whisper model, compute type and the API settings do not apply to this backend. Parakeet can also be the failover transcriber; see [Failover > Configuration reference](failover.md#configuration-reference).
 
 On narrative shows with music beds (issue #834), Parakeet also produced fewer repetition loops than the Whisper large models.

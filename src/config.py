@@ -1842,6 +1842,25 @@ PARAKEET_SEGMENT_PAUSE_S = 1.0  # Pause that starts a new segment
 PARAKEET_WORD_MAX_S = 1.5  # Cap on a word's end past its start
 PARAKEET_TOKEN_STEP_S = 0.08  # Token timestamp resolution
 
+
+def _parakeet_cpu_workers():
+    """Concurrent 30 s window decodes on CPU: PARAKEET_CPU_WORKERS, else min(4, usable CPUs)."""
+    raw = os.environ.get('PARAKEET_CPU_WORKERS', '').strip()
+    if raw:
+        try:
+            return max(1, int(raw))
+        except ValueError:
+            pass
+    try:
+        cpus = len(os.sched_getaffinity(0))
+    except (AttributeError, OSError):
+        cpus = os.cpu_count() or 1
+    return max(1, min(4, cpus))
+
+
+# CUDA decodes stay one window at a time (GPU_TRANSCRIBE_MAX_CONCURRENT guards GPU memory).
+PARAKEET_CPU_WORKERS = _parakeet_cpu_workers()
+
 # Failover targets by API name (#806); shared by failover and webhook_service.
 FAILOVER_API_TARGET_NAMES = {'llm-a': 'llm:primary', 'llm-b': 'llm:secondary', 'transcriber': 'whisper'}
 

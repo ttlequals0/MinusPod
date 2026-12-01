@@ -22,6 +22,12 @@ import parakeet_transcriber as pt
 from utils.errors import ModelLoadError
 
 M = ' '  # onnx-asr replaces the SentencePiece marker with a space
+
+
+@pytest.fixture(autouse=True)
+def _sequential_windows(monkeypatch):
+    """Fake models below answer by call order, so decode windows one at a time unless a test opts in."""
+    monkeypatch.setattr(pt, 'PARAKEET_CPU_WORKERS', 1)
 MARK = '\u2581'
 
 
@@ -1278,3 +1284,75 @@ def test_leftover_that_cannot_be_removed_is_retried_hourly_with_one_warning(
     clock.now += HOUR
     _load(monkeypatch)
     assert len(attempts) > count
+
+
+def _write_ramp_wav(path, seconds, rate=16000):
+    """WAV whose sample value encodes its whole second, so a fake model can tell windows apart."""
+    data = (np.arange(int(seconds * rate)) // rate * 100).astype('<i2')
+    with wave.open(str(path), 'wb') as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(rate)
+        wf.writeframes(data.tobytes())
+
+
+class _OffsetModel:
+    """Answers from the window's first sample, independent of call order or thread."""
+
+    def __init__(self):
+        self.threads = set()
+        self.lock = threading.Lock()
+
+    def recognize(self, chunk, sample_rate):
+        with self.lock:
+            self.threads.add(threading.current_thread().name)
+        start = round(float(chunk[0]) * 32768 / 100)
+        return _Result([M + f'a{start}', M + f'b{start}.'], [1.0, 15.0])
+
+
+def test_decode_parallel_windows_match_sequential(tmp_path, monkeypatch):
+    path = tmp_path / 'long.wav'
+    _write_ramp_wav(path, 200.0)
+    monkeypatch.setattr(pt, 'resolve_whisper_device', lambda: 'cpu')
+    seq_model = _OffsetModel()
+    monkeypatch.setattr(pt.ParakeetModelSingleton, 'get_instance', classmethod(lambda cls: seq_model))
+    sequential = pt.decode(path, 'en')
+
+    par_model = _OffsetModel()
+    monkeypatch.setattr(pt.ParakeetModelSingleton, 'get_instance', classmethod(lambda cls: par_model))
+    monkeypatch.setattr(pt, 'PARAKEET_CPU_WORKERS', 4)
+    parallel = pt.decode(path, 'en')
+
+    assert parallel == sequential
+    assert [s['text'] for s in sequential][:4] == ['a0', 'b0.', 'a28', 'b28.']
+    assert all(name.startswith('parakeet-window') for name in par_model.threads)
+    assert seq_model.threads == {threading.current_thread().name}
+
+
+def test_decode_stays_sequential_on_cuda(tmp_path, monkeypatch):
+    path = tmp_path / 'cuda.wav'
+    _write_ramp_wav(path, 90.0)
+    model = _OffsetModel()
+    monkeypatch.setattr(pt.ParakeetModelSingleton, 'get_instance', classmethod(lambda cls: model))
+    monkeypatch.setattr(pt, 'PARAKEET_CPU_WORKERS', 4)
+    monkeypatch.setattr(pt, 'resolve_whisper_device', lambda: 'cuda')
+    pt.decode(path, 'en')
+    assert model.threads == {threading.current_thread().name}
+
+
+@pytest.mark.parametrize('raw,expected', [('3', 3), ('0', 1), ('-2', 1), (' 6 ', 6)])
+def test_parakeet_cpu_workers_env_override(monkeypatch, raw, expected):
+    import config
+    monkeypatch.setenv('PARAKEET_CPU_WORKERS', raw)
+    assert config._parakeet_cpu_workers() == expected
+
+
+@pytest.mark.parametrize('raw', ['', 'many'])
+def test_parakeet_cpu_workers_auto_caps_at_four(monkeypatch, raw):
+    import config
+    monkeypatch.setenv('PARAKEET_CPU_WORKERS', raw)
+    monkeypatch.setattr(config.os, 'sched_getaffinity', lambda pid: set(range(16)), raising=False)
+    assert config._parakeet_cpu_workers() == 4
+    monkeypatch.setattr(config.os, 'sched_getaffinity', lambda pid: {0, 1}, raising=False)
+    assert config._parakeet_cpu_workers() == 2
+
