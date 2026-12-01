@@ -659,17 +659,19 @@ def _merge_windows(decoded):
 
 
 _logged_workers = 1
+_logged_workers_lock = threading.Lock()
 
 
 def _decode_workers(requested):
     """Window decodes to run at once: the setting on CPU, one on CUDA; logs the RAM estimate when it changes."""
     global _logged_workers
     workers = 1 if resolve_whisper_device() == 'cuda' else max(1, int(requested))
-    if workers != _logged_workers:
+    with _logged_workers_lock:
+        changed = workers != _logged_workers
         _logged_workers = workers
-        if workers > 1:
-            logger.info("Parakeet decodes %d windows at once; expect about %.1f GB more RAM than one",
-                        workers, (workers - 1) * PARAKEET_CPU_WORKER_EXTRA_RAM_GB)
+    if changed and workers > 1:
+        logger.info("Parakeet decodes %d windows at once; expect about %.1f GB more RAM than one",
+                    workers, (workers - 1) * PARAKEET_CPU_WORKER_EXTRA_RAM_GB)
     return workers
 
 
