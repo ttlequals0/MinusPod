@@ -70,7 +70,11 @@ Whisper and Parakeet sizing and RAM/VRAM figures are in [Installation](https://d
 ## Quick start
 
 ```bash
-# 1. Create environment file
+# 1. Get the compose files (or git clone the repo instead)
+curl -fsSLO https://raw.githubusercontent.com/ttlequals0/MinusPod/main/docker-compose.cpu.yml  # CPU image
+curl -fsSLO https://raw.githubusercontent.com/ttlequals0/MinusPod/main/docker-compose.yml      # NVIDIA GPU image
+
+# 2. Create environment file
 cat > .env << EOF
 ANTHROPIC_API_KEY=your-key-here
 BASE_URL=http://localhost:8000
@@ -78,15 +82,15 @@ MINUSPOD_MASTER_PASSPHRASE=long-random-string-you-will-not-lose
 OPENAI_MODEL=claude-haiku-4-5
 EOF
 
-# 2. Create data directory
+# 3. Create data directory
 mkdir -p data
 
-# 3. Run (pick one)
+# 4. Run (pick one)
 docker compose up -d                              # NVIDIA GPU image
 docker compose -f docker-compose.cpu.yml up -d    # CPU image, no GPU needed
 ```
 
-Open `http://localhost:8000/ui/`, set an application password, and add a feed. The GPU image is amd64 with the NVIDIA container runtime; the CPU image runs natively on amd64 and arm64. Both read the same `.env` and `data/` directory.
+Open `http://localhost:8000/ui/`, set an application password, and add a feed. The GPU image is amd64 with the NVIDIA container runtime; the CPU image runs natively on amd64 and arm64. Both read the same `.env` and `data/` directory. On Windows or macOS with Docker Desktop, follow the [Docker Desktop guide](https://docs.minuspod.app/docker-desktop/) for step-by-step commands.
 
 Adding the first podcast on a phone, from the search to playing it in a podcast app:
 
@@ -99,6 +103,7 @@ https://github.com/user-attachments/assets/8a997cba-20a1-40aa-b437-058d57306f45
 | Topic | |
 |---|---|
 | [Installation](https://docs.minuspod.app/installation/) | Requirements, sizing, quick start, CPU image |
+| [Docker Desktop](https://docs.minuspod.app/docker-desktop/) | Step-by-step setup on Windows and macOS |
 | [Environment variables](https://docs.minuspod.app/environment-variables/) | Every env var |
 | [LLM providers](https://docs.minuspod.app/llm-providers/) | Providers, recommended models, pricing |
 | [Transcription](https://docs.minuspod.app/transcription/) | faster-whisper, Parakeet, remote APIs, [OpenVINO](https://docs.minuspod.app/transcription-openvino/), [AMD ROCm](https://docs.minuspod.app/amd-whisper/) |

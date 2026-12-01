@@ -5,6 +5,7 @@ Start with the [project README](../README.md) for a quick install, then use thes
 ## Contents
 
 - [Installation](installation.md) - requirements, Whisper/Parakeet sizing, resource measurement, quick start, CPU-only image, Intel hybrid CPU tuning
+- [Docker Desktop on Windows and macOS](docker-desktop.md) - step-by-step setup with the CPU image, phone access, updates, optional NVIDIA GPU
 - [Environment Variables](environment-variables.md) - every env var, grouped by use
 - [LLM Providers](llm-providers.md) - Claude Code wrapper, Ollama (local/cloud), OpenRouter, recommended models, pricing, and [running without an LLM](llm-providers.md#running-without-an-llm)
 - [Transcription](transcription.md) - Parakeet (recommended) and faster-whisper backends, choosing between them, GPU compute types, remote APIs (whisper.cpp, Groq, OpenAI), language, timeouts
