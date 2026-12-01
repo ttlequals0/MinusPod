@@ -106,3 +106,14 @@ def test_stale_approval_is_409_and_leaves_the_pending_list(app_client, db):
     response = app_client.post(f'{BASE}/{suggestion}/approve')
     assert response.status_code == 409 and response.get_json()['error'] == 'stale_suggestion'
     assert suggestion not in [s['id'] for s in app_client.get(f'{BASE}?status=pending').get_json()['suggestions']]
+
+
+def test_undo_of_a_rename_whose_old_name_was_taken_is_a_409_with_the_reason(app_client, db):
+    sid = _sponsor(db, 'Apitest Akme')
+    suggestion = _propose(db, sid, action='rename', name='Apitest Acme')
+    assert app_client.post(f'{BASE}/{suggestion}/approve').status_code == 200
+    db.create_known_sponsor(name='Apitest Akme')
+    resp = app_client.post(f'{BASE}/{suggestion}/undo')
+    assert resp.status_code == 409
+    body = resp.get_json()
+    assert body['error'] == 'invalid_transition' and 'Apitest Akme' in body['details']

@@ -56,6 +56,8 @@ function isStale(err: unknown): boolean {
 function sponsorActionError(err: unknown, action: Action): string {
   if (isStale(err)) return SPONSOR_STALE_MESSAGE;
   if (err instanceof ApiError && err.status === 409) {
+    const reason = (err.body as { details?: unknown } | null)?.details;
+    if (action === 'undo' && typeof reason === 'string' && reason) return `Undo is unavailable: ${reason}.`;
     return action === 'undo'
       ? 'Undo is unavailable because the sponsor or its patterns changed after the approval.'
       : 'This suggestion cannot be applied because it was already handled.';

@@ -79,3 +79,15 @@ def test_delete_hard_removes_and_unlinks(client):
 def test_delete_unknown_returns_404(client):
     resp = client.delete('/api/v1/sponsors/999999')
     assert resp.status_code == 404
+
+
+def test_create_and_rename_refuse_an_active_alias_of_another_sponsor(client):
+    db = database.Database()
+    owner = db.create_known_sponsor('Aliasowner Corp', aliases=['Aliasco'])
+    other = db.create_known_sponsor('Aliasother Corp')
+    resp = client.post('/api/v1/sponsors', json={'name': 'ALIASCO'})
+    assert resp.status_code == 409
+    resp = client.put(f'/api/v1/sponsors/{other}', json={'name': 'aliasco'})
+    assert resp.status_code == 409
+    assert client.put(f'/api/v1/sponsors/{owner}', json={'name': 'Aliasco'}).status_code == 200
+    assert client.put(f'/api/v1/sponsors/{other}', json={'name': 'Aliasother Inc'}).status_code == 200

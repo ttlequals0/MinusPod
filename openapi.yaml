@@ -6446,7 +6446,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
         '409':
-          description: 'The suggestion is not approved, or the rows changed since (error: invalid_transition)'
+          description: 'The suggestion is not approved, or the rows changed since (error: invalid_transition, with the reason in details)'
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -7031,7 +7031,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '409':
-          description: Sponsor already exists
+          description: Another sponsor already uses the name or holds it as an active alias, ignoring case
           content:
             application/json:
               schema:
@@ -7111,6 +7111,12 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          description: Another sponsor already uses the name or holds it as an active alias, ignoring case
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
     delete:
       tags:
         - Sponsors
@@ -23004,7 +23010,7 @@ components:
         status:
           type: integer
         details:
-          type: [object, 'null']
+          type: [object, string, 'null']
         code:
           type: string
           description: >-

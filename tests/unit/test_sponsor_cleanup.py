@@ -337,6 +337,39 @@ def test_rename_undo_is_refused_after_a_later_edit(temp_db):
     assert temp_db.get_known_sponsor_by_id(sid)['name'] == 'Acme Corporation'
 
 
+def test_rename_undo_is_refused_when_another_sponsor_took_the_old_name(temp_db):
+    sid, _ = add_sponsor(temp_db, 'Akme Core')
+    suggestion = propose(temp_db, sid, action='rename', name='Acme Core')
+    sponsor_cleanup.apply_suggestion(temp_db, suggestion)
+    temp_db.create_known_sponsor(name='Akme Core')
+    before = dump(temp_db)
+    with pytest.raises(SuggestionStateError, match='another sponsor now uses the name'):
+        sponsor_cleanup.undo_suggestion(temp_db, suggestion)
+    assert dump(temp_db) == before
+
+
+def test_rename_undo_is_refused_for_a_case_variant_and_for_another_sponsors_alias(temp_db):
+    sid, _ = add_sponsor(temp_db, 'Akme Core')
+    suggestion = propose(temp_db, sid, action='rename', name='Acme Core')
+    sponsor_cleanup.apply_suggestion(temp_db, suggestion)
+    other = temp_db.create_known_sponsor(name='AKME CORE')
+    with pytest.raises(SuggestionStateError):
+        sponsor_cleanup.undo_suggestion(temp_db, suggestion)
+    temp_db.hard_delete_known_sponsor(other)
+    temp_db.create_known_sponsor(name='Globex Corp', aliases=['akme core'])
+    with pytest.raises(SuggestionStateError):
+        sponsor_cleanup.undo_suggestion(temp_db, suggestion)
+
+
+def test_merge_undo_says_what_to_do_when_the_loser_was_turned_back_on(temp_db):
+    winner, loser, *_ = _merge_fixture(temp_db)
+    suggestion = propose(temp_db, loser, action='merge', into='Acme Corp')
+    sponsor_cleanup.apply_suggestion(temp_db, suggestion)
+    temp_db.update_known_sponsor(loser, is_active=1)
+    with pytest.raises(SuggestionStateError, match='retire it again'):
+        sponsor_cleanup.undo_suggestion(temp_db, suggestion)
+
+
 # --- merge ---
 
 def _merge_fixture(db):

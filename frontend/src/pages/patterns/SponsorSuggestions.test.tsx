@@ -202,6 +202,16 @@ describe('Sponsor name suggestions', () => {
     await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('already handled'));
   });
 
+  it('shows the reason the server gives when an undo is refused', async () => {
+    const user = userEvent.setup();
+    mockList.mockResolvedValue([{ ...RENAME, status: 'approved' }]);
+    mockUndo.mockRejectedValue(new ApiError('invalid_transition', 409, { error: 'invalid_transition', details: 'another sponsor now uses the name' }));
+    renderTab();
+    await screen.findByTestId('sponsor-suggestion-1');
+    await user.click(within(card(1)).getByRole('button', { name: /^Undo / }));
+    expect((await screen.findByRole('alert')).textContent).toContain('Undo is unavailable: another sponsor now uses the name.');
+  });
+
   it('keeps pattern suggestions in view beside the sponsor list', async () => {
     mockPatternList.mockResolvedValue([{
       id: 50, runId: 1, patternId: 7, kind: 'category', status: 'pending', confidence: 0.8, reasons: [],

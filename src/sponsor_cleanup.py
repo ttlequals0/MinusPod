@@ -448,6 +448,9 @@ def _undo_rename(db, conn, suggestion: dict, subject: dict) -> None:
     applied, before = suggestion['applied'], suggestion['before']['sponsor']
     if subject['name'] != suggestion['payload']['name'] or subject['is_active'] != before['is_active']:
         raise SuggestionStateError('the sponsor changed after this suggestion was applied')
+    if db.find_sponsor_name_conflict(before['name'], exclude_id=subject['id'], conn=conn):
+        raise SuggestionStateError(
+            f"another sponsor now uses the name '{before['name']}'; rename or retire it, then undo again")
     conn.execute("UPDATE known_sponsors SET name = ?, aliases = ? WHERE id = ?",
                  (before['name'], json.dumps(_restore_aliases(subject['aliases'], applied, before['aliases'])),
                   subject['id']))
@@ -475,6 +478,9 @@ def _undo_merge(db, conn, suggestion: dict, subject: dict) -> None:
     target_id = suggestion['payload']['into_id']
     target = get_sponsor(db, target_id, conn=conn)
     patterns, corrections = applied.get('moved_pattern_ids') or [], applied.get('moved_correction_ids') or []
+    if subject['is_active'] and target is not None:
+        raise SuggestionStateError(
+            f"'{subject['name']}' was turned back on after the merge; retire it again, then undo")
     if (target is None or subject['is_active'] or subject['name'] != before['sponsor']['name']
             or subject['aliases'] != before['sponsor']['aliases']
             or not _moved_still_on(conn, 'ad_patterns', patterns, target_id)

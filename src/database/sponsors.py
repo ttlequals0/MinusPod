@@ -52,6 +52,16 @@ class SponsorMixin:
             ).fetchone()
         return dict(row) if row else None
 
+    def find_sponsor_name_conflict(self, name: str, exclude_id: int | None = None, conn=None) -> dict | None:
+        """Another row, active or not, with this name, or an active one that carries it as an alias (case-insensitive)."""
+        conn = conn if conn is not None else self.get_connection()
+        row = conn.execute(
+            "SELECT * FROM known_sponsors WHERE id IS NOT ? AND (LOWER(name) = LOWER(?) OR (is_active = 1 AND "
+            "CASE WHEN json_valid(aliases) THEN EXISTS (SELECT 1 FROM json_each(aliases) "
+            "WHERE LOWER(TRIM(value)) = LOWER(?)) END)) ORDER BY id LIMIT 1",
+            (exclude_id, name.strip(), name.strip())).fetchone()
+        return dict(row) if row else None
+
     def get_sponsor_segment_categories(self) -> dict[str, str]:
         """Lowercased sponsor names and aliases mapped to their segment category."""
         conn = self.get_connection()

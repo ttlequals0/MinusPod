@@ -201,8 +201,8 @@ def _resolve_suggestion_action(fn, suggestion_id, view=_suggestion_view):
         return error_response('suggestion not found', 404)
     except pattern_cleanup.SuggestionStaleError:
         return error_response('stale_suggestion', 409)
-    except pattern_cleanup.SuggestionStateError:
-        return error_response('invalid_transition', 409)
+    except pattern_cleanup.SuggestionStateError as e:
+        return error_response('invalid_transition', 409, details=str(e) or None)
     return json_response(view(suggestion))
 
 

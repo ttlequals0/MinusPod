@@ -99,9 +99,9 @@ def add_sponsor():
     service = get_sponsor_service()
 
     # Check if sponsor already exists
-    existing = service.db.get_known_sponsor_by_name(data['name'])
+    existing = service.db.find_sponsor_name_conflict(data['name'])
     if existing:
-        return error_response(f"Sponsor '{data['name']}' already exists", 409)
+        return error_response(f"Sponsor '{data['name']}' already exists or is an alias of another sponsor", 409)
 
     sponsor_id = service.add_sponsor(
         name=data['name'],
@@ -149,6 +149,9 @@ def update_sponsor(sponsor_id):
     existing = service.db.get_known_sponsor_by_id(sponsor_id)
     if not existing:
         return error_response('Sponsor not found', 404)
+
+    if isinstance(data.get('name'), str) and service.db.find_sponsor_name_conflict(data['name'], exclude_id=sponsor_id):
+        return error_response(f"Sponsor '{data['name']}' already exists or is an alias of another sponsor", 409)
 
     success = service.update_sponsor(sponsor_id, **data)
 
