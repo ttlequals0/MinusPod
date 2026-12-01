@@ -1030,6 +1030,8 @@ export interface Settings {
   transcribeMaxChunkSeconds: SettingValueNumber;
   transcribeConcurrentChunks: SettingValueNumber;
   parakeetCpuWorkers: SettingValueNumber;
+  tailRetranscribeMinSeconds: SettingValueNumber;
+  tailRetranscribeMaxSeconds: SettingValueNumber;
   parakeetCpuWorkersApplies: boolean;
   transcribeChunkOverlapSeconds: SettingValueNumber;
   whisperApiTimeoutSeconds: SettingValueNumber;
@@ -1259,6 +1261,8 @@ export interface Settings {
     transcribeMaxChunkSeconds: number;
     transcribeConcurrentChunks: number;
     parakeetCpuWorkers: number;
+    tailRetranscribeMinSeconds: number;
+    tailRetranscribeMaxSeconds: number;
     transcribeChunkOverlapSeconds: number;
     whisperApiTimeoutSeconds: number;
     whisperMaxAttempts: number;
@@ -1411,6 +1415,8 @@ export interface UpdateSettingsPayload {
   transcribeMaxChunkSeconds?: number;
   transcribeConcurrentChunks?: number;
   parakeetCpuWorkers?: number;
+  tailRetranscribeMinSeconds?: number;
+  tailRetranscribeMaxSeconds?: number;
   transcribeChunkOverlapSeconds?: number;
   whisperApiTimeoutSeconds?: number;
   whisperPoolEnabled?: boolean;

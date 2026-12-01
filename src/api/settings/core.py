@@ -472,6 +472,10 @@ def _build_settings_payload():
         'transcribe_max_chunk_seconds', registry_get_default('transcribe_max_chunk_seconds'))
     transcribe_concurrent_chunks = _db_int(
         'transcribe_concurrent_chunks', registry_get_default('transcribe_concurrent_chunks'))
+    tail_retranscribe_min = _db_float(
+        'tail_retranscribe_min_seconds', registry_get_default('tail_retranscribe_min_seconds'))
+    tail_retranscribe_max = _db_float(
+        'tail_retranscribe_max_seconds', registry_get_default('tail_retranscribe_max_seconds'))
     parakeet_cpu_workers = _db_int(
         'parakeet_cpu_workers', registry_get_default('parakeet_cpu_workers'))
     transcribe_chunk_overlap_seconds = _db_int(
@@ -868,6 +872,8 @@ def _build_settings_payload():
         'transcribeMaxChunkSeconds': _sv('transcribe_max_chunk_seconds', transcribe_max_chunk_seconds),
         'transcribeConcurrentChunks': _sv('transcribe_concurrent_chunks', transcribe_concurrent_chunks),
         'transcribeChunkOverlapSeconds': _sv('transcribe_chunk_overlap_seconds', transcribe_chunk_overlap_seconds),
+        'tailRetranscribeMinSeconds': _sv('tail_retranscribe_min_seconds', tail_retranscribe_min),
+        'tailRetranscribeMaxSeconds': _sv('tail_retranscribe_max_seconds', tail_retranscribe_max),
         'parakeetCpuWorkers': _sv('parakeet_cpu_workers', parakeet_cpu_workers),
         'parakeetCpuWorkersApplies': (
             whisper_backend == WHISPER_BACKEND_PARAKEET and resolve_whisper_device() == 'cpu'),

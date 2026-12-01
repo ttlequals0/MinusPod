@@ -21,7 +21,8 @@ from config import (
     WHISPER_API_TIMEOUT_MIN, WHISPER_API_TIMEOUT_MAX,
     LOCAL_MODEL_IDLE_UNLOAD_SECONDS_MIN, LOCAL_MODEL_IDLE_UNLOAD_SECONDS_MAX,
     WHISPER_POOL_MAX_REQUESTS_RANGE, WHISPER_POOL_MAX_EPISODES_RANGE,
-    PARAKEET_CPU_WORKERS_RANGE,
+    PARAKEET_CPU_WORKERS_RANGE, TAIL_RETRANSCRIBE_SECONDS_RANGE,
+    resolve_tail_retranscribe_tunables,
     SYSTEMONE_PROVIDERS, coerce_bool_setting,
     apply_ad_chapter_compat, MAX_AD_DURATION, MAX_AD_DURATION_CONFIRMED,
     MAX_ARTWORK_BYTES_MIN, MAX_ARTWORK_BYTES_MAX, MAX_RSS_BYTES_MIN,
@@ -186,6 +187,7 @@ def apply_settings_payload_in_transaction(db, data, *, allow_inactive_tunables=F
         provider_phases._apply_provider_fields,
         provider_phases._apply_whisper_fields,
         _apply_vad_gap_fields,
+        _apply_tail_retranscribe_fields,
         _apply_audio_cue_fields,
         _apply_positional_prior_fields,
         _apply_podcast_index_fields,
@@ -1471,6 +1473,9 @@ def validate_settings_payload(
     issue = _validate_vad_gap_payload(data)
     if issue is not None:
         return issue
+    _writes, issue = _tail_retranscribe_writes(db, data)
+    if issue is not None:
+        return issue
     for validate in (
         lambda payload: _validate_segment_actions_payload(db, payload),
         _validate_community_sync_payload,
@@ -1527,6 +1532,43 @@ def _vad_gap_writes(data):
             return None, (f'{field_name} must be a positive number', 400)
         writes.append((db_key, value))
     return writes, None
+
+
+def _tail_retranscribe_writes(db, data):
+    """Validated tail window writes; min must not exceed max once both are resolved."""
+    parsed = {}
+    for field_name, db_key in (
+        ('tailRetranscribeMinSeconds', 'tail_retranscribe_min_seconds'),
+        ('tailRetranscribeMaxSeconds', 'tail_retranscribe_max_seconds'),
+    ):
+        if field_name not in data:
+            continue
+        try:
+            value = float(data[field_name])
+        except (TypeError, ValueError):
+            return None, (f'{field_name} must be a number', 400)
+        if not math.isfinite(value) or not TAIL_RETRANSCRIBE_SECONDS_RANGE[0] <= value <= TAIL_RETRANSCRIBE_SECONDS_RANGE[1]:
+            return None, (
+                f'{field_name} must be between {TAIL_RETRANSCRIBE_SECONDS_RANGE[0]:g} '
+                f'and {TAIL_RETRANSCRIBE_SECONDS_RANGE[1]:g}', 400)
+        parsed[db_key] = value
+    if parsed:
+        tunables = resolve_tail_retranscribe_tunables(db)
+        low = parsed.get('tail_retranscribe_min_seconds', tunables['min_seconds'])
+        high = parsed.get('tail_retranscribe_max_seconds', tunables['max_seconds'])
+        if low > high:
+            return None, ('tailRetranscribeMinSeconds must not exceed tailRetranscribeMaxSeconds', 400)
+    return list(parsed.items()), None
+
+
+def _apply_tail_retranscribe_fields(db, data):
+    writes, issue = _tail_retranscribe_writes(db, data)
+    if issue is not None:
+        return error_response(*issue)
+    for db_key, value in writes:
+        db.set_setting(db_key, str(value), is_default=False)
+        logger.info(f"Updated {db_key} to: {value}")
+    return None
 
 
 def _validate_vad_gap_payload(data):

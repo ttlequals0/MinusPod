@@ -49,3 +49,23 @@ def test_applies_only_for_parakeet_on_cpu(app_client, monkeypatch, backend, devi
     body = app_client.get('/api/v1/settings').get_json()
     assert body['whisperBackend']['value'] == backend
     assert body['parakeetCpuWorkersApplies'] is expected
+
+
+def _put_tail(app_client, hdr, **fields):
+    return app_client.put('/api/v1/settings/ad-detection', json=fields, headers=hdr)
+
+
+def test_tail_window_defaults_roundtrip_and_cross_field(app_client):
+    hdr = _csrf(app_client)
+    body = app_client.get('/api/v1/settings').get_json()
+    assert body['tailRetranscribeMinSeconds']['value'] == 10.0
+    assert body['tailRetranscribeMaxSeconds']['value'] == 600.0
+    assert _put_tail(app_client, hdr, tailRetranscribeMinSeconds=20, tailRetranscribeMaxSeconds=300).status_code == 200
+    body = app_client.get('/api/v1/settings').get_json()
+    assert body['tailRetranscribeMinSeconds']['value'] == 20.0
+    assert body['tailRetranscribeMaxSeconds']['value'] == 300.0
+    resp = _put_tail(app_client, hdr, tailRetranscribeMinSeconds=400)
+    assert resp.status_code == 400 and 'must not exceed' in resp.get_json()['error']
+    assert _put_tail(app_client, hdr, tailRetranscribeMaxSeconds=-1).status_code == 400
+    assert _put_tail(app_client, hdr, tailRetranscribeMinSeconds='soon').status_code == 400
+    assert app_client.get('/api/v1/settings').get_json()['tailRetranscribeMinSeconds']['value'] == 20.0

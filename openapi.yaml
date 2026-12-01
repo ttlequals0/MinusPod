@@ -8513,6 +8513,26 @@ paths:
                     Minimum post-transcript tail gap that the VAD detector
                     will cut when no postroll marker already covers it.
                   example: 3.0
+                tailRetranscribeMinSeconds:
+                  type: number
+                  format: float
+                  minimum: 0
+                  maximum: 7200
+                  description: |
+                    Shortest untranscribed episode tail, in seconds, that is
+                    re-transcribed without voice-activity filtering. Must not
+                    exceed tailRetranscribeMaxSeconds.
+                  example: 10.0
+                tailRetranscribeMaxSeconds:
+                  type: number
+                  format: float
+                  minimum: 0
+                  maximum: 7200
+                  description: |
+                    Longest untranscribed episode tail, in seconds, that is
+                    re-transcribed without voice-activity filtering. A longer
+                    gap is left alone.
+                  example: 600.0
                 minContentBetweenAdsSeconds:
                   type: number
                   format: float
@@ -19467,6 +19487,24 @@ components:
               format: float
             isDefault:
               type: boolean
+        tailRetranscribeMinSeconds:
+          type: object
+          description: Shortest untranscribed tail, in seconds, re-transcribed without voice-activity filtering (default 10).
+          properties:
+            value:
+              type: number
+              format: float
+            isDefault:
+              type: boolean
+        tailRetranscribeMaxSeconds:
+          type: object
+          description: Longest untranscribed tail, in seconds, re-transcribed without voice-activity filtering (default 600).
+          properties:
+            value:
+              type: number
+              format: float
+            isDefault:
+              type: boolean
         audioReplacementSoundEnabled:
           type: object
           properties:
@@ -20662,6 +20700,12 @@ components:
               type: number
               format: float
             vadGapTailMinSeconds:
+              type: number
+              format: float
+            tailRetranscribeMinSeconds:
+              type: number
+              format: float
+            tailRetranscribeMaxSeconds:
               type: number
               format: float
             audioReplacementSoundEnabled:

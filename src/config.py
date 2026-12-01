@@ -811,6 +811,7 @@ TERMINAL_SNAP_EOF_TOLERANCE_SECONDS = 2.0  # Marker end within this of EOF count
 # tail_retranscribe_min_seconds / tail_retranscribe_max_seconds settings.
 TAIL_RETRANSCRIBE_MIN_SECONDS = 10.0
 TAIL_RETRANSCRIBE_MAX_SECONDS = 600.0
+TAIL_RETRANSCRIBE_SECONDS_RANGE = (0.0, 7200.0)  # Accepted tail window bounds from the API
 # Mid-episode holes re-transcribed without VAD: per-episode caps and the
 # mean volume below which a hole is treated as silence.
 HOLE_RETRANSCRIBE_MAX_HOLES = 20

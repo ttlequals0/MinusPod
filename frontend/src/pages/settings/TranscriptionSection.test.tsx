@@ -35,6 +35,8 @@ function renderSection(
     localModelIdleUnloadSeconds: 300, onLocalModelIdleUnloadSecondsChange: noop,
     transcribeMaxChunkSeconds: 600, onTranscribeMaxChunkSecondsChange: noop,
     transcribeConcurrentChunks: 4, onTranscribeConcurrentChunksChange: noop,
+    tailRetranscribeMinSeconds: 10, onTailRetranscribeMinSecondsChange: noop,
+    tailRetranscribeMaxSeconds: 600, onTailRetranscribeMaxSecondsChange: noop,
     skipSecondPass: false, onSkipSecondPassChange: noop,
     parakeetCpuWorkers: 4, onParakeetCpuWorkersChange: noop, parakeetCpuWorkersApplies: true,
     transcribeChunkOverlapSeconds: 30, onTranscribeChunkOverlapSecondsChange: noop,
@@ -329,5 +331,21 @@ describe('TranscriptionSection verification pass default', () => {
     renderSection();
     expectGatedByLlm(screen.getByLabelText('Verification pass by default'));
     llmState.enabled = true;
+  });
+});
+
+describe('TranscriptionSection tail re-transcription window', () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  it('shows both bounds and commits an edit', () => {
+    const onTailRetranscribeMaxSecondsChange = vi.fn();
+    renderSection({ onTailRetranscribeMaxSecondsChange });
+    expect((screen.getByLabelText('Tail re-run minimum') as HTMLInputElement).value).toBe('10');
+    const max = screen.getByLabelText('Tail re-run maximum') as HTMLInputElement;
+    expect(max.value).toBe('600');
+    fireEvent.change(max, { target: { value: '300' } });
+    expect(onTailRetranscribeMaxSecondsChange).toHaveBeenCalledWith(300);
   });
 });

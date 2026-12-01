@@ -13,6 +13,7 @@ from collections.abc import Callable
 from database.error_text import redact_setting_value
 
 from config import (
+    TAIL_RETRANSCRIBE_MIN_SECONDS, TAIL_RETRANSCRIBE_MAX_SECONDS,
     PRICING_OVERRIDE_OPTIONAL, PRICING_OVERRIDE_REQUIRED,
     AUTO_PROCESS_MAX_AGE_HOURS_BOUNDS, AUTO_PROCESS_MAX_AGE_HOURS_DEFAULT,
     normalize_model_key, ENV_BACKED_SETTINGS, resolve_env_backed_default,
@@ -740,6 +741,13 @@ SETTINGS_REGISTRY: dict[str, SettingSpec] = {
         default='30', seeded=True, in_ad_reset=True,
         reset_factory=lambda: os.environ.get('TRANSCRIBE_CHUNK_OVERLAP_SECONDS', '30'),
         payload_key='transcribeChunkOverlapSeconds', payload_kind='int'),
+    # Unseeded: an install only has these rows once an operator wrote them.
+    'tail_retranscribe_min_seconds': SettingSpec(
+        default=str(TAIL_RETRANSCRIBE_MIN_SECONDS), in_ad_reset=True,
+        payload_key='tailRetranscribeMinSeconds', payload_kind='float'),
+    'tail_retranscribe_max_seconds': SettingSpec(
+        default=str(TAIL_RETRANSCRIBE_MAX_SECONDS), in_ad_reset=True,
+        payload_key='tailRetranscribeMaxSeconds', payload_kind='float'),
     'parakeet_cpu_workers': SettingSpec(
         default='1', seeded=True, in_ad_reset=True,
         payload_key='parakeetCpuWorkers', payload_kind='int'),
