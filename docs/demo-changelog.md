@@ -11,6 +11,7 @@ This file tracks the hosted demo and its tooling, which are separate from the se
 
 ### Changed
 
+- The snapshot export forces `community_patterns_matching_enabled` to `true` and empties the new `community_pattern_snapshots` table.
 - The crawl only clicks disclosures that are visible. Hidden duplicates (the Stats usage table and its phone card list both render) each cost a click timeout, which pushed the fixture check past its 45 minute limit. Each route now has a 2 minute budget and the whole crawl 32 minutes, and the crawl logs the time of every route.
 - The crawl opens the ad review editor from the episode tab that shows it. Inactive episode tabs stay mounted but hidden, so the old first-match click timed out on a hidden button and failed the episode routes.
 - The coverage check allows `/auth/tokens`, which the Settings page requests only when a password is set and the demo has none.
