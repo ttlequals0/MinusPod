@@ -50,6 +50,7 @@ function makeStatus(overrides: Partial<PatternCleanupStatus> = {}): PatternClean
       startedAt: '2026-10-04T04:00:00Z', finishedAt: '2026-10-04T04:02:00Z', error: null,
     },
     pending: { total: 4, byKind: { trim: 3, retire: 1 } },
+    sponsorPending: { total: 0, byKind: {} },
     ...overrides,
   };
 }

@@ -114,6 +114,7 @@ GET_ROUTES = [
     ('/patterns/cleanup', ''),
     ('/patterns/cleanup/runs', ''),
     ('/patterns/cleanup/suggestions', ''),
+    ('/patterns/cleanup/sponsor-suggestions', ''),
     ('/search', 'q=episode'),
     ('/search/stats', ''),
     ('/networks', ''),

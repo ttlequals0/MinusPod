@@ -6304,6 +6304,153 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
 
+  /patterns/cleanup/sponsor-suggestions:
+    get:
+      tags:
+        - Patterns
+      summary: List sponsor-name cleanup suggestions
+      description: >-
+        Pattern Cleanup also reviews the sponsor rows learned from transcripts. A suggestion renames a
+        sponsor (`sponsor_rename`), merges it into another sponsor row as an alias (`sponsor_merge`), or
+        marks it as not a sponsor (`sponsor_not_sponsor`). They share the states and the approve, reject
+        and undo flow of the pattern suggestions but are listed here, since a sponsor suggestion belongs
+        to a sponsor row and not to a pattern. before_id takes precedence over offset.
+      operationId: listSponsorCleanupSuggestions
+      parameters:
+        - name: status
+          in: query
+          schema: { type: string, enum: [pending, approved, rejected, undone] }
+        - name: kind
+          in: query
+          schema: { type: string, enum: [sponsor_rename, sponsor_merge, sponsor_not_sponsor] }
+        - name: limit
+          in: query
+          schema: { type: integer, default: 50, minimum: 1, maximum: 200 }
+        - name: offset
+          in: query
+          schema: { type: integer, default: 0, minimum: 0 }
+        - name: before_id
+          in: query
+          description: Keyset cursor; only suggestions with id below this are returned.
+          schema: { type: integer, minimum: 1 }
+      responses:
+        '200':
+          description: Suggestions, newest first
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  suggestions:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SponsorCleanupSuggestion'
+        '400':
+          description: Unknown status or kind filter
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /patterns/cleanup/sponsor-suggestions/{suggestion_id}/approve:
+    post:
+      tags:
+        - Patterns
+      summary: Approve a sponsor-name cleanup suggestion
+      description: >-
+        Applies the change in one transaction after checking it again against the current sponsor rows.
+        A rename gives the sponsor its new name and keeps the old name as an alias. A merge moves the
+        sponsor's patterns, corrections, aliases and tags to the target row, adds its name as an alias
+        there and retires the row. Not a sponsor retires the row and leaves its patterns in place.
+      operationId: approveSponsorCleanupSuggestion
+      parameters:
+        - name: suggestion_id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Updated suggestion
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SponsorCleanupSuggestion'
+        '404':
+          description: Suggestion not found
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '409':
+          description: >-
+            The suggestion is not pending (error: invalid_transition), or a sponsor changed, was retired
+            or deleted, or the new name was taken since the suggestion was made, in which case the
+            suggestion is cleared (error: stale_suggestion)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /patterns/cleanup/sponsor-suggestions/{suggestion_id}/reject:
+    post:
+      tags:
+        - Patterns
+      summary: Reject a sponsor-name cleanup suggestion
+      description: Leaves the sponsor rows alone; the unchanged sponsor is not reviewed again until its name, aliases or patterns change.
+      operationId: rejectSponsorCleanupSuggestion
+      parameters:
+        - name: suggestion_id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Updated suggestion
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SponsorCleanupSuggestion'
+        '404':
+          description: Suggestion not found
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '409':
+          description: 'The suggestion is not pending (error: invalid_transition)'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /patterns/cleanup/sponsor-suggestions/{suggestion_id}/undo:
+    post:
+      tags:
+        - Patterns
+      summary: Undo an approved sponsor-name cleanup suggestion
+      description: >-
+        Restores the sponsor rows and every pattern and correction the approval moved, including the
+        review stamp. Refused when a later approval on the same sponsor has not been undone, or when a
+        sponsor row, or a pattern or correction the approval moved, was changed afterwards.
+      operationId: undoSponsorCleanupSuggestion
+      parameters:
+        - name: suggestion_id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Updated suggestion
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SponsorCleanupSuggestion'
+        '404':
+          description: Suggestion not found
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '409':
+          description: 'The suggestion is not approved, or the rows changed since (error: invalid_transition)'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
   /patterns/cleanup/suggestions/bulk:
     post:
       tags:
@@ -15800,6 +15947,63 @@ components:
                   type: object
                   additionalProperties:
                     type: integer
+            sponsorPending:
+              type: object
+              description: Pending sponsor-name suggestions, counted apart from the pattern suggestions in `pending`.
+              properties:
+                total:
+                  type: integer
+                byKind:
+                  type: object
+                  additionalProperties:
+                    type: integer
+
+    SponsorCleanupSuggestion:
+      type: object
+      properties:
+        id:
+          type: integer
+        runId:
+          type: [integer, 'null']
+        sponsorId:
+          type: integer
+          description: The sponsor row the suggestion changes; for a merge, the row that is merged away.
+        kind:
+          type: string
+          enum: [sponsor_rename, sponsor_merge, sponsor_not_sponsor]
+        status:
+          type: string
+          enum: [pending, approved, rejected, undone]
+        confidence:
+          type: [number, 'null']
+          minimum: 0
+          maximum: 1
+        reasons:
+          type: array
+          items:
+            type: string
+        payload:
+          type: object
+          description: 'sponsor_rename {name}, the corrected name; sponsor_merge {intoId, into}, the surviving sponsor; sponsor_not_sponsor {}.'
+        before:
+          type: [object, 'null']
+          description: Snapshot of the sponsor (and for a merge, the target) at review time, with id, name, aliases, tags, isActive and origin.
+        applied:
+          type: [object, 'null']
+          description: >-
+            Saved approval result used by undo: added aliases and tags, moved pattern and correction ids,
+            the sponsor state after the approval and its previous review stamp.
+        createdAt:
+          type: string
+        reviewedAt:
+          type: [string, 'null']
+        sponsor:
+          type: object
+          description: The sponsor row as it is now.
+          properties:
+            id: { type: integer }
+            name: { type: string }
+            isActive: { type: boolean }
 
     PatternCleanupRun:
       type: object

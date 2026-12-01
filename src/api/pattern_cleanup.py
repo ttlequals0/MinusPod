@@ -4,6 +4,7 @@ import logging
 from flask import request
 
 import pattern_cleanup
+import sponsor_cleanup
 from api import api, limiter, log_request, json_response, error_response, get_database
 from api.patterns import fingerprint_response_fields
 from llm_client import require_llm
@@ -14,6 +15,7 @@ logger = logging.getLogger('podcast.api')
 
 KNOWN_KINDS = ('trim', 'split', 'rename', 'retire', 'flag', 'category', 'unnamed_sponsor')
 KNOWN_STATUSES = ('pending', 'approved', 'rejected', 'undone')
+SPONSOR_KINDS = sponsor_cleanup.KINDS
 
 
 def cleanup_settings_view(db) -> dict:
@@ -84,6 +86,27 @@ def _suggestion_view(s: dict) -> dict:
     return view
 
 
+def _sponsor_suggestion_view(s: dict) -> dict:
+    view = {
+        'id': s['id'],
+        'runId': s.get('run_id'),
+        'sponsorId': s['sponsor_id'],
+        'kind': s['kind'],
+        'status': s['status'],
+        'confidence': s.get('confidence'),
+        'reasons': s.get('reasons') or [],
+        'payload': _camelize(s.get('payload') or {}),
+        'before': _camelize(s.get('before')),
+        'applied': _camelize(s.get('applied')),
+        'createdAt': s.get('created_at'),
+        'reviewedAt': s.get('reviewed_at'),
+    }
+    if 'sponsor' in s:
+        view['sponsor'] = {'id': s['sponsor']['id'], 'name': s['sponsor']['name'],
+                           'isActive': bool(s['sponsor']['is_active'])}
+    return view
+
+
 def _run_view(r: dict) -> dict:
     return {
         'id': r['id'],
@@ -116,6 +139,7 @@ def get_pattern_cleanup_status():
         'lastError': redact_error((finished or {}).get('error')) or None,
         'lastSummary': _run_view(finished) if finished else None,
         'pending': db.get_cleanup_pending_counts(),
+        'sponsorPending': db.get_sponsor_cleanup_pending_counts(),
     })
     return json_response(view)
 
@@ -168,7 +192,7 @@ def list_cleanup_suggestions():
     return json_response({'suggestions': [_suggestion_view(i) for i in items]})
 
 
-def _resolve_suggestion_action(fn, suggestion_id):
+def _resolve_suggestion_action(fn, suggestion_id, view=_suggestion_view):
     db = get_database()
     try:
         suggestion = fn(db, suggestion_id)
@@ -178,7 +202,7 @@ def _resolve_suggestion_action(fn, suggestion_id):
         return error_response('stale_suggestion', 409)
     except pattern_cleanup.SuggestionStateError:
         return error_response('invalid_transition', 409)
-    return json_response(_suggestion_view(suggestion))
+    return json_response(view(suggestion))
 
 
 @api.route('/patterns/cleanup/suggestions/<int:suggestion_id>/approve', methods=['POST'])
@@ -197,6 +221,41 @@ def reject_cleanup_suggestion(suggestion_id):
 @log_request
 def undo_cleanup_suggestion(suggestion_id):
     return _resolve_suggestion_action(pattern_cleanup.undo_suggestion, suggestion_id)
+
+
+@api.route('/patterns/cleanup/sponsor-suggestions', methods=['GET'])
+@log_request
+def list_sponsor_cleanup_suggestions():
+    status = request.args.get('status')
+    kind = request.args.get('kind')
+    if status is not None and status not in KNOWN_STATUSES:
+        return error_response(f'status must be one of: {", ".join(KNOWN_STATUSES)}', 400)
+    if kind is not None and kind not in SPONSOR_KINDS:
+        return error_response(f'kind must be one of: {", ".join(SPONSOR_KINDS)}', 400)
+    limit = max(1, min(200, request.args.get('limit', default=50, type=int) or 50))
+    offset = max(0, request.args.get('offset', default=0, type=int) or 0)
+    before_id = request.args.get('before_id', default=None, type=int)
+    items = get_database().get_sponsor_cleanup_suggestions(
+        status=status, kind=kind, limit=limit, offset=offset, before_id=before_id)
+    return json_response({'suggestions': [_sponsor_suggestion_view(i) for i in items]})
+
+
+@api.route('/patterns/cleanup/sponsor-suggestions/<int:suggestion_id>/approve', methods=['POST'])
+@log_request
+def approve_sponsor_cleanup_suggestion(suggestion_id):
+    return _resolve_suggestion_action(sponsor_cleanup.apply_suggestion, suggestion_id, _sponsor_suggestion_view)
+
+
+@api.route('/patterns/cleanup/sponsor-suggestions/<int:suggestion_id>/reject', methods=['POST'])
+@log_request
+def reject_sponsor_cleanup_suggestion(suggestion_id):
+    return _resolve_suggestion_action(sponsor_cleanup.reject_suggestion, suggestion_id, _sponsor_suggestion_view)
+
+
+@api.route('/patterns/cleanup/sponsor-suggestions/<int:suggestion_id>/undo', methods=['POST'])
+@log_request
+def undo_sponsor_cleanup_suggestion(suggestion_id):
+    return _resolve_suggestion_action(sponsor_cleanup.undo_suggestion, suggestion_id, _sponsor_suggestion_view)
 
 
 @api.route('/patterns/cleanup/suggestions/bulk', methods=['POST'])

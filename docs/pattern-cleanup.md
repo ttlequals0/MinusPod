@@ -13,6 +13,7 @@ Experimental. Off by default. Nothing it suggests changes a pattern until you ap
 - [Schedule and model choice](#schedule-and-model-choice)
 - [How suggestions are produced](#how-suggestions-are-produced)
 - [Suggestion kinds](#suggestion-kinds)
+- [Sponsor names](#sponsor-names)
 - [Approve, reject, undo](#approve-reject-undo)
 - [Force recheck](#force-recheck)
 - [Statistics](#statistics)
@@ -114,6 +115,27 @@ A trim or sponsor rename can include a category correction in the same suggestio
 
 The default prompt classifies the intended segment first. An intro, outro, or recap can receive a category correction while keeping its text; show-segment content is not contamination by itself.
 
+## Sponsor names
+
+Sponsor names learned from transcripts carry transcription errors, and a show or network can be stored as a sponsor. Each run also reviews sponsor rows with the same model, route and run limits. These suggestions are listed apart from the pattern ones, through `GET /patterns/cleanup/sponsor-suggestions`, and use the same approve, reject and undo flow.
+
+| Kind | What it proposes | What approving does |
+|---|---|---|
+| `sponsor_rename` | The name is a misspelling or mishearing of a company | Gives the row the corrected name and keeps the old name as an alias, so existing matches and the readiness name check still work |
+| `sponsor_merge` | The row is the same company as another row | Moves the row's patterns and corrections to the other row, adds its name and aliases there as aliases, adds its tags, and retires the row (`is_active` off, as a sponsor removed from the seed list is). A merge also stops the readiness check from rejecting a pattern for naming the other row |
+| `sponsor_not_sponsor` | The name is a show, host or network, not an advertiser | Retires the row. Its patterns stay active and keep matching, since they were learned from real ad reads, and nothing is deleted. The name is no longer offered to the model, to sponsor lookup lists or to the readiness name scan |
+
+Which sponsors are reviewed: active sponsors made on this instance (not by community sync) that have at least one active learned pattern, never reviewed first, then oldest review. A sponsor is skipped until its name, aliases or learned pattern set changes. Seed-list sponsors, sponsors created by community sync and sponsors without learned patterns are not reviewed, and a seed-list or synced sponsor is never renamed, merged away or retired here, because startup seeding and sync would put the name back. A seed-list or synced sponsor can still be the row another sponsor is merged into. A run reviews at most the batch size set under Patterns per run, counting patterns and sponsors together; sponsors use a fifth of it (at least one, none when the batch is 1) and the patterns take the rest. Sponsor reviews are counted in the run's reviewed and suggested totals. A sponsor whose review fails or comes back unusable three times is parked until a forced recheck, which also clears pending sponsor suggestions.
+
+The model sees only the sponsor's name, its aliases, the nearest names on the built-in reference list and up to three short samples of its pattern text. It answers keep, rename, merge or not a sponsor. Every answer is checked against the database before it is stored, and again when you approve it:
+
+- A rename must pass the shared sponsor name rule and differ from the current name. A name another sponsor row already holds, active or retired, is refused, because that is a merge.
+- A merge target must be an existing active sponsor other than the row itself, and the aliases must fit the limit of 10.
+- Within one run a sponsor is used by at most one proposal, so merges cannot chain or loop.
+- Approving is refused with a conflict when either row changed since the review, or the name was taken meanwhile; the suggestion is then cleared.
+
+Undo restores both rows and every pattern and correction the approval moved. It is refused when a later approval touched the same sponsor, or when a row, pattern or correction it changed was edited afterward. Changes to sponsors take effect for running matchers and sponsor lists without a restart.
+
 ## Approve, reject, undo
 
 Expand **Original pattern text** on any card to inspect the source of the
@@ -171,7 +193,7 @@ All routes are under `/api/v1`, and every `POST`/`PUT` needs the `X-CSRF-Token` 
 
 | Route | Purpose |
 |---|---|
-| `GET /patterns/cleanup` | Settings plus live state: `inProgress`, `lastRun` (start of the newest run), `lastSummary` and `lastError` (newest finished run), pending counts by kind |
+| `GET /patterns/cleanup` | Settings plus live state: `inProgress`, `lastRun` (start of the newest run), `lastSummary` and `lastError` (newest finished run), pending counts by kind, and `sponsorPending` for sponsor-name suggestions |
 | `PUT /settings/pattern-cleanup` | Update the six settings |
 | `POST /patterns/cleanup/run` | Start a run (`{"force": true}` to force); 202 with `{"runId"}`, 409 if one is already running, rate limited to 6/hour |
 | `GET /patterns/cleanup/runs` | Recent runs, newest first |
@@ -180,6 +202,10 @@ All routes are under `/api/v1`, and every `POST`/`PUT` needs the `X-CSRF-Token` 
 | `POST /patterns/cleanup/suggestions/{id}/reject` | Reject one suggestion |
 | `POST /patterns/cleanup/suggestions/{id}/undo` | Undo an approved suggestion |
 | `POST /patterns/cleanup/suggestions/bulk` | Approve or reject several ids at once |
+| `GET /patterns/cleanup/sponsor-suggestions` | List sponsor-name suggestions (`sponsor_rename`, `sponsor_merge`, `sponsor_not_sponsor`), filterable by `status` and `kind`, with the same paging |
+| `POST /patterns/cleanup/sponsor-suggestions/{id}/approve` | Approve one sponsor-name suggestion; 409 `stale_suggestion` when the rows changed |
+| `POST /patterns/cleanup/sponsor-suggestions/{id}/reject` | Reject one sponsor-name suggestion |
+| `POST /patterns/cleanup/sponsor-suggestions/{id}/undo` | Undo an approved sponsor-name suggestion |
 
 ```bash
 # Current status, settings, and pending counts
