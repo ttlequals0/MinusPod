@@ -2526,13 +2526,14 @@ def preview_export_to_community():
     except ValueError as e:
         return error_response(str(e), 400)
     db = get_database()
-    ready, rejected, warnings, omitted = check_readiness(
+    ready, rejected, warnings, omitted, tiers = check_readiness(
         ids, db, overrides=overrides, unused_days=unused_days_setting(db))
     left_out_ids = {r['id'] for r in rejected} | {o['id'] for o in omitted}
     ready_ids = [i for i in ids if i not in left_out_ids]
     return json_response({
         'ready': ready_ids,
         'warnings': warnings,
+        'tiers': tiers,
         'rejected': rejected,
         'omitted_count': len(omitted),
         'omitted_reasons': {

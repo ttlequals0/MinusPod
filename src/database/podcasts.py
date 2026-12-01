@@ -178,6 +178,18 @@ class PodcastMixin:
         ).fetchone()
         return (row['network'] or None) if row else None
 
+    def get_podcast_slugs_for_episodes(self, episode_ids: list[str]) -> dict[str, str]:
+        """{episode_id: feed slug} for the episodes that still exist, in one query per 500 ids."""
+        found: dict[str, str] = {}
+        ids = list(dict.fromkeys(i for i in episode_ids if i))
+        for start in range(0, len(ids), 500):
+            chunk = ids[start:start + 500]
+            rows = self.get_connection().execute(
+                "SELECT e.episode_id, p.slug FROM episodes e JOIN podcasts p ON p.id = e.podcast_id "  # noqa: S608
+                f"WHERE e.episode_id IN ({','.join('?' * len(chunk))})", chunk).fetchall()
+            found.update({r['episode_id']: r['slug'] for r in rows})
+        return found
+
     def get_dai_platform(self, slug: str) -> str | None:
         """The feed's detected ad platform id, else None."""
         row = self.get_connection().execute(

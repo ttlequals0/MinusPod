@@ -17,6 +17,7 @@ from sponsor_service import foreign_domain_labels
 from utils.constants import canonical_sponsor, names_the_show
 from utils.language import get_pattern_language
 from utils.json_fields import decode_json_list
+from utils.pattern_tiers import feed_facts, pattern_tiers
 from utils.text import word_boundary_re
 from utils.community_tags import (
     CANONICAL_MONTHS,
@@ -423,10 +424,17 @@ def _learned_language(db, slug: str | None, cache: dict) -> str | None:
     return cache[slug]
 
 
-def _own_show_names(db, slug: str | None, cache: dict) -> tuple:
+def _podcast_row(db, slug: str | None, rows: dict) -> dict | None:
+    """The podcasts row of a slug, read once per run."""
+    if slug and slug not in rows:
+        rows[slug] = db.get_podcast_row(slug)
+    return rows.get(slug)
+
+
+def _own_show_names(db, slug: str | None, cache: dict, rows: dict) -> tuple:
     """The show's title and effective network name; empty for a pattern with no podcast."""
     if slug not in cache:
-        row = (db.get_podcast_row(slug) if slug else None) or {}
+        row = _podcast_row(db, slug, rows) or {}
         names = (row.get('title'), row.get('network_id_override') or row.get('network_id'))
         cache[slug] = tuple(n.strip() for n in names if isinstance(n, str) and n.strip())
     return cache[slug]
@@ -439,11 +447,27 @@ class Readiness(NamedTuple):
     rejected: `{id, sponsor, reasons:[str]}` for patterns that failed pre-flight.
     warnings: `{id, sponsor, warnings:[{code, message}]}` for ready patterns with non-blocking findings.
     omitted: `{id, reason}` ('disabled' or 'unused') for patterns left out of the list, not rejected.
+    tiers: `{id, allowed:[tier], narrowest}` for each ready pattern; a pattern with no allowed tier is rejected.
     """
     ready: list[dict]
     rejected: list[dict]
     warnings: list[dict]
     omitted: list[dict]
+    tiers: list[dict]
+
+
+def _feed_facts_for(db, patterns: list[dict], rows: dict):
+    """(facts by pattern id, network ids, platform ids), reading each feed and the ad scope lists once."""
+    network_ids = {i for i, _ in db.get_ad_scope_names('networks')}
+    platform_ids = {i for i, _ in db.get_ad_scope_names('platforms')}
+    episode_slugs = db.get_podcast_slugs_for_episodes(
+        [p.get('created_from_episode_id') for p in patterns if not p.get('podcast_id')])
+    facts = {}
+    for pattern in patterns:
+        slug = pattern.get('podcast_id') or episode_slugs.get(pattern.get('created_from_episode_id'))
+        row = _podcast_row(db, slug, rows)
+        facts[pattern['id']] = feed_facts(row, network_ids, platform_ids) if row else None
+    return facts, network_ids, platform_ids
 
 
 def check_readiness(
@@ -466,7 +490,10 @@ def check_readiness(
     rejected: list[dict] = []
     warnings: list[dict] = []
     omitted: list[dict] = []
+    tiers: list[dict] = []
     languages: dict = {}
+    podcast_rows: dict = {}
+    facts, network_ids, platform_ids = _feed_facts_for(db, list(patterns_by_id.values()), podcast_rows)
     for pid in pattern_ids:
         pattern = patterns_by_id.get(pid)
         if not pattern:
@@ -492,7 +519,7 @@ def check_readiness(
             override = (overrides or {}).get(pid)
             payload = build_export_payload(
                 pattern, sponsors, override=override, scan=scan,
-                own_names=_own_show_names(db, pattern.get('podcast_id'), show_names))
+                own_names=_own_show_names(db, pattern.get('podcast_id'), show_names, podcast_rows))
         except ExportError as e:
             rejected.append({
                 'id': pid,
@@ -500,8 +527,14 @@ def check_readiness(
                 'reasons': list(e.reasons),
             })
             continue
+        tier = pattern_tiers(pattern, facts.get(pid), network_ids, platform_ids)
+        if not tier.allowed:
+            rejected.append({'id': pid, 'sponsor': _sponsor_name_for(pattern, sponsors),
+                             'reasons': list(tier.blocked.values())})
+            continue
         ready.append(payload)
+        tiers.append({'id': pid, 'allowed': list(tier.allowed), 'narrowest': tier.narrowest})
         found = _readiness_warnings(pattern, payload)
         if found:
             warnings.append({'id': pid, 'sponsor': _sponsor_name_for(pattern, sponsors), 'warnings': found})
-    return Readiness(ready, rejected, warnings, omitted)
+    return Readiness(ready, rejected, warnings, omitted, tiers)

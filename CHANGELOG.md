@@ -14,6 +14,7 @@ release notes.
 
 - A pattern can now be limited to one ad-insertion platform. Set its scope to `platform` through the API, with a `daiPlatform` from the platform list, and it matches only feeds served by that platform. A feed with no detected platform never matches it. Nothing creates platform patterns automatically.
 - Each feed now records the source show's `podcast:guid` as `sourceGuid`, and `sourceGuidStatus` says whether the feed declared it or MinusPod derived it from the feed's canonical URL. Feeds fill in as they refresh. A feed that looks private or paid keeps none. Both fields are read only in the feed API.
+- The pattern readiness check now lists the sharing tiers each ready pattern can use (all, network, ad platform or show) and the narrowest that fits. A pattern with no usable tier is listed as not ready with the reason, for example that its show's feed is private.
 
 ### Changed
 

@@ -12456,6 +12456,9 @@ paths:
         pattern carries each code at most once. The codes are `long_duration`,
         `new_sponsor`, `missing_tag`, `foreign_domain`, `ragged_start`,
         `ragged_end` and `episode_specific`. Duplicate ids count once.
+        Each ready pattern also appears in `tiers` with the sharing tiers it can use. A pattern
+        with no usable tier is rejected, with a reason saying why (for example the show's feed is
+        private, so it cannot be shared at show level).
         `ready_count` includes the patterns with warnings, so `ready_count`
         plus `rejected_count` plus `omitted_count` is the number of ids.
         Disabled patterns and patterns not matched within the
@@ -12519,6 +12522,23 @@ paths:
                                 type: string
                                 enum: [long_duration, new_sponsor, missing_tag, foreign_domain, ragged_start, ragged_end, episode_specific]
                               message: { type: string }
+                  tiers:
+                    type: array
+                    description: >-
+                      One entry per ready pattern: the sharing tiers it can use, listed from the
+                      narrowest reach to the widest, and the narrowest that fits it.
+                    items:
+                      type: object
+                      properties:
+                        id: { type: integer }
+                        allowed:
+                          type: array
+                          items:
+                            type: string
+                            enum: [show, network, ad_platform, all]
+                        narrowest:
+                          type: string
+                          enum: [show, network, ad_platform, all]
                   rejected:
                     type: array
                     items:

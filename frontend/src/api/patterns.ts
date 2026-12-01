@@ -389,9 +389,19 @@ interface BundlePreviewWarning {
   warnings: { code: string; message: string }[];
 }
 
+export type ShareTier = 'all' | 'network' | 'ad_platform' | 'show';
+
+// Tiers a ready pattern may be shared at, widest last, and the narrowest that fits it.
+interface BundlePreviewTier {
+  id: number;
+  allowed: ShareTier[];
+  narrowest: ShareTier;
+}
+
 export interface BundlePreview {
   ready: number[];
   warnings: BundlePreviewWarning[];
+  tiers: BundlePreviewTier[];
   rejected: BundlePreviewRejection[];
   omitted_count: number;
   omitted_reasons: { disabled: number; unused: number };
