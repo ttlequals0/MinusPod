@@ -21,7 +21,7 @@ from utils.constants import (
     sanitize_sponsor_label,
 )
 from utils.text import extract_text_from_segments
-from utils.pattern_scope import network_for_network_scope
+from utils.pattern_scope import network_for_network_scope, pattern_passes_scope
 from utils.platform_hosts import enclosure_urls, platform_for_urls
 from utils.time import parse_iso_utc
 from community_import_scope import (
@@ -185,11 +185,13 @@ class PatternService:
                 p['_priority'] = 1
             patterns.extend(network_patterns)
 
-        # Priority 3: Ad platform patterns (only on a feed with a detected platform)
+        # Priority 3: Ad platform patterns; the scope rule (no platform, no match) is pattern_passes_scope's
         if dai_platform:
             platform_patterns = [
                 p for p in self.db.get_ad_patterns(scope='platform', active_only=True)
-                if p.get('dai_platform') == dai_platform
+                if pattern_passes_scope('platform', None, None, None, set(), podcast_id=podcast_id,
+                                        network_id=network_id, podcast_tag_set=set(),
+                                        pattern_platform=p.get('dai_platform'), platform=dai_platform)
             ]
             for p in platform_patterns:
                 p['_priority'] = 2

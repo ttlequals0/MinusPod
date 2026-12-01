@@ -8,6 +8,7 @@ def pattern_passes_scope(scope, pattern_network_id, pattern_podcast_id, source, 
                          podcast_id, network_id, podcast_tag_set, pattern_platform=None, platform=None):
     """True when a pattern applies to this podcast; community patterns also need tag eligibility."""
     if scope == 'platform':
+        # A feed with no platform matches no platform pattern.
         if not (platform and pattern_platform == platform):
             return False
     elif scope == 'network':
