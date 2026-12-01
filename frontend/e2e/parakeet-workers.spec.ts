@@ -1,4 +1,4 @@
-import { test, expect, type Page, type Route } from '@playwright/test';
+import { test, expect, type Locator, type Page, type Route } from '@playwright/test';
 import { mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
@@ -46,9 +46,31 @@ function settingsFixture(state: State): Record<string, unknown> {
     tailRetranscribeMinSeconds: { value: 10, isDefault: true },
     tailRetranscribeMaxSeconds: { value: 600, isDefault: true },
     skipSecondPass: { value: false, isDefault: true },
+    whisperModel: { value: 'small', isDefault: true },
+    whisperLanguage: { value: 'en', isDefault: true },
+    whisperComputeType: { value: 'auto', isDefault: true },
+    localModelIdleUnloadSeconds: { value: 300, isDefault: true },
+    whisperApiBaseUrl: { value: 'http://localhost:8765/v1', isDefault: false },
+    whisperApiModel: { value: 'whisper-1', isDefault: true },
+    whisperApiTimeoutSeconds: { value: 600, isDefault: true },
+    whisperMaxAttempts: { value: 2, isDefault: true },
+    transcribeMaxChunkSeconds: { value: 600, isDefault: true },
+    transcribeConcurrentChunks: { value: 4, isDefault: true },
+    transcribeChunkOverlapSeconds: { value: 30, isDefault: true },
+    whisperPoolEnabled: { value: false, isDefault: true },
+    whisperPoolMaxRequests: { value: 4, isDefault: true },
+    whisperPoolMaxEpisodes: { value: 1, isDefault: true },
   });
   return out;
 }
+
+const WHISPER_MODELS = [
+  { id: 'tiny', name: 'Tiny', vram: '~1GB', speed: '~1 min/60min', quality: 'Basic' },
+  { id: 'base', name: 'Base', vram: '~1GB', speed: '~1.5 min/60min', quality: 'Good' },
+  { id: 'small', name: 'Small (Default)', vram: '~2GB', speed: '~2-3 min/60min', quality: 'Better' },
+  { id: 'medium', name: 'Medium', vram: '~4GB', speed: '~4-5 min/60min', quality: '~15% better than Small' },
+  { id: 'large-v3', name: 'Large v3', vram: '~5-6GB', speed: '~6-8 min/60min', quality: '~25% better than Small' },
+];
 
 async function mockApi(page: Page, state: State) {
   const settings = settingsFixture(state);
@@ -57,10 +79,28 @@ async function mockApi(page: Page, state: State) {
     let body: unknown;
     if (p === '/auth/status') body = { passwordSet: true, authenticated: true };
     else if (p === '/settings') body = settings;
-    else if (p === '/settings/whisper-models') body = { models: [] };
+    else if (p === '/settings/whisper-models') body = { models: WHISPER_MODELS };
+    else if (p === '/settings/processing-timeouts') body = { softTimeoutSeconds: 3600, hardTimeoutSeconds: 7200, defaults: { softTimeoutSeconds: 3600, hardTimeoutSeconds: 7200 }, limits: { softMin: 300, hardMax: 86400 } };
     if (body === undefined) return route.fulfill({ status: 404, contentType: 'application/json', body: '{"error":"not mocked"}' });
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
   });
+}
+
+// Viewport-only captures: scroll the section into view, then step down one viewport (minus the fixed bars) at a time.
+async function shootSeries(page: Page, section: Locator, name: string, width: number) {
+  if (!SHOTS) return;
+  mkdirSync(SHOTS, { recursive: true });
+  const vh = page.viewportSize()!.height;
+  const step = vh - 140;
+  const top = await section.evaluate((el) => el.getBoundingClientRect().top + window.scrollY);
+  const height = await section.evaluate((el) => el.getBoundingClientRect().height);
+  let y = top - 90;
+  for (let n = 1; y < top + height; n += 1) {
+    await page.evaluate((to) => window.scrollTo({ top: to, behavior: 'instant' }), y);
+    await page.waitForTimeout(200);
+    await page.screenshot({ path: path.join(SHOTS, `${name}-${width}-${n}.png`), fullPage: false });
+    y += step;
+  }
 }
 
 async function openTranscription(page: Page) {
@@ -81,6 +121,9 @@ const ids: Array<[string, string]> = [
   ['tailRetranscribeMaxSeconds', 'tailmax'],
 ];
 
+const GPU_HINT = /no effect while transcription runs on the CPU/;
+const PARAKEET_HINT = /no effect unless the backend is Parakeet running on CPU|no effect on a GPU/;
+
 for (const state of STATES) {
   test(`transcription section, ${state.name}`, async ({ page }, info) => {
     const width = page.viewportSize()!.width;
@@ -91,29 +134,46 @@ for (const state of STATES) {
     await expect(page.getByLabel('Parallel decode workers')).toHaveValue('4');
     await expect(page.getByLabel('Tail re-run minimum')).toHaveValue('10');
     await expect(page.getByLabel('Verification pass by default')).toBeVisible();
-    await expect(page.getByText(/This has no effect on a GPU|This has no effect unless the backend is Parakeet/)).toHaveCount(state.parakeetApplies ? 0 : 1);
+    await expect(page.getByText(PARAKEET_HINT)).toHaveCount(state.parakeetApplies ? 0 : 1);
     await expect(page.getByLabel('Device')).toHaveCount(local ? 1 : 0);
     await expect(page.getByLabel('Concurrent GPU decodes')).toHaveCount(local ? 1 : 0);
+    if (local) await expect(page.getByText(GPU_HINT)).toHaveCount(state.gpuApplies ? 0 : 1);
+    if (state.backend === 'local') {
+      await expect(page.getByLabel('Whisper model')).toHaveValue('small');
+      await expect(page.getByLabel('Unload idle model after (seconds)')).toHaveValue('300');
+    }
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
 
-    for (const [id, tag] of ids) {
-      const input = page.locator(`#${id}`);
-      if (!(await input.count())) continue;
-      const box = (await input.boundingBox())!;
-      expect(box.x + box.width).toBeLessThanOrEqual(width);
-      if (info.project.use.hasTouch) expect(box.height).toBeGreaterThanOrEqual(44);
-      console.log(`BOX ${state.name} width=${width} ${tag}=${Math.round(box.width * 10) / 10}x${Math.round(box.height * 10) / 10}`);
-    }
+    // The CUDA option is disabled without a GPU and keyboard stepping never selects it.
     if (local) {
-      const box = (await page.locator('#whisperDevice').boundingBox())!;
-      if (info.project.use.hasTouch) expect(box.height).toBeGreaterThanOrEqual(44);
-      console.log(`BOX ${state.name} width=${width} device=${Math.round(box.width * 10) / 10}x${Math.round(box.height * 10) / 10}`);
+      const device = page.locator('#whisperDevice');
+      const cuda = device.locator('option[value="cuda"]');
+      expect(await cuda.evaluate((el) => (el as HTMLOptionElement).disabled)).toBe(!state.cuda);
+      if (!state.cuda) {
+        await device.focus();
+        await expect(device).toBeFocused();
+        await page.keyboard.press('ArrowDown');
+        await page.keyboard.press('ArrowDown');
+        await expect(device).not.toHaveValue('cuda');
+      }
     }
 
-    if (SHOTS) {
-      mkdirSync(SHOTS, { recursive: true });
-      await section.screenshot({ path: path.join(SHOTS, `transcription-${state.name}-${width}.png`) });
+    const boxes: string[] = [];
+    for (const [id, tag] of [...ids, ['whisperDevice', 'device']] as Array<[string, string]>) {
+      const box = await page.evaluate((sel) => {
+        const el = document.querySelector(sel);
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        return { x: r.x, w: r.width, h: r.height };
+      }, `#${id}`);
+      if (!box) continue;
+      expect(box.x + box.w).toBeLessThanOrEqual(width);
+      if (info.project.use.hasTouch) expect(box.h).toBeGreaterThanOrEqual(44);
+      boxes.push(`${tag}=${Math.round(box.w * 10) / 10}x${Math.round(box.h * 10) / 10}`);
     }
+    console.log(`BOX ${state.name} width=${width} ${boxes.join(' ')}`);
+
+    await shootSeries(page, section, `transcription-${state.name}`, width);
   });
 }
 
@@ -129,8 +189,5 @@ test('global defaults no longer holds the verification pass control', async ({ p
   await page.waitForTimeout(400);
   await expect(section.getByLabel('Verification pass by default')).toHaveCount(0);
   await expect(section.getByLabel('Cross-fetch differential default')).toBeVisible();
-  if (SHOTS) {
-    mkdirSync(SHOTS, { recursive: true });
-    await section.screenshot({ path: path.join(SHOTS, `global-defaults-${width}.png`) });
-  }
+  await shootSeries(page, section, 'global-defaults', width);
 });

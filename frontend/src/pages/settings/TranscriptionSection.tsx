@@ -186,113 +186,29 @@ function TranscriptionSection({
         </div>
 
         {whisperBackend !== WHISPER_BACKENDS.OPENAI_API && (
-          <div>
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <label htmlFor="gpuTranscribeMaxConcurrent" className={`${labelBase} mb-0! w-44`}>
-                Concurrent GPU decodes
-              </label>
-              <NumberInput
-                id="gpuTranscribeMaxConcurrent"
-                value={gpuTranscribeMaxConcurrent}
-                min={1}
-                max={8}
-                fallback={1}
-                parse={(s) => parseInt(s, 10)}
-                onCommit={onGpuTranscribeMaxConcurrentChange}
-                ariaDescribedBy="gpuTranscribeMaxConcurrent-help"
-              />
-            </div>
-            <p id="gpuTranscribeMaxConcurrent-help" className="mt-1 text-sm text-muted-foreground">
-              Local transcriptions allowed to decode on the GPU at once. Each one holds more GPU memory, so raise it only with memory to spare. Applies from the next transcription.
-              {!gpuTranscribeMaxConcurrentApplies && ' This has no effect while transcription runs on the CPU.'}
+          <div className="pt-2 border-t border-border">
+            <label htmlFor="whisperDevice" className={labelBase}>
+              Device
+            </label>
+            <select
+              id="whisperDevice"
+              value={whisperDevice || 'cpu'}
+              onChange={(e) => onWhisperDeviceChange(e.target.value)}
+              className={`w-full ${selectBase}`}
+              aria-describedby="whisperDevice-help"
+            >
+              <option value="auto">Auto (GPU when one is available)</option>
+              <option value="cpu">CPU</option>
+              <option value="cuda" disabled={!whisperDeviceCudaAvailable}>
+                {whisperDeviceCudaAvailable ? 'GPU (CUDA)' : 'GPU (CUDA) - no GPU available'}
+              </option>
+            </select>
+            <p id="whisperDevice-help" className="mt-1 text-sm text-muted-foreground">
+              Applies to faster-whisper and Parakeet. Changing it reloads the model on the next transcription; one already running finishes where it started.
+              {!whisperDeviceCudaAvailable && ' This container has no usable GPU, so CUDA cannot be selected.'}
             </p>
           </div>
         )}
-
-        <div>
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <label htmlFor="parakeetCpuWorkers" className={`${labelBase} mb-0! w-44`}>
-              Parallel decode workers
-            </label>
-            <NumberInput
-              id="parakeetCpuWorkers"
-              value={parakeetCpuWorkers}
-              min={1}
-              max={16}
-              fallback={1}
-              parse={(s) => parseInt(s, 10)}
-              onCommit={onParakeetCpuWorkersChange}
-              ariaDescribedBy="parakeetCpuWorkers-help"
-            />
-          </div>
-          <p id="parakeetCpuWorkers-help" className="mt-1 text-sm text-muted-foreground">
-            Parakeet windows decoded at once on CPU. More workers are faster on multi-core hosts and use about 0.4 GB more RAM each. 1 decodes one window at a time.
-            {!parakeetCpuWorkersApplies && (
-              whisperBackend === WHISPER_BACKENDS.PARAKEET
-                ? ' This has no effect on a GPU, which always decodes one window at a time.'
-                : ' This has no effect unless the backend is Parakeet running on CPU.'
-            )}
-          </p>
-        </div>
-
-        <LlmGate disabled={!llmEnabled} id="global-verification">
-          <label htmlFor="globalVerificationPass" className={labelBase}>
-            Verification pass by default
-          </label>
-          <select
-            id="globalVerificationPass"
-            value={skipSecondPass ? 'skip' : 'run'}
-            onChange={(e) => onSkipSecondPassChange(e.target.value === 'skip')}
-            className={`w-full ${selectBase}`}
-            aria-describedby="globalVerificationPass-help"
-          >
-            <option value="run">Run verification</option>
-            <option value="skip">Skip verification</option>
-          </select>
-          <p id="globalVerificationPass-help" className="mt-2 text-sm text-muted-foreground">
-            Verification transcribes the processed audio a second time and scans it for missed ads. Feeds can override this setting.
-          </p>
-        </LlmGate>
-
-        <div className="space-y-3 pt-2 border-t border-border">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <label htmlFor="tailRetranscribeMinSeconds" className={`${labelBase} mb-0! w-44`}>
-            Tail re-run minimum
-          </label>
-          <NumberInput
-            id="tailRetranscribeMinSeconds"
-            value={tailRetranscribeMinSeconds}
-            min={0}
-            max={7200}
-            fallback={10}
-            step="any"
-            parse={(s) => parseFloat(s)}
-            onCommit={onTailRetranscribeMinSecondsChange}
-            ariaDescribedBy="tailRetranscribe-help"
-          />
-          <span className="text-sm text-muted-foreground">seconds</span>
-        </div>
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <label htmlFor="tailRetranscribeMaxSeconds" className={`${labelBase} mb-0! w-44`}>
-            Tail re-run maximum
-          </label>
-          <NumberInput
-            id="tailRetranscribeMaxSeconds"
-            value={tailRetranscribeMaxSeconds}
-            min={0}
-            max={7200}
-            fallback={600}
-            step="any"
-            parse={(s) => parseFloat(s)}
-            onCommit={onTailRetranscribeMaxSecondsChange}
-            ariaDescribedBy="tailRetranscribe-help"
-          />
-          <span className="text-sm text-muted-foreground">seconds</span>
-        </div>
-        <p id="tailRetranscribe-help" className="text-sm text-muted-foreground">
-          When the transcript stops before the audio ends, an untranscribed tail between the minimum and maximum is transcribed again without voice-activity filtering, so quiet ad breaks at the end still reach ad detection. The minimum must not exceed the maximum.
-        </p>
-        </div>
 
         {whisperBackend === WHISPER_BACKENDS.LOCAL && (
           <div>
@@ -327,6 +243,45 @@ function TranscriptionSection({
             )}
           </div>
         )}
+
+        {whisperBackend === WHISPER_BACKENDS.LOCAL && (
+          <div className="pt-2 border-t border-border">
+            <label htmlFor="whisperComputeType" className={labelBase}>
+              GPU compute type
+            </label>
+            <select
+              id="whisperComputeType"
+              value={whisperComputeType || 'auto'}
+              onChange={(e) => onWhisperComputeTypeChange(e.target.value)}
+              className={`w-full ${selectBase}`}
+              aria-describedby="whisperComputeType-help"
+            >
+              <option value="auto">Auto (float16 on CUDA, int8 on CPU)</option>
+              <option value="float16">float16 (Volta and newer: V100, RTX 20xx+, A100, H100)</option>
+              <option value="int8_float16">int8_float16 (Volta and newer; lower VRAM)</option>
+              <option value="int8">int8 (universal; Pascal GTX 10xx should pick this)</option>
+              <option value="float32">float32 (Maxwell GTX 9xx or Pascal P100)</option>
+            </select>
+            <p id="whisperComputeType-help" className="mt-1 text-sm text-muted-foreground">
+              Older GPUs (Pascal, Maxwell) cannot run float16. On init failure the server retries int8_float16, then int8, then float32 automatically. See the README &quot;GPU Compute Type&quot; section for a per-GPU table.
+            </p>
+          </div>
+        )}
+
+        <div className="pt-2 border-t border-border">
+          <label htmlFor="whisperLanguage" className={labelBase}>
+            Language
+          </label>
+          <LanguageCombobox
+            id="whisperLanguage"
+            value={whisperLanguage || 'en'}
+            onChange={onWhisperLanguageChange}
+          />
+          <p className="mt-1 text-sm text-muted-foreground">
+            Pinning a language keeps Whisper from misdetecting on music intros. Pick Auto-detect for multilingual podcasts. See
+            {' '}<a href="https://whisper-api.com/docs/languages/" target="_blank" rel="noreferrer" className={`underline hover:text-foreground ${focusRing}`}>supported languages</a>.
+          </p>
+        </div>
 
         {whisperBackend === WHISPER_BACKENDS.OPENAI_API && (
           <>
@@ -560,95 +515,144 @@ function TranscriptionSection({
           </p>
         </div>
 
-        <div className="pt-2 border-t border-border">
-          <label htmlFor="whisperLanguage" className={labelBase}>
-            Language
-          </label>
-          <LanguageCombobox
-            id="whisperLanguage"
-            value={whisperLanguage || 'en'}
-            onChange={onWhisperLanguageChange}
-          />
-          <p className="mt-1 text-sm text-muted-foreground">
-            Pinning a language keeps Whisper from misdetecting on music intros. Pick Auto-detect for multilingual podcasts. See
-            {' '}<a href="https://whisper-api.com/docs/languages/" target="_blank" rel="noreferrer" className={`underline hover:text-foreground ${focusRing}`}>supported languages</a>.
-          </p>
+        <div className="space-y-4 pt-2 border-t border-border">
+          {whisperBackend !== WHISPER_BACKENDS.OPENAI_API && (
+            <div>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <label htmlFor="gpuTranscribeMaxConcurrent" className={`${labelBase} mb-0! w-44`}>
+                  Concurrent GPU decodes
+                </label>
+                <NumberInput
+                  id="gpuTranscribeMaxConcurrent"
+                  value={gpuTranscribeMaxConcurrent}
+                  min={1}
+                  max={8}
+                  fallback={1}
+                  parse={(s) => parseInt(s, 10)}
+                  onCommit={onGpuTranscribeMaxConcurrentChange}
+                  ariaDescribedBy="gpuTranscribeMaxConcurrent-help"
+                />
+              </div>
+              <p id="gpuTranscribeMaxConcurrent-help" className="mt-1 text-sm text-muted-foreground">
+                Local transcriptions allowed to decode on the GPU at once. Each one holds more GPU memory, so raise it only with memory to spare. Applies from the next transcription.
+                {!gpuTranscribeMaxConcurrentApplies && ' This has no effect while transcription runs on the CPU.'}
+              </p>
+            </div>
+          )}
+
+          <div>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <label htmlFor="parakeetCpuWorkers" className={`${labelBase} mb-0! w-44`}>
+                Parallel decode workers
+              </label>
+              <NumberInput
+                id="parakeetCpuWorkers"
+                value={parakeetCpuWorkers}
+                min={1}
+                max={16}
+                fallback={1}
+                parse={(s) => parseInt(s, 10)}
+                onCommit={onParakeetCpuWorkersChange}
+                ariaDescribedBy="parakeetCpuWorkers-help"
+              />
+            </div>
+            <p id="parakeetCpuWorkers-help" className="mt-1 text-sm text-muted-foreground">
+              Parakeet windows decoded at once on CPU. More workers are faster on multi-core hosts and use about 0.4 GB more RAM each. 1 decodes one window at a time.
+              {!parakeetCpuWorkersApplies && (
+                whisperBackend === WHISPER_BACKENDS.PARAKEET
+                  ? ' This has no effect on a GPU, which always decodes one window at a time.'
+                  : ' This has no effect unless the backend is Parakeet running on CPU.'
+              )}
+            </p>
+          </div>
+
+          {(whisperBackend === WHISPER_BACKENDS.LOCAL || whisperBackend === WHISPER_BACKENDS.PARAKEET) && (
+            <div className="pt-2 border-t border-border">
+              <label htmlFor="localModelIdleUnloadSeconds" className={labelBase}>
+                Unload idle model after (seconds)
+              </label>
+              <NumberInput
+                id="localModelIdleUnloadSeconds"
+                value={localModelIdleUnloadSeconds}
+                min={10}
+                max={3600}
+                fallback={300}
+                parse={(s) => parseInt(s, 10)}
+                onCommit={onLocalModelIdleUnloadSecondsChange}
+                ariaDescribedBy="localModelIdleUnloadSeconds-help"
+              />
+              <p id="localModelIdleUnloadSeconds-help" className="mt-1 text-sm text-muted-foreground">
+                Frees GPU memory once no local transcription has run for this long, even while other stages of an episode are still working. The model loads again on the next transcription. Default 300.
+              </p>
+            </div>
+          )}
+        </div>
+
+        <div className="space-y-4 pt-2 border-t border-border">
+          <LlmGate disabled={!llmEnabled} id="global-verification">
+            <label htmlFor="globalVerificationPass" className={labelBase}>
+              Verification pass by default
+            </label>
+            <select
+              id="globalVerificationPass"
+              value={skipSecondPass ? 'skip' : 'run'}
+              onChange={(e) => onSkipSecondPassChange(e.target.value === 'skip')}
+              className={`w-full ${selectBase}`}
+              aria-describedby="globalVerificationPass-help"
+            >
+              <option value="run">Run verification</option>
+              <option value="skip">Skip verification</option>
+            </select>
+            <p id="globalVerificationPass-help" className="mt-2 text-sm text-muted-foreground">
+              Verification transcribes the processed audio a second time and scans it for missed ads. Feeds can override this setting.
+            </p>
+          </LlmGate>
+
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <label htmlFor="tailRetranscribeMinSeconds" className={`${labelBase} mb-0! w-44`}>
+                Tail re-run minimum
+              </label>
+              <NumberInput
+                id="tailRetranscribeMinSeconds"
+                value={tailRetranscribeMinSeconds}
+                min={0}
+                max={7200}
+                fallback={10}
+                step="any"
+                parse={(s) => parseFloat(s)}
+                onCommit={onTailRetranscribeMinSecondsChange}
+                ariaDescribedBy="tailRetranscribe-help"
+              />
+              <span className="text-sm text-muted-foreground">seconds</span>
+            </div>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <label htmlFor="tailRetranscribeMaxSeconds" className={`${labelBase} mb-0! w-44`}>
+                Tail re-run maximum
+              </label>
+              <NumberInput
+                id="tailRetranscribeMaxSeconds"
+                value={tailRetranscribeMaxSeconds}
+                min={0}
+                max={7200}
+                fallback={600}
+                step="any"
+                parse={(s) => parseFloat(s)}
+                onCommit={onTailRetranscribeMaxSecondsChange}
+                ariaDescribedBy="tailRetranscribe-help"
+              />
+              <span className="text-sm text-muted-foreground">seconds</span>
+            </div>
+            <p id="tailRetranscribe-help" className="text-sm text-muted-foreground">
+              When the transcript stops before the audio ends, an untranscribed tail between the minimum and maximum is transcribed again without voice-activity filtering, so quiet ad breaks at the end still reach ad detection. The minimum must not exceed the maximum.
+            </p>
+          </div>
         </div>
 
         <p className="text-sm text-muted-foreground">
           A standby transcriber for when this one is down is set in{' '}
           <Link to="/settings#failover" className={`text-primary hover:underline ${focusRing}`}>Failover</Link>.
         </p>
-
-        {whisperBackend !== WHISPER_BACKENDS.OPENAI_API && (
-          <div className="pt-2 border-t border-border">
-            <label htmlFor="whisperDevice" className={labelBase}>
-              Device
-            </label>
-            <select
-              id="whisperDevice"
-              value={whisperDevice || 'cpu'}
-              onChange={(e) => onWhisperDeviceChange(e.target.value)}
-              className={`w-full ${selectBase}`}
-              aria-describedby="whisperDevice-help"
-            >
-              <option value="auto">Auto (GPU when one is available)</option>
-              <option value="cpu">CPU</option>
-              <option value="cuda" disabled={!whisperDeviceCudaAvailable}>
-                {whisperDeviceCudaAvailable ? 'GPU (CUDA)' : 'GPU (CUDA) - no GPU available'}
-              </option>
-            </select>
-            <p id="whisperDevice-help" className="mt-1 text-sm text-muted-foreground">
-              Applies to faster-whisper and Parakeet. Changing it reloads the model on the next transcription; one already running finishes where it started.
-              {!whisperDeviceCudaAvailable && ' This container has no usable GPU, so CUDA cannot be selected.'}
-            </p>
-          </div>
-        )}
-
-        {whisperBackend === WHISPER_BACKENDS.LOCAL && (
-          <div className="pt-2 border-t border-border">
-            <label htmlFor="whisperComputeType" className={labelBase}>
-              GPU compute type
-            </label>
-            <select
-              id="whisperComputeType"
-              value={whisperComputeType || 'auto'}
-              onChange={(e) => onWhisperComputeTypeChange(e.target.value)}
-              className={`w-full ${selectBase}`}
-              aria-describedby="whisperComputeType-help"
-            >
-              <option value="auto">Auto (float16 on CUDA, int8 on CPU)</option>
-              <option value="float16">float16 (Volta and newer: V100, RTX 20xx+, A100, H100)</option>
-              <option value="int8_float16">int8_float16 (Volta and newer; lower VRAM)</option>
-              <option value="int8">int8 (universal; Pascal GTX 10xx should pick this)</option>
-              <option value="float32">float32 (Maxwell GTX 9xx or Pascal P100)</option>
-            </select>
-            <p id="whisperComputeType-help" className="mt-1 text-sm text-muted-foreground">
-              Older GPUs (Pascal, Maxwell) cannot run float16. On init failure the server retries int8_float16, then int8, then float32 automatically. See the README &quot;GPU Compute Type&quot; section for a per-GPU table.
-            </p>
-          </div>
-        )}
-
-        {(whisperBackend === WHISPER_BACKENDS.LOCAL || whisperBackend === WHISPER_BACKENDS.PARAKEET) && (
-          <div className="pt-2 border-t border-border">
-            <label htmlFor="localModelIdleUnloadSeconds" className={labelBase}>
-              Unload idle model after (seconds)
-            </label>
-            <NumberInput
-              id="localModelIdleUnloadSeconds"
-              value={localModelIdleUnloadSeconds}
-              min={10}
-              max={3600}
-              fallback={300}
-              parse={(s) => parseInt(s, 10)}
-              onCommit={onLocalModelIdleUnloadSecondsChange}
-              ariaDescribedBy="localModelIdleUnloadSeconds-help"
-            />
-            <p id="localModelIdleUnloadSeconds-help" className="mt-1 text-sm text-muted-foreground">
-              Frees GPU memory once no local transcription has run for this long, even while other stages of an episode are still working. The model loads again on the next transcription. Default 300.
-            </p>
-          </div>
-        )}
 
         <div className="pt-2 border-t border-border space-y-3">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
