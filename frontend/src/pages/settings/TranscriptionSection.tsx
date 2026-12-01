@@ -254,6 +254,46 @@ function TranscriptionSection({
           </p>
         </LlmGate>
 
+        <div className="space-y-3 pt-2 border-t border-border">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <label htmlFor="tailRetranscribeMinSeconds" className={`${labelBase} mb-0! w-44`}>
+            Tail re-run minimum
+          </label>
+          <NumberInput
+            id="tailRetranscribeMinSeconds"
+            value={tailRetranscribeMinSeconds}
+            min={0}
+            max={7200}
+            fallback={10}
+            step="any"
+            parse={(s) => parseFloat(s)}
+            onCommit={onTailRetranscribeMinSecondsChange}
+            ariaDescribedBy="tailRetranscribe-help"
+          />
+          <span className="text-sm text-muted-foreground">seconds</span>
+        </div>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <label htmlFor="tailRetranscribeMaxSeconds" className={`${labelBase} mb-0! w-44`}>
+            Tail re-run maximum
+          </label>
+          <NumberInput
+            id="tailRetranscribeMaxSeconds"
+            value={tailRetranscribeMaxSeconds}
+            min={0}
+            max={7200}
+            fallback={600}
+            step="any"
+            parse={(s) => parseFloat(s)}
+            onCommit={onTailRetranscribeMaxSecondsChange}
+            ariaDescribedBy="tailRetranscribe-help"
+          />
+          <span className="text-sm text-muted-foreground">seconds</span>
+        </div>
+        <p id="tailRetranscribe-help" className="text-sm text-muted-foreground">
+          When the transcript stops before the audio ends, an untranscribed tail between the minimum and maximum is transcribed again without voice-activity filtering, so quiet ad breaks at the end still reach ad detection. The minimum must not exceed the maximum.
+        </p>
+        </div>
+
         {whisperBackend === WHISPER_BACKENDS.LOCAL && (
           <div>
             <label htmlFor="whisperModel" className={labelBase}>
@@ -390,43 +430,6 @@ function TranscriptionSection({
                   />
                   <span className="text-sm text-muted-foreground">for word-boundary dedupe</span>
                 </div>
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                  <label htmlFor="tailRetranscribeMinSeconds" className={`${labelBase} mb-0! w-44`}>
-                    Tail re-run minimum
-                  </label>
-                  <NumberInput
-                    id="tailRetranscribeMinSeconds"
-                    value={tailRetranscribeMinSeconds}
-                    min={0}
-                    max={7200}
-                    fallback={10}
-                    step="any"
-                    parse={(s) => parseFloat(s)}
-                    onCommit={onTailRetranscribeMinSecondsChange}
-                    ariaDescribedBy="tailRetranscribe-help"
-                  />
-                  <span className="text-sm text-muted-foreground">seconds</span>
-                </div>
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                  <label htmlFor="tailRetranscribeMaxSeconds" className={`${labelBase} mb-0! w-44`}>
-                    Tail re-run maximum
-                  </label>
-                  <NumberInput
-                    id="tailRetranscribeMaxSeconds"
-                    value={tailRetranscribeMaxSeconds}
-                    min={0}
-                    max={7200}
-                    fallback={600}
-                    step="any"
-                    parse={(s) => parseFloat(s)}
-                    onCommit={onTailRetranscribeMaxSecondsChange}
-                    ariaDescribedBy="tailRetranscribe-help"
-                  />
-                  <span className="text-sm text-muted-foreground">seconds</span>
-                </div>
-                <p id="tailRetranscribe-help" className="text-sm text-muted-foreground">
-                  When the transcript stops before the audio ends, an untranscribed tail between the minimum and maximum is transcribed again without voice-activity filtering, so quiet ad breaks at the end still reach ad detection. The minimum must not exceed the maximum.
-                </p>
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                   <label htmlFor="whisperApiTimeoutSeconds" className={`${labelBase} mb-0! w-44`}>
                     Request timeout
