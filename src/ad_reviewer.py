@@ -24,8 +24,6 @@ from config import (
     HOLD_REASON_REVIEWER_REJECT_CONFLICT,
     AUDIO_CUE_ROLE_NON_AD,
     AUDIO_CUE_TYPE_CONTENT_TRANSITION,
-    AUDIO_CUE_TYPE_SHOW_INTRO,
-    AUDIO_CUE_TYPE_SHOW_OUTRO,
     AUDIO_CUE_SOURCE_TEMPLATE,
     AUDIO_CUE_START_EDGE_ROLES,
     AUDIO_CUE_END_EDGE_ROLES,
@@ -39,7 +37,7 @@ from config import (
 from audio_enforcer import content_anchors
 from ad_detector.boundaries import timed_line_segments
 from ad_detector.cue_boundary_snap import (
-    MIN_CUE_CONFIDENCE_FOR_SNAP, _cue_role, cue_removal_enabled,
+    MIN_CUE_CONFIDENCE_FOR_SNAP, _cue_role, cue_removal_enabled, is_confident_show_cue,
     cue_snap_edge_limit,
 )
 from text_pattern_matcher import is_defined_pattern
@@ -685,14 +683,10 @@ def _measured_edges(ad: dict, original_start: float, original_end: float) -> tup
             and _template_cue_record(ad, 'end') is None)
 
 
-_SHOW_CUE_TYPES = (AUDIO_CUE_TYPE_SHOW_INTRO, AUDIO_CUE_TYPE_SHOW_OUTRO)
-
-
 def _non_ad_spans(audio_analysis) -> list[tuple[float, float]]:
     """Spans positively not an ad: confident template show intro/outro cues."""
     return [(cue.start, cue.end) for cue in _audio_cues(audio_analysis)
-            if is_template_cue(cue.details) and (cue.details or {}).get('cue_type') in _SHOW_CUE_TYPES
-            and cue.confidence >= MIN_CUE_CONFIDENCE_FOR_SNAP]
+            if is_confident_show_cue(cue.details, cue.confidence)]
 
 
 def _untranscribed_limits(index: TranscriptIndex, original_start: float,
@@ -879,7 +873,7 @@ def _warn_prose_boundary_mismatch(
             logger.warning(
                 f"[{slug}:{episode_id}] Reviewer adjust prose/number "
                 f"mismatch: reasoning names {side} {figure:.1f}s but "
-                f"emitted {side} is {boundary:.1f}s "
+                f"proposed {side} is {boundary:.1f}s "
                 f"(reasoning: {reasoning[:120]!r})"
             )
             return

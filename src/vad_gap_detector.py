@@ -26,7 +26,8 @@ from roll_detector import (
     _region_covered,
 )
 from utils.text import get_transcript_text_for_range, transcript_gaps
-from utils.markers import EDGE_TOLERANCE
+from ad_detector.cue_boundary_snap import is_confident_show_cue
+from utils.markers import EDGE_TOLERANCE, subtract_spans
 from config import (
     AUDIO_CUE_TYPE_SHOW_INTRO, AUDIO_CUE_TYPE_SHOW_OUTRO, CUE_CUT_CATEGORY,
     HOLD_REASON_LARGE_VAD_GAP, MAX_ADJACENT_AUTO_EXTENSION_SECONDS, VAD_GAP_CONFIDENCE,
@@ -157,6 +158,20 @@ def show_cue_spans(audio_analysis: dict | None) -> dict[str, list[tuple[float, f
     return spans
 
 
+def confident_show_cue_spans(audio_analysis: dict | None) -> list[tuple[float, float]]:
+    """Spans of confident template show intro/outro cues, the cues the mid-gap rules keep out of an ad."""
+    return [(float(sig['start']), float(sig['end']))
+            for sig in (audio_analysis or {}).get('signals') or []
+            if sig.get('signal_type') == 'audio_cue'
+            and is_confident_show_cue(sig.get('details'), sig.get('confidence') or 0.0)]
+
+
+def _uncovered_pieces(gap_start: float, gap_end: float, cues) -> list[tuple[float, float]]:
+    """The parts of a gap no cue covers, ignoring slivers within EDGE_TOLERANCE."""
+    return [(lo, hi) for lo, hi in subtract_spans([(gap_start, gap_end)], cues)
+            if hi - lo > EDGE_TOLERANCE]
+
+
 def _split_by_show_cue(
     gap_start: float, gap_end: float, cues: list[tuple[float, float]], min_seconds: float,
 ) -> list[tuple[float, float, bool]]:
@@ -211,6 +226,7 @@ def detect_vad_gaps(
     adjacent_auto_extend_max_seconds: float = MAX_ADJACENT_AUTO_EXTENSION_SECONDS,
     show_cues: dict[str, list[tuple[float, float]]] | None = None,
     label: str = '',
+    confident_cues: list[tuple[float, float]] | None = None,
 ) -> list[dict]:
     """Return new ad markers (possibly empty) for suspicious untranscribed audio spans.
 
@@ -222,7 +238,8 @@ def detect_vad_gaps(
     adjacent gap that can extend an ad on adjacency alone; larger ones need context or become
     held review candidates. show_cues: template show intro/outro cue spans by cue type (see
     `show_cue_spans`); the part of a head/tail gap they cover gets the intro/outro category.
-    label: "slug:episode_id", prefixed to every log line.
+    label: "slug:episode_id", prefixed to every log line. confident_cues: spans from `confident_show_cue_spans`;
+    mid gaps keep them out of an extended or new ad (head and tail gaps keep using show_cues as before).
     """
     if not segments:
         return []
@@ -261,16 +278,17 @@ def detect_vad_gaps(
                 _ends_with_signoff(before_text)
                 and _starts_with_resume(after_text)
             )
-            # Show intro/outro audio next to the ad stays out of it: extend only over the uncovered part.
-            cue_spans = [(s, e) for spans in (show_cues or {}).values() for s, e in spans
-                         if s < gap_end and e > gap_start]
-            ext_start = max([gap_start] + [e for _, e in cue_spans]) if side == 'after' else gap_start
-            ext_end = min([gap_end] + [s for s, _ in cue_spans]) if side == 'before' else gap_end
-            if ext_end - ext_start <= EDGE_TOLERANCE:
+            # Extend only over the uncovered piece touching the ad, never past a show cue.
+            pieces = _uncovered_pieces(gap_start, gap_end, confident_cues or [])
+            touching = [(lo, hi) for lo, hi in pieces
+                        if (hi >= gap_end - EDGE_TOLERANCE if side == 'after'
+                            else lo <= gap_start + EDGE_TOLERANCE)]
+            if not touching:
                 logger.info(
                     f"{tag}VAD mid gap {gap_start:.1f}-{gap_end:.1f}s covered by a show cue; "
                     f"not extending ad")
                 continue
+            ext_start, ext_end = touching[0]
             old_start = adjacent.get('start', 0.0)
             old_end = adjacent.get('end', 0.0)
             proposed_start = min(old_start, ext_start)
@@ -323,11 +341,12 @@ def detect_vad_gaps(
         # produces false positives on conversational shows where filler phrases
         # like "thanks for tuning in" or "welcome back" appear in normal speech.
         if _ends_with_signoff(before_text) and _starts_with_resume(after_text):
-            new_markers.append(_new_marker(
-                gap_start, gap_end,
-                'VAD gap with signoff and resume context',
-            ))
-            logger.info(f"{tag}VAD mid gap: {gap_start:.1f}s-{gap_end:.1f}s")
+            # A show cue inside the gap is not cut; each remaining piece must still be a mid-sized gap.
+            for lo, hi in _uncovered_pieces(gap_start, gap_end, confident_cues or []):
+                if hi - lo < mid_min_seconds:
+                    continue
+                new_markers.append(_new_marker(lo, hi, 'VAD gap with signoff and resume context'))
+                logger.info(f"{tag}VAD mid gap: {lo:.1f}s-{hi:.1f}s")
 
     # Tail gap
     if episode_duration > 0:

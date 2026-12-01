@@ -455,7 +455,7 @@ def test_final_sentence_anchor_visible_in_prompt():
 # ---------- Prose/number consistency warning on adjust verdicts ----------
 
 def test_prose_number_mismatch_logs_warning(caplog):
-    """Reasoning names 'ends at 128.0s' while the emitted end is 150.0s
+    """Reasoning names 'ends at 128.0s' while the proposed end is 150.0s
     (gap 22s > 5s): one warning, no behavior change."""
     reviewer = _build_reviewer({
         'review_prompt': 'review', 'resurrect_prompt': 'resurrect',

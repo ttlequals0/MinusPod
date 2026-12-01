@@ -329,7 +329,7 @@ def test_show_intro_before_a_differential_ad_stays_out_of_the_cut_end_to_end(cap
     ad = {'start': 54.8, 'end': 68.3, 'detection_stage': 'dai_differential', 'confidence': 0.95,
           'category': 'sponsor', 'dai_core_spans': [{'start': 54.8, 'end': 68.3}]}
     cue = _cue(37.3, 55.9)
-    detect_vad_gaps(segments, [ad], 120.0, show_cues={'show_intro': [(cue.start, cue.end)]})
+    detect_vad_gaps(segments, [ad], 120.0, confident_cues=[(cue.start, cue.end)])
     assert ad['start'] == 54.8 and 'vad_gap_extended' not in ad
     with caplog.at_level('INFO', logger='ad_reviewer'):
         got = _reviewer()._clamp_proposed_bounds(

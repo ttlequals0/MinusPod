@@ -475,7 +475,7 @@ def _apply_heuristic_rolls(slug, episode_id, all_ads, segments, podcast_name,
 
     # VAD-gap detection (head/mid/tail)
     if _vad_gap_enabled(db):
-        from vad_gap_detector import detect_vad_gaps, show_cue_spans
+        from vad_gap_detector import confident_show_cue_spans, detect_vad_gaps, show_cue_spans
         vad_gap_ads = detect_vad_gaps(
             segments, all_ads, episode_duration,
             start_min_seconds=common._setting_float(db, 'vad_gap_start_min_seconds', 3.0),
@@ -483,6 +483,7 @@ def _apply_heuristic_rolls(slug, episode_id, all_ads, segments, podcast_name,
             tail_min_seconds=common._setting_float(db, 'vad_gap_tail_min_seconds', 3.0),
             show_cues=show_cue_spans(audio_analysis),
             label=f"{slug}:{episode_id}",
+            confident_cues=confident_show_cue_spans(audio_analysis),
         )
         if vad_gap_ads:
             all_ads.extend(vad_gap_ads)
