@@ -1844,21 +1844,15 @@ PARAKEET_TOKEN_STEP_S = 0.08  # Token timestamp resolution
 
 
 def _parakeet_cpu_workers():
-    """Concurrent 30 s window decodes on CPU: PARAKEET_CPU_WORKERS, else min(4, usable CPUs)."""
-    raw = os.environ.get('PARAKEET_CPU_WORKERS', '').strip()
-    if raw:
-        try:
-            return max(1, int(raw))
-        except ValueError:
-            pass
+    """Concurrent 30 s window decodes on CPU from PARAKEET_CPU_WORKERS; 1 (sequential) when unset or invalid."""
     try:
-        cpus = len(os.sched_getaffinity(0))
-    except (AttributeError, OSError):
-        cpus = os.cpu_count() or 1
-    return max(1, min(4, cpus))
+        return max(1, int(os.environ.get('PARAKEET_CPU_WORKERS', '').strip() or 1))
+    except ValueError:
+        return 1
 
 
-# CUDA decodes stay one window at a time (GPU_TRANSCRIBE_MAX_CONCURRENT guards GPU memory).
+# Opt-in: each extra window holds its own activations in RAM. CUDA always decodes one
+# window at a time (GPU_TRANSCRIBE_MAX_CONCURRENT guards GPU memory).
 PARAKEET_CPU_WORKERS = _parakeet_cpu_workers()
 
 # Failover targets by API name (#806); shared by failover and webhook_service.
