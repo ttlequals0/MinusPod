@@ -8,6 +8,7 @@ import os
 import re
 import sqlite3
 import string
+import threading
 from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import lru_cache
@@ -1879,10 +1880,29 @@ def normalize_whisper_device(raw: str | None) -> str | None:
 _PINNED_DEVICE: contextvars.ContextVar = contextvars.ContextVar('whisper_device_pin', default=None)
 
 
+_auto_cuda_failed = threading.Event()  # A CUDA load failed under Device auto; per process, cleared on reload triggers
+
+
+def note_auto_cuda_failure() -> None:
+    """Remember a failed CUDA load under auto so later transcriptions start on CPU; re-pin a running one."""
+    _auto_cuda_failed.set()
+    if _PINNED_DEVICE.get() is not None:
+        _PINNED_DEVICE.set('cpu')
+
+
+def reset_auto_cuda_failure() -> None:
+    _auto_cuda_failed.clear()
+
+
+def whisper_device_is_auto() -> bool:
+    return get_env_backed_str('whisper_device') == 'auto'
+
+
 def _device_from_setting(raw):
     """Effective device for a stored or env value: auto follows GPU detection, an unrecognized value is CPU (#605)."""
     if raw is not None and str(raw).strip().lower() == 'auto':
-        return 'cuda' if cuda_available() else 'cpu'
+        return 'cuda' if cuda_available() and not _auto_cuda_failed.is_set() else 'cpu'
+    reset_auto_cuda_failure()
     device = normalize_whisper_device(raw)
     if device is not None:
         return device
