@@ -17,8 +17,8 @@ const pattern = (id: number, over: Record<string, unknown>) => ({
 
 const PATTERNS = [
   pattern(1, {}),
-  pattern(2, { scope: 'network', network_id: 'example_network', sponsor: 'Widgetco' }),
-  pattern(3, { scope: 'platform', dai_platform: 'example_dai', sponsor: 'Example Co' }),
+  pattern(2, { scope: 'network', network_id: 'npr', sponsor: 'Widgetco' }),
+  pattern(3, { scope: 'platform', dai_platform: 'art19', sponsor: 'Example Co' }),
   pattern(4, { scope: 'podcast', podcast_id: 'p1', podcast_name: 'The Daily Tech Show', sponsor: 'Acme' }),
 ];
 
@@ -33,7 +33,7 @@ const sponsorSuggestion = (id: number, kind: string, payload: object, name: stri
 
 const SPONSOR_SUGGESTIONS = [
   sponsorSuggestion(1, 'sponsor_rename', { name: 'Acme Holdings' }, 'Akme Holdngs'),
-  sponsorSuggestion(2, 'sponsor_merge', { intoId: 99, into: 'Acme Corp' }, 'Akme Holdings'),
+  sponsorSuggestion(2, 'sponsor_merge', { intoId: 99, into: 'Acme Corp', gainedTags: ['finance'] }, 'Akme Holdings'),
   sponsorSuggestion(3, 'sponsor_not_sponsor', {}, 'The Daily Tech Show', {
     reasons: ['This is the name of a show, not a company that buys ads.'],
   }),
@@ -79,8 +79,8 @@ async function mockApi(page: Page, mock: Mock = {}) {
         no_sponsor: 0, never_matched: 0, stale_count: 0, high_false_positive_count: 0,
         stale_patterns: [], no_sponsor_patterns: [], high_false_positive_patterns: [],
       };
-    } else if (p === '/platforms') body = { platforms: [{ id: 'example_dai', name: 'Example DAI' }] };
-    else if (p === '/networks') body = { networks: [{ id: 'example_network', name: 'Example Network' }] };
+    } else if (p === '/platforms') body = { platforms: [{ id: 'art19', name: 'ART19' }] };
+    else if (p === '/networks') body = { networks: [{ id: 'npr', name: 'NPR' }] };
     else if (p === '/patterns/merge-suggestions') body = { suggestions: [] };
     else if (p === '/sponsors') body = { sponsors: [] };
     else if (p === '/patterns/preview-export') body = PREVIEW;
@@ -145,12 +145,12 @@ for (const theme of THEMES) {
       await page.goto('patterns');
       const tiles = page.getByRole('region', { name: 'Pattern statistics' });
       await expect(tiles.getByText('Ad platform')).toBeVisible();
-      await expect(page.getByText('Platform: Example DAI').locator('visible=true').first()).toBeVisible();
+      await expect(page.getByText('Platform: ART19').locator('visible=true').first()).toBeVisible();
       await noOverflow(page);
       await tiles.scrollIntoViewIfNeeded();
       await shoot(page, 'b1', 'b1-stats', theme);
 
-      const badge = page.getByText('Platform: Example DAI').locator('visible=true').first();
+      const badge = page.getByText('Platform: ART19').locator('visible=true').first();
       await badge.scrollIntoViewIfNeeded();
       await inside(page, badge);
       await shoot(page, 'b1', 'b1-list', theme);
@@ -163,7 +163,7 @@ for (const theme of THEMES) {
 
       await badge.click();
       const dialog = page.getByRole('dialog');
-      await expect(dialog.getByText('Example DAI').first()).toBeVisible();
+      await expect(dialog.getByText('ART19').first()).toBeVisible();
       await shoot(page, 'b1', 'b1-detail', theme);
       record('b1', 'b1', theme, page, {
         badge: await box(badge), tiles: await box(tiles), scopeSelect: await box(select), coarsePointer: await coarse(page),
@@ -221,8 +221,8 @@ for (const theme of THEMES) {
         const card = page.getByTestId(`sponsor-suggestion-${id}`);
         await card.scrollIntoViewIfNeeded();
         await card.evaluate((el) => el.scrollIntoView({ block: 'center' }));
-        const approve = card.getByRole('button', { name: 'Approve' });
-        const reject = card.getByRole('button', { name: 'Reject' });
+        const approve = card.getByRole('button', { name: /^Approve / });
+        const reject = card.getByRole('button', { name: /^Reject / });
         const a = await box(approve);
         const r = await box(reject);
         const c = await box(card);
@@ -249,7 +249,7 @@ for (const theme of THEMES) {
       await mockApi(page, { approveStatus: 409 });
       await page.goto('patterns?tab=cleanup');
       const card = page.getByTestId('sponsor-suggestion-1');
-      await card.getByRole('button', { name: 'Approve' }).click();
+      await card.getByRole('button', { name: /^Approve / }).click();
       const alert = page.getByRole('alert');
       await expect(alert).toContainText('out of date because a sponsor changed');
       await alert.scrollIntoViewIfNeeded();
@@ -264,9 +264,9 @@ for (const theme of THEMES) {
       await page.goto('patterns?tab=cleanup');
       await page.getByLabel('Status').selectOption('approved');
       const card = page.getByTestId('sponsor-suggestion-2');
-      await expect(card.getByRole('button', { name: 'Undo' })).toBeVisible();
+      await expect(card.getByRole('button', { name: /^Undo / })).toBeVisible();
       await card.evaluate((el) => el.scrollIntoView({ block: 'center' }));
-      const undo = await box(card.getByRole('button', { name: 'Undo' }));
+      const undo = await box(card.getByRole('button', { name: /^Undo / }));
       if (await coarse(page)) expect(undo.height).toBeGreaterThanOrEqual(44);
       await shoot(page, 'b3', 'b3-approved', theme);
       record('b3', 'b3-undo', theme, page, { undo });

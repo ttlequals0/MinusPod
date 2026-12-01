@@ -47,9 +47,10 @@ def seed_ad_scope_tables(conn) -> None:
                 (entry_id, display_name(entry_id), json.dumps(signatures), position, APP_VERSION))
             # A built-in still carrying the title-cased name an earlier build gave it takes the proper name;
             # a name an operator changed no longer equals the old one and stays.
-            conn.execute(
-                f"UPDATE {table} SET name = ? WHERE id = ? AND source = 'builtin' AND name = ?",  # noqa: S608
-                (display_name(entry_id), entry_id, _title_name(entry_id)))
+            if display_name(entry_id) != _title_name(entry_id):
+                conn.execute(
+                    f"UPDATE {table} SET name = ? WHERE id = ? AND source = 'builtin' AND name = ?",  # noqa: S608
+                    (display_name(entry_id), entry_id, _title_name(entry_id)))
 
 
 class AdScopeMixin:

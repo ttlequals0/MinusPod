@@ -199,13 +199,12 @@ def _community_pattern_with_tags(world, tags, active):
     return pid, sid
 
 
-def test_scope_uses_tags_of_active_sponsors_only(world):
+def test_scope_uses_the_tags_of_retired_sponsors_too(world):
     active_pid, _ = _community_pattern_with_tags(world, ['sports'], active=True)
+    retired_pid, _ = _community_pattern_with_tags(world, ['sports'], active=False)
     rows = world.fp._in_scope_fingerprints('showC', None, {'tech'})
     assert active_pid not in [r[0] for r in rows]
-    inactive_pid, _ = _community_pattern_with_tags(world, ['sports'], active=False)
-    rows = world.fp._in_scope_fingerprints('showC', None, {'tech'})
-    assert inactive_pid in [r[0] for r in rows]
+    assert retired_pid not in [r[0] for r in rows]
 
 
 def _scope_reference(world, podcast_id, network_id, podcast_tags):

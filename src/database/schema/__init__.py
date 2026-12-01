@@ -460,9 +460,11 @@ class SchemaMixin(DeferredUpgradeMixin):
         A platform that was found in feed text moves to dai_platform_hint, so no pattern scope or share uses it.
         """
         gate = 'podcasts_dai_platform_from_urls_v1'
-        if not (self._table_exists(conn, 'ad_scope_platforms')
-                and 'dai_platform_hint' in self._get_table_columns(conn, 'podcasts')):
+        if not (self._table_exists(conn, 'ad_scope_platforms') and self._table_exists(conn, 'podcasts')
+                and {'source_url', 'dai_platform', 'dai_platform_hint'} <= set(self._get_table_columns(conn, 'podcasts'))):
             return
+        has_episodes = (self._table_exists(conn, 'episodes')
+                        and {'podcast_id', 'original_url'} <= set(self._get_table_columns(conn, 'episodes')))
         if conn.execute("SELECT 1 FROM schema_migrations WHERE name = ?", (gate,)).fetchone():
             return
         platforms = [(r['id'], json.loads(r['signatures'])) for r in conn.execute(
@@ -470,8 +472,9 @@ class SchemaMixin(DeferredUpgradeMixin):
         moved = 0
         for row in conn.execute("SELECT id, source_url, dai_platform FROM podcasts "
                                 "WHERE dai_platform IS NOT NULL AND dai_platform != ''").fetchall():
-            urls = [row['source_url'], *(r['original_url'] for r in conn.execute(
-                'SELECT original_url FROM episodes WHERE podcast_id = ? ORDER BY id DESC LIMIT 10', (row['id'],)))]
+            episodes = conn.execute('SELECT original_url FROM episodes WHERE podcast_id = ? ORDER BY id DESC LIMIT 10',
+                                    (row['id'],)) if has_episodes else []
+            urls = [row['source_url'], *(r['original_url'] for r in episodes)]
             found = platform_for_urls(urls, platforms)
             if found != row['dai_platform']:
                 conn.execute('UPDATE podcasts SET dai_platform = ?, dai_platform_hint = ? WHERE id = ?',
