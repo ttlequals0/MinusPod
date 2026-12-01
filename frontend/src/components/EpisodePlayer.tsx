@@ -122,7 +122,7 @@ export default function EpisodePlayer({ src, chaptersUrl, timeSaved, originalDur
       )}
 
       {hasChapters && (
-        <div ref={chapterMenuRef} className="relative z-20 flex items-center gap-1 rounded-lg border border-border/70 bg-card/70 px-1 py-0.5">
+        <div ref={chapterMenuRef} className="relative z-20 flex items-center gap-1 rounded-lg border border-transparent px-1 py-0.5">
           <button type="button" aria-label="Previous chapter" disabled={!canSeek || p.prevTarget === null} onClick={() => p.prevTarget !== null && p.seek(p.prevTarget)} className={ghostBtn}>
             <ChevronLeft className="h-5 w-5" aria-hidden="true" />
           </button>

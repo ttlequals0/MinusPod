@@ -12,7 +12,7 @@ release notes.
 
 ### Changed
 
-- The episode and feed page headers no longer have hard lines cutting through them, and the accent glow in the top-left corner is stronger, so it is easier to see on phones.
+- The episode and feed page headers no longer have hard lines cutting through them, and the chapter selector on the episode page is unframed. The accent glow in the top-left corner is stronger, so it is easier to see on phones.
 
 ## [2.103.5] - 2026-11-30
 
