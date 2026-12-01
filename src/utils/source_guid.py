@@ -16,6 +16,8 @@ STATUS_PRIVATE = 'private'
 STATUS_SELF = 'self'
 
 _PERMANENT_REDIRECTS = (301, 308)
+# The generator this app writes is exactly "MinusPod"; the pattern also takes a version suffix or a spaced spelling.
+_MINUSPOD_GENERATOR_RE = re.compile(r'minus\s*pod\b', re.I)
 _DECLARED_RE = re.compile(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
 # A query parameter named like a credential, anywhere in the name.
 _SECRET_PARAM_RE = re.compile(
@@ -110,8 +112,11 @@ def declared_guid(raw: str | None) -> str | None:
 
 def resolve_source_guid(feed_url: str, *, permanent_url: str | None = None, moved_url: str | None = None,
                         declared: str | None = None, blocked: bool = False,
-                        served_guid: str | None = None, public_hosts=()) -> tuple[str | None, str]:
+                        served_guid: str | None = None, public_hosts=(),
+                        generator: str | None = None) -> tuple[str | None, str]:
     """(guid, status). Status is declared or derived with a guid, else private or self with None.
+
+    A feed whose generator is MinusPod comes from another instance, whose guid is minted there: self.
 
     The canonical URL is the feed's URL after permanent redirects, then the feed's own moved-feed notice.
     Every URL involved must pass the private check, so a redirect cannot smuggle a token in.
@@ -123,6 +128,8 @@ def resolve_source_guid(feed_url: str, *, permanent_url: str | None = None, move
         candidates.append(canonical)
     if any(private_reason(u, blocked=blocked, public_hosts=public_hosts) for u in candidates):
         return None, STATUS_PRIVATE
+    if generator and _MINUSPOD_GENERATOR_RE.search(generator):
+        return None, STATUS_SELF
     guid = declared_guid(declared)
     status = STATUS_DECLARED
     if guid is None:

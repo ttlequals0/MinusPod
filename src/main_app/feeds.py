@@ -378,6 +378,7 @@ def _refresh_source_guid(slug, prev, feed_url, meta, channel_elem):
     guid, status = resolve_source_guid(
         feed_url, permanent_url=meta.get('permanent_url'), moved_url=identity['moved_url'],
         declared=identity['declared_guid'], blocked=identity['blocked'], served_guid=served,
+        generator=identity['generator'],
         public_hosts=[sig for _, sigs in db.get_ad_scope_signatures('platforms') for sig in sigs])
     if (guid, status) == (prev.get('source_guid'), prev.get('source_guid_status')):
         return

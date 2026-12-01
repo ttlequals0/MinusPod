@@ -770,8 +770,8 @@ class RSSParser:
 
     @staticmethod
     def extract_source_identity(channel) -> dict:
-        """Channel-level declared podcast:guid, moved-feed URL and itunes:block, read from the parsed channel."""
-        found = {'declared_guid': None, 'moved_url': None, 'blocked': False}
+        """Channel-level declared podcast:guid, moved-feed URL, itunes:block and generator, read from the parsed channel."""
+        found = {'declared_guid': None, 'moved_url': None, 'blocked': False, 'generator': None}
         if channel is None:
             return found
         itunes = '{' + _ITUNES_NS + '}'
@@ -784,6 +784,8 @@ class RSSParser:
                 found['moved_url'] = found['moved_url'] or text
             elif tag == itunes + 'block':
                 found['blocked'] = found['blocked'] or text.lower() == 'yes'
+            elif tag == 'generator':
+                found['generator'] = found['generator'] or text
         return found
 
     @staticmethod
