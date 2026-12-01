@@ -1,11 +1,11 @@
-"""The ASCII fast path in community_text_rules gives the same answers as the per-character rules."""
+"""The ASCII fast path in the vendored shared rules gives the same answers as the per-character rules."""
 import glob
 import json
 import os
 import random
 import unicodedata
 
-import community_text_rules as rules
+from utils import shared_rules as rules
 from tests.unit.test_community_text_rules import HOSTILE_NAMES, HOSTILE_TEXTS
 
 REPO_ROOT = os.path.join(os.path.dirname(__file__), '..', '..')

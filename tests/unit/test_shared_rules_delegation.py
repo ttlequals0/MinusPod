@@ -4,8 +4,6 @@ import random
 import unicodedata
 from pathlib import Path
 
-import pytest
-
 import community_text_rules as ctr
 from utils import shared_rules as rules
 from utils.pattern_similarity import canonicalize_for_dedupe
@@ -56,29 +54,23 @@ def inputs():
 
 
 def test_dedupe_canonical_text_agrees():
+    assert canonicalize_for_dedupe is rules.canonicalize_for_dedupe
     for text, language in inputs():
-        if not isinstance(text, str):
-            continue
-        assert canonicalize_for_dedupe(text, language) == rules.canonicalize_for_dedupe(text, language), (text, language)
-
-
-def test_character_and_name_rules_agree():
-    for text, _ in inputs():
         if isinstance(text, str):
-            assert ctr.clean(text) == rules.clean(text), text
-        assert ctr.validate_text(text) == rules.validate_text(text), text
-        assert ctr.validate_name_chars(text) == rules.validate_name_chars(text), text
-        assert ctr.validate_sponsor_name(text) == rules.validate_sponsor_name(text), text
-    for value in (None, 5, b'x', ['a']):
-        assert ctr.validate_text(value) == rules.validate_text(value)
-        assert ctr.validate_sponsor_name(value) == rules.validate_sponsor_name(value)
+            assert canonicalize_for_dedupe(text, language) == rules.canonicalize_for_dedupe(text, language), (text, language)
 
 
-def test_text_fields_and_constants_agree():
-    fields = ({'a': 'ok', 'b': None, 'c': '<b>'}, {'l': ['x', '\x00', 5], 'm': 'no'})
-    assert ctr.validate_text_fields(*fields) == rules.validate_text_fields(*fields)
-    for name in ('MAX_SPONSOR_NAME_CHARS', 'MAX_SPONSOR_NAME_WORDS', 'MAX_ALIASES', 'MAX_NAME_MARK_RUN', 'NAME_PUNCTUATION'):
-        assert getattr(ctr, name) == getattr(rules, name)
+def test_character_and_name_rules_are_the_vendored_ones():
+    for name in ('clean', 'validate_text', 'validate_name_chars', 'validate_sponsor_name', 'validate_text_fields',
+                 'MAX_SPONSOR_NAME_CHARS', 'MAX_SPONSOR_NAME_WORDS', 'MAX_ALIASES', 'MAX_NAME_MARK_RUN', 'NAME_PUNCTUATION'):
+        assert getattr(ctr, name) is getattr(rules, name), name
+
+
+def test_export_readiness_uses_the_vendored_functions():
+    import community_export
+    assert community_export.clean is rules.clean
+    assert community_export.validate_sponsor_name is rules.validate_sponsor_name
+    assert community_export.names_in_text is rules.names_in_text
 
 
 def test_word_boundary_search_agrees_with_names_in_text():

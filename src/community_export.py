@@ -18,7 +18,7 @@ from utils.constants import canonical_sponsor, names_the_show
 from utils.language import get_pattern_language
 from utils.json_fields import decode_json_list
 from utils.pattern_tiers import TIER_ALL, feed_facts, pattern_tiers, tier_id
-from utils.text import word_boundary_re
+from utils.shared_rules import names_in_text
 from utils.community_tags import (
     CANONICAL_MONTHS,
     CONSUMER_EMAIL_DOMAINS,
@@ -92,7 +92,7 @@ def strip_pii(text: str) -> str:
 def _names_contain(a: str, b: str) -> bool:
     """Whether either name holds the other as whole words, case-folded."""
     a, b = a.lower(), b.lower()
-    return bool(word_boundary_re([a]).search(b) or word_boundary_re([b]).search(a))
+    return names_in_text([a], b) or names_in_text([b], a)
 
 
 def _foreign_advertisers(text: str, declared: list[str], own_names: tuple, scan: BrandScan) -> list[str]:
@@ -168,8 +168,7 @@ def _promo_name_reasons(subject: _Subject, text: str) -> list[str]:
         reason = validate_sponsor_name(value, 'name' if i == 0 else 'name alias')
         if reason:
             reasons.append(reason)
-    name_re = word_boundary_re([subject.name] + subject.aliases)
-    if name_re is None or not name_re.search(text):
+    if not names_in_text([subject.name] + subject.aliases, text):
         reasons.append('name (or any alias) does not appear in text_template')
     return reasons
 
@@ -229,8 +228,7 @@ def _quality_gates(
         if reason:
             reasons.append(reason)
 
-    name_re = word_boundary_re(sponsor_names)
-    if name_re is None or not name_re.search(text):
+    if not names_in_text(sponsor_names, text):
         reasons.append('sponsor name (or any alias) does not appear in text_template')
 
     foreign = _foreign_advertisers(text, sponsor_names, own_names, scan or brand_scan(sponsors))
