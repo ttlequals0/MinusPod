@@ -1,0 +1,170 @@
+{
+ "meta": {
+  "rules_version": "1.1.0",
+  "generated_from": "MinusPod functions; see scripts/generate_shared_rules_vectors.py",
+  "unidata_version": "15.0.0"
+ },
+ "cases": [
+  {
+   "names": [
+    "Acme"
+   ],
+   "text": "This episode is brought to you by Acme. Go to acme.example.",
+   "expected": true
+  },
+  {
+   "names": [
+    "Acme"
+   ],
+   "text": "Acmeville is a town",
+   "expected": false
+  },
+  {
+   "names": [
+    "Acme"
+   ],
+   "text": "an ACME. ad",
+   "expected": true
+  },
+  {
+   "names": [
+    "acme.example"
+   ],
+   "text": "go to ACME.example now",
+   "expected": true
+  },
+  {
+   "names": [
+    "a_b"
+   ],
+   "text": "x a_b y",
+   "expected": true
+  },
+  {
+   "names": [
+    "a_b"
+   ],
+   "text": "xa_b",
+   "expected": false
+  },
+  {
+   "names": [
+    "Yahoo!"
+   ],
+   "text": "Try Yahoo! today",
+   "expected": true
+  },
+  {
+   "names": [
+    "Yahoo!"
+   ],
+   "text": "Try Yahoo!x today",
+   "expected": false
+  },
+  {
+   "names": [
+    "Acme"
+   ],
+   "text": "\u672c\u671f\u8282\u76ee\u7531Acme\u8d5e\u52a9",
+   "expected": true
+  },
+  {
+   "names": [
+    "\u8d5e\u52a9"
+   ],
+   "text": "\u672c\u671f\u8282\u76ee\u7531Acme\u8d5e\u52a9",
+   "expected": true
+  },
+  {
+   "names": [
+    "\u30a2\u30af\u30e1"
+   ],
+   "text": "\u3053\u308c\u306f\u30a2\u30af\u30e1\u3067\u3059",
+   "expected": true
+  },
+  {
+   "names": [
+    "Stra\u00dfe"
+   ],
+   "text": "Die STRASSE und die Stra\u00dfe",
+   "expected": true
+  },
+  {
+   "names": [
+    "\u0130stanbul"
+   ],
+   "text": "visit \u0130stanbul now",
+   "expected": true
+  },
+  {
+   "names": [
+    "Caf\u00e9"
+   ],
+   "text": "a caf\u00e9 and a CAF\u00c9",
+   "expected": true
+  },
+  {
+   "names": [
+    "Kelvin"
+   ],
+   "text": "\u212aelvin said",
+   "expected": true
+  },
+  {
+   "names": [
+    "Acme",
+    "Example Co"
+   ],
+   "text": "Thanks to example co for this",
+   "expected": true
+  },
+  {
+   "names": [
+    "Acme",
+    "Example Co"
+   ],
+   "text": "Thanks to example company",
+   "expected": false
+  },
+  {
+   "names": [
+    "  Acme  "
+   ],
+   "text": "Acme",
+   "expected": true
+  },
+  {
+   "names": [
+    ""
+   ],
+   "text": "anything",
+   "expected": false
+  },
+  {
+   "names": [],
+   "text": "anything",
+   "expected": false
+  },
+  {
+   "names": [
+    "Acme"
+   ],
+   "text": "",
+   "expected": false
+  },
+  {
+   "names": [
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   ],
+   "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "expected": true
+  },
+  {
+   "names": [
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   ],
+   "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "expected": false
+  }
+ ]
+}
