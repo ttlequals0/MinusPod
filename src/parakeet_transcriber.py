@@ -680,7 +680,7 @@ def decode(wav_path, language):
     decode_one = partial(_decode_window, model, samples, rate)
     workers = min(_decode_workers(), len(plan))
     if workers > 1:
-        # One ONNX session serves all threads; map keeps window order for the merge.
+        # Threads share one ONNX model (encoder and decoder sessions); map keeps window order for the merge.
         with ThreadPoolExecutor(max_workers=workers, thread_name_prefix='parakeet-window') as pool:
             decoded = list(pool.map(decode_one, plan))
     else:
