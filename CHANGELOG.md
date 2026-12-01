@@ -12,8 +12,8 @@ release notes.
 
 ### Fixed
 
-- A show's intro music at the start of an ad break could be cut along with the ad when the intro had no speech. The reviewer will not move an ad edge across 8 s or more of audio with no transcript, in case a music-bed ad sits there, so it held the start at the last spoken line. It now lets the edge move when audio cues or the cross-fetch comparison mark that stretch as not an ad, and still holds any part they do not cover. The same applies to an outro at the end of a break.
-- Detection no longer extends an ad over a silent stretch next to it when a show intro or outro cue covers that stretch.
+- A show's intro music at the start of an ad break could be cut along with the ad when the intro had no speech. The reviewer will not move an ad edge across 8 s or more of audio with no transcript, in case a music-bed ad sits there, so it held the start at the last spoken line. It now lets the edge move when a confident show intro or outro cue covers that stretch, and still holds any part the cue does not cover. The same applies to an outro at the end of a break.
+- A transcript line whose word timing could not be trusted began at its segment's start, even when the segment opened with music or silence. An ad detected from that line could take in the wordless head. The line now starts at its first word.
 
 ### Changed
 
