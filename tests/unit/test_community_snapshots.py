@@ -270,3 +270,20 @@ def test_restore_keeps_an_operator_disable_and_enable(db):
     db.update_ad_pattern(ids['c-2'], is_active=1, disabled_reason=None, disabled_at=None)
     db.restore_community_snapshot(db.list_community_snapshots()[0]['id'])
     assert _state(db, ids['c-2'])[0] == 1
+
+
+def test_purge_takes_no_snapshot_and_drops_existing_ones(db):
+    apply_manifest(db, _manifest('c-1', 'c-2'))
+    apply_manifest(db, _manifest('c-1', 'c-2', version=2, text='server rewrite'))
+    local_id = db.create_ad_pattern(scope='global', text_template='my own acme text', source='local')
+    assert db.list_community_snapshots()
+    assert db.delete_all_community_patterns() == 2
+    assert db.list_community_snapshots() == []
+    assert db.get_connection().execute('SELECT id FROM ad_patterns').fetchone()[0] == local_id
+
+
+def test_purge_with_no_prior_snapshot_leaves_none(db):
+    db.create_ad_pattern(scope='global', text_template='community text a b c d e f g h', source='community',
+                         community_id='c-9')
+    db.delete_all_community_patterns()
+    assert db.list_community_snapshots() == []

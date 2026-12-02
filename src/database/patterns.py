@@ -515,7 +515,7 @@ class PatternMixin:
                 "DELETE FROM ad_patterns WHERE id = ? AND source = 'community'", (pattern_id,)).rowcount > 0
 
     def delete_all_community_patterns(self) -> int:
-        """Hard-delete every pattern with source='community'. Returns the rowcount.
+        """Hard-delete every pattern with source='community' and every community snapshot. Returns the rowcount.
 
         `protected_from_sync` is ignored: it guards sync reconciliation, not an
         operator purge. audio_fingerprints rows are deleted explicitly because the
@@ -524,11 +524,11 @@ class PatternMixin:
         invalidate_pattern_catalog_scope()
         conn = self.get_connection()
         with self.community_sync_guard():
-            self._before_community_write(conn)
             delete_pattern_dependents_in(conn, "(SELECT id FROM ad_patterns WHERE source = 'community')")
             cursor = conn.execute(
                 "DELETE FROM ad_patterns WHERE source = 'community'"
             )
+            conn.execute("DELETE FROM community_pattern_snapshots")
             conn.commit()
         return cursor.rowcount
 

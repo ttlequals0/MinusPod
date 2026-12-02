@@ -13439,7 +13439,8 @@ paths:
         ``protected_from_sync``; the flag guards sync reconciliation,
         not an explicit operator purge. Local and imported patterns are
         untouched. If sync is enabled, the next tick repopulates from
-        the manifest.
+        the manifest. No snapshot is taken, and the saved snapshots are
+        deleted with the patterns.
 
         Requires ``{"confirm": true}`` in the body as a fat-finger guard
         (matches the ``/patterns/bulk-delete`` convention).

@@ -250,7 +250,7 @@ function CommunityPatternsSection() {
             <p className="text-sm text-muted-foreground">
               Wipes every pattern with source=community from this instance, including any
               you marked Protect from sync. Local and imported patterns are left alone.
-              If sync is on, the next tick repopulates.
+              The saved sync history is removed with them. If sync is on, the next tick repopulates.
             </p>
             {confirmPurge ? (
               <div className="flex flex-wrap items-center gap-2">

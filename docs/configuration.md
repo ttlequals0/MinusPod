@@ -732,7 +732,7 @@ The feature is **opt-in** and **off by default**. When enabled, your MinusPod in
 - **Disable at any time** - flipping the toggle stops sync; existing community patterns remain unless you delete them
 - **Use community patterns to find ads** - a switch in the Community patterns section. Off keeps synced patterns out of text matching, audio matching and the known-sponsor hint. They stay on this instance, stay listed on the Patterns page with a "Not used for matching" label, and keep syncing. It takes effect on the next episode. A community pattern you protected from sync is your own copy and keeps matching.
 - **Sync history** - before a sync that changes anything, MinusPod saves a copy of the synced patterns. The newest three are listed under Sync history, each with a Restore button.
-- **Remove all at once** - "Remove all community patterns" in Settings wipes every community pattern (including any you marked Protect from sync). Useful for a clean reset before re-enabling sync.
+- **Remove all at once** - "Remove all community patterns" in Settings wipes every community pattern (including any you marked Protect from sync). It also deletes the saved sync history, so a restore cannot bring them back. Useful for a clean reset before re-enabling sync.
 
 ### Local patterns are never touched by sync
 
