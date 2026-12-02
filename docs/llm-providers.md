@@ -253,7 +253,7 @@ Healthy run signal: `extraction_method` reads `json_array_direct` for most calls
 
 ## Using OpenRouter
 
-[OpenRouter](https://openrouter.ai) is a unified API that routes to 200+ models (Claude, GPT, Gemini, open-weights) with one API key. OpenRouter is supported as an **LLM provider only**: it does not support the `/v1/audio/transcriptions` endpoint required for Whisper transcription. For transcription without a GPU, use a [remote Whisper backend](transcription.md) such as Groq.
+[OpenRouter](https://openrouter.ai) is a unified API that routes to 200+ models (Claude, GPT, Gemini, open-weights) with one API key. OpenRouter also serves speech-to-text models at an OpenAI-compatible `/v1/audio/transcriptions` endpoint, so it can do transcription through the remote backend as well. See [Transcription > OpenRouter](transcription.md#openrouter).
 
 ### Setup
 
