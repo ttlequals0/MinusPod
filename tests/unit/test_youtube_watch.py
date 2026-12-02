@@ -234,6 +234,19 @@ def test_tick_known_duration_mismatch_counts_as_no_marks(monkeypatch):
     assert fields['sb_attempts'] == 2 and fields['sb_state'] == 'probing' and fields['sb_next_check_at']
 
 
+def test_tick_passthrough_queue_failure_restores_state_and_note(monkeypatch):
+    _patch_tick(monkeypatch)
+
+    def boom(db, row, podcast):
+        raise RuntimeError('queue down')
+
+    monkeypatch.setattr(watch, 'queue_for_processing', boom)
+    db = _tick_db([dict(_tick_row('a1', state='waiting'), passthrough_enabled=1, sb_note=None)])
+    watch.sponsorblock_tick(db)
+    restore = [c.kwargs for c in db.update_episode_sponsorblock_by_pk.call_args_list if 'sb_state' in c.kwargs][1]
+    assert restore['sb_state'] == 'waiting' and restore['sb_note'] is None
+
+
 def test_tick_returns_early_when_sponsorblock_is_unreachable(monkeypatch):
     queued = _patch_tick(monkeypatch)
     monkeypatch.setattr(watch.sponsorblock, 'availability', lambda db: (False, None))

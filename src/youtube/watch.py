@@ -126,8 +126,10 @@ def _process_row(db, row, podcast, now, base, passthrough) -> bool:
         try:
             queue_for_processing(db, row, podcast)
         except Exception:
-            db.update_episode_sponsorblock_by_pk(row['id'], sb_state=row.get('sb_state'),
-                                                 sb_attempts=int(row.get('sb_attempts') or 0))
+            restore = {'sb_state': row.get('sb_state'), 'sb_attempts': int(row.get('sb_attempts') or 0)}
+            if 'sb_note' in out:
+                restore['sb_note'] = row.get('sb_note')
+            db.update_episode_sponsorblock_by_pk(row['id'], **restore)
             raise
         db.update_episode_sponsorblock_by_pk(row['id'], sb_next_check_at=None)
         logger.info(f"[{slug}:{episode_id}] SponsorBlock gate: {row.get('sb_state')} -> "

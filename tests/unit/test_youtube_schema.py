@@ -62,6 +62,30 @@ def test_due_sponsorblock_episodes_orders_by_next_check(db):
     assert due[0]['slug'] == 'yt-show'
 
 
+def _seed_due(db, slug, eid, due, **episode_cols):
+    db.upsert_episode(slug, eid, original_url='u', status='discovered')
+    db.update_episode_sponsorblock(slug, eid, sb_state='waiting', sb_next_check_at=due)
+    for col, val in episode_cols.items():
+        conn = db.get_connection()
+        conn.execute(f"UPDATE episodes SET {col} = ? WHERE episode_id = ?", (val, eid))  # noqa: S608
+        conn.commit()
+
+
+def test_due_sponsorblock_episodes_put_passthrough_ahead_of_a_backlog(db):
+    db.create_podcast('yt-show', 'youtube://playlist/PL1', feed_type='youtube')
+    db.create_podcast('yt-pass', 'youtube://playlist/PL2', feed_type='youtube')
+    conn = db.get_connection()
+    conn.execute("UPDATE podcasts SET passthrough_enabled = 1 WHERE slug = 'yt-pass'")
+    conn.commit()
+    _seed_due(db, 'yt-show', 'old', '2026-10-29T01:00:00+00:00')
+    _seed_due(db, 'yt-pass', 'feed', '2026-10-29T09:00:00+00:00')
+    assert [e['episode_id'] for e in db.get_due_sponsorblock_episodes('2026-10-29T10:00:00+00:00', 1)] == ['feed']
+    _seed_due(db, 'yt-show', 'ep', '2026-10-29T09:30:00+00:00', passthrough_enabled=1)
+    conn.execute("UPDATE podcasts SET passthrough_enabled = 0 WHERE slug = 'yt-pass'")
+    conn.commit()
+    assert [e['episode_id'] for e in db.get_due_sponsorblock_episodes('2026-10-29T10:00:00+00:00', 1)] == ['ep']
+
+
 def test_disarm_sponsorblock_watch_clears_only_an_armed_check(db):
     db.create_podcast('yt-show', 'youtube://playlist/PL1', feed_type='youtube')
     db.upsert_episode('yt-show', 'a1b2c3d4e5f6', original_url='https://www.youtube.com/watch?v=vid1')
