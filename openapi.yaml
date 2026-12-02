@@ -15888,13 +15888,20 @@ components:
         cron:    { type: string }
         lastRun:
           type: [string, 'null']
+          deprecated: true
+          description: "No longer updated: community pattern sync has ended."
         lastError:
           type: [string, 'null']
+          deprecated: true
+          description: "No longer updated: community pattern sync has ended."
         manifestVersion:
           type: [string, 'null']
+          deprecated: true
+          description: "No longer updated: community pattern sync has ended."
         lastSummary:
           type: [string, 'null']
-          description: JSON-encoded summary of the last sync (counts + manifest version)
+          deprecated: true
+          description: "No longer updated: community pattern sync has ended."
         categories:
           type: array
           items:
@@ -15919,37 +15926,6 @@ components:
           description: Count of currently-active AdSieve patterns per category.
           additionalProperties:
             type: integer
-
-    CommunitySyncSummary:
-      type: object
-      properties:
-        inserted: { type: integer }
-        updated:  { type: integer }
-        deleted:  { type: integer }
-        skipped:  { type: integer }
-        skipped_reasons:
-          type: object
-          additionalProperties: { type: integer }
-          description: >-
-            Count of skipped patterns by reason for patterns this instance cannot place:
-            unknown_tier, invalid_tier_id, network_not_on_instance, platform_not_on_instance,
-            show_not_on_instance and platform_scope_unavailable. Skipped patterns are not stored, so a
-            later sync places them once the network, platform or show exists. Other skips (protected,
-            unchanged) are counted in skipped only.
-        deactivated:
-          type: integer
-          description: >-
-            Existing unprotected patterns deactivated in this sync (disabled_reason tier_unplaceable)
-            because an update named a network, platform or show this instance cannot place. A later
-            sync reactivates them once it can.
-        errors:   { type: integer }
-        filtered:
-          type: integer
-          description: >-
-            Entries not inserted/updated because their category is not in
-            community_sync_categories.
-        manifest_version: { type: string }
-        fetched_at: { type: string }
 
     ReplacementAudio:
       type: object
