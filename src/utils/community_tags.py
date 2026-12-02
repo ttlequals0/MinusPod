@@ -60,6 +60,10 @@ def iter_bundle_patterns(raw):
 PATTERN_SOURCE_LOCAL = 'local'
 PATTERN_SOURCE_COMMUNITY = 'community'
 PATTERN_SOURCE_IMPORTED = 'imported'
+
+# disabled_reason values a community sync writes itself.
+DISABLED_TIER_UNPLACEABLE = 'tier_unplaceable'
+DISABLED_CATEGORY_FILTERED = 'category_filtered'
 PATTERN_SOURCES: frozenset[str] = frozenset({
     PATTERN_SOURCE_LOCAL, PATTERN_SOURCE_COMMUNITY, PATTERN_SOURCE_IMPORTED,
 })

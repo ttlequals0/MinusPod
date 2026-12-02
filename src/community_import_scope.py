@@ -3,6 +3,7 @@ import re
 from functools import cached_property
 from typing import NamedTuple
 
+from utils.community_tags import DISABLED_CATEGORY_FILTERED, DISABLED_TIER_UNPLACEABLE  # noqa: F401
 from utils.pattern_tiers import TIER_ALL, TIER_AD_PLATFORM, TIER_NETWORK, TIER_SHOW
 from utils.source_guid import declared_guid
 from utils.time import utc_now_iso
@@ -15,8 +16,6 @@ REASON_NO_NETWORK = 'network_not_on_instance'
 REASON_NO_PLATFORM = 'platform_not_on_instance'
 REASON_NO_SHOW = 'show_not_on_instance'
 REASON_NO_PLATFORM_SCOPE = 'platform_scope_unavailable'
-DISABLED_TIER_UNPLACEABLE = 'tier_unplaceable'
-DISABLED_CATEGORY_FILTERED = 'category_filtered'
 
 
 class PatternSkipped(Exception):

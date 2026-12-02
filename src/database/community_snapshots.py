@@ -4,10 +4,9 @@ import json
 import logging
 import zlib
 
-from community_import_scope import DISABLED_CATEGORY_FILTERED, DISABLED_TIER_UNPLACEABLE
 from config import COMMUNITY_SNAPSHOTS_KEEP
 from database.fingerprint_cleanup import PATTERN_DEPENDENT_TABLES, delete_pattern_dependents_in
-from utils.community_tags import PATTERN_SOURCE_COMMUNITY
+from utils.community_tags import DISABLED_CATEGORY_FILTERED, DISABLED_TIER_UNPLACEABLE, PATTERN_SOURCE_COMMUNITY
 from utils.pattern_catalog import invalidate_pattern_catalog_scope
 from utils.sql import chunked
 from utils.time import utc_now_iso
