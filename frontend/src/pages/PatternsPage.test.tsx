@@ -277,6 +277,16 @@ describe('PatternsPage community matching switch', () => {
   });
 });
 
+describe('PatternsPage header', () => {
+  it('has no sync button even when a last run exists', async () => {
+    mockSyncStatus.mockResolvedValueOnce({ communityPatternsMatchingEnabled: true, lastRun: '2026-11-30T03:00:00Z' });
+    mockGetPatterns.mockResolvedValueOnce([]);
+    renderPage();
+    await screen.findByRole('button', { name: 'Import' });
+    expect(screen.queryByRole('button', { name: /Synced/ })).toBeNull();
+  });
+});
+
 describe('PatternsPage cleanup tab', () => {
   it('lists the tabs in order with Sponsors last', async () => {
     renderPage();

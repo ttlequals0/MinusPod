@@ -231,3 +231,14 @@ test('purge control uses the AdSieve wording', async ({ page }) => {
   if (coarse) expect(buttonBox.height).toBeGreaterThanOrEqual(44);
   await shoot(page, 'adsieve-purge');
 });
+
+test('Patterns header has no sync button and does not overflow', async ({ page }) => {
+  await mockApi(page);
+  await page.goto('patterns');
+  await expect(page.getByRole('button', { name: 'Import' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Synced/ })).toHaveCount(0);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.waitForTimeout(300);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+  await shoot(page, 'patterns-header');
+});

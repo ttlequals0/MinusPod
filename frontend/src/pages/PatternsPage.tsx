@@ -8,7 +8,7 @@ import {
   protectPattern, unprotectPattern, PATTERN_SOURCE_COMMUNITY,
 } from '../api/patterns';
 import {
-  triggerCommunitySync, getCommunitySyncStatus,
+  getCommunitySyncStatus,
 } from '../api/community';
 import PatternDetailModal from '../components/PatternDetailModal';
 import PatternMergeSuggestions from '../components/PatternMergeSuggestions';
@@ -35,7 +35,6 @@ import CleanupTab from './patterns/CleanupTab';
 import { SponsorsSection } from './SponsorsPage';
 import { getPatternCleanupStatus, patternCleanupQueryKey } from '../api/patternCleanup';
 import UnresolvedCorrectionsPanel from './patterns/UnresolvedCorrectionsPanel';
-import { RefreshCw } from 'lucide-react';
 import StatTile from '../components/StatTile';
 import Checkbox from '../components/Checkbox';
 import {
@@ -133,24 +132,12 @@ function PatternsPage() {
     }),
   });
 
-  const { data: syncStatus, refetch: refetchSyncStatus } = useQuery({
+  const { data: syncStatus } = useQuery({
     queryKey: ['communitySyncStatus'],
     queryFn: getCommunitySyncStatus,
-    refetchInterval: 60_000,
   });
 
   const matchingOff = syncStatus?.communityPatternsMatchingEnabled === false;
-
-  async function handleSyncNow() {
-    try {
-      await triggerCommunitySync();
-      refetchSyncStatus();
-      refetch();
-    } catch (e) {
-      // Errors surface via /community-patterns/sync-status lastError.
-      console.error('Sync failed', e);
-    }
-  }
 
   async function handleToggleProtect(pattern: AdPattern) {
     try {
@@ -287,23 +274,6 @@ function PatternsPage() {
             <span className="text-muted-foreground">
               {sortedPatterns?.length || 0} patterns
             </span>
-            {syncStatus?.lastRun && (
-              <DemoDisabled>
-                <button
-                  type="button"
-                  onClick={handleSyncNow}
-                  className={`${btnBase} ${btnOutline}`}
-                  title={syncStatus.lastError
-                    ? `Last error: ${syncStatus.lastError}`
-                    : `Last synced ${new Date(syncStatus.lastRun).toLocaleString()}. Sync now.`}
-                >
-                  <RefreshCw className="w-4 h-4" aria-hidden="true" /> Synced
-                  <span className="hidden sm:inline">
-                    {' '}{new Date(syncStatus.lastRun).toLocaleDateString()}
-                  </span>
-                </button>
-              </DemoDisabled>
-            )}
             <button
               type="button"
               onClick={() => setImportOpen(true)}

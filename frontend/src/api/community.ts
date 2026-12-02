@@ -19,18 +19,6 @@ export interface CommunitySyncSettings {
   communitySnapshotsKeep: number;
 }
 
-interface CommunitySyncSummary {
-  inserted: number;
-  updated: number;
-  deleted: number;
-  skipped: number;
-  errors: number;
-  // Entries not inserted/updated because their category is not accepted.
-  filtered?: number;
-  manifest_version?: number | string | null;
-  fetched_at?: string;
-}
-
 export async function getCommunitySyncSettings(): Promise<CommunitySyncSettings> {
   return apiRequest<CommunitySyncSettings>('/settings/community-sync');
 }
@@ -45,12 +33,6 @@ export async function updateCommunitySyncSettings(args: {
   return apiRequest<CommunitySyncSettings>('/settings/community-sync', {
     method: 'PUT',
     body: args,
-  });
-}
-
-export async function triggerCommunitySync(): Promise<CommunitySyncSummary> {
-  return apiRequest<CommunitySyncSummary>('/community-patterns/sync', {
-    method: 'POST',
   });
 }
 
