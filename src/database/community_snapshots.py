@@ -128,6 +128,7 @@ class CommunitySnapshotMixin:
                     "SELECT * FROM ad_patterns WHERE source = ?", (PATTERN_SOURCE_COMMUNITY,))}
                 by_cid = {r['community_id']: r for r in current.values() if r['community_id']}
                 protected = {r['id'] for r in current.values() if r['protected_from_sync']}
+                sponsor_ids = {r['id'] for r in conn.execute('SELECT id FROM known_sponsors')}
                 kept = set()
                 in_place = []
                 final_ids = {}
@@ -136,14 +137,14 @@ class CommunitySnapshotMixin:
                     if live is not None and live['community_id'] != old['community_id']:
                         live = None
                     if live is None:
-                        final_ids[old['id']] = self._reinsert_community_row(conn, old, counts)
+                        final_ids[old['id']] = self._reinsert_community_row(conn, old, counts, sponsor_ids)
                         continue
                     final_ids[old['id']] = live['id']
                     kept.add(live['id'])
                     if live['protected_from_sync']:
                         counts['skippedProtected'] += 1
                         continue
-                    self._restore_community_row(conn, live, old)
+                    self._restore_community_row(conn, live, old, sponsor_ids)
                     in_place.append(live['id'])
                     counts['restored'] += 1
                 doomed = []
@@ -171,7 +172,7 @@ class CommunitySnapshotMixin:
         return counts
 
     @staticmethod
-    def _restore_community_row(conn, live: dict, old: dict) -> None:
+    def _restore_community_row(conn, live: dict, old: dict, sponsor_ids: set) -> None:
         """Put the server-side columns back in place; the id and operator columns stay as they are.
 
         The enabled group is restored too when a sync set it, on either side.
@@ -182,8 +183,7 @@ class CommunitySnapshotMixin:
         if not manually_disabled and (old.get('disabled_reason') in SYNC_DISABLE_REASONS
                                       or live.get('disabled_reason') in SYNC_DISABLE_REASONS):
             skip -= set(ENABLED_GROUP)
-        if old.get('sponsor_id') is not None and not conn.execute(
-                'SELECT 1 FROM known_sponsors WHERE id = ?', (old['sponsor_id'],)).fetchone():
+        if old.get('sponsor_id') is not None and old['sponsor_id'] not in sponsor_ids:
             skip.add('sponsor_id')
         columns = [c for c in old if c not in skip]
         conn.execute(
@@ -211,7 +211,7 @@ class CommunitySnapshotMixin:
                 [[t, *(r[c] for c in columns)] for t, r in rows])
 
     @staticmethod
-    def _reinsert_community_row(conn, old: dict, counts: dict) -> int:
+    def _reinsert_community_row(conn, old: dict, counts: dict, sponsor_ids: set) -> int:
         """Insert a row the sync deleted, under its old id when free, else a new one; returns the id."""
         row = dict(old)
         row['source'] = PATTERN_SOURCE_COMMUNITY
@@ -219,8 +219,7 @@ class CommunitySnapshotMixin:
         if conn.execute("SELECT 1 FROM ad_patterns WHERE id = ?", (row['id'],)).fetchone():
             del row['id']
             counts['reinsertedNewId'] += 1
-        if row.get('sponsor_id') is not None and not conn.execute(
-                "SELECT 1 FROM known_sponsors WHERE id = ?", (row['sponsor_id'],)).fetchone():
+        if row.get('sponsor_id') is not None and row['sponsor_id'] not in sponsor_ids:
             row['sponsor_id'] = None
         return conn.execute(
             f"INSERT INTO ad_patterns ({', '.join(row)}) VALUES ({', '.join('?' * len(row))})",  # noqa: S608
