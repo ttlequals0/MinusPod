@@ -969,6 +969,19 @@ class SchemaMixin(DeferredUpgradeMixin):
             conn.execute("INSERT INTO schema_migrations (name) VALUES (?)", (marker,))
             conn.commit()
 
+        # 2.104.0: community sync is retired; a stored true must not switch a later client on.
+        marker = 'community_sync_retired_off_once'
+        if (self._table_exists(conn, 'settings')
+                and not conn.execute(
+            "SELECT 1 FROM schema_migrations WHERE name = ?", (marker,)
+        ).fetchone()):
+            conn.execute(
+                "UPDATE settings SET value = 'false', updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') "
+                "WHERE key = 'community_sync_enabled' AND value != 'false'"
+            )
+            conn.execute("INSERT INTO schema_migrations (name) VALUES (?)", (marker,))
+            conn.commit()
+
         # 2.0.19 -> 2.0.20: convert only_expose_processed_episodes from INTEGER DEFAULT 0
         # to nullable INTEGER, treating the old 0 default as NULL ("use global default").
         # Explicit per-feed 1 values are preserved. Idempotent via the PRAGMA check below.

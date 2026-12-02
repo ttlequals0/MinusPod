@@ -8,7 +8,6 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', 'src'))
 
-import community_sync  # noqa: E402
 from community_export import check_readiness  # noqa: E402
 from community_sync import apply_manifest  # noqa: E402
 from database import Database  # noqa: E402
@@ -275,43 +274,42 @@ def test_sync_deactivates_then_reactivates_a_narrowed_row_and_counts_it(db):
     assert row['is_active'] == 1 and row['podcast_id'] == 'daily-tech'
 
 
-def _thin_sync(db, monkeypatch, payload, content_hash):
-    monkeypatch.setattr(community_sync, '_fetch_pattern_file', lambda path: dict(payload))
+def _thin_sync(db, payload, content_hash):
     manifest = {'manifest_version': 2, 'patterns': [
         {'community_id': 'c-1', 'content_hash': content_hash, 'path': 'c-1.json', 'version': 1}]}
-    return apply_manifest(db, manifest)
+    return apply_manifest(db, manifest, lambda path: dict(payload))
 
 
-def test_thin_sync_reactivates_a_narrowed_row_once_the_show_exists_with_the_same_manifest(db, monkeypatch):
+def test_thin_sync_reactivates_a_narrowed_row_once_the_show_exists_with_the_same_manifest(db):
     base = {'sponsor': 'Zorbix', 'text_template': TEXT}
-    _thin_sync(db, monkeypatch, base, '1' * 64)
+    _thin_sync(db, base, '1' * 64)
     narrow = {**base, 'tier': 'show', 'tier_id': GUID}
-    assert _thin_sync(db, monkeypatch, narrow, '2' * 64)['deactivated'] == 1
+    assert _thin_sync(db, narrow, '2' * 64)['deactivated'] == 1
     assert db.find_pattern_by_community_id('c-1')['disabled_reason'] == 'tier_unplaceable'
     _feed(db, 'daily-tech', source_guid=GUID, source_guid_status='declared')
-    _thin_sync(db, monkeypatch, narrow, '2' * 64)
+    _thin_sync(db, narrow, '2' * 64)
     row = db.find_pattern_by_community_id('c-1')
     assert row['is_active'] == 1 and row['podcast_id'] == 'daily-tech'
 
 
-def test_a_unplaceable_row_whose_hash_matches_the_manifest_is_still_re_evaluated(db, monkeypatch):
+def test_a_unplaceable_row_whose_hash_matches_the_manifest_is_still_re_evaluated(db):
     narrow = {'sponsor': 'Zorbix', 'text_template': TEXT, 'tier': 'show', 'tier_id': GUID}
-    _thin_sync(db, monkeypatch, {'sponsor': 'Zorbix', 'text_template': TEXT}, '1' * 64)
+    _thin_sync(db, {'sponsor': 'Zorbix', 'text_template': TEXT}, '1' * 64)
     row = db.find_pattern_by_community_id('c-1')
     db.update_ad_pattern(row['id'], is_active=0, disabled_reason='tier_unplaceable', content_hash='2' * 64)
     _feed(db, 'daily-tech', source_guid=GUID, source_guid_status='declared')
-    summary = _thin_sync(db, monkeypatch, narrow, '2' * 64)
+    summary = _thin_sync(db, narrow, '2' * 64)
     row = db.find_pattern_by_community_id('c-1')
     assert summary['updated'] == 1
     assert row['is_active'] == 1 and row['disabled_reason'] is None and row['podcast_id'] == 'daily-tech'
 
 
-def test_a_unplaceable_row_stays_off_while_the_show_is_missing(db, monkeypatch):
+def test_a_unplaceable_row_stays_off_while_the_show_is_missing(db):
     narrow = {'sponsor': 'Zorbix', 'text_template': TEXT, 'tier': 'show', 'tier_id': GUID}
-    _thin_sync(db, monkeypatch, {'sponsor': 'Zorbix', 'text_template': TEXT}, '1' * 64)
+    _thin_sync(db, {'sponsor': 'Zorbix', 'text_template': TEXT}, '1' * 64)
     row = db.find_pattern_by_community_id('c-1')
     db.update_ad_pattern(row['id'], is_active=0, disabled_reason='tier_unplaceable', content_hash='2' * 64)
-    summary = _thin_sync(db, monkeypatch, narrow, '2' * 64)
+    summary = _thin_sync(db, narrow, '2' * 64)
     assert summary['skipped'] == 1 and summary['deactivated'] == 0
     assert db.find_pattern_by_community_id('c-1')['is_active'] == 0
 
@@ -388,21 +386,20 @@ def test_a_skipped_pattern_arrives_once_the_network_row_appears(db):
     assert apply_manifest(db, manifest)['inserted'] == 1
 
 
-def test_thin_index_skip_does_not_store_the_hash(db, monkeypatch):
+def test_thin_index_skip_does_not_store_the_hash(db):
     fetched = []
 
     def fake_fetch(path):
         fetched.append(path)
         return {'sponsor': 'Zorbix', 'text_template': TEXT, 'tier': 'show', 'tier_id': GUID}
 
-    monkeypatch.setattr(community_sync, '_fetch_pattern_file', fake_fetch)
     manifest = {'manifest_version': 2, 'patterns': [
         {'community_id': 'c-show', 'content_hash': '3' * 64, 'path': 'c-show.json', 'version': 1}]}
-    assert apply_manifest(db, manifest)['skipped'] == 1
+    assert apply_manifest(db, manifest, fake_fetch)['skipped'] == 1
     _feed(db, 'daily-tech', source_guid=GUID, source_guid_status='declared')
-    assert apply_manifest(db, manifest)['inserted'] == 1
+    assert apply_manifest(db, manifest, fake_fetch)['inserted'] == 1
     assert fetched == ['c-show.json', 'c-show.json']
-    assert apply_manifest(db, manifest)['skipped'] == 1 and len(fetched) == 2
+    assert apply_manifest(db, manifest, fake_fetch)['skipped'] == 1 and len(fetched) == 2
 
 
 def test_skipped_pattern_is_not_deleted_by_reconcile(db):

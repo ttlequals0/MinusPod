@@ -259,7 +259,7 @@ def _setting_raw_value(db, key, raw_settings=None):
     if key == 'update_patterns_from_reviewer_adjustments':
         return db.get_setting_bool(key, default=True)
     if key == 'community_sync_enabled':
-        return db.get_setting_bool(key, default=False)
+        return False
     if key == 'community_patterns_matching_enabled':
         return db.get_setting_bool(key, default=True)
     if key == 'community_sync_cron':
@@ -828,6 +828,11 @@ def _validate_feed_value(slug, key, value):
         raise ConfigTransferError(f'{slug}.{key} has an invalid type')
 
 
+def _setting_for_key(key, value):
+    # Sync is retired: an imported true must not switch a future client on.
+    return 'false' if key == 'community_sync_enabled' else _setting_to_storage(value)
+
+
 def _setting_to_storage(value):
     if isinstance(value, bool):
         return 'true' if value else 'false'
@@ -990,7 +995,7 @@ def build_preview(db, document, scope, selected_feeds=None):
         clears_row = (value is None or value == '' and key in (
             SECRET_SETTING_KEYS | {'pattern_cleanup_provider', 'secondary_provider',
                                    'failover_llm_provider'}))
-        desired = None if clears_row else _setting_to_storage(value)
+        desired = None if clears_row else _setting_for_key(key, value)
         if current != desired:
             changes.append({'kind': 'setting', 'key': key, 'secret': key in SECRET_SETTING_KEYS})
     added, updated = [], []
@@ -1455,7 +1460,7 @@ def apply_config(db, document, scope, selected_feeds, preview_token):
                     elif value is None:
                         db.clear_setting(key)
                     else:
-                        db.set_setting(key, _setting_to_storage(value), is_default=False)
+                        db.set_setting(key, _setting_for_key(key, value), is_default=False)
                 if fx_rate is not None:
                     for key, value in {
                         'provider_budget_display_currency': fx_rate.currency,

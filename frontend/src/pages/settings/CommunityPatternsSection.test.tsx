@@ -1,7 +1,4 @@
-/**
- * CommunityPatternsSection.tsx (#565): per-category counts and checkboxes from query data; save sends the
- * full accepted categories list alongside enabled/cron.
- */
+/** CommunityPatternsSection.tsx: the retired-sync notice, the matching switch and the purge control. */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -11,13 +8,11 @@ import type { CommunitySyncSettings } from '../../api/community';
 
 const mockGet = vi.fn();
 const mockUpdate = vi.fn();
-const mockSyncNow = vi.fn();
 const mockPurge = vi.fn();
 
 vi.mock('../../api/community', () => ({
   getCommunitySyncSettings: (...args: unknown[]) => mockGet(...args),
   updateCommunitySyncSettings: (...args: unknown[]) => mockUpdate(...args),
-  triggerCommunitySync: (...args: unknown[]) => mockSyncNow(...args),
   purgeAllCommunityPatterns: (...args: unknown[]) => mockPurge(...args),
   getCommunitySnapshots: () => Promise.resolve({ snapshots: [] }),
   restoreCommunitySnapshot: vi.fn(),
@@ -25,7 +20,7 @@ vi.mock('../../api/community', () => ({
 
 function makeSettings(overrides: Partial<CommunitySyncSettings> = {}): CommunitySyncSettings {
   return {
-    enabled: true,
+    enabled: false,
     cron: '0 3 * * 0',
     lastRun: null,
     lastError: null,
@@ -37,6 +32,7 @@ function makeSettings(overrides: Partial<CommunitySyncSettings> = {}): Community
       intro: 0, outro: 0, recap: 0,
     },
     communityPatternsMatchingEnabled: true,
+    communitySnapshotsKeep: 3,
     ...overrides,
   };
 }
@@ -65,67 +61,15 @@ beforeEach(() => {
 });
 
 describe('CommunityPatternsSection', () => {
-  it('renders the per-category breakdown counts', async () => {
+  it('replaces the sync controls with the retired notice', async () => {
     renderSection();
-
-    expect(await screen.findByText('(312)')).toBeDefined();
-    expect(screen.getByText('(24)')).toBeDefined();
-    expect(screen.getByText('(8)')).toBeDefined();
-  });
-
-  it('checkboxes reflect the accepted categories from query data', async () => {
-    mockGet.mockResolvedValue(makeSettings({ categories: ['sponsor', 'cross_promo'] }));
-    renderSection();
-
-    const sponsor = (await screen.findByRole('checkbox', { name: /sponsor \(/i })) as HTMLInputElement;
-    const crossPromo = screen.getByRole('checkbox', { name: /cross-promo \(/i }) as HTMLInputElement;
-    const selfPromo = screen.getByRole('checkbox', { name: /self-promo \(/i }) as HTMLInputElement;
-
-    expect(sponsor.checked).toBe(true);
-    expect(crossPromo.checked).toBe(true);
-    expect(selfPromo.checked).toBe(false);
-  });
-
-  it('unchecking a category and saving sends the reduced list', async () => {
-    mockGet.mockResolvedValue(makeSettings({
-      categories: ['sponsor', 'cross_promo', 'self_promo', 'interaction', 'intro', 'outro', 'recap'],
-    }));
-    const user = userEvent.setup();
-    renderSection();
-
-    const crossPromo = await screen.findByRole('checkbox', { name: /cross-promo \(/i });
-    await user.click(crossPromo);
-    await user.click(screen.getByRole('button', { name: /^save$/i }));
-
-    await waitFor(() => expect(mockUpdate).toHaveBeenCalledTimes(1));
-    const payload = mockUpdate.mock.calls[0][0];
-    expect(payload.categories).not.toContain('cross_promo');
-    expect(payload.categories).toEqual(
-      expect.arrayContaining(['sponsor', 'self_promo', 'interaction', 'intro', 'outro', 'recap']),
-    );
-    expect(payload.categories).toHaveLength(6);
-  });
-
-  it('checking a not-yet-accepted category and saving adds it to the payload', async () => {
-    mockGet.mockResolvedValue(makeSettings({ categories: ['sponsor'] }));
-    const user = userEvent.setup();
-    renderSection();
-
-    const crossPromo = await screen.findByRole('checkbox', { name: /cross-promo \(/i });
-    await user.click(crossPromo);
-    await user.click(screen.getByRole('button', { name: /^save$/i }));
-
-    await waitFor(() => expect(mockUpdate).toHaveBeenCalledTimes(1));
-    const payload = mockUpdate.mock.calls[0][0];
-    expect(payload.categories).toEqual(expect.arrayContaining(['sponsor', 'cross_promo']));
-    expect(payload.categories).toHaveLength(2);
-  });
-
-  it('shows the deactivate-not-delete explanation copy', async () => {
-    renderSection();
-    expect(
-      await screen.findByText(/deactivates its already-synced community patterns/i),
-    ).toBeDefined();
+    expect(await screen.findByText(
+      'Syncing from the community pattern set has ended. AdSieve sync comes in a later release. Patterns already here keep working.',
+    )).toBeDefined();
+    expect(screen.queryByRole('button', { name: /sync now/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^save$/i })).toBeNull();
+    expect(screen.queryByText('Categories to sync')).toBeNull();
+    expect(screen.queryByText(/Last sync/)).toBeNull();
   });
 });
 
@@ -157,7 +101,7 @@ describe('CommunityPatternsSection loading placeholder', () => {
   it('drops the skeletons once the settings land', async () => {
     mockGet.mockResolvedValue(makeSettings());
     renderSection();
-    await screen.findByText(/deactivates its already-synced community patterns/i);
+    await screen.findByText(/Syncing from the community pattern set has ended/);
     expect(screen.queryByTestId('skeleton-rows')).toBeNull();
   });
 });

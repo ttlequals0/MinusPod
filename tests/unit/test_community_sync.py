@@ -8,7 +8,7 @@ import pytest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', 'src'))
 
 from database import Database  # noqa: E402
-from community_sync import apply_manifest, sync_now  # noqa: E402
+from community_sync import apply_manifest  # noqa: E402
 
 
 @pytest.fixture
@@ -120,50 +120,6 @@ def test_apply_manifest_respects_protected_flag(db):
     assert summary['skipped'] >= 1
     rows = db.get_patterns_by_source('community', active_only=False)
     assert len(rows) == 1  # still present
-
-
-def test_sync_now_records_settings_state(db, monkeypatch):
-    # Stub the network call.
-    def fake_fetch(url):
-        return {'manifest_version': 7, 'patterns': [_pattern_entry('c-net')]}
-    monkeypatch.setattr('community_sync._fetch_manifest', fake_fetch)
-
-    summary = sync_now(db)
-    assert summary['inserted'] == 1
-    assert summary['manifest_version'] == 7
-    assert db.get_setting('community_sync_manifest_version') == '7'
-    assert db.get_setting('community_sync_last_error') == ''
-    stored = json.loads(db.get_setting('community_sync_last_summary'))
-    assert stored['inserted'] == 1
-
-
-def test_fetch_manifest_accepts_body_over_old_cap(monkeypatch):
-    """The raised cap (1 MB) accepts a manifest larger than the old 256 KB
-    ceiling; a deterministic ~512 KB body sits between the two."""
-    import community_sync
-
-    payload = {'manifest_version': 1, 'patterns': [_pattern_entry('cid-0')]}
-    payload['patterns'][0]['data']['text_template'] = 'x' * (512 * 1024)
-    body = json.dumps(payload).encode('utf-8')
-    assert 256 * 1024 < len(body) < community_sync.MANIFEST_MAX_BYTES
-
-    class _FakeResp:
-        headers = {}
-
-        def raise_for_status(self):
-            pass
-
-        def iter_content(self, chunk_size=65536):
-            for i in range(0, len(body), chunk_size):
-                yield body[i:i + chunk_size]
-
-        def close(self):
-            pass
-
-    monkeypatch.setattr(community_sync, 'safe_get', lambda *a, **k: _FakeResp())
-    result = community_sync._fetch_manifest('https://example.com/index.json')
-    assert result['manifest_version'] == 1
-    assert len(result['patterns']) == 1
 
 
 # ========== community_sync_categories filtering ==========

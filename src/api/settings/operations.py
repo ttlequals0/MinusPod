@@ -5,9 +5,10 @@ import logging
 import sqlite3
 from flask import request, send_file
 import replacement_audio
+from community_sync import DEFAULT_CRON as COMMUNITY_SYNC_DEFAULT_CRON, SYNC_RETIRED_CODE, SYNC_RETIRED_MESSAGE
 from api import (
     api, log_request, json_response, error_response,
-    get_database, limiter,
+    get_database, limiter, coded_error_response,
 )
 from config import (
     FETCHED_RETENTION_GRACE_DAYS_MAX, FETCHED_RETENTION_GRACE_DAYS_MIN,
@@ -548,11 +549,10 @@ def _community_category_breakdown(db) -> dict[str, int]:
 @log_request
 def get_community_sync_settings():
     """Return the community-pattern sync settings."""
-    from community_sync import DEFAULT_CRON
     db = get_database()
     return json_response({
-        'enabled': db.get_setting_bool('community_sync_enabled', default=False),
-        'cron': db.get_setting('community_sync_cron') or DEFAULT_CRON,
+        'enabled': False,
+        'cron': db.get_setting('community_sync_cron') or COMMUNITY_SYNC_DEFAULT_CRON,
         'lastRun': db.get_setting('community_sync_last_run') or None,
         'lastError': redact_error(db.get_setting('community_sync_last_error')) or None,
         'manifestVersion': db.get_setting('community_sync_manifest_version') or None,
@@ -569,12 +569,14 @@ def get_community_sync_settings():
 @log_request
 def update_community_sync_settings():
     """Update community-pattern sync settings.
-    Body: {enabled?: bool, cron?: str, categories?: string[], communityPatternsMatchingEnabled?: bool,
+    Body: {enabled?: bool (true is refused with 409 sync_retired), cron?: str, categories?: string[], communityPatternsMatchingEnabled?: bool,
     communitySnapshotsKeep?: int 1..3}. The cron expression is
     validated; categories must be a subset of the known segment categories."""
     from utils.cron import is_valid_expression
     db = get_database()
     data = request.get_json() or {}
+    if data.get('enabled'):
+        return coded_error_response(SYNC_RETIRED_MESSAGE, 409, SYNC_RETIRED_CODE)
     keep = None
     if 'communitySnapshotsKeep' in data:
         keep, err = SETTING_CONSTRAINTS['community_snapshots_keep'].payload_issue(
@@ -582,7 +584,7 @@ def update_community_sync_settings():
         if err is not None:
             return error_response(err, 400)
     if 'enabled' in data:
-        db.set_setting('community_sync_enabled', 'true' if bool(data['enabled']) else 'false')
+        db.set_setting('community_sync_enabled', 'false')
     if 'communityPatternsMatchingEnabled' in data:
         if not isinstance(data['communityPatternsMatchingEnabled'], bool):
             return error_response('communityPatternsMatchingEnabled must be true or false', 400)

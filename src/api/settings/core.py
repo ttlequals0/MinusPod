@@ -4,9 +4,10 @@ import os
 from flask import request
 from api import (
     api, log_request, json_response, error_response,
-    get_database, limiter,
+    get_database, coded_error_response,
 )
 from api import preview_cache
+from community_sync import SYNC_RETIRED_CODE, SYNC_RETIRED_MESSAGE
 from utils.gpu import cuda_available
 from utils.community_tags import PATTERN_SOURCE_COMMUNITY
 from config import (
@@ -970,32 +971,10 @@ def list_platforms():
 
 
 @api.route('/community-patterns/sync', methods=['POST'])
-@limiter.limit('6/hour')
 @log_request
 def trigger_community_pattern_sync():
-    """Force a sync now. Rate-limited to 6 calls per hour.
-
-    A 404 from the upstream manifest URL is expected when the repo has not published
-    `patterns/community/index.json` to its default branch yet. It is surfaced as a soft 200
-    with ``status: no_manifest_yet`` rather than a 502: the instance is healthy and the user
-    cannot act on it.
-    """
-    import requests
-    from community_sync import sync_now
-    db = get_database()
-    try:
-        summary = sync_now(db)
-    except requests.HTTPError as e:
-        resp = e.response
-        if resp is not None and resp.status_code == 404:
-            return json_response({
-                'status': 'no_manifest_yet',
-                'message': 'Upstream has not published a manifest at this URL yet.',
-            })
-        return error_response({'message': 'Sync failed', 'reason': str(e)}, 502)
-    except Exception as e:
-        return error_response({'message': 'Sync failed', 'reason': str(e)}, 502)
-    return json_response(summary)
+    """Retired: the bundled community pattern set is no longer synced."""
+    return coded_error_response(SYNC_RETIRED_MESSAGE, 410, SYNC_RETIRED_CODE)
 
 
 @api.route('/community-patterns/sync-status', methods=['GET'])

@@ -6,7 +6,7 @@ import path from 'node:path';
 const SHOTS = process.env.MINUSPOD_SHOTS;
 
 const SETTINGS = {
-  enabled: true, cron: '0 3 * * 0', lastRun: '2026-11-30T03:00:00Z', lastError: null, manifestVersion: '31',
+  enabled: false, cron: '0 3 * * 0', lastRun: '2026-11-30T03:00:00Z', lastError: null, manifestVersion: '31',
   lastSummary: null, categories: ['sponsor', 'cross_promo'], categoryBreakdown: { sponsor: 312, cross_promo: 24 },
   communityPatternsMatchingEnabled: true, communitySnapshotsKeep: 3,
 };

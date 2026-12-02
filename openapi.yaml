@@ -13141,7 +13141,10 @@ paths:
             schema:
               type: object
               properties:
-                enabled: { type: boolean }
+                enabled:
+                  type: boolean
+                  deprecated: true
+                  description: Retired. true is refused with 409 and code sync_retired; false is accepted.
                 cron: { type: string }
                 communityPatternsMatchingEnabled:
                   type: boolean
@@ -13166,6 +13169,23 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/CommunitySyncSettings' }
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          description: >-
+            Sync cannot be turned on: community pattern sync has ended.
+            The body carries code sync_retired.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  status:
+                    type: integer
+                  code:
+                    type: string
 
   /settings/replacement-audio:
     get:
@@ -13350,19 +13370,26 @@ paths:
 
   /community-patterns/sync:
     post:
-      summary: Force a community-pattern sync now
-      description: Rate limited to 6/hour.
+      summary: Retired community-pattern sync
+      description: Always returns 410. Syncing from the bundled community pattern set has ended; AdSieve sync comes in a later release.
+      deprecated: true
       tags: [CommunityPatterns]
       responses:
-        '200':
-          description: Sync summary
+        '410':
+          description: >-
+            Community pattern sync has ended. AdSieve sync comes in a later release.
+            The body carries code sync_retired.
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/CommunitySyncSummary' }
-        '429':
-          $ref: '#/components/responses/RateLimited'
-        '502':
-          description: Manifest fetch or apply failed
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  status:
+                    type: integer
+                  code:
+                    type: string
 
   /community-patterns/sync-status:
     get:
@@ -15855,7 +15882,10 @@ components:
     CommunitySyncSettings:
       type: object
       properties:
-        enabled: { type: boolean }
+        enabled:
+          type: boolean
+          deprecated: true
+          description: Retired. Always false.
         cron:    { type: string }
         lastRun:
           type: [string, 'null']

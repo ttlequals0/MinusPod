@@ -13,15 +13,8 @@ _SEED_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'seed_data'
 
 UNIVERSAL_TAG = 'universal'
 
-# Upstream MinusPod repo identity, used for the sync manifest fetch URL and the update checker.
+# Upstream MinusPod repo identity, used by the update checker.
 GITHUB_REPO = 'ttlequals0/MinusPod'
-# Per-pattern files and the index live side by side under this directory; the
-# sync client builds each per-pattern fetch URL as COMMUNITY_PATTERN_BASE_URL +
-# the index entry's `path`.
-COMMUNITY_PATTERN_BASE_URL = (
-    f'https://raw.githubusercontent.com/{GITHUB_REPO}/main/patterns/community/'
-)
-COMMUNITY_MANIFEST_URL = COMMUNITY_PATTERN_BASE_URL + 'index.json'
 
 # MANIFEST_VERSION bumps when the manifest envelope changes; VOCABULARY_VERSION when tags are
 # added or removed. The manifest generator and sync job import these rather than keeping copies.
