@@ -41,9 +41,10 @@ PATTERN_CATALOG_VERSION_SQL = (
 )
 
 
-# sync_guard.active is 1 only inside a community sync's own uncommitted transaction (see
-# TracedConnection), so these triggers never fire for another connection.
-_GUARD_ON = "(SELECT active FROM sync_guard WHERE id = 1) = 1"
+# Connection-scoped TEMP triggers (see Database.community_sync_guard): they exist only on the connection
+# that created them and vanish with it. source is NOT NULL, so no NULL-as-local case arises.
+# Content columns of a protected row; a sync may still switch a protected row on or off for the
+# category filter, and these are not the operator-use columns a rollback preserves (OPERATOR_COLUMNS).
 _GUARD_PROTECTED_COLUMNS = (
     'text_template, intro_variants, outro_variants, sponsor_id, content_hash, version, community_id, '
     'scope, podcast_id, network_id, dai_platform, category, protected_from_sync')
@@ -54,28 +55,23 @@ SYNC_GUARD_TRIGGER_NAMES = (
 
 
 def _guard_trigger(name: str, event: str, when: str, message: str) -> str:
-    return (f"CREATE TRIGGER IF NOT EXISTS {name} BEFORE {event} ON ad_patterns "
-            f"WHEN {when} AND {_GUARD_ON} BEGIN SELECT RAISE(ABORT, '{message}'); END")
+    return (f"CREATE TEMP TRIGGER {name} BEFORE {event} ON main.ad_patterns "
+            f"WHEN {when} BEGIN SELECT RAISE(ABORT, '{message}'); END")
 
 
 SYNC_GUARD_SQL = (
-    'CREATE TABLE IF NOT EXISTS sync_guard ('
-    'id INTEGER PRIMARY KEY CHECK (id = 1), active INTEGER NOT NULL DEFAULT 0)',
-    'INSERT OR IGNORE INTO sync_guard (id, active) VALUES (1, 0)',
-    _guard_trigger('sync_guard_local_update', 'UPDATE', "OLD.source = 'local'",
+    _guard_trigger('sync_guard_local_update', 'UPDATE', f"OLD.source = '{PATTERN_SOURCE_LOCAL}'",
                    'local pattern modified during community sync'),
-    _guard_trigger('sync_guard_local_delete', 'DELETE', "OLD.source = 'local'",
+    _guard_trigger('sync_guard_local_delete', 'DELETE', f"OLD.source = '{PATTERN_SOURCE_LOCAL}'",
                    'local pattern modified during community sync'),
-    _guard_trigger('sync_guard_local_insert', 'INSERT', "NEW.source = 'local'",
+    _guard_trigger('sync_guard_local_insert', 'INSERT', f"NEW.source = '{PATTERN_SOURCE_LOCAL}'",
                    'local pattern inserted during community sync'),
     _guard_trigger('sync_guard_source_change', 'UPDATE OF source', 'NEW.source IS NOT OLD.source',
                    'pattern source changed during community sync'),
-    # A sync still turns protected rows on or off for the category filter, so only content columns are fenced.
     _guard_trigger('sync_guard_protected_update', f'UPDATE OF {_GUARD_PROTECTED_COLUMNS}',
                    'OLD.protected_from_sync = 1', 'protected pattern modified during community sync'),
-    # A flag left on by an older crash never survives a start.
-    'UPDATE sync_guard SET active = 0 WHERE active != 0',
 )
+SYNC_GUARD_DROP_SQL = tuple(f'DROP TRIGGER IF EXISTS temp.{name}' for name in SYNC_GUARD_TRIGGER_NAMES)
 
 
 def _parse_bounds(raw: str | None) -> dict | None:
@@ -292,6 +288,8 @@ class PatternMixin:
 
         category is stored as given (None -> NULL, i.e. uncategorized)."""
         network_id = normalize_network_id(network_id)
+        if source == PATTERN_SOURCE_COMMUNITY:
+            self._before_community_write(conn)
         cursor = conn.execute(
             """INSERT INTO ad_patterns
                (scope, text_template, sponsor_id, podcast_id, network_id, dai_platform,
@@ -369,6 +367,7 @@ class PatternMixin:
         invalidate_pattern_catalog_scope()
         values.append(pattern_id)
         with self.transaction() as conn:
+            self._before_community_write(conn)
             return conn.execute(
                 f"UPDATE ad_patterns SET {', '.join(fields)} WHERE id = ? AND source = 'community'",  # noqa: S608
                 values).rowcount > 0
@@ -509,6 +508,7 @@ class PatternMixin:
         """Sync's delete path: removes the row and its fingerprints only while it is source = 'community'."""
         invalidate_pattern_catalog_scope()
         with self.transaction() as conn:
+            self._before_community_write(conn)
             delete_pattern_dependents_in(
                 conn, "(SELECT id FROM ad_patterns WHERE id = ? AND source = 'community')", (pattern_id,))
             return conn.execute(
@@ -523,7 +523,8 @@ class PatternMixin:
         """
         invalidate_pattern_catalog_scope()
         conn = self.get_connection()
-        with self.community_sync_guard(before_first_write=self.take_community_snapshot):
+        with self.community_sync_guard():
+            self._before_community_write(conn)
             delete_pattern_dependents_in(conn, "(SELECT id FROM ad_patterns WHERE source = 'community')")
             cursor = conn.execute(
                 "DELETE FROM ad_patterns WHERE source = 'community'"

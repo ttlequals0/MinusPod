@@ -77,6 +77,16 @@ class CommunitySnapshotMixin:
             "(SELECT id FROM community_pattern_snapshots ORDER BY id DESC LIMIT ?)", (COMMUNITY_SNAPSHOTS_KEEP,))
         return snapshot_id
 
+    def _before_community_write(self, conn) -> None:
+        """Inside a sync guard, snapshot the community rows before the sync's first write (again if that one rolled back)."""
+        state = getattr(self._local, 'community_guard', None)
+        if state is None:
+            return
+        taken = state['snapshot_id']
+        if taken is None or not conn.execute(
+                "SELECT 1 FROM community_pattern_snapshots WHERE id = ?", (taken,)).fetchone():
+            state['snapshot_id'] = self.take_community_snapshot(conn)
+
     def list_community_snapshots(self) -> list[dict]:
         """Newest first: id, taken_at, pattern_count, cursor."""
         cursor = self.get_connection().execute(

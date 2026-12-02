@@ -30,6 +30,7 @@ from database.provider_admission import ProviderAdmissionMixin
 from database.upload_reservations import UploadReservationMixin
 from database.failover_events import FailoverEventsMixin
 from database.community_snapshots import CommunitySnapshotMixin
+from database.patterns import SYNC_GUARD_DROP_SQL, SYNC_GUARD_SQL
 from database.pattern_cleanup import PatternCleanupMixin
 from database.sponsor_cleanup import SponsorCleanupMixin
 from database.youtube import YouTubeMixin
@@ -73,38 +74,12 @@ def _record_sqlite_metric(name: str, value: float | None = None) -> None:
                 _sqlite_metrics['slowCommits'] += 1
 
 
-_WRITE_VERBS = ('INSERT', 'UPDATE', 'DELETE', 'REPLACE')
-
-
 class TracedConnection(sqlite3.Connection):
     """sqlite3.Connection that logs slow statements and long transactions."""
 
     _tx_started = None
     _tx_opener = None
     _tx_start_includes_wait = False
-    # Set by Database.community_sync_guard; armed means this transaction carries sync_guard.active = 1.
-    _sync_guard_wanted = False
-    _sync_guard_armed = False
-    # Runs once, inside the first transaction that writes ad_patterns, before that write.
-    _sync_before_write = None
-    _sync_hook_done = False
-    _sync_hook_uncommitted = False
-
-    def _arm_sync_guard(self):
-        sqlite3.Connection.execute(self, "UPDATE sync_guard SET active = 1 WHERE id = 1")
-        self._sync_guard_armed = True
-
-    def _reset_sync_transaction_state(self):
-        self._sync_guard_armed = False
-        # A rolled-back first write takes its snapshot with it, so the next write must take one again.
-        if self._sync_hook_uncommitted:
-            self._sync_hook_done = self._sync_hook_uncommitted = False
-
-    def disarm_sync_guard(self):
-        """Write active = 0 on the open transaction so no commit can publish the flag as 1."""
-        if self._sync_guard_armed:
-            sqlite3.Connection.execute(self, "UPDATE sync_guard SET active = 0 WHERE id = 1")
-            self._sync_guard_armed = False
 
     def execute(self, sql, *args):
         return self._traced(super().execute, sql, *args)
@@ -115,24 +90,13 @@ class TracedConnection(sqlite3.Connection):
     def _traced(self, run, sql, *args):
         was_in_tx = self.in_transaction
         started = time.monotonic()
-        verb = str(sql).lstrip()[:7].upper()
-        if self._sync_guard_wanted and verb.startswith(_WRITE_VERBS):
-            if not self._sync_guard_armed:
-                self._arm_sync_guard()
-            if self._sync_before_write and not self._sync_hook_done and 'ad_patterns' in str(sql):
-                self._sync_hook_done = self._sync_hook_uncommitted = True
-                self._sync_before_write(self)
         try:
-            result = run(sql, *args)
-            if self._sync_guard_wanted and not self._sync_guard_armed and verb.startswith('BEGIN'):
-                self._arm_sync_guard()
-            return result
+            return run(sql, *args)
         except Exception:
             # A statement that opened the transaction and then failed would
             # leave it open on this thread with nothing to roll it back (#566).
             if not was_in_tx and self.in_transaction:
                 super().rollback()
-                self._reset_sync_transaction_state()
             raise
         finally:
             self._note_statement(sql, started, was_in_tx)
@@ -142,9 +106,7 @@ class TracedConnection(sqlite3.Connection):
         tx_opener = self._tx_opener
         started = time.monotonic()
         try:
-            self.disarm_sync_guard()
             super().commit()
-            self._sync_hook_uncommitted = False
         except Exception:
             _record_sqlite_metric('failedCommits')
             raise
@@ -158,7 +120,6 @@ class TracedConnection(sqlite3.Connection):
         try:
             super().rollback()
         finally:
-            self._reset_sync_transaction_state()
             self._note_transaction_end('rollback', tx_started, tx_opener)
 
     def __exit__(self, exc_type, exc_value, traceback):
@@ -676,21 +637,28 @@ class Database(SchemaMixin, PodcastMixin, EpisodeMixin, SettingsMixin,
                                         busy_timeout_ms=busy_timeout_ms)
 
     @contextmanager
-    def community_sync_guard(self, before_first_write=None):
-        """Fence local ad_patterns rows from this thread's writes; before_first_write(conn) runs before the first ad_patterns write."""
-        conn = self.get_connection()
-        if conn._sync_guard_wanted:
+    def community_sync_guard(self):
+        """Fence local ad_patterns rows from this thread's connection with TEMP triggers; nested calls join the outer guard."""
+        if getattr(self._local, 'community_guard', None) is not None:
             yield
             return
-        conn._sync_guard_wanted = True
-        conn._sync_before_write = before_first_write
-        conn._sync_hook_done = conn._sync_hook_uncommitted = False
+        # TEMP triggers are transactional: create and drop them outside a transaction or a rollback undoes them.
+        self.clear_leaked_transaction(logger, 'community sync guard')
+        conn = self.get_connection()
         try:
+            for sql in SYNC_GUARD_SQL:
+                conn.execute(sql)
+            self._local.community_guard = {'snapshot_id': None}
             yield
+        except BaseException:
+            conn.rollback()
+            raise
+        else:
+            conn.commit()
         finally:
-            conn._sync_guard_wanted = False
-            conn._sync_before_write = None
-            conn.disarm_sync_guard()
+            self._local.community_guard = None
+            for sql in SYNC_GUARD_DROP_SQL:
+                conn.execute(sql)
 
     def rollback_open_transaction(self) -> bool:
         """Roll back a transaction left open on this thread's connection.

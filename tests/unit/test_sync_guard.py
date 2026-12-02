@@ -1,5 +1,6 @@
 """Guard 1: database triggers keep local ad_patterns rows untouched while a community sync writes."""
 import sqlite3
+import threading
 
 import pytest
 
@@ -35,32 +36,31 @@ def _entry(cid, text='community text', version=1):
         'intro_variants': [], 'outro_variants': []}}
 
 
-def _triggers(conn):
+def _temp_triggers(conn):
+    return {r[0] for r in conn.execute("SELECT name FROM sqlite_temp_master WHERE type = 'trigger'")}
+
+
+def _persistent_triggers(conn):
     return {r[0] for r in conn.execute(
-        "SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'ad_patterns'")}
+        "SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'sync_guard%'")}
 
 
-def test_triggers_exist_on_fresh_database(db):
-    assert set(SYNC_GUARD_TRIGGER_NAMES) <= _triggers(db.get_connection())
-
-
-def test_triggers_recreated_on_upgraded_database(db):
+def test_no_guard_objects_are_persisted(db):
     conn = db.get_connection()
-    for name in SYNC_GUARD_TRIGGER_NAMES:
-        conn.execute(f'DROP TRIGGER {name}')
-    conn.execute('DROP TABLE sync_guard')
-    conn.commit()
-    db._init_schema_inner()
-    assert set(SYNC_GUARD_TRIGGER_NAMES) <= _triggers(conn)
-    assert conn.execute('SELECT active FROM sync_guard').fetchone()[0] == 0
+    assert _persistent_triggers(conn) == set() and _temp_triggers(conn) == set()
+    with db.community_sync_guard():
+        assert set(SYNC_GUARD_TRIGGER_NAMES) <= _temp_triggers(conn)
+        assert _persistent_triggers(conn) == set()
+    tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    assert 'sync_guard' not in tables
 
 
-def test_triggers_survive_ad_patterns_rebuild(db):
+def test_guard_survives_ad_patterns_rebuild_of_the_schema(db):
     _local(db)
     conn = db.get_connection()
     db._rebuild_ad_patterns(conn)
     conn.commit()
-    assert set(SYNC_GUARD_TRIGGER_NAMES) <= _triggers(conn)
+    assert _persistent_triggers(conn) == set()
     pid = conn.execute("SELECT id FROM ad_patterns").fetchone()[0]
     with db.community_sync_guard():
         with pytest.raises(sqlite3.DatabaseError, match='local pattern modified'):
@@ -121,8 +121,7 @@ def test_full_sync_and_reconcile_pass_with_guard_on(db):
     assert summary['deleted'] == 1 and summary['errors'] == 0
     conn = db.get_connection()
     assert conn.execute('SELECT text_template FROM ad_patterns WHERE id = ?', (local_id,)).fetchone()[0] == TEXT
-    assert conn.execute('SELECT active FROM sync_guard').fetchone()[0] == 0
-    assert not conn._sync_guard_armed and not conn._sync_guard_wanted
+    assert _temp_triggers(conn) == set()
 
 
 def test_purge_runs_under_guard_and_spares_local(db):
@@ -132,52 +131,88 @@ def test_purge_runs_under_guard_and_spares_local(db):
     assert db.get_connection().execute('SELECT id FROM ad_patterns').fetchone()[0] == local_id
 
 
-def test_flag_cleared_on_exception_and_rolled_back(db):
-    _local(db)
+def test_guard_is_gone_after_exit_including_after_an_exception(db):
+    pid = _local(db)
     conn = db.get_connection()
+    with db.community_sync_guard():
+        pass
+    assert _temp_triggers(conn) == set()
+    conn.execute("UPDATE ad_patterns SET text_template = 'x' WHERE id = ?", (pid,))
+    conn.commit()
     with pytest.raises(RuntimeError):
         with db.community_sync_guard():
             conn.execute("UPDATE settings SET value = value WHERE key = 'nothing'")
             raise RuntimeError('boom')
+    assert _temp_triggers(conn) == set() and not conn.in_transaction
+    conn.execute("UPDATE ad_patterns SET text_template = 'y' WHERE id = ?", (pid,))
+    conn.commit()
+
+
+def test_guard_dropped_even_when_exit_finds_an_open_transaction(db):
+    pid = _local(db)
+    conn = db.get_connection()
+    with db.community_sync_guard():
+        conn.execute("UPDATE settings SET value = value WHERE key = 'nothing'")
+    assert _temp_triggers(conn) == set()
     conn.rollback()
-    assert conn.execute('SELECT active FROM sync_guard').fetchone()[0] == 0
-    assert not conn._sync_guard_wanted and not conn._sync_guard_armed
+    conn.execute("UPDATE ad_patterns SET text_template = 'z' WHERE id = ?", (pid,))
+    conn.commit()
 
 
-def test_other_connection_not_blocked_while_sync_transaction_open(db, tmp_path):
+def test_nested_guard_joins_the_outer_one(db):
+    pid = _local(db)
+    conn = db.get_connection()
+    with db.community_sync_guard():
+        with db.community_sync_guard():
+            pass
+        assert set(SYNC_GUARD_TRIGGER_NAMES) <= _temp_triggers(conn)
+        with pytest.raises(sqlite3.DatabaseError, match='local pattern modified'):
+            conn.execute("UPDATE ad_patterns SET text_template = 'x' WHERE id = ?", (pid,))
+        conn.rollback()
+    assert _temp_triggers(conn) == set()
+
+
+def test_other_connection_is_not_blocked_while_a_guard_is_active(db):
     local_id = _local(db)
     other = sqlite3.connect(str(db.db_path), timeout=0.2)
+    with db.community_sync_guard():
+        other.execute("UPDATE ad_patterns SET text_template = 'edited' WHERE id = ?", (local_id,))
+        other.commit()
+    other.close()
+    assert db.get_connection().execute(
+        'SELECT text_template FROM ad_patterns WHERE id = ?', (local_id,)).fetchone()[0] == 'edited'
+
+
+def test_other_thread_is_not_blocked_while_a_guard_is_active(db):
+    local_id = _local(db)
+    errors = []
+
+    def edit():
+        try:
+            db.get_connection().execute("UPDATE ad_patterns SET text_template = 'edited' WHERE id = ?", (local_id,))
+            db.get_connection().commit()
+        except Exception as exc:
+            errors.append(exc)
+
+    with db.community_sync_guard():
+        t = threading.Thread(target=edit)
+        t.start()
+        t.join()
+    assert errors == []
+
+
+def test_guard_dies_with_its_connection(db):
+    pid = _local(db)
     conn = db.get_connection()
     with db.community_sync_guard():
-        conn.execute("UPDATE settings SET value = value WHERE key = 'nothing'")
-        assert conn.execute('SELECT active FROM sync_guard').fetchone()[0] == 1
-        assert other.execute('SELECT active FROM sync_guard').fetchone()[0] == 0
-        # B sees the committed flag as 0; its edit is held only by the write lock, never by the trigger
-        with pytest.raises(sqlite3.OperationalError, match='locked'):
-            other.execute("UPDATE ad_patterns SET text_template = 'edited' WHERE id = ?", (local_id,))
-        conn.commit()
-    other.execute("UPDATE ad_patterns SET text_template = 'edited' WHERE id = ?", (local_id,))
-    other.commit()
-    other.close()
-    assert conn.execute('SELECT text_template FROM ad_patterns WHERE id = ?', (local_id,)).fetchone()[0] == 'edited'
-
-
-def test_crash_leaves_flag_zero(db):
-    conn = db.get_connection()
-    with db.community_sync_guard():
-        conn.execute("UPDATE settings SET value = value WHERE key = 'nothing'")
-        db.get_connection().rollback()
-    other = sqlite3.connect(str(db.db_path))
-    assert other.execute('SELECT active FROM sync_guard').fetchone()[0] == 0
-    other.close()
-
-
-def test_startup_clears_stuck_flag(db):
-    conn = db.get_connection()
-    conn.execute('UPDATE sync_guard SET active = 1')
-    conn.commit()
-    db._init_schema_inner()
-    assert conn.execute('SELECT active FROM sync_guard').fetchone()[0] == 0
+        other = sqlite3.connect(str(db.db_path))
+        assert _temp_triggers(other) == set()
+        other.close()
+        assert set(SYNC_GUARD_TRIGGER_NAMES) <= _temp_triggers(conn)
+    fresh = sqlite3.connect(str(db.db_path))
+    fresh.execute("UPDATE ad_patterns SET text_template = 'x' WHERE id = ?", (pid,))
+    fresh.commit()
+    fresh.close()
 
 
 def test_sync_that_writes_a_local_row_is_refused(db, monkeypatch):
@@ -196,3 +231,11 @@ def test_sync_that_writes_a_local_row_is_refused(db, monkeypatch):
     row = db.get_connection().execute('SELECT text_template, is_active FROM ad_patterns WHERE id = ?',
                                       (local_id,)).fetchone()
     assert row[0] == TEXT and row[1] == 1
+
+
+def test_connection_carries_no_sync_state_and_writes_outside_a_guard_take_no_snapshot(db):
+    from database import TracedConnection
+    assert not [a for a in dir(TracedConnection) if a.startswith('_sync')]
+    pid = _community(db)
+    assert db.update_community_pattern(pid, is_active=0) is True
+    assert db.list_community_snapshots() == []
