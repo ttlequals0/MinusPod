@@ -118,6 +118,25 @@ def test_rewrite_pattern_skips_community(db):
     assert p['text_template'].startswith('old text template')
 
 
+def test_rewrite_pattern_trims_imported_like_local(db):
+    template = (
+        'Welcome to the show. This episode is brought to you by Squarespace. '
+        'Visit Squarespace dot com slash show for a free trial. Use code SHOW '
+        'for ten percent off your first website. Now back to our regular programming.'
+    )
+    pid, _ = _seed_pattern(
+        db, source='imported', text_template=template,
+        intro_variants=['Welcome to the show.'], outro_variants=['Now back to our regular programming.'],
+    )
+    changed = PatternService(db).rewrite_pattern_from_bounds(
+        pid, TRANSCRIPT,
+        original_start=0.0, original_end=120.0,
+        new_start=25.0, new_end=90.0,
+    )
+    assert changed is True
+    assert 'Welcome to the show.' not in db.get_ad_pattern_by_id(pid)['text_template']
+
+
 def test_import_community_pattern_insert_then_update(db):
     svc = PatternService(db)
     cid = 'c1-22-33-44-55'

@@ -151,6 +151,7 @@ def test_cleanup_apply_refuses_a_suggestion_on_a_non_local_row(temp_db):
     suggestion = {'before': {}}
     assert pattern_cleanup._is_stale(pattern, suggestion, (), need_active=True) is True
     assert pattern_cleanup._is_stale({**pattern, 'source': 'local'}, suggestion, (), need_active=True) is False
+    assert pattern_cleanup._is_stale({**pattern, 'source': 'imported'}, suggestion, (), need_active=True) is False
 
 
 def test_sponsor_merge_only_repoints_pattern_rows(temp_db):

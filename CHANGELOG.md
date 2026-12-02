@@ -37,11 +37,12 @@ release notes.
 - Remove all AdSieve patterns also deletes the saved sync history, and no copy is saved first, so Restore cannot bring them back.
 - The first start after upgrading rebuilds the patterns table once to allow the new scope. It needs free disk space for a second copy of the patterns table and takes about 2 seconds per 100,000 patterns. Every pattern and the rows that reference it are copied unchanged. If the rebuild fails, for example when the disk is full, it rolls back and tries again on the next start. Until it succeeds, asking for platform scope through the API returns 409.
 - Skipped pattern learning is logged at INFO, not WARNING. These lines record a guard working as intended, such as a span that is too long or names several brands.
+- Imported patterns are treated the same as local ones everywhere, including Pattern Cleanup, automatic trimming and the readiness check. Only AdSieve patterns are handled differently.
 
 ### Fixed
 
 - AdSieve scope fields now use `network_id`, `ad_platform_id` and `show_guid`. Imports also accept the older `tier_id`, allow show-only patterns without sponsors, and retain the server's duration on new patterns. Retired network and platform ids remain valid for incoming patterns.
-- Readiness uses the originating feed's language and show names after a pattern becomes global. An episode id shared by several feeds cannot select an arbitrary show. Readiness excludes imported patterns, matching the API's eligibility rule.
+- Readiness uses the originating feed's language and show names after a pattern becomes global. An episode id shared by several feeds cannot select an arbitrary show.
 - Snapshot restore handles deleted sponsors and reused pattern ids, and preserves a later manual disable when the saved row was disabled by sync.
 - Rejected and undone sponsor cleanup suggestions now show their outcome without claiming that a rename, merge or retirement remains applied.
 - The pending-recuts bar no longer lists episodes whose audio was deleted by hand or by retention cleanup. Stale entries already in the list are cleared on startup.

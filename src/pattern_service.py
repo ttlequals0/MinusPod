@@ -12,7 +12,7 @@ from config import (
 )
 from text_pattern_matcher import TextPatternMatcher
 from pattern_variants import merge_variants
-from utils.pattern_merge import merge_refusal
+from utils.pattern_merge import is_own, merge_refusal
 from utils.constants import (
     canonical_sponsor,
     is_sponsor_reasoning_rationale,
@@ -901,9 +901,9 @@ class PatternService:
         if not pattern:
             logger.warning(f"rewrite_pattern_from_bounds: pattern {pattern_id} not found")
             return False
-        if (pattern.get('source') or 'local') != 'local':
+        if not is_own(pattern):
             logger.info(
-                f"rewrite_pattern_from_bounds: skipping non-local pattern "
+                f"rewrite_pattern_from_bounds: skipping AdSieve pattern "
                 f"{pattern_id} (source={pattern.get('source')})"
             )
             return False

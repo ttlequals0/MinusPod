@@ -53,7 +53,7 @@ from utils.json_fields import decode_json_list
 from utils.llm_call import call_llm, schema_format_for
 from utils.llm_response import extract_json_object
 from utils.pattern_catalog import invalidate_pattern_catalog_scope
-from utils.pattern_merge import split_origin
+from utils.pattern_merge import is_own, split_origin
 from utils.pattern_similarity import canonicalize_for_dedupe, similarity
 from utils.time import parse_iso_utc, utc_now, utc_now_iso
 
@@ -1502,7 +1502,7 @@ def _apply_kind(db, conn, kind: str, pattern: dict, payload: dict) -> dict:
 def _is_stale(pattern: dict | None, suggestion: dict, fields: tuple[str, ...],
               need_active: bool = False) -> bool:
     return (pattern is None
-            or pattern['source'] != 'local'
+            or not is_own(pattern)
             or (need_active and not pattern['is_active'])
             or not _matches_snapshot(pattern, suggestion['before'] or {}, fields))
 
