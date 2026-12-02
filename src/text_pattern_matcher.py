@@ -1967,7 +1967,7 @@ class TextPatternMatcher:
         MIN_PATTERN_DURATION, MAX_PATTERN_DURATION = self._pattern_duration_bounds()
         duration = end - start
         if duration < MIN_PATTERN_DURATION:
-            logger.warning(
+            logger.info(
                 f"Skipping pattern creation: duration {duration:.0f}s below "
                 f"min {MIN_PATTERN_DURATION}s (likely a fragment or host mention, "
                 f"not a sponsor read)"
@@ -1979,7 +1979,7 @@ class TextPatternMatcher:
         ceiling = (MAX_PATTERN_DURATION * LEARNING_SPLIT_DURATION_FACTOR
                    if from_split else MAX_PATTERN_DURATION)
         if duration > ceiling:
-            logger.warning(
+            logger.info(
                 f"Skipping pattern creation: duration {duration:.0f}s exceeds "
                 f"max {ceiling:.0f}s (likely multi-ad contamination)"
             )
@@ -2000,7 +2000,7 @@ class TextPatternMatcher:
 
         # Sanity check on extracted text length to catch contaminated patterns
         if len(ad_text) > MAX_PATTERN_CHARS:
-            logger.warning(
+            logger.info(
                 f"Skipping pattern creation: text length {len(ad_text)} exceeds "
                 f"max {MAX_PATTERN_CHARS} chars (likely contaminated with multiple ads)"
             )
@@ -2015,7 +2015,7 @@ class TextPatternMatcher:
         # podcasting scored 2 and every read using it was rejected.
         transition_count = len(find_transition_offsets(ad_text))
         if transition_count > 1:
-            logger.warning(
+            logger.info(
                 f"Skipping pattern creation: found {transition_count} ad transitions - "
                 f"likely multi-ad contamination"
             )
@@ -2025,7 +2025,7 @@ class TextPatternMatcher:
         # advertiser inside makes the template match neither brand's ad.
         foreign = self._contaminating_brands(ad_text, sponsor, brand_rows)
         if foreign:
-            logger.warning(
+            logger.info(
                 f"Skipping pattern creation: span also reads "
                 f"{', '.join(foreign)} - multi-brand contamination"
             )
@@ -2041,7 +2041,7 @@ class TextPatternMatcher:
             sponsor_row = self._get_sponsor_row(sponsor)
             occurrences = count_brand_occurrences(ad_text, sponsor_row)
             if occurrences < 2:
-                logger.warning(
+                logger.info(
                     f"Skipping pattern creation: sponsor '{sponsor}' (with aliases) "
                     f"appears only {occurrences}x in ad_text (need >=2) - likely "
                     f"a host name-drop or verification-pass false positive"
@@ -2052,7 +2052,7 @@ class TextPatternMatcher:
             # advertiser's read and the label is misattributed.
             onset = first_brand_occurrence(ad_text, sponsor_row)
             if onset is not None and onset > len(ad_text) * LEARNING_BRAND_ONSET_FRACTION:
-                logger.warning(
+                logger.info(
                     f"Skipping pattern creation: sponsor '{sponsor}' first appears "
                     f"{onset} of {len(ad_text)} chars in - the opening read "
                     f"likely belongs to a different advertiser"
