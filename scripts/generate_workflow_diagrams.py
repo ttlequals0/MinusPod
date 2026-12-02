@@ -880,10 +880,23 @@ def d_adsieve_overview(t):
     return c.render()
 
 
+def step_card(c, t, x, y, w, h, inset, offs, n, name, desc, live):
+    """Numbered step card; offs are the y offsets of the number, name, first description line and badge."""
+    ok, mut = t["success"], t["mutedFg"]
+    c.card(x, y, w, h)
+    c.o.append(f'<rect x="{x}" y="{y + 1}" width="4" height="{h - 2}" rx="2" fill="{ok if live else mut}"/>')
+    c.text(x + inset, y + offs[0], n, 12, fill=mut, weight=500)
+    c.text(x + inset, y + offs[1], name, 14, weight=500)
+    for k, ln in enumerate(desc):
+        c.text(x + inset, y + offs[2] + k * 15, ln, 11, fill=mut)
+    tag = "IN 2.104" if live else "PLANNED"
+    c.badge(x + inset, y + offs[3], tag, ok if live else mut, bw_(tag))
+
+
 def d_adsieve_share(t):
     """AdSieve share path: readiness check and tier on the instance, gates and review on the server."""
     c = Canvas(t, 1180, 312, "The path of one pattern from your instance to published on AdSieve")
-    pri, mut, ok = t["primary"], t["mutedFg"], t["success"]
+    pri, ok = t["primary"], t["success"]
     cw, st = 160, 182
     groups = [("On your instance", 20, 556, 36, (
                   ("01", "Readiness check", ("Quality rules, read", "only, sends nothing"), True),
@@ -898,14 +911,7 @@ def d_adsieve_share(t):
         hdr(c, gx + 16, 42, title)
         for i, (n, name, desc, live) in enumerate(items):
             x = cx0 + i * st
-            c.card(x, 58, cw, 134)
-            c.o.append(f'<rect x="{x}" y="59" width="4" height="132" rx="2" fill="{ok if live else mut}"/>')
-            c.text(x + 18, 80, n, 12, fill=mut, weight=500)
-            c.text(x + 18, 102, name, 14, weight=500)
-            for k, ln in enumerate(desc):
-                c.text(x + 18, 122 + k * 15, ln, 11, fill=mut)
-            tag = "IN 2.104" if live else "PLANNED"
-            c.badge(x + 18, 154, tag, ok if live else mut, bw_(tag))
+            step_card(c, t, x, 58, cw, 134, 18, (22, 44, 64, 96), n, name, desc, live)
             if i < 2:
                 c.arrow(x + cw, 125, x + st, 125)
     c.arrow(576 - 16, 125, 616, 125, color=pri)
@@ -929,14 +935,7 @@ def d_adsieve_sync(t):
     hdr(c, 20, 34, "One sync")
     for i, (n, name, desc, live) in enumerate(steps):
         x = 20 + i * 235
-        c.card(x, 46, 200, 122)
-        c.o.append(f'<rect x="{x}" y="47" width="4" height="120" rx="2" fill="{ok if live else mut}"/>')
-        c.text(x + 22, 70, n, 12, fill=mut, weight=500)
-        c.text(x + 22, 92, name, 14, weight=500)
-        for k, ln in enumerate(desc):
-            c.text(x + 22, 112 + k * 15, ln, 11, fill=mut)
-        tag = "IN 2.104" if live else "PLANNED"
-        c.badge(x + 22, 138, tag, ok if live else mut, bw_(tag))
+        step_card(c, t, x, 46, 200, 122, 22, (24, 46, 66, 92), n, name, desc, live)
         if i < 4:
             c.arrow(x + 200, 107, x + 235, 107)
     hdr(c, 20, 206, "Side path")

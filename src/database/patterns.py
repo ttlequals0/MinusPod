@@ -46,7 +46,6 @@ PATTERN_CATALOG_VERSION_SQL = (
 
 # Connection-scoped TEMP triggers (see Database.community_sync_guard): they exist only on the connection
 # that created them and vanish with it. source is NOT NULL, so no NULL-as-local case arises.
-# Own rows (local and imported) are fenced; only community rows may change during a sync.
 
 # Content columns of a protected row; a sync may still switch a protected row on or off for the
 # category filter, and these are not the operator-use columns a rollback preserves (OPERATOR_COLUMNS).

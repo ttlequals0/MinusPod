@@ -568,10 +568,7 @@ def get_community_sync_settings():
 @api.route('/settings/community-sync', methods=['PUT'])
 @log_request
 def update_community_sync_settings():
-    """Update community-pattern sync settings.
-    Body: {enabled?: bool (true is refused with 409 sync_retired), cron?: str, categories?: string[], communityPatternsMatchingEnabled?: bool,
-    communitySnapshotsKeep?: int 1..3}. The cron expression is
-    validated; categories must be a subset of the known segment categories."""
+    """Update community-sync settings; every field is validated before any is written."""
     from utils.cron import is_valid_expression
     db = get_database()
     data = request.get_json() or {}

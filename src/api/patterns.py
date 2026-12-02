@@ -517,9 +517,7 @@ def deduplicate_patterns():
 @log_request
 def get_merge_suggestions():
     """Same-sponsor pattern clusters that could fold into one row (#399).
-    Clusters are computed and cached server-side (keyed on each sponsor group's text
-    signature); the frontend only renders them. Own (local and imported) patterns only: community rows
-    belong to sync and are never compared."""
+    Clusters are cached server-side per sponsor group; own (local and imported) patterns only."""
     db = get_database()
     patterns = db.get_ad_patterns(active_only=True, own_only=True)
     by_id = {p['id']: p for p in patterns}

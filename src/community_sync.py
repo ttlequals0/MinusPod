@@ -1,13 +1,5 @@
-"""Applies a community pattern manifest to ad_patterns rows tagged `source='community'`.
-
-INSERT / UPDATE / DELETE semantics respect the `protected_from_sync` flag. Nothing here downloads
-a manifest: the bundled-set sync has ended.
-
-Settings key read here (in the `settings` table):
-
-  - community_sync_categories (JSON list of accepted segment categories,
-    default every category; see config.resolve_community_sync_categories)
-"""
+"""Applies a community pattern manifest to ad_patterns rows tagged `source='community'`, honouring
+`protected_from_sync`. Nothing here downloads a manifest."""
 from __future__ import annotations
 
 import logging
@@ -28,10 +20,8 @@ SYNC_RETIRED_MESSAGE = 'Community pattern sync has ended. AdSieve sync comes in 
 
 
 def apply_manifest(db, manifest: dict[str, Any],
-                   # Supplied by the AdSieve client; without it a thin entry is an error.
                    fetch_pattern: Callable[[str], dict[str, Any]] | None = None) -> dict[str, int]:
     """Apply manifest entries with local rows fenced off at the database level."""
-    # Kept for the AdSieve client, which writes through this path.
     with db.community_sync_guard():
         return _apply_manifest(db, manifest, fetch_pattern)
 
