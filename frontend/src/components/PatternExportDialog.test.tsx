@@ -21,7 +21,7 @@ const pattern: AdPattern = {
 };
 
 describe('PatternExportDialog untrusted markup', () => {
-  it('offers only local patterns for readiness and keeps every source downloadable', async () => {
+  it('offers local and imported patterns for readiness and keeps every source downloadable', async () => {
     render(<PatternExportDialog open patterns={[
       { ...pattern, source: 'local', sponsor: 'Local sponsor' },
       { ...pattern, id: 4, source: 'imported', sponsor: 'Imported sponsor' },
@@ -30,9 +30,10 @@ describe('PatternExportDialog untrusted markup', () => {
     expect(screen.getByText('Imported sponsor')).toBeDefined();
     await userEvent.click(screen.getByRole('radio', { name: /Check readiness/ }));
     expect(screen.getByText('Local sponsor')).toBeDefined();
-    expect(screen.queryByText('Imported sponsor')).toBeNull();
+    expect(screen.getByText('Imported sponsor')).toBeDefined();
     expect(screen.queryByText('Synced sponsor')).toBeNull();
     await userEvent.click(screen.getByRole('radio', { name: /Download as JSON/ }));
+    expect(screen.getByText('Local sponsor')).toBeDefined();
     expect(screen.getByText('Imported sponsor')).toBeDefined();
     expect(screen.getByText('Synced sponsor')).toBeDefined();
   });

@@ -271,7 +271,7 @@ def test_check_readiness_rejects_community_source():
     ready, rejected, _warnings, _omitted, _tiers = check_readiness([42], db, unused_days=90)
     assert len(ready) == 0
     assert rejected[0]['id'] == 42
-    assert 'only \'local\' can be submitted' in rejected[0]['reasons'][0]
+    assert rejected[0]['reasons'] == ['AdSieve patterns cannot be submitted']
 
 
 def test_build_export_payload_applies_sponsor_override():

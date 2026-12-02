@@ -2,7 +2,6 @@ import { useMemo, useState } from 'react';
 import type { AdPattern, BundlePreview, PatternOverride, PatternOverrides, ShareTier } from '../api/patterns';
 import {
   PATTERN_SOURCE_COMMUNITY,
-  PATTERN_SOURCE_LOCAL,
   previewExportBundle,
 } from '../api/patterns';
 import { PatternExportEditRow } from './PatternExportEditRow';
@@ -40,10 +39,10 @@ function PatternExportDialogImpl({ patterns, onClose }: Omit<Props, 'open'>) {
   const [patternOverrides, setPatternOverrides] = useState<PatternOverrides>({});
   const [expandedRowId, setExpandedRowId] = useState<number | null>(null);
 
-  // Readiness accepts only patterns learned or created on this instance.
+  // AdSieve patterns came from the server, so they are not checked for sharing.
   const visiblePatterns = useMemo(
     () => destination === 'community'
-      ? patterns.filter((p) => (p.source || PATTERN_SOURCE_LOCAL) === PATTERN_SOURCE_LOCAL)
+      ? patterns.filter((p) => p.source !== PATTERN_SOURCE_COMMUNITY)
       : patterns,
     [patterns, destination],
   );
@@ -181,7 +180,7 @@ function PatternExportDialogImpl({ patterns, onClose }: Omit<Props, 'open'>) {
           <span>
             <span className="font-medium">Check readiness</span>
             <span className="block text-xs text-muted-foreground">
-              See which patterns pass the quality gates for sharing. Nothing is exported or sent. Imported and AdSieve patterns are excluded.
+              See which patterns pass the quality gates for sharing. Nothing is exported or sent. AdSieve patterns are excluded.
             </span>
           </span>
         </label>
@@ -214,7 +213,7 @@ function PatternExportDialogImpl({ patterns, onClose }: Omit<Props, 'open'>) {
             {visiblePatterns.length === 0 && (
               <p className="text-sm text-muted-foreground text-center py-8">
                 {destination === 'community'
-                  ? 'Nothing to check. Only local patterns can be shared.'
+                  ? 'Nothing to check. AdSieve patterns cannot be shared.'
                   : 'No patterns match the current filters.'}
               </p>
             )}

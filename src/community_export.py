@@ -17,7 +17,7 @@ from sponsor_service import foreign_domain_labels
 from utils.constants import canonical_sponsor, names_the_show
 from utils.language import get_pattern_language
 from utils.json_fields import decode_json_list
-from utils.pattern_merge import is_shareable
+from utils.pattern_merge import is_own
 from utils.pattern_tiers import TIER_ALL, TIER_ID_FIELDS, feed_facts, pattern_tiers, tier_id
 from utils.shared_rules import names_in_text
 from utils.community_tags import (
@@ -506,11 +506,11 @@ def check_readiness(
         if not pattern:
             rejected.append({'id': pid, 'sponsor': None, 'reasons': ['pattern not found']})
             continue
-        if not is_shareable(pattern):
+        if not is_own(pattern):
             rejected.append({
                 'id': pid,
                 'sponsor': _sponsor_name_for(pattern, sponsors),
-                'reasons': [f"pattern source is '{pattern.get('source')}', only 'local' can be submitted"],
+                'reasons': ['AdSieve patterns cannot be submitted'],
             })
             continue
         if not pattern.get('is_active', 1):
