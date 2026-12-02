@@ -10,19 +10,20 @@ interface Props {
 
 export function CommunityBadge({ communityId, version, protected: isProtected }: Props) {
   const [expanded, setExpanded] = useState(false);
-  const short = communityId.split('-')[0];
-  const text = `AdSieve${version ? ` v${version}` : ''} - ${expanded ? communityId : short}${isProtected ? ' - protected' : ''}`;
+  const label = `AdSieve${version ? ` v${version}` : ''}`;
+  const full = `${label} - ${communityId}${isProtected ? ' - protected' : ''}`;
   return (
     <Badge
       tone="teal"
-      title={text}
+      title={full}
+      wrap={expanded}
       className={`hover:bg-c-teal/30 transition-colors ${focusRing}`}
       onClick={(e) => {
         e.stopPropagation();
         setExpanded((v) => !v);
       }}
     >
-      {text}
+      {expanded ? full : label}
     </Badge>
   );
 }

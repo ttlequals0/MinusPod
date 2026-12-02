@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { describe, expect, it, vi } from 'vitest';
 import { ScopeBadge } from './ScopeBadge';
@@ -49,9 +49,11 @@ describe('ScopeBadge platform scope', () => {
 });
 
 describe('CommunityBadge', () => {
-  it('titles the full text and truncates it in an inner span', () => {
+  it('shows a short label, with the id and protection in the title and on click', () => {
     render(<CommunityBadge communityId="abc-123" version={3} protected />);
-    const button = screen.getByTitle('AdSieve v3 - abc - protected');
-    expect(button.firstElementChild?.className).toContain('truncate');
+    const button = screen.getByTitle('AdSieve v3 - abc-123 - protected');
+    expect(button.textContent).toBe('AdSieve v3');
+    fireEvent.click(button);
+    expect(button.textContent).toBe('AdSieve v3 - abc-123 - protected');
   });
 });
