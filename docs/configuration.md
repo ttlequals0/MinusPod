@@ -736,7 +736,7 @@ The feature is **opt-in** and **off by default**. When enabled, your MinusPod in
 
 ### Local patterns are never touched by sync
 
-A sync can only change patterns whose source is community. The database itself refuses any sync write to a local pattern, so a bug or a bad manifest cannot edit or delete the patterns you learned. Local and community patterns are also never merged with each other: deduplication, promotion, merge suggestions, learning and file import keep them apart, and the merge API returns 409 for a mixed request.
+A sync can only change patterns whose source is community. The database refuses any sync write to a local pattern, so a bug or a bad manifest cannot edit or delete the patterns you learned. Local and community patterns are also never merged with each other: deduplication, promotion, merge suggestions, learning and file import keep them apart, and the merge API returns 409 for a mixed request.
 
 Restoring a snapshot puts the synced patterns back as they were, with the same ids, and the next sync replays from there. Every restored pattern gets its audio fingerprint and match history back exactly as snapshotted. If its old id has been taken, it gets a new id and its corrections follow it. Your protect flags, match counts and on/off choices you made by hand stay as they are, while a pattern a sync turned on or off goes back to its snapshot state, and local patterns are not touched.
 
