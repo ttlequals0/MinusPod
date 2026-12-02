@@ -8,7 +8,7 @@ from config import (
 )
 from database.fingerprint_cleanup import delete_pattern_dependents, delete_pattern_dependents_in
 from database.podcasts import effective_platform_sql, normalize_network_id
-from utils.community_tags import PATTERN_SOURCE_LOCAL
+from utils.community_tags import PATTERN_SOURCE_COMMUNITY, PATTERN_SOURCE_LOCAL
 from utils.json_fields import load_json_list
 from utils.markers import normalize_sponsor_key, parse_ad_markers
 from utils.pattern_catalog import invalidate_pattern_catalog_scope
@@ -140,11 +140,13 @@ class PatternMixin:
             self._upsert_setting(conn, COMMUNITY_MATCHING_SETTING, 'true' if enabled else 'false', False)
             conn.execute('UPDATE pattern_catalog_version SET version = version + 1 WHERE id = 1')
 
-    def _matching_exclusion_sql(self, alias: str) -> str:
-        """AND clause dropping unprotected community rows while the switch is off; a protected row is the operator's copy."""
-        if self.community_matching_enabled():
-            return ''
-        return f" AND NOT ({alias}.source = 'community' AND {alias}.protected_from_sync = 0)"
+    @staticmethod
+    def _matching_exclusion_sql(alias: str) -> str:
+        """AND clause dropping unprotected community rows while the switch is off (read in the same statement);
+        a protected row is the operator's copy."""
+        return (f" AND NOT ({alias}.source = '{PATTERN_SOURCE_COMMUNITY}' AND {alias}.protected_from_sync = 0 "
+                f"AND COALESCE((SELECT lower(trim(value)) FROM settings WHERE key = '{COMMUNITY_MATCHING_SETTING}'), "
+                "'true') NOT IN ('true', '1', 'yes', 'on'))")
 
     def get_ad_patterns(self, scope: str = None, podcast_id: str = None,
                         network_id: str = None, active_only: bool = True,
