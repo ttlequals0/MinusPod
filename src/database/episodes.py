@@ -1698,6 +1698,7 @@ class EpisodeMixin:
                 original_duration = NULL, new_duration = NULL,
                 ads_removed = 0, ads_removed_firstpass = 0, ads_removed_secondpass = 0,
                 error_message = NULL, ad_detection_status = NULL, rate_limited_since = NULL,
+                pending_recut_at = NULL,  -- deleted audio leaves nothing to recut
                 updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
             WHERE podcast_id = ? AND episode_id IN ({placeholders})""",  # noqa: S608
             [podcast['id']] + list(episode_ids)

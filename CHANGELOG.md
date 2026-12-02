@@ -43,6 +43,7 @@ release notes.
 - Readiness uses the originating feed's language and show names after a pattern becomes global. An episode id shared by several feeds cannot select an arbitrary show. Readiness excludes imported patterns, matching the API's eligibility rule.
 - Snapshot restore handles deleted sponsors and reused pattern ids, and preserves a later manual disable when the saved row was disabled by sync.
 - Rejected and undone sponsor cleanup suggestions now show their outcome without claiming that a rename, merge or retirement remains applied.
+- The pending-recuts bar no longer lists episodes whose audio was deleted by hand or by retention cleanup. Stale entries already in the list are cleared on startup.
 
 ## [2.103.8] - 2026-12-01
 

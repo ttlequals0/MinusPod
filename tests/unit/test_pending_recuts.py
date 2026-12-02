@@ -534,3 +534,73 @@ class TestChaptersOnlyDecisions:
     def test_false_without_a_persisted_cut_list_or_duration(self):
         assert chapters_only_decisions([dict(CUT_AD)], None, 1800.0) is False
         assert chapters_only_decisions([dict(CUT_AD)], self.CUTS, None) is False
+
+
+class _FakeStorage:
+    """Stands in for the audio store: delete_episodes only asks it to remove files."""
+
+    def cleanup_episode_files(self, slug, episode_id):
+        return 0
+
+
+class TestDeletedAudioDropsTheStamp:
+    """An episode whose audio is gone has nothing left to recut."""
+
+    def _processed_and_stamped(self, db):
+        db.upsert_episode(slug=SLUG, episode_id=EPISODE_ID, status='processed',
+                          processed_file=f'{SLUG}/{EPISODE_ID}.mp3')
+        db.mark_episode_pending_recut(SLUG, EPISODE_ID)
+        assert _pending(db) == 1
+
+    def test_delete_episodes_removes_it_from_the_list(self, seeded):
+        self._processed_and_stamped(seeded)
+        count, _ = seeded.delete_episodes(SLUG, [EPISODE_ID], _FakeStorage())
+        assert count == 1
+        assert _pending(seeded) == 0
+
+    def test_batch_reset_removes_it_from_the_list(self, seeded):
+        self._processed_and_stamped(seeded)
+        seeded.batch_reset_episodes_to_discovered(SLUG, [EPISODE_ID])
+        assert _pending(seeded) == 0
+
+
+def _stamp_row(db, status, processed_file):
+    conn = db.get_connection()
+    conn.execute(
+        "UPDATE episodes SET status = ?, processed_file = ?, "
+        "pending_recut_at = '2026-11-29T10:00:00Z' WHERE episode_id = ?",
+        (status, processed_file, EPISODE_ID))
+    conn.commit()
+    return conn
+
+
+def _run_stale_stamp_migration(db):
+    conn = db.get_connection()
+    conn.execute("DELETE FROM schema_migrations WHERE name = ?",
+                 ('clear_pending_recut_without_audio',))
+    conn.commit()
+    db._run_clear_pending_recut_without_audio(conn)
+
+
+class TestStaleStampMigration:
+    def test_clears_a_discovered_episode_without_audio(self, seeded):
+        _stamp_row(seeded, 'discovered', None)
+        _run_stale_stamp_migration(seeded)
+        assert _pending(seeded) == 0
+
+    def test_leaves_an_episode_that_still_has_audio(self, seeded):
+        _stamp_row(seeded, 'processed', f'{SLUG}/{EPISODE_ID}.mp3')
+        _run_stale_stamp_migration(seeded)
+        assert _pending(seeded) == 1
+
+    def test_leaves_a_processing_episode(self, seeded):
+        _stamp_row(seeded, 'processing', None)
+        _run_stale_stamp_migration(seeded)
+        assert _pending(seeded) == 1
+
+    def test_runs_once(self, seeded):
+        conn = _stamp_row(seeded, 'discovered', None)
+        _run_stale_stamp_migration(seeded)
+        _stamp_row(seeded, 'discovered', None)
+        seeded._run_clear_pending_recut_without_audio(conn)
+        assert _pending(seeded) == 1
