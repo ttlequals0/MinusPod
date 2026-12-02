@@ -32,7 +32,7 @@ from pattern_service import PatternService, compute_pattern_trust
 from pattern_variants import derive_intro_outro, merge_variants
 from pattern_clusters import merge_suggestions
 from split_planning import build_split_pieces
-from utils.pattern_merge import merge_refusal, source_of
+from utils.pattern_merge import is_local, merge_refusal, source_of
 from utils.pattern_scope import PATTERN_SCOPES, network_for_network_scope
 from utils.pattern_similarity import VARIANT_THRESHOLD, canonicalize_for_dedupe, similarity
 from utils.text import (
@@ -2131,7 +2131,7 @@ def _upsert_import_pattern(db, conn, pattern_data, existing, mode):
     """
     if existing:
         # A file row is a local pattern; it never edits a community row, so an equivalent one counts as present.
-        if mode == 'supplement' or merge_refusal(existing, {'source': PATTERN_SOURCE_LOCAL}):
+        if mode == 'supplement' or not is_local(existing):
             return 'skipped'
         # An exact match keeps its stored text and sponsor; an empty file value never clears a stored one.
         stored = {f: _decode_variants(existing.get(f)) or [] for f in _IMPORT_LIST_FIELDS}
@@ -2184,7 +2184,7 @@ def _apply_pattern_imports(db, conn, valid_patterns, mode):
     existing = db.get_ad_patterns(active_only=False)
     by_key = {}
     # A local row wins a key it shares with a community row, so the file updates the operator's own copy.
-    for p in sorted(existing, key=lambda row: source_of(row) != PATTERN_SOURCE_LOCAL):
+    for p in sorted(existing, key=lambda row: not is_local(row)):
         by_key.setdefault(_import_row_key(p), p)
 
     if mode == 'replace':

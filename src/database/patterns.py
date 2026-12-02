@@ -8,6 +8,7 @@ from config import (
 )
 from database.fingerprint_cleanup import delete_pattern_dependents, delete_pattern_dependents_in
 from database.podcasts import effective_platform_sql, normalize_network_id
+from utils.community_tags import PATTERN_SOURCE_LOCAL
 from utils.json_fields import load_json_list
 from utils.markers import normalize_sponsor_key, parse_ad_markers
 from utils.pattern_catalog import invalidate_pattern_catalog_scope
@@ -253,16 +254,16 @@ class PatternMixin:
                 """SELECT ap.*, ks.name AS sponsor, ks.segment_category AS sponsor_segment_category
                    FROM ad_patterns ap
                    LEFT JOIN known_sponsors ks ON ap.sponsor_id = ks.id
-                   WHERE ap.text_template = ? AND ap.podcast_id = ? AND ap.source = 'local'""",
-                (text_template, podcast_id)
+                   WHERE ap.text_template = ? AND ap.podcast_id = ? AND ap.source = ?""",
+                (text_template, podcast_id, PATTERN_SOURCE_LOCAL)
             )
         else:
             cursor = conn.execute(
                 """SELECT ap.*, ks.name AS sponsor, ks.segment_category AS sponsor_segment_category
                    FROM ad_patterns ap
                    LEFT JOIN known_sponsors ks ON ap.sponsor_id = ks.id
-                   WHERE ap.text_template = ? AND ap.podcast_id IS NULL AND ap.source = 'local'""",
-                (text_template,)
+                   WHERE ap.text_template = ? AND ap.podcast_id IS NULL AND ap.source = ?""",
+                (text_template, PATTERN_SOURCE_LOCAL)
             )
         row = cursor.fetchone()
         return _row_with_category(dict(row)) if row else None

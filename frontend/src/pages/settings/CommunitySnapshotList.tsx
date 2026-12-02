@@ -6,11 +6,7 @@ import { btnBase, btnSecondary } from '../../components/buttonStyles';
 import { subHeading } from '../../components/pageStyles';
 import { getErrorMessage } from '../../api/client';
 import { getCommunitySnapshots, restoreCommunitySnapshot, type CommunitySnapshot } from '../../api/community';
-import { formatDateTime } from '../../utils/format';
-
-function plural(n: number, word: string) {
-  return `${n} ${word}${n === 1 ? '' : 's'}`;
-}
+import { formatDateTime, plural } from '../../utils/format';
 
 function CommunitySnapshotList() {
   const qc = useQueryClient();

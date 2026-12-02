@@ -1,12 +1,10 @@
 """Guard 5: a merge never combines a local pattern with a community one."""
 import json
 
-import pytest
-
 import pattern_clusters
 from pattern_service import PatternService
 from text_pattern_matcher import TextPatternMatcher
-from utils.pattern_merge import CrossSourceMergeError, merge_refusal, require_same_source
+from utils.pattern_merge import is_local, merge_refusal
 
 TEXT = ('this episode is brought to you by acme widgets the easiest way to order widgets online '
         'visit acme widgets dot com slash show for ten percent off your first order today')
@@ -29,8 +27,7 @@ def test_predicate():
     assert merge_refusal({'source': 'community'}, {'source': 'community', 'protected_from_sync': 1}) is None
     assert merge_refusal({'source': 'local'}, {'source': 'community'}) is not None
     assert merge_refusal({}, {'source': 'local'}) is None
-    with pytest.raises(CrossSourceMergeError):
-        require_same_source({'source': 'local'}, {'source': 'community', 'protected_from_sync': 1})
+    assert is_local({}) and is_local({'source': 'local'}) and not is_local({'source': 'community'})
 
 
 def test_merge_similar_patterns_same_source_merges_and_cross_source_refuses(temp_db):

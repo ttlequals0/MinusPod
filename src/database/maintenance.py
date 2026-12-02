@@ -13,6 +13,7 @@ from config import (
     resolve_unfetched_retention_days,
 )
 from database.fingerprint_cleanup import delete_pattern_dependents, move_matches
+from utils.community_tags import PATTERN_SOURCE_LOCAL
 from utils.sql import chunked
 from utils.text import extract_text_in_range
 from utils.time import ISO_FORMAT, utc_now
@@ -501,8 +502,8 @@ class MaintenanceMixin:
                     # Check for existing pattern with same text (deduplication)
                     existing = conn.execute(
                         '''SELECT id FROM ad_patterns
-                           WHERE text_template = ? AND podcast_id = ? AND source = 'local\'''',
-                        (ad_text, str(podcast_id))
+                           WHERE text_template = ? AND podcast_id = ? AND source = ?''',
+                        (ad_text, str(podcast_id), PATTERN_SOURCE_LOCAL)
                     ).fetchone()
 
                     if existing:

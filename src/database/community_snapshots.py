@@ -5,7 +5,8 @@ import logging
 import zlib
 
 from config import COMMUNITY_SNAPSHOTS_KEEP
-from database.fingerprint_cleanup import delete_pattern_dependents_in
+from database.fingerprint_cleanup import PATTERN_DEPENDENT_TABLES, delete_pattern_dependents_in
+from utils.community_tags import PATTERN_SOURCE_COMMUNITY
 from utils.pattern_catalog import invalidate_pattern_catalog_scope
 from utils.time import utc_now_iso
 
@@ -20,19 +21,14 @@ OPERATOR_COLUMNS = (
 )
 
 
-# Tables a sync delete removes with a pattern (explicitly, and by FK cascade). Corrections and cleanup
-# history are not deleted by sync, so they are not copied.
-DEPENDENT_TABLES = ('audio_fingerprints', 'audio_fingerprint_matches')
-
-
 def _pack_dependents(conn) -> bytes:
     """zlib JSON of the dependent rows of every community pattern; blobs as base64."""
     out = {}
-    for table in DEPENDENT_TABLES:
+    for table in PATTERN_DEPENDENT_TABLES:
         rows = []
         for row in conn.execute(
                 f"SELECT * FROM {table} WHERE pattern_id IN "  # noqa: S608
-                "(SELECT id FROM ad_patterns WHERE source = 'community')"):
+                "(SELECT id FROM ad_patterns WHERE source = ?)", (PATTERN_SOURCE_COMMUNITY,)):
             rows.append({k: (base64.b64encode(v).decode('ascii') if isinstance(v, bytes) else v)
                          for k, v in dict(row).items()})
         out[table] = rows
@@ -55,7 +51,8 @@ class CommunitySnapshotMixin:
 
     def take_community_snapshot(self, conn) -> int:
         """Copy the community rows on conn's open transaction and prune old snapshots; no commit."""
-        rows = [dict(r) for r in conn.execute("SELECT * FROM ad_patterns WHERE source = 'community' ORDER BY id")]
+        rows = [dict(r) for r in conn.execute(
+            "SELECT * FROM ad_patterns WHERE source = ? ORDER BY id", (PATTERN_SOURCE_COMMUNITY,))]
         cursor = conn.execute("SELECT value FROM settings WHERE key = ?", (CURSOR_SETTING,)).fetchone()
         snapshot_id = conn.execute(
             "INSERT INTO community_pattern_snapshots (taken_at, cursor, pattern_count, rows_json, dependents_z) "
@@ -85,7 +82,7 @@ class CommunitySnapshotMixin:
                     return None
                 wanted = json.loads(snap['rows_json'])
                 current = {r['id']: dict(r) for r in conn.execute(
-                    "SELECT * FROM ad_patterns WHERE source = 'community'")}
+                    "SELECT * FROM ad_patterns WHERE source = ?", (PATTERN_SOURCE_COMMUNITY,))}
                 by_cid = {r['community_id']: r for r in current.values() if r['community_id']}
                 protected = {r['id'] for r in current.values() if r['protected_from_sync']}
                 kept = set()
@@ -160,7 +157,7 @@ class CommunitySnapshotMixin:
     def _reinsert_community_row(conn, old: dict, counts: dict) -> int:
         """Insert a row the sync deleted, under its old id when free, else a new one; returns the id."""
         row = dict(old)
-        row['source'] = 'community'
+        row['source'] = PATTERN_SOURCE_COMMUNITY
         counts['reinserted'] += 1
         if conn.execute("SELECT 1 FROM ad_patterns WHERE id = ?", (row['id'],)).fetchone():
             del row['id']

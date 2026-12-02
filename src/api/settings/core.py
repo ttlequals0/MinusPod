@@ -8,6 +8,7 @@ from api import (
 )
 from api import preview_cache
 from utils.gpu import cuda_available
+from utils.community_tags import PATTERN_SOURCE_COMMUNITY
 from config import (
     OPENROUTER_BASE_URL, FINGERPRINT_SETTING_RANGES, DEFAULT_AUDIO_BITRATE,
     DEFAULT_AUDIO_ENCODER_COMPRESSION_LEVEL,
@@ -1018,7 +1019,7 @@ def list_community_pattern_snapshots():
 def restore_community_pattern_snapshot(snapshot_id):
     """Roll the community patterns back to a snapshot; local patterns are never touched."""
     db = get_database()
-    community_ids = [p['id'] for p in db.get_ad_patterns(active_only=False, source='community')]
+    community_ids = [p['id'] for p in db.get_ad_patterns(active_only=False, source=PATTERN_SOURCE_COMMUNITY)]
     counts = db.restore_community_snapshot(snapshot_id)
     if counts is None:
         return error_response({'message': 'Snapshot not found'}, 404)
@@ -1040,7 +1041,7 @@ def delete_all_community_patterns():
             'message': 'confirm: true required to purge all community patterns'
         }, 400)
     db = get_database()
-    community_ids = [p['id'] for p in db.get_ad_patterns(active_only=False, source='community')]
+    community_ids = [p['id'] for p in db.get_ad_patterns(active_only=False, source=PATTERN_SOURCE_COMMUNITY)]
     deleted = db.delete_all_community_patterns()
     preview_cache.drop_cached_slices(community_ids)
     return json_response({'deleted': deleted})

@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import PageTabs from '../components/PageTabs';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useSearchParams } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { useUrlParams, useUrlSearch, useUrlSort } from '../hooks/useUrlParams';
 import {
   getPatterns, getPattern, getPatternStats, AdPattern, updatePattern,
@@ -48,7 +48,6 @@ import { countPill, tint } from '../components/badgeStyles';
 import { pageHeader, pageTitle } from '../components/pageStyles';
 import { tableActionBtn } from '../components/rowActionStyles';
 import { DemoDisabled } from '../components/DemoDisabled';
-import { Link } from 'react-router';
 
 type ScopeFilter = 'all' | 'global' | 'network' | 'platform' | 'podcast';
 type OriginFilter = 'all' | 'auto' | 'user';
@@ -85,6 +84,11 @@ const hasExtraBadges = (p: AdPattern) => p.created_by === 'user' || p.source ===
 // An unprotected synced pattern is left out of matching while the community kill switch is off.
 const isSwitchedOff = (p: AdPattern, matchingOff: boolean) =>
   matchingOff && p.source === PATTERN_SOURCE_COMMUNITY && !p.protected_from_sync;
+
+function SwitchedOffBadge({ pattern, matchingOff }: { pattern: AdPattern; matchingOff: boolean }) {
+  if (!isSwitchedOff(pattern, matchingOff)) return null;
+  return <Badge tone="warning" title="Community patterns are switched off for matching">Not used for matching</Badge>;
+}
 
 function PatternsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -523,9 +527,7 @@ function PatternsPage() {
               {pattern.source === PATTERN_SOURCE_COMMUNITY && (
                 <PatternTrustBadge trust={pattern.trust} />
               )}
-              {isSwitchedOff(pattern, matchingOff) && (
-                <Badge tone="warning" title="Community patterns are switched off for matching">Not used for matching</Badge>
-              )}
+              <SwitchedOffBadge pattern={pattern} matchingOff={matchingOff} />
             </div>
             <button
               type="button"
@@ -647,9 +649,7 @@ function PatternsPage() {
                       {pattern.source === PATTERN_SOURCE_COMMUNITY && (
                         <PatternTrustBadge trust={pattern.trust} />
                       )}
-                      {isSwitchedOff(pattern, matchingOff) && (
-                        <Badge tone="warning" title="Community patterns are switched off for matching">Not used for matching</Badge>
-                      )}
+                      <SwitchedOffBadge pattern={pattern} matchingOff={matchingOff} />
                     </div>
                   </td>
                   <td className={`${tdCompact} text-sm overflow-hidden`}>

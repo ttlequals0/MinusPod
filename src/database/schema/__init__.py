@@ -214,8 +214,6 @@ class SchemaMixin(DeferredUpgradeMixin):
             conn.execute(statement)
         for statement in PATTERN_CATALOG_VERSION_SQL + AD_SCOPE_VERSION_SQL + SYNC_GUARD_SQL:
             conn.execute(statement)
-        self._add_column_if_missing(conn, 'community_pattern_snapshots', 'dependents_z', 'BLOB',
-                                    self._get_table_columns(conn, 'community_pattern_snapshots'))
         seed_ad_scope_tables_once(conn)
         self._backfill_platform_from_urls(conn)
         conn.commit()

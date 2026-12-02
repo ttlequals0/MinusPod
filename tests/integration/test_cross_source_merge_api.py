@@ -36,7 +36,7 @@ def test_manual_merge_across_sources_is_409_and_changes_nothing(app_client, seed
         r = app_client.post('/api/v1/patterns/merge', json={'keep_id': keep, 'merge_ids': [fold]},
                             headers=csrf(app_client))
         assert r.status_code == 409
-        assert 'community' in r.get_json()['error'].lower() or 'community' in str(r.get_json()).lower()
+        assert r.get_json()['error'] == 'Local and community patterns are never merged with each other.'
     assert _rows(seeded) == before
 
 
