@@ -22,6 +22,16 @@ def test_import_messages_use_the_setting_key():
     assert _import_error('fingerprint_min_coverage', 2.0) == 'fingerprint_min_coverage must be a number between 0.1 and 1'
 
 
+@pytest.mark.parametrize('value', ['0', '4', '-1', '2.5', 'abc', '', 2, True])
+def test_import_rejects_an_invalid_snapshots_keep(value):
+    assert 'community_snapshots_keep' in _import_error('community_snapshots_keep', value)
+
+
+@pytest.mark.parametrize('value', ['1', '2', '3'])
+def test_import_accepts_a_valid_snapshots_keep(value):
+    config_transfer._validate_setting_value('community_snapshots_keep', value)
+
+
 @pytest.mark.parametrize('key,default', [('session_lifetime_hours', 24), ('session_remember_days', 30)])
 @pytest.mark.parametrize('stored', ['', '  ', 'abc'])
 def test_export_reads_an_unusable_stored_session_value_as_the_default(key, default, stored):
