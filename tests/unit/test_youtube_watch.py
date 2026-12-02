@@ -291,3 +291,59 @@ def test_ceiling_transition_is_the_same_whatever_the_ceiling_llm_setting():
     base = replace(SETTINGS, llm_fallback=False)
     assert watch.transition(old, base, [], NOW) == watch.transition(
         old, replace(base, ceiling_llm_fallback=False), [], NOW)
+
+
+def _passthrough_tick(monkeypatch, feed_passthrough=False, episode_passthrough=0, reachable=True):
+    queued = _patch_tick(monkeypatch)
+    monkeypatch.setattr(watch.sponsorblock, 'availability', lambda db: (reachable, None))
+    monkeypatch.setattr(watch.sponsorblock, 'record_availability', lambda db: reachable)
+    fetched = []
+    monkeypatch.setattr(watch.sponsorblock, 'fetch_segments', lambda vid: fetched.append(vid) or MARK)
+    row = dict(_tick_row('a1', state='waiting'), passthrough_enabled=episode_passthrough)
+    db = _tick_db([row])
+    db.get_podcast_by_slug.return_value = {'slug': 'example-podcast', 'title': 'Example', 'queue_priority': None,
+                                           'passthrough_enabled': 1 if feed_passthrough else 0}
+    watch.sponsorblock_tick(db)
+    return db, queued, fetched
+
+
+def _assert_released(db, queued, fetched):
+    assert fetched == [] and queued == ['a1']
+    calls = db.update_episode_sponsorblock_by_pk.call_args_list
+    assert calls[0].kwargs['sb_state'] == 'exhausted' and calls[0].kwargs['sb_next_check_at']
+    assert calls[-1].kwargs == {'sb_next_check_at': None}
+
+
+def test_tick_releases_feed_passthrough_without_sponsorblock(monkeypatch):
+    _assert_released(*_passthrough_tick(monkeypatch, feed_passthrough=True))
+
+
+def test_tick_releases_episode_passthrough_override_on_standard_feed(monkeypatch):
+    _assert_released(*_passthrough_tick(monkeypatch, episode_passthrough=1))
+
+
+def test_tick_releases_passthrough_while_sponsorblock_is_unreachable(monkeypatch):
+    _assert_released(*_passthrough_tick(monkeypatch, feed_passthrough=True, reachable=False))
+
+
+def test_tick_standard_row_still_probes_beside_a_passthrough_row(monkeypatch):
+    queued = _patch_tick(monkeypatch)
+    fetched = []
+    monkeypatch.setattr(watch.sponsorblock, 'fetch_segments', lambda vid: fetched.append(vid) or [])
+    pt = dict(_tick_row('a1'), id=7, passthrough_enabled=1)
+    std = dict(_tick_row('a2'), id=8, passthrough_enabled=0)
+    db = _tick_db([pt, std])
+    watch.sponsorblock_tick(db)
+    assert queued == ['a1'] and fetched == ['vida2']
+    by_pk = {c.args[0]: c.kwargs for c in db.update_episode_sponsorblock_by_pk.call_args_list if c.args[0] == 8}
+    assert by_pk[8]['sb_state'] == 'probing'
+
+
+def test_schedule_new_episode_is_due_now_for_a_passthrough_feed(monkeypatch):
+    monkeypatch.setattr(watch, 'utc_now', lambda: NOW)
+    db = MagicMock()
+    published = NOW - timedelta(minutes=5)
+    watch.schedule_new_episode(db, 'example-podcast', 'a1', SETTINGS, published, {'passthrough_enabled': 1})
+    assert db.schedule_sponsorblock_wait.call_args.args[2] == NOW.isoformat()
+    watch.schedule_new_episode(db, 'example-podcast', 'a1', SETTINGS, published, {'passthrough_enabled': 0})
+    assert db.schedule_sponsorblock_wait.call_args.args[2] == (published + timedelta(minutes=60)).isoformat()

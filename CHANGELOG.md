@@ -47,6 +47,7 @@ release notes.
 - Rejected and undone sponsor cleanup suggestions now show their outcome without claiming that a rename, merge or retirement remains applied.
 - The pending-recuts bar no longer lists episodes whose audio was deleted by hand or by retention cleanup. Stale entries already in the list are cleared on startup.
 - The readiness check no longer sends a stored duration of 0. It leaves the duration out, as the server expects.
+- A YouTube episode on a pass-through feed, or set to pass-through itself, no longer waits for SponsorBlock marks before it is served.
 
 ## [2.103.8] - 2026-12-01
 
