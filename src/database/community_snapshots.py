@@ -8,6 +8,7 @@ from config import COMMUNITY_SNAPSHOTS_KEEP
 from database.fingerprint_cleanup import PATTERN_DEPENDENT_TABLES, delete_pattern_dependents_in
 from utils.community_tags import PATTERN_SOURCE_COMMUNITY
 from utils.pattern_catalog import invalidate_pattern_catalog_scope
+from utils.sql import chunked
 from utils.time import utc_now_iso
 
 logger = logging.getLogger(__name__)
@@ -35,6 +36,10 @@ def _pack_dependents(conn) -> bytes:
     return zlib.compress(json.dumps(out).encode('utf-8'))
 
 
+def _pack_rows(rows: list[dict]) -> bytes:
+    return zlib.compress(json.dumps(rows).encode('utf-8'))
+
+
 def _unpack_dependents(blob) -> dict:
     if not blob:
         return {}
@@ -46,6 +51,14 @@ def _unpack_dependents(blob) -> dict:
     return data
 
 
+# Per dependent table: the columns that make a row a repeat of one still present, or None to rely on
+# the table's own unique constraint.
+DEPENDENT_DEDUPE = {
+    'audio_fingerprints': None,
+    'audio_fingerprint_matches': ('episode_id', 'podcast_slug', 'match_start', 'match_end'),
+}
+
+
 class CommunitySnapshotMixin:
     """Take, list and restore community_pattern_snapshots."""
 
@@ -55,9 +68,9 @@ class CommunitySnapshotMixin:
             "SELECT * FROM ad_patterns WHERE source = ? ORDER BY id", (PATTERN_SOURCE_COMMUNITY,))]
         cursor = conn.execute("SELECT value FROM settings WHERE key = ?", (CURSOR_SETTING,)).fetchone()
         snapshot_id = conn.execute(
-            "INSERT INTO community_pattern_snapshots (taken_at, cursor, pattern_count, rows_json, dependents_z) "
+            "INSERT INTO community_pattern_snapshots (taken_at, cursor, pattern_count, rows_z, dependents_z) "
             "VALUES (?, ?, ?, ?, ?)",
-            (utc_now_iso(), cursor['value'] if cursor else None, len(rows), json.dumps(rows),
+            (utc_now_iso(), cursor['value'] if cursor else None, len(rows), _pack_rows(rows),
              _pack_dependents(conn))).lastrowid
         conn.execute(
             "DELETE FROM community_pattern_snapshots WHERE id NOT IN "
@@ -77,10 +90,10 @@ class CommunitySnapshotMixin:
         with self.community_sync_guard():
             with self.transaction(immediate=True) as conn:
                 snap = conn.execute(
-                    "SELECT taken_at, cursor, rows_json, dependents_z FROM community_pattern_snapshots WHERE id = ?", (snapshot_id,)).fetchone()
+                    "SELECT taken_at, cursor, rows_z, dependents_z FROM community_pattern_snapshots WHERE id = ?", (snapshot_id,)).fetchone()
                 if snap is None:
                     return None
-                wanted = json.loads(snap['rows_json'])
+                wanted = json.loads(zlib.decompress(snap['rows_z']))
                 current = {r['id']: dict(r) for r in conn.execute(
                     "SELECT * FROM ad_patterns WHERE source = ?", (PATTERN_SOURCE_COMMUNITY,))}
                 by_cid = {r['community_id']: r for r in current.values() if r['community_id']}
@@ -99,16 +112,22 @@ class CommunitySnapshotMixin:
                         continue
                     self._restore_community_row(conn, live['id'], old)
                     counts['restored'] += 1
+                doomed = []
                 for row_id, live in current.items():
                     if row_id in kept:
                         continue
                     if live['protected_from_sync']:
                         counts['skippedProtected'] += 1
-                        continue
+                    else:
+                        doomed.append(row_id)
+                for chunk in chunked(doomed):
+                    marks = ', '.join('?' * len(chunk))
                     delete_pattern_dependents_in(
-                        conn, "(SELECT id FROM ad_patterns WHERE id = ? AND source = 'community')", (row_id,))
-                    conn.execute("DELETE FROM ad_patterns WHERE id = ? AND source = 'community'", (row_id,))
-                    counts['removed'] += 1
+                        conn, f"(SELECT id FROM ad_patterns WHERE id IN ({marks}) AND source = 'community')",  # noqa: S608
+                        chunk)
+                    counts['removed'] += conn.execute(
+                        f"DELETE FROM ad_patterns WHERE id IN ({marks}) AND source = 'community'",  # noqa: S608
+                        chunk).rowcount
                 self._restore_dependents(conn, _unpack_dependents(snap['dependents_z']), final_ids,
                                          protected, snap['taken_at'])
                 self._upsert_setting(conn, CURSOR_SETTING, snap['cursor'] or '', False)
@@ -132,26 +151,23 @@ class CommunitySnapshotMixin:
                 # Only rows from before the snapshot can belong to the old pattern, not to a row now holding its id.
                 conn.execute("UPDATE pattern_corrections SET pattern_id = ? WHERE pattern_id = ? AND created_at <= ?",
                              (new_id, old_id, taken_at))
-        for row in dependents.get('audio_fingerprints', []):
-            target = final_ids.get(row['pattern_id'])
-            if target is None or target in protected:
+        for table, dedupe in DEPENDENT_DEDUPE.items():
+            rows = [(final_ids[r['pattern_id']], r) for r in dependents.get(table, [])
+                    if final_ids.get(r['pattern_id']) is not None and final_ids[r['pattern_id']] not in protected]
+            if not rows:
                 continue
-            fields = {k: v for k, v in row.items() if k not in ('id', 'pattern_id')}
-            conn.execute(
-                f"INSERT OR IGNORE INTO audio_fingerprints (pattern_id, {', '.join(fields)}) "  # noqa: S608
-                f"VALUES (?, {', '.join('?' * len(fields))})", [target, *fields.values()])
-        for row in dependents.get('audio_fingerprint_matches', []):
-            target = final_ids.get(row['pattern_id'])
-            if target is None or target in protected:
-                continue
-            fields = {k: v for k, v in row.items() if k not in ('id', 'pattern_id')}
-            conn.execute(
-                f"INSERT INTO audio_fingerprint_matches (pattern_id, {', '.join(fields)}) "  # noqa: S608
-                "SELECT ?, " + ', '.join('?' * len(fields)) +
-                " WHERE NOT EXISTS (SELECT 1 FROM audio_fingerprint_matches WHERE pattern_id = ? AND episode_id = ? "
-                "AND podcast_slug = ? AND match_start = ? AND match_end = ?)",
-                [target, *fields.values(), target, row['episode_id'], row['podcast_slug'],
-                 row['match_start'], row['match_end']])
+            columns = [c for c in rows[0][1] if c not in ('id', 'pattern_id')]
+            names = ', '.join(columns)
+            marks = ', '.join('?' * len(columns))
+            if dedupe:
+                same = ' AND '.join(f'{c} = ?' for c in dedupe)
+                sql = (f"INSERT INTO {table} (pattern_id, {names}) SELECT ?, {marks} "  # noqa: S608
+                       f"WHERE NOT EXISTS (SELECT 1 FROM {table} WHERE pattern_id = ? AND {same})")
+                params = [[t, *(r[c] for c in columns), t, *(r[c] for c in dedupe)] for t, r in rows]
+            else:
+                sql = f"INSERT OR IGNORE INTO {table} (pattern_id, {names}) VALUES (?, {marks})"  # noqa: S608
+                params = [[t, *(r[c] for c in columns)] for t, r in rows]
+            conn.executemany(sql, params)
 
     @staticmethod
     def _reinsert_community_row(conn, old: dict, counts: dict) -> int:

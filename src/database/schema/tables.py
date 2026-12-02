@@ -990,7 +990,7 @@ TABLE_DDL['community_pattern_snapshots'] = """CREATE TABLE IF NOT EXISTS communi
     taken_at TEXT NOT NULL,
     cursor TEXT,
     pattern_count INTEGER NOT NULL,
-    rows_json TEXT NOT NULL,
+    rows_z BLOB NOT NULL,
     dependents_z BLOB
 )"""
 
