@@ -5960,8 +5960,9 @@ paths:
       description: |
         Same-sponsor near-duplicate pattern clusters that could fold into one
         row. Clusters are precomputed and cached server-side (keyed on each
-        sponsor group's text signature). Patterns without a sponsor are never
-        clustered.
+        sponsor group's text signature). Only local patterns are compared;
+        community patterns never appear in a suggestion. Patterns without a
+        sponsor are never clustered.
       operationId: getMergeSuggestions
       responses:
         '200':

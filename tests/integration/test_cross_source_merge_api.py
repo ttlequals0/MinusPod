@@ -1,4 +1,4 @@
-"""Guard 5 over the API: manual merge, merge suggestions and file import never cross local and community."""
+"""Guard 5 over the API: manual merge and file import never cross local and community; suggestions use local only."""
 import pytest
 
 from api import get_database
@@ -49,14 +49,25 @@ def test_manual_merge_within_one_source_still_works(app_client, seeded):
     assert [row['id'] for row in _rows(seeded)] == [a]
 
 
-def test_suggestions_never_mix_sources_and_name_each_members_source(app_client, seeded):
+def test_suggestions_compare_local_patterns_only(app_client, seeded):
     sid = get_or_create_known_sponsor(seeded, 'Acme Widgets')
     _pair(seeded, sid)
     assert app_client.get('/api/v1/patterns/merge-suggestions').get_json()['suggestions'] == []
-    seeded.create_ad_pattern(scope='global', text_template=TEXT + ' y', sponsor_id=sid)
+    twin = seeded.create_ad_pattern(scope='global', text_template=TEXT + ' y', sponsor_id=sid)
+    local_ids = {r['id'] for r in _rows(seeded) if r['source'] == 'local'}
+    assert twin in local_ids
     suggestions = app_client.get('/api/v1/patterns/merge-suggestions').get_json()['suggestions']
     assert len(suggestions) == 1
+    assert set(suggestions[0]['pattern_ids']) == local_ids
     assert {m['source'] for m in suggestions[0]['members']} == {'local'}
+
+
+def test_suggestions_skip_a_community_only_group(app_client, seeded):
+    sid = get_or_create_known_sponsor(seeded, 'Acme Widgets')
+    for n in (2, 3):
+        seeded.create_ad_pattern(scope='global', text_template=TEXT + f' {n}', sponsor_id=sid,
+                                 source='community', community_id=f'c-merge-{n}')
+    assert app_client.get('/api/v1/patterns/merge-suggestions').get_json()['suggestions'] == []
 
 
 def test_import_matching_a_community_row_skips_without_touching_it(app_client, seeded):
