@@ -7,6 +7,7 @@ from utils.community_tags import own_source_sql
 from utils.time import utc_now_iso
 
 # Learned patterns are the only ones the cleanup reviews.
+_OWN_LEARNED_SQL = f"created_by = 'auto' AND {own_source_sql()} AND is_active = 1"
 LEARNED_PATTERN_WHERE = f"ap.created_by = 'auto' AND {own_source_sql('ap')} AND ap.is_active = 1"
 # Extra rows fetched past batch_size so the caller's safety-net recheck can still fill a batch.
 CANDIDATE_ROW_MARGIN = 25
@@ -228,13 +229,11 @@ class PatternCleanupMixin:
                 return self.reset_cleanup_force_state(conn=own)
         cursor = conn.execute(
             "UPDATE ad_patterns SET cleanup_reviewed_at = NULL, cleanup_reviewed_hash = NULL, "  # noqa: S608
-            "cleanup_stats_reviewed = '{}' "
-            f"WHERE created_by = 'auto' AND {own_source_sql()} AND is_active = 1")
+            f"cleanup_stats_reviewed = '{{}}' WHERE {_OWN_LEARNED_SQL}")
         conn.execute(
             "UPDATE pattern_cleanup_suggestions SET superseded_at = ? "  # noqa: S608
             "WHERE status = 'pending' AND superseded_at IS NULL AND pattern_id IN ("
-            f"SELECT id FROM ad_patterns WHERE created_by = 'auto' AND {own_source_sql()} "
-            "AND is_active = 1)", (utc_now_iso(),))
+            f"SELECT id FROM ad_patterns WHERE {_OWN_LEARNED_SQL})", (utc_now_iso(),))
         conn.execute("UPDATE known_sponsors SET cleanup_name_reviewed_at = NULL, cleanup_name_reviewed_hash = NULL")
         conn.execute(
             "UPDATE sponsor_cleanup_suggestions SET superseded_at = ? "
