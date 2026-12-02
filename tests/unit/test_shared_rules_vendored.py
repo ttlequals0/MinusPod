@@ -1,3 +1,6 @@
+# The dedupe canonical text, character rules, sponsor name rule and name matching live in
+# src/utils/shared_rules.py, vendored from the server project. Do not edit it here; copy a new
+# version and update the pinned hash below.
 """The vendored shared rules module: pinned bytes, standard library only, and the shared vectors."""
 import ast
 import hashlib
