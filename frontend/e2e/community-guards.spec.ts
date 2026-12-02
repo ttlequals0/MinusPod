@@ -23,6 +23,7 @@ const PATTERNS = [community(1, 0), community(2, 1), { ...community(3, 0), source
 const SNAPSHOTS = [
   { id: 7, takenAt: '2026-11-30T03:00:00Z', patternCount: 412, cursor: '31' },
   { id: 6, takenAt: '2026-11-23T03:00:00Z', patternCount: 398, cursor: '30' },
+  { id: 5, takenAt: '2026-11-16T03:00:00Z', patternCount: 391, cursor: '29' },
 ];
 
 // Fills every required Settings key from its declared type so the real page renders.
@@ -103,7 +104,7 @@ test('sync history lists snapshots and restores through a confirm dialog', async
   });
   await openSection(page);
   const history = page.getByRole('heading', { name: 'Sync history' });
-  await expect(page.getByRole('button', { name: /Restore the snapshot/ })).toHaveCount(2);
+  await expect(page.getByRole('button', { name: /Restore the snapshot/ })).toHaveCount(3);
   await page.waitForTimeout(500);
   await history.evaluate((el) => el.scrollIntoView({ block: 'start' }));
   await page.evaluate(() => window.scrollBy(0, -90));

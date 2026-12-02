@@ -41,7 +41,7 @@ function CommunitySnapshotList() {
     <div className="pt-3 border-t border-border space-y-2">
       <h4 className={subHeading}>Sync history</h4>
       <p className="text-sm text-muted-foreground">
-        A copy of the synced patterns is saved before each sync that changes them. Restoring one undoes that sync.
+        A copy of the synced patterns is saved before each sync that changes them, and the newest three are kept. Restoring one undoes that sync.
       </p>
       <ul className="space-y-2">
         {snapshots.map((snap) => (
