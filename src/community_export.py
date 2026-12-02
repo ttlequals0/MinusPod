@@ -11,12 +11,13 @@ from typing import NamedTuple
 from brand_contamination import contaminating_brands
 from brand_matchers import BrandScan, brand_scan, normalize_aliases
 from config import SEGMENT_CATEGORIES
-from community_text_rules import MAX_ALIASES, clean, valid_language, validate_sponsor_name
+from community_text_rules import MAX_ALIASES, MAX_DURATION_SECONDS, clean, valid_language, validate_sponsor_name
 from pattern_usage import is_unused
 from sponsor_service import foreign_domain_labels
 from utils.constants import canonical_sponsor, names_the_show
 from utils.language import get_pattern_language
 from utils.json_fields import decode_json_list
+from utils.pattern_merge import is_shareable
 from utils.pattern_tiers import TIER_ALL, TIER_ID_FIELDS, feed_facts, pattern_tiers, tier_id
 from utils.shared_rules import names_in_text
 from utils.community_tags import (
@@ -34,7 +35,6 @@ logger = logging.getLogger('podcast.community_export')
 MIN_TEXT_LEN = 50
 MAX_TEXT_LEN = 3500
 LONG_DURATION_SECONDS = 120
-MAX_DURATION_SECONDS = 300
 SHOW_TIER_CATEGORIES = ('intro', 'outro', 'recap', 'interaction')
 NAMED_PROMO_CATEGORIES = ('cross_promo', 'self_promo')
 EPISODE_SPECIFIC_CATEGORIES = ('intro', 'outro')
@@ -422,12 +422,10 @@ def _ragged_edge_warnings(text: str, category: str | None) -> list[dict]:
     return found
 
 
-def _learned_language(db, slug: str | None, cache: dict, rows: dict) -> str | None:
+def _learned_language(db, slug: str | None, cache: dict) -> str | None:
     """The language learning would stamp for this feed; None for 'auto' or empty."""
     if slug not in cache:
-        row = _podcast_row(db, slug, rows) or {}
-        override = (row.get('language_override') or '').strip().lower()
-        cache[slug] = (None if override == 'auto' else override) if override else get_pattern_language(db)
+        cache[slug] = (get_pattern_language(db, slug=slug) or '').strip().lower() or None
     return cache[slug]
 
 
@@ -465,6 +463,7 @@ class Readiness(NamedTuple):
 
 def _feed_facts_for(db, patterns: list[dict], rows: dict):
     """Feed facts, scope ids and origin slugs, reading each feed and the ad scope lists once."""
+    # Active scopes only: a retired network or platform is not offered for new submissions.
     network_ids = {i for i, _ in db.get_ad_scope_names('networks')}
     platform_ids = {i for i, _ in db.get_ad_scope_names('platforms')}
     episode_slugs = db.get_podcast_slugs_for_episodes(
@@ -507,7 +506,7 @@ def check_readiness(
         if not pattern:
             rejected.append({'id': pid, 'sponsor': None, 'reasons': ['pattern not found']})
             continue
-        if (pattern.get('source') or 'local') != 'local':
+        if not is_shareable(pattern):
             rejected.append({
                 'id': pid,
                 'sponsor': _sponsor_name_for(pattern, sponsors),
@@ -522,7 +521,7 @@ def check_readiness(
             continue
         if not (pattern.get('source_language') or '').strip():
             # Copy so the stored row stays untouched; the language goes into the payload only.
-            pattern = {**pattern, 'source_language': _learned_language(db, slugs[pid], languages, podcast_rows)}
+            pattern = {**pattern, 'source_language': _learned_language(db, slugs[pid], languages)}
         tier = pattern_tiers(pattern, facts.get(pid), network_ids, platform_ids)
         try:
             override = (overrides or {}).get(pid)

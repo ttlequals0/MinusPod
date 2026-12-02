@@ -11,6 +11,11 @@ def is_own(pattern: dict) -> bool:
     return source_of(pattern) != PATTERN_SOURCE_COMMUNITY
 
 
+def is_shareable(pattern: dict) -> bool:
+    """Only patterns learned or created on this instance may be shared; imported and community rows may not."""
+    return source_of(pattern) == PATTERN_SOURCE_LOCAL
+
+
 def merge_refusal(*patterns: dict) -> str | None:
     """Why these rows cannot be merged, or None. A protected community row is still community."""
     if len({is_own(p) for p in patterns}) > 1:

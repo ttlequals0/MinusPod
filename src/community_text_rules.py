@@ -2,7 +2,6 @@
 
 `clean` repairs outgoing text; `validate_*` reject incoming text.
 """
-import math
 import re
 
 from config import SEGMENT_CATEGORIES
@@ -21,6 +20,7 @@ from utils.shared_rules import (  # noqa: F401
     validate_text_fields,
 )
 
+MAX_DURATION_SECONDS = 300
 _TEXT_LIST_FIELDS = ('intro_variants', 'outro_variants')
 
 _COMMUNITY_ID_RE = re.compile(r'[A-Za-z0-9_-]{1,64}')
@@ -68,17 +68,17 @@ def validate_pattern(data):
     if category is not None and category not in SEGMENT_CATEGORIES:
         reasons.append('category is not a known segment category')
     duration = data.get('avg_duration')
-    if duration is not None and (isinstance(duration, bool) or not isinstance(duration, (int, float))
-                                 or not 0 < duration <= 300 or not math.isfinite(duration)):
-        reasons.append('avg_duration must be greater than 0 and at most 300 seconds')
+    valid = isinstance(duration, (int, float)) and not isinstance(duration, bool) and 0 < duration <= MAX_DURATION_SECONDS
+    if duration is not None and not valid:
+        reasons.append(f'avg_duration must be greater than 0 and at most {MAX_DURATION_SECONDS} seconds')
     reasons.extend(validate_text_fields(
         {'text_template': data.get('text_template') or ''},
         {field: data.get(field) or [] for field in _TEXT_LIST_FIELDS}))
     sponsor_optional = category in SHOW_ONLY_CATEGORIES and data.get('tier') == TIER_SHOW
-    reason = (None if sponsor_optional and data.get('sponsor') is None
-              else validate_sponsor_text(data.get('sponsor'), 'sponsor'))
-    if reason:
-        reasons.append(reason)
+    if not (sponsor_optional and data.get('sponsor') is None):
+        reason = validate_sponsor_text(data.get('sponsor'), 'sponsor')
+        if reason:
+            reasons.append(reason)
     aliases = data.get('sponsor_aliases') or []
     if not isinstance(aliases, list):
         reasons.append('sponsor_aliases is not a list')
