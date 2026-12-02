@@ -28,6 +28,7 @@ SYNC_RETIRED_MESSAGE = 'Community pattern sync has ended. AdSieve sync comes in 
 
 
 def apply_manifest(db, manifest: dict[str, Any],
+                   # Supplied by the AdSieve client; without it a thin entry is an error.
                    fetch_pattern: Callable[[str], dict[str, Any]] | None = None) -> dict[str, int]:
     """Apply manifest entries with local rows fenced off at the database level."""
     # Kept for the AdSieve client, which writes through this path.
