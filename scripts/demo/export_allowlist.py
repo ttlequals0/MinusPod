@@ -181,7 +181,7 @@ _ALLOW_AD_REVIEWER = (
 
 _ALLOW_GENERAL = (
     'retention_period_minutes', 'keep_original_audio', 'max_feed_episodes',
-    'segment_category_actions', 'community_sync_categories',
+    'segment_category_actions', 'community_sync_categories', 'community_snapshots_keep',
     'rss_refresh_interval_minutes', 'adaptive_refresh_enabled', 'adaptive_refresh_max_minutes',
     'dormant_feed_days', 'unfetched_retention_days',
     'fetched_retention_grace_days', 'queue_manual_boost', 'queue_fresh_boost',

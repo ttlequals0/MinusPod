@@ -3,7 +3,7 @@ import pytest
 
 from community_import_scope import DISABLED_CATEGORY_FILTERED, DISABLED_TIER_UNPLACEABLE
 from community_sync import apply_manifest
-from config import COMMUNITY_SNAPSHOTS_KEEP
+from config import COMMUNITY_SNAPSHOTS_KEEP_MAX
 from database import Database
 
 
@@ -46,11 +46,32 @@ def test_snapshot_holds_the_rows_from_before_the_write(db):
 
 
 def test_prunes_to_newest_keep(db):
-    for n in range(COMMUNITY_SNAPSHOTS_KEEP + 2):
+    for n in range(COMMUNITY_SNAPSHOTS_KEEP_MAX + 2):
         apply_manifest(db, _manifest('c-1', 'c-2', version=n + 1, text=f'text {n}'))
     snaps = db.list_community_snapshots()
-    assert len(snaps) == COMMUNITY_SNAPSHOTS_KEEP
+    assert len(snaps) == COMMUNITY_SNAPSHOTS_KEEP_MAX
     assert snaps[0]['id'] > snaps[-1]['id']
+
+
+def test_pruning_honours_the_keep_setting(db):
+    db.set_community_snapshots_keep(2)
+    for n in range(4):
+        apply_manifest(db, _manifest('c-1', 'c-2', version=n + 1, text=f'text {n}'))
+    assert len(db.list_community_snapshots()) == 2
+
+
+def test_keep_defaults_to_three_and_ignores_a_bad_stored_value(db):
+    assert db.community_snapshots_keep() == 3
+    db.set_setting('community_snapshots_keep', '9')
+    assert db.community_snapshots_keep() == 3
+
+
+def test_lowering_keep_deletes_the_oldest_copies_at_once(db):
+    for n in range(3):
+        apply_manifest(db, _manifest('c-1', 'c-2', version=n + 1, text=f'text {n}'))
+    newest = db.list_community_snapshots()[0]['id']
+    db.set_community_snapshots_keep(1)
+    assert [s['id'] for s in db.list_community_snapshots()] == [newest]
 
 
 def test_failed_first_write_leaves_no_snapshot_and_next_write_takes_one(db, monkeypatch):

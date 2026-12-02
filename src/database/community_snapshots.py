@@ -4,7 +4,7 @@ import json
 import logging
 import zlib
 
-from config import COMMUNITY_SNAPSHOTS_KEEP
+from config import COMMUNITY_SNAPSHOTS_KEEP_MAX, SETTING_CONSTRAINTS
 from database.fingerprint_cleanup import PATTERN_DEPENDENT_TABLES, delete_pattern_dependents_in
 from utils.community_tags import DISABLED_CATEGORY_FILTERED, DISABLED_TIER_UNPLACEABLE, PATTERN_SOURCE_COMMUNITY
 from utils.pattern_catalog import invalidate_pattern_catalog_scope
@@ -14,6 +14,7 @@ from utils.time import utc_now_iso
 logger = logging.getLogger(__name__)
 
 CURSOR_SETTING = 'community_sync_manifest_version'
+KEEP_SETTING = 'community_snapshots_keep'
 # Columns the operator's own use changes; a rollback undoes the server's changes, not these.
 OPERATOR_COLUMNS = (
     'protected_from_sync', 'is_active', 'disabled_at', 'disabled_reason',
@@ -67,10 +68,30 @@ class CommunitySnapshotMixin:
             "VALUES (?, ?, ?, ?, ?)",
             (utc_now_iso(), cursor['value'] if cursor else None, len(rows), _pack_rows(rows),
              _pack_dependents(conn))).lastrowid
+        self._prune_community_snapshots(conn)
+        return snapshot_id
+
+    @staticmethod
+    def _snapshots_keep(conn) -> int:
+        """Stored keep count, or the default when the row is missing or out of range."""
+        row = conn.execute("SELECT value FROM settings WHERE key = ?", (KEEP_SETTING,)).fetchone()
+        if row and SETTING_CONSTRAINTS[KEEP_SETTING].stored_valid(row['value']):
+            return int(row['value'])
+        return COMMUNITY_SNAPSHOTS_KEEP_MAX
+
+    def _prune_community_snapshots(self, conn) -> None:
         conn.execute(
             "DELETE FROM community_pattern_snapshots WHERE id NOT IN "
-            "(SELECT id FROM community_pattern_snapshots ORDER BY id DESC LIMIT ?)", (COMMUNITY_SNAPSHOTS_KEEP,))
-        return snapshot_id
+            "(SELECT id FROM community_pattern_snapshots ORDER BY id DESC LIMIT ?)", (self._snapshots_keep(conn),))
+
+    def community_snapshots_keep(self) -> int:
+        return self._snapshots_keep(self.get_connection())
+
+    def set_community_snapshots_keep(self, keep: int) -> None:
+        """Save the keep count and drop the extra oldest copies in the same transaction."""
+        with self.transaction() as conn:
+            self._upsert_setting(conn, KEEP_SETTING, str(keep), False)
+            self._prune_community_snapshots(conn)
 
     def _before_community_write(self, conn) -> None:
         """Inside a sync guard, snapshot the community rows before the sync's first write (again if that one rolled back)."""

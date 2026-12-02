@@ -13146,6 +13146,11 @@ paths:
                 communityPatternsMatchingEnabled:
                   type: boolean
                   description: Kill switch for matching with synced patterns (see the GET field). Must be a boolean.
+                communitySnapshotsKeep:
+                  type: integer
+                  minimum: 1
+                  maximum: 3
+                  description: Sync-history copies to keep (see the GET field). Lowering it deletes the extra oldest copies in the same save. Out of range or not an integer is a 400.
                 categories:
                   type: array
                   items:
@@ -15874,6 +15879,12 @@ components:
           description: |
             Kill switch (default true). False stops using synced patterns for text, audio and hint matching;
             they stay on this instance and keep syncing. Protected community patterns keep matching.
+        communitySnapshotsKeep:
+          type: integer
+          minimum: 1
+          maximum: 3
+          default: 3
+          description: Sync-history copies kept; older ones are deleted when a new copy is saved.
         categoryBreakdown:
           type: object
           description: Count of currently-active (synced) community patterns per category.

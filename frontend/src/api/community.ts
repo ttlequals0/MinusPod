@@ -15,6 +15,8 @@ export interface CommunitySyncSettings {
   categoryBreakdown: Record<string, number>;
   // Kill switch: false keeps synced patterns out of matching while they stay on the instance and keep syncing.
   communityPatternsMatchingEnabled: boolean;
+  // Sync-history copies kept, 1 to 3.
+  communitySnapshotsKeep: number;
 }
 
 interface CommunitySyncSummary {
@@ -38,6 +40,7 @@ export async function updateCommunitySyncSettings(args: {
   cron?: string;
   categories?: SegmentCategory[];
   communityPatternsMatchingEnabled?: boolean;
+  communitySnapshotsKeep?: number;
 }): Promise<CommunitySyncSettings> {
   return apiRequest<CommunitySyncSettings>('/settings/community-sync', {
     method: 'PUT',

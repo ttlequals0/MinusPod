@@ -1,16 +1,25 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ConfirmModal } from '../../components/Modal';
 import { DemoDisabled } from '../../components/DemoDisabled';
 import { btnBase, btnSecondary } from '../../components/buttonStyles';
+import { labelBase, selectBase } from '../../components/fieldStyles';
 import { subHeading } from '../../components/pageStyles';
 import { getErrorMessage } from '../../api/client';
-import { getCommunitySnapshots, restoreCommunitySnapshot, type CommunitySnapshot } from '../../api/community';
+import {
+  getCommunitySnapshots,
+  getCommunitySyncSettings,
+  restoreCommunitySnapshot,
+  updateCommunitySyncSettings,
+  type CommunitySnapshot,
+} from '../../api/community';
 import { formatDateTime, plural } from '../../utils/format';
 
 function CommunitySnapshotList() {
   const qc = useQueryClient();
   const { data } = useQuery({ queryKey: ['communitySnapshots'], queryFn: getCommunitySnapshots });
+  const { data: settings } = useQuery({ queryKey: ['communitySync'], queryFn: getCommunitySyncSettings });
+  const keepId = useId();
   const [target, setTarget] = useState<CommunitySnapshot | null>(null);
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
 
@@ -34,15 +43,41 @@ function CommunitySnapshotList() {
     },
   });
 
+  const setKeep = useMutation({
+    mutationFn: (value: number) => updateCommunitySyncSettings({ communitySnapshotsKeep: value }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['communitySync'] });
+      qc.invalidateQueries({ queryKey: ['communitySnapshots'] });
+    },
+  });
+  const keep = setKeep.isPending ? setKeep.variables : (settings?.communitySnapshotsKeep ?? 3);
+
   const snapshots = data?.snapshots ?? [];
-  if (snapshots.length === 0) return null;
 
   return (
     <div className="pt-3 border-t border-border space-y-2">
       <h4 className={subHeading}>Sync history</h4>
       <p className="text-sm text-muted-foreground">
-        Saved before each sync that changes patterns. The newest three are kept.
+        Saved before each sync that changes patterns.
       </p>
+      <div className="max-w-[11rem]">
+        <label htmlFor={keepId} className={labelBase}>Copies to keep</label>
+        <DemoDisabled>
+          <select
+            id={keepId}
+            value={keep}
+            disabled={setKeep.isPending}
+            onChange={(e) => setKeep.mutate(Number(e.target.value))}
+            className={`${selectBase} w-full`}
+          >
+            {[1, 2, 3].map((n) => <option key={n} value={n}>{n}</option>)}
+          </select>
+        </DemoDisabled>
+      </div>
+      {setKeep.isError && (
+        <p className="text-sm text-destructive">{getErrorMessage(setKeep.error, 'Could not change this setting.')}</p>
+      )}
+      {snapshots.length === 0 && <p className="text-sm text-muted-foreground">No copies yet.</p>}
       <ul className="space-y-2">
         {snapshots.map((snap) => (
           <li key={snap.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border px-3 py-2">

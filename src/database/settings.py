@@ -31,7 +31,7 @@ from config import (
     WHISPER_COMPUTE_TYPE_DEFAULT,
     AD_DETECTION_PARALLEL_WINDOWS_DEFAULT,
     AD_REVIEWER_PARALLEL_ADS_DEFAULT,
-    SETTING_CONSTRAINTS, SettingConstraint,
+    SETTING_CONSTRAINTS, SettingConstraint, COMMUNITY_SNAPSHOTS_KEEP_MAX,
     MAX_ARTWORK_BYTES_MIN, MAX_ARTWORK_BYTES_MAX, MAX_RSS_BYTES_MIN,
     MAX_AUDIO_DOWNLOAD_MB_MIN,
     LOCAL_UPLOAD_MAX_MB_MIN, LOCAL_UPLOAD_MAX_MB_MAX, LOCAL_UPLOAD_MAX_MB_DEFAULT,
@@ -756,6 +756,9 @@ SETTINGS_REGISTRY: dict[str, SettingSpec] = {
     'gpu_transcribe_max_concurrent': SettingSpec(
         env_backed=True, in_ad_reset=True, payload_key='gpuTranscribeMaxConcurrent', payload_kind='int',
         constraint=SETTING_CONSTRAINTS['gpu_transcribe_max_concurrent']),
+    'community_snapshots_keep': SettingSpec(
+        default=str(COMMUNITY_SNAPSHOTS_KEEP_MAX), seeded=True, resettable=False,
+        constraint=SETTING_CONSTRAINTS['community_snapshots_keep']),
     'parakeet_cpu_workers': SettingSpec(
         default='1', seeded=True, in_ad_reset=True,
         payload_key='parakeetCpuWorkers', payload_kind='int',

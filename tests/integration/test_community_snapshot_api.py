@@ -40,3 +40,34 @@ def test_matching_switch_roundtrip_and_validation(app_client):
     bad = app_client.put(url, json={'communityPatternsMatchingEnabled': 'no'}, headers=csrf(app_client))
     assert bad.status_code == 400
     app_client.put(url, json={'communityPatternsMatchingEnabled': True}, headers=csrf(app_client))
+
+
+def test_snapshots_keep_defaults_to_three_and_saves(app_client):
+    url = '/api/v1/settings/community-sync'
+    assert app_client.get(url).get_json()['communitySnapshotsKeep'] == 3
+    r = app_client.put(url, json={'communitySnapshotsKeep': 2}, headers=csrf(app_client))
+    assert r.status_code == 200 and r.get_json()['communitySnapshotsKeep'] == 2
+    assert app_client.get(url).get_json()['communitySnapshotsKeep'] == 2
+    app_client.put(url, json={'communitySnapshotsKeep': 3}, headers=csrf(app_client))
+
+
+def test_snapshots_keep_rejects_out_of_range_and_non_integers(app_client):
+    url = '/api/v1/settings/community-sync'
+    for bad in (0, 4, 'x', 1.5, True):
+        r = app_client.put(url, json={'communitySnapshotsKeep': bad}, headers=csrf(app_client))
+        assert r.status_code == 400, bad
+    assert app_client.get(url).get_json()['communitySnapshotsKeep'] == 3
+
+
+def test_lowering_keep_from_three_to_one_leaves_the_newest_copy(app_client, fp_feed):
+    db = fp_feed
+    db.delete_all_community_patterns()
+    for n in range(4):
+        apply_manifest(db, _manifest('c-1', 'c-2', version=n + 1))
+    before = app_client.get('/api/v1/community-patterns/snapshots').get_json()['snapshots']
+    assert len(before) == 3
+    r = app_client.put('/api/v1/settings/community-sync', json={'communitySnapshotsKeep': 1}, headers=csrf(app_client))
+    assert r.status_code == 200
+    after = app_client.get('/api/v1/community-patterns/snapshots').get_json()['snapshots']
+    assert [x['id'] for x in after] == [before[0]['id']]
+    app_client.put('/api/v1/settings/community-sync', json={'communitySnapshotsKeep': 3}, headers=csrf(app_client))

@@ -6,10 +6,14 @@ import CommunitySnapshotList from './CommunitySnapshotList';
 
 const mockList = vi.fn();
 const mockRestore = vi.fn();
+const mockSettings = vi.fn();
+const mockUpdate = vi.fn();
 
 vi.mock('../../api/community', () => ({
   getCommunitySnapshots: (...a: unknown[]) => mockList(...a),
   restoreCommunitySnapshot: (...a: unknown[]) => mockRestore(...a),
+  getCommunitySyncSettings: (...a: unknown[]) => mockSettings(...a),
+  updateCommunitySyncSettings: (...a: unknown[]) => mockUpdate(...a),
 }));
 
 const SNAPSHOTS = [
@@ -28,14 +32,36 @@ function renderList() {
 beforeEach(() => {
   vi.clearAllMocks();
   mockList.mockResolvedValue({ snapshots: SNAPSHOTS });
+  mockSettings.mockResolvedValue({ communitySnapshotsKeep: 3 });
 });
 
 describe('CommunitySnapshotList', () => {
-  it('renders nothing without snapshots', async () => {
+  it('shows the panel with No copies yet when there are no snapshots', async () => {
     mockList.mockResolvedValue({ snapshots: [] });
-    const { container } = renderList();
-    await waitFor(() => expect(mockList).toHaveBeenCalled());
-    expect(container.textContent).toBe('');
+    renderList();
+    expect(await screen.findByText('No copies yet.')).toBeTruthy();
+    expect(screen.getByText('Saved before each sync that changes patterns.')).toBeTruthy();
+    expect(screen.getByLabelText('Copies to keep')).toBeTruthy();
+  });
+
+  it('shows the stored keep count and saves a change', async () => {
+    mockSettings.mockResolvedValue({ communitySnapshotsKeep: 2 });
+    mockUpdate.mockResolvedValue({ communitySnapshotsKeep: 1 });
+    const user = userEvent.setup();
+    renderList();
+    const select = (await screen.findByLabelText('Copies to keep')) as HTMLSelectElement;
+    await waitFor(() => expect(select.value).toBe('2'));
+    expect(Array.from(select.options).map((o) => o.value)).toEqual(['1', '2', '3']);
+    await user.selectOptions(select, '1');
+    await waitFor(() => expect(mockUpdate).toHaveBeenCalledWith({ communitySnapshotsKeep: 1 }));
+  });
+
+  it('shows the error when the keep count cannot be saved', async () => {
+    mockUpdate.mockRejectedValue('nope');
+    const user = userEvent.setup();
+    renderList();
+    await user.selectOptions(await screen.findByLabelText('Copies to keep'), '2');
+    expect(await screen.findByText('Could not change this setting.')).toBeTruthy();
   });
 
   it('lists snapshots with a Restore button each', async () => {

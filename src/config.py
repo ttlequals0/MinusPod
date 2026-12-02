@@ -233,8 +233,9 @@ def is_known_ad(marker: dict) -> bool:
 # Per-category community-sync acceptance (issue #565): which categories this
 # install pulls from community sync. Defaults to every category, so an
 # upgrade with an unset setting syncs exactly as it did before this feature.
-# Community pattern snapshots kept for rollback; older ones are pruned.
-COMMUNITY_SNAPSHOTS_KEEP = 3
+# Sync-history copies kept for rollback; older ones are pruned.
+COMMUNITY_SNAPSHOTS_KEEP_MIN = 1
+COMMUNITY_SNAPSHOTS_KEEP_MAX = 3
 DEFAULT_COMMUNITY_SYNC_CATEGORIES_JSON = json.dumps(list(SEGMENT_CATEGORIES))
 
 
@@ -2837,6 +2838,8 @@ SETTING_CONSTRAINTS = {
         'int', SESSION_REMEMBER_DAYS_MIN, SESSION_REMEMBER_DAYS_MAX, null_resets=True),
     'queue_order': SettingConstraint('choice', options=QUEUE_ORDERS),
     'parakeet_cpu_workers': SettingConstraint('int', 1, 16),
+    'community_snapshots_keep': SettingConstraint(
+        'int', COMMUNITY_SNAPSHOTS_KEEP_MIN, COMMUNITY_SNAPSHOTS_KEEP_MAX),
     'gpu_transcribe_max_concurrent': SettingConstraint('int', 1, 8),
     'tail_retranscribe_min_seconds': SettingConstraint('float', 0.0, 7200.0),
     'tail_retranscribe_max_seconds': SettingConstraint('float', 0.0, 7200.0),

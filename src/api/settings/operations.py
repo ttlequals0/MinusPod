@@ -11,7 +11,7 @@ from api import (
 )
 from config import (
     FETCHED_RETENTION_GRACE_DAYS_MAX, FETCHED_RETENTION_GRACE_DAYS_MIN,
-    SEGMENT_CATEGORIES, UNFETCHED_RETENTION_DAYS_MAX, UNFETCHED_RETENTION_DAYS_MIN,
+    SEGMENT_CATEGORIES, SETTING_CONSTRAINTS, UNFETCHED_RETENTION_DAYS_MAX, UNFETCHED_RETENTION_DAYS_MIN,
     resolve_community_sync_categories, resolve_fetched_retention_grace_days,
     resolve_unfetched_retention_days,
 )
@@ -561,6 +561,7 @@ def get_community_sync_settings():
             db.get_setting('community_sync_categories')),
         'categoryBreakdown': _community_category_breakdown(db),
         'communityPatternsMatchingEnabled': db.community_matching_enabled(),
+        'communitySnapshotsKeep': db.community_snapshots_keep(),
     })
 
 
@@ -568,17 +569,26 @@ def get_community_sync_settings():
 @log_request
 def update_community_sync_settings():
     """Update community-pattern sync settings.
-    Body: {enabled?: bool, cron?: str, categories?: string[], communityPatternsMatchingEnabled?: bool}. The cron expression is
+    Body: {enabled?: bool, cron?: str, categories?: string[], communityPatternsMatchingEnabled?: bool,
+    communitySnapshotsKeep?: int 1..3}. The cron expression is
     validated; categories must be a subset of the known segment categories."""
     from utils.cron import is_valid_expression
     db = get_database()
     data = request.get_json() or {}
+    keep = None
+    if 'communitySnapshotsKeep' in data:
+        keep, err = SETTING_CONSTRAINTS['community_snapshots_keep'].payload_issue(
+            'communitySnapshotsKeep', data['communitySnapshotsKeep'])
+        if err is not None:
+            return error_response(err, 400)
     if 'enabled' in data:
         db.set_setting('community_sync_enabled', 'true' if bool(data['enabled']) else 'false')
     if 'communityPatternsMatchingEnabled' in data:
         if not isinstance(data['communityPatternsMatchingEnabled'], bool):
             return error_response('communityPatternsMatchingEnabled must be true or false', 400)
         db.set_community_matching_enabled(data['communityPatternsMatchingEnabled'])
+    if keep is not None:
+        db.set_community_snapshots_keep(keep)
     if 'cron' in data:
         cron = (data['cron'] or '').strip()
         if not is_valid_expression(cron):

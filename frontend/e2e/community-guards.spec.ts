@@ -8,7 +8,7 @@ const SHOTS = process.env.MINUSPOD_SHOTS;
 const SETTINGS = {
   enabled: true, cron: '0 3 * * 0', lastRun: '2026-11-30T03:00:00Z', lastError: null, manifestVersion: '31',
   lastSummary: null, categories: ['sponsor', 'cross_promo'], categoryBreakdown: { sponsor: 312, cross_promo: 24 },
-  communityPatternsMatchingEnabled: true,
+  communityPatternsMatchingEnabled: true, communitySnapshotsKeep: 3,
 };
 const community = (id: number, protectedFromSync: number) => ({
   id, scope: 'global', network_id: null, podcast_id: null, podcast_name: null, dai_platform: null,
@@ -43,13 +43,13 @@ function settingsFixture(): Record<string, unknown> {
   });
 }
 
-async function mockApi(page: Page, matching = true) {
+async function mockApi(page: Page, matching = true, snapshots = SNAPSHOTS) {
   await page.route('**/api/v1/**', async (route: Route) => {
     const p = new URL(route.request().url()).pathname.replace(/^.*\/api\/v1/, '');
     let body: unknown;
     if (p === '/auth/status') body = { passwordSet: true, authenticated: true };
     else if (p === '/settings/community-sync') body = { ...SETTINGS, communityPatternsMatchingEnabled: matching };
-    else if (p === '/community-patterns/snapshots') body = { snapshots: SNAPSHOTS };
+    else if (p === '/community-patterns/snapshots') body = { snapshots };
     else if (p === '/community-patterns/sync-status') body = { ...SETTINGS, communityPatternsMatchingEnabled: matching };
     else if (p === '/patterns') body = { patterns: PATTERNS };
     else if (p === '/patterns/stats') {
@@ -175,5 +175,37 @@ for (const matching of [true, false]) {
       await page.waitForTimeout(300);
       await shoot(page, 'g4-patterns-off-badge');
     }
+  });
+}
+
+for (const withCopies of [true, false]) {
+  test(`Copies to keep ${withCopies ? 'with copies' : 'with no copies'}`, async ({ page }) => {
+    await mockApi(page, true, withCopies ? SNAPSHOTS : []);
+    let sent: unknown = null;
+    await page.route('**/api/v1/settings/community-sync', async (route) => {
+      if (route.request().method() === 'PUT') {
+        sent = route.request().postDataJSON();
+        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...SETTINGS, communitySnapshotsKeep: 2 }) });
+      }
+      return route.fallback();
+    });
+    await openSection(page);
+    const select = page.getByLabel('Copies to keep');
+    await expect(select).toHaveValue('3');
+    await expect(page.getByText('Saved before each sync that changes patterns.', { exact: true })).toBeVisible();
+    if (withCopies) await expect(page.getByRole('button', { name: /Restore the snapshot/ })).toHaveCount(3);
+    else await expect(page.getByText('No copies yet.', { exact: true })).toBeVisible();
+    await page.waitForTimeout(500);
+    await page.getByRole('heading', { name: 'Sync history' }).evaluate((el) => el.scrollIntoView({ block: 'start' }));
+    await page.evaluate(() => window.scrollBy(0, -90));
+    await page.waitForTimeout(300);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+    const coarse = await page.evaluate(() => window.matchMedia('(pointer: coarse)').matches);
+    const selectBox = await box(select);
+    record(page, `keep-${withCopies ? 'copies' : 'empty'}`, { select: selectBox, coarsePointer: coarse });
+    if (coarse) expect(selectBox.height).toBeGreaterThanOrEqual(44);
+    await shoot(page, `keep-${withCopies ? 'copies' : 'empty'}`);
+    await select.selectOption('2');
+    await expect.poll(() => sent).toEqual({ communitySnapshotsKeep: 2 });
   });
 }
