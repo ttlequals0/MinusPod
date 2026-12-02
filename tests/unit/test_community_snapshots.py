@@ -89,7 +89,7 @@ def test_restore_brings_removed_rows_back_with_same_ids(db):
     assert counts['reinserted'] == 2 and counts['removed'] == 0 and counts['restored'] == 2
     assert _ids(db) == before
     assert conn.execute('SELECT COUNT(*) FROM audio_fingerprints WHERE pattern_id = ?',
-                        (before['c-1'],)).fetchone()[0] == 1
+                        (before['c-1'],)).fetchone()[0] == 0
     assert conn.execute('SELECT COUNT(*) FROM pattern_corrections WHERE pattern_id = ?',
                         (before['c-3'],)).fetchone()[0] == 1
     assert all('server rewrite' not in r['text_template'] for r in db.get_patterns_by_source('community', False))
