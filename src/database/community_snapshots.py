@@ -132,7 +132,9 @@ class CommunitySnapshotMixin:
                 in_place = []
                 final_ids = {}
                 for old in wanted:
-                    live = current.get(old['id']) or by_cid.get(old['community_id'])
+                    live = by_cid.get(old['community_id']) if old['community_id'] else current.get(old['id'])
+                    if live is not None and live['community_id'] != old['community_id']:
+                        live = None
                     if live is None:
                         final_ids[old['id']] = self._reinsert_community_row(conn, old, counts)
                         continue
@@ -176,9 +178,13 @@ class CommunitySnapshotMixin:
         """
         row_id = live['id']
         skip = set(OPERATOR_COLUMNS) | {'id', 'source'}
-        if (old.get('disabled_reason') in SYNC_DISABLE_REASONS
-                                     or live.get('disabled_reason') in SYNC_DISABLE_REASONS):
+        manually_disabled = not live['is_active'] and live.get('disabled_reason') not in SYNC_DISABLE_REASONS
+        if not manually_disabled and (old.get('disabled_reason') in SYNC_DISABLE_REASONS
+                                      or live.get('disabled_reason') in SYNC_DISABLE_REASONS):
             skip -= set(ENABLED_GROUP)
+        if old.get('sponsor_id') is not None and not conn.execute(
+                'SELECT 1 FROM known_sponsors WHERE id = ?', (old['sponsor_id'],)).fetchone():
+            skip.add('sponsor_id')
         columns = [c for c in old if c not in skip]
         conn.execute(
             f"UPDATE ad_patterns SET {', '.join(f'{c} = ?' for c in columns)} "  # noqa: S608

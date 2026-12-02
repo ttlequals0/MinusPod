@@ -11,7 +11,7 @@ what already works in 2.104.
 
 - [What it is and its status](#what-it-is-and-its-status)
 - [How it works for you](#how-it-works-for-you)
-- [What is shared and what is never shared](#what-is-shared-and-what-is-never-shared)
+- [What is shared](#what-is-shared)
 - [Sharing tiers](#sharing-tiers)
 - [The server](#the-server)
 - [Feedback](#feedback)
@@ -63,7 +63,8 @@ Sync history and restore are ready. Before a sync that changes anything,
 MinusPod saves a copy of the AdSieve patterns. It keeps the newest three by
 default, and the number is a setting from 1 to 3. Settings lists the copies
 under Sync history with a Restore button. Restore brings back removed
-patterns, undoes edits and removes patterns the sync added, with the same ids.
+patterns, undoes edits and removes patterns the sync added. Restored patterns
+keep their ids when those ids are still available.
 See [Configuration](configuration.md#adsieve-beta).
 
 Remove all AdSieve patterns deletes every AdSieve pattern, protected ones
@@ -74,6 +75,8 @@ Check readiness. MinusPod lists which patterns are ready, which are ready with
 warnings and which are rejected, with reasons, and shows the tiers each ready
 pattern can use. It sends nothing and writes no file. The endpoint is
 `POST /api/v1/patterns/preview-export` in [API & Webhooks](api-and-webhooks.md).
+Ready means the pattern passed local checks. Submission and server validation
+are not connected yet.
 
 ### Planned
 
@@ -100,14 +103,14 @@ the pattern off on your instance and keeps it off across syncs.
   <img alt="A sync fetches changes, applies the local-pattern fence, saves a copy, updates AdSieve patterns and feeds matching, with restore as a side path from the saved copy" src="images/adsieve-sync-light.svg">
 </picture>
 
-## What is shared and what is never shared
+## What is shared
 
-Shared: the pattern text, the sponsor, the category, the tier and the id that
-goes with the tier (a network id, an ad platform id or a show guid).
+Shared: the pattern text, the sponsor, its tags, the language, the category,
+the tier and its network id, ad platform id or show guid.
 
-Never shared: feed names, feed URLs, episode ids and your local pattern ids.
-The server never learns your categories, tags, languages or podcasts, because
-matching happens on your instance.
+Feed names, feed URLs, episode ids and local pattern ids are not included as
+metadata. Show names can appear in pattern text or sponsor names. Your
+subscription list and local matching settings stay on your instance.
 
 Identity, as designed:
 
@@ -140,9 +143,11 @@ The readiness check returns, for each ready pattern, the tiers it can use and
 the narrowest that fits. Intros, outros, recaps, interactions and self promos
 can only use Show, and a cross promo never uses All. A feed with no source
 guid has no Show tier. A feed whose network was typed by hand has no Network
-tier, and a feed with no detected listed platform has no Ad platform tier. A
-pattern with no usable tier is rejected with the reason. Which networks and
-platforms the server lists is not decided yet.
+tier, and a feed with no listed platform detected or selected has no Ad
+platform tier. A pattern with no usable tier is rejected with the reason.
+The app starts with its built-in scope lists. The planned client will refresh
+them from the server. Retired scopes remain valid for incoming patterns but
+are not offered for new submissions.
 
 ## The server
 

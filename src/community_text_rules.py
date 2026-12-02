@@ -2,10 +2,12 @@
 
 `clean` repairs outgoing text; `validate_*` reject incoming text.
 """
+import math
 import re
 
 from config import SEGMENT_CATEGORIES
 from sponsor_normalize import sanitize_sponsor_name
+from utils.pattern_tiers import SHOW_ONLY_CATEGORIES, TIER_SHOW
 from utils.shared_rules import (  # noqa: F401
     MAX_ALIASES,
     MAX_NAME_MARK_RUN,
@@ -65,10 +67,16 @@ def validate_pattern(data):
     category = data.get('category')
     if category is not None and category not in SEGMENT_CATEGORIES:
         reasons.append('category is not a known segment category')
+    duration = data.get('avg_duration')
+    if duration is not None and (isinstance(duration, bool) or not isinstance(duration, (int, float))
+                                 or not 0 < duration <= 300 or not math.isfinite(duration)):
+        reasons.append('avg_duration must be greater than 0 and at most 300 seconds')
     reasons.extend(validate_text_fields(
         {'text_template': data.get('text_template') or ''},
         {field: data.get(field) or [] for field in _TEXT_LIST_FIELDS}))
-    reason = validate_sponsor_text(data.get('sponsor'), 'sponsor')
+    sponsor_optional = category in SHOW_ONLY_CATEGORIES and data.get('tier') == TIER_SHOW
+    reason = (None if sponsor_optional and data.get('sponsor') is None
+              else validate_sponsor_text(data.get('sponsor'), 'sponsor'))
     if reason:
         reasons.append(reason)
     aliases = data.get('sponsor_aliases') or []

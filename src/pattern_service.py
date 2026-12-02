@@ -972,7 +972,7 @@ class PatternService:
 
         New community_id inserts with source='community'; an existing one with a
         higher `version` (or a different content_hash) updates in place unless `protected_from_sync = 1`.
-        The pattern's `tier` and `tier_id` pick the local scope; no tier is the all tier (global).
+        The tier's network_id, ad_platform_id or show_guid picks its scope; legacy tier_id is also accepted.
         `recheck` skips the unchanged-content gate so a row a sync turned off can be placed again;
         `lookups` lets a batch share one read of the network, platform and show lists.
         Returns the pattern id; raises ValueError on missing required fields and
@@ -981,7 +981,7 @@ class PatternService:
         if not self.db:
             raise ValueError("import_community_pattern requires a database")
 
-        required = ('community_id', 'text_template', 'sponsor')
+        required = ('community_id', 'text_template')
         missing = [k for k in required if not data.get(k)]
         if missing:
             raise ValueError(f"import_community_pattern: missing fields {missing}")
@@ -1020,9 +1020,9 @@ class PatternService:
                 skipped.deactivated = disable_for_sync(self.db, existing, DISABLED_TIER_UNPLACEABLE)
             raise
 
-        sponsor_name = data['sponsor']
-        sponsor_id = get_or_create_known_sponsor(self.db, sponsor_name, origin='sync')
-        if sponsor_id is None:
+        sponsor_name = data.get('sponsor')
+        sponsor_id = get_or_create_known_sponsor(self.db, sponsor_name, origin='sync') if sponsor_name else None
+        if sponsor_name and sponsor_id is None:
             raise ValueError("import_community_pattern: rejected: sponsor name is not usable")
 
         if existing:
@@ -1068,6 +1068,7 @@ class PatternService:
             protected_from_sync=0,
             source_language=data.get('source_language'),
             content_hash=content_hash,
+            duration=data.get('avg_duration'),
             category=data.get('category'),
             community_last_confirmed_at=data.get('last_confirmed_at'),
         )

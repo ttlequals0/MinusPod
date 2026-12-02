@@ -75,7 +75,8 @@ def test_lowering_keep_deletes_the_oldest_copies_at_once(db):
     assert [s['id'] for s in db.list_community_snapshots()] == [newest]
 
 
-def test_config_import_lowering_keep_prunes_at_once(db):
+def test_config_import_lowering_keep_prunes_at_once(db, monkeypatch):
+    monkeypatch.setenv('MINUSPOD_MASTER_PASSPHRASE', 'snapshot-config-test')
     for n in range(3):
         apply_manifest(db, _manifest('c-1', 'c-2', version=n + 1, text=f'text {n}'))
     newest = db.list_community_snapshots()[0]['id']
@@ -170,6 +171,40 @@ def test_restore_never_touches_local_rows_and_uses_new_id_when_taken(db):
 
 def test_restore_of_missing_snapshot_returns_none(db):
     assert db.restore_community_snapshot(9999) is None
+
+
+def test_restore_survives_operator_deleting_the_snapshotted_sponsor(db):
+    before = _seed_two_syncs(db)
+    sponsor_id = db.get_ad_pattern_by_id(before['c-1'])['sponsor_id']
+    db.hard_delete_known_sponsor(sponsor_id)
+    counts = db.restore_community_snapshot(db.list_community_snapshots()[0]['id'])
+    assert counts['restored'] == 2 and counts['reinserted'] == 2
+    assert all(row['sponsor_id'] is None for row in db.get_patterns_by_source('community', False))
+    assert db.get_connection().execute('PRAGMA foreign_key_check').fetchall() == []
+
+
+def test_restore_keeps_a_later_manual_disable_over_a_sync_disable(db):
+    apply_manifest(db, _manifest('c-1', 'c-2'))
+    pid = _ids(db)['c-1']
+    db.update_community_pattern(pid, is_active=0, disabled_reason=DISABLED_TIER_UNPLACEABLE)
+    apply_manifest(db, _manifest('c-1', 'c-2', version=2, text='server rewrite'))
+    db.update_ad_pattern(pid, is_active=0, disabled_reason='downvote')
+    before = _state(db, pid)
+    db.restore_community_snapshot(db.list_community_snapshots()[0]['id'])
+    assert _state(db, pid) == before
+
+
+def test_restore_matches_community_identity_before_a_reused_row_id(db):
+    before = _seed_two_syncs(db)
+    replacement = db.create_ad_pattern(scope='global', text_template='replacement', source='community',
+                                       community_id='c-new', protected_from_sync=1)
+    conn = db.get_connection()
+    conn.execute('UPDATE ad_patterns SET id = ? WHERE id = ?', (before['c-4'], replacement))
+    conn.commit()
+    counts = db.restore_community_snapshot(db.list_community_snapshots()[0]['id'])
+    assert counts['reinsertedNewId'] == 1
+    assert set(_ids(db)) == {'c-1', 'c-2', 'c-3', 'c-4', 'c-new'}
+    assert db.get_ad_pattern_by_id(before['c-4'])['text_template'] == 'replacement'
 
 
 def _seed_audio(db, pid, matches=2):

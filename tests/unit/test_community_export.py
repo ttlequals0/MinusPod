@@ -239,7 +239,7 @@ def test_build_export_payload_repairs_double_encoded_variants():
 def test_export_replaces_the_local_scope_with_a_tier_and_never_leaks_local_ids():
     pattern = _pattern(scope='podcast', podcast_id='example-podcast', network_id='some-network')
     payload = build_export_payload(pattern, [_sponsor()], tier='show', shared_id='aaaaaaaa-1111-4222-8333-444444444444')
-    assert (payload['tier'], payload['tier_id']) == ('show', 'aaaaaaaa-1111-4222-8333-444444444444')
+    assert (payload['tier'], payload['show_guid']) == ('show', 'aaaaaaaa-1111-4222-8333-444444444444')
     assert 'scope' not in payload
     assert 'podcast_id' not in payload
     assert 'network_id' not in payload

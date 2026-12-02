@@ -17,7 +17,7 @@ from sponsor_service import foreign_domain_labels
 from utils.constants import canonical_sponsor, names_the_show
 from utils.language import get_pattern_language
 from utils.json_fields import decode_json_list
-from utils.pattern_tiers import TIER_ALL, feed_facts, pattern_tiers, tier_id
+from utils.pattern_tiers import TIER_ALL, TIER_ID_FIELDS, feed_facts, pattern_tiers, tier_id
 from utils.shared_rules import names_in_text
 from utils.community_tags import (
     CANONICAL_MONTHS,
@@ -310,7 +310,7 @@ def _strip_metadata(pattern: dict, subject: _Subject, tier: str, shared_id: str 
         'source_language': pattern.get('source_language'),
     }
     if shared_id:
-        payload['tier_id'] = shared_id
+        payload[TIER_ID_FIELDS[tier]] = shared_id
     # An explicit null category would re-import as present-and-None; a missing key defaults to 'sponsor'.
     if pattern.get('category'):
         payload['category'] = pattern['category']
@@ -420,10 +420,12 @@ def _ragged_edge_warnings(text: str, category: str | None) -> list[dict]:
     return found
 
 
-def _learned_language(db, slug: str | None, cache: dict) -> str | None:
+def _learned_language(db, slug: str | None, cache: dict, rows: dict) -> str | None:
     """The language learning would stamp for this feed; None for 'auto' or empty."""
     if slug not in cache:
-        cache[slug] = (get_pattern_language(db, slug=slug) or '').strip().lower() or None
+        row = _podcast_row(db, slug, rows) or {}
+        override = (row.get('language_override') or '').strip().lower()
+        cache[slug] = (None if override == 'auto' else override) if override else get_pattern_language(db)
     return cache[slug]
 
 
@@ -460,17 +462,18 @@ class Readiness(NamedTuple):
 
 
 def _feed_facts_for(db, patterns: list[dict], rows: dict):
-    """(facts by pattern id, network ids, platform ids), reading each feed and the ad scope lists once."""
+    """Feed facts, scope ids and origin slugs, reading each feed and the ad scope lists once."""
     network_ids = {i for i, _ in db.get_ad_scope_names('networks')}
     platform_ids = {i for i, _ in db.get_ad_scope_names('platforms')}
     episode_slugs = db.get_podcast_slugs_for_episodes(
         [p.get('created_from_episode_id') for p in patterns if not p.get('podcast_id')])
-    facts = {}
+    facts, slugs = {}, {}
     for pattern in patterns:
         slug = pattern.get('podcast_id') or episode_slugs.get(pattern.get('created_from_episode_id'))
+        slugs[pattern['id']] = slug
         row = _podcast_row(db, slug, rows)
         facts[pattern['id']] = feed_facts(row, network_ids, platform_ids) if row else None
-    return facts, network_ids, platform_ids
+    return facts, network_ids, platform_ids, slugs
 
 
 def check_readiness(
@@ -496,7 +499,7 @@ def check_readiness(
     tiers: list[dict] = []
     languages: dict = {}
     podcast_rows: dict = {}
-    facts, network_ids, platform_ids = _feed_facts_for(db, list(patterns_by_id.values()), podcast_rows)
+    facts, network_ids, platform_ids, slugs = _feed_facts_for(db, list(patterns_by_id.values()), podcast_rows)
     for pid in pattern_ids:
         pattern = patterns_by_id.get(pid)
         if not pattern:
@@ -517,13 +520,13 @@ def check_readiness(
             continue
         if not (pattern.get('source_language') or '').strip():
             # Copy so the stored row stays untouched; the language goes into the payload only.
-            pattern = {**pattern, 'source_language': _learned_language(db, pattern.get('podcast_id'), languages)}
+            pattern = {**pattern, 'source_language': _learned_language(db, slugs[pid], languages, podcast_rows)}
         tier = pattern_tiers(pattern, facts.get(pid), network_ids, platform_ids)
         try:
             override = (overrides or {}).get(pid)
             payload = build_export_payload(
                 pattern, sponsors, override=override, scan=scan,
-                own_names=_own_show_names(db, pattern.get('podcast_id'), show_names, podcast_rows),
+                own_names=_own_show_names(db, slugs[pid], show_names, podcast_rows),
                 tier=tier.narrowest or TIER_ALL, shared_id=tier_id(tier.narrowest, pattern, facts.get(pid)))
         except ExportError as e:
             rejected.append({

@@ -176,6 +176,20 @@ describe('Sponsor name suggestions', () => {
     expect(within(card(1)).queryByRole('button')).toBeNull();
   });
 
+  it.each(['rejected', 'undone'] as const)('describes %s suggestions without claiming they are applied', async (status) => {
+    mockList.mockResolvedValue(ALL.map((s) => ({ ...s, status })));
+    renderTab();
+    await screen.findByTestId('sponsor-suggestion-1');
+    const message = status === 'rejected'
+      ? 'Suggestion rejected. No changes were applied.'
+      : 'Changes from this suggestion were undone.';
+    for (const s of ALL) {
+      expect(within(card(s.id)).getByText(message)).toBeDefined();
+      expect(within(card(s.id)).queryByRole('button')).toBeNull();
+      expect(within(card(s.id)).queryByText(/Moved|is retired|no longer used|also gains/)).toBeNull();
+    }
+  });
+
   it('explains a stale suggestion and refetches so the row drops', async () => {
     const user = userEvent.setup();
     mockApprove.mockRejectedValue(new ApiError('stale_suggestion', 409));

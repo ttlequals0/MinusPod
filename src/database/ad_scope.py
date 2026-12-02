@@ -147,3 +147,8 @@ class AdScopeMixin:
     def get_ad_scope_names(self, kind: str) -> list[tuple[str, str]]:
         """(id, display name) for each active row."""
         return [(r['id'], r['name']) for r in self._ad_scope_rows(kind)]
+
+    def get_ad_scope_ids(self, kind):
+        # Retired scopes remain valid for receiving existing patterns.
+        table = AD_SCOPE_KINDS[kind]
+        return {r['id'] for r in self.get_connection().execute(f'SELECT id FROM {table}')}  # noqa: S608

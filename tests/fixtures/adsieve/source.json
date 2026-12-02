@@ -1,0 +1,12 @@
+{
+  "repository": "https://github.com/ttlequals0/AdSieve",
+  "commit": "d3c637c64e2c7b73c4fcb0fdc092196f98450dbe",
+  "contract_version": "0.14.0",
+  "fixtures": [
+    "submit_pattern/201_created_chinese_network.request.json",
+    "submit_pattern/201_created_japanese_show.request.json",
+    "get_changes/200_non_latin.response.json",
+    "get_shows/200_bucket.response.json",
+    "get_ad_scopes/200_lists.response.json"
+  ]
+}

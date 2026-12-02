@@ -1,0 +1,24 @@
+{
+  "headers": {
+    "X-Instance-ID": "3f9c1e7ab25d40c6988e1f0b7d6a2c4455aa19e3b0d7c8f2614e9a3d5b70c8e1"
+  },
+  "path_params": {},
+  "query": {},
+  "body": {
+    "text_template": "\u672c\u671f\u8282\u76ee\u7531 Acme \u8d5e\u52a9\u3002\u4f7f\u7528 Acme \u8ba2\u8d2d\u529e\u516c\u7528\u54c1\u5f88\u7b80\u5355\uff1a\u5728\u7ebf\u4e0b\u5355\uff0c\u514d\u8fd0\u8d39\uff0c\u9996\u5355\u4eab\u53d7\u4e5d\u6298\u4f18\u60e0\u3002\u8bf7\u8bbf\u95ee acme.example\uff0c\u7ed3\u8d26\u65f6\u8f93\u5165\u4f18\u60e0\u7801 SHOW\u3002",
+    "intro_variants": [],
+    "outro_variants": [],
+    "avg_duration": 38.5,
+    "category": "sponsor",
+    "sponsor": "Acme",
+    "sponsor_aliases": [
+      "acme.example"
+    ],
+    "sponsor_tags": [
+      "business"
+    ],
+    "source_language": "zh",
+    "tier": "network",
+    "network_id": "example_network"
+  }
+}

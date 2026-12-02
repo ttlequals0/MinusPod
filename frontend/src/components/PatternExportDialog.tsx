@@ -39,11 +39,10 @@ function PatternExportDialogImpl({ patterns, onClose }: Omit<Props, 'open'>) {
   const [patternOverrides, setPatternOverrides] = useState<PatternOverrides>({});
   const [expandedRowId, setExpandedRowId] = useState<number | null>(null);
 
-  // Re-sharing community-sourced patterns just round-trips them; filter them
-  // out of the eligible set. Local and imported are both eligible.
+  // Readiness accepts only patterns learned or created on this instance.
   const visiblePatterns = useMemo(
     () => destination === 'community'
-      ? patterns.filter((p) => p.source !== PATTERN_SOURCE_COMMUNITY)
+      ? patterns.filter((p) => (p.source || 'local') === 'local')
       : patterns,
     [patterns, destination],
   );
@@ -214,7 +213,7 @@ function PatternExportDialogImpl({ patterns, onClose }: Omit<Props, 'open'>) {
             {visiblePatterns.length === 0 && (
               <p className="text-sm text-muted-foreground text-center py-8">
                 {destination === 'community'
-                  ? 'Nothing to check. Only local or imported patterns can be shared.'
+                  ? 'Nothing to check. Only local patterns can be shared.'
                   : 'No patterns match the current filters.'}
               </p>
             )}

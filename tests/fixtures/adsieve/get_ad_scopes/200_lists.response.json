@@ -1,0 +1,40 @@
+{
+  "status": 200,
+  "body": {
+    "ad_scopes_version": 7,
+    "published_at": "2026-11-29T00:00:00Z",
+    "ad_platforms": [
+      {
+        "id": "megaphone_example",
+        "name": "Megaphone Example",
+        "signatures": [
+          "megaphone.example"
+        ],
+        "added_in": 1,
+        "retired": false
+      }
+    ],
+    "networks": [
+      {
+        "id": "example_network",
+        "name": "Example Network",
+        "signatures": [
+          "example-network.example",
+          "example network"
+        ],
+        "added_in": 1,
+        "retired": false
+      },
+      {
+        "id": "old_network",
+        "name": "Old Network",
+        "signatures": [
+          "example-network.example",
+          "example network"
+        ],
+        "added_in": 2,
+        "retired": true
+      }
+    ]
+  }
+}

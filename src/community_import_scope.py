@@ -4,7 +4,7 @@ from functools import cached_property
 from typing import NamedTuple
 
 from utils.community_tags import DISABLED_CATEGORY_FILTERED, DISABLED_TIER_UNPLACEABLE  # noqa: F401
-from utils.pattern_tiers import TIER_ALL, TIER_AD_PLATFORM, TIER_NETWORK, TIER_SHOW
+from utils.pattern_tiers import TIER_ALL, TIER_AD_PLATFORM, TIER_ID_FIELDS, TIER_NETWORK, TIER_SHOW
 from utils.source_guid import declared_guid
 from utils.time import utc_now_iso
 
@@ -42,11 +42,11 @@ class ScopeLookups:
 
     @cached_property
     def network_ids(self) -> set[str]:
-        return {i for i, _ in self._db.get_ad_scope_names('networks')}
+        return self._db.get_ad_scope_ids('networks')
 
     @cached_property
     def platform_ids(self) -> set[str]:
-        return {i for i, _ in self._db.get_ad_scope_names('platforms')}
+        return self._db.get_ad_scope_ids('platforms')
 
     @cached_property
     def slugs_by_guid(self) -> dict[str, list[str]]:
@@ -95,6 +95,11 @@ def resolve_import_scope(db, data: dict, lookups: ScopeLookups | None = None) ->
     tier_id = data.get('tier_id')
     if tier is None or tier == TIER_ALL:
         return LocalScope('global')
+    field = TIER_ID_FIELDS.get(tier) if isinstance(tier, str) else None
+    if field and field in data:
+        if tier_id is not None and tier_id != data[field]:
+            raise PatternSkipped(REASON_INVALID_ID)
+        tier_id = data[field]
     if tier == TIER_NETWORK:
         if not _valid_id(tier_id):
             raise PatternSkipped(REASON_INVALID_ID)

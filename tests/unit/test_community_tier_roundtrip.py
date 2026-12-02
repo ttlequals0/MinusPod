@@ -77,7 +77,8 @@ def _data(tier=None, tier_id=None, **extra):
 def test_export_carries_the_show_guid_and_nothing_local(db):
     _feed(db, 'daily-tech', source_guid=GUID, source_guid_status='declared', network_id='npr', dai_platform='acast')
     payload = _export(db, _local_pattern(db, 'podcast', 'daily-tech'))
-    assert (payload['tier'], payload['tier_id']) == ('show', GUID)
+    assert (payload['tier'], payload['show_guid']) == ('show', GUID)
+    assert 'tier_id' not in payload
     assert 'scope' not in payload
     blob = json.dumps(payload)
     for local in ('daily-tech', 'feeds.example.com', 'podcast_id', 'network_id'):
@@ -91,7 +92,9 @@ def test_export_carries_the_show_guid_and_nothing_local(db):
 def test_export_carries_the_network_or_platform_id(db, scope, kwargs, tier, tier_id):
     _feed(db, 'daily-tech', network_id='npr', dai_platform='acast')
     payload = _export(db, _local_pattern(db, scope, 'daily-tech', **kwargs))
-    assert (payload['tier'], payload['tier_id']) == (tier, tier_id)
+    field = 'network_id' if tier == 'network' else 'ad_platform_id'
+    assert (payload['tier'], payload[field]) == (tier, tier_id)
+    assert 'tier_id' not in payload
 
 
 def test_export_of_a_global_pattern_is_the_all_tier_without_an_id(db):
@@ -174,12 +177,78 @@ def test_unmappable_tier_is_skipped_with_a_reason_never_widened(db, tier, tier_i
         s['name'] != 'Zorbix' for s in db.get_known_sponsors(active_only=False))
 
 
-def test_retired_network_row_is_not_on_the_instance(db):
+def test_retired_network_keeps_existing_patterns_but_is_not_shareable(db):
     db.get_connection().execute("UPDATE ad_scope_networks SET retired = 1 WHERE id = 'npr'")
     db.get_connection().commit()
-    with pytest.raises(PatternSkipped) as exc:
-        _import(db, _data('network', 'npr'))
-    assert exc.value.reason == 'network_not_on_instance'
+    assert _scope_of(db, _import(db, _data('network', 'npr'))) == ('network', None, 'npr', None)
+    assert 'npr' not in dict(db.get_ad_scope_names('networks'))
+
+
+def test_retired_platform_keeps_existing_patterns_but_is_not_shareable(db):
+    db.get_connection().execute("UPDATE ad_scope_platforms SET retired = 1 WHERE id = 'acast'")
+    db.get_connection().commit()
+    assert _scope_of(db, _import(db, _data('ad_platform', 'acast'))) == ('platform', None, None, 'acast')
+    assert 'acast' not in dict(db.get_ad_scope_names('platforms'))
+
+
+@pytest.mark.parametrize('duration', [True, '30', 0, -1, 301, float('inf'), float('nan')])
+def test_import_rejects_invalid_duration_before_creating_rows(db, duration):
+    data = _data(avg_duration=duration)
+    with pytest.raises(ValueError, match='avg_duration'):
+        _import(db, data)
+    assert db.find_pattern_by_community_id(data['community_id']) is None
+
+
+def test_sync_update_keeps_duration_learned_locally(db):
+    pid = _import(db, _data(avg_duration=38.5))
+    db.update_ad_pattern(pid, avg_duration=40.0)
+    _import(db, _data(version=2, avg_duration=25.0))
+    assert db.get_ad_pattern_by_id(pid)['avg_duration'] == 40.0
+
+
+@pytest.mark.parametrize('tier, field, value, scope', [
+    ('network', 'network_id', 'npr', ('network', None, 'npr', None)),
+    ('ad_platform', 'ad_platform_id', 'acast', ('platform', None, None, 'acast')),
+    ('show', 'show_guid', GUID, ('podcast', 'daily-tech', None, None)),
+])
+def test_import_accepts_adsieve_scope_fields(db, tier, field, value, scope):
+    _feed(db, 'daily-tech', source_guid=GUID)
+    assert _scope_of(db, _import(db, _data(tier, **{field: value}))) == scope
+    with pytest.raises(PatternSkipped, match='invalid_tier_id'):
+        _import(db, _data(tier, 'conflicting-id', **{field: value}, version=2))
+
+
+@pytest.mark.parametrize('category', ['intro', 'outro', 'recap', 'interaction'])
+def test_sponsorless_show_pattern_roundtrip(db, category):
+    _feed(db, 'daily-tech', source_guid=GUID, source_guid_status='declared')
+    pid = db.create_ad_pattern(scope='podcast', podcast_id='daily-tech', text_template=TEXT,
+                               category=category, source_language='en')
+    payload = _export(db, pid)
+    imported = _import(db, _community(payload))
+    row = db.get_ad_pattern_by_id(imported)
+    assert row['sponsor_id'] is None and row['category'] == category
+    assert _scope_of(db, imported) == ('podcast', 'daily-tech', None, None)
+    with pytest.raises(ValueError, match='sponsor'):
+        _import(db, {**_community(payload), 'tier': 'all', 'version': 2})
+
+
+def test_readiness_uses_originating_feed_language_after_global_promotion(db):
+    _feed(db, 'daily-tech', source_guid=GUID, language_override='es')
+    db.upsert_episode('daily-tech', 'origin-episode', title='Origin episode')
+    pid = _local_pattern(db, 'global', created_from_episode_id='origin-episode')
+    db.update_ad_pattern(pid, source_language=None)
+    assert _export(db, pid)['source_language'] == 'es'
+    assert db.get_ad_pattern_by_id(pid)['source_language'] is None
+
+
+def test_ambiguous_episode_guid_does_not_select_an_arbitrary_show(db):
+    for slug, guid in [('daily-tech', GUID), ('other-show', OTHER_GUID)]:
+        _feed(db, slug, source_guid=guid)
+        db.upsert_episode(slug, 'shared-episode-guid', title='Shared episode')
+    pid = _local_pattern(db, 'global', category='intro', created_from_episode_id='shared-episode-guid')
+    ready, rejected, *_ = check_readiness([pid], db, unused_days=90)
+    assert not ready
+    assert 'no show is known' in rejected[0]['reasons'][0]
 
 
 def test_platform_scope_not_yet_available_skips_the_platform_tier(db, monkeypatch):

@@ -21,6 +21,22 @@ const pattern: AdPattern = {
 };
 
 describe('PatternExportDialog untrusted markup', () => {
+  it('offers only local patterns for readiness and keeps every source downloadable', async () => {
+    render(<PatternExportDialog open patterns={[
+      { ...pattern, source: 'local', sponsor: 'Local sponsor' },
+      { ...pattern, id: 4, source: 'imported', sponsor: 'Imported sponsor' },
+      { ...pattern, id: 5, source: 'community', sponsor: 'Synced sponsor' },
+    ]} onClose={() => {}} />);
+    expect(screen.getByText('Imported sponsor')).toBeDefined();
+    await userEvent.click(screen.getByRole('radio', { name: /Check readiness/ }));
+    expect(screen.getByText('Local sponsor')).toBeDefined();
+    expect(screen.queryByText('Imported sponsor')).toBeNull();
+    expect(screen.queryByText('Synced sponsor')).toBeNull();
+    await userEvent.click(screen.getByRole('radio', { name: /Download as JSON/ }));
+    expect(screen.getByText('Imported sponsor')).toBeDefined();
+    expect(screen.getByText('Synced sponsor')).toBeDefined();
+  });
+
   it('lists the pattern text and sponsor as literal text', () => {
     render(<PatternExportDialog open patterns={[pattern]} onClose={() => {}} />);
     expectLiteralMarkup();

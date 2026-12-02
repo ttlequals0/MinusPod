@@ -121,6 +121,12 @@ function tagList(value: unknown): string[] {
 }
 
 function Change({ s }: { s: SponsorCleanupSuggestion }) {
+  if (s.status === 'rejected') {
+    return <Consequence>Suggestion rejected. No changes were applied.</Consequence>;
+  }
+  if (s.status === 'undone') {
+    return <Consequence>Changes from this suggestion were undone.</Consequence>;
+  }
   const from = s.before?.sponsor.name ?? s.sponsor?.name ?? '(Unknown)';
   const pending = s.status === 'pending';
   const count = movedCount(s);
@@ -135,7 +141,7 @@ function Change({ s }: { s: SponsorCleanupSuggestion }) {
   if (s.kind === 'sponsor_merge') {
     const into = s.payload.into ?? s.before?.target?.name ?? '(Unknown)';
     const moves = count == null ? 'its patterns' : plural(count, 'pattern');
-    const gained = s.status === 'undone' ? [] : tagList(s.status === 'pending' ? s.payload.gainedTags : s.applied?.addedTags);
+    const gained = tagList(pending ? s.payload.gainedTags : s.applied?.addedTags);
     return (
       <div className="space-y-2">
         <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">
