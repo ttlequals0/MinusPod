@@ -51,14 +51,6 @@ def _unpack_dependents(blob) -> dict:
     return data
 
 
-# Per dependent table: the columns that make a row a repeat of one still present, or None to rely on
-# the table's own unique constraint.
-DEPENDENT_DEDUPE = {
-    'audio_fingerprints': None,
-    'audio_fingerprint_matches': ('episode_id', 'podcast_slug', 'match_start', 'match_end'),
-}
-
-
 class CommunitySnapshotMixin:
     """Take, list and restore community_pattern_snapshots."""
 
@@ -109,6 +101,7 @@ class CommunitySnapshotMixin:
                 by_cid = {r['community_id']: r for r in current.values() if r['community_id']}
                 protected = {r['id'] for r in current.values() if r['protected_from_sync']}
                 kept = set()
+                in_place = []
                 final_ids = {}
                 for old in wanted:
                     live = current.get(old['id']) or by_cid.get(old['community_id'])
@@ -121,6 +114,7 @@ class CommunitySnapshotMixin:
                         counts['skippedProtected'] += 1
                         continue
                     self._restore_community_row(conn, live['id'], old)
+                    in_place.append(live['id'])
                     counts['restored'] += 1
                 doomed = []
                 for row_id, live in current.items():
@@ -138,6 +132,9 @@ class CommunitySnapshotMixin:
                     counts['removed'] += conn.execute(
                         f"DELETE FROM ad_patterns WHERE id IN ({marks}) AND source = 'community'",  # noqa: S608
                         chunk).rowcount
+                for chunk in chunked(in_place):
+                    marks = ', '.join('?' * len(chunk))
+                    delete_pattern_dependents_in(conn, f"({marks})", chunk)
                 self._restore_dependents(conn, _unpack_dependents(snap['dependents_z']), final_ids,
                                          protected, snap['taken_at'])
                 self._upsert_setting(conn, CURSOR_SETTING, snap['cursor'] or '', False)
@@ -155,29 +152,22 @@ class CommunitySnapshotMixin:
 
     @staticmethod
     def _restore_dependents(conn, dependents: dict, final_ids: dict, protected: set, taken_at: str) -> None:
-        """Re-point references from a changed id, then put back dependents that are missing."""
+        """Re-point references from a changed id, then insert the snapshot dependents of rows with none left."""
         for old_id, new_id in final_ids.items():
             if old_id != new_id:
                 # Only rows from before the snapshot can belong to the old pattern, not to a row now holding its id.
                 conn.execute("UPDATE pattern_corrections SET pattern_id = ? WHERE pattern_id = ? AND created_at <= ?",
                              (new_id, old_id, taken_at))
-        for table, dedupe in DEPENDENT_DEDUPE.items():
+        for table in PATTERN_DEPENDENT_TABLES:
             rows = [(final_ids[r['pattern_id']], r) for r in dependents.get(table, [])
                     if final_ids.get(r['pattern_id']) is not None and final_ids[r['pattern_id']] not in protected]
             if not rows:
                 continue
             columns = [c for c in rows[0][1] if c not in ('id', 'pattern_id')]
-            names = ', '.join(columns)
-            marks = ', '.join('?' * len(columns))
-            if dedupe:
-                same = ' AND '.join(f'{c} = ?' for c in dedupe)
-                sql = (f"INSERT INTO {table} (pattern_id, {names}) SELECT ?, {marks} "  # noqa: S608
-                       f"WHERE NOT EXISTS (SELECT 1 FROM {table} WHERE pattern_id = ? AND {same})")
-                params = [[t, *(r[c] for c in columns), t, *(r[c] for c in dedupe)] for t, r in rows]
-            else:
-                sql = f"INSERT OR IGNORE INTO {table} (pattern_id, {names}) VALUES (?, {marks})"  # noqa: S608
-                params = [[t, *(r[c] for c in columns)] for t, r in rows]
-            conn.executemany(sql, params)
+            conn.executemany(
+                f"INSERT INTO {table} (pattern_id, {', '.join(columns)}) "  # noqa: S608
+                f"VALUES (?, {', '.join('?' * len(columns))})",
+                [[t, *(r[c] for c in columns)] for t, r in rows])
 
     @staticmethod
     def _reinsert_community_row(conn, old: dict, counts: dict) -> int:

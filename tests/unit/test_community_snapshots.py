@@ -212,3 +212,20 @@ def test_snapshot_without_a_dependents_section_still_restores(db):
     conn.commit()
     assert db.restore_community_snapshot(snap['id'])['reinserted'] == 1
     assert _ids(db) == ids
+
+
+def test_restore_makes_kept_row_dependents_equal_the_snapshot(db):
+    apply_manifest(db, _manifest('c-1', 'c-2'))
+    ids = _ids(db)
+    _seed_audio(db, ids['c-1'], matches=2)
+    expected = _audio(db, ids['c-1'])
+    apply_manifest(db, _manifest('c-1', 'c-2', version=2, text='server rewrite'))
+    conn = db.get_connection()
+    conn.execute("UPDATE audio_fingerprints SET fingerprint = x'ff', duration = 99.0 WHERE pattern_id = ?",
+                 (ids['c-1'],))
+    conn.execute(
+        "INSERT INTO audio_fingerprint_matches (pattern_id, episode_id, podcast_slug, match_start, match_end, "
+        "similarity, coverage) VALUES (?, 'ep-new', 'example-podcast', 1.0, 2.0, 0.9, 0.8)", (ids['c-1'],))
+    conn.commit()
+    db.restore_community_snapshot(db.list_community_snapshots()[0]['id'])
+    assert _audio(db, ids['c-1']) == expected
