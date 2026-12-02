@@ -252,3 +252,16 @@ def test_guard_refuses_an_open_transaction_and_keeps_its_writes(db):
     assert conn.in_transaction and _temp_triggers(conn) == set()
     conn.commit()
     assert db.get_ad_pattern_by_id(pid)['text_template'] == 'pending'
+
+
+@pytest.mark.parametrize('value', [
+    None, '', 'true', 'TRUE', ' true ', '\ttrue\n', '1', 'yes', 'on', 'false', '0', 'no', 'off', 'enabled', 'garbage'])
+def test_kill_switch_sql_and_python_agree(db, value):
+    _community(db)
+    conn = db.get_connection()
+    conn.execute("DELETE FROM settings WHERE key = 'community_patterns_matching_enabled'")
+    if value is not None:
+        conn.execute("INSERT INTO settings (key, value) VALUES ('community_patterns_matching_enabled', ?)", (value,))
+    conn.commit()
+    included = len(db.get_ad_patterns(active_only=False, for_matching=True)) == 1
+    assert included == db.community_matching_enabled()

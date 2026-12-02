@@ -16,6 +16,9 @@ from utils.pattern_catalog import invalidate_pattern_catalog_scope
 logger = logging.getLogger(__name__)
 
 COMMUNITY_MATCHING_SETTING = 'community_patterns_matching_enabled'
+_SWITCH_ON_VALUES = ('true', '1', 'yes', 'on')
+_SWITCH_ON_SQL = "(" + ", ".join(f"'{v}'" for v in _SWITCH_ON_VALUES) + ")"
+_SQL_TRIM_CHARS = ' \t\n\v\f\r'
 
 
 # Triggers bump one counter on every write that can change what the text matcher
@@ -127,7 +130,9 @@ class PatternMixin:
 
     def community_matching_enabled(self) -> bool:
         """Whether synced patterns take part in matching (the kill switch)."""
-        return self.get_setting_bool(COMMUNITY_MATCHING_SETTING, default=True)
+        value = self.get_setting(COMMUNITY_MATCHING_SETTING)
+        # Same rule as _matching_exclusion_sql: ASCII-whitespace trim, case-folded, missing means on.
+        return value is None or str(value).strip(_SQL_TRIM_CHARS).lower() in _SWITCH_ON_VALUES
 
     def set_community_matching_enabled(self, enabled: bool) -> None:
         """Store the switch and bump the catalog counter so every worker reloads on its next episode."""
@@ -141,8 +146,8 @@ class PatternMixin:
         """AND clause dropping unprotected community rows while the switch is off (read in the same statement);
         a protected row is the operator's copy."""
         return (f" AND NOT ({alias}.source = '{PATTERN_SOURCE_COMMUNITY}' AND {alias}.protected_from_sync = 0 "  # noqa: S608
-                f"AND COALESCE((SELECT lower(trim(value)) FROM settings WHERE key = '{COMMUNITY_MATCHING_SETTING}'), "
-                "'true') NOT IN ('true', '1', 'yes', 'on'))")
+                f"AND COALESCE((SELECT lower(trim(value, char(32, 9, 10, 11, 12, 13))) FROM settings "
+                f"WHERE key = '{COMMUNITY_MATCHING_SETTING}'), 'true') NOT IN {_SWITCH_ON_SQL})")
 
     def get_ad_patterns(self, scope: str = None, podcast_id: str = None,
                         network_id: str = None, active_only: bool = True,
