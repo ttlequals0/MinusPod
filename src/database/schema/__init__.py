@@ -2790,7 +2790,7 @@ class SchemaMixin(DeferredUpgradeMixin):
             if getattr(e, 'sqlite_errorcode', None) == sqlite3.SQLITE_FULL or 'disk is full' in str(e).lower():
                 logger.error(
                     "The ad_patterns upgrade ran out of free disk space and was rolled back; no data "
-                    "changed. Free disk space of about the size of the database and restart. "
+                    "changed. Free enough disk space for a second copy of the patterns table and restart. "
                     f"Platform scope stays unavailable until then: {e}")
             else:
                 logger.error(f"ad_patterns platform scope rebuild failed and was rolled back, "
