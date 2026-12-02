@@ -87,6 +87,8 @@ def test_candidates_blocked_reasons(seeded):
     assert _candidates(client)['reason'] == 'no_video_id'
     db.update_episode_sponsorblock(SLUG, EPISODE, youtube_video_id='vid12345678', sb_state='watching')
     assert _candidates(client)['reason'] == 'marks_unverified'
+    db.update_episode_sponsorblock(SLUG, EPISODE, sb_state='exhausted', sb_note='passthrough')
+    assert _candidates(client)['reason'] == 'marks_unverified'
     assert client.get(f'/api/v1/feeds/{SLUG}/episodes/ffffffffffff/sponsorblock/candidates').status_code == 404
 
 

@@ -66,6 +66,19 @@ def test_ceiling_falls_back_to_created_at():
     assert out['sb_state'] == 'exhausted'
 
 
+def test_passthrough_releases_every_open_state_without_marks():
+    for state in ('waiting', 'probing', 'watching'):
+        out = watch.transition(_row(state), SETTINGS, None, NOW, passthrough=True)
+        assert out['sb_state'] == 'exhausted' and out['queue'] is True and out['sb_note'] == 'passthrough'
+        assert out['sb_next_check_at'] is None and out['sb_last_error'] is None
+
+
+def test_passthrough_leaves_terminal_states_alone():
+    for state in ('llm', 'exhausted', 'done'):
+        out = watch.transition(_row(state), SETTINGS, None, NOW, passthrough=True)
+        assert out['sb_state'] == state and out['queue'] is False and 'sb_note' not in out
+
+
 def test_terminal_states_never_scheduled():
     for state in ('llm', 'exhausted', 'done'):
         out = watch.transition(_row(state), SETTINGS, MARK, NOW)
@@ -348,3 +361,12 @@ def test_schedule_new_episode_is_due_now_for_a_passthrough_feed(monkeypatch):
     assert db.schedule_sponsorblock_wait.call_args.args[2] == NOW.isoformat()
     watch.schedule_new_episode(db, 'example-podcast', 'a1', SETTINGS, published, {'passthrough_enabled': 0})
     assert db.schedule_sponsorblock_wait.call_args.args[2] == (published + timedelta(minutes=60)).isoformat()
+
+
+def test_tick_does_not_requeue_a_processed_row_on_a_passthrough_feed(monkeypatch):
+    queued = _patch_tick(monkeypatch)
+    db = _tick_db([dict(_tick_row('a1', state='done'), passthrough_enabled=1)])
+    watch.sponsorblock_tick(db)
+    assert queued == []
+    fields = db.update_episode_sponsorblock_by_pk.call_args.kwargs
+    assert fields['sb_state'] == 'done' and fields['sb_next_check_at'] is None and 'sb_note' not in fields

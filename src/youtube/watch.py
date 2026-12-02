@@ -43,10 +43,11 @@ def _error_retry(state, resolved, now) -> datetime:
     return now + min(gap, MAX_BACKOFF)
 
 
-def transition(row, resolved, marks, now) -> dict:
+def transition(row, resolved, marks, now, passthrough=False) -> dict:
     """Pure SponsorBlock state machine: next state, schedule and queue intent for one row.
 
     marks: None when the request failed, else whether any usable marker remains after filtering.
+    passthrough: no marks are needed, so any open row is released as exhausted.
     """
     state = row.get('sb_state') or 'waiting'
     attempts = int(row.get('sb_attempts') or 0)
@@ -54,6 +55,9 @@ def transition(row, resolved, marks, now) -> dict:
     out = {'sb_state': state, 'sb_attempts': attempts, 'sb_next_check_at': None,
            'sb_last_error': None, 'queue': False}
     if state in TERMINAL:
+        return out
+    if passthrough:
+        out.update(sb_state='exhausted', queue=True, sb_note=sponsorblock.PASSTHROUGH_NOTE)
         return out
     if marks is None:
         out['sb_next_check_at'] = _error_retry(state, resolved, now).isoformat()
@@ -123,16 +127,15 @@ def _process_row(db, row, podcast, now, base) -> bool:
         db.update_episode_sponsorblock_by_pk(row['id'], sb_next_check_at=(now + RETRY_SOON).isoformat())
         return False
     resolved = yt_settings.resolve_feed(db, podcast, base=base)
-    if _is_passthrough(row, podcast):
-        marks = []
-        out = {'sb_state': 'exhausted', 'sb_attempts': int(row.get('sb_attempts') or 0),
-               'sb_next_check_at': None, 'sb_last_error': None, 'queue': True, 'sb_note': 'passthrough'}
-    else:
+    passthrough = _is_passthrough(row, podcast)
+    marks, marks_present = [], False
+    if not passthrough:
         marks = sponsorblock.fetch_segments(row['youtube_video_id']) if row.get('youtube_video_id') else []
         marks_present = None if marks is None else bool(sponsorblock.to_markers(marks, row.get('original_duration'))[0])
-        out = transition(row, resolved, marks_present, now)
-    fields = {k: out[k] for k in ('sb_state', 'sb_attempts', 'sb_next_check_at', 'sb_last_error', 'sb_note')
-              if k in out}
+    out = transition(row, resolved, marks_present, now, passthrough)
+    fields = {k: out[k] for k in ('sb_state', 'sb_attempts', 'sb_next_check_at', 'sb_last_error')}
+    if 'sb_note' in out:
+        fields['sb_note'] = out['sb_note']
     if out['queue']:
         fields['sb_next_check_at'] = fields['sb_next_check_at'] or _safety_check_at(out['sb_state'], resolved, now)
     db.update_episode_sponsorblock_by_pk(row['id'], **fields)
