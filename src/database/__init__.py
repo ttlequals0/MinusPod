@@ -647,7 +647,7 @@ class Database(SchemaMixin, PodcastMixin, EpisodeMixin, SettingsMixin,
         if conn.in_transaction:
             raise RuntimeError('community sync guard entered inside an open transaction')
         try:
-            for sql in SYNC_GUARD_SQL:
+            for sql in (*SYNC_GUARD_DROP_SQL, *SYNC_GUARD_SQL):  # drop first: heals a trigger a failed exit left behind
                 conn.execute(sql)
             self._local.community_guard = {'snapshot_id': None}
             yield

@@ -6,7 +6,7 @@ import pytest
 
 from community_sync import apply_manifest
 from database import Database
-from database.patterns import SYNC_GUARD_TRIGGER_NAMES
+from database.patterns import SYNC_GUARD_SQL, SYNC_GUARD_TRIGGER_NAMES
 
 
 @pytest.fixture
@@ -265,3 +265,12 @@ def test_kill_switch_sql_and_python_agree(db, value):
     conn.commit()
     included = len(db.get_ad_patterns(active_only=False, for_matching=True)) == 1
     assert included == db.community_matching_enabled()
+
+
+def test_guard_entry_heals_a_stale_temp_trigger(db):
+    conn = db.get_connection()
+    conn.execute(SYNC_GUARD_SQL[0])
+    assert _temp_triggers(conn)
+    with db.community_sync_guard():
+        assert _temp_triggers(conn)
+    assert _temp_triggers(conn) == set()
