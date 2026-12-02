@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import type { AdPattern, BundlePreview, PatternOverride, PatternOverrides, ShareTier } from '../api/patterns';
 import {
   PATTERN_SOURCE_COMMUNITY,
+  PATTERN_SOURCE_LOCAL,
   previewExportBundle,
 } from '../api/patterns';
 import { PatternExportEditRow } from './PatternExportEditRow';
@@ -42,7 +43,7 @@ function PatternExportDialogImpl({ patterns, onClose }: Omit<Props, 'open'>) {
   // Readiness accepts only patterns learned or created on this instance.
   const visiblePatterns = useMemo(
     () => destination === 'community'
-      ? patterns.filter((p) => (p.source || 'local') === 'local')
+      ? patterns.filter((p) => (p.source || PATTERN_SOURCE_LOCAL) === PATTERN_SOURCE_LOCAL)
       : patterns,
     [patterns, destination],
   );
@@ -180,7 +181,7 @@ function PatternExportDialogImpl({ patterns, onClose }: Omit<Props, 'open'>) {
           <span>
             <span className="font-medium">Check readiness</span>
             <span className="block text-xs text-muted-foreground">
-              See which patterns pass the quality gates for sharing. Nothing is exported or sent. AdSieve patterns are excluded.
+              See which patterns pass the quality gates for sharing. Nothing is exported or sent. Imported and AdSieve patterns are excluded.
             </span>
           </span>
         </label>

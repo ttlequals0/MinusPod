@@ -5,8 +5,9 @@ import { apiUrl } from '../urlPrefix';
 import { mediaUrl } from '../utils/mediaUrl';
 
 // PatternSource mirrors the backend source values in src/utils/community_tags.py.
+export const PATTERN_SOURCE_LOCAL = 'local';
 export const PATTERN_SOURCE_COMMUNITY = 'community';
-type PatternSource = 'local' | typeof PATTERN_SOURCE_COMMUNITY | 'imported';
+type PatternSource = typeof PATTERN_SOURCE_LOCAL | typeof PATTERN_SOURCE_COMMUNITY | 'imported';
 
 // Mirrors the scope discriminator on ad_patterns rows; PatternsPage filters and backend get_ad_patterns accept
 // the same values. 'network' is omitted from PatternCorrection.scope because user-driven creation only offers
