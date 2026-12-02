@@ -87,7 +87,7 @@ const isSwitchedOff = (p: AdPattern, matchingOff: boolean) =>
 
 function SwitchedOffBadge({ pattern, matchingOff }: { pattern: AdPattern; matchingOff: boolean }) {
   if (!isSwitchedOff(pattern, matchingOff)) return null;
-  return <Badge tone="warning" title="Community patterns are switched off for matching">Not used for matching</Badge>;
+  return <Badge tone="warning" wrap title="Community patterns are switched off for matching">Not used for matching</Badge>;
 }
 
 function PatternsPage() {

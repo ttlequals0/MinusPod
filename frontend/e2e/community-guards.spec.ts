@@ -52,7 +52,7 @@ async function mockApi(page: Page, matching = true) {
     else if (p === '/community-patterns/sync-status') body = { ...SETTINGS, communityPatternsMatchingEnabled: matching };
     else if (p === '/patterns') body = { patterns: PATTERNS };
     else if (p === '/patterns/stats') {
-      body = { total: 0, active: 0, inactive: 0, by_scope: {}, no_sponsor: 0, never_matched: 0, stale_count: 0,
+      body = { total: 3, active: 3, inactive: 0, by_scope: { global: 3, network: 0, platform: 0, podcast: 0 }, no_sponsor: 0, never_matched: 0, stale_count: 0,
         high_false_positive_count: 0, stale_patterns: [], no_sponsor_patterns: [], high_false_positive_patterns: [] };
     } else if (p === '/settings') body = settingsFixture();
     else if (p === '/settings/providers') body = { cryptoReady: true };
