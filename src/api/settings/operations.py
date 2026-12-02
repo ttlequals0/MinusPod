@@ -583,23 +583,29 @@ def update_community_sync_settings():
             'communitySnapshotsKeep', data['communitySnapshotsKeep'])
         if err is not None:
             return error_response(err, 400)
-    if 'enabled' in data:
-        db.set_setting('community_sync_enabled', 'false')
-    if 'communityPatternsMatchingEnabled' in data:
-        if not isinstance(data['communityPatternsMatchingEnabled'], bool):
-            return error_response('communityPatternsMatchingEnabled must be true or false', 400)
-        db.set_community_matching_enabled(data['communityPatternsMatchingEnabled'])
-    if keep is not None:
-        db.set_community_snapshots_keep(keep)
+    if ('communityPatternsMatchingEnabled' in data
+            and not isinstance(data['communityPatternsMatchingEnabled'], bool)):
+        return error_response('communityPatternsMatchingEnabled must be true or false', 400)
+    cron = None
     if 'cron' in data:
         cron = (data['cron'] or '').strip()
         if not is_valid_expression(cron):
             return error_response(f'invalid cron expression: {cron}', 400)
-        db.set_setting('community_sync_cron', cron)
+    categories = None
     if 'categories' in data:
         categories, err = common.validate_community_sync_categories(data['categories'])
         if err is not None:
             return error_response(err, 400)
+    # Every field is valid; write.
+    if 'enabled' in data:
+        db.set_setting('community_sync_enabled', 'false')
+    if 'communityPatternsMatchingEnabled' in data:
+        db.set_community_matching_enabled(data['communityPatternsMatchingEnabled'])
+    if keep is not None:
+        db.set_community_snapshots_keep(keep)
+    if cron is not None:
+        db.set_setting('community_sync_cron', cron)
+    if categories is not None:
         db.set_setting('community_sync_categories', json.dumps(categories), is_default=False)
         logger.info(f"Updated community sync categories: {categories}")
     return get_community_sync_settings()

@@ -71,3 +71,13 @@ def test_lowering_keep_from_three_to_one_leaves_the_newest_copy(app_client, fp_f
     after = app_client.get('/api/v1/community-patterns/snapshots').get_json()['snapshots']
     assert [x['id'] for x in after] == [before[0]['id']]
     app_client.put('/api/v1/settings/community-sync', json={'communitySnapshotsKeep': 3}, headers=csrf(app_client))
+
+
+def test_combined_body_with_one_invalid_field_changes_nothing(app_client):
+    url = '/api/v1/settings/community-sync'
+    before = app_client.get(url).get_json()
+    for bad in ({'cron': 'not a cron'}, {'categories': ['nope']}, {'communityPatternsMatchingEnabled': 'no'}):
+        body = {'communitySnapshotsKeep': 1, 'communityPatternsMatchingEnabled': False, 'categories': ['sponsor'],
+                'cron': '0 3 * * *', **bad}
+        assert app_client.put(url, json=body, headers=csrf(app_client)).status_code == 400
+        assert app_client.get(url).get_json() == before
