@@ -20,12 +20,9 @@ RETRY_SOON = sponsorblock.RETRY_SOON
 
 
 def schedule_new_episode(db, slug, episode_id, resolved, published, podcast) -> bool:
-    """First sighting of a video: due after the process delay from its publish time, or at once for a pass-through feed."""
-    now = utc_now()
-    if resolve_feed_processing_mode(podcast) == PROCESSING_MODE_PASSTHROUGH:
-        due = now
-    else:
-        due = max(now, published + timedelta(minutes=resolved.process_delay_minutes))
+    """First sighting of a video: due after the process delay, or at once for a pass-through feed."""
+    delay = 0 if resolve_feed_processing_mode(podcast) == PROCESSING_MODE_PASSTHROUGH else resolved.process_delay_minutes
+    due = max(utc_now(), published + timedelta(minutes=delay))
     return db.schedule_sponsorblock_wait(slug, episode_id, due.isoformat())
 
 
@@ -107,27 +104,13 @@ def _safety_check_at(state, resolved, now) -> str:
     return (now + timedelta(hours=resolved.watch_interval_hours)).isoformat()
 
 
-def _is_passthrough(row, podcast) -> bool:
-    return resolve_processing_mode(podcast, row) == PROCESSING_MODE_PASSTHROUGH
-
-
-def _retry_row_soon(db, row, now, exc):
-    try:
-        db.update_episode_sponsorblock_by_pk(
-            row['id'], sb_next_check_at=(now + RETRY_SOON).isoformat(),
-            sb_last_error=type(exc).__name__)
-    except Exception:
-        logger.exception(f"[{row['slug']}:{row.get('episode_id')}] SponsorBlock retry reschedule failed")
-
-
-def _process_row(db, row, podcast, now, base) -> bool:
+def _process_row(db, row, podcast, now, base, passthrough) -> bool:
     """Run one due row through the state machine; True when the SponsorBlock request failed."""
     slug, episode_id = row['slug'], row['episode_id']
     if row.get('status') in IN_FLIGHT:
         db.update_episode_sponsorblock_by_pk(row['id'], sb_next_check_at=(now + RETRY_SOON).isoformat())
         return False
     resolved = yt_settings.resolve_feed(db, podcast, base=base)
-    passthrough = _is_passthrough(row, podcast)
     marks, marks_present = [], False
     if not passthrough:
         marks = sponsorblock.fetch_segments(row['youtube_video_id']) if row.get('youtube_video_id') else []
@@ -159,23 +142,7 @@ def sponsorblock_tick(db):
     now = utc_now()
     was_reachable = sponsorblock.availability(db)[0]
     due = db.get_due_sponsorblock_episodes(now.isoformat(), BATCH)
-    base = yt_settings.load_global(db)
-    podcasts = {}
-    # Pass-through rows need no SponsorBlock, so they are released even while it is down.
-    waiting = []
-    for row in due:
-        slug = row['slug']
-        try:
-            if slug not in podcasts:
-                podcasts[slug] = db.get_podcast_by_slug(slug)
-            if podcasts[slug] and _is_passthrough(row, podcasts[slug]):
-                _process_row(db, row, podcasts[slug], now, base)
-            else:
-                waiting.append(row)
-        except Exception as exc:
-            logger.exception(f"[{slug}:{row.get('episode_id')}] SponsorBlock tick failed")
-            _retry_row_soon(db, row, now, exc)
-    due = waiting
+    reachable = True
     # A good verdict stands until a fetch fails; probe only to find out or to detect recovery.
     if was_reachable is not True:
         reachable = sponsorblock.record_availability(db)
@@ -183,24 +150,39 @@ def sponsorblock_tick(db):
             logger.info("SponsorBlock is reachable again; resuming held episodes")
         elif not reachable and was_reachable is not False:
             logger.warning("SponsorBlock is unreachable; holding YouTube episodes that wait on it")
-        if not reachable:
-            return
+    base = yt_settings.load_global(db)
+    podcasts = {}
     request_failed = False
     deferred = 0
     for row in due:
         slug = row['slug']
         try:
-            if request_failed:
+            if slug not in podcasts:
+                podcasts[slug] = db.get_podcast_by_slug(slug)
+            podcast = podcasts[slug]
+            if not podcast:
+                continue
+            # Pass-through rows need no SponsorBlock, so they are released even while it is down.
+            passthrough = resolve_processing_mode(podcast, row) == PROCESSING_MODE_PASSTHROUGH
+            if passthrough:
+                _process_row(db, row, podcast, now, base, passthrough)
+            elif not reachable:
+                continue
+            elif request_failed:
                 db.update_episode_sponsorblock_by_pk(
                     row['id'], sb_next_check_at=(now + RETRY_SOON).isoformat(),
                     sb_last_error='SponsorBlock request failed')
                 deferred += 1
-                continue
-            if podcasts[slug]:
-                request_failed = _process_row(db, row, podcasts[slug], now, base)
+            else:
+                request_failed = _process_row(db, row, podcast, now, base, passthrough)
         except Exception as exc:
             logger.exception(f"[{slug}:{row.get('episode_id')}] SponsorBlock tick failed")
-            _retry_row_soon(db, row, now, exc)
+            try:
+                db.update_episode_sponsorblock_by_pk(
+                    row['id'], sb_next_check_at=(now + RETRY_SOON).isoformat(),
+                    sb_last_error=type(exc).__name__)
+            except Exception:
+                logger.exception(f"[{slug}:{row.get('episode_id')}] SponsorBlock retry reschedule failed")
     if request_failed:
         if was_reachable is True:
             record_probe_state(db, DEFER_SERVICE_SPONSORBLOCK, False)
