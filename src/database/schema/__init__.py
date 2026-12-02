@@ -2067,6 +2067,12 @@ class SchemaMixin(DeferredUpgradeMixin):
             conn.rollback()
             logger.error(f"split piece bounds repair failed: {e}")
 
+        try:
+            self._run_clear_pending_recut_without_audio(conn)
+        except Exception as e:
+            conn.rollback()
+            logger.error(f"pending recut stamp cleanup failed: {e}")
+
         # Per-boot, not schema_migrations-gated: seeds an absent model row
         # from OPENAI_MODEL, run after the clear above so a stale default is
         # removed and reseeded in the same boot.
@@ -3274,6 +3280,21 @@ class SchemaMixin(DeferredUpgradeMixin):
         conn.commit()
         logger.info(f"split-piece-bounds-967: repaired {fixed} correction row(s), left {skipped} "
                     f"narrowed row(s) unchanged (plain trims or no piece chain)")
+
+    def _run_clear_pending_recut_without_audio(self, conn, name='clear_pending_recut_without_audio'):
+        """One-shot: drop pending-recut stamps left on episodes whose audio was deleted.
+
+        Deleting audio reset the episode to discovered but kept the stamp, so the
+        pending-recuts bar listed it forever.
+        """
+        if conn.execute("SELECT 1 FROM schema_migrations WHERE name = ?", (name,)).fetchone():
+            return
+        cleared = conn.execute(
+            "UPDATE episodes SET pending_recut_at = NULL WHERE pending_recut_at IS NOT NULL "
+            "AND status = 'discovered' AND processed_file IS NULL").rowcount
+        conn.execute("INSERT OR IGNORE INTO schema_migrations (name) VALUES (?)", (name,))
+        conn.commit()
+        logger.info(f"clear-pending-recut-without-audio: cleared {cleared} stale stamp(s)")
 
     def _run_reindex_search_plain_text(self, conn, already_rebuilt: bool = False,
                                        name: str = 'search_index_plain_text_2_100_12') -> bool:
