@@ -40,54 +40,54 @@ Status in MinusPod 2.104:
   find ads switch, and the rule that local and AdSieve patterns are never
   merged.
 
-This page exists now so you can read how the feature will work and give
-feedback before it ships.
+Feedback on the design is welcome before it ships. See [Feedback](#feedback).
 
 ## How it works for you
 
-Each item starts with its status.
+### In 2.104
 
-**In 2.104: protecting local patterns.** A sync can only change patterns whose
-source is AdSieve. The database refuses any sync write to a local pattern.
-Local and AdSieve patterns are never merged: deduplication, promotion, merge
-suggestions, learning and file import keep them apart. You can also mark an
-AdSieve pattern Protect from sync, and it keeps its text and variants.
+Local patterns are protected. A sync can only change patterns whose source is
+AdSieve, and the database refuses any sync write to a local pattern. Local and
+AdSieve patterns are never merged: deduplication, promotion, merge suggestions,
+learning and file import keep them apart. You can also mark an AdSieve pattern
+Protect from sync, and it keeps its text and variants.
 
-**In 2.104: turning matching off.** Switch off Use AdSieve patterns to find ads
-and AdSieve patterns stop being used for text matching, audio matching and the
+Matching can be turned off. Switch off Use AdSieve patterns to find ads and
+AdSieve patterns stop being used for text matching, audio matching and the
 known-sponsor hint. They stay on your instance and are labelled Not used. A
-pattern you protected from sync keeps matching. It applies from the next
-episode.
+pattern you protected from sync keeps matching. The change applies from the
+next episode.
 
-**In 2.104: sync history and restore.** Before a sync that changes anything,
-MinusPod saves a copy of the AdSieve patterns and keeps the newest three.
-Settings lists them under Sync history with a Restore button. Restore brings
-back removed patterns, undoes edits and removes patterns the sync added, with
-the same ids. See [Configuration](configuration.md#community-patterns-optional).
+Sync history and restore are ready. Before a sync that changes anything,
+MinusPod saves a copy of the AdSieve patterns. It keeps the newest three by
+default, and the number is a setting from 1 to 3. Settings lists the copies
+under Sync history with a Restore button. Restore brings back removed
+patterns, undoes edits and removes patterns the sync added, with the same ids.
+See [Configuration](configuration.md#community-patterns-optional).
 
-**In 2.104: removing all AdSieve patterns.** The remove-all action in Settings
-deletes every AdSieve pattern, protected ones included, and deletes the saved
-sync history too, so Restore cannot bring them back.
+Remove all AdSieve patterns deletes every AdSieve pattern, protected ones
+included, and the saved sync history too, so Restore cannot bring them back.
 
-**In 2.104: the readiness check.** On the Patterns page, open Export and pick
+The readiness check works today. On the Patterns page, open Export and pick
 Check readiness. MinusPod lists which patterns are ready, which are ready with
 warnings and which are rejected, with reasons, and shows the tiers each ready
 pattern can use. It sends nothing and writes no file. The endpoint is
 `POST /api/v1/patterns/preview-export` in [API & Webhooks](api-and-webhooks.md).
 
-**Planned: getting patterns.** The first time you use the feature the app asks
-you to choose: receive only, receive and contribute, or neither. Nothing is
+### Planned
+
+Getting patterns. The first time you use the feature the app asks you to
+choose: receive only, receive and contribute, or neither. Nothing is
 preselected, and no request goes to the server before you answer. AdSieve sync
 then fetches changes since the last sync, daily or weekly. Reads carry no ID.
 A pattern the server removes is deleted locally unless you protected it.
 
-**Planned: sharing your own.** After the readiness check you choose a tier for
-each pattern, and you confirm each pattern one by one. Nothing is sent until
-you do. An optional cleanup pass can review the selection first when an LLM
-provider is set up.
+Sharing your own. After the readiness check you choose a tier for each pattern
+and confirm each pattern one by one. Nothing is sent until you do. An optional
+cleanup pass can review the selection first when an LLM provider is set up.
 
-**Planned: voting.** You can upvote or downvote an AdSieve pattern. A downvote
-also turns the pattern off on your instance and keeps it off across syncs.
+Voting. You can upvote or downvote an AdSieve pattern. A downvote also turns
+the pattern off on your instance and keeps it off across syncs.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/adsieve-share-dark.svg">
@@ -145,29 +145,15 @@ platforms the server lists is Not decided yet.
 
 ## The server
 
-- **Where it runs.** A Cloudflare Worker with a D1 database, on the free tier.
-  The server address will be a MinusPod setting, so you can point an instance
-  at a self-hosted copy.
-- **A submission.** It must pass gates on shape, characters, length, language,
-  category, tags, sponsor name, personal data and duplicates. A pattern that
-  passes is published at once. There is no approval queue. A pattern that fails
-  is rejected with reasons.
-- **Duplicates.** Your instance compares first. An exact duplicate counts as a
-  confirm instead of a new pattern, and a close one is sent as a variant of the
-  original. Variants are never merged into a live pattern.
-- **Votes and strikes.** Three counted downvotes remove a pattern. One
-  instance counts once, and instances behind one network count once. A
-  submitter can withdraw their own pattern. An admin can restore a pattern and
-  lock it against strikes.
-- **Retention.** Removed patterns are kept so the same text is refused. A
-  takedown deletes the text and keeps a hash. Hidden items from banned
-  submitters are deleted after 90 days. Private backups expire after 30 days.
-- **Abuse limits.** Default daily caps are 50 submissions and 200 votes per
-  submitter, and 100 and 400 per network. The server can shadowban an instance
-  ID or an IP hash.
-- **Public mirror.** Active patterns, without writer IDs or IP hashes, are
-  published on a `data` branch of the server repository, replaced on each
-  export.
+| Topic | What happens |
+|---|---|
+| Where it runs | A Cloudflare Worker with a D1 database, on the free tier. The server address will be a MinusPod setting, so you can point an instance at a self-hosted copy. |
+| A submission | It must pass gates on shape, characters, length, language, category, tags, sponsor name, personal data and duplicates. A pattern that passes is published at once. There is no approval queue. A pattern that fails is rejected with reasons. |
+| Duplicates | Your instance compares first. An exact duplicate counts as a confirm instead of a new pattern, and a close one is sent as a variant of the original. Variants are never merged into a live pattern. |
+| Votes and strikes | Three counted downvotes remove a pattern. One instance counts once, and instances on one IP address count once. A submitter can withdraw their own pattern. An admin can restore a pattern and lock it against strikes. |
+| Retention | Removed patterns are kept so the same text is refused. A takedown deletes the text and keeps a hash. Hidden items from banned submitters are deleted after 90 days. Private backups expire after 30 days. |
+| Abuse limits | Default daily caps are 50 submissions and 200 votes per submitter, and 100 and 400 per IP address. The server can shadowban an instance ID or an IP hash. |
+| Public mirror | Active patterns, without writer IDs or IP hashes, are published on a `data` branch of the server repository, replaced on each export. |
 
 The server is open source: [ttlequals0/AdSieve](https://github.com/ttlequals0/AdSieve).
 Its design document is
