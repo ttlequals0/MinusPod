@@ -146,7 +146,7 @@ function Change({ s }: { s: SponsorCleanupSuggestion }) {
         </dl>
         <Consequence>
           {pending
-            ? `Approving moves ${moves} to ${into}, adds ${from} there as an alias and retires ${from}.`
+            ? `Merges ${from} into ${into}. ${from} stays as an alias. Moves ${moves} to ${into}.`
             : `Moved ${moves} to ${into}. ${from} is retired and kept there as an alias.`}
         </Consequence>
         {gained.length > 0 && (

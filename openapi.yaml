@@ -4414,7 +4414,7 @@ paths:
         pattern counts cover the patterns whose scope applies to that feed,
         by the same scope rule both matchers use (global, the feed's own
         podcast scope, its effective network, its detected ad platform, and
-        community tag eligibility).
+        tag eligibility).
         An unknown `podcastSlug` answers 200 with every count 0.
 
         Dates work as on the other ledger Stats routes. `from` is the start of
@@ -5294,7 +5294,7 @@ paths:
         rows are still imported. A row whose sponsor name matches no existing sponsor (letter case,
         spacing and a trailing possessive are ignored) is refused too when the name is longer than 60
         characters or 6 words, uses characters outside letters, digits and `& . ' - + ! / , ( )`, or
-        otherwise fails the rule synced sponsor names pass. Rows naming an existing sponsor are not checked.
+        otherwise fails the rule AdSieve sponsor names pass. Rows naming an existing sponsor are not checked.
         With `mode` replace, any refused row makes the whole request fail with 400 before anything
         is deleted; the body lists the rows in `rejected`. Use `merge` to import the clean rows.
         Variants JSON-encoded by older exports (once or twice) are decoded. Variants that cannot be
@@ -5961,7 +5961,7 @@ paths:
         Same-sponsor near-duplicate pattern clusters that could fold into one
         row. Clusters are precomputed and cached server-side (keyed on each
         sponsor group's text signature). Only local patterns are compared;
-        community patterns never appear in a suggestion. Patterns without a
+        AdSieve patterns never appear in a suggestion. Patterns without a
         sponsor are never clustered.
       operationId: getMergeSuggestions
       responses:
@@ -8951,7 +8951,7 @@ paths:
                     type: string
                     enum: [sponsor, cross_promo, self_promo, interaction, intro, outro, recap]
                   description: |
-                    Segment categories accepted from community pattern sync. Default is
+                    Segment categories accepted from AdSieve sync. Default is
                     every category. Replaces the stored list outright.
                 jitBlockedUserAgents:
                   type: array
@@ -12635,7 +12635,7 @@ paths:
 
   /patterns/preview-export:
     post:
-      summary: Check which patterns are ready to share with the community
+      summary: Check which patterns are ready to share through AdSieve
       description: |
         Read-only. Returns which patterns would pass the quality gates and
         which would be rejected, with per-id reasons. A pattern with
@@ -12755,7 +12755,7 @@ paths:
 
   /patterns/{pattern_id}/protect:
     post:
-      summary: Mark a community pattern as protected from sync
+      summary: Mark an AdSieve pattern as protected from sync
       tags: [Patterns]
       parameters:
         - in: path
@@ -12768,7 +12768,7 @@ paths:
         '400':
           description: Pattern is not source=community
     delete:
-      summary: Clear the protected_from_sync flag on a community pattern
+      summary: Clear the protected_from_sync flag on an AdSieve pattern
       tags: [Patterns]
       parameters:
         - in: path
@@ -12781,7 +12781,7 @@ paths:
 
   /tags/vocabulary:
     get:
-      summary: Get the canonical community-pattern tag vocabulary
+      summary: Get the canonical AdSieve pattern tag vocabulary
       tags: [Patterns]
       description: >
         Returns the fixed tag vocabulary used by the pattern and sponsor tag
@@ -13123,7 +13123,7 @@ paths:
 
   /settings/community-sync:
     get:
-      summary: Read community-pattern sync settings
+      summary: Read AdSieve pattern settings
       tags: [Settings]
       responses:
         '200':
@@ -13132,7 +13132,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/CommunitySyncSettings' }
     put:
-      summary: Update community-pattern sync settings
+      summary: Update AdSieve pattern settings
       tags: [Settings]
       requestBody:
         required: true
@@ -13148,7 +13148,7 @@ paths:
                 cron: { type: string }
                 communityPatternsMatchingEnabled:
                   type: boolean
-                  description: Kill switch for matching with synced patterns (see the GET field). Must be a boolean.
+                  description: Kill switch for matching with AdSieve patterns (see the GET field). Must be a boolean.
                 communitySnapshotsKeep:
                   type: integer
                   minimum: 1
@@ -13160,9 +13160,8 @@ paths:
                     type: string
                     enum: [sponsor, cross_promo, self_promo, interaction, intro, outro, recap]
                   description: |
-                    Segment categories to accept from community sync. Unchecking a
-                    category deactivates (not deletes) its already-synced community
-                    patterns; re-checking it reactivates them on the next sync.
+                    Segment categories to accept from AdSieve sync. Stored for the
+                    AdSieve client; the Settings page no longer shows them.
       responses:
         '200':
           description: Updated settings
@@ -13370,7 +13369,7 @@ paths:
 
   /community-patterns/sync:
     post:
-      summary: Retired community-pattern sync
+      summary: Retired community pattern sync
       description: Always returns 410. Syncing from the bundled community pattern set has ended; AdSieve sync comes in a later release.
       deprecated: true
       tags: [CommunityPatterns]
@@ -13393,7 +13392,7 @@ paths:
 
   /community-patterns/sync-status:
     get:
-      summary: Get community-pattern sync status
+      summary: Get AdSieve pattern settings and last sync status
       tags: [CommunityPatterns]
       responses:
         '200':
@@ -13404,9 +13403,9 @@ paths:
 
   /community-patterns/snapshots:
     get:
-      summary: List community-pattern snapshots
+      summary: List sync-history copies of AdSieve patterns
       description: |
-        A snapshot of the community rows is saved before each sync that writes; the newest three are kept.
+        A copy of the AdSieve rows is saved before each sync that writes; the newest `communitySnapshotsKeep` (1 to 3, default 3) are kept.
       tags: [CommunityPatterns]
       responses:
         '200':
@@ -13432,9 +13431,9 @@ paths:
 
   /community-patterns/snapshots/{snapshot_id}/restore:
     post:
-      summary: Roll community patterns back to a snapshot
+      summary: Roll AdSieve patterns back to a sync-history copy
       description: |
-        Restores the community rows to the snapshot in place, keeping their ids and the operator's own
+        Restores the AdSieve rows to the snapshot in place, keeping their ids and the operator's own
         fields (protected flag, match stats, and an active state you set by hand). A row a sync turned on or off goes back to its snapshot state. Rows the sync deleted are re-inserted; rows it
         added are removed unless protected. Local patterns are never touched. The sync cursor is reset to the
         snapshot's, so the next sync replays. Audio fingerprints and match history of every restored row are put back exactly as snapshotted, and corrections follow a row that gets a new id.
@@ -13466,12 +13465,12 @@ paths:
 
   /community-patterns/all:
     delete:
-      summary: Remove every community pattern on this instance
+      summary: Remove every AdSieve pattern on this instance
       description: |
-        Hard-deletes every row where ``source='community'``. Ignores
+        Hard-deletes every row where ``source='community'`` (the AdSieve patterns). Ignores
         ``protected_from_sync``; the flag guards sync reconciliation,
         not an explicit operator purge. Local and imported patterns are
-        untouched. If sync is enabled, the next tick repopulates from
+        untouched. Sync has ended, so nothing repopulates from
         the manifest. No snapshot is taken, and the saved snapshots are
         deleted with the patterns.
 
@@ -15902,13 +15901,13 @@ components:
             type: string
             enum: [sponsor, cross_promo, self_promo, interaction, intro, outro, recap]
           description: |
-            Segment categories this install accepts from community sync
+            Segment categories this install accepts from AdSieve sync
             (community_sync_categories setting). Default is every category.
         communityPatternsMatchingEnabled:
           type: boolean
           description: |
-            Kill switch (default true). False stops using synced patterns for text, audio and hint matching;
-            they stay on this instance and keep syncing. Protected community patterns keep matching.
+            Kill switch (default true). False stops using AdSieve patterns for text, audio and hint matching;
+            they stay on this instance. Protected AdSieve patterns keep matching.
         communitySnapshotsKeep:
           type: integer
           minimum: 1
@@ -15917,7 +15916,7 @@ components:
           description: Sync-history copies kept; older ones are deleted when a new copy is saved.
         categoryBreakdown:
           type: object
-          description: Count of currently-active (synced) community patterns per category.
+          description: Count of currently-active AdSieve patterns per category.
           additionalProperties:
             type: integer
 
@@ -20379,7 +20378,7 @@ components:
         communitySyncCategories:
           type: object
           description: |
-            Segment categories accepted from community pattern sync. Default is
+            Segment categories accepted from AdSieve sync. Default is
             every category.
           properties:
             value:
@@ -21956,18 +21955,18 @@ components:
           enum: [sponsor, cross_promo, self_promo, interaction, intro, outro, recap]
           description: |
             What kind of content this pattern matches (issue #565). Absent when
-            the pattern is unclassified (a legacy row or one synced without a
+            the pattern is unclassified (a legacy row or one added without a
             category); the UI shows such patterns as Uncategorized.
-            Community-shared patterns carry their category through sync; a
+            AdSieve patterns carry their category through sync; a
             per-install community_sync_categories setting controls which
-            categories are accepted from community sync.
+            categories are accepted from AdSieve sync.
         trust:
           type: string
           enum: [active, unproven, stale]
           description: |
             Computed staleness-based trust tier (not stored). active: matched
-            locally within the last 90 days. stale: a community pattern with no
-            local match in the last 90 days whose newest community-confirmation
+            locally within the last 90 days. stale: an AdSieve pattern with no
+            local match in the last 90 days whose newest confirmation
             or creation timestamp is also older than 365 days. unproven: no
             recent local match, but not stale; includes all local
             (non-community) patterns, which are never 'stale'.

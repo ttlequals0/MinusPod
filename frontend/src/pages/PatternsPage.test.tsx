@@ -262,7 +262,7 @@ describe('PatternsPage community matching switch', () => {
     mockSyncStatus.mockResolvedValueOnce({ communityPatternsMatchingEnabled: false, lastRun: null });
     mockGetPatterns.mockResolvedValueOnce([community(1, 0), community(2, 1)]);
     renderPage();
-    expect(await screen.findByText(/is off, so synced patterns are not matched/)).toBeDefined();
+    expect(await screen.findByText(/is off, so AdSieve patterns are not matched/)).toBeDefined();
     // One badge in the card list and one in the table, for the unprotected row only.
     expect(screen.getAllByText('Not used')).toHaveLength(2);
   });

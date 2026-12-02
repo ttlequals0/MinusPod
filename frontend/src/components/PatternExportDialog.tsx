@@ -181,7 +181,7 @@ function PatternExportDialogImpl({ patterns, onClose }: Omit<Props, 'open'>) {
           <span>
             <span className="font-medium">Check readiness</span>
             <span className="block text-xs text-muted-foreground">
-              See which patterns pass the quality gates for sharing. Nothing is exported or sent. Community patterns are excluded.
+              See which patterns pass the quality gates for sharing. Nothing is exported or sent. AdSieve patterns are excluded.
             </span>
           </span>
         </label>
@@ -235,7 +235,7 @@ function PatternExportDialogImpl({ patterns, onClose }: Omit<Props, 'open'>) {
                         <span className="font-medium">{p.sponsor || '(unknown sponsor)'}</span>
                         <span className="text-xs text-muted-foreground">[{p.scope}]</span>
                         {p.source === PATTERN_SOURCE_COMMUNITY && (
-                          <span className="text-xs text-c-teal">community</span>
+                          <span className="text-xs text-c-teal">AdSieve</span>
                         )}
                         {patternOverrides[p.id] && destination === 'community' && (
                           <span className="text-xs text-warning">override</span>

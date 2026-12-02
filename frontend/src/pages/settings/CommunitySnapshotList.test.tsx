@@ -80,17 +80,17 @@ describe('CommunitySnapshotList', () => {
     await user.click(screen.getByRole('button', { name: 'Restore' }));
     await waitFor(() => expect(mockRestore).toHaveBeenCalledWith(7));
     await waitFor(() => expect(screen.getByRole('status').textContent).toBe(
-      'Restored 10 patterns in place. Added back 3 removed patterns. Removed 1 pattern the sync added. Left 2 protected patterns as they were.'));
+      'Restored 10 patterns. Re-added 3, removed 1, skipped 2 protected.'));
   });
 
-  it('names a new-id re-insert and uses singular forms', async () => {
+  it('uses the singular form for one restored pattern', async () => {
     mockRestore.mockResolvedValue({ restored: 1, reinserted: 1, reinsertedNewId: 1, removed: 1, skippedProtected: 1 });
     const user = userEvent.setup();
     renderList();
     await user.click((await screen.findAllByRole('button', { name: /Restore the snapshot/ }))[0]);
     await user.click(screen.getByRole('button', { name: 'Restore' }));
     await waitFor(() => expect(screen.getByRole('status').textContent).toBe(
-      'Restored 1 pattern in place. Added back 1 removed pattern (1 under a new id). Removed 1 pattern the sync added. Left 1 protected pattern as it was.'));
+      'Restored 1 pattern. Re-added 1, removed 1, skipped 1 protected.'));
   });
 
   it('cancel closes the dialog without restoring', async () => {

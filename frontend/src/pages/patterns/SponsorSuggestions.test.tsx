@@ -95,7 +95,7 @@ describe('Sponsor name suggestions', () => {
     expect(within(card(2)).getByText('Keep').nextElementSibling?.textContent).toContain('Acme Corp');
     expect(within(card(2)).getByText('Retire').nextElementSibling?.textContent).toContain('Akme Holdings');
     expect(within(card(2)).getByText(
-      'Approving moves 3 patterns to Acme Corp, adds Akme Holdings there as an alias and retires Akme Holdings.',
+      'Merges Akme Holdings into Acme Corp. Akme Holdings stays as an alias. Moves 3 patterns to Acme Corp.',
     )).toBeDefined();
 
     expect(within(card(3)).getByText('Not a sponsor')).toBeDefined();

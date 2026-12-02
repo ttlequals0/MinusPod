@@ -7,7 +7,7 @@ export function PatternTrustBadge({ trust }: { trust?: PatternTrust }) {
   if (!trust || trust === 'active') return null;
   if (trust === 'stale') {
     return (
-      <Badge tone="warning" title="Not matched locally in over 90 days and not re-confirmed by the community in over a year">
+      <Badge tone="warning" title="Not matched locally in over 90 days and not re-confirmed by AdSieve in over a year">
         Stale
       </Badge>
     );

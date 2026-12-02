@@ -37,7 +37,7 @@ function CommunityPatternsSection() {
   const purge = useMutation({
     mutationFn: purgeAllCommunityPatterns,
     onSuccess: (res) => {
-      setPurgeResult(`Removed ${res.deleted} community pattern${res.deleted === 1 ? '' : 's'}.`);
+      setPurgeResult(`Removed ${res.deleted} AdSieve pattern${res.deleted === 1 ? '' : 's'}.`);
       setConfirmPurge(false);
       qc.invalidateQueries({ queryKey: ['patterns'] });
       qc.invalidateQueries({ queryKey: ['patternStats'] });
@@ -48,7 +48,7 @@ function CommunityPatternsSection() {
   });
 
   return (
-    <CollapsibleSection title="Community patterns">
+    <CollapsibleSection title="AdSieve (Beta)">
       {isLoading ? (
         <SkeletonRows count={3} />
       ) : (
@@ -65,13 +65,13 @@ function CommunityPatternsSection() {
                   checked={matching}
                   onChange={(v) => setMatching.mutate(v)}
                   disabled={setMatching.isPending}
-                  ariaLabel="Use community patterns to find ads"
+                  ariaLabel="Use AdSieve patterns to find ads"
                 />
               </DemoDisabled>
-              <span className="text-sm font-medium text-foreground">Use community patterns to find ads</span>
+              <span className="text-sm font-medium text-foreground">Use AdSieve patterns to find ads</span>
             </label>
             <p className={`text-sm text-muted-foreground ${underToggle}`}>
-              When off, synced patterns stay and keep syncing but are not matched. Applies from the next episode.
+              When off, AdSieve patterns stay but are not matched. Applies from the next episode.
             </p>
             {setMatching.isError && (
               <p className="text-sm text-destructive">{getErrorMessage(setMatching.error, 'Could not change this setting.')}</p>
@@ -81,10 +81,9 @@ function CommunityPatternsSection() {
           <CommunitySnapshotList />
 
           <div className="pt-3 border-t border-border space-y-2">
-            <h4 className={subHeading}>Remove all community patterns</h4>
+            <h4 className={subHeading}>Remove all AdSieve patterns</h4>
             <p className="text-sm text-muted-foreground">
-              Wipes every pattern with source=community from this instance, including any
-              you marked Protect from sync. Local and imported patterns are left alone.
+              Deletes every AdSieve pattern on this instance, including protected ones. Your own patterns are kept.
               Sync history is removed too.
             </p>
             {confirmPurge ? (
@@ -112,7 +111,7 @@ function CommunityPatternsSection() {
                 onClick={() => { setPurgeResult(null); setConfirmPurge(true); }}
                 className={`${btnBase} ${btnDestructiveOutline}`}
               >
-                Remove all community patterns
+                Remove all AdSieve patterns
               </button>
             )}
             {purgeResult && (

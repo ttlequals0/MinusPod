@@ -51,7 +51,7 @@ describe('ScopeBadge platform scope', () => {
 describe('CommunityBadge', () => {
   it('titles the full text and truncates it in an inner span', () => {
     render(<CommunityBadge communityId="abc-123" version={3} protected />);
-    const button = screen.getByTitle('Community v3 - abc - protected');
+    const button = screen.getByTitle('AdSieve v3 - abc - protected');
     expect(button.firstElementChild?.className).toContain('truncate');
   });
 });

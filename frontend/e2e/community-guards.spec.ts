@@ -7,7 +7,7 @@ const SHOTS = process.env.MINUSPOD_SHOTS;
 
 const SETTINGS = {
   enabled: false, cron: '0 3 * * 0', lastRun: '2026-11-30T03:00:00Z', lastError: null, manifestVersion: '31',
-  lastSummary: null, categories: ['sponsor', 'cross_promo'], categoryBreakdown: { sponsor: 312, cross_promo: 24 },
+  lastSummary: null, categories: ['sponsor', 'cross_promo'], categoryBreakdown: { sponsor: 2, cross_promo: 0 },
   communityPatternsMatchingEnabled: true, communitySnapshotsKeep: 3,
 };
 const community = (id: number, protectedFromSync: number) => ({
@@ -21,9 +21,9 @@ const community = (id: number, protectedFromSync: number) => ({
 });
 const PATTERNS = [community(1, 0), community(2, 1), { ...community(3, 0), source: 'local', community_id: null, created_by: 'auto' }];
 const SNAPSHOTS = [
-  { id: 7, takenAt: '2026-11-30T03:00:00Z', patternCount: 412, cursor: '31' },
-  { id: 6, takenAt: '2026-11-23T03:00:00Z', patternCount: 398, cursor: '30' },
-  { id: 5, takenAt: '2026-11-16T03:00:00Z', patternCount: 391, cursor: '29' },
+  { id: 7, takenAt: '2026-11-30T03:00:00Z', patternCount: 2, cursor: '31' },
+  { id: 6, takenAt: '2026-11-23T03:00:00Z', patternCount: 2, cursor: '30' },
+  { id: 5, takenAt: '2026-11-16T03:00:00Z', patternCount: 1, cursor: '29' },
 ];
 
 // Fills every required Settings key from its declared type so the real page renders.
@@ -85,7 +85,7 @@ function record(page: Page, name: string, data: unknown) {
 
 async function openSection(page: Page) {
   await page.goto('settings');
-  const header = page.getByRole('button', { name: /Community patterns/ }).first();
+  const header = page.getByRole('button', { name: /AdSieve \(Beta\)/ }).first();
   for (const tab of ['Detection', 'Data and security', 'Output', 'General']) {
     if (await header.count()) break;
     await page.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: new RegExp(`^${tab}`) }).click();
@@ -100,7 +100,7 @@ test('sync history lists snapshots and restores through a confirm dialog', async
   await page.route('**/api/v1/community-patterns/snapshots/*/restore', async (route) => {
     restored = route.request().url();
     await route.fulfill({ status: 200, contentType: 'application/json',
-      body: JSON.stringify({ restored: 400, reinserted: 12, reinsertedNewId: 2, removed: 3, skippedProtected: 1 }) });
+      body: JSON.stringify({ restored: 1, reinserted: 1, reinsertedNewId: 0, removed: 0, skippedProtected: 1 }) });
   });
   await openSection(page);
   const history = page.getByRole('heading', { name: 'Sync history' });
@@ -122,9 +122,9 @@ test('sync history lists snapshots and restores through a confirm dialog', async
     for (const b of [await box(restore), dialogButtons.cancel, dialogButtons.confirm]) expect(b.height).toBeGreaterThanOrEqual(44);
   }
   await dialog.getByRole('button', { name: 'Restore' }).click();
-  const result = page.getByRole('status').filter({ hasText: 'Restored 400 patterns in place' });
+  const result = page.getByRole('status').filter({ hasText: 'Restored 1 pattern' });
   await expect(result).toBeVisible();
-  await expect(result).toHaveText('Restored 400 patterns in place. Added back 12 removed patterns (2 under a new id). Removed 3 patterns the sync added. Left 1 protected pattern as it was.');
+  await expect(result).toHaveText('Restored 1 pattern. Re-added 1, removed 0, skipped 1 protected.');
   await result.evaluate((el) => el.scrollIntoView({ block: 'center' }));
   await page.waitForTimeout(300);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
@@ -146,7 +146,12 @@ for (const matching of [true, false]) {
       return route.fallback();
     });
     await openSection(page);
-    const toggle = page.getByRole('switch', { name: 'Use community patterns to find ads' });
+    await page.getByRole('button', { name: /AdSieve \(Beta\)/ }).first().evaluate((el) => el.scrollIntoView({ block: 'start' }));
+    await page.evaluate(() => window.scrollBy(0, -90));
+    await page.waitForTimeout(300);
+    await expect(page.getByText('Syncing from the community pattern set has ended. AdSieve sync comes in a later release. Patterns already here keep working.', { exact: true })).toBeVisible();
+    await shoot(page, `adsieve-section-top-${matching ? 'on' : 'off'}`);
+    const toggle = page.getByRole('switch', { name: 'Use AdSieve patterns to find ads' });
     await expect(toggle).toHaveAttribute('aria-checked', String(matching));
     await toggle.evaluate((el) => el.scrollIntoView({ block: 'center' }));
     await page.waitForTimeout(300);
@@ -159,7 +164,7 @@ for (const matching of [true, false]) {
     await expect.poll(() => sent).toEqual({ communityPatternsMatchingEnabled: !matching });
 
     await page.goto('patterns');
-    const banner = page.getByText(/is off, so synced patterns are not matched/);
+    const banner = page.getByText(/is off, so AdSieve patterns are not matched/);
     if (matching) await expect(banner).toHaveCount(0);
     else {
       await expect(banner).toBeVisible();
@@ -171,7 +176,7 @@ for (const matching of [true, false]) {
       const badge = page.getByText('Not used').locator('visible=true');
       await badge.evaluate((el) => el.scrollIntoView({ block: 'center' }));
       expect(await badge.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
-      await expect(badge.locator('xpath=..')).toHaveAttribute('title', '"Use community patterns to find ads" is off');
+      await expect(badge.locator('xpath=..')).toHaveAttribute('title', '"Use AdSieve patterns to find ads" is off');
       await page.waitForTimeout(300);
       await shoot(page, 'g4-patterns-off-badge');
     }
@@ -209,3 +214,20 @@ for (const withCopies of [true, false]) {
     await expect.poll(() => sent).toEqual({ communitySnapshotsKeep: 2 });
   });
 }
+
+test('purge control uses the AdSieve wording', async ({ page }) => {
+  await mockApi(page);
+  await openSection(page);
+  const heading = page.getByRole('heading', { name: 'Remove all AdSieve patterns' });
+  await expect(page.getByText('Deletes every AdSieve pattern on this instance, including protected ones. Your own patterns are kept. Sync history is removed too.', { exact: true })).toBeVisible();
+  const button = page.getByRole('button', { name: 'Remove all AdSieve patterns' });
+  await page.waitForTimeout(500);
+  await heading.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  await page.waitForTimeout(300);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+  const coarse = await page.evaluate(() => window.matchMedia('(pointer: coarse)').matches);
+  const buttonBox = await box(button);
+  record(page, 'purge', { button: buttonBox, coarsePointer: coarse });
+  if (coarse) expect(buttonBox.height).toBeGreaterThanOrEqual(44);
+  await shoot(page, 'adsieve-purge');
+});

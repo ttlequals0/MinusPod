@@ -32,7 +32,7 @@ Review suggestions in the Cleanup tab on the Patterns page. An approved change k
 
 ## Scope: learned patterns only
 
-Pattern Cleanup only reviews patterns where `created_by = 'auto'` and `source = 'local'` and the pattern is active, meaning patterns MinusPod itself learned from your episodes. Community patterns (synced from the shared manifest) and manually created patterns are never touched or reviewed, even while cleanup is enabled.
+Pattern Cleanup only reviews patterns where `created_by = 'auto'` and `source = 'local'` and the pattern is active, meaning patterns MinusPod itself learned from your episodes. AdSieve patterns and manually created patterns are never touched or reviewed, even while cleanup is enabled.
 
 ## Schedule and model choice
 
@@ -164,7 +164,7 @@ Older approvals without enough saved state for a safe undo return a conflict.
 pattern, including patterns with approved or rejected suggestions. It also
 replaces all their pending suggestions, including those outside the first
 batch. Approved, rejected, and undone decision records are retained. Disabled,
-manual, and community patterns are excluded.
+manual, and AdSieve patterns are excluded.
 
 Click Force once, then use **Run now** or leave scheduling enabled to process
 the remaining batches. Progress survives a server restart. Clicking Force

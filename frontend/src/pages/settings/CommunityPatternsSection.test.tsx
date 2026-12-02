@@ -78,7 +78,7 @@ describe('CommunityPatternsSection matching switch', () => {
     mockUpdate.mockResolvedValue(makeSettings({ communityPatternsMatchingEnabled: false }));
     const user = userEvent.setup();
     renderSection();
-    const toggle = await screen.findByRole('switch', { name: 'Use community patterns to find ads' });
+    const toggle = await screen.findByRole('switch', { name: 'Use AdSieve patterns to find ads' });
     expect(toggle.getAttribute('aria-checked')).toBe('true');
     await user.click(toggle);
     await waitFor(() => expect(mockUpdate).toHaveBeenCalledWith({ communityPatternsMatchingEnabled: false }));
@@ -86,7 +86,7 @@ describe('CommunityPatternsSection matching switch', () => {
 
   it('shows the help text', async () => {
     renderSection();
-    expect(await screen.findByText(/When off, synced patterns stay and keep syncing but are not matched/)).toBeDefined();
+    expect(await screen.findByText(/When off, AdSieve patterns stay but are not matched/)).toBeDefined();
   });
 });
 

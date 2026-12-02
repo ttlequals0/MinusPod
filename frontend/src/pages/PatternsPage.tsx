@@ -81,13 +81,13 @@ function ShortDate({ value }: { value: string | null }) {
 }
 
 const hasExtraBadges = (p: AdPattern) => p.created_by === 'user' || p.source === PATTERN_SOURCE_COMMUNITY;
-// An unprotected synced pattern is left out of matching while the community kill switch is off.
+// An unprotected AdSieve pattern is left out of matching while the kill switch is off.
 const isSwitchedOff = (p: AdPattern, matchingOff: boolean) =>
   matchingOff && p.source === PATTERN_SOURCE_COMMUNITY && !p.protected_from_sync;
 
 function SwitchedOffBadge({ pattern, matchingOff }: { pattern: AdPattern; matchingOff: boolean }) {
   if (!isSwitchedOff(pattern, matchingOff)) return null;
-  return <Badge tone="warning" title={'"Use community patterns to find ads" is off'}>Not used</Badge>;
+  return <Badge tone="warning" title={'"Use AdSieve patterns to find ads" is off'}>Not used</Badge>;
 }
 
 function PatternsPage() {
@@ -350,7 +350,7 @@ function PatternsPage() {
 
       {matchingOff && (
         <div role="status" className="mb-4 rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm text-foreground">
-          "Use community patterns to find ads" is off, so synced patterns are not matched.{' '}
+          "Use AdSieve patterns to find ads" is off, so AdSieve patterns are not matched.{' '}
           <Link to="/settings" className="text-primary underline underline-offset-2">Change this in Settings</Link>.
         </div>
       )}
@@ -427,7 +427,7 @@ function PatternsPage() {
             >
               <option value="all">All</option>
               <option value="local">Local</option>
-              <option value="community">Community</option>
+              <option value="community">AdSieve</option>
               <option value="imported">Imported</option>
             </select>
           </div>

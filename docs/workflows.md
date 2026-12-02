@@ -201,8 +201,7 @@ Every pattern carries its own confirmation and false-positive counts. One you
 created or confirmed always cuts what it matches; one the system learned on its
 own still answers to the category actions set for the feed.
 
-Community sync is opt-in in both directions. Nothing local is published unless
-you submit it.
+Sharing is opt-in. Nothing local is published unless you submit it.
 
 ### Working with a pattern's audio
 

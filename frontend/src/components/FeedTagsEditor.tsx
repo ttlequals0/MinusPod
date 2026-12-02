@@ -169,7 +169,7 @@ export function FeedTagsEditor({ slug }: Props) {
               )}
             </div>
             <p className="text-xs text-muted-foreground">
-              Filter community ad patterns. RSS and episode tags are automatic; add your own here.
+              Filter AdSieve ad patterns. RSS and episode tags are automatic; add your own here.
             </p>
           </>
         )}

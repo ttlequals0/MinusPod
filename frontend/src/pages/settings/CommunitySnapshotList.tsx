@@ -26,11 +26,9 @@ function CommunitySnapshotList() {
   const restore = useMutation({
     mutationFn: (id: number) => restoreCommunitySnapshot(id),
     onSuccess: (r) => {
-      const newId = r.reinsertedNewId ? ` (${r.reinsertedNewId} under a new id)` : '';
       setResult({
         ok: true,
-        text: `Restored ${plural(r.restored, 'pattern')} in place. Added back ${plural(r.reinserted, 'removed pattern')}${newId}. `
-          + `Removed ${plural(r.removed, 'pattern')} the sync added. Left ${plural(r.skippedProtected, 'protected pattern')} as ${r.skippedProtected === 1 ? 'it was' : 'they were'}.`,
+        text: `Restored ${plural(r.restored, 'pattern')}. Re-added ${r.reinserted}, removed ${r.removed}, skipped ${r.skippedProtected} protected.`,
       });
       setTarget(null);
       for (const key of ['patterns', 'patternStats', 'communitySync', 'communitySnapshots']) {
@@ -114,7 +112,7 @@ function CommunitySnapshotList() {
           onConfirm={() => restore.mutate(target.id)}
         >
           <p>
-            Synced patterns go back to {formatDateTime(target.takenAt)} ({plural(target.patternCount, 'pattern')}).
+            AdSieve patterns go back to {formatDateTime(target.takenAt)} ({plural(target.patternCount, 'pattern')}).
             Your own and protected patterns are not changed.
           </p>
         </ConfirmModal>

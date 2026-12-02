@@ -11,7 +11,7 @@ interface Props {
 export function CommunityBadge({ communityId, version, protected: isProtected }: Props) {
   const [expanded, setExpanded] = useState(false);
   const short = communityId.split('-')[0];
-  const text = `Community${version ? ` v${version}` : ''} - ${expanded ? communityId : short}${isProtected ? ' - protected' : ''}`;
+  const text = `AdSieve${version ? ` v${version}` : ''} - ${expanded ? communityId : short}${isProtected ? ' - protected' : ''}`;
   return (
     <Badge
       tone="teal"

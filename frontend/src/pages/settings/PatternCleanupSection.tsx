@@ -196,7 +196,7 @@ function PatternCleanupSection({
               <ExperimentalBadge title="Experimental: suggestions change nothing until you approve them" />
             </label>
             <p className="mt-2 text-sm text-muted-foreground">
-              Only learned patterns are reviewed; community and manual patterns are left alone.
+              Only learned patterns are reviewed; AdSieve and manual patterns are left alone.
               Suggestions wait on the Patterns page until you approve or reject them, and an
               approved change can be undone.
               {!cleanupUsesSystemOne && <> Run now works with scheduling off.</>}
