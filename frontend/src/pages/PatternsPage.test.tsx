@@ -258,13 +258,13 @@ describe('PatternsPage community matching switch', () => {
     protected_from_sync: protectedFromSync, trust: 'active',
   });
 
-  it('shows the banner and a Not used for matching badge on unprotected community rows only', async () => {
+  it('shows the banner and a Not used badge on unprotected community rows only', async () => {
     mockSyncStatus.mockResolvedValueOnce({ communityPatternsMatchingEnabled: false, lastRun: null });
     mockGetPatterns.mockResolvedValueOnce([community(1, 0), community(2, 1)]);
     renderPage();
-    expect(await screen.findByText(/Synced patterns are not used to find ads/)).toBeDefined();
+    expect(await screen.findByText(/is off, so synced patterns are not matched/)).toBeDefined();
     // One badge in the card list and one in the table, for the unprotected row only.
-    expect(screen.getAllByText('Not used for matching')).toHaveLength(2);
+    expect(screen.getAllByText('Not used')).toHaveLength(2);
   });
 
   it('shows neither while the switch is on', async () => {
@@ -272,8 +272,8 @@ describe('PatternsPage community matching switch', () => {
     mockGetPatterns.mockResolvedValueOnce([community(1, 0)]);
     renderPage();
     await screen.findAllByText('Acme');
-    expect(screen.queryByText(/Synced patterns are not used to find ads/)).toBeNull();
-    expect(screen.queryByText('Not used for matching')).toBeNull();
+    expect(screen.queryByText(/is off, so synced patterns are not matched/)).toBeNull();
+    expect(screen.queryByText('Not used')).toBeNull();
   });
 });
 

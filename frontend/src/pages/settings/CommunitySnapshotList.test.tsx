@@ -50,7 +50,7 @@ describe('CommunitySnapshotList', () => {
     renderList();
     await user.click((await screen.findAllByRole('button', { name: /Restore the snapshot/ }))[0]);
     expect(mockRestore).not.toHaveBeenCalled();
-    expect(screen.getByRole('dialog').textContent).toContain('Your own patterns, protected patterns');
+    expect(screen.getByRole('dialog').textContent).toContain('Your own and protected patterns are not changed');
     await user.click(screen.getByRole('button', { name: 'Restore' }));
     await waitFor(() => expect(mockRestore).toHaveBeenCalledWith(7));
     await waitFor(() => expect(screen.getByRole('status').textContent).toBe(

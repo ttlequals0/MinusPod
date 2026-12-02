@@ -251,7 +251,7 @@ for (const theme of THEMES) {
       const card = page.getByTestId('sponsor-suggestion-1');
       await card.getByRole('button', { name: /^Approve / }).click();
       const alert = page.getByRole('alert');
-      await expect(alert).toContainText('out of date because a sponsor changed');
+      await expect(alert).toContainText('out of date and was removed');
       await alert.scrollIntoViewIfNeeded();
       await noOverflow(page);
       await shoot(page, 'b3', 'b3-stale', theme);

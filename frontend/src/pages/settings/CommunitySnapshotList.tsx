@@ -41,7 +41,7 @@ function CommunitySnapshotList() {
     <div className="pt-3 border-t border-border space-y-2">
       <h4 className={subHeading}>Sync history</h4>
       <p className="text-sm text-muted-foreground">
-        A copy of the synced patterns is saved before each sync that changes them, and the newest three are kept. Restoring one undoes that sync.
+        Saved before each sync that changes patterns. The newest three are kept.
       </p>
       <ul className="space-y-2">
         {snapshots.map((snap) => (
@@ -79,13 +79,8 @@ function CommunitySnapshotList() {
           onConfirm={() => restore.mutate(target.id)}
         >
           <p>
-            Synced patterns go back to how they were on {formatDateTime(target.takenAt)}
-            {' '}({plural(target.patternCount, 'pattern')}). Patterns the sync removed since then return and
-            patterns it added since then are removed.
-          </p>
-          <p>
-            Your own patterns, protected patterns, and your match counts and hand-set on/off choices are not changed.
-            The next sync runs against the restored set.
+            Synced patterns go back to {formatDateTime(target.takenAt)} ({plural(target.patternCount, 'pattern')}).
+            Your own and protected patterns are not changed.
           </p>
         </ConfirmModal>
       )}

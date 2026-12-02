@@ -158,8 +158,7 @@ function CommunityPatternsSection() {
               <span className="text-sm font-medium text-foreground">Use community patterns to find ads</span>
             </label>
             <p className={`text-sm text-muted-foreground ${underToggle}`}>
-              Stops using synced patterns to find ads. They stay on this instance and keep syncing.
-              This takes effect on the next episode and is saved as soon as you change it.
+              When off, synced patterns stay and keep syncing but are not matched. Applies from the next episode.
             </p>
             {setMatching.isError && (
               <p className="text-sm text-destructive">{getErrorMessage(setMatching.error, 'Could not change this setting.')}</p>
@@ -250,7 +249,7 @@ function CommunityPatternsSection() {
             <p className="text-sm text-muted-foreground">
               Wipes every pattern with source=community from this instance, including any
               you marked Protect from sync. Local and imported patterns are left alone.
-              The saved sync history is removed with them. If sync is on, the next tick repopulates.
+              Sync history is removed too. If sync is on, the next tick repopulates.
             </p>
             {confirmPurge ? (
               <div className="flex flex-wrap items-center gap-2">

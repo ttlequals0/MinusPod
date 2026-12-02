@@ -184,7 +184,7 @@ describe('Sponsor name suggestions', () => {
     const before = mockList.mock.calls.length;
     await user.click(within(card(2)).getByRole('button', { name: /^Approve / }));
     expect((await screen.findByRole('alert')).textContent).toContain(
-      'This suggestion is out of date because a sponsor changed, so it was removed.',
+      'This suggestion is out of date and was removed.',
     );
     await waitFor(() => expect(mockList.mock.calls.length).toBeGreaterThan(before));
   });
@@ -197,7 +197,7 @@ describe('Sponsor name suggestions', () => {
     renderTab();
     await screen.findByTestId('sponsor-suggestion-1');
     await user.click(within(card(1)).getByRole('button', { name: /^Undo / }));
-    expect((await screen.findByRole('alert')).textContent).toContain('Undo is unavailable because the sponsor or its patterns changed after the approval.');
+    expect((await screen.findByRole('alert')).textContent).toContain('Cannot undo: the sponsor or its patterns changed after the approval.');
     await user.click(within(card(2)).getByRole('button', { name: /^Approve / }));
     await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('already handled'));
   });

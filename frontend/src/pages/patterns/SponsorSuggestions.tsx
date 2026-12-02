@@ -42,7 +42,7 @@ const ACTIONS = {
 };
 
 export const SPONSOR_STALE_MESSAGE =
-  'This suggestion is out of date because a sponsor changed, so it was removed. Run cleanup again for a fresh one.';
+  'This suggestion is out of date and was removed. Run cleanup again.';
 
 function sponsorActionError(err: unknown, action: Action): string {
   if (isStaleSuggestion(err)) return SPONSOR_STALE_MESSAGE;
@@ -50,8 +50,8 @@ function sponsorActionError(err: unknown, action: Action): string {
     const reason = (err.body as { details?: unknown } | null)?.details;
     if (action === 'undo' && typeof reason === 'string' && reason) return `Undo is unavailable: ${reason}.`;
     return action === 'undo'
-      ? 'Undo is unavailable because the sponsor or its patterns changed after the approval.'
-      : 'This suggestion cannot be applied because it was already handled.';
+      ? 'Cannot undo: the sponsor or its patterns changed after the approval.'
+      : 'This suggestion was already handled.';
   }
   return getErrorMessage(err, 'Could not complete the action.');
 }

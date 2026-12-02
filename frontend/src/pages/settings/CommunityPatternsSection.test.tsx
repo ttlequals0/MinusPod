@@ -142,7 +142,7 @@ describe('CommunityPatternsSection matching switch', () => {
 
   it('shows the help text', async () => {
     renderSection();
-    expect(await screen.findByText(/Stops using synced patterns to find ads\. They stay on this instance and keep syncing/)).toBeDefined();
+    expect(await screen.findByText(/When off, synced patterns stay and keep syncing but are not matched/)).toBeDefined();
   });
 });
 

@@ -702,7 +702,7 @@ function FeedSettingsPanel({ feed, slug }: Props) {
                     <>
                       <span
                         className={`${badgeBase} ${tint.neutral}`}
-                        title="Named in the feed text only. It is a label until you use it as the platform."
+                        title="Found in feed text only. Not used until you set it as the platform."
                       >
                         Text hint: {feed.daiPlatformHint}
                       </span>

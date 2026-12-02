@@ -87,7 +87,7 @@ const isSwitchedOff = (p: AdPattern, matchingOff: boolean) =>
 
 function SwitchedOffBadge({ pattern, matchingOff }: { pattern: AdPattern; matchingOff: boolean }) {
   if (!isSwitchedOff(pattern, matchingOff)) return null;
-  return <Badge tone="warning" wrap title="Community patterns are switched off for matching">Not used for matching</Badge>;
+  return <Badge tone="warning" title={'"Use community patterns to find ads" is off'}>Not used</Badge>;
 }
 
 function PatternsPage() {
@@ -350,7 +350,7 @@ function PatternsPage() {
 
       {matchingOff && (
         <div role="status" className="mb-4 rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm text-foreground">
-          Synced patterns are not used to find ads. They stay on this instance and keep syncing.{' '}
+          "Use community patterns to find ads" is off, so synced patterns are not matched.{' '}
           <Link to="/settings" className="text-primary underline underline-offset-2">Change this in Settings</Link>.
         </div>
       )}

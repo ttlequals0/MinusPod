@@ -159,17 +159,19 @@ for (const matching of [true, false]) {
     await expect.poll(() => sent).toEqual({ communityPatternsMatchingEnabled: !matching });
 
     await page.goto('patterns');
-    const banner = page.getByText(/Synced patterns are not used to find ads/);
+    const banner = page.getByText(/is off, so synced patterns are not matched/);
     if (matching) await expect(banner).toHaveCount(0);
     else {
       await expect(banner).toBeVisible();
-      await expect(page.getByText('Not used for matching').locator('visible=true')).toHaveCount(1);
+      await expect(page.getByText('Not used').locator('visible=true')).toHaveCount(1);
     }
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
     await shoot(page, `g4-patterns-${matching ? 'on' : 'off'}`);
     if (!matching) {
-      const badge = page.getByText('Not used for matching').locator('visible=true');
+      const badge = page.getByText('Not used').locator('visible=true');
       await badge.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+      expect(await badge.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+      await expect(badge.locator('xpath=..')).toHaveAttribute('title', '"Use community patterns to find ads" is off');
       await page.waitForTimeout(300);
       await shoot(page, 'g4-patterns-off-badge');
     }
