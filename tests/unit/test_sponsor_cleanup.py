@@ -819,7 +819,7 @@ def test_the_prompt_sent_in_a_run_has_the_sponsor_and_a_text_sample(temp_db, liv
     with patch.object(pattern_cleanup, 'call_llm', fake):
         run_cleanup(temp_db)
     prompt = _sponsor_calls(calls)[0]['prompt']
-    assert prompt.startswith('Sponsor name: Akme Core\n') and 'akmecore.com' in prompt
+    assert prompt.startswith('Sponsor name: Akme Core\n') and 'Aliases: akmecore.com' in prompt.splitlines()
     assert _sponsor_calls(calls)[0]['phase_key'] == 'pattern_cleanup'
     assert _sponsor_calls(calls)[0]['slug'] is None and _sponsor_calls(calls)[0]['episode_id'] is None
 
