@@ -842,6 +842,152 @@ def d_youtube(t):
     return c.render()
 
 
+def d_adsieve_overview(t):
+    """AdSieve: instances share patterns up and sync them down; local patterns stay put."""
+    c = Canvas(t, 1180, 480, "Instances share patterns to the AdSieve server and sync them back; local patterns stay on each instance")
+    pri, mut, ok = t["primary"], t["mutedFg"], t["success"]
+    hdr(c, 20, 34, "MinusPod instances")
+    hdr(c, 740, 34, "AdSieve server")
+    for i, name in enumerate(("Your instance", "Another instance", "Another instance")):
+        y = 46 + i * 110
+        c.card(20, y, 420, 96)
+        c.text(36, y + 26, name, 14, weight=500)
+        c.card(36, y + 40, 186, 44, fill=tint(ok, t["tintBase"], 0.12), stroke=ok, r=6)
+        c.text(46, y + 58, "Local patterns", 12, fill=ok, weight=500)
+        c.text(46, y + 74, "stay on the instance", 11, fill=mut)
+        c.card(238, y + 40, 186, 44, fill=tint(pri, t["tintBase"], 0.12), stroke=pri, r=6)
+        c.text(248, y + 58, "AdSieve patterns", 12, fill=pri, weight=500)
+        c.text(248, y + 74, "synced copies", 11, fill=mut)
+    c.card(740, 46, 420, 326, fill=tint(pri, t["tintBase"], 0.06), stroke=pri)
+    c.text(760, 78, "Shared catalog", 15, fill=pri, weight=600)
+    c.text(760, 98, "open source, no accounts", 12, fill=mut)
+    for i, (a, b) in enumerate((("Checks and moderation", "gated, then moderated"),
+                                ("Published patterns", "text, sponsor, category, tier"),
+                                ("Votes and strikes", "bad patterns are removed"))):
+        y = 116 + i * 82
+        c.card(760, y, 380, 66)
+        c.text(778, y + 28, a, 14, weight=500)
+        c.text(778, y + 48, b, 12, fill=mut)
+    c.arrow(440, 140, 740, 140, color=pri)
+    label(c, 590, 130, "share, after you approve", col=pri)
+    c.arrow(740, 270, 440, 270)
+    label(c, 590, 260, "sync, as AdSieve patterns")
+    c.badge(590 - bw_("NEEDS THE SYNC CLIENT") / 2, 284, "NEEDS THE SYNC CLIENT", mut,
+            bw_("NEEDS THE SYNC CLIENT"))
+    note(c, 20, 384, 1140, ["Local patterns are never merged with AdSieve patterns and sync never edits them.",
+                            "Feed names, feed URLs and episode ids are never sent."],
+         col=ok, badge="LOCAL STAYS LOCAL")
+    return c.render()
+
+
+def d_adsieve_share(t):
+    """AdSieve share path: readiness check and tier on the instance, gates and review on the server."""
+    c = Canvas(t, 1180, 312, "The path of one pattern from your instance to published on AdSieve")
+    pri, mut, ok = t["primary"], t["mutedFg"], t["success"]
+    cw, st = 160, 182
+    groups = [("On your instance", 20, 556, 36, (
+                  ("01", "Readiness check", ("Quality rules, read", "only, sends nothing"), True),
+                  ("02", "Tier choice", ("Narrowest tier that", "fits is preselected"), True),
+                  ("03", "You approve", ("Each pattern is", "confirmed one by one"), False))),
+              ("On the AdSieve server", 600, 560, 616, (
+                  ("04", "Gates", ("Shape, text rules,", "duplicates, sponsor"), False),
+                  ("05", "Published", ("Live at once, other", "instances can sync it"), False),
+                  ("06", "Moderation", ("Votes or the admin", "remove it later"), False)))]
+    for title, gx, gw, cx0, items in groups:
+        c.card(gx, 20, gw, 190, fill=tint(pri, t["tintBase"], 0.04))
+        hdr(c, gx + 16, 42, title)
+        for i, (n, name, desc, live) in enumerate(items):
+            x = cx0 + i * st
+            c.card(x, 58, cw, 134)
+            c.o.append(f'<rect x="{x}" y="59" width="4" height="132" rx="2" fill="{ok if live else mut}"/>')
+            c.text(x + 18, 80, n, 12, fill=mut, weight=500)
+            c.text(x + 18, 102, name, 14, weight=500)
+            for k, ln in enumerate(desc):
+                c.text(x + 18, 122 + k * 15, ln, 11, fill=mut)
+            tag = "IN 2.104" if live else "PLANNED"
+            c.badge(x + 18, 154, tag, ok if live else mut, bw_(tag))
+            if i < 2:
+                c.arrow(x + cw, 125, x + st, 125)
+    c.arrow(576 - 16, 125, 616, 125, color=pri)
+    label(c, 596, 112, "send", col=pri)
+    note(c, 20, 224, 556, ["The readiness check and tiers ship in 2.104.", "Sending comes with the sync client."],
+         col=ok, badge="WHAT EXISTS TODAY")
+    note(c, 600, 224, 560, ["A rejected pattern comes back with its reasons.", "There is no approval queue before publishing."],
+         badge="ON THE SERVER")
+    return c.render()
+
+
+def d_adsieve_sync(t):
+    """AdSieve sync path: fetch, fence, saved copy, update, matching, with restore as a side path."""
+    c = Canvas(t, 1180, 410, "How an AdSieve change reaches an instance, with the saved copy and restore")
+    pri, mut, ok = t["primary"], t["mutedFg"], t["success"]
+    steps = [("01", "Fetch changes", ("Only what changed", "since the last sync"), False),
+             ("02", "Local fence", ("Local patterns are", "never written to"), True),
+             ("03", "Saved copy", ("Taken before a sync", "that changes anything"), True),
+             ("04", "Patterns updated", ("AdSieve patterns", "added, edited, removed"), False),
+             ("05", "Matching", ("Used to find ads,", "unless the switch is off"), True)]
+    hdr(c, 20, 34, "One sync")
+    for i, (n, name, desc, live) in enumerate(steps):
+        x = 20 + i * 235
+        c.card(x, 46, 200, 122)
+        c.o.append(f'<rect x="{x}" y="47" width="4" height="120" rx="2" fill="{ok if live else mut}"/>')
+        c.text(x + 22, 70, n, 12, fill=mut, weight=500)
+        c.text(x + 22, 92, name, 14, weight=500)
+        for k, ln in enumerate(desc):
+            c.text(x + 22, 112 + k * 15, ln, 11, fill=mut)
+        tag = "IN 2.104" if live else "PLANNED"
+        c.badge(x + 22, 138, tag, ok if live else mut, bw_(tag))
+        if i < 4:
+            c.arrow(x + 200, 107, x + 235, 107)
+    hdr(c, 20, 206, "Side path")
+    c.card(480, 218, 320, 76, fill=tint(pri, t["tintBase"], 0.12), stroke=pri)
+    c.text(500, 244, "Restore", 15, fill=pri, weight=600)
+    c.text(500, 264, "Put an earlier copy back, same ids", 12, fill=mut)
+    c.text(500, 282, "The next sync starts from it", 12, fill=mut)
+    c.badge(760 - bw_("IN 2.104"), 230, "IN 2.104", ok, bw_("IN 2.104"))
+    dline(c, 590, 168, 590, 218, col=pri)
+    dline(c, 700, 218, 700, 168, col=pri)
+    label(c, 580, 196, "read", "end", pri)
+    label(c, 710, 196, "write", "start", pri)
+    note(c, 20, 318, 560, ["Switch off Use AdSieve patterns to find ads and they stay,",
+                           "keep syncing, and are not used for matching."], col=pri,
+         badge="THE SWITCH")
+    note(c, 600, 318, 560, ["Patterns you protected from sync keep their text,",
+                            "and keep matching when the switch is off."], col=ok,
+         badge="PROTECTED PATTERNS")
+    return c.render()
+
+
+def d_adsieve_tiers(t):
+    """AdSieve sharing tiers, narrowest to widest."""
+    c = Canvas(t, 1180, 310, "The four sharing tiers, from one show to every instance")
+    pri, mut = t["primary"], t["mutedFg"]
+    hdr(c, 20, 34, "Narrowest")
+    hdr(c, 1160, 34, "Widest", anchor="end")
+    tiers = [("Show", ("Intros, outros, recaps,", "self promo, host reads"), "One show's feed"),
+             ("Network", ("Patterns for one", "publisher's shows"), "That network's feeds"),
+             ("Ad platform", ("Patterns for one ad", "insertion service"), "Feeds on that platform"),
+             ("All", ("Sponsor reads that air", "on any show"), "Every instance")]
+    cw, gap = 264, 28
+    for i, (name, desc, reach) in enumerate(tiers):
+        x = 20 + i * (cw + gap)
+        c.card(x, 46, cw, 150, fill=tint(pri, t["tintBase"], 0.06 + i * 0.05), stroke=pri)
+        c.text(x + 16, 76, name, 16, fill=pri, weight=600)
+        for k, ln in enumerate(desc):
+            c.text(x + 16, 102 + k * 18, ln, 12)
+        c.rule(x + 16, 146, x + cw - 16, color=pri)
+        c.text(x + 16, 168, "Reaches", 11, fill=mut, weight=500)
+        c.text(x + 16, 186, reach, 12, fill=pri)
+        if i < 3:
+            c.arrow(x + cw, 120, x + cw + gap, 120, color=pri)
+    note(c, 20, 216, 560, ["The readiness check lists every tier a pattern can use",
+                           "and preselects the narrowest that fits."], col=pri,
+         badge="NARROWEST FIRST")
+    note(c, 600, 216, 560, ["A feed with no source guid has no show tier.",
+                            "Intros and outros can only use the show tier."], badge="LIMITS")
+    return c.render()
+
+
 DIAGRAMS = [
     ("wf-overview", d_hero),
     ("wf-arrival", d_arrive),
@@ -854,6 +1000,10 @@ DIAGRAMS = [
     ("wf-failure", d_fail),
     ("wf-systemone", d_systemone),
     ("wf-youtube", d_youtube),
+    ("adsieve-overview", d_adsieve_overview),
+    ("adsieve-share", d_adsieve_share),
+    ("adsieve-sync", d_adsieve_sync),
+    ("adsieve-tiers", d_adsieve_tiers),
 ]
 
 if __name__ == "__main__":
