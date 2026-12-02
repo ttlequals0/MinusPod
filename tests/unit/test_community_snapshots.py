@@ -2,6 +2,7 @@
 import pytest
 
 from community_import_scope import DISABLED_CATEGORY_FILTERED, DISABLED_TIER_UNPLACEABLE
+import config_transfer
 from community_sync import apply_manifest
 from config import COMMUNITY_SNAPSHOTS_KEEP_MAX
 from database import Database
@@ -71,6 +72,18 @@ def test_lowering_keep_deletes_the_oldest_copies_at_once(db):
         apply_manifest(db, _manifest('c-1', 'c-2', version=n + 1, text=f'text {n}'))
     newest = db.list_community_snapshots()[0]['id']
     db.set_community_snapshots_keep(1)
+    assert [s['id'] for s in db.list_community_snapshots()] == [newest]
+
+
+def test_config_import_lowering_keep_prunes_at_once(db):
+    for n in range(3):
+        apply_manifest(db, _manifest('c-1', 'c-2', version=n + 1, text=f'text {n}'))
+    newest = db.list_community_snapshots()[0]['id']
+    document = config_transfer.export_config(db, '2.98.2')
+    document['settings']['community_snapshots_keep'] = '1'
+    preview = config_transfer.build_preview(db, document, 'global')
+    config_transfer.apply_config(db, document, 'global', None, preview['previewToken'])
+    assert db.community_snapshots_keep() == 1
     assert [s['id'] for s in db.list_community_snapshots()] == [newest]
 
 

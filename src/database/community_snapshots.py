@@ -84,6 +84,10 @@ class CommunitySnapshotMixin:
             "DELETE FROM community_pattern_snapshots WHERE id NOT IN "
             "(SELECT id FROM community_pattern_snapshots ORDER BY id DESC LIMIT ?)", (self._snapshots_keep(conn),))
 
+    def prune_community_snapshots(self) -> None:
+        """Drop copies beyond the keep count on this thread's connection, joining any open settings transaction."""
+        self._prune_community_snapshots(self.get_connection())
+
     def community_snapshots_keep(self) -> int:
         return self._snapshots_keep(self.get_connection())
 

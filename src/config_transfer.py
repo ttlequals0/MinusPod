@@ -1461,6 +1461,8 @@ def apply_config(db, document, scope, selected_feeds, preview_token):
                         db.clear_setting(key)
                     else:
                         db.set_setting(key, _setting_for_key(key, value), is_default=False)
+                        if key == 'community_snapshots_keep':
+                            db.prune_community_snapshots()
                 if fx_rate is not None:
                     for key, value in {
                         'provider_budget_display_currency': fx_rate.currency,
