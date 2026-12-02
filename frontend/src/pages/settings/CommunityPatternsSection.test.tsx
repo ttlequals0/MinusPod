@@ -20,17 +20,6 @@ vi.mock('../../api/community', () => ({
 
 function makeSettings(overrides: Partial<CommunitySyncSettings> = {}): CommunitySyncSettings {
   return {
-    enabled: false,
-    cron: '0 3 * * 0',
-    lastRun: null,
-    lastError: null,
-    manifestVersion: null,
-    lastSummary: null,
-    categories: ['sponsor', 'cross_promo', 'self_promo', 'interaction', 'intro', 'outro', 'recap'],
-    categoryBreakdown: {
-      sponsor: 312, cross_promo: 24, self_promo: 8, interaction: 0,
-      intro: 0, outro: 0, recap: 0,
-    },
     communityPatternsMatchingEnabled: true,
     communitySnapshotsKeep: 3,
     ...overrides,

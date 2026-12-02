@@ -1,18 +1,6 @@
 import { apiRequest } from './client';
-import type { SegmentCategory } from '../utils/segmentCategory';
 
 export interface CommunitySyncSettings {
-  enabled: boolean;
-  cron: string;
-  lastRun: string | null;
-  lastError: string | null;
-  manifestVersion: string | null;
-  lastSummary: string | null;
-  // Segment categories this install accepts from community sync (default:
-  // every category, so an upgrade with this unset syncs exactly as before).
-  categories: SegmentCategory[];
-  // Count of currently-active (synced) community patterns per category.
-  categoryBreakdown: Record<string, number>;
   // Kill switch: false keeps synced patterns out of matching while they stay on the instance and keep syncing.
   communityPatternsMatchingEnabled: boolean;
   // Sync-history copies kept, 1 to 3.
@@ -24,9 +12,6 @@ export async function getCommunitySyncSettings(): Promise<CommunitySyncSettings>
 }
 
 export async function updateCommunitySyncSettings(args: {
-  enabled?: boolean;
-  cron?: string;
-  categories?: SegmentCategory[];
   communityPatternsMatchingEnabled?: boolean;
   communitySnapshotsKeep?: number;
 }): Promise<CommunitySyncSettings> {
