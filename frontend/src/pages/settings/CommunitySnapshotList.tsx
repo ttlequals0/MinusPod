@@ -84,7 +84,7 @@ function CommunitySnapshotList() {
             patterns it added since then are removed.
           </p>
           <p>
-            Your own patterns, protected patterns, and your match counts and on/off choices are not changed.
+            Your own patterns, protected patterns, and your match counts and hand-set on/off choices are not changed.
             The next sync runs against the restored set.
           </p>
         </ConfirmModal>

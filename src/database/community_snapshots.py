@@ -4,6 +4,7 @@ import json
 import logging
 import zlib
 
+from community_import_scope import DISABLED_CATEGORY_FILTERED, DISABLED_TIER_UNPLACEABLE
 from config import COMMUNITY_SNAPSHOTS_KEEP
 from database.fingerprint_cleanup import PATTERN_DEPENDENT_TABLES, delete_pattern_dependents_in
 from utils.community_tags import PATTERN_SOURCE_COMMUNITY
@@ -20,6 +21,9 @@ OPERATOR_COLUMNS = (
     'confirmation_count', 'false_positive_count', 'last_matched_at', 'avg_duration', 'duration_samples',
     'cleanup_reviewed_at', 'cleanup_reviewed_hash', 'cleanup_stats_reviewed', 'audio_removed',
 )
+# The sync also writes the enabled group through disable_for_sync / reenable_for_sync with these reasons.
+SYNC_DISABLE_REASONS = (DISABLED_CATEGORY_FILTERED, DISABLED_TIER_UNPLACEABLE)
+ENABLED_GROUP = ('is_active', 'disabled_at', 'disabled_reason')
 
 
 def _pack_dependents(conn) -> bytes:
@@ -113,7 +117,7 @@ class CommunitySnapshotMixin:
                     if live['protected_from_sync']:
                         counts['skippedProtected'] += 1
                         continue
-                    self._restore_community_row(conn, live['id'], old)
+                    self._restore_community_row(conn, live, old)
                     in_place.append(live['id'])
                     counts['restored'] += 1
                 doomed = []
@@ -141,9 +145,16 @@ class CommunitySnapshotMixin:
         return counts
 
     @staticmethod
-    def _restore_community_row(conn, row_id: int, old: dict) -> None:
-        """Put the server-side columns back in place; the id and operator columns stay as they are."""
+    def _restore_community_row(conn, live: dict, old: dict) -> None:
+        """Put the server-side columns back in place; the id and operator columns stay as they are.
+
+        The enabled group is restored too when a sync set it, on either side.
+        """
+        row_id = live['id']
         skip = set(OPERATOR_COLUMNS) | {'id', 'source'}
+        if (old.get('disabled_reason') in SYNC_DISABLE_REASONS
+                                     or live.get('disabled_reason') in SYNC_DISABLE_REASONS):
+            skip -= set(ENABLED_GROUP)
         columns = [c for c in old if c not in skip]
         conn.execute(
             f"UPDATE ad_patterns SET {', '.join(f'{c} = ?' for c in columns)} "  # noqa: S608

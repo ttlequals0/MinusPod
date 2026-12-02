@@ -13402,9 +13402,9 @@ paths:
       summary: Roll community patterns back to a snapshot
       description: |
         Restores the community rows to the snapshot in place, keeping their ids and the operator's own
-        fields (protected flag, active state, match stats). Rows the sync deleted are re-inserted; rows it
+        fields (protected flag, match stats, and an active state you set by hand). A row a sync turned on or off goes back to its snapshot state. Rows the sync deleted are re-inserted; rows it
         added are removed unless protected. Local patterns are never touched. The sync cursor is reset to the
-        snapshot's, so the next sync replays. Audio fingerprints and match history of re-inserted rows come back with them, and corrections follow a row that gets a new id.
+        snapshot's, so the next sync replays. Audio fingerprints and match history of every restored row are put back exactly as snapshotted, and corrections follow a row that gets a new id.
       tags: [CommunityPatterns]
       parameters:
         - name: snapshot_id

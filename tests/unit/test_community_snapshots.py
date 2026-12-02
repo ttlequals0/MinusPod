@@ -1,6 +1,7 @@
 """Guard 3: snapshots taken before a writing sync, pruned to the newest few, and restorable."""
 import pytest
 
+from community_import_scope import DISABLED_CATEGORY_FILTERED, DISABLED_TIER_UNPLACEABLE
 from community_sync import apply_manifest
 from config import COMMUNITY_SNAPSHOTS_KEEP
 from database import Database
@@ -229,3 +230,43 @@ def test_restore_makes_kept_row_dependents_equal_the_snapshot(db):
     conn.commit()
     db.restore_community_snapshot(db.list_community_snapshots()[0]['id'])
     assert _audio(db, ids['c-1']) == expected
+
+
+def _state(db, pid):
+    r = db.get_connection().execute(
+        'SELECT is_active, disabled_at, disabled_reason FROM ad_patterns WHERE id = ?', (pid,)).fetchone()
+    return r['is_active'], r['disabled_at'], r['disabled_reason']
+
+
+def test_restore_undoes_a_sync_disable(db):
+    apply_manifest(db, _manifest('c-1', 'c-2'))
+    pid = _ids(db)['c-1']
+    apply_manifest(db, _manifest('c-1', 'c-2', version=2, text='server rewrite'))
+    db.update_community_pattern(pid, is_active=0, disabled_reason=DISABLED_CATEGORY_FILTERED, disabled_at='2000-01-01T00:00:00Z')
+    db.restore_community_snapshot(db.list_community_snapshots()[0]['id'])
+    assert _state(db, pid)[0] == 1 and _state(db, pid)[2] is None
+
+
+def test_restore_undoes_a_sync_reenable(db):
+    apply_manifest(db, _manifest('c-1', 'c-2'))
+    pid = _ids(db)['c-1']
+    db.update_community_pattern(pid, is_active=0, disabled_reason=DISABLED_TIER_UNPLACEABLE, disabled_at='2000-01-01T00:00:00Z')
+    before = _state(db, pid)
+    apply_manifest(db, _manifest('c-1', 'c-2', version=2, text='server rewrite'))
+    db.update_community_pattern(pid, is_active=1, disabled_reason=None, disabled_at=None)
+    db.restore_community_snapshot(db.list_community_snapshots()[0]['id'])
+    assert _state(db, pid) == before
+
+
+def test_restore_keeps_an_operator_disable_and_enable(db):
+    apply_manifest(db, _manifest('c-1', 'c-2'))
+    ids = _ids(db)
+    apply_manifest(db, _manifest('c-1', 'c-2', version=2, text='server rewrite'))
+    db.update_ad_pattern(ids['c-1'], is_active=0, disabled_reason='downvote')
+    db.restore_community_snapshot(db.list_community_snapshots()[0]['id'])
+    assert _state(db, ids['c-1'])[0] == 0 and _state(db, ids['c-1'])[2] == 'downvote'
+    db.update_ad_pattern(ids['c-2'], is_active=0, disabled_reason='manual')
+    apply_manifest(db, _manifest('c-1', 'c-2', version=3, text='again'))
+    db.update_ad_pattern(ids['c-2'], is_active=1, disabled_reason=None, disabled_at=None)
+    db.restore_community_snapshot(db.list_community_snapshots()[0]['id'])
+    assert _state(db, ids['c-2'])[0] == 1
