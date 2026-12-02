@@ -96,6 +96,11 @@ def _nvml_query(fn):
         return None
 
 
+def cuda_available() -> bool:
+    """True when CUDA device 0 is usable by this process."""
+    return _nvml_query(lambda h: True) is True
+
+
 def get_available_gpu_memory_gb() -> float | None:
     """Free GPU VRAM in GB, or None without a usable GPU."""
     # Device-wide free memory, so ctranslate2 and ONNX Runtime allocations count.

@@ -22,6 +22,7 @@ from config import (
     LOCAL_MODEL_IDLE_UNLOAD_SECONDS_DEFAULT,
     LOCAL_MODEL_IDLE_UNLOAD_SECONDS_MIN,
     LOCAL_MODEL_IDLE_UNLOAD_SECONDS_MAX,
+    SETTING_CONSTRAINTS,
     coerce_bool_setting,
     get_env_backed_int, MAX_AUDIO_DOWNLOAD_MB_MIN, MAX_AUDIO_DOWNLOAD_MB_ADVISORY,
 )
@@ -252,6 +253,13 @@ def _get_chunk_settings() -> dict[str, int]:
         max(1, defaults['max_chunk_seconds'] - 1),
     )
     return defaults
+
+
+def parakeet_cpu_workers() -> int:
+    """Saved parallel Parakeet window count, clamped to the setting's range; 1 when missing or not an integer."""
+    constraint = SETTING_CONSTRAINTS['parakeet_cpu_workers']
+    value = database.Database().get_setting_int('parakeet_cpu_workers', 1)
+    return int(min(constraint.max, max(constraint.min, value)))
 
 
 def local_model_idle_unload_seconds() -> int:

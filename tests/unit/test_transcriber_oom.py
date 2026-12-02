@@ -27,6 +27,7 @@ import transcriber as transcriber_mod  # noqa: E402
 from transcriber import Transcriber, local  # noqa: E402
 from main_app.pipeline.common import is_transient_error
 from utils.errors import ModelLoadError  # noqa: E402
+from utils.limiter import ResizableLimiter  # noqa: E402
 
 
 def _db():
@@ -324,7 +325,8 @@ def test_chunk_oom_after_reductions_stays_permanent():
 def test_admission_guard_serializes_concurrent_cuda_transcriptions(monkeypatch):
     """Two local CUDA transcriptions must never run inside the pipeline at
     the same time: they would double-allocate VRAM on the same device."""
-    monkeypatch.setattr(transcriber_mod.local, '_GPU_ADMISSION_SEMAPHORE', threading.Semaphore(1))
+    monkeypatch.setattr(transcriber_mod.local, '_GPU_ADMISSION_LIMITER', ResizableLimiter(1))
+    monkeypatch.setattr(transcriber_mod.local, '_refresh_gpu_admission_limit', lambda: 1)
     monkeypatch.setenv('WHISPER_DEVICE', 'cuda')
     monkeypatch.setattr(transcriber_mod.local.WhisperModelSingleton,
                         'get_current_model_name', classmethod(lambda cls: 'fake-model'))
@@ -364,7 +366,8 @@ def test_admission_guard_serializes_concurrent_cuda_transcriptions(monkeypatch):
 
 def test_admission_guard_is_a_pass_through_on_cpu(monkeypatch):
     """CPU transcription shares no VRAM, so the guard must not serialize it."""
-    monkeypatch.setattr(transcriber_mod.local, '_GPU_ADMISSION_SEMAPHORE', threading.Semaphore(1))
+    monkeypatch.setattr(transcriber_mod.local, '_GPU_ADMISSION_LIMITER', ResizableLimiter(1))
+    monkeypatch.setattr(transcriber_mod.local, '_refresh_gpu_admission_limit', lambda: 1)
     pipeline = _FakePipeline(failures=0)
     _patch_common(monkeypatch, pipeline)
     monkeypatch.setenv('WHISPER_DEVICE', 'cpu')
@@ -373,11 +376,11 @@ def test_admission_guard_is_a_pass_through_on_cpu(monkeypatch):
     t = _fresh()
     # A held permit (simulating another in-flight CUDA run) must not block a
     # CPU run at all.
-    transcriber_mod.local._GPU_ADMISSION_SEMAPHORE.acquire()
+    transcriber_mod.local._GPU_ADMISSION_LIMITER.acquire()
     try:
         result = t.transcribe('/nonexistent/audio.mp3')
     finally:
-        transcriber_mod.local._GPU_ADMISSION_SEMAPHORE.release()
+        transcriber_mod.local._GPU_ADMISSION_LIMITER.release()
 
     assert result == []
 
@@ -577,12 +580,28 @@ def test_transcribe_routes_to_parakeet_decoder(monkeypatch, tmp_path):
     seg = {'start': 0.0, 'end': 1.0, 'text': 'Hello there', 'words': []}
     decode = MagicMock(return_value=[seg])
     monkeypatch.setattr(transcriber_mod.parakeet_transcriber, 'decode', decode)
+    monkeypatch.setattr(transcriber_mod.settings, 'parakeet_cpu_workers', lambda: 3)
     settings = {'backend': 'parakeet', 'language': 'en'}
     with patch.object(transcriber_mod.local.WhisperModelSingleton, 'get_batched_pipeline',
                       side_effect=AssertionError('faster-whisper must not load')):
         t = transcriber_mod.Transcriber()
         result = t.transcribe(str(wav), preprocessed=True, whisper_settings=settings)
     assert [s['text'] for s in result] == ['Hello there']
-    decode.assert_called_once_with(str(wav), 'en')
+    decode.assert_called_once_with(str(wav), 'en', 3)
     assert t.last_transcription_stats['backend'] == 'parakeet'
     assert t.last_transcription_stats['model'] == 'nemo-parakeet-tdt-0.6b-v3'
+
+
+@pytest.mark.parametrize('stored,expected', [(None, 1), ('4', 4), ('16', 16), ('0', 1), ('17', 16), ('-3', 1), ('abc', 1)])
+def test_parakeet_cpu_workers_setting_clamps_to_its_range(monkeypatch, stored, expected):
+    fake_db = MagicMock()
+    fake_db.get_setting_int.side_effect = lambda key, default: default if stored is None else _to_int(stored, default)
+    monkeypatch.setattr(transcriber_mod.settings.database, 'Database', lambda: fake_db)
+    assert transcriber_mod.settings.parakeet_cpu_workers() == expected
+
+
+def _to_int(raw, default):
+    try:
+        return int(float(raw))
+    except ValueError:
+        return default

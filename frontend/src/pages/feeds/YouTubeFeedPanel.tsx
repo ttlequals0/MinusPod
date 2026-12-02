@@ -19,7 +19,7 @@ import { IS_DEMO } from '../../demo/flag';
 import { DEMO_WRITE_TOOLTIP } from '../../demo/copy';
 
 type NumberField = 'ytProcessDelayMinutesOverride' | 'ytProbeAttemptsOverride' | 'ytProbeIntervalMinutesOverride';
-type BoolField = 'ytLlmFallbackOverride' | 'ytLlmOnTopOverride' | 'ytCaptionsOverride' | 'ytHidePrivateOverride' | 'ytTranscribeOverride' | 'youtubeIncludeShorts';
+type BoolField = 'ytLlmFallbackOverride' | 'ytCeilingLlmFallbackOverride' | 'ytLlmOnTopOverride' | 'ytCaptionsOverride' | 'ytHidePrivateOverride' | 'ytTranscribeOverride' | 'youtubeIncludeShorts';
 
 function NumberOverrideRow({
   label, ariaLabel, value, globalValue, bounds, unit, disabled, title, onCommit, children,
@@ -170,6 +170,18 @@ function YouTubeFeedPanel({ feed, slug }: { feed: Feed; slug: string }) {
             onChange={setBool('ytLlmFallbackOverride')}
           >
             Run the ad detector when SponsorBlock has no marks for an episode.{noModelNote}
+          </GlobalOverrideRow>
+          <GlobalOverrideRow
+            label="Watch ceiling"
+            ariaLabel="LLM at the watch ceiling"
+            value={toTri(feed.ytCeilingLlmFallbackOverride)}
+            globalOn={!!globals?.ceilingLlmFallback}
+            disabled={pending || IS_DEMO}
+            title={demoTitle}
+            onChange={setBool('ytCeilingLlmFallbackOverride')}
+          >
+            Run the ad detector when the watch ceiling passes with no marks. Off serves the episode as published.
+            {feed.ytCeilingLlmFallbackApplies === false && ' This has no effect while the LLM fallback is on.'}{noModelNote}
           </GlobalOverrideRow>
           <GlobalOverrideRow
             label="Pass 1 detection"

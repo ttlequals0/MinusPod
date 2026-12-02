@@ -21,6 +21,7 @@ from config import (
     WHISPER_API_TIMEOUT_MIN, WHISPER_API_TIMEOUT_MAX,
     LOCAL_MODEL_IDLE_UNLOAD_SECONDS_MIN, LOCAL_MODEL_IDLE_UNLOAD_SECONDS_MAX,
     WHISPER_POOL_MAX_REQUESTS_RANGE, WHISPER_POOL_MAX_EPISODES_RANGE,
+    resolve_tail_retranscribe_tunables,
     SYSTEMONE_PROVIDERS, coerce_bool_setting,
     apply_ad_chapter_compat, MAX_AD_DURATION, MAX_AD_DURATION_CONFIRMED,
     MAX_ARTWORK_BYTES_MIN, MAX_ARTWORK_BYTES_MAX, MAX_RSS_BYTES_MIN,
@@ -62,6 +63,7 @@ from llm_route import (
     SLOT_PRIMARY, SLOT_SECONDARY, resolved_stage_slot,
 )
 from tools.reviewer_calibration import calibration_revision, trigger_reviewer_calibration
+from utils.gpu import cuda_available
 from utils.secret_writes import SecretWriteRejected, set_or_clear_secret
 from api.auth_state import recheck_auth
 from api.settings import common, systemone_phases, provider_phases
@@ -1469,6 +1471,9 @@ def validate_settings_payload(
     issue = _validate_vad_gap_payload(data)
     if issue is not None:
         return issue
+    for issue in (_validate_tail_window_payload(db, data), _validate_whisper_device_payload(data)):
+        if issue is not None:
+            return issue
     for validate in (
         lambda payload: _validate_segment_actions_payload(db, payload),
         _validate_community_sync_payload,
@@ -1525,6 +1530,24 @@ def _vad_gap_writes(data):
             return None, (f'{field_name} must be a positive number', 400)
         writes.append((db_key, value))
     return writes, None
+
+
+def _validate_tail_window_payload(db, data):
+    """Min must not exceed max once the saved and submitted values are combined; ranges are checked by the constraints."""
+    if 'tailRetranscribeMinSeconds' not in data and 'tailRetranscribeMaxSeconds' not in data:
+        return None
+    stored = resolve_tail_retranscribe_tunables(db)
+    low = float(data.get('tailRetranscribeMinSeconds', stored['min_seconds']))
+    high = float(data.get('tailRetranscribeMaxSeconds', stored['max_seconds']))
+    if low > high:
+        return 'tailRetranscribeMinSeconds must not exceed tailRetranscribeMaxSeconds', 400
+    return None
+
+
+def _validate_whisper_device_payload(data):
+    if data.get('whisperDevice') == 'cuda' and not cuda_available():
+        return 'whisperDevice cuda needs a CUDA GPU, and none is available to this container', 400
+    return None
 
 
 def _validate_vad_gap_payload(data):

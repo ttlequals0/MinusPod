@@ -1521,6 +1521,9 @@ paths:
                 ytLlmFallbackOverride:
                   type: [boolean, 'null']
                   description: YouTube feeds only. Run LLM detection when SponsorBlock has no data. Null follows the global setting.
+                ytCeilingLlmFallbackOverride:
+                  type: [boolean, 'null']
+                  description: YouTube feeds only. Run the LLM pipeline when the watch ceiling passes with no marks; false serves the episode as published. No effect while the LLM fallback is on. Null follows the global setting.
                 ytLlmOnTopOverride:
                   type: [boolean, 'null']
                   description: YouTube feeds only. Run LLM detection on top of SponsorBlock segments. Null follows the global setting.
@@ -8289,6 +8292,16 @@ paths:
                   maximum: 600
                   description: Overlap, in seconds, between consecutive transcription chunks.
                   example: 30
+                parakeetCpuWorkers:
+                  type: integer
+                  minimum: 1
+                  maximum: 16
+                  description: |
+                    Parakeet 30 second windows decoded at once on CPU. Each extra
+                    window adds about 0.4 GB of peak RAM. The GPU image always
+                    decodes one window at a time. Takes effect on the next
+                    transcription without a restart.
+                  example: 1
                 whisperPoolEnabled:
                   type: boolean
                   description: Bound concurrent requests to the remote transcription API to avoid rate limits.
@@ -8500,6 +8513,47 @@ paths:
                     Minimum post-transcript tail gap that the VAD detector
                     will cut when no postroll marker already covers it.
                   example: 3.0
+                whisperDevice:
+                  type: string
+                  enum: [auto, cpu, cuda]
+                  description: |
+                    Device for the local transcription backends (faster-whisper and
+                    Parakeet). auto uses CUDA when a GPU is usable and CPU otherwise.
+                    cuda returns 400 when no CUDA GPU is available to the container.
+                    WHISPER_DEVICE seeds the default. A change reloads the local
+                    models on the next transcription and never interrupts a run in
+                    progress. This is the configured value; the effective device is
+                    the status endpoint's whisperDevice.
+                  example: cpu
+                gpuTranscribeMaxConcurrent:
+                  type: integer
+                  minimum: 1
+                  maximum: 8
+                  description: |
+                    Local CUDA transcriptions allowed to decode at once (default 1;
+                    GPU_TRANSCRIBE_MAX_CONCURRENT seeds it). Takes effect on the next
+                    transcription without a restart and has no effect on CPU.
+                  example: 1
+                tailRetranscribeMinSeconds:
+                  type: number
+                  format: float
+                  minimum: 0
+                  maximum: 7200
+                  description: |
+                    Shortest untranscribed episode tail, in seconds, that is
+                    re-transcribed without voice-activity filtering. Must not
+                    exceed tailRetranscribeMaxSeconds.
+                  example: 10.0
+                tailRetranscribeMaxSeconds:
+                  type: number
+                  format: float
+                  minimum: 0
+                  maximum: 7200
+                  description: |
+                    Longest untranscribed episode tail, in seconds, that is
+                    re-transcribed without voice-activity filtering. A longer
+                    gap is left alone.
+                  example: 600.0
                 minContentBetweenAdsSeconds:
                   type: number
                   format: float
@@ -11272,6 +11326,13 @@ paths:
                   maximum: 60
                 llmFallback:
                   type: boolean
+                ceilingLlmFallback:
+                  type: boolean
+                  description: Run the LLM pipeline when the watch ceiling passes with no marks. False serves the episode as published. No effect while llmFallback is on.
+                ceilingLlmFallbackApplies:
+                  type: boolean
+                  readOnly: true
+                  description: False while llmFallback is on, because ceilingLlmFallback then has no effect. Read-only.
                 captionsAsTranscript:
                   type: boolean
                 hidePrivate:
@@ -14482,6 +14543,12 @@ components:
           type: integer
         llmFallback:
           type: boolean
+        ceilingLlmFallback:
+          type: boolean
+          description: Run the LLM pipeline when the watch ceiling passes with no marks. False serves the episode as published. No effect while llmFallback is on.
+        ceilingLlmFallbackApplies:
+          type: boolean
+          description: False while llmFallback is on, because ceilingLlmFallback then has no effect.
         captionsAsTranscript:
           type: boolean
         hidePrivate:
@@ -16597,6 +16664,12 @@ components:
         ytLlmFallbackOverride:
           type: [boolean, 'null']
           description: YouTube feeds only. Run LLM detection when SponsorBlock has no data. Null follows the global setting.
+        ytCeilingLlmFallbackOverride:
+          type: [boolean, 'null']
+          description: YouTube feeds only. Run the LLM pipeline when the watch ceiling passes with no marks; false serves the episode as published. No effect while the LLM fallback is on. Null follows the global setting.
+        ytCeilingLlmFallbackApplies:
+          type: [boolean, 'null']
+          description: YouTube feed detail only. False while the feed's resolved LLM fallback is on, because the ceiling setting then has no effect. Null on other feed types.
         ytLlmOnTopOverride:
           type: [boolean, 'null']
           description: YouTube feeds only. Run LLM detection on top of SponsorBlock segments. Null follows the global setting.
@@ -16796,7 +16869,7 @@ components:
             attempts: { type: integer }
             nextCheckAt: { type: [string, 'null'] }
             segmentCount: { type: [integer, 'null'] }
-            note: { type: [string, 'null'] }
+            note: { type: [string, 'null'], description: 'Comma-separated flags: full, no_captions, duration_mismatch, no_marks (no marks at the watch ceiling, served as published), lookup_failed (the SponsorBlock lookup failed during the run at the watch ceiling, served as published).' }
             lastError: { type: [string, 'null'] }
             submitAllowed:
               type: boolean
@@ -18931,6 +19004,18 @@ components:
               type: integer
             isDefault:
               type: boolean
+        parakeetCpuWorkers:
+          type: object
+          description: Parakeet 30 second windows decoded at once on CPU (1 to 16, default 1).
+          properties:
+            value:
+              type: integer
+            isDefault:
+              type: boolean
+        parakeetCpuWorkersApplies:
+          type: boolean
+          readOnly: true
+          description: True only when the active transcription backend is local Parakeet and the resolved device is CPU; otherwise parakeetCpuWorkers has no effect.
         whisperPoolEnabled:
           type: object
           description: Bound concurrent requests to the remote transcription API to avoid rate limits.
@@ -19417,6 +19502,49 @@ components:
               type: boolean
         vadGapTailMinSeconds:
           type: object
+          properties:
+            value:
+              type: number
+              format: float
+            isDefault:
+              type: boolean
+        whisperDevice:
+          type: object
+          description: Configured device for the local transcription backends (auto, cpu or cuda).
+          properties:
+            value:
+              type: string
+              enum: [auto, cpu, cuda]
+            isDefault:
+              type: boolean
+        whisperDeviceCudaAvailable:
+          type: boolean
+          readOnly: true
+          description: True when a CUDA GPU is usable by the container, which is what whisperDevice cuda requires.
+        gpuTranscribeMaxConcurrent:
+          type: object
+          description: Local CUDA transcriptions allowed to decode at once (1 to 8, default 1).
+          properties:
+            value:
+              type: integer
+            isDefault:
+              type: boolean
+        gpuTranscribeMaxConcurrentApplies:
+          type: boolean
+          readOnly: true
+          description: True only when the resolved transcription device is CUDA; otherwise gpuTranscribeMaxConcurrent has no effect.
+        tailRetranscribeMinSeconds:
+          type: object
+          description: Shortest untranscribed tail, in seconds, re-transcribed without voice-activity filtering (default 10).
+          properties:
+            value:
+              type: number
+              format: float
+            isDefault:
+              type: boolean
+        tailRetranscribeMaxSeconds:
+          type: object
+          description: Longest untranscribed tail, in seconds, re-transcribed without voice-activity filtering (default 600).
           properties:
             value:
               type: number
@@ -20618,6 +20746,16 @@ components:
               type: number
               format: float
             vadGapTailMinSeconds:
+              type: number
+              format: float
+            whisperDevice:
+              type: string
+            gpuTranscribeMaxConcurrent:
+              type: integer
+            tailRetranscribeMinSeconds:
+              type: number
+              format: float
+            tailRetranscribeMaxSeconds:
               type: number
               format: float
             audioReplacementSoundEnabled:

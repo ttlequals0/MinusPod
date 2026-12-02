@@ -32,7 +32,7 @@ Processing happens on-demand when you play an episode, or automatically when new
 | **Confidence Thresholds** | >=80% confidence: cut (configurable); 50-79%: kept for review; <50%: rejected | Automatic |
 | **Keep Content Only** | Inverted detection: the model marks show content and the rest is removed, guarded by safety gates | Feed page > Feed Settings > Processing mode |
 | **Skip Ad Detection** | Transcripts and chapters only; no detection LLM calls, nothing cut | Feed page > Feed Settings > Processing mode |
-| **Skip verification pass** | First pass still detects and cuts; the post-cut second sweep does not run | Settings > General > Global defaults > Verification pass by default, or Feed page > Feed settings > Advanced > Verification |
+| **Skip verification pass** | First pass still detects and cuts; the post-cut second sweep does not run | Settings > AI and transcription > Transcription > Verification pass by default, or Feed page > Feed settings > Advanced > Verification |
 | **Transcript Diff** | Diffs the Whisper transcript against the publisher's ad-free transcript; gaps corroborate or hold, never auto-cut | Automatic, per-feed opt-out |
 
 See detailed sections below for configuration and usage.
@@ -350,7 +350,7 @@ workflow, and the transcription toggle.
 
 ### Skipping the verification pass
 
-The verification pass is a second detection sweep over the already-cut audio, so an episode that runs it pays for ad detection twice. On a feed whose first pass is already reliable that is spend for nothing. The **Verification pass by default** setting (Settings > General > Global defaults) is Run verification or Skip verification. New feeds and feeds set to Inherit global use it; the **Verification** select under Feed settings > Advanced overrides it for one feed. Skipping verification leaves the first pass untouched and declines the second sweep, which roughly halves the ad-detection LLM spend per episode. Chapters and the boundary reviewer make their own LLM calls either way, so the total episode cost drops by less than half.
+The verification pass is a second detection sweep over the already-cut audio, so an episode that runs it pays for ad detection twice. On a feed whose first pass is already reliable that is spend for nothing. The **Verification pass by default** setting (Settings > AI and transcription > Transcription) is Run verification or Skip verification. New feeds and feeds set to Inherit global use it; the **Verification** select under Feed settings > Advanced overrides it for one feed. Skipping verification leaves the first pass untouched and declines the second sweep, which roughly halves the ad-detection LLM spend per episode. Chapters and the boundary reviewer make their own LLM calls either way, so the total episode cost drops by less than half.
 
 Two things change besides the saving. Ads the first pass missed stay in the audio, since nothing re-scans the output. And a held differential detection that pass 2 would have corroborated and auto-approved waits for you on the review queue instead, so a feed on this setting can accumulate holds that pass 2 would have cleared.
 

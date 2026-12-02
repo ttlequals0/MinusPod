@@ -284,3 +284,10 @@ def test_tick_processes_when_sponsorblock_is_reachable(monkeypatch):
     monkeypatch.setattr(watch.sponsorblock, 'fetch_segments', lambda vid: MARK)
     watch.sponsorblock_tick(_tick_db([_tick_row('a1', state='waiting')]))
     assert queued == ['a1']
+
+
+def test_ceiling_transition_is_the_same_whatever_the_ceiling_llm_setting():
+    old = _row('watching', published=NOW - timedelta(days=8))
+    base = replace(SETTINGS, llm_fallback=False)
+    assert watch.transition(old, base, [], NOW) == watch.transition(
+        old, replace(base, ceiling_llm_fallback=False), [], NOW)

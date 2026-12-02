@@ -73,7 +73,7 @@ from database.podcasts import (EPISODE_STATUSES, MAX_NETWORK_ID_CHARS, RECENTS_S
                                is_recents_feed, is_youtube_feed, recents_cutoff)
 import local_feed_builder
 import recents_feed
-from youtube import urls as yt_urls
+from youtube import settings as yt_settings, urls as yt_urls
 from youtube.feed import source_link as youtube_source_link
 from youtube.settings import enabled as youtube_enabled, validate_yt_int
 from podping_listener import feed_url_domain
@@ -994,6 +994,7 @@ def _podcast_base_json(podcast, feed_url, db, global_actions=None) -> dict:
         'ytProbeAttemptsOverride': podcast.get('yt_probe_attempts_override'),
         'ytProbeIntervalMinutesOverride': podcast.get('yt_probe_interval_minutes_override'),
         'ytLlmFallbackOverride': _deserialize_nullable_bool(podcast.get('yt_llm_fallback_override')),
+        'ytCeilingLlmFallbackOverride': _deserialize_nullable_bool(podcast.get('yt_ceiling_llm_fallback_override')),
         'ytLlmOnTopOverride': _deserialize_nullable_bool(podcast.get('yt_llm_on_top_override')),
         'ytCaptionsOverride': _deserialize_nullable_bool(podcast.get('yt_captions_override')),
         'ytHidePrivateOverride': _deserialize_nullable_bool(podcast.get('yt_hide_private_override')),
@@ -1956,6 +1957,8 @@ def get_feed(slug):
         **_podcast_listing_fields(podcast, _podping_context_for_feed(db)),
         'description': podcast.get('description'),
         'daiLikely': dai_likely,
+        'ytCeilingLlmFallbackApplies': (
+            yt_settings.resolve_feed(db, podcast).ceiling_applies if is_youtube_feed(podcast) else None),
         'websiteUrl': podcast.get('website_url'),
         'networkIdOverride': podcast.get('network_id_override'),
         'autoProcessOverride': auto_process_override_result,
@@ -1979,6 +1982,7 @@ _YT_INT_OVERRIDES = (
 )
 _YT_BOOL_OVERRIDES = (
     ('ytLlmFallbackOverride', 'yt_llm_fallback_override'),
+    ('ytCeilingLlmFallbackOverride', 'yt_ceiling_llm_fallback_override'),
     ('ytLlmOnTopOverride', 'yt_llm_on_top_override'),
     ('ytCaptionsOverride', 'yt_captions_override'),
     ('ytHidePrivateOverride', 'yt_hide_private_override'),

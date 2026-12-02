@@ -1,8 +1,13 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
+import { MemoryRouter } from 'react-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import TranscriptionSection from './TranscriptionSection';
 import { getWhisperCapacity } from '../../api/settings';
+import { llmState } from '../../test/llmEnabled';
+import { expectGatedByLlm } from '../../test/llmGate';
+
+vi.mock('../../hooks/useLlmEnabled', async () => (await import('../../test/llmEnabled')).llmEnabledMock);
 
 vi.mock('../../api/settings', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../api/settings')>()),
@@ -22,15 +27,27 @@ function renderSection(
 ) {
   const noop = () => {};
   const props = {
+    limits: {
+      gpuTranscribeMaxConcurrent: { min: 1, max: 8, fallback: 1 },
+      parakeetCpuWorkers: { min: 1, max: 16, fallback: 1 },
+      tailRetranscribeMinSeconds: { min: 0, max: 7200, fallback: 10 },
+      tailRetranscribeMaxSeconds: { min: 0, max: 7200, fallback: 600 },
+    },
     whisperModel: 'small', whisperModels: [], onWhisperModelChange: noop,
     whisperBackend: 'openai-api', onWhisperBackendChange: noop,
     apiConfig: { baseUrl: 'https://whisper.example.com/v1', model: 'whisper-1' }, onApiConfigChange: noop,
     providersState: null, onProviderKeySave: noop, onProviderKeyClear: noop, onProviderKeyTest: noop,
     onConnectionTest: noop, whisperLanguage: 'en', onWhisperLanguageChange: noop,
+    whisperDevice: 'cpu', onWhisperDeviceChange: noop, whisperDeviceCudaAvailable: false,
     whisperComputeType: 'auto', onWhisperComputeTypeChange: noop,
     localModelIdleUnloadSeconds: 300, onLocalModelIdleUnloadSecondsChange: noop,
     transcribeMaxChunkSeconds: 600, onTranscribeMaxChunkSecondsChange: noop,
     transcribeConcurrentChunks: 4, onTranscribeConcurrentChunksChange: noop,
+    gpuTranscribeMaxConcurrent: 2, onGpuTranscribeMaxConcurrentChange: noop, gpuTranscribeMaxConcurrentApplies: true,
+    tailRetranscribeMinSeconds: 10, onTailRetranscribeMinSecondsChange: noop,
+    tailRetranscribeMaxSeconds: 600, onTailRetranscribeMaxSecondsChange: noop,
+    skipSecondPass: false, onSkipSecondPassChange: noop,
+    parakeetCpuWorkers: 4, onParakeetCpuWorkersChange: noop, parakeetCpuWorkersApplies: true,
     transcribeChunkOverlapSeconds: 30, onTranscribeChunkOverlapSecondsChange: noop,
     whisperApiTimeoutSeconds: 600, onWhisperApiTimeoutSecondsChange: noop,
     whisperMaxAttempts: 2, onWhisperMaxAttemptsChange: noop,
@@ -45,7 +62,7 @@ function renderSection(
     ...overrides,
   } as React.ComponentProps<typeof TranscriptionSection>;
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const result = render(<QueryClientProvider client={client}><TranscriptionSection {...props} /></QueryClientProvider>);
+  const result = render(<MemoryRouter><QueryClientProvider client={client}><TranscriptionSection {...props} /></QueryClientProvider></MemoryRouter>);
   // Section starts collapsed; the capacity poll only runs once visible, so
   // open it for cases that need the query to fire. Content itself stays in
   // the DOM either way (search must be able to match it while collapsed).
@@ -270,5 +287,131 @@ describe('TranscriptionSection raw MP3 chunks toggle', () => {
     expect(toggle.getAttribute('aria-checked')).toBe('false');
     fireEvent.click(toggle);
     expect(onChange).toHaveBeenCalledWith(true);
+  });
+});
+
+describe('TranscriptionSection parallel decode workers', () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  it('shows the stored value and no hint when it applies', () => {
+    renderSection({ whisperBackend: 'parakeet' });
+    expect((screen.getByLabelText('Parallel decode workers') as HTMLInputElement).value).toBe('4');
+    expect(screen.queryByText(/This has no effect/)).toBeNull();
+  });
+
+  it('commits an edited value', () => {
+    const onParakeetCpuWorkersChange = vi.fn();
+    renderSection({ whisperBackend: 'parakeet', onParakeetCpuWorkersChange });
+    fireEvent.change(screen.getByLabelText('Parallel decode workers'), { target: { value: '6' } });
+    expect(onParakeetCpuWorkersChange).toHaveBeenCalledWith(6);
+  });
+
+  it('explains the GPU case on the Parakeet backend', () => {
+    renderSection({ whisperBackend: 'parakeet', parakeetCpuWorkersApplies: false });
+    expect(screen.getByText(/no effect on a GPU/)).toBeTruthy();
+  });
+
+  it('explains the backend case and keeps the control visible', () => {
+    renderSection({ whisperBackend: 'local', parakeetCpuWorkersApplies: false });
+    expect(screen.getByText(/no effect unless the backend is Parakeet running on CPU/)).toBeTruthy();
+    expect(screen.getByLabelText('Parallel decode workers')).toBeTruthy();
+  });
+});
+
+describe('TranscriptionSection verification pass default', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    llmState.enabled = true;
+  });
+
+  it('shows the stored choice and reports a change', () => {
+    const onSkipSecondPassChange = vi.fn();
+    renderSection({ skipSecondPass: true, onSkipSecondPassChange });
+    const select = screen.getByLabelText('Verification pass by default') as HTMLSelectElement;
+    expect(select.value).toBe('skip');
+    fireEvent.change(select, { target: { value: 'run' } });
+    expect(onSkipSecondPassChange).toHaveBeenCalledWith(false);
+  });
+
+  it('is disabled with the reason when the LLM provider is None', () => {
+    llmState.enabled = false;
+    renderSection();
+    expectGatedByLlm(screen.getByLabelText('Verification pass by default'));
+    llmState.enabled = true;
+  });
+});
+
+describe('TranscriptionSection tail re-transcription window', () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  it('shows both bounds and commits an edit', () => {
+    const onTailRetranscribeMaxSecondsChange = vi.fn();
+    renderSection({ onTailRetranscribeMaxSecondsChange });
+    expect((screen.getByLabelText('Tail re-run minimum') as HTMLInputElement).value).toBe('10');
+    const max = screen.getByLabelText('Tail re-run maximum') as HTMLInputElement;
+    expect(max.value).toBe('600');
+    fireEvent.change(max, { target: { value: '300' } });
+    expect(onTailRetranscribeMaxSecondsChange).toHaveBeenCalledWith(300);
+  });
+});
+
+describe('TranscriptionSection concurrent GPU decodes', () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  it('shows the value for a local backend and commits an edit', () => {
+    const onGpuTranscribeMaxConcurrentChange = vi.fn();
+    renderSection({ whisperBackend: 'local', onGpuTranscribeMaxConcurrentChange });
+    const input = screen.getByLabelText('Concurrent GPU decodes') as HTMLInputElement;
+    expect(input.value).toBe('2');
+    expect(screen.queryByText(/no effect while transcription runs on the CPU/)).toBeNull();
+    fireEvent.change(input, { target: { value: '3' } });
+    expect(onGpuTranscribeMaxConcurrentChange).toHaveBeenCalledWith(3);
+  });
+
+  it('explains the CPU case and hides for the remote API', () => {
+    renderSection({ whisperBackend: 'local', gpuTranscribeMaxConcurrentApplies: false });
+    expect(screen.getByText(/no effect while transcription runs on the CPU/)).toBeTruthy();
+  });
+
+  it('is not shown for the remote API backend', () => {
+    renderSection({ whisperBackend: 'openai-api' });
+    expect(screen.queryByLabelText('Concurrent GPU decodes')).toBeNull();
+  });
+});
+
+describe('TranscriptionSection device and failover link', () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  it('disables CUDA with the reason when no GPU is available', () => {
+    renderSection({ whisperBackend: 'local' });
+    const cuda = screen.getByRole('option', { name: /GPU \(CUDA\)/ }) as HTMLOptionElement;
+    expect(cuda.disabled).toBe(true);
+    expect(screen.getByText(/no usable GPU, so CUDA cannot be selected/)).toBeTruthy();
+  });
+
+  it('enables CUDA when a GPU is available and reports a change', () => {
+    const onWhisperDeviceChange = vi.fn();
+    renderSection({ whisperBackend: 'parakeet', whisperDeviceCudaAvailable: true, onWhisperDeviceChange });
+    expect((screen.getByRole('option', { name: 'GPU (CUDA)' }) as HTMLOptionElement).disabled).toBe(false);
+    fireEvent.change(screen.getByLabelText('Device'), { target: { value: 'cuda' } });
+    expect(onWhisperDeviceChange).toHaveBeenCalledWith('cuda');
+  });
+
+  it('is hidden for the remote API backend', () => {
+    renderSection({ whisperBackend: 'openai-api' });
+    expect(screen.queryByLabelText('Device')).toBeNull();
+  });
+
+  it('links to the Failover section', () => {
+    renderSection();
+    expect(screen.getByRole('link', { name: 'Failover' }).getAttribute('href')).toBe('/settings#failover');
   });
 });

@@ -150,6 +150,10 @@ def acquire_passthrough_audio(slug, episode_id, episode_url, podcast, episode_da
     return audio_path
 
 
+def _add_note(note, tag) -> str:
+    return f'{note},{tag}' if note else tag
+
+
 def acquire(slug, episode_id, episode_url, podcast, episode_data, reprocess_mode) -> YouTubeRun:
     """Get the audio, captions and SponsorBlock marks, and pick the run mode."""
     resolved = yt_settings.resolve_feed(db, podcast)
@@ -175,18 +179,23 @@ def acquire(slug, episode_id, episode_url, podcast, episode_data, reprocess_mode
             marks = sponsorblock.fetch_segments(video_id)
         markers, note = sponsorblock.to_markers(marks or [], duration)
         _name_marks(markers, segments)
+        has_marks = bool(markers)
         no_captions = want_captions and not segments and not resolved.transcribe_fallback
         if no_captions:
-            if markers:
+            if has_marks:
                 mode = 'sponsorblock'
             elif forced:
                 mode = 'passthrough'
             else:
                 raise SponsorBlockDeferred('No captions and transcription is off', _retry_at(episode_data, resolved))
-            note = f'{note},no_captions' if note else 'no_captions'
-        elif markers and not (llm_on_top(podcast) or reprocess_mode in ('full', 'llm')):
+            note = _add_note(note, 'no_captions')
+        elif has_marks and not (llm_on_top(podcast) or reprocess_mode in ('full', 'llm')):
             mode = 'sponsorblock'
-        elif markers or forced:
+        elif exhausted and not manual and not has_marks and not resolved.llm_at_ceiling:
+            # Serve as published; a deferral would strand the terminal exhausted row (the watcher skips it).
+            mode = 'passthrough'
+            note = _add_note(note, 'lookup_failed' if marks is None else 'no_marks')
+        elif has_marks or forced:
             mode = 'llm'
         elif note == 'duration_mismatch' and not resolved.llm_fallback:
             # Persist the duration so the watcher sees the same mismatch and counts it as no marks.

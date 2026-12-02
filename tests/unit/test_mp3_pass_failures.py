@@ -30,7 +30,9 @@ def _temp_outputs():
 
 
 @pytest.mark.parametrize('name', ['convert', 'normalize'])
-def test_ffmpeg_failure_returns_none_and_removes_the_temp_file(name, source, monkeypatch, caplog):
+def test_ffmpeg_failure_returns_none_and_removes_the_temp_file(name, source, monkeypatch, caplog, tmp_path):
+    # Private temp dir: parallel workers write the same patterns into the shared one.
+    monkeypatch.setattr(tempfile, 'tempdir', str(tmp_path))
     before = _temp_outputs()
     monkeypatch.setattr(audio_processor, 'tracked_run',
                         lambda cmd, **k: SimpleNamespace(returncode=1, stderr=b'boom'))

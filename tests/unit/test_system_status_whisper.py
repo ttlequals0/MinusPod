@@ -97,3 +97,17 @@ def test_parakeet_backend_reports_model_and_device(app_client, db, monkeypatch):
     assert settings['whisperModel'] == 'nemo-parakeet-tdt-0.6b-v3'
     assert settings['whisperDevice'] == 'cpu'
     assert settings['whisperApiHost'] is None
+
+
+def test_auto_that_fell_back_to_cpu_reports_cpu(app_client, db, monkeypatch):
+    import config
+    db.set_setting('whisper_backend', 'local')
+    monkeypatch.setattr(config, '_db_customized_setting', lambda key: 'auto' if key == 'whisper_device' else None)
+    monkeypatch.setattr(config, 'cuda_available', lambda: True)
+    config.reset_auto_cuda_failure()
+    assert _status_settings(app_client)['whisperDevice'] == 'cuda'
+    config.note_auto_cuda_failure()
+    try:
+        assert _status_settings(app_client)['whisperDevice'] == 'cpu'
+    finally:
+        config.reset_auto_cuda_failure()

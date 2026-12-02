@@ -23,6 +23,13 @@ OLD_BASE = 'https://old.example/v1'
 NEW_BASE = 'https://new.example/v1'
 
 
+@pytest.fixture(autouse=True)
+def _no_background_probes(monkeypatch):
+    """A changed account re-probes in a thread that would dial the placeholder hosts and outlive the test."""
+    monkeypatch.setattr('api.settings.provider_phases._reprobe_primary', lambda: None)
+    monkeypatch.setattr('api.settings.provider_phases.probe_secondary_provider_formats', lambda: None)
+
+
 @pytest.fixture
 def client():
     app.config['TESTING'] = True

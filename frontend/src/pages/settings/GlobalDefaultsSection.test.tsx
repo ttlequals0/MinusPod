@@ -7,7 +7,7 @@ import { beforeEach, describe, it, expect, vi, afterEach } from 'vitest';
 import { render as rtlRender, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { expectGatedByLlm, expectNotGatedByLlm } from '../../test/llmGate';
+import { expectNotGatedByLlm } from '../../test/llmGate';
 import GlobalDefaultsSection from './GlobalDefaultsSection';
 import type { EpisodeLogLevel, LowAdYieldAction } from '../../api/types';
 import { llmState } from '../../test/llmEnabled';
@@ -75,8 +75,6 @@ function Harness({ onCommit, overrides }: {
         onEpisodeLogLevelChange={() => {}}
         textRecurrenceHints={false}
         onTextRecurrenceHintsChange={() => {}}
-        skipSecondPass={false}
-        onSkipSecondPassChange={() => {}}
         differentialFetchMode="auto"
         onDifferentialFetchModeChange={() => {}}
         {...overrides}
@@ -127,8 +125,6 @@ function PodpingHarness({ onCommit }: { onCommit: (payload: PodpingState) => voi
         onEpisodeLogLevelChange={() => {}}
         textRecurrenceHints={false}
         onTextRecurrenceHintsChange={() => {}}
-        skipSecondPass={false}
-        onSkipSecondPassChange={() => {}}
         differentialFetchMode="auto"
         onDifferentialFetchModeChange={() => {}}
       />
@@ -292,8 +288,6 @@ function LowAdYieldHarness({ onCommit }: { onCommit: (payload: LowAdYieldState) 
         onEpisodeLogLevelChange={() => {}}
         textRecurrenceHints={false}
         onTextRecurrenceHintsChange={() => {}}
-        skipSecondPass={false}
-        onSkipSecondPassChange={() => {}}
         differentialFetchMode="auto"
         onDifferentialFetchModeChange={() => {}}
       />
@@ -371,8 +365,6 @@ function EpisodeLogHarness({ onCommit }: { onCommit: (payload: EpisodeLogState) 
         onEpisodeLogLevelChange={setLevel}
         textRecurrenceHints={false}
         onTextRecurrenceHintsChange={() => {}}
-        skipSecondPass={false}
-        onSkipSecondPassChange={() => {}}
         differentialFetchMode="auto"
         onDifferentialFetchModeChange={() => {}}
       />
@@ -453,8 +445,6 @@ function TextRecurrenceHintsHarness({ onCommit }: { onCommit: (payload: TextRecu
         onEpisodeLogLevelChange={() => {}}
         textRecurrenceHints={textRecurrenceHints}
         onTextRecurrenceHintsChange={setTextRecurrenceHints}
-        skipSecondPass={false}
-        onSkipSecondPassChange={() => {}}
         differentialFetchMode="auto"
         onDifferentialFetchModeChange={() => {}}
       />
@@ -530,10 +520,9 @@ describe('GlobalDefaultsSection: Mark served feeds private toggle', () => {
 });
 
 describe('GlobalDefaultsSection: LLM provider None', () => {
-  it('disables the global verification pass select with the reason', () => {
-    llmState.enabled = false;
+  it('leaves the verification pass control to the Transcription section', () => {
     render(<Harness onCommit={() => {}} />);
-    expectGatedByLlm(screen.getByLabelText('Verification pass by default'));
+    expect(screen.queryByLabelText('Verification pass by default')).toBeNull();
     expectNotGatedByLlm(screen.getByLabelText('Cross-fetch differential default'));
   });
 });

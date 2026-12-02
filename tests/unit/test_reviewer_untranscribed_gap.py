@@ -10,6 +10,7 @@ import ad_reviewer
 from ad_reviewer import TranscriptIndex
 from main_app.pipeline import review
 from utils.markers import DAI_PROBE_SPANS
+from vad_gap_detector import detect_vad_gaps
 from tests.unit.pipeline_test_utils import _run_pipeline
 from tests.unit.reviewer_test_utils import _LLMResp, _mock_episode_meta, _resp, _reviewer, _worded
 
@@ -229,3 +230,110 @@ def test_gap_notes_tolerate_a_line_without_an_end():
         '[105.0-120.0] (gap of 15.0s - no transcript, likely silence, jingle, or unintelligible speech)',
         '[120.0-125.0] two',
     ]
+
+
+# ---------- Non-ad evidence releases the wordless-gap hold ----------
+
+from types import SimpleNamespace
+
+from audio_analysis.base import AudioSegmentSignal
+
+INTRO_SEGMENTS = [
+    _worded(0.0, 37.7, 'welcome to the show everybody it is great to be here.'),
+    _worded(55.3, 115.2, 'This episode is brought to you by Acme, try Acme free today.'),
+    _worded(118.0, 200.0, 'Okay so back to the show.'),
+]
+OUTRO_SEGMENTS = [
+    _worded(850.0, 899.0, 'show talk before the break comes right here.'),
+    _worded(900.0, 982.0, 'This episode is brought to you by Acme, try Acme free today.'),
+]
+
+
+def _cue(start, end, cue_type='show_intro', role='non_ad', confidence=0.95):
+    return AudioSegmentSignal(start=start, end=end, signal_type='audio_cue',
+                              confidence=confidence,
+                              details={'source': 'template', 'role': role, 'cue_type': cue_type})
+
+
+def _analysis(cues=(), regions=None):
+    return SimpleNamespace(
+        get_signals_by_type=lambda t: list(cues) if t == 'audio_cue' else [],
+        dai_differential={'regions': regions} if regions else None)
+
+
+def _identical(start, end, corr=0.9):
+    return {'kind': 'identical', 'start_s': start, 'end_s': end, 'corr': corr}
+
+
+def _head_clamp(analysis, segments=INTRO_SEGMENTS):
+    marker = dict(_marker(), start=37.7, end=115.2)
+    return _reviewer()._clamp_proposed_bounds(
+        marker, 55.3, 115.2, 37.7, 115.2, 60, 'show', 'ep1',
+        segments=segments, audio_analysis=analysis)
+
+
+def _tail_clamp(analysis):
+    marker = dict(_marker(), start=900.0, end=1000.0)
+    return _reviewer()._clamp_proposed_bounds(
+        marker, 900.0, 982.0, 900.0, 1000.0, 60, 'show', 'ep1',
+        segments=OUTRO_SEGMENTS, audio_analysis=analysis)
+
+
+def test_show_intro_cue_over_the_head_gap_releases_the_start(caplog):
+    with caplog.at_level('INFO', logger='ad_reviewer'):
+        assert _head_clamp(_analysis([_cue(37.3, 55.9)])) == (55.3, 115.2)
+    assert not [r for r in caplog.records if 'stopped at untranscribed' in r.getMessage()]
+
+
+def test_head_gap_without_evidence_still_holds_the_start(caplog):
+    with caplog.at_level('INFO', logger='ad_reviewer'):
+        assert _head_clamp(None) == (37.7, 115.2)
+        assert _head_clamp(_analysis()) == (37.7, 115.2)
+    assert any('stopped at untranscribed audio' in r.getMessage() for r in caplog.records)
+
+
+def test_cue_covering_part_of_the_gap_moves_the_start_only_that_far():
+    assert _head_clamp(_analysis([_cue(37.3, 45.0)])) == (45.0, 115.2)
+
+
+@pytest.mark.parametrize('cue', [
+    _cue(37.3, 55.9, cue_type='ad_break_boundary', role='boundary'),
+    _cue(37.3, 55.9, cue_type='content_transition'),
+    _cue(37.3, 55.9, confidence=0.5),
+])
+def test_cue_that_is_not_a_confident_show_cue_keeps_the_hold(cue):
+    assert _head_clamp(_analysis([cue])) == (37.7, 115.2)
+
+
+def test_identical_differential_region_alone_does_not_release_the_hold():
+    # A baked-in ad with a wordless music bed is identical across fetches.
+    assert _head_clamp(_analysis(regions=[_identical(0.0, 55.4)])) == (37.7, 115.2)
+
+
+def test_show_outro_cue_over_the_tail_gap_releases_the_end():
+    assert _tail_clamp(_analysis([_cue(981.5, 1000.3, cue_type='show_outro')])) == (900.0, 982.0)
+
+
+def test_tail_gap_without_evidence_still_holds_the_end():
+    assert _tail_clamp(None) == (900.0, 1000.0)
+
+
+def test_cue_covering_part_of_the_tail_gap_moves_the_end_only_that_far():
+    assert _tail_clamp(_analysis([_cue(990.0, 1000.3, cue_type='show_outro')])) == (900.0, 990.0)
+
+
+def test_show_intro_before_a_differential_ad_stays_out_of_the_cut_end_to_end(caplog):
+    segments = [_worded(34.8, 37.68, 'okay lets get into todays story.'),
+                _worded(55.28, 68.3, 'This episode is brought to you by Acme, try Acme free today.'),
+                _worded(68.3, 120.0, 'Back to the show everybody, thanks for listening today.')]
+    ad = {'start': 54.8, 'end': 68.3, 'detection_stage': 'dai_differential', 'confidence': 0.95,
+          'category': 'sponsor', 'dai_core_spans': [{'start': 54.8, 'end': 68.3}]}
+    cue = _cue(37.3, 55.9)
+    detect_vad_gaps(segments, [ad], 120.0, confident_cues=[(cue.start, cue.end)])
+    assert ad['start'] == 54.8 and 'vad_gap_extended' not in ad
+    with caplog.at_level('INFO', logger='ad_reviewer'):
+        got = _reviewer()._clamp_proposed_bounds(
+            ad, 55.3, 68.3, 54.8, 68.3, 60, 'show', 'ep1',
+            segments=segments, audio_analysis=_analysis([cue]))
+    assert got[0] >= 54.8
+    assert not [r for r in caplog.records if 'stopped at' in r.getMessage() or 'mismatch' in r.getMessage()]

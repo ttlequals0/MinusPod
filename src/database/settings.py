@@ -13,6 +13,7 @@ from collections.abc import Callable
 from database.error_text import redact_setting_value
 
 from config import (
+    TAIL_RETRANSCRIBE_MIN_SECONDS, TAIL_RETRANSCRIBE_MAX_SECONDS,
     PRICING_OVERRIDE_OPTIONAL, PRICING_OVERRIDE_REQUIRED,
     AUTO_PROCESS_MAX_AGE_HOURS_BOUNDS, AUTO_PROCESS_MAX_AGE_HOURS_DEFAULT,
     normalize_model_key, ENV_BACKED_SETTINGS, resolve_env_backed_default,
@@ -740,6 +741,25 @@ SETTINGS_REGISTRY: dict[str, SettingSpec] = {
         default='30', seeded=True, in_ad_reset=True,
         reset_factory=lambda: os.environ.get('TRANSCRIBE_CHUNK_OVERLAP_SECONDS', '30'),
         payload_key='transcribeChunkOverlapSeconds', payload_kind='int'),
+    # Unseeded: an install only has these rows once an operator wrote them.
+    'tail_retranscribe_min_seconds': SettingSpec(
+        default=str(TAIL_RETRANSCRIBE_MIN_SECONDS), in_ad_reset=True,
+        payload_key='tailRetranscribeMinSeconds', payload_kind='float',
+        constraint=SETTING_CONSTRAINTS['tail_retranscribe_min_seconds']),
+    'tail_retranscribe_max_seconds': SettingSpec(
+        default=str(TAIL_RETRANSCRIBE_MAX_SECONDS), in_ad_reset=True,
+        payload_key='tailRetranscribeMaxSeconds', payload_kind='float',
+        constraint=SETTING_CONSTRAINTS['tail_retranscribe_max_seconds']),
+    'whisper_device': SettingSpec(
+        env_backed=True, in_ad_reset=True, payload_key='whisperDevice',
+        constraint=SETTING_CONSTRAINTS['whisper_device']),
+    'gpu_transcribe_max_concurrent': SettingSpec(
+        env_backed=True, in_ad_reset=True, payload_key='gpuTranscribeMaxConcurrent', payload_kind='int',
+        constraint=SETTING_CONSTRAINTS['gpu_transcribe_max_concurrent']),
+    'parakeet_cpu_workers': SettingSpec(
+        default='1', seeded=True, in_ad_reset=True,
+        payload_key='parakeetCpuWorkers', payload_kind='int',
+        constraint=SETTING_CONSTRAINTS['parakeet_cpu_workers']),
 
     # Whisper pool (parallel processing against a remote backend)
     'whisper_pool_enabled': SettingSpec(
@@ -1333,6 +1353,12 @@ class SettingsMixin:
         )
         row = cursor.fetchone()
         return row['value'] if row else None
+
+    def get_customized_setting(self, key: str) -> str | None:
+        """Value an operator saved; None when the row is missing or still the seeded default."""
+        row = self.get_connection().execute(
+            "SELECT value, is_default FROM settings WHERE key = ?", (key,)).fetchone()
+        return row['value'] if row is not None and not row['is_default'] else None
 
     def get_setting_bool(self, key: str, default: bool = False) -> bool:
         """Get a setting as bool. 'true'/'1'/'yes' -> True (case-insensitive)."""

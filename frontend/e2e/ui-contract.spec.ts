@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import path from 'node:path';
 
 // The app calls an unavailable backend; no API responses are fabricated.
@@ -190,4 +190,54 @@ test('phone tab bar shows below 768 px, marks the route and keeps 44 px targets'
   }
   const barBox = (await bar.boundingBox())!;
   expect(Math.round(barBox.y + barBox.height)).toBe(page.viewportSize()!.height);
+});
+
+const HERO_SLUG = 'example-podcast';
+const HERO_EPISODE = 'a1b2c3d4e5f6';
+
+async function mockHeroPages(page: Page) {
+  const feed = { slug: HERO_SLUG, title: 'Example Podcast', sourceUrl: 'https://example.com/rss', feedUrl: `https://example.com/feeds/${HERO_SLUG}`, feedType: 'subscribed', episodeCount: 1, processedCount: 1 };
+  const episode = {
+    id: HERO_EPISODE, title: 'Example episode', published: new Date().toISOString(), status: 'completed', ad_count: 0, description: '',
+    duration: 3600, originalDuration: 3600, newDuration: 3600, timeSaved: 0, adMarkers: [], rejectedAdMarkers: [], pendingReviewMarkers: [], keptMarkers: [], corrections: [],
+    processedUrl: `/episodes/${HERO_SLUG}/${HERO_EPISODE}.mp3`, chaptersAvailable: true, chaptersUrl: `/episodes/${HERO_SLUG}/${HERO_EPISODE}/chapters.json`,
+  };
+  await page.route('**/chapters.json', (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ version: '1.2.0', chapters: [{ startTime: 0, title: 'Intro' }, { startTime: 420, title: 'Interview' }] }) }));
+  await page.route('**/api/v1/**', (route) => {
+    const p = new URL(route.request().url()).pathname.replace(/^.*\/api\/v1/, '');
+    const bodies: Record<string, unknown> = {
+      '/auth/status': { passwordSet: true, authenticated: true },
+      '/feeds': { feeds: [feed], lastRefreshCompletedAt: null },
+      [`/feeds/${HERO_SLUG}`]: feed,
+      [`/feeds/${HERO_SLUG}/episodes`]: { episodes: [episode], total: 1, limit: 50, offset: 0 },
+      [`/feeds/${HERO_SLUG}/episodes/${HERO_EPISODE}`]: episode,
+    };
+    return p in bodies
+      ? route.fulfill({ contentType: 'application/json', body: JSON.stringify(bodies[p]) })
+      : route.fulfill({ status: 404, contentType: 'application/json', body: '{}' });
+  });
+}
+
+test('episode and feed headers carry the halo and a soft frame, with no frames inside', async ({ page }) => {
+  await mockHeroPages(page);
+  const hero = () => page.locator('h1').locator('xpath=ancestor::div[contains(@class,"rounded-lg") and contains(@class,"mb-6")][1]');
+  const style = (loc: ReturnType<Page['locator']>, prop: string) => loc.evaluate((el, p) => getComputedStyle(el).getPropertyValue(p), prop);
+  const alpha = (color: string) => {
+    const m = /rgba\([^)]*,\s*([\d.]+)\)|\/\s*([\d.]+)\)/.exec(color);
+    return m ? Number(m[1] ?? m[2]) : 1;
+  };
+
+  for (const url of [`feeds/${HERO_SLUG}`, `feeds/${HERO_SLUG}/episodes/${HERO_EPISODE}`]) {
+    await page.goto(url);
+    await expect(hero()).toBeVisible({ timeout: 15_000 });
+    expect(await style(hero(), 'background-image')).toContain('radial-gradient');
+    expect(alpha(await style(hero(), 'border-top-color'))).toBeLessThan(1);
+  }
+
+  const player = page.getByRole('group', { name: 'Episode player' });
+  await expect(player.getByRole('button', { name: 'Previous chapter' })).toBeVisible();
+  const chapterBar = player.getByRole('button', { name: 'Previous chapter' }).locator('xpath=..');
+  for (const el of [player, chapterBar]) {
+    for (const side of ['top', 'right', 'bottom', 'left']) expect(await style(el, `border-${side}-width`)).toBe('0px');
+  }
 });

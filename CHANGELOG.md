@@ -8,6 +8,44 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
+## [2.103.8] - 2026-12-01
+
+### Added
+
+- **Parallel decode workers** in Settings > Transcription (1 to 16, default 1, API field `parakeetCpuWorkers`). On CPU, Parakeet can decode several 30 second windows at once. On a 6-core host, 4 workers decoded a 10-minute excerpt 1.3x faster with the same transcript. Each extra worker uses about 0.4 GB more RAM. The GPU image always decodes one window at a time. Contributed by vonwerderc.
+- **Device** in Settings > Transcription (`auto`, `cpu` or `cuda`) for both local backends. `WHISPER_DEVICE` still seeds it. A change reloads the model on the next transcription and does not interrupt one in progress. `cuda` is refused when the container has no usable GPU. With `auto`, a GPU that fails to load the model falls back to CPU with one warning in the log.
+- **Concurrent GPU decodes** in Settings > Transcription (1 to 8, default 1). `GPU_TRANSCRIBE_MAX_CONCURRENT` still seeds it.
+- **Tail re-run minimum** and **Tail re-run maximum** in Settings > Transcription (seconds, defaults 10 and 600). When the transcript stops before the audio ends, an untranscribed tail between the two is transcribed again without voice-activity filtering, so a quiet ad break at the end still reaches ad detection. Values already set in the database are kept.
+
+All four apply from the next transcription without a restart.
+
+### Changed
+
+- **Verification pass by default** moved from Global defaults to Settings > Transcription. The setting and the per-feed override are unchanged.
+
+## [2.103.7] - 2026-12-01
+
+### Fixed
+
+- A show's intro or outro music next to an ad break could be cut along with the ad. The rule that folds a silent stretch into a neighbouring ad, or flags one on its own, now stops at a show intro or outro cue. Its log lines name the episode.
+- The reviewer can now move an ad edge across audio with no transcript when a confident show intro or outro cue covers it. It still holds any part the cue does not cover.
+
+### Changed
+
+- When an episode's audio fingerprint covers only part of the audio because decoding failed partway through, the log carries one warning with both lengths.
+- Feed refresh no longer writes to the database when the detected platform and network match what is stored.
+- The warning about a reviewer's reasoning disagreeing with its own boundary numbers compares against the numbers the reviewer proposed, so it no longer fires when a later rule moved the edge.
+
+## [2.103.6] - 2026-12-01
+
+### Added
+
+- YouTube feeds can serve an episode as published when the watch ceiling passes with no SponsorBlock marks, without running the LLM. Turn off Run the LLM pipeline when the watch ceiling passes in Settings > YouTube, or set the feed's Watch ceiling override to Off. It applies only while the LLM fallback is off, and the default is unchanged. A manual Process or Reprocess still runs the LLM. API: `ceilingLlmFallback` on `/api/v1/settings/youtube` and `ytCeilingLlmFallbackOverride` on feeds. (#1125)
+
+### Changed
+
+- The episode and feed page headers no longer have hard lines cutting through them, and the chapter selector on the episode page is unframed. The accent glow in the top-left corner is stronger, so it is easier to see on phones.
+
 ## [2.103.5] - 2026-11-30
 
 ### Changed

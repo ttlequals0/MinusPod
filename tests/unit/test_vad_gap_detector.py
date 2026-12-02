@@ -2,7 +2,8 @@
 import pytest
 
 from config import HOLD_REASON_LARGE_VAD_GAP
-from vad_gap_detector import detect_vad_gaps, show_cue_spans
+from ad_detector.cue_boundary_snap import MIN_CUE_CONFIDENCE_FOR_SNAP
+from vad_gap_detector import confident_show_cue_spans, detect_vad_gaps, show_cue_spans
 
 
 def _seg(start, end, text=''):
@@ -424,3 +425,143 @@ class TestShowCueCategory:
         assert len(tail) == 1
         assert tail[0]['end'] == pytest.approx(256.1)
         assert tail[0]['category'] == 'outro'
+
+
+class TestMidGapShowCue:
+    """A wordless mid gap covered by a show intro/outro cue is show audio, not ad audio."""
+
+    @staticmethod
+    def _segments():
+        return [_seg(0.0, 37.7, 'welcome to the show'), _seg(55.3, 90.0, 'Acme sponsor read'),
+                _seg(90.0, 200.0, 'back to the show')]
+
+    def test_cue_covering_the_gap_keeps_the_ad_start(self):
+        existing = [{'start': 55.3, 'end': 90.0, 'reason': 'Sponsor'}]
+        detect_vad_gaps(self._segments(), existing_ads=existing, episode_duration=200.0,
+                        confident_cues=[(37.3, 55.9)])
+        assert existing[0]['start'] == pytest.approx(55.3)
+        assert 'vad_gap_extended' not in existing[0]
+
+    def test_cue_covering_part_extends_only_over_the_uncovered_part(self):
+        existing = [{'start': 55.3, 'end': 90.0, 'reason': 'Sponsor'}]
+        detect_vad_gaps(self._segments(), existing_ads=existing, episode_duration=200.0,
+                        confident_cues=[(37.3, 45.0)])
+        assert existing[0]['start'] == pytest.approx(45.0)
+
+    def test_no_cue_extends_over_the_whole_gap(self):
+        existing = [{'start': 55.3, 'end': 90.0, 'reason': 'Sponsor'}]
+        detect_vad_gaps(self._segments(), existing_ads=existing, episode_duration=200.0)
+        assert existing[0]['start'] == pytest.approx(37.7)
+
+    def test_outro_cue_after_an_ad_end_keeps_the_end(self):
+        segments = [_seg(0.0, 60.0, 'Acme sponsor read'), _seg(80.0, 200.0, 'more')]
+        existing = [{'start': 20.0, 'end': 60.0, 'reason': 'Sponsor'}]
+        detect_vad_gaps(segments, existing_ads=existing, episode_duration=200.0,
+                        confident_cues=[(59.5, 80.5)])
+        assert existing[0]['end'] == pytest.approx(60.0)
+
+
+class TestMidGapShowCueDifferentialShape:
+    """A differential ad starting at 54.8 s after a 17.1 s wordless show intro."""
+
+    @staticmethod
+    def _segments():
+        return [_seg(34.8, 37.68, "Okay, let's get into today's story."),
+                _seg(55.28, 68.3, 'This episode is brought to you by Acme.'),
+                _seg(68.3, 120.0, 'Back to the show.')]
+
+    @staticmethod
+    def _ad():
+        return {'start': 54.8, 'end': 68.3, 'detection_stage': 'dai_differential',
+                'dai_core_spans': [{'start': 54.8, 'end': 68.3}]}
+
+    def test_show_intro_cue_keeps_the_differential_start(self, caplog):
+        existing = [self._ad()]
+        with caplog.at_level('INFO', logger='vad_gap_detector'):
+            detect_vad_gaps(self._segments(), existing_ads=existing, episode_duration=120.0,
+                            confident_cues=[(37.3, 55.9)], label='example-podcast:a1b2c3d4e5f6')
+        assert existing[0]['start'] == pytest.approx(54.8)
+        assert 'vad_gap_extended' not in existing[0]
+        assert 'vad_gap_adjacency_extension_seconds' not in existing[0]
+        lines = [r.getMessage() for r in caplog.records if 'VAD mid gap' in r.getMessage()]
+        assert lines and all(m.startswith('[example-podcast:a1b2c3d4e5f6] ') for m in lines)
+
+    def test_without_the_cue_the_gap_still_extends_and_is_logged_with_the_episode(self, caplog):
+        existing = [self._ad()]
+        with caplog.at_level('INFO', logger='vad_gap_detector'):
+            detect_vad_gaps(self._segments(), existing_ads=existing, episode_duration=120.0,
+                            label='example-podcast:a1b2c3d4e5f6')
+        assert existing[0]['start'] == pytest.approx(37.68)
+        assert existing[0]['vad_gap_adjacency_extension_seconds'] == pytest.approx(17.12)
+        assert any(r.getMessage().startswith('[example-podcast:a1b2c3d4e5f6] VAD mid gap merged into adjacent ad')
+                   for r in caplog.records)
+
+
+class TestMidGapCueCoverage:
+    """An ad starting at 40 s after a wordless gap 10-40 s; confident show cues cut the gap into pieces."""
+
+    @staticmethod
+    def _extend(cues):
+        segments = [_seg(0.0, 10.0, 'welcome'), _seg(40.0, 60.0, 'Acme sponsor read'), _seg(60.0, 100.0, 'back')]
+        existing = [{'start': 40.0, 'end': 60.0, 'reason': 'Sponsor'}]
+        detect_vad_gaps(segments, existing_ads=existing, episode_duration=100.0, confident_cues=cues)
+        return existing[0]['start']
+
+    def test_cue_on_the_far_side_still_extends_up_to_it(self):
+        assert self._extend([(10.0, 14.0)]) == pytest.approx(14.0)
+
+    def test_cue_on_the_near_side_blocks_the_extension(self):
+        assert self._extend([(36.0, 40.0)]) == pytest.approx(40.0)
+
+    def test_cues_on_both_sides_block_the_extension(self):
+        assert self._extend([(10.0, 14.0), (36.0, 40.0)]) == pytest.approx(40.0)
+
+    def test_cue_in_the_middle_extends_only_past_it(self):
+        assert self._extend([(20.0, 25.0)]) == pytest.approx(25.0)
+
+    def test_ad_before_the_gap_stops_at_the_first_cue_it_meets(self):
+        segments = [_seg(0.0, 30.0, 'Acme sponsor read'), _seg(60.0, 100.0, 'back')]
+        existing = [{'start': 10.0, 'end': 30.0, 'reason': 'Sponsor'}]
+        detect_vad_gaps(segments, existing_ads=existing, episode_duration=100.0,
+                        confident_cues=[(40.0, 44.0), (56.0, 60.0)])
+        assert existing[0]['end'] == pytest.approx(40.0)
+
+
+class TestStandaloneMidGapShowCue:
+    _SEGMENTS = [_seg(0.0, 10.0, 'Thanks for listening, see you next time.'),
+                 _seg(40.0, 80.0, 'Welcome back to the show.')]
+
+    def _markers(self, cues):
+        return [g for g in detect_vad_gaps(self._SEGMENTS, existing_ads=[], episode_duration=80.0,
+                                           confident_cues=cues) if 10.0 <= g['start'] < 40.0]
+
+    def test_gap_without_a_cue_is_one_marker(self):
+        assert [(g['start'], g['end']) for g in self._markers([])] == [(10.0, 40.0)]
+
+    def test_cue_in_the_middle_splits_the_gap_into_two_markers(self):
+        got = [(g['start'], g['end']) for g in self._markers([(20.0, 25.0)])]
+        assert got == [(10.0, 20.0), (25.0, 40.0)]
+
+    def test_piece_shorter_than_the_minimum_gap_is_dropped(self):
+        got = [(g['start'], g['end']) for g in self._markers([(10.0, 25.0)])]
+        assert got == [(25.0, 40.0)]
+        assert self._markers([(10.0, 33.0)]) == []
+
+
+class TestConfidentShowCueDefinition:
+    @staticmethod
+    def _analysis(confidence, cue_type='show_intro'):
+        return {'signals': [{'signal_type': 'audio_cue', 'start': 37.3, 'end': 55.9,
+                             'confidence': confidence,
+                             'details': {'source': 'template', 'role': 'non_ad', 'cue_type': cue_type}}]}
+
+    def test_low_confidence_cue_is_not_confident_for_the_mid_gap_rules(self):
+        assert confident_show_cue_spans(self._analysis(MIN_CUE_CONFIDENCE_FOR_SNAP - 0.05)) == []
+        assert confident_show_cue_spans(self._analysis(MIN_CUE_CONFIDENCE_FOR_SNAP)) == [(37.3, 55.9)]
+
+    def test_content_transition_is_not_a_show_cue(self):
+        assert confident_show_cue_spans(self._analysis(0.99, 'content_transition')) == []
+
+    def test_head_and_tail_gaps_keep_their_unfiltered_spans(self):
+        # Head/tail categorisation predates the confidence floor and still ignores it.
+        assert show_cue_spans(self._analysis(0.1))['show_intro'] == [(37.3, 55.9)]

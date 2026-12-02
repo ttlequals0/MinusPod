@@ -230,3 +230,80 @@ def test_update_podcast_metadata_rolls_back_if_retag_fails(db, monkeypatch):
     svc.update_podcast_metadata(podcast_id=slug, feed_url='http://x/rollback.xml')
 
     assert db.get_podcast_by_slug(slug)['network_id'] == 'old-network'
+
+
+def _metadata_spies(db, svc, monkeypatch, platform, network):
+    monkeypatch.setattr(svc, 'detect_dai_platform', lambda *a, **k: platform)
+    monkeypatch.setattr(svc, 'detect_network', lambda *a, **k: network)
+    calls = {'update': 0, 'retag': 0}
+    real_update, real_retag = db.update_podcast, db.retag_network_cue_templates
+
+    def update(*a, **k):
+        calls['update'] += 1
+        return real_update(*a, **k)
+
+    def retag(*a, **k):
+        calls['retag'] += 1
+        return real_retag(*a, **k)
+    monkeypatch.setattr(db, 'update_podcast', update)
+    monkeypatch.setattr(db, 'retag_network_cue_templates', retag)
+    return calls
+
+
+@pytest.mark.parametrize('stored_platform, stored_network', [
+    ('megaphone', 'example-network'),
+    ('megaphone', None),
+    (None, 'example-network'),
+    ('', 'example-network'),
+])
+def test_update_podcast_metadata_skips_the_write_when_nothing_changed(
+        db, monkeypatch, caplog, stored_platform, stored_network):
+    slug = 'unchanged-feed'
+    db.create_podcast(slug, 'http://x/unchanged.xml', 'Unchanged Feed')
+    db.update_podcast(slug, dai_platform=stored_platform, network_id=stored_network)
+    svc = PatternService(db)
+    calls = _metadata_spies(db, svc, monkeypatch, stored_platform or None, stored_network or None)
+    calls['update'] = calls['retag'] = 0
+    with caplog.at_level('INFO'):
+        svc.update_podcast_metadata(podcast_id=slug, feed_url='http://x/unchanged.xml')
+    assert calls == {'update': 0, 'retag': 0}
+    assert not [r for r in caplog.records if 'Updated podcast' in r.getMessage()]
+
+
+@pytest.mark.parametrize('new_platform, new_network', [
+    ('megaphone', 'other-network'),
+    ('acast', 'example-network'),
+])
+def test_update_podcast_metadata_writes_once_when_platform_or_network_changed(
+        db, monkeypatch, caplog, new_platform, new_network):
+    slug = 'changed-feed'
+    db.create_podcast(slug, 'http://x/changed.xml', 'Changed Feed')
+    db.update_podcast(slug, dai_platform='megaphone', network_id='example-network')
+    svc = PatternService(db)
+    calls = _metadata_spies(db, svc, monkeypatch, new_platform, new_network)
+    with caplog.at_level('INFO'):
+        svc.update_podcast_metadata(podcast_id=slug, feed_url='http://x/changed.xml')
+    assert calls == {'update': 1, 'retag': 1}
+    row = db.get_podcast_by_slug(slug)
+    assert (row['dai_platform'], row['network_id']) == (new_platform, new_network)
+    logged = [r.getMessage() for r in caplog.records if 'Updated podcast' in r.getMessage()]
+    assert len(logged) == 1 and 'megaphone' in logged[0] and new_network in logged[0]
+
+
+def test_update_podcast_metadata_resyncs_drifted_templates_without_rewriting_the_podcast(db, monkeypatch):
+    slug = 'drift-feed'
+    db.create_podcast(slug, 'http://x/drift.xml', 'Drift Feed')
+    db.update_podcast(slug, dai_platform='megaphone', network_id='example-network')
+    podcast_id = db.get_podcast_by_slug(slug)['id']
+    tid = db.create_cue_template(
+        podcast_id=podcast_id, cue_type='ad_break_boundary', source_episode_id='ep-1',
+        source_offset_s=1.0, duration_s=0.5, sample_rate=16000, n_coeffs=13, mfcc_blob=b'',
+        scope='network', network_id='other-network')
+    svc = PatternService(db)
+    calls = _metadata_spies(db, svc, monkeypatch, 'megaphone', 'example-network')
+    calls['update'] = calls['retag'] = 0
+    svc.update_podcast_metadata(podcast_id=slug, feed_url='http://x/drift.xml')
+    assert calls == {'update': 0, 'retag': 1}
+    assert db.get_cue_template(tid)['network_id'] == 'example-network'
+    svc.update_podcast_metadata(podcast_id=slug, feed_url='http://x/drift.xml')
+    assert calls == {'update': 0, 'retag': 1}

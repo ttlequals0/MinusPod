@@ -148,7 +148,10 @@ def test_a_failing_lazy_check_on_a_page_keeps_the_page(client, db, clock, monkey
 def _count_reads(monkeypatch):
     reads = []
     real_get = Database.get_setting
+    real_customized = Database.get_customized_setting
     monkeypatch.setattr(Database, 'get_setting', lambda self, key: (reads.append(key), real_get(self, key))[1])
+    monkeypatch.setattr(
+        Database, 'get_customized_setting', lambda self, key: (reads.append(key), real_customized(self, key))[1])
     return reads
 
 

@@ -228,6 +228,7 @@ _ALLOW_LLM_PROVIDER = (
     'skip_flac_compression', 'transcribe_raw_api_chunks', 'ad_detection_max_failed_window_ratio',
     'low_ad_yield_action', 'episode_log_retention_days', 'episode_log_level',
     'local_upload_max_mb', 'youtube_enabled', 'youtube_llm_fallback',
+    'youtube_ceiling_llm_fallback',
     'youtube_captions_as_transcript', 'youtube_hide_private',
     'youtube_transcribe_fallback', 'youtube_ytdlp_auto_update',
     'youtube_process_delay_minutes', 'youtube_sb_probe_attempts',
@@ -318,7 +319,9 @@ DEMO_SETTINGS_EXCLUDE: frozenset[str] = frozenset({
     'processing_soft_timeout_seconds', 'processing_hard_timeout_seconds',
     'jit_blocked_user_agents', 'podping_nodes', 'pricing_source_mode',
     # Transcription and Whisper backend wiring
-    'whisper_api_timeout_seconds', 'local_model_idle_unload_seconds', 'transcribe_concurrent_chunks',
+    'whisper_api_timeout_seconds', 'local_model_idle_unload_seconds', 'transcribe_concurrent_chunks', 'parakeet_cpu_workers',
+    'tail_retranscribe_min_seconds', 'tail_retranscribe_max_seconds',
+    'gpu_transcribe_max_concurrent', 'whisper_device',
     'whisper_pool_enabled', 'whisper_pool_max_requests',
     'whisper_pool_max_episodes', 'whisper_backend', 'whisper_api_model',
     'whisper_compute_type',

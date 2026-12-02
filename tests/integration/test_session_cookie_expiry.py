@@ -209,8 +209,8 @@ def test_forged_future_last_used_cookie_is_signed_out(db):
 def _count_reads(monkeypatch):
     import config
     reads = []
-    real = config._db_setting
-    monkeypatch.setattr(config, '_db_setting', lambda key: (reads.append(key), real(key))[1])
+    real = config._db_customized_setting
+    monkeypatch.setattr(config, '_db_customized_setting', lambda key: (reads.append(key), real(key))[1])
     return reads
 
 

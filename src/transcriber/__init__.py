@@ -5,6 +5,7 @@ import tempfile
 import os
 import subprocess
 import contextvars
+import functools
 import threading
 import time
 from contextlib import ExitStack
@@ -43,6 +44,7 @@ from config import (
     WHISPER_BACKEND_API,
     WHISPER_BACKEND_PARAKEET,
     PARAKEET_MODEL_NAME,
+    pinned_whisper_device,
     resolve_whisper_device,
     CHUNK_OVERLAP_SECONDS,
     CHUNK_MIN_DURATION_SECONDS,
@@ -211,6 +213,15 @@ class _ChunkPlanContext:
 
 
 _NOVAD_LABELS = {'novad_tail': 'Tail', 'novad_hole': 'Hole'}
+
+
+def _pinned_device(method):
+    """Run a public transcription entry point on the device resolved once at its start."""
+    @functools.wraps(method)
+    def wrapper(*args, **kwargs):
+        with pinned_whisper_device():
+            return method(*args, **kwargs)
+    return wrapper
 
 
 class Transcriber:
@@ -443,7 +454,8 @@ class Transcriber:
                 if whisper_settings['backend'] == WHISPER_BACKEND_PARAKEET:
                     settings._note_whisper_settings(whisper_settings)
                     return parakeet_transcriber.decode(
-                        preprocessed_path or audio_path, language_setting or 'en')
+                        preprocessed_path or audio_path, language_setting or 'en',
+                        settings.parakeet_cpu_workers())
                 model, _batched = local.WhisperModelSingleton.get_instance()
                 settings._note_whisper_settings(whisper_settings)
                 segments, _info = model.transcribe(
@@ -466,6 +478,7 @@ class Transcriber:
                     local._gpu_admission_release()
                 common.unlink_quiet(preprocessed_path)
 
+    @_pinned_device
     def transcribe_span_no_vad(self, audio_path: str, start: float, end: float,
                                language_override: str | None, flag: str,
                                quiet_db: float | None = None) -> tuple[list[dict] | None, str | None]:
@@ -524,6 +537,7 @@ class Transcriber:
             f"({new_segments[0]['start']:.1f}s-{new_segments[-1]['end']:.1f}s)")
         return new_segments, None
 
+    @_pinned_device
     def repair_gaps(self, audio_path: str, segments: list[dict], min_s: float,
                     language_override: str | None = None,
                     skip=()) -> tuple[list[dict], list[dict]]:
@@ -778,6 +792,7 @@ class Transcriber:
             return None
         return cast(list[dict], normalize_segments(segments))
 
+    @_pinned_device
     def transcribe(
         self,
         audio_path: str,
@@ -860,7 +875,8 @@ class Transcriber:
                     preprocessed_path = self.preprocess_audio(audio_path)
                 settings._note_whisper_settings(whisper_settings)
                 result = segments.filter_hallucinations(parakeet_transcriber.decode(
-                    preprocessed_path or audio_path, language_setting or 'en'))
+                    preprocessed_path or audio_path, language_setting or 'en',
+                    settings.parakeet_cpu_workers()))
                 self._record_local_stats('success', None, 0, device, current_model,
                                          backend=WHISPER_BACKEND_PARAKEET)
                 return result
@@ -1379,6 +1395,7 @@ class Transcriber:
         chunking._warn_if_word_timestamps_missing(all_segments, whisper_settings)
         return all_segments
 
+    @_pinned_device
     def transcribe_chunked(
         self,
         audio_path: str,

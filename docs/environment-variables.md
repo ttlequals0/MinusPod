@@ -34,7 +34,8 @@
 | `BASE_URL` | `http://localhost:8000` | Public URL for generated feed links |
 | `UI_BASE_URL` | _(falls back to BASE_URL)_ | Public URL for UI links in webhooks (set if UI is on a different domain than feeds) |
 | `WHISPER_MODEL` | `small` (GPU), `tiny` (CPU image) | faster-whisper backend only. Model size. `tiny`, `base`, `small`, `medium`, `large-v3`, `turbo`, plus `.en` variants |
-| `WHISPER_DEVICE` | `cuda` (GPU image), `cpu` (CPU image/source) | `cuda` or `cpu`; applies to both local backends. Set to `cpu` with the CPU image or remote backend. |
+| `WHISPER_DEVICE` | `cuda` (GPU image), `cpu` (CPU image/source) | `cuda` or `cpu`; applies to both local backends. Set to `cpu` with the CPU image or remote backend. Seeds the **Device** setting in Settings > Transcription (`auto`, `cpu` or `cuda`); the stored setting wins once saved. |
+| `GPU_TRANSCRIBE_MAX_CONCURRENT` | `1` | Local CUDA transcriptions allowed to decode at once, 1 to 8. Seeds the **Concurrent GPU decodes** setting in Settings > Transcription; the stored setting wins once saved and applies from the next transcription without a restart. |
 | `WHISPER_BACKEND` | `local` | `local` (faster-whisper, in the container), `parakeet` (NVIDIA Parakeet TDT 0.6B v3, in the container), or `openai-api` (remote HTTP server). `WHISPER_MODEL` and `WHISPER_COMPUTE_TYPE` apply to `local` only. See [Transcription](transcription.md). |
 | `HF_HOME` | `/app/data/.cache` in both images | Persistent model-cache root. Parakeet uses `parakeet/nemo-parakeet-tdt-0.6b-v3` beneath it. See [model storage and sizing](installation.md#parakeet-sizing). |
 | `HF_HUB_OFFLINE` | _(unset)_ | Set to `1`, `on`, `yes` or `true` to turn off the Parakeet model update check, so a load never contacts Hugging Face after the first download. See [Transcription](transcription.md). |

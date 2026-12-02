@@ -11,6 +11,7 @@
 - [Checking resource use](#checking-resource-use)
 - [Quick Start](#quick-start)
 - [CPU-only image (no GPU)](#cpu-only-image-no-gpu)
+- [Docker Desktop on Windows and macOS](docker-desktop.md)
 - [Without an LLM](#without-an-llm)
 - [YouTube only, without transcription or AI](#youtube-only-without-transcription-or-ai)
 - [Intel hybrid CPU tuning (optional)](#intel-hybrid-cpu-tuning-optional)
@@ -81,7 +82,11 @@ Record the image version, CPU/GPU, backend, episode duration, highest observed c
 Before processing an episode, set `BASE_URL`, configure provider access (`ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY`, or `OPENAI_BASE_URL` for a local endpoint), and choose a model. Provider access and a model are not needed with `LLM_PROVIDER=none`. `OPENAI_MODEL` seeds the model settings, or you can choose each model under Settings > AI and processing > AI Models. Compose starts without `MINUSPOD_MASTER_PASSPHRASE`. Set it to encrypt provider keys saved through the UI and API-downloaded database backups. Env vars seed unset settings; stored values win afterward.
 
 ```bash
-# 1. Create environment file
+# 1. Get the compose files (or git clone the repo instead)
+curl -fsSLO https://raw.githubusercontent.com/ttlequals0/MinusPod/main/docker-compose.cpu.yml  # CPU image
+curl -fsSLO https://raw.githubusercontent.com/ttlequals0/MinusPod/main/docker-compose.yml      # NVIDIA GPU image
+
+# 2. Create environment file
 cat > .env << EOF
 ANTHROPIC_API_KEY=your-key-here
 BASE_URL=http://localhost:8000
@@ -89,15 +94,15 @@ MINUSPOD_MASTER_PASSPHRASE=long-random-string-you-will-not-lose
 OPENAI_MODEL=claude-haiku-4-5
 EOF
 
-# 2. Create data directory
+# 3. Create data directory
 mkdir -p data
 
-# 3. Run (pick one)
+# 4. Run (pick one)
 docker compose up -d                            # NVIDIA GPU image
 docker compose -f docker-compose.cpu.yml up -d  # CPU image
 ```
 
-Access the web UI at `http://localhost:8000/ui/` to add and manage feeds.
+Access the web UI at `http://localhost:8000/ui/` to add and manage feeds. On Windows or macOS with Docker Desktop, see [Docker Desktop on Windows and macOS](docker-desktop.md).
 
 Compose refuses protected API access until you set an application password under Settings > Security. Remote setup requires `MINUSPOD_SETUP_TOKEN` in `.env` and the same value in the `X-MinusPod-Setup-Token` header (loopback needs no token):
 
@@ -148,7 +153,7 @@ If you only follow YouTube sources, MinusPod can cut sponsor segments from commu
    ```
 
 2. Open Settings > YouTube and turn on **Enable YouTube feeds**. Leave **Use YouTube captions as the transcript** on and **Transcribe when captions are missing** off (both are the defaults).
-3. Turn off **LLM fallback** in Settings > YouTube, or per feed under the feed's YouTube section. With it on, an episode with no marks goes to the LLM pipeline. With it off, the episode keeps waiting for marks and is served unmodified once the watch ceiling passes.
+3. Turn off **LLM fallback** and **Run the LLM pipeline when the watch ceiling passes** in Settings > YouTube, or per feed under the feed's YouTube section. With the fallback on, an episode with no marks goes to the LLM pipeline. With both off, the episode keeps waiting for marks and is served unmodified once the watch ceiling passes.
 4. Leave **Pass 1 detection** off for each feed (the default), so the LLM does not run on top of the marks.
 
 With these settings, cuts come from SponsorBlock marks plus learned audio and text patterns. Whisper does not run: captions become the transcript, and a video with no captions is cut from its marks alone with no transcript at all. The configured transcription backend runs only if you turn on **Transcribe when captions are missing**.

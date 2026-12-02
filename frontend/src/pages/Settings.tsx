@@ -82,6 +82,7 @@ import { SettingsSectionTargetContext } from '../context/SettingsSectionTargetCo
 import { reconcileStageSlotsForSecondaryToggle } from './settings/settingsUtils';
 import { btnLg, btnPrimary, touchTarget } from '../components/buttonStyles';
 import { focusRing } from '../components/fieldStyles';
+import { limitsOf } from '../utils/settingLimits';
 import { pageHeader, pageTitle, pageDescription } from '../components/pageStyles';
 import { apiUrl, uiUrl } from '../urlPrefix';
 import { IS_DEMO } from '../demo/flag';
@@ -430,10 +431,15 @@ function Settings() {
   });
   const [whisperLanguage, setWhisperLanguage] = useState('');
   const [whisperComputeType, setWhisperComputeType] = useState('');
+  const [whisperDevice, setWhisperDevice] = useState('');
   const [localModelIdleUnloadSeconds, setLocalModelIdleUnloadSeconds] = useState(300);
   const [transcribeMaxChunkSeconds, setTranscribeMaxChunkSeconds] = useState(600);
   const [transcribeConcurrentChunks, setTranscribeConcurrentChunks] = useState(4);
   const [transcribeChunkOverlapSeconds, setTranscribeChunkOverlapSeconds] = useState(30);
+  const [parakeetCpuWorkers, setParakeetCpuWorkers] = useState(1);
+  const [gpuTranscribeMaxConcurrent, setGpuTranscribeMaxConcurrent] = useState(1);
+  const [tailRetranscribeMinSeconds, setTailRetranscribeMinSeconds] = useState(10);
+  const [tailRetranscribeMaxSeconds, setTailRetranscribeMaxSeconds] = useState(600);
   const [whisperApiTimeoutSeconds, setWhisperApiTimeoutSeconds] = useState(600);
   const [whisperMaxAttempts, setWhisperMaxAttempts] = useState(2);
   const [whisperPoolEnabled, setWhisperPoolEnabled] = useState(false);
@@ -748,6 +754,21 @@ function Settings() {
 
   // The saved flag, not the select, so a pending choice cannot flip the sections before Save.
   const llmEnabled = isLlmEnabled(settings);
+  // Bounds and defaults come from the server; the literals only cover an older server.
+  const transcriptionLimit = (
+    entry: { min?: number; max?: number } | undefined, dflt: number | undefined,
+    fallback: { min: number; max: number; fallback: number },
+  ) => ({ ...limitsOf(entry, fallback), fallback: dflt ?? fallback.fallback });
+  const transcriptionLimits = {
+    gpuTranscribeMaxConcurrent: transcriptionLimit(
+      settings?.gpuTranscribeMaxConcurrent, settings?.defaults?.gpuTranscribeMaxConcurrent, { min: 1, max: 8, fallback: 1 }),
+    parakeetCpuWorkers: transcriptionLimit(
+      settings?.parakeetCpuWorkers, settings?.defaults?.parakeetCpuWorkers, { min: 1, max: 16, fallback: 1 }),
+    tailRetranscribeMinSeconds: transcriptionLimit(
+      settings?.tailRetranscribeMinSeconds, settings?.defaults?.tailRetranscribeMinSeconds, { min: 0, max: 7200, fallback: 10 }),
+    tailRetranscribeMaxSeconds: transcriptionLimit(
+      settings?.tailRetranscribeMaxSeconds, settings?.defaults?.tailRetranscribeMaxSeconds, { min: 0, max: 7200, fallback: 600 }),
+  };
   const catalogsEnabled = !settingsLoading && llmEnabled && llmProvider !== LLM_PROVIDERS.NONE;
   const detectionCatalog = useModelCatalog(effectiveDetectionProvider, detectionSlot, catalogsEnabled);
   const verificationCatalog = useModelCatalog(effectiveVerificationProvider, verificationSlot, catalogsEnabled);
@@ -978,10 +999,15 @@ function Settings() {
     { key: 'whisperApiBaseUrl', kind: 'str', value: whisperApiConfig.baseUrl, obj: 'whisperApi', prop: 'baseUrl' },
     { key: 'whisperApiModel', kind: 'str', useDefault: true, value: whisperApiConfig.model, obj: 'whisperApi', prop: 'model' },
     { key: 'whisperLanguage', kind: 'str', useDefault: true, value: whisperLanguage, set: setWhisperLanguage },
+    { key: 'whisperDevice', kind: 'str', useDefault: true, value: whisperDevice, set: setWhisperDevice },
     { key: 'whisperComputeType', kind: 'str', useDefault: true, value: whisperComputeType, set: setWhisperComputeType },
     { key: 'localModelIdleUnloadSeconds', kind: 'val', useDefault: true, literal: 300, value: localModelIdleUnloadSeconds, set: setLocalModelIdleUnloadSeconds },
     { key: 'transcribeMaxChunkSeconds', kind: 'val', useDefault: true, literal: 600, value: transcribeMaxChunkSeconds, set: setTranscribeMaxChunkSeconds },
     { key: 'transcribeConcurrentChunks', kind: 'val', useDefault: true, literal: 4, value: transcribeConcurrentChunks, set: setTranscribeConcurrentChunks },
+    { key: 'gpuTranscribeMaxConcurrent', kind: 'val', useDefault: true, literal: 1, value: gpuTranscribeMaxConcurrent, set: setGpuTranscribeMaxConcurrent },
+    { key: 'tailRetranscribeMinSeconds', kind: 'val', useDefault: true, literal: 10, value: tailRetranscribeMinSeconds, set: setTailRetranscribeMinSeconds },
+    { key: 'tailRetranscribeMaxSeconds', kind: 'val', useDefault: true, literal: 600, value: tailRetranscribeMaxSeconds, set: setTailRetranscribeMaxSeconds },
+    { key: 'parakeetCpuWorkers', kind: 'val', useDefault: true, literal: 1, value: parakeetCpuWorkers, set: setParakeetCpuWorkers },
     { key: 'transcribeChunkOverlapSeconds', kind: 'val', useDefault: true, literal: 30, value: transcribeChunkOverlapSeconds, set: setTranscribeChunkOverlapSeconds },
     { key: 'whisperApiTimeoutSeconds', kind: 'val', useDefault: true, literal: 600, value: whisperApiTimeoutSeconds, set: setWhisperApiTimeoutSeconds },
     { key: 'whisperMaxAttempts', kind: 'val', useDefault: true, literal: 2, value: whisperMaxAttempts, set: setWhisperMaxAttempts },
@@ -1563,8 +1589,6 @@ function Settings() {
         onEpisodeLogLevelChange={setEpisodeLogLevel}
         textRecurrenceHints={settings?.textRecurrenceHints?.value ?? settings?.defaults?.textRecurrenceHints ?? false}
         onTextRecurrenceHintsChange={(v) => tunableMutation.mutate({ textRecurrenceHints: v })}
-        skipSecondPass={settings?.skipSecondPass?.value ?? settings?.defaults?.skipSecondPass ?? false}
-        onSkipSecondPassChange={(v) => tunableMutation.mutate({ skipSecondPass: v })}
         differentialFetchMode={(settings?.differentialFetchMode?.value ?? settings?.defaults?.differentialFetchMode ?? 'auto') as 'auto' | 'on' | 'off'}
         onDifferentialFetchModeChange={(v) => tunableMutation.mutate({ differentialFetchMode: v })}
       />
@@ -1736,6 +1760,7 @@ function Settings() {
       )}
 
       <TranscriptionSection
+        limits={transcriptionLimits}
         whisperModel={whisperModel}
         whisperModels={whisperModels}
         onWhisperModelChange={setWhisperModel}
@@ -1752,6 +1777,9 @@ function Settings() {
         onConnectionTest={testWhisperConnection}
         whisperLanguage={whisperLanguage}
         onWhisperLanguageChange={setWhisperLanguage}
+        whisperDevice={whisperDevice}
+        onWhisperDeviceChange={setWhisperDevice}
+        whisperDeviceCudaAvailable={settings?.whisperDeviceCudaAvailable ?? false}
         whisperComputeType={whisperComputeType}
         onWhisperComputeTypeChange={setWhisperComputeType}
         localModelIdleUnloadSeconds={localModelIdleUnloadSeconds}
@@ -1760,6 +1788,18 @@ function Settings() {
         onTranscribeMaxChunkSecondsChange={setTranscribeMaxChunkSeconds}
         transcribeConcurrentChunks={transcribeConcurrentChunks}
         onTranscribeConcurrentChunksChange={setTranscribeConcurrentChunks}
+        skipSecondPass={settings?.skipSecondPass?.value ?? settings?.defaults?.skipSecondPass ?? false}
+        onSkipSecondPassChange={(v) => tunableMutation.mutate({ skipSecondPass: v })}
+        gpuTranscribeMaxConcurrent={gpuTranscribeMaxConcurrent}
+        onGpuTranscribeMaxConcurrentChange={setGpuTranscribeMaxConcurrent}
+        gpuTranscribeMaxConcurrentApplies={settings?.gpuTranscribeMaxConcurrentApplies ?? false}
+        tailRetranscribeMinSeconds={tailRetranscribeMinSeconds}
+        onTailRetranscribeMinSecondsChange={setTailRetranscribeMinSeconds}
+        tailRetranscribeMaxSeconds={tailRetranscribeMaxSeconds}
+        onTailRetranscribeMaxSecondsChange={setTailRetranscribeMaxSeconds}
+        parakeetCpuWorkers={parakeetCpuWorkers}
+        onParakeetCpuWorkersChange={setParakeetCpuWorkers}
+        parakeetCpuWorkersApplies={settings?.parakeetCpuWorkersApplies ?? false}
         transcribeChunkOverlapSeconds={transcribeChunkOverlapSeconds}
         whisperApiTimeoutSeconds={whisperApiTimeoutSeconds}
         onWhisperApiTimeoutSecondsChange={setWhisperApiTimeoutSeconds}

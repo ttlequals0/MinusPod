@@ -17,7 +17,7 @@ def _no_db_setting(monkeypatch):
     # These tests exercise the env-seed path of the env-backed cap; a DB
     # row from another test module's Database singleton must not leak in.
     import config as _config_mod
-    monkeypatch.setattr(_config_mod, '_db_setting', lambda key: None)
+    monkeypatch.setattr(_config_mod, '_db_customized_setting', lambda key: None)
 
 
 @pytest.fixture(autouse=True)

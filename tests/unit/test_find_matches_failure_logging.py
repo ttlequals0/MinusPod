@@ -54,6 +54,8 @@ def test_unparseable_output(run):
 
 def test_decoder_missing(run, monkeypatch):
     monkeypatch.setattr(af, 'acoustid', None)
+    # The one-point fixture fingerprint is also partial against 100 s; this test counts the decoder warning only
+    monkeypatch.setattr(af.AudioFingerprinter, '_warn_if_partial_fingerprint', lambda *a, **k: None)
     _assert_one_labelled_warning(*run(f"echo '{GOOD_JSON}'"))
 
 

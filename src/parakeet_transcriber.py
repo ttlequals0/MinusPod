@@ -15,14 +15,17 @@ import threading
 import time
 import unicodedata
 import wave
+from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 
 import numpy as np
 
 from config import (
     PARAKEET_MODEL_DISK_MARGIN_BYTES, PARAKEET_MODEL_DOWNLOAD_WARN_SECONDS, PARAKEET_MODEL_NAME, PARAKEET_MODEL_PROBE_TIMEOUT_SECONDS,
     PARAKEET_MODEL_RECHECK_SECONDS, PARAKEET_MODEL_REPO, PARAKEET_MODEL_RETRY_SECONDS,
-    PARAKEET_OVERLAP_S, PARAKEET_SEGMENT_MAX_S, PARAKEET_SEGMENT_PAUSE_S, PARAKEET_TOKEN_STEP_S,
-    PARAKEET_WINDOW_S, PARAKEET_WORD_MAX_S, resolve_whisper_device,
+    PARAKEET_CPU_WORKER_EXTRA_RAM_GB, PARAKEET_OVERLAP_S, PARAKEET_SEGMENT_MAX_S, PARAKEET_SEGMENT_PAUSE_S, PARAKEET_TOKEN_STEP_S,
+    PARAKEET_WINDOW_S, PARAKEET_WORD_MAX_S, note_auto_cuda_failure, reset_auto_cuda_failure, resolve_whisper_device,
+    whisper_device_is_auto,
 )
 from utils.errors import ModelLoadError
 
@@ -452,59 +455,78 @@ class ParakeetModelSingleton:
     _instance = None
     _lock = threading.Lock()
     _needs_reload = False
+    _loaded_device = None
 
     @classmethod
     def get_instance(cls):
         with cls._lock:
-            if cls._instance is not None and not cls._needs_reload:
+            device = resolve_whisper_device()
+            # Compared per process, so a Device change saved by another worker is picked up here too.
+            device_changed = cls._loaded_device is not None and cls._loaded_device != device
+            if cls._instance is not None and not cls._needs_reload and not device_changed:
                 return cls._instance
             cls._instance = None
             cls._needs_reload = False
             try:
-                import onnx_asr
-                import onnxruntime
-                device = resolve_whisper_device()
-                if device == 'cuda':
-                    if hasattr(onnxruntime, 'preload_dlls'):
-                        onnxruntime.preload_dlls()
-                    providers = ['CUDAExecutionProvider', 'CPUExecutionProvider']
-                    quantization = None
-                else:
-                    providers = ['CPUExecutionProvider']
-                    quantization = 'int8'
-                # Plain directory: ORT 1.24 rejects external weights behind hub-cache symlinks.
-                model_dir = os.path.join(
-                    os.environ.get('HF_HOME', '/app/data/.cache'), 'parakeet', PARAKEET_MODEL_NAME)
-                _restore_backup(model_dir)
-                # Shared lock: an update swaps the directory only while no process is reading it.
-                with _flock(model_dir, '.lock', fcntl.LOCK_SH):
-                    recorded, recheck = _fetch_model_files(model_dir, quantization)
-                    # ERROR keeps real failures, drops session warnings; the import-time discovery line stays.
-                    if hasattr(onnxruntime, 'set_default_logger_severity'):
-                        onnxruntime.set_default_logger_severity(3)
-                    try:
-                        model = onnx_asr.load_model(
-                            PARAKEET_MODEL_NAME, path=model_dir, quantization=quantization,
-                            providers=providers).with_timestamps()
-                    except Exception as e:
-                        if recorded and _model_file_error(e):
-                            _discard_record(model_dir, quantization)
-                        raise
-                _warn_on_cpu_fallback(model, device)
-            except Exception as e:
-                raise ModelLoadError(str(e)) from e
-            logger.info("Loaded Parakeet %s on %s (providers=%s)",
-                        PARAKEET_MODEL_NAME, device, providers)
+                model, recheck, model_dir, quantization = cls._load(device)
+            except ModelLoadError as err:
+                if device != 'cuda' or not whisper_device_is_auto():
+                    raise
+                logger.warning("Device auto: the CUDA load failed (%s); using the CPU", err)
+                note_auto_cuda_failure()
+                device = 'cpu'
+                model, recheck, model_dir, quantization = cls._load(device)
             cls._instance = model
+            cls._loaded_device = device
             if recheck:
                 _start_recheck(model_dir, quantization)
             return model
+
+    @classmethod
+    def _load(cls, device):
+        """Load the model for `device`; returns (model, recheck flag, model dir, quantization)."""
+        try:
+            import onnx_asr
+            import onnxruntime
+            if device == 'cuda':
+                if hasattr(onnxruntime, 'preload_dlls'):
+                    onnxruntime.preload_dlls()
+                providers = ['CUDAExecutionProvider', 'CPUExecutionProvider']
+                quantization = None
+            else:
+                providers = ['CPUExecutionProvider']
+                quantization = 'int8'
+            # Plain directory: ORT 1.24 rejects external weights behind hub-cache symlinks.
+            model_dir = os.path.join(
+                os.environ.get('HF_HOME', '/app/data/.cache'), 'parakeet', PARAKEET_MODEL_NAME)
+            _restore_backup(model_dir)
+            # Shared lock: an update swaps the directory only while no process is reading it.
+            with _flock(model_dir, '.lock', fcntl.LOCK_SH):
+                recorded, recheck = _fetch_model_files(model_dir, quantization)
+                # ERROR keeps real failures, drops session warnings; the import-time discovery line stays.
+                if hasattr(onnxruntime, 'set_default_logger_severity'):
+                    onnxruntime.set_default_logger_severity(3)
+                try:
+                    model = onnx_asr.load_model(
+                        PARAKEET_MODEL_NAME, path=model_dir, quantization=quantization,
+                        providers=providers).with_timestamps()
+                except Exception as e:
+                    if recorded and _model_file_error(e):
+                        _discard_record(model_dir, quantization)
+                    raise
+            _warn_on_cpu_fallback(model, device)
+        except Exception as e:
+            raise ModelLoadError(str(e)) from e
+        logger.info("Loaded Parakeet %s on %s (providers=%s)",
+                    PARAKEET_MODEL_NAME, device, providers)
+        return model, recheck, model_dir, quantization
 
     @classmethod
     def unload_model(cls):
         with cls._lock:
             cls._instance = None
             cls._needs_reload = False
+            cls._loaded_device = None
 
     @classmethod
     def is_loaded(cls) -> bool:
@@ -513,6 +535,7 @@ class ParakeetModelSingleton:
     @classmethod
     def mark_for_reload(cls):
         cls._needs_reload = True
+        reset_auto_cuda_failure()
 
 
 def plan_windows(total_s, window_s, overlap_s):
@@ -656,16 +679,45 @@ def _merge_windows(decoded):
     return words
 
 
-def decode(wav_path, language):
-    """Transcribe a preprocessed WAV into segments shaped like faster-whisper output."""
+_logged_workers = 1
+_logged_workers_lock = threading.Lock()
+
+
+def _decode_workers(requested):
+    """Window decodes to run at once: the setting on CPU, one on CUDA; logs the RAM estimate when it changes."""
+    global _logged_workers
+    workers = 1 if resolve_whisper_device() == 'cuda' else max(1, int(requested))
+    with _logged_workers_lock:
+        changed = workers != _logged_workers
+        _logged_workers = workers
+    if changed and workers > 1:
+        logger.info("Parakeet decodes %d windows at once; expect about %.1f GB more RAM than one",
+                    workers, (workers - 1) * PARAKEET_CPU_WORKER_EXTRA_RAM_GB)
+    return workers
+
+
+def _decode_window(model, samples, rate, window):
+    """Decode one planned window into (core_lo, core_hi, words) with absolute times."""
+    start, end, core_lo, core_hi = window
+    chunk = samples[int(start * rate):int(end * rate)]
+    result = model.recognize(chunk, sample_rate=rate)
+    return core_lo, core_hi, words_from_tokens(result.tokens, result.timestamps, start)
+
+
+def decode(wav_path, language, workers=1):
+    """Transcribe a preprocessed WAV into segments shaped like faster-whisper output; workers is the CPU window concurrency."""
     samples, rate = read_wav_float32(wav_path)
     total_s = len(samples) / rate
     model = ParakeetModelSingleton.get_instance()
-    decoded = []
-    for start, end, core_lo, core_hi in plan_windows(total_s, PARAKEET_WINDOW_S, PARAKEET_OVERLAP_S):
-        chunk = samples[int(start * rate):int(end * rate)]
-        result = model.recognize(chunk, sample_rate=rate)
-        decoded.append((core_lo, core_hi, words_from_tokens(result.tokens, result.timestamps, start)))
+    plan = plan_windows(total_s, PARAKEET_WINDOW_S, PARAKEET_OVERLAP_S)
+    decode_one = partial(_decode_window, model, samples, rate)
+    workers = min(_decode_workers(workers), len(plan))
+    if workers > 1:
+        # Threads share one ONNX model (encoder and decoder sessions); map keeps window order for the merge.
+        with ThreadPoolExecutor(max_workers=workers, thread_name_prefix='parakeet-window') as pool:
+            decoded = list(pool.map(decode_one, plan))
+    else:
+        decoded = [decode_one(window) for window in plan]
     words = _merge_windows(decoded)
     if language in _ENGLISH:
         words, dropped = drop_non_latin_words(words)

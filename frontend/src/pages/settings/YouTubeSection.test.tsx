@@ -32,7 +32,7 @@ vi.mock('../../api/youtube', () => ({
 
 const base: YouTubeSettings = {
   enabled: false, apiKeyConfigured: false, sbSubmitEnabled: false, sbUserIdConfigured: false, sbUserIdGenerated: false, processDelayMinutes: 60, sbProbeAttempts: 6,
-  sbProbeIntervalMinutes: 30, sbWatchIntervalHours: 6, sbWatchMaxDays: 7, llmFallback: true,
+  sbProbeIntervalMinutes: 30, sbWatchIntervalHours: 6, sbWatchMaxDays: 7, llmFallback: true, ceilingLlmFallback: true, ceilingLlmFallbackApplies: false,
   captionsAsTranscript: true, hidePrivate: true, transcribeFallback: false, ytdlpExtraArgs: '', proxyUrl: '',
   ytdlp: { autoUpdate: true, version: '2026.10.26', lastUpdateAt: null, lastCheckAt: null, lastError: null,
            bakedVersion: '2026.10.20' },
@@ -70,6 +70,22 @@ describe('YouTubeSection', () => {
     expect(toggle.getAttribute('aria-checked')).toBe('false');
     await userEvent.click(toggle);
     await waitFor(() => expect(mockUpdate).toHaveBeenCalledWith({ transcribeFallback: true }));
+  });
+
+  it('saves the watch ceiling LLM toggle and notes the fallback dependency', async () => {
+    mockUpdate.mockResolvedValue({ ...base, ceilingLlmFallback: false });
+    renderSection();
+    const toggle = await screen.findByRole('switch', { name: /run the llm pipeline when the watch ceiling passes/i });
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByText(/has no effect while the fallback above is on/i)).toBeDefined();
+    await userEvent.click(toggle);
+    await waitFor(() => expect(mockUpdate).toHaveBeenCalledWith({ ceilingLlmFallback: false }));
+  });
+
+  it('drops the dependency note when the fallback is off', async () => {
+    renderSection({ ...base, llmFallback: false, ceilingLlmFallbackApplies: true });
+    await screen.findByRole('switch', { name: /run the llm pipeline when the watch ceiling passes/i });
+    expect(screen.queryByText(/has no effect while the fallback above is on/i)).toBeNull();
   });
 
   it('saves the hide private toggle', async () => {

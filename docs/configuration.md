@@ -496,6 +496,7 @@ Settings > YouTube configures [YouTube feeds](youtube-feeds.md). The feature is 
 | Watch interval (`sbWatchIntervalHours`) | 6 | 1 to 48 hours | Gap between checks in the watch window |
 | Watch ceiling (`sbWatchMaxDays`) | 7 | 1 to 60 days | Days after publish before the watch ends |
 | LLM fallback (`llmFallback`) | on | on or off | Run the LLM pipeline when no marks appear |
+| Run the LLM pipeline when the watch ceiling passes (`ceilingLlmFallback`) | on | on or off | Off serves an episode with no marks as published once the watch ceiling passes. No effect while `llmFallback` is on |
 | Use YouTube captions as the transcript (`captionsAsTranscript`) | on | on or off | Skip Whisper when captions exist |
 | Hide private and deleted episodes (`hidePrivate`) | on | on or off | Skip playlist entries the listing cannot see; turn off when the cookies account can watch them |
 | Transcribe when captions are missing (`transcribeFallback`) | off | on or off | Run the configured transcriber for videos with no captions; off keeps such videos on SponsorBlock marks only |
@@ -503,7 +504,7 @@ Settings > YouTube configures [YouTube feeds](youtube-feeds.md). The feature is 
 | Proxy URL (`proxyUrl`) | empty | up to 500 characters, http, https, socks4, socks5 or socks5h | Routes yt-dlp and YouTube Data API requests through a proxy |
 | Extra yt-dlp arguments (`ytdlpExtraArgs`) | empty | up to 1000 characters | Added before MinusPod's own options on every yt-dlp call; unsafe options are rejected |
 
-A YouTube feed overrides the delay, probe attempts, probe interval, LLM fallback, captions, private-video hiding, transcription fallback, and Shorts settings per feed, and adds a pass 1 detection switch, which runs the LLM detector in addition to SponsorBlock and cuts both sets of segments. Learned patterns run on every YouTube episode and learn from the SponsorBlock marks; Full reprocess and Re-detect ads force the LLM for that run. Null inherits the global value; 0 is a real value. The watch interval and ceiling are global only. API: `GET` and `PUT /api/v1/settings/youtube`. `POST /api/v1/settings/youtube/reset` restores the settings in this table; see [YouTube Feeds](youtube-feeds.md#yt-dlp) for what it keeps. Per-feed fields on `PATCH /api/v1/feeds/{slug}` are listed in [YouTube Feeds](youtube-feeds.md#per-feed-overrides).
+A YouTube feed overrides the delay, probe attempts, probe interval, LLM fallback, watch ceiling LLM run, captions, private-video hiding, transcription fallback, and Shorts settings per feed, and adds a pass 1 detection switch, which runs the LLM detector in addition to SponsorBlock and cuts both sets of segments. Learned patterns run on every YouTube episode and learn from the SponsorBlock marks; Full reprocess and Re-detect ads force the LLM for that run. Null inherits the global value; 0 is a real value. The watch interval and ceiling are global only. API: `GET` and `PUT /api/v1/settings/youtube`. `POST /api/v1/settings/youtube/reset` restores the settings in this table; see [YouTube Feeds](youtube-feeds.md#yt-dlp) for what it keeps. Per-feed fields on `PATCH /api/v1/feeds/{slug}` are listed in [YouTube Feeds](youtube-feeds.md#per-feed-overrides).
 
 ### Per-feed retention
 
@@ -578,6 +579,8 @@ Reprocessing an episode queues a new job, so it also uses the values saved when 
 | Prompts (detection, verification, ad reviewer, chapters) | Detection and verification: when that pass starts. Ad reviewer: when each review run starts. Chapters: when chapters are generated. | The step already running keeps its prompt. Steps that start later use the new one. |
 | Transcription: backend, remote URL, key, model, language, chunk sizes, upload timeout, attempts | When transcription of the audio starts, then held for all of its chunks. | The transcription in progress is unchanged. Gap repair and the verification pass transcribe again and read them again. |
 | Transcription: local model and compute type | Before each chunk of local transcription. | A change applies from the next chunk, which reloads the model. One transcript can mix two models. |
+| Transcription: device, concurrent GPU decodes, Parakeet decode workers | When the next transcription starts. A device change reloads the local models then. | A transcription in progress finishes on the device and limits it started with. |
+| Transcription: tail re-run minimum and maximum | When the end of an episode is checked for an untranscribed tail, after the main transcription. | Applies if that check has not run yet. |
 | Feed settings covering processing mode (pass-through, skip detection, cue only), skip second pass, hold for review, output audio overrides, description trim and chapter overrides | Once, when the job starts. | None. |
 | Feed settings: keep-content detection, language override | Keep-content: when detection starts. Language: when each transcription starts. | A keep-content change made during download or transcription applies. One made after detection starts does not. |
 | Aggressiveness (minimum cut confidence) | Once, when the job starts. | None. |
@@ -738,10 +741,6 @@ Check readiness in the Export dialog is read-only: it sends nothing and produces
 - Reports the pattern as ready, ready with warnings, or rejected with the reasons
 
 Disabled patterns and patterns with no match within the Pattern Cleanup unused-days setting are left out. The result says how many and why. Your local patterns are never changed.
-
-### Full details
-
-See [`patterns/README.md`](../patterns/README.md) for the technical reference (sync mechanics, file formats, tag vocabulary) and [`patterns/CONTRIBUTING.md`](../patterns/CONTRIBUTING.md) for the notice on contributing patterns.
 
 ### Splice check
 

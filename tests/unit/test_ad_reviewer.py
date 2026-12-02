@@ -455,7 +455,7 @@ def test_final_sentence_anchor_visible_in_prompt():
 # ---------- Prose/number consistency warning on adjust verdicts ----------
 
 def test_prose_number_mismatch_logs_warning(caplog):
-    """Reasoning names 'ends at 128.0s' while the emitted end is 150.0s
+    """Reasoning names 'ends at 128.0s' while the proposed end is 150.0s
     (gap 22s > 5s): one warning, no behavior change."""
     reviewer = _build_reviewer({
         'review_prompt': 'review', 'resurrect_prompt': 'resurrect',
@@ -1061,3 +1061,42 @@ def test_user_prompt_places_each_gap_line_between_its_neighbours():
         '[140.0-150.0] (gap 10.0s)',
         '[150.0-160.0] four',
     ]
+
+
+def test_hold_moving_the_start_does_not_blame_the_reviewer(caplog):
+    """The reviewer's prose and number agree at 55.3s; the wordless-gap hold then moves the start."""
+    segments = [
+        {'start': 0.0, 'end': 37.7, 'text': 'welcome to the show everybody'},
+        {'start': 55.3, 'end': 115.2, 'text': 'This episode is brought to you by Acme'},
+        {'start': 118.0, 'end': 200.0, 'text': 'back to the show'},
+    ]
+    reviewer = _wide_reviewer(
+        '[{"start": 55.3, "end": 110.0, "confidence": 0.9, '
+        '"reason": "The ad starts at 55.3s after the intro music"}]')
+    ad = {'start': 37.7, 'end': 115.2, 'confidence': 0.9}
+    with caplog.at_level(logging.INFO, logger='ad_reviewer'):
+        result = reviewer.review(
+            accepted_ads=[ad], resurrection_eligible=[], segments=segments,
+            episode_meta=_mock_episode_meta(), pass_num=1, pass_model='claude-test')
+    assert result.accepted_after_review[0]['start'] == 37.7
+    assert any('stopped at untranscribed audio' in r.message for r in caplog.records)
+    assert not [r for r in caplog.records if 'prose/number mismatch' in r.message]
+
+
+def test_reviewer_own_number_contradicting_its_prose_still_warns(caplog):
+    segments = [
+        {'start': 0.0, 'end': 37.7, 'text': 'welcome to the show everybody'},
+        {'start': 55.3, 'end': 115.2, 'text': 'This episode is brought to you by Acme'},
+        {'start': 118.0, 'end': 200.0, 'text': 'back to the show'},
+    ]
+    reviewer = _wide_reviewer(
+        '[{"start": 40.0, "end": 110.0, "confidence": 0.9, '
+        '"reason": "The ad starts at 55.3s after the intro music"}]')
+    ad = {'start': 37.7, 'end': 115.2, 'confidence': 0.9}
+    with caplog.at_level(logging.WARNING, logger='ad_reviewer'):
+        reviewer.review(
+            accepted_ads=[ad], resurrection_eligible=[], segments=segments,
+            episode_meta=_mock_episode_meta(), pass_num=1, pass_model='claude-test')
+    warnings = [r for r in caplog.records if 'prose/number mismatch' in r.message]
+    assert len(warnings) == 1
+    assert '55.3' in warnings[0].message and '40.0' in warnings[0].message

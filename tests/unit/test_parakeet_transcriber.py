@@ -1278,3 +1278,156 @@ def test_leftover_that_cannot_be_removed_is_retried_hourly_with_one_warning(
     clock.now += HOUR
     _load(monkeypatch)
     assert len(attempts) > count
+
+
+def _write_ramp_wav(path, seconds, rate=16000):
+    """WAV whose sample value encodes its whole second, so a fake model can tell windows apart."""
+    data = (np.arange(int(seconds * rate)) // rate * 100).astype('<i2')
+    with wave.open(str(path), 'wb') as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(rate)
+        wf.writeframes(data.tobytes())
+
+
+class _OffsetModel:
+    """Answers from the window's first sample, independent of call order or thread."""
+
+    def __init__(self):
+        self.threads = set()
+        self.lock = threading.Lock()
+
+    def recognize(self, chunk, sample_rate):
+        with self.lock:
+            self.threads.add(threading.current_thread().name)
+        start = round(float(chunk[0]) * 32768 / 100)
+        return _Result([M + f'a{start}', M + f'b{start}.'], [1.0, 15.0])
+
+
+def test_decode_parallel_windows_match_sequential(tmp_path, monkeypatch):
+    path = tmp_path / 'long.wav'
+    _write_ramp_wav(path, 200.0)
+    monkeypatch.setattr(pt, 'resolve_whisper_device', lambda: 'cpu')
+    seq_model = _OffsetModel()
+    monkeypatch.setattr(pt.ParakeetModelSingleton, 'get_instance', classmethod(lambda cls: seq_model))
+    sequential = pt.decode(path, 'en')
+
+    par_model = _OffsetModel()
+    monkeypatch.setattr(pt.ParakeetModelSingleton, 'get_instance', classmethod(lambda cls: par_model))
+    parallel = pt.decode(path, 'en', workers=4)
+
+    assert parallel == sequential
+    assert [s['text'] for s in sequential][:4] == ['a0', 'b0.', 'a28', 'b28.']
+    assert all(name.startswith('parakeet-window') for name in par_model.threads)
+    assert seq_model.threads == {threading.current_thread().name}
+
+
+def test_decode_stays_sequential_on_cuda(tmp_path, monkeypatch):
+    path = tmp_path / 'cuda.wav'
+    _write_ramp_wav(path, 90.0)
+    model = _OffsetModel()
+    monkeypatch.setattr(pt.ParakeetModelSingleton, 'get_instance', classmethod(lambda cls: model))
+    monkeypatch.setattr(pt, 'resolve_whisper_device', lambda: 'cuda')
+    pt.decode(path, 'en', workers=4)
+    assert model.threads == {threading.current_thread().name}
+
+
+class _BarrierModel:
+    """Every call waits until two calls are in flight at once; a lone call times out."""
+
+    def __init__(self, fail_start=None):
+        self.barrier = threading.Barrier(2, timeout=5)
+        self.fail_start = fail_start
+
+    def recognize(self, chunk, sample_rate):
+        start = round(float(chunk[0]) * 32768 / 100)
+        try:
+            self.barrier.wait()
+        except threading.BrokenBarrierError:
+            pass  # the final odd window has no partner
+        if start == self.fail_start:
+            raise RuntimeError(f'window {start} failed')
+        return _Result([M + f'w{start}.'], [1.0])
+
+
+def test_decode_runs_windows_concurrently(tmp_path, monkeypatch):
+    path = tmp_path / 'pair.wav'
+    _write_ramp_wav(path, 58.0)  # exactly two windows
+    model = _BarrierModel()
+    monkeypatch.setattr(pt.ParakeetModelSingleton, 'get_instance', classmethod(lambda cls: model))
+    monkeypatch.setattr(pt, 'resolve_whisper_device', lambda: 'cpu')
+    segs = pt.decode(path, 'en', workers=2)
+    assert [s['text'] for s in segs] == ['w0.', 'w28.']
+    assert not model.barrier.broken  # both calls met: they overlapped
+
+
+def test_decode_window_failure_propagates_without_partial_transcript(tmp_path, monkeypatch):
+    path = tmp_path / 'fail.wav'
+    _write_ramp_wav(path, 58.0)
+    model = _BarrierModel(fail_start=28)
+    monkeypatch.setattr(pt.ParakeetModelSingleton, 'get_instance', classmethod(lambda cls: model))
+    monkeypatch.setattr(pt, 'resolve_whisper_device', lambda: 'cpu')
+    with pytest.raises(RuntimeError, match='window 28 failed'):
+        pt.decode(path, 'en', workers=2)
+
+
+@pytest.fixture
+def _workers_log(monkeypatch):
+    monkeypatch.setattr(pt, '_logged_workers', 1)
+
+
+def test_decode_logs_extra_ram_once_per_worker_change(tmp_path, monkeypatch, caplog, _workers_log):
+    path = tmp_path / 'log.wav'
+    _write_ramp_wav(path, 90.0)
+    monkeypatch.setattr(pt.ParakeetModelSingleton, 'get_instance', classmethod(lambda cls: _OffsetModel()))
+    monkeypatch.setattr(pt, 'resolve_whisper_device', lambda: 'cpu')
+    with caplog.at_level('INFO', logger=pt.logger.name):
+        pt.decode(path, 'en', workers=4)
+        pt.decode(path, 'en', workers=4)
+    lines = [r.getMessage() for r in caplog.records if 'windows at once' in r.getMessage()]
+    assert len(lines) == 1 and '4 windows at once' in lines[0] and '1.2 GB' in lines[0]
+
+
+@pytest.mark.parametrize('device,workers', [('cpu', 1), ('cuda', 4)])
+def test_decode_does_not_log_without_parallel_workers(tmp_path, monkeypatch, caplog, _workers_log, device, workers):
+    path = tmp_path / 'quiet.wav'
+    _write_ramp_wav(path, 90.0)
+    monkeypatch.setattr(pt.ParakeetModelSingleton, 'get_instance', classmethod(lambda cls: _OffsetModel()))
+    monkeypatch.setattr(pt, 'resolve_whisper_device', lambda: device)
+    with caplog.at_level('INFO', logger=pt.logger.name):
+        pt.decode(path, 'en', workers=workers)
+    assert not any('windows at once' in r.getMessage() for r in caplog.records)
+
+
+@pytest.mark.parametrize('workers', [1, 4])
+def test_decode_window_memory_error_propagates_as_memory_error(tmp_path, monkeypatch, workers):
+    path = tmp_path / 'oom.wav'
+    _write_ramp_wav(path, 90.0)
+
+    class _OomModel:
+        def recognize(self, chunk, sample_rate):
+            if round(float(chunk[0]) * 32768 / 100) == 28:
+                raise MemoryError
+            return _Result([M + 'ok.'], [1.0])
+
+    monkeypatch.setattr(pt.ParakeetModelSingleton, 'get_instance', classmethod(lambda cls: _OomModel()))
+    monkeypatch.setattr(pt, 'resolve_whisper_device', lambda: 'cpu')
+    with pytest.raises(MemoryError):
+        pt.decode(path, 'en', workers=workers)
+
+
+def test_concurrent_decodes_log_the_worker_change_once(monkeypatch, caplog, _workers_log):
+    monkeypatch.setattr(pt, 'resolve_whisper_device', lambda: 'cpu')
+    barrier = threading.Barrier(8)
+
+    def call():
+        barrier.wait()
+        pt._decode_workers(4)
+
+    threads = [threading.Thread(target=call) for _ in range(8)]
+    with caplog.at_level('INFO', logger=pt.logger.name):
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+    assert sum('windows at once' in r.getMessage() for r in caplog.records) == 1

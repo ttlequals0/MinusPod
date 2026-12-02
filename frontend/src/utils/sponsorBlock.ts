@@ -29,6 +29,7 @@ export function sponsorBlockLabel(
   now: number = Date.now(),
 ): string | null {
   if (!sb || !sb.state) return null;
+  const flags = sb.note?.split(',') ?? [];
   let label: string;
   switch (sb.state) {
     case 'waiting':
@@ -46,7 +47,9 @@ export function sponsorBlockLabel(
       label = `SponsorBlock: ${sb.segmentCount} segment${sb.segmentCount === 1 ? '' : 's'}`;
       break;
     case 'exhausted':
-      if (sb.note?.split(',').includes('no_captions')) return 'No marks and no captions, served unmodified';
+      if (flags.includes('no_captions')) return 'No marks and no captions, served unmodified';
+      if (flags.includes('no_marks')) return 'No SponsorBlock marks, served unmodified';
+      if (flags.includes('lookup_failed')) return 'SponsorBlock lookup failed at the watch ceiling, served unmodified';
       label = 'SponsorBlock timed out, processed with LLM';
       break;
     case 'llm':
@@ -55,7 +58,6 @@ export function sponsorBlockLabel(
     default:
       return null;
   }
-  const flags = sb.note?.split(',') ?? [];
   if (flags.includes('full')) label += ', marked whole video as sponsored';
   if (flags.includes('no_captions')) label += ', no captions (transcription off)';
   if (sb.lastError) label += ', last check failed';

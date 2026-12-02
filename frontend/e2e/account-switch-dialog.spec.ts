@@ -1,6 +1,7 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
 import { readFileSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
+import { ACCOUNT_PREFLIGHT_DEBOUNCE_MS } from '../src/pages/settings/accountSwitch';
 
 // Screenshots are written only when MINUSPOD_SHOTS names a directory.
 const SHOTS = process.env.MINUSPOD_SHOTS;
@@ -288,14 +289,35 @@ test.describe('provider account switch dialog', () => {
   });
 
   test('does not ask on every keystroke', async ({ page }) => {
+    const start = new Date('2026-01-01T00:00:00Z');
+    await page.clock.install({ time: start });
     const seen = await mockApi(page, { primary: affected });
     await openAiSection(page);
+    await page.clock.pauseAt(new Date(start.getTime() + 3_600_000));
+    // Two real MessageChannel hops let React's scheduler commit pending updates; requests reach the route
+    // handler in order, so the settled sentinel means any request they triggered was counted.
+    const flush = () => page.evaluate(async () => {
+      for (let i = 0; i < 2; i++) await new Promise<void>((done) => { const c = new MessageChannel(); c.port1.onmessage = () => done(); c.port2.postMessage(0); });
+      return fetch('/api/v1/auth/status').then((r) => r.status);
+    });
+    await flush();
+    const before = seen.preflights.length;
+
+    const typed = 'https://typed.example/v1';
     const url = page.locator('#openaiBaseUrl');
     await url.fill('');
-    await url.pressSequentially('https://typed.example/v1', { delay: 40 });
-    await expect.poll(() => seen.preflights.at(-1)?.searchParams.get('openaiBaseUrl')).toBe('https://typed.example/v1');
+    await url.pressSequentially(typed);
+    await page.clock.runFor(ACCOUNT_PREFLIGHT_DEBOUNCE_MS - 1);
+    await flush();
+    expect(seen.preflights.length).toBe(before);
+
+    await page.clock.runFor(1);
+    await expect.poll(() => seen.preflights.length).toBe(before + 1);
+    await flush();
+    expect(seen.preflights.length).toBe(before + 1);
+    expect(seen.preflights.at(-1)!.searchParams.get('openaiBaseUrl')).toBe(typed);
+    await page.clock.runFor(50); // flushes react-query's faked setTimeout so the answer renders
     await expect(group(page)).toBeVisible();
-    expect(seen.preflights.length).toBeLessThanOrEqual(2);
   });
 
   test('switching the primary provider type asks nothing', async ({ page }) => {

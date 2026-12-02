@@ -7,6 +7,7 @@ from api import (
     get_database, limiter,
 )
 from api import preview_cache
+from utils.gpu import cuda_available
 from config import (
     OPENROUTER_BASE_URL, FINGERPRINT_SETTING_RANGES, DEFAULT_AUDIO_BITRATE,
     DEFAULT_AUDIO_ENCODER_COMPRESSION_LEVEL,
@@ -17,11 +18,13 @@ from config import (
     AD_REVIEWER_PARALLEL_ADS_MIN,
     AD_REVIEWER_PARALLEL_ADS_MAX,
     coerce_bool_setting,
+    WHISPER_BACKEND_PARAKEET, resolve_whisper_device,
+    resolve_tail_retranscribe_tunables,
     global_hold_for_review,
     ad_chapter_compat_view,
     MIN_CONTENT_BETWEEN_ADS_SECONDS,
     MAX_AD_DURATION, MAX_AD_DURATION_CONFIRMED, MAX_AD_DURATION_WINDOW,
-    get_env_backed_int,
+    get_env_backed_int, get_env_backed_str,
     MAX_ARTWORK_BYTES_MIN, MAX_ARTWORK_BYTES_MAX, MAX_RSS_BYTES_MIN,
     MAX_AUDIO_DOWNLOAD_MB_MIN,
     PODCAST_SEARCH_PROVIDERS,
@@ -471,6 +474,11 @@ def _build_settings_payload():
         'transcribe_max_chunk_seconds', registry_get_default('transcribe_max_chunk_seconds'))
     transcribe_concurrent_chunks = _db_int(
         'transcribe_concurrent_chunks', registry_get_default('transcribe_concurrent_chunks'))
+    tail_window = resolve_tail_retranscribe_tunables(db)
+    device = resolve_whisper_device()
+    gpu_transcribe_max_concurrent = get_env_backed_int('gpu_transcribe_max_concurrent', settings=settings)
+    parakeet_cpu_workers = _db_int(
+        'parakeet_cpu_workers', registry_get_default('parakeet_cpu_workers'))
     transcribe_chunk_overlap_seconds = _db_int(
         'transcribe_chunk_overlap_seconds', registry_get_default('transcribe_chunk_overlap_seconds'))
     whisper_pool_max_requests = _db_int(
@@ -865,6 +873,15 @@ def _build_settings_payload():
         'transcribeMaxChunkSeconds': _sv('transcribe_max_chunk_seconds', transcribe_max_chunk_seconds),
         'transcribeConcurrentChunks': _sv('transcribe_concurrent_chunks', transcribe_concurrent_chunks),
         'transcribeChunkOverlapSeconds': _sv('transcribe_chunk_overlap_seconds', transcribe_chunk_overlap_seconds),
+        'tailRetranscribeMinSeconds': _sv('tail_retranscribe_min_seconds', tail_window['min_seconds']),
+        'tailRetranscribeMaxSeconds': _sv('tail_retranscribe_max_seconds', tail_window['max_seconds']),
+        'whisperDevice': _sv('whisper_device', get_env_backed_str('whisper_device', settings=settings)),
+        'whisperDeviceCudaAvailable': cuda_available(),
+        'gpuTranscribeMaxConcurrent': _sv('gpu_transcribe_max_concurrent', gpu_transcribe_max_concurrent),
+        'gpuTranscribeMaxConcurrentApplies': device == 'cuda',
+        'parakeetCpuWorkers': _sv('parakeet_cpu_workers', parakeet_cpu_workers),
+        'parakeetCpuWorkersApplies': (
+            whisper_backend == WHISPER_BACKEND_PARAKEET and device == 'cpu'),
         'whisperPoolEnabled': _sv('whisper_pool_enabled', whisper_pool_enabled),
         'whisperPoolMaxRequests': _sv('whisper_pool_max_requests', whisper_pool_max_requests),
         'whisperPoolMaxEpisodes': _sv('whisper_pool_max_episodes', whisper_pool_max_episodes),

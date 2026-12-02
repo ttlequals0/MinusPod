@@ -25,6 +25,8 @@ from config import (
     AUDIO_CUE_ROLE_DEFAULT,
     AUDIO_CUE_ROLE_NON_AD,
     AUDIO_CUE_SOURCE_SPECTRAL,
+    AUDIO_CUE_TYPE_SHOW_INTRO,
+    AUDIO_CUE_TYPE_SHOW_OUTRO,
     AUDIO_CUE_START_EDGE_ROLES,
     AUDIO_CUE_END_EDGE_ROLES,
     is_show_cue,
@@ -70,6 +72,13 @@ def cue_removal_enabled(details) -> bool:
         and details.get('cue_type') not in ('show_intro', 'show_outro')
         and bool(details.get('remove_with_ad', True))
     )
+
+
+def is_confident_show_cue(details, confidence, min_confidence=MIN_CUE_CONFIDENCE_FOR_SNAP) -> bool:
+    """A template show intro or outro cue at or above the confidence floor; content_transition never counts."""
+    return (is_template_cue(details)
+            and (details or {}).get('cue_type') in (AUDIO_CUE_TYPE_SHOW_INTRO, AUDIO_CUE_TYPE_SHOW_OUTRO)
+            and confidence >= min_confidence)
 
 
 def first_show_cue(cues, start, end, min_confidence):

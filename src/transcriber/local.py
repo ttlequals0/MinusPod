@@ -13,6 +13,7 @@ import database
 import run_context
 from utils.errors import LocalTranscriptionUnavailableError, ModelLoadError
 from utils.time import parse_iso_utc, utc_now, utc_now_iso
+from utils.limiter import ResizableLimiter
 from utils.gpu import clear_gpu_memory, get_gpu_device_name, get_gpu_memory_info
 import parakeet_transcriber
 from parakeet_transcriber import ParakeetModelSingleton
@@ -21,7 +22,11 @@ from config import (
     WHISPER_BACKEND_LOCAL,
     WHISPER_BACKEND_PARAKEET,
     WHISPER_COMPUTE_TYPE_FALLBACK_CHAIN,
+    get_env_backed_int,
+    note_auto_cuda_failure,
+    reset_auto_cuda_failure,
     resolve_whisper_device,
+    whisper_device_is_auto,
 )
 from transcriber import common, settings
 # Remote-only installs do not ship the local stack; keep the module importable
@@ -59,8 +64,15 @@ def _require_local_transcription(backend: str) -> None:
 
 
 # Limit concurrent CUDA decodes to protect shared model memory; CPU work is unaffected.
-GPU_TRANSCRIBE_MAX_CONCURRENT = max(1, int(os.getenv('GPU_TRANSCRIBE_MAX_CONCURRENT', '1')))
-_GPU_ADMISSION_SEMAPHORE = threading.Semaphore(GPU_TRANSCRIBE_MAX_CONCURRENT)
+_GPU_ADMISSION_LIMITER = ResizableLimiter(1)  # The saved limit is applied before every acquire.
+
+
+def _refresh_gpu_admission_limit() -> int:
+    """Apply the saved gpu_transcribe_max_concurrent to the limiter and return it."""
+    # Read per acquire: a PUT handled by one gunicorn worker cannot push the new limit to the others.
+    limit = get_env_backed_int('gpu_transcribe_max_concurrent')
+    _GPU_ADMISSION_LIMITER.set_limit(limit)
+    return limit
 
 _local_activity = threading.Condition()
 _local_decode_count = 0
@@ -109,27 +121,28 @@ def _gpu_admission_acquire(device: str) -> bool:
     the caller releases only what it acquired."""
     if device != "cuda":
         return False
-    _GPU_ADMISSION_SEMAPHORE.acquire()
+    _refresh_gpu_admission_limit()
+    _GPU_ADMISSION_LIMITER.acquire()
     return True
 
 
 def _gpu_admission_release() -> None:
-    _GPU_ADMISSION_SEMAPHORE.release()
+    _GPU_ADMISSION_LIMITER.release()
 
 
 @contextmanager
 def _all_admission_permits():
     """Yield whether every admission permit was taken without blocking; they are released on exit."""
     taken = 0
+    wanted = _refresh_gpu_admission_limit()
     try:
         # Holding every permit means no local transcription is running or can start meanwhile.
-        while (taken < GPU_TRANSCRIBE_MAX_CONCURRENT
-               and _GPU_ADMISSION_SEMAPHORE.acquire(blocking=False)):
+        while taken < wanted and _GPU_ADMISSION_LIMITER.acquire(blocking=False):
             taken += 1
-        yield taken == GPU_TRANSCRIBE_MAX_CONCURRENT
+        yield taken == wanted
     finally:
         for _ in range(taken):
-            _GPU_ADMISSION_SEMAPHORE.release()
+            _GPU_ADMISSION_LIMITER.release()
 
 
 def _unload_local_models() -> bool:
@@ -332,6 +345,7 @@ class WhisperModelSingleton:
     def mark_for_reload(cls):
         """Mark the model for reload on next use."""
         cls._needs_reload = True
+        reset_auto_cuda_failure()
         logger.info("Whisper model marked for reload")
 
     @classmethod
@@ -357,6 +371,37 @@ class WhisperModelSingleton:
         return cls._instance is not None or cls._base_model is not None
 
     @classmethod
+    def _create_base_model(cls, model_size, device, compute_type):
+        """Load the base model, retrying float16 failures down the compute-type chain; returns (model, compute_type)."""
+        # CTranslate2 float16 needs compute capability >= 7.0 (Pascal, Maxwell and
+        # Jetson TX2 raise at init). Fall back only from float16; any other
+        # explicit choice that fails is a config error, so re-raise.
+        try:
+            return WhisperModel(model_size, device=device, compute_type=compute_type), compute_type
+        except Exception as init_err:
+            if device == "cuda" and compute_type == "float16":
+                last_err = init_err
+                for fallback in WHISPER_COMPUTE_TYPE_FALLBACK_CHAIN:
+                    logger.warning(
+                        f"Whisper float16 init failed on CUDA: {last_err}; "
+                        f"retrying with {fallback}"
+                    )
+                    # Reclaim VRAM from any partial allocation before retry.
+                    clear_gpu_memory()
+                    try:
+                        return WhisperModel(model_size, device=device, compute_type=fallback), fallback
+                    except Exception as retry_err:
+                        last_err = retry_err
+                _raise_if_load_oom(last_err)
+                # Preserve the original float16 failure as __cause__ so
+                # operators can see the root cause, not just the last
+                # fallback attempt's error.
+                raise last_err from init_err
+            if device == "cuda":
+                _raise_if_load_oom(init_err)
+            raise
+
+    @classmethod
     def get_instance(cls, *, load_config: dict | None = None) -> tuple[WhisperModel, BatchedInferencePipeline]:
         """Return the local model and pipeline, reloading for a captured probe config when needed."""
         requested_config = load_config or {
@@ -380,6 +425,9 @@ class WhisperModelSingleton:
                 else:
                     logger.warning("CUDA requested but not available, falling back to CPU")
                     device = "cpu"
+                    if whisper_device_is_auto():
+                        note_auto_cuda_failure()
+                        requested_config = {**requested_config, 'device': device}
                     auto_compute_type = "int8"
             else:
                 auto_compute_type = "int8"
@@ -390,41 +438,17 @@ class WhisperModelSingleton:
             )
             logger.info(f"Initializing Whisper model: {model_size} on {device} with {compute_type}")
 
-            # CTranslate2 float16 needs compute capability >= 7.0 (Pascal, Maxwell and
-            # Jetson TX2 raise at init). Fall back only from float16; any other
-            # explicit choice that fails is a config error, so re-raise.
             try:
-                cls._base_model = WhisperModel(
-                    model_size, device=device, compute_type=compute_type,
-                )
-            except Exception as init_err:
-                if device == "cuda" and compute_type == "float16":
-                    last_err = init_err
-                    for fallback in WHISPER_COMPUTE_TYPE_FALLBACK_CHAIN:
-                        logger.warning(
-                            f"Whisper float16 init failed on CUDA: {last_err}; "
-                            f"retrying with {fallback}"
-                        )
-                        # Reclaim VRAM from any partial allocation before retry.
-                        clear_gpu_memory()
-                        try:
-                            cls._base_model = WhisperModel(
-                                model_size, device=device, compute_type=fallback,
-                            )
-                            compute_type = fallback
-                            break
-                        except Exception as retry_err:
-                            last_err = retry_err
-                    else:
-                        _raise_if_load_oom(last_err)
-                        # Preserve the original float16 failure as __cause__ so
-                        # operators can see the root cause, not just the last
-                        # fallback attempt's error.
-                        raise last_err from init_err
-                else:
-                    if device == "cuda":
-                        _raise_if_load_oom(init_err)
+                cls._base_model, compute_type = cls._create_base_model(model_size, device, compute_type)
+            except Exception as load_err:
+                if device != "cuda" or not whisper_device_is_auto():
                     raise
+                logger.warning(f"Device auto: the CUDA load failed ({load_err}); using the CPU")
+                note_auto_cuda_failure()
+                device = "cpu"
+                requested_config = {**requested_config, 'device': device}
+                compute_type = "int8" if configured_compute_type in ("auto", "float16", "int8_float16") else configured_compute_type
+                cls._base_model, compute_type = cls._create_base_model(model_size, device, compute_type)
 
             # Initialize batched pipeline
             cls._instance = BatchedInferencePipeline(

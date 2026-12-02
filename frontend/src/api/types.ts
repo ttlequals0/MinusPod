@@ -39,6 +39,9 @@ export interface Feed {
   ytProbeAttemptsOverride?: number | null;
   ytProbeIntervalMinutesOverride?: number | null;
   ytLlmFallbackOverride?: boolean | null;
+  ytCeilingLlmFallbackOverride?: boolean | null;
+  // False while the LLM fallback is on, so the setting has no effect; feed detail only.
+  ytCeilingLlmFallbackApplies?: boolean | null;
   ytLlmOnTopOverride?: boolean | null;
   ytCaptionsOverride?: boolean | null;
   ytHidePrivateOverride?: boolean | null;
@@ -1026,6 +1029,12 @@ export interface Settings {
   localModelIdleUnloadSeconds: SettingValueNumber;
   transcribeMaxChunkSeconds: SettingValueNumber;
   transcribeConcurrentChunks: SettingValueNumber;
+  parakeetCpuWorkers: SettingValueRange;
+  gpuTranscribeMaxConcurrent: SettingValueRange;
+  gpuTranscribeMaxConcurrentApplies: boolean;
+  tailRetranscribeMinSeconds: SettingValueRange;
+  tailRetranscribeMaxSeconds: SettingValueRange;
+  parakeetCpuWorkersApplies: boolean;
   transcribeChunkOverlapSeconds: SettingValueNumber;
   whisperApiTimeoutSeconds: SettingValueNumber;
   whisperPoolEnabled: SettingValueBoolean;
@@ -1099,6 +1108,8 @@ export interface Settings {
   whisperApiModel: SettingValue;
   whisperLanguage: SettingValue;
   whisperComputeType: SettingValue;
+  whisperDevice: SettingValue;
+  whisperDeviceCudaAvailable: boolean;
   llmProvider: SettingValue;
   // False when the primary provider is None; the UI reads this, never the provider string.
   llmEnabled: boolean;
@@ -1230,6 +1241,7 @@ export interface Settings {
     whisperApiModel: string;
     whisperLanguage: string;
     whisperComputeType: string;
+    whisperDevice: string;
     audioBitrate: string;
     audioEncoderCompressionLevel: string;
     audioReplacementSoundEnabled: boolean;
@@ -1253,6 +1265,10 @@ export interface Settings {
     localModelIdleUnloadSeconds: number;
     transcribeMaxChunkSeconds: number;
     transcribeConcurrentChunks: number;
+    parakeetCpuWorkers: number;
+    gpuTranscribeMaxConcurrent: number;
+    tailRetranscribeMinSeconds: number;
+    tailRetranscribeMaxSeconds: number;
     transcribeChunkOverlapSeconds: number;
     whisperApiTimeoutSeconds: number;
     whisperMaxAttempts: number;
@@ -1404,6 +1420,10 @@ export interface UpdateSettingsPayload {
   localModelIdleUnloadSeconds?: number;
   transcribeMaxChunkSeconds?: number;
   transcribeConcurrentChunks?: number;
+  parakeetCpuWorkers?: number;
+  gpuTranscribeMaxConcurrent?: number;
+  tailRetranscribeMinSeconds?: number;
+  tailRetranscribeMaxSeconds?: number;
   transcribeChunkOverlapSeconds?: number;
   whisperApiTimeoutSeconds?: number;
   whisperPoolEnabled?: boolean;
@@ -1523,6 +1543,7 @@ export interface UpdateSettingsPayload {
   whisperApiModel?: string;
   whisperLanguage?: string;
   whisperComputeType?: string;
+  whisperDevice?: string;
   podcastIndexApiKey?: string;
   podcastIndexApiSecret?: string;
   podcastSearchProvider?: string;
