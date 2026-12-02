@@ -144,7 +144,7 @@ class PatternMixin:
     def _matching_exclusion_sql(alias: str) -> str:
         """AND clause dropping unprotected community rows while the switch is off (read in the same statement);
         a protected row is the operator's copy."""
-        return (f" AND NOT ({alias}.source = '{PATTERN_SOURCE_COMMUNITY}' AND {alias}.protected_from_sync = 0 "
+        return (f" AND NOT ({alias}.source = '{PATTERN_SOURCE_COMMUNITY}' AND {alias}.protected_from_sync = 0 "  # noqa: S608
                 f"AND COALESCE((SELECT lower(trim(value)) FROM settings WHERE key = '{COMMUNITY_MATCHING_SETTING}'), "
                 "'true') NOT IN ('true', '1', 'yes', 'on'))")
 
