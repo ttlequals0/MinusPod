@@ -583,7 +583,8 @@ class PatternService:
                 stored = self.db.get_podcast_row(podcast_id) or {}
                 old = (stored.get('dai_platform') or None, stored.get('network_id') or None)
                 new = (dai_platform or None, network_id or None)
-                if stored and old == new:
+                hint_unchanged = (stored.get('dai_platform_hint') or None) == (platform_hint or None)
+                if stored and old == new and hint_unchanged:
                     # Templates created or promoted with a different network can drift; re-sync only then.
                     effective = stored.get('network_id_override') or stored.get('network_id') or None
                     if self.db.network_cue_templates_stale(stored['id'], effective):

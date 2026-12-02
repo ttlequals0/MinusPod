@@ -233,6 +233,7 @@ def test_update_podcast_metadata_rolls_back_if_retag_fails(db, monkeypatch):
 
 
 def _metadata_spies(db, svc, monkeypatch, platform, network):
+    monkeypatch.setattr(svc, 'detect_platform_from_urls', lambda *a, **k: platform)
     monkeypatch.setattr(svc, 'detect_dai_platform', lambda *a, **k: platform)
     monkeypatch.setattr(svc, 'detect_network', lambda *a, **k: network)
     calls = {'update': 0, 'retag': 0}
