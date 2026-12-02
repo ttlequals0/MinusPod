@@ -142,18 +142,18 @@ can only use Show, and a cross promo never uses All. A feed with no source
 guid has no Show tier. A feed whose network was typed by hand has no Network
 tier, and a feed with no detected listed platform has no Ad platform tier. A
 pattern with no usable tier is rejected with the reason. Which networks and
-platforms the server lists is Not decided yet.
+platforms the server lists is not decided yet.
 
 ## The server
 
 | Topic | What happens |
 |---|---|
-| Where it runs | A Cloudflare Worker with a D1 database, on the free tier. The server address will be a MinusPod setting, so you can point an instance at a self-hosted copy. |
+| Where it runs | On a hosted server. The address will be a MinusPod setting, so you can point an instance at a self-hosted copy. |
 | A submission | It must pass gates on shape, characters, length, language, category, tags, sponsor name, personal data and duplicates. A pattern that passes is published at once. There is no approval queue. A pattern that fails is rejected with reasons. |
 | Duplicates | Your instance compares first. An exact duplicate counts as a confirm instead of a new pattern, and a close one is sent as a variant of the original. Variants are never merged into a live pattern. |
 | Votes and strikes | Three counted downvotes remove a pattern. One instance counts once, and instances on one IP address count once. A submitter can withdraw their own pattern. An admin can restore a pattern and lock it against strikes. |
 | Retention | Removed patterns are kept so the same text is refused. A takedown deletes the text and keeps a hash. Hidden items from banned submitters are deleted after 90 days. Private backups expire after 30 days. |
-| Abuse limits | Default daily caps are 50 submissions and 200 votes per submitter, and 100 and 400 per IP address. The server can shadowban an instance ID or an IP hash. |
+| Abuse limits | Daily caps limit submissions and votes per submitter and per IP address. The server can shadowban an instance ID or an IP hash. |
 | Public mirror | Active patterns, without writer IDs or IP hashes, are published on a `data` branch of the server repository, replaced on each export. |
 
 The server is open source: [ttlequals0/AdSieve](https://github.com/ttlequals0/AdSieve).
