@@ -105,8 +105,9 @@ the pattern off on your instance and keeps it off across syncs.
 
 ## What is shared
 
-Shared: the pattern text, the sponsor, its tags, the language, the category,
-the tier and its network id, ad platform id or show guid.
+Shared: the pattern text, its intro and outro variants, its average duration,
+the sponsor with its aliases and tags, the language and the category. The tier
+goes with its network id, ad platform id or show guid.
 
 Feed names, feed URLs, episode ids and local pattern ids are not included as
 metadata. Show names can appear in pattern text or sponsor names. Your
