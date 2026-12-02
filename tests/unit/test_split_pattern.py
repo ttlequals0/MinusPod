@@ -133,7 +133,8 @@ def test_split_keeps_community_identity_on_inactive_parent(db):
     assert parent['content_hash'] == 'example-hash'
     for child_id in new_ids:
         child = db.get_ad_pattern_by_id(child_id)
-        assert child['source'] == 'local'
+        assert child['source'] == 'community'
+        assert child['protected_from_sync'] == 1
         assert child['community_id'] is None
         assert child['content_hash'] is None
         assert child['version'] == 1

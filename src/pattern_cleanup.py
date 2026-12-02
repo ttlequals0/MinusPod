@@ -53,6 +53,7 @@ from utils.json_fields import decode_json_list
 from utils.llm_call import call_llm, schema_format_for
 from utils.llm_response import extract_json_object
 from utils.pattern_catalog import invalidate_pattern_catalog_scope
+from utils.pattern_merge import split_origin
 from utils.pattern_similarity import canonicalize_for_dedupe, similarity
 from utils.time import parse_iso_utc, utc_now, utc_now_iso
 
@@ -147,6 +148,7 @@ def _before_snapshot(pattern: dict, context: str | None = None) -> dict:
         'is_active': pattern.get('is_active'),
         'disabled_at': pattern.get('disabled_at'),
         'disabled_reason': pattern.get('disabled_reason'),
+        'protected_from_sync': pattern.get('protected_from_sync'),
         # Refuse stale retire/flag decisions when counters change.
         'created_at': pattern.get('created_at'),
         'last_matched_at': pattern.get('last_matched_at'),
@@ -1416,6 +1418,7 @@ def _apply_clear_sponsor(db, conn, pattern: dict) -> dict:
 
 
 def _apply_split(db, conn, pattern: dict, pieces: list[dict]) -> dict:
+    piece_origin, parent_origin = split_origin(pattern)
     new_ids = []
     new_states = []
     for piece in pieces:
@@ -1435,7 +1438,7 @@ def _apply_split(db, conn, pattern: dict, pieces: list[dict]) -> dict:
             outro_variants=outro,
             created_from_episode_id=pattern['created_from_episode_id'],
             created_by=pattern['created_by'] or 'auto',
-            protected_from_sync=pattern['protected_from_sync'] or 0,
+            **piece_origin,
             source_language=pattern['source_language'],
             category=piece.get('category', pattern['category']),
         )
@@ -1450,7 +1453,7 @@ def _apply_split(db, conn, pattern: dict, pieces: list[dict]) -> dict:
     disabled_at = utc_now_iso()
     disabled_reason = f'Cleanup split into patterns: {new_ids}'
     db._update_ad_pattern_conn(conn, pattern['id'], is_active=0, disabled_at=disabled_at,
-                               disabled_reason=disabled_reason)
+                               disabled_reason=disabled_reason, **parent_origin)
     db.stamp_pattern_cleanup_reviewed(
         pattern['id'], review_hash(pattern.get('text_template'), pattern.get('sponsor'),
                                    pattern.get('category')), conn=conn)
@@ -1694,6 +1697,8 @@ def _undo_split(db, conn, pattern: dict, before: dict, applied: dict) -> None:
         if not _matches_snapshot(piece, expected, _SPLIT_CHILD_FIELDS):
             raise SuggestionStateError('a split piece changed after the split')
     _restore_disabled_fields(db, conn, pattern['id'], before)
+    if 'protected_from_sync' in before:
+        db._update_ad_pattern_conn(conn, pattern['id'], protected_from_sync=before['protected_from_sync'] or 0)
     for new_id in new_ids:
         db.supersede_pending(new_id, conn=conn)
         db._update_ad_pattern_conn(conn, new_id, is_active=0, disabled_reason='Cleanup undo')

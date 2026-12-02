@@ -42,6 +42,7 @@ from utils.pattern_scope import pattern_passes_scope
 from utils.language import get_pattern_language
 from utils.markers import labels_compatible, member_label
 from utils.pattern_catalog import scoped_catalog
+from utils.pattern_merge import split_origin
 from utils.pattern_similarity import similarity, canonicalize_for_dedupe
 from utils.time import overlap_seconds, parse_iso_utc, utc_now_iso
 
@@ -2168,6 +2169,7 @@ class TextPatternMatcher:
                 if (not current or not current['is_active']
                         or current['text_template'] != text):
                     return []
+                piece_origin, parent_origin = split_origin(dict(current))
                 new_ids = []
                 for piece in prepared:
                     sponsor = piece.pop('sponsor')
@@ -2184,7 +2186,7 @@ class TextPatternMatcher:
                         source_language=current['source_language'],
                         category=current['category'],
                         created_by=current['created_by'] or 'auto',
-                        protected_from_sync=current['protected_from_sync'] or 0,
+                        **piece_origin,
                         **piece,
                     )
                     if not new_id:
@@ -2195,6 +2197,7 @@ class TextPatternMatcher:
                     is_active=0,
                     disabled_at=utc_now_iso(),
                     disabled_reason=f"Split into patterns: {new_ids}",
+                    **parent_origin,
                 )
         except Exception:
             logger.exception("Failed to split pattern %s", pattern_id)
