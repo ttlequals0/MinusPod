@@ -19,7 +19,7 @@ type ImportMode = 'merge' | 'replace' | 'supplement';
 const MODE_HELP: Record<ImportMode, string> = {
   supplement: 'Adds patterns you do not have. Stored patterns are left alone.',
   merge: 'Updates identical patterns and adds the rest.',
-  replace: 'Deletes patterns that are not in the file. Identical patterns are kept.',
+  replace: 'Deletes local patterns that are not in the file. Identical patterns are kept.',
 };
 
 function RowNoteList({ label, notes, tone }: { label: string; notes?: RowNotes[]; tone: string }) {
@@ -174,7 +174,7 @@ export function PatternImportDialog({ open, onClose, onComplete }: Props) {
       {confirmReplace && <ConfirmModal title="Delete patterns that are not in the file?" confirmLabel="Delete and import" busyLabel="Importing..." pending={busy}
         onCancel={() => setConfirmReplace(false)} onConfirm={() => void handleImport(true)}>
         <ul className="list-disc space-y-1 pl-5">
-          <li>Patterns not in the file are deleted with their audio fingerprints, including disabled patterns if the export left them out.</li>
+          <li>Local patterns not in the file are deleted with their audio fingerprints, including disabled patterns if the export left them out. Synced community patterns are kept.</li>
           <li>A pattern whose text or sponsor was changed in the file counts as a new pattern.</li>
           <li>Unchanged patterns keep their fingerprints and corrections.</li>
         </ul>

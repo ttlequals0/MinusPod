@@ -83,3 +83,34 @@ def test_import_prefers_the_local_row_when_both_match(app_client, seeded):
     assert r.get_json()['updated'] == 1
     row = next(x for x in _rows(seeded) if x['id'] == local)
     assert 'new intro' in row['intro_variants']
+
+
+def _replace(app_client, rows):
+    r = app_client.post('/api/v1/patterns/import', json={'mode': 'replace', 'patterns': rows}, headers=csrf(app_client))
+    assert r.status_code == 200, r.get_data(as_text=True)
+    return r.get_json()
+
+
+def test_replace_import_keeps_community_rows_and_replaces_local_ones(app_client, seeded):
+    sid = get_or_create_known_sponsor(seeded, 'Acme Widgets')
+    community = seeded.create_ad_pattern(scope='global', text_template=TEXT + ' unrelated', sponsor_id=sid,
+                                         source='community', community_id='c-replace-1')
+    stale = seeded.create_ad_pattern(scope='global', text_template=TEXT + ' stale', sponsor_id=sid)
+    kept = seeded.create_ad_pattern(scope='global', text_template=TEXT, sponsor_id=sid)
+    body = _replace(app_client, [{'scope': 'global', 'text_template': TEXT, 'sponsor': 'Acme Widgets'}])
+    assert (body['deleted'], body['kept'], body['imported']) == (1, 1, 0)
+    ids = {r['id'] for r in _rows(seeded)}
+    assert ids == {community, kept} and stale not in ids
+
+
+def test_replace_import_row_colliding_only_with_a_community_row_becomes_a_local_row(app_client, seeded):
+    sid = get_or_create_known_sponsor(seeded, 'Acme Widgets')
+    community = seeded.create_ad_pattern(scope='global', text_template=TEXT, sponsor_id=sid,
+                                         source='community', community_id='c-replace-2')
+    other = seeded.create_ad_pattern(scope='global', text_template=TEXT + ' other', sponsor_id=sid)
+    body = _replace(app_client, [{'scope': 'global', 'text_template': TEXT, 'sponsor': 'Acme Widgets'}])
+    assert (body['imported'], body['deleted'], body['kept']) == (1, 1, 0)
+    rows = _rows(seeded)
+    assert {r['id'] for r in rows if r['source'] == 'community'} == {community}
+    locals_ = [r for r in rows if r['source'] == 'local']
+    assert len(locals_) == 1 and locals_[0]['id'] != other and locals_[0]['text_template'] == TEXT

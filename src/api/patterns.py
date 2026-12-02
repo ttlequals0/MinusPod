@@ -2182,6 +2182,9 @@ def _apply_pattern_imports(db, conn, valid_patterns, mode):
 
     # Only an identical pattern matches; sharing a sponsor does not.
     existing = db.get_ad_patterns(active_only=False)
+    # Replace mode sees local rows only: community rows are neither deleted nor matched, so a colliding file row is added as local.
+    if mode == 'replace':
+        existing = [p for p in existing if is_local(p)]
     by_key = {}
     # A local row wins a key it shares with a community row, so the file updates the operator's own copy.
     for p in sorted(existing, key=lambda row: not is_local(row)):
