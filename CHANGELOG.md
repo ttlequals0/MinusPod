@@ -8,6 +8,12 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
+## [Unreleased]
+
+### Fixed
+
+- The pending-recuts bar no longer lists episodes whose audio was deleted by hand or by retention cleanup. Stale entries already in the list are cleared on startup.
+
 ## [2.103.8] - 2026-12-01
 
 ### Added
