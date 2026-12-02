@@ -297,13 +297,15 @@ def _safe_parse_variants(value) -> list[str]:
 def _strip_metadata(pattern: dict, subject: _Subject, tier: str, shared_id: str | None) -> dict:
     """Build the export payload from the pattern and its resolved subject, leaving out local metadata."""
     sponsor_tags = subject.tags_override if subject.tags_override is not None else _row_tags(subject.row)
+    duration = pattern.get('avg_duration') or 0
     payload = {
         # The tier and its shared id replace the local scope; no slug, podcast id or URL travels.
         'tier': tier,
         'text_template': clean(strip_pii(pattern.get('text_template') or '')),
         'intro_variants': [clean(strip_pii(v)) for v in _safe_parse_variants(pattern.get('intro_variants'))],
         'outro_variants': [clean(strip_pii(v)) for v in _safe_parse_variants(pattern.get('outro_variants'))],
-        'avg_duration': pattern.get('avg_duration'),
+        # The server accepts null or a positive duration; a stored 0 means unknown.
+        'avg_duration': duration if duration > 0 else None,
         'sponsor': subject.name,
         'sponsor_aliases': list(subject.aliases),
         'sponsor_tags': list(sponsor_tags),

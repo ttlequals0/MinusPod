@@ -259,6 +259,12 @@ def test_build_export_payload_passes_single_encoded_through():
     assert payload['outro_variants'] == []
 
 
+@pytest.mark.parametrize('stored,expected', [(0, None), (0.0, None), (-1, None), (None, None), (38.5, 38.5)])
+def test_export_payload_leaves_out_a_non_positive_duration(stored, expected):
+    payload = build_export_payload(_pattern(avg_duration=stored), [_sponsor()])
+    assert payload['avg_duration'] == expected
+
+
 def test_check_readiness_rejects_community_source():
     pattern = _pattern(source='community')
     db = _FakeDB(patterns_by_id={42: pattern}, sponsors=[_sponsor()])
