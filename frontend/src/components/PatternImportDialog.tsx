@@ -174,7 +174,7 @@ export function PatternImportDialog({ open, onClose, onComplete }: Props) {
       {confirmReplace && <ConfirmModal title="Delete patterns that are not in the file?" confirmLabel="Delete and import" busyLabel="Importing..." pending={busy}
         onCancel={() => setConfirmReplace(false)} onConfirm={() => void handleImport(true)}>
         <ul className="list-disc space-y-1 pl-5">
-          <li>Local patterns not in the file are deleted with their fingerprints. AdSieve patterns are kept.</li>
+          <li>Local patterns not in the file are deleted with their fingerprints, including disabled ones the export left out. AdSieve patterns are kept.</li>
           <li>A pattern whose text or sponsor was changed in the file counts as a new pattern.</li>
           <li>Unchanged patterns keep their fingerprints and corrections.</li>
         </ul>
