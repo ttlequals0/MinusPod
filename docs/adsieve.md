@@ -63,7 +63,7 @@ MinusPod saves a copy of the AdSieve patterns. It keeps the newest three by
 default, and the number is a setting from 1 to 3. Settings lists the copies
 under Sync history with a Restore button. Restore brings back removed
 patterns, undoes edits and removes patterns the sync added, with the same ids.
-See [Configuration](configuration.md#community-patterns-optional).
+See [Configuration](configuration.md#adsieve-beta).
 
 Remove all AdSieve patterns deletes every AdSieve pattern, protected ones
 included, and the saved sync history too, so Restore cannot bring them back.
