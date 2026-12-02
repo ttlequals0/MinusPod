@@ -5960,7 +5960,7 @@ paths:
       description: |
         Same-sponsor near-duplicate pattern clusters that could fold into one
         row. Clusters are precomputed and cached server-side (keyed on each
-        sponsor group's text signature). Only local patterns are compared;
+        sponsor group's text signature). Only the operator's own patterns (local and imported) are compared;
         AdSieve patterns never appear in a suggestion. Patterns without a
         sponsor are never clustered.
       operationId: getMergeSuggestions
@@ -13435,7 +13435,7 @@ paths:
       description: |
         Restores the AdSieve rows to the snapshot in place, keeping their ids and the operator's own
         fields (protected flag, match stats, and an active state you set by hand). A row a sync turned on or off goes back to its snapshot state. Rows the sync deleted are re-inserted; rows it
-        added are removed unless protected. Local patterns are never touched. The sync cursor is reset to the
+        added are removed unless protected. The operator's own patterns are never touched. The sync cursor is reset to the
         snapshot's, so the next sync replays. Audio fingerprints and match history of every restored row are put back exactly as snapshotted, and corrections follow a row that gets a new id.
       tags: [CommunityPatterns]
       parameters:

@@ -36,7 +36,7 @@ describe('PatternMergeSuggestions', () => {
   });
 
   it('shows the server message when a merge is refused', async () => {
-    mockMerge.mockRejectedValue(new Error('Local and community patterns are never merged with each other.'));
+    mockMerge.mockRejectedValue(new Error('Your own patterns and AdSieve patterns are never merged with each other.'));
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={qc}>

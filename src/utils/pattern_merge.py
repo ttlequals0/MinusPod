@@ -14,7 +14,7 @@ def is_own(pattern: dict) -> bool:
 def merge_refusal(*patterns: dict) -> str | None:
     """Why these rows cannot be merged, or None. A protected community row is still community."""
     if len({is_own(p) for p in patterns}) > 1:
-        return 'Local and community patterns are never merged with each other.'
+        return 'Your own patterns and AdSieve patterns are never merged with each other.'
     return None
 
 

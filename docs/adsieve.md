@@ -35,10 +35,10 @@ Status in MinusPod 2.104:
 - Syncing from the old bundled community set has ended.
 - The AdSieve sync client is not in the app yet. It comes in a later release.
 - Patterns already on your instance keep working.
-- 2.104 ships the groundwork: the readiness check with sharing tiers, local
-  pattern protection, sync history and restore, the Use AdSieve patterns to
-  find ads switch, and the rule that local and AdSieve patterns are never
-  merged.
+- 2.104 ships the groundwork: the readiness check with sharing tiers,
+  protection for your own patterns, sync history and restore, the Use AdSieve
+  patterns to find ads switch, and the rule that your own patterns and AdSieve
+  patterns are never merged.
 
 Feedback on the design is welcome before it ships. See [Feedback](#feedback).
 
@@ -46,10 +46,11 @@ Feedback on the design is welcome before it ships. See [Feedback](#feedback).
 
 ### In 2.104
 
-Local patterns are protected. A sync can only change patterns whose source is
-AdSieve, and the database refuses any sync write to a local pattern. Local and
-AdSieve patterns are never merged: deduplication, promotion, merge suggestions,
-learning and file import keep them apart. You can also mark an AdSieve pattern
+Your own patterns are protected, both learned and imported. A sync can only
+change patterns whose source is AdSieve, and the database refuses any sync
+write to the rest. Your own patterns and AdSieve patterns are never merged:
+deduplication, promotion, merge suggestions, learning and file import keep
+them apart. You can also mark an AdSieve pattern
 Protect from sync, and it keeps its text and variants.
 
 Matching can be turned off. Switch off Use AdSieve patterns to find ads and
