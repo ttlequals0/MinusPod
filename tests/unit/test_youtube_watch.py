@@ -311,6 +311,7 @@ def _assert_released(db, queued, fetched):
     assert fetched == [] and queued == ['a1']
     calls = db.update_episode_sponsorblock_by_pk.call_args_list
     assert calls[0].kwargs['sb_state'] == 'exhausted' and calls[0].kwargs['sb_next_check_at']
+    assert calls[0].kwargs['sb_note'] == 'passthrough'
     assert calls[-1].kwargs == {'sb_next_check_at': None}
 
 
@@ -336,7 +337,7 @@ def test_tick_standard_row_still_probes_beside_a_passthrough_row(monkeypatch):
     watch.sponsorblock_tick(db)
     assert queued == ['a1'] and fetched == ['vida2']
     by_pk = {c.args[0]: c.kwargs for c in db.update_episode_sponsorblock_by_pk.call_args_list if c.args[0] == 8}
-    assert by_pk[8]['sb_state'] == 'probing'
+    assert by_pk[8]['sb_state'] == 'probing' and 'sb_note' not in by_pk[8]
 
 
 def test_schedule_new_episode_is_due_now_for_a_passthrough_feed(monkeypatch):

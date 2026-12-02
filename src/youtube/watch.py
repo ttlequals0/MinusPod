@@ -20,10 +20,7 @@ RETRY_SOON = sponsorblock.RETRY_SOON
 
 
 def schedule_new_episode(db, slug, episode_id, resolved, published, podcast) -> bool:
-    """First sighting of a video (no SponsorBlock state yet): the processing delay counts from its publish time.
-
-    A pass-through feed needs no marks, so it is due at once.
-    """
+    """First sighting of a video: due after the process delay from its publish time, or at once for a pass-through feed."""
     now = utc_now()
     if resolve_feed_processing_mode(podcast) == PROCESSING_MODE_PASSTHROUGH:
         due = now
@@ -129,12 +126,13 @@ def _process_row(db, row, podcast, now, base) -> bool:
     if _is_passthrough(row, podcast):
         marks = []
         out = {'sb_state': 'exhausted', 'sb_attempts': int(row.get('sb_attempts') or 0),
-               'sb_next_check_at': None, 'sb_last_error': None, 'queue': True}
+               'sb_next_check_at': None, 'sb_last_error': None, 'queue': True, 'sb_note': 'passthrough'}
     else:
         marks = sponsorblock.fetch_segments(row['youtube_video_id']) if row.get('youtube_video_id') else []
         marks_present = None if marks is None else bool(sponsorblock.to_markers(marks, row.get('original_duration'))[0])
         out = transition(row, resolved, marks_present, now)
-    fields = {k: out[k] for k in ('sb_state', 'sb_attempts', 'sb_next_check_at', 'sb_last_error')}
+    fields = {k: out[k] for k in ('sb_state', 'sb_attempts', 'sb_next_check_at', 'sb_last_error', 'sb_note')
+              if k in out}
     if out['queue']:
         fields['sb_next_check_at'] = fields['sb_next_check_at'] or _safety_check_at(out['sb_state'], resolved, now)
     db.update_episode_sponsorblock_by_pk(row['id'], **fields)

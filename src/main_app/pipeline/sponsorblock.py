@@ -262,7 +262,7 @@ def after_success(slug, episode_id, run: YouTubeRun, episode_data=None):
 
 def settle_passthrough(slug, episode_id, episode_data=None):
     """Persist the watch state of a pass-through episode that skipped the SponsorBlock lookup."""
-    run = YouTubeRun(audio_path='', segments=[], markers=[], note=None, mode='passthrough', resolved=None)
+    run = YouTubeRun(audio_path='', segments=[], markers=[], note='passthrough', mode='passthrough', resolved=None)
     after_success(slug, episode_id, run, episode_data)
 
 

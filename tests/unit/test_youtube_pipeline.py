@@ -577,6 +577,13 @@ def test_after_success_states():
     assert served.kwargs['sb_state'] == 'exhausted' and served.kwargs['sb_next_check_at'] is None
 
 
+def test_settle_passthrough_writes_the_passthrough_note():
+    with patch.object(processing, 'db') as db:
+        sb_stage.settle_passthrough('yt-feed', 'ep1', {'sb_state': 'waiting'})
+    kwargs = db.update_episode_sponsorblock.call_args.kwargs
+    assert kwargs['sb_state'] == 'exhausted' and kwargs['sb_note'] == 'passthrough'
+
+
 def _after_with_storage(episode_data, has_artwork=False, download_error=None):
     with patch.object(processing, 'db'), patch.object(processing, 'storage') as storage:
         storage.has_episode_artwork.return_value = has_artwork

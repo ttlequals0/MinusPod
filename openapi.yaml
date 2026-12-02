@@ -17310,7 +17310,7 @@ components:
             attempts: { type: integer }
             nextCheckAt: { type: [string, 'null'] }
             segmentCount: { type: [integer, 'null'] }
-            note: { type: [string, 'null'], description: 'Comma-separated flags: full, no_captions, duration_mismatch, no_marks (no marks at the watch ceiling, served as published), lookup_failed (the SponsorBlock lookup failed during the run at the watch ceiling, served as published).' }
+            note: { type: [string, 'null'], description: 'Comma-separated flags: full, passthrough (the episode is pass-through, so no lookup was made), no_captions, duration_mismatch, no_marks (no marks at the watch ceiling, served as published), lookup_failed (the SponsorBlock lookup failed during the run at the watch ceiling, served as published).' }
             lastError: { type: [string, 'null'] }
             submitAllowed:
               type: boolean

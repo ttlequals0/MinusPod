@@ -47,6 +47,7 @@ export function sponsorBlockLabel(
       label = `SponsorBlock: ${sb.segmentCount} segment${sb.segmentCount === 1 ? '' : 's'}`;
       break;
     case 'exhausted':
+      if (flags.includes('passthrough')) return null;
       if (flags.includes('no_captions')) return 'No marks and no captions, served unmodified';
       if (flags.includes('no_marks')) return 'No SponsorBlock marks, served unmodified';
       if (flags.includes('lookup_failed')) return 'SponsorBlock lookup failed at the watch ceiling, served unmodified';
