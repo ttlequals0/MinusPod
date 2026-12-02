@@ -239,3 +239,16 @@ def test_connection_carries_no_sync_state_and_writes_outside_a_guard_take_no_sna
     pid = _community(db)
     assert db.update_community_pattern(pid, is_active=0) is True
     assert db.list_community_snapshots() == []
+
+
+def test_guard_refuses_an_open_transaction_and_keeps_its_writes(db):
+    pid = _local(db)
+    conn = db.get_connection()
+    conn.execute("UPDATE ad_patterns SET text_template = 'pending' WHERE id = ?", (pid,))
+    assert conn.in_transaction
+    with pytest.raises(RuntimeError, match='open transaction'):
+        with db.community_sync_guard():
+            pass
+    assert conn.in_transaction and _temp_triggers(conn) == set()
+    conn.commit()
+    assert db.get_ad_pattern_by_id(pid)['text_template'] == 'pending'

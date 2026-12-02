@@ -642,9 +642,10 @@ class Database(SchemaMixin, PodcastMixin, EpisodeMixin, SettingsMixin,
         if getattr(self._local, 'community_guard', None) is not None:
             yield
             return
-        # TEMP triggers are transactional: create and drop them outside a transaction or a rollback undoes them.
-        self.clear_leaked_transaction(logger, 'community sync guard')
         conn = self.get_connection()
+        # TEMP triggers are transactional, so a caller's open transaction could undo them; refuse it, never discard it.
+        if conn.in_transaction:
+            raise RuntimeError('community sync guard entered inside an open transaction')
         try:
             for sql in SYNC_GUARD_SQL:
                 conn.execute(sql)
