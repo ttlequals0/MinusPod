@@ -8,7 +8,7 @@ from config import (
 )
 from database.fingerprint_cleanup import delete_pattern_dependents, delete_pattern_dependents_in
 from database.podcasts import effective_platform_sql, normalize_network_id
-from utils.community_tags import PATTERN_SOURCE_COMMUNITY, PATTERN_SOURCE_LOCAL
+from utils.community_tags import PATTERN_SOURCE_COMMUNITY, own_source_sql
 from utils.json_fields import load_json_list
 from utils.markers import normalize_sponsor_key, parse_ad_markers
 from utils.pattern_catalog import invalidate_pattern_catalog_scope
@@ -46,6 +46,7 @@ PATTERN_CATALOG_VERSION_SQL = (
 
 # Connection-scoped TEMP triggers (see Database.community_sync_guard): they exist only on the connection
 # that created them and vanish with it. source is NOT NULL, so no NULL-as-local case arises.
+# Own rows (local and imported) are fenced; only community rows may change during a sync.
 
 # Content columns of a protected row; a sync may still switch a protected row on or off for the
 # category filter, and these are not the operator-use columns a rollback preserves (OPERATOR_COLUMNS).
@@ -64,11 +65,11 @@ def _guard_trigger(name: str, event: str, when: str, message: str) -> str:
 
 
 SYNC_GUARD_SQL = (
-    _guard_trigger('sync_guard_local_update', 'UPDATE', f"OLD.source = '{PATTERN_SOURCE_LOCAL}'",
+    _guard_trigger('sync_guard_local_update', 'UPDATE', own_source_sql('OLD'),
                    'local pattern modified during community sync'),
-    _guard_trigger('sync_guard_local_delete', 'DELETE', f"OLD.source = '{PATTERN_SOURCE_LOCAL}'",
+    _guard_trigger('sync_guard_local_delete', 'DELETE', own_source_sql('OLD'),
                    'local pattern modified during community sync'),
-    _guard_trigger('sync_guard_local_insert', 'INSERT', f"NEW.source = '{PATTERN_SOURCE_LOCAL}'",
+    _guard_trigger('sync_guard_local_insert', 'INSERT', own_source_sql('NEW'),
                    'local pattern inserted during community sync'),
     _guard_trigger('sync_guard_source_change', 'UPDATE OF source', 'NEW.source IS NOT OLD.source',
                    'pattern source changed during community sync'),
@@ -152,10 +153,12 @@ class PatternMixin:
 
     def get_ad_patterns(self, scope: str = None, podcast_id: str = None,
                         network_id: str = None, active_only: bool = True,
-                        source: str = None, for_matching: bool = False) -> list[dict]:
+                        source: str = None, for_matching: bool = False,
+                        own_only: bool = False) -> list[dict]:
         """Get ad patterns with optional filtering. Includes podcast_name when available.
 
-        for_matching drops the community rows the kill switch turned off."""
+        for_matching drops the community rows the kill switch turned off; own_only keeps
+        only the operator's own rows (local and imported)."""
         conn = self.get_connection()
 
         # Join with podcasts for podcast name + known_sponsors for sponsor name
@@ -186,6 +189,8 @@ class PatternMixin:
         if source:
             query += " AND ap.source = ?"
             params.append(source)
+        if own_only:
+            query += f" AND {own_source_sql('ap')}"
         if for_matching:
             query += self._matching_exclusion_sql('ap')
 
@@ -251,23 +256,23 @@ class PatternMixin:
         return {row['id']: _row_with_category(dict(row)) for row in cursor.fetchall()}
 
     def find_pattern_by_text(self, text_template: str, podcast_id: str = None) -> dict | None:
-        """Find an existing local pattern with the same text_template (for deduplication)."""
+        """Find an existing own (local or imported) pattern with the same text_template (for deduplication)."""
         conn = self.get_connection()
         if podcast_id:
             cursor = conn.execute(
-                """SELECT ap.*, ks.name AS sponsor, ks.segment_category AS sponsor_segment_category
+                f"""SELECT ap.*, ks.name AS sponsor, ks.segment_category AS sponsor_segment_category
                    FROM ad_patterns ap
                    LEFT JOIN known_sponsors ks ON ap.sponsor_id = ks.id
-                   WHERE ap.text_template = ? AND ap.podcast_id = ? AND ap.source = ?""",
-                (text_template, podcast_id, PATTERN_SOURCE_LOCAL)
+                   WHERE ap.text_template = ? AND ap.podcast_id = ? AND {own_source_sql("ap")}""",  # noqa: S608
+                (text_template, podcast_id)
             )
         else:
             cursor = conn.execute(
-                """SELECT ap.*, ks.name AS sponsor, ks.segment_category AS sponsor_segment_category
+                f"""SELECT ap.*, ks.name AS sponsor, ks.segment_category AS sponsor_segment_category
                    FROM ad_patterns ap
                    LEFT JOIN known_sponsors ks ON ap.sponsor_id = ks.id
-                   WHERE ap.text_template = ? AND ap.podcast_id IS NULL AND ap.source = ?""",
-                (text_template, PATTERN_SOURCE_LOCAL)
+                   WHERE ap.text_template = ? AND ap.podcast_id IS NULL AND {own_source_sql("ap")}""",  # noqa: S608
+                (text_template,)
             )
         row = cursor.fetchone()
         return _row_with_category(dict(row)) if row else None

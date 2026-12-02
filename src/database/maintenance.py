@@ -13,7 +13,7 @@ from config import (
     resolve_unfetched_retention_days,
 )
 from database.fingerprint_cleanup import delete_pattern_dependents, move_matches
-from utils.community_tags import PATTERN_SOURCE_LOCAL
+from utils.community_tags import own_source_sql
 from utils.sql import chunked
 from utils.text import extract_text_in_range
 from utils.time import ISO_FORMAT, utc_now
@@ -327,8 +327,8 @@ class MaintenanceMixin:
     def deduplicate_patterns(self) -> int:
         """Remove duplicate patterns, merging stats into the highest-tier survivor.
 
-        Duplicates share text_template, podcast_id and source, regardless of sponsor; local and
-        community rows are never duplicates of each other.
+        Duplicates share text_template, podcast_id and own-or-community, regardless of sponsor; an own
+        (local or imported) row and a community row are never duplicates of each other.
         Precedence: active over disabled (a switched-off row must not delete the
         live one), then user or community over auto-learned, then confirmation
         count. A duplicate's audio fingerprint and match history move to the
@@ -339,13 +339,13 @@ class MaintenanceMixin:
 
         # Find duplicates - patterns with same text_template and podcast_id
         # This includes patterns with same text but different sponsors
-        cursor = conn.execute('''
+        cursor = conn.execute(f'''
             SELECT text_template, podcast_id, GROUP_CONCAT(id) as all_ids
             FROM ad_patterns
             WHERE text_template IS NOT NULL
-            GROUP BY text_template, podcast_id, source
+            GROUP BY text_template, podcast_id, {own_source_sql()}
             HAVING COUNT(*) > 1
-        ''')
+        ''')  # noqa: S608
         duplicates = cursor.fetchall()
 
         removed_count = 0
@@ -501,9 +501,9 @@ class MaintenanceMixin:
                 if ad_text and len(ad_text) >= 50:
                     # Check for existing pattern with same text (deduplication)
                     existing = conn.execute(
-                        '''SELECT id FROM ad_patterns
-                           WHERE text_template = ? AND podcast_id = ? AND source = ?''',
-                        (ad_text, str(podcast_id), PATTERN_SOURCE_LOCAL)
+                        f'''SELECT id FROM ad_patterns
+                           WHERE text_template = ? AND podcast_id = ? AND {own_source_sql()}''',  # noqa: S608
+                        (ad_text, str(podcast_id))
                     ).fetchone()
 
                     if existing:

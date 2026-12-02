@@ -4,7 +4,7 @@ import json
 import pattern_clusters
 from pattern_service import PatternService
 from text_pattern_matcher import TextPatternMatcher
-from utils.pattern_merge import is_local, merge_refusal
+from utils.pattern_merge import is_own, merge_refusal, split_origin
 
 TEXT = ('this episode is brought to you by acme widgets the easiest way to order widgets online '
         'visit acme widgets dot com slash show for ten percent off your first order today')
@@ -27,7 +27,21 @@ def test_predicate():
     assert merge_refusal({'source': 'community'}, {'source': 'community', 'protected_from_sync': 1}) is None
     assert merge_refusal({'source': 'local'}, {'source': 'community'}) is not None
     assert merge_refusal({}, {'source': 'local'}) is None
-    assert is_local({}) and is_local({'source': 'local'}) and not is_local({'source': 'community'})
+    assert is_own({}) and is_own({'source': 'local'}) and is_own({'source': 'imported'})
+    assert not is_own({'source': 'community'})
+
+
+def test_imported_and_local_merge_but_neither_merges_with_community():
+    assert merge_refusal({'source': 'local'}, {'source': 'imported'}) is None
+    assert merge_refusal({'source': 'imported'}, {'source': 'imported'}) is None
+    assert merge_refusal({'source': 'imported'}, {'source': 'community'}) is not None
+    assert merge_refusal({'source': 'local'}, {'source': 'imported'}, {'source': 'community'}) is not None
+
+
+def test_split_of_an_imported_parent_keeps_its_source_and_protection():
+    piece, parent = split_origin({'source': 'imported', 'protected_from_sync': 1})
+    assert piece == {'source': 'imported', 'protected_from_sync': 1} and parent == {}
+    assert split_origin({'source': 'local'})[0]['source'] == 'local'
 
 
 def test_merge_similar_patterns_same_source_merges_and_cross_source_refuses(temp_db):
@@ -72,6 +86,25 @@ def test_merge_suggestions_never_cluster_across_sources():
     assert pattern_clusters.merge_suggestions(mixed) == []
     same = [{**base, 'id': 1, 'source': 'local'}, {**base, 'id': 3, 'source': 'local'}]
     assert [s['pattern_ids'] for s in pattern_clusters.merge_suggestions(same)] == [[1, 3]]
+    pattern_clusters._CACHE.clear()
+    own = [{**base, 'id': 1, 'source': 'local'}, {**base, 'id': 4, 'source': 'imported'}]
+    assert [s['pattern_ids'] for s in pattern_clusters.merge_suggestions(own)] == [[1, 4]]
+
+
+def test_find_pattern_by_text_and_dedupe_treat_imported_as_own(temp_db):
+    imported = _row(temp_db, 'imported')
+    assert temp_db.find_pattern_by_text(TEXT)['id'] == imported
+    _row(temp_db, 'local')
+    assert temp_db.deduplicate_patterns() == 1
+
+
+def test_learning_credits_an_imported_row_instead_of_adding_a_duplicate(temp_db):
+    segments = [{'start': 0.0, 'end': 60.0, 'text': TEXT}]
+    imported = _row(temp_db, 'imported', podcast_id='example-podcast')
+    TextPatternMatcher(db=temp_db).create_patterns_from_ad(
+        segments=segments, start=0.0, end=60.0, sponsor='Acme Widgets',
+        podcast_id='example-podcast', episode_id='a1b2c3d4e5f6')
+    assert [r['id'] for r in _state(temp_db)] == [imported]
 
 
 def test_learning_a_duplicate_of_a_community_row_creates_a_local_row(temp_db):

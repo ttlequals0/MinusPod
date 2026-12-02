@@ -32,7 +32,7 @@ from pattern_service import PatternService, compute_pattern_trust
 from pattern_variants import derive_intro_outro, merge_variants
 from pattern_clusters import merge_suggestions
 from split_planning import build_split_pieces
-from utils.pattern_merge import is_local, merge_refusal, source_of
+from utils.pattern_merge import is_own, merge_refusal, source_of
 from utils.pattern_scope import PATTERN_SCOPES, network_for_network_scope
 from utils.pattern_similarity import VARIANT_THRESHOLD, canonicalize_for_dedupe, similarity
 from utils.text import (
@@ -518,10 +518,10 @@ def deduplicate_patterns():
 def get_merge_suggestions():
     """Same-sponsor pattern clusters that could fold into one row (#399).
     Clusters are computed and cached server-side (keyed on each sponsor group's text
-    signature); the frontend only renders them. Local patterns only: community rows
+    signature); the frontend only renders them. Own (local and imported) patterns only: community rows
     belong to sync and are never compared."""
     db = get_database()
-    patterns = db.get_ad_patterns(active_only=True, source=PATTERN_SOURCE_LOCAL)
+    patterns = db.get_ad_patterns(active_only=True, own_only=True)
     by_id = {p['id']: p for p in patterns}
 
     enriched = []
@@ -2131,8 +2131,8 @@ def _upsert_import_pattern(db, conn, pattern_data, existing, mode):
     pre-resolved into '_sponsor_id'. Returns 'imported', 'updated', or 'skipped'.
     """
     if existing:
-        # A file row is a local pattern; it never edits a community row, so an equivalent one counts as present.
-        if mode == 'supplement' or not is_local(existing):
+        # A file row never edits a community row, so an equivalent one counts as present.
+        if mode == 'supplement' or not is_own(existing):
             return 'skipped'
         # An exact match keeps its stored text and sponsor; an empty file value never clears a stored one.
         stored = {f: _decode_variants(existing.get(f)) or [] for f in _IMPORT_LIST_FIELDS}
@@ -2183,12 +2183,12 @@ def _apply_pattern_imports(db, conn, valid_patterns, mode):
 
     # Only an identical pattern matches; sharing a sponsor does not.
     existing = db.get_ad_patterns(active_only=False)
-    # Replace mode sees local rows only: community rows are neither deleted nor matched, so a colliding file row is added as local.
+    # Replace mode sees own rows only: community rows are neither deleted nor matched, so a colliding file row is added as local.
     if mode == 'replace':
-        existing = [p for p in existing if is_local(p)]
+        existing = [p for p in existing if is_own(p)]
     by_key = {}
-    # A local row wins a key it shares with a community row, so the file updates the operator's own copy.
-    for p in sorted(existing, key=lambda row: not is_local(row)):
+    # An own row wins a key it shares with a community row, so the file updates the operator's own copy.
+    for p in sorted(existing, key=lambda row: not is_own(row)):
         by_key.setdefault(_import_row_key(p), p)
 
     if mode == 'replace':

@@ -62,6 +62,11 @@ PATTERN_SOURCES: frozenset[str] = frozenset({
 })
 
 
+def own_source_sql(alias: str = '') -> str:
+    """SQL test for the operator's own pattern (local or imported): every source except community."""
+    return f"{alias + '.' if alias else ''}source != '{PATTERN_SOURCE_COMMUNITY}'"
+
+
 @lru_cache(maxsize=1)
 def _vocabulary_tags() -> frozenset[str]:
     """Tags from src/seed_data/tag_vocabulary.csv (no 'universal'; see VALID_TAGS)."""

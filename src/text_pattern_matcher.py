@@ -37,7 +37,7 @@ from utils.constants import (
     is_non_brand_name,
     sanitize_sponsor_label,
 )
-from utils.community_tags import PATTERN_SOURCE_LOCAL, UNIVERSAL_TAG  # noqa: F401
+from utils.community_tags import UNIVERSAL_TAG  # noqa: F401
 from utils.pattern_scope import pattern_passes_scope
 from utils.language import get_pattern_language
 from utils.markers import labels_compatible, member_label
@@ -2071,9 +2071,9 @@ class TextPatternMatcher:
         # existing pattern's confirmation_count, and reuses a near-identical
         # existing pattern instead of inserting a duplicate (#565).
         try:
-            # Only local rows: a learned pattern is local and never credits or reuses a community row.
+            # Own rows only (local and imported): a learned pattern never credits or reuses a community row.
             existing_patterns = (
-                self.db.get_ad_patterns(podcast_id=podcast_id, source=PATTERN_SOURCE_LOCAL) if podcast_id else []
+                self.db.get_ad_patterns(podcast_id=podcast_id, own_only=True) if podcast_id else []
             )
         except Exception:
             existing_patterns = []

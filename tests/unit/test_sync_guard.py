@@ -274,3 +274,44 @@ def test_guard_entry_heals_a_stale_temp_trigger(db):
     with db.community_sync_guard():
         assert _temp_triggers(conn)
     assert _temp_triggers(conn) == set()
+
+
+def _imported(db):
+    return db.create_ad_pattern(scope='global', text_template=TEXT + ' imported', source='imported')
+
+
+def test_imported_update_delete_insert_blocked_inside_guard(db):
+    pid = _imported(db)
+    conn = db.get_connection()
+    with db.community_sync_guard():
+        with pytest.raises(sqlite3.DatabaseError, match='local pattern modified'):
+            conn.execute("UPDATE ad_patterns SET text_template = 'x' WHERE id = ?", (pid,))
+        conn.rollback()
+        with pytest.raises(sqlite3.DatabaseError, match='local pattern modified'):
+            conn.execute('DELETE FROM ad_patterns WHERE id = ?', (pid,))
+        conn.rollback()
+        with pytest.raises(sqlite3.DatabaseError, match='local pattern inserted'):
+            conn.execute("INSERT INTO ad_patterns (scope, text_template, source) VALUES ('global', 'y', 'imported')")
+        conn.rollback()
+    assert conn.execute('SELECT text_template FROM ad_patterns WHERE id = ?', (pid,)).fetchone()[0] == TEXT + ' imported'
+
+
+def test_imported_changes_allowed_outside_guard(db):
+    pid = _imported(db)
+    conn = db.get_connection()
+    conn.execute("UPDATE ad_patterns SET text_template = 'x' WHERE id = ?", (pid,))
+    conn.execute("INSERT INTO ad_patterns (scope, text_template, source) VALUES ('global', 'y', 'imported')")
+    conn.execute('DELETE FROM ad_patterns WHERE id = ?', (pid,))
+    conn.commit()
+    assert conn.execute('SELECT COUNT(*) FROM ad_patterns').fetchone()[0] == 1
+
+
+def test_source_change_to_or_from_community_blocked_inside_guard(db):
+    imported, community = _imported(db), _community(db)
+    conn = db.get_connection()
+    with db.community_sync_guard():
+        for sql, pid in (("UPDATE ad_patterns SET source = 'community' WHERE id = ?", imported),
+                         ("UPDATE ad_patterns SET source = 'imported' WHERE id = ?", community)):
+            with pytest.raises(sqlite3.DatabaseError):
+                conn.execute(sql, (pid,))
+            conn.rollback()
