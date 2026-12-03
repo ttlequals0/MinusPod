@@ -10,6 +10,8 @@ import pytest
 import requests
 
 import community_client
+import community_consent
+from config import valid_server_url
 from utils.safe_http import ResponseTooLargeError
 from utils.url import SSRFError
 
@@ -188,6 +190,14 @@ def test_valid_vote_id_and_prefix_still_work(monkeypatch):
     assert community_client.get_shows(BASE, '87d9').status == 'ok'
     assert community_client.vote(BASE, INSTANCE_ID, GOOD_ID, {'vote': 'up'}).status == 'ok'
     assert [urlsplit(c['url']).path for c in transport.calls] == ['/v1/shows/87d9', f'/v1/patterns/{GOOD_ID}/vote']
+
+
+def test_an_empty_port_is_the_same_server_and_the_request_url_stays_well_formed(monkeypatch):
+    transport = Transport(monkeypatch, FakeResponse(200, {'status': 'ok'}))
+    assert valid_server_url('https://example.com:/') and community_consent.same_server('https://example.com:/', 'https://example.com/')
+    assert community_client.get_health('https://example.com:/').status == 'ok'
+    sent = transport.calls[0]['url']
+    assert requests.Request('GET', sent).prepare().url == 'https://example.com/health'
 
 
 @pytest.mark.parametrize('base', ['', 'ftp://example.com', 'https://user:pw@example.com', 'https://:pw@example.com',
