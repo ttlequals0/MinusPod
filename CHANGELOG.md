@@ -14,6 +14,7 @@ release notes.
 
 - Window dedup no longer fuses two ads that the same detection window reported side by side (touching or a few seconds apart). The fused span took the higher confidence and, when an estimated pattern span covered most of it, the second ad's tail was dropped as a short uncovered remainder, so a back-to-back sponsor at the end of an episode stayed uncut even after the held part was confirmed. The same ad seen by two overlapping windows still merges across a small gap.
 - A detection that runs past a duration-estimated text-pattern span keeps the part beyond the pattern's guessed end (or before its guessed start), however short. Before, that part was dropped as a short uncovered remainder and the marker stopped at start + `avg_duration`, so the measured end of a back-to-back read was lost. Validation still decides whether it is cut.
+- Chunked transcription no longer keeps a sentence twice where two chunks meet. Each chunk's edge segment is cut off mid-sentence, and both copies survived the merge whenever the next chunk's version ran past the previous chunk's end. The merge now cuts at a segment boundary both chunks agree on inside the span they both transcribed, keeping the previous chunk's segments before it and the next chunk's after it. A boundary is not used where the next chunk is missing speech that the previous chunk has after it. Without a usable boundary, every segment of the previous chunk is kept plus the next chunk's segments that end after them, so a sentence can still appear twice there.
 
 ## [2.104.0] - 2026-12-02
 
