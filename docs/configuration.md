@@ -720,7 +720,7 @@ Reprocessing an episode re-runs detection without re-fetching it from the source
 <a id="community-patterns-optional"></a>
 ## AdSieve (Beta)
 
-AdSieve patterns describe recognized ad reads (sponsor scripts, host-read pre-rolls, etc.) so an instance can skip the LLM detection step for ads that have already been identified. They come from AdSieve, a shared server. [AdSieve (Beta)](adsieve.md) explains consent, what is sent, voting, submitting and the outbox. This section covers the settings.
+AdSieve patterns describe recognized ad reads (sponsor scripts, host-read pre-rolls, etc.) so an instance can skip the LLM detection step for ads that have already been identified. They come from AdSieve, a shared server. [AdSieve (Beta)](adsieve.md) explains consent, what is sent, voting, submitting and the send queue. This section covers the settings.
 
 The first time the app loads it asks you to choose Receive patterns, Receive and contribute, or Neither. Nothing is sent before you answer. You can change the choice here at any time.
 

@@ -16,7 +16,7 @@ How a MinusPod instance receives, votes on and submits ad patterns through AdSie
 - [Receiving patterns](#receiving-patterns)
 - [Voting](#voting)
 - [Submitting your own patterns](#submitting-your-own-patterns)
-- [The outbox and the rate limit](#the-outbox-and-the-rate-limit)
+- [The send queue and the rate limit](#the-send-queue-and-the-rate-limit)
 - [Your own patterns are protected](#your-own-patterns-are-protected)
 - [Sharing tiers](#sharing-tiers)
 - [The server](#the-server)
@@ -66,13 +66,12 @@ You can change the choice later under Settings, AdSieve (Beta):
 
 ## What is sent and what is never sent
 
-Reads send no ID. A sync request carries no instance ID and nothing that names
-your feeds.
+A sync request carries no instance ID and nothing that names your feeds.
 
-A submission sends the pattern text, its intro and outro variants, its average
-duration, the sponsor with its aliases and tags, the language, the category,
-the tier with its network ID, ad platform ID or show guid, and the MinusPod
-version. A vote sends the vote and its reason. Submissions and votes carry the
+A submission sends the pattern text, its intro and outro variants and its
+average duration. It also sends the sponsor with its aliases and tags, the
+language, the category, the MinusPod version, and the tier with its network ID,
+ad platform ID or show guid. A vote sends the vote and its reason. Submissions and votes carry the
 instance ID. The server stores only a hash of it.
 
 These are never sent:
@@ -174,7 +173,7 @@ AdSieve patterns.
 When the server removes a pattern, the instance deletes its copy, with two
 exceptions:
 
-- A pattern you protected from sync, or edited, stays on with a badge that says
+- A pattern you protected from sync, or edited, stays, with a badge that says
   AdSieve removed it, and keeps its text.
 - A pattern removed as a takedown is always turned off, even when protected.
 
@@ -199,7 +198,7 @@ exceptions:
   <img alt="A sync fetches changes, applies the local-pattern fence, saves a copy, updates AdSieve patterns and feeds matching, with restore as a side path from the saved copy" src="images/adsieve-sync-light.svg">
 </picture>
 
-### The server never blocks processing
+### Episode processing
 
 A server that is down or rate limiting never blocks or delays episode
 processing. Syncs, votes and submissions run in the background and a failure
@@ -226,7 +225,7 @@ downvote button. Pressing the active one undoes the vote.
 - The thumbs-up on an episode sends no vote.
 - API tokens may cast votes with `POST /api/v1/patterns/{id}/vote`.
 
-Votes go through the outbox, so a slow or unreachable server does not make a
+Votes go through the send queue, so a slow or unreachable server does not make a
 vote fail.
 
 ## Submitting your own patterns
@@ -257,7 +256,7 @@ Results appear on each pattern as they arrive:
 | Variant published | It was close to an existing pattern and was added as a variant of it. |
 | Counted as an upvote | AdSieve already had it, so your copy counted as an upvote. |
 | Rejected | AdSieve rejected it. The reasons are shown. |
-| Queued | It waits in the outbox to be sent. |
+| Queued | It waits in the send queue. |
 
 MinusPod checks for results for about two minutes. If rows are still waiting
 then, the step says the rest are sent in the background, and System health
@@ -278,7 +277,7 @@ rejected pattern can be fixed and submitted again.
   <img alt="One pattern goes through the readiness check, tier choice and your approval on your instance, then the server gates, publishing and later moderation" src="images/adsieve-share-light.svg">
 </picture>
 
-## The outbox and the rate limit
+## The send queue and the rate limit
 
 Submissions and votes wait in a queue. A background sender delivers them one at
 a time. Before it sends a submission it runs a sync and checks the pattern
@@ -296,9 +295,8 @@ against the newest catalog.
 
 ## Your own patterns are protected
 
-Your own patterns are protected, both learned and imported. A sync can only
-change patterns whose source is AdSieve, and the database refuses any sync
-write to the rest. Your own patterns and AdSieve patterns are never merged:
+A sync can only change patterns whose source is AdSieve, and the database
+refuses any sync write to your own patterns, learned or imported. Your own patterns and AdSieve patterns are never merged:
 deduplication, promotion, merge suggestions, learning and file import keep
 them apart. You can also mark an AdSieve pattern Protect from sync, and it
 keeps its text and variants. A pattern you submitted that comes back from the

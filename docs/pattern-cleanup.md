@@ -37,7 +37,7 @@ Pattern Cleanup only reviews patterns where `created_by = 'auto'` and `source = 
 
 ### Review a chosen set
 
-The AdSieve review step can send a chosen set of patterns to cleanup first (Review with cleanup first). A run started with `patternIds` reviews exactly those patterns and nothing else: it skips the statistics checks and the sponsor review, and it ignores the review stamp, so an unchanged pattern is reviewed again. It accepts your own patterns and AdSieve patterns you have edited. An unedited AdSieve pattern is refused with `not_edited`. You approve, reject and undo these suggestions the same way as any other, and approving one changes only your edited copy. See [AdSieve (Beta)](adsieve.md#submitting-your-own-patterns).
+The AdSieve review step can send a chosen set of patterns to cleanup first (Review with cleanup first). A run started with `patternIds` reviews exactly those patterns. It skips the statistics checks and the sponsor review. It also ignores the review stamp, so an unchanged pattern is reviewed again. It accepts your own patterns and AdSieve patterns you have edited. An unedited AdSieve pattern is refused with `not_edited`. You approve, reject and undo these suggestions the same way as any other, and approving one changes only your edited copy. See [AdSieve (Beta)](adsieve.md#submitting-your-own-patterns).
 
 ## Schedule and model choice
 
