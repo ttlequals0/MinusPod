@@ -2761,13 +2761,14 @@ SESSION_LIFETIME_HOURS_MIN, SESSION_LIFETIME_HOURS_MAX = 1, 8760
 SESSION_REMEMBER_DAYS_MIN, SESSION_REMEMBER_DAYS_MAX = 1, 365
 
 
-def _valid_server_url(value) -> bool:
-    """True for an http(s) URL with a host and no query, fragment or whitespace."""
+def valid_server_url(value) -> bool:
+    """True for an http(s) URL with a host, no credentials, query, fragment, whitespace or dot segments."""
     if not isinstance(value, str) or not value or any(c in value for c in '?# \t\r\n'):
         return False
     try:
         parts = urlsplit(value)
-        return parts.scheme in ('http', 'https') and bool(parts.hostname)
+        return (parts.scheme in ('http', 'https') and bool(parts.hostname) and not parts.username
+                and parts.password is None and not {'.', '..'} & set(parts.path.split('/')))
     except ValueError:
         return False
 
@@ -2789,7 +2790,7 @@ class SettingConstraint:
         if self.kind == 'choice':
             return value in self.options
         if self.kind == 'url':
-            return _valid_server_url(value)
+            return valid_server_url(value)
         try:
             n = int(value) if self.kind == 'int' else float(value)
         except (TypeError, ValueError):
@@ -2807,7 +2808,7 @@ class SettingConstraint:
                 return None, f"{field} must be one of: {', '.join(self.options)}"
             return raw, None
         if self.kind == 'url':
-            if not _valid_server_url(raw):
+            if not valid_server_url(raw):
                 return None, f'{field} must be an http or https URL without a query or fragment'
             return raw, None
         if self.kind == 'int':

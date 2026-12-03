@@ -110,3 +110,8 @@ def test_config_import_of_retired_cron_key_changes_nothing(temp_db, monkeypatch)
     config_transfer.apply_config(temp_db, document, 'global', None, preview['previewToken'])
     assert temp_db.get_setting('community_sync_cron') == '0 4 * * 1'
     assert temp_db.get_setting('community_sync_enabled') == 'false'
+
+
+@pytest.mark.parametrize('url', ['https://user:pw@example.com', 'https://example.com/a/../b', 'https://example.com/./x'])
+def test_server_url_constraint_rejects_credentials_and_dot_segments(url):
+    assert not SETTING_CONSTRAINTS['community_server_url'].stored_valid(url)

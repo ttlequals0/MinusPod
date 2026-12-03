@@ -90,6 +90,9 @@ def test_every_vendored_response_fixture_parses_to_the_expected_status(entry, mo
     request, response = _load(entry['request']), _load(entry['response'])
     transport = Transport(monkeypatch, FakeResponse(response['status'], response.get('body'), response.get('headers')))
     result = _invoke(entry, request)
+    if entry['operation_id'] == 'get_shows' and entry['status'] == 422:
+        assert result.status == 'refused' and transport.calls == []  # the client never sends a bad prefix
+        return
     assert result.status == _expected_status(response)
     assert result.http_status == response['status']
     assert len(result.detail) <= community_client.DETAIL_MAX
@@ -144,11 +147,46 @@ def test_base_url_with_trailing_slash_and_path_prefix(monkeypatch):
     assert transport.calls[0]['url'] == 'https://example.com/pattern/health'
 
 
-def test_show_prefix_and_vote_id_are_quoted_in_the_path(monkeypatch):
-    transport = Transport(monkeypatch, FakeResponse(422, {'code': 'invalid_request', 'message': 'bad'}))
-    assert community_client.get_shows(BASE, '../x?y').status == 'rejected'
-    assert community_client.vote(BASE, INSTANCE_ID, 'a/b', {'vote': 'up'}).status == 'rejected'
-    assert [urlsplit(c['url']).path for c in transport.calls] == ['/v1/shows/..%2Fx%3Fy', '/v1/patterns/a%2Fb/vote']
+GOOD_ID = 'a1b2c3d4-0000-4000-8000-000000000001'
+
+
+@pytest.mark.parametrize('bad', ['.', '..', '../admin', GOOD_ID.upper(), GOOD_ID + '/', GOOD_ID + '\n', '', 'a' * 8,
+                                 GOOD_ID + '/../x', None, 5])
+def test_invalid_community_ids_send_no_request(bad, monkeypatch, caplog):
+    transport = Transport(monkeypatch, FakeResponse(200, {'vote': 'up'}))
+    result = community_client.vote(BASE, INSTANCE_ID, bad, {'vote': 'up'})
+    assert transport.calls == [] and result.status == 'refused' and result.http_status is None
+    assert INSTANCE_ID not in caplog.text
+
+
+@pytest.mark.parametrize('bad', ['.', '..', '../x', '87D9', '87d', '87d9a', '87d9\n', '', 'zzzz', '87d9/', None, 5])
+def test_invalid_show_prefixes_send_no_request(bad, monkeypatch):
+    transport = Transport(monkeypatch, FakeResponse(200, {'shows': []}))
+    result = community_client.get_shows(BASE, bad)
+    assert transport.calls == [] and result.status == 'refused'
+
+
+def test_valid_vote_id_and_prefix_still_work(monkeypatch):
+    transport = Transport(monkeypatch, FakeResponse(200, {'shows': [], 'vote': 'up'}))
+    assert community_client.get_shows(BASE, '87d9').status == 'ok'
+    assert community_client.vote(BASE, INSTANCE_ID, GOOD_ID, {'vote': 'up'}).status == 'ok'
+    assert [urlsplit(c['url']).path for c in transport.calls] == ['/v1/shows/87d9', f'/v1/patterns/{GOOD_ID}/vote']
+
+
+@pytest.mark.parametrize('base', ['', 'ftp://example.com', 'https://user:pw@example.com', 'https://:pw@example.com',
+                                  'https://example.com/a/../b', 'https://example.com/?x=1', 'example.com', None])
+def test_invalid_base_urls_send_no_request(base, monkeypatch):
+    transport = Transport(monkeypatch, FakeResponse(200, {'status': 'ok'}))
+    for result in (community_client.get_health(base), community_client.get_changes(base, 0),
+                   community_client.submit_pattern(base, INSTANCE_ID, {})):
+        assert result.status == 'refused'
+    assert transport.calls == []
+
+
+def test_a_changes_page_with_a_newline_id_is_malformed(monkeypatch):
+    page = {'changes': [{'op': 'upsert', 'community_id': GOOD_ID + '\n'}], 'next': 1, 'has_more': False}
+    Transport(monkeypatch, FakeResponse(200, page))
+    assert community_client.get_changes(BASE, 0).detail == 'malformed response'
 
 
 @pytest.mark.parametrize('error', [
@@ -159,7 +197,7 @@ def test_network_errors_return_error_never_raise(error, monkeypatch):
     Transport(monkeypatch, error=error)
     for result in (community_client.get_changes(BASE, 0), community_client.get_health(BASE),
                    community_client.submit_pattern(BASE, INSTANCE_ID, {'text_template': 'x'}),
-                   community_client.vote(BASE, INSTANCE_ID, 'a' * 8, {'vote': 'up'})):
+                   community_client.vote(BASE, INSTANCE_ID, GOOD_ID, {'vote': 'up'})):
         assert result.status == 'error' and result.http_status is None
         assert type(error).__name__ in result.detail
 
@@ -213,21 +251,21 @@ def test_rate_limited_uses_retry_at_then_header_then_default(monkeypatch):
     soon = NOW + timedelta(hours=5)
     body = {'code': 'rate_limited', 'message': 'cap', 'retry_at': _iso(soon)}
     Transport(monkeypatch, FakeResponse(429, body, {'Retry-After': '60'}))
-    assert community_client.vote(BASE, INSTANCE_ID, 'a' * 8, {}).retry_at == _iso(soon)
+    assert community_client.vote(BASE, INSTANCE_ID, GOOD_ID, {}).retry_at == _iso(soon)
     Transport(monkeypatch, FakeResponse(429, {'code': 'rate_limited'}, {'Retry-After': '120'}))
-    assert community_client.vote(BASE, INSTANCE_ID, 'a' * 8, {}).retry_at == _iso(NOW + timedelta(seconds=120))
+    assert community_client.vote(BASE, INSTANCE_ID, GOOD_ID, {}).retry_at == _iso(NOW + timedelta(seconds=120))
     Transport(monkeypatch, FakeResponse(429, {'code': 'rate_limited', 'retry_at': 'garbage'}, {'Retry-After': 'soon'}))
-    assert community_client.vote(BASE, INSTANCE_ID, 'a' * 8, {}).retry_at == _iso(NOW + timedelta(hours=1))
+    assert community_client.vote(BASE, INSTANCE_ID, GOOD_ID, {}).retry_at == _iso(NOW + timedelta(hours=1))
     Transport(monkeypatch, FakeResponse(429, raw=b''))
-    assert community_client.vote(BASE, INSTANCE_ID, 'a' * 8, {}).retry_at == _iso(NOW + timedelta(hours=1))
+    assert community_client.vote(BASE, INSTANCE_ID, GOOD_ID, {}).retry_at == _iso(NOW + timedelta(hours=1))
 
 
 def test_rate_limited_reset_is_capped_at_48_hours(monkeypatch):
     far = {'code': 'rate_limited', 'retry_at': _iso(NOW + timedelta(days=30))}
     Transport(monkeypatch, FakeResponse(429, far))
-    assert community_client.vote(BASE, INSTANCE_ID, 'a' * 8, {}).retry_at == _iso(NOW + timedelta(hours=48))
+    assert community_client.vote(BASE, INSTANCE_ID, GOOD_ID, {}).retry_at == _iso(NOW + timedelta(hours=48))
     Transport(monkeypatch, FakeResponse(429, {'code': 'rate_limited'}, {'Retry-After': '999999999'}))
-    assert community_client.vote(BASE, INSTANCE_ID, 'a' * 8, {}).retry_at == _iso(NOW + timedelta(hours=48))
+    assert community_client.vote(BASE, INSTANCE_ID, GOOD_ID, {}).retry_at == _iso(NOW + timedelta(hours=48))
 
 
 def test_instance_id_never_logged(monkeypatch, caplog):
@@ -236,7 +274,7 @@ def test_instance_id_never_logged(monkeypatch, caplog):
     Transport(monkeypatch, FakeResponse(422, body))
     rejected = community_client.submit_pattern(BASE, INSTANCE_ID, {'text_template': 'x'})
     Transport(monkeypatch, error=requests.ConnectionError(f'failed for {INSTANCE_ID}'))
-    failed = community_client.vote(BASE, INSTANCE_ID, 'a' * 8, {'vote': 'up'})
+    failed = community_client.vote(BASE, INSTANCE_ID, GOOD_ID, {'vote': 'up'})
     assert INSTANCE_ID not in caplog.text
     assert INSTANCE_ID not in rejected.detail and INSTANCE_ID not in failed.detail
     assert '[redacted]' in rejected.detail

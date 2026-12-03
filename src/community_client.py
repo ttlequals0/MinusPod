@@ -5,8 +5,9 @@ import re
 import time
 from dataclasses import dataclass
 from datetime import timedelta
-from urllib.parse import quote, urlencode
+from urllib.parse import urlencode
 
+from config import valid_server_url
 from utils.app_version import app_user_agent
 from utils.http import redact_log_text
 from utils.safe_http import URLTrust, read_response_capped, safe_get, safe_post
@@ -24,7 +25,8 @@ INSTANCE_HEADER = 'X-Instance-ID'
 RATE_LIMIT_DEFAULT = timedelta(hours=1)
 RATE_LIMIT_MAX = timedelta(hours=48)
 _REFUSED = frozenset({400, 411, 413})
-_UUID_RE = re.compile(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
+_UUID_RE = re.compile(r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}')
+_PREFIX_RE = re.compile(r'[0-9a-f]{4}')
 
 
 @dataclass(frozen=True)
@@ -74,7 +76,7 @@ def _changes_shape_ok(body) -> bool:
             and _is_int(body.get('next')) and isinstance(body.get('has_more'), bool)):
         return False
     return all(isinstance(c, dict) and c.get('op') in ('upsert', 'remove')
-               and isinstance(c.get('community_id'), str) and _UUID_RE.match(c['community_id'])
+               and isinstance(c.get('community_id'), str) and _UUID_RE.fullmatch(c['community_id'])
                for c in body['changes'])
 
 
@@ -103,6 +105,8 @@ def _send(method: str, base_url: str, path: str, *, query: dict | None = None, i
     """One request; maps the HTTP outcome to a Result and swallows every failure."""
     secrets = (instance_id,) if instance_id else ()
     response = None
+    if not valid_server_url(base_url):
+        return Result('refused', None, None, None, 'invalid server URL')
     try:
         url = base_url.rstrip('/') + path + (f'?{urlencode(query)}' if query else '')
         headers = {'User-Agent': app_user_agent(), 'Accept': 'application/json'}
@@ -169,7 +173,9 @@ def get_ad_scopes(base_url: str) -> Result:
 
 
 def get_shows(base_url: str, prefix: str) -> Result:
-    return _send('GET', base_url, f'/v1/shows/{quote(str(prefix), safe="")}', max_bytes=LARGE_BODY_BYTES, shape_ok=_shows_shape_ok)
+    if not isinstance(prefix, str) or not _PREFIX_RE.fullmatch(prefix):
+        return Result('refused', None, None, None, 'invalid show prefix')
+    return _send('GET', base_url, f'/v1/shows/{prefix}', max_bytes=LARGE_BODY_BYTES, shape_ok=_shows_shape_ok)
 
 
 def submit_pattern(base_url: str, instance_id: str, body: dict) -> Result:
@@ -177,4 +183,6 @@ def submit_pattern(base_url: str, instance_id: str, body: dict) -> Result:
 
 
 def vote(base_url: str, instance_id: str, community_id: str, body: dict) -> Result:
-    return _send('POST', base_url, f'/v1/patterns/{quote(str(community_id), safe="")}/vote', instance_id=instance_id, payload=body)
+    if not isinstance(community_id, str) or not _UUID_RE.fullmatch(community_id):
+        return Result('refused', None, None, None, 'invalid community id')
+    return _send('POST', base_url, f'/v1/patterns/{community_id}/vote', instance_id=instance_id, payload=body)
