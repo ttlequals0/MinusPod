@@ -2,7 +2,7 @@ import { render as rtlRender, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactElement } from 'react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PatternExportDialog } from './PatternExportDialog';
 import type { AdPattern } from '../api/patterns';
 import { MARKUP, MARKUP_LONG, expectLiteralMarkup } from '../test/untrustedMarkup';
@@ -10,6 +10,7 @@ import { MARKUP, MARKUP_LONG, expectLiteralMarkup } from '../test/untrustedMarku
 const mockPreview = vi.fn();
 
 const mockConsent = { value: 'receive' };
+const forced: { recheck: 'superseded' | null } = { recheck: null };
 const mockStartSync = vi.fn();
 
 vi.mock('../api/community', async (importOriginal) => ({
@@ -21,6 +22,20 @@ vi.mock('../api/community', async (importOriginal) => ({
   getCommunityOutbox: () => Promise.resolve({ items: [] }),
 }));
 
+vi.mock('../hooks/useReviewRefresh', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../hooks/useReviewRefresh')>();
+  return {
+    ...real,
+    useReviewRefresh: (options: Parameters<typeof real.useReviewRefresh>[0]) => {
+      const refresh = real.useReviewRefresh(options);
+      const recheck: typeof refresh.recheck = async (...args) => {
+        const result = await refresh.recheck(...args);
+        return forced.recheck ?? result;
+      };
+      return { ...refresh, recheck };
+    },
+  };
+});
 vi.mock('../hooks/useLlmEnabled', async () => (await import('../test/llmEnabled')).llmEnabledMock);
 vi.mock('../api/patternCleanup', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../api/patternCleanup')>()),
@@ -178,7 +193,7 @@ describe('PatternExportDialog untrusted markup', () => {
     dedupe: [{ id: 3, band: 'new', communityId: null, similarity: null }],
   };
 
-  async function startCatalogUpdate(onClose: () => void) {
+  async function startCatalogUpdate(onClose: () => void, beforeSubmit?: () => void) {
     mockPreview.mockResolvedValue(readyPreview);
     mockStartSync.mockResolvedValue({ started: true });
     mockConsent.value = 'contribute';
@@ -187,9 +202,12 @@ describe('PatternExportDialog untrusted markup', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Check readiness' }));
     const submit = await screen.findByRole('button', { name: 'Submit to AdSieve' });
     await vi.waitFor(() => expect((submit as HTMLButtonElement).disabled).toBe(false));
+    beforeSubmit?.();
     await userEvent.click(submit);
     await screen.findByText('Updating the AdSieve catalog');
   }
+
+  afterEach(() => { forced.recheck = null; });
 
   it('closes during the catalog update, and the late finish changes nothing', async () => {
     const onClose = vi.fn();
@@ -215,6 +233,27 @@ describe('PatternExportDialog untrusted markup', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Check again with the new text' }));
     await vi.waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
     expect(screen.getByRole('button', { name: 'Review with cleanup first' })).toBeDefined();
+  });
+
+  it('does not open the review when the check after the catalog update is superseded', async () => {
+    await startCatalogUpdate(vi.fn(), () => { forced.recheck = 'superseded'; });
+    const checks = mockPreview.mock.calls.length;
+    await vi.waitFor(() => expect(mockPreview.mock.calls.length).toBeGreaterThan(checks), { timeout: 4000 });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(screen.queryByRole('region', { name: 'Pattern 3' })).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('keeps Check again when the re-check after cleanup is superseded', async () => {
+    await startCatalogUpdate(vi.fn());
+    await screen.findByRole('region', { name: 'Pattern 3' }, { timeout: 4000 });
+    await userEvent.click(screen.getByRole('button', { name: 'Review with cleanup first' }));
+    const again = await screen.findByRole('button', { name: 'Check again with the new text' });
+    forced.recheck = 'superseded';
+    await userEvent.click(again);
+    await vi.waitFor(() => expect((screen.getByRole('button', { name: 'Check again with the new text' }) as HTMLButtonElement).disabled).toBe(false));
+    expect(screen.queryByRole('button', { name: 'Review with cleanup first' })).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('closes during the catalog update with Escape', async () => {

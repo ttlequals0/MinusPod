@@ -550,7 +550,10 @@ def test_cancel_before_the_catalog_is_saved_reflags_a_full_sync(db):
 
 
 def test_server_change_after_the_last_request_writes_nothing_for_the_old_server(db, monkeypatch):
-    seed(db, 1)
+    seed(db, 1, 2, 3)
+    db.set_pattern_protected(rows(db)[cid(2)]['id'], True)
+    db.update_ad_pattern(rows(db)[cid(3)]['id'], text_template='Edited by the operator, brought to you by Acme.')
+    before = {k: (r['id'], r['text_template'], r['is_active']) for k, r in rows(db).items()}
     community_consent.save_server_url(db, 'https://old.example.com')
     community_consent.save_server_url(db, 'https://other.example.com')
     db.clear_setting('community_sync_full_pending')
@@ -562,8 +565,19 @@ def test_server_change_after_the_last_request_writes_nothing_for_the_old_server(
         return real(*args, **kwargs)
 
     monkeypatch.setattr(engine, 'reconcile_absent', switch)
-    summary, _ = sync(db, lambda since: page([upsert(pattern(1))], next_=200), full=True)
+    summary, _ = sync(db, lambda since: page([upsert(pattern(1)), upsert(pattern(2))], next_=200), full=True)
     assert summary == {'skipped': 'settings_changed'}
     assert db.get_setting('community_sync_cursor') == '0'
     assert db.get_setting('community_server_changed') == '1'
     assert db.get_setting('community_sync_full_pending') == '1'
+    assert {k: (r['id'], r['text_template'], r['is_active']) for k, r in rows(db).items()} == before
+    assert edit_state(rows(db)[cid(3)]) == 'edited'
+
+
+def test_next_full_sync_on_the_new_server_restores_a_pattern_the_old_server_removed(db):
+    seed(db, 1, 2, 3)
+    summary, _ = sync(db, lambda since: page([upsert(pattern(1)), upsert(pattern(2))], next_=200), full=True)
+    assert summary['deleted'] == 1 and cid(3) not in rows(db)
+    community_consent.save_server_url(db, 'https://other.example.com')
+    sync(db, lambda since: page([upsert(pattern(n)) for n in (1, 2, 3)], next_=300), full=True)
+    assert set(rows(db)) == {cid(1), cid(2), cid(3)} and rows(db)[cid(3)]['is_active'] == 1
