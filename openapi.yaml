@@ -21803,6 +21803,13 @@ components:
               additionalProperties:
                 $ref: '#/components/schemas/FailoverProbe'
               description: Keyed by probe name (llm-a, llm-b, llm-failover, transcriber, transcriber-failover).
+        patternServer:
+          oneOf:
+            - $ref: '#/components/schemas/PatternServerStatus'
+            - type: 'null'
+          description: >-
+            AdSieve pattern server state. Null while consent is unset or neither. Informational only,
+            never gates readiness and is not part of the overall health roll-up. Cached for 15 seconds.
         security:
           type: object
           properties:
@@ -21810,6 +21817,34 @@ components:
               type: boolean
             plaintextSecretsCount:
               type: integer
+
+    PatternServerStatus:
+      type: object
+      properties:
+        mode:
+          type: string
+          enum: [receive, contribute]
+        reachable:
+          type: [boolean, 'null']
+          description: Whether the last sync reached the server; null before the first attempt.
+        checkedAt:
+          type: [string, 'null']
+        lastSuccessAt:
+          type: [string, 'null']
+        lastChanged:
+          type: [integer, 'null']
+          description: Patterns inserted, updated, deleted or disabled by the last sync.
+        holdUntil:
+          type: [string, 'null']
+          description: When the pattern server rate limit resets, while one is active. It never pauses the queue.
+        holdSince:
+          type: [string, 'null']
+        outboxCount:
+          type: integer
+          description: Votes and submissions waiting to be sent.
+        contractCompatible:
+          type: [boolean, 'null']
+          description: Null until the server's API version is known.
 
     PodpingNodeCheck:
       type: object
@@ -22492,6 +22527,18 @@ components:
                 type: number
         hold:
           $ref: '#/components/schemas/QueueHold'
+        patternServer:
+          type: [object, 'null']
+          description: >-
+            Set while the AdSieve pattern server rate limit is active, otherwise null. It is separate from hold
+            and never pauses the queue.
+          properties:
+            holdUntil:
+              type: string
+              format: date-time
+            holdSince:
+              type: [string, 'null']
+              format: date-time
         lastUpdated:
           type: number
           description: Unix timestamp of the last status change

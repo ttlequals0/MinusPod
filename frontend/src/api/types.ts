@@ -1649,6 +1649,19 @@ export interface PodpingCheck {
   totalNodes?: number | null;
 }
 
+// AdSieve pattern server state; null while consent is unset or neither.
+export interface PatternServerStatus {
+  mode: 'receive' | 'contribute';
+  reachable: boolean | null;
+  checkedAt: string | null;
+  lastSuccessAt: string | null;
+  lastChanged: number | null;
+  holdUntil: string | null;
+  holdSince: string | null;
+  outboxCount: number;
+  contractCompatible: boolean | null;
+}
+
 export interface SystemStatus {
   status: string;
   version: string;
@@ -1676,6 +1689,7 @@ export interface SystemStatus {
     totalOutputTokens: number;
     totalLlmCost: number;
   };
+  patternServer?: PatternServerStatus | null;
   transcriber?: {
     available: boolean;
     backend: 'local' | 'openai-api' | 'parakeet';
