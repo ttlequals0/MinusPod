@@ -13476,7 +13476,7 @@ paths:
                   code:
                     type: string
         '429':
-          description: Rate limit exceeded
+          $ref: '#/components/responses/RateLimited'
 
   /community-patterns/sync-status:
     get:

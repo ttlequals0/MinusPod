@@ -12,9 +12,14 @@ TEXT = ('this episode is brought to you by acme widgets the easiest way to order
 @pytest.fixture
 def seeded(app_client):
     db = get_database()
-    for p in db.get_ad_patterns(active_only=False):
-        db.delete_ad_pattern(p['id'])
-    return db
+
+    def wipe():
+        for p in db.get_ad_patterns(active_only=False):
+            db.delete_ad_pattern(p['id'])
+
+    wipe()
+    yield db
+    wipe()
 
 
 def _pair(db, sid):

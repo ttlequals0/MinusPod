@@ -20,6 +20,9 @@ PATTERN = {
 
 
 class Client:
+    def get_ad_scopes(self, base_url):
+        return Result('unavailable', 503, None, None, 'down')
+
     def get_changes(self, base_url, since):
         change = {'seq': 1, 'op': 'upsert', 'community_id': CID, 'pattern': PATTERN}
         return Result('ok', 200, {'changes': [change], 'next': 1, 'has_more': False, 'vocabulary_version': 1,
