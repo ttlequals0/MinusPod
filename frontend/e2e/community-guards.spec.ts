@@ -221,7 +221,7 @@ test('purge control uses the AdSieve wording', async ({ page }) => {
   await mockApi(page);
   await openSection(page);
   const heading = page.getByRole('heading', { name: 'Remove all AdSieve patterns' });
-  await expect(page.getByText('Deletes every AdSieve pattern on this instance, including protected ones. Your own patterns are kept. Sync history is removed too.', { exact: true })).toBeVisible();
+  await expect(page.getByText('Deletes every AdSieve pattern on this instance, including protected ones, and the sync history. Your own patterns are kept.')).toBeVisible();
   const button = page.getByRole('button', { name: 'Remove all AdSieve patterns' });
   await page.waitForTimeout(500);
   await heading.evaluate((el) => el.scrollIntoView({ block: 'center' }));
