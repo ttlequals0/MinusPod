@@ -245,7 +245,7 @@ class TestCommunitySyncCategoryFilter:
 
 
 GOLDEN_FIRST = {'inserted': 3, 'updated': 0, 'deleted': 0, 'skipped': 0, 'skipped_reasons': {},
-                'deactivated': 0, 'errors': 2, 'filtered': 1}
+                'deactivated': 0, 'errors': 2, 'rejected': 0, 'filtered': 1}
 GOLDEN_SECOND = {'inserted': 0, 'updated': 1, 'deleted': 1, 'skipped': 1, 'skipped_reasons': {},
                  'deactivated': 0, 'errors': 0, 'rejected': 0, 'filtered': 1}
 
