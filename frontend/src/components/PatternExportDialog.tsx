@@ -182,8 +182,8 @@ function PatternExportDialogImpl({ patterns, onClose, onOpenPattern }: Omit<Prop
     if (closed.current) return;
     setSyncWaitStart(null);
     try {
-      await review.recheck();
-      if (alive.current && !closed.current) setPhase('review');
+      const result = await review.recheck();
+      if (result === 'applied' && alive.current && !closed.current) setPhase('review');
     } catch (e) {
       if (alive.current && !closed.current) {
         setError(getErrorMessage(e, 'Could not prepare the review'));
@@ -216,12 +216,11 @@ function PatternExportDialogImpl({ patterns, onClose, onOpenPattern }: Omit<Prop
     review.reset();
   }
 
-  // Resolves false when the check failed, so the review keeps its Check again button.
+  // Resolves false when the check failed or was replaced, so the review keeps its Check again button.
   async function recheckReview(): Promise<boolean> {
     setError(null);
     try {
-      await review.recheck();
-      return true;
+      return (await review.recheck()) === 'applied';
     } catch (e) {
       if (alive.current) setError(getErrorMessage(e, 'Check failed'));
       return false;

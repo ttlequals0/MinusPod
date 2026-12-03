@@ -1,9 +1,10 @@
 /** The review step: what will be sent, one confirm per pattern, the results and the cleanup pass. */
-import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { act, render, renderHook, screen, waitFor, within } from '@testing-library/react';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AdSieveReviewStep, submissionResultView } from './AdSieveReviewStep';
+import { AdSieveCleanupFirst } from './AdSieveCleanupFirst';
 import { useReviewRefresh } from '../hooks/useReviewRefresh';
 import type { AdPattern, BundlePreview, SubmissionBody } from '../api/patterns';
 import type { OutboxItem, SubmitOutcome } from '../api/community';
@@ -116,6 +117,9 @@ describe('AdSieveReviewStep', () => {
     );
     expect((screen.getByRole('checkbox', { name: 'Send this pattern to AdSieve' }) as HTMLInputElement).checked).toBe(false);
     expect((screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByRole('status').textContent).toBe('This changed since you confirmed it. Check it again.');
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Send this pattern to AdSieve' }));
+    expect(screen.queryByText('This changed since you confirmed it. Check it again.')).toBeNull();
   });
 
   it('blocks sending after a failed preview refresh', () => {
@@ -400,6 +404,51 @@ describe('cleanup first', () => {
     expect(await screen.findByText('No changes suggested for these patterns.')).toBeDefined();
   });
 
+  describe('lock release', () => {
+    afterEach(() => vi.useRealTimers());
+
+    const sendDisabled = () => (screen.getByRole('button', { name: /^Send/ }) as HTMLButtonElement).disabled;
+
+    it('frees the review step with a message when the run never finishes', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      mockStatus.mockResolvedValue({ inProgress: true, lastSummary: null });
+      renderStep();
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Send this pattern to AdSieve' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Review with cleanup first' }));
+      await screen.findByText('Reviewing with your cleanup model');
+      expect(sendDisabled()).toBe(true);
+      await act(async () => { await vi.advanceTimersByTimeAsync(10 * 60 * 1000 + 100); });
+      expect((await screen.findByRole('alert')).textContent).toBe('Cleanup did not finish. You can send without it or try again.');
+      expect(sendDisabled()).toBe(false);
+      expect(screen.getByRole('button', { name: 'Review with cleanup first' })).toBeDefined();
+    });
+
+    it('frees the review step when the status check keeps failing', async () => {
+      mockStatus.mockRejectedValue(new Error('down'));
+      renderStep();
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Send this pattern to AdSieve' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Review with cleanup first' }));
+      expect((await screen.findByRole('alert', {}, { timeout: 3000 })).textContent)
+        .toBe('Could not check the cleanup run. You can send without it or try again.');
+      expect(sendDisabled()).toBe(false);
+    });
+
+    it('frees the review step when the panel goes away mid run', async () => {
+      mockStatus.mockResolvedValue({ inProgress: true, lastSummary: null });
+      const onPendingChange = vi.fn();
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const view = render(
+        <QueryClientProvider client={client}>
+          <AdSieveCleanupFirst ids={[3]} onDone={vi.fn()} onPendingChange={onPendingChange} disabled={false} />
+        </QueryClientProvider>,
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Review with cleanup first' }));
+      await waitFor(() => expect(onPendingChange).toHaveBeenCalledWith(true));
+      view.unmount();
+      expect(onPendingChange).toHaveBeenLastCalledWith(false);
+    });
+  });
+
   it('says so when nothing is suggested', async () => {
     const user = userEvent.setup();
     renderStep();
@@ -436,6 +485,22 @@ describe('review refresh ordering', () => {
     await act(async () => finishSecond(updated));
     expect(onPreview).toHaveBeenCalledExactlyOnceWith(updated);
     expect(result.current.refreshing).toBe(false);
+  });
+
+  it('reports applied, and superseded for a replaced check even when it fails', async () => {
+    let failFirst!: (reason: Error) => void;
+    mockPreview.mockReturnValueOnce(new Promise<BundlePreview>((_, reject) => { failFirst = reject; }));
+    mockPreview.mockResolvedValueOnce(preview());
+    const { result } = renderHook(() => useReviewRefresh({
+      ids: [3], overrides: {}, onOverrides: vi.fn(), onPreview: vi.fn(), onError: vi.fn(),
+    }));
+    let first!: Promise<string>;
+    act(() => { first = result.current.recheck(); });
+    let second = '';
+    await act(async () => { second = await result.current.recheck(); });
+    await act(async () => failFirst(new Error('late')));
+    expect(await first).toBe('superseded');
+    expect(second).toBe('applied');
   });
 
   it('ignores an in-flight check after leaving the review', async () => {

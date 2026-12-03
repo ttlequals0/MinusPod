@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   approveCleanupSuggestion, getPatternCleanupStatus, getPatternCleanupSuggestions, patternCleanupQueryKey,
@@ -13,6 +13,11 @@ import { btnBase, btnOutline, btnPrimary } from './buttonStyles';
 import { plural } from '../utils/format';
 
 const SUGGESTION_LIMIT = 200;
+// A run that has not finished by then, or a status check that keeps failing, frees the review step.
+const RUN_LIMIT_MS = 10 * 60 * 1000;
+const POLL_FAILURE_LIMIT = 3;
+const TIMEOUT_TEXT = 'Cleanup did not finish. You can send without it or try again.';
+const POLL_FAILED_TEXT = 'Could not check the cleanup run. You can send without it or try again.';
 const STATUS_KEY = [...patternCleanupQueryKey, 'selection-status'] as const;
 const SUGGESTIONS_KEY = [...patternCleanupQueryKey, 'selection-suggestions'] as const;
 
@@ -34,6 +39,18 @@ export function AdSieveCleanupFirst({ ids, onDone, onPendingChange, disabled }: 
   const started = startedAt !== null;
   const [notice, setNotice] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
+  const failures = useRef(0);
+  const pendingChange = useRef(onPendingChange);
+  useEffect(() => { pendingChange.current = onPendingChange; });
+
+  // Back to the start button with a reason; the lock on the review step is released.
+  const giveUp = useCallback((text: string) => {
+    setStartedAt(null);
+    setNotice(text);
+    pendingChange.current(false);
+  }, []);
+
+  useEffect(() => () => pendingChange.current(false), []);
 
   const start = useMutation({
     mutationFn: () => runPatternCleanup(false, ids),
@@ -42,6 +59,7 @@ export function AdSieveCleanupFirst({ ids, onDone, onPendingChange, disabled }: 
       // A status or suggestion list from an earlier run must not read as this run's result.
       queryClient.removeQueries({ queryKey: STATUS_KEY });
       queryClient.removeQueries({ queryKey: SUGGESTIONS_KEY });
+      failures.current = 0;
       setStartedAt(Date.now());
       setNotice(null);
     },
@@ -53,12 +71,28 @@ export function AdSieveCleanupFirst({ ids, onDone, onPendingChange, disabled }: 
 
   const { data: status, dataUpdatedAt } = useQuery({
     queryKey: STATUS_KEY,
-    queryFn: getPatternCleanupStatus,
+    queryFn: async () => {
+      try {
+        const res = await getPatternCleanupStatus();
+        failures.current = 0;
+        return res;
+      } catch (err) {
+        failures.current += 1;
+        if (failures.current >= POLL_FAILURE_LIMIT) giveUp(POLL_FAILED_TEXT);
+        throw err;
+      }
+    },
     enabled: started,
     refetchInterval: (query) => (query.state.data?.inProgress === false ? false : ADSIEVE_POLL_MS),
   });
   const finished = started && status?.inProgress === false && dataUpdatedAt >= startedAt;
   const failed = finished && status?.lastSummary?.status === 'failed';
+
+  useEffect(() => {
+    if (!started || finished) return;
+    const timer = setTimeout(() => giveUp(TIMEOUT_TEXT), RUN_LIMIT_MS);
+    return () => clearTimeout(timer);
+  }, [started, finished, giveUp]);
 
   const { data: mine = [], isFetching, error: suggestionsError } = useQuery({
     queryKey: [...SUGGESTIONS_KEY, ids.join(',')],

@@ -294,6 +294,9 @@ export function AdSieveReviewStep({
                       />
                     </fieldset>
                   )}
+                  {confirmed.has(id) && !live.includes(id) && (
+                    <p className="text-xs text-warning" role="status">This changed since you confirmed it. Check it again.</p>
+                  )}
                   <Checkbox
                     checked={live.includes(id)}
                     onChange={(on) => toggle(id, on)}
