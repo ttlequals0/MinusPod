@@ -6,6 +6,7 @@ export const COMMUNITY_SYNC_STATUS_KEY = ['communitySyncStatus'] as const;
 
 // Poll interval while AdSieve work (the outbox, a cleanup review) runs in the background.
 export const ADSIEVE_POLL_MS = 2000;
+export const ADSIEVE_BATCH_LIMIT = 50;
 
 // Everything that reads the sync settings, status or System health after a change to them.
 export function invalidateCommunitySync(queryClient: QueryClient): void {

@@ -45,6 +45,15 @@ _IMPORT_FIELDS = (
 )
 
 
+class _SyncCancelled(Exception):
+    pass
+
+
+def _check_receiving(db, base: str) -> None:
+    if not community_consent.is_receiving(db) or community_consent.server_url(db) != base:
+        raise _SyncCancelled
+
+
 @dataclass
 class _Run:
     full: bool
@@ -57,6 +66,7 @@ class _Run:
     touched_ids: set = field(default_factory=set)
     scopes_failed: bool = False
     entry_errors: bool = False
+    retry_at: str | None = None
     removed_reasons: Counter = field(default_factory=Counter)
 
 
@@ -97,15 +107,13 @@ def _language_allowed(languages: set | None, pattern: dict) -> bool:
 
 
 def _note_languages(db, languages: set | None) -> None:
-    """Store the accepted languages; a newly added one asks for a full sync."""
+    """Recheck unchanged patterns when the accepted languages change."""
     stored = db.get_setting(LANGUAGES_KEY)
     new = 'all' if languages is None else json.dumps(sorted(languages))
     if stored == new:
         return
     if stored is not None:
-        old = None if stored == 'all' else set(json.loads(stored))
-        if old is not None and (languages is None or bool(languages - old)):
-            db.set_setting(FULL_PENDING_KEY, '1', is_default=False)
+        db.set_setting(FULL_PENDING_KEY, '1', is_default=False)
     db.set_setting(LANGUAGES_KEY, new, is_default=False)
 
 
@@ -225,10 +233,6 @@ def _apply_page(db, ctx: ApplyContext, run: _Run, changes: list[dict], variant_i
             _write_marker(db, run, row, pattern)
 
 
-def _page_changes(body: dict) -> list[dict]:
-    return [c for c in body['changes'] if isinstance(c, dict)]
-
-
 def _stored_scopes_version(db) -> int:
     raw = db.get_setting(SCOPES_VERSION_KEY) or '0'
     return int(raw) if raw.isdigit() else 0
@@ -241,11 +245,14 @@ def _refresh_scopes(db, client, base: str, ctx: ApplyContext, run: _Run, body: d
             or version <= _stored_scopes_version(db):
         return
     result = client.get_ad_scopes(base)
+    _check_receiving(db, base)
     if result.status != 'ok':
         run.scopes_failed = True
         return
     db.apply_server_ad_scopes(result.body)
-    db.set_setting(SCOPES_VERSION_KEY, str(max(version, result.body['ad_scopes_version'])), is_default=False)
+    received = result.body['ad_scopes_version']
+    db.set_setting(SCOPES_VERSION_KEY, str(received), is_default=False)
+    run.scopes_failed = received < version
     ctx.lookups = ScopeLookups(db)
     if not run.full:
         db.set_setting(FULL_PENDING_KEY, '1', is_default=False)
@@ -256,14 +263,16 @@ def _fetch_pages(db, client, base: str, ctx: ApplyContext, run: _Run, since: int
     variant_ids = _variant_ids(db)
     cursor = since
     while True:
+        _check_receiving(db, base)
         result = client.get_changes(base, since)
+        _check_receiving(db, base)
         if result.status != 'ok':
             return result, cursor
         body = result.body
         run.pages += 1
         _refresh_scopes(db, client, base, ctx, run, body)
         errors_before = ctx.errors
-        _apply_page(db, ctx, run, _page_changes(body), variant_ids)
+        _apply_page(db, ctx, run, body['changes'], variant_ids)
         if ctx.errors > errors_before:
             run.entry_errors = True
             if not run.full:
@@ -307,9 +316,8 @@ def _show_buckets(db, guids: list[str] | None) -> tuple[dict[str, list[str]], di
 
 
 def _lookup_shows(db, client, ctx: ApplyContext, run: _Run, slugs_by_guid: dict[str, list[str]],
-                  buckets: dict[str, list[str]], summary: dict) -> None:
+                  buckets: dict[str, list[str]], summary: dict, base: str) -> None:
     """Look up each hash prefix and apply what comes back; counts go into `summary`."""
-    base = community_consent.server_url(db)
     known = set(json.loads(db.get_setting(SHOW_HASHES_KEY) or '[]')) & {_show_hash(g) for g in slugs_by_guid}
     with db.community_sync_guard():
         variant_ids = _variant_ids(db)
@@ -318,11 +326,16 @@ def _lookup_shows(db, client, ctx: ApplyContext, run: _Run, slugs_by_guid: dict[
             if row.get('scope') == 'podcast':
                 rows_by_slug.setdefault(row.get('podcast_id'), []).append(row)
         for prefix, bucket in buckets.items():
+            _check_receiving(db, base)
             result = client.get_shows(base, prefix)
+            _check_receiving(db, base)
             if result.status != 'ok':
                 summary['failed'] += 1
-                if result.status == 'rate_limited' and result.retry_at:
-                    community_hold.record_hold(db, result.retry_at)
+                if result.status == 'rate_limited':
+                    run.retry_at = result.retry_at
+                    if result.retry_at:
+                        community_hold.record_hold(db, result.retry_at)
+                    break
                 continue
             by_hash = {e.get('show_hash'): e for e in result.body.get('shows', []) if isinstance(e, dict)}
             for guid in bucket:
@@ -334,14 +347,16 @@ def _lookup_shows(db, client, ctx: ApplyContext, run: _Run, slugs_by_guid: dict[
         db.set_setting(SHOW_HASHES_KEY, json.dumps(sorted(known)), is_default=False)
 
 
-def _sync_shows(db, client, ctx: ApplyContext, run: _Run) -> dict:
-    """The show lookups of a running sync, into its context; never raises."""
+def _sync_shows(db, client, ctx: ApplyContext, run: _Run, base: str) -> dict:
+    """Run show lookups, stopping if consent or the server changes."""
     summary = {'looked_up': 0, 'failed': 0}
     try:
         db.set_setting(SHOW_STAMP_KEY, db.get_source_guid_stamp(), is_default=False)
         slugs_by_guid, buckets = _show_buckets(db, None)
         if buckets:
-            _lookup_shows(db, client, ctx, run, slugs_by_guid, buckets, summary)
+            _lookup_shows(db, client, ctx, run, slugs_by_guid, buckets, summary, base)
+    except _SyncCancelled:
+        raise
     except Exception as exc:  # noqa: BLE001 - show lookups must never break the caller
         logger.warning('community show sync crashed: %s', type(exc).__name__)
         summary['failed'] += 1
@@ -353,20 +368,25 @@ def sync_shows(db, *, client=community_client, guids: list[str] | None = None) -
     if not community_consent.is_receiving(db):
         return {'skipped': 'no_consent'}
     summary = {'looked_up': 0, 'failed': 0}
+    run = None
     try:
         slugs_by_guid, buckets = _show_buckets(db, guids)
         if not buckets:
             return summary
         ctx = ApplyContext.create(db)
         run = _Run(full=False, languages=accepted_languages(db))
-        _lookup_shows(db, client, ctx, run, slugs_by_guid, buckets, summary)
-        if summary['failed'] and not summary['looked_up']:
-            db.set_setting(RETRY_AT_KEY, iso_after(RETRY_DELAY), is_default=False)
-        _drop_caches(db, run)
+        _lookup_shows(db, client, ctx, run, slugs_by_guid, buckets, summary, community_consent.server_url(db))
+        if summary['failed']:
+            db.set_setting(RETRY_AT_KEY, run.retry_at or iso_after(RETRY_DELAY), is_default=False)
         summary.update(ctx.summary(), own=run.own, disabled=run.disabled)
+    except _SyncCancelled:
+        return {'skipped': 'settings_changed'}
     except Exception as exc:  # noqa: BLE001 - show lookups must never break the caller
         logger.warning('community show sync crashed: %s', type(exc).__name__)
         summary['failed'] += 1
+    finally:
+        if run is not None:
+            _drop_caches(db, run)
     return summary
 
 
@@ -408,7 +428,8 @@ def _succeed(db, ctx: ApplyContext, run: _Run, shows: dict) -> dict:
         db.set_setting(FULL_PENDING_KEY, '1', is_default=False)
     if run.full and run.entry_errors:  # try again at the retry time, not on every pass
         db.set_setting(FULL_PENDING_KEY, '1', is_default=False)
-        db.set_setting(RETRY_AT_KEY, iso_after(RETRY_DELAY), is_default=False)
+    if run.entry_errors or run.scopes_failed or shows['failed']:
+        db.set_setting(RETRY_AT_KEY, run.retry_at or iso_after(RETRY_DELAY), is_default=False)
     return summary
 
 
@@ -446,8 +467,12 @@ def _sync(db, client, full: bool) -> dict:
                 if server_changed:
                     db.clear_setting(community_consent.SERVER_CHANGED_KEY)
             db.set_setting(CURSOR_KEY, str(last), is_default=False)
-            shows = _sync_shows(db, client, ctx, run)
+            shows = _sync_shows(db, client, ctx, run, base)
             return _succeed(db, ctx, run, shows)
+    except _SyncCancelled:
+        if run.full:
+            db.set_setting(FULL_PENDING_KEY, '1', is_default=False)
+        return {'skipped': 'settings_changed'}
     except Exception as exc:  # noqa: BLE001 - a sync must never break its caller
         logger.warning('community sync crashed: %s', type(exc).__name__)
         return _fail(db, community_client.Result('error', None, None, None, f'sync failed: {type(exc).__name__}'),

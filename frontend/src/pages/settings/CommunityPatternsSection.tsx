@@ -255,8 +255,8 @@ function CommunityPatternsSection() {
             <div className="pt-3 border-t border-border space-y-2">
               <h4 className={subHeading}>What to sync</h4>
               <p className="text-sm text-muted-foreground">
-                Unchecking a category turns off its AdSieve patterns here. They are not deleted, and checking it again
-                brings them back at the next sync. Your own patterns are never affected.
+                Category changes take effect at the next sync. Unchecked categories are turned off; checking them again
+                restores them. Your own patterns are kept.
               </p>
               <div className="grid grid-cols-1 min-[380px]:grid-cols-2 sm:grid-cols-3 gap-2">
                 {SEGMENT_CATEGORIES.map((cat) => (

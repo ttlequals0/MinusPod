@@ -85,11 +85,28 @@ def request_full_sync(db) -> None:
     db.set_setting(FULL_PENDING_KEY, '1', is_default=False)
 
 
+def save_server_url(db, url: str) -> None:
+    """Save the server URL and reset the state that belongs to its catalog."""
+    with db.settings_transaction():
+        old = server_url(db)
+        if url != old:
+            if not same_server(url, old):
+                db.discard_pending_outbox()
+                db.set_setting(SERVER_CHANGED_KEY, '1', is_default=False)
+                for key in (RETRY_AT_KEY, 'community_server_hold_until', 'community_server_hold_since'):
+                    db.clear_setting(key)
+            request_full_sync(db)
+            for key in ('community_ad_scopes_version', 'community_server_contract',
+                        'community_server_reachable', 'community_server_checked_at'):
+                db.clear_setting(key)
+        db.set_setting(SERVER_URL_KEY, url, is_default=False)
+
+
 def save_categories(db, categories: list[str]) -> None:
-    """Store the accepted categories; adding one asks for a full sync so existing patterns are placed."""
+    """Recheck unchanged patterns at the next sync whenever the accepted categories change."""
     old = set(resolve_community_sync_categories(db.get_setting('community_sync_categories')))
     db.set_setting('community_sync_categories', json.dumps(categories), is_default=False)
-    if set(categories) - old:
+    if set(categories) != old:
         db.set_setting(FULL_PENDING_KEY, '1', is_default=False)
 
 

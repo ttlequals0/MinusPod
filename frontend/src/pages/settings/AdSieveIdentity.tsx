@@ -46,7 +46,7 @@ function AdSieveIdentity({ settings }: { settings: CommunitySyncSettings }) {
     <div className="pt-3 border-t border-border space-y-3">
       <h4 className={subHeading}>Instance ID</h4>
       <p className="text-sm text-muted-foreground">
-        This random ID identifies your votes and submissions. AdSieve sees only a hash of it, shown below.
+        This random ID identifies your votes and submissions. AdSieve receives it and stores only its hash, shown below.
       </p>
       {settings.publicSubmitterId && (
         <div>

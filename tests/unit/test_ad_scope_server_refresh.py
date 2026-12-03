@@ -138,6 +138,19 @@ def test_scope_failure_does_not_fail_the_sync_and_is_asked_once(db):
     summary = engine.sync_now(db, client=client)
     assert 'error' not in summary and client.calls.count('scopes') == 1
     assert db.get_setting('community_ad_scopes_version') is None
+    assert db.get_setting('community_sync_retry_at')
+
+
+def test_cached_scopes_do_not_advance_past_the_version_received(db):
+    client = ScopeClient(lambda since: page([], next_=4, scopes=5), Result('ok', 200, payload(version=4)))
+    engine.sync_now(db, client=client)
+    assert db.get_setting('community_ad_scopes_version') == '4'
+    assert db.get_setting('community_sync_retry_at')
+    client.scopes = Result('ok', 200, payload(version=5))
+    engine.sync_now(db, client=client)
+    assert client.calls.count('scopes') == 2
+    assert db.get_setting('community_ad_scopes_version') == '5'
+    assert db.get_setting('community_sync_retry_at') is None
 
 
 def test_hostile_scope_never_reaches_the_tables(db):

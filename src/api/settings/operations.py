@@ -653,15 +653,8 @@ def update_community_sync_settings():
             community_consent.apply_consent(db, consent)
     except SecretWriteRejected:
         return error_response('provider_crypto_unavailable', 409)
-    if server_url is not None and server_url != community_consent.server_url(db):
-        if not community_consent.same_server(server_url, community_consent.server_url(db)):
-            db.discard_pending_outbox()  # queued rows carry no server identity
-            db.set_setting(community_consent.SERVER_CHANGED_KEY, '1', is_default=False)
-        community_consent.request_full_sync(db)
-        db.clear_setting('community_ad_scopes_version')
-        db.clear_setting('community_server_contract')
     if server_url is not None:
-        db.set_setting('community_server_url', server_url, is_default=False)
+        community_consent.save_server_url(db, server_url)
     if frequency is not None:
         db.set_setting('community_sync_frequency', frequency, is_default=False)
     if 'communityPatternsMatchingEnabled' in data:

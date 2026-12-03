@@ -143,11 +143,15 @@ def test_reveal_returns_the_id_or_404(app_client, db):
     assert resp.get_json() == {'instanceId': PASTED.lower()}
 
 
-def test_widening_categories_requests_full_sync(app_client, db):
+def test_changing_categories_requests_full_sync(app_client, db):
+    _put(app_client, {'categories': ['sponsor']})
+    assert db.get_setting('community_sync_full_pending') == '1'
+    db.clear_setting('community_sync_full_pending')
     _put(app_client, {'categories': ['sponsor']})
     assert db.get_setting('community_sync_full_pending') is None
     _put(app_client, {'categories': []})
-    assert db.get_setting('community_sync_full_pending') is None
+    assert db.get_setting('community_sync_full_pending') == '1'
+    db.clear_setting('community_sync_full_pending')
     _put(app_client, {'categories': ['sponsor', 'intro']})
     assert db.get_setting('community_sync_full_pending') == '1'
 

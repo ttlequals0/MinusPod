@@ -58,6 +58,7 @@ def test_server_url_constraint_accepts_https_and_loopback_http(url):
     'https://example.com/?x=1', 'https://example.com/#frag', 'ftp://example.com', 'file:///etc/passwd',
     'http://example.com', 'http://192.0.2.1', 'http://10.0.0.5', 'http://localhost.example.com',
     'javascript:alert(1)', 'example.com', 'https://', '', None, 5, 'https://exa mple.com',
+    'https://example.com:invalid', 'https://example.com:65536', 'https://example.com:0',
 ])
 def test_server_url_constraint_rejects_query_and_other_schemes(url):
     constraint = SETTING_CONSTRAINTS['community_server_url']
@@ -101,6 +102,37 @@ def test_config_import_validates_url_and_frequency():
         config_transfer._validate_document(_document({'community_server_url': 'https://example.com/?a=1'}))
     with pytest.raises(config_transfer.ConfigTransferError):
         config_transfer._validate_document(_document({'community_sync_frequency': 'hourly'}))
+
+
+def test_config_import_resets_server_state_and_discards_old_writes(temp_db, monkeypatch):
+    temp_db.set_setting('community_sync_cursor', '42', is_default=False)
+    temp_db.set_setting('community_server_hold_until', '2099-01-01T00:00:00Z', is_default=False)
+    temp_db.set_setting('community_sync_retry_at', '2099-01-01T00:00:00Z', is_default=False)
+    temp_db.enqueue_outbox('vote', '{"vote": "up"}', community_id='a1b2c3d4-0000-4000-8000-000000000001')
+    document = _document({'community_server_url': 'https://pattern.example.com'})
+    preview = config_transfer.build_preview(temp_db, document, 'global')
+    monkeypatch.setattr(config_transfer, '_after_feed_commit', lambda *_args: [])
+    config_transfer.apply_config(temp_db, document, 'global', None, preview['previewToken'])
+    assert temp_db.get_setting('community_sync_cursor') == '0'
+    assert temp_db.get_setting('community_sync_full_pending') == '1'
+    assert temp_db.get_setting('community_server_changed') == '1'
+    assert temp_db.get_setting('community_sync_retry_at') is None
+    assert temp_db.get_setting('community_server_hold_until') is None
+    assert temp_db.count_pending_outbox() == 0
+
+
+def test_server_change_joins_the_settings_transaction(temp_db):
+    import community_consent
+
+    before = community_consent.server_url(temp_db)
+    oid = temp_db.enqueue_outbox('vote', '{"vote": "up"}')
+    with pytest.raises(RuntimeError):
+        with temp_db.settings_transaction():
+            community_consent.save_server_url(temp_db, 'https://pattern.example.com')
+            raise RuntimeError('rollback')
+    assert community_consent.server_url(temp_db) == before
+    assert temp_db.get_setting('community_sync_full_pending') is None
+    assert temp_db.list_outbox(ids=[oid])[0]['status'] == 'pending'
 
 
 def test_config_import_of_retired_cron_key_changes_nothing(temp_db, monkeypatch):

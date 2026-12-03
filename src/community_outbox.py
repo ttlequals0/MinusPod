@@ -133,6 +133,10 @@ def drain(db, *, client=community_client) -> dict:
                     community_sync_engine.sync_inline(db, client=client)
                     synced = True
                 row, rechecked = _recheck_submit(db, row, candidates)
+            if (not _may_send(db) or community_consent.server_url(db) != base
+                    or db.get_secret(community_consent.INSTANCE_ID_KEY) != instance_id):
+                db.finish_outbox(row['id'], 'pending')
+                break
             if not _settle(db, row, _send(client, base, instance_id, row), summary, rechecked):
                 break
     except Exception as exc:  # noqa: BLE001 - the sender must never take its caller down

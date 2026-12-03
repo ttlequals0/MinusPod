@@ -73,7 +73,7 @@ function PatternExportDialogImpl({ patterns, onClose, onOpenPattern }: Omit<Prop
     ids: selectedIds,
     overrides: patternOverrides,
     onOverrides: setPatternOverrides,
-    onPreview: (next) => { if (!closed.current) setPreview(next); },
+    onPreview: (next) => { if (!closed.current) { setPreview(next); setError(null); } },
     onError: setError,
   });
   const { alive } = review;

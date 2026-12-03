@@ -10,12 +10,12 @@ const CONSENT_OPTIONS: Option[] = [
   {
     value: 'receive',
     label: 'Receive patterns',
-    help: 'Download the shared AdSieve patterns. Nothing about your feeds or episodes is sent.',
+    help: 'Download shared patterns without an instance ID. Show lookups send a short hash prefix of the show ID.',
   },
   {
     value: 'contribute',
     label: 'Receive and contribute',
-    help: 'Also vote on patterns and submit your own. Votes and submissions carry a random ID made on this instance and nothing about your feeds or episodes.',
+    help: 'Also vote and submit patterns with a random instance ID. A submission for one show includes its show ID.',
   },
   {
     value: 'neither',

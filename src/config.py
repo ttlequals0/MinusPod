@@ -2769,6 +2769,8 @@ def valid_server_url(value) -> bool:
         return False
     try:
         parts = urlsplit(value)
+        if parts.port is not None and not 1 <= parts.port <= 65535:
+            return False
         scheme_ok = parts.scheme == 'https' or (parts.scheme == 'http' and parts.hostname in _LOOPBACK_HOSTS)
         return (scheme_ok and bool(parts.hostname) and not parts.username
                 and parts.password is None and not {'.', '..'} & set(parts.path.split('/')))
@@ -2816,7 +2818,7 @@ class SettingConstraint:
             return raw, None
         if self.kind == 'url':
             if not valid_server_url(raw):
-                return None, f'{field} must be an http or https URL without a query or fragment'
+                return None, f'{field} must use HTTPS (HTTP only for loopback), without credentials, a query or a fragment'
             return raw, None
         if self.kind == 'pattern':
             folded = raw.strip().lower() if isinstance(raw, str) else None

@@ -454,6 +454,7 @@ export interface SubmissionBody {
   ad_platform_id?: string;
   show_guid?: string;
   variant_of?: string;
+  submitted_app_version?: string;
 }
 
 interface BundlePreviewSubmission {

@@ -74,7 +74,7 @@ class CommunityOutboxMixin:
 
     def discard_pending_outbox(self) -> int:
         """Delete every unsent row; returns how many."""
-        with self.transaction() as conn:
+        with self._settings_write() as conn:
             return conn.execute("DELETE FROM community_outbox WHERE status IN ('pending', 'sending')").rowcount
 
     def count_pending_outbox(self) -> int:

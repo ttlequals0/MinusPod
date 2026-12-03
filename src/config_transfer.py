@@ -14,6 +14,7 @@ from urllib.parse import urlsplit
 
 import email_service
 import webhook_service
+import community_consent
 from config import (
     FETCHED_RETENTION_GRACE_DAYS_MAX, FETCHED_RETENTION_GRACE_DAYS_MIN,
     RSS_REFRESH_MINUTES_MAX, RSS_REFRESH_MINUTES_MIN,
@@ -1458,6 +1459,8 @@ def apply_config(db, document, scope, selected_feeds, preview_token):
                             common.after_commit(
                                 partial(clear_holds_for_provider_change, db, 'Provider credentials restored',
                                         [primary_credentials[key]]), bucket='holds')
+                    elif key == 'community_server_url':
+                        community_consent.save_server_url(db, value or registry_default(key))
                     elif key == 'pattern_cleanup_provider' and value == '':
                         db.clear_setting(key)
                     elif value is None:

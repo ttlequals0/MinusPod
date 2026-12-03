@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  ADSIEVE_POLL_MS, getCommunityOutbox, invalidateCommunitySync, submitCommunityPatterns,
+  ADSIEVE_BATCH_LIMIT, ADSIEVE_POLL_MS, getCommunityOutbox, invalidateCommunitySync, submitCommunityPatterns,
   type OutboxItem, type SubmitItem, type SubmitOutcome,
 } from '../api/community';
 import {
@@ -77,15 +77,17 @@ function SendList({ body }: { body: SubmissionBody }) {
   ];
   if (body.sponsor_aliases?.length) rows.push(['Aliases', body.sponsor_aliases.join(', ')]);
   if (body.sponsor_tags?.length) rows.push(['Tags', body.sponsor_tags.join(', ')]);
-  const intros = body.intro_variants?.length ?? 0;
-  const outros = body.outro_variants?.length ?? 0;
-  if (intros + outros > 0) rows.push(['Variants', `${plural(intros, 'intro variant')}, ${plural(outros, 'outro variant')}`]);
+  if (body.intro_variants?.length) rows.push(['Intro variants', body.intro_variants.join('\n')]);
+  if (body.outro_variants?.length) rows.push(['Outro variants', body.outro_variants.join('\n')]);
+  if (body.avg_duration != null) rows.push(['Average duration', `${body.avg_duration} seconds`]);
+  if (body.submitted_app_version) rows.push(['MinusPod version', body.submitted_app_version]);
+  if (body.variant_of) rows.push(['Variant of', body.variant_of]);
   return (
     <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-xs">
       {rows.map(([label, value]) => (
         <div key={label} className="contents">
           <dt className="text-muted-foreground">{label}</dt>
-          <dd className="min-w-0 break-words">{value}</dd>
+          <dd className="min-w-0 whitespace-pre-wrap break-words">{value}</dd>
         </div>
       ))}
     </dl>
@@ -112,20 +114,23 @@ export function AdSieveReviewStep({
   preview, patterns, overrides, refreshing, error, onOverride, onTier, onRecheck, onBack, onClose, onOpenPattern,
 }: Props) {
   const queryClient = useQueryClient();
-  const [confirmed, setConfirmed] = useState<Set<number>>(() => new Set());
+  const [confirmed, setConfirmed] = useState<Map<number, string>>(() => new Map());
+  const [cleanupPending, setCleanupPending] = useState(false);
   const [editing, setEditing] = useState<number | null>(null);
   const [outcomes, setOutcomes] = useState<Map<number, SubmitOutcome> | null>(null);
   const [pollStop, setPollStop] = useState<'error' | 'limit' | null>(null);
   const polls = useRef(0);
   const failures = useRef(0);
 
-  const bodies = useMemo(() => new Map(preview.submissions.map((s) => [s.id, s])), [preview.submissions]);
+  const bodies = useMemo(() => new Map(preview.submissions.map((s) => [
+    s.id, { ...s, signature: JSON.stringify(s.body) },
+  ])), [preview.submissions]);
   const bands = useMemo(() => new Map(preview.dedupe.map((d) => [d.id, d])), [preview.dedupe]);
   const tierInfo = useMemo(() => new Map(preview.tiers.map((t) => [t.id, t])), [preview.tiers]);
   const warned = useMemo(() => new Map(preview.warnings.map((w) => [w.id, w.warnings])), [preview.warnings]);
   const ids = preview.ready.filter((id) => bodies.has(id));
-  // A pattern that stopped being ready after a recheck cannot stay confirmed.
-  const live = ids.filter((id) => confirmed.has(id));
+  // Confirmation applies only to the body the user reviewed.
+  const live = ids.filter((id) => confirmed.get(id) === bodies.get(id)!.signature);
 
   const send = useMutation({
     mutationFn: () => submitCommunityPatterns(live.map((id): SubmitItem => ({
@@ -177,8 +182,8 @@ export function AdSieveReviewStep({
   }, [settled, queryClient]);
 
   const toggle = (id: number, on: boolean) => setConfirmed((prev) => {
-    const next = new Set(prev);
-    if (on) next.add(id); else next.delete(id);
+    const next = new Map(prev);
+    if (on) next.set(id, bodies.get(id)!.signature); else next.delete(id);
     return next;
   });
 
@@ -190,15 +195,18 @@ export function AdSieveReviewStep({
           {done
             ? (pollStop === 'limit' ? POLL_LIMIT_TEXT
               : pollStop === 'error' ? 'Sent to AdSieve.' : 'Sent to AdSieve. Results appear here as they arrive.')
-            : 'Check what will be sent. Only the fields shown leave this instance. Confirm each pattern you want to submit.'}
+            : 'Review the pattern fields below. Votes and submissions also carry your instance ID. Confirm each pattern you want to submit.'}
         </p>
+        {!done && ids.length > ADSIEVE_BATCH_LIMIT && (
+          <p>Send up to {ADSIEVE_BATCH_LIMIT} patterns at a time.</p>
+        )}
         {pollStop === 'error' && <p className="text-sm text-destructive" role="alert">{POLL_ERROR_TEXT}</p>}
         {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
         {refreshing && <p className="text-xs text-muted-foreground" role="status">Checking again</p>}
         {send.isError && <p className="text-sm text-destructive" role="alert">{getErrorMessage(send.error, 'Could not send')}</p>}
       </div>
       <div className="flex-1 overflow-y-auto p-3 space-y-3" data-testid="adsieve-review-list">
-        {!done && <AdSieveCleanupFirst ids={ids} onDone={onRecheck} />}
+        {!done && <AdSieveCleanupFirst ids={ids} onDone={onRecheck} onPendingChange={setCleanupPending} disabled={send.isPending} />}
         {ids.length === 0 && (
           <p className="text-sm text-muted-foreground text-center py-8">No pattern is ready to send.</p>
         )}
@@ -257,6 +265,7 @@ export function AdSieveReviewStep({
                           value={body.tier}
                           onChange={(e) => onTier(id, e.target.value as ShareTier)}
                           aria-label={`Share pattern ${id} at`}
+                          disabled={send.isPending || cleanupPending}
                         >
                           {allowed.map((t) => <option key={t} value={t}>{TIER_LABEL[t]}</option>)}
                         </select>
@@ -267,26 +276,30 @@ export function AdSieveReviewStep({
                     )}
                     {!variantOf && (
                       <button type="button" className={`${btnBase} ${btnOutline}`}
+                        disabled={send.isPending || cleanupPending}
                         onClick={() => setEditing((prev) => (prev === id ? null : id))}>
                         {editing === id ? 'Close edit' : 'Edit sponsor and tags'}
                       </button>
                     )}
                   </div>
                   {editing === id && !variantOf && (
-                    <PatternExportEditRow
-                      patternId={id}
-                      baseSponsor={pattern?.sponsor ?? ''}
-                      baseAliases={[]}
-                      baseTags={[]}
-                      override={overrides[id]}
-                      onChange={(next) => onOverride(id, next)}
-                    />
+                    <fieldset disabled={send.isPending || cleanupPending}>
+                      <PatternExportEditRow
+                        patternId={id}
+                        baseSponsor={pattern?.sponsor ?? ''}
+                        baseAliases={[]}
+                        baseTags={[]}
+                        override={overrides[id]}
+                        onChange={(next) => onOverride(id, next)}
+                      />
+                    </fieldset>
                   )}
                   <Checkbox
-                    checked={confirmed.has(id)}
+                    checked={live.includes(id)}
                     onChange={(on) => toggle(id, on)}
                     label="Send this pattern to AdSieve"
-                    disabled={refreshing}
+                    disabled={refreshing || cleanupPending || send.isPending || !!error
+                      || (!live.includes(id) && live.length >= ADSIEVE_BATCH_LIMIT)}
                   />
                 </>
               )}
@@ -305,7 +318,7 @@ export function AdSieveReviewStep({
                 <button
                   type="button"
                   onClick={() => send.mutate()}
-                  disabled={live.length === 0 || refreshing || send.isPending}
+                  disabled={live.length === 0 || refreshing || cleanupPending || !!error || send.isPending}
                   className={`${dialogFooterBtn} ${btnPrimary}`}
                 >
                   {send.isPending ? 'Sending...' : live.length === 0 ? 'Send' : `Send ${plural(live.length, 'pattern')}`}

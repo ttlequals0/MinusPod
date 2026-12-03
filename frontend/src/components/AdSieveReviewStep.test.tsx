@@ -1,9 +1,10 @@
 /** The review step: what will be sent, one confirm per pattern, the results and the cleanup pass. */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AdSieveReviewStep, submissionResultView } from './AdSieveReviewStep';
+import { useReviewRefresh } from '../hooks/useReviewRefresh';
 import type { AdPattern, BundlePreview, SubmissionBody } from '../api/patterns';
 import type { OutboxItem, SubmitOutcome } from '../api/community';
 import { setLlmEnabled } from '../test/llmEnabled';
@@ -15,6 +16,12 @@ const mockRun = vi.fn();
 const mockStatus = vi.fn();
 const mockSuggestions = vi.fn();
 const mockApprove = vi.fn();
+const mockPreview = vi.fn();
+
+vi.mock('../api/patterns', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../api/patterns')>()),
+  previewExportBundle: (...args: unknown[]) => mockPreview(...args),
+}));
 
 vi.mock('../hooks/useLlmEnabled', async () => (await import('../test/llmEnabled')).llmEnabledMock);
 vi.mock('../api/community', async (importOriginal) => ({
@@ -80,6 +87,54 @@ describe('AdSieveReviewStep', () => {
       expect(within(card).getAllByText(value).length).toBeGreaterThan(0);
     }
     expect(within(card).getByText('New to AdSieve')).toBeDefined();
+  });
+
+  it('shows variant text, duration, app version and the parent ID', () => {
+    const parent = '0b6e5c1a-7d34-4f1e-9a52-3c8d1e6f7a40';
+    renderStep({ preview: preview({ submissions: [{ id: 3, tier: 'all', body: body({
+      intro_variants: [TEXT], outro_variants: [MARKUP], avg_duration: 30,
+      submitted_app_version: '2.104.1', variant_of: parent,
+    }) }] }) });
+    expect(screen.getByText('Intro variants')).toBeDefined();
+    expect(screen.getByText('Outro variants')).toBeDefined();
+    for (const value of [MARKUP, '30 seconds', '2.104.1', parent]) expect(screen.getByText(value)).toBeDefined();
+    expectLiteralMarkup();
+  });
+
+  it('requires confirmation again when the reviewed body changes', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const view = renderStep({ client });
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Send this pattern to AdSieve' }));
+    view.rerender(
+      <QueryClientProvider client={client}>
+        <AdSieveReviewStep
+          preview={preview({ submissions: [{ id: 3, tier: 'all', body: body({ text_template: MARKUP }) }] })}
+          patterns={patterns} overrides={{}} refreshing={false}
+          onOverride={vi.fn()} onTier={vi.fn()} onRecheck={vi.fn()} onBack={vi.fn()} onClose={vi.fn()}
+        />
+      </QueryClientProvider>,
+    );
+    expect((screen.getByRole('checkbox', { name: 'Send this pattern to AdSieve' }) as HTMLInputElement).checked).toBe(false);
+    expect((screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('blocks sending after a failed preview refresh', () => {
+    renderStep({ error: 'Check failed' });
+    expect((screen.getByRole('checkbox', { name: 'Send this pattern to AdSieve' }) as HTMLInputElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('limits each send to the API batch size', async () => {
+    const ids = Array.from({ length: 51 }, (_, i) => i + 3);
+    renderStep({ preview: preview({
+      ready: ids, ready_count: ids.length,
+      submissions: ids.map((id) => ({ id, tier: 'all', body: body() })),
+    }) });
+    const boxes = screen.getAllByRole('checkbox', { name: 'Send this pattern to AdSieve' });
+    for (const box of boxes.slice(0, 50)) await userEvent.click(box);
+    expect((boxes[50] as HTMLInputElement).disabled).toBe(true);
+    await userEvent.click(screen.getByRole('button', { name: 'Send 50 patterns' }));
+    expect(mockSubmit.mock.calls[0][0]).toHaveLength(50);
   });
 
   it('sends nothing until a pattern is confirmed', async () => {
@@ -291,6 +346,32 @@ describe('cleanup first', () => {
     expect(onRecheck).toHaveBeenCalled();
   });
 
+  it('blocks submission until cleanup changes have been checked again', async () => {
+    renderStep();
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Send this pattern to AdSieve' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Review with cleanup first' }));
+    const again = await screen.findByRole('button', { name: 'Check again with the new text' });
+    expect((screen.getByRole('button', { name: 'Send 1 pattern' }) as HTMLButtonElement).disabled).toBe(true);
+    await userEvent.click(again);
+    expect((screen.getByRole('button', { name: 'Send 1 pattern' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('looks beyond the first page for suggestions on the selected patterns', async () => {
+    const suggestion = {
+      id: 9, runId: 5, patternId: 3, kind: 'trim', status: 'pending', confidence: 0.9,
+      reasons: ['Cut the lead-in'], payload: { text: 'Trimmed text' },
+      before: { textTemplate: TEXT, sponsor: 'Acme' }, applied: null,
+      createdAt: '2026-12-01T00:00:00Z', reviewedAt: null,
+    };
+    mockSuggestions.mockResolvedValueOnce(Array.from({ length: 200 }, (_, i) => ({
+      ...suggestion, id: 210 - i, patternId: 99,
+    }))).mockResolvedValueOnce([suggestion]);
+    renderStep();
+    await userEvent.click(screen.getByRole('button', { name: 'Review with cleanup first' }));
+    expect(await screen.findByTestId('cleanup-suggestion-9')).toBeDefined();
+    expect(mockSuggestions).toHaveBeenNthCalledWith(2, { status: 'pending', limit: 200, beforeId: 11 });
+  });
+
   it('keeps Check again available when the re-check fails', async () => {
     const onRecheck = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
     const user = userEvent.setup();
@@ -332,5 +413,42 @@ describe('cleanup first', () => {
     renderStep();
     await user.click(screen.getByRole('button', { name: 'Review with cleanup first' }));
     expect((await screen.findByRole('alert')).textContent).toMatch(/unavailable/);
+  });
+});
+
+describe('review refresh ordering', () => {
+  it('ignores an older response while a newer edit waits for its check', async () => {
+    let finishFirst!: (value: BundlePreview) => void;
+    let finishSecond!: (value: BundlePreview) => void;
+    mockPreview.mockReturnValueOnce(new Promise<BundlePreview>((resolve) => { finishFirst = resolve; }));
+    mockPreview.mockReturnValueOnce(new Promise<BundlePreview>((resolve) => { finishSecond = resolve; }));
+    const onPreview = vi.fn();
+    const { result } = renderHook(() => useReviewRefresh({
+      ids: [3], overrides: {}, onOverrides: vi.fn(), onPreview, onError: vi.fn(),
+    }));
+    act(() => { void result.current.recheck(); });
+    act(() => result.current.chooseTier(3, 'show'));
+    await act(async () => finishFirst(preview()));
+    expect(onPreview).not.toHaveBeenCalled();
+    expect(result.current.refreshing).toBe(true);
+    await waitFor(() => expect(mockPreview).toHaveBeenCalledTimes(2));
+    const updated = preview({ submissions: [{ id: 3, tier: 'show', body: body({ tier: 'show' }) }] });
+    await act(async () => finishSecond(updated));
+    expect(onPreview).toHaveBeenCalledExactlyOnceWith(updated);
+    expect(result.current.refreshing).toBe(false);
+  });
+
+  it('ignores an in-flight check after leaving the review', async () => {
+    let finish!: (value: BundlePreview) => void;
+    mockPreview.mockReturnValueOnce(new Promise<BundlePreview>((resolve) => { finish = resolve; }));
+    const onPreview = vi.fn();
+    const { result } = renderHook(() => useReviewRefresh({
+      ids: [3], overrides: {}, onOverrides: vi.fn(), onPreview, onError: vi.fn(),
+    }));
+    act(() => { void result.current.recheck(); });
+    act(() => result.current.reset());
+    await act(async () => finish(preview()));
+    expect(onPreview).not.toHaveBeenCalled();
+    expect(result.current.refreshing).toBe(false);
   });
 });

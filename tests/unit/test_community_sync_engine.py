@@ -258,6 +258,38 @@ def test_category_filter_and_widening_requests_full_sync(db):
     assert summary['mode'] == 'full' and summary['inserted'] == 1 and db.get_setting('community_sync_full_pending') is None
 
 
+def test_narrower_categories_recheck_unchanged_patterns(db):
+    seed(db, 1)
+    community_consent.save_categories(db, ['intro'])
+    summary, client = sync(db, lambda since: page([upsert(pattern(1))] if since == 0 else [], next_=100))
+    assert client.calls == [0] and summary['filtered'] == 1
+    assert rows(db)[cid(1)]['is_active'] == 0
+
+
+def test_narrower_languages_recheck_unchanged_patterns(db):
+    seed(db, 1)
+    _feed(db, 'example-podcast', 'es')
+    _, client = sync(db, lambda since: page([upsert(pattern(1))] if since == 0 else [], next_=100))
+    assert client.calls == [0]
+    assert rows(db)[cid(1)]['disabled_reason'] == DISABLED_LANGUAGE_FILTERED
+
+
+@pytest.mark.parametrize('change', ['consent', 'server'])
+def test_settings_change_during_request_stops_sync_without_applying_response(db, change):
+    def answer(since):
+        if change == 'consent':
+            community_consent.apply_consent(db, CONSENT_NEITHER)
+        else:
+            community_consent.save_server_url(db, 'https://other.example.com')
+        return page([upsert(pattern(1))], next_=100, has_more=True)
+
+    summary, client = sync(db, answer)
+    assert summary == {'skipped': 'settings_changed'}
+    assert client.calls == [0] and rows(db) == {}
+    assert db.get_setting('community_sync_full_pending') == '1'
+    assert db.get_setting('community_sync_last_success_at') is None
+
+
 def _feed(db, slug, language):
     db.create_podcast(slug, f'https://example.com/{slug}.xml', slug)
     db.get_connection().execute('UPDATE podcasts SET language_override = ? WHERE slug = ?', (language, slug))

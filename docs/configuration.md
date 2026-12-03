@@ -726,10 +726,10 @@ The first time the app loads it asks you to choose Receive patterns, Receive and
 
 ### What you control
 
-- **Consent** - Receive patterns downloads AdSieve patterns. Receive and contribute also lets the instance vote and submit your own patterns, and it makes an instance ID. Neither stops all contact and keeps the patterns you have.
+- **Consent** - Receive patterns downloads AdSieve patterns. Receive and contribute also lets the instance vote and submit your own patterns, and it makes an instance ID. Neither stops new requests and keeps the patterns you have. A request already in progress may finish.
 - **Server URL** - the AdSieve server. The default is the public server. It must be HTTPS, except for localhost and loopback addresses. Changing it downloads the patterns again, and changing the host discards votes and submissions that have not been sent. API tokens cannot change it.
 - **Sync** - Daily (the default) or Weekly, at a random time chosen once for this instance. **Sync now** starts a sync at once and is limited to 6 an hour. A failed sync is retried after one hour.
-- **What to sync** - the categories to receive. Unchecking one turns off its AdSieve patterns here without deleting them. Checking it again brings them back at the next sync.
+- **What to sync** - category changes take effect at the next sync. Unchecked categories are turned off without deleting their patterns. Checking them again restores them.
 - **Instance ID** - shown on demand, copied to another instance, or replaced by pasting one. Only a signed-in session can read or set it.
 - **Per-pattern protection** - pin any AdSieve pattern with **Protect from sync** to prevent updates or deletion by a sync. Splitting an AdSieve pattern keeps the pieces as AdSieve patterns and protects them, and the original, from sync.
 - **Use AdSieve patterns to find ads** - a switch in the AdSieve (Beta) section. Off keeps AdSieve patterns out of text matching, audio matching and the known-sponsor hint. They stay on this instance and stay listed on the Patterns page with a "Not used" label. It takes effect on the next episode. An AdSieve pattern you protected from sync is your own copy and keeps matching.

@@ -18,6 +18,7 @@ export function useReviewRefresh({ ids, overrides, onOverrides, onPreview, onErr
   const [tiers, setTiers] = useState<Record<number, ShareTier>>({});
   const [refreshing, setRefreshing] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const revision = useRef(0);
   const alive = useRef(true);
 
   // Set on mount as well as cleared on unmount: React runs the cleanup once between two mounts in development.
@@ -25,6 +26,7 @@ export function useReviewRefresh({ ids, overrides, onOverrides, onPreview, onErr
     alive.current = true;
     return () => {
       alive.current = false;
+      revision.current += 1;
       if (timer.current) clearTimeout(timer.current);
     };
   }, []);
@@ -34,21 +36,30 @@ export function useReviewRefresh({ ids, overrides, onOverrides, onPreview, onErr
     nextTiers: Record<number, ShareTier> = tiers,
     targetIds: number[] = ids,
   ) {
+    if (timer.current) clearTimeout(timer.current);
+    const request = ++revision.current;
+    setRefreshing(true);
     const scoped: PatternOverrides = {};
     for (const id of targetIds) if (nextOverrides[id]) scoped[id] = nextOverrides[id];
-    const result = await previewExportBundle(targetIds, scoped, nextTiers);
-    if (alive.current) onPreview(result);
-    return result;
+    try {
+      const result = await previewExportBundle(targetIds, scoped, nextTiers);
+      if (alive.current && revision.current === request) onPreview(result);
+      return result;
+    } catch (err) {
+      if (alive.current && revision.current === request) throw err;
+    } finally {
+      if (alive.current && revision.current === request) setRefreshing(false);
+    }
   }
 
   // Tier and sponsor edits change the exact body, so the review asks the server for it again shortly after the last edit.
   function scheduleRefresh(nextOverrides: PatternOverrides, nextTiers: Record<number, ShareTier>) {
+    revision.current += 1;
     setRefreshing(true);
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => {
       recheck(nextOverrides, nextTiers)
-        .catch((e) => { if (alive.current) onError(getErrorMessage(e, 'Check failed')); })
-        .finally(() => { if (alive.current) setRefreshing(false); });
+        .catch((e) => { if (alive.current) onError(getErrorMessage(e, 'Check failed')); });
     }, REFRESH_DELAY_MS);
   }
 
@@ -67,6 +78,7 @@ export function useReviewRefresh({ ids, overrides, onOverrides, onPreview, onErr
   }
 
   function reset() {
+    revision.current += 1;
     if (timer.current) clearTimeout(timer.current);
     setTiers({});
     setRefreshing(false);

@@ -3,7 +3,7 @@ import json
 
 import community_outbox
 from community_export import REASON_OMITTED, REASON_OMITTED_DEFAULT, check_readiness
-from community_submit import BAND_DUPLICATE, BAND_VARIANT, body_from_payload, record_confirmed_existing
+from community_submit import BAND_DUPLICATE, body_from_payload, record_confirmed_existing
 from community_votes import cast_vote
 from pattern_cleanup import unused_days_setting
 
@@ -80,8 +80,6 @@ def queue_items(db, items: list[dict]) -> list[dict]:
             _confirm_existing(db, pid, verdict['communityId'])
             outcomes.append({'id': pid, 'outboxId': None, 'outcome': OUTCOME_CONFIRMED})
             continue
-        if verdict['band'] == BAND_VARIANT and not payload.get('variant_of'):
-            payload = {**payload, 'variant_of': verdict['communityId']}
         outbox_id = db.enqueue_outbox('submit', json.dumps(body_from_payload(payload)), pattern_id=pid)
         outcomes.append({'id': pid, 'outboxId': outbox_id, 'outcome': OUTCOME_QUEUED})
     if any(o['outcome'] in (OUTCOME_QUEUED, OUTCOME_CONFIRMED) for o in outcomes):

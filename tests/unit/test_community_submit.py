@@ -69,6 +69,14 @@ def test_dedupe_bands_95_and_75(db):
     assert community_submit.dedupe(db, {**exact, 'text_template': OTHER})['band'] == 'new'
 
 
+def test_review_body_includes_the_variant_link_used_by_submission(db):
+    adsieve_row(db)
+    pid = own_row(db, text=EDITED)
+    payload = community_export.check_readiness([pid], db, unused_days=3650, band=True).ready[0]
+    assert payload['dedupe_band']['band'] == 'variant'
+    assert community_submit.body_from_payload(payload)['variant_of'] == PARENT_ID
+
+
 def test_dedupe_ignores_other_language_and_sponsor(db):
     adsieve_row(db)
     payload = ready_payload(db, own_row(db))

@@ -32,6 +32,8 @@ def body_from_payload(payload: dict) -> dict:
         body[id_field] = payload[id_field]
     if payload.get('variant_of'):
         body['variant_of'] = payload['variant_of']
+    elif payload.get('dedupe_band', {}).get('band') == BAND_VARIANT:
+        body['variant_of'] = payload['dedupe_band']['communityId']
     body['submitted_app_version'] = APP_VERSION[:_VERSION_MAX]
     return body
 

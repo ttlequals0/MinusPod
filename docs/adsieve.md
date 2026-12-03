@@ -48,7 +48,7 @@ answer.
 
 | Choice | What happens |
 |---|---|
-| Receive patterns | The instance downloads AdSieve patterns. It makes no instance ID and sends nothing that identifies it. |
+| Receive patterns | The instance downloads AdSieve patterns without an instance ID. Show lookups send a short hash prefix of the show guid. |
 | Receive and contribute | The instance also votes on patterns and submits your own. It makes an instance ID, which needs secret encryption to be set up. |
 | Neither | The instance does not contact AdSieve. Patterns already on it keep working. |
 
@@ -62,7 +62,7 @@ You can change the choice later under Settings, AdSieve (Beta):
   downloads every pattern again.
 - From Receive and contribute to another choice, votes and submissions that
   have not been sent are discarded. The instance ID is kept.
-- To Neither, all contact stops. Patterns already on the instance stay.
+- To Neither, new requests stop. A request already in progress may finish. Patterns already on the instance stay.
 
 ## What is sent and what is never sent
 
@@ -82,10 +82,9 @@ These are never sent:
   submit.
 - Local pattern IDs.
 
-A show-tier submission names the show by its guid, so the server learns that
-some instance processes that show. The review step says this before you send.
-Show patterns are looked up with a 4-character hash prefix of the show guid, so
-the server sees the prefix and never the guid itself.
+A show-tier submission names the show by its guid and ties it to your instance ID.
+The review step says this before you send. A show lookup sends only a 4-character
+hash prefix of the guid.
 
 Writes also store a salted hash of your IP address. The app never stores or
 logs the raw address, though the hosting platform's own request logs can show it
@@ -133,15 +132,15 @@ error.
 - A failed sync is retried one hour later. When the server rate limits the
   instance, the retry waits for the time the server gives.
 - Sync now starts a sync at once. It is limited to 6 an hour.
-- A sync fetches what changed since the last one. A sync that stops part way
-  keeps the old position, so the next one starts from there.
+- A sync fetches changes since its saved position. A delta sync saves progress
+  as pages are applied. An interrupted full sync starts again from the beginning.
 
 These make the next sync a full one, which reads the whole catalog and removes
 patterns the server no longer lists:
 
 - The first sync, including the first sync after Neither.
-- Adding a category under What to sync.
-- A new language among your subscribed feeds.
+- Changing the categories under What to sync.
+- A change in the languages of your subscribed feeds.
 - Changing the server URL.
 - A pattern that could not be applied in the last sync. If a full sync fails on
   it again, the next try waits one hour.
@@ -159,9 +158,9 @@ AdSieve patterns.
 - Language. The instance keeps patterns in the languages of your subscribed
   feeds. If any feed has no fixed language, or you have no feeds, it keeps every
   language. An existing pattern outside the languages is turned off.
-- Categories. Under What to sync you choose the categories to receive.
-  Unchecking one turns off its AdSieve patterns here. They are not deleted, and
-  checking it again brings them back at the next sync.
+- Categories. Changes under What to sync take effect at the next sync.
+  Unchecked categories are turned off without deleting their patterns.
+  Checking them again restores them.
 - Tier. A pattern is stored only when its network, ad platform or show exists
   on this instance. The instance asks for show patterns by hash prefix, one per
   subscribed show, at each sync and when a show is first added.
@@ -206,8 +205,8 @@ there never reaches the processing queue.
 
 While you receive or contribute, System health shows an AdSieve row. It shows
 the mode, whether the server was reachable, the last sync and how many patterns
-it changed, how many items wait to send, and a rate limit or version pause when
-one applies. The row is not part of the overall health badge.
+it changed, how many items wait to send, and any rate limit.
+The row is not part of the overall health badge.
 
 ## Voting
 
@@ -233,20 +232,17 @@ vote fail.
 Submitting needs Receive and contribute. Your own patterns, local and imported,
 can be submitted. Open Patterns, then Export, then Check readiness.
 
-1. MinusPod updates its copy of the AdSieve catalog, so duplicates are found
-   against current data.
-2. The readiness check lists which patterns are ready, ready with warnings or
-   rejected. See
+1. The readiness check lists patterns as ready, ready with warnings or rejected. See
    [Configuration](configuration.md#what-the-readiness-check-looks-at).
-3. Submit to AdSieve opens the review step. It shows the exact fields each
-   pattern sends, the cleaned text, how the pattern compares with the patterns
-   AdSieve already has, and a tier choice with the narrowest tier preselected.
-   You can edit the sponsor and tags there.
-4. Optionally, Review with cleanup first asks your Pattern Cleanup model to
-   review the patterns in the step. It shows only when an LLM provider is set
-   up, and Pattern Cleanup does not support System One. Approving a suggestion
-   uses the normal approve step. See [Pattern Cleanup](pattern-cleanup.md).
-5. You confirm each pattern, then press Send. Nothing is sent until you do.
+2. Submit to AdSieve tries to update the catalog, checks again, then opens the review.
+   If the sync fails, the check uses the catalog already on this instance.
+3. Review the cleaned text, variants and other fields, the duplicate comparison,
+   and the sharing tier. The narrowest tier is preselected. You can edit the sponsor and tags.
+4. Review with cleanup first asks your Pattern Cleanup model to review up to 50 selected patterns.
+   It needs an LLM provider; System One is unsupported. Approve or reject suggestions, then check again before sending.
+   See [Pattern Cleanup](pattern-cleanup.md).
+5. Confirm each pattern, then press Send, up to 50 patterns at a time.
+   Changed fields need confirmation again. Nothing is sent to AdSieve until you press Send.
 
 Results appear on each pattern as they arrive:
 
@@ -290,8 +286,9 @@ against the newest catalog.
   AdSieve rate limit message. Dismissing it hides only the message and the hold
   stays. Syncs continue during a hold.
 - Finished and failed rows are deleted after 30 days.
-- If the server reports an API version this MinusPod does not expect,
-  submitting and voting pause and Settings says why. Patterns still sync.
+
+API version checks are not implemented yet. `writesPaused` and
+`contractCompatible` are null; a version mismatch does not pause writes.
 
 ## Your own patterns are protected
 

@@ -2,9 +2,9 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   approveCleanupSuggestion, getPatternCleanupStatus, getPatternCleanupSuggestions, patternCleanupQueryKey,
-  rejectCleanupSuggestion, runPatternCleanup,
+  rejectCleanupSuggestion, runPatternCleanup, type PatternCleanupSuggestion,
 } from '../api/patternCleanup';
-import { ADSIEVE_POLL_MS } from '../api/community';
+import { ADSIEVE_BATCH_LIMIT, ADSIEVE_POLL_MS } from '../api/community';
 import { getErrorMessage } from '../api/client';
 import { SuggestionCard } from './SuggestionCard';
 import { DemoDisabled } from './DemoDisabled';
@@ -21,19 +21,23 @@ interface Props {
   // Called once the operator is done with the suggestions, so the readiness check runs on the new text.
   // Resolving false means the check failed, so the button stays for another try.
   onDone: () => Promise<boolean> | void;
+  onPendingChange: (pending: boolean) => void;
+  disabled: boolean;
 }
 
 // Optional pass before submitting: the cleanup model reviews exactly these patterns and the operator decides each suggestion.
-export function AdSieveCleanupFirst({ ids, onDone }: Props) {
+export function AdSieveCleanupFirst({ ids, onDone, onPendingChange, disabled }: Props) {
   const llmEnabled = useLlmEnabled();
   const queryClient = useQueryClient();
   // When the current run was started; null before one is.
   const [startedAt, setStartedAt] = useState<number | null>(null);
   const started = startedAt !== null;
   const [notice, setNotice] = useState<string | null>(null);
+  const [checking, setChecking] = useState(false);
 
   const start = useMutation({
     mutationFn: () => runPatternCleanup(false, ids),
+    onMutate: () => onPendingChange(true),
     onSuccess: () => {
       // A status or suggestion list from an earlier run must not read as this run's result.
       queryClient.removeQueries({ queryKey: STATUS_KEY });
@@ -41,7 +45,10 @@ export function AdSieveCleanupFirst({ ids, onDone }: Props) {
       setStartedAt(Date.now());
       setNotice(null);
     },
-    onError: (err) => setNotice(getErrorMessage(err, 'Could not start the cleanup review.')),
+    onError: (err) => {
+      onPendingChange(false);
+      setNotice(getErrorMessage(err, 'Could not start the cleanup review.'));
+    },
   });
 
   const { data: status, dataUpdatedAt } = useQuery({
@@ -53,12 +60,21 @@ export function AdSieveCleanupFirst({ ids, onDone }: Props) {
   const finished = started && status?.inProgress === false && dataUpdatedAt >= startedAt;
   const failed = finished && status?.lastSummary?.status === 'failed';
 
-  const { data: suggestions } = useQuery({
+  const { data: mine = [], isFetching, error: suggestionsError } = useQuery({
     queryKey: [...SUGGESTIONS_KEY, ids.join(',')],
-    queryFn: () => getPatternCleanupSuggestions({ status: 'pending', limit: SUGGESTION_LIMIT }),
+    queryFn: async () => {
+      const selected = new Set(ids);
+      const matches: PatternCleanupSuggestion[] = [];
+      let beforeId: number | undefined;
+      while (true) {
+        const page = await getPatternCleanupSuggestions({ status: 'pending', limit: SUGGESTION_LIMIT, beforeId });
+        matches.push(...page.filter((s) => selected.has(s.patternId)));
+        if (page.length < SUGGESTION_LIMIT) return matches;
+        beforeId = page[page.length - 1].id;
+      }
+    },
     enabled: finished && !failed,
   });
-  const mine = (suggestions ?? []).filter((s) => ids.includes(s.patternId));
 
   const decide = useMutation({
     mutationFn: ({ id, action }: { id: number; action: 'approve' | 'reject' }) =>
@@ -79,7 +95,8 @@ export function AdSieveCleanupFirst({ ids, onDone }: Props) {
     return (
       <div className="space-y-1">
         <DemoDisabled>
-          <button type="button" className={`${btnBase} ${btnOutline}`} disabled={ids.length === 0 || start.isPending}
+          <button type="button" className={`${btnBase} ${btnOutline}`}
+            disabled={disabled || ids.length === 0 || ids.length > ADSIEVE_BATCH_LIMIT || start.isPending}
             onClick={() => start.mutate()}>
             {start.isPending ? 'Starting...' : 'Review with cleanup first'}
           </button>
@@ -87,6 +104,9 @@ export function AdSieveCleanupFirst({ ids, onDone }: Props) {
         <p className="text-xs text-muted-foreground">
           Your cleanup model reads these patterns and suggests trims. You approve each one before anything is sent.
         </p>
+        {ids.length > ADSIEVE_BATCH_LIMIT && (
+          <p className="text-xs text-muted-foreground">Go back and select up to {ADSIEVE_BATCH_LIMIT} patterns for cleanup.</p>
+        )}
         {notice && <p className="text-xs text-destructive" role="alert">{notice}</p>}
       </div>
     );
@@ -95,7 +115,9 @@ export function AdSieveCleanupFirst({ ids, onDone }: Props) {
     <div className="space-y-2" aria-live="polite">
       {!finished && <p className="text-sm text-muted-foreground" role="status">Reviewing with your cleanup model</p>}
       {failed && <p className="text-sm text-destructive" role="alert">{status?.lastSummary?.error ?? 'The cleanup review failed.'}</p>}
-      {finished && !failed && mine.length === 0 && (
+      {finished && isFetching && <p className="text-sm text-muted-foreground" role="status">Loading suggestions...</p>}
+      {suggestionsError && <p className="text-sm text-destructive" role="alert">Could not load cleanup suggestions.</p>}
+      {finished && !failed && !isFetching && !suggestionsError && mine.length === 0 && (
         <p className="text-sm text-muted-foreground" role="status">No changes suggested for these patterns.</p>
       )}
       {mine.length > 0 && (
@@ -103,7 +125,7 @@ export function AdSieveCleanupFirst({ ids, onDone }: Props) {
           <p className="text-sm">{plural(mine.length, 'suggestion')} to decide.</p>
           <div role="list" className="space-y-2 max-h-64 overflow-y-auto">
             {mine.map((s) => (
-              <SuggestionCard key={s.id} s={s} selected={false} busy={decide.isPending}
+              <SuggestionCard key={s.id} s={s} selected={false} busy={decide.isPending || checking}
                 onAction={(action) => { if (action !== 'undo') decide.mutate({ id: s.id, action }); }} />
             ))}
           </div>
@@ -111,7 +133,13 @@ export function AdSieveCleanupFirst({ ids, onDone }: Props) {
       )}
       {notice && <p className="text-xs text-destructive" role="alert">{notice}</p>}
       {finished && (
-        <button type="button" className={`${btnBase} ${btnPrimary}`} onClick={async () => { if ((await onDone()) !== false) setStartedAt(null); }}>
+        <button type="button" className={`${btnBase} ${btnPrimary}`} disabled={decide.isPending || checking || isFetching}
+          onClick={async () => {
+            setChecking(true);
+            try {
+              if ((await onDone()) !== false) { setStartedAt(null); onPendingChange(false); }
+            } finally { setChecking(false); }
+          }}>
           Check again with the new text
         </button>
       )}

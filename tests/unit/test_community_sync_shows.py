@@ -130,6 +130,29 @@ def test_raising_client_never_raises(db):
     assert engine.sync_shows(db, client=Boom())['failed'] == 1
 
 
+def test_partial_show_failure_is_retried(db):
+    feed(db, 'example-podcast', GUID)
+    feed(db, 'example-podcast-two', OTHER_GUID)
+    client = ShowsClient({
+        digest(GUID)[:4]: {GUID: [show_pattern(1)]},
+        digest(OTHER_GUID)[:4]: Result('unavailable', 503, None, None, 'down'),
+    })
+    summary = engine.sync_shows(db, client=client)
+    assert summary['looked_up'] == 1 and summary['failed'] == 1
+    assert db.get_setting('community_sync_retry_at') is not None
+
+
+def test_rate_limit_stops_show_requests_until_the_server_retry_time(db):
+    feed(db, 'example-podcast', GUID)
+    feed(db, 'example-podcast-two', OTHER_GUID)
+    retry_at = '2999-01-01T00:00:00Z'
+    client = ShowsClient({digest(g)[:4]: Result('rate_limited', 429, None, retry_at)
+                          for g in (GUID, OTHER_GUID)})
+    assert engine.sync_shows(db, client=client)['failed'] == 1
+    assert len(client.calls) == 1
+    assert db.get_setting('community_sync_retry_at') == retry_at
+
+
 def test_feed_without_source_guid_sends_nothing(db):
     db.create_podcast('example-podcast', 'https://example.com/a.xml', 'example-podcast')
     client = ShowsClient({})

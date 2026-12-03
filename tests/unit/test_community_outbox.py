@@ -192,6 +192,31 @@ def test_a_submit_runs_one_delta_sync_first(db):
     assert kinds == ['changes', 'submit', 'submit']
 
 
+@pytest.mark.parametrize('change', ['consent', 'server', 'identity', 'hold'])
+def test_presend_sync_rechecks_permission_and_destination(db, monkeypatch, change):
+    oid = db.enqueue_outbox('submit', json.dumps({'text_template': 'x'}), pattern_id=1)
+    client = FakeClient()
+
+    def during_sync(base, since):
+        if change == 'consent':
+            community_consent.apply_consent(db, 'receive')
+        elif change == 'server':
+            community_consent.save_server_url(db, 'https://other.example.com')
+        elif change == 'identity':
+            community_consent.store_instance_id(db, 'cd' * 32)
+        else:
+            community_hold.record_hold(db, FUTURE)
+        return page([], next_=5)
+
+    monkeypatch.setattr(client, 'get_changes', during_sync)
+    assert outbox.drain(db, client=client)['sent'] == 0
+    assert client.calls == []
+    if change in ('consent', 'server'):
+        assert db.list_outbox(ids=[oid]) == []
+    else:
+        assert row(db, oid)['status'] == 'pending'
+
+
 def test_drain_never_raises(db):
     queue_vote(db)
 
