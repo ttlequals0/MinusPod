@@ -24,6 +24,7 @@ from utils.correction_guard import MIN_CORRECTION_SPAN_S
 from utils.time import utc_now_iso, utc_now, parse_iso_datetime
 from utils.community_tags import PATTERN_SOURCE_COMMUNITY, PATTERN_SOURCE_LOCAL
 from utils.constants import EpisodeStatus
+from utils.int_ids import coerce_int_ids
 from utils.json_fields import decode_json_list
 from community_text_rules import validate_name_chars, validate_sponsor_text, validate_text_fields
 import community_consent
@@ -369,6 +370,14 @@ def split_pattern(pattern_id):
     })
 
 
+def _pattern_view(db, pattern: dict) -> dict:
+    """A stored pattern row as the single-pattern routes return it."""
+    pattern['is_active'] = bool(pattern.get('is_active'))
+    pattern['audio'] = db.get_audio_summaries([pattern['id']]).get(pattern['id'], NO_AUDIO_SUMMARY)
+    pattern['adsieveEditState'] = edit_state(pattern)
+    return pattern
+
+
 @api.route(PATTERN_ROUTE, methods=['GET'])
 @log_request
 def get_pattern(pattern_id):
@@ -380,10 +389,7 @@ def get_pattern(pattern_id):
     if not pattern:
         return error_response('Pattern not found', 404)
 
-    pattern['is_active'] = bool(pattern.get('is_active'))
-    pattern['audio'] = db.get_audio_summaries([pattern_id]).get(pattern_id, NO_AUDIO_SUMMARY)
-    pattern['adsieveEditState'] = edit_state(pattern)
-    return json_response(pattern)
+    return json_response(_pattern_view(db, pattern))
 
 
 def _upgrade_incomplete_response():
@@ -2492,19 +2498,6 @@ def bulk_disable_patterns():
     return json_response({'disabled': disabled, 'ids': ids})
 
 
-def _coerce_int_ids(raw) -> list:
-    """Coerce request body `ids` to a list of ints. Drops bad entries."""
-    if not isinstance(raw, list):
-        return []
-    out = []
-    for v in raw:
-        try:
-            out.append(int(v))
-        except (TypeError, ValueError):
-            continue
-    return list(dict.fromkeys(out))
-
-
 _ALLOWED_OVERRIDE_FIELDS = ('sponsor', 'sponsor_aliases', 'sponsor_tags')
 
 
@@ -2579,7 +2572,7 @@ def preview_export_to_community():
     in ``omitted_count``. With contribute consent each ready pattern also carries the exact body and dedupe band.
     """
     body = request.get_json(silent=True) or {}
-    ids = _coerce_int_ids(body.get('ids'))
+    ids = coerce_int_ids(body.get('ids'))
     if not ids:
         return error_response('ids required (non-empty list of integers)', 400)
     try:
@@ -2627,10 +2620,7 @@ def vote_on_pattern(pattern_id: int):
         pattern = cast_vote(db, pattern_id, data.get('vote'), data.get('reason'))
     except VoteError as exc:
         return coded_error_response(exc.message, exc.status, exc.code)
-    pattern['is_active'] = bool(pattern.get('is_active'))
-    pattern['audio'] = db.get_audio_summaries([pattern_id]).get(pattern_id, NO_AUDIO_SUMMARY)
-    pattern['adsieveEditState'] = edit_state(pattern)
-    return json_response(pattern)
+    return json_response(_pattern_view(db, pattern))
 
 
 @api.route(PATTERN_ROUTE + '/protect', methods=['POST'])

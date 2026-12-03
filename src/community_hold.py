@@ -28,12 +28,3 @@ def active_hold(db) -> tuple[str | None, str | None]:
         return None, None
     return until, db.get_setting(HOLD_SINCE_KEY) or None
 
-
-def clear_expired(db) -> bool:
-    """Drop a hold whose reset has passed; True when one was cleared."""
-    until = db.get_setting(HOLD_UNTIL_KEY) or None
-    if until is None or hold_is_active(until):
-        return False
-    db.clear_setting(HOLD_UNTIL_KEY)
-    db.clear_setting(HOLD_SINCE_KEY)
-    return True

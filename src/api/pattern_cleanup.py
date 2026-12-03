@@ -8,6 +8,7 @@ import sponsor_cleanup
 from api import api, limiter, log_request, json_response, error_response, coded_error_response, get_database
 from api.patterns import fingerprint_response_fields
 from llm_client import require_llm
+from utils.int_ids import coerce_int_ids
 from database.error_text import redact_error
 from database.settings import registry_default, registry_get_default
 
@@ -139,11 +140,6 @@ def get_pattern_cleanup_status():
 MAX_SELECTION = 50
 
 
-def _valid_pattern_ids(value) -> bool:
-    return (isinstance(value, list) and 1 <= len(value) <= MAX_SELECTION
-            and all(isinstance(i, int) and not isinstance(i, bool) for i in value))
-
-
 def _selection_refusal(db, pattern_ids: list[int]):
     """An error response when a chosen pattern is missing or an AdSieve pattern the operator has not edited."""
     rows = db.get_ad_patterns_by_ids(pattern_ids)
@@ -167,10 +163,11 @@ def run_pattern_cleanup():
     if not isinstance(force, bool):
         return error_response('force must be a boolean', 400)
     pattern_ids = data.get('patternIds')
-    if pattern_ids is not None and not _valid_pattern_ids(pattern_ids):
-        return error_response(f'patternIds must be a list of 1 to {MAX_SELECTION} integers', 400)
     if pattern_ids is not None:
-        pattern_ids = list(dict.fromkeys(pattern_ids))
+        unique = coerce_int_ids(pattern_ids, strict=True)
+        if unique is None or not 1 <= len(pattern_ids) <= MAX_SELECTION:
+            return error_response(f'patternIds must be a list of 1 to {MAX_SELECTION} integers', 400)
+        pattern_ids = unique
     require_llm('Pattern cleanup is unavailable while the LLM provider is set to None')
     db = get_database()
     if pattern_ids is not None:

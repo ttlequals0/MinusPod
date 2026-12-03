@@ -10,10 +10,10 @@ import community_hold
 import community_status
 import community_submit
 import community_sync_engine
-from community_submit import BAND_DUPLICATE, BAND_VARIANT, RESULT_REJECTED, SUBMIT_RESULTS, dedupe
+from community_submit import BAND_DUPLICATE, BAND_VARIANT, RESULT_REJECTED, SUBMIT_RESULTS, dedupe, load_candidates
 from database.error_text import redact_error
 from utils.community_tags import PATTERN_SOURCE_COMMUNITY
-from utils.time import ISO_FORMAT, utc_now, utc_now_iso
+from utils.time import iso_after, utc_now_iso
 
 logger = logging.getLogger('podcast.community_outbox')
 
@@ -24,15 +24,13 @@ _FAILED_STATUSES = frozenset({'rejected', 'refused'})
 _send_lock = threading.Lock()
 
 
+def _may_send(db) -> bool:
+    """Contribute consent and no pattern server hold."""
+    return community_consent.is_contributing(db) and community_hold.active_hold(db)[0] is None
+
+
 def _can_send(db) -> bool:
-    """Contribute consent, a stored instance ID and no pattern server hold."""
-    return (community_consent.is_contributing(db)
-            and bool(db.get_secret(community_consent.INSTANCE_ID_KEY))
-            and community_hold.active_hold(db)[0] is None)
-
-
-def _retry_at(seconds: int) -> str:
-    return (utc_now() + timedelta(seconds=seconds)).strftime(ISO_FORMAT)
+    return _may_send(db) and bool(db.get_secret(community_consent.INSTANCE_ID_KEY))
 
 
 def _result_record(result: community_client.Result) -> dict:
@@ -59,24 +57,24 @@ def _send(client, base: str, instance_id: str, row: dict) -> community_client.Re
     return client.submit_pattern(base, instance_id, body)
 
 
-def _recheck_submit(db, row: dict) -> dict:
-    """After the pre-send sync, band a queued submission again: a new duplicate becomes an upvote, a new variant gets its link."""
+def _recheck_submit(db, row: dict, candidates: dict) -> tuple[dict, str | None]:
+    """Band a queued submission again after the pre-send sync; returns the row to send and the band that changed it, or None."""
     body = json.loads(row['body'])
     pattern = db.get_ad_pattern_by_id(row['pattern_id']) if row.get('pattern_id') else None
     if body.get('variant_of') or pattern is None or pattern.get('source') == PATTERN_SOURCE_COMMUNITY:
-        return row
-    verdict = dedupe(db, body)
+        return row, None
+    verdict = dedupe(db, body, load_candidates(db, body, candidates))
     if verdict['band'] == BAND_DUPLICATE:
-        return {**row, 'kind': 'vote', 'community_id': verdict['communityId'], 'body': json.dumps({'vote': 'up'}),
-                'recheck': BAND_DUPLICATE}
+        vote = {**row, 'kind': 'vote', 'community_id': verdict['communityId'], 'body': json.dumps({'vote': 'up'})}
+        return vote, BAND_DUPLICATE
     if verdict['band'] == BAND_VARIANT:
-        return {**row, 'body': json.dumps({**body, 'variant_of': verdict['communityId']}), 'recheck': BAND_VARIANT}
-    return row
+        return {**row, 'body': json.dumps({**body, 'variant_of': verdict['communityId']})}, BAND_VARIANT
+    return row, None
 
 
-def _record_outcome(db, row: dict, result: community_client.Result) -> None:
+def _record_submission(db, row: dict, result: community_client.Result, rechecked: str | None) -> None:
     """Put a finished submission's result on its local pattern."""
-    if row.get('recheck') == BAND_DUPLICATE:
+    if rechecked == BAND_DUPLICATE:
         if result.status in DONE_STATUSES:
             community_submit.record_confirmed_existing(db, row['pattern_id'])
     elif row['kind'] == 'submit':
@@ -86,59 +84,56 @@ def _record_outcome(db, row: dict, result: community_client.Result) -> None:
             community_submit.record_result(db, row, RESULT_REJECTED, None)
 
 
-def _settle(db, row: dict, result: community_client.Result, summary: dict) -> bool:
+def _settle(db, row: dict, result: community_client.Result, summary: dict, rechecked: str | None) -> bool:
     """Record one outcome; False when the drain should stop."""
-    if result.status in DONE_STATUSES:
-        community_status.note_reachable(db, True)
-        record = _result_record(result)
-        if row.get('recheck'):
-            record['rechecked'] = row['recheck']
-        db.finish_outbox(row['id'], 'done', result=record)
-        _record_outcome(db, row, result)
-        summary['sent'] += 1
-        return True
-    if result.status == 'rate_limited':
+    status = result.status
+    if status == 'rate_limited':
         until, _ = community_hold.record_hold(db, result.retry_at)
         db.finish_outbox(row['id'], 'pending', error='rate_limited', next_attempt_at=until)
         summary['deferred'] += 1
         return False
-    if result.status in _FAILED_STATUSES or (result.status == 'not_found' and row['kind'] == 'vote'):
-        if result.status == 'not_found':
+    if status in DONE_STATUSES:
+        community_status.note_reachable(db, True)
+        record = _result_record(result)
+        if rechecked:
+            record['rechecked'] = rechecked
+        db.finish_outbox(row['id'], 'done', result=record)
+        summary['sent'] += 1
+    elif status in _FAILED_STATUSES or (status == 'not_found' and row['kind'] == 'vote'):
+        if status == 'not_found':
             _mark_gone(db, row['community_id'])
         db.finish_outbox(row['id'], 'failed', result=_result_record(result), error=redact_error(result.detail, 200))
-        _record_outcome(db, row, result)
         summary['failed'] += 1
-        return True
-    community_status.note_reachable(db, False)
-    delay = BACKOFF_SECONDS[min(max(row['attempts'], 1), len(BACKOFF_SECONDS)) - 1]
-    db.finish_outbox(row['id'], 'pending', error=redact_error(result.detail or result.status, 200),
-                     next_attempt_at=_retry_at(delay))
-    summary['deferred'] += 1
-    return False
+    else:
+        community_status.note_reachable(db, False)
+        delay = BACKOFF_SECONDS[min(max(row['attempts'], 1), len(BACKOFF_SECONDS)) - 1]
+        db.finish_outbox(row['id'], 'pending', error=redact_error(result.detail or status, 200),
+                         next_attempt_at=iso_after(timedelta(seconds=delay)))
+        summary['deferred'] += 1
+        return False
+    _record_submission(db, row, result, rechecked)
+    return True
 
 
 def drain(db, *, client=community_client) -> dict:
-    """Send every due row, one at a time, until the queue is empty, held or the server fails; never raises."""
+    """Send due rows one at a time until the queue is empty, held or the server fails; never raises."""
     summary = {'sent': 0, 'failed': 0, 'deferred': 0}
     try:
-        db.prune_outbox((utc_now() - RETENTION).strftime(ISO_FORMAT))
+        db.prune_outbox(iso_after(-RETENTION))
+        instance_id = db.get_secret(community_consent.INSTANCE_ID_KEY)
         base = community_consent.server_url(db)
-        synced = False
-        while _can_send(db):
+        synced, candidates = False, {}
+        while instance_id and _may_send(db):
             rows = db.claim_due_outbox(utc_now_iso(), 1)
             if not rows:
                 break
-            row = rows[0]
+            row, rechecked = rows[0], None
             if row['kind'] == 'submit':
                 if not synced:
                     community_sync_engine.sync_inline(db, client=client)
                     synced = True
-                row = _recheck_submit(db, row)
-            instance_id = db.get_secret(community_consent.INSTANCE_ID_KEY)
-            if not instance_id:
-                db.finish_outbox(row['id'], 'pending')
-                break
-            if not _settle(db, row, _send(client, base, instance_id, row), summary):
+                row, rechecked = _recheck_submit(db, row, candidates)
+            if not _settle(db, row, _send(client, base, instance_id, row), summary, rechecked):
                 break
     except Exception as exc:  # noqa: BLE001 - the sender must never take its caller down
         logger.warning('outbox drain failed: %s', type(exc).__name__)

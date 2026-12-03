@@ -34,32 +34,38 @@ def _local_fields(row: dict, vote: str, reason: str | None) -> dict:
     return fields
 
 
-def cast_vote(db, pattern_id: int, vote: str, reason: str | None = None) -> dict:
-    """Apply a vote to an AdSieve pattern and queue it; returns the updated row, raises VoteError."""
-    if vote not in VOTES:
-        raise VoteError(400, 'invalid_vote', f"vote must be one of {', '.join(VOTES)}")
-    if reason is not None and (vote != 'down' or reason not in VOTE_REASONS):
-        raise VoteError(400, 'invalid_reason', f"reason is only for a downvote and must be one of {', '.join(VOTE_REASONS)}")
-    row = db.get_ad_pattern_by_id(pattern_id)
+def _votable_row(db, pattern_id) -> dict:
+    """The AdSieve row this instance may vote on; raises VoteError otherwise."""
+    row = None
+    if isinstance(pattern_id, int) and not isinstance(pattern_id, bool):
+        row = db.get_ad_pattern_by_id(pattern_id)
     if row is None:
         raise VoteError(404, 'not_found', 'Pattern not found')
     if is_own(row) or not row.get('community_id'):
         raise VoteError(409, 'not_adsieve', 'Only AdSieve patterns can be voted on')
     if not community_consent.is_contributing(db):
         raise VoteError(409, 'consent_required', 'Voting needs Receive and contribute in Settings')
-    body = {'vote': vote} if reason is None else {'vote': vote, 'reason': reason}
-    db.apply_vote(pattern_id, row['community_id'], _local_fields(row, vote, reason), json.dumps(body))
-    return db.get_ad_pattern_by_id(pattern_id)
+    return row
 
 
 def _contributing_row(db, pattern_id) -> dict | None:
     """The AdSieve row behind a detection when this instance may vote on it, else None."""
-    if isinstance(pattern_id, bool) or not isinstance(pattern_id, int):
+    try:
+        return _votable_row(db, pattern_id)
+    except VoteError:
         return None
-    if not community_consent.is_contributing(db):
-        return None
-    row = db.get_ad_pattern_by_id(pattern_id)
-    return None if row is None or is_own(row) or not row.get('community_id') else row
+
+
+def cast_vote(db, pattern_id: int, vote: str, reason: str | None = None) -> dict:
+    """Apply a vote to an AdSieve pattern and queue it; returns the updated row, raises VoteError."""
+    if vote not in VOTES:
+        raise VoteError(400, 'invalid_vote', f"vote must be one of {', '.join(VOTES)}")
+    if reason is not None and (vote != 'down' or reason not in VOTE_REASONS):
+        raise VoteError(400, 'invalid_reason', f"reason is only for a downvote and must be one of {', '.join(VOTE_REASONS)}")
+    row = _votable_row(db, pattern_id)
+    body = {'vote': vote} if reason is None else {'vote': vote, 'reason': reason}
+    db.apply_vote(pattern_id, row['community_id'], _local_fields(row, vote, reason), json.dumps(body))
+    return db.get_ad_pattern_by_id(pattern_id)
 
 
 def upvote_confirmed_match(db, pattern_id) -> None:

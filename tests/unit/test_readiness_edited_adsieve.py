@@ -1,4 +1,4 @@
-"""Edited AdSieve patterns are checked as variants of their original (D1)."""
+"""Edited AdSieve patterns are checked as variants of their original."""
 import json
 from pathlib import Path
 

@@ -4,7 +4,6 @@ import json
 from utils.pattern_catalog import invalidate_pattern_catalog_scope
 from utils.time import utc_now_iso
 
-OUTBOX_KINDS = ('submit', 'vote')
 _COLUMNS = ('id, kind, pattern_id, community_id, body, status, attempts, next_attempt_at, '
             'last_error, result, created_at, updated_at')
 

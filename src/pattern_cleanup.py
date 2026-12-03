@@ -1278,10 +1278,7 @@ def run_cleanup(db, *, force: bool = False, trigger: str = 'schedule', pattern_i
 
 def start_cleanup_run(db, *, force: bool = False, trigger: str = 'schedule',
                       pattern_ids: list[int] | None = None) -> int | None:
-    """Start a run in a daemon thread; the run id, or None when another run holds the lock.
-
-    With `pattern_ids` the run reviews exactly those patterns, whatever their creator or review stamp.
-    """
+    """Start a run in a daemon thread; the run id, or None when another run holds the lock. `pattern_ids` reviews only those."""
     begun = _begin_run(db, force, trigger)
     if begun is None:
         return None

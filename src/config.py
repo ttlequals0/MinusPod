@@ -2764,7 +2764,7 @@ _LOOPBACK_HOSTS = frozenset({'localhost', '127.0.0.1', '::1'})
 
 
 def valid_server_url(value) -> bool:
-    """True for an https URL (http only for loopback) with a host, no credentials, query, fragment, whitespace or dot segments."""
+    """True for an https URL (http for loopback) with a host and no credentials, query, fragment or dot segments."""
     if not isinstance(value, str) or not value or any(c in value for c in '?# \t\r\n'):
         return False
     try:

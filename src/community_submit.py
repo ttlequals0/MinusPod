@@ -46,7 +46,7 @@ def _matcher(a: str, b: str) -> SequenceMatcher:
 
 
 def load_candidates(db, payload: dict, cache: dict | None = None) -> list[tuple[str, str]]:
-    """(community_id, canonical text) of the AdSieve rows sharing the payload's sponsor and language; read once per pair when `cache` is given."""
+    """(community_id, canonical text) of AdSieve rows with the payload's sponsor and language; `cache` reads each pair once."""
     key = ((payload.get('sponsor') or '').casefold(), _primary_language(payload.get('source_language')))
     if cache is not None and key in cache:
         return cache[key]

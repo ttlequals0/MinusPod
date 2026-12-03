@@ -11,6 +11,10 @@ _OWN_LEARNED_SQL = f"created_by = 'auto' AND {own_source_sql()} AND is_active = 
 LEARNED_PATTERN_WHERE = f"ap.created_by = 'auto' AND {own_source_sql('ap')} AND ap.is_active = 1"
 # Extra rows fetched past batch_size so the caller's safety-net recheck can still fill a batch.
 CANDIDATE_ROW_MARGIN = 25
+_ROW_COLUMNS = 'ap.*, ks.name AS sponsor, ks.origin AS sponsor_origin, pc.title AS podcast_title'
+_ROW_FROM = """FROM ad_patterns ap
+                LEFT JOIN known_sponsors ks ON ks.id = ap.sponsor_id
+                LEFT JOIN podcasts pc ON pc.slug = ap.podcast_id"""
 
 _JSON_FIELDS = ('reasons', 'payload', 'before', 'applied')
 _PATTERN_SUMMARY_FIELDS = (
@@ -313,11 +317,8 @@ class PatternCleanupMixin:
         )"""  # noqa: S608
         pending_filter = '' if force else ' AND NOT (' + pending_model + ')'
         cursor = conn.execute(
-            f"""SELECT ap.*, ks.name AS sponsor, ks.origin AS sponsor_origin, pc.title AS podcast_title,
-                       {pending_model} AS has_pending_model
-                FROM ad_patterns ap
-                LEFT JOIN known_sponsors ks ON ks.id = ap.sponsor_id
-                LEFT JOIN podcasts pc ON pc.slug = ap.podcast_id
+            f"""SELECT {_ROW_COLUMNS}, {pending_model} AS has_pending_model
+                {_ROW_FROM}
                 WHERE {LEARNED_PATTERN_WHERE}
                   AND (ap.cleanup_reviewed_hash IS NULL
                        OR (ap.cleanup_reviewed_hash != ?
@@ -329,17 +330,14 @@ class PatternCleanupMixin:
             (INVALID_MARKER, batch_size + CANDIDATE_ROW_MARGIN))
         return [dict(row) for row in cursor.fetchall()]
 
-
     def get_cleanup_selection_rows(self, pattern_ids: list[int]) -> list[dict]:
         """The chosen patterns in the same shape as the candidate rows, in the order given."""
         if not pattern_ids:
             return []
         marks = ', '.join('?' * len(pattern_ids))
         cursor = self.get_connection().execute(
-            f"""SELECT ap.*, ks.name AS sponsor, ks.origin AS sponsor_origin, pc.title AS podcast_title
-                FROM ad_patterns ap
-                LEFT JOIN known_sponsors ks ON ks.id = ap.sponsor_id
-                LEFT JOIN podcasts pc ON pc.slug = ap.podcast_id
+            f"""SELECT {_ROW_COLUMNS}
+                {_ROW_FROM}
                 WHERE ap.id IN ({marks})""", pattern_ids)  # noqa: S608
         by_id = {row['id']: dict(row) for row in cursor.fetchall()}
         return [by_id[i] for i in pattern_ids if i in by_id]

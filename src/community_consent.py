@@ -60,11 +60,6 @@ def ensure_slot(db) -> int:
     return slot
 
 
-def normalize_instance_id(value) -> str | None:
-    """Lowercased 64-hex ID, or None when the value is not one."""
-    return SETTING_CONSTRAINTS[INSTANCE_ID_KEY].payload_issue(INSTANCE_ID_KEY, value)[0]
-
-
 def public_submitter_id(instance_id: str) -> str:
     return hashlib.sha256(instance_id.encode('ascii')).hexdigest()
 
@@ -122,7 +117,7 @@ def store_instance_id(db, instance_id: str) -> None:
 
 
 def next_sync_at(frequency: str, slot: int, last_success: str | None, now: datetime | None = None) -> datetime:
-    """First scheduled minute after the last success (or now): daily at slot % 1440, weekly at slot of the week (Monday UTC)."""
+    """First slot minute after the last success (or now): daily at slot % 1440, weekly from Monday UTC."""
     now = now or utc_now()
     base = parse_iso_utc(last_success) or now
     midnight = base.replace(hour=0, minute=0, second=0, microsecond=0)

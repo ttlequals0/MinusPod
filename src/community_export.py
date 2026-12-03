@@ -526,6 +526,15 @@ def _variant_mismatch(pattern: dict, payload: dict) -> bool:
     return not (same_sponsor and language == (pattern.get('community_synced_language') or '').lower())
 
 
+def _variant_refusal(pattern: dict, payload: dict) -> str | None:
+    """Why an edited AdSieve row cannot go out as a variant of its original, else None."""
+    if _variant_mismatch(pattern, payload):
+        return REASON_VARIANT_KEEPS_SPONSOR
+    if dedupe_edited(pattern, payload)['band'] == BAND_DUPLICATE:
+        return REASON_TOO_CLOSE
+    return None
+
+
 def check_readiness(
     pattern_ids: list[int],
     db,
@@ -555,16 +564,21 @@ def check_readiness(
     podcast_rows: dict = {}
     candidates: dict = {}
     facts, network_ids, platform_ids, slugs = _feed_facts_for(db, list(patterns_by_id.values()), podcast_rows)
+
+    def reject(pid: int, pattern: dict | None, reasons: list[str]) -> None:
+        sponsor = _sponsor_name_for(pattern, sponsors) if pattern else None
+        rejected.append({'id': pid, 'sponsor': sponsor, 'reasons': list(reasons)})
+
     for pid in pattern_ids:
         pattern = patterns_by_id.get(pid)
         if not pattern:
-            rejected.append({'id': pid, 'sponsor': None, 'reasons': ['pattern not found']})
+            reject(pid, None, ['pattern not found'])
             continue
         adsieve = not is_own(pattern)
         if adsieve:
             refusal = _adsieve_refusal(pattern)
             if refusal:
-                rejected.append({'id': pid, 'sponsor': _sponsor_name_for(pattern, sponsors), 'reasons': [refusal]})
+                reject(pid, pattern, [refusal])
                 continue
         if not pattern.get('is_active', 1):
             omitted.append({'id': pid, 'reason': 'disabled'})
@@ -583,8 +597,7 @@ def check_readiness(
             tier = _own_tier_only(pattern, tier)
         chosen = (tier_choices or {}).get(pid)
         if chosen and tier.allowed and chosen not in tier.allowed:
-            rejected.append({'id': pid, 'sponsor': _sponsor_name_for(pattern, sponsors),
-                             'reasons': [REASON_TIER_NOT_ALLOWED]})
+            reject(pid, pattern, [REASON_TIER_NOT_ALLOWED])
             continue
         chosen = chosen or tier.narrowest
         try:
@@ -594,25 +607,16 @@ def check_readiness(
                 own_names=_own_show_names(db, slugs[pid], show_names, podcast_rows),
                 tier=chosen or TIER_ALL, shared_id=tier_id(chosen, pattern, facts.get(pid)))
         except ExportError as e:
-            rejected.append({
-                'id': pid,
-                'sponsor': _sponsor_name_for(pattern, sponsors),
-                'reasons': list(e.reasons),
-            })
+            reject(pid, pattern, e.reasons)
             continue
         if not tier.allowed:
-            rejected.append({'id': pid, 'sponsor': _sponsor_name_for(pattern, sponsors),
-                             'reasons': list(tier.blocked.values())})
+            reject(pid, pattern, list(tier.blocked.values()))
             continue
         entry = {'id': pid, 'allowed': list(tier.allowed), 'narrowest': tier.narrowest}
         if adsieve:
-            if _variant_mismatch(pattern, payload):
-                rejected.append({'id': pid, 'sponsor': _sponsor_name_for(pattern, sponsors),
-                                 'reasons': [REASON_VARIANT_KEEPS_SPONSOR]})
-                continue
-            if dedupe_edited(pattern, payload)['band'] == BAND_DUPLICATE:
-                rejected.append({'id': pid, 'sponsor': _sponsor_name_for(pattern, sponsors),
-                                 'reasons': [REASON_TOO_CLOSE]})
+            refusal = _variant_refusal(pattern, payload)
+            if refusal:
+                reject(pid, pattern, [refusal])
                 continue
             payload['variant_of'] = entry['variantOf'] = pattern['community_id']
         if band:

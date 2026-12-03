@@ -26,19 +26,14 @@ def test_later_reset_wins_and_an_earlier_one_never_shortens(temp_db):
     assert community_hold.active_hold(temp_db) == (later, since)
 
 
-def test_expired_hold_reads_as_none_and_clear_expired_removes_it(temp_db):
+def test_expired_hold_reads_as_none(temp_db):
     temp_db.set_setting(community_hold.HOLD_UNTIL_KEY, _later(-2))
     temp_db.set_setting(community_hold.HOLD_SINCE_KEY, _later(-5))
     assert community_hold.active_hold(temp_db) == (None, None)
-    assert community_hold.clear_expired(temp_db) is True
-    assert temp_db.get_setting(community_hold.HOLD_UNTIL_KEY) is None
-    assert temp_db.get_setting(community_hold.HOLD_SINCE_KEY) is None
-    assert community_hold.clear_expired(temp_db) is False
 
 
-def test_active_hold_is_not_cleared(temp_db):
+def test_active_hold_reads_back(temp_db):
     community_hold.record_hold(temp_db, _later(3))
-    assert community_hold.clear_expired(temp_db) is False
     assert community_hold.active_hold(temp_db)[0] is not None
 
 

@@ -86,9 +86,9 @@ def test_a_second_start_while_one_runs_is_a_noop(db):
 
 def test_next_sync_daily_and_weekly_slots():
     iso = '2026-12-02T05:00:00Z'  # a Wednesday
-    # slot 1500 is minute 60 of the day (1500 % 1440): daily fires at 01:00 UTC after the last success
+    # slot 1500 is minute 60 of the day: daily fires at 01:00 UTC
     assert community_consent.next_sync_at('daily', 1500, iso, NOW) == datetime(2026, 12, 3, 1, 0, tzinfo=timezone.utc)
-    # weekly slot 1500 is Tuesday 01:00 UTC, the next one after a Wednesday success
+    # weekly slot 1500 is Tuesday 01:00 UTC
     assert community_consent.next_sync_at('weekly', 1500, iso, NOW) == datetime(2026, 12, 8, 1, 0, tzinfo=timezone.utc)
 
 

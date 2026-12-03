@@ -3,7 +3,8 @@ from datetime import datetime, timezone
 
 import pytest
 
-from community_consent import next_sync_at, normalize_instance_id, public_submitter_id
+from community_consent import next_sync_at, public_submitter_id
+from config import SETTING_CONSTRAINTS
 
 
 def _utc(*args):
@@ -27,8 +28,8 @@ def test_weekly_slot_is_minute_of_the_week_from_monday():
 
 @pytest.mark.parametrize('value, expected', [('AB' * 32, 'ab' * 32), ('  ' + 'a' * 64 + '\n', 'a' * 64),
                                              ('a' * 63, None), ('g' * 64, None), (None, None), (5, None), ('', None)])
-def test_normalize_instance_id(value, expected):
-    assert normalize_instance_id(value) == expected
+def test_instance_id_constraint_normalizes(value, expected):
+    assert SETTING_CONSTRAINTS['community_instance_id'].payload_issue('instanceId', value)[0] == expected
 
 
 def test_public_submitter_id_is_the_sha256_of_the_id():
