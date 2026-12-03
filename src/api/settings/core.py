@@ -4,10 +4,11 @@ import os
 from flask import request
 from api import (
     api, log_request, json_response, error_response,
-    get_database, coded_error_response,
+    get_database, coded_error_response, limiter,
 )
 from api import preview_cache
-from community_sync import SYNC_RETIRED_CODE, SYNC_RETIRED_MESSAGE
+import community_consent
+import community_sync_engine
 from utils.gpu import cuda_available
 from utils.community_tags import PATTERN_SOURCE_COMMUNITY
 from config import (
@@ -971,17 +972,29 @@ def list_platforms():
 
 
 @api.route('/community-patterns/sync', methods=['POST'])
+@limiter.limit("6/hour")
 @log_request
 def trigger_community_pattern_sync():
-    """Retired: the bundled community pattern set is no longer synced."""
-    return coded_error_response(SYNC_RETIRED_MESSAGE, 410, SYNC_RETIRED_CODE)
+    """Start an AdSieve sync in the background; `full` forces a full resync."""
+    data = request.get_json(silent=True)
+    data = data if isinstance(data, dict) else {}
+    full = data.get('full', False)
+    if not isinstance(full, bool):
+        return error_response('full must be true or false', 400)
+    db = get_database()
+    if not community_consent.is_receiving(db):
+        return coded_error_response('Turn on receiving AdSieve patterns before syncing.', 409, 'consent_required')
+    if not community_sync_engine.start_sync(db, full=full):
+        return coded_error_response('A sync is already running.', 409, 'sync_in_progress')
+    return json_response({'started': True}, 202)
 
 
 @api.route('/community-patterns/sync-status', methods=['GET'])
 @log_request
 def community_pattern_sync_status():
-    """Return last-sync metadata."""
-    return operations.get_community_sync_settings()
+    """Return the AdSieve settings and last-sync state, plus whether a sync is running."""
+    return json_response({**operations.community_sync_view(get_database()),
+                          'running': community_sync_engine.sync_running()})
 
 
 @api.route('/community-patterns/snapshots', methods=['GET'])
@@ -1023,4 +1036,8 @@ def delete_all_community_patterns():
     community_ids = [p['id'] for p in db.get_ad_patterns(active_only=False, source=PATTERN_SOURCE_COMMUNITY)]
     deleted = db.delete_all_community_patterns()
     preview_cache.drop_cached_slices(community_ids)
-    return json_response({'deleted': deleted})
+    comes_back = community_consent.is_receiving(db)
+    if comes_back:
+        community_consent.request_full_sync(db)
+    return json_response({'deleted': deleted, 'comesBack': comes_back,
+                          'nextSyncAt': community_consent.next_sync_iso(db, operations.sync_frequency(db))})

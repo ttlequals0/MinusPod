@@ -17,8 +17,6 @@ from pattern_service import PatternService
 
 logger = logging.getLogger('podcast.community_sync')
 DEFAULT_CRON = '0 3 * * 0'  # Sunday 3am UTC
-SYNC_RETIRED_CODE = 'sync_retired'
-SYNC_RETIRED_MESSAGE = 'Community pattern sync has ended. AdSieve sync comes in a later release.'
 
 
 def apply_manifest(db, manifest: dict[str, Any],

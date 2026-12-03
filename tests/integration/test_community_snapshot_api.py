@@ -1,6 +1,15 @@
 """GET /community-patterns/snapshots and POST .../restore."""
+import pytest
+
+from api import get_database
 from community_sync import apply_manifest
 from tests.integration.fingerprint_helpers import csrf
+
+
+@pytest.fixture(autouse=True)
+def _no_community_rows_left_behind(app_client):
+    yield
+    get_database().delete_all_community_patterns()
 
 
 def _manifest(*cids, version=1):

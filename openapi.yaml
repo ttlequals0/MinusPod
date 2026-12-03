@@ -13429,15 +13429,41 @@ paths:
 
   /community-patterns/sync:
     post:
-      summary: Retired community pattern sync
-      description: Always returns 410. Syncing from the bundled community pattern set has ended; AdSieve sync comes in a later release.
-      deprecated: true
+      summary: Start an AdSieve sync
+      description: >-
+        Starts a sync on a background thread and returns at once. A delta sync runs from the stored cursor;
+        full forces a full resync. Limited to 6 requests per hour.
       tags: [CommunityPatterns]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                full:
+                  type: boolean
+                  default: false
+                  description: Page the whole catalog from the start and reconcile deletes.
       responses:
-        '410':
+        '202':
+          description: The sync started
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  started:
+                    type: boolean
+        '400':
+          description: full is not a boolean
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '409':
           description: >-
-            Community pattern sync has ended. AdSieve sync comes in a later release.
-            The body carries code sync_retired.
+            Consent is not receive or contribute (code consent_required), or a sync is already running
+            (code sync_in_progress).
           content:
             application/json:
               schema:
@@ -13449,17 +13475,26 @@ paths:
                     type: integer
                   code:
                     type: string
+        '429':
+          description: Rate limit exceeded
 
   /community-patterns/sync-status:
     get:
       summary: Get AdSieve pattern settings and last sync status
+      description: The same object as GET /settings/community-sync plus running, true while a sync is in progress.
       tags: [CommunityPatterns]
       responses:
         '200':
           description: Status
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/CommunitySyncSettings' }
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/CommunitySyncSettings'
+                  - type: object
+                    properties:
+                      running:
+                        type: boolean
 
   /community-patterns/snapshots:
     get:
@@ -13530,9 +13565,10 @@ paths:
         Hard-deletes every row where ``source='community'`` (the AdSieve patterns). Ignores
         ``protected_from_sync``; the flag guards sync reconciliation,
         not an explicit operator purge. Local and imported patterns are
-        untouched. Sync has ended, so nothing repopulates from
-        the manifest. No snapshot is taken, and the saved snapshots are
-        deleted with the patterns.
+        untouched. No snapshot is taken, and the saved snapshots are
+        deleted with the patterns. When consent is receive or contribute the cursor
+        is reset and a full sync is requested, so the next sync downloads the current
+        AdSieve patterns again (comesBack is true); otherwise they do not return.
 
         Requires ``{"confirm": true}`` in the body as a fat-finger guard
         (matches the ``/patterns/bulk-delete`` convention).
@@ -13559,6 +13595,12 @@ paths:
                   deleted:
                     type: integer
                     example: 47
+                  comesBack:
+                    type: boolean
+                    description: True when receiving is on, so the next sync brings the patterns back.
+                  nextSyncAt:
+                    type: [string, 'null']
+                    description: When the next sync runs (UTC); null while receiving is off.
         '400':
           description: confirm flag missing or not true
 
@@ -15957,7 +15999,7 @@ components:
           enum: [daily, weekly]
         nextSyncAt:
           type: [string, 'null']
-          description: Next scheduled sync (UTC); null while sync is off.
+          description: Next sync (UTC). The scheduled slot, the retry time after a failure, or now while a full sync is pending. Null while sync is off.
         lastRun:
           type: [string, 'null']
         lastSuccessAt:

@@ -551,7 +551,7 @@ def _server_url(db) -> str:
     return db.get_setting('community_server_url') or registry_default('community_server_url')
 
 
-def _sync_frequency(db) -> str:
+def sync_frequency(db) -> str:
     value = db.get_setting('community_sync_frequency')
     return value if SETTING_CONSTRAINTS['community_sync_frequency'].stored_valid(value) else 'daily'
 
@@ -563,20 +563,17 @@ def _int_or_none(value):
         return None
 
 
-@api.route('/settings/community-sync', methods=['GET'])
-@log_request
-def get_community_sync_settings():
-    """Return the AdSieve pattern server settings; the instance ID is never included."""
-    db = get_database()
+def community_sync_view(db) -> dict:
+    """The AdSieve pattern server settings and last-sync state; the instance ID is never included."""
     consent = community_consent.get_consent(db)
     instance_id = db.get_secret(community_consent.INSTANCE_ID_KEY)
-    return json_response({
+    return {
         'consent': consent,
         'consentPromptMoved': community_consent.has_pattern_server_history(db),
         'enabled': community_consent.is_receiving(db),
         'serverUrl': _server_url(db),
-        'frequency': _sync_frequency(db),
-        'nextSyncAt': community_consent.next_sync_iso(db, _sync_frequency(db)),
+        'frequency': sync_frequency(db),
+        'nextSyncAt': community_consent.next_sync_iso(db, sync_frequency(db)),
         'lastRun': db.get_setting('community_sync_last_run') or None,
         'lastSuccessAt': db.get_setting('community_sync_last_success_at') or None,
         'lastChanged': _int_or_none(db.get_setting('community_sync_last_changed')),
@@ -593,7 +590,14 @@ def get_community_sync_settings():
         'cryptoReady': crypto_available(),
         'serverContract': db.get_setting('community_server_contract') or None,
         'writesPaused': None,
-    })
+    }
+
+
+@api.route('/settings/community-sync', methods=['GET'])
+@log_request
+def get_community_sync_settings():
+    """Return the AdSieve pattern server settings; the instance ID is never included."""
+    return json_response(community_sync_view(get_database()))
 
 
 @api.route('/settings/community-sync/instance-id', methods=['GET'])

@@ -54,12 +54,27 @@ export async function getCommunityInstanceId(): Promise<{ instanceId: string }> 
   return apiRequest<{ instanceId: string }>('/settings/community-sync/instance-id');
 }
 
-export async function getCommunitySyncStatus(): Promise<CommunitySyncSettings> {
-  return apiRequest<CommunitySyncSettings>('/community-patterns/sync-status');
+export interface CommunitySyncStatus extends CommunitySyncSettings {
+  running: boolean;
 }
 
-export async function purgeAllCommunityPatterns(): Promise<{ deleted: number }> {
-  return apiRequest<{ deleted: number }>('/community-patterns/all', {
+export async function getCommunitySyncStatus(): Promise<CommunitySyncStatus> {
+  return apiRequest<CommunitySyncStatus>('/community-patterns/sync-status');
+}
+
+export async function startCommunitySync(full = false): Promise<{ started: boolean }> {
+  return apiRequest<{ started: boolean }>('/community-patterns/sync', { method: 'POST', body: { full } });
+}
+
+export interface CommunityPurgeResult {
+  deleted: number;
+  // True when receiving is on, so the next sync downloads the patterns again.
+  comesBack: boolean;
+  nextSyncAt: string | null;
+}
+
+export async function purgeAllCommunityPatterns(): Promise<CommunityPurgeResult> {
+  return apiRequest<CommunityPurgeResult>('/community-patterns/all', {
     method: 'DELETE',
     body: { confirm: true },
   });

@@ -113,11 +113,16 @@ def next_sync_at(frequency: str, slot: int, last_success: str | None, now: datet
 
 
 def next_sync_iso(db, frequency: str, now: datetime | None = None) -> str | None:
-    """nextSyncAt for the API: None when sync is off or no slot exists yet; never earlier than now."""
+    """nextSyncAt for the API: None when sync is off or no slot exists yet; never earlier than now; a pending full sync is now."""
     slot = db.get_setting(SLOT_KEY)
     if not is_receiving(db) or slot is None or not slot.isdigit():
         return None
     now = now or utc_now()
-    due = next_sync_at(frequency, int(slot), db.get_setting('community_sync_last_success_at') or None, now)
-    return max(due, now).strftime(ISO_FORMAT)
+    retry_at = parse_iso_utc(db.get_setting('community_sync_retry_at'))
+    if retry_at is not None and retry_at > now:
+        return retry_at.strftime(ISO_FORMAT)
+    last_success = db.get_setting('community_sync_last_success_at') or None
+    if last_success is None or db.get_setting(FULL_PENDING_KEY) == '1':
+        return now.strftime(ISO_FORMAT)  # the scheduler starts a full sync on its next pass
+    return max(next_sync_at(frequency, int(slot), last_success, now), now).strftime(ISO_FORMAT)
 
