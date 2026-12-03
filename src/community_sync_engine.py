@@ -112,7 +112,7 @@ def _note_languages(db, languages: set | None) -> None:
     db.set_setting(LANGUAGES_KEY, new, is_default=False)
 
 
-def _server_url(db) -> str:
+def server_url(db) -> str:
     return db.get_setting('community_server_url') or registry_default('community_server_url')
 
 
@@ -309,7 +309,7 @@ def sync_shows(db, *, client=community_client, guids: list[str] | None = None, c
             buckets.setdefault(_show_hash(guid)[:4], []).append(guid)
         if not buckets:
             return summary
-        base = _server_url(db)
+        base = server_url(db)
         own_ctx = ctx is None
         ctx = ctx or ApplyContext.create(db)
         run = run or _Run(full=False, languages=accepted_languages(db))
@@ -387,7 +387,7 @@ def _drop_caches(db, run: _Run) -> None:
 
 
 def _sync(db, client, full: bool) -> dict:
-    base = _server_url(db)
+    base = server_url(db)
     languages = accepted_languages(db)
     _note_languages(db, languages)
     cursor = _stored_cursor(db)
@@ -435,6 +435,16 @@ def sync_now(db, *, client=community_client, full: bool = False) -> dict:
 
 def sync_running() -> bool:
     return _sync_lock.locked()
+
+
+def sync_inline(db, *, client=community_client) -> dict | None:
+    """Run one delta sync on the calling thread; None when another sync already holds the lock."""
+    if not _sync_lock.acquire(blocking=False):
+        return None
+    try:
+        return sync_now(db, client=client)
+    finally:
+        _sync_lock.release()
 
 
 def _background_sync(db, client, full: bool, guids: list[str] | None) -> None:

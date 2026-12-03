@@ -1,0 +1,245 @@
+"""The AdSieve outbox sender: outcomes, holds, backoff, consent and the never-block rule."""
+import json
+import threading
+import time
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+import community_consent
+import community_hold
+import community_outbox as outbox
+import rate_limit_hold
+import secrets_crypto
+from community_client import Result
+from database import Database
+from tests.unit.test_community_sync_engine import page
+
+INSTANCE_ID = 'ab' * 32
+CID = '11111111-1111-4111-8111-111111111111'
+FUTURE = '2099-01-01T00:00:00Z'
+
+
+@pytest.fixture
+def db(tmp_path, monkeypatch):
+    monkeypatch.setenv('MINUSPOD_MASTER_PASSPHRASE', 'test-pass-outbox')
+    secrets_crypto.reset_cache()
+    Database._instance = None  # type: ignore[attr-defined]
+    instance = Database(data_dir=str(tmp_path))
+    instance.set_setting('community_consent', 'contribute', is_default=False)
+    community_consent.store_instance_id(instance, INSTANCE_ID)
+    yield instance
+    Database._instance = None  # type: ignore[attr-defined]
+    secrets_crypto.reset_cache()
+
+
+@pytest.fixture(autouse=True)
+def _join_outbox_threads():
+    yield
+    for thread in threading.enumerate():
+        if thread.name == 'adsieve-outbox':
+            thread.join(timeout=10)
+
+
+class FakeClient:
+    """Answers writes from a queue of Results and records every call."""
+
+    def __init__(self, *answers):
+        self.answers = list(answers)
+        self.calls = []
+
+    def _next(self):
+        return self.answers.pop(0) if self.answers else Result('ok', 200, {'vote': 'up'})
+
+    def vote(self, base_url, instance_id, community_id, body):
+        self.calls.append(('vote', base_url, instance_id, community_id, body))
+        return self._next()
+
+    def submit_pattern(self, base_url, instance_id, body):
+        self.calls.append(('submit', base_url, instance_id, None, body))
+        return self._next()
+
+    def get_changes(self, base_url, since):
+        self.calls.append(('changes', base_url, None, None, since))
+        return page([], next_=5)
+
+    def get_ad_scopes(self, base_url):
+        return Result('unavailable', 503, None, None, 'down')
+
+    def get_shows(self, base_url, prefix):
+        return Result('unavailable', 503, None, None, 'down')
+
+
+def queue_vote(db, vote='up', community_id=CID):
+    return db.enqueue_outbox('vote', json.dumps({'vote': vote}), community_id=community_id)
+
+
+def row(db, outbox_id):
+    return db.list_outbox(ids=[outbox_id])[0]
+
+
+def test_vote_sent_and_marked_done(db):
+    oid = queue_vote(db)
+    client = FakeClient(Result('ok', 200, {'community_id': CID, 'vote': 'up', 'withdrawn': False}))
+    summary = outbox.drain(db, client=client)
+    assert summary == {'sent': 1, 'failed': 0, 'deferred': 0}
+    assert client.calls[0][2] == INSTANCE_ID and client.calls[0][3] == CID and client.calls[0][4] == {'vote': 'up'}
+    stored = row(db, oid)
+    assert stored['status'] == 'done'
+    assert json.loads(stored['result'])['vote'] == 'up'
+    assert db.get_setting('community_server_reachable') == '1'
+
+
+def test_429_records_hold_and_keeps_item(db):
+    first, second = queue_vote(db), queue_vote(db, community_id='22222222-2222-4222-8222-222222222222')
+    client = FakeClient(Result('rate_limited', 429, {'code': 'rate_limited'}, FUTURE, 'rate_limited'))
+    summary = outbox.drain(db, client=client)
+    assert summary['deferred'] == 1 and len(client.calls) == 1
+    assert community_hold.active_hold(db)[0] == FUTURE
+    held = row(db, first)
+    assert held['status'] == 'pending' and held['next_attempt_at'] == FUTURE
+    assert row(db, second)['status'] == 'pending' and row(db, second)['attempts'] == 0
+    assert rate_limit_hold.get_any_active_hold(db) == (None, None)
+
+
+def test_no_send_while_hold_active(db):
+    queue_vote(db)
+    community_hold.record_hold(db, FUTURE)
+    client = FakeClient()
+    assert outbox.drain(db, client=client) == {'sent': 0, 'failed': 0, 'deferred': 0}
+    outbox.outbox_tick(db, client=client)
+    assert client.calls == [] and db.count_pending_outbox() == 1
+
+
+def test_outage_backoff(db):
+    oid = queue_vote(db)
+    delays = []
+    for _ in range(7):
+        db.finish_outbox(oid, 'pending', next_attempt_at='2000-01-01T00:00:00Z')
+        before = datetime.now(timezone.utc)
+        outbox.drain(db, client=FakeClient(Result('unavailable', 503, None, None, 'down')))
+        stored = row(db, oid)
+        retry = datetime.strptime(stored['next_attempt_at'], '%Y-%m-%dT%H:%M:%SZ').replace(tzinfo=timezone.utc)
+        delays.append(round((retry - before).total_seconds() / 60))
+        assert stored['status'] == 'pending'
+    assert delays == [1, 5, 30, 120, 360, 360, 360]
+    assert db.get_setting('community_server_reachable') == '0'
+
+
+def test_error_status_also_backs_off_and_stops_the_drain(db):
+    queue_vote(db)
+    queue_vote(db, community_id='22222222-2222-4222-8222-222222222222')
+    client = FakeClient(Result('error', None, None, None, 'request failed: ConnectionError'))
+    outbox.drain(db, client=client)
+    assert len(client.calls) == 1
+
+
+def test_rejected_submit_marked_failed_with_reasons(db):
+    oid = db.enqueue_outbox('submit', json.dumps({'text_template': 'x'}), pattern_id=4)
+    reasons = [{'code': 'text_length', 'message': 'too short'}]
+    client = FakeClient(Result('rejected', 422, {'code': 'rejected', 'reasons': reasons}, None, 'rejected: no'))
+    summary = outbox.drain(db, client=client)
+    stored = row(db, oid)
+    assert summary['failed'] == 1 and stored['status'] == 'failed'
+    assert json.loads(stored['result'])['reasons'] == reasons
+
+
+def test_vote_for_an_unknown_pattern_fails_and_marks_the_row(db):
+    pid = db.create_ad_pattern(scope='global', text_template='this pattern text is long enough for the test row',
+                               source='community', community_id=CID)
+    oid = queue_vote(db)
+    outbox.drain(db, client=FakeClient(Result('not_found', 404, {'code': 'not_found'}, None, 'not_found')))
+    assert row(db, oid)['status'] == 'failed'
+    assert db.get_ad_pattern_by_id(pid)['community_removal_reason'] == 'other'
+
+
+@pytest.mark.parametrize('consent', ['receive', 'neither', None])
+def test_no_send_without_contribute(db, consent):
+    queue_vote(db)
+    if consent is None:
+        db.clear_setting('community_consent')
+    else:
+        db.set_setting('community_consent', consent, is_default=False)
+    client = FakeClient()
+    outbox.drain(db, client=client)
+    outbox.outbox_tick(db, client=client)
+    assert client.calls == [] and db.count_pending_outbox() == 1
+
+
+def test_no_send_without_an_instance_id(db):
+    queue_vote(db)
+    db.clear_secret(community_consent.INSTANCE_ID_KEY)
+    client = FakeClient()
+    outbox.drain(db, client=client)
+    assert client.calls == []
+
+
+def test_body_never_contains_instance_id(db):
+    oid = queue_vote(db)
+    outbox.drain(db, client=FakeClient(Result('ok', 200, {'vote': 'up'})))
+    stored = row(db, oid)
+    assert INSTANCE_ID not in json.dumps(stored)
+    assert INSTANCE_ID not in db.get_setting(community_consent.INSTANCE_ID_KEY)
+
+
+def test_a_submit_runs_one_delta_sync_first(db):
+    db.enqueue_outbox('submit', json.dumps({'text_template': 'x'}), pattern_id=1)
+    db.enqueue_outbox('submit', json.dumps({'text_template': 'y'}), pattern_id=2)
+    client = FakeClient(Result('created', 201, {'result': 'created', 'community_id': CID}),
+                        Result('duplicate', 200, {'result': 'duplicate', 'community_id': CID}))
+    outbox.drain(db, client=client)
+    kinds = [call[0] for call in client.calls]
+    assert kinds == ['changes', 'submit', 'submit']
+
+
+def test_drain_never_raises(db):
+    queue_vote(db)
+
+    class Exploding:
+        def vote(self, *args):
+            raise ConnectionError('boom')
+
+    assert outbox.drain(db, client=Exploding())['sent'] == 0
+
+
+def test_finished_rows_are_pruned_after_thirty_days(db):
+    old, fresh = queue_vote(db), queue_vote(db, community_id='22222222-2222-4222-8222-222222222222')
+    db.finish_outbox(old, 'done')
+    db.finish_outbox(fresh, 'done')
+    stale = (datetime.now(timezone.utc) - timedelta(days=31)).strftime('%Y-%m-%dT%H:%M:%SZ')
+    with db.transaction() as conn:
+        conn.execute('UPDATE community_outbox SET updated_at = ? WHERE id = ?', (stale, old))
+    outbox.drain(db, client=FakeClient())
+    assert [r['id'] for r in db.list_outbox()] == [fresh]
+
+
+def test_stranded_sending_rows_return_to_pending(db):
+    oid = queue_vote(db)
+    db.claim_due_outbox('2999-01-01T00:00:00Z', 5)
+    assert row(db, oid)['status'] == 'sending'
+    outbox.release_stranded(db)
+    assert row(db, oid)['status'] == 'pending'
+
+
+class Hanging(FakeClient):
+    def __init__(self):
+        super().__init__()
+        self.gate = threading.Event()
+
+    def vote(self, base_url, instance_id, community_id, body):
+        self.gate.wait(5)
+        return super().vote(base_url, instance_id, community_id, body)
+
+
+def test_tick_returns_immediately(db):
+    queue_vote(db)
+    client = Hanging()
+    started = time.monotonic()
+    outbox.outbox_tick(db, client=client)
+    assert time.monotonic() - started < 0.5
+    outbox.outbox_tick(db, client=client)  # a second tick while one runs is a no-op
+    client.gate.set()
+    for thread in threading.enumerate():
+        if thread.name == 'adsieve-outbox':
+            thread.join(timeout=10)
+    assert len(client.calls) == 1 and db.count_pending_outbox() == 0

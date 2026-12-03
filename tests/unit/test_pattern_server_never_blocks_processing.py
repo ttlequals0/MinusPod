@@ -7,9 +7,12 @@ import time
 import pytest
 
 import community_client
+import community_consent
 import community_hold
+import community_outbox
 import community_sync_engine as engine
 import rate_limit_hold
+import secrets_crypto
 from api import status
 from database import Database
 
@@ -82,6 +85,32 @@ def test_the_sync_tick_returns_in_under_half_a_second_while_the_client_blocks(db
     for thread in threading.enumerate():
         if thread.name == 'adsieve-sync':
             thread.join(timeout=10)
+
+
+class HangingVotes:
+    def __init__(self):
+        self.gate = threading.Event()
+
+    def vote(self, base_url, instance_id, community_id, body):
+        self.gate.wait(5)
+        return community_client.Result('error', None, None, None, 'late')
+
+
+def test_the_outbox_tick_returns_in_under_half_a_second_while_the_client_blocks(db, monkeypatch):
+    monkeypatch.setenv('MINUSPOD_MASTER_PASSPHRASE', 'test-pass-never-blocks')
+    secrets_crypto.reset_cache()
+    community_consent.store_instance_id(db, 'ab' * 32)
+    db.enqueue_outbox('vote', '{"vote": "up"}', community_id='11111111-1111-4111-8111-111111111111')
+    client = HangingVotes()
+    started = time.monotonic()
+    community_outbox.outbox_tick(db, client=client)
+    assert time.monotonic() - started < 0.5
+    assert rate_limit_hold.is_queue_paused(db) is False and status._build_hold_block(db)['queuePaused'] is False
+    client.gate.set()
+    for thread in threading.enumerate():
+        if thread.name == 'adsieve-outbox':
+            thread.join(timeout=10)
+    secrets_crypto.reset_cache()
 
 
 def _imports(path: pathlib.Path) -> set[str]:

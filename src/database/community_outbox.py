@@ -39,6 +39,12 @@ class CommunityOutboxMixin:
                 row['attempts'] += 1
             return rows
 
+    def has_due_outbox(self, now_iso: str) -> bool:
+        """True when a pending row is ready to send."""
+        return self.get_connection().execute(
+            "SELECT 1 FROM community_outbox WHERE status = 'pending' "
+            "AND (next_attempt_at IS NULL OR next_attempt_at <= ?) LIMIT 1", (now_iso,)).fetchone() is not None
+
     def finish_outbox(self, outbox_id: int, status: str, result: dict | None = None,
                       error: str | None = None, next_attempt_at: str | None = None) -> None:
         """Record the outcome; status pending with next_attempt_at schedules a retry."""
