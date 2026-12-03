@@ -34,24 +34,96 @@ def test_read_response_capped_rejects_over_cap():
         read_response_capped(response, 100)
 
 
-def _slow_chunks(chunk_size):
-    for _ in itertools.count():
-        time.sleep(0.02)
-        yield b'x'
+class _DripRaw:
+    """Raw stream whose read1 yields one byte per call and advances a fake clock."""
+
+    def __init__(self, clock, step, total=None):
+        self.clock, self.step, self.total, self.calls = clock, step, total, 0
+
+    def read1(self, amt, decode_content=True):
+        self.calls += 1
+        self.clock[0] += self.step
+        if self.total is not None and self.calls > self.total:
+            return b''
+        return b'x'
 
 
-def test_read_response_capped_stops_a_slow_body_at_the_deadline():
+def _drip_response(raw):
     response = MagicMock()
-    response.iter_content = _slow_chunks
-    start = time.monotonic()
+    response.raw = raw
+    response.headers = {}
+    response.iter_content = lambda chunk_size: iter(())
+    return response
+
+
+def _patched_clock(monkeypatch):
+    clock = [0.0]
+    monkeypatch.setattr('utils.safe_http.time.monotonic', lambda: clock[0])
+    return clock
+
+
+def test_read_response_capped_stops_a_drip_body_at_the_deadline(monkeypatch):
+    clock = _patched_clock(monkeypatch)
+    raw = _DripRaw(clock, step=19.0)
+    response = _drip_response(raw)
     with pytest.raises(ResponseDeadlineError):
-        read_response_capped(response, 1_000_000, deadline=start + 0.2)
-    assert time.monotonic() - start < 2.0
+        read_response_capped(response, 1_000_000, deadline=60.0)
+    assert raw.calls <= 5
+    response.close.assert_called()
+
+
+def test_read_response_capped_fast_body_with_deadline_is_unaffected(monkeypatch):
+    clock = _patched_clock(monkeypatch)
+    response = _drip_response(_DripRaw(clock, step=0.001, total=3))
+    assert read_response_capped(response, 100, deadline=60.0) == b'xxx'
+
+
+def test_read_response_capped_size_cap_holds_with_deadline(monkeypatch):
+    clock = _patched_clock(monkeypatch)
+    response = _drip_response(_DripRaw(clock, step=0.001))
+    with pytest.raises(ResponseTooLargeError):
+        read_response_capped(response, 5, deadline=60.0)
+    response.close.assert_called()
+
+
+def test_read_response_capped_drip_over_a_real_socket_hits_the_deadline():
+    import socket
+    import threading
+    import requests
+
+    srv = socket.socket()
+    srv.bind(('127.0.0.1', 0))
+    srv.listen(1)
+    stop = threading.Event()
+
+    def serve():
+        conn, _ = srv.accept()
+        conn.recv(4096)
+        conn.sendall(b'HTTP/1.1 200 OK\r\nContent-Length: 1048576\r\n\r\n')
+        while not stop.is_set():
+            try:
+                conn.sendall(b'x')
+            except OSError:
+                break
+            time.sleep(0.2)
+        conn.close()
+
+    threading.Thread(target=serve, daemon=True).start()
+    try:
+        response = requests.get(f'http://127.0.0.1:{srv.getsockname()[1]}/', stream=True, timeout=5)
+        start = time.monotonic()
+        with pytest.raises(ResponseDeadlineError):
+            read_response_capped(response, 1048576, deadline=start + 1.0)
+        assert time.monotonic() - start < 3.0
+    finally:
+        stop.set()
+        srv.close()
 
 
 def test_read_response_capped_without_deadline_reads_to_the_end():
     response = MagicMock()
-    response.iter_content = lambda chunk_size: itertools.islice(_slow_chunks(chunk_size), 3)
+    response.headers = {}
+    response.iter_content = lambda chunk_size: iter([b'x', b'x', b'x'])
     assert read_response_capped(response, 100) == b'xxx'
 
 

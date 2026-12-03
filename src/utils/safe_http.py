@@ -64,6 +64,19 @@ class _ChunkedResponse(Protocol):
     def iter_content(self, chunk_size: int) -> object: ...
 
 
+def _iter_bounded(response, chunk_size: int, deadline: float | None):
+    """Yield body chunks; with a deadline, read1 returns after one recv, so a drip overshoots by at most one socket timeout."""
+    read1 = getattr(getattr(response, 'raw', None), 'read1', None) if deadline is not None else None
+    if read1 is None:
+        yield from response.iter_content(chunk_size=chunk_size)
+        return
+    while True:
+        chunk = read1(chunk_size, decode_content=True)
+        if not chunk:
+            return
+        yield chunk
+
+
 def read_response_capped(
     response: _ChunkedResponse, max_bytes: int, chunk_size: int = 65536,
     deadline: float | None = None,
@@ -71,16 +84,21 @@ def read_response_capped(
     """Stream a response body, raising above max_bytes, past a time.monotonic() deadline,
     or on a short read: a connection truncated mid-body ends iter_content without raising."""
     buf = bytearray()
-    for chunk in response.iter_content(chunk_size=chunk_size):
-        if deadline is not None and time.monotonic() > deadline:
-            raise ResponseDeadlineError(f"body still arriving at deadline ({len(buf)} bytes)")
-        if not chunk:
-            continue
-        if len(buf) + len(chunk) > max_bytes:
-            raise ResponseTooLargeError(
-                f"response exceeds {max_bytes} bytes (had {len(buf)}, chunk {len(chunk)})"
-            )
-        buf.extend(chunk)
+    try:
+        for chunk in _iter_bounded(response, chunk_size, deadline):
+            if deadline is not None and time.monotonic() > deadline:
+                raise ResponseDeadlineError(f"body still arriving at deadline ({len(buf)} bytes)")
+            if not chunk:
+                continue
+            if len(buf) + len(chunk) > max_bytes:
+                raise ResponseTooLargeError(
+                    f"response exceeds {max_bytes} bytes (had {len(buf)}, chunk {len(chunk)})"
+                )
+            buf.extend(chunk)
+    except (ResponseDeadlineError, ResponseTooLargeError):
+        if deadline is not None:
+            response.close()
+        raise
 
     expected = _declared_length(response)
     if expected is not None and len(buf) < expected:
