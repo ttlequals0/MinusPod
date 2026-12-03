@@ -5480,7 +5480,7 @@ paths:
                         id:
                           type: integer
                         sponsor:
-                          type: string
+                          type: [string, 'null']
                         last_matched_at:
                           type: string
                         confirmation_count:
@@ -5508,7 +5508,7 @@ paths:
                         id:
                           type: integer
                         sponsor:
-                          type: string
+                          type: [string, 'null']
                         confirmation_count:
                           type: integer
                         false_positive_count:
@@ -5552,7 +5552,7 @@ paths:
                         id:
                           type: integer
                         sponsor:
-                          type: string
+                          type: [string, 'null']
                         podcast_id:
                           type: [string, 'null']
                         podcast_name:
@@ -5598,9 +5598,9 @@ paths:
                         id:
                           type: integer
                         sponsor:
-                          type: string
+                          type: [string, 'null']
                         podcast_id:
-                          type: string
+                          type: [string, 'null']
                         text_length:
                           type: integer
                         transition_count:
