@@ -6,7 +6,9 @@ import zlib
 
 from config import COMMUNITY_SNAPSHOTS_KEEP_MAX, SETTING_CONSTRAINTS
 from database.fingerprint_cleanup import PATTERN_DEPENDENT_TABLES, delete_pattern_dependents_in
-from utils.community_tags import DISABLED_CATEGORY_FILTERED, DISABLED_TIER_UNPLACEABLE, PATTERN_SOURCE_COMMUNITY
+from utils.community_tags import (
+    DISABLED_CATEGORY_FILTERED, DISABLED_LANGUAGE_FILTERED, DISABLED_TIER_UNPLACEABLE, PATTERN_SOURCE_COMMUNITY,
+)
 from utils.pattern_catalog import invalidate_pattern_catalog_scope
 from utils.sql import chunked
 from utils.time import utc_now_iso
@@ -24,7 +26,7 @@ OPERATOR_COLUMNS = (
     'community_submit_result', 'community_variant_id',
 )
 # The sync also writes the enabled group through disable_for_sync / reenable_for_sync with these reasons.
-SYNC_DISABLE_REASONS = (DISABLED_CATEGORY_FILTERED, DISABLED_TIER_UNPLACEABLE)
+SYNC_DISABLE_REASONS = (DISABLED_CATEGORY_FILTERED, DISABLED_TIER_UNPLACEABLE, DISABLED_LANGUAGE_FILTERED)
 ENABLED_GROUP = ('is_active', 'disabled_at', 'disabled_reason')
 
 

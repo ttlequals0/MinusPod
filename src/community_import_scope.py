@@ -3,7 +3,9 @@ import re
 from functools import cached_property
 from typing import NamedTuple
 
-from utils.community_tags import DISABLED_CATEGORY_FILTERED, DISABLED_TIER_UNPLACEABLE  # noqa: F401
+from utils.community_tags import (  # noqa: F401
+    DISABLED_CATEGORY_FILTERED, DISABLED_LANGUAGE_FILTERED, DISABLED_TIER_UNPLACEABLE,
+)
 from utils.pattern_tiers import TIER_ALL, TIER_AD_PLATFORM, TIER_ID_FIELDS, TIER_NETWORK, TIER_SHOW
 from utils.source_guid import declared_guid
 from utils.time import utc_now_iso
@@ -62,8 +64,8 @@ def disable_for_sync(db, row: dict, reason: str) -> bool:
 
 
 def reenable_fields(row: dict, reason: str) -> dict:
-    """The update that turns a row back on when a sync disabled it for `reason`, else nothing."""
-    if row.get('is_active') or row.get('disabled_reason') != reason:
+    """The update that turns a row back on when a sync disabled it for `reason`, else nothing; a downvoted row stays off."""
+    if row.get('is_active') or row.get('disabled_reason') != reason or row.get('community_vote') == 'down':
         return {}
     return {'is_active': 1, 'disabled_reason': None, 'disabled_at': None}
 
