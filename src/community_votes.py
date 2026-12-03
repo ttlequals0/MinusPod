@@ -50,3 +50,28 @@ def cast_vote(db, pattern_id: int, vote: str, reason: str | None = None) -> dict
     body = {'vote': vote} if reason is None else {'vote': vote, 'reason': reason}
     db.apply_vote(pattern_id, row['community_id'], _local_fields(row, vote, reason), json.dumps(body))
     return db.get_ad_pattern_by_id(pattern_id)
+
+
+def _contributing_row(db, pattern_id) -> dict | None:
+    """The AdSieve row behind a detection when this instance may vote on it, else None."""
+    if isinstance(pattern_id, bool) or not isinstance(pattern_id, int):
+        return None
+    if community_consent.get_consent(db) != CONSENT_CONTRIBUTE:
+        return None
+    row = db.get_ad_pattern_by_id(pattern_id)
+    return None if row is None or is_own(row) or not row.get('community_id') else row
+
+
+def upvote_confirmed_match(db, pattern_id) -> None:
+    """A confirmed match upvotes its AdSieve pattern once; an earlier up or down vote stays."""
+    row = _contributing_row(db, pattern_id)
+    if row is not None and row.get('community_vote') is None:
+        cast_vote(db, pattern_id, 'up')
+
+
+def downvote_offer(db, pattern_id) -> dict | None:
+    """What the UI needs to offer a downvote after a false positive, or None."""
+    row = _contributing_row(db, pattern_id)
+    if row is None or row.get('community_vote') == 'down':
+        return None
+    return {'patternId': row['id'], 'communityId': row['community_id'], 'sponsor': row.get('sponsor')}

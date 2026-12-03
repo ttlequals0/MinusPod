@@ -3875,6 +3875,19 @@ paths:
                   previousCategory:
                     type: string
                     description: Segment category before the change; returned by recategorize
+                  adsieveVoteOffer:
+                    type: object
+                    description: >-
+                      Returned by reject when the matched pattern came from AdSieve, consent
+                      is Receive and contribute and the pattern is not already downvoted. Nothing
+                      is sent; the client may offer POST /patterns/{pattern_id}/vote with down.
+                    properties:
+                      patternId:
+                        type: integer
+                      communityId:
+                        type: string
+                      sponsor:
+                        type: [string, 'null']
                   recut_pending:
                     type: boolean
                     description: >-

@@ -26,7 +26,7 @@ from utils.community_tags import PATTERN_SOURCE_COMMUNITY, PATTERN_SOURCE_LOCAL
 from utils.constants import EpisodeStatus
 from utils.json_fields import decode_json_list
 from community_text_rules import validate_name_chars, validate_sponsor_text, validate_text_fields
-from community_votes import VoteError, cast_vote
+from community_votes import VoteError, cast_vote, downvote_offer, upvote_confirmed_match
 from pattern_cleanup import unused_days_setting
 from sponsor_normalize import find_known_sponsor, get_or_create_known_sponsor
 from pattern_service import PatternService, compute_pattern_trust
@@ -1839,6 +1839,22 @@ def _with_marker_state(db, slug, episode_id, response, spans):
     return json_response(body, response.status_code)
 
 
+def _with_adsieve_vote(db, correction_type, original_ad, response):
+    """Upvote an AdSieve pattern on a per-ad confirm; offer a downvote on a false positive. Never fails the correction."""
+    pattern_id = original_ad.get('pattern_id')
+    try:
+        if correction_type == 'confirm':
+            upvote_confirmed_match(db, pattern_id)
+        elif correction_type == 'reject':
+            offer = downvote_offer(db, pattern_id)
+            body = response.get_json(silent=True)
+            if offer is not None and isinstance(body, dict):
+                return json_response({**body, 'adsieveVoteOffer': offer}, response.status_code)
+    except Exception as exc:  # noqa: BLE001 - a vote must never fail the correction
+        logger.warning('AdSieve vote after a correction failed: %s', type(exc).__name__)
+    return response
+
+
 @api.route('/episodes/<slug>/<episode_id>/corrections', methods=['POST'])
 @log_request
 def submit_correction(slug, episode_id):
@@ -1929,6 +1945,7 @@ def submit_correction(slug, episode_id):
     # its chapters. The apply decides which of the two an episode needs.
     if getattr(response, 'status_code', 500) < 400:
         db.mark_episode_pending_recut(slug, episode_id)
+        response = _with_adsieve_vote(db, correction_type, original_ad, response)
         if correction_type in ('confirm', 'reject', 'adjust', 'recategorize'):
             spans = [(original_start, original_end)]
             try:
