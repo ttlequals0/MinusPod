@@ -14,6 +14,7 @@ import secrets_crypto
 from community_client import Result
 from database import Database
 from tests.unit.test_community_sync_engine import page
+from utils.time import utc_now_iso
 
 INSTANCE_ID = 'ab' * 32
 CID = '11111111-1111-4111-8111-111111111111'
@@ -320,3 +321,46 @@ def test_vote_is_not_sent_when_settings_change_between_claim_and_send(db, monkey
         assert row(db, oid)['status'] == 'pending' and row(db, oid)['attempts'] == 0
     else:
         assert db.list_outbox(ids=[oid]) == []
+
+
+def test_a_secret_read_failing_after_the_claim_releases_the_row(db, monkeypatch, caplog):
+    oid = queue_vote(db)
+    real = db.claim_due_outbox
+    claimed = []
+
+    def claim(now, limit):
+        claimed.extend(real(now, limit))
+        monkeypatch.setattr(db, 'get_secret', lambda key: (_ for _ in ()).throw(RuntimeError(INSTANCE_ID)))
+        return claimed
+
+    monkeypatch.setattr(db, 'claim_due_outbox', claim)
+    caplog.set_level('DEBUG')
+    outbox.drain(db, client=FakeClient())
+    assert row(db, oid)['status'] == 'pending' and row(db, oid)['attempts'] == 0
+    assert INSTANCE_ID not in caplog.text
+
+
+def test_an_exception_inside_the_send_backs_the_row_off(db, caplog):
+    oid = queue_vote(db)
+
+    class Exploding(FakeClient):
+        def vote(self, *args):
+            raise ConnectionError(INSTANCE_ID)
+
+    caplog.set_level('DEBUG')
+    outbox.drain(db, client=Exploding())
+    saved = row(db, oid)
+    assert saved['status'] == 'pending' and saved['attempts'] == 1
+    assert saved['next_attempt_at'] and saved['next_attempt_at'] > utc_now_iso()
+    assert INSTANCE_ID not in caplog.text and INSTANCE_ID not in str(saved)
+
+
+def test_an_undecodable_payload_fails_the_row(db, caplog):
+    oid = db.enqueue_outbox('vote', '{not json', community_id=CID)
+    caplog.set_level('DEBUG')
+    client = FakeClient()
+    outbox.drain(db, client=client)
+    saved = row(db, oid)
+    assert saved['status'] == 'failed' and saved['last_error'] == 'bad_payload'
+    assert client.calls == []
+    assert '{not json' not in caplog.text

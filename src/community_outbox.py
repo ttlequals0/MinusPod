@@ -63,8 +63,19 @@ def _mark_gone(db, community_id: str | None) -> None:
         db.update_ad_pattern(row['id'], community_removal_reason='other')
 
 
+class _BadPayload(Exception):
+    """A queued body that can never be sent."""
+
+
+def _load_body(row: dict) -> dict:
+    try:
+        return json.loads(row['body'])
+    except ValueError as exc:
+        raise _BadPayload from exc
+
+
 def _send(client, base: str, instance_id: str, row: dict) -> community_client.Result:
-    body = json.loads(row['body'])
+    body = _load_body(row)
     if row['kind'] == 'vote':
         return client.vote(base, instance_id, row['community_id'], body)
     return client.submit_pattern(base, instance_id, body)
@@ -72,7 +83,7 @@ def _send(client, base: str, instance_id: str, row: dict) -> community_client.Re
 
 def _recheck_submit(db, row: dict, candidates: dict) -> tuple[dict, str | None]:
     """Band a queued submission again after the pre-send sync; returns the row to send and the band that changed it, or None."""
-    body = json.loads(row['body'])
+    body = _load_body(row)
     pattern = db.get_ad_pattern_by_id(row['pattern_id']) if row.get('pattern_id') else None
     if body.get('variant_of') or pattern is None or pattern.get('source') == PATTERN_SOURCE_COMMUNITY:
         return row, None
@@ -128,6 +139,21 @@ def _settle(db, row: dict, result: community_client.Result, summary: dict, reche
     return True
 
 
+def _unstick(db, row: dict, may_have_sent: bool) -> None:
+    """After an abnormal exit a claimed row must not stay sending: back off if a send may have happened, else release."""
+    try:
+        current = db.list_outbox(ids=[row['id']])
+        if not current or current[0]['status'] != 'sending':
+            return
+        if may_have_sent:
+            delay = BACKOFF_SECONDS[min(max(row['attempts'], 1), len(BACKOFF_SECONDS)) - 1]
+            db.finish_outbox(row['id'], 'pending', error='send_error', next_attempt_at=iso_after(timedelta(seconds=delay)))
+        else:
+            db.release_outbox(row['id'])
+    except Exception as exc:  # noqa: BLE001
+        logger.warning('could not settle a claimed outbox row: %s', type(exc).__name__)
+
+
 def drain(db, *, client=community_client) -> dict:
     """Send due rows one at a time until the queue is empty, held or the server fails; never raises."""
     summary = {'sent': 0, 'failed': 0, 'deferred': 0}
@@ -142,17 +168,27 @@ def drain(db, *, client=community_client) -> dict:
             rows = db.claim_due_outbox(utc_now_iso(), 1)
             if not rows:
                 break
-            row, rechecked = rows[0], None
-            if row['kind'] == 'submit':
-                if not synced:
-                    community_sync_engine.sync_inline(db, client=client)
-                    synced = True
-                row, rechecked = _recheck_submit(db, row, candidates)
-            if not _still_valid(db, base, instance_id):
-                db.release_outbox(row['id'])
-                break
-            if not _settle(db, row, _send(client, base, instance_id, row), summary, rechecked):
-                break
+            row, rechecked, sending = rows[0], None, False
+            try:
+                if row['kind'] == 'submit':
+                    if not synced:
+                        community_sync_engine.sync_inline(db, client=client)
+                        synced = True
+                    row, rechecked = _recheck_submit(db, row, candidates)
+                if not _still_valid(db, base, instance_id):
+                    db.release_outbox(row['id'])
+                    break
+                sending = True
+                result = _send(client, base, instance_id, row)
+                sending = False
+                if not _settle(db, row, result, summary, rechecked):
+                    break
+            except _BadPayload:
+                db.finish_outbox(rows[0]['id'], 'failed', error='bad_payload')
+                summary['failed'] += 1
+            except Exception:
+                _unstick(db, rows[0], sending)
+                raise
     except Exception as exc:  # noqa: BLE001 - the sender must never take its caller down
         logger.warning('outbox drain failed: %s', type(exc).__name__)
     return summary
