@@ -1155,8 +1155,32 @@ def removal_coverage_regions(pattern_matched_regions: list, action_map) -> list:
     ]
 
 
+def estimated_region_edges(regions: list, all_ads: list[dict]) -> list[tuple[str, float]]:
+    """Edges of pattern regions that a stored average duration guessed.
+
+    A duration-estimated text-pattern span matched only its intro (or only its
+    outro); the other edge is start + avg_duration (or end - avg_duration).
+    Returns ('end', t) for a guessed end and ('start', t) for a guessed start.
+    """
+    edges = []
+    for region in regions:
+        if not isinstance(region, dict):
+            continue
+        marker = next((m for m in all_ads if region_matches_marker(region, m)), None)
+        text = estimated_text_bounds(marker) if marker else None
+        if text is None:
+            continue
+        text_start, text_end = text
+        if text_end < region['end'] - 1.0:
+            edges.append(('end', region['end']))
+        if text_start > region['start'] + 1.0:
+            edges.append(('start', region['start']))
+    return edges
+
+
 def get_uncovered_portions(ad: dict, covered_regions: list,
-                           min_duration: float = None) -> list[dict]:
+                           min_duration: float = None,
+                           estimated_edges: list[tuple[str, float]] | None = None) -> list[dict]:
     """Find portions of an ad not covered by pattern-matched regions.
 
     Rather than binary "covered or not", returns the uncovered gaps (head,
@@ -1167,6 +1191,11 @@ def get_uncovered_portions(ad: dict, covered_regions: list,
         covered_regions: List of region dicts or (start, end) tuples
         min_duration: Minimum duration of an uncovered portion to keep
             (defaults to MIN_UNCOVERED_TAIL_DURATION)
+        estimated_edges: Guessed region edges from ``estimated_region_edges``.
+            A gap that begins at a guessed end (or ends at a guessed start) is
+            kept whatever its length: the detection measured audio the pattern
+            only assumed, so dropping it would let the guess overrule the
+            measurement.
 
     Returns:
         List of ad copies for the uncovered portions; empty if fully covered;
@@ -1225,8 +1254,16 @@ def get_uncovered_portions(ad: dict, covered_regions: list,
     if cursor < ad_end:
         uncovered.append((cursor, ad_end))
 
-    # Filter by minimum duration
-    uncovered = [(s, e) for s, e in uncovered if (e - s) >= min_duration]
+    # Filter by minimum duration, except a gap past a guessed edge
+    guessed_ends = [t for side, t in estimated_edges or () if side == 'end']
+    guessed_starts = [t for side, t in estimated_edges or () if side == 'start']
+
+    def _past_guess(s, e):
+        return (any(abs(s - t) <= EDGE_TOLERANCE for t in guessed_ends)
+                or any(abs(e - t) <= EDGE_TOLERANCE for t in guessed_starts))
+
+    uncovered = [(s, e) for s, e in uncovered
+                 if (e - s) >= min_duration or _past_guess(s, e)]
 
     if not uncovered:
         # Fully covered (no significant gaps)

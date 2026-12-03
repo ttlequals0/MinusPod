@@ -140,6 +140,7 @@ from .boundaries import (
     _find_keyword_region,
     validate_ad_timestamps,
     _unpack_region,
+    estimated_region_edges,
     get_uncovered_portions,
     record_absorbed_detection,
     region_matches_marker,
@@ -202,6 +203,7 @@ __all__ = [
     "_find_keyword_region",
     "validate_ad_timestamps",
     "_unpack_region",
+    "estimated_region_edges",
     "get_uncovered_portions",
     "merge_same_sponsor_ads",
     "merge_ads_across_short_content_gaps",
@@ -2746,8 +2748,10 @@ class AdDetector:
         coverage_regions = removal_coverage_regions(
             pattern_matched_regions, action_map)
 
+        estimated_edges = estimated_region_edges(coverage_regions, all_ads)
         for ad in claude_ads:
-            uncovered_portions = get_uncovered_portions(ad, coverage_regions)
+            uncovered_portions = get_uncovered_portions(
+                ad, coverage_regions, estimated_edges=estimated_edges)
 
             if not uncovered_portions:
                 # A covering pattern match rarely carries a category and defaults to
