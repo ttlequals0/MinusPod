@@ -13,7 +13,7 @@
 - [Output audio](#output-audio)
 - [Experiments](#experiments)
 - [Reprocessing](#reprocessing)
-- [Community Patterns (Optional)](#community-patterns-optional)
+- [AdSieve (Beta)](#adsieve-beta)
 - [Splice check](#splice-check)
 - [Offline Queue](#offline-queue)
 - [Rate-Limit Hold](#rate-limit-hold)
@@ -593,8 +593,7 @@ Reprocessing an episode queues a new job, so it also uses the values saved when 
 | Chapters on or off, chapter prompt, ad-chapter settings, segment actions as the chapter step uses them | When chapters are generated, at the end of the job. The chapter step reads segment actions again, so it can differ from the map the cuts used. | Applies if the job has not reached that step. The chapters model is fixed at job start. |
 | Chapter tunables: target length, window, maximum boundaries, minimum duration | Once when chapter generation starts, within about 5 seconds of the save. | Applies if the job has not reached that step. |
 | Chapter title language | When chapters are generated. It follows the feed's language override, else the Whisper language setting. | Can differ from the language the transcript was made in if that setting changed mid-job. |
-| Learned and community patterns | Each match checks whether a pattern or sponsor changed and reloads the pattern list if so, so an edit, import or sync applies to the next match. Audio fingerprinting on or off is checked on each use. | A pattern change applies to the next match in the job, which can fall in the verification pass. |
-| Community pattern sync settings | By the background sync, not by episode jobs. | None directly. Patterns a sync adds follow the row above. |
+| Learned and AdSieve patterns | Each match checks whether a pattern or sponsor changed and reloads the pattern list if so, so an edit, import or sync applies to the next match. Audio fingerprinting on or off is checked on each use. | A pattern change applies to the next match in the job, which can fall in the verification pass. |
 | Queue and schedule: pause, processing schedule | When a job is about to start. | None. A running job is not stopped by Pause or by the schedule window closing. |
 | Queue and schedule: processing order | Each time the next episode is picked. | None on a running job. It reorders the queued episodes. |
 | Queue and schedule: priority boosts, feed priority | Stamped on an episode when it is queued. Changing a feed's priority restamps that feed's waiting episodes, and the restamp drops any manual or bulk boost they carried. | None. Boost changes apply to episodes queued afterwards. |
@@ -718,19 +717,25 @@ Reprocessing an episode re-runs detection without re-fetching it from the source
 - **Recut Audio** - re-cuts the retained original from the episode's current ad list and re-times the saved transcript, without re-transcribing or calling the LLM. Use it after editing ads by hand to regenerate the output file. Because no LLM runs, chapter topics are not regenerated. The MP3 and chapter JSON are kept in sync when their timestamps are remapped.
 - **Re-detect Ads** - reruns detection and re-cuts using the transcript already saved for the episode, skipping the transcription step that dominates processing time on local hardware. Requires an existing transcript; episodes without one are skipped, and it is also offered for failed episodes that still have a transcript. Use it to iterate on detection settings or models without paying for transcription each time. Not available on a feed set to Pass-through, skip ad detection, or `cue_only` mode (returns a 409): none of those modes has a detection LLM call to rerun, so **Recut Audio** is the equivalent action after editing ad markers by hand.
 
-## Community Patterns (Optional)
+<a id="community-patterns-optional"></a>
+## AdSieve (Beta)
 
-MinusPod can share and receive ad patterns from a community-maintained seed list. Patterns describe recognized ad reads (sponsor scripts, host-read pre-rolls, etc.) so new MinusPod instances skip the LLM detection step for ads that have already been identified elsewhere.
+The bundled community pattern set is deprecated and is no longer updated or supported, and 2.104 no longer syncs from it. Patterns already on an instance keep working. AdSieve sync comes in a later release. See [AdSieve (Beta)](adsieve.md) for how it works.
 
-The feature is **opt-in** and **off by default**. When enabled, your MinusPod instance pulls a manifest of community patterns from this repo on a schedule you control. To see whether your own patterns are ready to share, open the Patterns page Export dialog and pick **Check readiness**: the app runs quality gates over your selection and lists what is ready, what carries warnings and what is rejected. It produces no file.
+AdSieve patterns describe recognized ad reads (sponsor scripts, host-read pre-rolls, etc.) so an instance can skip the LLM detection step for ads that have already been identified. To see whether your own patterns are ready to share, open the Patterns page Export dialog and pick **Check readiness**: the app runs quality gates over your selection and lists what is ready, what carries warnings and what is rejected. It produces no file.
 
 ### What you control
 
-- **Sync schedule** - cron expression in Settings (default: weekly, Sunday 3am)
-- **Manual sync** - "Sync now" button in Settings
-- **Per-pattern protection** - pin any community pattern with **Protect from sync** to prevent automatic updates or deletion
-- **Disable at any time** - flipping the toggle stops sync; existing community patterns remain unless you delete them
-- **Remove all at once** - "Remove all community patterns" in Settings wipes every community pattern (including any you marked Protect from sync). Useful for a clean reset before re-enabling sync.
+- **Per-pattern protection** - pin any AdSieve pattern with **Protect from sync** to prevent updates or deletion by a future sync. Splitting an AdSieve pattern keeps the pieces as AdSieve patterns and protects them, and the original, from sync.
+- **Use AdSieve patterns to find ads** - a switch in the AdSieve (Beta) section. Off keeps AdSieve patterns out of text matching, audio matching and the known-sponsor hint. They stay on this instance and stay listed on the Patterns page with a "Not used" label. It takes effect on the next episode. An AdSieve pattern you protected from sync is your own copy and keeps matching.
+- **Sync history** - before a change to AdSieve patterns, MinusPod saves a copy of them. Under Sync history the newest copies are listed, each with a Restore button. **Copies to keep** sets how many are kept (1 to 3, default 3); lowering it deletes the extra oldest copies at once.
+- **Remove all at once** - "Remove all AdSieve patterns" in Settings wipes every AdSieve pattern (including any you marked Protect from sync). It also deletes the saved sync history, so a restore cannot bring them back.
+
+### Your own patterns are never touched by sync
+
+A sync can only change patterns whose source is AdSieve. The database refuses any sync write to a local or imported pattern, so a bug or a bad manifest cannot edit or delete your own patterns. Your own patterns and AdSieve patterns are also never merged with each other: deduplication, promotion, merge suggestions, learning and file import keep them apart, and the merge API returns 409 for a mixed request.
+
+Restoring a copy puts the AdSieve patterns back as they were, with the same ids. Every restored pattern gets its audio fingerprint and match history back exactly as saved. If its old id has been taken, it gets a new id and its corrections follow it. Your protect flags, match counts and on/off choices you made by hand stay as they are, while a pattern a sync turned on or off goes back to its saved state, and local patterns are not touched.
 
 ### What the readiness check looks at
 

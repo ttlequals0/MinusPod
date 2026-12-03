@@ -1,7 +1,12 @@
-import { render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { describe, expect, it, vi } from 'vitest';
 import { ScopeBadge } from './ScopeBadge';
 import { CommunityBadge } from './CommunityBadge';
+
+vi.mock('../api/feeds', () => ({
+  getPlatforms: () => Promise.resolve([{ id: 'example_dai', name: 'Example DAI' }]),
+}));
 
 const network = { scope: 'network' as const, network_id: 'example-network-with-a-long-name', podcast_name: null };
 
@@ -27,10 +32,28 @@ describe('ScopeBadge', () => {
   });
 });
 
+describe('ScopeBadge platform scope', () => {
+  const wrap = (node: React.ReactNode) => (
+    <QueryClientProvider client={new QueryClient()}>{node}</QueryClientProvider>
+  );
+
+  it('shows the platform display name once the list loads', async () => {
+    render(wrap(<ScopeBadge pattern={{ scope: 'platform', network_id: null, podcast_name: null, dai_platform: 'example_dai' }} truncate />));
+    expect(await screen.findByTitle('Platform: Example DAI')).toBeDefined();
+  });
+
+  it('falls back to the id for a platform that is not on the list', async () => {
+    render(wrap(<ScopeBadge pattern={{ scope: 'platform', network_id: null, podcast_name: null, dai_platform: 'retired_dai' }} />));
+    expect(await screen.findByTitle('Platform: retired_dai')).toBeDefined();
+  });
+});
+
 describe('CommunityBadge', () => {
-  it('titles the full text and truncates it in an inner span', () => {
+  it('shows a short label, with the id and protection in the title and on click', () => {
     render(<CommunityBadge communityId="abc-123" version={3} protected />);
-    const button = screen.getByTitle('Community v3 - abc - protected');
-    expect(button.firstElementChild?.className).toContain('truncate');
+    const button = screen.getByTitle('AdSieve v3 - abc-123 - protected');
+    expect(button.textContent).toBe('AdSieve v3');
+    fireEvent.click(button);
+    expect(button.textContent).toBe('AdSieve v3 - abc-123 - protected');
   });
 });

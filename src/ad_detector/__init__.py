@@ -1170,7 +1170,7 @@ class AdDetector:
             return ""
         self._ensure_deps()
         try:
-            patterns = self.db.get_ad_patterns(podcast_id=podcast_slug)
+            patterns = self.db.get_ad_patterns(podcast_id=podcast_slug, for_matching=True)
             sponsor_categories = self.db.get_sponsor_segment_categories()
         except Exception as e:
             logger.warning(f"Could not fetch patterns for hint ({podcast_slug}): {e}")
@@ -2453,6 +2453,7 @@ class AdDetector:
             podcast_row = self.db.get_podcast_row(slug)
             podcast_db_id = podcast_row['id'] if podcast_row else None
         network_id = self.db.get_effective_network_id(slug) if self.db and slug else None
+        dai_platform = self.db.get_effective_dai_platform(slug) if self.db and slug else None
         if action_map is None:
             action_map = self._resolve_segment_action_map(slug)
         all_ads = []
@@ -2502,7 +2503,8 @@ class AdDetector:
                 fp_matches = self.audio_fingerprinter.find_matches(
                     audio_path, cancel_event=cancel_event,
                     podcast_id=podcast_id, network_id=network_id,
-                    podcast_tags=podcast_tags, episode_label=f"{slug}:{episode_id}")
+                    podcast_tags=podcast_tags, episode_label=f"{slug}:{episode_id}",
+                    dai_platform=dai_platform)
 
                 fp_added = 0
                 for match in fp_matches:
@@ -2536,6 +2538,7 @@ class AdDetector:
                     network_id=network_id,
                     podcast_tags=podcast_tags,
                     language=get_pattern_language(self.db, slug=slug),
+                    dai_platform=dai_platform,
                 )
 
                 tp_added = 0

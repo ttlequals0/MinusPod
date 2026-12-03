@@ -47,11 +47,13 @@ from database.schema.tables import (
     EPISODE_DETECTION_MARKERS_TRIGGERS, EPISODE_MARKER_REFS_TRIGGERS,
     EPISODE_SNAP_STATS_TRIGGERS,
     CLEANUP_PATTERN_INDEX, CLEANUP_PENDING_ACTIVE_INDEX, CLEANUP_STATUS_INDEX,
-    FINGERPRINT_MATCH_INDEXES, PATTERN_CLEANUP_INDEXES, SCHEMA_SQL, TABLE_DDL,
+    FINGERPRINT_MATCH_INDEXES, PATTERN_CLEANUP_INDEXES, SCHEMA_SQL, SPONSOR_CLEANUP_INDEXES, TABLE_DDL,
 )
 from database.fingerprint_cleanup import delete_matches_for_missing_episodes
 from database.fingerprint_matches import BACKFILL_GATE, OUT_OF_SCOPE_LOG_CAP
 from database.schema.deferred import DeferredUpgradeMixin
+from utils.platform_hosts import platform_for_urls
+from database.ad_scope import AD_SCOPE_VERSION_SQL, PLATFORM_SCOPE_GATE, seed_ad_scope_tables_once
 from database.patterns import PATTERN_CATALOG_VERSION_SQL, _parse_bounds
 from database.podcasts import normalize_network_id
 from database.settings import HOLD_FOR_REVIEW_UPGRADE_MARKER, migration_recorded as _migration_done, registry_default
@@ -210,8 +212,10 @@ class SchemaMixin(DeferredUpgradeMixin):
                    if name not in installed and self._table_exists(conn, 'episode_details')]
         for statement in missing:
             conn.execute(statement)
-        for statement in PATTERN_CATALOG_VERSION_SQL:
+        for statement in PATTERN_CATALOG_VERSION_SQL + AD_SCOPE_VERSION_SQL:
             conn.execute(statement)
+        seed_ad_scope_tables_once(conn)
+        self._backfill_platform_from_urls(conn)
         conn.commit()
 
     # Tables created on existing databases that pre-date them, using the current-shape
@@ -246,11 +250,15 @@ class SchemaMixin(DeferredUpgradeMixin):
         'pattern_cleanup_suggestions',
         'pattern_cleanup_checks',
         'pattern_cleanup_deleted_actions',
+        'sponsor_cleanup_suggestions',
         'episode_feed_details',
         'episode_snap_stats',
         'episode_detection_markers',
         'episode_marker_refs',
         'deferred_upgrade_steps',
+        'ad_scope_networks',
+        'ad_scope_platforms',
+        'community_pattern_snapshots',
     )
 
     def _create_new_tables_only(self, conn):
@@ -309,7 +317,7 @@ class SchemaMixin(DeferredUpgradeMixin):
             "CREATE INDEX IF NOT EXISTS idx_failover_events_created "
             "ON failover_events(created_at DESC)"
         )
-        for statement in PATTERN_CLEANUP_INDEXES + DOWNLOAD_INDEX_SQL + FINGERPRINT_MATCH_INDEXES:
+        for statement in PATTERN_CLEANUP_INDEXES + SPONSOR_CLEANUP_INDEXES + DOWNLOAD_INDEX_SQL + FINGERPRINT_MATCH_INDEXES:
             conn.execute(statement)
         conn.execute("DROP INDEX IF EXISTS idx_upload_reservations_active_target")
         conn.execute(
@@ -446,6 +454,36 @@ class SchemaMixin(DeferredUpgradeMixin):
         ('ad_reviewer_log', 'rl', 'rl.episode_id = e.episode_id'),
         ('llm_call_usage', 'lu', 'lu.podcast_id = e.podcast_id AND lu.episode_id = e.episode_id'),
     )
+
+    def _backfill_platform_from_urls(self, conn) -> None:
+        """One-shot: a feed keeps its ad platform only when its feed or recent enclosure URL names it.
+
+        A platform that was found in feed text moves to dai_platform_hint, so no pattern scope or share uses it.
+        """
+        gate = 'podcasts_dai_platform_from_urls_v1'
+        if conn.execute("SELECT 1 FROM schema_migrations WHERE name = ?", (gate,)).fetchone():
+            return
+        if not (self._table_exists(conn, 'ad_scope_platforms') and self._table_exists(conn, 'podcasts')
+                and {'source_url', 'dai_platform', 'dai_platform_hint'} <= set(self._get_table_columns(conn, 'podcasts'))):
+            return
+        has_episodes = (self._table_exists(conn, 'episodes')
+                        and {'podcast_id', 'original_url'} <= set(self._get_table_columns(conn, 'episodes')))
+        platforms = [(r['id'], json.loads(r['signatures'])) for r in conn.execute(
+            'SELECT id, signatures FROM ad_scope_platforms WHERE retired = 0 ORDER BY position, id')]
+        moved = 0
+        for row in conn.execute("SELECT id, source_url, dai_platform FROM podcasts "
+                                "WHERE dai_platform IS NOT NULL AND dai_platform != ''").fetchall():
+            episodes = conn.execute('SELECT original_url FROM episodes WHERE podcast_id = ? ORDER BY id DESC LIMIT 10',
+                                    (row['id'],)) if has_episodes else []
+            found = platform_for_urls([row['source_url']], platforms, [r['original_url'] for r in episodes])
+            if found != row['dai_platform']:
+                conn.execute('UPDATE podcasts SET dai_platform = ?, dai_platform_hint = ? WHERE id = ?',
+                             (found, row['dai_platform'], row['id']))
+                moved += 1
+        conn.execute("INSERT OR IGNORE INTO schema_migrations (name) VALUES (?)", (gate,))
+        if moved:
+            logger.info(f"Migration: {moved} feed(s) had an ad platform found only in feed text; "
+                        "kept as a label, not used for matching or sharing")
 
     def _dedup_orphan_discovered_episodes(self, conn) -> None:
         """One-shot cleanup: removes the state-free orphan of a discovered
@@ -612,6 +650,10 @@ class SchemaMixin(DeferredUpgradeMixin):
         podcasts_migrations = [
             ('network_id', 'TEXT'),
             ('dai_platform', 'TEXT'),
+            ('dai_platform_hint', 'TEXT'),
+            ('dai_platform_override', 'TEXT'),
+            ('source_guid', 'TEXT'),
+            ('source_guid_status', 'TEXT'),
             ('network_id_override', 'TEXT'),
             ('audio_analysis_override', 'TEXT'),
             ('created_at', "TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))"),
@@ -927,6 +969,19 @@ class SchemaMixin(DeferredUpgradeMixin):
             conn.execute("INSERT INTO schema_migrations (name) VALUES (?)", (marker,))
             conn.commit()
 
+        # 2.104.0: community sync is retired; a stored true must not switch a later client on.
+        marker = 'community_sync_retired_off_once'
+        if (self._table_exists(conn, 'settings')
+                and not conn.execute(
+            "SELECT 1 FROM schema_migrations WHERE name = ?", (marker,)
+        ).fetchone()):
+            conn.execute(
+                "UPDATE settings SET value = 'false', updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') "
+                "WHERE key = 'community_sync_enabled' AND value != 'false'"
+            )
+            conn.execute("INSERT INTO schema_migrations (name) VALUES (?)", (marker,))
+            conn.commit()
+
         # 2.0.19 -> 2.0.20: convert only_expose_processed_episodes from INTEGER DEFAULT 0
         # to nullable INTEGER, treating the old 0 default as NULL ("use global default").
         # Explicit per-feed 1 values are preserved. Idempotent via the PRAGMA check below.
@@ -1069,6 +1124,8 @@ class SchemaMixin(DeferredUpgradeMixin):
         self._add_column_if_missing(conn, 'known_sponsors', 'segment_category', 'TEXT', ks_cols)
         # known_sponsors.origin: 'sync' when only a community sync created the row; NULL is local.
         self._add_column_if_missing(conn, 'known_sponsors', 'origin', 'TEXT', ks_cols)
+        for name in ('cleanup_name_reviewed_at', 'cleanup_name_reviewed_hash'):
+            self._add_column_if_missing(conn, 'known_sponsors', name, 'TEXT', ks_cols)
 
         # podcasts.tags and podcasts.user_tags (2.4.0)
         pod_cols = self._get_table_columns(conn, 'podcasts')
@@ -2713,8 +2770,96 @@ class SchemaMixin(DeferredUpgradeMixin):
 
         self._run_trim_podcast_network_id_overrides(conn)
 
+        self._run_ad_patterns_platform_scope(conn)
+
         self._run_fetch_tracking_baseline(conn)
         self._run_adaptive_refresh_baseline(conn)
+
+    def _run_ad_patterns_platform_scope(self, conn, gate=PLATFORM_SCOPE_GATE):
+        """One-shot: rebuild ad_patterns so its scope CHECK allows 'platform'; never raises."""
+        try:
+            if conn.execute("SELECT 1 FROM schema_migrations WHERE name = ?", (gate,)).fetchone():
+                return
+            table_sql = conn.execute(
+                "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'ad_patterns'").fetchone()
+            if table_sql is None:
+                return
+            if "'platform'" in (table_sql['sql'] or ''):
+                conn.execute("INSERT OR IGNORE INTO schema_migrations (name) VALUES (?)", (gate,))
+                conn.commit()
+                return
+        except Exception as e:
+            conn.rollback()
+            logger.error(f"ad_patterns platform scope check failed, retrying on the next start: {e}")
+            return
+        conn.commit()
+        conn.execute('PRAGMA foreign_keys = OFF')
+        try:
+            conn.execute('BEGIN IMMEDIATE')
+            started = time.monotonic()
+            copied = self._rebuild_ad_patterns(conn)
+            conn.execute("INSERT INTO schema_migrations (name) VALUES (?)", (gate,))
+            conn.commit()
+            logger.info(f"Migration: rebuilt ad_patterns for platform scope ({copied} rows, "
+                        f"{time.monotonic() - started:.2f}s)")
+        except Exception as e:
+            conn.rollback()
+            if getattr(e, 'sqlite_errorcode', None) == sqlite3.SQLITE_FULL or 'disk is full' in str(e).lower():
+                logger.error(
+                    "The ad_patterns upgrade ran out of free disk space and was rolled back; no data "
+                    "changed. Free enough disk space for a second copy of the patterns table and restart. "
+                    f"Platform scope stays unavailable until then: {e}")
+            else:
+                logger.error(f"ad_patterns platform scope rebuild failed and was rolled back, "
+                             f"retrying on the next start: {e}")
+        finally:
+            conn.execute('PRAGMA foreign_keys = ON')
+
+    @staticmethod
+    def _copy_table_rows(conn, source: str, target: str, columns: list[str]) -> None:
+        names = ', '.join(columns)
+        conn.execute(f"INSERT INTO {target} ({names}) SELECT {names} FROM {source}")  # noqa: S608
+
+    def _rebuild_ad_patterns(self, conn) -> int:
+        """Recreate ad_patterns from TABLE_DDL on the open transaction; returns the row count copied."""
+        conn.execute("DROP TABLE IF EXISTS ad_patterns_new")
+        live = [r['name'] for r in conn.execute("PRAGMA table_info(ad_patterns)")]
+        conn.execute(TABLE_DDL['ad_patterns'].replace(
+            'CREATE TABLE IF NOT EXISTS ad_patterns', 'CREATE TABLE ad_patterns_new', 1))
+        defined = {r['name'] for r in conn.execute("PRAGMA table_info(ad_patterns_new)")}
+        dropped = [c for c in live if c not in defined]
+        if dropped:
+            raise RuntimeError(f"ad_patterns has columns the new definition lacks: {dropped}")
+        # Triggers and views that name the table must go before the rename and return after it.
+        dependents = conn.execute(
+            "SELECT type, name, sql FROM sqlite_master WHERE sql IS NOT NULL AND name != 'ad_patterns' "
+            "AND ((type = 'index' AND tbl_name = 'ad_patterns') "
+            "OR (type IN ('trigger', 'view') AND (tbl_name = 'ad_patterns' OR sql LIKE '%ad_patterns%'))) "
+            "ORDER BY CASE type WHEN 'index' THEN 0 WHEN 'view' THEN 1 ELSE 2 END, name").fetchall()
+        for row in dependents:
+            if row['type'] != 'index':
+                conn.execute(f"DROP {row['type'].upper()} IF EXISTS \"{row['name']}\"")
+        sequence = conn.execute("SELECT seq FROM sqlite_sequence WHERE name = 'ad_patterns'").fetchone()
+        existing_violations = len(conn.execute("PRAGMA foreign_key_check").fetchall())
+        before = conn.execute("SELECT COUNT(*) FROM ad_patterns").fetchone()[0]
+        self._copy_table_rows(conn, 'ad_patterns', 'ad_patterns_new', live)
+        copied = conn.execute("SELECT COUNT(*) FROM ad_patterns_new").fetchone()[0]
+        if copied != before:
+            raise RuntimeError(f"ad_patterns copy kept {copied} of {before} rows")
+        conn.execute("DROP TABLE ad_patterns")
+        conn.execute("ALTER TABLE ad_patterns_new RENAME TO ad_patterns")
+        if sequence:
+            updated = conn.execute("UPDATE sqlite_sequence SET seq = MAX(seq, ?) WHERE name = 'ad_patterns'",
+                                   (sequence['seq'],)).rowcount
+            if not updated:
+                conn.execute("INSERT INTO sqlite_sequence (name, seq) VALUES ('ad_patterns', ?)",
+                             (sequence['seq'],))
+        for row in dependents:
+            conn.execute(row['sql'])
+        violations = len(conn.execute("PRAGMA foreign_key_check").fetchall())
+        if violations > existing_violations:
+            raise RuntimeError(f"foreign_key_check found {violations - existing_violations} new violations")
+        return copied
 
     def _run_reviewer_systemone_reset(self, conn, gate='reviewer_systemone_reset_v1'):
         """One-shot: reset review-stage settings that name System One to their defaults; never raises."""
@@ -3282,11 +3427,7 @@ class SchemaMixin(DeferredUpgradeMixin):
                     f"narrowed row(s) unchanged (plain trims or no piece chain)")
 
     def _run_clear_pending_recut_without_audio(self, conn, name='clear_pending_recut_without_audio'):
-        """One-shot: drop pending-recut stamps left on episodes whose audio was deleted.
-
-        Deleting audio reset the episode to discovered but kept the stamp, so the
-        pending-recuts bar listed it forever.
-        """
+        """One-shot: drop pending-recut stamps left on episodes whose audio was deleted."""
         if conn.execute("SELECT 1 FROM schema_migrations WHERE name = ?", (name,)).fetchone():
             return
         cleared = conn.execute(

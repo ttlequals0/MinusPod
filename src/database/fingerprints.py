@@ -3,7 +3,6 @@ import logging
 
 from database.fingerprint_cleanup import delete_matches_for_patterns
 from database.patterns import _row_with_category
-from utils.json_fields import load_json_list
 
 _FINGERPRINT_META_COLUMNS = (
     "id, pattern_id, duration, created_at, enabled, "
@@ -66,22 +65,23 @@ class FingerprintMixin:
         return cursor.rowcount > 0
 
     def get_active_fingerprints_with_scope(self) -> list[dict]:
-        """Enabled fingerprints of active patterns with scope, sponsor and tags of the sponsor when it is active."""
+        """Enabled fingerprints of active patterns with scope, sponsor and the sponsor's tags, retired sponsors included."""
         conn = self.get_connection()
         cursor = conn.execute(
             """SELECT af.pattern_id, af.fingerprint, af.duration, ks.name AS sponsor,
                       COALESCE(ks.segment_category, ap.category) AS category,
-                      ap.scope, ap.network_id, ap.podcast_id, ap.source,
-                      ap.sponsor_id, CASE WHEN ks.is_active = 1 THEN ks.tags END AS sponsor_tags
+                      ap.scope, ap.network_id, ap.podcast_id, ap.dai_platform, ap.source,
+                      ap.sponsor_id
                FROM audio_fingerprints af
                JOIN ad_patterns ap ON af.pattern_id = ap.id
                LEFT JOIN known_sponsors ks ON ap.sponsor_id = ks.id
-               WHERE ap.is_active = 1 AND af.enabled = 1"""
+               WHERE ap.is_active = 1 AND af.enabled = 1""" + self._matching_exclusion_sql('ap')  # noqa: S608
         )
+        tags_map = self.get_sponsor_tags_map()
         rows = []
         for row in cursor.fetchall():
             item = dict(row)
-            item['sponsor_tags'] = load_json_list(item['sponsor_tags'])
+            item['sponsor_tags'] = tags_map.get(item['sponsor_id'], [])
             rows.append(_row_with_category(item))
         return rows
 

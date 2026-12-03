@@ -471,8 +471,8 @@ export async function reprocessEpisode(
 }
 
 type FeedPatchKey =
-  | 'sourceUrl' | 'title' | 'description' | 'p20' | 'networkId' | 'daiPlatform'
-  | 'networkIdOverride' | 'autoProcessOverride' | 'autoProcessMaxAgeHoursOverride'
+  | 'sourceUrl' | 'title' | 'description' | 'p20' | 'networkId'
+  | 'networkIdOverride' | 'daiPlatformOverride' | 'autoProcessOverride' | 'autoProcessMaxAgeHoursOverride'
   | 'languageOverride' | 'downloadUserAgentOverride' | 'feedUserAgentOverride' | 'titleOverride'
   | 'descriptionOverride' | 'detectionNotes' | 'chapterNotes' | 'showNotesChapters' | 'detectionMode' | 'chaptersMode'
   | 'differentialFetchMode' | 'chaptersInNotes' | 'reviewLinksInNotes' | 'queuePriority'
@@ -511,6 +511,16 @@ export interface Network {
 export async function getNetworks(): Promise<Network[]> {
   const response = await apiRequest<{ networks: Network[] }>('/networks');
   return response.networks;
+}
+
+export interface DaiPlatform {
+  id: string;
+  name: string;
+}
+
+export async function getPlatforms(): Promise<DaiPlatform[]> {
+  const response = await apiRequest<{ platforms: DaiPlatform[] }>('/platforms');
+  return response.platforms;
 }
 
 export async function updateFeed(slug: string, data: UpdateFeedPayload): Promise<Feed> {

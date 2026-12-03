@@ -15,6 +15,7 @@ import pytest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', 'src'))
 
 import pattern_cleanup  # noqa: E402
+import sponsor_cleanup  # noqa: E402
 import failover  # noqa: E402
 from llm_client import LLMDisabledError, ProviderRateLimitedError  # noqa: E402
 from llm_route import LiveRoute, Route  # noqa: E402
@@ -77,6 +78,12 @@ def _reply(**body):
             'reasons': ['looks clean']}
     base.update(body)
     return SimpleNamespace(content=json.dumps(base))
+
+
+@pytest.fixture(autouse=True)
+def no_sponsor_review(monkeypatch):
+    """These tests count pattern reviews; sponsor review has its own tests."""
+    monkeypatch.setattr(sponsor_cleanup, 'select_sponsors', lambda *args, **kwargs: [])
 
 
 def _fake_llm(*replies):
@@ -1245,17 +1252,22 @@ def test_tick_returns_promptly_while_run_works_in_background(temp_db):
     release = threading.Event()
     entered = threading.Event()
 
+    ran_on = []
+    caller = threading.current_thread()
+
     def slow_run(db, run_id, started_at, *, force, trigger, original_route=None):
+        ran_on.append(threading.current_thread())
         entered.set()
-        release.wait(10)
+        # An inline run must not wait here, so the assertion below fails at once.
+        if threading.current_thread() is not caller:
+            release.wait(10)
         return {}
     with patch.object(pattern_cleanup, '_execute_run', side_effect=slow_run), \
             patch.object(pattern_cleanup, '_busy_slots', return_value=0):
-        t0 = time.monotonic()
         run_id = pattern_cleanup_tick(temp_db)
-        assert time.monotonic() - t0 < 2.0
         assert isinstance(run_id, int)
         assert entered.wait(5)
+        assert ran_on[0] is not caller
         assert pattern_cleanup.is_cleanup_running(temp_db) is True
         assert pattern_cleanup.start_cleanup_run(temp_db) is None
         release.set()

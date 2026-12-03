@@ -33,7 +33,7 @@ https://github.com/user-attachments/assets/2078724e-ca79-4368-a901-3817f9a0d213
 
 **Patterns and sponsors**
 - Learned patterns scoped per podcast, network, or globally, with a sponsor list and aliases
-- Opt-in [community pattern](https://docs.minuspod.app/configuration/#community-patterns-optional) sync
+- [AdSieve (Beta)](https://docs.minuspod.app/configuration/#adsieve-beta) patterns. Syncing from the old community set has ended; AdSieve sync comes in a later release
 - Scheduled [Pattern Cleanup](https://docs.minuspod.app/pattern-cleanup/) suggests trims, splits, and retirements, with approval and undo
 
 **Publishing**
@@ -116,7 +116,7 @@ https://github.com/user-attachments/assets/8a997cba-20a1-40aa-b437-058d57306f45
 | [Podcasting 2.0](https://docs.minuspod.app/podcasting-2.0/) | What is emitted, regenerated, and stripped |
 | [Glossary](https://docs.minuspod.app/glossary/) | Terms the app uses |
 
-The [full docs index](https://docs.minuspod.app/) covers the rest: audio cues, community patterns, Pattern Cleanup, System One, failover, local feeds, YouTube feeds, download history, configuration import and export, deployment, releasing, and the [LLM benchmark report](https://docs.minuspod.app/benchmarks/llm/results/).
+The [full docs index](https://docs.minuspod.app/) covers the rest: audio cues, AdSieve (Beta), Pattern Cleanup, System One, failover, local feeds, YouTube feeds, download history, configuration import and export, deployment, releasing, and the [LLM benchmark report](https://docs.minuspod.app/benchmarks/llm/results/).
 
 ## Contributing
 

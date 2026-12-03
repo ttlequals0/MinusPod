@@ -173,9 +173,10 @@ class TestParserBounds:
             'html-unclosed-script', 'html-unclosed-style-close', 'vtt-newlines',
             'text-newlines', 'text-short-lines', 'srt-sniff-newlines', 'text-one-line'])
     def test_adversarial_body_is_fast_and_small(self, body, mime):
-        start = time.monotonic()
+        # CPU time of this process, so a busy machine cannot stretch it the way wall time stretches.
+        start = time.process_time()
         parse_transcript(body, mime, URL)
-        assert time.monotonic() - start < 1.0
+        assert time.process_time() - start < 1.0
         tracemalloc.start()
         try:
             parse_transcript(body, mime, URL)

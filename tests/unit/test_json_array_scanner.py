@@ -58,8 +58,8 @@ def test_adversarial_input_runs_linear():
     """Nested-alternation regex could regress to seconds on this; the
     bracket scanner must stay O(n)."""
     payload = '[' * 5000
-    start = time.monotonic()
+    start = time.process_time()  # CPU time, so machine load cannot stretch it
     result = list(_find_json_array_candidates(payload))
-    elapsed = time.monotonic() - start
+    elapsed = time.process_time() - start
     assert result == []
     assert elapsed < 0.5, f"scanner took {elapsed:.2f}s; expected linear"

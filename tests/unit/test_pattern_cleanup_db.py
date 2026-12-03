@@ -382,6 +382,24 @@ def test_candidate_rows_scope_and_order(temp_db):
     assert ids == [b, a]
 
 
+def test_candidate_rows_include_imported_and_skip_community(temp_db):
+    local = _pattern(temp_db, text='local text')
+    imported = _pattern(temp_db, text='imported text', source='imported')
+    _pattern(temp_db, text='community text', source='community')
+    ids = {r['id'] for r in temp_db.get_cleanup_candidate_rows()}
+    assert ids == {local, imported}
+
+
+def test_reset_cleanup_force_state_clears_imported_and_keeps_community(temp_db):
+    imported = _pattern(temp_db, text='imported text', source='imported')
+    community = _pattern(temp_db, text='community text', source='community')
+    for pid in (imported, community):
+        temp_db.stamp_pattern_cleanup_reviewed(pid, f'h-{pid}')
+    assert temp_db.reset_cleanup_force_state() == 1
+    assert temp_db.get_ad_pattern_by_id(imported)['cleanup_reviewed_hash'] is None
+    assert temp_db.get_ad_pattern_by_id(community)['cleanup_reviewed_hash'] == f'h-{community}'
+
+
 def test_candidate_rows_capped_to_batch_size_plus_margin(temp_db):
     from database.pattern_cleanup import CANDIDATE_ROW_MARGIN
     for i in range(500):

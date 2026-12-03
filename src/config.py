@@ -16,6 +16,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 from utils.gpu import cuda_available
+from utils.url import host_matches
 
 _tunable_logger = logging.getLogger(__name__)
 
@@ -232,6 +233,9 @@ def is_known_ad(marker: dict) -> bool:
 # Per-category community-sync acceptance (issue #565): which categories this
 # install pulls from community sync. Defaults to every category, so an
 # upgrade with an unset setting syncs exactly as it did before this feature.
+# Sync-history copies kept for rollback; older ones are pruned.
+COMMUNITY_SNAPSHOTS_KEEP_MIN = 1
+COMMUNITY_SNAPSHOTS_KEEP_MAX = 3
 DEFAULT_COMMUNITY_SYNC_CATEGORIES_JSON = json.dumps(list(SEGMENT_CATEGORIES))
 
 
@@ -2229,11 +2233,11 @@ def get_pricing_sources(provider: str, base_url: str = '') -> list:
     domain = urlparse(base_url or '').hostname or ''
 
     for known_domain, models_url in OPENROUTER_FORMAT_PRICING_URLS.items():
-        if domain == known_domain or domain.endswith('.' + known_domain):
+        if host_matches(domain, known_domain):
             return [{'type': 'openrouter_api', 'url': models_url}, dict(_LITELLM_SOURCE)]
 
     for known_domain, slug_info in PROVIDER_PRICING_SLUGS.items():
-        if domain == known_domain or domain.endswith('.' + known_domain):
+        if host_matches(domain, known_domain):
             if slug_info is None:
                 return [_openrouter_source(), dict(_LITELLM_SOURCE)]
             url_type, slug = slug_info
@@ -2834,6 +2838,8 @@ SETTING_CONSTRAINTS = {
         'int', SESSION_REMEMBER_DAYS_MIN, SESSION_REMEMBER_DAYS_MAX, null_resets=True),
     'queue_order': SettingConstraint('choice', options=QUEUE_ORDERS),
     'parakeet_cpu_workers': SettingConstraint('int', 1, 16),
+    'community_snapshots_keep': SettingConstraint(
+        'int', COMMUNITY_SNAPSHOTS_KEEP_MIN, COMMUNITY_SNAPSHOTS_KEEP_MAX),
     'gpu_transcribe_max_concurrent': SettingConstraint('int', 1, 8),
     'tail_retranscribe_min_seconds': SettingConstraint('float', 0.0, 7200.0),
     'tail_retranscribe_max_seconds': SettingConstraint('float', 0.0, 7200.0),

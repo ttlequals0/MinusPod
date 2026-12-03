@@ -29,6 +29,7 @@ vi.mock('../api/feeds', () => ({
   feedsQueryOptions: { queryKey: ['feeds'], queryFn: () => Promise.resolve({ feeds: [FEED], lastRefreshCompletedAt: null }) },
   getEpisodes: () => Promise.resolve({ episodes: [], total: 0 }),
   getNetworks: () => Promise.resolve([]),
+  getPlatforms: () => Promise.resolve([]),
   refreshFeed: vi.fn(),
   updateFeed: vi.fn(),
   bulkEpisodeAction: vi.fn(),

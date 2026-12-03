@@ -182,7 +182,7 @@ def test_capped_out_patterns_stay_visible_to_everything_but_the_matcher(temp_db,
     ids = [_synced(temp_db, sponsor_id, confirmed=_day(day)) for day in range(1, 16)]
     assert len(_loaded(TextPatternMatcher(db=temp_db))) == CAP
     assert {p['id'] for p in temp_db.get_ad_patterns(active_only=False)} == set(ids)
-    ready, rejected, _, omitted = check_readiness(ids, temp_db, unused_days=0)
+    ready, rejected, _, omitted, _tiers = check_readiness(ids, temp_db, unused_days=0)
     assert len(ready) + len(rejected) + len(omitted) == len(ids)
 
 

@@ -98,7 +98,11 @@ export interface Feed {
   createdAt?: string;
   lastEpisodeDate?: string;
   networkId?: string;
-  daiPlatform?: string;
+  daiPlatform?: string | null;
+  // Found in the feed text only: a label, never the setting.
+  daiPlatformHint?: string | null;
+  // Set by hand; wins over the detected daiPlatform and survives refresh.
+  daiPlatformOverride?: string | null;
   networkIdOverride?: string | null;
   autoProcessOverride?: boolean | null;
   autoProcessMaxAgeHoursOverride?: number | null;

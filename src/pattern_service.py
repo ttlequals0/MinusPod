@@ -12,6 +12,7 @@ from config import (
 )
 from text_pattern_matcher import TextPatternMatcher
 from pattern_variants import merge_variants
+from utils.pattern_merge import is_own, merge_refusal
 from utils.constants import (
     canonical_sponsor,
     is_sponsor_reasoning_rationale,
@@ -21,8 +22,12 @@ from utils.constants import (
     sanitize_sponsor_label,
 )
 from utils.text import extract_text_from_segments
-from utils.pattern_scope import network_for_network_scope
+from utils.pattern_scope import network_for_network_scope, pattern_passes_scope
+from utils.platform_hosts import enclosure_urls, platform_for_urls
 from utils.time import parse_iso_utc
+from community_import_scope import (
+    DISABLED_TIER_UNPLACEABLE, PatternSkipped, ScopeLookups, disable_for_sync, reenable_fields, resolve_import_scope,
+)
 from community_text_rules import validate_pattern
 from sponsor_normalize import get_or_create_known_sponsor
 from brand_matchers import (
@@ -86,92 +91,29 @@ def _splice_suffix(text: str, suffix: str) -> tuple[str, bool]:
         return text, False
     return stripped[:-len(suffix)].rstrip(), True
 
-# Known DAI platforms and their RSS signatures
-DAI_PLATFORMS = {
-    'megaphone': [
-        'megaphone.fm',
-        'megaphone.co',
-        'traffic.megaphone.fm',
-        'cdn.megaphone.fm'
-    ],
-    'acast': [
-        'acast.com',
-        'shows.acast.com',
-        'open.acast.com'
-    ],
-    'art19': [
-        'art19.com',
-        'rss.art19.com',
-        'content.art19.com'
-    ],
-    'omny': [
-        'omny.fm',
-        'omnycontent.com',
-        'omnyfm.com'
-    ],
-    'simplecast': [
-        'simplecast.com',
-        'cdn.simplecast.com'
-    ],
-    'spreaker': [
-        'spreaker.com',
-        'www.spreaker.com'
-    ],
-    'podbean': [
-        'podbean.com',
-        'www.podbean.com'
-    ],
-    'anchor': [
-        'anchor.fm',
-        'd3t3ozftmdmh3i.cloudfront.net'  # Anchor CDN
-    ],
-    'spotify': [
-        'spotify.com',
-        'spotifyanchor-web.app.link'
-    ],
-    'triton': [
-        'tritondigital.com',
-        'tdsdk.com'
-    ]
-}
-
-# Known podcast networks and their identifiers
-KNOWN_NETWORKS = {
-    'twit': ['twit.tv', 'twit.am', 'twit network'],
-    'relay_fm': ['relay.fm', 'relay fm'],
-    'gimlet': ['gimlet', 'gimletmedia'],
-    'the_ringer': ['theringer.com', 'ringer podcast network'],
-    'wondery': ['wondery.com', 'wondery'],
-    'npr': ['npr.org', 'national public radio'],
-    'nyt': ['nytimes.com', 'new york times'],
-    'parcast': ['parcast.com', 'parcast network'],
-    'pushkin': ['pushkin.fm', 'pushkin industries'],
-    'crooked_media': ['crooked.com', 'crooked media'],
-    'earwolf': ['earwolf.com', 'earwolf'],
-    'maximum_fun': ['maximumfun.org', 'maximum fun'],
-    'radiotopia': ['radiotopia.fm', 'radiotopia'],
-    'vox': ['vox.com', 'vox media podcast network'],
-    'slate': ['slate.com', 'slate podcasts'],
-    'iheart': ['iheart.com', 'iheartradio', 'iheartpodcast'],
-}
-
-
 class PatternService:
     """Manages the pattern hierarchy and promotion.
 
     Lookup priority: podcast, then network (shared within a network), then
-    global (all podcasts, typically DAI ads).
+    ad platform (shared by feeds on one DAI platform), then global (all podcasts, typically DAI ads).
     """
 
     def __init__(self, db=None):
         self.db = db
 
+    def _ad_scope_signatures(self, kind: str) -> list[tuple[str, list[str]]]:
+        """Active (id, signatures) rows of the network or platform table, in match order."""
+        return self.db.get_ad_scope_signatures(kind) if self.db else []
+
     def detect_dai_platform(self, feed_url: str, feed_content: str = None) -> str | None:
-        """Detect the DAI (Dynamic Ad Insertion) platform id from the feed URL or XML, else None."""
+        """The platform id named anywhere in the feed URL or XML text, else None: a hint, never used for scope or sharing."""
+        platforms = self._ad_scope_signatures('platforms')
+        if not platforms:
+            return None
         feed_url_lower = feed_url.lower()
 
         # Check URL against known platform domains
-        for platform, signatures in DAI_PLATFORMS.items():
+        for platform, signatures in platforms:
             for sig in signatures:
                 if sig in feed_url_lower:
                     logger.debug(f"Detected DAI platform '{platform}' from URL")
@@ -180,13 +122,17 @@ class PatternService:
         # Check feed content for platform indicators
         if feed_content:
             content_lower = feed_content.lower()
-            for platform, signatures in DAI_PLATFORMS.items():
+            for platform, signatures in platforms:
                 for sig in signatures:
                     if sig in content_lower:
                         logger.debug(f"Detected DAI platform '{platform}' from feed content")
                         return platform
 
         return None
+
+    def detect_platform_from_urls(self, feed_url: str, feed_content: str = None) -> str | None:
+        """The platform id named by the host of the feed URL or an enclosure URL, else None; text never counts."""
+        return platform_for_urls([feed_url], self._ad_scope_signatures('platforms'), enclosure_urls(feed_content))
 
     def detect_network(self, feed_url: str, feed_title: str = None,
                        feed_description: str = None, feed_author: str = None) -> str | None:
@@ -199,7 +145,7 @@ class PatternService:
             (feed_author or '').lower()
         ]))
 
-        for network, signatures in KNOWN_NETWORKS.items():
+        for network, signatures in self._ad_scope_signatures('networks'):
             for sig in signatures:
                 if sig in searchable:
                     logger.debug(f"Detected network '{network}' from feed metadata")
@@ -210,9 +156,10 @@ class PatternService:
     def get_patterns_for_podcast(
         self,
         podcast_id: str,
-        network_id: str = None
+        network_id: str = None,
+        dai_platform: str = None
     ) -> list[dict]:
-        """Applicable patterns for a podcast: podcast scope first, then network, then global."""
+        """Applicable patterns for a podcast: podcast scope first, then network, platform, global."""
         if not self.db:
             return []
 
@@ -222,7 +169,8 @@ class PatternService:
         podcast_patterns = self.db.get_ad_patterns(
             scope='podcast',
             podcast_id=podcast_id,
-            active_only=True
+            active_only=True,
+            for_matching=True
         )
         for p in podcast_patterns:
             p['_priority'] = 0
@@ -233,19 +181,33 @@ class PatternService:
             network_patterns = self.db.get_ad_patterns(
                 scope='network',
                 network_id=network_id,
-                active_only=True
+                active_only=True,
+                for_matching=True
             )
             for p in network_patterns:
                 p['_priority'] = 1
             patterns.extend(network_patterns)
 
-        # Priority 3: Global patterns
+        # Priority 3: Ad platform patterns; the scope rule (no platform, no match) is pattern_passes_scope's
+        if dai_platform:
+            platform_patterns = [
+                p for p in self.db.get_ad_patterns(scope='platform', active_only=True, for_matching=True)
+                if pattern_passes_scope('platform', None, None, None, set(), podcast_id=podcast_id,
+                                        network_id=network_id, podcast_tag_set=set(),
+                                        pattern_platform=p.get('dai_platform'), platform=dai_platform)
+            ]
+            for p in platform_patterns:
+                p['_priority'] = 2
+            patterns.extend(platform_patterns)
+
+        # Priority 4: Global patterns
         global_patterns = self.db.get_ad_patterns(
             scope='global',
-            active_only=True
+            active_only=True,
+            for_matching=True
         )
         for p in global_patterns:
-            p['_priority'] = 2
+            p['_priority'] = 3
         patterns.extend(global_patterns)
 
         # Sort by priority, then by confirmation count
@@ -263,6 +225,10 @@ class PatternService:
             return None
 
         current_scope = pattern.get('scope')
+
+        # A community row keeps the scope its tier placed it at.
+        if pattern.get('source') == 'community':
+            return None
 
         if current_scope == 'podcast':
             # Check if pattern matches across multiple podcasts in same network
@@ -293,7 +259,7 @@ class PatternService:
 
         try:
             pattern = self.db.get_ad_pattern_by_id(pattern_id)
-            if not pattern:
+            if not pattern or pattern.get('source') == 'community':
                 return False
 
             # A network pattern matches only feeds on its network_id.
@@ -322,6 +288,8 @@ class PatternService:
             template = pattern.get('text_template', '')
             similar_ids = [pattern_id]
             for p in scope_patterns:
+                if merge_refusal(pattern, p):
+                    continue
                 if p['id'] != pattern_id and self._patterns_similar(template, p.get('text_template', '')):
                     similar_ids.append(p['id'])
             if len(similar_ids) > 1:
@@ -357,6 +325,11 @@ class PatternService:
             patterns = [p for p in patterns if p is not None]
 
             if len(patterns) < 2:
+                return None
+
+            refusal = merge_refusal(*patterns)
+            if refusal:
+                logger.warning(f"Refusing to merge patterns {pattern_ids}: {refusal}")
                 return None
 
             # Union intro/outro variants through the shared helper so they are
@@ -580,16 +553,22 @@ class PatternService:
         feed_description: str = None,
         feed_author: str = None
     ) -> dict[str, str | None]:
-        """Detect and store DAI platform and network; returns {'dai_platform', 'network_id'}."""
+        """Detect and store DAI platform and network; returns {'dai_platform', 'dai_platform_hint', 'network_id'}.
+
+        `dai_platform` is the platform named by a feed or enclosure URL host, the only one
+        matching and sharing use; a platform found only in feed text is `dai_platform_hint`.
+        """
         result = {
             'dai_platform': None,
+            'dai_platform_hint': None,
             'network_id': None
         }
 
         # Detect DAI platform
-        dai_platform = self.detect_dai_platform(feed_url, feed_content)
-        if dai_platform:
-            result['dai_platform'] = dai_platform
+        dai_platform = self.detect_platform_from_urls(feed_url, feed_content)
+        platform_hint = None if dai_platform else self.detect_dai_platform(feed_url, feed_content)
+        result['dai_platform'] = dai_platform
+        result['dai_platform_hint'] = platform_hint
 
         # Detect network
         network_id = self.detect_network(
@@ -599,12 +578,13 @@ class PatternService:
             result['network_id'] = network_id
 
         # Update podcast in database
-        if self.db and (dai_platform or network_id):
+        if self.db and (dai_platform or platform_hint or network_id):
             try:
                 stored = self.db.get_podcast_row(podcast_id) or {}
                 old = (stored.get('dai_platform') or None, stored.get('network_id') or None)
                 new = (dai_platform or None, network_id or None)
-                if stored and old == new:
+                hint_unchanged = (stored.get('dai_platform_hint') or None) == (platform_hint or None)
+                if stored and old == new and hint_unchanged:
                     # Templates created or promoted with a different network can drift; re-sync only then.
                     effective = stored.get('network_id_override') or stored.get('network_id') or None
                     if self.db.network_cue_templates_stale(stored['id'], effective):
@@ -617,6 +597,7 @@ class PatternService:
                     self.db.update_podcast(
                         podcast_id, conn=conn,
                         dai_platform=dai_platform,
+                        dai_platform_hint=platform_hint,
                         network_id=network_id
                     )
                     row = self.db.get_podcast_row(podcast_id)
@@ -757,7 +738,7 @@ class PatternService:
             return
 
         # Load patterns once for all missed ads (avoid N+1 queries)
-        patterns = self.get_patterns_for_podcast(slug)
+        patterns = self.get_patterns_for_podcast(slug, dai_platform=self.db.get_effective_dai_platform(slug))
         matcher = self.text_pattern_matcher() if segments else None
 
         # Read at call time (not cached) so settings changes apply on the
@@ -920,9 +901,9 @@ class PatternService:
         if not pattern:
             logger.warning(f"rewrite_pattern_from_bounds: pattern {pattern_id} not found")
             return False
-        if (pattern.get('source') or 'local') != 'local':
+        if not is_own(pattern):
             logger.info(
-                f"rewrite_pattern_from_bounds: skipping non-local pattern "
+                f"rewrite_pattern_from_bounds: skipping AdSieve pattern "
                 f"{pattern_id} (source={pattern.get('source')})"
             )
             return False
@@ -985,17 +966,22 @@ class PatternService:
         self._text_pattern_matcher = None
         return True
 
-    def import_community_pattern(self, data: dict) -> int:
+    def import_community_pattern(self, data: dict, *, recheck: bool = False,
+                                 lookups: ScopeLookups | None = None) -> int:
         """Insert or update an ad pattern carrying a community_id.
 
         New community_id inserts with source='community'; an existing one with a
-        higher `version` updates in place unless `protected_from_sync = 1`.
-        Returns the pattern id; raises ValueError on missing required fields.
+        higher `version` (or a different content_hash) updates in place unless `protected_from_sync = 1`.
+        The tier's network_id, ad_platform_id or show_guid picks its scope; legacy tier_id is also accepted.
+        `recheck` skips the unchanged-content gate so a row a sync turned off can be placed again;
+        `lookups` lets a batch share one read of the network, platform and show lists.
+        Returns the pattern id; raises ValueError on missing required fields and
+        PatternSkipped when this instance has no network, platform or show for the tier.
         """
         if not self.db:
             raise ValueError("import_community_pattern requires a database")
 
-        required = ('community_id', 'text_template', 'sponsor', 'scope')
+        required = ('community_id', 'text_template')
         missing = [k for k in required if not data.get(k)]
         if missing:
             raise ValueError(f"import_community_pattern: missing fields {missing}")
@@ -1008,11 +994,6 @@ class PatternService:
         version = int(data.get('version') or 1)
         content_hash = data.get('content_hash')
 
-        sponsor_name = data['sponsor']
-        sponsor_id = get_or_create_known_sponsor(self.db, sponsor_name, origin='sync')
-        if sponsor_id is None:
-            raise ValueError("import_community_pattern: rejected: sponsor name is not usable")
-
         existing = self.db.find_pattern_by_community_id(community_id)
         if existing:
             if existing.get('protected_from_sync'):
@@ -1023,12 +1004,28 @@ class PatternService:
                 return existing['id']
             # Update gate: with a content_hash (thin-index sync) update when it differs;
             # without one (manual import) fall back to version-greater-than.
-            if content_hash is not None:
-                if content_hash == existing.get('content_hash'):
+            if not recheck:
+                if content_hash is not None:
+                    if content_hash == existing.get('content_hash'):
+                        return existing['id']
+                elif version <= int(existing.get('version') or 1):
                     return existing['id']
-            elif version <= int(existing.get('version') or 1):
-                return existing['id']
 
+        # Before the sponsor row is created, so a pattern this instance cannot place leaves nothing behind.
+        try:
+            target = resolve_import_scope(self.db, data, lookups)
+        except PatternSkipped as skipped:
+            # An update that cannot be placed must not leave the older, wider row matching.
+            if existing:
+                skipped.deactivated = disable_for_sync(self.db, existing, DISABLED_TIER_UNPLACEABLE)
+            raise
+
+        sponsor_name = data.get('sponsor')
+        sponsor_id = get_or_create_known_sponsor(self.db, sponsor_name, origin='sync') if sponsor_name else None
+        if sponsor_name and sponsor_id is None:
+            raise ValueError("import_community_pattern: rejected: sponsor name is not usable")
+
+        if existing:
             update_kwargs = dict(
                 text_template=data['text_template'],
                 intro_variants=data.get('intro_variants') or [],
@@ -1039,25 +1036,28 @@ class PatternService:
                 source_language=data.get('source_language'),
                 content_hash=content_hash,
             )
+            update_kwargs.update(reenable_fields(existing, DISABLED_TIER_UNPLACEABLE))
+            # A payload without a tier keeps the stored scope, which the operator may have changed.
+            if data.get('tier') is not None:
+                update_kwargs.update(scope=target.scope, podcast_id=target.podcast_id,
+                                     network_id=target.network_id, dai_platform=target.dai_platform)
             # Overwrite category/last_confirmed_at only when the payload carries the
             # key: an old-format payload lacking it must not null out a stored value.
             if 'category' in data:
                 update_kwargs['category'] = data.get('category')
             if 'last_confirmed_at' in data:
                 update_kwargs['community_last_confirmed_at'] = data.get('last_confirmed_at')
-            self.db.update_ad_pattern(existing['id'], **update_kwargs)
+            self.db.update_community_pattern(existing['id'], **update_kwargs)
             return existing['id']
 
-        # Force scope=global: older bundles carried scope='podcast' without the
-        # (stripped) podcast_id, which would make the row un-matchable. Tag
-        # eligibility handles per-podcast filtering.
+        # A podcast_id or network_id carried by an older bundle is never read: only the tier places the row.
         pattern_id = self.db.create_ad_pattern(
-            scope='global',
+            scope=target.scope,
             text_template=data['text_template'],
             sponsor_id=sponsor_id,
-            podcast_id=None,
-            network_id=None,
-            dai_platform=None,
+            podcast_id=target.podcast_id,
+            network_id=target.network_id,
+            dai_platform=target.dai_platform,
             intro_variants=data.get('intro_variants') or [],
             outro_variants=data.get('outro_variants') or [],
             created_by='community',
@@ -1068,6 +1068,7 @@ class PatternService:
             protected_from_sync=0,
             source_language=data.get('source_language'),
             content_hash=content_hash,
+            duration=data.get('avg_duration'),
             category=data.get('category'),
             community_last_confirmed_at=data.get('last_confirmed_at'),
         )

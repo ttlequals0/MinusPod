@@ -13,6 +13,7 @@ from config import (
     SNIPPET_EXCLUDED_STAGE_REASONS,
 )
 from api import preview_cache
+from database.ad_scope import PlatformScopeNotReady, UnknownPlatform, validate_platform_scope
 from database.fingerprint_cleanup import delete_pattern_dependents
 from database.fingerprint_matches import fingerprint_member_pattern_ids
 from database.podcasts import MAX_NETWORK_ID_CHARS
@@ -31,7 +32,8 @@ from pattern_service import PatternService, compute_pattern_trust
 from pattern_variants import derive_intro_outro, merge_variants
 from pattern_clusters import merge_suggestions
 from split_planning import build_split_pieces
-from utils.pattern_scope import network_for_network_scope
+from utils.pattern_merge import is_own, merge_refusal, source_of
+from utils.pattern_scope import PATTERN_SCOPES, network_for_network_scope
 from utils.pattern_similarity import VARIANT_THRESHOLD, canonicalize_for_dedupe, similarity
 from utils.text import (
     BOUNDARY_SNAP_TOLERANCE_S, extract_timed_spans_in_range,
@@ -47,7 +49,7 @@ from text_pattern_matcher import (
 from flask import request
 
 from api import (
-    api, limiter, log_request, json_response, error_response,
+    api, limiter, log_request, json_response, error_response, coded_error_response,
     get_database, extract_transcript_segment, extract_sponsor_from_text,
 )
 
@@ -63,7 +65,7 @@ PATTERN_ROUTE = '/patterns/<int(max=9223372036854775807):pattern_id>'
 @api.route('/patterns', methods=['GET'])
 @log_request
 def list_patterns():
-    """List ad patterns. Query: scope (all|global|network|podcast, default all), podcast_id,
+    """List ad patterns. Query: scope (all|global|network|platform|podcast, default all), podcast_id,
     network_id, active_only (bool; 'active' is a legacy alias), source (local|community|imported).
     """
     from utils.community_tags import PATTERN_SOURCES
@@ -111,7 +113,7 @@ def get_pattern_stats():
         'total': len(patterns),
         'active': 0,
         'inactive': 0,
-        'by_scope': {'global': 0, 'network': 0, 'podcast': 0},
+        'by_scope': dict.fromkeys(PATTERN_SCOPES, 0),
         'no_sponsor': 0,
         'never_matched': 0,
         'stale_count': 0,
@@ -376,6 +378,35 @@ def get_pattern(pattern_id):
     return json_response(pattern)
 
 
+def _upgrade_incomplete_response():
+    return coded_error_response(
+        'Platform scope is not available yet: the patterns table upgrade has not completed. '
+        'Check the startup log.', 409, 'patterns_upgrade_incomplete')
+
+
+def _unknown_platform_error(dai_platform):
+    return error_response(f"daiPlatform '{dai_platform}' is not a known ad platform", 400)
+
+
+def _platform_scope_update(db, pattern, updates, given):
+    """Validate a platform-scope change in place; returns an error response or None."""
+    scope = updates.get('scope', pattern.get('scope'))
+    if given is not None and scope != 'platform':
+        return error_response("daiPlatform only applies to scope 'platform'", 400)
+    if scope != 'platform' or not ('scope' in updates or given is not None):
+        return None
+    try:
+        updates['dai_platform'] = validate_platform_scope(
+            db, given if given is not None else pattern.get('dai_platform') or '')
+    except PlatformScopeNotReady:
+        return _upgrade_incomplete_response()
+    except UnknownPlatform as e:
+        if not isinstance(e.value, str):
+            return error_response('daiPlatform must be a string', 400)
+        return _unknown_platform_error(e.value.strip())
+    return None
+
+
 @api.route(PATTERN_ROUTE, methods=['PUT'])
 @log_request
 def update_pattern(pattern_id):
@@ -396,6 +427,13 @@ def update_pattern(pattern_id):
                'is_active', 'disabled_reason', 'scope', 'category'}
 
     updates = {k: v for k, v in data.items() if k in allowed}
+
+    if 'scope' in updates and updates['scope'] not in PATTERN_SCOPES:
+        return error_response(f"scope must be one of {', '.join(PATTERN_SCOPES)}", 400)
+
+    platform_error = _platform_scope_update(db, pattern, updates, data.get('daiPlatform'))
+    if platform_error:
+        return platform_error
 
     if updates.get('scope') == 'network':
         given = data.get('networkId')
@@ -479,10 +517,9 @@ def deduplicate_patterns():
 @log_request
 def get_merge_suggestions():
     """Same-sponsor pattern clusters that could fold into one row (#399).
-    Clusters are computed and cached server-side (keyed on each sponsor group's text
-    signature); the frontend only renders them."""
+    Clusters are cached server-side per sponsor group; own (local and imported) patterns only."""
     db = get_database()
-    patterns = db.get_ad_patterns(active_only=True)
+    patterns = db.get_ad_patterns(active_only=True, own_only=True)
     by_id = {p['id']: p for p in patterns}
 
     enriched = []
@@ -500,6 +537,7 @@ def get_merge_suggestions():
                     'confirmation_count': m.get('confirmation_count', 0),
                     'false_positive_count': m.get('false_positive_count', 0),
                     'category': m.get('category'),
+                    'source': source_of(m),
                 }
                 for m in members
             ],
@@ -548,6 +586,9 @@ def merge_patterns():
     merge_id_list = [p['id'] for p in merge_patterns_list]
     if not merge_id_list:
         return error_response('No distinct patterns to merge', 400)
+    refusal = merge_refusal(keep_pattern, *merge_patterns_list)
+    if refusal:
+        return error_response(refusal, 409)
 
     # Advisory only: warn (do not block) when the hand-picked set contains a
     # pair below the variant-similarity threshold. The user may be folding
@@ -1974,7 +2015,7 @@ def _is_empty_replace_request(patterns, mode) -> bool:
     return mode == 'replace' and not patterns
 
 
-def _validate_import_items(patterns):
+def _validate_import_items(db, patterns):
     """Validate up front so a malformed payload is rejected before any write.
 
     Replace-mode must not half-apply: deleting every pattern then failing on a bad item would
@@ -1989,11 +2030,21 @@ def _validate_import_items(patterns):
                 400,
             )
         scope = pattern_data.get('scope')
-        if scope not in ('global', 'network', 'podcast'):
+        if scope not in PATTERN_SCOPES:
             return None, error_response(
                 f'patterns[{idx}] has missing or invalid scope',
                 400,
             )
+        if scope == 'platform':
+            try:
+                pattern_data['dai_platform'] = validate_platform_scope(db, pattern_data.get('dai_platform'))
+            except PlatformScopeNotReady:
+                return None, _upgrade_incomplete_response()
+            except UnknownPlatform:
+                return None, error_response(
+                    f'patterns[{idx}] has scope platform without a known dai_platform',
+                    400,
+                )
         # Category resolves to a segment action at detection time; an
         # unrecognized value would silently fall back to the default action.
         category = pattern_data.get('category')
@@ -2078,7 +2129,8 @@ def _upsert_import_pattern(db, conn, pattern_data, existing, mode):
     pre-resolved into '_sponsor_id'. Returns 'imported', 'updated', or 'skipped'.
     """
     if existing:
-        if mode == 'supplement':
+        # A file row never edits a community row, so an equivalent one counts as present.
+        if mode == 'supplement' or not is_own(existing):
             return 'skipped'
         # An exact match keeps its stored text and sponsor; an empty file value never clears a stored one.
         stored = {f: _decode_variants(existing.get(f)) or [] for f in _IMPORT_LIST_FIELDS}
@@ -2086,8 +2138,6 @@ def _upsert_import_pattern(db, conn, pattern_data, existing, mode):
         updates = {k: pattern_data.get(k) for k in stored
                    if pattern_data.get(k) and pattern_data.get(k) != stored[k]}
         if updates:
-            if existing.get('source') == PATTERN_SOURCE_COMMUNITY:
-                updates['protected_from_sync'] = 1
             db._update_ad_pattern_conn(conn, existing['id'], **updates)
             return 'updated'
         return 'skipped'
@@ -2114,6 +2164,7 @@ def _import_row_key(row):
     """
     return (row['_sponsor_id'] if '_sponsor_id' in row else row.get('sponsor_id'), row.get('scope'),
             (row.get('network_id') or '').strip() or None, row.get('podcast_id') or None,
+            (row.get('dai_platform') or None) if row.get('scope') == 'platform' else None,
             ' '.join((row.get('text_template') or '').split()))
 
 
@@ -2130,8 +2181,12 @@ def _apply_pattern_imports(db, conn, valid_patterns, mode):
 
     # Only an identical pattern matches; sharing a sponsor does not.
     existing = db.get_ad_patterns(active_only=False)
+    # Replace mode sees own rows only: community rows are neither deleted nor matched, so a colliding file row is added as local.
+    if mode == 'replace':
+        existing = [p for p in existing if is_own(p)]
     by_key = {}
-    for p in existing:
+    # An own row wins a key it shares with a community row, so the file updates the operator's own copy.
+    for p in sorted(existing, key=lambda row: not is_own(row)):
         by_key.setdefault(_import_row_key(p), p)
 
     if mode == 'replace':
@@ -2221,7 +2276,7 @@ def import_patterns():
             'message': 'No patterns in payload; nothing to do',
         })
 
-    valid_patterns, err = _validate_import_items(patterns)
+    valid_patterns, err = _validate_import_items(db, patterns)
     if err is not None:
         return err
 
@@ -2480,13 +2535,14 @@ def preview_export_to_community():
     except ValueError as e:
         return error_response(str(e), 400)
     db = get_database()
-    ready, rejected, warnings, omitted = check_readiness(
+    ready, rejected, warnings, omitted, tiers = check_readiness(
         ids, db, overrides=overrides, unused_days=unused_days_setting(db))
     left_out_ids = {r['id'] for r in rejected} | {o['id'] for o in omitted}
     ready_ids = [i for i in ids if i not in left_out_ids]
     return json_response({
         'ready': ready_ids,
         'warnings': warnings,
+        'tiers': tiers,
         'rejected': rejected,
         'omitted_count': len(omitted),
         'omitted_reasons': {

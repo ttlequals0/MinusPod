@@ -158,6 +158,7 @@ function PatternCleanupSection({
   const running = run.isPending || !!data?.inProgress;
   const runDisabled = running || save.isPending || hasUnsavedChanges || !!data?.modelMissing || cleanupUsesSystemOne;
   const summary = data?.lastSummary;
+  const waiting = data ? data.pending.total + (data.sponsorPending?.total ?? 0) : 0;
 
   return (
     <CollapsibleSection
@@ -195,7 +196,7 @@ function PatternCleanupSection({
               <ExperimentalBadge title="Experimental: suggestions change nothing until you approve them" />
             </label>
             <p className="mt-2 text-sm text-muted-foreground">
-              Only learned patterns are reviewed; community and manual patterns are left alone.
+              Only learned patterns are reviewed; AdSieve and manual patterns are left alone.
               Suggestions wait on the Patterns page until you approve or reject them, and an
               approved change can be undone.
               {!cleanupUsesSystemOne && <> Run now works with scheduling off.</>}
@@ -335,11 +336,11 @@ function PatternCleanupSection({
                 </>
               )}
             </div>
-            {data.pending.total > 0 && (
+            {waiting > 0 && (
               <div>
                 <span className="font-medium text-foreground">Waiting for review:</span>{' '}
                 <Link to="/patterns?tab=cleanup" className={`text-primary hover:underline ${focusRing}`}>
-                  {data.pending.total} {data.pending.total === 1 ? 'suggestion' : 'suggestions'}
+                  {waiting} {waiting === 1 ? 'suggestion' : 'suggestions'}
                 </Link>
               </div>
             )}

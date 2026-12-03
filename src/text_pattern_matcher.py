@@ -42,6 +42,7 @@ from utils.pattern_scope import pattern_passes_scope
 from utils.language import get_pattern_language
 from utils.markers import labels_compatible, member_label
 from utils.pattern_catalog import scoped_catalog
+from utils.pattern_merge import split_origin
 from utils.pattern_similarity import similarity, canonicalize_for_dedupe
 from utils.time import overlap_seconds, parse_iso_utc, utc_now_iso
 
@@ -525,9 +526,10 @@ class AdPattern:
     intro_variants: list[str]
     outro_variants: list[str]
     sponsor: str | None
-    scope: str  # "global", "network", "podcast"
+    scope: str  # "global", "network", "platform", "podcast"
     podcast_id: str | None = None
     network_id: str | None = None
+    dai_platform: str | None = None
     avg_duration: float | None = None
     sponsor_id: int | None = None
     source: str = 'local'  # "local", "community", "imported"
@@ -602,7 +604,7 @@ class TextPatternMatcher:
         """Track fields used by matching, excluding match counters."""
         fields = (
             'id', 'text_template', 'intro_variants', 'outro_variants',
-            'sponsor_id', 'sponsor', 'scope', 'podcast_id', 'network_id',
+            'sponsor_id', 'sponsor', 'scope', 'podcast_id', 'network_id', 'dai_platform',
             'avg_duration', 'source', 'source_language', 'category',
             'sponsor_segment_category', 'sponsor_tags', 'sponsor_active',
             'created_by',
@@ -626,7 +628,7 @@ class TextPatternMatcher:
 
         try:
             if patterns is None:
-                rows = self.db.get_ad_patterns(active_only=True)
+                rows = self.db.get_ad_patterns(active_only=True, for_matching=True)
                 patterns = cap_synced_patterns(rows)
                 self._log_capped(len(rows) - len(patterns))
             self._patterns = []
@@ -653,6 +655,7 @@ class TextPatternMatcher:
                     scope=p.get('scope', 'podcast'),
                     podcast_id=p.get('podcast_id'),
                     network_id=p.get('network_id'),
+                    dai_platform=p.get('dai_platform'),
                     avg_duration=p.get('avg_duration'),
                     sponsor_id=p.get('sponsor_id'),
                     source=p.get('source') or 'local',
@@ -727,10 +730,12 @@ class TextPatternMatcher:
         podcast_tags: set | None = None,
         language: str | None = None,
         only_pattern_id: int | None = None,
+        dai_platform: str | None = None,
     ) -> list[TextMatch]:
         with self._match_lock:
             return self._find_matches_locked(
-                segments, podcast_id, network_id, podcast_tags, language, only_pattern_id)
+                segments, podcast_id, network_id, podcast_tags, language, only_pattern_id,
+                dai_platform)
 
     def _refresh_catalog(self, only_pattern_id: int | None) -> bool:
         """Reload when the catalog version or cap exemption changed; False if the read failed."""
@@ -745,7 +750,7 @@ class TextPatternMatcher:
             return True
 
         def load():
-            return self.db.get_ad_patterns(active_only=True)
+            return self.db.get_ad_patterns(active_only=True, for_matching=True)
 
         try:
             # An unknown version is never cached; a known one keys the run's cached rows.
@@ -770,11 +775,12 @@ class TextPatternMatcher:
         podcast_tags: set | None = None,
         language: str | None = None,
         only_pattern_id: int | None = None,
+        dai_platform: str | None = None,
     ) -> list[TextMatch]:
         """Search transcript segments ('start', 'end', 'text') for known ad patterns; returns TextMatch list.
 
         Args:
-            podcast_id / network_id: Optional scope filters.
+            podcast_id / network_id / dai_platform: Optional scope filters.
             podcast_tags: Community patterns are dropped when their sponsor tags do
                 not overlap (unless either side has no tags or the sponsor is 'universal').
             language: Optional ISO 639-1 code. Patterns with a different source_language
@@ -799,7 +805,7 @@ class TextPatternMatcher:
 
         # Filter patterns by scope (+ tag eligibility for community patterns)
         applicable_patterns = self._filter_patterns_by_scope(
-            podcast_id, network_id, podcast_tags
+            podcast_id, network_id, podcast_tags, dai_platform
         )
 
         # Filter by source_language (#252).
@@ -900,12 +906,14 @@ class TextPatternMatcher:
         podcast_id: str = None,
         network_id: str = None,
         podcast_tags: set | None = None,
+        dai_platform: str | None = None,
     ) -> list[AdPattern]:
         """Filter patterns by scope hierarchy and (for community) tag eligibility.
 
         Scope rules:
         - Global patterns apply to all podcasts.
         - Network patterns apply to podcasts in the same network.
+        - Platform patterns apply to podcasts on the same ad platform; no platform, no match.
         - Podcast patterns apply only to the specific podcast.
 
         Tag eligibility (community patterns only):
@@ -920,7 +928,8 @@ class TextPatternMatcher:
             if pattern_passes_scope(
                 pattern.scope, pattern.network_id, pattern.podcast_id, pattern.source,
                 self._sponsor_tags.get(pattern.sponsor_id, set()),
-                podcast_id=podcast_id, network_id=network_id, podcast_tag_set=podcast_tag_set)
+                podcast_id=podcast_id, network_id=network_id, podcast_tag_set=podcast_tag_set,
+                pattern_platform=pattern.dai_platform, platform=dai_platform)
         ]
 
     def _find_content_matches(
@@ -1958,7 +1967,7 @@ class TextPatternMatcher:
         MIN_PATTERN_DURATION, MAX_PATTERN_DURATION = self._pattern_duration_bounds()
         duration = end - start
         if duration < MIN_PATTERN_DURATION:
-            logger.warning(
+            logger.info(
                 f"Skipping pattern creation: duration {duration:.0f}s below "
                 f"min {MIN_PATTERN_DURATION}s (likely a fragment or host mention, "
                 f"not a sponsor read)"
@@ -1970,7 +1979,7 @@ class TextPatternMatcher:
         ceiling = (MAX_PATTERN_DURATION * LEARNING_SPLIT_DURATION_FACTOR
                    if from_split else MAX_PATTERN_DURATION)
         if duration > ceiling:
-            logger.warning(
+            logger.info(
                 f"Skipping pattern creation: duration {duration:.0f}s exceeds "
                 f"max {ceiling:.0f}s (likely multi-ad contamination)"
             )
@@ -1991,7 +2000,7 @@ class TextPatternMatcher:
 
         # Sanity check on extracted text length to catch contaminated patterns
         if len(ad_text) > MAX_PATTERN_CHARS:
-            logger.warning(
+            logger.info(
                 f"Skipping pattern creation: text length {len(ad_text)} exceeds "
                 f"max {MAX_PATTERN_CHARS} chars (likely contaminated with multiple ads)"
             )
@@ -2006,7 +2015,7 @@ class TextPatternMatcher:
         # podcasting scored 2 and every read using it was rejected.
         transition_count = len(find_transition_offsets(ad_text))
         if transition_count > 1:
-            logger.warning(
+            logger.info(
                 f"Skipping pattern creation: found {transition_count} ad transitions - "
                 f"likely multi-ad contamination"
             )
@@ -2016,7 +2025,7 @@ class TextPatternMatcher:
         # advertiser inside makes the template match neither brand's ad.
         foreign = self._contaminating_brands(ad_text, sponsor, brand_rows)
         if foreign:
-            logger.warning(
+            logger.info(
                 f"Skipping pattern creation: span also reads "
                 f"{', '.join(foreign)} - multi-brand contamination"
             )
@@ -2032,7 +2041,7 @@ class TextPatternMatcher:
             sponsor_row = self._get_sponsor_row(sponsor)
             occurrences = count_brand_occurrences(ad_text, sponsor_row)
             if occurrences < 2:
-                logger.warning(
+                logger.info(
                     f"Skipping pattern creation: sponsor '{sponsor}' (with aliases) "
                     f"appears only {occurrences}x in ad_text (need >=2) - likely "
                     f"a host name-drop or verification-pass false positive"
@@ -2043,7 +2052,7 @@ class TextPatternMatcher:
             # advertiser's read and the label is misattributed.
             onset = first_brand_occurrence(ad_text, sponsor_row)
             if onset is not None and onset > len(ad_text) * LEARNING_BRAND_ONSET_FRACTION:
-                logger.warning(
+                logger.info(
                     f"Skipping pattern creation: sponsor '{sponsor}' first appears "
                     f"{onset} of {len(ad_text)} chars in - the opening read "
                     f"likely belongs to a different advertiser"
@@ -2062,8 +2071,9 @@ class TextPatternMatcher:
         # existing pattern's confirmation_count, and reuses a near-identical
         # existing pattern instead of inserting a duplicate (#565).
         try:
+            # Own rows only (local and imported): a learned pattern never credits or reuses a community row.
             existing_patterns = (
-                self.db.get_ad_patterns(podcast_id=podcast_id) if podcast_id else []
+                self.db.get_ad_patterns(podcast_id=podcast_id, own_only=True) if podcast_id else []
             )
         except Exception:
             existing_patterns = []
@@ -2159,6 +2169,7 @@ class TextPatternMatcher:
                 if (not current or not current['is_active']
                         or current['text_template'] != text):
                     return []
+                piece_origin, parent_origin = split_origin(dict(current))
                 new_ids = []
                 for piece in prepared:
                     sponsor = piece.pop('sponsor')
@@ -2175,7 +2186,7 @@ class TextPatternMatcher:
                         source_language=current['source_language'],
                         category=current['category'],
                         created_by=current['created_by'] or 'auto',
-                        protected_from_sync=current['protected_from_sync'] or 0,
+                        **piece_origin,
                         **piece,
                     )
                     if not new_id:
@@ -2186,6 +2197,7 @@ class TextPatternMatcher:
                     is_active=0,
                     disabled_at=utc_now_iso(),
                     disabled_reason=f"Split into patterns: {new_ids}",
+                    **parent_origin,
                 )
         except Exception:
             logger.exception("Failed to split pattern %s", pattern_id)

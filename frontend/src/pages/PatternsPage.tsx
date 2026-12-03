@@ -1,14 +1,14 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import PageTabs from '../components/PageTabs';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useSearchParams } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { useUrlParams, useUrlSearch, useUrlSort } from '../hooks/useUrlParams';
 import {
   getPatterns, getPattern, getPatternStats, AdPattern, updatePattern,
   protectPattern, unprotectPattern, PATTERN_SOURCE_COMMUNITY,
 } from '../api/patterns';
 import {
-  triggerCommunitySync, getCommunitySyncStatus,
+  getCommunitySyncStatus,
 } from '../api/community';
 import PatternDetailModal from '../components/PatternDetailModal';
 import PatternMergeSuggestions from '../components/PatternMergeSuggestions';
@@ -35,7 +35,6 @@ import CleanupTab from './patterns/CleanupTab';
 import { SponsorsSection } from './SponsorsPage';
 import { getPatternCleanupStatus, patternCleanupQueryKey } from '../api/patternCleanup';
 import UnresolvedCorrectionsPanel from './patterns/UnresolvedCorrectionsPanel';
-import { RefreshCw } from 'lucide-react';
 import StatTile from '../components/StatTile';
 import Checkbox from '../components/Checkbox';
 import {
@@ -49,7 +48,7 @@ import { pageHeader, pageTitle } from '../components/pageStyles';
 import { tableActionBtn } from '../components/rowActionStyles';
 import { DemoDisabled } from '../components/DemoDisabled';
 
-type ScopeFilter = 'all' | 'global' | 'network' | 'podcast';
+type ScopeFilter = 'all' | 'global' | 'network' | 'platform' | 'podcast';
 type OriginFilter = 'all' | 'auto' | 'user';
 type SourceFilter = 'all' | 'local' | 'community' | 'imported';
 type PatternsTab = 'patterns' | 'ad-review' | 'detected-ads' | 'cleanup' | 'sponsors';
@@ -57,7 +56,10 @@ const OTHER_TABS: readonly string[] = ['ad-review', 'detected-ads', 'cleanup', '
 const SORT_FIELDS: readonly (keyof AdPattern)[] = [
   'id', 'scope', 'sponsor', 'confirmation_count', 'false_positive_count', 'created_at', 'last_matched_at',
 ];
-const SCOPE_FILTERS: readonly ScopeFilter[] = ['all', 'global', 'network', 'podcast'];
+const SCOPE_LABELS: Record<ScopeFilter, string> = {
+  all: 'All', global: 'Global', network: 'Network', platform: 'Ad platform', podcast: 'Podcast',
+};
+const SCOPE_FILTERS = Object.keys(SCOPE_LABELS) as ScopeFilter[];
 const ORIGIN_FILTERS: readonly OriginFilter[] = ['all', 'auto', 'user'];
 type AudioFilter = 'all' | 'has' | 'on' | 'off' | 'none';
 const AUDIO_FILTERS: readonly AudioFilter[] = ['all', 'has', 'on', 'off', 'none'];
@@ -78,6 +80,14 @@ function ShortDate({ value }: { value: string | null }) {
 }
 
 const hasExtraBadges = (p: AdPattern) => p.created_by === 'user' || p.source === PATTERN_SOURCE_COMMUNITY;
+// An unprotected AdSieve pattern is left out of matching while the kill switch is off.
+const isSwitchedOff = (p: AdPattern, matchingOff: boolean) =>
+  matchingOff && p.source === PATTERN_SOURCE_COMMUNITY && !p.protected_from_sync;
+
+function SwitchedOffBadge({ pattern, matchingOff }: { pattern: AdPattern; matchingOff: boolean }) {
+  if (!isSwitchedOff(pattern, matchingOff)) return null;
+  return <Badge tone="warning" title={'"Use AdSieve patterns to find ads" is off'}>Not used</Badge>;
+}
 
 function PatternsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -122,22 +132,12 @@ function PatternsPage() {
     }),
   });
 
-  const { data: syncStatus, refetch: refetchSyncStatus } = useQuery({
+  const { data: syncStatus } = useQuery({
     queryKey: ['communitySyncStatus'],
     queryFn: getCommunitySyncStatus,
-    refetchInterval: 60_000,
   });
 
-  async function handleSyncNow() {
-    try {
-      await triggerCommunitySync();
-      refetchSyncStatus();
-      refetch();
-    } catch (e) {
-      // Errors surface via /community-patterns/sync-status lastError.
-      console.error('Sync failed', e);
-    }
-  }
+  const matchingOff = syncStatus?.communityPatternsMatchingEnabled === false;
 
   async function handleToggleProtect(pattern: AdPattern) {
     try {
@@ -158,7 +158,7 @@ function PatternsPage() {
     queryFn: getPatternCleanupStatus,
     staleTime: 60_000,
   });
-  const cleanupPending = cleanupStatus?.pending.total ?? 0;
+  const cleanupPending = (cleanupStatus?.pending.total ?? 0) + (cleanupStatus?.sponsorPending?.total ?? 0);
 
   const { data: stats } = useQuery({
     queryKey: ['patternStats'],
@@ -215,6 +215,7 @@ function PatternsPage() {
           pattern.sponsor?.toLowerCase().includes(query) ||
           pattern.text_template?.toLowerCase().includes(query) ||
           pattern.network_id?.toLowerCase().includes(query) ||
+          pattern.dai_platform?.toLowerCase().includes(query) ||
           pattern.podcast_id?.toLowerCase().includes(query)
         );
       }
@@ -273,23 +274,6 @@ function PatternsPage() {
             <span className="text-muted-foreground">
               {sortedPatterns?.length || 0} patterns
             </span>
-            {syncStatus?.lastRun && (
-              <DemoDisabled>
-                <button
-                  type="button"
-                  onClick={handleSyncNow}
-                  className={`${btnBase} ${btnOutline}`}
-                  title={syncStatus.lastError
-                    ? `Last error: ${syncStatus.lastError}`
-                    : `Last synced ${new Date(syncStatus.lastRun).toLocaleString()}. Sync now.`}
-                >
-                  <RefreshCw className="w-4 h-4" aria-hidden="true" /> Synced
-                  <span className="hidden sm:inline">
-                    {' '}{new Date(syncStatus.lastRun).toLocaleDateString()}
-                  </span>
-                </button>
-              </DemoDisabled>
-            )}
             <button
               type="button"
               onClick={() => setImportOpen(true)}
@@ -334,6 +318,13 @@ function PatternsPage() {
 
       {activeTab === 'patterns' && (<>
 
+      {matchingOff && (
+        <div role="status" className="mb-4 rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm text-foreground">
+          "Use AdSieve patterns to find ads" is off, so AdSieve patterns are not matched.{' '}
+          <Link to="/settings" className="text-primary underline underline-offset-2">Change this in Settings</Link>.
+        </div>
+      )}
+
       <UnresolvedCorrectionsPanel />
 
       {isLoading && <SkeletonRows count={6} />}
@@ -346,11 +337,12 @@ function PatternsPage() {
 
       {/* Stats Summary */}
       {stats && (
-        <section aria-label="Pattern statistics" className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-4 mb-6">
+        <section aria-label="Pattern statistics" className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-4 mb-6">
           <StatTile label="Total" value={stats.total} />
           <StatTile label="Active" value={stats.active} tone="success" />
           <StatTile label="Global" value={stats.by_scope.global} />
           <StatTile label="Network" value={stats.by_scope.network} />
+          <StatTile label="Ad platform" value={stats.by_scope.platform} />
           <StatTile label="Podcast" value={stats.by_scope.podcast} />
           <StatTile label="Unknown sponsor" value={stats.no_sponsor} tone={stats.no_sponsor > 0 ? 'warning' : 'default'} />
           <StatTile label="High false positives" value={stats.high_false_positive_count}
@@ -373,10 +365,9 @@ function PatternsPage() {
               onChange={(e) => write({ scope: e.target.value })}
               className={`${filterControl} ${selectBase}`}
             >
-              <option value="all">All</option>
-              <option value="global">Global</option>
-              <option value="network">Network</option>
-              <option value="podcast">Podcast</option>
+              {SCOPE_FILTERS.map((scope) => (
+                <option key={scope} value={scope}>{SCOPE_LABELS[scope]}</option>
+              ))}
             </select>
           </div>
 
@@ -406,7 +397,7 @@ function PatternsPage() {
             >
               <option value="all">All</option>
               <option value="local">Local</option>
-              <option value="community">Community</option>
+              <option value="community">AdSieve</option>
               <option value="imported">Imported</option>
             </select>
           </div>
@@ -506,6 +497,7 @@ function PatternsPage() {
               {pattern.source === PATTERN_SOURCE_COMMUNITY && (
                 <PatternTrustBadge trust={pattern.trust} />
               )}
+              <SwitchedOffBadge pattern={pattern} matchingOff={matchingOff} />
             </div>
             <button
               type="button"
@@ -627,6 +619,7 @@ function PatternsPage() {
                       {pattern.source === PATTERN_SOURCE_COMMUNITY && (
                         <PatternTrustBadge trust={pattern.trust} />
                       )}
+                      <SwitchedOffBadge pattern={pattern} matchingOff={matchingOff} />
                     </div>
                   </td>
                   <td className={`${tdCompact} text-sm overflow-hidden`}>

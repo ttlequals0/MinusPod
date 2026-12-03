@@ -32,6 +32,7 @@ import feed_problems
 from utils.circuit_breaker import CircuitBreaker, CircuitBreakerOpen
 from utils.episode_paths import episode_public_url
 from utils.feed_guid import compute_feed_guid
+from utils.source_guid import permanent_redirect_target
 from utils.text import collapse_whitespace, is_timezone_drift, normalize_title_for_match
 from utils.time import parse_iso_datetime, parse_iso_utc, parse_timestamp
 from utils.url import SSRFError
@@ -414,9 +415,13 @@ def effective_channel_text(override, source, *, sanitize=False):
 
 
 
-def _note_response_meta(response, meta):
-    """Record status and the response headers the refresh scheduler reads."""
+def _note_response_meta(response, meta, url=None):
+    """Record status, the response headers the refresh scheduler reads and where permanent redirects led."""
     headers = response.headers
+    permanent = permanent_redirect_target(
+        url, getattr(response, 'history', None) or [], getattr(response, 'url', None) or url) if url else None
+    if permanent and permanent != url:
+        meta['permanent_url'] = permanent
     meta.update(
         status=response.status_code,
         max_age=feed_schedule.parse_cache_control_max_age(headers.get('Cache-Control')),
@@ -575,7 +580,7 @@ class RSSParser:
                 headers=headers,
             )
 
-            _note_response_meta(response, meta)
+            _note_response_meta(response, meta, url)
             if response.status_code == 304:
                 logger.debug(f"Feed not modified (304): {safe_url_for_log(url)}")
                 breaker.record_success(token=probe_token)
@@ -626,7 +631,7 @@ class RSSParser:
                     stream=True,
                     headers={**headers, 'Accept-Encoding': 'identity'},
                 )
-                _note_response_meta(response, meta)
+                _note_response_meta(response, meta, url)
                 if response.status_code == 304:
                     breaker.record_success(token=probe_token)
                     response.close()
@@ -762,6 +767,26 @@ class RSSParser:
             return {'uses_podping': uses, 'hive_accounts': accounts}
 
         return unknown
+
+    @staticmethod
+    def extract_source_identity(channel) -> dict:
+        """Channel-level declared podcast:guid, moved-feed URL, itunes:block and generator, read from the parsed channel."""
+        found = {'declared_guid': None, 'moved_url': None, 'blocked': False, 'generator': None}
+        if channel is None:
+            return found
+        itunes = '{' + _ITUNES_NS + '}'
+        for child in channel:
+            tag = child.tag if isinstance(child.tag, str) else ''
+            text = (child.text or '').strip()
+            if _is_podcast_element(child) and _podcast_localname(child) == 'guid':
+                found['declared_guid'] = found['declared_guid'] or text
+            elif tag == itunes + 'new-feed-url':
+                found['moved_url'] = found['moved_url'] or text
+            elif tag == itunes + 'block':
+                found['blocked'] = found['blocked'] or text.lower() == 'yes'
+            elif tag == 'generator':
+                found['generator'] = found['generator'] or text
+        return found
 
     @staticmethod
     def extract_update_hints(channel) -> dict:

@@ -3,10 +3,12 @@ import json
 
 from database.error_text import redact_error
 from pattern_cleanup_hash import INVALID_MARKER, review_hash
+from utils.community_tags import own_source_sql
 from utils.time import utc_now_iso
 
 # Learned patterns are the only ones the cleanup reviews.
-LEARNED_PATTERN_WHERE = "ap.created_by = 'auto' AND ap.source = 'local' AND ap.is_active = 1"
+_OWN_LEARNED_SQL = f"created_by = 'auto' AND {own_source_sql()} AND is_active = 1"
+LEARNED_PATTERN_WHERE = f"ap.created_by = 'auto' AND {own_source_sql('ap')} AND ap.is_active = 1"
 # Extra rows fetched past batch_size so the caller's safety-net recheck can still fill a batch.
 CANDIDATE_ROW_MARGIN = 25
 
@@ -221,19 +223,21 @@ class PatternCleanupMixin:
             target.commit()
 
     def reset_cleanup_force_state(self, conn=None) -> int:
-        """Clear completion and pending state for the active learned backlog."""
+        """Clear completion and pending state for the active learned backlog and for sponsor reviews."""
         if conn is None:
             with self.transaction(immediate=True) as own:
                 return self.reset_cleanup_force_state(conn=own)
         cursor = conn.execute(
-            "UPDATE ad_patterns SET cleanup_reviewed_at = NULL, cleanup_reviewed_hash = NULL, "
-            "cleanup_stats_reviewed = '{}' "
-            "WHERE created_by = 'auto' AND source = 'local' AND is_active = 1")
+            "UPDATE ad_patterns SET cleanup_reviewed_at = NULL, cleanup_reviewed_hash = NULL, "  # noqa: S608
+            f"cleanup_stats_reviewed = '{{}}' WHERE {_OWN_LEARNED_SQL}")
         conn.execute(
-            "UPDATE pattern_cleanup_suggestions SET superseded_at = ? "
+            "UPDATE pattern_cleanup_suggestions SET superseded_at = ? "  # noqa: S608
             "WHERE status = 'pending' AND superseded_at IS NULL AND pattern_id IN ("
-            "SELECT id FROM ad_patterns WHERE created_by = 'auto' AND source = 'local' "
-            "AND is_active = 1)", (utc_now_iso(),))
+            f"SELECT id FROM ad_patterns WHERE {_OWN_LEARNED_SQL})", (utc_now_iso(),))
+        conn.execute("UPDATE known_sponsors SET cleanup_name_reviewed_at = NULL, cleanup_name_reviewed_hash = NULL")
+        conn.execute(
+            "UPDATE sponsor_cleanup_suggestions SET superseded_at = ? "
+            "WHERE status = 'pending' AND superseded_at IS NULL", (utc_now_iso(),))
         return cursor.rowcount
 
     def get_cleanup_stats_rows(self, conn=None) -> list[dict]:

@@ -28,7 +28,7 @@ _EMPTIED = (
     'search_index_changes', 'search_index', 'text_patterns',
     '_orphaned_audio_fingerprints', 'episode_feed_details', 'episode_snap_stats',
     'episode_detection_markers',
-    'audio_fingerprint_matches', 'deferred_upgrade_steps',
+    'audio_fingerprint_matches', 'deferred_upgrade_steps', 'community_pattern_snapshots',
 )
 
 # Dropped before export; startup recreates them.
@@ -69,7 +69,8 @@ _KEPT_ALL = (
     'cue_detections', 'cue_candidate_dismissals', 'podping_hosts',
     'addressing_log', 'pattern_cleanup_suggestions', 'pattern_cleanup_checks',
     'pattern_cleanup_deleted_actions', 'audio_fingerprints', 'failover_events',
-    'episode_marker_refs', 'pattern_catalog_version',
+    'episode_marker_refs', 'pattern_catalog_version', 'ad_scope_networks',
+    'ad_scope_platforms', 'ad_scope_version', 'sponsor_cleanup_suggestions',
 )
 
 
@@ -180,7 +181,7 @@ _ALLOW_AD_REVIEWER = (
 
 _ALLOW_GENERAL = (
     'retention_period_minutes', 'keep_original_audio', 'max_feed_episodes',
-    'segment_category_actions', 'community_sync_categories',
+    'segment_category_actions', 'community_sync_categories', 'community_snapshots_keep',
     'rss_refresh_interval_minutes', 'adaptive_refresh_enabled', 'adaptive_refresh_max_minutes',
     'dormant_feed_days', 'unfetched_retention_days',
     'fetched_retention_grace_days', 'queue_manual_boost', 'queue_fresh_boost',
@@ -368,6 +369,7 @@ SETTINGS_FORCE: dict[str, str] = {
 SETTINGS_FORCE_UNREGISTERED: dict[str, str] = {
     'update_check_enabled': 'false',
     'community_sync_enabled': 'false',
+    'community_patterns_matching_enabled': 'true',
     'podcast_search_provider': 'itunes',
     'db_backup_enabled': 'false',
     'email_enabled': 'false',

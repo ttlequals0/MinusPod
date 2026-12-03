@@ -17,6 +17,7 @@
   - [AMD GPU (ROCm whisper.cpp)](#amd-gpu-rocm-whispercpp)
   - [Testing a remote endpoint](#testing-a-remote-endpoint)
   - [Groq](#groq)
+  - [OpenRouter](#openrouter)
   - [OpenAI Whisper API](#openai-whisper-api)
 - [Chunked transcription](#chunked-transcription)
 - [Failover transcriber](#failover-transcriber)
@@ -29,7 +30,7 @@ MinusPod has three transcription backends. Pick one with `WHISPER_BACKEND` or in
 |---|---|---|---|---|
 | faster-whisper (default) | `local` | In the container: CUDA in the GPU image, CPU in the CPU image | Proper names, sponsor names, promo codes; several model sizes | `WHISPER_MODEL`, `WHISPER_COMPUTE_TYPE`, `WHISPER_DEVICE`, language |
 | Parakeet TDT 0.6B v3 (recommended) | `parakeet` | In the container through onnx-asr: CUDA in the GPU image, CPU in the CPU image | Speed on a GPU; fewer repetition loops | `WHISPER_DEVICE`, language |
-| Remote API | `openai-api` | A separate server (whisper.cpp, Groq, OpenAI, OpenVINO) | Hosts with no GPU; offloading to another machine | `WHISPER_API_BASE_URL`, `WHISPER_API_KEY`, `WHISPER_API_MODEL`, `whisperMaxAttempts` |
+| Remote API | `openai-api` | A separate server (whisper.cpp, Groq, OpenAI, OpenRouter, OpenVINO) | Hosts with no GPU; offloading to another machine | `WHISPER_API_BASE_URL`, `WHISPER_API_KEY`, `WHISPER_API_MODEL`, `whisperMaxAttempts` |
 
 Every backend runs without a GPU.
 
@@ -213,6 +214,22 @@ WHISPER_API_KEY=gsk_your_key_here
 WHISPER_API_MODEL=whisper-large-v3-turbo
 WHISPER_DEVICE=cpu
 ```
+
+### OpenRouter
+
+[OpenRouter](https://openrouter.ai) serves Whisper and other speech-to-text models through an OpenAI-compatible endpoint:
+
+```bash
+WHISPER_BACKEND=openai-api
+WHISPER_API_BASE_URL=https://openrouter.ai/api/v1
+WHISPER_API_KEY=sk-or-v1-your_key_here
+WHISPER_API_MODEL=openai/whisper-large-v3-turbo
+WHISPER_DEVICE=cpu
+```
+
+The transcription key is set separately from the LLM provider key, and the same OpenRouter key works for both. OpenRouter caps an upload at 25 MB, and MinusPod's 10-minute API chunks stay under that.
+
+OpenRouter also lists `nvidia/parakeet-tdt-0.6b-v3`, the model the local Parakeet backend runs. It has not been tested with MinusPod. MinusPod asks for word timestamps, and which models return them varies by model and provider.
 
 ### OpenAI Whisper API
 

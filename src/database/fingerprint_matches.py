@@ -4,11 +4,12 @@ import logging
 
 from config import is_keep_like, is_pending_review
 from database.fingerprint_cleanup import delete_matches_for_episode
-from database.maintenance import _chunked
+from database.podcasts import EFFECTIVE_PLATFORM_SQL
 from database.stats import _date_range_clauses
 from utils.json_fields import load_json_list
 from utils.markers import MERGED_MEMBER_SPANS, finite_number, marker_stages, merge_stages_unrecorded, parse_ad_markers
 from utils.pattern_scope import pattern_passes_scope
+from utils.sql import chunked
 from utils.time import ISO_FORMAT, overlap_seconds, parse_iso_utc, utc_now_iso
 
 logger = logging.getLogger(__name__)
@@ -127,7 +128,7 @@ def fingerprint_match_rows(planned: list[tuple], patterns: dict, scope: dict | N
         seen.add((pattern_id, lo, hi))
         in_scope = pattern_passes_scope(
             pattern['scope'], pattern['network_id'], pattern['podcast_id'], pattern['source'],
-            pattern['sponsor_tags'], **scope)
+            pattern['sponsor_tags'], pattern_platform=pattern['dai_platform'], **scope)
         rows.append((pattern_id, lo, hi, finite_number(member.get('fingerprint_similarity')),
                      finite_number(member.get('fingerprint_coverage')), in_scope, audio_only))
     return rows
@@ -178,9 +179,11 @@ class FingerprintMatchMixin:
     def _episode_scope(self, podcast_slug: str) -> dict:
         """The scope identifiers the matchers use for this feed."""
         row = self.get_connection().execute(
-            "SELECT tags FROM podcasts WHERE slug = ?", (podcast_slug,)).fetchone()
+            f"SELECT tags, {EFFECTIVE_PLATFORM_SQL} AS platform FROM podcasts WHERE slug = ?",  # noqa: S608
+            (podcast_slug,)).fetchone()
         return {'podcast_id': podcast_slug,
                 'network_id': self.get_effective_network_id(podcast_slug),
+                'platform': (row['platform'] or None) if row else None,
                 'podcast_tag_set': set(load_json_list(row['tags'] if row else None))}
 
     def _patterns_for_scope(self, pattern_ids: set) -> dict:
@@ -190,13 +193,14 @@ class FingerprintMatchMixin:
         tags_map = self.get_sponsor_tags_map()
         ids = sorted(pattern_ids)
         found = {}
-        for chunk in _chunked(ids, SUMMARY_ID_CHUNK):
+        for chunk in chunked(ids, SUMMARY_ID_CHUNK):
             rows = self.get_connection().execute(
-                f"SELECT id, scope, network_id, podcast_id, source, sponsor_id "  # noqa: S608
+                f"SELECT id, scope, network_id, podcast_id, dai_platform, source, sponsor_id "  # noqa: S608
                 f"FROM ad_patterns WHERE id IN ({','.join('?' * len(chunk))})", chunk).fetchall()
             for r in rows:
                 found[r['id']] = {'scope': r['scope'], 'network_id': r['network_id'],
-                                  'podcast_id': r['podcast_id'], 'source': r['source'],
+                                  'podcast_id': r['podcast_id'], 'dai_platform': r['dai_platform'],
+                                  'source': r['source'],
                                   'sponsor_tags': set(tags_map.get(r['sponsor_id'], []))}
         return found
 
@@ -278,7 +282,7 @@ class FingerprintMatchMixin:
     def get_audio_summaries(self, pattern_ids: list[int]) -> dict[int, dict]:
         """Per-pattern {state, available, matchCount, meanSimilarity} for the given ids."""
         summaries = {}
-        for chunk in _chunked(list(pattern_ids), SUMMARY_ID_CHUNK):
+        for chunk in chunked(list(pattern_ids), SUMMARY_ID_CHUNK):
             summaries.update(self._audio_summaries_chunk(chunk))
         return summaries
 
@@ -316,7 +320,7 @@ class FingerprintMatchMixin:
     def get_audio_states(self, pattern_ids: list[int]) -> dict[int, str]:
         """{pattern_id: none, active or off} for the given ids that exist, without the fingerprint blob."""
         states = {}
-        for chunk in _chunked(list(pattern_ids), SUMMARY_ID_CHUNK):
+        for chunk in chunked(list(pattern_ids), SUMMARY_ID_CHUNK):
             rows = self.get_connection().execute(
                 f"""SELECT ap.id AS pattern_id, af.id AS fingerprint_id, af.enabled
                     FROM ad_patterns ap LEFT JOIN audio_fingerprints af ON af.pattern_id = ap.id
@@ -377,7 +381,7 @@ class FingerprintMatchMixin:
                    WHERE ap.is_active = 1""").fetchone()
             return row['total'], row['with_audio']
         rows = self.get_connection().execute(
-            """SELECT ap.id, ap.scope, ap.network_id, ap.podcast_id, ap.source, ap.sponsor_id,
+            """SELECT ap.id, ap.scope, ap.network_id, ap.podcast_id, ap.dai_platform, ap.source, ap.sponsor_id,
                       EXISTS(SELECT 1 FROM audio_fingerprints af
                              WHERE af.pattern_id = ap.id AND af.enabled = 1) AS has_audio
                FROM ad_patterns ap WHERE ap.is_active = 1""").fetchall()
@@ -386,7 +390,7 @@ class FingerprintMatchMixin:
             tags_map = self.get_sponsor_tags_map()
             rows = [r for r in rows if pattern_passes_scope(
                 r['scope'], r['network_id'], r['podcast_id'], r['source'],
-                set(tags_map.get(r['sponsor_id'], [])), **scope)]
+                set(tags_map.get(r['sponsor_id'], [])), pattern_platform=r['dai_platform'], **scope)]
         return len(rows), sum(r['has_audio'] for r in rows)
 
     def _fingerprint_marker_rows(self, after_row_id: int, limit: int | None) -> list:
@@ -470,7 +474,7 @@ class FingerprintMatchMixin:
         if episode_ids is None:
             rows = conn.execute(base + " ORDER BY c.created_at, c.id")
         else:
-            rows = sorted((row for chunk in _chunked(sorted(episode_ids), SUMMARY_ID_CHUNK)
+            rows = sorted((row for chunk in chunked(sorted(episode_ids), SUMMARY_ID_CHUNK)
                            for row in conn.execute(
                                f"{base} AND c.episode_id IN ({','.join('?' * len(chunk))})", chunk)),  # noqa: S608
                           key=lambda row: (row['created_at'] or '', row['id']))

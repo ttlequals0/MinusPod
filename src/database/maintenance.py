@@ -13,20 +13,14 @@ from config import (
     resolve_unfetched_retention_days,
 )
 from database.fingerprint_cleanup import delete_pattern_dependents, move_matches
+from utils.community_tags import own_source_sql
+from utils.sql import chunked
 from utils.text import extract_text_in_range
 from utils.time import ISO_FORMAT, utc_now
 
 logger = logging.getLogger(__name__)
 
-# SQLite caps bound variables per statement, so IN clauses are chunked.
-_SQL_VAR_CHUNK = 500
 _TRUNCATE_BUSY_TIMEOUT_MS = 250
-
-
-def _chunked(items, size: int = _SQL_VAR_CHUNK):
-    """Yield successive slices small enough for one SQLite IN clause."""
-    for i in range(0, len(items), size):
-        yield items[i:i + size]
 
 
 class MaintenanceMixin:
@@ -198,7 +192,7 @@ class MaintenanceMixin:
         # Original past its window, processed file still inside it; the
         # processed_cutoff bound skips rows the main pass is about to reset.
         rows = []
-        for chunk in _chunked(slugs):
+        for chunk in chunked(slugs):
             placeholders = ','.join('?' * len(chunk))
             rows.extend(conn.execute(
                 f"""SELECT e.id, e.episode_id, p.slug
@@ -232,8 +226,7 @@ class MaintenanceMixin:
         if cleared_ids:
             # Clear original_file so the Ad Review play button and original.mp3 route
             # don't point at a deleted file (#517). Chunked for SQLite's variable cap.
-            for i in range(0, len(cleared_ids), 500):
-                chunk = cleared_ids[i:i + 500]
+            for chunk in chunked(cleared_ids):
                 placeholders = ','.join('?' * len(chunk))
                 conn.execute(
                     f"UPDATE episodes SET original_file = NULL WHERE id IN ({placeholders})",  # noqa: S608
@@ -283,7 +276,7 @@ class MaintenanceMixin:
                 cutoff_str = self._retention_cutoff_str(retention_days)
                 kept_sql, kept_params = self._unfetched_keep_clause(retention_days)
                 kept_sql = f" AND NOT {kept_sql}" if kept_sql else ''
-                for chunk in _chunked(slugs):
+                for chunk in chunked(slugs):
                     placeholders = ','.join('?' * len(chunk))
                     episodes_to_reset.extend(conn.execute(
                         f"""SELECT e.episode_id, p.slug
@@ -334,7 +327,8 @@ class MaintenanceMixin:
     def deduplicate_patterns(self) -> int:
         """Remove duplicate patterns, merging stats into the highest-tier survivor.
 
-        Duplicates share text_template and podcast_id, regardless of sponsor.
+        Duplicates share text_template, podcast_id and own-or-community, regardless of sponsor; an own
+        (local or imported) row and a community row are never duplicates of each other.
         Precedence: active over disabled (a switched-off row must not delete the
         live one), then user or community over auto-learned, then confirmation
         count. A duplicate's audio fingerprint and match history move to the
@@ -345,13 +339,13 @@ class MaintenanceMixin:
 
         # Find duplicates - patterns with same text_template and podcast_id
         # This includes patterns with same text but different sponsors
-        cursor = conn.execute('''
+        cursor = conn.execute(f'''
             SELECT text_template, podcast_id, GROUP_CONCAT(id) as all_ids
             FROM ad_patterns
             WHERE text_template IS NOT NULL
-            GROUP BY text_template, podcast_id
+            GROUP BY text_template, podcast_id, {own_source_sql()}
             HAVING COUNT(*) > 1
-        ''')
+        ''')  # noqa: S608
         duplicates = cursor.fetchall()
 
         removed_count = 0
@@ -507,8 +501,8 @@ class MaintenanceMixin:
                 if ad_text and len(ad_text) >= 50:
                     # Check for existing pattern with same text (deduplication)
                     existing = conn.execute(
-                        '''SELECT id FROM ad_patterns
-                           WHERE text_template = ? AND podcast_id = ?''',
+                        f'''SELECT id FROM ad_patterns
+                           WHERE text_template = ? AND podcast_id = ? AND {own_source_sql()}''',  # noqa: S608
                         (ad_text, str(podcast_id))
                     ).fetchone()
 

@@ -6,6 +6,12 @@ from utils.markers import normalize_sponsor_key
 
 logger = logging.getLogger(__name__)
 
+# True when the row's aliases JSON holds the bound name; NULL (falsy) when the aliases are not valid JSON.
+_ALIAS_MATCH_SQL = (
+    "CASE WHEN json_valid(aliases) THEN EXISTS (SELECT 1 FROM json_each(aliases) "
+    "WHERE LOWER(TRIM(value)) = LOWER(?)) END"
+)
+
 
 class SponsorMixin:
     """Known sponsors and normalization management methods."""
@@ -36,6 +42,28 @@ class SponsorMixin:
             "SELECT * FROM known_sponsors WHERE LOWER(name) = LOWER(?)", (name,)
         )
         row = cursor.fetchone()
+        return dict(row) if row else None
+
+    def get_active_sponsor_by_name_or_alias(self, name: str, conn=None) -> dict | None:
+        """The active sponsor named `name`, else the active one carrying it as an alias."""
+        conn = conn if conn is not None else self.get_connection()
+        row = conn.execute(
+            "SELECT * FROM known_sponsors WHERE is_active = 1 AND LOWER(name) = LOWER(?)", (name,)
+        ).fetchone()
+        if row is None:
+            row = conn.execute(
+                f"SELECT * FROM known_sponsors WHERE is_active = 1 AND {_ALIAS_MATCH_SQL} "  # noqa: S608
+                "ORDER BY id LIMIT 1", (name.strip(),)
+            ).fetchone()
+        return dict(row) if row else None
+
+    def find_sponsor_name_conflict(self, name: str, exclude_id: int | None = None, conn=None) -> dict | None:
+        """Another row, active or not, with this name, or an active one that carries it as an alias (case-insensitive)."""
+        conn = conn if conn is not None else self.get_connection()
+        row = conn.execute(
+            "SELECT * FROM known_sponsors WHERE id IS NOT ? AND (LOWER(name) = LOWER(?) OR (is_active = 1 AND "  # noqa: S608
+            f"{_ALIAS_MATCH_SQL})) ORDER BY id LIMIT 1",
+            (exclude_id, name.strip(), name.strip())).fetchone()
         return dict(row) if row else None
 
     def get_sponsor_segment_categories(self) -> dict[str, str]:
@@ -78,6 +106,10 @@ class SponsorMixin:
 
     # Bumped on each flip so SponsorService drops its cached prompt list.
     sponsor_origin_epoch = 0
+
+    def note_sponsors_changed(self) -> None:
+        """Make every SponsorService drop its cached sponsors after a write that did not go through it."""
+        self.sponsor_origin_epoch += 1
 
     def _mark_sponsor_local(self, conn, sponsor_id) -> None:
         """An operator action turns a sync-created sponsor into a local one; the create and update methods never do."""

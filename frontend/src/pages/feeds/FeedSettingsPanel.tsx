@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { getNetworks, updateFeed, UpdateFeedPayload, CUE_SCORE_MIN, CUE_SCORE_MAX, rerenderSegments, RerenderSegmentsResult } from '../../api/feeds';
+import { getNetworks, getPlatforms, updateFeed, UpdateFeedPayload, CUE_SCORE_MIN, CUE_SCORE_MAX, rerenderSegments, RerenderSegmentsResult } from '../../api/feeds';
 import { listCueTemplates } from '../../api/cueTemplates';
 import { getSettings, getAudioSettings } from '../../api/settings';
 import { getErrorMessage } from '../../api/client';
@@ -154,7 +154,7 @@ function FeedSettingsPanel({ feed, slug }: Props) {
   const [isEditingNetwork, setIsEditingNetwork] = useState(false);
   const [editNetworkOverride, setEditNetworkOverride] = useState<string>('');
   const [customNetwork, setCustomNetwork] = useState(false);
-  const [editDaiPlatform, setEditDaiPlatform] = useState('');
+  const [editPlatformOverride, setEditPlatformOverride] = useState('');
   const [editAutoProcessOverride, setEditAutoProcessOverride] = useState<string>('global');
   const [editMaxEpisodes, setEditMaxEpisodes] = useState<string>('');
   const [isEditingSourceUrl, setIsEditingSourceUrl] = useState(false);
@@ -179,6 +179,14 @@ function FeedSettingsPanel({ feed, slug }: Props) {
     queryKey: ['networks'],
     queryFn: getNetworks,
   });
+
+  const { data: platforms } = useQuery({
+    queryKey: ['platforms'],
+    queryFn: getPlatforms,
+    staleTime: 5 * 60_000,
+  });
+  const platformName = (id: string) => platforms?.find((p) => p.id === id)?.name ?? id;
+  const hintIsPlatform = !!feed.daiPlatformHint && (platforms ?? []).some((p) => p.id === feed.daiPlatformHint);
 
   const { data: settings } = useQuery({
     queryKey: ['settings'],
@@ -493,7 +501,7 @@ function FeedSettingsPanel({ feed, slug }: Props) {
     const isKnown = (networks ?? []).some((n) => n.id === override);
     setEditNetworkOverride(override);
     setCustomNetwork(networksLoaded && override !== '' && !isKnown);
-    setEditDaiPlatform(feed.daiPlatform || '');
+    setEditPlatformOverride(feed.daiPlatformOverride || '');
     if (feed.autoProcessOverride === true) {
       setEditAutoProcessOverride('enable');
     } else if (feed.autoProcessOverride === false) {
@@ -525,7 +533,7 @@ function FeedSettingsPanel({ feed, slug }: Props) {
 
     updateMutation.mutate({
       networkIdOverride: editNetworkOverride.trim() || null,
-      daiPlatform: editDaiPlatform || undefined,
+      daiPlatformOverride: editPlatformOverride || null,
       autoProcessOverride: autoProcessOverride,
       maxEpisodes,
     });
@@ -612,15 +620,23 @@ function FeedSettingsPanel({ feed, slug }: Props) {
                     </>
                   )}
                   <div className="flex items-center gap-2">
-                    <label htmlFor={`feed-dai-${slug}`} className={`${labelBase} mb-0 w-16 shrink-0`}>DAI</label>
-                    <input
+                    <label htmlFor={`feed-dai-${slug}`} className={`${labelBase} mb-0 w-16 shrink-0`}>Platform</label>
+                    <select
                       id={`feed-dai-${slug}`}
-                      type="text"
-                      value={editDaiPlatform}
-                      onChange={(e) => setEditDaiPlatform(e.target.value)}
-                      placeholder="e.g., megaphone, acast"
-                      className={`flex-1 min-w-0 ${inputBase}`}
-                    />
+                      value={editPlatformOverride}
+                      onChange={(e) => setEditPlatformOverride(e.target.value)}
+                      className={`flex-1 min-w-0 ${selectBase}`}
+                    >
+                      <option value="">
+                        {inheritLabel('Auto-detect', feed.daiPlatform ? platformName(feed.daiPlatform) : 'none')}
+                      </option>
+                      {platforms?.map((platform) => (
+                        <option key={platform.id} value={platform.id}>{platform.name}</option>
+                      ))}
+                      {editPlatformOverride && !(platforms ?? []).some((p) => p.id === editPlatformOverride) && (
+                        <option value={editPlatformOverride}>{editPlatformOverride}</option>
+                      )}
+                    </select>
                   </div>
                   <div className="flex items-center gap-2">
                     <label htmlFor={`feed-cap-${slug}`} className={`${labelBase} mb-0 w-16 shrink-0`}>Feed cap</label>
@@ -672,10 +688,36 @@ function FeedSettingsPanel({ feed, slug }: Props) {
                       {feed.networkIdOverride ? 'Override' : 'Detected'}: {feed.networkIdOverride || feed.networkId}
                     </span>
                   )}
+                  {feed.daiPlatformOverride && (
+                    <span className={`${badgeBase} ${tint.warning}`}>
+                      Platform override: {platformName(feed.daiPlatformOverride)}
+                    </span>
+                  )}
                   {feed.daiPlatform && (
                     <span className={`${badgeBase} ${tint.purple}`}>
-                      DAI: {feed.daiPlatform}
+                      {feed.daiPlatformOverride ? 'Detected' : 'Platform'}: {platformName(feed.daiPlatform)}
                     </span>
+                  )}
+                  {!feed.daiPlatform && !feed.daiPlatformOverride && feed.daiPlatformHint && (
+                    <>
+                      <span
+                        className={`${badgeBase} ${tint.neutral}`}
+                        title="Found in feed text only. Not used until you set it as the platform."
+                      >
+                        Text hint: {feed.daiPlatformHint}
+                      </span>
+                      {hintIsPlatform && (
+                        <DemoDisabled>
+                          <button
+                            onClick={() => updateMutation.mutate({ daiPlatformOverride: feed.daiPlatformHint })}
+                            disabled={updateMutation.isPending}
+                            className={`${btnBase} ${btnSecondary}`}
+                          >
+                            Use as platform
+                          </button>
+                        </DemoDisabled>
+                      )}
+                    </>
                   )}
                   <span className="text-muted-foreground">
                     Feed cap: <span className="text-foreground">
@@ -686,7 +728,7 @@ function FeedSettingsPanel({ feed, slug }: Props) {
                     onClick={startEditingNetwork}
                     className={`${btnBase} ${btnGhost}`}
                   >
-                    {feed.networkIdOverride || feed.networkId || feed.daiPlatform ? 'Edit' : 'Add network'}
+                    {feed.networkIdOverride || feed.networkId || feed.daiPlatform || feed.daiPlatformOverride ? 'Edit' : 'Add network'}
                   </button>
                 </div>
               )}

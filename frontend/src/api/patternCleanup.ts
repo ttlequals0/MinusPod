@@ -6,6 +6,8 @@ export const patternCleanupQueryKey = ['patternCleanup'] as const;
 
 export type CleanupKind = 'trim' | 'split' | 'rename' | 'retire' | 'flag' | 'category' | 'unnamed_sponsor';
 export type CleanupStatus = 'pending' | 'approved' | 'rejected' | 'undone';
+// Sponsor-name proposals live apart from the pattern ones and have their own routes.
+export type SponsorCleanupKind = 'sponsor_rename' | 'sponsor_merge' | 'sponsor_not_sponsor';
 
 export interface PatternCleanupSettings {
   enabled: boolean;
@@ -27,6 +29,7 @@ export interface PatternCleanupStatus extends PatternCleanupSettings {
   // The newest finished run.
   lastSummary: PatternCleanupRun | null;
   pending: { total: number; byKind: Partial<Record<CleanupKind, number>> };
+  sponsorPending: { total: number; byKind: Partial<Record<SponsorCleanupKind, number>> };
 }
 
 interface PatternCleanupRun {
@@ -138,30 +141,75 @@ export async function runPatternCleanup(force = false): Promise<{ runId: number 
   });
 }
 
-export async function getPatternCleanupSuggestions(
-  query: SuggestionQuery = {},
-): Promise<PatternCleanupSuggestion[]> {
+const PATTERN_SUGGESTIONS_PATH = '/patterns/cleanup/suggestions';
+const SPONSOR_SUGGESTIONS_PATH = '/patterns/cleanup/sponsor-suggestions';
+
+async function listSuggestions<T>(basePath: string, query: object): Promise<T[]> {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(query)) {
     if (value === undefined) continue;
     params.set(key === 'beforeId' ? 'before_id' : key, String(value));
   }
   const qs = params.toString();
-  const res = await apiRequest<{ suggestions: PatternCleanupSuggestion[] }>(
-    `/patterns/cleanup/suggestions${qs ? `?${qs}` : ''}`,
-  );
+  const res = await apiRequest<{ suggestions: T[] }>(`${basePath}${qs ? `?${qs}` : ''}`);
   return res.suggestions;
 }
 
-function suggestionAction(id: number, action: 'approve' | 'reject' | 'undo') {
-  return apiRequest<PatternCleanupSuggestion>(`/patterns/cleanup/suggestions/${id}/${action}`, {
-    method: 'POST',
-  });
+function suggestionAction<T>(basePath: string, id: number, action: 'approve' | 'reject' | 'undo') {
+  return apiRequest<T>(`${basePath}/${id}/${action}`, { method: 'POST' });
 }
 
-export const approveCleanupSuggestion = (id: number) => suggestionAction(id, 'approve');
-export const rejectCleanupSuggestion = (id: number) => suggestionAction(id, 'reject');
-export const undoCleanupSuggestion = (id: number) => suggestionAction(id, 'undo');
+export function getPatternCleanupSuggestions(
+  query: SuggestionQuery = {},
+): Promise<PatternCleanupSuggestion[]> {
+  return listSuggestions<PatternCleanupSuggestion>(PATTERN_SUGGESTIONS_PATH, query);
+}
+
+export interface SponsorState {
+  id: number;
+  name: string;
+  aliases: string[];
+  tags: string[];
+  isActive: boolean;
+  origin: string | null;
+}
+
+export interface SponsorCleanupSuggestion {
+  id: number;
+  runId: number | null;
+  sponsorId: number;
+  kind: SponsorCleanupKind;
+  status: CleanupStatus;
+  confidence: number | null;
+  reasons: string[];
+  // sponsor_rename: the corrected name. sponsor_merge: the surviving sponsor and the tags it gains. sponsor_not_sponsor: empty.
+  payload: { name?: string; intoId?: number; into?: string; gainedTags?: string[] };
+  before: { sponsor: SponsorState; target?: SponsorState } | null;
+  applied: Record<string, unknown> | null;
+  createdAt: string;
+  reviewedAt: string | null;
+  sponsor?: { id: number; name: string; isActive: boolean; patternCount?: number };
+}
+
+export function getSponsorCleanupSuggestions(
+  query: Omit<SuggestionQuery, 'kind'> & { kind?: SponsorCleanupKind } = {},
+): Promise<SponsorCleanupSuggestion[]> {
+  return listSuggestions<SponsorCleanupSuggestion>(SPONSOR_SUGGESTIONS_PATH, query);
+}
+
+export const approveSponsorCleanupSuggestion = (id: number) =>
+  suggestionAction<SponsorCleanupSuggestion>(SPONSOR_SUGGESTIONS_PATH, id, 'approve');
+export const rejectSponsorCleanupSuggestion = (id: number) =>
+  suggestionAction<SponsorCleanupSuggestion>(SPONSOR_SUGGESTIONS_PATH, id, 'reject');
+export const undoSponsorCleanupSuggestion = (id: number) =>
+  suggestionAction<SponsorCleanupSuggestion>(SPONSOR_SUGGESTIONS_PATH, id, 'undo');
+
+export const approveCleanupSuggestion = (id: number) =>
+  suggestionAction<PatternCleanupSuggestion>(PATTERN_SUGGESTIONS_PATH, id, 'approve');
+export const rejectCleanupSuggestion = (id: number) =>
+  suggestionAction<PatternCleanupSuggestion>(PATTERN_SUGGESTIONS_PATH, id, 'reject');
+export const undoCleanupSuggestion = (id: number) =>
+  suggestionAction<PatternCleanupSuggestion>(PATTERN_SUGGESTIONS_PATH, id, 'undo');
 
 export async function bulkCleanupSuggestions(
   ids: number[],

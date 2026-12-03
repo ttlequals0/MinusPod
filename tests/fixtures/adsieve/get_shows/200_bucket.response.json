@@ -1,0 +1,36 @@
+{
+  "status": 200,
+  "body": {
+    "prefix": "87d9",
+    "shows": [
+      {
+        "show_hash": "87d96e07d1bf390d144fce80f3c634be66524878ea3133a800b7c597952fc714",
+        "patterns": [
+          {
+            "community_id": "d84e1a37-62f9-4b05-8d7c-1b3f5a9e0c62",
+            "text_template": "Welcome back to The Daily Tech Show. I am your host and today we cover the week in technology, with news, reviews and a look at what is coming next.",
+            "intro_variants": [
+              "Welcome back to The Daily Tech Show. I am your hos"
+            ],
+            "outro_variants": [
+              "h news, reviews and a look at what is coming next."
+            ],
+            "avg_duration": 38.5,
+            "category": "intro",
+            "sponsor": null,
+            "sponsor_aliases": [],
+            "sponsor_tags": [],
+            "source_language": "en",
+            "tier": "show",
+            "network_id": null,
+            "ad_platform_id": null,
+            "variant_of": null,
+            "created_at": "2026-10-02T14:20:11Z",
+            "last_confirmed_at": "2026-11-20T08:00:00Z",
+            "upvotes": 4
+          }
+        ]
+      }
+    ]
+  }
+}

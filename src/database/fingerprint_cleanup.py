@@ -1,10 +1,14 @@
 """Connection-level deletes and moves of fingerprint rows and match history, never committing."""
 
 
+# Tables a pattern delete removes with it (explicitly, and by FK cascade).
+PATTERN_DEPENDENT_TABLES = ('audio_fingerprints', 'audio_fingerprint_matches')
+
+
 def delete_pattern_dependents_in(conn, id_clause: str, params=()) -> None:
     """Delete fingerprints and match history of the patterns id_clause selects, on conn, without committing."""
     # Explicit as well as the FK cascade: enforcement is per connection.
-    for table in ('audio_fingerprints', 'audio_fingerprint_matches'):
+    for table in PATTERN_DEPENDENT_TABLES:
         conn.execute(f"DELETE FROM {table} WHERE pattern_id IN {id_clause}", params)  # noqa: S608
 
 

@@ -8,6 +8,7 @@ import type { Feed } from '../../api/types';
 
 vi.mock('../../api/feeds', () => ({
   getNetworks: vi.fn().mockResolvedValue([]),
+  getPlatforms: vi.fn().mockResolvedValue([]),
   updateFeed: vi.fn(),
   rerenderSegments: vi.fn(),
   ALL_SUBSCRIBER_KEYS_QUERY_KEY: ['subscriber-keys-all'],

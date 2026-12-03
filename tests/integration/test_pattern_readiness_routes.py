@@ -96,3 +96,52 @@ def test_preview_has_no_warnings_for_a_ready_seed_sponsor_pattern(app_client):
 def test_preview_counts_a_repeated_id_once(app_client, ready_pattern):
     body = _preview(app_client, [ready_pattern, ready_pattern]).get_json()
     assert body['ready'] == [ready_pattern] and body['ready_count'] == 1 and body['warning_count'] == 1
+
+
+GUID = 'aaaaaaaa-1111-4222-8333-444444444444'
+
+
+def _feed(db, slug, **cols):
+    db.create_podcast(slug, f'https://feeds.example.com/{slug}.xml', slug)
+    db.update_podcast(slug, **cols)
+
+
+def _tier_pattern(db, sponsor_id, **kw):
+    pid = db.create_ad_pattern(scope=kw.pop('scope', 'podcast'), text_template=kw.pop('text', TEXT),
+                               sponsor_id=sponsor_id, source_language='en', **kw)
+    db.update_ad_pattern(pid, confirmation_count=1)
+    return pid
+
+
+def test_preview_carries_allowed_tiers_and_the_narrowest_fit(app_client):
+    from api import get_database
+    db = get_database()
+    sponsor_id = db.create_known_sponsor('Zorbix', tags=['universal'])
+    _feed(db, 'tier-full', source_guid=GUID, source_guid_status='declared', network_id='npr', dai_platform='acast')
+    _feed(db, 'tier-typed', source_guid=GUID, source_guid_status='derived', network_id='npr',
+          network_id_override='My Net', dai_platform='acast')
+    _feed(db, 'tier-private', source_guid=None, source_guid_status='private')
+    full = _tier_pattern(db, sponsor_id, podcast_id='tier-full')
+    typed = _tier_pattern(db, sponsor_id, podcast_id='tier-typed')
+    private_sponsor = _tier_pattern(db, sponsor_id, podcast_id='tier-private')
+    private_intro = _tier_pattern(db, sponsor_id, podcast_id='tier-private', category='intro')
+    orphan_global = _tier_pattern(db, sponsor_id, scope='global')
+    ids = [full, typed, private_sponsor, private_intro, orphan_global]
+    try:
+        body = _preview(app_client, ids).get_json()
+        tiers = {t['id']: t for t in body['tiers']}
+        assert tiers[full] == {'id': full, 'allowed': ['show', 'network', 'ad_platform', 'all'], 'narrowest': 'show'}
+        assert tiers[typed]['allowed'] == ['show', 'ad_platform', 'all']
+        assert tiers[private_sponsor] == {'id': private_sponsor, 'allowed': ['all'], 'narrowest': 'all'}
+        assert tiers[orphan_global] == {'id': orphan_global, 'allowed': ['all'], 'narrowest': 'all'}
+        assert private_intro not in body['ready'] and private_intro not in tiers
+        rejected = {r['id']: r for r in body['rejected']}
+        assert "this show's feed is private" in rejected[private_intro]['reasons'][0]
+        assert set(body['ready']) == set(tiers)
+        assert body['ready_count'] + body['rejected_count'] == len(ids)
+    finally:
+        for pid in ids:
+            db.delete_ad_pattern(pid)
+        for slug in ('tier-full', 'tier-typed', 'tier-private'):
+            db.delete_podcast(slug)
+        db.hard_delete_known_sponsor(sponsor_id)

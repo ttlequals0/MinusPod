@@ -11,6 +11,7 @@ This file tracks the hosted demo and its tooling, which are separate from the se
 
 ### Changed
 
+- The snapshot export forces `community_patterns_matching_enabled` to `true` and empties the new `community_pattern_snapshots` table.
 - The crawl only clicks disclosures that are visible. Hidden duplicates (the Stats usage table and its phone card list both render) each cost a click timeout, which pushed the fixture check past its 45 minute limit. Each route now has a 2 minute budget and the whole crawl 32 minutes, and the crawl logs the time of every route.
 - The crawl opens the ad review editor from the episode tab that shows it. Inactive episode tabs stay mounted but hidden, so the old first-match click timed out on a hidden button and failed the episode routes.
 - The coverage check allows `/auth/tokens`, which the Settings page requests only when a password is set and the demo has none.
@@ -25,6 +26,8 @@ This file tracks the hosted demo and its tooling, which are separate from the se
 - The snapshot export empties the `deferred_upgrade_steps` table, which the app refills on the next start.
 - The snapshot export keeps the new `episode_marker_refs` table, which the app derives from episode markers, and drops its rows for episodes the snapshot removes. Emptying it would leave the marker index empty, because the upgrade step that fills it is recorded as done.
 - The snapshot export drops `llm_pre_none_identity`, the setting that remembers a model identity from before the LLM provider was set to None.
+- The snapshot export keeps the new `ad_scope_networks`, `ad_scope_platforms` and `ad_scope_version` tables, which hold the built-in network and ad platform lists and no instance data.
+- The snapshot export keeps the new `sponsor_cleanup_suggestions` table in full, including the model's reason text, the same way it keeps `pattern_cleanup_suggestions`. The table has no feed or episode reference, so the feed window does not trim it, and the leak check covers it like the other kept tables.
 
 ## [2.101.34] - 2026-11-09
 

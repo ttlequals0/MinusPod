@@ -65,7 +65,7 @@ describe('PatternImportDialog mode options', () => {
     await userEvent.selectOptions(screen.getByLabelText('Mode'), 'replace');
     await userEvent.click(screen.getByRole('button', { name: 'Import' }));
     const confirm = await screen.findByRole('dialog', { name: 'Delete patterns that are not in the file?' });
-    expect(confirm.textContent).toContain('Patterns not in the file are deleted with their audio fingerprints, including disabled patterns if the export left them out.');
+    expect(confirm.textContent).toContain('Your own patterns not in the file are deleted with their fingerprints, including disabled ones the export left out. AdSieve patterns are kept.');
     expect(confirm.textContent).toContain('A pattern whose text or sponsor was changed in the file counts as a new pattern.');
     expect(confirm.textContent).toContain('Unchanged patterns keep their fingerprints and corrections.');
     expect(screen.getByRole('button', { name: 'Delete and import' })).toBeTruthy();

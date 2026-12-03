@@ -8,9 +8,10 @@ import hashlib
 import json
 from collections.abc import Sequence
 
+from utils.pattern_merge import is_own
 from utils.pattern_similarity import VARIANT_THRESHOLD, canonicalize_for_dedupe, similarity
 
-# sponsor_id -> (signature, clusters). Per-process cache; a signature mismatch
+# (sponsor_id, own) -> (signature, clusters). Per-process cache; a signature mismatch
 # always recomputes, so a stale worker can only recompute, never serve wrong
 # data.
 _CACHE: dict[object, tuple[str, list[dict]]] = {}
@@ -88,7 +89,7 @@ def _cluster_group(patterns: list[dict]) -> list[dict]:
 
 
 def merge_suggestions(patterns: Sequence[dict]) -> list[dict]:
-    """All merge suggestions across sponsor groups, cached per group signature.
+    """All merge suggestions across (sponsor, own-or-community) groups, cached per group signature.
     Patterns without a sponsor_id are never clustered (cross-sponsor folding is
     unsafe)."""
     groups: dict[object, list[dict]] = {}
@@ -96,27 +97,27 @@ def merge_suggestions(patterns: Sequence[dict]) -> list[dict]:
         sid = p.get('sponsor_id')
         if sid is None:
             continue
-        groups.setdefault(sid, []).append(p)
+        groups.setdefault((sid, is_own(p)), []).append(p)
 
     out: list[dict] = []
-    for sid, group in groups.items():
+    for key, group in groups.items():
         if len(group) < 2:
-            _CACHE.pop(sid, None)
+            _CACHE.pop(key, None)
             continue
         sig = _group_signature(group)
-        cached = _CACHE.get(sid)
+        cached = _CACHE.get(key)
         if cached and cached[0] == sig:
             clusters = cached[1]
         else:
             clusters = _cluster_group(group)
-            _CACHE[sid] = (sig, clusters)
+            _CACHE[key] = (sig, clusters)
         out.extend(clusters)
 
     # Drop cache entries for sponsors no longer present in this snapshot.
     # pop(.., None): the cache is a per-process dict shared across gthread
     # workers, so another thread may have evicted the key already.
     live = set(groups)
-    for sid in list(_CACHE):
-        if sid not in live:
-            _CACHE.pop(sid, None)
+    for key in list(_CACHE):
+        if key not in live:
+            _CACHE.pop(key, None)
     return out

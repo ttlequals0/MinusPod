@@ -5,6 +5,8 @@ import os
 import sys
 import pytest
 
+from ad_scope_seed import SEED_NETWORKS, SEED_PLATFORMS
+
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', 'src'))
 
 from community_export import (  # noqa: E402
@@ -46,6 +48,7 @@ def _pattern(text=None, sponsor_id=1, **overrides):
         avg_duration=30.0,
         source='local',
         source_language='en',
+        created_from_episode_id='ep-1',
     )
     base.update(overrides)
     return base
@@ -151,6 +154,13 @@ def test_export_strips_non_tollfree_phones_keeps_tollfree():
     assert '[phone]' in out
 
 
+# The feed every default test pattern was learned on: a public feed with a source guid.
+FEED_SLUG = 'learned-feed'
+FEED_ROW = {'slug': FEED_SLUG, 'source_guid': 'aaaaaaaa-1111-4222-8333-444444444444',
+            'source_guid_status': 'derived', 'network_id': 'npr', 'network_id_override': None,
+            'dai_platform': 'acast'}
+
+
 class _FakeDB:
     """Tiny stand-in for the DB facade check_readiness calls."""
 
@@ -177,7 +187,16 @@ class _FakeDB:
         return default if value is None else int(value)
 
     def get_podcast_row(self, slug):
+        if slug == FEED_SLUG:
+            return FEED_ROW
         return (getattr(self, 'podcasts', None) or {}).get(slug)
+
+    def get_ad_scope_names(self, kind):
+        seed = SEED_NETWORKS if kind == 'networks' else SEED_PLATFORMS
+        return [(i, i) for i in seed]
+
+    def get_podcast_slugs_for_episodes(self, episode_ids):
+        return {i: FEED_SLUG for i in episode_ids if i == 'ep-1'}
 
 
 def test_check_readiness_groups_ready_and_rejected():
@@ -187,7 +206,7 @@ def test_check_readiness_groups_ready_and_rejected():
         patterns_by_id={42: good, 43: bad_short},
         sponsors=[_sponsor()],
     )
-    ready, rejected, warnings, _omitted = check_readiness([42, 43, 999], db, unused_days=90)
+    ready, rejected, warnings, _omitted, _tiers = check_readiness([42, 43, 999], db, unused_days=90)
     assert len(ready) == 1
     assert ready[0]['sponsor'] == 'Squarespace'
     rejected_ids = {r['id'] for r in rejected}
@@ -217,23 +236,18 @@ def test_build_export_payload_repairs_double_encoded_variants():
     assert payload['outro_variants'] == outros
 
 
-def test_export_forces_scope_global_even_when_source_is_podcast():
-    """Source instances mostly run patterns at scope='podcast', but podcast_id is stripped on export,
-    so the payload must normalize to 'global' (a podcast-scoped row without podcast_id never matches).
-    Also confirm podcast_id / network_id never leak into the payload."""
-    pattern = _pattern(scope='podcast', podcast_id='cordkillers-only-audio')
-    payload = build_export_payload(pattern, [_sponsor()])
-    assert payload['scope'] == 'global'
+def test_export_replaces_the_local_scope_with_a_tier_and_never_leaks_local_ids():
+    pattern = _pattern(scope='podcast', podcast_id='example-podcast', network_id='some-network')
+    payload = build_export_payload(pattern, [_sponsor()], tier='show', shared_id='aaaaaaaa-1111-4222-8333-444444444444')
+    assert (payload['tier'], payload['show_guid']) == ('show', 'aaaaaaaa-1111-4222-8333-444444444444')
+    assert 'scope' not in payload
     assert 'podcast_id' not in payload
     assert 'network_id' not in payload
 
 
-def test_export_forces_scope_global_for_network_scope_too():
-    pattern = _pattern(scope='network', network_id='some-network')
-    payload = build_export_payload(pattern, [_sponsor()])
-    assert payload['scope'] == 'global'
-    assert 'podcast_id' not in payload
-    assert 'network_id' not in payload
+def test_export_defaults_to_the_all_tier_with_no_id():
+    payload = build_export_payload(_pattern(scope='network', network_id='some-network'), [_sponsor()])
+    assert payload['tier'] == 'all' and 'tier_id' not in payload
 
 
 def test_build_export_payload_passes_single_encoded_through():
@@ -245,13 +259,19 @@ def test_build_export_payload_passes_single_encoded_through():
     assert payload['outro_variants'] == []
 
 
+@pytest.mark.parametrize('stored,expected', [(0, None), (0.0, None), (-1, None), (None, None), (38.5, 38.5)])
+def test_export_payload_leaves_out_a_non_positive_duration(stored, expected):
+    payload = build_export_payload(_pattern(avg_duration=stored), [_sponsor()])
+    assert payload['avg_duration'] == expected
+
+
 def test_check_readiness_rejects_community_source():
     pattern = _pattern(source='community')
     db = _FakeDB(patterns_by_id={42: pattern}, sponsors=[_sponsor()])
-    ready, rejected, _warnings, _omitted = check_readiness([42], db, unused_days=90)
+    ready, rejected, _warnings, _omitted, _tiers = check_readiness([42], db, unused_days=90)
     assert len(ready) == 0
     assert rejected[0]['id'] == 42
-    assert 'only \'local\' can be submitted' in rejected[0]['reasons'][0]
+    assert rejected[0]['reasons'] == ['AdSieve patterns cannot be submitted']
 
 
 def test_build_export_payload_applies_sponsor_override():
@@ -407,7 +427,7 @@ def _shopify_bundle_db(local_sponsor_name='Spotify'):
 def test_check_readiness_applies_per_pattern_overrides():
     """check_readiness threads overrides[pattern_id] to each build_export_payload call."""
     from community_export import check_readiness
-    ready, rejected, _warnings, _omitted = check_readiness(
+    ready, rejected, _warnings, _omitted, _tiers = check_readiness(
         [1], _shopify_bundle_db(), overrides={1: {'sponsor': 'Shopify'}}, unused_days=90,
     )
     assert rejected == []
@@ -417,7 +437,7 @@ def test_check_readiness_applies_per_pattern_overrides():
 def test_check_readiness_overrides_for_unknown_pattern_id_ignored():
     """An override entry whose key is not in the input ids is dropped silently."""
     from community_export import check_readiness
-    ready, rejected, _warnings, _omitted = check_readiness(
+    ready, rejected, _warnings, _omitted, _tiers = check_readiness(
         [1], _shopify_bundle_db(local_sponsor_name='Shopify'),
         overrides={9999: {'sponsor': 'Ignored'}}, unused_days=90,
     )
@@ -428,7 +448,7 @@ def test_check_readiness_overrides_for_unknown_pattern_id_ignored():
 def test_check_readiness_no_overrides_unchanged():
     """No overrides arg = same behavior as before this task."""
     from community_export import check_readiness
-    ready, rejected, _warnings, _omitted = check_readiness(
+    ready, rejected, _warnings, _omitted, _tiers = check_readiness(
         [1], _shopify_bundle_db(local_sponsor_name='Shopify'), unused_days=90,
     )
     assert rejected == []
@@ -562,7 +582,7 @@ def test_a_set_category_still_exports():
 
 def test_check_readiness_has_no_warnings_by_default():
     db = _FakeDB(patterns_by_id={42: _pattern()}, sponsors=[_sponsor()])
-    _bundle, rejected, warnings, _omitted = check_readiness([42], db, unused_days=90)
+    _bundle, rejected, warnings, _omitted, _tiers = check_readiness([42], db, unused_days=90)
     assert rejected == []
     assert warnings == []
 
@@ -574,7 +594,7 @@ def test_check_readiness_warning_keeps_pattern_ready(monkeypatch):
         lambda pattern, payload: [{'code': 'example_warning', 'message': 'Example message.'}],
     )
     db = _FakeDB(patterns_by_id={42: _pattern()}, sponsors=[_sponsor()])
-    ready, rejected, warnings, _omitted = check_readiness([42], db, unused_days=90)
+    ready, rejected, warnings, _omitted, _tiers = check_readiness([42], db, unused_days=90)
     assert rejected == []
     assert len(ready) == 1
     assert warnings == [{
@@ -594,7 +614,7 @@ def _bundle_db(pattern, podcasts=None, settings=None):
 def test_pattern_with_own_language_is_ready_and_keeps_it():
     p = _pattern(source_language='de', podcast_id='example-podcast')
     db = _bundle_db(p, {'example-podcast': {'language_override': 'fr'}})
-    ready, rejected, _, _omitted = check_readiness([42], db, unused_days=90)
+    ready, rejected, _, _omitted, _tiers = check_readiness([42], db, unused_days=90)
     assert not rejected
     assert ready[0]['source_language'] == 'de'
 
@@ -602,7 +622,7 @@ def test_pattern_with_own_language_is_ready_and_keeps_it():
 def test_pattern_without_language_takes_podcast_language_in_payload_only():
     p = _pattern(source_language=None, podcast_id='example-podcast')
     db = _bundle_db(p, {'example-podcast': {'language_override': 'fr'}})
-    ready, rejected, _, _omitted = check_readiness([42], db, unused_days=90)
+    ready, rejected, _, _omitted, _tiers = check_readiness([42], db, unused_days=90)
     assert not rejected
     assert ready[0]['source_language'] == 'fr'
     assert p['source_language'] is None
@@ -621,14 +641,14 @@ def _no_env_language(monkeypatch):
 ])
 def test_pattern_without_any_language_is_rejected(podcasts, settings):
     p = _pattern(source_language=None, podcast_id='example-podcast')
-    ready, rejected, _, _omitted = check_readiness([42], _bundle_db(p, podcasts, settings), unused_days=90)
+    ready, rejected, _, _omitted, _tiers = check_readiness([42], _bundle_db(p, podcasts, settings), unused_days=90)
     assert ready == []
     assert rejected[0]['reasons'] == ['language unknown']
 
 
 def test_pattern_without_podcast_or_language_is_rejected():
     p = _pattern(source_language=None, podcast_id=None)
-    ready, rejected, _, _omitted = check_readiness([42], _bundle_db(p, settings={'whisper_language': 'auto'}), unused_days=90)
+    ready, rejected, _, _omitted, _tiers = check_readiness([42], _bundle_db(p, settings={'whisper_language': 'auto'}), unused_days=90)
     assert ready == []
     assert rejected[0]['reasons'] == ['language unknown']
 
@@ -643,14 +663,14 @@ def test_export_payload_rejects_missing_language(lang):
 def test_global_setting_fills_missing_language():
     p = _pattern(source_language=None, podcast_id='example-podcast')
     db = _bundle_db(p, {'example-podcast': {'language_override': None}}, {'whisper_language': 'es'})
-    ready, rejected, _, _omitted = check_readiness([42], db, unused_days=90)
+    ready, rejected, _, _omitted, _tiers = check_readiness([42], db, unused_days=90)
     assert not rejected
     assert ready[0]['source_language'] == 'es'
 
 
 def test_pattern_without_podcast_uses_global_setting():
     p = _pattern(source_language=None, podcast_id=None)
-    ready, rejected, _, _omitted = check_readiness([42], _bundle_db(p, settings={'whisper_language': 'en'}), unused_days=90)
+    ready, rejected, _, _omitted, _tiers = check_readiness([42], _bundle_db(p, settings={'whisper_language': 'en'}), unused_days=90)
     assert not rejected
     assert ready[0]['source_language'] == 'en'
 
@@ -658,14 +678,14 @@ def test_pattern_without_podcast_uses_global_setting():
 def test_feed_override_wins_over_global_setting():
     p = _pattern(source_language=None, podcast_id='example-podcast')
     db = _bundle_db(p, {'example-podcast': {'language_override': 'fr'}}, {'whisper_language': 'en'})
-    ready, _, _, _omitted = check_readiness([42], db, unused_days=90)
+    ready, _, _, _omitted, _tiers = check_readiness([42], db, unused_days=90)
     assert ready[0]['source_language'] == 'fr'
 
 
 def test_pattern_language_wins_over_feed_and_global():
     p = _pattern(source_language='de', podcast_id='example-podcast')
     db = _bundle_db(p, {'example-podcast': {'language_override': 'fr'}}, {'whisper_language': 'en'})
-    ready, _, _, _omitted = check_readiness([42], db, unused_days=90)
+    ready, _, _, _omitted, _tiers = check_readiness([42], db, unused_days=90)
     assert ready[0]['source_language'] == 'de'
 
 
@@ -739,7 +759,7 @@ OLD = '2020-01-01T00:00:00Z'
 
 
 def _run(pattern, days=90):
-    return check_readiness([42], _bundle_db(pattern), unused_days=days)
+    return tuple(check_readiness([42], _bundle_db(pattern), unused_days=days))[:4]
 
 
 def test_disabled_pattern_is_omitted_not_rejected():
@@ -805,7 +825,7 @@ def _ready_and_rejected(text, sponsors, sponsor_id=1, podcasts=None, **pattern_e
     p = _pattern(text=text, sponsor_id=sponsor_id, podcast_id='example-podcast', **pattern_extra)
     db = _FakeDB({42: p}, sponsors)
     db.podcasts = podcasts or {}
-    ready, rejected, _w, _o = check_readiness([42], db, unused_days=90)
+    ready, rejected, _w, _o, _t = check_readiness([42], db, unused_days=90)
     return len(ready), rejected
 
 
@@ -855,7 +875,7 @@ def test_the_shows_name_still_counts_for_a_pattern_without_that_show():
 def test_a_global_pattern_with_no_podcast_has_no_show_to_ignore():
     p = _pattern(text=SHOW_READ, podcast_id=None)
     db = _FakeDB({42: p}, [_sponsor(), _other('Example Show', 2)])
-    _bundle, rejected, _w, _o = check_readiness([42], db, unused_days=90)
+    _bundle, rejected, _w, _o, _t = check_readiness([42], db, unused_days=90)
     assert 'Example Show' in rejected[0]['reasons'][0]
 
 
@@ -883,7 +903,7 @@ def test_the_podcast_row_is_read_once_per_podcast():
     reads = []
     original = db.get_podcast_row
     db.get_podcast_row = lambda slug: reads.append(slug) or original(slug)
-    ready, _r, _w, _o = check_readiness([1, 2, 3], db, unused_days=90)
+    ready, _r, _w, _o, _t = check_readiness([1, 2, 3], db, unused_days=90)
     assert len(ready) == 3
     assert reads == ['example-podcast']
 
@@ -952,7 +972,7 @@ def test_the_gate_and_pattern_learning_agree_on_a_foreign_advertiser(temp_db, la
     sponsors = temp_db.get_known_sponsors(active_only=False)
     row = next(s for s in sponsors if s['name'] == 'Globex Corp')
     pattern = _pattern(text=text, sponsor_id=row['id'], podcast_id=None)
-    _b, rejected, _w, _o = check_readiness([42], _FakeDB({42: pattern}, sponsors), unused_days=90)
+    _b, rejected, _w, _o, _t = check_readiness([42], _FakeDB({42: pattern}, sponsors), unused_days=90)
     gated = any('foreign sponsor' in r for item in rejected for r in item['reasons'])
     assert gated == bool(learned) == expected
 
@@ -994,7 +1014,7 @@ XERO_TEXT = ('Xerox keeps your books in order. Visit xerox dot com slash show to
 
 
 def _bundle_for(pattern, sponsors, overrides=None):
-    return check_readiness([pattern['id']], _FakeDB({pattern['id']: pattern}, sponsors), overrides=overrides, unused_days=90)
+    return tuple(check_readiness([pattern['id']], _FakeDB({pattern['id']: pattern}, sponsors), overrides=overrides, unused_days=90))[:4]
 
 
 def _warning_codes(warnings):

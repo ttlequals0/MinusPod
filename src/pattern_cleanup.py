@@ -21,7 +21,7 @@ from rapidfuzz import fuzz
 
 from database import Database
 from database.pattern_cleanup import CLEANUP_STATS_KINDS
-from database.settings import registry_default, registry_get_default
+from database.settings import registry_default
 from llm_client import (
     LLMDisabledError, ProviderRateLimitedError, get_effective_provider_from_snapshot, llm_disabled,
 )
@@ -34,10 +34,16 @@ from pattern_audio import (
     carry_audio_to_children, rebuild_audio_source, rebuild_pattern_audio, turned_off_audio_outcomes,
     unresolved_audio_outcomes,
 )
+from cleanup_shared import (
+    MAX_REASONS, MAX_TOKENS, MIN_CONFIDENCE, PHASE,
+    PatternCleanupCallError, SuggestionNotFoundError, SuggestionStaleError, SuggestionStateError,
+    clamped_int as _clamped_int, next_invalid_marker, norm_name as _norm, short as _short,
+)
 from pattern_cleanup_hash import INVALID_MARKER, review_hash, stats_evidence_hash
 from pattern_usage import UNUSED_DAYS_RANGE, is_unused
 from pattern_variants import derive_intro_outro
 from processing_queue import ProcessingQueue
+import sponsor_cleanup
 from sponsor_normalize import get_or_create_known_sponsor, sanitize_sponsor_name
 from sponsor_service import SponsorService, has_brand_evidence, prompt_sponsor_name
 from text_pattern_matcher import MIN_TEXT_LENGTH
@@ -47,12 +53,12 @@ from utils.json_fields import decode_json_list
 from utils.llm_call import call_llm, schema_format_for
 from utils.llm_response import extract_json_object
 from utils.pattern_catalog import invalidate_pattern_catalog_scope
+from utils.pattern_merge import is_own, split_origin
 from utils.pattern_similarity import canonicalize_for_dedupe, similarity
 from utils.time import parse_iso_utc, utc_now, utc_now_iso
 
 logger = logging.getLogger('podcast.pattern_cleanup')
 
-PHASE = 'pattern_cleanup'
 _SPLIT_CHILD_FIELDS = (
     'scope', 'text_template', 'sponsor_id', 'sponsor', 'podcast_id', 'network_id',
     'dai_platform', 'intro_variants', 'outro_variants', 'source_language', 'category',
@@ -65,7 +71,6 @@ BATCH_SIZE_RANGE = (1, 200)
 CONTEXT_SECONDS = 45.0
 RELOCATE_MIN_SCORE = 80
 NEAR_SUBSTRING_MIN_SIMILARITY = 0.9
-MIN_CONFIDENCE = 0.5
 TRIM_MIN_WORDS = 5
 TRIM_MIN_FRACTION = 0.10
 # Alignment edges can wobble by a character at word boundaries.
@@ -80,14 +85,8 @@ _STATS_INPUT_FIELDS = (
     # Also guards the pre-transaction source_context computed from the scanned snapshot.
     'podcast_id', 'created_from_episode_id',
 )
-# Patterns whose review is unusable this many times are parked until a forced run.
-INVALID_LIMIT = 3
-INVALID_PREFIX = 'invalid:'
 # This many failed calls in a row means the route itself is broken, so the run stops.
 MAX_CONSECUTIVE_CALL_ERRORS = 3
-MAX_TOKENS = 4096
-MAX_REASONS = 5
-MAX_REASON_CHARS = 200
 # A running row older than this is treated as dead rather than probed via the lock.
 RUNNING_ROW_MAX_AGE = timedelta(hours=6)
 
@@ -126,27 +125,6 @@ class UnsupportedCleanupRouteError(ValueError):
     pass
 
 
-class PatternCleanupCallError(Exception):
-    """The review call returned no response."""
-
-
-class SuggestionNotFoundError(LookupError):
-    pass
-
-
-class SuggestionStateError(Exception):
-    """The suggestion's status or its pattern does not allow the action."""
-
-
-class SuggestionStaleError(SuggestionStateError):
-    """The pattern changed or is gone, so the suggestion was cleared instead of applied."""
-
-
-def _clamped_int(db, key: str, bounds: tuple[int, int]) -> int:
-    lo, hi = bounds
-    return max(lo, min(hi, db.get_setting_int(key, registry_get_default(key))))
-
-
 def unused_days_setting(db) -> int:
     return _clamped_int(db, 'pattern_cleanup_unused_days', UNUSED_DAYS_RANGE)
 
@@ -170,6 +148,7 @@ def _before_snapshot(pattern: dict, context: str | None = None) -> dict:
         'is_active': pattern.get('is_active'),
         'disabled_at': pattern.get('disabled_at'),
         'disabled_reason': pattern.get('disabled_reason'),
+        'protected_from_sync': pattern.get('protected_from_sync'),
         # Refuse stale retire/flag decisions when counters change.
         'created_at': pattern.get('created_at'),
         'last_matched_at': pattern.get('last_matched_at'),
@@ -412,14 +391,6 @@ def _locate(fragment, original: str, language: str | None = None) -> tuple[int, 
     return start, end, window
 
 
-def _norm(text: str) -> str:
-    return ' '.join((text or '').lower().split())
-
-
-def _short(value) -> str | None:
-    return value.strip()[:MAX_REASON_CHARS] if isinstance(value, str) and value.strip() else None
-
-
 def _clean_sponsor(raw, pattern: dict) -> str | None:
     slug = pattern.get('podcast_id')
     label = sanitize_sponsor_label(raw, show_name=pattern.get('podcast_title') or slug)
@@ -605,6 +576,41 @@ def review_pattern(pattern: dict, context: str | None, *, live: LiveRoute,
     return validate_review(pattern, parsed, sponsors)
 
 
+def review_sponsor(db, sponsor: dict, *, live: LiveRoute, claimed: set) -> dict | None:
+    """One LLM review of a sponsor name, validated against the database; None when the answer is unusable."""
+    response, error = call_llm(
+        llm_client=client_for_route(live.route),
+        model=live.model,
+        system_prompt=sponsor_cleanup.SPONSOR_SYSTEM_PROMPT,
+        prompt=sponsor_cleanup.build_prompt(db, sponsor),
+        llm_timeout=live.timeout,
+        max_retries=live.max_retries,
+        max_tokens=MAX_TOKENS,
+        slug=None,
+        episode_id=None,
+        call_label=f"pattern cleanup sponsor {sponsor['id']}",
+        phase_key=PHASE,
+        route_phase=PHASE,
+        provider=live.provider,
+        credential_slot=live.credential_slot,
+        response_format=schema_format_for(
+            live.model, 'pattern_cleanup_sponsor', sponsor_cleanup.SPONSOR_REVIEW_SCHEMA,
+            'Cleanup verdict for one learned sponsor name.', provider=live.provider),
+    )
+    if response is None:
+        if isinstance(error, ProviderRateLimitedError):
+            raise error
+        raise PatternCleanupCallError(str(error) if error else 'no response')
+    parsed, _ = extract_json_object(getattr(response, 'content', '') or '')
+    if not isinstance(parsed, dict):
+        logger.warning("pattern_cleanup: sponsor %s review was not a JSON object", sponsor['id'])
+        return None
+    verdict = sponsor_cleanup.validate_review(db, sponsor, parsed, claimed)
+    if verdict is None:
+        logger.warning("pattern_cleanup: sponsor %s review failed validation", sponsor['id'])
+    return verdict
+
+
 # Run
 
 def _live_route(original_route) -> LiveRoute:
@@ -670,10 +676,7 @@ def _suggestions_for(pattern: dict, stats: list[dict], verdict: dict | None) -> 
 
 def _record_invalid(db, pattern: dict, conn) -> None:
     """Count an unusable review; after INVALID_LIMIT the pattern is parked until a forced run."""
-    prior = pattern.get('cleanup_reviewed_hash') or ''
-    tail = prior[len(INVALID_PREFIX):] if prior.startswith(INVALID_PREFIX) else ''
-    count = int(tail) + 1 if tail.isdigit() else 1
-    marker = INVALID_MARKER if count >= INVALID_LIMIT else f'{INVALID_PREFIX}{count}'
+    marker = next_invalid_marker(pattern.get('cleanup_reviewed_hash'))
     db.stamp_pattern_cleanup_reviewed(pattern['id'], marker, conn=conn)
 
 
@@ -1003,6 +1006,41 @@ def _process_pattern(db, run_id: int, pattern: dict, unused_days: int, live: Liv
     return {item['kind'] for item in suggestions}, False
 
 
+def _record_sponsor_invalid(db, sponsor: dict, conn=None) -> None:
+    """Count an unusable sponsor review; after INVALID_LIMIT the sponsor is parked until a forced run."""
+    marker = next_invalid_marker(sponsor.get('cleanup_name_reviewed_hash'))
+    db.stamp_sponsor_cleanup_reviewed(sponsor['id'], marker, conn=conn)
+
+
+def _record_sponsor_failure(db, sponsor: dict) -> None:
+    try:
+        with db.transaction(immediate=True) as conn:
+            current = sponsor_cleanup.get_sponsor(db, sponsor['id'], conn=conn)
+            if current is not None and sponsor_cleanup.review_hash(current) == sponsor_cleanup.review_hash(sponsor):
+                _record_sponsor_invalid(db, current, conn)
+    except Exception as e:
+        logger.warning("pattern_cleanup: sponsor %s failure not recorded: %s", sponsor['id'], e)
+        db.clear_leaked_transaction(logger, 'pattern cleanup')
+
+
+def _process_sponsor(db, run_id: int, sponsor: dict, live: LiveRoute, claimed: set) -> tuple[set[str], bool]:
+    """Return stored kinds and whether the review became stale."""
+    with run_context.cleanup_review(run_id, None):
+        verdict = review_sponsor(db, sponsor, live=live, claimed=claimed)
+    with db.transaction(immediate=True) as conn:
+        current = sponsor_cleanup.get_sponsor(db, sponsor['id'], conn=conn)
+        if (current is None or not current['is_active']
+                or sponsor_cleanup.review_hash(current) != sponsor_cleanup.review_hash(sponsor)):
+            return set(), True
+        if verdict is None:
+            _record_sponsor_invalid(db, current, conn)
+            return set(), False
+        if verdict['kind']:
+            sponsor_cleanup.store_proposal(db, run_id, current, verdict, conn=conn)
+        db.stamp_sponsor_cleanup_reviewed(current['id'], sponsor_cleanup.review_hash(current), conn=conn)
+    return ({verdict['kind']} if verdict['kind'] else set()), False
+
+
 @contextmanager
 def _lock_gate(db):
     with open(Path(db.data_dir) / GATE_FILENAME, 'w') as gate:
@@ -1095,6 +1133,44 @@ def _finish(db, run_id: int, summary: dict, live: LiveRoute | None) -> None:
             logger.warning("pattern_cleanup: run %s could not be marked failed: %s", run_id, again)
 
 
+def sponsor_review_slots(batch_size: int) -> int:
+    """Sponsors take a fifth of the batch (none when it is 1); the patterns fill whatever they leave."""
+    return max(1, batch_size // 5) if batch_size >= 2 else 0
+
+
+_STOP = object()
+_FAILED = object()
+
+
+def _guarded_review(db, run_id: int, counts: dict, streak: dict, label: str, item_id, review,
+                    *, on_failure, on_disabled=lambda: None, on_rate_limited=lambda: None):
+    """Run one review; return its result, _STOP when the provider is off, or _FAILED after a recorded failure."""
+    try:
+        result = review()
+    except LLMDisabledError:
+        # The provider became none mid-run: stop with what finished, as a normal completed run.
+        db.clear_leaked_transaction(logger, 'pattern cleanup')
+        on_disabled()
+        logger.debug("pattern_cleanup: run %s stopped, the LLM provider is none", run_id)
+        return _STOP
+    except ProviderRateLimitedError:
+        db.clear_leaked_transaction(logger, 'pattern cleanup')
+        on_rate_limited()
+        raise
+    except Exception as e:
+        counts['errors'] += 1
+        logger.warning("pattern_cleanup: %s %s review failed: %s", label, item_id, e)
+        db.clear_leaked_transaction(logger, 'pattern cleanup')
+        on_failure()
+        streak['call_errors'] = streak['call_errors'] + 1 if isinstance(e, PatternCleanupCallError) else 0
+        if streak['call_errors'] >= MAX_CONSECUTIVE_CALL_ERRORS:
+            raise PatternCleanupCallError(
+                f"{streak['call_errors']} review calls failed in a row: {e}") from e
+        return _FAILED
+    streak['call_errors'] = 0
+    return result
+
+
 def _execute_run(db, run_id: int, started_at: str, *, force: bool, trigger: str, original_route=None) -> dict:
     """Body of a run; the caller holds the lock and created the run row."""
     start = time.monotonic()
@@ -1116,37 +1192,41 @@ def _execute_run(db, run_id: int, started_at: str, *, force: bool, trigger: str,
         original_live = live_route_from(original_route)
         system_prompt = _system_prompt(db)
         sponsors = SponsorService(db)
-        call_errors = 0
-        for pattern in select_candidates(db, force=force, batch_size=batch_size):
+        streak = {'call_errors': 0}
+        due = sponsor_cleanup.select_sponsors(db, batch_size=sponsor_review_slots(batch_size))
+        claimed: set = set()
+        for sponsor in due:
+            live = _live_route(original_route)
+            outcome = _guarded_review(
+                db, run_id, counts, streak, 'sponsor', sponsor['id'],
+                lambda: _process_sponsor(db, run_id, sponsor, live, claimed),
+                on_failure=lambda: _record_sponsor_failure(db, sponsor))
+            if outcome is _STOP:
+                break
+            if outcome is _FAILED:
+                continue
+            stored, skipped = outcome
+            counts['reviewed'] += 1
+            suggestion_keys.update(('sponsor', sponsor['id'], kind) for kind in stored)
+            counts['skipped'] += int(skipped)
+        for pattern in select_candidates(db, force=force, batch_size=batch_size - len(due)):
             live = _live_route(original_route)
             db.record_cleanup_check(run_id, pattern, model_status='running')
-            try:
-                stored, skipped = _process_pattern(
+            outcome = _guarded_review(
+                db, run_id, counts, streak, 'pattern', pattern['id'],
+                lambda: _process_pattern(
                     db, run_id, pattern, unused_days, live, system_prompt,
-                    sponsors=sponsors, segments_cache=segments_cache)
-            except LLMDisabledError:
-                # The provider became none mid-run: stop with what finished, as a normal completed run.
-                db.clear_leaked_transaction(logger, 'pattern cleanup')
-                db.record_cleanup_check(run_id, pattern, model_status='stale')
-                logger.debug("pattern_cleanup: run %s stopped, the LLM provider is none", run_id)
+                    sponsors=sponsors, segments_cache=segments_cache),
+                on_disabled=lambda: db.record_cleanup_check(run_id, pattern, model_status='stale'),
+                on_rate_limited=lambda: db.record_cleanup_check(run_id, pattern, model_status='failed'),
+                on_failure=lambda: (db.record_cleanup_check(run_id, pattern, model_status='failed'),
+                                    _record_failure(db, pattern)))
+            if outcome is _STOP:
                 break
-            except ProviderRateLimitedError:
-                db.clear_leaked_transaction(logger, 'pattern cleanup')
-                db.record_cleanup_check(run_id, pattern, model_status='failed')
-                raise
-            except Exception as e:
-                counts['errors'] += 1
-                logger.warning("pattern_cleanup: pattern %s review failed: %s", pattern['id'], e)
-                db.clear_leaked_transaction(logger, 'pattern cleanup')
-                db.record_cleanup_check(run_id, pattern, model_status='failed')
-                _record_failure(db, pattern)
-                call_errors = call_errors + 1 if isinstance(e, PatternCleanupCallError) else 0
-                if call_errors >= MAX_CONSECUTIVE_CALL_ERRORS:
-                    raise PatternCleanupCallError(
-                        f'{call_errors} review calls failed in a row: {e}') from e
+            if outcome is _FAILED:
                 continue
+            stored, skipped = outcome
             db.record_cleanup_check(run_id, pattern, model_status='stale' if skipped else 'completed')
-            call_errors = 0
             counts['reviewed'] += 1
             suggestion_keys.update((pattern['id'], kind) for kind in stored)
             counts['skipped'] += int(skipped)
@@ -1338,6 +1418,7 @@ def _apply_clear_sponsor(db, conn, pattern: dict) -> dict:
 
 
 def _apply_split(db, conn, pattern: dict, pieces: list[dict]) -> dict:
+    piece_origin, parent_origin = split_origin(pattern)
     new_ids = []
     new_states = []
     for piece in pieces:
@@ -1357,7 +1438,7 @@ def _apply_split(db, conn, pattern: dict, pieces: list[dict]) -> dict:
             outro_variants=outro,
             created_from_episode_id=pattern['created_from_episode_id'],
             created_by=pattern['created_by'] or 'auto',
-            protected_from_sync=pattern['protected_from_sync'] or 0,
+            **piece_origin,
             source_language=pattern['source_language'],
             category=piece.get('category', pattern['category']),
         )
@@ -1372,7 +1453,7 @@ def _apply_split(db, conn, pattern: dict, pieces: list[dict]) -> dict:
     disabled_at = utc_now_iso()
     disabled_reason = f'Cleanup split into patterns: {new_ids}'
     db._update_ad_pattern_conn(conn, pattern['id'], is_active=0, disabled_at=disabled_at,
-                               disabled_reason=disabled_reason)
+                               disabled_reason=disabled_reason, **parent_origin)
     db.stamp_pattern_cleanup_reviewed(
         pattern['id'], review_hash(pattern.get('text_template'), pattern.get('sponsor'),
                                    pattern.get('category')), conn=conn)
@@ -1421,6 +1502,7 @@ def _apply_kind(db, conn, kind: str, pattern: dict, payload: dict) -> dict:
 def _is_stale(pattern: dict | None, suggestion: dict, fields: tuple[str, ...],
               need_active: bool = False) -> bool:
     return (pattern is None
+            or not is_own(pattern)
             or (need_active and not pattern['is_active'])
             or not _matches_snapshot(pattern, suggestion['before'] or {}, fields))
 
@@ -1615,6 +1697,8 @@ def _undo_split(db, conn, pattern: dict, before: dict, applied: dict) -> None:
         if not _matches_snapshot(piece, expected, _SPLIT_CHILD_FIELDS):
             raise SuggestionStateError('a split piece changed after the split')
     _restore_disabled_fields(db, conn, pattern['id'], before)
+    if 'protected_from_sync' in before:
+        db._update_ad_pattern_conn(conn, pattern['id'], protected_from_sync=before['protected_from_sync'] or 0)
     for new_id in new_ids:
         db.supersede_pending(new_id, conn=conn)
         db._update_ad_pattern_conn(conn, new_id, is_active=0, disabled_reason='Cleanup undo')

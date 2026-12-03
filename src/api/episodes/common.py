@@ -51,7 +51,8 @@ def sponsorblock_block_reason(db, podcast, episode) -> str | None:
         return 'community_marks'
     if not episode.get('youtube_video_id'):
         return 'no_video_id'
-    if episode.get('sb_state') not in _SB_VERIFIED_STATES:
+    if (episode.get('sb_state') not in _SB_VERIFIED_STATES
+            or sponsorblock.PASSTHROUGH_NOTE in (episode.get('sb_note') or '').split(',')):
         return 'marks_unverified'
     if not db.get_setting_bool('youtube_sb_submit_enabled', False):
         return 'disabled'

@@ -12,6 +12,7 @@ import pytest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'src'))
 
 from database import Database
+from llm_client import clear_settings_cache
 from storage import Storage
 from tests.model_guard import _no_real_model_loads  # noqa: F401  (autouse fixture)
 
@@ -146,6 +147,8 @@ def temp_db(temp_dir):
     yield db
 
     Database._instance = previous
+    # The LLM settings cache is keyed by setting name only, so it outlives the database it read.
+    clear_settings_cache()
 
 
 @pytest.fixture
@@ -196,6 +199,7 @@ def _undo_leaked_settings():
             db.set_setting(key, value, is_default)
     for key in after.keys() - before.keys():
         db.clear_setting(key)
+    clear_settings_cache()
 
 
 @pytest.fixture

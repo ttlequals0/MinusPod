@@ -33,6 +33,7 @@ from db_backup_service import (
     DEFAULT_CRON as DB_BACKUP_DEFAULT_CRON,
     KEEP_COUNT_MAX, KEEP_COUNT_MIN, validate_backup_dest,
 )
+from database.ad_scope import UnknownPlatform, validate_platform_override
 from database.podcasts import FEED_TYPES, MAX_NETWORK_ID_CHARS, normalize_network_id
 from database.settings import SETTINGS_REGISTRY, registry_default
 from systemone.tuning import (
@@ -73,6 +74,7 @@ EXCLUDED_SETTINGS = frozenset({
 EXTRA_SETTINGS = frozenset({
     'model_pricing_overrides', 'retention_days', 'original_retention_days',
     'podcast_search_provider', 'community_sync_enabled', 'community_sync_cron',
+    'community_patterns_matching_enabled',
     'update_check_enabled', 'update_channel',
     'update_patterns_from_reviewer_adjustments', 'min_trim_threshold',
     'email_enabled', 'email_events', 'email_smtp_host', 'email_smtp_port',
@@ -129,7 +131,7 @@ SECRET_ENV = {
     'email_smtp_password': 'EMAIL_SMTP_PASSWORD',
 }
 BOOLEAN_EXTRA_SETTINGS = frozenset({
-    'community_sync_enabled', 'update_check_enabled',
+    'community_sync_enabled', 'community_patterns_matching_enabled', 'update_check_enabled',
     'update_patterns_from_reviewer_adjustments', 'email_enabled', 'db_backup_enabled',
     'adaptive_refresh_enabled',
 })
@@ -147,7 +149,7 @@ YOUTUBE_BOOL_COLUMNS = (
 _YOUTUBE_COLUMN_ORDER = ('youtube_source_kind', 'youtube_source_id', *YOUTUBE_BOOL_COLUMNS, *YT_INT_COLUMNS)
 YOUTUBE_COLUMNS = frozenset(_YOUTUBE_COLUMN_ORDER)
 FEED_COLUMNS = (
-    'title', 'description', 'source_url', 'network_id', 'dai_platform',
+    'title', 'description', 'source_url', 'network_id', 'dai_platform', 'dai_platform_override',
     'network_id_override', 'audio_analysis_override', 'auto_process_override',
     'auto_process_max_age_hours_override',
     'language_override', 'download_user_agent_override', 'feed_user_agent_override',
@@ -257,7 +259,9 @@ def _setting_raw_value(db, key, raw_settings=None):
     if key == 'update_patterns_from_reviewer_adjustments':
         return db.get_setting_bool(key, default=True)
     if key == 'community_sync_enabled':
-        return db.get_setting_bool(key, default=False)
+        return False
+    if key == 'community_patterns_matching_enabled':
+        return db.get_setting_bool(key, default=True)
     if key == 'community_sync_cron':
         return db.get_setting(key) or COMMUNITY_SYNC_DEFAULT_CRON
     if key == 'db_backup_enabled':
@@ -824,6 +828,11 @@ def _validate_feed_value(slug, key, value):
         raise ConfigTransferError(f'{slug}.{key} has an invalid type')
 
 
+def _setting_for_key(key, value):
+    # Sync is retired: an imported true must not switch a future client on.
+    return 'false' if key == 'community_sync_enabled' else _setting_to_storage(value)
+
+
 def _setting_to_storage(value):
     if isinstance(value, bool):
         return 'true' if value else 'false'
@@ -986,7 +995,7 @@ def build_preview(db, document, scope, selected_feeds=None):
         clears_row = (value is None or value == '' and key in (
             SECRET_SETTING_KEYS | {'pattern_cleanup_provider', 'secondary_provider',
                                    'failover_llm_provider'}))
-        desired = None if clears_row else _setting_to_storage(value)
+        desired = None if clears_row else _setting_for_key(key, value)
         if current != desired:
             changes.append({'kind': 'setting', 'key': key, 'secret': key in SECRET_SETTING_KEYS})
     added, updated = [], []
@@ -1211,6 +1220,11 @@ def _validated_feed_updates(db, podcast, payload, feed_type, *, confirmed_ceilin
             if value is not None and not valid_auto_process_max_age(value):
                 raise ConfigTransferError(
                     f'auto_process_max_age_hours_override {AUTO_PROCESS_MAX_AGE_ERROR}')
+        elif key == 'dai_platform_override':
+            try:
+                value = validate_platform_override(db, value)
+            except UnknownPlatform:
+                raise ConfigTransferError('dai_platform_override must be a known ad platform id or null') from None
         elif key in ('title', 'description', 'author', 'network_id', 'dai_platform',
                      'network_id_override', 'website_url', 'auto_process_override'):
             if value is not None and not isinstance(value, str):
@@ -1446,7 +1460,9 @@ def apply_config(db, document, scope, selected_feeds, preview_token):
                     elif value is None:
                         db.clear_setting(key)
                     else:
-                        db.set_setting(key, _setting_to_storage(value), is_default=False)
+                        db.set_setting(key, _setting_for_key(key, value), is_default=False)
+                        if key == 'community_snapshots_keep':
+                            db.prune_community_snapshots()
                 if fx_rate is not None:
                     for key, value in {
                         'provider_budget_display_currency': fx_rate.currency,

@@ -8,12 +8,12 @@ from typing import ClassVar
 
 from database.error_text import redact_error, redact_json_error
 from database.fingerprint_cleanup import delete_matches_for_episodes
-from database.maintenance import _chunked
 from database.marker_refs import replace_marker_refs
 from database.podcasts import RECENTS_MEMBER_FEED_TYPES
 # Shared with the stats mixin so both agree on what counts as processed.
 from database.stats import _PROCESSED_EPISODE_EXISTS_SQL
 from utils.constants import EpisodeStatus
+from utils.sql import chunked
 from utils.text import is_timezone_drift, normalize_title_for_match
 from utils.time import ISO_FORMAT, parse_iso_utc, utc_now, utc_now_iso
 from utils.youtube_fields import MIDNIGHT_ONLY, PLACEHOLDER_TITLES
@@ -1263,7 +1263,7 @@ class EpisodeMixin:
         # The WHERE drops cached rows without markers, so a NULL here is a cache miss.
         missing = {r['episode_pk']: r for r in rows if r['ad_markers_json'] is None}
         computed: dict = {}
-        for chunk in _chunked(list(missing)):
+        for chunk in chunked(list(missing)):
             for r in conn.execute(
                 f"SELECT episode_id, ad_markers_json FROM episode_details "  # noqa: S608
                 f"WHERE episode_id IN ({','.join('?' for _ in chunk)})",
@@ -1282,7 +1282,7 @@ class EpisodeMixin:
         if not computed or self.get_connection().in_transaction:
             return
         try:
-            for chunk in _chunked(list(computed.items())):
+            for chunk in chunked(list(computed.items())):
                 with self.transaction(immediate=True, busy_timeout_ms=_DETECTION_FILL_BUSY_MS) as conn:
                     conn.executemany(
                         "INSERT OR IGNORE INTO episode_detection_markers (episode_id, ad_markers_json) "
@@ -1409,7 +1409,7 @@ class EpisodeMixin:
         if self.get_connection().in_transaction:
             return  # an immediate transaction would roll back the caller's open one
         try:
-            for chunk in _chunked(list(episode_pks)):
+            for chunk in chunked(list(episode_pks)):
                 with self.transaction(immediate=True, busy_timeout_ms=_FEED_FILL_BUSY_MS) as conn:
                     conn.execute(
                         "INSERT OR IGNORE INTO episode_feed_details "  # noqa: S608
@@ -1597,7 +1597,7 @@ class EpisodeMixin:
         conn = self.get_connection()
         states: dict = {}
         chunk_size = min(500, conn.getlimit(sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER) // 2)
-        for chunk in _chunked(episode_ids, size=chunk_size):
+        for chunk in chunked(episode_ids, size=chunk_size):
             placeholders = ','.join('?' * len(chunk))
             rows = conn.execute(
                 f"""SELECT p.slug AS podcast_slug, q.episode_id AS episode_id,

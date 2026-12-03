@@ -391,18 +391,21 @@ class TestChaptersOnlyRunInTheBackground:
             self, client, reviewable, monkeypatch):
         release, started = threading.Event(), threading.Event()
 
+        ran_on = []
+
         def _slow_rebuild(slug, episode_id, markers, episode=None):
+            ran_on.append(threading.current_thread())
             started.set()
             release.wait(5)
             return True
 
         monkeypatch.setattr(publish, 'rebuild_ad_chapters', _slow_rebuild)
         _reject_held(client)
-        began = time.monotonic()
         body = client.post('/api/v1/episodes/pending-recuts/apply').get_json()
-        assert time.monotonic() - began < 1.0
         assert body['chaptersRebuilding'] == 1
         assert _wait_for(started.is_set)
+        # An inline rebuild would have blocked the request thread on the event instead.
+        assert ran_on[0] is not threading.current_thread()
         # The stamp is still there while the remux runs.
         assert _pending(reviewable) == 1
         release.set()

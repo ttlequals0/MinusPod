@@ -1104,9 +1104,21 @@ paths:
                     at most 100 characters. The
                     effective network is the override when set, else the
                     auto-detected one.
+                daiPlatformOverride:
+                  type:
+                    - string
+                    - 'null'
+                  description: >-
+                    Ad platform to use for this feed: an id from GET /api/v1/platforms (null or blank
+                    uses the detected platform). An unknown id is a 400. A refresh never changes it.
+                    The effective platform, which pattern scope and sharing use, is the override when
+                    set, else daiPlatform.
                 daiPlatform:
                   type: string
-                  description: DAI platform identifier (e.g., megaphone, acast)
+                  description: >-
+                    Legacy field. It sets daiPlatformOverride when it differs from the detected
+                    daiPlatform, and clears the override when it equals it or is empty. The read-only daiPlatformHint is
+                    never accepted here.
                 autoProcessOverride:
                   type:
                     - boolean
@@ -4401,7 +4413,8 @@ paths:
         With `podcastSlug`, the row counts cover that feed's rows and the two
         pattern counts cover the patterns whose scope applies to that feed,
         by the same scope rule both matchers use (global, the feed's own
-        podcast scope, its effective network, and community tag eligibility).
+        podcast scope, its effective network, its detected ad platform, and
+        tag eligibility).
         An unknown `podcastSlug` answers 200 with every count 0.
 
         Dates work as on the other ledger Stats routes. `from` is the start of
@@ -4807,7 +4820,7 @@ paths:
       summary: List ad patterns
       description: |
         Returns all ad patterns from the cross-episode pattern database.
-        Patterns are organized by scope (global, network, podcast) and can be
+        Patterns are organized by scope (global, network, platform, podcast) and can be
         filtered to show only active patterns.
       operationId: listPatterns
       parameters:
@@ -4816,7 +4829,7 @@ paths:
           description: Filter by pattern scope
           schema:
             type: string
-            enum: [all, global, network, podcast]
+            enum: [all, global, network, platform, podcast]
             default: all
         - name: active_only
           in: query
@@ -5084,15 +5097,28 @@ paths:
                   description: Sponsor name for this pattern
                 scope:
                   type: string
-                  enum: [global, network, podcast]
+                  enum: [global, network, platform, podcast]
                   description: >-
-                    Scope of the pattern. Network scope also sets the pattern's
+                    Scope of the pattern. Platform scope limits the pattern to
+                    feeds served by one ad-insertion platform: it needs a
+                    daiPlatform (sent, or already stored on the pattern) that
+                    is in the platform list, or the request is rejected with
+                    400. Leaving platform scope keeps the stored dai_platform.
+                    A feed with no detected platform matches no platform-scope
+                    pattern. A value outside this list is rejected with 400.
+                    Network scope also sets the pattern's
                     network to networkId when sent. Otherwise a pattern that is
                     already network scope keeps its network, and any other
                     pattern takes the effective network of its feed (the
                     network override when set, else the detected network). A pattern with no feed network and no
                     networkId is rejected with 400. The global and podcast
                     scopes leave the network as it is.
+                daiPlatform:
+                  type: string
+                  description: >-
+                    Ad platform id for a pattern at or becoming platform scope.
+                    Rejected with 400 when the id is not in the platform list,
+                    or when the pattern is not at platform scope.
                 networkId:
                   type: string
                   description: >-
@@ -5132,6 +5158,21 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          description: >-
+            Scope platform is not available yet: the patterns table upgrade
+            has not completed. The body carries code patterns_upgrade_incomplete.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  status:
+                    type: integer
+                  code:
+                    type: string
     delete:
       tags:
         - Patterns
@@ -5253,11 +5294,13 @@ paths:
         rows are still imported. A row whose sponsor name matches no existing sponsor (letter case,
         spacing and a trailing possessive are ignored) is refused too when the name is longer than 60
         characters or 6 words, uses characters outside letters, digits and `& . ' - + ! / , ( )`, or
-        otherwise fails the rule synced sponsor names pass. Rows naming an existing sponsor are not checked.
+        otherwise fails the rule AdSieve sponsor names pass. Rows naming an existing sponsor are not checked.
         With `mode` replace, any refused row makes the whole request fail with 400 before anything
         is deleted; the body lists the rows in `rejected`. Use `merge` to import the clean rows.
         Variants JSON-encoded by older exports (once or twice) are decoded. Variants that cannot be
         read are skipped and reported in `warnings`; the rest of the row still imports.
+        A row with scope `platform` needs a `dai_platform` in the platform list, or the whole request
+        fails with 400 before anything is written.
       operationId: importPatterns
       requestBody:
         required: true
@@ -5276,7 +5319,7 @@ paths:
                   type: string
                   enum: [merge, replace, supplement]
                   default: merge
-                  description: "merge: a row matches a stored pattern only when sponsor, scope, network, podcast and text (whitespace-normalized) are all equal. The match gets the row's variants and category; an empty value in the file leaves the stored one alone and the stored text is kept. Every other row is added. replace: patterns the file contains (identical by the same rule; a row whose text, sponsor, scope, network or podcast differs is a new pattern, and a default export leaves out disabled patterns, which replace then deletes) are updated like merge and keep their id, audio fingerprint and corrections; stored patterns the file does not contain are deleted with their fingerprints (their corrections stay, as when a single pattern is deleted); the other rows are added, all in one transaction. supplement: add only rows with no identical stored pattern."
+                  description: "merge: a row matches a stored pattern only when sponsor, scope, network, podcast, platform (for platform rows) and text (whitespace-normalized) are all equal. The match gets the row's variants and category; an empty value in the file leaves the stored one alone and the stored text is kept. Every other row is added. replace: patterns the file contains (identical by the same rule; a row whose text, sponsor, scope, network, podcast or (for platform rows) platform differs is a new pattern, and a default export leaves out disabled patterns, which replace then deletes) are updated like merge and keep their id, audio fingerprint and corrections; stored local patterns the file does not contain are deleted with their fingerprints (their corrections stay, as when a single pattern is deleted); the other rows are added, all in one transaction. replace never reads or deletes synced community patterns, so a row that equals one is added as a local pattern. supplement: add only rows with no identical stored pattern."
       responses:
         '200':
           description: Patterns imported
@@ -5351,6 +5394,21 @@ paths:
                           type: array
                           items:
                             type: string
+        '409':
+          description: >-
+            Scope platform is not available yet: the patterns table upgrade
+            has not completed. The body carries code patterns_upgrade_incomplete.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  status:
+                    type: integer
+                  code:
+                    type: string
         '429':
           $ref: '#/components/responses/RateLimited'
 
@@ -5384,6 +5442,8 @@ paths:
                       global:
                         type: integer
                       network:
+                        type: integer
+                      platform:
                         type: integer
                       podcast:
                         type: integer
@@ -5900,8 +5960,9 @@ paths:
       description: |
         Same-sponsor near-duplicate pattern clusters that could fold into one
         row. Clusters are precomputed and cached server-side (keyed on each
-        sponsor group's text signature). Patterns without a sponsor are never
-        clustered.
+        sponsor group's text signature). Only the operator's own patterns (local and imported) are compared;
+        AdSieve patterns never appear in a suggestion. Patterns without a
+        sponsor are never clustered.
       operationId: getMergeSuggestions
       responses:
         '200':
@@ -6252,6 +6313,153 @@ paths:
             the same pattern has not been undone, owned fields or split children
             changed afterward, or an older approval lacks enough saved state
             for safe undo (error: invalid_transition)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /patterns/cleanup/sponsor-suggestions:
+    get:
+      tags:
+        - Patterns
+      summary: List sponsor-name cleanup suggestions
+      description: >-
+        Pattern Cleanup also reviews the sponsor rows learned from transcripts. A suggestion renames a
+        sponsor (`sponsor_rename`), merges it into another sponsor row as an alias (`sponsor_merge`), or
+        marks it as not a sponsor (`sponsor_not_sponsor`). They share the states and the approve, reject
+        and undo flow of the pattern suggestions but are listed here, since a sponsor suggestion belongs
+        to a sponsor row and not to a pattern. before_id takes precedence over offset.
+      operationId: listSponsorCleanupSuggestions
+      parameters:
+        - name: status
+          in: query
+          schema: { type: string, enum: [pending, approved, rejected, undone] }
+        - name: kind
+          in: query
+          schema: { type: string, enum: [sponsor_rename, sponsor_merge, sponsor_not_sponsor] }
+        - name: limit
+          in: query
+          schema: { type: integer, default: 50, minimum: 1, maximum: 200 }
+        - name: offset
+          in: query
+          schema: { type: integer, default: 0, minimum: 0 }
+        - name: before_id
+          in: query
+          description: Keyset cursor; only suggestions with id below this are returned.
+          schema: { type: integer, minimum: 1 }
+      responses:
+        '200':
+          description: Suggestions, newest first
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  suggestions:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SponsorCleanupSuggestion'
+        '400':
+          description: Unknown status or kind filter
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /patterns/cleanup/sponsor-suggestions/{suggestion_id}/approve:
+    post:
+      tags:
+        - Patterns
+      summary: Approve a sponsor-name cleanup suggestion
+      description: >-
+        Applies the change in one transaction after checking it again against the current sponsor rows.
+        A rename gives the sponsor its new name and keeps the old name as an alias. A merge moves the
+        sponsor's patterns, corrections, aliases and tags to the target row, adds its name as an alias
+        there and retires the row. Not a sponsor retires the row and leaves its patterns in place.
+      operationId: approveSponsorCleanupSuggestion
+      parameters:
+        - name: suggestion_id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Updated suggestion
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SponsorCleanupSuggestion'
+        '404':
+          description: Suggestion not found
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '409':
+          description: >-
+            The suggestion is not pending (error: invalid_transition), or a sponsor changed, was retired
+            or deleted, or the new name was taken since the suggestion was made, in which case the
+            suggestion is cleared (error: stale_suggestion)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /patterns/cleanup/sponsor-suggestions/{suggestion_id}/reject:
+    post:
+      tags:
+        - Patterns
+      summary: Reject a sponsor-name cleanup suggestion
+      description: Leaves the sponsor rows alone; the unchanged sponsor is not reviewed again until its name, aliases or patterns change.
+      operationId: rejectSponsorCleanupSuggestion
+      parameters:
+        - name: suggestion_id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Updated suggestion
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SponsorCleanupSuggestion'
+        '404':
+          description: Suggestion not found
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '409':
+          description: 'The suggestion is not pending (error: invalid_transition)'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /patterns/cleanup/sponsor-suggestions/{suggestion_id}/undo:
+    post:
+      tags:
+        - Patterns
+      summary: Undo an approved sponsor-name cleanup suggestion
+      description: >-
+        Restores the sponsor rows and every pattern and correction the approval moved, including the
+        review stamp. Refused when a later approval on the same sponsor has not been undone, or when a
+        sponsor row, or a pattern or correction the approval moved, was changed afterwards.
+      operationId: undoSponsorCleanupSuggestion
+      parameters:
+        - name: suggestion_id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Updated suggestion
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SponsorCleanupSuggestion'
+        '404':
+          description: Suggestion not found
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '409':
+          description: 'The suggestion is not approved, or the rows changed since (error: invalid_transition, with the reason in details)'
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -6741,6 +6949,28 @@ paths:
                     items:
                       $ref: '#/components/schemas/Network'
 
+  /platforms:
+    get:
+      tags:
+        - Feeds
+      summary: List ad-insertion platforms
+      description: >-
+        Returns the active ad-insertion platforms a pattern can be limited to, with display names.
+        A pattern with scope `platform` carries one of these ids as `daiPlatform`. Retired platforms are not listed.
+      operationId: listPlatforms
+      responses:
+        '200':
+          description: List of platforms
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  platforms:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Platform'
+
   /sponsors:
     get:
       tags:
@@ -6814,7 +7044,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '409':
-          description: Sponsor already exists
+          description: Another sponsor already uses the name or holds it as an active alias, ignoring case
           content:
             application/json:
               schema:
@@ -6894,6 +7124,12 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          description: Another sponsor already uses the name or holds it as an active alias, ignoring case
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
     delete:
       tags:
         - Sponsors
@@ -8715,7 +8951,7 @@ paths:
                     type: string
                     enum: [sponsor, cross_promo, self_promo, interaction, intro, outro, recap]
                   description: |
-                    Segment categories accepted from community pattern sync. Default is
+                    Segment categories accepted from AdSieve sync. Default is
                     every category. Replaces the stored list outright.
                 jitBlockedUserAgents:
                   type: array
@@ -12399,7 +12635,7 @@ paths:
 
   /patterns/preview-export:
     post:
-      summary: Check which patterns are ready to share with the community
+      summary: Check which patterns are ready to share through AdSieve
       description: |
         Read-only. Returns which patterns would pass the quality gates and
         which would be rejected, with per-id reasons. A pattern with
@@ -12408,6 +12644,9 @@ paths:
         pattern carries each code at most once. The codes are `long_duration`,
         `new_sponsor`, `missing_tag`, `foreign_domain`, `ragged_start`,
         `ragged_end` and `episode_specific`. Duplicate ids count once.
+        Each ready pattern also appears in `tiers` with the sharing tiers it can use. A pattern
+        with no usable tier is rejected, with a reason saying why (for example the show's feed is
+        private, so it cannot be shared at show level).
         `ready_count` includes the patterns with warnings, so `ready_count`
         plus `rejected_count` plus `omitted_count` is the number of ids.
         Disabled patterns and patterns not matched within the
@@ -12471,6 +12710,23 @@ paths:
                                 type: string
                                 enum: [long_duration, new_sponsor, missing_tag, foreign_domain, ragged_start, ragged_end, episode_specific]
                               message: { type: string }
+                  tiers:
+                    type: array
+                    description: >-
+                      One entry per ready pattern: the sharing tiers it can use, listed from the
+                      narrowest reach to the widest, and the narrowest that fits it.
+                    items:
+                      type: object
+                      properties:
+                        id: { type: integer }
+                        allowed:
+                          type: array
+                          items:
+                            type: string
+                            enum: [show, network, ad_platform, all]
+                        narrowest:
+                          type: string
+                          enum: [show, network, ad_platform, all]
                   rejected:
                     type: array
                     items:
@@ -12499,7 +12755,7 @@ paths:
 
   /patterns/{pattern_id}/protect:
     post:
-      summary: Mark a community pattern as protected from sync
+      summary: Mark an AdSieve pattern as protected from sync
       tags: [Patterns]
       parameters:
         - in: path
@@ -12512,7 +12768,7 @@ paths:
         '400':
           description: Pattern is not source=community
     delete:
-      summary: Clear the protected_from_sync flag on a community pattern
+      summary: Clear the protected_from_sync flag on an AdSieve pattern
       tags: [Patterns]
       parameters:
         - in: path
@@ -12525,7 +12781,7 @@ paths:
 
   /tags/vocabulary:
     get:
-      summary: Get the canonical community-pattern tag vocabulary
+      summary: Get the canonical AdSieve pattern tag vocabulary
       tags: [Patterns]
       description: >
         Returns the fixed tag vocabulary used by the pattern and sponsor tag
@@ -12867,7 +13123,7 @@ paths:
 
   /settings/community-sync:
     get:
-      summary: Read community-pattern sync settings
+      summary: Read AdSieve pattern settings
       tags: [Settings]
       responses:
         '200':
@@ -12876,7 +13132,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/CommunitySyncSettings' }
     put:
-      summary: Update community-pattern sync settings
+      summary: Update AdSieve pattern settings
       tags: [Settings]
       requestBody:
         required: true
@@ -12885,23 +13141,50 @@ paths:
             schema:
               type: object
               properties:
-                enabled: { type: boolean }
+                enabled:
+                  type: boolean
+                  deprecated: true
+                  description: Retired. true is refused with 409 and code sync_retired; false is accepted.
                 cron: { type: string }
+                communityPatternsMatchingEnabled:
+                  type: boolean
+                  description: Kill switch for matching with AdSieve patterns (see the GET field). Must be a boolean.
+                communitySnapshotsKeep:
+                  type: integer
+                  minimum: 1
+                  maximum: 3
+                  description: Sync-history copies to keep (see the GET field). Lowering it deletes the extra oldest copies in the same save. Out of range or not an integer is a 400.
                 categories:
                   type: array
                   items:
                     type: string
                     enum: [sponsor, cross_promo, self_promo, interaction, intro, outro, recap]
                   description: |
-                    Segment categories to accept from community sync. Unchecking a
-                    category deactivates (not deletes) its already-synced community
-                    patterns; re-checking it reactivates them on the next sync.
+                    Segment categories to accept from AdSieve sync. Stored for the
+                    AdSieve client; the Settings page no longer shows them.
       responses:
         '200':
           description: Updated settings
           content:
             application/json:
               schema: { $ref: '#/components/schemas/CommunitySyncSettings' }
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          description: >-
+            Sync cannot be turned on: community pattern sync has ended.
+            The body carries code sync_retired.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  status:
+                    type: integer
+                  code:
+                    type: string
 
   /settings/replacement-audio:
     get:
@@ -13086,23 +13369,30 @@ paths:
 
   /community-patterns/sync:
     post:
-      summary: Force a community-pattern sync now
-      description: Rate limited to 6/hour.
+      summary: Retired community pattern sync
+      description: Always returns 410. Syncing from the bundled community pattern set has ended; AdSieve sync comes in a later release.
+      deprecated: true
       tags: [CommunityPatterns]
       responses:
-        '200':
-          description: Sync summary
+        '410':
+          description: >-
+            Community pattern sync has ended. AdSieve sync comes in a later release.
+            The body carries code sync_retired.
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/CommunitySyncSummary' }
-        '429':
-          $ref: '#/components/responses/RateLimited'
-        '502':
-          description: Manifest fetch or apply failed
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  status:
+                    type: integer
+                  code:
+                    type: string
 
   /community-patterns/sync-status:
     get:
-      summary: Get community-pattern sync status
+      summary: Get AdSieve pattern settings and last sync status
       tags: [CommunityPatterns]
       responses:
         '200':
@@ -13111,15 +13401,78 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/CommunitySyncSettings' }
 
+  /community-patterns/snapshots:
+    get:
+      summary: List sync-history copies of AdSieve patterns
+      description: |
+        A copy of the AdSieve rows is saved before each sync that writes; the newest `communitySnapshotsKeep` (1 to 3, default 3) are kept.
+      tags: [CommunityPatterns]
+      responses:
+        '200':
+          description: Snapshots, newest first
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [snapshots]
+                properties:
+                  snapshots:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, takenAt, patternCount, cursor]
+                      properties:
+                        id: { type: integer }
+                        takenAt: { type: string }
+                        patternCount: { type: integer }
+                        cursor:
+                          type: [string, 'null']
+                          description: Manifest version in effect when the snapshot was taken
+
+  /community-patterns/snapshots/{snapshot_id}/restore:
+    post:
+      summary: Roll AdSieve patterns back to a sync-history copy
+      description: |
+        Restores the AdSieve rows to the snapshot in place, keeping their ids and the operator's own
+        fields (protected flag, match stats, and an active state you set by hand). A row a sync turned on or off goes back to its snapshot state. Rows the sync deleted are re-inserted; rows it
+        added are removed unless protected. The operator's own patterns are never touched. The sync cursor is reset to the
+        snapshot's, so the next sync replays. Audio fingerprints and match history of every restored row are put back exactly as snapshotted, and corrections follow a row that gets a new id.
+      tags: [CommunityPatterns]
+      parameters:
+        - name: snapshot_id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Counts
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [restored, reinserted, reinsertedNewId, removed, skippedProtected]
+                properties:
+                  restored: { type: integer, description: Rows restored in place }
+                  reinserted: { type: integer, description: Deleted rows inserted again }
+                  reinsertedNewId: { type: integer, description: Of those, rows whose old id was taken and got a new id }
+                  removed: { type: integer, description: Rows added since the snapshot that were removed }
+                  skippedProtected: { type: integer, description: Protected rows left as they are }
+        '404':
+          description: No such snapshot
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
   /community-patterns/all:
     delete:
-      summary: Remove every community pattern on this instance
+      summary: Remove every AdSieve pattern on this instance
       description: |
-        Hard-deletes every row where ``source='community'``. Ignores
+        Hard-deletes every row where ``source='community'`` (the AdSieve patterns). Ignores
         ``protected_from_sync``; the flag guards sync reconciliation,
         not an explicit operator purge. Local and imported patterns are
-        untouched. If sync is enabled, the next tick repopulates from
-        the manifest.
+        untouched. Sync has ended, so nothing repopulates from
+        the manifest. No snapshot is taken, and the saved snapshots are
+        deleted with the patterns.
 
         Requires ``{"confirm": true}`` in the body as a fat-finger guard
         (matches the ``/patterns/bulk-delete`` convention).
@@ -15528,46 +15881,51 @@ components:
     CommunitySyncSettings:
       type: object
       properties:
-        enabled: { type: boolean }
+        enabled:
+          type: boolean
+          deprecated: true
+          description: Retired. Always false.
         cron:    { type: string }
         lastRun:
           type: [string, 'null']
+          deprecated: true
+          description: "No longer updated: community pattern sync has ended."
         lastError:
           type: [string, 'null']
+          deprecated: true
+          description: "No longer updated: community pattern sync has ended."
         manifestVersion:
           type: [string, 'null']
+          deprecated: true
+          description: "No longer updated: community pattern sync has ended."
         lastSummary:
           type: [string, 'null']
-          description: JSON-encoded summary of the last sync (counts + manifest version)
+          deprecated: true
+          description: "No longer updated: community pattern sync has ended."
         categories:
           type: array
           items:
             type: string
             enum: [sponsor, cross_promo, self_promo, interaction, intro, outro, recap]
           description: |
-            Segment categories this install accepts from community sync
+            Segment categories this install accepts from AdSieve sync
             (community_sync_categories setting). Default is every category.
+        communityPatternsMatchingEnabled:
+          type: boolean
+          description: |
+            Kill switch (default true). False stops using AdSieve patterns for text, audio and hint matching;
+            they stay on this instance. Protected AdSieve patterns keep matching.
+        communitySnapshotsKeep:
+          type: integer
+          minimum: 1
+          maximum: 3
+          default: 3
+          description: Sync-history copies kept; older ones are deleted when a new copy is saved.
         categoryBreakdown:
           type: object
-          description: Count of currently-active (synced) community patterns per category.
+          description: Count of currently-active AdSieve patterns per category.
           additionalProperties:
             type: integer
-
-    CommunitySyncSummary:
-      type: object
-      properties:
-        inserted: { type: integer }
-        updated:  { type: integer }
-        deleted:  { type: integer }
-        skipped:  { type: integer }
-        errors:   { type: integer }
-        filtered:
-          type: integer
-          description: >-
-            Entries not inserted/updated because their category is not in
-            community_sync_categories.
-        manifest_version: { type: string }
-        fetched_at: { type: string }
 
     ReplacementAudio:
       type: object
@@ -15723,6 +16081,64 @@ components:
                   type: object
                   additionalProperties:
                     type: integer
+            sponsorPending:
+              type: object
+              description: Pending sponsor-name suggestions, counted apart from the pattern suggestions in `pending`.
+              properties:
+                total:
+                  type: integer
+                byKind:
+                  type: object
+                  additionalProperties:
+                    type: integer
+
+    SponsorCleanupSuggestion:
+      type: object
+      properties:
+        id:
+          type: integer
+        runId:
+          type: [integer, 'null']
+        sponsorId:
+          type: integer
+          description: The sponsor row the suggestion changes; for a merge, the row that is merged away.
+        kind:
+          type: string
+          enum: [sponsor_rename, sponsor_merge, sponsor_not_sponsor]
+        status:
+          type: string
+          enum: [pending, approved, rejected, undone]
+        confidence:
+          type: [number, 'null']
+          minimum: 0
+          maximum: 1
+        reasons:
+          type: array
+          items:
+            type: string
+        payload:
+          type: object
+          description: 'sponsor_rename {name}, the corrected name; sponsor_merge {intoId, into, gainedTags}, the surviving sponsor and the tags it gains from the merged row; sponsor_not_sponsor {}.'
+        before:
+          type: [object, 'null']
+          description: Snapshot of the sponsor (and for a merge, the target) at review time, with id, name, aliases, tags, isActive and origin.
+        applied:
+          type: [object, 'null']
+          description: >-
+            Saved approval result used by undo: added aliases and tags, moved pattern and correction ids,
+            the sponsor state after the approval and its previous review stamp.
+        createdAt:
+          type: string
+        reviewedAt:
+          type: [string, 'null']
+        sponsor:
+          type: object
+          description: The sponsor row as it is now.
+          properties:
+            id: { type: integer }
+            name: { type: string }
+            isActive: { type: boolean }
+            patternCount: { type: integer, description: Patterns linked to the sponsor row now, active or not; a merge moves all of them. }
 
     PatternCleanupRun:
       type: object
@@ -16114,6 +16530,31 @@ components:
           type: string
           format: uri
           description: Original RSS feed URL. For a local feed this is the internal local://<slug> sentinel, never a real URL; never surfaced as the feed's subscribe URL.
+        daiPlatform:
+          type: [string, 'null']
+          readOnly: true
+          description: The ad platform id detected from the host of the feed URL or an enclosure URL (looking through tracking prefixes), else null. Pattern scope and sharing use the override when set, else this value.
+        daiPlatformOverride:
+          type: [string, 'null']
+          description: The ad platform id set by hand, or null. It wins over daiPlatform and a refresh never changes it. Set it with PATCH.
+        daiPlatformHint:
+          type: [string, 'null']
+          readOnly: true
+          description: A platform named only in the feed text. A label for display; it never scopes or shares a pattern, and PATCH ignores it.
+        sourceGuid:
+          type: [string, 'null']
+          readOnly: true
+          description: >-
+            The source show's podcast:guid: the one its feed declares when it is a valid UUID, else one derived from
+            the feed's canonical URL (after permanent redirects and any moved-feed notice). It never equals the
+            guid MinusPod serves. Null until the feed has refreshed, and for a private or paid feed.
+        sourceGuidStatus:
+          type: [string, 'null']
+          readOnly: true
+          enum: [declared, derived, private, self, null]
+          description: >-
+            How sourceGuid was found. private: the feed looks private or paid (credentials or a token anywhere in its URL, a
+            member host, a local or internal host or address, itunes:block; when in doubt it counts as private), so no guid is kept. self: the source resolves to the guid MinusPod serves for it, or its feed is itself generated by a MinusPod instance, whose guid is minted there and is not a show id.
         feedUrl:
           type: string
           format: uri
@@ -16869,7 +17310,7 @@ components:
             attempts: { type: integer }
             nextCheckAt: { type: [string, 'null'] }
             segmentCount: { type: [integer, 'null'] }
-            note: { type: [string, 'null'], description: 'Comma-separated flags: full, no_captions, duration_mismatch, no_marks (no marks at the watch ceiling, served as published), lookup_failed (the SponsorBlock lookup failed during the run at the watch ceiling, served as published).' }
+            note: { type: [string, 'null'], description: 'Comma-separated flags: full, passthrough (the episode is pass-through, so no lookup was made), no_captions, duration_mismatch, no_marks (no marks at the watch ceiling, served as published), lookup_failed (the SponsorBlock lookup failed during the run at the watch ceiling, served as published).' }
             lastError: { type: [string, 'null'] }
             submitAllowed:
               type: boolean
@@ -19913,7 +20354,7 @@ components:
         communitySyncCategories:
           type: object
           description: |
-            Segment categories accepted from community pattern sync. Default is
+            Segment categories accepted from AdSieve sync. Default is
             every category.
           properties:
             value:
@@ -21417,7 +21858,7 @@ components:
           description: Pattern ID
         scope:
           type: string
-          enum: [global, network, podcast]
+          enum: [global, network, platform, podcast]
           description: Pattern scope level
         network_id:
           type:
@@ -21429,6 +21870,11 @@ components:
             - string
             - 'null'
           description: Podcast slug for podcast-scoped patterns
+        dai_platform:
+          type:
+            - string
+            - 'null'
+          description: Ad platform id; the match key for platform-scoped patterns, a recorded fact for the others
         text_template:
           type: string
           description: Text pattern template for matching
@@ -21485,18 +21931,18 @@ components:
           enum: [sponsor, cross_promo, self_promo, interaction, intro, outro, recap]
           description: |
             What kind of content this pattern matches (issue #565). Absent when
-            the pattern is unclassified (a legacy row or one synced without a
+            the pattern is unclassified (a legacy row or one added without a
             category); the UI shows such patterns as Uncategorized.
-            Community-shared patterns carry their category through sync; a
+            AdSieve patterns carry their category through sync; a
             per-install community_sync_categories setting controls which
-            categories are accepted from community sync.
+            categories are accepted from AdSieve sync.
         trust:
           type: string
           enum: [active, unproven, stale]
           description: |
             Computed staleness-based trust tier (not stored). active: matched
-            locally within the last 90 days. stale: a community pattern with no
-            local match in the last 90 days whose newest community-confirmation
+            locally within the last 90 days. stale: an AdSieve pattern with no
+            local match in the last 90 days whose newest confirmation
             or creation timestamp is also older than 365 days. unproven: no
             recent local match, but not stale; includes all local
             (non-community) patterns, which are never 'stale'.
@@ -21708,6 +22154,16 @@ components:
         name:
           type: string
           description: Human-readable network name
+
+    Platform:
+      type: object
+      properties:
+        id:
+          type: string
+          description: Platform identifier (for example megaphone)
+        name:
+          type: string
+          description: Human-readable platform name
 
     AdCorrection:
       type: object
@@ -22665,7 +23121,7 @@ components:
         status:
           type: integer
         details:
-          type: [object, 'null']
+          type: [object, string, 'null']
         code:
           type: string
           description: >-

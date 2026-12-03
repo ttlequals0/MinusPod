@@ -27,6 +27,7 @@ ACTION_TYPES = ['skip', 'mute', 'full']
 DURATION_TOLERANCE_S = 2.0
 TIMEOUT_S = 15
 RETRY_SOON = timedelta(minutes=5)
+PASSTHROUGH_NOTE = 'passthrough'
 # A verdict older than this is unknown, not a hold (3 x RETRY_SOON).
 VERDICT_MAX_AGE = 3 * RETRY_SOON
 _HEADERS = {'X-CLIENT-NAME': app_user_agent(), 'User-Agent': app_user_agent()}

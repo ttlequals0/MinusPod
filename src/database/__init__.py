@@ -4,6 +4,7 @@ import sqlite3
 import threading
 import time
 import logging
+from contextlib import contextmanager
 from pathlib import Path
 
 from database.schema import SchemaMixin
@@ -28,8 +29,12 @@ from database.downloads import DownloadHistoryMixin
 from database.provider_admission import ProviderAdmissionMixin
 from database.upload_reservations import UploadReservationMixin
 from database.failover_events import FailoverEventsMixin
+from database.community_snapshots import CommunitySnapshotMixin
+from database.patterns import SYNC_GUARD_DROP_SQL, SYNC_GUARD_SQL
 from database.pattern_cleanup import PatternCleanupMixin
+from database.sponsor_cleanup import SponsorCleanupMixin
 from database.youtube import YouTubeMixin
+from database.ad_scope import AdScopeMixin
 from utils.paths import resolve_data_dir
 
 logger = logging.getLogger(__name__)
@@ -485,8 +490,8 @@ class Database(SchemaMixin, PodcastMixin, EpisodeMixin, SettingsMixin,
                FingerprintMixin, FingerprintMatchMixin, CueTemplateMixin,
                CueDetectionMixin, QueueMixin, SearchMixin, AuthLockoutMixin, PodpingHostMixin,
                FeedSubscriberMixin, ApiTokenMixin, ProviderAdmissionMixin,
-               UploadReservationMixin, FailoverEventsMixin, PatternCleanupMixin,
-               DownloadHistoryMixin, YouTubeMixin):
+               UploadReservationMixin, FailoverEventsMixin, PatternCleanupMixin, SponsorCleanupMixin,
+               DownloadHistoryMixin, YouTubeMixin, AdScopeMixin, CommunitySnapshotMixin):
     """SQLite database manager with thread-safe connections."""
 
     _instance = None
@@ -630,6 +635,31 @@ class Database(SchemaMixin, PodcastMixin, EpisodeMixin, SettingsMixin,
             raise ValueError("busy_timeout_ms requires immediate=True")
         return self._TransactionContext(self.get_connection(), immediate=immediate,
                                         busy_timeout_ms=busy_timeout_ms)
+
+    @contextmanager
+    def community_sync_guard(self):
+        """Fence local ad_patterns rows from this thread's connection with TEMP triggers; nested calls join the outer guard."""
+        if getattr(self._local, 'community_guard', None) is not None:
+            yield
+            return
+        conn = self.get_connection()
+        # TEMP triggers are transactional, so a caller's open transaction could undo them; refuse it, never discard it.
+        if conn.in_transaction:
+            raise RuntimeError('community sync guard entered inside an open transaction')
+        try:
+            for sql in (*SYNC_GUARD_DROP_SQL, *SYNC_GUARD_SQL):  # drop first: heals a trigger a failed exit left behind
+                conn.execute(sql)
+            self._local.community_guard = {'snapshot_id': None}
+            yield
+        except BaseException:
+            conn.rollback()
+            raise
+        else:
+            conn.commit()
+        finally:
+            self._local.community_guard = None
+            for sql in SYNC_GUARD_DROP_SQL:
+                conn.execute(sql)
 
     def rollback_open_transaction(self) -> bool:
         """Roll back a transaction left open on this thread's connection.

@@ -26,7 +26,7 @@ vi.mock('../api/patterns', async (importOriginal) => ({
   getPattern: (...a: unknown[]) => mockGetPattern(...a),
   getPatternStats: vi.fn().mockResolvedValue({
     total: 0, active: 0, inactive: 0,
-    by_scope: { global: 0, network: 0, podcast: 0 },
+    by_scope: { global: 0, network: 0, platform: 4, podcast: 0 },
     no_sponsor: 0, never_matched: 0, stale_count: 0,
     high_false_positive_count: 0,
     stale_patterns: [], no_sponsor_patterns: [], high_false_positive_patterns: [],
@@ -43,10 +43,7 @@ vi.mock('../api/sponsors', () => ({
 }));
 vi.mock('../api/community', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../api/community')>()),
-  getCommunitySyncStatus: vi.fn().mockResolvedValue({
-    enabled: false, cron: '', lastRun: null, lastError: null,
-    manifestVersion: null, lastSummary: null,
-  }),
+  getCommunitySyncStatus: (...a: unknown[]) => mockSyncStatus(...a),
   getTagVocabulary: vi.fn().mockResolvedValue({
     vocabulary_version: 1, all_tags: [], podcast_genres: [],
     sponsor_industries: [], special_tags: [],
@@ -54,12 +51,18 @@ vi.mock('../api/community', async (importOriginal) => ({
   updateSponsorTags: vi.fn(),
 }));
 
+const mockSyncStatus = vi.fn().mockResolvedValue({
+  enabled: false, cron: '', lastRun: null, lastError: null,
+  manifestVersion: null, lastSummary: null,
+});
+
 const mockCleanupStatus = vi.fn().mockResolvedValue({ pending: { total: 0, byKind: {} } });
 const mockCleanupSuggestions = vi.fn().mockResolvedValue([]);
 vi.mock('../api/patternCleanup', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../api/patternCleanup')>()),
   getPatternCleanupStatus: (...a: unknown[]) => mockCleanupStatus(...a),
   getPatternCleanupSuggestions: (...a: unknown[]) => mockCleanupSuggestions(...a),
+  getSponsorCleanupSuggestions: vi.fn().mockResolvedValue([]),
 }));
 
 function LocationProbe() {
@@ -249,6 +252,41 @@ describe('PatternsPage tabs', () => {
   });
 });
 
+describe('PatternsPage community matching switch', () => {
+  const community = (id: number, protectedFromSync: number) => ({
+    ...basePattern, id, sponsor: 'Acme', source: 'community', community_id: `abc1234${id}`, version: 1,
+    protected_from_sync: protectedFromSync, trust: 'active',
+  });
+
+  it('shows the banner and a Not used badge on unprotected community rows only', async () => {
+    mockSyncStatus.mockResolvedValueOnce({ communityPatternsMatchingEnabled: false, lastRun: null });
+    mockGetPatterns.mockResolvedValueOnce([community(1, 0), community(2, 1)]);
+    renderPage();
+    expect(await screen.findByText(/is off, so AdSieve patterns are not matched/)).toBeDefined();
+    // One badge in the card list and one in the table, for the unprotected row only.
+    expect(screen.getAllByText('Not used')).toHaveLength(2);
+  });
+
+  it('shows neither while the switch is on', async () => {
+    mockSyncStatus.mockResolvedValueOnce({ communityPatternsMatchingEnabled: true, lastRun: null });
+    mockGetPatterns.mockResolvedValueOnce([community(1, 0)]);
+    renderPage();
+    await screen.findAllByText('Acme');
+    expect(screen.queryByText(/is off, so synced patterns are not matched/)).toBeNull();
+    expect(screen.queryByText('Not used')).toBeNull();
+  });
+});
+
+describe('PatternsPage header', () => {
+  it('has no sync button even when a last run exists', async () => {
+    mockSyncStatus.mockResolvedValueOnce({ communityPatternsMatchingEnabled: true, lastRun: '2026-11-30T03:00:00Z' });
+    mockGetPatterns.mockResolvedValueOnce([]);
+    renderPage();
+    await screen.findByRole('button', { name: 'Import' });
+    expect(screen.queryByRole('button', { name: /Synced/ })).toBeNull();
+  });
+});
+
 describe('PatternsPage cleanup tab', () => {
   it('lists the tabs in order with Sponsors last', async () => {
     renderPage();
@@ -264,6 +302,15 @@ describe('PatternsPage cleanup tab', () => {
     const tab = await screen.findByRole('tab', { name: /Cleanup/ });
     await waitFor(() => expect(tab.textContent).toBe('Cleanup3'));
     expect(tab.getAttribute('aria-label')).toBe('Cleanup, 3 pending');
+  });
+
+  it('counts sponsor name suggestions in the cleanup badge', async () => {
+    mockCleanupStatus.mockResolvedValueOnce({
+      pending: { total: 3, byKind: { trim: 3 } }, sponsorPending: { total: 2, byKind: { sponsor_merge: 2 } },
+    });
+    renderPage();
+    const tab = await screen.findByRole('tab', { name: /Cleanup/ });
+    await waitFor(() => expect(tab.getAttribute('aria-label')).toBe('Cleanup, 5 pending'));
   });
 
   it('does not refetch the cleanup badge status on every visit to the page', async () => {
@@ -291,6 +338,18 @@ describe('PatternsPage cleanup tab', () => {
     const tab = await screen.findByRole('tab', { name: /Cleanup/ });
     expect(tab.getAttribute('aria-selected')).toBe('true');
     await waitFor(() => expect(mockCleanupSuggestions).toHaveBeenCalled());
+  });
+});
+
+describe('PatternsPage platform scope', () => {
+  it('shows an Ad platform stat tile and filter option and requests that scope', async () => {
+    renderPage('/patterns?scope=platform');
+    const tiles = await screen.findByRole('region', { name: 'Pattern statistics' });
+    expect(within(tiles).getByText('Ad platform').parentElement?.textContent).toContain('4');
+    const select = await screen.findByLabelText('Scope') as HTMLSelectElement;
+    expect(select.value).toBe('platform');
+    expect(Array.from(select.options).map((o) => o.text)).toContain('Ad platform');
+    await waitFor(() => expect(mockGetPatterns).toHaveBeenCalledWith(expect.objectContaining({ scope: 'platform' })));
   });
 });
 

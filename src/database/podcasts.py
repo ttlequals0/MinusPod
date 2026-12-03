@@ -10,11 +10,20 @@ from config import (
 from database.error_text import redact_error
 from database.fingerprint_cleanup import delete_matches_for_podcast, delete_pattern_dependents_in
 from utils.constants import EpisodeStatus
+from utils.sql import chunked
 from utils.time import ISO_FORMAT, parse_iso_utc, utc_now_iso
 from utils.validation import nullable_bool
 
 # The feed's network: the override, else the detected network. Writers store the override trimmed.
 EFFECTIVE_NETWORK_SQL = "COALESCE(network_id_override, network_id)"
+# The feed's ad platform: the override, else the one its URLs name. Writers store the override trimmed.
+def effective_platform_sql(alias: str = '') -> str:
+    """SQL for the feed's effective platform, with the podcasts table alias when the query uses one."""
+    prefix = f'{alias}.' if alias else ''
+    return f"COALESCE(NULLIF({prefix}dai_platform_override, ''), {prefix}dai_platform)"
+
+
+EFFECTIVE_PLATFORM_SQL = effective_platform_sql()
 MAX_NETWORK_ID_CHARS = 100
 
 
@@ -97,6 +106,19 @@ def is_recents_feed(podcast: dict | None) -> bool:
     return bool(podcast) and podcast.get('feed_type') == 'recents'
 
 
+def effective_dai_platform(podcast: dict | None) -> str | None:
+    """The platform override, else the URL-derived platform; the only value pattern scope and sharing use."""
+    return (podcast.get('dai_platform_override') or podcast.get('dai_platform') or None) if podcast else None
+
+
+def display_dai_platform(podcast: dict | None) -> str | None:
+    """The effective platform, else the text-only hint; for display and the differential gate, never scope or sharing.
+
+    An override counts for the gate: setting a platform states that the feed uses its ad insertion.
+    """
+    return (effective_dai_platform(podcast) or podcast.get('dai_platform_hint')) if podcast else None
+
+
 def is_youtube_feed(podcast: dict | None) -> bool:
     return bool(podcast) and podcast.get('feed_type') == 'youtube'
 
@@ -177,6 +199,33 @@ class PodcastMixin:
             f"SELECT {EFFECTIVE_NETWORK_SQL} AS network FROM podcasts WHERE slug = ?", (slug,)  # noqa: S608
         ).fetchone()
         return (row['network'] or None) if row else None
+
+    def get_podcast_slugs_for_episodes(self, episode_ids: list[str]) -> dict[str, str]:
+        """{episode_id: feed slug} for unambiguous episode ids, in one query per 500 ids."""
+        found: dict[str, str] = {}
+        ids = list(dict.fromkeys(i for i in episode_ids if i))
+        for chunk in chunked(ids):
+            rows = self.get_connection().execute(
+                "SELECT e.episode_id, p.slug FROM episodes e JOIN podcasts p ON p.id = e.podcast_id "  # noqa: S608
+                f"WHERE e.episode_id IN ({','.join('?' * len(chunk))}) "
+                "GROUP BY e.episode_id HAVING COUNT(DISTINCT p.slug) = 1", chunk).fetchall()
+            found.update({r['episode_id']: r['slug'] for r in rows})
+        return found
+
+    def get_slugs_by_source_guid(self) -> dict[str, list[str]]:
+        """{source guid: feed slugs, oldest first} for every feed that stores one."""
+        slugs: dict[str, list[str]] = {}
+        for r in self.get_connection().execute(
+                "SELECT source_guid, slug FROM podcasts WHERE source_guid IS NOT NULL ORDER BY id"):
+            slugs.setdefault(r['source_guid'], []).append(r['slug'])
+        return slugs
+
+    def get_effective_dai_platform(self, slug: str) -> str | None:
+        """The feed's ad platform: the override, else the one its URLs name, else None; the one pattern scope uses."""
+        row = self.get_connection().execute(
+            f"SELECT {EFFECTIVE_PLATFORM_SQL} AS platform FROM podcasts WHERE slug = ?", (slug,)  # noqa: S608
+        ).fetchone()
+        return (row['platform'] or None) if row else None
 
     def get_podcast_by_slug(self, slug: str) -> dict | None:
         """Get podcast by slug with episode counts."""
@@ -468,8 +517,8 @@ class PodcastMixin:
             if key in (
                 'title', 'description', 'artwork_url', 'artwork_cached',
                 'last_checked_at', 'last_refresh_attempt_at',
-                'source_url', 'network_id', 'dai_platform',
-                'network_id_override', 'audio_analysis_override', 'auto_process_override',
+                'source_url', 'network_id', 'dai_platform', 'dai_platform_hint', 'source_guid', 'source_guid_status',
+                'network_id_override', 'dai_platform_override', 'audio_analysis_override', 'auto_process_override',
                 'auto_process_max_age_hours_override',
                 'language_override', 'download_user_agent_override', 'feed_user_agent_override',
                 'title_override', 'description_override', 'detection_notes', 'detection_mode', 'chapter_notes',
@@ -513,7 +562,7 @@ class PodcastMixin:
                 'yt_transcribe_override',
             ):
                 fields.append(f"{key} = ?")
-                values.append(normalize_network_id(value) if key == 'network_id_override'
+                values.append(normalize_network_id(value) if key in ('network_id_override', 'dai_platform_override')
                               else redact_error(value, 500) if key == 'last_refresh_error' else value)
             elif key in ('tags', 'user_tags'):
                 fields.append(f"{key} = ?")

@@ -146,9 +146,8 @@ class TestBackgroundRefreshLoop:
         monkeypatch.setattr(background_module, 'run_cleanup', MagicMock())
         monkeypatch.setattr(pricing_fetcher, 'refresh_pricing_if_stale', MagicMock())
         monkeypatch.setattr(update_checker, 'update_check_tick', MagicMock())
-        # community_pattern_sync_tick / db_backup_tick default to disabled
-        # (community_sync_enabled / db_backup_enabled both default false), so
-        # they no-op for real without needing a patch here.
+        # db_backup_tick defaults to disabled (db_backup_enabled defaults false),
+        # so it no-ops for real without needing a patch here.
 
         fake_event = _FakeShutdownEvent()
         monkeypatch.setattr(background_module, 'shutdown_event', fake_event)

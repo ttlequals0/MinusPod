@@ -166,7 +166,7 @@ A fingerprint match is measured at one alignment. Where the audio stops agreeing
 - The match strictness setting starts at 0.65. Raising it to about 0.70 changes little.
 
 **Defined vs. Auto-Learned Patterns:**
-Patterns come in two trust tiers. A pattern is **defined** when a person created it (manual "create", confirm, or adjust) or it came from a synced community pattern; a pattern the system learned on its own from a detection is **auto-learned**. A defined pattern always cuts its matched segment, overriding whatever action the matched category resolves to under [Segment Categories](#segment-categories) below, including a feed's late keep safety net. An auto-learned pattern still respects segment actions for its own category and can be kept or beeped like any other detection. A remove-category marker with real evidence (a fingerprint match, a sponsor text pattern, a sponsor with an active pattern, a confirmation or a reviewer verdict) owns any audio it shares with a keep-category marker. The keep is trimmed around it, kept audio never carves the cut, and a verification catch for a known sponsor is not dropped for sitting inside a kept span.
+Patterns come in two trust tiers. A pattern is **defined** when a person created it (manual "create", confirm, or adjust) or it is an AdSieve pattern; a pattern the system learned on its own from a detection is **auto-learned**. A defined pattern always cuts its matched segment, overriding whatever action the matched category resolves to under [Segment Categories](#segment-categories) below, including a feed's late keep safety net. An auto-learned pattern still respects segment actions for its own category and can be kept or beeped like any other detection. A remove-category marker with real evidence (a fingerprint match, a sponsor text pattern, a sponsor with an active pattern, a confirmation or a reviewer verdict) owns any audio it shares with a keep-category marker. The keep is trimmed around it, kept audio never carves the cut, and a verification catch for a known sponsor is not dropped for sitting inside a kept span.
 
 The distinction also governs merges: when a defined pattern's match overlaps an auto-learned one, the defined pattern owns the merged span (the absorbed pattern keeps credit for its own matches), and the pass-1 sponsor hint sent to the detection LLM includes a category and an opening snippet for defined patterns but only a name for auto-learned ones.
 
@@ -206,7 +206,7 @@ An audio fingerprint is a Chromaprint signature of a known ad. It lives on a pat
 | Confirm | A fingerprint, only if the pattern has none |
 | Adjust | The fingerprint is rebuilt from the new edges |
 | Add audio to pattern, on a text-pattern detection | A fingerprint of the detection's span as shown |
-| Community or imported pattern | None until one of the rows above adds it |
+| AdSieve or imported pattern | None until one of the rows above adds it |
 
 Storing is best effort. The pattern or correction is saved either way, and the response says whether audio was stored and, if not, why (no retained original, span shorter than the minimum ad length, too little distinctive audio to ever match, an existing fingerprint, or a failure). Once you delete a pattern's audio, the automatic rows above do not create it again. Adjust and Add audio to pattern do.
 

@@ -22,6 +22,7 @@ from api import (
     _normalize_nullable_finite_float,
 )
 from cancel import request_cancellation, wait_for_cancellation
+from database.ad_scope import UnknownPlatform, validate_platform_override
 from database.error_text import redact_error
 import feed_problems
 from processing_queue import ProcessingQueue
@@ -69,7 +70,7 @@ from utils.paths import RECENTS_ARTWORK_PATH
 from utils.text import truncate
 from api.episodes.core import _episode_base_json
 from api.episodes.common import _job_state
-from database.podcasts import (EPISODE_STATUSES, MAX_NETWORK_ID_CHARS, RECENTS_SLUG, PodcastMixin, normalize_network_id, has_upstream, has_upstream_audio, is_local_feed,
+from database.podcasts import (EPISODE_STATUSES, display_dai_platform, MAX_NETWORK_ID_CHARS, RECENTS_SLUG, PodcastMixin, normalize_network_id, has_upstream, has_upstream_audio, is_local_feed,
                                is_recents_feed, is_youtube_feed, recents_cutoff)
 import local_feed_builder
 import recents_feed
@@ -981,7 +982,11 @@ def _podcast_base_json(podcast, feed_url, db, global_actions=None) -> dict:
         'statusCounts': _status_counts(podcast),
         'awaitingApprovalCount': podcast.get('awaiting_approval_count') or 0,
         'networkId': podcast.get('network_id'),
-        'daiPlatform': podcast.get('dai_platform'),
+        'daiPlatform': podcast.get('dai_platform') or None,
+        'daiPlatformHint': podcast.get('dai_platform_hint') or None,
+        'daiPlatformOverride': podcast.get('dai_platform_override') or None,
+        'sourceGuid': podcast.get('source_guid'),
+        'sourceGuidStatus': podcast.get('source_guid_status'),
         'maxEpisodes': podcast.get('max_episodes'),
         'onlyExposeProcessedEpisodes': _deserialize_nullable_bool(podcast.get('only_expose_processed_episodes')),
         'retentionDaysOverride': podcast.get('retention_days_override'),
@@ -1969,7 +1974,7 @@ def get_feed(slug):
         # own enclosure URL, so this is a prediction, not a guarantee.
         'differentialFetchEffective': differential_fetch_effective(
             resolve_differential_fetch_mode(db, podcast['id']),
-            dai_platform=podcast.get('dai_platform'),
+            dai_platform=display_dai_platform(podcast),
             dai_likely=dai_likely,
         ),
     })
@@ -2017,6 +2022,27 @@ def _youtube_override_updates(podcast, data, updates):
     return None
 
 
+def _platform_override_update(db, podcast, data, updates) -> str | None:
+    """Put the validated platform override in `updates`; returns an error message, else None.
+
+    The legacy `daiPlatform` body field sets the override when it differs from the detected platform
+    and clears it when it equals the detected platform or is empty.
+    """
+    field = 'daiPlatformOverride' if 'daiPlatformOverride' in data else 'daiPlatform'
+    value = data[field]
+    if field == 'daiPlatform' and (value is None or (isinstance(value, str) and (
+            not value.strip() or value.strip() == podcast.get('dai_platform')))):
+        updates['dai_platform_override'] = None
+        return None
+    try:
+        updates['dai_platform_override'] = validate_platform_override(db, value)
+    except UnknownPlatform:
+        if not isinstance(value, str):
+            return f'{field} must be a string or null'
+        return f"{field} '{value.strip()}' is not a known ad platform"
+    return None
+
+
 @api.route('/feeds/<slug>', methods=['PATCH'])
 @log_request
 def update_feed(slug):
@@ -2042,7 +2068,6 @@ def update_feed(slug):
     # here; user renames go through `titleOverride` below (#375).
     field_map = {
         'networkId': 'network_id',
-        'daiPlatform': 'dai_platform',
         'networkIdOverride': 'network_id_override',
         'description': 'description'
     }
@@ -2051,6 +2076,11 @@ def update_feed(slug):
     for api_field, db_field in field_map.items():
         if api_field in data:
             updates[db_field] = data[api_field]
+
+    if 'daiPlatformOverride' in data or 'daiPlatform' in data:
+        platform_error = _platform_override_update(db, podcast, data, updates)
+        if platform_error:
+            return error_response(platform_error, 400)
 
     if 'network_id_override' in updates:
         network_override = updates['network_id_override']

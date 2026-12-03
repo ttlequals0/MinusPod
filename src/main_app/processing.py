@@ -40,7 +40,7 @@ from config import (
     coerce_bool_setting,
 )
 
-from database.podcasts import has_upstream_audio, is_youtube_feed
+from database.podcasts import display_dai_platform, has_upstream_audio, is_youtube_feed
 from llm_client import (
     start_episode_token_tracking, get_effective_provider, llm_disabled,
 )
@@ -697,8 +697,7 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
                     diff_outcome['result'] = signals._run_differential_fetch(
                         slug, episode_id, episode_url, audio_path,
                         podcast_settings.get('id') if podcast_settings else None,
-                        dai_platform=(podcast_settings.get('dai_platform')
-                                      if podcast_settings else None),
+                        dai_platform=display_dai_platform(podcast_settings),
                         podcast=podcast_settings,
                         primary_cue_future=primary_cue_future,
                         download_outcome=transcribe_outcome)

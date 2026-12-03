@@ -19,7 +19,7 @@ type ImportMode = 'merge' | 'replace' | 'supplement';
 const MODE_HELP: Record<ImportMode, string> = {
   supplement: 'Adds patterns you do not have. Stored patterns are left alone.',
   merge: 'Updates identical patterns and adds the rest.',
-  replace: 'Deletes patterns that are not in the file. Identical patterns are kept.',
+  replace: 'Deletes your own patterns not in the file.',
 };
 
 function RowNoteList({ label, notes, tone }: { label: string; notes?: RowNotes[]; tone: string }) {
@@ -104,7 +104,7 @@ export function PatternImportDialog({ open, onClose, onComplete }: Props) {
         <CloseButton onClick={onClose} label="Close dialog" />
       </div>
       <p id="pattern-import-file-help" className="text-sm text-muted-foreground mb-4">
-        Upload a JSON file exported from MinusPod, or a single community-pattern JSON.
+        Upload a JSON file exported from MinusPod, or a single AdSieve pattern JSON.
       </p>
 
       <label htmlFor="pattern-import-file" className="block text-sm font-medium mb-2">Pattern JSON file</label>
@@ -174,7 +174,7 @@ export function PatternImportDialog({ open, onClose, onComplete }: Props) {
       {confirmReplace && <ConfirmModal title="Delete patterns that are not in the file?" confirmLabel="Delete and import" busyLabel="Importing..." pending={busy}
         onCancel={() => setConfirmReplace(false)} onConfirm={() => void handleImport(true)}>
         <ul className="list-disc space-y-1 pl-5">
-          <li>Patterns not in the file are deleted with their audio fingerprints, including disabled patterns if the export left them out.</li>
+          <li>Your own patterns not in the file are deleted with their fingerprints, including disabled ones the export left out. AdSieve patterns are kept.</li>
           <li>A pattern whose text or sponsor was changed in the file counts as a new pattern.</li>
           <li>Unchanged patterns keep their fingerprints and corrections.</li>
         </ul>

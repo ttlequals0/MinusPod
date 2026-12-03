@@ -7,12 +7,18 @@ from config import (
     SNIPPET_EXCLUDED_SQL, SNIPPET_EXCLUDED_SQL_PARAMS,
 )
 from database.fingerprint_cleanup import delete_pattern_dependents, delete_pattern_dependents_in
-from database.podcasts import normalize_network_id
+from database.podcasts import effective_platform_sql, normalize_network_id
+from utils.community_tags import PATTERN_SOURCE_COMMUNITY, own_source_sql
 from utils.json_fields import load_json_list
 from utils.markers import normalize_sponsor_key, parse_ad_markers
 from utils.pattern_catalog import invalidate_pattern_catalog_scope
 
 logger = logging.getLogger(__name__)
+
+COMMUNITY_MATCHING_SETTING = 'community_patterns_matching_enabled'
+_SWITCH_ON_VALUES = ('true', '1', 'yes', 'on')
+_SWITCH_ON_SQL = "(" + ", ".join(f"'{v}'" for v in _SWITCH_ON_VALUES) + ")"
+_SQL_TRIM_CHARS = ' \t\n\v\f\r'
 
 
 # Triggers bump one counter on every write that can change what the text matcher
@@ -27,7 +33,7 @@ PATTERN_CATALOG_VERSION_SQL = (
     # Recreated on every start so a database made before the ranking columns were added picks them up.
     'DROP TRIGGER IF EXISTS pattern_catalog_patterns_update',
     'CREATE TRIGGER pattern_catalog_patterns_update AFTER UPDATE OF '
-    'id, scope, network_id, podcast_id, text_template, intro_variants, outro_variants, sponsor_id, '
+    'id, scope, network_id, podcast_id, dai_platform, text_template, intro_variants, outro_variants, sponsor_id, '
     'created_at, is_active, avg_duration, created_by, source, source_language, category, '
     'community_last_confirmed_at, protected_from_sync '
     f'ON ad_patterns {_BUMP_CATALOG}',
@@ -36,6 +42,40 @@ PATTERN_CATALOG_VERSION_SQL = (
     'CREATE TRIGGER IF NOT EXISTS pattern_catalog_sponsors_update AFTER UPDATE OF '
     f'id, name, segment_category, tags, is_active ON known_sponsors {_BUMP_CATALOG}',
 )
+
+
+# Connection-scoped TEMP triggers (see Database.community_sync_guard): they exist only on the connection
+# that created them and vanish with it. source is NOT NULL, so no NULL-as-local case arises.
+
+# Content columns of a protected row; a sync may still switch a protected row on or off for the
+# category filter, and these are not the operator-use columns a rollback preserves (OPERATOR_COLUMNS).
+_GUARD_PROTECTED_COLUMNS = (
+    'text_template, intro_variants, outro_variants, sponsor_id, content_hash, version, community_id, '
+    'scope, podcast_id, network_id, dai_platform, category, protected_from_sync')
+SYNC_GUARD_TRIGGER_NAMES = (
+    'sync_guard_local_update', 'sync_guard_local_delete', 'sync_guard_local_insert',
+    'sync_guard_source_change', 'sync_guard_protected_update',
+)
+
+
+def _guard_trigger(name: str, event: str, when: str, message: str) -> str:
+    return (f"CREATE TEMP TRIGGER {name} BEFORE {event} ON main.ad_patterns "
+            f"WHEN {when} BEGIN SELECT RAISE(ABORT, '{message}'); END")
+
+
+SYNC_GUARD_SQL = (
+    _guard_trigger('sync_guard_local_update', 'UPDATE', own_source_sql('OLD'),
+                   'local pattern modified during community sync'),
+    _guard_trigger('sync_guard_local_delete', 'DELETE', own_source_sql('OLD'),
+                   'local pattern modified during community sync'),
+    _guard_trigger('sync_guard_local_insert', 'INSERT', own_source_sql('NEW'),
+                   'local pattern inserted during community sync'),
+    _guard_trigger('sync_guard_source_change', 'UPDATE OF source', 'NEW.source IS NOT OLD.source',
+                   'pattern source changed during community sync'),
+    _guard_trigger('sync_guard_protected_update', f'UPDATE OF {_GUARD_PROTECTED_COLUMNS}',
+                   'OLD.protected_from_sync = 1', 'protected pattern modified during community sync'),
+)
+SYNC_GUARD_DROP_SQL = tuple(f'DROP TRIGGER IF EXISTS temp.{name}' for name in SYNC_GUARD_TRIGGER_NAMES)
 
 
 def _parse_bounds(raw: str | None) -> dict | None:
@@ -70,6 +110,7 @@ CORRECTION_EPISODES_SQL = """SELECT p.slug, e.episode_id FROM pattern_correction
 
 
 _NETWORK_SQL = "COALESCE(NULLIF(p.network_id_override, ''), p.network_id) = ?"
+_PLATFORM_SQL = effective_platform_sql('p')
 
 
 def _pattern_scope_sql(pattern: dict) -> tuple[str, list]:
@@ -78,16 +119,45 @@ def _pattern_scope_sql(pattern: dict) -> tuple[str, list]:
         return " AND p.slug = ?", [pattern.get('podcast_id')]
     if pattern.get('scope') == 'network':
         return f" AND {_NETWORK_SQL}", [pattern.get('network_id')]
+    if pattern.get('scope') == 'platform':
+        if not pattern.get('dai_platform'):
+            return " AND 0", []
+        return f" AND {_PLATFORM_SQL} = ?", [pattern.get('dai_platform')]
     return "", []
 
 
 class PatternMixin:
     """Ad pattern and correction management methods."""
 
+    def community_matching_enabled(self) -> bool:
+        """Whether synced patterns take part in matching (the kill switch)."""
+        value = self.get_setting(COMMUNITY_MATCHING_SETTING)
+        # Same rule as _matching_exclusion_sql: ASCII-whitespace trim, case-folded, missing means on.
+        return value is None or str(value).strip(_SQL_TRIM_CHARS).lower() in _SWITCH_ON_VALUES
+
+    def set_community_matching_enabled(self, enabled: bool) -> None:
+        """Store the switch and bump the catalog counter so every worker reloads on its next episode."""
+        invalidate_pattern_catalog_scope()
+        with self.transaction() as conn:
+            self._upsert_setting(conn, COMMUNITY_MATCHING_SETTING, 'true' if enabled else 'false', False)
+            conn.execute('UPDATE pattern_catalog_version SET version = version + 1 WHERE id = 1')
+
+    @staticmethod
+    def _matching_exclusion_sql(alias: str) -> str:
+        """AND clause dropping unprotected community rows while the switch is off (read in the same statement);
+        a protected row is the operator's copy."""
+        return (f" AND NOT ({alias}.source = '{PATTERN_SOURCE_COMMUNITY}' AND {alias}.protected_from_sync = 0 "  # noqa: S608
+                f"AND COALESCE((SELECT lower(trim(value, char(32, 9, 10, 11, 12, 13))) FROM settings "
+                f"WHERE key = '{COMMUNITY_MATCHING_SETTING}'), 'true') NOT IN {_SWITCH_ON_SQL})")
+
     def get_ad_patterns(self, scope: str = None, podcast_id: str = None,
                         network_id: str = None, active_only: bool = True,
-                        source: str = None) -> list[dict]:
-        """Get ad patterns with optional filtering. Includes podcast_name when available."""
+                        source: str = None, for_matching: bool = False,
+                        own_only: bool = False) -> list[dict]:
+        """Get ad patterns with optional filtering. Includes podcast_name when available.
+
+        for_matching drops the community rows the kill switch turned off; own_only keeps
+        only the operator's own rows (local and imported)."""
         conn = self.get_connection()
 
         # Join with podcasts for podcast name + known_sponsors for sponsor name
@@ -118,6 +188,10 @@ class PatternMixin:
         if source:
             query += " AND ap.source = ?"
             params.append(source)
+        if own_only:
+            query += f" AND {own_source_sql('ap')}"
+        if for_matching:
+            query += self._matching_exclusion_sql('ap')
 
         query += " ORDER BY ap.created_at DESC"
 
@@ -181,22 +255,22 @@ class PatternMixin:
         return {row['id']: _row_with_category(dict(row)) for row in cursor.fetchall()}
 
     def find_pattern_by_text(self, text_template: str, podcast_id: str = None) -> dict | None:
-        """Find an existing pattern with the same text_template (for deduplication)."""
+        """Find an existing own (local or imported) pattern with the same text_template (for deduplication)."""
         conn = self.get_connection()
         if podcast_id:
             cursor = conn.execute(
-                """SELECT ap.*, ks.name AS sponsor, ks.segment_category AS sponsor_segment_category
+                f"""SELECT ap.*, ks.name AS sponsor, ks.segment_category AS sponsor_segment_category
                    FROM ad_patterns ap
                    LEFT JOIN known_sponsors ks ON ap.sponsor_id = ks.id
-                   WHERE ap.text_template = ? AND ap.podcast_id = ?""",
+                   WHERE ap.text_template = ? AND ap.podcast_id = ? AND {own_source_sql("ap")}""",  # noqa: S608
                 (text_template, podcast_id)
             )
         else:
             cursor = conn.execute(
-                """SELECT ap.*, ks.name AS sponsor, ks.segment_category AS sponsor_segment_category
+                f"""SELECT ap.*, ks.name AS sponsor, ks.segment_category AS sponsor_segment_category
                    FROM ad_patterns ap
                    LEFT JOIN known_sponsors ks ON ap.sponsor_id = ks.id
-                   WHERE ap.text_template = ? AND ap.podcast_id IS NULL""",
+                   WHERE ap.text_template = ? AND ap.podcast_id IS NULL AND {own_source_sql("ap")}""",  # noqa: S608
                 (text_template,)
             )
         row = cursor.fetchone()
@@ -224,6 +298,8 @@ class PatternMixin:
 
         category is stored as given (None -> NULL, i.e. uncategorized)."""
         network_id = normalize_network_id(network_id)
+        if source == PATTERN_SOURCE_COMMUNITY:
+            self._before_community_write(conn)
         cursor = conn.execute(
             """INSERT INTO ad_patterns
                (scope, text_template, sponsor_id, podcast_id, network_id, dai_platform,
@@ -248,8 +324,9 @@ class PatternMixin:
         with self.transaction() as conn:
             return self._create_ad_pattern_conn(conn, *args, **kwargs)
 
-    def _update_ad_pattern_conn(self, conn, pattern_id: int, **kwargs) -> bool:
-        """Update an ad pattern on the caller's connection without committing."""
+    @staticmethod
+    def _pattern_update_assignments(kwargs: dict) -> tuple[list[str], list]:
+        """SET fragments and values for the updatable ad_patterns columns in kwargs."""
         fields = []
         values = []
         for key, value in kwargs.items():
@@ -278,15 +355,32 @@ class PatternMixin:
                     "THEN strftime('%Y-%m-%dT%H:%M:%SZ', 'now') "
                     "ELSE COALESCE(disabled_at, strftime('%Y-%m-%dT%H:%M:%SZ', 'now')) END")
 
+        return fields, values
+
+    def _update_ad_pattern_conn(self, conn, pattern_id: int, **kwargs) -> bool:
+        """Update an ad pattern on the caller's connection without committing."""
+        fields, values = self._pattern_update_assignments(kwargs)
         if not fields:
             return False
-
         values.append(pattern_id)
         conn.execute(
             f"UPDATE ad_patterns SET {', '.join(fields)} WHERE id = ?",  # noqa: S608
             values
         )
         return True
+
+    def update_community_pattern(self, pattern_id: int, **kwargs) -> bool:
+        """Sync's update path: changes the row only while it is source = 'community'."""
+        fields, values = self._pattern_update_assignments(kwargs)
+        if not fields:
+            return False
+        invalidate_pattern_catalog_scope()
+        values.append(pattern_id)
+        with self.transaction() as conn:
+            self._before_community_write(conn)
+            return conn.execute(
+                f"UPDATE ad_patterns SET {', '.join(fields)} WHERE id = ? AND source = 'community'",  # noqa: S608
+                values).rowcount > 0
 
     def update_ad_pattern(self, pattern_id: int, **kwargs) -> bool:
         """Update an ad pattern in its own transaction."""
@@ -369,11 +463,9 @@ class PatternMixin:
         return row[0] if row else None
 
     def get_sponsor_tags_map(self) -> dict[int, list[str]]:
-        """Return {sponsor_id: [tags]} for all active sponsors. Used by matcher."""
+        """Return {sponsor_id: [tags]} for every sponsor, retired ones included so their patterns keep their gate."""
         conn = self.get_connection()
-        cursor = conn.execute(
-            "SELECT id, tags FROM known_sponsors WHERE is_active = 1"
-        )
+        cursor = conn.execute("SELECT id, tags FROM known_sponsors")
         result: dict[int, list[str]] = {}
         for row in cursor.fetchall():
             result[row['id']] = load_json_list(row['tags'])
@@ -422,8 +514,18 @@ class PatternMixin:
         with self.transaction() as conn:
             return self._delete_ad_pattern_conn(conn, pattern_id)
 
+    def delete_community_pattern(self, pattern_id: int) -> bool:
+        """Sync's delete path: removes the row and its fingerprints only while it is source = 'community'."""
+        invalidate_pattern_catalog_scope()
+        with self.transaction() as conn:
+            self._before_community_write(conn)
+            delete_pattern_dependents_in(
+                conn, "(SELECT id FROM ad_patterns WHERE id = ? AND source = 'community')", (pattern_id,))
+            return conn.execute(
+                "DELETE FROM ad_patterns WHERE id = ? AND source = 'community'", (pattern_id,)).rowcount > 0
+
     def delete_all_community_patterns(self) -> int:
-        """Hard-delete every pattern with source='community'. Returns the rowcount.
+        """Hard-delete every pattern with source='community' and every community snapshot. Returns the rowcount.
 
         `protected_from_sync` is ignored: it guards sync reconciliation, not an
         operator purge. audio_fingerprints rows are deleted explicitly because the
@@ -431,11 +533,13 @@ class PatternMixin:
         """
         invalidate_pattern_catalog_scope()
         conn = self.get_connection()
-        delete_pattern_dependents_in(conn, "(SELECT id FROM ad_patterns WHERE source = 'community')")
-        cursor = conn.execute(
-            "DELETE FROM ad_patterns WHERE source = 'community'"
-        )
-        conn.commit()
+        with self.community_sync_guard():
+            delete_pattern_dependents_in(conn, "(SELECT id FROM ad_patterns WHERE source = 'community')")
+            cursor = conn.execute(
+                "DELETE FROM ad_patterns WHERE source = 'community'"
+            )
+            conn.execute("DELETE FROM community_pattern_snapshots")
+            conn.commit()
         return cursor.rowcount
 
     # ========== Pattern Corrections Methods ==========

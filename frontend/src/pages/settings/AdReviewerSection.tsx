@@ -267,7 +267,7 @@ function AdReviewerSection({
               </span>
             </label>
             <p className="mt-2 text-sm text-muted-foreground ml-14">
-              When a reviewer trims an ad's boundaries by more than the threshold, the matching local pattern's text is re-extracted from the new bounds. Community patterns are never rewritten automatically.
+              When a reviewer trims an ad's boundaries by more than the threshold, the matching local pattern's text is re-extracted from the new bounds. AdSieve patterns are never rewritten automatically.
             </p>
           </div>
 

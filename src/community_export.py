@@ -11,13 +11,15 @@ from typing import NamedTuple
 from brand_contamination import contaminating_brands
 from brand_matchers import BrandScan, brand_scan, normalize_aliases
 from config import SEGMENT_CATEGORIES
-from community_text_rules import MAX_ALIASES, clean, valid_language, validate_sponsor_name
+from community_text_rules import MAX_ALIASES, MAX_DURATION_SECONDS, clean, valid_language, validate_sponsor_name
 from pattern_usage import is_unused
 from sponsor_service import foreign_domain_labels
 from utils.constants import canonical_sponsor, names_the_show
 from utils.language import get_pattern_language
 from utils.json_fields import decode_json_list
-from utils.text import word_boundary_re
+from utils.pattern_merge import is_own
+from utils.pattern_tiers import TIER_ALL, TIER_ID_FIELDS, feed_facts, pattern_tiers, tier_id
+from utils.shared_rules import names_in_text
 from utils.community_tags import (
     CANONICAL_MONTHS,
     CONSUMER_EMAIL_DOMAINS,
@@ -33,7 +35,6 @@ logger = logging.getLogger('podcast.community_export')
 MIN_TEXT_LEN = 50
 MAX_TEXT_LEN = 3500
 LONG_DURATION_SECONDS = 120
-MAX_DURATION_SECONDS = 300
 SHOW_TIER_CATEGORIES = ('intro', 'outro', 'recap', 'interaction')
 NAMED_PROMO_CATEGORIES = ('cross_promo', 'self_promo')
 EPISODE_SPECIFIC_CATEGORIES = ('intro', 'outro')
@@ -91,7 +92,7 @@ def strip_pii(text: str) -> str:
 def _names_contain(a: str, b: str) -> bool:
     """Whether either name holds the other as whole words, case-folded."""
     a, b = a.lower(), b.lower()
-    return bool(word_boundary_re([a]).search(b) or word_boundary_re([b]).search(a))
+    return names_in_text([a], b) or names_in_text([b], a)
 
 
 def _foreign_advertisers(text: str, declared: list[str], own_names: tuple, scan: BrandScan) -> list[str]:
@@ -167,8 +168,7 @@ def _promo_name_reasons(subject: _Subject, text: str) -> list[str]:
         reason = validate_sponsor_name(value, 'name' if i == 0 else 'name alias')
         if reason:
             reasons.append(reason)
-    name_re = word_boundary_re([subject.name] + subject.aliases)
-    if name_re is None or not name_re.search(text):
+    if not names_in_text([subject.name] + subject.aliases, text):
         reasons.append('name (or any alias) does not appear in text_template')
     return reasons
 
@@ -228,8 +228,7 @@ def _quality_gates(
         if reason:
             reasons.append(reason)
 
-    name_re = word_boundary_re(sponsor_names)
-    if name_re is None or not name_re.search(text):
+    if not names_in_text(sponsor_names, text):
         reasons.append('sponsor name (or any alias) does not appear in text_template')
 
     foreign = _foreign_advertisers(text, sponsor_names, own_names, scan or brand_scan(sponsors))
@@ -295,21 +294,25 @@ def _safe_parse_variants(value) -> list[str]:
     return [v for v in parsed or [] if isinstance(v, str)]
 
 
-def _strip_metadata(pattern: dict, subject: _Subject) -> dict:
+def _strip_metadata(pattern: dict, subject: _Subject, tier: str, shared_id: str | None) -> dict:
     """Build the export payload from the pattern and its resolved subject, leaving out local metadata."""
     sponsor_tags = subject.tags_override if subject.tags_override is not None else _row_tags(subject.row)
+    duration = pattern.get('avg_duration') or 0
     payload = {
-        # No podcast or network id travels, so only a global scope can match on the receiver.
-        'scope': 'global',
+        # The tier and its shared id replace the local scope; no slug, podcast id or URL travels.
+        'tier': tier,
         'text_template': clean(strip_pii(pattern.get('text_template') or '')),
         'intro_variants': [clean(strip_pii(v)) for v in _safe_parse_variants(pattern.get('intro_variants'))],
         'outro_variants': [clean(strip_pii(v)) for v in _safe_parse_variants(pattern.get('outro_variants'))],
-        'avg_duration': pattern.get('avg_duration'),
+        # The server accepts null or a positive duration; a stored 0 means unknown.
+        'avg_duration': duration if duration > 0 else None,
         'sponsor': subject.name,
         'sponsor_aliases': list(subject.aliases),
         'sponsor_tags': list(sponsor_tags),
         'source_language': pattern.get('source_language'),
     }
+    if shared_id:
+        payload[TIER_ID_FIELDS[tier]] = shared_id
     # An explicit null category would re-import as present-and-None; a missing key defaults to 'sponsor'.
     if pattern.get('category'):
         payload['category'] = pattern['category']
@@ -322,10 +325,13 @@ def build_export_payload(
     override: dict | None = None,
     scan: BrandScan | None = None,
     own_names: tuple = (),
+    tier: str = TIER_ALL,
+    shared_id: str | None = None,
 ) -> dict:
     """Run the gates and strips and return the cleaned payload with its sponsor classification.
 
     `scan` and `own_names` (the show's title and network) let a batch share one compiled sponsor scan.
+    `tier` and `shared_id` are the sharing tier and the id that goes with it.
     """
     subject = _resolve_subject(pattern, sponsors, override)
     failures = _quality_gates(pattern, subject, sponsors, scan=scan, own_names=own_names)
@@ -334,7 +340,7 @@ def build_export_payload(
     if failures:
         raise ExportError(failures)
 
-    payload = _strip_metadata(pattern, subject)
+    payload = _strip_metadata(pattern, subject, tier, shared_id)
     sponsor_match, seed_row = _classify_sponsor(payload['sponsor'])
     if subject.show_tier:
         payload['tier_limit'] = 'show'
@@ -423,10 +429,17 @@ def _learned_language(db, slug: str | None, cache: dict) -> str | None:
     return cache[slug]
 
 
-def _own_show_names(db, slug: str | None, cache: dict) -> tuple:
+def _podcast_row(db, slug: str | None, rows: dict) -> dict | None:
+    """The podcasts row of a slug, read once per run."""
+    if slug and slug not in rows:
+        rows[slug] = db.get_podcast_row(slug)
+    return rows.get(slug)
+
+
+def _own_show_names(db, slug: str | None, cache: dict, rows: dict) -> tuple:
     """The show's title and effective network name; empty for a pattern with no podcast."""
     if slug not in cache:
-        row = (db.get_podcast_row(slug) if slug else None) or {}
+        row = _podcast_row(db, slug, rows) or {}
         names = (row.get('title'), row.get('network_id_override') or row.get('network_id'))
         cache[slug] = tuple(n.strip() for n in names if isinstance(n, str) and n.strip())
     return cache[slug]
@@ -439,11 +452,29 @@ class Readiness(NamedTuple):
     rejected: `{id, sponsor, reasons:[str]}` for patterns that failed pre-flight.
     warnings: `{id, sponsor, warnings:[{code, message}]}` for ready patterns with non-blocking findings.
     omitted: `{id, reason}` ('disabled' or 'unused') for patterns left out of the list, not rejected.
+    tiers: `{id, allowed:[tier], narrowest}` for each ready pattern; a pattern with no allowed tier is rejected.
     """
     ready: list[dict]
     rejected: list[dict]
     warnings: list[dict]
     omitted: list[dict]
+    tiers: list[dict]
+
+
+def _feed_facts_for(db, patterns: list[dict], rows: dict):
+    """Feed facts, scope ids and origin slugs, reading each feed and the ad scope lists once."""
+    # Active scopes only: a retired network or platform is not offered for new submissions.
+    network_ids = {i for i, _ in db.get_ad_scope_names('networks')}
+    platform_ids = {i for i, _ in db.get_ad_scope_names('platforms')}
+    episode_slugs = db.get_podcast_slugs_for_episodes(
+        [p.get('created_from_episode_id') for p in patterns if not p.get('podcast_id')])
+    facts, slugs = {}, {}
+    for pattern in patterns:
+        slug = pattern.get('podcast_id') or episode_slugs.get(pattern.get('created_from_episode_id'))
+        slugs[pattern['id']] = slug
+        row = _podcast_row(db, slug, rows)
+        facts[pattern['id']] = feed_facts(row, network_ids, platform_ids) if row else None
+    return facts, network_ids, platform_ids, slugs
 
 
 def check_readiness(
@@ -466,17 +497,20 @@ def check_readiness(
     rejected: list[dict] = []
     warnings: list[dict] = []
     omitted: list[dict] = []
+    tiers: list[dict] = []
     languages: dict = {}
+    podcast_rows: dict = {}
+    facts, network_ids, platform_ids, slugs = _feed_facts_for(db, list(patterns_by_id.values()), podcast_rows)
     for pid in pattern_ids:
         pattern = patterns_by_id.get(pid)
         if not pattern:
             rejected.append({'id': pid, 'sponsor': None, 'reasons': ['pattern not found']})
             continue
-        if (pattern.get('source') or 'local') != 'local':
+        if not is_own(pattern):
             rejected.append({
                 'id': pid,
                 'sponsor': _sponsor_name_for(pattern, sponsors),
-                'reasons': [f"pattern source is '{pattern.get('source')}', only 'local' can be submitted"],
+                'reasons': ['AdSieve patterns cannot be submitted'],
             })
             continue
         if not pattern.get('is_active', 1):
@@ -487,12 +521,14 @@ def check_readiness(
             continue
         if not (pattern.get('source_language') or '').strip():
             # Copy so the stored row stays untouched; the language goes into the payload only.
-            pattern = {**pattern, 'source_language': _learned_language(db, pattern.get('podcast_id'), languages)}
+            pattern = {**pattern, 'source_language': _learned_language(db, slugs[pid], languages)}
+        tier = pattern_tiers(pattern, facts.get(pid), network_ids, platform_ids)
         try:
             override = (overrides or {}).get(pid)
             payload = build_export_payload(
                 pattern, sponsors, override=override, scan=scan,
-                own_names=_own_show_names(db, pattern.get('podcast_id'), show_names))
+                own_names=_own_show_names(db, slugs[pid], show_names, podcast_rows),
+                tier=tier.narrowest or TIER_ALL, shared_id=tier_id(tier.narrowest, pattern, facts.get(pid)))
         except ExportError as e:
             rejected.append({
                 'id': pid,
@@ -500,8 +536,13 @@ def check_readiness(
                 'reasons': list(e.reasons),
             })
             continue
+        if not tier.allowed:
+            rejected.append({'id': pid, 'sponsor': _sponsor_name_for(pattern, sponsors),
+                             'reasons': list(tier.blocked.values())})
+            continue
         ready.append(payload)
+        tiers.append({'id': pid, 'allowed': list(tier.allowed), 'narrowest': tier.narrowest})
         found = _readiness_warnings(pattern, payload)
         if found:
             warnings.append({'id': pid, 'sponsor': _sponsor_name_for(pattern, sponsors), 'warnings': found})
-    return Readiness(ready, rejected, warnings, omitted)
+    return Readiness(ready, rejected, warnings, omitted, tiers)

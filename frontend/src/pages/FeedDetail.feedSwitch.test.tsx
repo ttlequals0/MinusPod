@@ -34,6 +34,7 @@ vi.mock('../api/feeds', () => ({
   },
   getEpisodes: (...args: unknown[]) => mockGetEpisodes(...args),
   getNetworks: () => Promise.resolve([]),
+  getPlatforms: () => Promise.resolve([]),
   refreshFeed: vi.fn(),
   updateFeed: vi.fn(),
   bulkEpisodeAction: vi.fn(),

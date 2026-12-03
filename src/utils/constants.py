@@ -605,7 +605,7 @@ STRUCTURAL_LABEL_WORDS = frozenset({
 })
 
 # Podcast hosting, CDN and DAI platforms: a domain label naming one is the delivery
-# platform, never the advertiser. Not interchangeable with pattern_service's DAI_PLATFORMS
+# platform, never the advertiser. Not interchangeable with ad_scope_seed.SEED_PLATFORMS
 # (feed-signature domains): a platform that also buys ads (Spotify) belongs there only.
 PODCAST_HOSTING_NAMES = frozenset({
     'acast', 'megaphone', 'art19', 'omny', 'omnycontent', 'simplecast',

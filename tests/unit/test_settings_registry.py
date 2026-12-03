@@ -153,6 +153,7 @@ SEED_SNAPSHOT = {
     'transcribe_chunk_overlap_seconds': '30',
     'transcribe_concurrent_chunks': '4',
     'parakeet_cpu_workers': '1',
+    'community_snapshots_keep': '3',
     'whisper_api_timeout_seconds': '600',
     'transcribe_max_chunk_seconds': '600',
     'local_model_idle_unload_seconds': '300',

@@ -75,6 +75,14 @@ TABLE_DDL['podcasts'] = """CREATE TABLE IF NOT EXISTS podcasts (
     last_parse_failure_at TEXT,
     network_id TEXT,
     dai_platform TEXT,
+    -- Platform found only in feed text; shown, never used for matching or sharing.
+    dai_platform_hint TEXT,
+    -- Operator-set ad platform id; wins over dai_platform and survives refresh.
+    dai_platform_override TEXT,
+    -- The source show's podcast:guid (declared upstream or derived from its canonical URL);
+    -- NULL with a status (private, self) when it must not be shared.
+    source_guid TEXT,
+    source_guid_status TEXT,
     network_id_override TEXT,
     audio_analysis_override TEXT,
     auto_process_override TEXT,
@@ -434,7 +442,7 @@ TABLE_DDL['system_settings'] = """CREATE TABLE IF NOT EXISTS system_settings (
 
 TABLE_DDL['ad_patterns'] = """CREATE TABLE IF NOT EXISTS ad_patterns (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    scope TEXT NOT NULL CHECK(scope IN ('global', 'network', 'podcast')),
+    scope TEXT NOT NULL CHECK(scope IN ('global', 'network', 'podcast', 'platform')),
     network_id TEXT,
     podcast_id TEXT,
     dai_platform TEXT,
@@ -638,6 +646,29 @@ TABLE_DDL['pattern_cleanup_suggestions'] = """CREATE TABLE IF NOT EXISTS pattern
     podcast_slug TEXT
 )"""
 
+# Sponsor-name proposals of Pattern Cleanup; same states and JSON fields as pattern_cleanup_suggestions.
+TABLE_DDL['sponsor_cleanup_suggestions'] = """CREATE TABLE IF NOT EXISTS sponsor_cleanup_suggestions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_id INTEGER REFERENCES pattern_cleanup_runs(id) ON DELETE SET NULL,
+    sponsor_id INTEGER NOT NULL REFERENCES known_sponsors(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL CHECK(kind IN ('sponsor_rename', 'sponsor_merge', 'sponsor_not_sponsor')),
+    status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'approved', 'rejected', 'undone')),
+    confidence REAL,
+    reasons TEXT NOT NULL DEFAULT '[]',
+    payload TEXT NOT NULL DEFAULT '{}',
+    before TEXT,
+    applied TEXT,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+    reviewed_at TEXT,
+    superseded_at TEXT
+)"""
+SPONSOR_CLEANUP_INDEXES = (
+    "CREATE INDEX IF NOT EXISTS idx_sponsor_cleanup_status "
+    "ON sponsor_cleanup_suggestions(status, created_at)",
+    "CREATE UNIQUE INDEX IF NOT EXISTS idx_sponsor_cleanup_pending "
+    "ON sponsor_cleanup_suggestions(sponsor_id, kind) WHERE status = 'pending' AND superseded_at IS NULL",
+)
+
 TABLE_DDL['pattern_cleanup_checks'] = """CREATE TABLE IF NOT EXISTS pattern_cleanup_checks (
     run_id INTEGER NOT NULL REFERENCES pattern_cleanup_runs(id) ON DELETE CASCADE,
     pattern_id INTEGER NOT NULL,
@@ -725,7 +756,9 @@ TABLE_DDL['known_sponsors'] = """CREATE TABLE IF NOT EXISTS known_sponsors (
     is_active INTEGER DEFAULT 1,
     tags TEXT NOT NULL DEFAULT '[]',
     origin TEXT,
-    created_at TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    created_at TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+    cleanup_name_reviewed_at TEXT,
+    cleanup_name_reviewed_hash TEXT
 )"""
 
 TABLE_DDL['sponsor_normalizations'] = """CREATE TABLE IF NOT EXISTS sponsor_normalizations (
@@ -949,6 +982,38 @@ TABLE_DDL['podping_hosts'] = """CREATE TABLE IF NOT EXISTS podping_hosts (
     ping_count INTEGER NOT NULL DEFAULT 0
 )"""
 
+# Network and DAI platform lists. signatures is a JSON array of lowercase substrings; position
+# keeps first-match order; a retired row stays so a later sync can upsert it by id.
+# Whole-row copies of the community rows taken before a sync writes, so a bad sync can be rolled back.
+TABLE_DDL['community_pattern_snapshots'] = """CREATE TABLE IF NOT EXISTS community_pattern_snapshots (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    taken_at TEXT NOT NULL,
+    cursor TEXT,
+    pattern_count INTEGER NOT NULL,
+    rows_z BLOB NOT NULL,
+    dependents_z BLOB
+)"""
+
+TABLE_DDL['ad_scope_networks'] = """CREATE TABLE IF NOT EXISTS ad_scope_networks (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    signatures TEXT NOT NULL DEFAULT '[]',
+    position INTEGER NOT NULL DEFAULT 0,
+    added_in_version TEXT,
+    retired INTEGER NOT NULL DEFAULT 0,
+    source TEXT NOT NULL DEFAULT 'builtin' CHECK (source IN ('builtin', 'server'))
+)"""
+
+TABLE_DDL['ad_scope_platforms'] = """CREATE TABLE IF NOT EXISTS ad_scope_platforms (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    signatures TEXT NOT NULL DEFAULT '[]',
+    position INTEGER NOT NULL DEFAULT 0,
+    added_in_version TEXT,
+    retired INTEGER NOT NULL DEFAULT 0,
+    source TEXT NOT NULL DEFAULT 'builtin' CHECK (source IN ('builtin', 'server'))
+)"""
+
 # addressing_log: one row per detection/verification pass that judged a window,
 # recording whether the effective addressing mode's contract was honored (random
 # addressing mode A/B tracking). No FK on podcast_slug, as with ad_reviewer_log
@@ -1124,7 +1189,8 @@ CREATE INDEX IF NOT EXISTS idx_failover_events_created
 """ + TABLE_DDL['pattern_cleanup_suggestions'] + """;
 """ + TABLE_DDL['pattern_cleanup_checks'] + """;
 """ + TABLE_DDL['pattern_cleanup_deleted_actions'] + """;
-""" + ';\n'.join(PATTERN_CLEANUP_INDEXES) + """;
+""" + TABLE_DDL['sponsor_cleanup_suggestions'] + """;
+""" + ';\n'.join(PATTERN_CLEANUP_INDEXES + SPONSOR_CLEANUP_INDEXES) + """;
 
 -- audio_fingerprints table (Chromaprint hashes for DAI-inserted ads)
 """ + TABLE_DDL['audio_fingerprints'] + """;
@@ -1275,4 +1341,8 @@ CREATE INDEX IF NOT EXISTS idx_llm_call_usage_logical ON llm_call_usage(logical_
 """ + TABLE_DDL['addressing_log'] + """;
 CREATE INDEX IF NOT EXISTS idx_addressing_log_episode ON addressing_log(episode_id);
 CREATE INDEX IF NOT EXISTS idx_addressing_log_podcast ON addressing_log(podcast_slug);
+
+""" + TABLE_DDL['ad_scope_networks'] + """;
+""" + TABLE_DDL['ad_scope_platforms'] + """;
+""" + TABLE_DDL['community_pattern_snapshots'] + """;
 """

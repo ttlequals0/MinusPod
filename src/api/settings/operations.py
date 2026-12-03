@@ -5,13 +5,14 @@ import logging
 import sqlite3
 from flask import request, send_file
 import replacement_audio
+from community_sync import DEFAULT_CRON as COMMUNITY_SYNC_DEFAULT_CRON, SYNC_RETIRED_CODE, SYNC_RETIRED_MESSAGE
 from api import (
     api, log_request, json_response, error_response,
-    get_database, limiter,
+    get_database, limiter, coded_error_response,
 )
 from config import (
     FETCHED_RETENTION_GRACE_DAYS_MAX, FETCHED_RETENTION_GRACE_DAYS_MIN,
-    SEGMENT_CATEGORIES, UNFETCHED_RETENTION_DAYS_MAX, UNFETCHED_RETENTION_DAYS_MIN,
+    SEGMENT_CATEGORIES, SETTING_CONSTRAINTS, UNFETCHED_RETENTION_DAYS_MAX, UNFETCHED_RETENTION_DAYS_MIN,
     resolve_community_sync_categories, resolve_fetched_retention_grace_days,
     resolve_unfetched_retention_days,
 )
@@ -548,11 +549,10 @@ def _community_category_breakdown(db) -> dict[str, int]:
 @log_request
 def get_community_sync_settings():
     """Return the community-pattern sync settings."""
-    from community_sync import DEFAULT_CRON
     db = get_database()
     return json_response({
-        'enabled': db.get_setting_bool('community_sync_enabled', default=False),
-        'cron': db.get_setting('community_sync_cron') or DEFAULT_CRON,
+        'enabled': False,
+        'cron': db.get_setting('community_sync_cron') or COMMUNITY_SYNC_DEFAULT_CRON,
         'lastRun': db.get_setting('community_sync_last_run') or None,
         'lastError': redact_error(db.get_setting('community_sync_last_error')) or None,
         'manifestVersion': db.get_setting('community_sync_manifest_version') or None,
@@ -560,29 +560,49 @@ def get_community_sync_settings():
         'categories': resolve_community_sync_categories(
             db.get_setting('community_sync_categories')),
         'categoryBreakdown': _community_category_breakdown(db),
+        'communityPatternsMatchingEnabled': db.community_matching_enabled(),
+        'communitySnapshotsKeep': db.community_snapshots_keep(),
     })
 
 
 @api.route('/settings/community-sync', methods=['PUT'])
 @log_request
 def update_community_sync_settings():
-    """Update community-pattern sync settings.
-    Body: {enabled?: bool, cron?: str, categories?: string[]}. The cron expression is
-    validated; categories must be a subset of the known segment categories."""
+    """Update community-sync settings; every field is validated before any is written."""
     from utils.cron import is_valid_expression
     db = get_database()
     data = request.get_json() or {}
-    if 'enabled' in data:
-        db.set_setting('community_sync_enabled', 'true' if bool(data['enabled']) else 'false')
+    if data.get('enabled'):
+        return coded_error_response(SYNC_RETIRED_MESSAGE, 409, SYNC_RETIRED_CODE)
+    keep = None
+    if 'communitySnapshotsKeep' in data:
+        keep, err = SETTING_CONSTRAINTS['community_snapshots_keep'].payload_issue(
+            'communitySnapshotsKeep', data['communitySnapshotsKeep'])
+        if err is not None:
+            return error_response(err, 400)
+    if ('communityPatternsMatchingEnabled' in data
+            and not isinstance(data['communityPatternsMatchingEnabled'], bool)):
+        return error_response('communityPatternsMatchingEnabled must be true or false', 400)
+    cron = None
     if 'cron' in data:
         cron = (data['cron'] or '').strip()
         if not is_valid_expression(cron):
             return error_response(f'invalid cron expression: {cron}', 400)
-        db.set_setting('community_sync_cron', cron)
+    categories = None
     if 'categories' in data:
         categories, err = common.validate_community_sync_categories(data['categories'])
         if err is not None:
             return error_response(err, 400)
+    # Every field is valid; write.
+    if 'enabled' in data:
+        db.set_setting('community_sync_enabled', 'false')
+    if 'communityPatternsMatchingEnabled' in data:
+        db.set_community_matching_enabled(data['communityPatternsMatchingEnabled'])
+    if keep is not None:
+        db.set_community_snapshots_keep(keep)
+    if cron is not None:
+        db.set_setting('community_sync_cron', cron)
+    if categories is not None:
         db.set_setting('community_sync_categories', json.dumps(categories), is_default=False)
         logger.info(f"Updated community sync categories: {categories}")
     return get_community_sync_settings()

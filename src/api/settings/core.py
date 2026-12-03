@@ -4,10 +4,12 @@ import os
 from flask import request
 from api import (
     api, log_request, json_response, error_response,
-    get_database, limiter,
+    get_database, coded_error_response,
 )
 from api import preview_cache
+from community_sync import SYNC_RETIRED_CODE, SYNC_RETIRED_MESSAGE
 from utils.gpu import cuda_available
+from utils.community_tags import PATTERN_SOURCE_COMMUNITY
 from config import (
     OPENROUTER_BASE_URL, FINGERPRINT_SETTING_RANGES, DEFAULT_AUDIO_BITRATE,
     DEFAULT_AUDIO_ENCODER_COMPRESSION_LEVEL,
@@ -945,14 +947,11 @@ def list_networks():
     network created on one feed is selectable on every other. For a custom network the id
     and display name are the same string; known networks win id collisions.
     """
-    from pattern_service import KNOWN_NETWORKS
-
-    networks = {
-        network_id: {'id': network_id, 'name': network_id.replace('_', ' ').title()}
-        for network_id in KNOWN_NETWORKS.keys()
-    }
-
     db = get_database()
+    networks = {
+        network_id: {'id': network_id, 'name': name}
+        for network_id, name in db.get_ad_scope_names('networks')
+    }
     for override in db.get_custom_network_overrides():
         if override not in networks:
             networks[override] = {'id': override, 'name': override}
@@ -962,33 +961,20 @@ def list_networks():
     })
 
 
+@api.route('/platforms', methods=['GET'])
+@log_request
+def list_platforms():
+    """List the active ad-insertion platforms a pattern can be limited to."""
+    platforms = [{'id': platform_id, 'name': name}
+                 for platform_id, name in get_database().get_ad_scope_names('platforms')]
+    return json_response({'platforms': sorted(platforms, key=lambda x: x['name'])})
+
+
 @api.route('/community-patterns/sync', methods=['POST'])
-@limiter.limit('6/hour')
 @log_request
 def trigger_community_pattern_sync():
-    """Force a sync now. Rate-limited to 6 calls per hour.
-
-    A 404 from the upstream manifest URL is expected when the repo has not published
-    `patterns/community/index.json` to its default branch yet. It is surfaced as a soft 200
-    with ``status: no_manifest_yet`` rather than a 502: the instance is healthy and the user
-    cannot act on it.
-    """
-    import requests
-    from community_sync import sync_now
-    db = get_database()
-    try:
-        summary = sync_now(db)
-    except requests.HTTPError as e:
-        resp = e.response
-        if resp is not None and resp.status_code == 404:
-            return json_response({
-                'status': 'no_manifest_yet',
-                'message': 'Upstream has not published a manifest at this URL yet.',
-            })
-        return error_response({'message': 'Sync failed', 'reason': str(e)}, 502)
-    except Exception as e:
-        return error_response({'message': 'Sync failed', 'reason': str(e)}, 502)
-    return json_response(summary)
+    """Retired: the bundled community pattern set is no longer synced."""
+    return coded_error_response(SYNC_RETIRED_MESSAGE, 410, SYNC_RETIRED_CODE)
 
 
 @api.route('/community-patterns/sync-status', methods=['GET'])
@@ -996,6 +982,28 @@ def trigger_community_pattern_sync():
 def community_pattern_sync_status():
     """Return last-sync metadata."""
     return operations.get_community_sync_settings()
+
+
+@api.route('/community-patterns/snapshots', methods=['GET'])
+@log_request
+def list_community_pattern_snapshots():
+    """List the saved community-pattern snapshots, newest first."""
+    return json_response({'snapshots': [
+        {'id': s['id'], 'takenAt': s['taken_at'], 'patternCount': s['pattern_count'], 'cursor': s['cursor']}
+        for s in get_database().list_community_snapshots()]})
+
+
+@api.route('/community-patterns/snapshots/<int:snapshot_id>/restore', methods=['POST'])
+@log_request
+def restore_community_pattern_snapshot(snapshot_id):
+    """Roll the community patterns back to a snapshot; local patterns are never touched."""
+    db = get_database()
+    community_ids = [p['id'] for p in db.get_ad_patterns(active_only=False, source=PATTERN_SOURCE_COMMUNITY)]
+    counts = db.restore_community_snapshot(snapshot_id)
+    if counts is None:
+        return error_response({'message': 'Snapshot not found'}, 404)
+    preview_cache.drop_cached_slices(community_ids)
+    return json_response(counts)
 
 
 @api.route('/community-patterns/all', methods=['DELETE'])
@@ -1012,7 +1020,7 @@ def delete_all_community_patterns():
             'message': 'confirm: true required to purge all community patterns'
         }, 400)
     db = get_database()
-    community_ids = [p['id'] for p in db.get_ad_patterns(active_only=False, source='community')]
+    community_ids = [p['id'] for p in db.get_ad_patterns(active_only=False, source=PATTERN_SOURCE_COMMUNITY)]
     deleted = db.delete_all_community_patterns()
     preview_cache.drop_cached_slices(community_ids)
     return json_response({'deleted': deleted})

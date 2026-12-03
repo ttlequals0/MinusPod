@@ -25,6 +25,7 @@ from audio_fingerprinter import (
 )
 from brand_matchers import normalize_aliases
 from config import FFMPEG_SHORT_TIMEOUT, MIN_AD_DURATION
+from database.podcasts import effective_dai_platform
 from storage import PathContainmentError
 from text_pattern_matcher import MAX_MATCH_DURATION
 from utils.ffmpeg_run import SAFE_MEDIA_INPUT_ARGS
@@ -122,14 +123,14 @@ def _plausible_length(pattern, start, end):
 
 
 def _search_context(db, slug):
-    """(network id, tags, language) detection passes the matcher for a feed."""
+    """(network id, tags, language, ad platform) detection passes the matcher for a feed."""
     row = db.get_podcast_row(slug) or {}
     try:
         tags = set(json.loads(row['tags'])) if row.get('tags') else None
     except (TypeError, ValueError):
         tags = None
     return (row.get('network_id_override') or row.get('network_id') or None,
-            tags, get_pattern_language(db, slug=slug))
+            tags, get_pattern_language(db, slug=slug), effective_dai_platform(row))
 
 
 def _transcript_candidates(db, pattern):
@@ -165,11 +166,11 @@ def _transcript_source(db, storage, pattern):
                 continue
             if slug not in contexts:
                 contexts[slug] = _search_context(db, slug)
-            network_id, tags, language = contexts[slug]
+            network_id, tags, language, dai_platform = contexts[slug]
             # A capped-out pattern refits the shared matcher on each switch between this call and a pipeline call.
             matches = matcher.find_matches(
                 segments, podcast_id=slug, network_id=network_id, podcast_tags=tags,
-                language=language, only_pattern_id=pattern['id'])
+                language=language, only_pattern_id=pattern['id'], dai_platform=dai_platform)
             if not matches:
                 continue
             rejected = _rejected_spans(episode)

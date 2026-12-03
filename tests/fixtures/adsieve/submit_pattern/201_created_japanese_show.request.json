@@ -1,0 +1,24 @@
+{
+  "headers": {
+    "X-Instance-ID": "3f9c1e7ab25d40c6988e1f0b7d6a2c4455aa19e3b0d7c8f2614e9a3d5b70c8e1"
+  },
+  "path_params": {},
+  "query": {},
+  "body": {
+    "text_template": "\u3053\u306e\u756a\u7d44\u306f Acme \u306e\u63d0\u4f9b\u3067\u304a\u9001\u308a\u3057\u307e\u3059\u3002Acme \u306a\u3089\u30aa\u30d5\u30a3\u30b9\u7528\u54c1\u306e\u6ce8\u6587\u304c\u7c21\u5358\u3067\u3059\u3002\u30aa\u30f3\u30e9\u30a4\u30f3\u3067\u6ce8\u6587\u3057\u3066\u9001\u6599\u7121\u6599\u3001\u521d\u56de\u306f\u4e8c\u5272\u5f15\u3002acme.example \u3092\u3054\u89a7\u304f\u3060\u3055\u3044\u3002",
+    "intro_variants": [],
+    "outro_variants": [],
+    "avg_duration": 38.5,
+    "category": "self_promo",
+    "sponsor": "Acme",
+    "sponsor_aliases": [
+      "acme.example"
+    ],
+    "sponsor_tags": [
+      "business"
+    ],
+    "source_language": "ja",
+    "tier": "show",
+    "show_guid": "00000000-0000-4000-8000-0000000000aa"
+  }
+}
