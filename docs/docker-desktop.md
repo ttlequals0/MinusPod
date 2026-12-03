@@ -45,7 +45,7 @@ Both commands print a version. If either fails, Docker Desktop is not running ye
 
 ## Set up the folder and start MinusPod
 
-Use the CPU image. It runs on Windows and on both kinds of Mac. On Apple Silicon it runs natively as arm64. Docker Desktop on a Mac cannot pass the Mac GPU to a container, so transcription runs on the CPU there. For faster transcription, point MinusPod at a remote Whisper server with `WHISPER_BACKEND=openai-api`; see [Remote Whisper APIs](transcription.md#remote-whisper-apis).
+Use the CPU image. It runs on Windows and on both kinds of Mac. On Apple Silicon it runs natively as arm64. Docker Desktop on a Mac cannot pass the Mac GPU to a container, so transcription runs on the CPU there. For faster transcription, point MinusPod at a remote Whisper server with `WHISPER_BACKEND=openai-api`. See [Remote Whisper APIs](transcription.md#remote-whisper-apis).
 
 The setup makes a folder, a settings file named `.env`, a `data` folder for everything MinusPod stores, and downloads the compose file that tells Docker how to run MinusPod.
 
