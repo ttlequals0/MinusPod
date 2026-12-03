@@ -257,8 +257,9 @@ function PatternDetailModal({ pattern, onClose, onSave }: PatternDetailModalProp
         </div>
 
         {isAdSievePattern(pattern) && pattern.community_id && (
-          <p className="text-xs text-muted-foreground break-all">
-            AdSieve ID: {pattern.community_id}{pattern.protected_from_sync ? ' (protected from sync)' : ''}
+          <p className="text-xs text-muted-foreground">
+            AdSieve ID: <span className="break-all">{pattern.community_id}</span>
+            {pattern.protected_from_sync && <> <span className="whitespace-nowrap">(protected from sync)</span></>}
           </p>
         )}
 

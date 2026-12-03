@@ -243,7 +243,7 @@ describe('PatternsPage tabs', () => {
       { ...base, id: 13, source: 'community', community_id: 'abc12345', version: 2 },
     ]);
     renderPage();
-    for (const [id, text] of [[11, 'Local'], [12, 'Imported'], [13, 'AdSieve v2']] as const) {
+    for (const [id, text] of [[11, 'Local'], [12, 'Imported'], [13, 'AdSieve']] as const) {
       const card = (await screen.findAllByRole('button', { name: new RegExp(`View pattern ${id}:`) }))[0].parentElement as HTMLElement;
       const chip = within(card.children[0] as HTMLElement).getByText(text);
       expect(chip.closest('button')).toBeNull();

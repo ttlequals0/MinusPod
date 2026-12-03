@@ -50,9 +50,9 @@ describe('ScopeBadge platform scope', () => {
 
 describe('PatternSourceBadge', () => {
   it('shows AdSieve as a static chip with the id and protection in the title', () => {
-    render(<PatternSourceBadge pattern={{ source: 'community', community_id: 'abc-123', version: 3, protected_from_sync: 1 }} />);
-    const chip = screen.getByTitle('AdSieve v3 - abc-123 - protected');
-    expect(chip.textContent).toBe('AdSieve v3');
+    render(<PatternSourceBadge pattern={{ source: 'community', community_id: 'abc-123', protected_from_sync: 1 }} />);
+    const chip = screen.getByTitle('AdSieve pattern - abc-123 - protected');
+    expect(chip.textContent).toBe('AdSieve');
     expect(chip.tagName).toBe('SPAN');
   });
 

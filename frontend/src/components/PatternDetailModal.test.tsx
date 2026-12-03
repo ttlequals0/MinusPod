@@ -122,7 +122,8 @@ beforeEach(() => {
 describe('AdSieve id line', () => {
   it('shows the community id and protection for an AdSieve pattern only', () => {
     renderModal(makePattern({ source: 'community', community_id: 'abc-123', protected_from_sync: 1 }));
-    expect(screen.getByText('AdSieve ID: abc-123 (protected from sync)')).toBeDefined();
+    const line = screen.getByText((_, el) => el?.tagName === 'P' && el.textContent === 'AdSieve ID: abc-123 (protected from sync)');
+    expect(line).toBeDefined();
   });
 
   it('shows no AdSieve id line for a local pattern', () => {

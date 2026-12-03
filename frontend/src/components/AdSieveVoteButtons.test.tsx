@@ -142,7 +142,7 @@ describe('AdSieveStateBadges', () => {
 
   it('names why AdSieve removed a pattern, the edit and the variant', () => {
     badges({ community_removal_reason: 'strikes', adsieveEditState: 'edited', community_variant_id: 'x' });
-    expect(screen.getByText('Removed from AdSieve: too many downvotes')).toBeDefined();
+    expect(screen.getByText('Removed: downvotes')).toBeDefined();
     expect(screen.getByText('Edited')).toBeDefined();
     expect(screen.getByText('Submitted as a variant')).toBeDefined();
   });

@@ -1,14 +1,15 @@
 import { Badge } from './Badge';
 import { isAdSievePattern, isEditedAdSieve, type AdPattern } from '../api/patterns';
 
-const REMOVAL_LABELS: Record<string, string> = {
-  strikes: 'too many downvotes',
-  withdrawn: 'withdrawn by its author',
-  takedown: 'taken down',
-  duplicate: 'duplicate',
-  abuse: 'abuse',
-  other: 'no longer listed',
+const REMOVAL_REASONS: Record<string, { label: string; detail: string }> = {
+  strikes: { label: 'Removed: downvotes', detail: 'too many downvotes' },
+  withdrawn: { label: 'Removed: withdrawn', detail: 'withdrawn by its author' },
+  takedown: { label: 'Removed: takedown', detail: 'taken down' },
+  duplicate: { label: 'Removed: duplicate', detail: 'duplicate' },
+  abuse: { label: 'Removed: abuse', detail: 'abuse' },
+  other: { label: 'Removed', detail: 'no longer listed' },
 };
+const UNKNOWN_REMOVAL = REMOVAL_REASONS.other;
 
 type BadgePattern = Pick<AdPattern, 'source' | 'community_removal_reason' | 'community_submit_result'
   | 'community_variant_id' | 'adsieveEditState'>;
@@ -51,11 +52,13 @@ export function AdSieveStateBadges({ pattern }: { pattern: BadgePattern }) {
     return <>{sentBadge}{rejectedBadge}</>;
   }
   const reason = pattern.community_removal_reason;
+  const removal = reason ? REMOVAL_REASONS[reason] ?? UNKNOWN_REMOVAL : null;
   return (
     <>
-      {reason && (
-        <Badge tone="warning" title="AdSieve removed this pattern. It stays here because it is protected or edited.">
-          Removed from AdSieve: {REMOVAL_LABELS[reason] ?? reason}
+      {removal && (
+        <Badge tone="warning"
+          title={`AdSieve removed this pattern (${removal.detail}). It stays here because it is protected or edited.`}>
+          {removal.label}
         </Badge>
       )}
       {isEditedAdSieve(pattern) && (
