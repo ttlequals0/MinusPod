@@ -1155,8 +1155,32 @@ def removal_coverage_regions(pattern_matched_regions: list, action_map) -> list:
     ]
 
 
+def estimated_region_edges(regions: list, all_ads: list[dict]) -> list[tuple[str, float]]:
+    """Edges of pattern regions that a stored average duration guessed.
+
+    A duration-estimated text-pattern span matched only its intro (or only its
+    outro); the other edge is start + avg_duration (or end - avg_duration).
+    Returns ('end', t) for a guessed end and ('start', t) for a guessed start.
+    """
+    edges = []
+    for region in regions:
+        if not isinstance(region, dict):
+            continue
+        marker = next((m for m in all_ads if region_matches_marker(region, m)), None)
+        text = estimated_text_bounds(marker) if marker else None
+        if text is None:
+            continue
+        text_start, text_end = text
+        if text_end < region['end'] - 1.0:
+            edges.append(('end', region['end']))
+        if text_start > region['start'] + 1.0:
+            edges.append(('start', region['start']))
+    return edges
+
+
 def get_uncovered_portions(ad: dict, covered_regions: list,
-                           min_duration: float = None) -> list[dict]:
+                           min_duration: float = None,
+                           estimated_edges: list[tuple[str, float]] | None = None) -> list[dict]:
     """Find portions of an ad not covered by pattern-matched regions.
 
     Rather than binary "covered or not", returns the uncovered gaps (head,
@@ -1167,6 +1191,11 @@ def get_uncovered_portions(ad: dict, covered_regions: list,
         covered_regions: List of region dicts or (start, end) tuples
         min_duration: Minimum duration of an uncovered portion to keep
             (defaults to MIN_UNCOVERED_TAIL_DURATION)
+        estimated_edges: Guessed region edges from ``estimated_region_edges``.
+            A gap that begins at a guessed end (or ends at a guessed start) is
+            kept whatever its length: the detection measured audio the pattern
+            only assumed, so dropping it would let the guess overrule the
+            measurement.
 
     Returns:
         List of ad copies for the uncovered portions; empty if fully covered;
@@ -1225,8 +1254,16 @@ def get_uncovered_portions(ad: dict, covered_regions: list,
     if cursor < ad_end:
         uncovered.append((cursor, ad_end))
 
-    # Filter by minimum duration
-    uncovered = [(s, e) for s, e in uncovered if (e - s) >= min_duration]
+    # Filter by minimum duration, except a gap past a guessed edge
+    guessed_ends = [t for side, t in estimated_edges or () if side == 'end']
+    guessed_starts = [t for side, t in estimated_edges or () if side == 'start']
+
+    def _past_guess(s, e):
+        return (any(abs(s - t) <= EDGE_TOLERANCE for t in guessed_ends)
+                or any(abs(e - t) <= EDGE_TOLERANCE for t in guessed_starts))
+
+    uncovered = [(s, e) for s, e in uncovered
+                 if (e - s) >= min_duration or _past_guess(s, e)]
 
     if not uncovered:
         # Fully covered (no significant gaps)
@@ -1788,7 +1825,8 @@ def split_conflicting_action_span(last: dict, current: dict,
 
 
 def deduplicate_window_ads(all_ads: list[dict], merge_threshold: float = 5.0,
-                           action_map: dict[str, str] | None = None) -> list[dict]:
+                           action_map: dict[str, str] | None = None,
+                           window_ids: list[int] | None = None) -> list[dict]:
     """Deduplicate and merge ads detected across multiple windows.
 
     An ad spanning two windows may be detected by both; this merges the
@@ -1802,6 +1840,11 @@ def deduplicate_window_ads(all_ads: list[dict], merge_threshold: float = 5.0,
             window detections whose categories resolve to different actions are
             never fused before categories are normalized. None treats every
             category as the same action.
+        window_ids: Index of the window that reported each ad, parallel to
+            ``all_ads``. When given, two ads one window reported side by side
+            (touching or gapped, not overlapping) stay separate: the window
+            already judged them distinct, and the threshold exists to fuse one
+            ad seen by two windows. None fuses every pair within the threshold.
 
     Returns:
         Deduplicated list with overlapping ads merged
@@ -1809,28 +1852,47 @@ def deduplicate_window_ads(all_ads: list[dict], merge_threshold: float = 5.0,
     if not all_ads:
         return []
 
-    # Sort by start time
-    all_ads = sorted(all_ads, key=lambda x: x['start'])
+    if window_ids is None:
+        windows = [None] * len(all_ads)
+    else:
+        if len(window_ids) != len(all_ads):
+            raise ValueError("window_ids must be parallel to all_ads")
+        windows = list(window_ids)
 
-    # Merge overlapping ads
+    # Sort by start time, keeping each ad's window with it
+    order = sorted(range(len(all_ads)), key=lambda i: all_ads[i]['start'])
+    all_ads = [all_ads[i] for i in order]
+    windows = [windows[i] for i in order]
+
+    # Merge overlapping ads; merged_windows[i] holds the windows behind merged[i]
     merged = [all_ads[0].copy()]
+    merged_windows = [{windows[0]}]
 
-    for current in all_ads[1:]:
+    for current, current_window in zip(all_ads[1:], windows[1:], strict=True):
         last = merged[-1]
+        same_window_neighbour = (
+            current_window is not None
+            and current['start'] >= last['end']
+            and current_window in merged_windows[-1]
+        )
 
         # Check for overlap (ads within threshold seconds are considered overlapping)
-        if current['start'] <= last['end'] + merge_threshold:
+        if current['start'] <= last['end'] + merge_threshold and not same_window_neighbour:
             last_action = effective_resolved_action(last, action_map)
             current_action = effective_resolved_action(current, action_map)
             same_action = action_map is None or last_action == current_action
             if not same_action:
+                group = merged_windows[-1] | {current_window}
                 new_last, new_entries = split_conflicting_action_span(
                     last, current, last_action, current_action)
                 if new_last is None:
                     merged.pop()
+                    merged_windows.pop()
                 else:
                     merged[-1] = new_last
+                    merged_windows[-1] = set(group)
                 merged.extend(new_entries)
+                merged_windows.extend(set(group) for _ in new_entries)
                 logger.debug(
                     f"Not merging {last.get('category')!r} and "
                     f"{current.get('category')!r} (different resolved "
@@ -1838,6 +1900,7 @@ def deduplicate_window_ads(all_ads: list[dict], merge_threshold: float = 5.0,
                 )
                 continue
             note_fold(last, current)
+            merged_windows[-1].add(current_window)
             # Merge: extend end time if current goes further
             if current['end'] > last['end']:
                 inherit_edge(last, current, 'end')
@@ -1861,6 +1924,7 @@ def deduplicate_window_ads(all_ads: list[dict], merge_threshold: float = 5.0,
                 last['confidence'] = current['confidence']
         else:
             merged.append(current.copy())
+            merged_windows.append({current_window})
 
     if len(merged) < len(all_ads):
         logger.info(f"Window deduplication: {len(all_ads)} -> {len(merged)} ads")

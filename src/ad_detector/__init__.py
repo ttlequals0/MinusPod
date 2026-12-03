@@ -140,6 +140,7 @@ from .boundaries import (
     _find_keyword_region,
     validate_ad_timestamps,
     _unpack_region,
+    estimated_region_edges,
     get_uncovered_portions,
     record_absorbed_detection,
     region_matches_marker,
@@ -202,6 +203,7 @@ __all__ = [
     "_find_keyword_region",
     "validate_ad_timestamps",
     "_unpack_region",
+    "estimated_region_edges",
     "get_uncovered_portions",
     "merge_same_sponsor_ads",
     "merge_ads_across_short_content_gaps",
@@ -1732,6 +1734,7 @@ class AdDetector:
         """
         all_raw_responses = []
         all_window_ads = []
+        all_window_ids = []
         failed_windows = 0
         window_losses = {}
         last_error = None
@@ -1838,6 +1841,7 @@ class AdDetector:
             if result.raw_response:
                 all_raw_responses.append(result.raw_response)
             all_window_ads.extend(result.ads)
+            all_window_ids.extend([result.window_idx] * len(result.ads))
 
         loss_by_idx = {}
         for result in window_results:
@@ -1930,7 +1934,8 @@ class AdDetector:
 
         # Deduplicate ads across windows
         self._apply_sponsor_segment_categories(all_window_ads, slug, episode_id)
-        final_ads = deduplicate_window_ads(all_window_ads, action_map=action_map)
+        final_ads = deduplicate_window_ads(all_window_ads, action_map=action_map,
+                                           window_ids=all_window_ids)
         return (final_ads, all_raw_responses, failed_windows, None,
                 category_missing, category_total, category_repaired,
                 window_losses, addressing)
@@ -2743,8 +2748,10 @@ class AdDetector:
         coverage_regions = removal_coverage_regions(
             pattern_matched_regions, action_map)
 
+        estimated_edges = estimated_region_edges(coverage_regions, all_ads)
         for ad in claude_ads:
-            uncovered_portions = get_uncovered_portions(ad, coverage_regions)
+            uncovered_portions = get_uncovered_portions(
+                ad, coverage_regions, estimated_edges=estimated_edges)
 
             if not uncovered_portions:
                 # A covering pattern match rarely carries a category and defaults to
