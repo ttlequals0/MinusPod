@@ -65,8 +65,10 @@ class _Run:
     marker_writes: int = 0
     pages: int = 0
     touched_ids: set = field(default_factory=set)
+    scopes_asked: bool = False
     scopes_failed: bool = False
     entry_errors: bool = False
+    catalog_done: bool = False
     retry_at: str | None = None
     removed_reasons: Counter = field(default_factory=Counter)
 
@@ -240,11 +242,15 @@ def _stored_scopes_version(db) -> int:
 
 
 def _refresh_scopes(db, client, base: str, ctx: ApplyContext, run: _Run, body: dict) -> None:
-    """Fetch the server's network and platform lists when a page reports a newer version."""
+    """Fetch the server's network and platform lists once per run when a page reports a newer version."""
     version = body.get('ad_scopes_version')
-    if run.scopes_failed or not isinstance(version, int) or isinstance(version, bool) \
-            or version <= _stored_scopes_version(db):
+    stored = _stored_scopes_version(db)
+    if not isinstance(version, int) or isinstance(version, bool) or version <= stored:
         return
+    if run.scopes_asked:
+        run.scopes_failed = True
+        return
+    run.scopes_asked = True
     result = client.get_ad_scopes(base)
     _check_receiving(db, base)
     if result.status != 'ok':
@@ -255,7 +261,7 @@ def _refresh_scopes(db, client, base: str, ctx: ApplyContext, run: _Run, body: d
     db.set_setting(SCOPES_VERSION_KEY, str(received), is_default=False)
     run.scopes_failed = received < version
     ctx.lookups = ScopeLookups(db)
-    if not run.full:
+    if received > stored and not run.full:
         db.set_setting(FULL_PENDING_KEY, '1', is_default=False)
 
 
@@ -378,7 +384,7 @@ def sync_shows(db, *, client=community_client, guids: list[str] | None = None) -
         run = _Run(full=False, languages=accepted_languages(db))
         _lookup_shows(db, client, ctx, run, slugs_by_guid, buckets, summary, community_consent.server_url(db))
         if summary['failed']:
-            db.set_setting(RETRY_AT_KEY, run.retry_at or iso_after(RETRY_DELAY), is_default=False)
+            _schedule_retry(db, run.retry_at)
         summary.update(ctx.summary(), own=run.own, disabled=run.disabled)
     except _SyncCancelled:
         return {'skipped': 'settings_changed'}
@@ -391,6 +397,13 @@ def sync_shows(db, *, client=community_client, guids: list[str] | None = None) -
     return summary
 
 
+def _schedule_retry(db, retry_at: str | None) -> str:
+    """Set the next sync attempt to the server's time, or one hour from now."""
+    at = retry_at or iso_after(RETRY_DELAY)
+    db.set_setting(RETRY_AT_KEY, at, is_default=False)
+    return at
+
+
 def _stored_cursor(db) -> int:
     raw = db.get_setting(CURSOR_KEY) or '0'
     return int(raw) if raw.isdigit() else 0
@@ -398,15 +411,14 @@ def _stored_cursor(db) -> int:
 
 def _fail(db, result, was_full: bool) -> dict:
     """Record a failed run; the cursor stays where it was."""
-    retry_at = iso_after(RETRY_DELAY)
-    if result.status == 'rate_limited' and result.retry_at:
+    held = result.status == 'rate_limited' and result.retry_at
+    if held:
         community_hold.record_hold(db, result.retry_at)
-        retry_at = result.retry_at
     if was_full:
         db.set_setting(FULL_PENDING_KEY, '1', is_default=False)
     community_status.note_reachable(db, False)
     db.set_setting('community_sync_last_error', redact_error(result.detail or result.status, 200), is_default=False)
-    db.set_setting(RETRY_AT_KEY, retry_at, is_default=False)
+    retry_at = _schedule_retry(db, result.retry_at if held else None)
     logger.warning('community sync failed: %s', result.status)
     return {'error': result.status, 'detail': result.detail, 'retryAt': retry_at}
 
@@ -430,7 +442,7 @@ def _succeed(db, ctx: ApplyContext, run: _Run, shows: dict) -> dict:
     if run.full and run.entry_errors:  # try again at the retry time, not on every pass
         db.set_setting(FULL_PENDING_KEY, '1', is_default=False)
     if run.entry_errors or run.scopes_failed or shows['failed']:
-        db.set_setting(RETRY_AT_KEY, run.retry_at or iso_after(RETRY_DELAY), is_default=False)
+        _schedule_retry(db, run.retry_at)
     return summary
 
 
@@ -458,20 +470,24 @@ def _sync(db, client, full: bool) -> dict:
                 failed, last = _fetch_pages(db, client, base, ctx, run, 0)
             if failed is not None:
                 return _fail(db, failed, run.full)
+            server_changed = run.full and db.get_setting(community_consent.SERVER_CHANGED_KEY) == '1'
             if run.full:
+                _check_receiving(db, base)
                 rows = [r for r in db.get_patterns_by_source(PATTERN_SOURCE_COMMUNITY, active_only=False)
                         if r.get('scope') != 'podcast']
                 before = ctx.deletes
-                server_changed = db.get_setting(community_consent.SERVER_CHANGED_KEY) == '1'
                 reconcile_absent(db, ctx, run.seen, rows, server_changed=server_changed)
                 run.removed_reasons[REASON_ABSENT] += ctx.deletes - before
+            with db.settings_transaction():  # a server change cannot slip in between the check and the writes
+                _check_receiving(db, base)
                 if server_changed:
                     db.clear_setting(community_consent.SERVER_CHANGED_KEY)
-            db.set_setting(CURSOR_KEY, str(last), is_default=False)
+                db.set_setting(CURSOR_KEY, str(last), is_default=False)
+            run.catalog_done = True
             shows = _sync_shows(db, client, ctx, run, base)
             return _succeed(db, ctx, run, shows)
     except _SyncCancelled:
-        if run.full:
+        if run.full and not run.catalog_done:
             db.set_setting(FULL_PENDING_KEY, '1', is_default=False)
         return {'skipped': 'settings_changed'}
     except Exception as exc:  # noqa: BLE001 - a sync must never break its caller

@@ -158,3 +158,20 @@ def test_hostile_scope_never_reaches_the_tables(db):
                          Result('ok', 200, payload(networks=[scope('good_one'), scope('evil', name='<script>')])))
     engine.sync_now(db, client=client)
     assert 'good_one' in table(db, 'networks') and 'evil' not in table(db, 'networks')
+
+
+def test_lagging_scopes_endpoint_is_asked_once_per_run_and_never_forces_a_full_download(db):
+    engine.sync_now(db, client=ScopeClient(lambda since: page([], next_=4, scopes=4), Result('ok', 200, payload())))
+    pages = {4: page([], next_=6, has_more=True, scopes=5), 6: page([], next_=8, scopes=5)}
+    client = ScopeClient(lambda since: pages.get(since, page([], next_=since, scopes=5)), Result('ok', 200, payload(version=4)))
+    engine.sync_now(db, client=client)
+    assert client.calls == [4, 'scopes', 6]
+    for _ in range(2):  # the scheduled retries
+        client.calls.clear()
+        engine.sync_now(db, client=client)
+        assert client.calls.count('scopes') == 1 and 0 not in client.calls
+    assert db.get_setting('community_sync_full_pending') is None
+    assert db.get_setting('community_ad_scopes_version') == '4' and db.get_setting('community_sync_retry_at')
+    client.scopes = Result('ok', 200, payload(version=5))
+    engine.sync_now(db, client=client)
+    assert db.get_setting('community_ad_scopes_version') == '5' and db.get_setting('community_sync_retry_at') is None

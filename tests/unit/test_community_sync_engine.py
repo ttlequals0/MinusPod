@@ -522,3 +522,48 @@ def test_host_change_flag_survives_a_failed_sync(db):
     db.set_setting('community_server_changed', '1', is_default=False)
     sync(db, lambda since: Result('unavailable', 503, None, None, 'down'), full=True)
     assert db.get_setting('community_server_changed') == '1'
+
+
+def _feed_with_guid(db):
+    db.create_podcast('example-podcast', 'https://example.com/example-podcast.xml', 'Example')
+    db.get_connection().execute("UPDATE podcasts SET source_guid = '00000000-0000-4000-8000-0000000000aa'")
+    db.get_connection().commit()
+
+
+def test_cancel_during_show_lookups_after_a_finished_full_sync_does_not_reflag_it(db):
+    _feed_with_guid(db)
+    client = FakeClient(lambda since: page([upsert(pattern(1))], next_=100))
+    client.get_shows = lambda base, prefix: community_consent.apply_consent(db, CONSENT_NEITHER)
+    summary = engine.sync_now(db, client=client)
+    assert summary == {'skipped': 'settings_changed'}
+    assert db.get_setting('community_sync_cursor') == '100' and set(rows(db)) == {cid(1)}
+    assert db.get_setting('community_sync_full_pending') is None
+
+
+def test_cancel_before_the_catalog_is_saved_reflags_a_full_sync(db):
+    def answer(since):
+        community_consent.apply_consent(db, CONSENT_NEITHER)
+        return page([upsert(pattern(1))], next_=100)
+
+    sync(db, answer)
+    assert db.get_setting('community_sync_full_pending') == '1' and db.get_setting('community_sync_cursor') in (None, '0')
+
+
+def test_server_change_after_the_last_request_writes_nothing_for_the_old_server(db, monkeypatch):
+    seed(db, 1)
+    community_consent.save_server_url(db, 'https://old.example.com')
+    community_consent.save_server_url(db, 'https://other.example.com')
+    db.clear_setting('community_sync_full_pending')
+    db.set_setting('community_sync_cursor', '100', is_default=False)
+    real = engine.reconcile_absent
+
+    def switch(*args, **kwargs):
+        community_consent.save_server_url(db, 'https://third.example.com')
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(engine, 'reconcile_absent', switch)
+    summary, _ = sync(db, lambda since: page([upsert(pattern(1))], next_=200), full=True)
+    assert summary == {'skipped': 'settings_changed'}
+    assert db.get_setting('community_sync_cursor') == '0'
+    assert db.get_setting('community_server_changed') == '1'
+    assert db.get_setting('community_sync_full_pending') == '1'
