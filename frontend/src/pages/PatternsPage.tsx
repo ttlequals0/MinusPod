@@ -558,7 +558,7 @@ function PatternsPage() {
                   <button
                     type="button"
                     onClick={(e) => { e.stopPropagation(); handleToggleProtect(pattern); }}
-                    className={`${btnBase} ${btnOutline}`}
+                    className={`${btnBase} ${btnOutline} w-36 justify-center`}
                   >
                     {pattern.protected_from_sync ? 'Unprotect' : 'Protect from sync'}
                   </button>
@@ -689,7 +689,7 @@ function PatternsPage() {
                           <button
                             type="button"
                             onClick={(e) => { e.stopPropagation(); handleToggleProtect(pattern); }}
-                            className={`${tableActionBtn} ${btnOutline} ${focusRing}`}
+                            className={`${tableActionBtn} ${btnOutline} ${focusRing} w-[3.875rem]`}
                           >
                             {pattern.protected_from_sync ? 'Unprotect' : 'Protect'}
                           </button>
