@@ -13,8 +13,9 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import lru_cache
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlsplit
 
+from utils.community_tags import SYNC_FREQUENCIES
 from utils.gpu import cuda_available
 from utils.url import host_matches
 
@@ -2760,9 +2761,20 @@ SESSION_LIFETIME_HOURS_MIN, SESSION_LIFETIME_HOURS_MAX = 1, 8760
 SESSION_REMEMBER_DAYS_MIN, SESSION_REMEMBER_DAYS_MAX = 1, 365
 
 
+def _valid_server_url(value) -> bool:
+    """True for an http(s) URL with a host and no query, fragment or whitespace."""
+    if not isinstance(value, str) or not value or any(c in value for c in '?# \t\r\n'):
+        return False
+    try:
+        parts = urlsplit(value)
+        return parts.scheme in ('http', 'https') and bool(parts.hostname)
+    except ValueError:
+        return False
+
+
 @dataclass(frozen=True)
 class SettingConstraint:
-    """Declared limits of one setting: kind is int, float, bool or choice."""
+    """Declared limits of one setting: kind is int, float, bool, choice or url."""
     kind: str
     min: float | None = None
     max: float | None = None
@@ -2776,6 +2788,8 @@ class SettingConstraint:
             return value in ('true', 'false')
         if self.kind == 'choice':
             return value in self.options
+        if self.kind == 'url':
+            return _valid_server_url(value)
         try:
             n = int(value) if self.kind == 'int' else float(value)
         except (TypeError, ValueError):
@@ -2791,6 +2805,10 @@ class SettingConstraint:
         if self.kind == 'choice':
             if raw not in self.options:
                 return None, f"{field} must be one of: {', '.join(self.options)}"
+            return raw, None
+        if self.kind == 'url':
+            if not _valid_server_url(raw):
+                return None, f'{field} must be an http or https URL without a query or fragment'
             return raw, None
         if self.kind == 'int':
             try:
@@ -2841,6 +2859,9 @@ SETTING_CONSTRAINTS = {
     'community_snapshots_keep': SettingConstraint(
         'int', COMMUNITY_SNAPSHOTS_KEEP_MIN, COMMUNITY_SNAPSHOTS_KEEP_MAX),
     'gpu_transcribe_max_concurrent': SettingConstraint('int', 1, 8),
+    'community_server_url': SettingConstraint('url'),
+    'community_sync_frequency': SettingConstraint('choice', options=SYNC_FREQUENCIES),
+    'community_sync_slot': SettingConstraint('int', 0, 10079),
     'tail_retranscribe_min_seconds': SettingConstraint('float', 0.0, 7200.0),
     'tail_retranscribe_max_seconds': SettingConstraint('float', 0.0, 7200.0),
     'whisper_device': SettingConstraint('choice', options=WHISPER_DEVICE_CHOICES),

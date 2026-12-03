@@ -1,0 +1,112 @@
+"""Pattern server settings: registry, constraints, secret key and config transfer."""
+import os
+import sys
+
+import pytest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', 'src'))
+
+import config_transfer  # noqa: E402
+from config import SETTING_CONSTRAINTS  # noqa: E402
+from database.settings import SETTINGS_REGISTRY, iter_seed_defaults, registry_default  # noqa: E402
+from secrets_crypto import SECRET_SETTING_KEYS  # noqa: E402
+from utils.community_tags import DEFAULT_SERVER_URL  # noqa: E402
+
+NON_PORTABLE_KEYS = (
+    'community_consent', 'community_instance_id', 'community_sync_cursor', 'community_sync_slot',
+    'community_sync_full_pending', 'community_sync_last_success_at', 'community_sync_last_changed',
+    'community_sync_retry_at', 'community_ad_scopes_version', 'community_sync_languages',
+    'community_server_reachable', 'community_server_checked_at', 'community_server_contract',
+    'community_server_hold_until', 'community_server_hold_since',
+)
+
+
+def _document(settings):
+    return {
+        'format': config_transfer.FORMAT,
+        'formatVersion': config_transfer.FORMAT_VERSION,
+        'appVersion': '2.104.1',
+        'exportedAt': '2026-12-03T00:00:00+00:00',
+        'containsSecrets': False,
+        'settings': settings,
+        'feeds': [],
+    }
+
+
+def test_frequency_defaults_to_daily_and_rejects_other_values():
+    spec = SETTINGS_REGISTRY['community_sync_frequency']
+    assert spec.seeded and registry_default('community_sync_frequency') == 'daily'
+    assert ('community_sync_frequency', 'daily') in iter_seed_defaults()
+    assert not any(key == 'community_consent' for key, _ in iter_seed_defaults())
+    constraint = SETTING_CONSTRAINTS['community_sync_frequency']
+    assert constraint.payload_issue('frequency', 'weekly') == ('weekly', None)
+    assert constraint.payload_issue('frequency', 'hourly')[1] is not None
+    assert constraint.payload_issue('frequency', None)[1] is not None
+    assert not constraint.stored_valid('monthly')
+
+
+@pytest.mark.parametrize('url', [
+    DEFAULT_SERVER_URL, 'https://pattern.example.com', 'http://localhost:8787', 'https://example.com/base/',
+])
+def test_server_url_constraint_accepts_https_and_http(url):
+    assert SETTING_CONSTRAINTS['community_server_url'].stored_valid(url)
+    assert SETTING_CONSTRAINTS['community_server_url'].payload_issue('serverUrl', url) == (url, None)
+
+
+@pytest.mark.parametrize('url', [
+    'https://example.com/?x=1', 'https://example.com/#frag', 'ftp://example.com', 'file:///etc/passwd',
+    'javascript:alert(1)', 'example.com', 'https://', '', None, 5, 'https://exa mple.com',
+])
+def test_server_url_constraint_rejects_query_and_other_schemes(url):
+    constraint = SETTING_CONSTRAINTS['community_server_url']
+    assert not constraint.stored_valid(url)
+    assert constraint.payload_issue('serverUrl', url)[1] is not None
+
+
+def test_server_url_defaults_to_the_constant():
+    assert registry_default('community_server_url') == DEFAULT_SERVER_URL
+
+
+def test_instance_id_is_a_secret_key():
+    assert 'community_instance_id' in SECRET_SETTING_KEYS
+
+
+def test_config_export_carries_url_and_frequency_only(temp_db):
+    temp_db.set_setting('community_consent', 'contribute', is_default=False)
+    temp_db.set_setting('community_sync_cursor', '42', is_default=False)
+    temp_db.set_setting('community_sync_slot', '77', is_default=False)
+    temp_db.set_setting('community_sync_last_success_at', '2026-12-03T00:00:00Z', is_default=False)
+    temp_db.set_setting('community_server_hold_until', '2026-12-04T00:00:00Z', is_default=False)
+    temp_db.set_setting('community_instance_id', 'a' * 64, is_default=False)
+    settings = config_transfer.export_config(temp_db, '2.104.1')['settings']
+    assert settings['community_server_url'] == DEFAULT_SERVER_URL
+    assert settings['community_sync_frequency'] == 'daily'
+    for key in NON_PORTABLE_KEYS:
+        assert key not in settings, key
+    assert 'a' * 64 not in repr(settings)
+
+
+@pytest.mark.parametrize('key', NON_PORTABLE_KEYS)
+def test_non_portable_keys_are_excluded(key):
+    assert key not in config_transfer.PORTABLE_SETTINGS
+
+
+def test_config_import_validates_url_and_frequency():
+    config_transfer._validate_document(_document({
+        'community_server_url': 'https://pattern.example.com', 'community_sync_frequency': 'weekly'}))
+    with pytest.raises(config_transfer.ConfigTransferError):
+        config_transfer._validate_document(_document({'community_server_url': 'https://example.com/?a=1'}))
+    with pytest.raises(config_transfer.ConfigTransferError):
+        config_transfer._validate_document(_document({'community_sync_frequency': 'hourly'}))
+
+
+def test_config_import_of_retired_cron_key_changes_nothing(temp_db, monkeypatch):
+    temp_db.set_setting('community_sync_cron', '0 4 * * 1', is_default=False)
+    document = _document({'community_sync_cron': '0 1 * * *', 'community_sync_enabled': True})
+    plan = config_transfer._validate_document(document)
+    assert 'community_sync_cron' in plan['unknown']
+    preview = config_transfer.build_preview(temp_db, document, 'global')
+    monkeypatch.setattr(config_transfer, '_after_feed_commit', lambda *_args: [])
+    config_transfer.apply_config(temp_db, document, 'global', None, preview['previewToken'])
+    assert temp_db.get_setting('community_sync_cron') == '0 4 * * 1'
+    assert temp_db.get_setting('community_sync_enabled') == 'false'
