@@ -113,10 +113,11 @@ def _send(method: str, base_url: str, path: str, *, query: dict | None = None, i
         if instance_id is not None:
             headers[INSTANCE_HEADER] = instance_id
         if method == 'GET':
-            response = safe_get(url, URLTrust.OPERATOR_CONFIGURED, timeout=TIMEOUT_S, stream=True, headers=headers)
+            response = safe_get(url, URLTrust.OPERATOR_CONFIGURED, timeout=TIMEOUT_S, stream=True, headers=headers,
+                                max_redirects=0)
         else:
             response = safe_post(url, URLTrust.OPERATOR_CONFIGURED, timeout=TIMEOUT_S, stream=True,
-                                 json=payload, headers=headers)
+                                 json=payload, headers=headers, max_redirects=0)
         http_status = response.status_code
         body = _decode(read_response_capped(response, max_bytes, deadline=time.monotonic() + BODY_DEADLINE_S))
         result = _map(http_status, body, response.headers, shape_ok, secrets)

@@ -67,6 +67,7 @@ You can change the choice later under Settings, AdSieve (Beta):
 ## What is sent and what is never sent
 
 A sync request carries no instance ID and nothing that names your feeds.
+MinusPod does not follow redirects from the AdSieve server.
 
 A submission sends the pattern text, its intro and outro variants and its
 average duration. It also sends the sponsor with its aliases and tags, the

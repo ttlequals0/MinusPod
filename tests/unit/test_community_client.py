@@ -8,10 +8,13 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 import requests
+from requests.models import Response
 
 import community_client
 import community_consent
 from config import valid_server_url
+from utils import safe_http
+from utils.pinned_transport import PinnedHTTPAdapter
 from utils.safe_http import ResponseTooLargeError
 from utils.url import SSRFError
 
@@ -332,3 +335,38 @@ def test_source_json_lists_every_vendored_file():
     assert source['contract_version'] == _load('index.json')['contract_version'] == _load('openapi.json')['info']['version']
     for directory in OPERATIONS:
         assert any(f.startswith(directory + '/') for f in vendored)
+
+
+def _redirect_response(request, status, location):
+    resp = Response()
+    resp.status_code = status
+    resp.headers['Location'] = location
+    resp._content = b''
+    resp.url = request.url
+    resp.request = request
+    resp.raw = None
+    return resp
+
+
+@pytest.mark.parametrize('status', [302, 307])
+@pytest.mark.parametrize('location', ['https://other.example.org/v1/x', 'https://pattern.example.com/elsewhere'])
+@pytest.mark.parametrize('method', ['GET', 'POST'])
+def test_redirects_are_never_followed(monkeypatch, caplog, status, location, method):
+    caplog.set_level(logging.DEBUG)
+    sent = []
+
+    def fake_send(self, request, **kwargs):
+        sent.append(request)
+        return _redirect_response(request, status, location)
+
+    monkeypatch.setattr(PinnedHTTPAdapter, 'send', fake_send)
+    monkeypatch.setattr(safe_http, 'validate_base_url', lambda url: None)
+    if method == 'GET':
+        result = community_client.get_changes(BASE, 0)
+    else:
+        result = community_client.vote(BASE, INSTANCE_ID, GOOD_ID, {'vote': 'up'})
+    assert len(sent) == 1
+    assert sent[0].url.startswith(BASE)
+    assert result.status in ('error', 'unavailable')
+    assert INSTANCE_ID not in caplog.text and 'other.example.org' not in caplog.text
+    assert INSTANCE_ID not in result.detail and 'other.example.org' not in result.detail
