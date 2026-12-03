@@ -60,7 +60,7 @@ def test_preview_leaves_out_a_disabled_pattern_and_counts_it(app_client, ready_p
     body = _preview(app_client, [ready_pattern]).get_json()
     assert body['ready'] == [] and body['rejected'] == []
     assert body['omitted_count'] == 1
-    assert body['omitted_reasons'] == {'disabled': 1, 'unused': 0}
+    assert body['omitted_reasons'] == {'disabled': 1, 'unused': 0, 'submitted': 0}
     assert body['ready_count'] == 0 and body['rejected_count'] == 0
 
 
@@ -70,12 +70,12 @@ def test_preview_leaves_out_an_unused_pattern(app_client, ready_pattern):
     conn.execute("UPDATE ad_patterns SET created_at = '2020-01-01T00:00:00Z' WHERE id = ?", (ready_pattern,))
     conn.commit()
     body = _preview(app_client, [ready_pattern]).get_json()
-    assert body['ready'] == [] and body['omitted_reasons'] == {'disabled': 0, 'unused': 1}
+    assert body['ready'] == [] and body['omitted_reasons'] == {'disabled': 0, 'unused': 1, 'submitted': 0}
 
 
 def test_preview_reports_no_omissions_for_a_ready_pattern(app_client, ready_pattern):
     body = _preview(app_client, [ready_pattern]).get_json()
-    assert body['omitted_count'] == 0 and body['omitted_reasons'] == {'disabled': 0, 'unused': 0}
+    assert body['omitted_count'] == 0 and body['omitted_reasons'] == {'disabled': 0, 'unused': 0, 'submitted': 0}
 
 
 def test_preview_has_no_warnings_for_a_ready_seed_sponsor_pattern(app_client):
@@ -145,3 +145,39 @@ def test_preview_carries_allowed_tiers_and_the_narrowest_fit(app_client):
         for slug in ('tier-full', 'tier-typed', 'tier-private'):
             db.delete_podcast(slug)
         db.hard_delete_known_sponsor(sponsor_id)
+
+
+def _contribute(db):
+    db.set_setting('community_consent', 'contribute', is_default=False)
+
+
+def test_preview_carries_the_exact_body_and_dedupe_only_when_contributing(app_client, ready_pattern):
+    from api import get_database
+    db = get_database()
+    db.set_setting('community_consent', 'receive', is_default=False)
+    body = _preview(app_client, [ready_pattern]).get_json()
+    assert body['submissions'] == [] and body['dedupe'] == []
+    _contribute(db)
+    try:
+        body = _preview(app_client, [ready_pattern]).get_json()
+    finally:
+        db.set_setting('community_consent', 'neither', is_default=False)
+    assert [s['id'] for s in body['submissions']] == [ready_pattern]
+    sent = body['submissions'][0]['body']
+    assert sent['tier'] == 'all' and sent['sponsor'] == 'Zorbix' and sent['text_template'] == TEXT
+    assert not {'id', 'sponsor_match', 'tier_limit', 'podcast_id'} & set(sent)
+    assert body['dedupe'] == [{'id': ready_pattern, 'band': 'new', 'communityId': None, 'similarity': None}]
+
+
+def test_preview_rejects_a_tier_the_pattern_cannot_use(app_client, ready_pattern):
+    body = app_client.post('/api/v1/patterns/preview-export', json={'ids': [ready_pattern], 'tiers': {str(ready_pattern): 'show'}},
+                           headers=csrf(app_client)).get_json()
+    assert body['ready'] == [] and body['rejected_count'] == 1
+
+
+def test_preview_leaves_out_a_submitted_pattern(app_client, ready_pattern):
+    from api import get_database
+    get_database().update_ad_pattern(ready_pattern, community_submit_result='created',
+                                     community_submitted_at='2026-12-02T00:00:00Z')
+    body = _preview(app_client, [ready_pattern]).get_json()
+    assert body['ready'] == [] and body['omitted_reasons']['submitted'] == 1

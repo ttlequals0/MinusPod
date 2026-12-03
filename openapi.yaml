@@ -12664,9 +12664,18 @@ paths:
         plus `rejected_count` plus `omitted_count` is the number of ids.
         Disabled patterns and patterns not matched within the
         `pattern_cleanup_unused_days` setting (a pattern that never matched
-        counts from its creation date) are left out: they are in neither
-        `ready` nor `rejected` and are counted in `omitted_count`. No file is
-        produced.
+        counts from its creation date) and patterns already submitted to
+        AdSieve are left out: they are in neither `ready` nor `rejected` and
+        are counted in `omitted_count`. No file is produced.
+
+        With the consent Receive and contribute each ready pattern also carries
+        its `submissions` entry, the exact request body that would be sent, and
+        a `dedupe` entry saying whether it is new, a variant of an AdSieve
+        pattern or already there. An AdSieve pattern the operator edited is
+        ready as a variant of its original (`variantOf` in its `tiers` entry);
+        an unchanged one, one whose original is not confirmed yet or was
+        removed, a sponsor or language change, and an edit too close to the
+        original (95 percent or more similar) are rejected with a reason.
       tags: [Patterns]
       requestBody:
         required: true
@@ -12696,6 +12705,14 @@ paths:
                       sponsor_tags:
                         type: array
                         items: { type: string }
+                tiers:
+                  type: object
+                  description: >-
+                    Optional sharing tier to build each pattern's body for, keyed by
+                    pattern id. A tier the pattern cannot use rejects it.
+                  additionalProperties:
+                    type: string
+                    enum: [show, network, ad_platform, all]
       responses:
         '200':
           description: Preview result
@@ -12723,6 +12740,33 @@ paths:
                                 type: string
                                 enum: [long_duration, new_sponsor, missing_tag, foreign_domain, ragged_start, ragged_end, episode_specific]
                               message: { type: string }
+                  submissions:
+                    type: array
+                    description: >-
+                      One entry per ready pattern, only with the consent Receive and
+                      contribute: the exact request body that would be sent.
+                    items:
+                      type: object
+                      properties:
+                        id: { type: integer }
+                        tier:
+                          type: string
+                          enum: [show, network, ad_platform, all]
+                        body: { type: object, additionalProperties: true }
+                  dedupe:
+                    type: array
+                    description: >-
+                      One entry per ready pattern, only with the consent Receive and
+                      contribute: how it compares with the AdSieve patterns on this instance.
+                    items:
+                      type: object
+                      properties:
+                        id: { type: integer }
+                        band:
+                          type: string
+                          enum: [new, variant, duplicate]
+                        communityId: {type: [string, 'null']}
+                        similarity: {type: [number, 'null']}
                   tiers:
                     type: array
                     description: >-
@@ -12732,6 +12776,9 @@ paths:
                       type: object
                       properties:
                         id: { type: integer }
+                        variantOf:
+                          type: string
+                          description: The AdSieve pattern an edited AdSieve pattern is a variant of.
                         allowed:
                           type: array
                           items:
@@ -12759,6 +12806,7 @@ paths:
                     properties:
                       disabled: { type: integer }
                       unused: { type: integer }
+                      submitted: { type: integer }
                   ready_count: { type: integer }
                   warning_count: { type: integer }
                   rejected_count: { type: integer }

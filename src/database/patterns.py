@@ -403,6 +403,15 @@ class PatternMixin:
         row = cursor.fetchone()
         return _row_with_category(dict(row)) if row else None
 
+    def list_dedupe_candidates(self, sponsor_folded: str, language: str) -> list[dict]:
+        """Live AdSieve rows with the server's sponsor and language; text is the server's version when known."""
+        rows = self.get_connection().execute(
+            "SELECT community_id, COALESCE(community_synced_text, text_template) AS text FROM ad_patterns "
+            "WHERE source = 'community' AND community_id IS NOT NULL AND community_removal_reason IS NULL "
+            "AND LOWER(COALESCE(community_synced_sponsor, '')) = ? AND LOWER(COALESCE(community_synced_language, '')) = ?",
+            (sponsor_folded, language))
+        return [dict(r) for r in rows]
+
     def get_patterns_by_source(self, source: str, active_only: bool = True) -> list[dict]:
         """List ad patterns filtered by source ('local'|'community'|'imported')."""
         conn = self.get_connection()

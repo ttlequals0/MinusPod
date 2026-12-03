@@ -22,10 +22,13 @@ from utils.markers import (
     restore_merge_spans, spans_match, stash_merge_spans)
 from utils.correction_guard import MIN_CORRECTION_SPAN_S
 from utils.time import utc_now_iso, utc_now, parse_iso_datetime
-from utils.community_tags import PATTERN_SOURCE_COMMUNITY, PATTERN_SOURCE_LOCAL
+from utils.community_tags import CONSENT_CONTRIBUTE, PATTERN_SOURCE_COMMUNITY, PATTERN_SOURCE_LOCAL
 from utils.constants import EpisodeStatus
 from utils.json_fields import decode_json_list
 from community_text_rules import validate_name_chars, validate_sponsor_text, validate_text_fields
+import community_consent
+from community_export import check_readiness
+from community_submit import body_from_payload, dedupe
 from community_votes import VoteError, cast_vote, downvote_offer, upvote_confirmed_match
 from pattern_cleanup import unused_days_setting
 from sponsor_normalize import find_known_sponsor, get_or_create_known_sponsor
@@ -35,6 +38,7 @@ from pattern_clusters import merge_suggestions
 from split_planning import build_split_pieces
 from utils.pattern_edit import edit_state
 from utils.pattern_merge import is_own, merge_refusal, source_of
+from utils.pattern_tiers import TIER_NAMES
 from utils.pattern_scope import PATTERN_SCOPES, network_for_network_scope
 from utils.pattern_similarity import VARIANT_THRESHOLD, canonicalize_for_dedupe, similarity
 from utils.text import (
@@ -2539,14 +2543,43 @@ def _coerce_overrides(raw):
     return out
 
 
+def _coerce_tier_choices(raw):
+    """Validate the optional `tiers` body field: pattern id -> sharing tier name."""
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        raise ValueError('tiers must be a JSON object keyed by pattern id')
+    out = {}
+    for key, value in raw.items():
+        try:
+            pid = int(key)
+        except (TypeError, ValueError):
+            continue
+        if value in TIER_NAMES:
+            out[pid] = value
+    return out
+
+
+def _review_entries(db, ready_ids, ready):
+    """What the review step shows for each ready pattern: the exact body and its dedupe band."""
+    submissions, bands = [], []
+    for pid, payload in zip(ready_ids, ready, strict=True):
+        body = body_from_payload(payload)
+        submissions.append({'id': pid, 'tier': body['tier'], 'body': body})
+        band = {'band': 'variant', 'communityId': payload['variant_of'], 'similarity': None} \
+            if payload.get('variant_of') else dedupe(db, payload)
+        bands.append({'id': pid, **band})
+    return submissions, bands
+
+
 @api.route('/patterns/preview-export', methods=['POST'])
 @log_request
 def preview_export_to_community():
-    """Dry-run: which pattern ids would pass quality gates. Body ``{ids, overrides?}``.
+    """Dry-run: which pattern ids would pass quality gates. Body ``{ids, overrides?, tiers?}``.
 
-    A pattern with warnings is also in ``ready``; disabled and unused ones are only counted in ``omitted_count``.
+    A pattern with warnings is also in ``ready``; disabled, unused and already submitted ones are only counted
+    in ``omitted_count``. With contribute consent each ready pattern also carries the exact body and dedupe band.
     """
-    from community_export import check_readiness
     body = request.get_json(silent=True) or {}
     ids = _coerce_int_ids(body.get('ids'))
     if not ids:
@@ -2555,19 +2588,27 @@ def preview_export_to_community():
         overrides = _coerce_overrides(body.get('overrides'))
     except ValueError as e:
         return error_response(str(e), 400)
+    try:
+        tier_choices = _coerce_tier_choices(body.get('tiers'))
+    except ValueError as e:
+        return error_response(str(e), 400)
     db = get_database()
     ready, rejected, warnings, omitted, tiers = check_readiness(
-        ids, db, overrides=overrides, unused_days=unused_days_setting(db))
+        ids, db, overrides=overrides, unused_days=unused_days_setting(db), tier_choices=tier_choices)
     left_out_ids = {r['id'] for r in rejected} | {o['id'] for o in omitted}
     ready_ids = [i for i in ids if i not in left_out_ids]
+    contributing = community_consent.get_consent(db) == CONSENT_CONTRIBUTE
+    submissions, dedupe_bands = _review_entries(db, ready_ids, ready) if contributing else ([], [])
     return json_response({
         'ready': ready_ids,
+        'submissions': submissions,
+        'dedupe': dedupe_bands,
         'warnings': warnings,
         'tiers': tiers,
         'rejected': rejected,
         'omitted_count': len(omitted),
         'omitted_reasons': {
-            reason: sum(1 for o in omitted if o['reason'] == reason) for reason in ('disabled', 'unused')},
+            reason: sum(1 for o in omitted if o['reason'] == reason) for reason in ('disabled', 'unused', 'submitted')},
         'ready_count': len(ready_ids),
         'warning_count': len(warnings),
         'rejected_count': len(rejected),

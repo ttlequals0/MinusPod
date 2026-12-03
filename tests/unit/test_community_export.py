@@ -262,13 +262,13 @@ def test_export_payload_leaves_out_a_non_positive_duration(stored, expected):
     assert payload['avg_duration'] == expected
 
 
-def test_check_readiness_rejects_community_source():
+def test_check_readiness_rejects_an_unsynced_community_row():
     pattern = _pattern(source='community')
     db = _FakeDB(patterns_by_id={42: pattern}, sponsors=[_sponsor()])
     ready, rejected, _warnings, _omitted, _tiers = check_readiness([42], db, unused_days=90)
     assert len(ready) == 0
     assert rejected[0]['id'] == 42
-    assert rejected[0]['reasons'] == ['AdSieve patterns cannot be submitted']
+    assert rejected[0]['reasons'] == ["AdSieve has not confirmed this pattern's original yet. Run a sync first."]
 
 
 def test_build_export_payload_applies_sponsor_override():
