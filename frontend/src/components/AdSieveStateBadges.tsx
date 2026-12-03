@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { Fragment, type ReactNode } from 'react';
 import { Badge } from './Badge';
 import { isAdSievePattern, isEditedAdSieve, type AdPattern } from '../api/patterns';
 
@@ -33,7 +33,9 @@ export function hasAdSieveStateBadges(p: BadgePattern): boolean {
   return !!result;
 }
 
-export type StateKey = 'removed' | 'rejected' | 'not_used' | 'edited' | 'submitted' | 'manual' | 'stale' | 'unproven';
+// First match wins when the Patterns table cell shows one state badge; the rest sit behind its +N control.
+export const STATE_PRIORITY = ['removed', 'rejected', 'not_used', 'edited', 'submitted', 'manual', 'stale', 'unproven'] as const;
+export type StateKey = typeof STATE_PRIORITY[number];
 export interface StateItem { key: StateKey; label: string; node: ReactNode }
 
 // Removal, edit and sharing badges in display order, each with the label its badge shows.
@@ -78,5 +80,5 @@ export function adSieveStateItems(pattern: BadgePattern): StateItem[] {
 
 // Sharing and removal state that sits beside the source chip; renders nothing for a pattern with none of it.
 export function AdSieveStateBadges({ pattern }: { pattern: BadgePattern }) {
-  return <>{adSieveStateItems(pattern).map((item) => <span key={item.key} className="contents">{item.node}</span>)}</>;
+  return <>{adSieveStateItems(pattern).map((item) => <Fragment key={item.key}>{item.node}</Fragment>)}</>;
 }

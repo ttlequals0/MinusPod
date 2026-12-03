@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState, useEffect, useMemo, useRef } from 'react';
+import { Fragment, lazy, Suspense, useState, useEffect, useMemo, useRef } from 'react';
 import PageTabs from '../components/PageTabs';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router';
@@ -17,12 +17,11 @@ import { tableBody, tableCard, tableHead, tableRow, tableLink, tdEmpty, thCompac
 import { SortHeader } from '../components/SortHeader';
 import SortControls from '../components/SortControls';
 import { ScopeBadge } from '../components/ScopeBadge';
-import { PatternStateCell } from '../components/PatternStateCell';
+import { CARD_STATE_ORDER, PatternStateCell, patternStateItems } from '../components/PatternStateCell';
+import { SwapLabel } from '../components/SwapLabel';
 import { PatternSourceBadge } from '../components/PatternSourceBadge';
 import AdSieveVoteButtons from '../components/AdSieveVoteButtons';
-import { AdSieveStateBadges, hasAdSieveStateBadges } from '../components/AdSieveStateBadges';
-import { PatternTrustBadge } from '../components/PatternTrustBadge';
-import { Badge } from '../components/Badge';
+import { hasAdSieveStateBadges } from '../components/AdSieveStateBadges';
 import { SegmentCategoryBadge } from '../components/SegmentCategoryBadge';
 import { PatternImportDialog } from '../components/PatternImportDialog';
 import { formatDateShort, formatDateTime } from '../utils/format';
@@ -90,11 +89,6 @@ const hasExtraBadges = (p: AdPattern) => p.created_by === 'user' || isAdSievePat
 // An unprotected AdSieve pattern is left out of matching while the kill switch is off.
 const isSwitchedOff = (p: AdPattern, matchingOff: boolean) =>
   matchingOff && isAdSievePattern(p) && !p.protected_from_sync;
-
-function SwitchedOffBadge({ pattern, matchingOff }: { pattern: AdPattern; matchingOff: boolean }) {
-  if (!isSwitchedOff(pattern, matchingOff)) return null;
-  return <Badge tone="warning" title={'"Use AdSieve patterns to find ads" is off'}>Not used</Badge>;
-}
 
 function PatternsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -505,14 +499,8 @@ function PatternsPage() {
               </div>
             </div>
             <div className={`flex min-w-0 flex-wrap items-center gap-2 ${hasExtraBadges(pattern) ? 'pt-2' : ''}`}>
-              {pattern.created_by === 'user' && (
-                <Badge tone="warning" title="Manual">Manual</Badge>
-              )}
-              {isAdSievePattern(pattern) && (
-                <PatternTrustBadge trust={pattern.trust} />
-              )}
-              <SwitchedOffBadge pattern={pattern} matchingOff={matchingOff} />
-              <AdSieveStateBadges pattern={pattern} />
+              {patternStateItems(pattern, isSwitchedOff(pattern, matchingOff), CARD_STATE_ORDER)
+                .map((item) => <Fragment key={item.key}>{item.node}</Fragment>)}
             </div>
             <button
               type="button"
@@ -559,9 +547,9 @@ function PatternsPage() {
                   <button
                     type="button"
                     onClick={(e) => { e.stopPropagation(); handleToggleProtect(pattern); }}
-                    className={`${btnBase} ${btnOutline} w-36 justify-center`}
+                    className={`${btnBase} ${btnOutline} justify-center`}
                   >
-                    {pattern.protected_from_sync ? 'Unprotect' : 'Protect from sync'}
+                    <SwapLabel label={pattern.protected_from_sync ? 'Unprotect' : 'Protect from sync'} sizer="Protect from sync" />
                   </button>
                 </DemoDisabled>
               )}
@@ -679,9 +667,9 @@ function PatternsPage() {
                           <button
                             type="button"
                             onClick={(e) => { e.stopPropagation(); handleToggleProtect(pattern); }}
-                            className={`${tableActionBtn} ${btnOutline} ${focusRing} w-[3.875rem]`}
+                            className={`${tableActionBtn} ${btnOutline} ${focusRing} px-1! min-w-[calc(var(--spacing)*7*2+var(--spacing)*1.5)]`}
                           >
-                            {pattern.protected_from_sync ? 'Unprotect' : 'Protect'}
+                            <SwapLabel label={pattern.protected_from_sync ? 'Unprotect' : 'Protect'} sizer="Unprotect" />
                           </button>
                         </DemoDisabled>
                         <AdSieveVoteButtons pattern={pattern} variant="table" />

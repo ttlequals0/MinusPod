@@ -442,9 +442,10 @@ class WhisperModelSingleton:
             )
             logger.info(f"Initializing Whisper model: {model_size} on {device} with {compute_type}")
 
+            cpu_threads = requested_config.get('cpu_threads', 0)
             try:
                 cls._base_model, compute_type = cls._create_base_model(
-                    model_size, device, compute_type, requested_config.get('cpu_threads', 0))
+                    model_size, device, compute_type, cpu_threads)
             except Exception as load_err:
                 if device != "cuda" or not whisper_device_is_auto():
                     raise
@@ -454,7 +455,7 @@ class WhisperModelSingleton:
                 requested_config = {**requested_config, 'device': device}
                 compute_type = "int8" if configured_compute_type in ("auto", "float16", "int8_float16") else configured_compute_type
                 cls._base_model, compute_type = cls._create_base_model(
-                    model_size, device, compute_type, requested_config.get('cpu_threads', 0))
+                    model_size, device, compute_type, cpu_threads)
 
             # Initialize batched pipeline
             cls._instance = BatchedInferencePipeline(

@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
-import { PatternStateCell, patternStateItems, STATE_PRIORITY } from './PatternStateCell';
+import { PatternStateCell, patternStateItems, CARD_STATE_ORDER } from './PatternStateCell';
+import { STATE_PRIORITY } from './AdSieveStateBadges';
 
 const base = { scope: 'global', network_id: null, podcast_name: null, category: 'sponsor', created_by: 'auto', trust: 'active',
   source: 'community', community_removal_reason: null, community_submit_result: null, community_variant_id: null, adsieveEditState: 'unedited' } as const;
@@ -10,8 +11,23 @@ describe('patternStateItems', () => {
   it('orders states by the fixed priority', () => {
     const items = patternStateItems({ ...worst, community_submit_result: 'rejected' }, true);
     expect(items.map((i) => i.key)).toEqual(['removed', 'rejected', 'not_used', 'edited', 'manual', 'unproven']);
+    const all = patternStateItems({ ...worst, community_submit_result: 'rejected', trust: 'stale' }, true).map((i) => i.key);
+    expect(all).toEqual(STATE_PRIORITY.filter((k) => all.includes(k)));
     expect(STATE_PRIORITY.indexOf('submitted')).toBeGreaterThan(STATE_PRIORITY.indexOf('edited'));
     expect(patternStateItems(worst, false).map((i) => i.key)).toEqual(['removed', 'edited', 'submitted', 'manual', 'unproven']);
+  });
+});
+
+describe('patternStateItems for the mobile card', () => {
+  it('lists every badge in the card order', () => {
+    const items = patternStateItems({ ...worst, community_submit_result: 'rejected', trust: 'stale' }, true, CARD_STATE_ORDER);
+    expect(items.map((i) => i.key)).toEqual(['manual', 'stale', 'not_used', 'removed', 'edited', 'rejected']);
+    expect(items.map((i) => i.label)).toEqual(['Manual', 'Stale', 'Not used', 'Removed: withdrawn', 'Edited', 'Rejected by AdSieve']);
+  });
+
+  it('skips trust badges for a non-AdSieve pattern and Not used when matching is on', () => {
+    const items = patternStateItems({ ...base, source: 'local', trust: 'stale', created_by: 'user' }, false, CARD_STATE_ORDER);
+    expect(items.map((i) => i.key)).toEqual(['manual']);
   });
 });
 
