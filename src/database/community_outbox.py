@@ -1,6 +1,7 @@
 """Queue of pattern server submissions and votes waiting to be sent."""
 import json
 
+from utils.pattern_catalog import invalidate_pattern_catalog_scope
 from utils.time import utc_now_iso
 
 OUTBOX_KINDS = ('submit', 'vote')
@@ -11,19 +12,30 @@ _COLUMNS = ('id, kind, pattern_id, community_id, body, status, attempts, next_at
 class CommunityOutboxMixin:
     """Rows in community_outbox; bodies never hold the instance ID."""
 
+    @staticmethod
+    def _enqueue_conn(conn, kind: str, body: str, pattern_id: int | None, community_id: str | None) -> int:
+        if kind == 'vote' and community_id:
+            conn.execute("DELETE FROM community_outbox WHERE kind = 'vote' AND status = 'pending' "
+                         "AND community_id = ?", (community_id,))
+        elif kind == 'submit' and pattern_id is not None:
+            conn.execute("DELETE FROM community_outbox WHERE kind = 'submit' AND status = 'pending' "
+                         "AND pattern_id = ?", (pattern_id,))
+        return conn.execute(
+            "INSERT INTO community_outbox (kind, pattern_id, community_id, body) VALUES (?, ?, ?, ?)",
+            (kind, pattern_id, community_id, body)).lastrowid
+
     def enqueue_outbox(self, kind: str, body: str, pattern_id: int | None = None,
                        community_id: str | None = None) -> int:
         """Queue a write; replaces a pending vote for the same pattern or a pending submit for the same local row."""
         with self.transaction(immediate=True) as conn:
-            if kind == 'vote' and community_id:
-                conn.execute("DELETE FROM community_outbox WHERE kind = 'vote' AND status = 'pending' "
-                             "AND community_id = ?", (community_id,))
-            elif kind == 'submit' and pattern_id is not None:
-                conn.execute("DELETE FROM community_outbox WHERE kind = 'submit' AND status = 'pending' "
-                             "AND pattern_id = ?", (pattern_id,))
-            return conn.execute(
-                "INSERT INTO community_outbox (kind, pattern_id, community_id, body) VALUES (?, ?, ?, ?)",
-                (kind, pattern_id, community_id, body)).lastrowid
+            return self._enqueue_conn(conn, kind, body, pattern_id, community_id)
+
+    def apply_vote(self, pattern_id: int, community_id: str, fields: dict, body: str) -> int:
+        """Store the vote's local effects and queue the write in one transaction."""
+        invalidate_pattern_catalog_scope()
+        with self.transaction(immediate=True) as conn:
+            self._update_ad_pattern_conn(conn, pattern_id, **fields)
+            return self._enqueue_conn(conn, 'vote', body, pattern_id, community_id)
 
     def claim_due_outbox(self, now_iso: str, limit: int) -> list[dict]:
         """Mark up to limit due pending rows as sending, counting the attempt, and return them oldest first."""

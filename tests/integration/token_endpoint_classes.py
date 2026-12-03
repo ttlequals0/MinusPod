@@ -280,4 +280,5 @@ TOKEN_ALLOWED = frozenset({
     'api.upload_local_episode_artwork',
     'api.upload_replacement_audio',
     'api.validate_webhook_template',
+    'api.vote_on_pattern',
 })

@@ -26,12 +26,14 @@ from utils.community_tags import PATTERN_SOURCE_COMMUNITY, PATTERN_SOURCE_LOCAL
 from utils.constants import EpisodeStatus
 from utils.json_fields import decode_json_list
 from community_text_rules import validate_name_chars, validate_sponsor_text, validate_text_fields
+from community_votes import VoteError, cast_vote
 from pattern_cleanup import unused_days_setting
 from sponsor_normalize import find_known_sponsor, get_or_create_known_sponsor
 from pattern_service import PatternService, compute_pattern_trust
 from pattern_variants import derive_intro_outro, merge_variants
 from pattern_clusters import merge_suggestions
 from split_planning import build_split_pieces
+from utils.pattern_edit import edit_state
 from utils.pattern_merge import is_own, merge_refusal, source_of
 from utils.pattern_scope import PATTERN_SCOPES, network_for_network_scope
 from utils.pattern_similarity import VARIANT_THRESHOLD, canonicalize_for_dedupe, similarity
@@ -97,6 +99,7 @@ def list_patterns():
         pattern['is_active'] = bool(pattern.get('is_active'))
         pattern['trust'] = compute_pattern_trust(pattern, now)
         pattern['can_split'] = can_split_pattern(pattern)
+        pattern['adsieveEditState'] = edit_state(pattern)
 
     return json_response({'patterns': patterns})
 
@@ -375,6 +378,7 @@ def get_pattern(pattern_id):
 
     pattern['is_active'] = bool(pattern.get('is_active'))
     pattern['audio'] = db.get_audio_summaries([pattern_id]).get(pattern_id, NO_AUDIO_SUMMARY)
+    pattern['adsieveEditState'] = edit_state(pattern)
     return json_response(pattern)
 
 
@@ -2552,6 +2556,24 @@ def preview_export_to_community():
         'rejected_count': len(rejected),
         'pattern_count': len(ready),
     })
+
+
+@api.route(PATTERN_ROUTE + '/vote', methods=['POST'])
+@log_request
+def vote_on_pattern(pattern_id: int):
+    """Vote up, down (with a reason) or undo on an AdSieve pattern; the write goes through the outbox."""
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return error_response('JSON body required', 400)
+    db = get_database()
+    try:
+        pattern = cast_vote(db, pattern_id, data.get('vote'), data.get('reason'))
+    except VoteError as exc:
+        return coded_error_response(exc.message, exc.status, exc.code)
+    pattern['is_active'] = bool(pattern.get('is_active'))
+    pattern['audio'] = db.get_audio_summaries([pattern_id]).get(pattern_id, NO_AUDIO_SUMMARY)
+    pattern['adsieveEditState'] = edit_state(pattern)
+    return json_response(pattern)
 
 
 @api.route(PATTERN_ROUTE + '/protect', methods=['POST'])

@@ -12753,6 +12753,49 @@ paths:
         '400':
           description: ids list missing or empty, or overrides is not an object keyed by pattern id
 
+  /patterns/{pattern_id}/vote:
+    post:
+      summary: Vote on an AdSieve pattern
+      operationId: votePattern
+      tags: [Patterns]
+      description: >-
+        Records the operator's vote on a pattern that came from AdSieve and queues
+        the write to the pattern server, so the call returns at once even when the
+        server is unreachable or rate limited. A downvote turns the pattern off on
+        this instance (disabled_reason community_downvoted) and keeps it off across
+        syncs; undo or an upvote turns it back on when that was the only reason it
+        was off. Needs the consent Receive and contribute.
+      parameters:
+        - $ref: '#/components/parameters/pattern_id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [vote]
+              properties:
+                vote:
+                  type: string
+                  enum: [up, down, undo]
+                reason:
+                  type: string
+                  enum: [false_positive, wrong_sponsor, not_an_ad, contaminated_text, other]
+                  description: Only with a down vote.
+      responses:
+        '200':
+          description: The updated pattern
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Pattern'
+        '400':
+          description: Unknown vote, or a reason that is not allowed (code invalid_vote or invalid_reason)
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The pattern is not an AdSieve pattern (code not_adsieve), or consent is not Receive and contribute (code consent_required)
+
   /patterns/{pattern_id}/protect:
     post:
       summary: Mark an AdSieve pattern as protected from sync
@@ -22106,6 +22149,47 @@ components:
             or creation timestamp is also older than 365 days. unproven: no
             recent local match, but not stale; includes all local
             (non-community) patterns, which are never 'stale'.
+        community_vote:
+          type:
+            - string
+            - 'null'
+          enum: [up, down, null]
+          description: The operator's own vote on an AdSieve pattern; null when none.
+        community_vote_reason:
+          type:
+            - string
+            - 'null'
+          description: Why the pattern was downvoted; one of false_positive, wrong_sponsor, not_an_ad, contaminated_text, other.
+        community_vote_at:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        community_removal_reason:
+          type:
+            - string
+            - 'null'
+          description: Why AdSieve removed the pattern while a protected or edited copy stayed here; null otherwise.
+        community_submitted_at:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          description: When the operator shared this pattern with AdSieve.
+        community_submit_result:
+          type:
+            - string
+            - 'null'
+          enum: [created, variant, duplicate, confirmed_existing, null]
+        community_variant_id:
+          type:
+            - string
+            - 'null'
+          description: The AdSieve id of the variant the operator submitted for an edited AdSieve pattern.
+        adsieveEditState:
+          type: string
+          enum: [own, not_synced, unedited, edited]
+          description: Whether an AdSieve pattern was edited after its last sync; own for the operator's own patterns.
         audio_removed:
           type: integer
           enum: [0, 1]
