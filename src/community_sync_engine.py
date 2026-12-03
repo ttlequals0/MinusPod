@@ -16,7 +16,7 @@ from community_import_scope import (
     REASON_NO_NETWORK, REASON_NO_PLATFORM, REASON_NO_PLATFORM_SCOPE, ScopeLookups, disable_for_sync,
     reenable_for_sync,
 )
-from community_sync import ApplyContext, apply_entry, reconcile_absent
+from community_sync import REASON_ABSENT, ApplyContext, apply_entry, reconcile_absent
 from database.error_text import redact_error
 from utils.community_tags import DISABLED_LANGUAGE_FILTERED, DISABLED_TAKEDOWN, PATTERN_SOURCE_COMMUNITY
 from utils.language import get_pattern_language
@@ -56,6 +56,7 @@ class _Run:
     pages: int = 0
     touched_ids: set = field(default_factory=set)
     scopes_failed: bool = False
+    entry_errors: bool = False
     removed_reasons: Counter = field(default_factory=Counter)
 
 
@@ -261,7 +262,12 @@ def _fetch_pages(db, client, base: str, ctx: ApplyContext, run: _Run, since: int
         body = result.body
         run.pages += 1
         _refresh_scopes(db, client, base, ctx, run, body)
+        errors_before = ctx.errors
         _apply_page(db, ctx, run, _page_changes(body), variant_ids)
+        if ctx.errors > errors_before:
+            run.entry_errors = True
+            if not run.full:
+                db.set_setting(FULL_PENDING_KEY, '1', is_default=False)  # the cursor moves past an errored entry
         cursor = body['next']
         if not run.full and (ctx.inserts or ctx.updates or ctx.deletes or run.disabled or run.marker_writes):
             db.set_setting(CURSOR_KEY, str(cursor), is_default=False)
@@ -400,6 +406,9 @@ def _succeed(db, ctx: ApplyContext, run: _Run, shows: dict) -> dict:
         db.clear_setting(key)
     if not run.full and any(ctx.skipped_reasons[r] for r in PLACEMENT_REASONS):
         db.set_setting(FULL_PENDING_KEY, '1', is_default=False)
+    if run.full and run.entry_errors:  # try again at the retry time, not on every pass
+        db.set_setting(FULL_PENDING_KEY, '1', is_default=False)
+        db.set_setting(RETRY_AT_KEY, iso_after(RETRY_DELAY), is_default=False)
     return summary
 
 
@@ -431,8 +440,11 @@ def _sync(db, client, full: bool) -> dict:
                 rows = [r for r in db.get_patterns_by_source(PATTERN_SOURCE_COMMUNITY, active_only=False)
                         if r.get('scope') != 'podcast']
                 before = ctx.deletes
-                reconcile_absent(db, ctx, run.seen, rows)
-                run.removed_reasons['absent_from_server'] += ctx.deletes - before
+                server_changed = db.get_setting(community_consent.SERVER_CHANGED_KEY) == '1'
+                reconcile_absent(db, ctx, run.seen, rows, server_changed=server_changed)
+                run.removed_reasons[REASON_ABSENT] += ctx.deletes - before
+                if server_changed:
+                    db.clear_setting(community_consent.SERVER_CHANGED_KEY)
             db.set_setting(CURSOR_KEY, str(last), is_default=False)
             shows = _sync_shows(db, client, ctx, run)
             return _succeed(db, ctx, run, shows)

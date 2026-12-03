@@ -165,7 +165,7 @@ def run_pattern_cleanup():
     pattern_ids = data.get('patternIds')
     if pattern_ids is not None:
         unique = coerce_int_ids(pattern_ids, strict=True)
-        if unique is None or not 1 <= len(pattern_ids) <= MAX_SELECTION:
+        if unique is None or not 1 <= len(unique) <= MAX_SELECTION:
             return error_response(f'patternIds must be a list of 1 to {MAX_SELECTION} integers', 400)
         pattern_ids = unique
     require_llm('Pattern cleanup is unavailable while the LLM provider is set to None')

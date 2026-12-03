@@ -13,8 +13,11 @@ from community_import_scope import (
 )
 from config import normalize_segment_category, resolve_community_sync_categories
 from pattern_service import PatternService
+from utils.pattern_edit import edit_state
 
 logger = logging.getLogger('podcast.community_sync')
+
+REASON_ABSENT = 'absent_from_server'
 
 
 @dataclass
@@ -120,8 +123,12 @@ def _apply_entry_inner(db, ctx: ApplyContext, community_id, content_hash, path, 
     return 'updated'
 
 
-def reconcile_absent(db, ctx: ApplyContext, incoming_ids: set, community_rows: list[dict]) -> None:
-    """Delete unprotected rows absent from incoming_ids, unless that would remove over half of them."""
+def reconcile_absent(db, ctx: ApplyContext, incoming_ids: set, community_rows: list[dict],
+                     server_changed: bool = False) -> None:
+    """Delete unprotected rows absent from incoming_ids, unless that would remove over half of them.
+
+    After a server change the half guard is off and protected or edited rows stay with a removal reason.
+    """
     # Guard against an empty, truncated or mis-regenerated feed mass-deleting the catalog: with no
     # applicable entries, or a reconcile that would remove over half of the non-protected rows, skip it.
     non_protected_absent = [
@@ -134,7 +141,7 @@ def reconcile_absent(db, ctx: ApplyContext, incoming_ids: set, community_rows: l
         if r.get('community_id') and not r.get('protected_from_sync')
     )
     allow_deletes = True
-    if non_protected_absent and (
+    if non_protected_absent and not server_changed and (
         not incoming_ids
         or (non_protected_total
             and len(non_protected_absent) / non_protected_total > 0.5)
@@ -151,8 +158,10 @@ def reconcile_absent(db, ctx: ApplyContext, incoming_ids: set, community_rows: l
         cid = row.get('community_id')
         if not cid or cid in incoming_ids:
             continue
-        if row.get('protected_from_sync'):
+        if row.get('protected_from_sync') or (server_changed and edit_state(row) == 'edited'):
             ctx.skips += 1
+            if server_changed and row.get('community_removal_reason') != REASON_ABSENT:
+                db.update_community_pattern(row['id'], community_removal_reason=REASON_ABSENT)
             continue
         if not allow_deletes:
             ctx.skips += 1

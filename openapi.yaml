@@ -13265,7 +13265,7 @@ paths:
                     instance ID when none is stored; 409 provider_crypto_unavailable when secret encryption is unavailable.
                 serverUrl:
                   type: string
-                  description: https URL of the pattern server (http only for localhost or a loopback address), without credentials, query or fragment. Changing it asks for a full sync, and moving to a different host discards unsent submissions and votes. Session only, so an API token sending it gets 403.
+                  description: https URL of the pattern server (http only for localhost or a loopback address), without credentials, query or fragment. Changing it asks for a full sync, and moving to a different host discards unsent submissions and votes. Patterns the new server does not list are removed at the next sync, except ones you protected or edited. Session only, so an API token sending it gets 403.
                 frequency:
                   type: string
                   enum: [daily, weekly]

@@ -17,7 +17,7 @@ PASTED = 'AB' * 32
 STATE_KEYS = (
     'community_consent', 'community_sync_cursor', 'community_sync_full_pending', 'community_sync_slot',
     'community_sync_last_run', 'community_sync_categories', 'community_server_url', 'community_sync_frequency',
-    'community_ad_scopes_version', 'community_server_contract',
+    'community_ad_scopes_version', 'community_server_contract', 'community_server_changed',
 )
 
 
@@ -247,3 +247,11 @@ def test_changing_host_discards_queued_outbox_rows_but_a_path_change_keeps_them(
     assert db.count_pending_outbox() == 1
     assert _put(app_client, {'serverUrl': 'https://other.example.com/v3'}).status_code == 200
     assert db.count_pending_outbox() == 0
+
+
+def test_host_change_marks_the_server_changed_but_a_path_change_does_not(app_client, db):
+    assert _put(app_client, {'serverUrl': 'https://other.example.com/v1'}).status_code == 200
+    assert db.get_setting('community_server_changed') == '1'
+    db.clear_setting('community_server_changed')
+    assert _put(app_client, {'serverUrl': 'https://other.example.com/v2'}).status_code == 200
+    assert db.get_setting('community_server_changed') is None

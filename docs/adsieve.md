@@ -120,7 +120,9 @@ point the instance at a self-hosted copy.
   loopback addresses.
 - API tokens cannot change it.
 - Changing it downloads the patterns again at the next sync. Changing the host
-  also discards votes and submissions that have not been sent.
+  also discards votes and submissions that have not been sent. Patterns the
+  new server does not list are removed at the next sync, except ones you
+  protected or edited.
 
 ## Receiving patterns
 

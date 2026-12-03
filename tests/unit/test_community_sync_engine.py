@@ -414,3 +414,79 @@ def test_contract_fixture_pages_apply(db):
     expired = _fixture('410_cursor_expired')
     summary, client = sync(db, lambda since: expired if since else full)
     assert client.calls == [413, 0] and summary['mode'] == 'full'
+
+
+def _fail_import_for(monkeypatch, number, times=None):
+    from pattern_service import PatternService
+    real = PatternService.import_community_pattern
+    left = {'n': times}
+
+    def flaky(self, data, *args, **kwargs):
+        if data.get('community_id') == cid(number) and (left['n'] is None or left['n'] > 0):
+            if left['n'] is not None:
+                left['n'] -= 1
+            raise RuntimeError('transient')
+        return real(self, data, *args, **kwargs)
+
+    monkeypatch.setattr(PatternService, 'import_community_pattern', flaky)
+
+
+def test_delta_entry_error_requests_a_full_sync_that_applies_the_pattern(db, monkeypatch):
+    seed(db, 1)
+    _fail_import_for(monkeypatch, 2, times=1)
+    summary, _ = sync(db, lambda since: page([upsert(pattern(2))], next_=101))
+    assert summary['errors'] == 1 and cid(2) not in rows(db)
+    assert db.get_setting('community_sync_full_pending') == '1'
+    summary, _ = sync(db, lambda since: page([upsert(pattern(2))], next_=101))
+    assert summary['mode'] == 'full' and cid(2) in rows(db)
+    assert db.get_setting('community_sync_full_pending') is None
+
+
+def test_full_sync_with_a_failing_entry_waits_for_the_retry_time(db, monkeypatch):
+    seed(db, 1)
+    _fail_import_for(monkeypatch, 2)
+    sync(db, lambda since: page([upsert(pattern(1)), upsert(pattern(2))], next_=101), full=True)
+    assert db.get_setting('community_sync_full_pending') == '1'
+    retry_at = db.get_setting('community_sync_retry_at')
+    assert retry_at and community_consent.sync_due(db, engine.utc_now()).held
+    sync(db, lambda since: page([upsert(pattern(1)), upsert(pattern(2))], next_=102), full=True)
+    assert db.get_setting('community_sync_retry_at') and community_consent.sync_due(db, engine.utc_now()).held
+
+
+def _catalog_with_kept_rows(db):
+    seed(db, 1, 2, 3, 4, 5, 6)
+    found = rows(db)
+    db.set_pattern_protected(found[cid(5)]['id'], True)
+    db.update_ad_pattern(found[cid(6)]['id'], text_template='My own wording for this Acme offer at example dot com.')
+    local = db.create_ad_pattern(scope='global', text_template='my own pattern text for acme dot com offers today',
+                                 source='local')
+    imported = db.create_ad_pattern(scope='global', text_template='imported pattern text for acme dot com offers',
+                                    source='imported')
+    return local, imported
+
+
+def test_full_sync_after_a_host_change_removes_the_old_servers_patterns(db):
+    local, imported = _catalog_with_kept_rows(db)
+    before = len(snapshots(db))
+    db.set_setting('community_server_changed', '1', is_default=False)
+    summary, _ = sync(db, lambda since: page([upsert(pattern(10)), upsert(pattern(11))], next_=200), full=True)
+    found = rows(db)
+    assert set(found) == {cid(5), cid(6), cid(10), cid(11)} and summary['deleted'] == 4
+    assert found[cid(5)]['community_removal_reason'] == 'absent_from_server'
+    assert found[cid(6)]['community_removal_reason'] == 'absent_from_server'
+    assert db.get_ad_pattern_by_id(local) and db.get_ad_pattern_by_id(imported)
+    assert len(snapshots(db)) > before
+    assert db.get_setting('community_server_changed') is None
+
+
+def test_full_sync_without_a_host_change_still_refuses_the_same_deletion(db):
+    _catalog_with_kept_rows(db)
+    summary, _ = sync(db, lambda since: page([upsert(pattern(10)), upsert(pattern(11))], next_=200), full=True)
+    assert summary['deleted'] == 0 and {cid(1), cid(2), cid(3), cid(4)} <= set(rows(db))
+
+
+def test_host_change_flag_survives_a_failed_sync(db):
+    seed(db, 1)
+    db.set_setting('community_server_changed', '1', is_default=False)
+    sync(db, lambda since: Result('unavailable', 503, None, None, 'down'), full=True)
+    assert db.get_setting('community_server_changed') == '1'
