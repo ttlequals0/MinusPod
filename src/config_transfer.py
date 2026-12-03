@@ -12,9 +12,9 @@ from email.utils import parseaddr
 from functools import partial
 from urllib.parse import urlsplit
 
+import community_consent
 import email_service
 import webhook_service
-import community_consent
 from config import (
     FETCHED_RETENTION_GRACE_DAYS_MAX, FETCHED_RETENTION_GRACE_DAYS_MIN,
     RSS_REFRESH_MINUTES_MAX, RSS_REFRESH_MINUTES_MIN,
@@ -1460,7 +1460,7 @@ def apply_config(db, document, scope, selected_feeds, preview_token):
                                 partial(clear_holds_for_provider_change, db, 'Provider credentials restored',
                                         [primary_credentials[key]]), bucket='holds')
                     elif key == 'community_server_url':
-                        community_consent.save_server_url(db, value or registry_default(key))
+                        community_consent.save_server_url(db, None if value == registry_default(key) else value)
                     elif key == 'pattern_cleanup_provider' and value == '':
                         db.clear_setting(key)
                     elif value is None:

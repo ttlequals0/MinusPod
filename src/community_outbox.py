@@ -148,7 +148,7 @@ def drain(db, *, client=community_client) -> dict:
                     community_sync_engine.sync_inline(db, client=client)
                     synced = True
                 row, rechecked = _recheck_submit(db, row, candidates)
-            if row['kind'] == 'submit' and not _still_valid(db, base, instance_id):
+            if not _still_valid(db, base, instance_id):
                 db.release_outbox(row['id'])
                 break
             if not _settle(db, row, _send(client, base, instance_id, row), summary, rechecked):

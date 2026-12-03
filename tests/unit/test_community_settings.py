@@ -121,6 +121,17 @@ def test_config_import_resets_server_state_and_discards_old_writes(temp_db, monk
     assert temp_db.count_pending_outbox() == 0
 
 
+def test_config_import_of_the_default_url_clears_the_custom_value(temp_db, monkeypatch):
+    temp_db.set_setting('community_server_url', 'https://pattern.example.com', is_default=False)
+    temp_db.set_setting('community_sync_cursor', '42', is_default=False)
+    document = _document({'community_server_url': DEFAULT_SERVER_URL})
+    preview = config_transfer.build_preview(temp_db, document, 'global')
+    monkeypatch.setattr(config_transfer, '_after_feed_commit', lambda *_args: [])
+    config_transfer.apply_config(temp_db, document, 'global', None, preview['previewToken'])
+    assert temp_db.get_customized_setting('community_server_url') is None
+    assert temp_db.get_setting('community_sync_cursor') == '0'
+
+
 def test_server_change_joins_the_settings_transaction(temp_db):
     import community_consent
 

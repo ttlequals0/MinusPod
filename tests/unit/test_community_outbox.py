@@ -295,3 +295,28 @@ def test_row_deleted_during_a_send_is_not_resurrected(db):
     client.vote = vote
     assert outbox.drain(db, client=client)['failed'] == 0
     assert db.list_outbox(ids=[oid]) == []
+
+
+@pytest.mark.parametrize('change', ['consent', 'server', 'identity'])
+def test_vote_is_not_sent_when_settings_change_between_claim_and_send(db, monkeypatch, change):
+    oid = queue_vote(db)
+    client = FakeClient()
+    real = db.claim_due_outbox
+
+    def claim(now, limit):
+        claimed = real(now, limit)
+        if change == 'consent':
+            community_consent.apply_consent(db, 'receive')
+        elif change == 'server':
+            community_consent.save_server_url(db, 'https://other.example.com')
+        else:
+            community_consent.store_instance_id(db, 'cd' * 32)
+        return claimed
+
+    monkeypatch.setattr(db, 'claim_due_outbox', claim)
+    assert outbox.drain(db, client=client)['sent'] == 0
+    assert client.calls == []
+    if change == 'identity':
+        assert row(db, oid)['status'] == 'pending' and row(db, oid)['attempts'] == 0
+    else:
+        assert db.list_outbox(ids=[oid]) == []

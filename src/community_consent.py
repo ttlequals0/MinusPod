@@ -87,12 +87,13 @@ def request_full_sync(db) -> None:
     db.set_setting(FULL_PENDING_KEY, '1', is_default=False)
 
 
-def save_server_url(db, url: str) -> None:
-    """Save the server URL and reset the state that belongs to its catalog."""
+def save_server_url(db, url: str | None) -> None:
+    """Save the server URL (None restores the default) and reset the state that belongs to its catalog."""
     with db.settings_transaction():
         old = server_url(db)
-        if url != old:
-            if not same_server(url, old):
+        new = url or registry_default(SERVER_URL_KEY)
+        if new != old:
+            if not same_server(new, old):
                 db.discard_pending_outbox()
                 db.set_setting(SERVER_CHANGED_KEY, '1', is_default=False)
                 for key in (RETRY_AT_KEY, 'community_server_hold_until', 'community_server_hold_since'):
@@ -101,7 +102,10 @@ def save_server_url(db, url: str) -> None:
             for key in ('community_ad_scopes_version', CONTRACT_KEY, CHECKED_KEY,
                         'community_server_reachable', 'community_server_checked_at'):
                 db.clear_setting(key)
-        db.set_setting(SERVER_URL_KEY, url, is_default=False)
+        if url:
+            db.set_setting(SERVER_URL_KEY, url, is_default=False)
+        else:
+            db.clear_setting(SERVER_URL_KEY)
 
 
 def save_categories(db, categories: list[str]) -> None:
