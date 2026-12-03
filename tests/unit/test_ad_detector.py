@@ -3,6 +3,8 @@ import sys
 import os
 from unittest.mock import MagicMock
 
+import pytest
+
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', 'src'))
 
 from ad_detector import (
@@ -571,6 +573,32 @@ class TestValidateAdTimestamps:
         result = validate_ad_timestamps(ads, self._misheard_sponsor_segments(), 420, 1020)
         assert (result[0]['llm_start'], result[0]['llm_end']) == (1000, 1020)
         assert 'llm_start' not in ads[0]
+
+    @pytest.mark.parametrize('category', ['intro', 'outro', 'recap'])
+    def test_show_segment_not_relocated_on_reason_words(self, category):
+        """A show segment names no sponsor, so a brand in its reason cannot move it."""
+        segments = self._make_segments([
+            (4.8, 17.1, 'i dag om marknaderna och en stor affär'),
+            (191.5, 196.2, 'Acme säljs till en ny ägare enligt uppgifter'),
+            (196.2, 203.8, 'köparen betalar mer än väntat'),
+        ])
+        ads = [{'start': 4.8, 'end': 17.1, 'confidence': 0.9, 'category': category,
+                'reason': 'Opening bumper previewing the Acme sale',
+                'end_text': 'stor affär'}]
+        result = validate_ad_timestamps(ads, segments, 0, 600)
+        assert (result[0]['start'], result[0]['end']) == (4.8, 17.1)
+        assert 'llm_start' not in result[0]
+
+    def test_ad_category_still_relocated_on_reason_words(self):
+        """The guard is for show segments only; a sponsor read still moves."""
+        segments = self._make_segments([
+            (4.8, 17.1, 'i dag om marknaderna och en stor affär'),
+            (191.5, 196.2, 'Acme säljs till en ny ägare enligt uppgifter'),
+        ])
+        ads = [{'start': 4.8, 'end': 17.1, 'confidence': 0.9, 'category': 'sponsor',
+                'reason': 'Acme sponsor read', 'end_text': 'stor affär'}]
+        result = validate_ad_timestamps(ads, segments, 0, 600)
+        assert result[0]['start'] == 191.5
 
 
 class TestGetUncoveredPortions:

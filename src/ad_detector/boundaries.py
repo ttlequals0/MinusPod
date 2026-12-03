@@ -47,6 +47,7 @@ from config import (
     AD_CONTENT_PHONE_PATTERNS, AD_COPY_PHRASES, AD_OFFER_PHRASES,
     MIN_KEYWORD_LENGTH, MIN_UNCOVERED_TAIL_DURATION,
     TERMINAL_SNAP_EOF_TOLERANCE_SECONDS,
+    AD_CATEGORIES,
     DEFAULT_SEGMENT_ACTION, normalize_segment_category, is_keep_like, is_known_ad,
     MIN_AD_DURATION_FOR_REMOVAL,
     PATTERN_TIGHTEN_MIN_EXCESS_SECONDS, PATTERN_TIGHTEN_MIN_CONFIDENCE,
@@ -981,13 +982,19 @@ def validate_ad_timestamps(ads: list[dict], segments: list[dict],
 
     For each ad, checks whether its keywords (sponsor, brand names) or its own
     start/end quote appear at the reported position; if not, searches the window
-    for where the keywords do and corrects the timestamps.
+    for where the keywords do and corrects the timestamps. Show segments (intro,
+    outro, recap) are never moved: they name no sponsor, so their keywords are
+    words from the reason or end quote that can recur anywhere in the show.
     """
     if not ads:
         return []
 
     validated = []
     for ad in ads:
+        if normalize_segment_category(ad.get('category')) not in AD_CATEGORIES:
+            validated.append(ad)
+            continue
+
         keywords = _extract_ad_keywords(ad)
 
         # No extractable keywords: can't validate, pass through
