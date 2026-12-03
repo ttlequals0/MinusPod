@@ -14,6 +14,7 @@ release notes.
 
 - Window dedup no longer fuses two ads that the same detection window reported side by side (touching or a few seconds apart). The fused span took the higher confidence and, when an estimated pattern span covered most of it, the second ad's tail was dropped as a short uncovered remainder, so a back-to-back sponsor at the end of an episode stayed uncut even after the held part was confirmed. The same ad seen by two overlapping windows still merges across a small gap.
 - A detection that runs past a duration-estimated text-pattern span keeps the part beyond the pattern's guessed end (or before its guessed start), however short. Before, that part was dropped as a short uncovered remainder and the marker stopped at start + `avg_duration`, so the measured end of a back-to-back read was lost. Validation still decides whether it is cut.
+- Learning no longer skips a short brand the registry does not know yet (such as IKEA or PwC) when the read writes a domain whose whole label is the brand (ikea.se, www.pwc.se). A spoken domain ("ikea dot com"), a promo code, a name that is only part of a domain's label (hellofresh.com, amazon-music.com), and junk or generic web words (Show, Shop) do not open the gate. A host transcribed with a space ("Magic Spoon.com") still counts for its last word. `.se` domains now count as brand evidence.
 
 ## [2.104.0] - 2026-12-02
 
