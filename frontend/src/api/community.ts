@@ -1,6 +1,30 @@
 import { apiRequest } from './client';
 
+export type CommunityConsent = 'neither' | 'receive' | 'contribute';
+export type CommunitySyncFrequency = 'daily' | 'weekly';
+
 export interface CommunitySyncSettings {
+  // null until the operator answers; nothing is sent to the pattern server before then.
+  consent: CommunityConsent | null;
+  consentPromptMoved: boolean;
+  // Read only: consent is receive or contribute.
+  enabled: boolean;
+  serverUrl: string;
+  frequency: CommunitySyncFrequency;
+  nextSyncAt: string | null;
+  lastRun: string | null;
+  lastSuccessAt: string | null;
+  lastChanged: number | null;
+  lastError: string | null;
+  lastSummary: string | null;
+  cursor: number;
+  categories: string[];
+  categoryBreakdown: Record<string, number>;
+  instanceIdSet: boolean;
+  publicSubmitterId: string | null;
+  cryptoReady: boolean;
+  serverContract: string | null;
+  writesPaused: { reason: string; server: string; pinned: string } | null;
   // Kill switch: false keeps synced patterns out of matching while they stay on the instance and keep syncing.
   communityPatternsMatchingEnabled: boolean;
   // Sync-history copies kept, 1 to 3.
@@ -12,6 +36,11 @@ export async function getCommunitySyncSettings(): Promise<CommunitySyncSettings>
 }
 
 export async function updateCommunitySyncSettings(args: {
+  consent?: CommunityConsent;
+  serverUrl?: string;
+  frequency?: CommunitySyncFrequency;
+  categories?: string[];
+  instanceId?: string;
   communityPatternsMatchingEnabled?: boolean;
   communitySnapshotsKeep?: number;
 }): Promise<CommunitySyncSettings> {
@@ -19,6 +48,10 @@ export async function updateCommunitySyncSettings(args: {
     method: 'PUT',
     body: args,
   });
+}
+
+export async function getCommunityInstanceId(): Promise<{ instanceId: string }> {
+  return apiRequest<{ instanceId: string }>('/settings/community-sync/instance-id');
 }
 
 export async function getCommunitySyncStatus(): Promise<CommunitySyncSettings> {

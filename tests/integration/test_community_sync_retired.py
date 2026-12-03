@@ -22,16 +22,11 @@ def test_setting_reads_false_even_when_a_stale_true_is_stored(app_client, fp_fee
     fp_feed.set_setting('community_sync_enabled', 'false')
 
 
-def test_putting_true_is_a_409_and_changes_nothing(app_client, fp_feed):
-    r = app_client.put(URL, json={'enabled': True, 'communitySnapshotsKeep': 1}, headers=csrf(app_client))
-    assert r.status_code == 409
-    assert r.get_json()['code'] == 'sync_retired' and r.get_json()['error'] == MESSAGE
+def test_putting_enabled_is_a_400_and_changes_nothing(app_client, fp_feed):
+    for value in (True, False):
+        r = app_client.put(URL, json={'enabled': value, 'communitySnapshotsKeep': 1}, headers=csrf(app_client))
+        assert r.status_code == 400 and r.get_json()['code'] == 'use_consent'
     assert app_client.get(URL).get_json()['communitySnapshotsKeep'] == 3
-
-
-def test_putting_false_is_accepted(app_client):
-    r = app_client.put(URL, json={'enabled': False}, headers=csrf(app_client))
-    assert r.status_code == 200 and r.get_json()['enabled'] is False
 
 
 def test_migration_turns_a_stored_true_off_once(tmp_path):

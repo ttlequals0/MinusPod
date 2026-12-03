@@ -13141,11 +13141,24 @@ paths:
             schema:
               type: object
               properties:
-                enabled:
-                  type: boolean
-                  deprecated: true
-                  description: Retired. true is refused with 409 and code sync_retired; false is accepted.
-                cron: { type: string }
+                consent:
+                  type: string
+                  enum: [neither, receive, contribute]
+                  description: >-
+                    The operator's choice. receive syncs AdSieve patterns; contribute also shares. Leaving
+                    contribute discards unsent submissions and votes but keeps the instance ID. Going from neither
+                    (or unanswered) to receive or contribute asks for a full sync. contribute creates an
+                    instance ID when none is stored; 409 provider_crypto_unavailable when secret encryption is unavailable.
+                serverUrl:
+                  type: string
+                  description: http or https URL of the pattern server, without credentials, query or fragment. Changing it asks for a full sync.
+                frequency:
+                  type: string
+                  enum: [daily, weekly]
+                instanceId:
+                  type: string
+                  pattern: '^[0-9a-fA-F]{64}$'
+                  description: Paste an existing instance ID (stored lowercase). null is refused; there is no reset.
                 communityPatternsMatchingEnabled:
                   type: boolean
                   description: Kill switch for matching with AdSieve patterns (see the GET field). Must be a boolean.
@@ -13169,11 +13182,8 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/CommunitySyncSettings' }
         '400':
-          $ref: '#/components/responses/BadRequest'
-        '409':
           description: >-
-            Sync cannot be turned on: community pattern sync has ended.
-            The body carries code sync_retired.
+            A field is invalid. Sending enabled returns code use_consent and cron returns code cron_retired.
           content:
             application/json:
               schema:
@@ -13185,6 +13195,41 @@ paths:
                     type: integer
                   code:
                     type: string
+        '409':
+          description: Secret encryption is unavailable (error provider_crypto_unavailable); nothing was changed.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+
+  /settings/community-sync/instance-id:
+    get:
+      summary: Reveal the stored pattern server instance ID
+      description: >-
+        Returns the private instance ID so it can be copied to another install. 404 with error
+        "not_configured" when none is stored. Limited to 10 requests per minute. Session only: an API token gets 403.
+      tags: [Settings]
+      operationId: getCommunityInstanceId
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: The stored ID
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [instanceId]
+                properties:
+                  instanceId:
+                    type: string
+        '404':
+          description: No ID is stored (error "not_configured")
+        '429':
+          $ref: '#/components/responses/RateLimited'
 
   /settings/replacement-audio:
     get:
@@ -15881,27 +15926,50 @@ components:
     CommunitySyncSettings:
       type: object
       properties:
+        consent:
+          type: [string, 'null']
+          enum: [neither, receive, contribute, null]
+          description: The operator's answer; null until answered. Nothing is sent to the server before an answer.
+        consentPromptMoved:
+          type: boolean
+          description: True when this instance already holds AdSieve patterns or has synced before.
         enabled:
           type: boolean
-          deprecated: true
-          description: Retired. Always false.
-        cron:    { type: string }
+          description: Read only. True when consent is receive or contribute.
+        serverUrl: { type: string }
+        frequency:
+          type: string
+          enum: [daily, weekly]
+        nextSyncAt:
+          type: [string, 'null']
+          description: Next scheduled sync (UTC); null while sync is off.
         lastRun:
           type: [string, 'null']
-          deprecated: true
-          description: "No longer updated: community pattern sync has ended."
+        lastSuccessAt:
+          type: [string, 'null']
+        lastChanged:
+          type: [integer, 'null']
+          description: Patterns inserted, updated, deleted or disabled by the last sync.
         lastError:
           type: [string, 'null']
-          deprecated: true
-          description: "No longer updated: community pattern sync has ended."
-        manifestVersion:
-          type: [string, 'null']
-          deprecated: true
-          description: "No longer updated: community pattern sync has ended."
         lastSummary:
           type: [string, 'null']
-          deprecated: true
-          description: "No longer updated: community pattern sync has ended."
+        cursor:
+          type: integer
+          description: Position in the server change log; 0 means the next sync is a full sync.
+        instanceIdSet: { type: boolean }
+        publicSubmitterId:
+          type: [string, 'null']
+          description: SHA-256 of the instance ID, as the server sees it. The ID itself is never returned here.
+        cryptoReady:
+          type: boolean
+          description: Whether secret encryption is available, which contributing needs.
+        serverContract:
+          type: [string, 'null']
+          description: Contract version the server last reported.
+        writesPaused:
+          type: [object, 'null']
+          description: Set when submissions and votes are paused because the server contract differs.
         categories:
           type: array
           items:

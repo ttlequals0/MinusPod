@@ -205,6 +205,7 @@ UNCOVERED = {
     '/settings/providers/{slot}/affected-runs': 'needs an argument the seed cannot provide',
     '/system/updates': 'network call',
     '/settings/provider-budget/currencies': 'network call',
+    '/settings/community-sync/instance-id': 'needs a stored secret and secret encryption; covered in test_community_sync_settings_routes',
     '/settings/youtube/sb-user-id': 'needs a stored secret and secret encryption; covered in test_youtube_settings_api',
     '/settings/provider-budget/rate/{currency}': 'network call',
     '/system/config-backup': 'binary or streaming body',
@@ -292,7 +293,8 @@ MUTATIONS = [
                                      'text_template': 'Conformance merge row, brought to you by Acme today.'}]}),
 ]
 
-ECHO_EXCLUDED = {}
+# GET carries read-only fields (enabled, nextSyncAt) that PUT refuses; its PUT is covered in test_community_sync_settings_routes.
+ECHO_EXCLUDED = {'/settings/community-sync'}
 
 ECHO_PUTS = [p for p in _spec_paths_with_json_200('get', '/settings')
              if p not in ECHO_EXCLUDED and p in _spec_paths_with_json_200('put', '/settings')]
