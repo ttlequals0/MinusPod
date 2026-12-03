@@ -16,9 +16,9 @@ type BadgePattern = Pick<AdPattern, 'source' | 'community_removal_reason' | 'com
 const SENT_RESULTS = ['created', 'variant', 'duplicate', 'confirmed_existing'];
 
 const SENT_TITLES: Record<string, string> = {
-  created: 'You shared this pattern with AdSieve',
-  variant: 'You shared this pattern with AdSieve as a variant of one it already had',
-  duplicate: 'AdSieve already had this pattern, so your copy counted as a confirm',
+  created: 'You submitted this pattern to AdSieve',
+  variant: 'You submitted this pattern to AdSieve as a variant of one it already had',
+  duplicate: 'AdSieve already had this pattern, so your copy counted as an upvote',
   confirmed_existing: 'AdSieve already had this pattern, so it was counted as an upvote',
 };
 

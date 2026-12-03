@@ -156,7 +156,7 @@ are not offered for new submissions.
 |---|---|
 | Where it runs | On a hosted server. The address will be a MinusPod setting, so you can point an instance at a self-hosted copy. |
 | A submission | It must pass gates on shape, characters, length, language, category, tags, sponsor name, personal data and duplicates. A pattern that passes is published at once. There is no approval queue. A pattern that fails is rejected with reasons. |
-| Duplicates | Your instance compares first. An exact duplicate counts as a confirm instead of a new pattern, and a close one is sent as a variant of the original. Variants are never merged into a live pattern. |
+| Duplicates | Your instance compares first. An exact duplicate counts as an upvote instead of a new pattern, and a close one is sent as a variant of the original. Variants are never merged into a live pattern. |
 | Votes and strikes | Three counted downvotes remove a pattern. One instance counts once, and instances on one IP address count once. A submitter can withdraw their own pattern. An admin can restore a pattern and lock it against strikes. |
 | Retention | Removed patterns are kept so the same text is refused. A takedown deletes the text and keeps a hash. Hidden items from banned submitters are deleted after 90 days. Private backups expire after 30 days. |
 | Abuse limits | Daily caps limit submissions and votes per submitter and per IP address. The server can shadowban an instance ID or an IP hash. |

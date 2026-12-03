@@ -290,7 +290,7 @@ function PatternExportDialogImpl({ patterns, onClose, onOpenPattern }: Omit<Prop
             <span>
               <span className="font-medium">Check readiness</span>
               <span className="block text-xs text-muted-foreground">
-                See which patterns pass the quality gates for sharing. Nothing is sent until you review it and confirm.
+                See which patterns pass the quality checks for sharing. Nothing is sent until you review and confirm.
               </span>
             </span>
           </label>

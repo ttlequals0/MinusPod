@@ -436,7 +436,7 @@ describe('SystemHealthPanel: pattern server', () => {
   it('hides the row while the pattern server is off', () => {
     render(<SystemHealthPanel status={status({ patternServer: null })} />);
     open();
-    expect(screen.queryByText('Pattern server')).toBeNull();
+    expect(screen.queryByText('AdSieve')).toBeNull();
   });
 
   it('shows mode, reachability, last sync, outbox and hold', () => {
@@ -444,7 +444,7 @@ describe('SystemHealthPanel: pattern server', () => {
       patternServer: server({ outboxCount: 2, holdUntil: '2026-12-02T00:00:00Z' }),
     })} />);
     open();
-    const row = screen.getByText('Pattern server').parentElement!;
+    const row = screen.getByText('AdSieve').parentElement!;
     expect(row.textContent).toMatch(/receiving and contributing; reachable, checked/);
     expect(row.textContent).toMatch(/3 patterns changed; 2 waiting to send; rate limited/);
   });
@@ -452,7 +452,7 @@ describe('SystemHealthPanel: pattern server', () => {
   it('says when the server is unreachable', () => {
     render(<SystemHealthPanel status={status({ patternServer: server({ reachable: false }) })} />);
     open();
-    expect(screen.getByText('Pattern server').parentElement!.textContent).toMatch(/unreachable, last tried/);
+    expect(screen.getByText('AdSieve').parentElement!.textContent).toMatch(/unreachable, last tried/);
   });
 
   it('never changes the overall rollup', () => {

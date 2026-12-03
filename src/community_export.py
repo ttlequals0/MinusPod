@@ -486,7 +486,7 @@ REASON_NOT_SYNCED = "AdSieve has not confirmed this pattern's original yet. Run 
 REASON_ORIGINAL_REMOVED = 'Its original was removed from AdSieve, so it cannot be a variant.'
 REASON_VARIANT_KEEPS_SPONSOR = "A variant keeps the original's sponsor and language."
 REASON_TOO_CLOSE = 'Too close to the AdSieve original to be a variant.'
-REASON_TIER_NOT_ALLOWED = 'That sharing level is not allowed for this pattern.'
+REASON_TIER_NOT_ALLOWED = 'That sharing tier is not allowed for this pattern.'
 
 
 def _adsieve_refusal(pattern: dict) -> str | None:

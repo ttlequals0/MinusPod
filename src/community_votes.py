@@ -39,7 +39,7 @@ def cast_vote(db, pattern_id: int, vote: str, reason: str | None = None) -> dict
     if vote not in VOTES:
         raise VoteError(400, 'invalid_vote', f"vote must be one of {', '.join(VOTES)}")
     if reason is not None and (vote != 'down' or reason not in VOTE_REASONS):
-        raise VoteError(400, 'invalid_reason', f"reason is only for a down vote and must be one of {', '.join(VOTE_REASONS)}")
+        raise VoteError(400, 'invalid_reason', f"reason is only for a downvote and must be one of {', '.join(VOTE_REASONS)}")
     row = db.get_ad_pattern_by_id(pattern_id)
     if row is None:
         raise VoteError(404, 'not_found', 'Pattern not found')

@@ -326,7 +326,7 @@ function CommunityPatternsSection() {
               <p className="text-sm text-foreground" data-testid="purge-comes-back">
                 {receiving
                   ? `The next sync downloads the current AdSieve patterns again${data.nextSyncAt ? `, ${formatDateTime(data.nextSyncAt)}` : ''}.`
-                  : 'Receiving is off, so they do not come back unless you turn on receiving.'}
+                  : 'Receiving is off, so they do not come back until you turn it on.'}
               </p>
             )}
             {confirmPurge ? (

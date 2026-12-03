@@ -64,8 +64,9 @@ test('the review step shows what will be sent, sends nothing until confirmed, th
   await expect(card).toContainText(TEXT);
   await expect(card).toContainText('Language');
   expect(submitted).toEqual([]);
-  const send = dialog.getByRole('button', { name: /^Send \d+ pattern/ });
+  const send = dialog.getByRole('button', { name: /^Send( \d+ patterns?)?$/ });
   await expect(send).toBeDisabled();
+  await expect(send).toHaveText('Send');
   await card.getByRole('checkbox', { name: 'Send this pattern to AdSieve' }).check();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
   if (await page.evaluate(() => window.matchMedia('(pointer: coarse)').matches)) {

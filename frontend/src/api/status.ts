@@ -36,7 +36,7 @@ export interface ProcessingStatus {
   } | null;
   jobs?: Array<NonNullable<ProcessingStatus['currentJob']>>;
   queueLength: number;
-  // Pattern server rate limit; separate from hold and never pauses the queue.
+  // AdSieve rate limit; separate from hold and never pauses the queue.
   patternServer?: { holdUntil: string; holdSince: string | null } | null;
   hold?: {
     queuePaused: boolean;

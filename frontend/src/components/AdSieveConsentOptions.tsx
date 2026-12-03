@@ -15,7 +15,7 @@ export const CONSENT_OPTIONS: Option[] = [
   {
     value: 'contribute',
     label: 'Receive and contribute',
-    help: 'Also vote on patterns and share your own. Votes and shares carry a random ID made on this instance and nothing about your feeds or episodes.',
+    help: 'Also vote on patterns and submit your own. Votes and submissions carry a random ID made on this instance and nothing about your feeds or episodes.',
   },
   {
     value: 'neither',

@@ -82,7 +82,7 @@ describe('AdSieveReviewStep', () => {
   it('sends nothing until a pattern is confirmed', async () => {
     const user = userEvent.setup();
     renderStep();
-    const send = screen.getByRole('button', { name: 'Send 0 patterns' }) as HTMLButtonElement;
+    const send = screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement;
     expect(send.disabled).toBe(true);
     await user.click(screen.getByRole('checkbox', { name: 'Send this pattern to AdSieve' }));
     await user.click(screen.getByRole('button', { name: 'Send 1 pattern' }));
@@ -134,7 +134,7 @@ describe('AdSieveReviewStep', () => {
         warnings: [{ id: 3, sponsor: 'Acme', warnings: [{ code: 'missing_tag', message: 'add a tag' }] }],
       }),
     });
-    expect(screen.getByText('Already in AdSieve, will be counted as a confirm')).toBeDefined();
+    expect(screen.getByText('Already in AdSieve, counts as an upvote')).toBeDefined();
     expect(screen.getByText('add a tag')).toBeDefined();
   });
 
@@ -183,8 +183,8 @@ describe('submissionResultView', () => {
   it.each([
     [{ status: 'done', result: { result: 'created' } }, 'Published'],
     [{ status: 'done', result: { result: 'variant' } }, 'Variant published'],
-    [{ status: 'done', result: { result: 'duplicate' } }, 'Counted as a confirm'],
-    [{ status: 'done', result: { result: 'ok', rechecked: 'duplicate' } }, 'Counted as a confirm'],
+    [{ status: 'done', result: { result: 'duplicate' } }, 'Counted as an upvote'],
+    [{ status: 'done', result: { result: 'ok', rechecked: 'duplicate' } }, 'Counted as an upvote'],
     [{ status: 'pending', lastError: 'rate_limited' }, 'Queued'],
     [{ status: 'pending', lastError: 'unavailable' }, 'Queued'],
     [{ status: 'failed', result: { reasons: [{ code: 'variant_link', message: 'gone' }] } }, 'Rejected'],
@@ -197,7 +197,7 @@ describe('submissionResultView', () => {
   });
 
   it('maps the immediate outcomes', () => {
-    expect(submissionResultView({ id: 3, outboxId: null, outcome: 'confirmed_existing' }, undefined).label).toBe('Counted as a confirm');
+    expect(submissionResultView({ id: 3, outboxId: null, outcome: 'confirmed_existing' }, undefined).label).toBe('Counted as an upvote');
     const refused = submissionResultView({ id: 3, outboxId: null, outcome: 'refused', reasons: ['Too close.'] }, undefined);
     expect(refused.label).toBe('Not sent');
     expect(refused.detail).toEqual(['Too close.']);

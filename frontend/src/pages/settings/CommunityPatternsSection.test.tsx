@@ -247,7 +247,7 @@ describe('CommunityPatternsSection Remove all', () => {
     renderSection();
     await user.click(await screen.findByRole('button', { name: 'Remove all AdSieve patterns' }));
     expect(screen.getByTestId('purge-comes-back').textContent)
-      .toBe('Receiving is off, so they do not come back unless you turn on receiving.');
+      .toBe('Receiving is off, so they do not come back until you turn it on.');
   });
 
   it('reports when they come back after removing', async () => {

@@ -268,7 +268,7 @@ function PatternServerRow({ p }: { p: NonNullable<SystemStatus['patternServer']>
   if (p.holdUntil) parts.push(`rate limited, votes and submissions resume ${formatDateTime(p.holdUntil)}`);
   if (p.contractCompatible === false) parts.push('submitting and voting paused, the server uses a different API version');
   const tone = p.reachable === false || p.holdUntil || p.contractCompatible === false ? 'warning' : p.reachable ? 'healthy' : 'neutral';
-  return <Row tone={tone} label="Pattern server" detail={parts.join('; ')} />;
+  return <Row tone={tone} label="AdSieve" detail={parts.join('; ')} />;
 }
 
 function SystemHealthPanel({ status }: { status: SystemStatus }) {

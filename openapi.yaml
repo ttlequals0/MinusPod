@@ -12852,7 +12852,7 @@ paths:
                 reason:
                   type: string
                   enum: [false_positive, wrong_sponsor, not_an_ad, contaminated_text, other]
-                  description: Only with a down vote.
+                  description: Only with a downvote.
       responses:
         '200':
           description: The updated pattern
@@ -13259,7 +13259,7 @@ paths:
                   type: string
                   enum: [neither, receive, contribute]
                   description: >-
-                    The operator's choice. receive syncs AdSieve patterns; contribute also shares. Leaving
+                    The operator's choice. receive syncs AdSieve patterns; contribute also submits. Leaving
                     contribute discards unsent submissions and votes but keeps the instance ID. Going from neither
                     (or unanswered) to receive or contribute asks for a full sync. contribute creates an
                     instance ID when none is stored; 409 provider_crypto_unavailable when secret encryption is unavailable.

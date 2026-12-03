@@ -32,7 +32,7 @@ function isWaiting(item: OutboxItem | undefined): boolean {
 const BAND_LABEL = {
   new: 'New to AdSieve',
   variant: 'Variant of an AdSieve pattern',
-  duplicate: 'Already in AdSieve, will be counted as a confirm',
+  duplicate: 'Already in AdSieve, counts as an upvote',
 } as const;
 
 interface ResultView { label: string; tone: 'success' | 'blue' | 'warning' | 'destructive' | 'secondary'; detail?: string[] }
@@ -41,7 +41,7 @@ interface ResultView { label: string; tone: 'success' | 'blue' | 'warning' | 'de
 export function submissionResultView(outcome: SubmitOutcome | undefined, item: OutboxItem | undefined): ResultView {
   if (!outcome) return { label: 'Waiting', tone: 'secondary' };
   if (outcome.outcome === 'refused') return { label: 'Not sent', tone: 'destructive', detail: outcome.reasons };
-  if (outcome.outcome === 'confirmed_existing') return { label: 'Counted as a confirm', tone: 'blue' };
+  if (outcome.outcome === 'confirmed_existing') return { label: 'Counted as an upvote', tone: 'blue' };
   if (!item || item.status === 'pending' || item.status === 'sending') {
     const limited = item?.lastError === 'rate_limited';
     return {
@@ -53,10 +53,10 @@ export function submissionResultView(outcome: SubmitOutcome | undefined, item: O
   }
   if (item.status === 'failed') {
     const reasons = (item.result?.reasons ?? []).map((r) => r.message);
-    return { label: 'Rejected', tone: 'destructive', detail: reasons.length ? reasons : [item.lastError ?? 'AdSieve refused it.'] };
+    return { label: 'Rejected', tone: 'destructive', detail: reasons.length ? reasons : [item.lastError ?? 'AdSieve rejected it.'] };
   }
   if (item.result?.rechecked === 'duplicate' || item.result?.result === 'duplicate') {
-    return { label: 'Counted as a confirm', tone: 'blue' };
+    return { label: 'Counted as an upvote', tone: 'blue' };
   }
   return item.result?.result === 'variant'
     ? { label: 'Variant published', tone: 'success' }
@@ -159,7 +159,7 @@ export function AdSieveReviewStep({
         <p>
           {done
             ? 'Sent to AdSieve. Results appear here as they arrive.'
-            : 'Check what will be sent. Only the fields shown leave this instance. Confirm each pattern you want to share.'}
+            : 'Check what will be sent. Only the fields shown leave this instance. Confirm each pattern you want to submit.'}
         </p>
         {refreshing && <p className="text-xs text-muted-foreground" role="status">Checking again</p>}
         {send.isError && <p className="text-sm text-destructive" role="alert">{getErrorMessage(send.error, 'Could not send')}</p>}
@@ -230,7 +230,7 @@ export function AdSieveReviewStep({
                       )}
                     </label>
                     {body.tier === 'show' && !variantOf && (
-                      <span className="text-xs text-muted-foreground">Sharing at show level names the show to the server.</span>
+                      <span className="text-xs text-muted-foreground">Sharing at the show tier names the show to the server.</span>
                     )}
                     {!variantOf && (
                       <button type="button" className={`${btnBase} ${btnOutline}`}
@@ -275,7 +275,7 @@ export function AdSieveReviewStep({
                   disabled={live.length === 0 || refreshing || send.isPending}
                   className={`${dialogFooterBtn} ${btnPrimary}`}
                 >
-                  {send.isPending ? 'Sending...' : `Send ${live.length} ${live.length === 1 ? 'pattern' : 'patterns'}`}
+                  {send.isPending ? 'Sending...' : live.length === 0 ? 'Send' : `Send ${live.length} ${live.length === 1 ? 'pattern' : 'patterns'}`}
                 </button>
               </DemoDisabled>
             </>

@@ -579,7 +579,7 @@ describe('GlobalStatusBar pattern server hold', () => {
 
   it('shows the rate limit on an idle queue without a queue hold', async () => {
     await renderBar(makeStatus({ patternServer: hold('2026-12-01T10:00:00Z') }));
-    expect(screen.getByText(/^Pattern server rate limit\. Resumes \d{1,2}:\d{2}/)).toBeDefined();
+    expect(screen.getByText(/^AdSieve rate limit\. Resumes \d{1,2}:\d{2}/)).toBeDefined();
     expect(screen.queryByRole('button', { name: /status bar/ })).toBeNull();
     expect(screen.queryByText(/Paused until/)).toBeNull();
   });
@@ -595,19 +595,19 @@ describe('GlobalStatusBar pattern server hold', () => {
       hold: emptyHold({ queuePaused: true, holdUntil: new Date(Date.now() + 600000).toISOString() }),
     }));
     expect(screen.getByText(/^Paused until \d{1,2}:\d{2}/)).toBeDefined();
-    expect(screen.getByText(/^Pattern server rate limit/)).toBeDefined();
+    expect(screen.getByText(/^AdSieve rate limit/)).toBeDefined();
   });
 
   it('hides after Dismiss and shows again for a new hold', async () => {
     await renderBar(makeStatus({ patternServer: hold('2026-12-01T10:00:00Z') }));
     act(() => { screen.getByRole('button', { name: 'Dismiss' }).click(); });
-    expect(screen.queryByText(/Pattern server rate limit/)).toBeNull();
+    expect(screen.queryByText(/AdSieve rate limit/)).toBeNull();
     expect(localStorage.getItem('patternServerHoldDismissed')).toContain('2026-12-01T10:00:00Z');
     await FakeEventSource.instances[0].emit(makeStatus({ patternServer: hold('2026-12-01T10:00:00Z') }));
-    expect(screen.queryByText(/Pattern server rate limit/)).toBeNull();
+    expect(screen.queryByText(/AdSieve rate limit/)).toBeNull();
     cleanup();
     FakeEventSource.instances = [];
     await renderBar(makeStatus({ patternServer: hold('2026-12-03T10:00:00Z') }));
-    expect(screen.getByText(/Pattern server rate limit/)).toBeDefined();
+    expect(screen.getByText(/AdSieve rate limit/)).toBeDefined();
   });
 });
