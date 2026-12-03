@@ -5,6 +5,10 @@ import sqlite3
 
 import pytest
 
+from tests.app_bootstrap import bootstrap
+
+bootstrap('ad_scope_lists_test_')
+
 import ad_scope_seed
 from database.ad_scope import seed_ad_scope_tables, seed_ad_scope_tables_once
 from pattern_service import PatternService
