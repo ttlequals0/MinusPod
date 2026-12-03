@@ -8,12 +8,6 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
-## [Unreleased]
-
-### Fixed
-
-- Window dedup no longer fuses two ads that the same detection window reported side by side (touching or a few seconds apart). The fused span took the higher confidence and, when an estimated pattern span covered most of it, the second ad's tail was dropped as a short uncovered remainder, so a back-to-back sponsor at the end of an episode stayed uncut even after the held part was confirmed. The same ad seen by two overlapping windows still merges across a small gap.
-- A detection that runs past a duration-estimated text-pattern span keeps the part beyond the pattern's guessed end (or before its guessed start), however short. Before, that part was dropped as a short uncovered remainder and the marker stopped at start + `avg_duration`, so the measured end of a back-to-back read was lost. Validation still decides whether it is cut.
 ## [2.104.1] - 2026-12-03
 
 ### Breaking
@@ -46,6 +40,11 @@ release notes.
 ### Removed
 
 - The bundled community pattern files, their index and the tool that built it. AdSieve patterns already in your database stay and keep matching. Contributing a pattern now means submitting it from the app.
+
+### Fixed
+
+- Two ads read back to back are no longer joined into one when a single detection window reported them as two. The joined ad took the higher confidence of the pair, and the end of the second ad could be dropped. That end then stayed in the audio even after you confirmed the held part. One ad found by two overlapping windows is still joined.
+- When a text pattern matches only the start of an ad, the end is estimated from the pattern's average length. A detection that runs past that estimate now keeps the extra audio, however short, and the same applies before an estimated start. Until now, anything under 15 seconds past the estimate was dropped. Validation still decides whether it is cut.
 
 ## [2.104.0] - 2026-12-02
 
