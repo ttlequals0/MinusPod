@@ -144,6 +144,7 @@ from .boundaries import (
     get_uncovered_portions,
     record_absorbed_detection,
     region_matches_marker,
+    weak_detection_extends_pattern,
     removal_coverage_regions,
     tighten_pattern_regions,
     merge_same_sponsor_ads,
@@ -3366,6 +3367,12 @@ class AdDetector:
                         and current['start'] >= last['end']):
                     merged.append(_with_category_span(current.copy()))
                     continue
+                # A pattern edge yields only to a confident LLM bound: folded in,
+                # a weaker detection reaching past it would be cut on the
+                # pattern's confidence. Kept apart, validation judges its own.
+                if weak_detection_extends_pattern(last, current):
+                    merged.append(_with_category_span(current.copy()))
+                    continue
                 # A held transcript gap folds only into a detection that releases it.
                 td_last = bool(last.get(TRANSCRIPT_DIFF_FLAG))
                 release_transcript = td_last != bool(current.get(TRANSCRIPT_DIFF_FLAG))
@@ -3392,8 +3399,14 @@ class AdDetector:
                     # A gap only corroborates: the detection's edges win.
                     inherit_edge(last, current, 'start')
                     inherit_edge(last, current, 'end')
-                elif current['end'] > last['end'] and not release_transcript:
-                    inherit_edge(last, current, 'end')
+                    end_moved = True
+                else:
+                    end_moved = current['end'] > last['end'] and not release_transcript
+                    if end_moved:
+                        inherit_edge(last, current, 'end')
+                # The closing words travel with the end they describe.
+                if end_moved and current.get('end_text'):
+                    last['end_text'] = current['end_text']
                 invalidate_quote_alignment(last)
                 invalidate_word_timed_edges(last)
 
@@ -3541,6 +3554,10 @@ class AdDetector:
                 for j in range(i + 1, len(result)):
                     b = result[j]
                     if b.get('held_for_review'):
+                        continue
+                    # Same rule as the main sweep: a weak detection reaching past
+                    # a pattern marker is judged on its own confidence.
+                    if weak_detection_extends_pattern(a, b):
                         continue
                     a_dur = a['end'] - a['start']
                     b_dur = b['end'] - b['start']
