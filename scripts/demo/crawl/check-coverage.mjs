@@ -17,6 +17,8 @@ export const DEFAULT_ALLOW = [
   '/auth/tokens',
   // submission results are polled only after a write, and the demo refuses every write
   '/community-patterns/outbox',
+  // read only when Show is pressed on an instance ID, which the demo never has
+  '/settings/community-sync/instance-id',
 ];
 
 const CALL = /\bapi(?:File)?Request\b\s*(?:<[^()`]*>)?\s*\(\s*/g;
