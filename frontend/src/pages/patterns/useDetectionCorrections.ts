@@ -4,6 +4,7 @@ import { getErrorMessage } from '../../api/client';
 import type { DetectionListResponse, ReviewDetection } from '../../api/detections';
 import { reprocessEpisode } from '../../api/feeds';
 import { submitCorrection, type PatternCorrection } from '../../api/patterns';
+import { invalidatePatternLists } from '../../api/patternQueries';
 import { useAdSieveVoteOffer } from '../../hooks/useAdSieveVoteOffer';
 
 // Refresh what a recut changes, then start it. Logs and resolves false when
@@ -56,6 +57,7 @@ export function useDetectionCorrections({ stopAudition, onSettled }: Options) {
     },
     onSuccess: (result) => {
       voteOffer.capture(result);
+      invalidatePatternLists(queryClient);
       onSettled?.();
       // The server stamps the episode when a decision needs new audio; the
       // Apply button cuts them in one pass per episode.

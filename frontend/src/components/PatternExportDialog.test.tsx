@@ -21,6 +21,14 @@ vi.mock('../api/community', async (importOriginal) => ({
   getCommunityOutbox: () => Promise.resolve({ items: [] }),
 }));
 
+vi.mock('../hooks/useLlmEnabled', async () => (await import('../test/llmEnabled')).llmEnabledMock);
+vi.mock('../api/patternCleanup', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../api/patternCleanup')>()),
+  runPatternCleanup: () => Promise.resolve({ runId: 5 }),
+  getPatternCleanupStatus: () => Promise.resolve({ inProgress: false, lastSummary: { status: 'completed', error: null } }),
+  getPatternCleanupSuggestions: () => Promise.resolve([]),
+}));
+
 function render(ui: ReactElement) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return rtlRender(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
@@ -160,5 +168,59 @@ describe('PatternExportDialog untrusted markup', () => {
     expect(mockStartSync).toHaveBeenCalled();
     // Two checks before the review (one per render above) plus the one after the catalog update.
     expect(mockPreview).toHaveBeenCalledTimes(3);
+  });
+
+  const readyPreview = {
+    ready: [3], ready_count: 1, warning_count: 0, rejected_count: 0, pattern_count: 1,
+    omitted_count: 0, omitted_reasons: { disabled: 0, unused: 0, submitted: 0 }, warnings: [], rejected: [],
+    tiers: [{ id: 3, allowed: ['all'], narrowest: 'all' }],
+    submissions: [{ id: 3, tier: 'all', body: { text_template: 'Acme text', sponsor: 'Acme', source_language: 'en', tier: 'all' } }],
+    dedupe: [{ id: 3, band: 'new', communityId: null, similarity: null }],
+  };
+
+  async function startCatalogUpdate(onClose: () => void) {
+    mockPreview.mockResolvedValue(readyPreview);
+    mockStartSync.mockResolvedValue({ started: true });
+    mockConsent.value = 'contribute';
+    render(<PatternExportDialog open patterns={[pattern]} onClose={onClose} />);
+    await userEvent.click(screen.getByRole('radio', { name: /Check readiness/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Check readiness' }));
+    const submit = await screen.findByRole('button', { name: 'Submit to AdSieve' });
+    await vi.waitFor(() => expect((submit as HTMLButtonElement).disabled).toBe(false));
+    await userEvent.click(submit);
+    await screen.findByText('Updating the AdSieve catalog');
+  }
+
+  it('closes during the catalog update, and the late finish changes nothing', async () => {
+    const onClose = vi.fn();
+    await startCatalogUpdate(onClose);
+    const checks = mockPreview.mock.calls.length;
+    await userEvent.click(screen.getByRole('button', { name: 'Close dialog' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    await new Promise((resolve) => setTimeout(resolve, 1600));
+    expect(mockPreview.mock.calls.length).toBe(checks);
+    expect(screen.queryByRole('region', { name: 'Pattern 3' })).toBeNull();
+    expect(screen.getByText('Updating the AdSieve catalog')).toBeDefined();
+  });
+
+  it('shows a failed re-check in the review and keeps Check again available', async () => {
+    await startCatalogUpdate(vi.fn());
+    await screen.findByRole('region', { name: 'Pattern 3' }, { timeout: 4000 });
+    await userEvent.click(screen.getByRole('button', { name: 'Review with cleanup first' }));
+    const again = await screen.findByRole('button', { name: 'Check again with the new text' });
+    mockPreview.mockRejectedValueOnce(new Error('Check failed'));
+    await userEvent.click(again);
+    expect((await screen.findByRole('alert')).textContent).toBe('Check failed');
+    expect(screen.getByRole('button', { name: 'Check again with the new text' })).toBeDefined();
+    await userEvent.click(screen.getByRole('button', { name: 'Check again with the new text' }));
+    await vi.waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    expect(screen.getByRole('button', { name: 'Review with cleanup first' })).toBeDefined();
+  });
+
+  it('closes during the catalog update with Escape', async () => {
+    const onClose = vi.fn();
+    await startCatalogUpdate(onClose);
+    await userEvent.keyboard('{Escape}');
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

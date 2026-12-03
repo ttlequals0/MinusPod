@@ -19,6 +19,7 @@ const mockApprove = vi.fn();
 vi.mock('../hooks/useLlmEnabled', async () => (await import('../test/llmEnabled')).llmEnabledMock);
 vi.mock('../api/community', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../api/community')>()),
+  ADSIEVE_POLL_MS: 20,
   submitCommunityPatterns: (...a: unknown[]) => mockSubmit(...a),
   getCommunityOutbox: (...a: unknown[]) => mockOutbox(...a),
   getTagVocabulary: () => Promise.resolve({ all_tags: ['universal'] }),
@@ -47,14 +48,15 @@ const preview = (over: Partial<BundlePreview> = {}): BundlePreview => ({
 });
 const patterns = new Map<number, AdPattern>([[3, { id: 3, sponsor: 'Acme', source: 'local' } as AdPattern]]);
 
-interface Over { overrides?: Record<number, { sponsor?: string }>; preview?: BundlePreview; onTier?: () => void; onOverride?: () => void; onRecheck?: () => void; onOpenPattern?: () => void }
+interface Over { client?: QueryClient; error?: string | null; overrides?: Record<number, { sponsor?: string }>; preview?: BundlePreview; onTier?: () => void; onOverride?: () => void; onRecheck?: () => Promise<boolean> | void; onOpenPattern?: () => void }
 
 function renderStep(over: Over = {}) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+  const client = over.client ?? new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
       <AdSieveReviewStep
         preview={over.preview ?? preview()} patterns={patterns} overrides={over.overrides ?? {}} refreshing={false}
+        error={over.error}
         onOverride={over.onOverride ?? vi.fn()} onTier={over.onTier ?? vi.fn()} onRecheck={over.onRecheck ?? vi.fn()}
         onBack={vi.fn()} onClose={vi.fn()} onOpenPattern={over.onOpenPattern}
       />
@@ -149,6 +151,53 @@ describe('AdSieveReviewStep', () => {
     expect(screen.queryByRole('checkbox')).toBeNull();
   });
 
+  it('refreshes the pattern lists, counts and System health on submit and again when the last row settles', async () => {
+    mockOutbox.mockResolvedValueOnce({ items: [{ id: 11, kind: 'submit', patternId: 3, status: 'pending', result: null, lastError: null, nextAttemptAt: null }] });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+    const spy = vi.spyOn(client, 'invalidateQueries');
+    const user = userEvent.setup();
+    renderStep({ client });
+    await user.click(screen.getByRole('checkbox', { name: 'Send this pattern to AdSieve' }));
+    await user.click(screen.getByRole('button', { name: 'Send 1 pattern' }));
+    const count = (key: string) => spy.mock.calls.filter((c) => (c[0] as { queryKey?: unknown[] })?.queryKey?.[0] === key).length;
+    await waitFor(() => expect(count('patterns')).toBe(1));
+    for (const key of ['patternStats', 'status', 'communitySync', 'communitySyncStatus']) expect(count(key)).toBeGreaterThanOrEqual(1);
+    expect(await screen.findByText('Published')).toBeDefined();
+    await waitFor(() => expect(count('patterns')).toBe(2));
+    expect(count('status')).toBe(2);
+  });
+
+  it('stops polling and says so when the results cannot be read', async () => {
+    mockOutbox.mockRejectedValue(new Error('down'));
+    const user = userEvent.setup();
+    renderStep();
+    await user.click(screen.getByRole('checkbox', { name: 'Send this pattern to AdSieve' }));
+    await user.click(screen.getByRole('button', { name: 'Send 1 pattern' }));
+    expect((await screen.findByText('Could not check the results. They are still sent in the background.')).getAttribute('role')).toBe('alert');
+    const calls = mockOutbox.mock.calls.length;
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(mockOutbox.mock.calls.length).toBe(calls);
+    expect(calls).toBe(3);
+  });
+
+  it('says the rest are sent in the background when polling reaches its limit with rows still waiting', async () => {
+    mockOutbox.mockResolvedValue({ items: [{ id: 11, kind: 'submit', patternId: 3, status: 'pending', result: null, lastError: null, nextAttemptAt: null }] });
+    const user = userEvent.setup();
+    renderStep();
+    await user.click(screen.getByRole('checkbox', { name: 'Send this pattern to AdSieve' }));
+    await user.click(screen.getByRole('button', { name: 'Send 1 pattern' }));
+    expect(await screen.findByText('Still waiting. The rest are sent in the background, and System health shows how many wait.', {}, { timeout: 4000 })).toBeDefined();
+    expect(screen.queryByText(/Results appear here/)).toBeNull();
+    const calls = mockOutbox.mock.calls.length;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(mockOutbox.mock.calls.length).toBe(calls);
+  });
+
+  it('shows a failed re-check above the list', () => {
+    renderStep({ error: 'Check failed' });
+    expect(screen.getByRole('alert').textContent).toBe('Check failed');
+  });
+
   it('shows a rejection with the server reasons', async () => {
     mockOutbox.mockResolvedValue({ items: [{ id: 11, kind: 'submit', patternId: 3, status: 'failed', lastError: 'rejected',
       result: { reasons: [{ code: 'text_length', message: 'The text is too short' }] }, nextAttemptAt: null }] });
@@ -240,6 +289,34 @@ describe('cleanup first', () => {
     await waitFor(() => expect(mockApprove).toHaveBeenCalledWith(9));
     await user.click(screen.getByRole('button', { name: 'Check again with the new text' }));
     expect(onRecheck).toHaveBeenCalled();
+  });
+
+  it('keeps Check again available when the re-check fails', async () => {
+    const onRecheck = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    const user = userEvent.setup();
+    renderStep({ onRecheck });
+    await user.click(screen.getByRole('button', { name: 'Review with cleanup first' }));
+    const again = await screen.findByRole('button', { name: 'Check again with the new text' });
+    await user.click(again);
+    await waitFor(() => expect(onRecheck).toHaveBeenCalledTimes(1));
+    await user.click(await screen.findByRole('button', { name: 'Check again with the new text' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Check again with the new text' })).toBeNull());
+    expect(screen.getByRole('button', { name: 'Review with cleanup first' })).toBeDefined();
+  });
+
+  it('reads a second run as running until its own status arrives', async () => {
+    const user = userEvent.setup();
+    renderStep();
+    await user.click(screen.getByRole('button', { name: 'Review with cleanup first' }));
+    await user.click(await screen.findByRole('button', { name: 'Check again with the new text' }));
+    let release: (value: unknown) => void = () => undefined;
+    mockStatus.mockReturnValueOnce(new Promise((resolve) => { release = resolve; }));
+    await user.click(screen.getByRole('button', { name: 'Review with cleanup first' }));
+    await waitFor(() => expect(mockRun).toHaveBeenCalledTimes(2));
+    expect(screen.getByText('Reviewing with your cleanup model')).toBeDefined();
+    expect(screen.queryByText('No changes suggested for these patterns.')).toBeNull();
+    release({ inProgress: false, lastSummary: { status: 'completed', error: null } });
+    expect(await screen.findByText('No changes suggested for these patterns.')).toBeDefined();
   });
 
   it('says so when nothing is suggested', async () => {

@@ -96,7 +96,23 @@ describe('AdSieveVoteButtons', () => {
     renderButtons(pattern());
     const up = await screen.findByRole('button', { name: 'Upvote Acme' }) as HTMLButtonElement;
     expect(up.disabled).toBe(true);
-    expect(up.title).toBe(VOTING_OFF_TITLE);
+    await waitFor(() => expect(up.title).toBe(VOTING_OFF_TITLE));
+    expect((screen.getByRole('button', { name: 'Downvote Acme' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('says the settings are being checked while the status loads', async () => {
+    mockSync.mockReturnValue(new Promise(() => undefined));
+    renderButtons(pattern());
+    const up = await screen.findByRole('button', { name: 'Upvote Acme' }) as HTMLButtonElement;
+    expect(up.disabled).toBe(true);
+    expect(up.title).toBe('Checking AdSieve settings');
+  });
+
+  it('says the settings could not be checked when the status fails', async () => {
+    mockSync.mockRejectedValue(new Error('down'));
+    renderButtons(pattern());
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Upvote Acme' }) as HTMLButtonElement).title)
+      .toBe('Could not check AdSieve settings.'));
     expect((screen.getByRole('button', { name: 'Downvote Acme' }) as HTMLButtonElement).disabled).toBe(true);
   });
 

@@ -13,6 +13,7 @@ import {
 } from '../api/feeds';
 import type { LocalEpisodePatch } from '../api/feeds';
 import { submitCorrection } from '../api/patterns';
+import { invalidatePatternLists } from '../api/patternQueries';
 import { useAdSieveVoteOffer } from '../hooks/useAdSieveVoteOffer';
 import AdSieveDownvoteOffer from '../components/AdSieveDownvoteOffer';
 import { APPROVAL_INVALIDATE_KEYS, getSettings } from '../api/settings';
@@ -652,6 +653,7 @@ function EpisodeDetail() {
     },
     onSuccess: (data, correction) => {
       voteOffer.capture(data);
+      invalidatePatternLists(queryClient);
       setSaveStatus('success');
       setTimeout(() => setSaveStatus('idle'), 2000);
       queryClient.invalidateQueries({ queryKey: ['episode', slug, episodeId] });

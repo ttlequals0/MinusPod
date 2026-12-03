@@ -52,8 +52,8 @@ answer.
 | Receive and contribute | The instance also votes on patterns and submits your own. It makes an instance ID, which needs secret encryption to be set up. |
 | Neither | The instance does not contact AdSieve. Patterns already on it keep working. |
 
-Closing the prompt without choosing counts as Neither, and the prompt does not
-return. An instance that already holds AdSieve patterns, or has synced before,
+Closing the prompt with its close button or Escape counts as Neither, and the
+prompt does not return. Clicking outside it does nothing. An instance that already holds AdSieve patterns, or has synced before,
 sees a prompt that says AdSieve has a new server.
 
 You can change the choice later under Settings, AdSieve (Beta):
@@ -144,6 +144,8 @@ patterns the server no longer lists:
 - Adding a category under What to sync.
 - A new language among your subscribed feeds.
 - Changing the server URL.
+- A pattern that could not be applied in the last sync. If a full sync fails on
+  it again, the next try waits one hour.
 - Remove all while receiving is on.
 - The server saying the instance's position is too old.
 - A full sync that failed.
@@ -256,6 +258,11 @@ Results appear on each pattern as they arrive:
 | Counted as an upvote | AdSieve already had it, so your copy counted as an upvote. |
 | Rejected | AdSieve rejected it. The reasons are shown. |
 | Queued | It waits in the outbox to be sent. |
+
+MinusPod checks for results for about two minutes. If rows are still waiting
+then, the step says the rest are sent in the background, and System health
+shows how many wait. If MinusPod cannot check the results, the step says so,
+and the rows are still sent.
 
 The comparison uses two bands. A match of 95 percent or more with an AdSieve
 pattern counts as an upvote instead of a submission. A match of 75 percent or

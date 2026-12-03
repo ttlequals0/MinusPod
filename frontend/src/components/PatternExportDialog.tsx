@@ -68,11 +68,12 @@ function PatternExportDialogImpl({ patterns, onClose, onOpenPattern }: Omit<Prop
   }, [selected, visiblePatterns]);
 
   const selectedIds = useMemo(() => Array.from(effectiveSelection), [effectiveSelection]);
+  const closed = useRef(false);
   const review = useReviewRefresh({
     ids: selectedIds,
     overrides: patternOverrides,
     onOverrides: setPatternOverrides,
-    onPreview: setPreview,
+    onPreview: (next) => { if (!closed.current) setPreview(next); },
     onError: setError,
   });
   const { alive } = review;
@@ -105,8 +106,10 @@ function PatternExportDialogImpl({ patterns, onClose, onOpenPattern }: Omit<Prop
     });
   }
 
+  // Closing during the catalog update stops the wait; a late finish must not change anything.
   function handleClose() {
-    if (busy) return;
+    closed.current = true;
+    setSyncWaitStart(null);
     onClose();
   }
 
@@ -171,22 +174,23 @@ function PatternExportDialogImpl({ patterns, onClose, onOpenPattern }: Omit<Prop
     } catch {
       // A sync already running is the one to wait for; any other failure shows up in the readiness check.
     }
-    if (alive.current) setSyncWaitStart(Date.now());
+    if (alive.current && !closed.current) setSyncWaitStart(Date.now());
   }
 
   // Runs once the catalog sync has finished, failed to report, or the wait ran out.
   async function openReview() {
+    if (closed.current) return;
     setSyncWaitStart(null);
     try {
       await review.recheck();
-      if (alive.current) setPhase('review');
+      if (alive.current && !closed.current) setPhase('review');
     } catch (e) {
-      if (alive.current) {
+      if (alive.current && !closed.current) {
         setError(getErrorMessage(e, 'Could not prepare the review'));
         setPhase('select');
       }
     } finally {
-      if (alive.current) setBusy(false);
+      if (alive.current && !closed.current) setBusy(false);
     }
   }
   const openReviewRef = useRef(openReview);
@@ -208,7 +212,20 @@ function PatternExportDialogImpl({ patterns, onClose, onOpenPattern }: Omit<Prop
   function leaveReview() {
     setPhase('select');
     setPreview(null);
+    setError(null);
     review.reset();
+  }
+
+  // Resolves false when the check failed, so the review keeps its Check again button.
+  async function recheckReview(): Promise<boolean> {
+    setError(null);
+    try {
+      await review.recheck();
+      return true;
+    } catch (e) {
+      if (alive.current) setError(getErrorMessage(e, 'Check failed'));
+      return false;
+    }
   }
 
   const totalEligible = visiblePatterns.length;
@@ -277,9 +294,10 @@ function PatternExportDialogImpl({ patterns, onClose, onOpenPattern }: Omit<Prop
           patterns={new Map(patterns.map((p) => [p.id, p]))}
           overrides={patternOverrides}
           refreshing={review.refreshing}
+          error={error}
           onOverride={review.editOverride}
           onTier={review.chooseTier}
-          onRecheck={() => { review.recheck().catch(() => undefined); }}
+          onRecheck={recheckReview}
           onBack={leaveReview}
           onClose={handleClose}
           onOpenPattern={onOpenPattern}

@@ -3,6 +3,7 @@ import { DemoDisabled } from './DemoDisabled';
 import { btnBase, btnDestructive, btnSecondary } from './buttonStyles';
 import { getErrorMessage } from '../api/client';
 import { voteOnPattern, type AdSieveVoteOffer } from '../api/patterns';
+import { invalidatePatternLists } from '../api/patternQueries';
 
 interface Props {
   offer: AdSieveVoteOffer;
@@ -15,7 +16,7 @@ function AdSieveDownvoteOffer({ offer, onDone }: Props) {
   const vote = useMutation({
     mutationFn: () => voteOnPattern(offer.patternId, 'down', 'false_positive'),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['patterns'] });
+      invalidatePatternLists(queryClient);
       onDone();
     },
   });

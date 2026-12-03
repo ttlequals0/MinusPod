@@ -332,6 +332,20 @@ describe('Held for review: Approve and recut (hasOriginalAudio=true)', () => {
     expect(payload.type).toBe('confirm');
   });
 
+  it('refreshes the pattern lists after a confirm, which can upvote the matched AdSieve pattern', async () => {
+    const invalidateSpy = vi.spyOn(QueryClient.prototype, 'invalidateQueries');
+    const user = userEvent.setup();
+    renderDetail(makeEpisode({ hasOriginalAudio: true }));
+    await waitFor(() => expect(screen.getByTestId('approve-recut-0')).toBeDefined());
+    await user.click(screen.getByTestId('approve-recut-0'));
+    await waitFor(() => {
+      const keys = invalidateSpy.mock.calls.map((c) => (c[0] as { queryKey?: unknown[] })?.queryKey?.[0]);
+      expect(keys).toContain('patterns');
+      expect(keys).toContain('patternStats');
+    });
+    invalidateSpy.mockRestore();
+  });
+
   it('calls reprocessEpisode with mode=recut', async () => {
     const user = userEvent.setup();
     renderDetail(makeEpisode({ hasOriginalAudio: true }));

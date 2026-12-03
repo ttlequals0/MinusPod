@@ -12,6 +12,7 @@ import {
   COMMUNITY_VOTE_REASONS, isAdSievePattern, voteOnPattern,
   type AdPattern, type CommunityVoteReason,
 } from '../api/patterns';
+import { invalidatePatternLists } from '../api/patternQueries';
 
 const VOTE_REASON_LABELS: Record<CommunityVoteReason, string> = {
   false_positive: 'It flags content that is not an ad',
@@ -22,6 +23,8 @@ const VOTE_REASON_LABELS: Record<CommunityVoteReason, string> = {
 };
 
 export const VOTING_OFF_TITLE = 'Voting needs Receive and contribute in Settings.';
+const CHECKING_TITLE = 'Checking AdSieve settings';
+const CHECK_FAILED_TITLE = 'Could not check AdSieve settings.';
 
 type VotePattern = Pick<AdPattern, 'id' | 'source' | 'community_id' | 'community_vote' | 'sponsor'>;
 
@@ -39,7 +42,7 @@ export function isVotable(pattern: Pick<AdPattern, 'source' | 'community_id'>): 
 // The pattern's own vote is the pressed button; a downvote asks for a reason first because it switches the pattern off.
 function AdSieveVoteButtons({ pattern, variant, onVoted }: Props) {
   const queryClient = useQueryClient();
-  const { canContribute: allowed } = useCommunitySyncStatus();
+  const { canContribute: allowed, isPending: checking, isError: checkFailed } = useCommunitySyncStatus();
   const [asking, setAsking] = useState(false);
   const [reason, setReason] = useState<CommunityVoteReason>('false_positive');
   const [error, setError] = useState<string | null>(null);
@@ -50,8 +53,7 @@ function AdSieveVoteButtons({ pattern, variant, onVoted }: Props) {
     onSuccess: (updated) => {
       setAsking(false);
       setError(null);
-      queryClient.invalidateQueries({ queryKey: ['patterns'] });
-      queryClient.invalidateQueries({ queryKey: ['patternStats'] });
+      invalidatePatternLists(queryClient);
       onVoted?.(updated);
     },
     onError: (e: unknown) => setError(getErrorMessage(e, 'Could not send the vote.')),
@@ -71,8 +73,9 @@ function AdSieveVoteButtons({ pattern, variant, onVoted }: Props) {
     else { setReason('false_positive'); setAsking(true); }
   };
 
+  const offTitle = checking ? CHECKING_TITLE : checkFailed ? CHECK_FAILED_TITLE : VOTING_OFF_TITLE;
   const buttonTitle = (kind: 'up' | 'down') => {
-    if (!allowed) return VOTING_OFF_TITLE;
+    if (!allowed) return offTitle;
     if (current === kind) return kind === 'up' ? 'You upvoted this pattern. Press to undo.' : 'You downvoted this pattern. Press to undo.';
     return kind === 'up' ? 'Upvote this AdSieve pattern' : 'Downvote this AdSieve pattern';
   };
@@ -103,7 +106,7 @@ function AdSieveVoteButtons({ pattern, variant, onVoted }: Props) {
         })}
       </div>
       {error && !asking && <p role="alert" className="max-w-[16rem] text-right text-xs text-destructive">{error}</p>}
-      {!allowed && showText && <p className="text-xs text-muted-foreground">{VOTING_OFF_TITLE}</p>}
+      {!allowed && showText && <p className="text-xs text-muted-foreground">{offTitle}</p>}
       {asking && (
         <ConfirmModal
           title="Downvote this pattern?"

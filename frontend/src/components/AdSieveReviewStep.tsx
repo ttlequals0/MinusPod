@@ -1,13 +1,14 @@
-import { useMemo, useState } from 'react';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  ADSIEVE_POLL_MS, getCommunityOutbox, submitCommunityPatterns,
+  ADSIEVE_POLL_MS, getCommunityOutbox, invalidateCommunitySync, submitCommunityPatterns,
   type OutboxItem, type SubmitItem, type SubmitOutcome,
 } from '../api/community';
 import {
   TIER_LABEL,
   type AdPattern, type BundlePreview, type PatternOverride, type PatternOverrides, type ShareTier, type SubmissionBody,
 } from '../api/patterns';
+import { invalidatePatternLists } from '../api/patternQueries';
 import { getErrorMessage } from '../api/client';
 import { dialogFooterBtn } from './Modal';
 import Checkbox from './Checkbox';
@@ -20,6 +21,9 @@ import { focusRing, selectBase } from './fieldStyles';
 import { plural } from '../utils/format';
 
 const POLL_LIMIT = 60;
+const POLL_FAILURE_LIMIT = 3;
+const POLL_ERROR_TEXT = 'Could not check the results. They are still sent in the background.';
+const POLL_LIMIT_TEXT = 'Still waiting. The rest are sent in the background, and System health shows how many wait.';
 
 function isWaiting(item: OutboxItem | undefined): boolean {
   return !item || item.status === 'pending' || item.status === 'sending';
@@ -95,7 +99,9 @@ interface Props {
   refreshing: boolean;
   onOverride: (id: number, next: PatternOverride | undefined) => void;
   onTier: (id: number, tier: ShareTier) => void;
-  onRecheck: () => void;
+  onRecheck: () => Promise<boolean> | void;
+  // A failed check, shown above the list.
+  error?: string | null;
   onBack: () => void;
   onClose: () => void;
   onOpenPattern?: (pattern: AdPattern) => void;
@@ -103,11 +109,15 @@ interface Props {
 
 // The last step before anything leaves the instance: the exact body of each pattern, confirmed one by one.
 export function AdSieveReviewStep({
-  preview, patterns, overrides, refreshing, onOverride, onTier, onRecheck, onBack, onClose, onOpenPattern,
+  preview, patterns, overrides, refreshing, error, onOverride, onTier, onRecheck, onBack, onClose, onOpenPattern,
 }: Props) {
+  const queryClient = useQueryClient();
   const [confirmed, setConfirmed] = useState<Set<number>>(() => new Set());
   const [editing, setEditing] = useState<number | null>(null);
   const [outcomes, setOutcomes] = useState<Map<number, SubmitOutcome> | null>(null);
+  const [pollStop, setPollStop] = useState<'error' | 'limit' | null>(null);
+  const polls = useRef(0);
+  const failures = useRef(0);
 
   const bodies = useMemo(() => new Map(preview.submissions.map((s) => [s.id, s])), [preview.submissions]);
   const bands = useMemo(() => new Map(preview.dedupe.map((d) => [d.id, d])), [preview.dedupe]);
@@ -123,6 +133,8 @@ export function AdSieveReviewStep({
     }))),
     onSuccess: (res) => {
       setOutcomes(new Map(res.items.map((o) => [o.id, o])));
+      invalidatePatternLists(queryClient);
+      invalidateCommunitySync(queryClient);
     },
   });
 
@@ -132,16 +144,37 @@ export function AdSieveReviewStep({
   );
   const { data: outbox } = useQuery({
     queryKey: ['communityOutbox', outboxIds],
-    queryFn: () => getCommunityOutbox(outboxIds),
+    queryFn: async () => {
+      try {
+        const res = await getCommunityOutbox(outboxIds);
+        polls.current += 1;
+        failures.current = 0;
+        setPollStop(null);
+        if (polls.current >= POLL_LIMIT && outboxIds.some((id) => isWaiting(res.items.find((i) => i.id === id)))) {
+          setPollStop('limit');
+        }
+        return res;
+      } catch (err) {
+        failures.current += 1;
+        if (failures.current >= POLL_FAILURE_LIMIT) setPollStop('error');
+        throw err;
+      }
+    },
     enabled: outboxIds.length > 0,
-    // Two minutes of polling, then the rows stay as queued and are sent later.
+    // Two minutes of polling, then the rows stay as queued and are sent later; a failing endpoint stops it sooner.
     refetchInterval: (query) => {
       const items = query.state.data?.items;
       const waiting = !items || outboxIds.some((id) => isWaiting(items.find((i) => i.id === id)));
-      return waiting && query.state.dataUpdateCount < POLL_LIMIT ? ADSIEVE_POLL_MS : false;
+      return waiting && polls.current < POLL_LIMIT && failures.current < POLL_FAILURE_LIMIT ? ADSIEVE_POLL_MS : false;
     },
   });
   const byOutbox = useMemo(() => new Map((outbox?.items ?? []).map((i) => [i.id, i])), [outbox]);
+  const settled = outboxIds.length > 0 && !!outbox && outboxIds.every((id) => !isWaiting(byOutbox.get(id)));
+  useEffect(() => {
+    if (!settled) return;
+    invalidatePatternLists(queryClient);
+    invalidateCommunitySync(queryClient);
+  }, [settled, queryClient]);
 
   const toggle = (id: number, on: boolean) => setConfirmed((prev) => {
     const next = new Set(prev);
@@ -155,9 +188,12 @@ export function AdSieveReviewStep({
       <div className="px-6 py-3 border-b border-border text-sm space-y-1">
         <p>
           {done
-            ? 'Sent to AdSieve. Results appear here as they arrive.'
+            ? (pollStop === 'limit' ? POLL_LIMIT_TEXT
+              : pollStop === 'error' ? 'Sent to AdSieve.' : 'Sent to AdSieve. Results appear here as they arrive.')
             : 'Check what will be sent. Only the fields shown leave this instance. Confirm each pattern you want to submit.'}
         </p>
+        {pollStop === 'error' && <p className="text-sm text-destructive" role="alert">{POLL_ERROR_TEXT}</p>}
+        {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
         {refreshing && <p className="text-xs text-muted-foreground" role="status">Checking again</p>}
         {send.isError && <p className="text-sm text-destructive" role="alert">{getErrorMessage(send.error, 'Could not send')}</p>}
       </div>

@@ -72,6 +72,15 @@ describe('AdSieveConsentDialog', () => {
     await waitFor(() => expect(mockUpdate).toHaveBeenCalledWith({ consent: 'neither' }));
   });
 
+  it('ignores a click on the backdrop', async () => {
+    const user = userEvent.setup();
+    renderDialog();
+    const backdrop = (await screen.findByRole('dialog')).parentElement as HTMLElement;
+    await user.click(backdrop);
+    expect(screen.getByRole('dialog')).toBeDefined();
+    expect(mockUpdate).not.toHaveBeenCalled();
+  });
+
   it('uses the moved wording for a returning user', async () => {
     mockGet.mockResolvedValue(settings({ consentPromptMoved: true }));
     renderDialog();

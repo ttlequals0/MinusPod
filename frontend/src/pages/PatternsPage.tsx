@@ -7,6 +7,7 @@ import {
   getPatterns, getPattern, getPatternStats, AdPattern, updatePattern,
   protectPattern, unprotectPattern, isAdSievePattern,
 } from '../api/patterns';
+import { PATTERNS_KEY } from '../api/patternQueries';
 import { useCommunitySyncStatus } from '../hooks/useCommunitySyncStatus';
 import PatternDetailModal from '../components/PatternDetailModal';
 import PatternMergeSuggestions from '../components/PatternMergeSuggestions';
@@ -129,12 +130,23 @@ function PatternsPage() {
   });
 
   const { data: patterns, isLoading, error, refetch } = useQuery({
-    queryKey: ['patterns', scopeFilter, showInactive, sourceFilter],
+    queryKey: [...PATTERNS_KEY, scopeFilter, showInactive, sourceFilter],
     queryFn: () => getPatterns({
       scope: scopeFilter === 'all' ? undefined : scopeFilter,
       active: showInactive ? undefined : true,
       source: sourceFilter === 'all' ? undefined : sourceFilter,
     }),
+  });
+
+  // The open dialog reads its pattern by id, so a vote that drops the row from the list still shows.
+  const { data: openPattern } = useQuery({
+    queryKey: [...PATTERNS_KEY, 'detail', selectedPattern?.id],
+    queryFn: () => getPattern(selectedPattern!.id),
+    enabled: selectedPattern !== null,
+    // Seeded from the row that was opened; only an invalidation (a vote, protect or edit) fetches it again.
+    initialData: selectedPattern ?? undefined,
+    staleTime: 30_000,
+    gcTime: 0,
   });
 
   const { matchingOff } = useCommunitySyncStatus();
@@ -146,7 +158,7 @@ function PatternsPage() {
       } else {
         await protectPattern(pattern.id);
       }
-      refetch();
+      queryClient.invalidateQueries({ queryKey: PATTERNS_KEY });
     } catch (e) {
       console.error('Protect toggle failed', e);
     }
@@ -706,7 +718,7 @@ function PatternsPage() {
       {/* Detail Modal */}
       {selectedPattern && (
         <PatternDetailModal
-          pattern={patterns?.find((p) => p.id === selectedPattern.id) ?? selectedPattern}
+          pattern={openPattern ?? selectedPattern}
           onClose={() => setSelectedPattern(null)}
           onSave={() => {
             refetch();

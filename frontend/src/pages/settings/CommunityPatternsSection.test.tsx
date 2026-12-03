@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import CommunityPatternsSection from './CommunityPatternsSection';
 import { ApiError } from '../../api/client';
-import type { CommunitySyncStatus } from '../../api/community';
+import { COMMUNITY_SYNC_STATUS_KEY, type CommunitySyncStatus } from '../../api/community';
 
 const mockGet = vi.fn();
 const mockUpdate = vi.fn();
@@ -164,6 +164,34 @@ describe('CommunityPatternsSection Sync now', () => {
     renderSection();
     await user.click(await screen.findByRole('button', { name: 'Sync now' }));
     await waitFor(() => expect(mockSync).toHaveBeenCalled());
+  });
+
+  it('refreshes the pattern lists when the last success time changes, even if no poll saw running', async () => {
+    mockGet.mockResolvedValue(makeSettings({ consent: 'receive', enabled: true, lastSuccessAt: '2026-12-01T00:00:00Z' }));
+    const client = makeClient();
+    const spy = vi.spyOn(client, 'invalidateQueries');
+    render(<QueryClientProvider client={client}><CommunityPatternsSection /></QueryClientProvider>);
+    await screen.findByRole('button', { name: 'Sync now' });
+    spy.mockClear();
+    mockGet.mockResolvedValue(makeSettings({ consent: 'receive', enabled: true, lastSuccessAt: '2026-12-02T00:00:00Z' }));
+    await client.invalidateQueries({ queryKey: COMMUNITY_SYNC_STATUS_KEY });
+    await waitFor(() => {
+      const keys = spy.mock.calls.map((c) => (c[0] as { queryKey?: unknown[] })?.queryKey?.[0]);
+      expect(keys).toContain('patterns');
+      expect(keys).toContain('patternStats');
+    });
+  });
+
+  it('refreshes the pattern lists when Sync now succeeds', async () => {
+    mockSync.mockResolvedValue({ started: true });
+    const client = makeClient();
+    const spy = vi.spyOn(client, 'invalidateQueries');
+    render(<QueryClientProvider client={client}><CommunityPatternsSection /></QueryClientProvider>);
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Sync now' }));
+    await waitFor(() => {
+      const keys = spy.mock.calls.map((c) => (c[0] as { queryKey?: unknown[] })?.queryKey?.[0]);
+      expect(keys).toContain('patterns');
+    });
   });
 
   it('says a sync is already running on a 409', async () => {

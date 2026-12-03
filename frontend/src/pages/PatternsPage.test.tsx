@@ -8,6 +8,7 @@ import { MARKUP, MARKUP_LONG, expectLiteralMarkup } from '../test/untrustedMarku
 
 const mockGetPatterns = vi.fn().mockResolvedValue([]);
 const mockGetPattern = vi.fn();
+const mockVote = vi.fn();
 const mockGetDetections = vi.fn().mockResolvedValue({
   detections: [], total: 0, page: 1, totalPages: 1, limit: 20,
   counts: {
@@ -24,6 +25,7 @@ vi.mock('../api/patterns', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../api/patterns')>()),
   getPatterns: (...a: unknown[]) => mockGetPatterns(...a),
   getPattern: (...a: unknown[]) => mockGetPattern(...a),
+  voteOnPattern: (...a: unknown[]) => mockVote(...a),
   getPatternStats: vi.fn().mockResolvedValue({
     total: 0, active: 0, inactive: 0,
     by_scope: { global: 0, network: 0, platform: 4, podcast: 0 },
@@ -112,6 +114,42 @@ describe('PatternsPage ?id= deep link', () => {
     renderPage('/patterns?id=12345');
     await waitFor(() => expect(screen.getByTestId('loc').textContent).toBe(''));
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});
+
+describe('PatternsPage detail dialog after a vote', () => {
+  afterEach(() => {
+    mockGetPatterns.mockReset().mockResolvedValue([]);
+    mockGetPattern.mockReset();
+    mockVote.mockReset();
+    mockSyncStatus.mockReset().mockResolvedValue({
+      enabled: false, cron: '', lastRun: null, lastError: null, manifestVersion: null, lastSummary: null,
+    });
+  });
+
+  it('keeps showing the downvote, the off status and the undo state once the list drops the row', async () => {
+    const listed = {
+      ...basePattern, id: 7, sponsor: 'Acme', source: 'community', community_id: 'a1b2c3d4-0000-4000-8000-000000000001',
+      community_vote: null,
+    };
+    const voted = { ...listed, community_vote: 'down', is_active: false, disabled_reason: 'downvoted' };
+    let downvoted = false;
+    mockGetPatterns.mockImplementation(async () => (downvoted ? [] : [listed]));
+    mockGetPattern.mockImplementation(async () => voted);
+    mockVote.mockImplementation(async () => { downvoted = true; return voted; });
+    mockSyncStatus.mockResolvedValue({ consent: 'contribute', communityPatternsMatchingEnabled: true });
+    const user = userEvent.setup();
+    renderPage();
+    await user.click((await screen.findAllByRole('button', { name: /View pattern 7:/ }))[0]);
+    const dialog = await screen.findByRole('dialog');
+    await waitFor(() => expect((within(dialog).getByRole('button', { name: 'Downvote' }) as HTMLButtonElement).disabled).toBe(false));
+    await user.click(within(dialog).getByRole('button', { name: 'Downvote' }));
+    const confirm = (await screen.findAllByRole('dialog')).slice(-1)[0];
+    await user.click(within(confirm).getByRole('button', { name: 'Downvote' }));
+    await waitFor(() => expect(mockVote).toHaveBeenCalledWith(7, 'down', 'false_positive'));
+    await waitFor(() => expect(within(dialog).getByText('Inactive')).toBeDefined());
+    expect(within(dialog).getByText('You downvoted this pattern, so it stays off here.')).toBeDefined();
+    expect(within(dialog).getByRole('button', { name: 'Downvote' }).getAttribute('aria-pressed')).toBe('true');
   });
 });
 

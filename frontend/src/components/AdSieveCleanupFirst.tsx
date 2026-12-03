@@ -13,37 +13,48 @@ import { btnBase, btnOutline, btnPrimary } from './buttonStyles';
 import { plural } from '../utils/format';
 
 const SUGGESTION_LIMIT = 200;
+const STATUS_KEY = [...patternCleanupQueryKey, 'selection-status'] as const;
+const SUGGESTIONS_KEY = [...patternCleanupQueryKey, 'selection-suggestions'] as const;
 
 interface Props {
   ids: number[];
   // Called once the operator is done with the suggestions, so the readiness check runs on the new text.
-  onDone: () => void;
+  // Resolving false means the check failed, so the button stays for another try.
+  onDone: () => Promise<boolean> | void;
 }
 
 // Optional pass before submitting: the cleanup model reviews exactly these patterns and the operator decides each suggestion.
 export function AdSieveCleanupFirst({ ids, onDone }: Props) {
   const llmEnabled = useLlmEnabled();
   const queryClient = useQueryClient();
-  const [started, setStarted] = useState(false);
+  // When the current run was started; null before one is.
+  const [startedAt, setStartedAt] = useState<number | null>(null);
+  const started = startedAt !== null;
   const [notice, setNotice] = useState<string | null>(null);
 
   const start = useMutation({
     mutationFn: () => runPatternCleanup(false, ids),
-    onSuccess: () => { setStarted(true); setNotice(null); },
+    onSuccess: () => {
+      // A status or suggestion list from an earlier run must not read as this run's result.
+      queryClient.removeQueries({ queryKey: STATUS_KEY });
+      queryClient.removeQueries({ queryKey: SUGGESTIONS_KEY });
+      setStartedAt(Date.now());
+      setNotice(null);
+    },
     onError: (err) => setNotice(getErrorMessage(err, 'Could not start the cleanup review.')),
   });
 
-  const { data: status } = useQuery({
-    queryKey: [...patternCleanupQueryKey, 'selection-status'],
+  const { data: status, dataUpdatedAt } = useQuery({
+    queryKey: STATUS_KEY,
     queryFn: getPatternCleanupStatus,
     enabled: started,
     refetchInterval: (query) => (query.state.data?.inProgress === false ? false : ADSIEVE_POLL_MS),
   });
-  const finished = started && status?.inProgress === false;
+  const finished = started && status?.inProgress === false && dataUpdatedAt >= startedAt;
   const failed = finished && status?.lastSummary?.status === 'failed';
 
   const { data: suggestions } = useQuery({
-    queryKey: [...patternCleanupQueryKey, 'selection-suggestions', ids.join(',')],
+    queryKey: [...SUGGESTIONS_KEY, ids.join(',')],
     queryFn: () => getPatternCleanupSuggestions({ status: 'pending', limit: SUGGESTION_LIMIT }),
     enabled: finished && !failed,
   });
@@ -100,7 +111,7 @@ export function AdSieveCleanupFirst({ ids, onDone }: Props) {
       )}
       {notice && <p className="text-xs text-destructive" role="alert">{notice}</p>}
       {finished && (
-        <button type="button" className={`${btnBase} ${btnPrimary}`} onClick={() => { setStarted(false); onDone(); }}>
+        <button type="button" className={`${btnBase} ${btnPrimary}`} onClick={async () => { if ((await onDone()) !== false) setStartedAt(null); }}>
           Check again with the new text
         </button>
       )}

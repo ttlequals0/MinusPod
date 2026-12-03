@@ -16,6 +16,7 @@ import {
   type CommunitySyncFrequency,
 } from '../../api/community';
 import { getSystemStatus } from '../../api/settings';
+import { invalidatePatternLists } from '../../api/patternQueries';
 import { SEGMENT_CATEGORIES, SEGMENT_CATEGORY_LABELS, type SegmentCategory } from '../../utils/segmentCategory';
 import { formatDateTime, plural } from '../../utils/format';
 import { useCommunitySyncStatus } from '../../hooks/useCommunitySyncStatus';
@@ -65,16 +66,17 @@ function CommunityPatternsSection() {
 
   const refresh = () => invalidateCommunitySync(qc);
 
-  // A sync that just finished may have changed the pattern list.
-  const wasRunning = useRef(false);
+  // A new last-success time means a sync finished, even one that began and ended between two polls.
+  const lastSuccess = useRef<string | null | undefined>(undefined);
+  const syncedAt = data ? data.lastSuccessAt : undefined;
   useEffect(() => {
-    if (wasRunning.current && !running) {
-      qc.invalidateQueries({ queryKey: ['patterns'] });
-      qc.invalidateQueries({ queryKey: ['patternStats'] });
+    if (syncedAt === undefined) return;
+    if (lastSuccess.current !== undefined && lastSuccess.current !== syncedAt) {
+      invalidatePatternLists(qc);
       qc.invalidateQueries({ queryKey: COMMUNITY_SYNC_KEY });
     }
-    wasRunning.current = running;
-  }, [running, qc]);
+    lastSuccess.current = syncedAt;
+  }, [syncedAt, qc]);
 
   const save = useMutation({
     mutationFn: (args: Parameters<typeof updateCommunitySyncSettings>[0]) => updateCommunitySyncSettings(args),
@@ -101,7 +103,7 @@ function CommunityPatternsSection() {
 
   const syncNow = useMutation({
     mutationFn: () => startCommunitySync(),
-    onSuccess: refresh,
+    onSuccess: () => { refresh(); invalidatePatternLists(qc); },
     onError: (e: unknown) => {
       if (getApiErrorCode(e) === 'sync_in_progress') refresh();
     },
@@ -115,8 +117,7 @@ function CommunityPatternsSection() {
         : ' They stay gone while receiving is off.';
       setPurgeResult(`Removed ${plural(res.deleted, 'AdSieve pattern')}.${back}`);
       setConfirmPurge(false);
-      qc.invalidateQueries({ queryKey: ['patterns'] });
-      qc.invalidateQueries({ queryKey: ['patternStats'] });
+      invalidatePatternLists(qc);
       refresh();
     },
     onError: (e: unknown) =>

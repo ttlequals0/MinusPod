@@ -99,3 +99,25 @@ test('the downvote asks for a reason and sends nothing until confirmed', async (
   await dialog.getByRole('button', { name: 'Downvote' }).click();
   await expect.poll(() => sent).toEqual({ vote: 'down', reason: 'not_an_ad' });
 });
+
+test('the open pattern dialog keeps showing a downvote after the list drops the turned-off row', async ({ page }) => {
+  await mockApi(page, SYNC);
+  let downvoted = false;
+  const voted = { ...pattern(11, 'down'), is_active: false, disabled_reason: 'downvoted' };
+  const json = (route: Route, body: unknown) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+  await page.route(/\/api\/v1\/patterns(\?|$)/, (route) =>
+    json(route, { patterns: downvoted ? [pattern(12, 'up'), pattern(13, 'down')] : [pattern(11, null), pattern(12, 'up'), pattern(13, 'down')] }));
+  await page.route('**/api/v1/patterns/11/audio', (route) =>
+    json(route, { state: 'none', available: false, counts: { matches: 0, rejected: 0, outOfScope: 0 } }));
+  await page.route('**/api/v1/patterns/11', (route) => json(route, downvoted ? voted : pattern(11, null)));
+  await page.route('**/api/v1/patterns/11/vote', (route) => { downvoted = true; return json(route, voted); });
+  await page.goto('patterns');
+  await page.getByRole('button', { name: /View pattern 11:/ }).locator('visible=true').first().click();
+  const detail = page.getByRole('dialog').first();
+  await detail.getByRole('button', { name: 'Downvote' }).click();
+  await page.getByRole('dialog', { name: 'Downvote this pattern?' }).getByRole('button', { name: 'Downvote' }).click();
+  await expect(detail.getByText('You downvoted this pattern, so it stays off here.')).toBeVisible();
+  await expect(detail.getByText('Inactive', { exact: true })).toBeVisible();
+  await expect(detail.getByRole('button', { name: 'Downvote' })).toHaveAttribute('aria-pressed', 'true');
+});

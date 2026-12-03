@@ -36,7 +36,6 @@ function AdSieveConsentDialog({ enabled }: { enabled: boolean }) {
   return (
     <Modal
       onClose={close}
-      closeOnBackdrop
       closeDisabled={answer.isPending}
       ariaLabelledBy={titleId}
       panelClassName="w-full max-w-lg max-h-[85dvh] flex flex-col text-card-foreground"
