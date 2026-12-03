@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from collections import Counter
 from collections.abc import Callable
+from dataclasses import dataclass, field
 from typing import Any
 
 from community_import_scope import (
@@ -12,6 +13,7 @@ from community_import_scope import (
     reenable_for_sync,
 )
 from config import normalize_segment_category, resolve_community_sync_categories
+from pattern_service import PatternService
 
 logger = logging.getLogger('podcast.community_sync')
 DEFAULT_CRON = '0 3 * * 0'  # Sunday 3am UTC
@@ -51,15 +53,7 @@ def _apply_manifest(db, manifest: dict[str, Any],
     and counted in `filtered`. An existing row outside it is deactivated (category_filtered), not deleted,
     so it reactivates once the category is allowed again.
     """
-    from pattern_service import PatternService
-
-    pattern_service = PatternService(db)
-    lookups = ScopeLookups(db)
-    inserts = updates = deletes = skips = errors = filtered = deactivated = 0
-    skipped_reasons: Counter = Counter()
-
-    accepted_categories = set(resolve_community_sync_categories(
-        db.get_setting('community_sync_categories')))
+    ctx = ApplyContext.create(db)
 
     # Pre-collect manifest community_ids so we can batch the existence lookup
     # instead of running one SELECT per entry.
@@ -67,7 +61,7 @@ def _apply_manifest(db, manifest: dict[str, Any],
     valid_entries = []
     for entry in manifest['patterns']:
         if not isinstance(entry, dict):
-            errors += 1
+            ctx.errors += 1
             continue
         community_id = entry.get('community_id')
         data = entry.get('data')
@@ -75,7 +69,7 @@ def _apply_manifest(db, manifest: dict[str, Any],
         path = entry.get('path')
         # A thin entry needs content_hash + path; an inline entry needs data.
         if not community_id or (not data and not (content_hash and path)):
-            errors += 1
+            ctx.errors += 1
             continue
         incoming_ids.add(community_id)
         valid_entries.append((community_id, data, content_hash, path, entry.get('version', 1)))
@@ -83,86 +77,143 @@ def _apply_manifest(db, manifest: dict[str, Any],
     existing_by_cid = db.find_patterns_by_community_ids(list(incoming_ids))
 
     for community_id, data, content_hash, path, manifest_version in valid_entries:
-        existing = existing_by_cid.get(community_id)
-        try:
-            # Gate on the row's own state, not the incoming manifest entry, so a hash-unchanged
-            # row still gets (de)activated without a fetch. A row a sync turned off for its tier is
-            # fetched again and placed again even when its hash is unchanged.
-            recheck = False
-            if existing is not None:
-                existing_category = normalize_segment_category(existing.get('category'))
-                if existing_category not in accepted_categories:
-                    filtered += 1
-                    disable_for_sync(db, existing, DISABLED_CATEGORY_FILTERED)
-                    continue
-                reenable_for_sync(db, existing, DISABLED_CATEGORY_FILTERED)
-                recheck = (not existing.get('is_active')
-                           and existing.get('disabled_reason') == DISABLED_TIER_UNPLACEABLE
-                           and not existing.get('protected_from_sync'))
+        _apply_entry(db, ctx, community_id, data, content_hash, path, manifest_version, fetch_pattern,
+                     existing=existing_by_cid.get(community_id))
 
-            if data is not None:
-                # v1 inline: apply the embedded body with the version gate.
-                category = normalize_segment_category(data.get('category'))
-                if existing is None and category not in accepted_categories:
-                    filtered += 1
-                    continue
-                data_with_version = dict(data)
-                data_with_version['community_id'] = community_id
-                data_with_version['version'] = manifest_version
-                if existing is None:
-                    pattern_service.import_community_pattern(data_with_version, lookups=lookups)
-                    inserts += 1
-                elif existing.get('protected_from_sync'):
-                    skips += 1
-                elif recheck or int(manifest_version) > int(existing.get('version') or 1):
-                    pattern_service.import_community_pattern(data_with_version, recheck=recheck, lookups=lookups)
-                    updates += 1
-                else:
-                    skips += 1
-                continue
+    _reconcile_absent(db, ctx, incoming_ids, db.get_patterns_by_source('community', active_only=False))
+    return ctx.summary()
 
-            # v2 thin: skip protected and hash-unchanged rows WITHOUT fetching.
-            if existing is not None:
-                if existing.get('protected_from_sync'):
-                    skips += 1
-                    continue
-                if existing.get('content_hash') == content_hash and not recheck:
-                    skips += 1
-                    continue
 
-            if fetch_pattern is None:
-                errors += 1
-                continue
-            fetched = fetch_pattern(path)
-            fetched_category = normalize_segment_category(fetched.get('category'))
-            if existing is None and fetched_category not in accepted_categories:
-                filtered += 1
-                continue
-            fetched['community_id'] = community_id
-            fetched['version'] = manifest_version
-            # Store the index's content_hash on the row; the equivalence test
-            # pins it to content_hash_for_bytes of the published file, so an
-            # unchanged file reads as unchanged next sync.
-            fetched['content_hash'] = content_hash
-            pattern_service.import_community_pattern(fetched, recheck=recheck, lookups=lookups)
-            if existing is None:
-                inserts += 1
-            else:
-                updates += 1
-        except PatternSkipped as e:
-            # No row is stored, so the next sync fetches and places it again.
-            skips += 1
-            deactivated += e.deactivated
-            skipped_reasons[e.reason] += 1
-            logger.info(f"community_sync: skipped {community_id!r}: {e.reason}")
-        except Exception as e:
-            errors += 1
-            logger.warning(f"community_sync: failed to apply {community_id!r}: {e}")
+@dataclass
+class ApplyContext:
+    """Shared state and counters for one apply run."""
+    pattern_service: Any
+    lookups: ScopeLookups
+    accepted_categories: set
+    inserts: int = 0
+    updates: int = 0
+    deletes: int = 0
+    skips: int = 0
+    errors: int = 0
+    filtered: int = 0
+    deactivated: int = 0
+    skipped_reasons: Counter = field(default_factory=Counter)
 
-    # Reconcile deletes: existing community patterns absent from the manifest. Guard against an empty,
-    # truncated or mis-regenerated manifest mass-deleting the catalog: with no applicable entries, or a
-    # reconcile that would remove over half of the non-protected community rows, skip the delete phase.
-    community_rows = db.get_patterns_by_source('community', active_only=False)
+    @classmethod
+    def create(cls, db) -> ApplyContext:
+        return cls(PatternService(db), ScopeLookups(db),
+                   set(resolve_community_sync_categories(db.get_setting('community_sync_categories'))))
+
+    def summary(self) -> dict[str, Any]:
+        return {
+            'inserted': self.inserts,
+            'updated': self.updates,
+            'deleted': self.deletes,
+            'skipped': self.skips,
+            'skipped_reasons': dict(self.skipped_reasons),
+            'deactivated': self.deactivated,
+            'errors': self.errors,
+            'filtered': self.filtered,
+        }
+
+
+_LOOKUP = object()
+
+
+def _apply_entry(db, ctx: ApplyContext, community_id: str, data: dict | None, content_hash: str | None,
+                 path: str | None, version, fetch_pattern, existing=_LOOKUP) -> str:
+    """Apply one entry and update ctx; returns inserted, updated, skipped, filtered or error."""
+    if existing is _LOOKUP:
+        existing = db.find_patterns_by_community_ids([community_id]).get(community_id)
+    try:
+        return _apply_entry_inner(db, ctx, community_id, data, content_hash, path, version, fetch_pattern, existing)
+    except PatternSkipped as e:
+        # No row is stored, so the next sync fetches and places it again.
+        ctx.skips += 1
+        ctx.deactivated += e.deactivated
+        ctx.skipped_reasons[e.reason] += 1
+        logger.info(f"community_sync: skipped {community_id!r}: {e.reason}")
+        return 'skipped'
+    except Exception as e:
+        ctx.errors += 1
+        logger.warning(f"community_sync: failed to apply {community_id!r}: {e}")
+        return 'error'
+
+
+def _apply_entry_inner(db, ctx: ApplyContext, community_id, data, content_hash, path, version, fetch_pattern,
+                       existing) -> str:
+    pattern_service, lookups, accepted_categories = ctx.pattern_service, ctx.lookups, ctx.accepted_categories
+    # Gate on the row's own state, not the incoming manifest entry, so a hash-unchanged
+    # row still gets (de)activated without a fetch. A row a sync turned off for its tier is
+    # fetched again and placed again even when its hash is unchanged.
+    recheck = False
+    if existing is not None:
+        existing_category = normalize_segment_category(existing.get('category'))
+        if existing_category not in accepted_categories:
+            ctx.filtered += 1
+            disable_for_sync(db, existing, DISABLED_CATEGORY_FILTERED)
+            return 'filtered'
+        reenable_for_sync(db, existing, DISABLED_CATEGORY_FILTERED)
+        recheck = (not existing.get('is_active')
+                   and existing.get('disabled_reason') == DISABLED_TIER_UNPLACEABLE
+                   and not existing.get('protected_from_sync'))
+
+    if data is not None:
+        # v1 inline: apply the embedded body with the version gate.
+        category = normalize_segment_category(data.get('category'))
+        if existing is None and category not in accepted_categories:
+            ctx.filtered += 1
+            return 'filtered'
+        data_with_version = dict(data)
+        data_with_version['community_id'] = community_id
+        data_with_version['version'] = version
+        if existing is None:
+            pattern_service.import_community_pattern(data_with_version, lookups=lookups)
+            ctx.inserts += 1
+            return 'inserted'
+        if not existing.get('protected_from_sync') and (
+                recheck or int(version) > int(existing.get('version') or 1)):
+            pattern_service.import_community_pattern(data_with_version, recheck=recheck, lookups=lookups)
+            ctx.updates += 1
+            return 'updated'
+        ctx.skips += 1
+        return 'skipped'
+
+    # v2 thin: skip protected and hash-unchanged rows WITHOUT fetching.
+    if existing is not None:
+        if existing.get('protected_from_sync'):
+            ctx.skips += 1
+            return 'skipped'
+        if existing.get('content_hash') == content_hash and not recheck:
+            ctx.skips += 1
+            return 'skipped'
+
+    if fetch_pattern is None:
+        ctx.errors += 1
+        return 'error'
+    fetched = fetch_pattern(path)
+    fetched_category = normalize_segment_category(fetched.get('category'))
+    if existing is None and fetched_category not in accepted_categories:
+        ctx.filtered += 1
+        return 'filtered'
+    fetched['community_id'] = community_id
+    fetched['version'] = version
+    # Store the index's content_hash on the row; the equivalence test
+    # pins it to content_hash_for_bytes of the published file, so an
+    # unchanged file reads as unchanged next sync.
+    fetched['content_hash'] = content_hash
+    pattern_service.import_community_pattern(fetched, recheck=recheck, lookups=lookups)
+    if existing is None:
+        ctx.inserts += 1
+        return 'inserted'
+    ctx.updates += 1
+    return 'updated'
+
+
+def _reconcile_absent(db, ctx: ApplyContext, incoming_ids: set, community_rows: list[dict]) -> None:
+    """Delete unprotected rows absent from incoming_ids, unless that would remove over half of them."""
+    # Guard against an empty, truncated or mis-regenerated feed mass-deleting the catalog: with no
+    # applicable entries, or a reconcile that would remove over half of the non-protected rows, skip it.
     non_protected_absent = [
         r for r in community_rows
         if r.get('community_id') and r['community_id'] not in incoming_ids
@@ -191,25 +242,14 @@ def _apply_manifest(db, manifest: dict[str, Any],
         if not cid or cid in incoming_ids:
             continue
         if row.get('protected_from_sync'):
-            skips += 1
+            ctx.skips += 1
             continue
         if not allow_deletes:
-            skips += 1
+            ctx.skips += 1
             continue
         try:
             db.delete_community_pattern(row['id'])
-            deletes += 1
+            ctx.deletes += 1
         except Exception as e:
-            errors += 1
+            ctx.errors += 1
             logger.warning(f"community_sync: failed to delete {cid}: {e}")
-
-    return {
-        'inserted': inserts,
-        'updated': updates,
-        'deleted': deletes,
-        'skipped': skips,
-        'skipped_reasons': dict(skipped_reasons),
-        'deactivated': deactivated,
-        'errors': errors,
-        'filtered': filtered,
-    }

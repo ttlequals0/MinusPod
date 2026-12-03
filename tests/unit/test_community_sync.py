@@ -242,3 +242,37 @@ class TestCommunitySyncCategoryFilter:
         local_pattern = db.get_ad_pattern_by_id(local_id)
         assert local_pattern['is_active'] == 1
         assert local_pattern['disabled_reason'] is None
+
+
+GOLDEN_FIRST = {'inserted': 3, 'updated': 0, 'deleted': 0, 'skipped': 0, 'skipped_reasons': {},
+                'deactivated': 0, 'errors': 2, 'filtered': 1}
+GOLDEN_SECOND = {'inserted': 0, 'updated': 1, 'deleted': 1, 'skipped': 1, 'skipped_reasons': {},
+                 'deactivated': 0, 'errors': 0, 'filtered': 1}
+
+
+def _golden_manifests():
+    first = {'manifest_version': 1, 'patterns': [
+        _pattern_entry('c-1'),
+        _pattern_entry('c-2', sponsor='NordVPN', text='community nord text'),
+        _pattern_entry('c-3', sponsor='ExpressVPN', text='community express', category='intro'),
+        {'community_id': 'c-4', 'content_hash': 'a' * 64, 'path': 'p/c-4.json'},
+        {'community_id': 'c-5', 'content_hash': 'b' * 64},
+        'not-a-dict',
+    ]}
+    second = {'manifest_version': 2, 'patterns': [
+        _pattern_entry('c-1', version=2, text='community version two'),
+        _pattern_entry('c-3', sponsor='ExpressVPN', text='community express', category='intro'),
+        {'community_id': 'c-4', 'content_hash': 'a' * 64, 'path': 'p/c-4.json'},
+    ]}
+    return first, second
+
+
+def test_apply_manifest_output_is_unchanged_by_the_refactor(db):
+    db.set_setting('community_sync_categories', json.dumps(['sponsor']), is_default=False)
+    first, second = _golden_manifests()
+
+    def fetch(path):
+        return _pattern_entry('x', sponsor='Acme', text='community fetched')['data']
+
+    assert apply_manifest(db, first, fetch) == GOLDEN_FIRST
+    assert apply_manifest(db, second, fetch) == GOLDEN_SECOND
