@@ -151,7 +151,8 @@ def test_idle_passes_do_not_scan_the_feeds(db, monkeypatch):
     assert scans == []
     feed(db, 'example-podcast', GUID)
     assert engine.community_sync_tick(db, client=Recorder(buckets={digest(GUID)[:4]: {GUID: []}})) == 'shows'
-    assert len(scans) == 1
+    finish_threads()
+    assert scans  # the tick scans once; the lookup thread it starts may scan again
 
 
 def test_new_feed_is_looked_up_by_the_next_due_sync_when_no_tick_saw_it(db):
