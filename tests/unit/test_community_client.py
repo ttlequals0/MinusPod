@@ -166,6 +166,21 @@ def test_invalid_show_prefixes_send_no_request(bad, monkeypatch):
     assert transport.calls == [] and result.status == 'refused'
 
 
+@pytest.mark.parametrize('url', ['http://example.com', 'http://192.0.2.1'])
+def test_plain_http_to_a_public_host_sends_no_request(url, monkeypatch):
+    transport = Transport(monkeypatch, FakeResponse(200, {'vote': 'up'}))
+    assert community_client.vote(url, INSTANCE_ID, GOOD_ID, {'vote': 'up'}).status == 'refused'
+    assert community_client.get_health(url).status == 'refused'
+    assert transport.calls == []
+
+
+@pytest.mark.parametrize('url', ['http://127.0.0.1:8787', 'http://[::1]:8787', 'http://localhost:8787'])
+def test_plain_http_to_loopback_is_allowed(url, monkeypatch):
+    transport = Transport(monkeypatch, FakeResponse(200, {'vote': 'up'}))
+    assert community_client.vote(url, INSTANCE_ID, GOOD_ID, {'vote': 'up'}).status == 'ok'
+    assert transport.calls[0]['url'].startswith(url)
+
+
 def test_valid_vote_id_and_prefix_still_work(monkeypatch):
     transport = Transport(monkeypatch, FakeResponse(200, {'shows': [], 'vote': 'up'}))
     assert community_client.get_shows(BASE, '87d9').status == 'ok'

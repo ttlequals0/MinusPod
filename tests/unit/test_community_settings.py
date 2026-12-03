@@ -47,14 +47,16 @@ def test_frequency_defaults_to_daily_and_rejects_other_values():
 
 @pytest.mark.parametrize('url', [
     DEFAULT_SERVER_URL, 'https://pattern.example.com', 'http://localhost:8787', 'https://example.com/base/',
+    'http://127.0.0.1:8787', 'http://[::1]:8787', 'http://LOCALHOST',
 ])
-def test_server_url_constraint_accepts_https_and_http(url):
+def test_server_url_constraint_accepts_https_and_loopback_http(url):
     assert SETTING_CONSTRAINTS['community_server_url'].stored_valid(url)
     assert SETTING_CONSTRAINTS['community_server_url'].payload_issue('serverUrl', url) == (url, None)
 
 
 @pytest.mark.parametrize('url', [
     'https://example.com/?x=1', 'https://example.com/#frag', 'ftp://example.com', 'file:///etc/passwd',
+    'http://example.com', 'http://192.0.2.1', 'http://10.0.0.5', 'http://localhost.example.com',
     'javascript:alert(1)', 'example.com', 'https://', '', None, 5, 'https://exa mple.com',
 ])
 def test_server_url_constraint_rejects_query_and_other_schemes(url):

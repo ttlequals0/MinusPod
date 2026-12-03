@@ -2760,14 +2760,17 @@ QUEUE_ORDERS = ('queued', 'oldest_first', 'newest_first')
 SESSION_LIFETIME_HOURS_MIN, SESSION_LIFETIME_HOURS_MAX = 1, 8760
 SESSION_REMEMBER_DAYS_MIN, SESSION_REMEMBER_DAYS_MAX = 1, 365
 
+_LOOPBACK_HOSTS = frozenset({'localhost', '127.0.0.1', '::1'})
+
 
 def valid_server_url(value) -> bool:
-    """True for an http(s) URL with a host, no credentials, query, fragment, whitespace or dot segments."""
+    """True for an https URL (http only for loopback) with a host, no credentials, query, fragment, whitespace or dot segments."""
     if not isinstance(value, str) or not value or any(c in value for c in '?# \t\r\n'):
         return False
     try:
         parts = urlsplit(value)
-        return (parts.scheme in ('http', 'https') and bool(parts.hostname) and not parts.username
+        scheme_ok = parts.scheme == 'https' or (parts.scheme == 'http' and parts.hostname in _LOOPBACK_HOSTS)
+        return (scheme_ok and bool(parts.hostname) and not parts.username
                 and parts.password is None and not {'.', '..'} & set(parts.path.split('/')))
     except ValueError:
         return False

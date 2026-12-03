@@ -13151,7 +13151,7 @@ paths:
                     instance ID when none is stored; 409 provider_crypto_unavailable when secret encryption is unavailable.
                 serverUrl:
                   type: string
-                  description: http or https URL of the pattern server, without credentials, query or fragment. Changing it asks for a full sync.
+                  description: https URL of the pattern server (http only for localhost or a loopback address), without credentials, query or fragment. Changing it asks for a full sync.
                 frequency:
                   type: string
                   enum: [daily, weekly]
