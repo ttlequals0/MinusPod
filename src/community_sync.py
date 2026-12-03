@@ -196,9 +196,7 @@ def _apply_entry_inner(db, ctx: ApplyContext, community_id, data, content_hash, 
         return 'filtered'
     fetched['community_id'] = community_id
     fetched['version'] = version
-    # Store the index's content_hash on the row; the equivalence test
-    # pins it to content_hash_for_bytes of the published file, so an
-    # unchanged file reads as unchanged next sync.
+    # Store the entry's content_hash so an unchanged pattern reads as unchanged next sync.
     fetched['content_hash'] = content_hash
     pattern_service.import_community_pattern(fetched, recheck=recheck, lookups=lookups)
     if existing is None:

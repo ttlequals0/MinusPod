@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import csv
-import hashlib
 import json
 import os
 import re
@@ -16,38 +15,7 @@ UNIVERSAL_TAG = 'universal'
 # Upstream MinusPod repo identity, used by the update checker.
 GITHUB_REPO = 'ttlequals0/MinusPod'
 
-# MANIFEST_VERSION bumps when the manifest envelope changes; VOCABULARY_VERSION when tags are
-# added or removed. The manifest generator and sync job import these rather than keeping copies.
-# v2 (#400): thin index, entries carry content_hash + path instead of inline `data`.
-# Clients still read v1 inline manifests.
-MANIFEST_VERSION = 2
 VOCABULARY_VERSION = 1
-
-
-def content_hash_for_bytes(raw: bytes) -> str:
-    """Content hash of a published per-pattern file's exact raw bytes.
-    The manifest generator and sync client must both call this on the same bytes, or every
-    row reads as changed each sync. Never hash a re-serialized dict (key order/whitespace diverge)."""
-    return hashlib.sha256(raw).hexdigest()
-
-# Legacy bundle format read by the manifest generator.
-BUNDLE_FORMAT = 'minuspod-community-submission'
-
-
-def iter_bundle_patterns(raw):
-    """Yield each pattern dict inside a payload, regardless of shape.
-
-    A flat file yields ``raw`` itself; a bundle (``raw['format'] == BUNDLE_FORMAT``) yields each
-    entry in ``raw['patterns']``. Non-dict entries are skipped.
-    """
-    if not isinstance(raw, dict):
-        return
-    if raw.get('format') == BUNDLE_FORMAT:
-        for p in raw.get('patterns') or []:
-            if isinstance(p, dict):
-                yield p
-        return
-    yield raw
 
 # ad_patterns.source values. Centralized so API/DB/UI agree on spelling.
 PATTERN_SOURCE_LOCAL = 'local'
