@@ -62,7 +62,7 @@ The full pipeline, including the verification pass, sliding windows, pattern lea
 
 ## Requirements
 
-- Docker on an amd64 or arm64 host. An NVIDIA GPU speeds up local transcription but is not required.
+- Docker on an amd64 or arm64 host. An NVIDIA GPU speeds up local transcription but is not required. On an Apple silicon Mac the CPU image runs natively as arm64, but Docker cannot pass the Mac GPU to a container, so transcription runs on the CPU.
 - An LLM: an Anthropic or [OpenRouter](https://openrouter.ai) API key, [Ollama](https://ollama.com) for local inference, a System One credential, or any OpenAI-compatible endpoint. An LLM is optional. Set `LLM_PROVIDER=none` to run without one, as described in [Running without an LLM](https://docs.minuspod.app/llm-providers/#running-without-an-llm). Without an LLM, SponsorBlock covers YouTube feeds only.
 
 Whisper and Parakeet sizing and RAM/VRAM figures are in [Installation](https://docs.minuspod.app/installation/#memory-requirements).
@@ -90,7 +90,7 @@ docker compose up -d                              # NVIDIA GPU image
 docker compose -f docker-compose.cpu.yml up -d    # CPU image, no GPU needed
 ```
 
-Open `http://localhost:8000/ui/`, set an application password, and add a feed. The GPU image is amd64 with the NVIDIA container runtime; the CPU image runs natively on amd64 and arm64. Both read the same `.env` and `data/` directory. On Windows or macOS with Docker Desktop, follow the [Docker Desktop guide](https://docs.minuspod.app/docker-desktop/) for step-by-step commands.
+Open `http://localhost:8000/ui/`, set an application password, and add a feed. The GPU image is amd64 with the NVIDIA container runtime; the CPU image runs natively on amd64 and arm64. On Apple silicon Macs, use the CPU image and set `WHISPER_BACKEND=openai-api` for faster transcription (see [Transcription](https://docs.minuspod.app/transcription/)). Both read the same `.env` and `data/` directory. On Windows or macOS with Docker Desktop, follow the [Docker Desktop guide](https://docs.minuspod.app/docker-desktop/) for step-by-step commands.
 
 Adding the first podcast on a phone, from the search to playing it in a podcast app:
 

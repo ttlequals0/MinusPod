@@ -119,7 +119,7 @@ Remove the token after setup. For why Compose requires a password and how `MINUS
 
 ### CPU-only image (no GPU)
 
-No NVIDIA GPU? Pull the CPU variant. It drops the bundled NVIDIA/CUDA Python wheels; the image is around 3 GB instead of ~12 GB. The CPU image is published as a multi-arch manifest covering `linux/amd64` and `linux/arm64`, so Docker on the puller's machine picks the right architecture automatically. The GPU image stays amd64-only.
+No NVIDIA GPU? Pull the CPU variant. It drops the bundled NVIDIA/CUDA Python wheels; the image is around 3 GB instead of ~12 GB. The CPU image is published as a multi-arch manifest covering `linux/amd64` and `linux/arm64`, so Docker on the puller's machine picks the right architecture automatically. The GPU image stays amd64-only. On an Apple silicon Mac the CPU image runs natively as arm64; the Mac GPU is not used inside Docker, so use `WHISPER_BACKEND=openai-api` for faster transcription.
 
 Reuse the same `.env` and `data/` directory as the Quick Start, then:
 
