@@ -1732,6 +1732,7 @@ class AdDetector:
         """
         all_raw_responses = []
         all_window_ads = []
+        all_window_ids = []
         failed_windows = 0
         window_losses = {}
         last_error = None
@@ -1838,6 +1839,7 @@ class AdDetector:
             if result.raw_response:
                 all_raw_responses.append(result.raw_response)
             all_window_ads.extend(result.ads)
+            all_window_ids.extend([result.window_idx] * len(result.ads))
 
         loss_by_idx = {}
         for result in window_results:
@@ -1930,7 +1932,8 @@ class AdDetector:
 
         # Deduplicate ads across windows
         self._apply_sponsor_segment_categories(all_window_ads, slug, episode_id)
-        final_ads = deduplicate_window_ads(all_window_ads, action_map=action_map)
+        final_ads = deduplicate_window_ads(all_window_ads, action_map=action_map,
+                                           window_ids=all_window_ids)
         return (final_ads, all_raw_responses, failed_windows, None,
                 category_missing, category_total, category_repaired,
                 window_losses, addressing)

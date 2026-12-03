@@ -8,6 +8,12 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
+## [Unreleased]
+
+### Fixed
+
+- Window dedup no longer fuses two ads that the same detection window reported side by side (touching or a few seconds apart). The fused span took the higher confidence and, when an estimated pattern span covered most of it, the second ad's tail was dropped as a short uncovered remainder, so a back-to-back sponsor at the end of an episode stayed uncut even after the held part was confirmed. The same ad seen by two overlapping windows still merges across a small gap.
+
 ## [2.104.0] - 2026-12-02
 
 ### Added
