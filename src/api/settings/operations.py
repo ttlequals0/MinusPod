@@ -5,6 +5,7 @@ import sqlite3
 from flask import request, send_file
 import replacement_audio
 import community_consent
+import community_contract
 import community_status
 from api import (
     api, log_request, json_response, error_response,
@@ -574,7 +575,7 @@ def community_sync_view(db) -> dict:
         'publicSubmitterId': community_consent.public_submitter_id(instance_id) if instance_id else None,
         'cryptoReady': crypto_available(),
         'serverContract': db.get_setting('community_server_contract') or None,
-        'writesPaused': None,
+        'writesPaused': community_contract.paused_view(db),
     }
 
 

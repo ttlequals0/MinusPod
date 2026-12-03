@@ -16,7 +16,7 @@ from utils.url import SSRFError
 FIXTURES = Path(__file__).parents[1] / 'fixtures' / 'adsieve'
 BASE = 'https://pattern.example.com'
 INSTANCE_ID = 'e' * 64
-OPERATIONS = ('get_changes', 'get_ad_scopes', 'get_shows', 'submit_pattern', 'vote_pattern')
+OPERATIONS = ('get_changes', 'get_ad_scopes', 'get_shows', 'get_health', 'submit_pattern', 'vote_pattern')
 NOW = datetime(2026, 12, 3, 12, 0, 0, tzinfo=timezone.utc)
 
 
@@ -63,6 +63,8 @@ def _invoke(entry, request):
         return community_client.get_changes(BASE, request['query'].get('since', 0))
     if op == 'get_ad_scopes':
         return community_client.get_ad_scopes(BASE)
+    if op == 'get_health':
+        return community_client.get_health(BASE)
     if op == 'get_shows':
         return community_client.get_shows(BASE, request['path_params']['prefix'])
     if op == 'submit_pattern':

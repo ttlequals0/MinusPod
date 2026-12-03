@@ -1,5 +1,5 @@
 {
-  "contract_version": "0.14.0",
+  "contract_version": "0.15.0",
   "fixtures": [
     {
       "operation_id": "get_changes",
@@ -930,6 +930,36 @@
       "request_kind": "valid",
       "request": "admin_link_pattern/200_duplicate_remove.request.json",
       "response": "admin_link_pattern/200_duplicate_remove.response.json"
+    },
+    {
+      "operation_id": "get_health",
+      "method": "GET",
+      "route": "/health",
+      "status": 200,
+      "name": "ok",
+      "request_kind": "valid",
+      "request": "get_health/200_ok.request.json",
+      "response": "get_health/200_ok.response.json"
+    },
+    {
+      "operation_id": "get_health_ready",
+      "method": "GET",
+      "route": "/health/ready",
+      "status": 200,
+      "name": "ready",
+      "request_kind": "valid",
+      "request": "get_health_ready/200_ready.request.json",
+      "response": "get_health_ready/200_ready.response.json"
+    },
+    {
+      "operation_id": "get_health_ready",
+      "method": "GET",
+      "route": "/health/ready",
+      "status": 503,
+      "name": "not_ready",
+      "request_kind": "valid",
+      "request": "get_health_ready/503_not_ready.request.json",
+      "response": "get_health_ready/503_not_ready.response.json"
     }
   ]
 }

@@ -9,6 +9,7 @@ from datetime import timedelta
 
 import community_client
 import community_consent
+import community_contract
 import community_hold
 import community_status
 from utils import preview_cache
@@ -486,6 +487,7 @@ def sync_now(db, *, client=community_client, full: bool = False) -> dict:
     if not community_consent.is_receiving(db):
         return {'skipped': 'no_consent'}
     try:
+        community_contract.refresh(db, client)
         return _sync(db, client, full)
     except Exception as exc:  # noqa: BLE001 - the contract is never to raise
         logger.warning('community sync could not start: %s', type(exc).__name__)

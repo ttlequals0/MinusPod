@@ -16,7 +16,7 @@ NON_PORTABLE_KEYS = (
     'community_consent', 'community_instance_id', 'community_sync_cursor', 'community_sync_slot',
     'community_sync_full_pending', 'community_sync_last_success_at', 'community_sync_last_changed',
     'community_sync_retry_at', 'community_ad_scopes_version', 'community_sync_languages',
-    'community_server_reachable', 'community_server_checked_at', 'community_server_contract',
+    'community_server_reachable', 'community_server_checked_at', 'community_server_contract', 'community_server_contract_checked_at',
     'community_server_hold_until', 'community_server_hold_since', 'community_server_changed',
 )
 

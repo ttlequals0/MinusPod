@@ -737,6 +737,38 @@
         "title": "GateReason",
         "type": "object"
       },
+      "HealthResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "contract_version": {
+            "description": "API contract version this server implements.",
+            "title": "Contract Version",
+            "type": "string"
+          },
+          "environment": {
+            "title": "Environment",
+            "type": "string"
+          },
+          "status": {
+            "const": "healthy",
+            "title": "Status",
+            "type": "string"
+          },
+          "version": {
+            "description": "Server version (semver), from backend/app/version.py.",
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "environment",
+          "version",
+          "contract_version"
+        ],
+        "title": "HealthResponse",
+        "type": "object"
+      },
       "LinkKind": {
         "enum": [
           "duplicate",
@@ -1148,6 +1180,48 @@
         ],
         "title": "RateScope",
         "type": "string"
+      },
+      "ReadyResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "contract_version": {
+            "title": "Contract Version",
+            "type": "string"
+          },
+          "database": {
+            "enum": [
+              "connected",
+              "disconnected"
+            ],
+            "title": "Database",
+            "type": "string"
+          },
+          "environment": {
+            "title": "Environment",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "ready",
+              "not_ready"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "database",
+          "environment",
+          "version",
+          "contract_version"
+        ],
+        "title": "ReadyResponse",
+        "type": "object"
       },
       "RemovalReason": {
         "enum": [
@@ -1776,7 +1850,7 @@
   "info": {
     "description": "Community pattern server for MinusPod",
     "title": "AdSieve",
-    "version": "0.14.0"
+    "version": "0.15.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -2738,6 +2812,60 @@
         "summary": "Shadowban Submitter",
         "tags": [
           "admin"
+        ]
+      }
+    },
+    "/health": {
+      "get": {
+        "description": "Basic health check. Does not touch the database.",
+        "operationId": "get_health",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Health Check",
+        "tags": [
+          "health"
+        ]
+      }
+    },
+    "/health/ready": {
+      "get": {
+        "description": "Readiness check. Verifies the database answers a query; 503 when it does not.",
+        "operationId": "get_health_ready",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadyResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadyResponse"
+                }
+              }
+            },
+            "description": "The database does not answer."
+          }
+        },
+        "summary": "Readiness Check",
+        "tags": [
+          "health"
         ]
       }
     },

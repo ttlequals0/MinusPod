@@ -17,7 +17,8 @@ PASTED = 'AB' * 32
 STATE_KEYS = (
     'community_consent', 'community_sync_cursor', 'community_sync_full_pending', 'community_sync_slot',
     'community_sync_last_run', 'community_sync_categories', 'community_server_url', 'community_sync_frequency',
-    'community_ad_scopes_version', 'community_server_contract', 'community_server_changed',
+    'community_ad_scopes_version', 'community_server_contract', 'community_server_contract_checked_at',
+    'community_server_changed',
 )
 
 
@@ -159,7 +160,8 @@ def test_changing_categories_requests_full_sync(app_client, db):
 def test_server_url_change_resets_the_cursor_and_server_state(app_client, db):
     db.set_setting('community_sync_cursor', '77', is_default=False)
     db.set_setting('community_ad_scopes_version', '3', is_default=False)
-    db.set_setting('community_server_contract', '0.14.0', is_default=False)
+    db.set_setting('community_server_contract', '0.15.0', is_default=False)
+    db.set_setting('community_server_contract_checked_at', '2026-12-03T10:00:00Z', is_default=False)
     same = app_client.get(URL).get_json()['serverUrl']
     _put(app_client, {'serverUrl': same})
     assert db.get_setting('community_sync_cursor') == '77'
@@ -167,6 +169,7 @@ def test_server_url_change_resets_the_cursor_and_server_state(app_client, db):
     assert resp.get_json()['serverUrl'] == 'https://pattern.example.com'
     assert db.get_setting('community_sync_cursor') == '0' and db.get_setting('community_sync_full_pending') == '1'
     assert db.get_setting('community_ad_scopes_version') is None and db.get_setting('community_server_contract') is None
+    assert db.get_setting('community_server_contract_checked_at') is None
 
 
 @pytest.mark.parametrize('body', [
@@ -259,3 +262,13 @@ def test_host_change_marks_the_server_changed_but_a_path_change_does_not(app_cli
     db.clear_setting('community_server_changed')
     assert _put(app_client, {'serverUrl': 'https://other.example.com/v2'}).status_code == 200
     assert db.get_setting('community_server_changed') is None
+
+
+def test_settings_reports_writes_paused_only_for_a_known_mismatch(app_client, db):
+    assert app_client.get(URL).get_json()['writesPaused'] is None
+    db.set_setting('community_server_contract', '0.15.0', is_default=False)
+    assert app_client.get(URL).get_json()['writesPaused'] is None
+    db.set_setting('community_server_contract', '0.16.0', is_default=False)
+    resp = app_client.get(URL)
+    assert resp.get_json()['writesPaused'] == {'reason': 'contract_mismatch', 'server': '0.16.0', 'pinned': '0.15.0'}
+    assert_response_conforms('get', '/settings/community-sync', resp)

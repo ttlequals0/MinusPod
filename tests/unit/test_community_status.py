@@ -38,7 +38,7 @@ def test_block_reports_state(db):
     assert block == {
         'mode': 'contribute', 'reachable': True, 'checkedAt': '2026-12-03T10:00:00Z',
         'lastSuccessAt': '2026-12-03T10:00:00Z', 'lastChanged': 12, 'holdUntil': FUTURE,
-        'holdSince': block['holdSince'], 'outboxCount': 1, 'contractCompatible': None,
+        'holdSince': block['holdSince'], 'outboxCount': 1, 'contractCompatible': None, 'writesPaused': False,
     }
     assert block['holdSince'] and community_status.hold_summary(db) == {'holdUntil': FUTURE, 'holdSince': block['holdSince']}
 

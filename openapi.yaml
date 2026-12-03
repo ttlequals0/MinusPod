@@ -16275,7 +16275,20 @@ components:
           description: Contract version the server last reported.
         writesPaused:
           type: [object, 'null']
-          description: Set when submissions and votes are paused because the server contract differs.
+          description: >-
+            Set while submissions and votes are paused because the server's API version is known and differs
+            from the one this MinusPod speaks. Queued items wait and nothing is dropped; patterns still sync.
+            Null when the versions match or the server's version is unknown.
+          properties:
+            reason:
+              type: string
+              enum: [contract_mismatch]
+            server:
+              type: string
+              description: Contract version the server reported.
+            pinned:
+              type: string
+              description: Contract version this MinusPod expects.
         categories:
           type: array
           items:
@@ -22107,7 +22120,12 @@ components:
           description: Votes and submissions waiting to be sent.
         contractCompatible:
           type: [boolean, 'null']
-          description: Null until the server's API version is known.
+          description: >-
+            Whether the server's API version matches this MinusPod. Null while the version is unknown (not yet
+            checked, server unreachable, or a server older than 0.2.0).
+        writesPaused:
+          type: boolean
+          description: True while submissions and votes are paused by a contract mismatch; queued items wait.
 
     PodpingNodeCheck:
       type: object

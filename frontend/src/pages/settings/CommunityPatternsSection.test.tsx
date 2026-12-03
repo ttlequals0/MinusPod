@@ -93,6 +93,24 @@ describe('CommunityPatternsSection consent', () => {
     expect(mockUpdate).not.toHaveBeenCalled();
   });
 
+  it('says why submitting and voting are paused and that patterns still sync', async () => {
+    mockGet.mockResolvedValue(makeSettings({
+      consent: 'contribute', enabled: true,
+      writesPaused: { reason: 'contract_mismatch', server: '0.16.0', pinned: '0.15.0' },
+    }));
+    renderSection();
+    const note = await screen.findByText(/Submitting and voting are paused/);
+    expect(note.textContent?.replace(/\s+/g, ' ')).toBe(
+      'Submitting and voting are paused: the AdSieve server uses API version 0.16.0 and this MinusPod expects 0.15.0. Update MinusPod. Patterns still sync.');
+  });
+
+  it('shows no pause notice while writes are not paused', async () => {
+    mockGet.mockResolvedValue(makeSettings({ consent: 'contribute', enabled: true }));
+    renderSection();
+    await screen.findByRole('radiogroup', { name: 'AdSieve sharing' });
+    expect(screen.queryByText(/are paused/)).toBeNull();
+  });
+
   it('saves the chosen consent at once', async () => {
     const user = userEvent.setup();
     renderSection();

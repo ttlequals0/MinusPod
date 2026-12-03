@@ -2,6 +2,7 @@
 import logging
 
 import community_consent
+import community_contract
 import community_hold
 from utils.time import utc_now_iso
 from utils.ttl_cache import TTLCache
@@ -39,7 +40,8 @@ def _build(db) -> dict | None:
         'holdUntil': until,
         'holdSince': since,
         'outboxCount': db.count_pending_outbox(),
-        'contractCompatible': None,
+        'contractCompatible': community_contract.contract_compatible(community_contract.stored_contract(db)),
+        'writesPaused': community_contract.writes_paused(db),
     }
 
 

@@ -6,6 +6,7 @@ from datetime import timedelta
 
 import community_client
 import community_consent
+import community_contract
 import community_hold
 import community_status
 import community_submit
@@ -25,12 +26,18 @@ _send_lock = threading.Lock()
 
 
 def _may_send(db) -> bool:
-    """Contribute consent and no pattern server hold."""
-    return community_consent.is_contributing(db) and community_hold.active_hold(db)[0] is None
+    """Contribute consent, no pattern server hold and no contract mismatch."""
+    return (community_consent.is_contributing(db) and community_hold.active_hold(db)[0] is None
+            and not community_contract.writes_paused(db))
 
 
 def _can_send(db) -> bool:
-    return _may_send(db) and bool(db.get_secret(community_consent.INSTANCE_ID_KEY))
+    """While paused, a drain starts only to re-read the server's contract version."""
+    if not community_consent.is_contributing(db) or community_hold.active_hold(db)[0] is not None:
+        return False
+    if community_contract.writes_paused(db) and not community_contract.check_due(db):
+        return False
+    return bool(db.get_secret(community_consent.INSTANCE_ID_KEY))
 
 
 def _result_record(result: community_client.Result) -> dict:
@@ -122,6 +129,8 @@ def drain(db, *, client=community_client) -> dict:
         db.prune_outbox(iso_after(-RETENTION))
         instance_id = db.get_secret(community_consent.INSTANCE_ID_KEY)
         base = community_consent.server_url(db)
+        if instance_id:
+            community_contract.refresh(db, client)
         synced, candidates = False, {}
         while instance_id and _may_send(db):
             rows = db.claim_due_outbox(utc_now_iso(), 1)

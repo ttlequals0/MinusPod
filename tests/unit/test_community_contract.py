@@ -1,0 +1,197 @@
+"""The AdSieve contract check: the compatibility rule, the hourly cached /health read and the pause."""
+import json
+import pathlib
+from datetime import timedelta
+
+import pytest
+
+import community_client
+import community_contract as contract
+import community_outbox as outbox
+import community_consent
+import community_status
+import secrets_crypto
+from community_client import Result
+from database import Database
+from tests.unit.test_community_outbox import FakeClient as OutboxClient, queue_vote, row
+from utils.community_tags import PINNED_CONTRACT_VERSION
+from utils.time import iso_after
+
+FIXTURES = pathlib.Path(__file__).parent.parent / 'fixtures'
+HEALTH = json.loads((FIXTURES / 'adsieve' / 'get_health' / '200_ok.response.json').read_text())['body']
+LEGACY = json.loads((FIXTURES / 'adsieve_legacy' / 'health_pre_0.2.0.json').read_text())['body']
+INSTANCE_ID = 'ab' * 32
+
+
+@pytest.mark.parametrize('server, expected', [
+    ('0.15.0', True), ('0.15.9', True), ('0.14.0', False), ('0.16.0', False), ('1.15.0', False),
+    (None, None), ('', None), ('0.15', None), ('v0.15.0', None), ('0.15.0-rc1', None), ('abc', None), (15, None),
+])
+def test_rule_on_a_zero_major_pin(server, expected):
+    assert contract.contract_compatible(server, '0.15.0') is expected
+
+
+@pytest.mark.parametrize('server, expected', [('2.0.0', True), ('2.9.1', True), ('3.0.0', False), ('1.9.0', False)])
+def test_minors_are_compatible_from_one_up(server, expected):
+    assert contract.contract_compatible(server, '2.1.0') is expected
+
+
+def test_the_vendored_health_fixture_matches_the_pin():
+    assert HEALTH['contract_version'] == PINNED_CONTRACT_VERSION
+    assert contract.contract_compatible(HEALTH['contract_version']) is True
+    assert 'contract_version' not in LEGACY
+
+
+@pytest.fixture
+def db(tmp_path, monkeypatch):
+    monkeypatch.setenv('MINUSPOD_MASTER_PASSPHRASE', 'test-pass-contract')
+    secrets_crypto.reset_cache()
+    Database._instance = None  # type: ignore[attr-defined]
+    instance = Database(data_dir=str(tmp_path))
+    instance.set_setting('community_consent', 'contribute', is_default=False)
+    community_consent.store_instance_id(instance, INSTANCE_ID)
+    community_status.reset_cache()
+    yield instance
+    community_status.reset_cache()
+    Database._instance = None  # type: ignore[attr-defined]
+    secrets_crypto.reset_cache()
+
+
+class HealthClient(OutboxClient):
+    def __init__(self, health=None, *answers):
+        super().__init__(*answers)
+        self.health = health
+        self.health_calls = 0
+
+    def get_health(self, base_url):
+        self.health_calls += 1
+        return self.health if self.health is not None else Result('ok', 200, dict(HEALTH))
+
+
+def ok(body):
+    return Result('ok', 200, body)
+
+
+def test_a_fresh_check_reads_and_stores_the_version(db):
+    client = HealthClient()
+    contract.refresh(db, client)
+    assert client.health_calls == 1 and contract.stored_contract(db) == '0.15.0'
+    assert db.get_setting(contract.CHECKED_KEY) and not contract.writes_paused(db)
+
+
+def test_a_check_inside_the_hour_does_not_read_again(db):
+    client = HealthClient()
+    contract.refresh(db, client)
+    contract.refresh(db, client)
+    assert client.health_calls == 1
+
+
+def test_a_stale_check_reads_again_and_a_changed_server_updates_the_pause(db):
+    contract.refresh(db, HealthClient())
+    db.set_setting(contract.CHECKED_KEY, iso_after(-timedelta(hours=2)), is_default=False)
+    client = HealthClient(ok({**HEALTH, 'contract_version': '0.16.0'}))
+    contract.refresh(db, client)
+    assert client.health_calls == 1 and contract.writes_paused(db)
+    assert contract.paused_view(db) == {'reason': 'contract_mismatch', 'server': '0.16.0', 'pinned': '0.15.0'}
+
+
+def test_clearing_the_stamp_after_a_url_change_forces_a_read(db):
+    contract.refresh(db, HealthClient())
+    db.clear_setting(contract.CONTRACT_KEY)
+    db.clear_setting(contract.CHECKED_KEY)
+    client = HealthClient()
+    contract.refresh(db, client)
+    assert client.health_calls == 1
+
+
+def test_an_older_server_without_the_field_is_unknown_and_pauses_nothing(db):
+    contract.refresh(db, HealthClient(ok(LEGACY)))
+    assert contract.stored_contract(db) is None and not contract.writes_paused(db)
+    assert contract.paused_view(db) is None
+
+
+def test_a_malformed_version_is_unknown(db):
+    contract.refresh(db, HealthClient(ok({**HEALTH, 'contract_version': 'latest'})))
+    assert contract.stored_contract(db) is None and not contract.writes_paused(db)
+
+
+def test_an_unreachable_server_pauses_nothing_and_keeps_the_last_known_version(db):
+    contract.refresh(db, HealthClient())
+    db.set_setting(contract.CHECKED_KEY, iso_after(-timedelta(hours=2)), is_default=False)
+    contract.refresh(db, HealthClient(Result('error', None, None, None, 'request failed')))
+    assert contract.stored_contract(db) == '0.15.0' and not contract.writes_paused(db)
+
+
+def test_a_client_that_raises_never_propagates(db):
+    class Boom:
+        def get_health(self, base_url):
+            raise RuntimeError('x')
+    contract.refresh(db, Boom())
+    assert not contract.writes_paused(db)
+
+
+def test_the_real_client_reads_the_fixture_through_get_health(db, monkeypatch):
+    class Response:
+        status_code = 200
+        headers = {}
+        def iter_content(self, chunk_size=65536):
+            yield json.dumps(HEALTH).encode()
+        def close(self):
+            pass
+    monkeypatch.setattr(community_client, 'safe_get', lambda url, trust, **kw: Response())
+    contract.refresh(db, community_client)
+    assert contract.stored_contract(db) == '0.15.0'
+
+
+def test_drain_leaves_rows_untouched_while_paused_then_sends_after_resume(db):
+    oid = queue_vote(db)
+    paused = HealthClient(ok({**HEALTH, 'contract_version': '0.16.0'}))
+    assert outbox.drain(db, client=paused) == {'sent': 0, 'failed': 0, 'deferred': 0}
+    stored = row(db, oid)
+    assert paused.calls == [] and stored['status'] == 'pending' and stored['attempts'] == 0
+    assert stored['next_attempt_at'] is None or stored['next_attempt_at'] <= iso_after(timedelta(0))
+    db.set_setting(contract.CHECKED_KEY, iso_after(-timedelta(hours=2)), is_default=False)
+    resumed = HealthClient()
+    assert outbox.drain(db, client=resumed)['sent'] == 1
+    assert row(db, oid)['status'] == 'done'
+
+
+def test_an_unknown_contract_does_not_stop_the_drain(db):
+    queue_vote(db)
+    assert outbox.drain(db, client=HealthClient(ok(LEGACY)))['sent'] == 1
+
+
+def test_the_tick_skips_a_paused_queue_until_the_check_is_due(db, monkeypatch):
+    queue_vote(db)
+    db.set_setting(contract.CONTRACT_KEY, '0.16.0', is_default=False)
+    db.set_setting(contract.CHECKED_KEY, iso_after(timedelta(0)), is_default=False)
+    started = []
+    monkeypatch.setattr(outbox.threading, 'Thread', lambda **kw: type('T', (), {'start': lambda s: started.append(1)})())
+    outbox.outbox_tick(db, client=HealthClient())
+    assert started == []
+    db.set_setting(contract.CHECKED_KEY, iso_after(-timedelta(hours=2)), is_default=False)
+    outbox.outbox_tick(db, client=HealthClient())
+    assert started == [1]
+    outbox._send_lock.release()
+
+
+def test_sync_reads_the_contract_first_and_a_failed_read_does_not_stop_it(db):
+    import community_sync_engine as engine
+    db.set_setting('community_consent', 'receive', is_default=False)
+    client = HealthClient(Result('error', None, None, None, 'down'))
+    engine.sync_now(db, client=client)
+    assert client.health_calls == 1
+
+
+def test_status_block_reports_the_pause(db):
+    db.set_setting(contract.CONTRACT_KEY, '0.16.0', is_default=False)
+    block = community_status.status_block(db)
+    assert block['writesPaused'] is True and block['contractCompatible'] is False
+    community_status.reset_cache()
+    db.clear_setting(contract.CONTRACT_KEY)
+    block = community_status.status_block(db)
+    assert block['writesPaused'] is False and block['contractCompatible'] is None
+    community_status.reset_cache()
+    db.set_setting(contract.CONTRACT_KEY, '0.15.3', is_default=False)
+    block = community_status.status_block(db)
+    assert block['writesPaused'] is False and block['contractCompatible'] is True

@@ -429,9 +429,23 @@ describe('SystemHealthPanel: pattern server', () => {
   const server = (over = {}) => ({
     mode: 'contribute' as const, reachable: true, checkedAt: '2026-12-01T10:00:00Z',
     lastSuccessAt: '2026-12-01T09:00:00Z', lastChanged: 3, holdUntil: null, holdSince: null,
-    outboxCount: 0, contractCompatible: null, ...over,
+    outboxCount: 0, contractCompatible: null, writesPaused: false, ...over,
   });
   const open = () => fireEvent.click(screen.getByRole('button', { name: /system health/i }));
+
+  it('says submitting and voting are paused on a contract mismatch and keeps waiting items counted', () => {
+    render(<SystemHealthPanel status={status({
+      patternServer: server({ outboxCount: 2, contractCompatible: false, writesPaused: true }),
+    })} />);
+    open();
+    expect(screen.getByText(/2 waiting to send; submitting and voting paused, the server uses a different API version/)).toBeTruthy();
+  });
+
+  it('does not mention a pause when the contract is unknown', () => {
+    render(<SystemHealthPanel status={status({ patternServer: server() })} />);
+    open();
+    expect(screen.queryByText(/paused/)).toBeNull();
+  });
 
   it('hides the row while the pattern server is off', () => {
     render(<SystemHealthPanel status={status({ patternServer: null })} />);

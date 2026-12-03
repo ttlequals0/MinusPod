@@ -286,9 +286,11 @@ against the newest catalog.
   AdSieve rate limit message. Dismissing it hides only the message and the hold
   stays. Syncs continue during a hold.
 - Finished and failed rows are deleted after 30 days.
-
-API version checks are not implemented yet. `writesPaused` and
-`contractCompatible` are null; a version mismatch does not pause writes.
+- If the server reports an API version this MinusPod does not expect,
+  submitting and voting pause and Settings says why. Patterns still sync.
+  MinusPod reads the server's `/health` at sync time and before a send, at most
+  once an hour. Queued items wait untouched and send again once the versions
+  match. A server that reports no version, or cannot be reached, never pauses.
 
 ## Your own patterns are protected
 

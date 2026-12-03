@@ -1664,6 +1664,7 @@ interface PatternServerStatus {
   holdSince: string | null;
   outboxCount: number;
   contractCompatible: boolean | null;
+  writesPaused: boolean;
 }
 
 export interface SystemStatus {
