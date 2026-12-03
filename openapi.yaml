@@ -1011,11 +1011,13 @@ paths:
             type: string
       responses:
         '200':
-          description: OPML document
+          description: OPML document, with an ETag
           content:
             text/xml:
               schema:
                 type: string
+        '304':
+          description: The If-None-Match value matches the current ETag; no body
         '401':
           description: Missing or invalid feed key
         '404':
