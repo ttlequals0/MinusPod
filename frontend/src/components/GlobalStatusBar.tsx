@@ -13,6 +13,8 @@ import type { ProcessingScheduleStatus, ProcessingStatus, StageDetail, WaitingEp
 import { sponsorBlockLabel } from '../utils/sponsorBlock';
 import { formatElapsed } from '../utils/format';
 import { focusRing } from './fieldStyles';
+import { btnBase, btnSecondary } from './buttonStyles';
+import { useLocalStorageState } from '../hooks/useLocalStorageState';
 import { badgeBase, tint } from './badgeStyles';
 
 interface ProcessingJob {
@@ -68,6 +70,8 @@ interface StatusData {
   queuedEpisodes: QueuedEpisode[];
   feedRefreshes: FeedRefresh[];
   hold?: QueueHold;
+  // AdSieve server rate limit; separate from the queue hold because it never pauses processing.
+  patternServer?: { holdUntil: string | null; holdSince: string | null } | null;
   processingSchedule?: ProcessingScheduleStatus;
   failover?: ProcessingStatus['failover'];
   lastUpdated: number;
@@ -219,6 +223,7 @@ function jobElapsed(job: ProcessingJob, now: number, receivedAt: number): number
   return job.elapsed + (now - receivedAt) / 1000;
 }
 
+const PATTERN_HOLD_DISMISSED_KEY = 'patternServerHoldDismissed';
 const STATUS_POLL_MS = 2000;
 const STATUS_RETRY_MAX_MS = 30000;
 
@@ -246,6 +251,9 @@ function GlobalStatusBar() {
   const pollTimeoutRef = useRef<number | null>(null);
   const prevStatusRef = useRef<StatusData | null>(null);
   const queryClient = useQueryClient();
+
+  // Dismissal is keyed by the hold's start, so a later hold shows again.
+  const [dismissedHold, setDismissedHold] = useLocalStorageState<string>(PATTERN_HOLD_DISMISSED_KEY, '');
 
   const jobs = status?.jobs ?? (status?.currentJob ? [status.currentJob] : []);
 
@@ -330,8 +338,12 @@ function GlobalStatusBar() {
   const summary = holdSummary(status, schedule);
   const compactSummary = holdSummary(status, schedule, true);
   const failoverActive = status?.failover?.active ?? [];
-  const hasActivity = status?.currentJob || (status?.queueLength ?? 0) > 0
+  const queueActivity = !!status?.currentJob || (status?.queueLength ?? 0) > 0
     || (status?.feedRefreshes?.length ?? 0) > 0 || summary !== null;
+  const patternHold = status?.patternServer;
+  const patternHoldActive = !!patternHold?.holdUntil && Date.parse(patternHold.holdUntil) > now
+    && dismissedHold !== (patternHold.holdSince ?? patternHold.holdUntil);
+  const hasActivity = queueActivity || patternHoldActive;
   useEffect(() => {
     const update = () => document.documentElement.style.setProperty('--status-bar-height', `${barRef.current?.getBoundingClientRect().height ?? 0}px`);
     update();
@@ -357,8 +369,25 @@ function GlobalStatusBar() {
         hasActivity ? 'translate-y-0' : '-translate-y-full'
       }`}
     >
+      {/* AdSieve rate limit: a notice only, processing is never held by it */}
+      {patternHoldActive && patternHold?.holdUntil && (
+        <div role="status" className="px-4 py-2 flex items-center justify-between gap-3">
+          <p className="min-w-0 flex-1 text-xs font-medium text-warning">
+            Pattern server rate limit. {resumesText(patternHold.holdUntil)}
+          </p>
+          <button
+            type="button"
+            onClick={() => setDismissedHold(patternHold.holdSince ?? patternHold.holdUntil ?? '')}
+            className={`${btnBase} ${btnSecondary} shrink-0 text-xs`}
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
       {/* Collapsed View */}
       {/* Layout reserves the measured status bar height. */}
+      {queueActivity && (
       <button
         onClick={() => setIsExpanded(!isExpanded)}
         className={`w-full px-4 py-2 flex items-center gap-2 sm:gap-3 overflow-hidden hover:bg-accent/50 transition-colors ${focusRing}`}
@@ -438,9 +467,10 @@ function GlobalStatusBar() {
         {/* Expand/collapse icon */}
         <ChevronCaret expanded={isExpanded} className="w-4 h-4 shrink-0" />
       </button>
+      )}
 
       {/* Expanded View */}
-      {isExpanded && (
+      {queueActivity && isExpanded && (
         // 26rem fits four running jobs plus the hold, queued and refresh blocks; the 70vh cap keeps a phone screen uncovered.
         <div className="px-4 pb-3 border-t border-border/50 bg-accent/20 max-h-[min(70vh,26rem)] overflow-y-auto">
           {/* Running jobs, oldest first */}

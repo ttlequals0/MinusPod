@@ -424,3 +424,41 @@ describe('SystemHealthPanel: failover', () => {
     expect(screen.queryByLabelText(/failing feed/)).toBeNull();
   });
 });
+
+describe('SystemHealthPanel: pattern server', () => {
+  const server = (over = {}) => ({
+    mode: 'contribute' as const, reachable: true, checkedAt: '2026-12-01T10:00:00Z',
+    lastSuccessAt: '2026-12-01T09:00:00Z', lastChanged: 3, holdUntil: null, holdSince: null,
+    outboxCount: 0, contractCompatible: null, ...over,
+  });
+  const open = () => fireEvent.click(screen.getByRole('button', { name: /system health/i }));
+
+  it('hides the row while the pattern server is off', () => {
+    render(<SystemHealthPanel status={status({ patternServer: null })} />);
+    open();
+    expect(screen.queryByText('Pattern server')).toBeNull();
+  });
+
+  it('shows mode, reachability, last sync, outbox and hold', () => {
+    render(<SystemHealthPanel status={status({
+      patternServer: server({ outboxCount: 2, holdUntil: '2026-12-02T00:00:00Z' }),
+    })} />);
+    open();
+    const row = screen.getByText('Pattern server').parentElement!;
+    expect(row.textContent).toMatch(/receiving and contributing; reachable, checked/);
+    expect(row.textContent).toMatch(/3 patterns changed; 2 waiting to send; rate limited/);
+  });
+
+  it('says when the server is unreachable', () => {
+    render(<SystemHealthPanel status={status({ patternServer: server({ reachable: false }) })} />);
+    open();
+    expect(screen.getByText('Pattern server').parentElement!.textContent).toMatch(/unreachable, last tried/);
+  });
+
+  it('never changes the overall rollup', () => {
+    const down = status({ patternServer: server({ reachable: false, holdUntil: '2026-12-02T00:00:00Z' }) });
+    expect(rollupHealth(down)).toBe('healthy');
+    render(<SystemHealthPanel status={down} />);
+    expect(screen.getByText('Healthy')).toBeDefined();
+  });
+});

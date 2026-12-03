@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import type { PodpingCheck, SystemStatus } from '../api/types';
 import { requestPodpingCheck } from '../api/settings';
-import { formatDateTime } from '../utils/format';
+import { formatDateTime, plural } from '../utils/format';
 import ChevronCaret from './ChevronCaret';
 import { FAILOVER_TARGETS, FAILOVER_TARGET_LABELS, type FailoverTargetName } from '../api/failover';
 import { btnBase, btnSecondary, touchTarget } from './buttonStyles';
@@ -255,10 +255,26 @@ function FailoverRow({ status }: { status: SystemStatus }) {
   return <Row tone={active.length > 0 ? 'warning' : 'healthy'} label="Failover" detail={detail} />;
 }
 
+// Not part of rollupHealth: a pattern server outage never degrades the instance.
+function PatternServerRow({ p }: { p: NonNullable<SystemStatus['patternServer']> }) {
+  const mode = p.mode === 'contribute' ? 'receiving and contributing' : 'receiving';
+  const parts = [mode];
+  if (p.reachable === false) parts.push(`unreachable${p.checkedAt ? `, last tried ${formatDateTime(p.checkedAt)}` : ''}`);
+  else if (p.reachable === true) parts.push(`reachable${p.checkedAt ? `, checked ${formatDateTime(p.checkedAt)}` : ''}`);
+  if (p.lastSuccessAt) {
+    parts.push(`last sync ${formatDateTime(p.lastSuccessAt)}${p.lastChanged != null ? `, ${plural(p.lastChanged, 'pattern')} changed` : ''}`);
+  }
+  if (p.outboxCount > 0) parts.push(`${p.outboxCount} waiting to send`);
+  if (p.holdUntil) parts.push(`rate limited, votes and submissions resume ${formatDateTime(p.holdUntil)}`);
+  if (p.contractCompatible === false) parts.push('submitting and voting paused, the server uses a different API version');
+  const tone = p.reachable === false || p.holdUntil || p.contractCompatible === false ? 'warning' : p.reachable ? 'healthy' : 'neutral';
+  return <Row tone={tone} label="Pattern server" detail={parts.join('; ')} />;
+}
+
 function SystemHealthPanel({ status }: { status: SystemStatus }) {
   const [open, setOpen] = useState(false);
   const problemCount = useFeedProblems().data?.count ?? 0;
-  if (!status.transcriber && !status.podping && !status.feedRefresh && !status.failover) return null;
+  if (!status.transcriber && !status.podping && !status.feedRefresh && !status.failover && !status.patternServer) return null;
   const overall = rollupHealth(status);
   return (
     <div className={`${subCard} mt-4`}>
@@ -288,6 +304,7 @@ function SystemHealthPanel({ status }: { status: SystemStatus }) {
           {status.podping && <PodpingRow p={status.podping} />}
           {status.feedRefresh && <FeedRefreshRow f={status.feedRefresh} />}
           {status.failover && <FailoverRow status={status} />}
+          {status.patternServer && <PatternServerRow p={status.patternServer} />}
           <FeedProblems />
         </div>
       )}
