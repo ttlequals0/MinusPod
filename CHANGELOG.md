@@ -10,6 +10,10 @@ release notes.
 
 ## [Unreleased]
 
+### Removed
+
+- The startup backfill that created patterns from user confirmations with no pattern. It wrote patterns directly, skipping the learning checks, read ad text from the processed transcript using bounds from the original audio, and stored the feed's numeric id, so its own duplicate check never found an existing pattern. It ran once, on the first start after its version marker changed (last in 2.76.1), so an install already on 2.76.1 or later never runs it again; an install upgrading from an older version no longer gets these patterns. A confirmation with no pattern is a normal state, since learning can decline a confirmation, and nothing turns it into a pattern after the fact.
+
 ### Fixed
 
 - Window dedup no longer fuses two ads that the same detection window reported side by side (touching or a few seconds apart). The fused span took the higher confidence and, when an estimated pattern span covered most of it, the second ad's tail was dropped as a short uncovered remainder, so a back-to-back sponsor at the end of an episode stayed uncut even after the held part was confirmed. The same ad seen by two overlapping windows still merges across a small gap.

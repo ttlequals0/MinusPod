@@ -125,23 +125,6 @@ def test_prior_skips_auto_filed_confirms(temp_db):
         ('confirm', 300.0), ('false_positive', 500.0)]
 
 
-def test_pattern_backfill_skips_auto_filed_confirms(temp_db):
-    line = 'this episode is brought to you by acme widgets, visit example.com today'
-    transcript = (f"[00:01:40.000 --> 00:03:20.000] {line}\n"
-                  f"[00:05:00.000 --> 00:06:40.000] {line} for a second offer")
-    podcast_id, eid = _seed(temp_db, transcript=transcript)
-    auto = _confirm(temp_db, podcast_id, eid, 100.0, 200.0, origin='auto_pass2')
-    user = _confirm(temp_db, podcast_id, eid, 300.0, 400.0)
-
-    assert temp_db.backfill_patterns_from_corrections() == 1
-
-    conn = temp_db.get_connection()
-    pattern_ids = {r['id']: r['pattern_id'] for r in conn.execute(
-        "SELECT id, pattern_id FROM pattern_corrections").fetchall()}
-    assert pattern_ids[auto] is None
-    assert pattern_ids[user] is not None
-
-
 LEGACY_SNIPPET = 'auto-approved: pass-2 corroborated differential hold'
 REPAIR_GATE = 'repair_differential_source_hold_reason_once'
 
