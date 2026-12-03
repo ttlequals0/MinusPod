@@ -26,7 +26,7 @@ from utils.pattern_scope import network_for_network_scope, pattern_passes_scope
 from utils.platform_hosts import enclosure_urls, platform_for_urls
 from utils.time import parse_iso_utc
 from community_import_scope import (
-    DISABLED_TIER_UNPLACEABLE, PatternSkipped, ScopeLookups, disable_for_sync, reenable_fields, resolve_import_scope,
+    DISABLED_TIER_UNPLACEABLE, PatternRejected, PatternSkipped, ScopeLookups, disable_for_sync, reenable_fields, resolve_import_scope,
 )
 from community_text_rules import validate_pattern
 from sponsor_normalize import get_or_create_known_sponsor
@@ -975,7 +975,7 @@ class PatternService:
         The tier's network_id, ad_platform_id or show_guid picks its scope; legacy tier_id is also accepted.
         `recheck` skips the unchanged-content gate so a row a sync turned off can be placed again;
         `lookups` lets a batch share one read of the network, platform and show lists.
-        Returns the pattern id; raises ValueError on missing required fields and
+        Returns the pattern id; raises PatternRejected (a ValueError) on missing required fields and
         PatternSkipped when this instance has no network, platform or show for the tier.
         """
         if not self.db:
@@ -984,11 +984,11 @@ class PatternService:
         required = ('community_id', 'text_template')
         missing = [k for k in required if not data.get(k)]
         if missing:
-            raise ValueError(f"import_community_pattern: missing fields {missing}")
+            raise PatternRejected(f"import_community_pattern: missing fields {missing}")
 
         rejections = validate_pattern(data)
         if rejections:
-            raise ValueError(f"import_community_pattern: rejected: {'; '.join(rejections)}")
+            raise PatternRejected(f"import_community_pattern: rejected: {'; '.join(rejections)}")
 
         community_id = data['community_id']
         version = int(data.get('version') or 1)
@@ -1023,7 +1023,7 @@ class PatternService:
         sponsor_name = data.get('sponsor')
         sponsor_id = get_or_create_known_sponsor(self.db, sponsor_name, origin='sync') if sponsor_name else None
         if sponsor_name and sponsor_id is None:
-            raise ValueError("import_community_pattern: rejected: sponsor name is not usable")
+            raise PatternRejected("import_community_pattern: rejected: sponsor name is not usable")
 
         if existing:
             update_kwargs = dict(

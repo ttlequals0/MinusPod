@@ -18,7 +18,6 @@ from utils.time import iso_after, utc_now_iso
 
 logger = logging.getLogger('podcast.community_outbox')
 
-BACKOFF_SECONDS = (60, 300, 1800, 7200, 21600)
 RETENTION = timedelta(days=30)
 DONE_STATUSES = SUBMIT_RESULTS | {'ok'}
 _FAILED_STATUSES = frozenset({'rejected', 'refused'})
@@ -130,9 +129,8 @@ def _settle(db, row: dict, result: community_client.Result, summary: dict, reche
         summary['failed'] += 1
     else:
         community_status.note_reachable(db, False)
-        delay = BACKOFF_SECONDS[min(max(row['attempts'], 1), len(BACKOFF_SECONDS)) - 1]
         db.finish_outbox(row['id'], 'pending', error=redact_error(result.detail or status, 200),
-                         next_attempt_at=iso_after(timedelta(seconds=delay)))
+                         next_attempt_at=iso_after(community_hold.backoff_delay(row['attempts'])))
         summary['deferred'] += 1
         return False
     _record_submission(db, row, result, rechecked)
@@ -146,8 +144,8 @@ def _unstick(db, row: dict, may_have_sent: bool) -> None:
         if not current or current[0]['status'] != 'sending':
             return
         if may_have_sent:
-            delay = BACKOFF_SECONDS[min(max(row['attempts'], 1), len(BACKOFF_SECONDS)) - 1]
-            db.finish_outbox(row['id'], 'pending', error='send_error', next_attempt_at=iso_after(timedelta(seconds=delay)))
+            db.finish_outbox(row['id'], 'pending', error='send_error',
+                             next_attempt_at=iso_after(community_hold.backoff_delay(row['attempts'])))
         else:
             db.release_outbox(row['id'])
     except Exception as exc:  # noqa: BLE001

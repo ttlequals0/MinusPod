@@ -20,6 +20,10 @@ REASON_NO_SHOW = 'show_not_on_instance'
 REASON_NO_PLATFORM_SCOPE = 'platform_scope_unavailable'
 
 
+class PatternRejected(ValueError):
+    """The pattern fails this instance's rules for any server copy; retrying it unchanged cannot succeed."""
+
+
 class PatternSkipped(Exception):
     """The pattern cannot be placed on this instance; `reason` is a stable code counted by the sync."""
 

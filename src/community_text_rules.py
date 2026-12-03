@@ -6,6 +6,7 @@ import re
 
 from config import SEGMENT_CATEGORIES
 from sponsor_normalize import sanitize_sponsor_name
+from utils.constants import MAX_PATTERN_CHARS, VARIANT_CAP
 from utils.pattern_tiers import SHOW_ONLY_CATEGORIES, TIER_SHOW
 from utils.shared_rules import (  # noqa: F401
     MAX_ALIASES,
@@ -21,6 +22,7 @@ from utils.shared_rules import (  # noqa: F401
 )
 
 MAX_DURATION_SECONDS = 300
+MAX_VARIANTS = VARIANT_CAP
 _TEXT_LIST_FIELDS = ('intro_variants', 'outro_variants')
 
 _COMMUNITY_ID_RE = re.compile(r'[A-Za-z0-9_-]{1,64}')
@@ -56,6 +58,22 @@ def _check_format(data, field, pattern, reasons, allow_none=True):
         reasons.append(f'{field} is not in the expected format')
 
 
+def _length_reasons(data):
+    reasons = []
+    template = data.get('text_template')
+    if isinstance(template, str) and len(template) > MAX_PATTERN_CHARS:
+        reasons.append(f'text_template is longer than {MAX_PATTERN_CHARS} characters')
+    for field in _TEXT_LIST_FIELDS:
+        values = data.get(field) or []
+        if not isinstance(values, list):
+            continue
+        if len(values) > MAX_VARIANTS:
+            reasons.append(f'more than {MAX_VARIANTS} {field}')
+        if any(isinstance(v, str) and len(v) > MAX_PATTERN_CHARS for v in values):
+            reasons.append(f'{field} entry is longer than {MAX_PATTERN_CHARS} characters')
+    return reasons
+
+
 def validate_pattern(data):
     """Reasons a pattern received from another instance is refused (empty list = passes)."""
     reasons = []
@@ -74,6 +92,7 @@ def validate_pattern(data):
     reasons.extend(validate_text_fields(
         {'text_template': data.get('text_template') or ''},
         {field: data.get(field) or [] for field in _TEXT_LIST_FIELDS}))
+    reasons.extend(_length_reasons(data))
     sponsor_optional = category in SHOW_ONLY_CATEGORIES and data.get('tier') == TIER_SHOW
     if not (sponsor_optional and data.get('sponsor') is None):
         reason = validate_sponsor_text(data.get('sponsor'), 'sponsor')

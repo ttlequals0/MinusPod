@@ -3,6 +3,7 @@ import hashlib
 import json
 import logging
 import threading
+import time
 from collections import Counter
 from dataclasses import dataclass, field
 from datetime import timedelta
@@ -36,7 +37,12 @@ RETRY_AT_KEY = community_consent.RETRY_AT_KEY
 SCOPES_VERSION_KEY = 'community_ad_scopes_version'
 SHOW_HASHES_KEY = 'community_show_hashes'
 SHOW_STAMP_KEY = 'community_show_stamp'
-RETRY_DELAY = timedelta(hours=1)
+FAILURES_KEY = 'community_sync_failures'
+REJECTED_KEY = 'community_sync_rejected'
+MAX_PAGES_PER_RUN = 1000  # 100 entries per page (contract maximum) x 1000 = 100,000 entries
+MAX_RUN_SECONDS = 1800
+MAX_REMEMBERED_REJECTIONS = 1000
+SYNC_INTERVALS = {'daily': timedelta(days=1), 'weekly': timedelta(days=7)}
 _sync_lock = threading.Lock()
 PLACEMENT_REASONS = frozenset({REASON_NO_NETWORK, REASON_NO_PLATFORM, REASON_NO_PLATFORM_SCOPE})
 REASON_FILTERED_LANGUAGE = 'filtered_language'
@@ -68,6 +74,10 @@ class _Run:
     scopes_asked: bool = False
     scopes_failed: bool = False
     entry_errors: bool = False
+    error_cursor: int | None = None
+    started: float = field(default_factory=lambda: time.monotonic())
+    prior_rejected: dict = field(default_factory=dict)
+    rejected: dict = field(default_factory=dict)
     catalog_done: bool = False
     retry_at: str | None = None
     removed_reasons: Counter = field(default_factory=Counter)
@@ -207,6 +217,11 @@ def _marker_due(row: dict, outcome: str | None, chash: str | None) -> bool:
     return outcome in ('inserted', 'updated') or row.get('content_hash') == chash
 
 
+def _remember_rejection(run: _Run, cid: str, chash: str) -> None:
+    if len(run.rejected) < MAX_REMEMBERED_REJECTIONS:
+        run.rejected[cid] = chash
+
+
 def _apply_page(db, ctx: ApplyContext, run: _Run, changes: list[dict], variant_ids: set[str],
                 show_guid: str | None = None) -> None:
     existing = db.find_patterns_by_community_ids([c['community_id'] for c in changes])
@@ -215,11 +230,17 @@ def _apply_page(db, ctx: ApplyContext, run: _Run, changes: list[dict], variant_i
         cid = change['community_id']
         row = existing.get(cid)
         if change['op'] == 'remove':
+            run.rejected.pop(cid, None)
             _apply_remove(db, ctx, run, row, str(change.get('reason') or 'other'))
             continue
         pattern = change.get('pattern')
+        run.rejected.pop(cid, None)
         if not isinstance(pattern, dict):
-            ctx.errors += 1
+            ctx.rejected += 1
+            _remember_rejection(run, cid, content_hash_of(pattern))
+            continue
+        if run.prior_rejected.get(cid) == content_hash_of(pattern):
+            _remember_rejection(run, cid, run.prior_rejected[cid])
             continue
         if run.full:
             run.seen.add(cid)
@@ -227,6 +248,8 @@ def _apply_page(db, ctx: ApplyContext, run: _Run, changes: list[dict], variant_i
             run.own += 1
             continue
         outcome, chash = _apply_upsert(db, ctx, run, row, cid, pattern, show_guid)
+        if outcome == 'rejected':
+            _remember_rejection(run, cid, chash)
         applied[cid] = (outcome, chash, pattern, row)
     written = [cid for cid, (outcome, *_rest) in applied.items() if outcome in ('inserted', 'updated')]
     fresh = db.find_patterns_by_community_ids(written) if written else {}
@@ -271,6 +294,8 @@ def _fetch_pages(db, client, base: str, ctx: ApplyContext, run: _Run, since: int
     cursor = since
     while True:
         _check_receiving(db, base)
+        if run.pages >= MAX_PAGES_PER_RUN or time.monotonic() - run.started > MAX_RUN_SECONDS:
+            return community_client.Result('error', None, None, None, 'sync budget exceeded'), cursor
         result = client.get_changes(base, since)
         _check_receiving(db, base)
         if result.status != 'ok':
@@ -282,10 +307,10 @@ def _fetch_pages(db, client, base: str, ctx: ApplyContext, run: _Run, since: int
         _apply_page(db, ctx, run, body['changes'], variant_ids)
         if ctx.errors > errors_before:
             run.entry_errors = True
-            if not run.full:
-                db.set_setting(FULL_PENDING_KEY, '1', is_default=False)  # the cursor moves past an errored entry
+            if run.error_cursor is None:
+                run.error_cursor = since  # a retry resumes here as a delta
         cursor = body['next']
-        if not run.full and (ctx.inserts or ctx.updates or ctx.deletes or run.disabled or run.marker_writes):
+        if run.error_cursor is None and not run.full and (ctx.inserts or ctx.updates or ctx.deletes or run.disabled or run.marker_writes):
             db.set_setting(CURSOR_KEY, str(cursor), is_default=False)
         if not body['has_more']:
             return None, cursor
@@ -397,9 +422,23 @@ def sync_shows(db, *, client=community_client, guids: list[str] | None = None) -
     return summary
 
 
+def _stored_rejected(db) -> dict:
+    try:
+        stored = json.loads(db.get_setting(REJECTED_KEY) or '{}')
+    except ValueError:
+        return {}
+    return stored if isinstance(stored, dict) else {}
+
+
 def _schedule_retry(db, retry_at: str | None) -> str:
-    """Set the next sync attempt to the server's time, or one hour from now."""
-    at = retry_at or iso_after(RETRY_DELAY)
+    """Set the next sync attempt to the server's time, or a backed-off delay capped at the sync interval."""
+    if retry_at is None:
+        raw = db.get_setting(FAILURES_KEY) or '0'
+        failures = (int(raw) if raw.isdigit() else 0) + 1
+        db.set_setting(FAILURES_KEY, str(failures), is_default=False)
+        cap = SYNC_INTERVALS[community_consent.sync_frequency(db)]
+        retry_at = iso_after(min(community_hold.backoff_delay(failures), cap))
+    at = retry_at
     db.set_setting(RETRY_AT_KEY, at, is_default=False)
     return at
 
@@ -426,6 +465,7 @@ def _fail(db, result, was_full: bool) -> dict:
 def _succeed(db, ctx: ApplyContext, run: _Run, shows: dict) -> dict:
     summary = ctx.summary()
     changed = ctx.inserts + ctx.updates + ctx.deletes + run.disabled
+    summary['rejected'] = len(run.rejected)
     summary.update(own=run.own, disabled=run.disabled, pages=run.pages, mode='full' if run.full else 'delta',
                    removed_reasons=dict(run.removed_reasons), changed=changed, shows=shows)
     now = utc_now_iso()
@@ -439,10 +479,14 @@ def _succeed(db, ctx: ApplyContext, run: _Run, shows: dict) -> dict:
         db.clear_setting(key)
     if not run.full and any(ctx.skipped_reasons[r] for r in PLACEMENT_REASONS):
         db.set_setting(FULL_PENDING_KEY, '1', is_default=False)
-    if run.full and run.entry_errors:  # try again at the retry time, not on every pass
-        db.set_setting(FULL_PENDING_KEY, '1', is_default=False)
+    if run.rejected:
+        db.set_setting(REJECTED_KEY, json.dumps(run.rejected), is_default=False)
+    else:
+        db.clear_setting(REJECTED_KEY)
     if run.entry_errors or run.scopes_failed or shows['failed']:
         _schedule_retry(db, run.retry_at)
+    else:
+        db.clear_setting(FAILURES_KEY)
     return summary
 
 
@@ -457,7 +501,9 @@ def _sync(db, client, full: bool) -> dict:
     _note_languages(db, languages)
     cursor = _stored_cursor(db)
     full = full or cursor == 0 or db.get_setting(FULL_PENDING_KEY) == '1'
-    run = _Run(full=full, languages=languages)
+    run = _Run(full=full, languages=languages, prior_rejected=_stored_rejected(db))
+    if not full:
+        run.rejected = dict(run.prior_rejected)
     if full:
         db.clear_setting(FULL_PENDING_KEY)  # a flag set during the run survives it
     try:
@@ -465,7 +511,8 @@ def _sync(db, client, full: bool) -> dict:
             ctx = ApplyContext.create(db)
             failed, last = _fetch_pages(db, client, base, ctx, run, 0 if full else cursor)
             if failed is not None and failed.status == 'cursor_expired' and not run.full:
-                run = _Run(full=True, languages=languages, touched_ids=run.touched_ids)
+                run = _Run(full=True, languages=languages, touched_ids=run.touched_ids, started=run.started,
+                           prior_rejected=run.prior_rejected)
                 db.clear_setting(FULL_PENDING_KEY)
                 failed, last = _fetch_pages(db, client, base, ctx, run, 0)
             if failed is not None:
@@ -482,7 +529,8 @@ def _sync(db, client, full: bool) -> dict:
                 _check_receiving(db, base)
                 if server_changed:
                     db.clear_setting(community_consent.SERVER_CHANGED_KEY)
-                db.set_setting(CURSOR_KEY, str(last), is_default=False)
+                db.set_setting(CURSOR_KEY, str(last if run.error_cursor is None else run.error_cursor),
+                               is_default=False)
             run.catalog_done = True
             shows = _sync_shows(db, client, ctx, run, base)
             return _succeed(db, ctx, run, shows)

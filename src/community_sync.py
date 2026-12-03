@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from community_import_scope import (
-    DISABLED_CATEGORY_FILTERED, DISABLED_TIER_UNPLACEABLE, PatternSkipped, ScopeLookups, disable_for_sync,
+    DISABLED_CATEGORY_FILTERED, DISABLED_TIER_UNPLACEABLE, PatternRejected, PatternSkipped, ScopeLookups, disable_for_sync,
     reenable_for_sync,
 )
 from config import normalize_segment_category, resolve_community_sync_categories
@@ -31,6 +31,7 @@ class ApplyContext:
     deletes: int = 0
     skips: int = 0
     errors: int = 0
+    rejected: int = 0
     filtered: int = 0
     deactivated: int = 0
     skipped_reasons: Counter = field(default_factory=Counter)
@@ -49,6 +50,7 @@ class ApplyContext:
             'skipped_reasons': dict(self.skipped_reasons),
             'deactivated': self.deactivated,
             'errors': self.errors,
+            'rejected': self.rejected,
             'filtered': self.filtered,
         }
 
@@ -58,7 +60,7 @@ _LOOKUP = object()
 
 def apply_entry(db, ctx: ApplyContext, community_id: str, content_hash: str | None,
                 path: str | None, version, fetch_pattern, existing=_LOOKUP) -> str:
-    """Apply one entry and update ctx; returns inserted, updated, skipped, filtered or error."""
+    """Apply one entry and update ctx; returns inserted, updated, skipped, filtered, rejected or error."""
     if existing is _LOOKUP:
         existing = db.find_patterns_by_community_ids([community_id]).get(community_id)
     try:
@@ -70,6 +72,10 @@ def apply_entry(db, ctx: ApplyContext, community_id: str, content_hash: str | No
         ctx.skipped_reasons[e.reason] += 1
         logger.info(f"community_sync: skipped {community_id!r}: {e.reason}")
         return 'skipped'
+    except PatternRejected as e:
+        ctx.rejected += 1
+        logger.warning(f"community_sync: not applied {community_id!r}: {e}")
+        return 'rejected'
     except Exception as e:
         ctx.errors += 1
         logger.warning(f"community_sync: failed to apply {community_id!r}: {e}")

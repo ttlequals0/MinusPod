@@ -1,9 +1,17 @@
 """Pattern server rate-limit hold. Separate keys so it never pauses the LLM queue."""
+from datetime import timedelta
+
 from rate_limit_hold import hold_is_active
 from utils.time import parse_iso_utc, utc_now_iso
 
 HOLD_UNTIL_KEY = 'community_server_hold_until'
 HOLD_SINCE_KEY = 'community_server_hold_since'
+BACKOFF_SECONDS = (60, 300, 1800, 7200, 21600)
+
+
+def backoff_delay(attempts: int) -> timedelta:
+    """Delay before retry number `attempts` (1-based); the last step repeats."""
+    return timedelta(seconds=BACKOFF_SECONDS[min(max(attempts, 1), len(BACKOFF_SECONDS)) - 1])
 
 
 def record_hold(db, retry_at_iso: str) -> tuple[str, bool]:

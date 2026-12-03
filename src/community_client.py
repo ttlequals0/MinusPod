@@ -75,9 +75,10 @@ def _changes_shape_ok(body) -> bool:
     if not (isinstance(body, dict) and isinstance(body.get('changes'), list)
             and _is_int(body.get('next')) and isinstance(body.get('has_more'), bool)):
         return False
-    return all(isinstance(c, dict) and c.get('op') in ('upsert', 'remove')
-               and isinstance(c.get('community_id'), str) and _UUID_RE.fullmatch(c['community_id'])
-               for c in body['changes'])
+    return len(body['changes']) <= CHANGES_PAGE_LIMIT and all(
+        isinstance(c, dict) and c.get('op') in ('upsert', 'remove')
+        and isinstance(c.get('community_id'), str) and _UUID_RE.fullmatch(c['community_id'])
+        for c in body['changes'])
 
 
 def _scopes_shape_ok(body) -> bool:

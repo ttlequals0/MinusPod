@@ -9,13 +9,13 @@ import json
 from collections.abc import Sequence
 
 from text_pattern_matcher import _extract_intro_phrase, _extract_outro_phrase
+from utils.constants import VARIANT_CAP
 from utils.pattern_similarity import (
     DUPLICATE_THRESHOLD,
     canonicalize_for_dedupe,
     similarity,
 )
 
-VARIANT_CAP = 5
 
 
 def _as_list(value) -> list[str]:

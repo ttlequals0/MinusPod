@@ -219,6 +219,12 @@ def test_a_changes_page_with_a_newline_id_is_malformed(monkeypatch):
     assert community_client.get_changes(BASE, 0).detail == 'malformed response'
 
 
+def test_a_changes_page_larger_than_the_requested_limit_is_malformed(monkeypatch):
+    changes = [{'op': 'remove', 'community_id': GOOD_ID}] * (community_client.CHANGES_PAGE_LIMIT + 1)
+    Transport(monkeypatch, FakeResponse(200, {'changes': changes, 'next': 1, 'has_more': False}))
+    assert community_client.get_changes(BASE, 0).detail == 'malformed response'
+
+
 @pytest.mark.parametrize('error', [
     requests.ConnectionError('connection refused'), requests.Timeout('slow'), SSRFError('blocked'),
     OSError('network down'), RuntimeError('boom'), ResponseTooLargeError('big'),

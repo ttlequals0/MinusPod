@@ -229,7 +229,7 @@ def test_sync_rejects_hostile_with_logged_reason_and_continues(db, caplog):
     with caplog.at_level(logging.WARNING):
         summary = apply_catalog(db, manifest)
     assert summary['inserted'] == 1
-    assert summary['errors'] == 2
+    assert summary['rejected'] == 2 and summary['errors'] == 0
     assert db.find_pattern_by_community_id('aaaaaaaa-0000-0000-0000-000000000003')
     assert caplog.text.count('rejected') == 2
 
@@ -308,3 +308,18 @@ def test_name_chars_refuses_hostile_characters(name):
 
 def test_name_chars_refuses_a_non_string():
     assert validate_name_chars(5) == 'sponsor is not a string'
+
+
+@pytest.mark.parametrize('over', [
+    {'text_template': 'word ' * 800},
+    {'intro_variants': ['ok'] * 6},
+    {'outro_variants': ['x' * 3501]},
+])
+def test_validate_pattern_rejects_oversized_text_and_variant_lists(over):
+    assert validate_pattern(_data(**over))
+
+
+def test_validate_pattern_accepts_text_and_variants_at_the_limits():
+    at_limit = ('word ' * 700)[:3500]
+    assert validate_pattern(_data(text_template=at_limit, intro_variants=['ok'] * 5,
+                                  outro_variants=['x' * 3500])) == []

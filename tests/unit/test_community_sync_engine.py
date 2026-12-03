@@ -1,6 +1,7 @@
 """AdSieve cursor sync: full and delta paths, own-row safety, markers, filters and failure handling."""
 import json
 import pathlib
+import types
 import uuid
 
 import pytest
@@ -13,6 +14,7 @@ from utils.community_tags import (
     CONSENT_NEITHER, CONSENT_RECEIVE, DISABLED_DOWNVOTED, DISABLED_LANGUAGE_FILTERED, DISABLED_TAKEDOWN,
 )
 from utils.pattern_edit import edit_hash, edit_state
+from utils.time import parse_iso_utc
 
 FIXTURES = pathlib.Path(__file__).parent.parent / 'fixtures' / 'adsieve' / 'get_changes'
 
@@ -394,7 +396,7 @@ def test_rate_limited_read_records_hold_and_retry_time(db):
 ])
 def test_hostile_text_and_sponsor_rejected_by_character_rules(db, text, sponsor):
     summary, _ = sync(db, lambda since: page([upsert(pattern(1, sponsor=sponsor, text=text))], next_=5))
-    assert summary['errors'] == 1 and rows(db) == {}
+    assert summary['errors'] == 0 and summary['rejected'] == 1 and rows(db) == {}
 
 
 @pytest.mark.parametrize('consent', [None, CONSENT_NEITHER])
@@ -463,25 +465,21 @@ def _fail_import_for(monkeypatch, number, times=None):
     monkeypatch.setattr(PatternService, 'import_community_pattern', flaky)
 
 
-def test_delta_entry_error_requests_a_full_sync_that_applies_the_pattern(db, monkeypatch):
+def test_delta_entry_error_retries_as_a_delta_from_the_saved_cursor(db, monkeypatch):
     seed(db, 1)
     _fail_import_for(monkeypatch, 2, times=1)
     summary, _ = sync(db, lambda since: page([upsert(pattern(2))], next_=101))
     assert summary['errors'] == 1 and cid(2) not in rows(db)
-    assert db.get_setting('community_sync_full_pending') == '1'
-    summary, _ = sync(db, lambda since: page([upsert(pattern(2))], next_=101))
-    assert summary['mode'] == 'full' and cid(2) in rows(db)
-    assert db.get_setting('community_sync_full_pending') is None
+    assert db.get_setting('community_sync_full_pending') is None and db.get_setting('community_sync_cursor') == '100'
+    summary, client = sync(db, lambda since: page([upsert(pattern(2))], next_=101))
+    assert summary['mode'] == 'delta' and client.calls == [100] and cid(2) in rows(db)
 
 
 def test_full_sync_with_a_failing_entry_waits_for_the_retry_time(db, monkeypatch):
     seed(db, 1)
     _fail_import_for(monkeypatch, 2)
     sync(db, lambda since: page([upsert(pattern(1)), upsert(pattern(2))], next_=101), full=True)
-    assert db.get_setting('community_sync_full_pending') == '1'
-    retry_at = db.get_setting('community_sync_retry_at')
-    assert retry_at and community_consent.sync_due(db, engine.utc_now()).held
-    sync(db, lambda since: page([upsert(pattern(1)), upsert(pattern(2))], next_=102), full=True)
+    assert db.get_setting('community_sync_full_pending') is None and db.get_setting('community_sync_cursor') == '0'
     assert db.get_setting('community_sync_retry_at') and community_consent.sync_due(db, engine.utc_now()).held
 
 
@@ -581,3 +579,107 @@ def test_next_full_sync_on_the_new_server_restores_a_pattern_the_old_server_remo
     community_consent.save_server_url(db, 'https://other.example.com')
     sync(db, lambda since: page([upsert(pattern(n)) for n in (1, 2, 3)], next_=300), full=True)
     assert set(rows(db)) == {cid(1), cid(2), cid(3)} and rows(db)[cid(3)]['is_active'] == 1
+
+
+class FakeClock:
+    def __init__(self):
+        self.now = engine.utc_now().replace(microsecond=0)
+
+    def iso_after(self, delta):
+        return (self.now + delta).strftime('%Y-%m-%dT%H:%M:%SZ')
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    fake = FakeClock()
+    monkeypatch.setattr(engine, 'utc_now', lambda: fake.now)
+    monkeypatch.setattr(engine, 'iso_after', fake.iso_after)
+    return fake
+
+
+@pytest.fixture
+def scopes_known(db):
+    db.set_setting('community_ad_scopes_version', '1', is_default=False)
+
+
+def _bad(n):
+    return pattern(n, text='This episode is <b>brought</b> to you by Acme. Go to example dot com slash show.')
+
+
+def test_permanent_invalid_entry_is_skipped_once_and_never_causes_a_full_download(db, scopes_known, clock, caplog):
+    client = FakeClient(lambda since: page([upsert(pattern(1)), upsert(_bad(2))], next_=5) if since == 0
+                        else page([], next_=5))
+    summary = engine.sync_now(db, client=client)
+    assert summary['rejected'] == 1 and summary['errors'] == 0 and summary['inserted'] == 1
+    for _ in range(4):
+        clock.now += engine.timedelta(days=1)
+        assert engine.sync_now(db, client=client)['rejected'] == 1
+        assert not community_consent.sync_due(db, clock.now).held
+    assert client.calls == [0, 5, 5, 5, 5]
+    assert db.get_setting('community_sync_retry_at') is None and db.get_setting('community_sync_full_pending') is None
+    assert cid(2) not in rows(db)
+
+
+def test_known_rejection_is_not_reported_again_on_a_full_resync(db, caplog):
+    answer = lambda since: page([upsert(_bad(2))], next_=5)  # noqa: E731
+    sync(db, answer)
+    caplog.clear()
+    with caplog.at_level('WARNING', logger='podcast.community_sync'):
+        summary, _ = sync(db, answer, full=True)
+    assert summary['rejected'] == 1 and not [r for r in caplog.records if 'rejected' in r.getMessage()]
+
+
+def test_entry_with_a_new_content_hash_is_applied_after_a_rejection(db):
+    sync(db, lambda since: page([upsert(_bad(2))], next_=5))
+    assert json.loads(db.get_setting('community_sync_rejected')) and cid(2) not in rows(db)
+    summary, _ = sync(db, lambda since: page([upsert(pattern(2))], next_=6))
+    assert summary['inserted'] == 1 and summary['rejected'] == 0 and cid(2) in rows(db)
+    assert db.get_setting('community_sync_rejected') is None
+
+
+def test_non_dict_pattern_is_a_rejection_not_a_retry(db, scopes_known):
+    summary, _ = sync(db, lambda since: page([{'seq': 1, 'op': 'upsert', 'community_id': cid(3), 'pattern': None}],
+                                             next_=5))
+    assert summary['rejected'] == 1 and db.get_setting('community_sync_retry_at') is None
+
+
+def test_transient_failure_backs_off_then_recovers_as_a_delta(db, scopes_known, clock, monkeypatch):
+    seed(db, 1)
+    _fail_import_for(monkeypatch, 2, times=3)
+    answer = lambda since: page([upsert(pattern(2))], next_=101)  # noqa: E731
+    delays = []
+    for _ in range(3):
+        sync(db, answer)
+        retry = parse_iso_utc(db.get_setting('community_sync_retry_at'))
+        delays.append(int((retry - clock.now).total_seconds()))
+        clock.now += engine.timedelta(hours=7)
+    assert delays == [60, 300, 1800]
+    summary, client = sync(db, answer)
+    assert summary['mode'] == 'delta' and client.calls == [100] and cid(2) in rows(db)
+    assert db.get_setting('community_sync_retry_at') is None and db.get_setting('community_sync_failures') is None
+
+
+def test_retry_delay_is_capped_at_the_sync_interval(db, clock):
+    db.set_setting('community_sync_failures', '40', is_default=False)
+    engine._schedule_retry(db, None)
+    retry = parse_iso_utc(db.get_setting('community_sync_retry_at'))
+    assert abs((retry - clock.now - engine.community_hold.backoff_delay(41)).total_seconds()) < 2
+
+
+def test_page_budget_stops_an_endless_catalog(db, monkeypatch):
+    monkeypatch.setattr(engine, 'MAX_PAGES_PER_RUN', 5)
+    summary, client = sync(db, lambda since: page([], next_=since + 1, has_more=True))
+    assert summary['error'] == 'error' and summary['detail'] == 'sync budget exceeded' and len(client.calls) == 5
+    assert db.get_setting('community_sync_cursor') in (None, '0') and db.get_setting('community_sync_retry_at')
+
+
+def test_wall_clock_budget_stops_a_slow_catalog(db, monkeypatch):
+    ticks = iter(range(0, 100000, engine.MAX_RUN_SECONDS))
+    monkeypatch.setattr(engine, 'time', types.SimpleNamespace(monotonic=lambda: next(ticks)))
+    summary, client = sync(db, lambda since: page([], next_=since + 1, has_more=True))
+    assert summary['detail'] == 'sync budget exceeded' and len(client.calls) <= 3
+
+
+def test_cursor_that_does_not_advance_on_a_has_more_page_fails_the_run(db):
+    summary, client = sync(db, lambda since: page([], next_=since, has_more=True))
+    assert summary['detail'] == 'cursor did not advance' and len(client.calls) == 1
