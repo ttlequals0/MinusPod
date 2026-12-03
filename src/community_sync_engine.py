@@ -11,8 +11,8 @@ import community_consent
 import community_hold
 from api import preview_cache
 from community_import_scope import (
-    DISABLED_LANGUAGE_FILTERED, REASON_NO_NETWORK, REASON_NO_PLATFORM, REASON_NO_PLATFORM_SCOPE, disable_for_sync,
-    reenable_for_sync,
+    DISABLED_LANGUAGE_FILTERED, REASON_NO_NETWORK, REASON_NO_PLATFORM, REASON_NO_PLATFORM_SCOPE, ScopeLookups,
+    disable_for_sync, reenable_for_sync,
 )
 from community_sync import ApplyContext, _apply_entry, _reconcile_absent
 from database.error_text import redact_error
@@ -31,6 +31,7 @@ CURSOR_KEY = community_consent.CURSOR_KEY
 FULL_PENDING_KEY = community_consent.FULL_PENDING_KEY
 LANGUAGES_KEY = 'community_sync_languages'
 RETRY_AT_KEY = 'community_sync_retry_at'
+SCOPES_VERSION_KEY = 'community_ad_scopes_version'
 SHOW_HASHES_KEY = 'community_show_hashes'
 RETRY_DELAY = timedelta(hours=1)
 PLACEMENT_REASONS = frozenset({REASON_NO_NETWORK, REASON_NO_PLATFORM, REASON_NO_PLATFORM_SCOPE})
@@ -51,6 +52,7 @@ class _Run:
     marker_writes: int = 0
     pages: int = 0
     touched_ids: set = field(default_factory=set)
+    scopes_failed: bool = False
     removed_reasons: Counter = field(default_factory=Counter)
 
     def wrote(self, ctx: ApplyContext) -> bool:
@@ -228,6 +230,28 @@ def _page_changes(body: dict) -> list[dict]:
     return [c for c in body['changes'] if isinstance(c, dict)]
 
 
+def _stored_scopes_version(db) -> int:
+    raw = db.get_setting(SCOPES_VERSION_KEY) or '0'
+    return int(raw) if raw.isdigit() else 0
+
+
+def _refresh_scopes(db, client, base: str, ctx: ApplyContext, run: _Run, body: dict) -> None:
+    """Fetch the server's network and platform lists when a page reports a newer version; a failure is retried next sync."""
+    version = body.get('ad_scopes_version')
+    if run.scopes_failed or not isinstance(version, int) or isinstance(version, bool) \
+            or version <= _stored_scopes_version(db):
+        return
+    result = client.get_ad_scopes(base)
+    if result.status != 'ok':
+        run.scopes_failed = True
+        return
+    db.apply_server_ad_scopes(result.body)
+    db.set_setting(SCOPES_VERSION_KEY, str(max(version, result.body['ad_scopes_version'])), is_default=False)
+    ctx.lookups = ScopeLookups(db)
+    if not run.full:
+        db.set_setting(FULL_PENDING_KEY, '1', is_default=False)
+
+
 def _fetch_pages(db, client, base: str, ctx: ApplyContext, run: _Run, since: int):
     """Apply pages from `since`; returns (failed Result or None, last cursor)."""
     variant_ids = _variant_ids(db)
@@ -238,6 +262,7 @@ def _fetch_pages(db, client, base: str, ctx: ApplyContext, run: _Run, since: int
             return result, cursor
         body = result.body
         run.pages += 1
+        _refresh_scopes(db, client, base, ctx, run, body)
         _apply_page(db, ctx, run, _page_changes(body), variant_ids)
         cursor = body['next']
         if not run.full and run.wrote(ctx):

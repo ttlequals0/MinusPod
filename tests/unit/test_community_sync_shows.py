@@ -186,6 +186,9 @@ def test_sync_now_runs_the_show_lookup(db):
     prefix = digest(GUID)[:4]
 
     class Both(ShowsClient):
+        def get_ad_scopes(self, base_url):
+            return Result('unavailable', 503, None, None, 'down')
+
         def get_changes(self, base_url, since):
             return Result('ok', 200, {'changes': [], 'next': 3, 'has_more': False, 'vocabulary_version': 1,
                                       'ad_scopes_version': 1})

@@ -38,7 +38,6 @@ class FakeClient:
         return self.answer(since)
 
     def get_ad_scopes(self, base_url):
-        self.calls.append('scopes')
         return Result('unavailable', 503, None, None, 'down')
 
     def get_shows(self, base_url, prefix):
