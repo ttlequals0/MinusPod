@@ -1,0 +1,87 @@
+"""Queue of pattern server submissions and votes waiting to be sent."""
+import json
+
+from utils.time import utc_now_iso
+
+OUTBOX_KINDS = ('submit', 'vote')
+_COLUMNS = ('id, kind, pattern_id, community_id, body, status, attempts, next_attempt_at, '
+            'last_error, result, created_at, updated_at')
+
+
+class CommunityOutboxMixin:
+    """Rows in community_outbox; bodies never hold the instance ID."""
+
+    def enqueue_outbox(self, kind: str, body: str, pattern_id: int | None = None,
+                       community_id: str | None = None) -> int:
+        """Queue a write; replaces a pending vote for the same pattern or a pending submit for the same local row."""
+        with self.transaction(immediate=True) as conn:
+            if kind == 'vote' and community_id:
+                conn.execute("DELETE FROM community_outbox WHERE kind = 'vote' AND status = 'pending' "
+                             "AND community_id = ?", (community_id,))
+            elif kind == 'submit' and pattern_id is not None:
+                conn.execute("DELETE FROM community_outbox WHERE kind = 'submit' AND status = 'pending' "
+                             "AND pattern_id = ?", (pattern_id,))
+            return conn.execute(
+                "INSERT INTO community_outbox (kind, pattern_id, community_id, body) VALUES (?, ?, ?, ?)",
+                (kind, pattern_id, community_id, body)).lastrowid
+
+    def claim_due_outbox(self, now_iso: str, limit: int) -> list[dict]:
+        """Mark up to limit due pending rows as sending, counting the attempt, and return them oldest first."""
+        with self.transaction(immediate=True) as conn:
+            rows = [dict(r) for r in conn.execute(
+                f"SELECT {_COLUMNS} FROM community_outbox WHERE status = 'pending' "  # noqa: S608
+                "AND (next_attempt_at IS NULL OR next_attempt_at <= ?) ORDER BY id LIMIT ?",
+                (now_iso, limit))]
+            for row in rows:
+                conn.execute("UPDATE community_outbox SET status = 'sending', attempts = attempts + 1, "
+                             "updated_at = ? WHERE id = ?", (utc_now_iso(), row['id']))
+                row['status'] = 'sending'
+                row['attempts'] += 1
+            return rows
+
+    def finish_outbox(self, outbox_id: int, status: str, result: dict | None = None,
+                      error: str | None = None, next_attempt_at: str | None = None) -> None:
+        """Record the outcome; status pending with next_attempt_at schedules a retry."""
+        with self.transaction() as conn:
+            conn.execute(
+                "UPDATE community_outbox SET status = ?, result = ?, last_error = ?, next_attempt_at = ?, "
+                "updated_at = ? WHERE id = ?",
+                (status, json.dumps(result) if result is not None else None, error, next_attempt_at,
+                 utc_now_iso(), outbox_id))
+
+    def release_sending_outbox(self) -> int:
+        """Startup: rows a crashed sender left as sending go back to pending."""
+        with self.transaction() as conn:
+            return conn.execute("UPDATE community_outbox SET status = 'pending', updated_at = ? "
+                                "WHERE status = 'sending'", (utc_now_iso(),)).rowcount
+
+    def discard_pending_outbox(self) -> int:
+        """Delete every unsent row; returns how many."""
+        with self.transaction() as conn:
+            return conn.execute("DELETE FROM community_outbox WHERE status IN ('pending', 'sending')").rowcount
+
+    def count_pending_outbox(self) -> int:
+        row = self.get_connection().execute(
+            "SELECT COUNT(*) FROM community_outbox WHERE status IN ('pending', 'sending')").fetchone()
+        return row[0]
+
+    def list_outbox(self, ids: list[int] | None = None, limit: int = 50) -> list[dict]:
+        """Newest first, rows as stored."""
+        conn = self.get_connection()
+        if ids is not None:
+            if not ids:
+                return []
+            marks = ', '.join('?' * len(ids))
+            cursor = conn.execute(
+                f"SELECT {_COLUMNS} FROM community_outbox WHERE id IN ({marks}) "  # noqa: S608
+                "ORDER BY id DESC LIMIT ?", (*ids, limit))
+        else:
+            cursor = conn.execute(
+                f"SELECT {_COLUMNS} FROM community_outbox ORDER BY id DESC LIMIT ?", (limit,))  # noqa: S608
+        return [dict(r) for r in cursor]
+
+    def prune_outbox(self, older_than_iso: str) -> int:
+        """Delete finished rows last updated before the cutoff."""
+        with self.transaction() as conn:
+            return conn.execute("DELETE FROM community_outbox WHERE status IN ('done', 'failed') "
+                                "AND updated_at < ?", (older_than_iso,)).rowcount

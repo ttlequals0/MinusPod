@@ -28,7 +28,7 @@ _EMPTIED = (
     'search_index_changes', 'search_index', 'text_patterns',
     '_orphaned_audio_fingerprints', 'episode_feed_details', 'episode_snap_stats',
     'episode_detection_markers',
-    'audio_fingerprint_matches', 'deferred_upgrade_steps', 'community_pattern_snapshots',
+    'audio_fingerprint_matches', 'deferred_upgrade_steps', 'community_pattern_snapshots', 'community_outbox',
 )
 
 # Dropped before export; startup recreates them.

@@ -336,7 +336,11 @@ class PatternMixin:
                        'avg_duration', 'duration_samples', 'created_by',
                        'source', 'community_id', 'version', 'submitted_app_version',
                        'protected_from_sync', 'source_language', 'content_hash',
-                       'category', 'community_last_confirmed_at'):
+                       'category', 'community_last_confirmed_at',
+                       'community_vote', 'community_vote_reason', 'community_vote_at',
+                       'community_removal_reason', 'community_submitted_at', 'community_submit_result',
+                       'community_synced_hash', 'community_synced_sponsor', 'community_synced_language',
+                       'community_variant_id'):
                 fields.append(f"{key} = ?")
                 values.append(normalize_network_id(value) if key == 'network_id' else value)
             elif key in ('intro_variants', 'outro_variants'):

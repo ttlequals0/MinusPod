@@ -114,6 +114,21 @@ def test_protected_content_blocked_but_disable_allowed(db):
     assert conn.execute('SELECT is_active FROM ad_patterns WHERE id = ?', (pid,)).fetchone()[0] == 0
 
 
+def test_guard_allows_synced_marker_on_protected_row(db):
+    pid = _community(db, protected=1)
+    conn = db.get_connection()
+    with db.community_sync_guard():
+        db.update_community_pattern(pid, community_synced_hash='h' * 64, community_synced_sponsor='Acme',
+                                    community_synced_language='en')
+        with pytest.raises(sqlite3.DatabaseError, match='protected pattern'):
+            conn.execute("UPDATE ad_patterns SET text_template = 'x' WHERE id = ?", (pid,))
+        conn.rollback()
+    row = conn.execute('SELECT * FROM ad_patterns WHERE id = ?', (pid,)).fetchone()
+    assert (row['community_synced_hash'], row['community_synced_sponsor'], row['community_synced_language']) == (
+        'h' * 64, 'Acme', 'en')
+    assert row['text_template'].endswith('community')
+
+
 def test_full_sync_and_reconcile_pass_with_guard_on(db):
     local_id = _local(db)
     apply_manifest(db, {'manifest_version': 1, 'patterns': [_entry('c-1'), _entry('c-2', 'second')]})

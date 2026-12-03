@@ -13,13 +13,15 @@ from utils.time import utc_now_iso
 
 logger = logging.getLogger(__name__)
 
-CURSOR_SETTING = 'community_sync_manifest_version'
+CURSOR_SETTING = 'community_sync_cursor'
 KEEP_SETTING = 'community_snapshots_keep'
 # Columns the operator's own use changes; a rollback undoes the server's changes, not these.
 OPERATOR_COLUMNS = (
     'protected_from_sync', 'is_active', 'disabled_at', 'disabled_reason',
     'confirmation_count', 'false_positive_count', 'last_matched_at', 'avg_duration', 'duration_samples',
     'cleanup_reviewed_at', 'cleanup_reviewed_hash', 'cleanup_stats_reviewed', 'audio_removed',
+    'community_vote', 'community_vote_reason', 'community_vote_at', 'community_submitted_at',
+    'community_submit_result', 'community_variant_id',
 )
 # The sync also writes the enabled group through disable_for_sync / reenable_for_sync with these reasons.
 SYNC_DISABLE_REASONS = (DISABLED_CATEGORY_FILTERED, DISABLED_TIER_UNPLACEABLE)

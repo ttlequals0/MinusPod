@@ -473,7 +473,17 @@ TABLE_DDL['ad_patterns'] = """CREATE TABLE IF NOT EXISTS ad_patterns (
     cleanup_reviewed_at TEXT,
     cleanup_reviewed_hash TEXT,
     cleanup_stats_reviewed TEXT,
-    audio_removed INTEGER NOT NULL DEFAULT 0
+    audio_removed INTEGER NOT NULL DEFAULT 0,
+    community_vote TEXT,
+    community_vote_reason TEXT,
+    community_vote_at TEXT,
+    community_removal_reason TEXT,
+    community_submitted_at TEXT,
+    community_submit_result TEXT,
+    community_synced_hash TEXT,
+    community_synced_sponsor TEXT,
+    community_synced_language TEXT,
+    community_variant_id TEXT
 )"""
 
 TABLE_DDL['pattern_corrections'] = """CREATE TABLE IF NOT EXISTS pattern_corrections (
@@ -994,6 +1004,24 @@ TABLE_DDL['community_pattern_snapshots'] = """CREATE TABLE IF NOT EXISTS communi
     dependents_z BLOB
 )"""
 
+# Submissions and votes waiting for the pattern server; body is the exact JSON to send and never holds the instance ID.
+TABLE_DDL['community_outbox'] = """CREATE TABLE IF NOT EXISTS community_outbox (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind TEXT NOT NULL CHECK (kind IN ('submit', 'vote')),
+    pattern_id INTEGER,
+    community_id TEXT,
+    body TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'sending', 'done', 'failed')),
+    attempts INTEGER NOT NULL DEFAULT 0,
+    next_attempt_at TEXT,
+    last_error TEXT,
+    result TEXT,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+    updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+)"""
+COMMUNITY_OUTBOX_INDEX_SQL = (
+    "CREATE INDEX IF NOT EXISTS idx_community_outbox_due ON community_outbox(status, next_attempt_at)")
+
 TABLE_DDL['ad_scope_networks'] = """CREATE TABLE IF NOT EXISTS ad_scope_networks (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
@@ -1345,4 +1373,6 @@ CREATE INDEX IF NOT EXISTS idx_addressing_log_podcast ON addressing_log(podcast_
 """ + TABLE_DDL['ad_scope_networks'] + """;
 """ + TABLE_DDL['ad_scope_platforms'] + """;
 """ + TABLE_DDL['community_pattern_snapshots'] + """;
+""" + TABLE_DDL['community_outbox'] + """;
+""" + COMMUNITY_OUTBOX_INDEX_SQL + """;
 """

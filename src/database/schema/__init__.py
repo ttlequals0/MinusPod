@@ -43,7 +43,7 @@ _AUTO_FILED_REASON_RE = re.compile(r'\s*corroborated (\S+) hold')
 
 # SQL DDL constants live in tables.py - re-exported for backward compat
 from database.schema.tables import (
-    DOWNLOAD_INDEX_SQL, EPISODE_FEED_DETAILS_TRIGGERS, EPISODE_MARKER_REFS_INDEX_SQL,
+    COMMUNITY_OUTBOX_INDEX_SQL, DOWNLOAD_INDEX_SQL, EPISODE_FEED_DETAILS_TRIGGERS, EPISODE_MARKER_REFS_INDEX_SQL,
     EPISODE_DETECTION_MARKERS_TRIGGERS, EPISODE_MARKER_REFS_TRIGGERS,
     EPISODE_SNAP_STATS_TRIGGERS,
     CLEANUP_PATTERN_INDEX, CLEANUP_PENDING_ACTIVE_INDEX, CLEANUP_STATUS_INDEX,
@@ -259,6 +259,7 @@ class SchemaMixin(DeferredUpgradeMixin):
         'ad_scope_networks',
         'ad_scope_platforms',
         'community_pattern_snapshots',
+        'community_outbox',
     )
 
     def _create_new_tables_only(self, conn):
@@ -269,6 +270,7 @@ class SchemaMixin(DeferredUpgradeMixin):
         for table in self._MIGRATION_CREATED_TABLES:
             conn.execute(TABLE_DDL[table])
         conn.execute(EPISODE_MARKER_REFS_INDEX_SQL)
+        conn.execute(COMMUNITY_OUTBOX_INDEX_SQL)
 
         # Create indexes for processing_history
         conn.execute("CREATE INDEX IF NOT EXISTS idx_history_processed_at ON processing_history(processed_at DESC)")
@@ -2608,6 +2610,10 @@ class SchemaMixin(DeferredUpgradeMixin):
         ap_cols = self._get_table_columns(conn, 'ad_patterns')
         self._add_column_if_missing(conn, 'ad_patterns', 'audio_removed',
                                     'INTEGER NOT NULL DEFAULT 0', ap_cols)
+        for name in ('community_vote', 'community_vote_reason', 'community_vote_at', 'community_removal_reason',
+                     'community_submitted_at', 'community_submit_result', 'community_synced_hash',
+                     'community_synced_sponsor', 'community_synced_language', 'community_variant_id'):
+            self._add_column_if_missing(conn, 'ad_patterns', name, 'TEXT', ap_cols)
         fp_cols = self._get_table_columns(conn, 'audio_fingerprints')
         for name, definition in (('enabled', 'INTEGER NOT NULL DEFAULT 1'),
                                  ('source_podcast_slug', 'TEXT'),

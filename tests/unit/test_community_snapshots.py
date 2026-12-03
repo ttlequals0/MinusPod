@@ -135,11 +135,40 @@ def test_restore_keeps_operator_side_fields_and_resets_cursor(db):
     before = _seed_two_syncs(db)
     db.update_ad_pattern(before['c-1'], confirmation_count=7, is_active=0, disabled_reason='downvote')
     snap = db.list_community_snapshots()[0]
-    db.set_setting('community_sync_manifest_version', '99')
+    db.set_setting('community_sync_cursor', '99')
     db.restore_community_snapshot(snap['id'])
     row = db.get_connection().execute('SELECT * FROM ad_patterns WHERE id = ?', (before['c-1'],)).fetchone()
     assert (row['confirmation_count'], row['is_active'], row['disabled_reason']) == (7, 0, 'downvote')
-    assert db.get_setting('community_sync_manifest_version') == (snap['cursor'] or '')
+    assert db.get_setting('community_sync_cursor') == (snap['cursor'] or '')
+    assert db.get_setting('community_sync_manifest_version') is None
+
+
+def test_restore_writes_snapshot_cursor_to_community_sync_cursor(db):
+    db.set_setting('community_sync_cursor', '41', is_default=False)
+    apply_manifest(db, _manifest('c-1'))
+    apply_manifest(db, _manifest('c-1', version=2, text='changed'))
+    snap = db.list_community_snapshots()[0]
+    assert snap['cursor'] == '41'
+    db.set_setting('community_sync_cursor', '900', is_default=False)
+    db.restore_community_snapshot(snap['id'])
+    assert db.get_setting('community_sync_cursor') == '41'
+
+
+def test_restore_keeps_operator_vote(db):
+    before = _seed_two_syncs(db)
+    snap = db.list_community_snapshots()[0]
+    db.update_ad_pattern(before['c-1'], community_vote='down', community_vote_reason='not_an_ad',
+                         community_vote_at='2026-12-03T00:00:00Z', community_submitted_at='2026-12-03T01:00:00Z',
+                         community_submit_result='variant', community_variant_id='v-1',
+                         community_synced_hash='h1', community_removal_reason='strikes')
+    db.restore_community_snapshot(snap['id'])
+    row = db.get_connection().execute('SELECT * FROM ad_patterns WHERE id = ?', (before['c-1'],)).fetchone()
+    assert (row['community_vote'], row['community_vote_reason'], row['community_vote_at']) == (
+        'down', 'not_an_ad', '2026-12-03T00:00:00Z')
+    assert (row['community_submitted_at'], row['community_submit_result'], row['community_variant_id']) == (
+        '2026-12-03T01:00:00Z', 'variant', 'v-1')
+    # server state is restored to the snapshot
+    assert row['community_synced_hash'] is None and row['community_removal_reason'] is None
 
 
 def test_restore_removes_rows_added_since_but_spares_protected(db):
