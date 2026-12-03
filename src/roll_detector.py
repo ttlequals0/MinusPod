@@ -7,6 +7,7 @@ covered by detected ads. Compensates for the LLM missing roll ads at window boun
 import re
 import logging
 
+from utils.markers import overlaps_any_span
 from utils.text import get_transcript_text_for_range
 from utils.time import overlap_seconds
 
@@ -123,11 +124,20 @@ def _count_ad_patterns(text: str) -> int:
 
 
 
+def _overlaps_kept(kept_spans, start: float, end: float, kind: str) -> bool:
+    """Whether kept audio lies in the roll's zone; the roll then declines rather than shrink and re-decide."""
+    if not overlaps_any_span(kept_spans, start, end):
+        return False
+    logger.info(f"Heuristic {kind} {start:.1f}s-{end:.1f}s declined: it covers kept audio")
+    return True
+
+
 def detect_preroll(
     segments: list[dict],
     existing_ads: list[dict],
     podcast_name: str = '',
     skip_patterns: bool = False,
+    kept_spans: list[dict] | None = None,
 ) -> dict | None:
     """Detect pre-roll ad before the show intro.
 
@@ -138,6 +148,7 @@ def detect_preroll(
     existing_ads: already-detected ads; one inside the zone counts as an indicator.
     podcast_name: a line naming the show marks the intro, like the show-start patterns.
     skip_patterns: Full reprocess mode; lowers the threshold to 1 since stages 1 and 2 are skipped.
+    kept_spans: markers the feed keeps; no pre-roll is proposed over a zone one of them overlaps.
     """
     if not segments:
         return None
@@ -165,6 +176,8 @@ def detect_preroll(
     threshold = 1 if (skip_patterns or corroborated) else MIN_AD_PATTERN_MATCHES
     if match_count < threshold:
         return None
+    if _overlaps_kept(kept_spans, episode_start, show_start_time, 'pre-roll'):
+        return None
 
     confidence = min(0.7 + (match_count + corroborated) * 0.05, 0.95)
     evidence = f'{match_count} ad indicators' + (' and a detected ad' if corroborated else '')
@@ -188,6 +201,7 @@ def detect_postroll(
     existing_ads: list[dict],
     episode_duration: float = 0,
     skip_patterns: bool = False,
+    kept_spans: list[dict] | None = None,
 ) -> dict | None:
     """Detect post-roll ad after the show sign-off.
 
@@ -198,6 +212,7 @@ def detect_postroll(
     existing_ads: already-detected ads, to avoid duplicates.
     episode_duration: total duration from the audio file.
     skip_patterns: Full reprocess mode; lowers the threshold to 1 since stages 1 and 2 are skipped.
+    kept_spans: markers the feed keeps; no post-roll is proposed over a zone one of them overlaps.
     """
     if not segments:
         return None
@@ -231,6 +246,8 @@ def detect_postroll(
 
     threshold = 1 if skip_patterns else MIN_AD_PATTERN_MATCHES
     if match_count < threshold:
+        return None
+    if _overlaps_kept(kept_spans, signoff_time, episode_end, 'post-roll'):
         return None
 
     confidence = min(0.7 + (match_count * 0.05), 0.95)
