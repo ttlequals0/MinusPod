@@ -27,6 +27,12 @@ export interface PatternAudioSummary {
   meanSimilarity: number | null;
 }
 
+export type CommunityVote = 'up' | 'down';
+export const COMMUNITY_VOTE_REASONS = [
+  'false_positive', 'wrong_sponsor', 'not_an_ad', 'contaminated_text', 'other',
+] as const;
+export type CommunityVoteReason = typeof COMMUNITY_VOTE_REASONS[number];
+
 export interface AdPattern {
   id: number;
   scope: PatternScope;
@@ -54,6 +60,15 @@ export interface AdPattern {
   version?: number;
   submitted_app_version?: string | null;
   protected_from_sync?: number;
+  // The operator's own vote on an AdSieve pattern, and why a downvote was cast.
+  community_vote?: CommunityVote | null;
+  community_vote_reason?: CommunityVoteReason | null;
+  // Why AdSieve dropped a pattern that stayed here because it is protected or edited.
+  community_removal_reason?: string | null;
+  // When this instance shared the pattern, and the id of the variant sent for an edited AdSieve pattern.
+  community_submitted_at?: string | null;
+  community_variant_id?: string | null;
+  adsieveEditState?: 'own' | 'not_synced' | 'unedited' | 'edited';
   // What kind of content this pattern matches (issue #565); a NULL/legacy
   // row normalizes to 'sponsor' server-side, so this is always present.
   category?: SegmentCategory;
@@ -424,6 +439,12 @@ export async function previewExportBundle(
 
 export async function protectPattern(id: number): Promise<void> {
   await apiRequest(`/patterns/${id}/protect`, { method: 'POST' });
+}
+
+export async function voteOnPattern(
+  id: number, vote: CommunityVote | 'undo', reason?: CommunityVoteReason,
+): Promise<AdPattern> {
+  return apiRequest<AdPattern>(`/patterns/${id}/vote`, { method: 'POST', body: reason ? { vote, reason } : { vote } });
 }
 
 export async function unprotectPattern(id: number): Promise<void> {

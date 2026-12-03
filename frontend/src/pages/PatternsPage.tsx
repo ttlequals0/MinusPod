@@ -19,6 +19,8 @@ import { SortHeader } from '../components/SortHeader';
 import SortControls from '../components/SortControls';
 import { ScopeBadge } from '../components/ScopeBadge';
 import { PatternSourceBadge } from '../components/PatternSourceBadge';
+import AdSieveVoteButtons from '../components/AdSieveVoteButtons';
+import { AdSieveStateBadges, hasAdSieveStateBadges } from '../components/AdSieveStateBadges';
 import { PatternTrustBadge } from '../components/PatternTrustBadge';
 import { Badge } from '../components/Badge';
 import { SegmentCategoryBadge } from '../components/SegmentCategoryBadge';
@@ -80,7 +82,8 @@ function ShortDate({ value }: { value: string | null }) {
 }
 
 // The card's second badge row holds Manual, the trust badge and the switched-off badge.
-const hasExtraBadges = (p: AdPattern) => p.created_by === 'user' || p.source === PATTERN_SOURCE_COMMUNITY;
+const hasExtraBadges = (p: AdPattern) => p.created_by === 'user' || p.source === PATTERN_SOURCE_COMMUNITY
+  || hasAdSieveStateBadges(p);
 // An unprotected AdSieve pattern is left out of matching while the kill switch is off.
 const isSwitchedOff = (p: AdPattern, matchingOff: boolean) =>
   matchingOff && p.source === PATTERN_SOURCE_COMMUNITY && !p.protected_from_sync;
@@ -495,6 +498,7 @@ function PatternsPage() {
                 <PatternTrustBadge trust={pattern.trust} />
               )}
               <SwitchedOffBadge pattern={pattern} matchingOff={matchingOff} />
+              <AdSieveStateBadges pattern={pattern} />
             </div>
             <button
               type="button"
@@ -535,7 +539,7 @@ function PatternsPage() {
             >
               Audio: {audioSummaryLabel(pattern.audio)}
             </div>
-            <div className={`flex items-center gap-2 ${pattern.source === PATTERN_SOURCE_COMMUNITY ? 'pt-2' : ''}`}>
+            <div className={`flex items-center justify-between gap-2 ${pattern.source === PATTERN_SOURCE_COMMUNITY ? 'pt-2' : ''}`}>
               {pattern.source === PATTERN_SOURCE_COMMUNITY && (
                 <DemoDisabled>
                   <button
@@ -547,6 +551,7 @@ function PatternsPage() {
                   </button>
                 </DemoDisabled>
               )}
+              <AdSieveVoteButtons pattern={pattern} variant="card" />
             </div>
           </div>
         ))}
@@ -613,6 +618,7 @@ function PatternsPage() {
                         <PatternTrustBadge trust={pattern.trust} />
                       )}
                       <SwitchedOffBadge pattern={pattern} matchingOff={matchingOff} />
+                      <AdSieveStateBadges pattern={pattern} />
                     </div>
                   </td>
                   <td className={`${tdCompact} whitespace-nowrap`}><PatternSourceBadge pattern={pattern} /></td>
@@ -665,15 +671,18 @@ function PatternsPage() {
                   </td>
                   <td className={`${tdCompact} whitespace-nowrap text-xs`}>
                     {pattern.source === PATTERN_SOURCE_COMMUNITY && (
-                      <DemoDisabled>
-                        <button
-                          type="button"
-                          onClick={(e) => { e.stopPropagation(); handleToggleProtect(pattern); }}
-                          className={`${tableActionBtn} ${btnOutline} ${focusRing}`}
-                        >
-                          {pattern.protected_from_sync ? 'Unprotect' : 'Protect'}
-                        </button>
-                      </DemoDisabled>
+                      <div className="flex flex-col items-start gap-1">
+                        <DemoDisabled>
+                          <button
+                            type="button"
+                            onClick={(e) => { e.stopPropagation(); handleToggleProtect(pattern); }}
+                            className={`${tableActionBtn} ${btnOutline} ${focusRing}`}
+                          >
+                            {pattern.protected_from_sync ? 'Unprotect' : 'Protect'}
+                          </button>
+                        </DemoDisabled>
+                        <AdSieveVoteButtons pattern={pattern} variant="table" />
+                      </div>
                     )}
                   </td>
                 </tr>
@@ -696,7 +705,7 @@ function PatternsPage() {
       {/* Detail Modal */}
       {selectedPattern && (
         <PatternDetailModal
-          pattern={selectedPattern}
+          pattern={patterns?.find((p) => p.id === selectedPattern.id) ?? selectedPattern}
           onClose={() => setSelectedPattern(null)}
           onSave={() => {
             refetch();

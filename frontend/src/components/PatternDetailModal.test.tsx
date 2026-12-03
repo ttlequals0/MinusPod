@@ -131,6 +131,27 @@ describe('AdSieve id line', () => {
   });
 });
 
+describe('AdSieve vote block', () => {
+  it('shows the operator vote and the vote buttons for an AdSieve pattern', () => {
+    renderModal(makePattern({ source: 'community', community_id: 'abc-123', community_vote: 'down' }));
+    expect(screen.getByText('You downvoted this pattern, so it stays off here.')).toBeDefined();
+    expect(screen.getByRole('button', { name: 'Downvote' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Upvote' }).getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('shows the Edited and variant badges', () => {
+    renderModal(makePattern({ source: 'community', community_id: 'abc-123', adsieveEditState: 'edited', community_variant_id: 'v1' }));
+    expect(screen.getByText('Edited')).toBeDefined();
+    expect(screen.getByText('Submitted as a variant')).toBeDefined();
+  });
+
+  it('shows no vote block for a local pattern', () => {
+    renderModal(makePattern({ source: 'local' }));
+    expect(screen.queryByText('Your vote on AdSieve')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Upvote' })).toBeNull();
+  });
+});
+
 describe('Split button', () => {
   it('renders for an active pattern', () => {
     renderModal(makePattern({ is_active: true }));
