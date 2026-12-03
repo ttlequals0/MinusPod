@@ -367,3 +367,83 @@ describe('CommunityPatternsSection loading placeholder', () => {
     expect(screen.queryByTestId('skeleton-rows')).toBeNull();
   });
 });
+
+describe('CommunityPatternsSection server change confirmation', () => {
+  async function typeUrl(value: string) {
+    const input = await screen.findByLabelText('Server URL');
+    fireEvent.change(input, { target: { value } });
+    return input as HTMLInputElement;
+  }
+
+  it('sends nothing until Change server is confirmed', async () => {
+    mockGet.mockResolvedValue(makeSettings({ consent: 'receive', enabled: true }));
+    renderSection();
+    await typeUrl('https://other.example.org:8443/api');
+    await userEvent.click(screen.getByRole('button', { name: 'Save URL' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Change the AdSieve server?' });
+    expect(mockUpdate).not.toHaveBeenCalled();
+    expect(dialog.textContent).toContain('Patterns download again from other.example.org:8443.');
+    expect(dialog.textContent).toContain('Patterns the new server does not list are removed at the next sync, except ones you protected or edited.');
+    expect(dialog.textContent).not.toContain('instance ID');
+    await userEvent.click(screen.getByRole('button', { name: 'Change server' }));
+    await waitFor(() => expect(mockUpdate).toHaveBeenCalledWith({ serverUrl: 'https://other.example.org:8443/api' }));
+  });
+
+  it('names the instance ID and the discard for a contributing instance on a new host', async () => {
+    mockGet.mockResolvedValue(makeSettings({ consent: 'contribute', enabled: true }));
+    renderSection();
+    await typeUrl('https://other.example.org');
+    await userEvent.click(screen.getByRole('button', { name: 'Save URL' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Change the AdSieve server?' });
+    expect(dialog.textContent).toContain('Your instance ID will be sent to other.example.org with your next vote or submission.');
+    expect(dialog.textContent).toContain('Patterns download again from the new server, and votes and submissions that have not been sent are discarded.');
+  });
+
+  it('uses only the first sentence when the host stays the same', async () => {
+    mockGet.mockResolvedValue(makeSettings({ consent: 'contribute', enabled: true }));
+    renderSection();
+    await typeUrl('https://pattern.example.com/v2');
+    await userEvent.click(screen.getByRole('button', { name: 'Save URL' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Change the AdSieve server?' });
+    expect(dialog.textContent).toContain('Patterns download again from pattern.example.com.');
+    expect(dialog.textContent).not.toContain('discarded');
+    expect(dialog.textContent).not.toContain('removed at the next sync');
+    expect(dialog.textContent).not.toContain('instance ID');
+  });
+
+  it('keeps the typed URL and sends nothing on Cancel and on Escape', async () => {
+    mockGet.mockResolvedValue(makeSettings({ consent: 'receive', enabled: true }));
+    renderSection();
+    const input = await typeUrl('https://other.example.org');
+    const save = screen.getByRole('button', { name: 'Save URL' });
+    await userEvent.click(save);
+    await screen.findByRole('dialog');
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(input.value).toBe('https://other.example.org');
+    await userEvent.click(save);
+    await screen.findByRole('dialog');
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(input.value).toBe('https://other.example.org');
+    expect(mockUpdate).not.toHaveBeenCalled();
+  });
+
+  it('shows no dialog and keeps Save URL disabled while the URL is unchanged', async () => {
+    mockGet.mockResolvedValue(makeSettings({ consent: 'receive', enabled: true }));
+    renderSection();
+    await typeUrl('https://pattern.example.com');
+    expect((screen.getByRole('button', { name: 'Save URL' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('saves an unparseable URL directly so the server validation message shows', async () => {
+    mockGet.mockResolvedValue(makeSettings({ consent: 'receive', enabled: true }));
+    mockUpdate.mockRejectedValue(new Error('invalid server URL'));
+    renderSection();
+    await typeUrl('not a url');
+    await userEvent.click(screen.getByRole('button', { name: 'Save URL' }));
+    await waitFor(() => expect(mockUpdate).toHaveBeenCalledWith({ serverUrl: 'not a url' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});

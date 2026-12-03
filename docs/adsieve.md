@@ -118,6 +118,7 @@ point the instance at a self-hosted copy.
 - The URL must use HTTPS. Plain HTTP is accepted only for localhost and
   loopback addresses.
 - API tokens cannot change it.
+- Settings asks you to confirm before it saves a different server.
 - Changing it downloads the patterns again at the next sync. Changing the host
   also discards votes and submissions that have not been sent. Patterns the
   new server does not list are removed at the next sync, except ones you
@@ -130,8 +131,15 @@ Each instance syncs at its own random time, so instances do not all call the
 server together. Settings shows the last sync, the next sync and the last
 error.
 
-- A failed sync is retried one hour later. When the server rate limits the
-  instance, the retry waits for the time the server gives.
+- A failed sync is retried after a delay that grows with each failure (1
+  minute, 5 minutes, 30 minutes, 2 hours, then 6 hours), never longer than the
+  sync interval. When the server rate limits the instance, the retry waits for
+  the time the server gives. A retry after a pattern failed to apply resumes
+  from the saved position instead of reading the whole catalog.
+- A pattern the server sends that this MinusPod cannot accept is skipped and
+  counted, and does not cause a retry. It is tried again only when the server
+  changes it.
+- A sync stops and counts as failed after 1000 pages or 30 minutes.
 - Sync now starts a sync at once. It is limited to 6 an hour.
 - A sync fetches changes since its saved position. A delta sync saves progress
   as pages are applied. An interrupted full sync starts again from the beginning.
@@ -143,8 +151,6 @@ patterns the server no longer lists:
 - Changing the categories under What to sync.
 - A change in the languages of your subscribed feeds.
 - Changing the server URL.
-- A pattern that could not be applied in the last sync. If a full sync fails on
-  it again, the next try waits one hour.
 - Remove all while receiving is on.
 - The server saying the instance's position is too old.
 - A full sync that failed.

@@ -45,14 +45,14 @@ function settingsFixture(): Record<string, unknown> {
   });
 }
 
-async function mockApi(page: Page, matching = true, snapshots = SNAPSHOTS) {
+async function mockApi(page: Page, matching = true, snapshots = SNAPSHOTS, overrides: Record<string, unknown> = {}) {
   await page.route('**/api/v1/**', async (route: Route) => {
     const p = new URL(route.request().url()).pathname.replace(/^.*\/api\/v1/, '');
     let body: unknown;
     if (p === '/auth/status') body = { passwordSet: true, authenticated: true };
-    else if (p === '/settings/community-sync') body = { ...SETTINGS, communityPatternsMatchingEnabled: matching };
+    else if (p === '/settings/community-sync') body = { ...SETTINGS, ...overrides, communityPatternsMatchingEnabled: matching };
     else if (p === '/community-patterns/snapshots') body = { snapshots };
-    else if (p === '/community-patterns/sync-status') body = { ...SETTINGS, communityPatternsMatchingEnabled: matching };
+    else if (p === '/community-patterns/sync-status') body = { ...SETTINGS, ...overrides, communityPatternsMatchingEnabled: matching };
     else if (p === '/patterns') body = { patterns: PATTERNS };
     else if (p === '/patterns/stats') {
       body = { total: 3, active: 3, inactive: 0, by_scope: { global: 3, network: 0, platform: 0, podcast: 0 }, no_sponsor: 0, never_matched: 0, stale_count: 0,
@@ -290,3 +290,48 @@ test('patterns table shows the top state badge with a +N control and clips nothi
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
   }
 });
+
+const LONG_HOST = 'https://a-very-long-subdomain-name.patterns.example.org:8443';
+
+for (const consent of ['contribute', 'receive'] as const) {
+  test(`changing the server asks first (${consent})`, async ({ page }) => {
+    const width = Number(process.env.MINUSPOD_WIDTH);
+    if (width) await page.setViewportSize({ width, height: width < 768 ? 844 : 1000 });
+    await mockApi(page, true, SNAPSHOTS, { consent, enabled: true, instanceIdSet: consent === 'contribute' });
+    let sent: unknown = null;
+    await page.route('**/api/v1/settings/community-sync', async (route) => {
+      if (route.request().method() === 'PUT') {
+        sent = route.request().postDataJSON();
+        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...SETTINGS, consent, enabled: true }) });
+      }
+      return route.fallback();
+    });
+    await openSection(page);
+    const input = page.getByLabel('Server URL');
+    await input.fill(LONG_HOST);
+    const save = page.getByRole('button', { name: 'Save URL' });
+    await save.click();
+    const dialog = page.getByRole('dialog', { name: 'Change the AdSieve server?' });
+    await expect(dialog).toBeVisible();
+    expect(sent).toBeNull();
+    await expect(dialog).toContainText('a-very-long-subdomain-name.patterns.example.org:8443');
+    await page.waitForTimeout(300);
+    await shoot(page, `server-confirm-${consent}`);
+    const cancel = dialog.getByRole('button', { name: 'Cancel' });
+    const confirm = dialog.getByRole('button', { name: 'Change server' });
+    const coarse = await page.evaluate(() => window.matchMedia('(pointer: coarse)').matches);
+    const buttons = { cancel: await box(cancel), confirm: await box(confirm) };
+    record(page, `server-confirm-${consent}`, { buttons, coarsePointer: coarse });
+    if (coarse) for (const b of Object.values(buttons)) expect(b.height).toBeGreaterThanOrEqual(44);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+    expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await expect(input).toHaveValue(LONG_HOST);
+    await expect(save).toBeFocused();
+    expect(sent).toBeNull();
+    await save.click();
+    await dialog.getByRole('button', { name: 'Change server' }).click();
+    await expect.poll(() => sent).toEqual({ serverUrl: LONG_HOST });
+  });
+}

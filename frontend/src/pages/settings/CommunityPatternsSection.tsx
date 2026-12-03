@@ -4,6 +4,7 @@ import CollapsibleSection from '../../components/CollapsibleSection';
 import { SkeletonRows } from '../../components/Skeleton';
 import Checkbox from '../../components/Checkbox';
 import AdSieveConsentOptions from '../../components/AdSieveConsentOptions';
+import { ConfirmModal } from '../../components/Modal';
 import { ApiError, getApiErrorCode, getErrorMessage } from '../../api/client';
 import ToggleSwitch from '../../components/ToggleSwitch';
 import {
@@ -43,6 +44,21 @@ function syncErrorText(error: unknown): string {
   return getErrorMessage(error, 'Could not start a sync.');
 }
 
+const explicitPort = (url: string) => /^[a-z][a-z0-9+.-]*:\/\/(?:[^/?#@]*@)?(?:\[[^\]]*\]|[^/?#:]*):(\d+)/i.exec(url)?.[1] ?? '';
+
+// Mirrors the server's same_server check (scheme, host and port); null when the URL cannot be parsed.
+function describeServerChange(current: string, next: string): { host: string; sameHost: boolean } | null {
+  try {
+    const to = new URL(next);
+    const from = new URL(current);
+    const sameHost = to.protocol === from.protocol && to.hostname === from.hostname
+      && explicitPort(next) === explicitPort(current);
+    return { host: to.host, sameHost };
+  } catch {
+    return null;
+  }
+}
+
 function CommunityPatternsSection() {
   const qc = useQueryClient();
   const { data, isLoading, consent } = useCommunitySyncStatus({
@@ -55,6 +71,7 @@ function CommunityPatternsSection() {
   const [urlDraft, setUrlDraft] = useState<string | null>(null);
   const [catDraft, setCatDraft] = useState<SegmentCategory[] | null>(null);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  const [serverChange, setServerChange] = useState<{ url: string; host: string; sameHost: boolean } | null>(null);
   const [confirmPurge, setConfirmPurge] = useState(false);
   const [purgeResult, setPurgeResult] = useState<string | null>(null);
 
@@ -183,12 +200,40 @@ function CommunityPatternsSection() {
                   type="button"
                   className={`${btnBase} ${btnSecondary}`}
                   disabled={saveUrl.isPending || url.trim() === '' || url === data.serverUrl}
-                  onClick={() => saveUrl.mutate(url.trim())}
+                  onClick={() => {
+                    const next = url.trim();
+                    const change = describeServerChange(data.serverUrl, next);
+                    if (change) setServerChange({ url: next, ...change });
+                    else saveUrl.mutate(next);
+                  }}
                 >
                   {saveUrl.isPending ? 'Saving...' : 'Save URL'}
                 </button>
               </DemoDisabled>
             </div>
+            {serverChange && (
+              <ConfirmModal
+                title="Change the AdSieve server?"
+                confirmLabel="Change server"
+                busyLabel="Saving..."
+                destructive={false}
+                pending={saveUrl.isPending}
+                onCancel={() => setServerChange(null)}
+                onConfirm={() => saveUrl.mutate(serverChange.url, { onSettled: () => setServerChange(null) })}
+              >
+                {consent === 'contribute' && !serverChange.sameHost ? (
+                  <p>
+                    Your instance ID will be sent to {serverChange.host} with your next vote or submission.
+                    {' '}Patterns download again from the new server, and votes and submissions that have not been sent are discarded.
+                  </p>
+                ) : (
+                  <p>
+                    Patterns download again from {serverChange.host}.
+                    {!serverChange.sameHost && ' Patterns the new server does not list are removed at the next sync, except ones you protected or edited.'}
+                  </p>
+                )}
+              </ConfirmModal>
+            )}
             <p className="text-sm text-muted-foreground">
               Changing the server discards votes and submissions that have not been sent, and downloads the patterns again.
             </p>
