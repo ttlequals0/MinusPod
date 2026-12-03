@@ -5,7 +5,7 @@ import {
   rejectCleanupSuggestion, runPatternCleanup, type PatternCleanupSuggestion,
 } from '../api/patternCleanup';
 import { ADSIEVE_BATCH_LIMIT, ADSIEVE_POLL_MS } from '../api/community';
-import { getErrorMessage } from '../api/client';
+import { ApiError, getErrorMessage } from '../api/client';
 import { SuggestionCard } from './SuggestionCard';
 import { DemoDisabled } from './DemoDisabled';
 import { useLlmEnabled } from '../hooks/useLlmEnabled';
@@ -18,6 +18,7 @@ const RUN_LIMIT_MS = 10 * 60 * 1000;
 const POLL_FAILURE_LIMIT = 3;
 const TIMEOUT_TEXT = 'Cleanup did not finish. You can send without it or try again.';
 const POLL_FAILED_TEXT = 'Could not check the cleanup run. You can send without it or try again.';
+const BUSY_TEXT = 'A cleanup run is still in progress. Wait for it to finish or send without it.';
 const STATUS_KEY = [...patternCleanupQueryKey, 'selection-status'] as const;
 const SUGGESTIONS_KEY = [...patternCleanupQueryKey, 'selection-suggestions'] as const;
 
@@ -42,9 +43,12 @@ export function AdSieveCleanupFirst({ ids, onDone, onPendingChange, disabled }: 
   const failures = useRef(0);
   const pendingChange = useRef(onPendingChange);
   useEffect(() => { pendingChange.current = onPendingChange; });
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
 
   // Back to the start button with a reason; the lock on the review step is released.
   const giveUp = useCallback((text: string) => {
+    if (!mounted.current) return;
     setStartedAt(null);
     setNotice(text);
     pendingChange.current(false);
@@ -65,7 +69,8 @@ export function AdSieveCleanupFirst({ ids, onDone, onPendingChange, disabled }: 
     },
     onError: (err) => {
       onPendingChange(false);
-      setNotice(getErrorMessage(err, 'Could not start the cleanup review.'));
+      // The status route cannot say which patterns the running pass covers, so do not attach to it.
+      setNotice(err instanceof ApiError && err.status === 409 ? BUSY_TEXT : getErrorMessage(err, 'Could not start the cleanup review.'));
     },
   });
 
@@ -83,6 +88,8 @@ export function AdSieveCleanupFirst({ ids, onDone, onPendingChange, disabled }: 
       }
     },
     enabled: started,
+    // The poll interval is the retry, so one failed poll counts once.
+    retry: false,
     refetchInterval: (query) => (query.state.data?.inProgress === false ? false : ADSIEVE_POLL_MS),
   });
   const finished = started && status?.inProgress === false && dataUpdatedAt >= startedAt;

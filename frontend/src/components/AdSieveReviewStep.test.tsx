@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AdSieveReviewStep, submissionResultView } from './AdSieveReviewStep';
 import { AdSieveCleanupFirst } from './AdSieveCleanupFirst';
 import { useReviewRefresh } from '../hooks/useReviewRefresh';
+import { ApiError } from '../api/client';
 import type { AdPattern, BundlePreview, SubmissionBody } from '../api/patterns';
 import type { OutboxItem, SubmitOutcome } from '../api/community';
 import { setLlmEnabled } from '../test/llmEnabled';
@@ -423,14 +424,49 @@ describe('cleanup first', () => {
       expect(screen.getByRole('button', { name: 'Review with cleanup first' })).toBeDefined();
     });
 
-    it('frees the review step when the status check keeps failing', async () => {
-      mockStatus.mockRejectedValue(new Error('down'));
-      renderStep();
+    it('counts failed polls one by one and a success resets the count', async () => {
+      vi.useFakeTimers();
+      const down = new Error('down');
+      const running = { inProgress: true, lastSummary: null };
+      mockStatus.mockRejectedValueOnce(down).mockRejectedValueOnce(down).mockResolvedValueOnce(running)
+        .mockRejectedValueOnce(down).mockRejectedValueOnce(down).mockRejectedValue(down);
+      renderStep({ client: new QueryClient({ defaultOptions: { queries: { retry: 1, retryDelay: 1 } } }) });
       fireEvent.click(screen.getByRole('checkbox', { name: 'Send this pattern to AdSieve' }));
       fireEvent.click(screen.getByRole('button', { name: 'Review with cleanup first' }));
-      expect((await screen.findByRole('alert', {}, { timeout: 3000 })).textContent)
+      const polls = async (n: number) => {
+        for (let i = 0; i < n; i += 1) await act(async () => { await vi.advanceTimersByTimeAsync(20); });
+      };
+      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+      expect(mockStatus).toHaveBeenCalledTimes(1);
+      await polls(1);
+      expect(mockStatus).toHaveBeenCalledTimes(2);
+      expect(sendDisabled()).toBe(true);
+      await polls(3);
+      expect(mockStatus).toHaveBeenCalledTimes(5);
+      expect(sendDisabled()).toBe(true);
+      await polls(1);
+      expect(screen.getByRole('alert').textContent)
         .toBe('Could not check the cleanup run. You can send without it or try again.');
+      expect(mockStatus).toHaveBeenCalledTimes(6);
       expect(sendDisabled()).toBe(false);
+    });
+
+    it('does not report a pending change after the panel unmounts mid poll', async () => {
+      let fail!: (e: Error) => void;
+      mockStatus.mockReturnValue(new Promise((_, reject) => { fail = reject; }));
+      const onPendingChange = vi.fn();
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const view = render(
+        <QueryClientProvider client={client}>
+          <AdSieveCleanupFirst ids={[3]} onDone={vi.fn()} onPendingChange={onPendingChange} disabled={false} />
+        </QueryClientProvider>,
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Review with cleanup first' }));
+      await waitFor(() => expect(mockStatus).toHaveBeenCalled());
+      view.unmount();
+      const calls = onPendingChange.mock.calls.length;
+      await act(async () => fail(new Error('down')));
+      expect(onPendingChange.mock.calls.length).toBe(calls);
     });
 
     it('frees the review step when the panel goes away mid run', async () => {
@@ -454,6 +490,23 @@ describe('cleanup first', () => {
     renderStep();
     await user.click(screen.getByRole('button', { name: 'Review with cleanup first' }));
     expect(await screen.findByText('No changes suggested for these patterns.')).toBeDefined();
+  });
+
+  it('says a run is still in progress and keeps sending available when the server refuses a second run', async () => {
+    mockRun.mockRejectedValue(new ApiError('cleanup_in_progress', 409));
+    const onPendingChange = vi.fn();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <AdSieveCleanupFirst ids={[3]} onDone={vi.fn()} onPendingChange={onPendingChange} disabled={false} />
+      </QueryClientProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Review with cleanup first' }));
+    expect((await screen.findByRole('alert')).textContent)
+      .toBe('A cleanup run is still in progress. Wait for it to finish or send without it.');
+    expect(onPendingChange).toHaveBeenLastCalledWith(false);
+    expect(mockStatus).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Review with cleanup first' })).toBeDefined();
   });
 
   it('shows why the run could not start', async () => {
