@@ -31,6 +31,7 @@ def db(app_client, monkeypatch):
             database.clear_setting(key)
         database.clear_secret('community_instance_id')
         database.discard_pending_outbox()
+        database.delete_all_community_patterns()
 
     reset()
     yield database
