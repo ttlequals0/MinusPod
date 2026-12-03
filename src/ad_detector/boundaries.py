@@ -60,6 +60,10 @@ logger = logging.getLogger('podcast.claude')
 # Pre-roll ads often have brief intro audio before detection kicks in
 EARLY_AD_SNAP_THRESHOLD = 30.0
 
+# An ad's own start/end quote this long, found in its reported span, keeps the
+# span in place when the sponsor keywords are missing there (ASR misspelling).
+MIN_POSITION_QUOTE_WORDS = 3
+
 
 def _edge_locked(ad: dict, edge: str) -> bool:
     """Whether an edge is pinned by a cue snap, a valid quote or valid word timing.
@@ -149,6 +153,11 @@ def estimated_pattern_replaced_by_precise_ad(marker, claude_ads, action_map):
     return len(matches) == 1
 
 
+def _quote_words(text) -> list[str]:
+    """Casefolded word tokens of a quote or transcript text, punctuation dropped."""
+    return re.findall(r'[^\W_]+', str(text or '').casefold())
+
+
 def align_ad_quote_bounds(ads: list[dict], segments: list[dict]) -> list[dict]:
     """Align exact ad-edge quotes to word times before detections merge."""
     memo = {}
@@ -161,8 +170,8 @@ def align_ad_quote_bounds(ads: list[dict], segments: list[dict]) -> list[dict]:
                 or end <= start):
             aligned.append(ad)
             continue
-        start_quote = re.findall(r'[^\W_]+', str(ad.get('start_text') or '').casefold())
-        end_quote = re.findall(r'[^\W_]+', str(ad.get('end_text') or '').casefold())
+        start_quote = _quote_words(ad.get('start_text'))
+        end_quote = _quote_words(ad.get('end_text'))
         if not (4 <= len(start_quote) <= 30 and 4 <= len(end_quote) <= 30):
             aligned.append(ad)
             continue
@@ -179,7 +188,7 @@ def align_ad_quote_bounds(ads: list[dict], segments: list[dict]) -> list[dict]:
                          for word in utterance['words'])
         tokens = []
         for index, word in enumerate(words):
-            parts = re.findall(r'[^\W_]+', word['word'].casefold())
+            parts = _quote_words(word['word'])
             tokens.extend((part, index, part_index, len(parts))
                           for part_index, part in enumerate(parts))
 
@@ -952,13 +961,27 @@ def _find_keyword_region(segments: list[dict], keywords: list[str],
     return {'start': best['start'], 'end': best['end']}
 
 
+def _quoted_at_position(ad: dict, reported_text: str) -> bool:
+    """Whether the ad's own start or end quote occurs in its reported span.
+
+    The LLM's anchor quote outranks a sponsor-name substring, which ASR can
+    misspell at the real read and which can recur in another ad.
+    """
+    text = f" {' '.join(_quote_words(reported_text))} "
+    for field in ('start_text', 'end_text'):
+        quote = _quote_words(ad.get(field))
+        if len(quote) >= MIN_POSITION_QUOTE_WORDS and f" {' '.join(quote)} " in text:
+            return True
+    return False
+
+
 def validate_ad_timestamps(ads: list[dict], segments: list[dict],
                            window_start: float, window_end: float) -> list[dict]:
     """Validate and correct ad timestamps against actual transcript content.
 
-    For each ad, checks whether its keywords (sponsor, brand names) appear at the
-    reported position; if not, searches the window for where they do and corrects
-    the timestamps.
+    For each ad, checks whether its keywords (sponsor, brand names) or its own
+    start/end quote appear at the reported position; if not, searches the window
+    for where the keywords do and corrects the timestamps.
     """
     if not ads:
         return []
@@ -979,7 +1002,7 @@ def validate_ad_timestamps(ads: list[dict], segments: list[dict],
 
         found_at_position = any(kw in reported_text for kw in keywords)
 
-        if found_at_position:
+        if found_at_position or _quoted_at_position(ad, reported_text):
             # Timestamps look correct
             validated.append(ad)
             continue
@@ -993,11 +1016,16 @@ def validate_ad_timestamps(ads: list[dict], segments: list[dict],
             validated.append(ad)
             continue
 
-        # Correct the timestamps
+        # Correct the timestamps. The end stops at the keyword region so a
+        # move never reaches past the speech that justified it. llm_* keep the
+        # model's own span, so a relocated ad reads as moved, not as reported.
         original_duration = ad['end'] - ad['start']
         corrected = ad.copy()
+        corrected.setdefault('llm_start', ad['start'])
+        corrected.setdefault('llm_end', ad['end'])
         corrected['start'] = region['start']
-        corrected['end'] = min(region['start'] + original_duration, window_end)
+        corrected['end'] = min(region['start'] + original_duration,
+                               region['end'], window_end)
         logger.info(
             f"Timestamp correction: ad '{ad.get('reason', '')[:50]}' "
             f"moved from {ad['start']:.1f}-{ad['end']:.1f}s "
