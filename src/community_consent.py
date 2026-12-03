@@ -98,7 +98,7 @@ def save_server_url(db, url: str) -> None:
                 for key in (RETRY_AT_KEY, 'community_server_hold_until', 'community_server_hold_since'):
                     db.clear_setting(key)
             request_full_sync(db)
-            for key in ('community_ad_scopes_version', 'community_server_contract',
+            for key in ('community_ad_scopes_version', CONTRACT_KEY, CHECKED_KEY,
                         'community_server_reachable', 'community_server_checked_at'):
                 db.clear_setting(key)
         db.set_setting(SERVER_URL_KEY, url, is_default=False)

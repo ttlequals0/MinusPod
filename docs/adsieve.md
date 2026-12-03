@@ -205,7 +205,7 @@ there never reaches the processing queue.
 
 While you receive or contribute, System health shows an AdSieve row. It shows
 the mode, whether the server was reachable, the last sync and how many patterns
-it changed, how many items wait to send, and any rate limit.
+it changed, how many items wait to send, and any rate limit or version pause.
 The row is not part of the overall health badge.
 
 ## Voting
