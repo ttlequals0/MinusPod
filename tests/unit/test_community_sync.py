@@ -1,4 +1,4 @@
-"""Tests for community_sync.apply_manifest semantics."""
+"""Tests for community_sync.apply_catalog semantics."""
 import json
 import os
 import sys
@@ -8,7 +8,7 @@ import pytest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', 'src'))
 
 from database import Database  # noqa: E402
-from community_sync import apply_manifest  # noqa: E402
+from tests.community_apply import apply_catalog  # noqa: E402
 
 
 @pytest.fixture
@@ -41,9 +41,9 @@ def _pattern_entry(cid, version=1, sponsor='Squarespace', text='community versio
     }
 
 
-def test_apply_manifest_insert_update_delete(db):
+def test_apply_catalog_insert_update_delete(db):
     # Initial sync: insert two patterns.
-    summary = apply_manifest(db, {
+    summary = apply_catalog(db, {
         'manifest_version': 1,
         'patterns': [
             _pattern_entry('c-1'),
@@ -58,7 +58,7 @@ def test_apply_manifest_insert_update_delete(db):
     assert len(rows) == 2
 
     # Second sync: bump version of c-1, drop c-2, add c-3.
-    summary = apply_manifest(db, {
+    summary = apply_catalog(db, {
         'manifest_version': 2,
         'patterns': [
             _pattern_entry('c-1', version=2, text='community version two'),
@@ -77,8 +77,8 @@ def test_apply_manifest_insert_update_delete(db):
     assert 'version two' in c1['text_template']
 
 
-def test_apply_manifest_carries_last_confirmed_at_into_community_column(db):
-    apply_manifest(db, {
+def test_apply_catalog_carries_last_confirmed_at_into_community_column(db):
+    apply_catalog(db, {
         'manifest_version': 1,
         'patterns': [_pattern_entry('c-conf', last_confirmed_at='2026-01-01T00:00:00Z')],
     })
@@ -87,7 +87,7 @@ def test_apply_manifest_carries_last_confirmed_at_into_community_column(db):
     assert row['community_last_confirmed_at'] == '2026-01-01T00:00:00Z'
 
     # Update: a newer version bumping the confirmation date overwrites it.
-    apply_manifest(db, {
+    apply_catalog(db, {
         'manifest_version': 2,
         'patterns': [_pattern_entry(
             'c-conf', version=2, last_confirmed_at='2026-06-01T00:00:00Z',
@@ -98,15 +98,15 @@ def test_apply_manifest_carries_last_confirmed_at_into_community_column(db):
     assert row['community_last_confirmed_at'] == '2026-06-01T00:00:00Z'
 
 
-def test_apply_manifest_respects_protected_flag(db):
-    apply_manifest(db, {'manifest_version': 1, 'patterns': [_pattern_entry('p-1')]})
+def test_apply_catalog_respects_protected_flag(db):
+    apply_catalog(db, {'manifest_version': 1, 'patterns': [_pattern_entry('p-1')]})
     rows = db.get_patterns_by_source('community', active_only=False)
     assert len(rows) == 1
     pid = rows[0]['id']
     db.set_pattern_protected(pid, True)
 
     # Re-sync: try to bump version and drop. Protected pattern should survive both.
-    summary = apply_manifest(db, {
+    summary = apply_catalog(db, {
         'manifest_version': 2,
         'patterns': [_pattern_entry('p-1', version=5, text='attempted overwrite text')],
     })
@@ -115,7 +115,7 @@ def test_apply_manifest_respects_protected_flag(db):
     rows = db.get_patterns_by_source('community', active_only=False)
     assert rows[0]['version'] == 1
 
-    summary = apply_manifest(db, {'manifest_version': 3, 'patterns': []})
+    summary = apply_catalog(db, {'manifest_version': 3, 'patterns': []})
     assert summary['deleted'] == 0
     assert summary['skipped'] >= 1
     rows = db.get_patterns_by_source('community', active_only=False)
@@ -129,7 +129,7 @@ class TestCommunitySyncCategoryFilter:
     def test_default_settings_accept_all_categories_no_filtering(self, db):
         """Upgrade no-op: an unset community_sync_categories setting imports
         exactly as before the setting existed."""
-        summary = apply_manifest(db, {
+        summary = apply_catalog(db, {
             'manifest_version': 1,
             'patterns': [
                 _pattern_entry('c-1', category='cross_promo'),
@@ -144,7 +144,7 @@ class TestCommunitySyncCategoryFilter:
 
     def test_new_entry_of_excluded_category_is_filtered_not_inserted(self, db):
         db.set_setting('community_sync_categories', json.dumps(['sponsor']))
-        summary = apply_manifest(db, {
+        summary = apply_catalog(db, {
             'manifest_version': 1,
             'patterns': [_pattern_entry('c-1', category='cross_promo')],
         })
@@ -154,7 +154,7 @@ class TestCommunitySyncCategoryFilter:
 
     def test_accepted_category_entry_still_inserts(self, db):
         db.set_setting('community_sync_categories', json.dumps(['sponsor']))
-        summary = apply_manifest(db, {
+        summary = apply_catalog(db, {
             'manifest_version': 1,
             'patterns': [_pattern_entry('c-1', category='sponsor')],
         })
@@ -163,7 +163,7 @@ class TestCommunitySyncCategoryFilter:
 
     def test_existing_row_deactivated_when_category_later_excluded(self, db):
         # First sync: accept everything, insert a cross_promo pattern active.
-        apply_manifest(db, {
+        apply_catalog(db, {
             'manifest_version': 1,
             'patterns': [_pattern_entry('c-1', category='cross_promo')],
         })
@@ -172,7 +172,7 @@ class TestCommunitySyncCategoryFilter:
 
         # Now exclude cross_promo and re-sync with the same (unchanged) entry.
         db.set_setting('community_sync_categories', json.dumps(['sponsor']))
-        summary = apply_manifest(db, {
+        summary = apply_catalog(db, {
             'manifest_version': 1,
             'patterns': [_pattern_entry('c-1', category='cross_promo')],
         })
@@ -185,12 +185,12 @@ class TestCommunitySyncCategoryFilter:
         assert rows[0]['disabled_reason'] == 'category_filtered'
 
     def test_reenabling_category_reactivates_on_next_sync(self, db):
-        apply_manifest(db, {
+        apply_catalog(db, {
             'manifest_version': 1,
             'patterns': [_pattern_entry('c-1', category='cross_promo')],
         })
         db.set_setting('community_sync_categories', json.dumps(['sponsor']))
-        apply_manifest(db, {
+        apply_catalog(db, {
             'manifest_version': 1,
             'patterns': [_pattern_entry('c-1', category='cross_promo')],
         })
@@ -200,7 +200,7 @@ class TestCommunitySyncCategoryFilter:
         # Re-enable cross_promo: the next sync must reactivate the row.
         db.set_setting(
             'community_sync_categories', json.dumps(['sponsor', 'cross_promo']))
-        summary = apply_manifest(db, {
+        summary = apply_catalog(db, {
             'manifest_version': 1,
             'patterns': [_pattern_entry('c-1', category='cross_promo')],
         })
@@ -212,7 +212,7 @@ class TestCommunitySyncCategoryFilter:
     def test_manually_disabled_row_not_resurrected_by_category_reenable(self, db):
         """A row disabled for an unrelated reason (not the category filter)
         must not be reactivated just because its category is accepted."""
-        apply_manifest(db, {
+        apply_catalog(db, {
             'manifest_version': 1,
             'patterns': [_pattern_entry('c-1', category='sponsor')],
         })
@@ -220,7 +220,7 @@ class TestCommunitySyncCategoryFilter:
         pid = rows[0]['id']
         db.update_ad_pattern(pid, is_active=0, disabled_reason='manual')
 
-        summary = apply_manifest(db, {
+        summary = apply_catalog(db, {
             'manifest_version': 1,
             'patterns': [_pattern_entry('c-1', category='sponsor')],
         })
@@ -237,7 +237,7 @@ class TestCommunitySyncCategoryFilter:
             category='cross_promo',
         )
         db.set_setting('community_sync_categories', json.dumps(['sponsor']))
-        apply_manifest(db, {'manifest_version': 1, 'patterns': []})
+        apply_catalog(db, {'manifest_version': 1, 'patterns': []})
 
         local_pattern = db.get_ad_pattern_by_id(local_id)
         assert local_pattern['is_active'] == 1
@@ -267,12 +267,12 @@ def _golden_manifests():
     return first, second
 
 
-def test_apply_manifest_output_is_unchanged_by_the_refactor(db):
+def test_apply_catalog_output_is_unchanged_by_the_refactor(db):
     db.set_setting('community_sync_categories', json.dumps(['sponsor']), is_default=False)
     first, second = _golden_manifests()
 
     def fetch(path):
         return _pattern_entry('x', sponsor='Acme', text='community fetched')['data']
 
-    assert apply_manifest(db, first, fetch) == GOLDEN_FIRST
-    assert apply_manifest(db, second, fetch) == GOLDEN_SECOND
+    assert apply_catalog(db, first, fetch) == GOLDEN_FIRST
+    assert apply_catalog(db, second, fetch) == GOLDEN_SECOND

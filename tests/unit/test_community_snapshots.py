@@ -3,7 +3,7 @@ import pytest
 
 from community_import_scope import DISABLED_CATEGORY_FILTERED, DISABLED_TIER_UNPLACEABLE
 import config_transfer
-from community_sync import apply_manifest
+from tests.community_apply import apply_catalog
 from config import COMMUNITY_SNAPSHOTS_KEEP_MAX
 from database import Database
 
@@ -32,23 +32,23 @@ def _ids(db):
 
 
 def test_snapshot_taken_only_when_a_sync_writes(db):
-    apply_manifest(db, _manifest('c-1', 'c-2'))
+    apply_catalog(db, _manifest('c-1', 'c-2'))
     assert len(db.list_community_snapshots()) == 1
-    apply_manifest(db, _manifest('c-1', 'c-2'))
+    apply_catalog(db, _manifest('c-1', 'c-2'))
     assert len(db.list_community_snapshots()) == 1
     assert db.list_community_snapshots()[0]['pattern_count'] == 0
 
 
 def test_snapshot_holds_the_rows_from_before_the_write(db):
-    apply_manifest(db, _manifest('c-1', 'c-2'))
-    apply_manifest(db, _manifest('c-1', 'c-2', 'c-3', version=2, text='changed'))
+    apply_catalog(db, _manifest('c-1', 'c-2'))
+    apply_catalog(db, _manifest('c-1', 'c-2', 'c-3', version=2, text='changed'))
     newest = db.list_community_snapshots()[0]
     assert newest['pattern_count'] == 2
 
 
 def test_prunes_to_newest_keep(db):
     for n in range(COMMUNITY_SNAPSHOTS_KEEP_MAX + 2):
-        apply_manifest(db, _manifest('c-1', 'c-2', version=n + 1, text=f'text {n}'))
+        apply_catalog(db, _manifest('c-1', 'c-2', version=n + 1, text=f'text {n}'))
     snaps = db.list_community_snapshots()
     assert len(snaps) == COMMUNITY_SNAPSHOTS_KEEP_MAX
     assert snaps[0]['id'] > snaps[-1]['id']
@@ -57,7 +57,7 @@ def test_prunes_to_newest_keep(db):
 def test_pruning_honours_the_keep_setting(db):
     db.set_community_snapshots_keep(2)
     for n in range(4):
-        apply_manifest(db, _manifest('c-1', 'c-2', version=n + 1, text=f'text {n}'))
+        apply_catalog(db, _manifest('c-1', 'c-2', version=n + 1, text=f'text {n}'))
     assert len(db.list_community_snapshots()) == 2
 
 
@@ -69,7 +69,7 @@ def test_keep_defaults_to_three_and_ignores_a_bad_stored_value(db):
 
 def test_lowering_keep_deletes_the_oldest_copies_at_once(db):
     for n in range(3):
-        apply_manifest(db, _manifest('c-1', 'c-2', version=n + 1, text=f'text {n}'))
+        apply_catalog(db, _manifest('c-1', 'c-2', version=n + 1, text=f'text {n}'))
     newest = db.list_community_snapshots()[0]['id']
     db.set_community_snapshots_keep(1)
     assert [s['id'] for s in db.list_community_snapshots()] == [newest]
@@ -78,7 +78,7 @@ def test_lowering_keep_deletes_the_oldest_copies_at_once(db):
 def test_config_import_lowering_keep_prunes_at_once(db, monkeypatch):
     monkeypatch.setenv('MINUSPOD_MASTER_PASSPHRASE', 'snapshot-config-test')
     for n in range(3):
-        apply_manifest(db, _manifest('c-1', 'c-2', version=n + 1, text=f'text {n}'))
+        apply_catalog(db, _manifest('c-1', 'c-2', version=n + 1, text=f'text {n}'))
     newest = db.list_community_snapshots()[0]['id']
     document = config_transfer.export_config(db, '2.98.2')
     document['settings']['community_snapshots_keep'] = '1'
@@ -100,14 +100,14 @@ def test_failed_first_write_leaves_no_snapshot_and_next_write_takes_one(db, monk
         return pid
 
     monkeypatch.setattr(db, 'create_ad_pattern', flaky)
-    apply_manifest(db, _manifest('c-1', 'c-2'))
+    apply_catalog(db, _manifest('c-1', 'c-2'))
     assert len(db.list_community_snapshots()) >= 1
 
 
 def _seed_two_syncs(db):
-    apply_manifest(db, _manifest('c-1', 'c-2', 'c-3', 'c-4'))
+    apply_catalog(db, _manifest('c-1', 'c-2', 'c-3', 'c-4'))
     before = _ids(db)
-    apply_manifest(db, _manifest('c-1', 'c-2', version=2, text='server rewrite'))
+    apply_catalog(db, _manifest('c-1', 'c-2', version=2, text='server rewrite'))
     assert set(_ids(db)) == {'c-1', 'c-2'}
     return before
 
@@ -145,8 +145,8 @@ def test_restore_keeps_operator_side_fields_and_resets_cursor(db):
 
 def test_restore_writes_snapshot_cursor_to_community_sync_cursor(db):
     db.set_setting('community_sync_cursor', '41', is_default=False)
-    apply_manifest(db, _manifest('c-1'))
-    apply_manifest(db, _manifest('c-1', version=2, text='changed'))
+    apply_catalog(db, _manifest('c-1'))
+    apply_catalog(db, _manifest('c-1', version=2, text='changed'))
     snap = db.list_community_snapshots()[0]
     assert snap['cursor'] == '41'
     db.set_setting('community_sync_cursor', '900', is_default=False)
@@ -172,8 +172,8 @@ def test_restore_keeps_operator_vote(db):
 
 
 def test_restore_removes_rows_added_since_but_spares_protected(db):
-    apply_manifest(db, _manifest('c-1'))
-    apply_manifest(db, _manifest('c-1', 'c-5', 'c-6', version=2))
+    apply_catalog(db, _manifest('c-1'))
+    apply_catalog(db, _manifest('c-1', 'c-5', 'c-6', version=2))
     snap = db.list_community_snapshots()[0]
     assert snap['pattern_count'] == 1
     ids = _ids(db)
@@ -213,10 +213,10 @@ def test_restore_survives_operator_deleting_the_snapshotted_sponsor(db):
 
 
 def test_restore_keeps_a_later_manual_disable_over_a_sync_disable(db):
-    apply_manifest(db, _manifest('c-1', 'c-2'))
+    apply_catalog(db, _manifest('c-1', 'c-2'))
     pid = _ids(db)['c-1']
     db.update_community_pattern(pid, is_active=0, disabled_reason=DISABLED_TIER_UNPLACEABLE)
-    apply_manifest(db, _manifest('c-1', 'c-2', version=2, text='server rewrite'))
+    apply_catalog(db, _manifest('c-1', 'c-2', version=2, text='server rewrite'))
     db.update_ad_pattern(pid, is_active=0, disabled_reason='downvote')
     before = _state(db, pid)
     db.restore_community_snapshot(db.list_community_snapshots()[0]['id'])
@@ -255,12 +255,12 @@ def _audio(db, pid):
 
 
 def test_restore_brings_back_fingerprints_and_matches_of_deleted_patterns(db):
-    apply_manifest(db, _manifest('c-1', 'c-2', 'c-3', 'c-4'))
+    apply_catalog(db, _manifest('c-1', 'c-2', 'c-3', 'c-4'))
     ids = _ids(db)
     for pid in ids.values():
         _seed_audio(db, pid)
     expected = _audio(db, ids['c-3'])
-    apply_manifest(db, _manifest('c-1', 'c-2', version=2, text='server rewrite'))
+    apply_catalog(db, _manifest('c-1', 'c-2', version=2, text='server rewrite'))
     assert _audio(db, ids['c-3']) == (None, 0)
     counts = db.restore_community_snapshot(db.list_community_snapshots()[0]['id'])
     assert counts['reinserted'] == 2
@@ -271,24 +271,24 @@ def test_restore_brings_back_fingerprints_and_matches_of_deleted_patterns(db):
 
 
 def test_restore_does_not_duplicate_dependents_that_still_exist(db):
-    apply_manifest(db, _manifest('c-1', 'c-2'))
+    apply_catalog(db, _manifest('c-1', 'c-2'))
     ids = _ids(db)
     _seed_audio(db, ids['c-1'])
-    apply_manifest(db, _manifest('c-1', 'c-2', version=2, text='server rewrite'))
+    apply_catalog(db, _manifest('c-1', 'c-2', version=2, text='server rewrite'))
     db.restore_community_snapshot(db.list_community_snapshots()[0]['id'])
     assert _audio(db, ids['c-1'])[1] == 2
     assert db.get_connection().execute('SELECT COUNT(*) FROM audio_fingerprints').fetchone()[0] == 1
 
 
 def test_new_id_repoints_dependents_and_corrections(db):
-    apply_manifest(db, _manifest('c-1', 'c-2', 'c-3', 'c-4'))
+    apply_catalog(db, _manifest('c-1', 'c-2', 'c-3', 'c-4'))
     ids = _ids(db)
     _seed_audio(db, ids['c-4'])
     conn = db.get_connection()
     conn.execute("INSERT INTO pattern_corrections (pattern_id, correction_type, created_at) "
                  "VALUES (?, 'confirm', '2000-01-01T00:00:00Z')", (ids['c-4'],))
     conn.commit()
-    apply_manifest(db, _manifest('c-1', 'c-2', 'c-3', version=2, text='server rewrite'))
+    apply_catalog(db, _manifest('c-1', 'c-2', 'c-3', version=2, text='server rewrite'))
     local_id = db.create_ad_pattern(scope='global', text_template='my own acme text', source='local')
     conn.execute('UPDATE ad_patterns SET id = ? WHERE id = ?', (ids['c-4'], local_id))
     conn.commit()
@@ -302,9 +302,9 @@ def test_new_id_repoints_dependents_and_corrections(db):
 
 
 def test_snapshot_without_a_dependents_section_still_restores(db):
-    apply_manifest(db, _manifest('c-1', 'c-2'))
+    apply_catalog(db, _manifest('c-1', 'c-2'))
     ids = _ids(db)
-    apply_manifest(db, _manifest('c-1', version=2, text='server rewrite'))
+    apply_catalog(db, _manifest('c-1', version=2, text='server rewrite'))
     snap = db.list_community_snapshots()[0]
     conn = db.get_connection()
     conn.execute('UPDATE community_pattern_snapshots SET dependents_z = NULL WHERE id = ?', (snap['id'],))
@@ -314,11 +314,11 @@ def test_snapshot_without_a_dependents_section_still_restores(db):
 
 
 def test_restore_makes_kept_row_dependents_equal_the_snapshot(db):
-    apply_manifest(db, _manifest('c-1', 'c-2'))
+    apply_catalog(db, _manifest('c-1', 'c-2'))
     ids = _ids(db)
     _seed_audio(db, ids['c-1'], matches=2)
     expected = _audio(db, ids['c-1'])
-    apply_manifest(db, _manifest('c-1', 'c-2', version=2, text='server rewrite'))
+    apply_catalog(db, _manifest('c-1', 'c-2', version=2, text='server rewrite'))
     conn = db.get_connection()
     conn.execute("UPDATE audio_fingerprints SET fingerprint = x'ff', duration = 99.0 WHERE pattern_id = ?",
                  (ids['c-1'],))
@@ -337,42 +337,42 @@ def _state(db, pid):
 
 
 def test_restore_undoes_a_sync_disable(db):
-    apply_manifest(db, _manifest('c-1', 'c-2'))
+    apply_catalog(db, _manifest('c-1', 'c-2'))
     pid = _ids(db)['c-1']
-    apply_manifest(db, _manifest('c-1', 'c-2', version=2, text='server rewrite'))
+    apply_catalog(db, _manifest('c-1', 'c-2', version=2, text='server rewrite'))
     db.update_community_pattern(pid, is_active=0, disabled_reason=DISABLED_CATEGORY_FILTERED, disabled_at='2000-01-01T00:00:00Z')
     db.restore_community_snapshot(db.list_community_snapshots()[0]['id'])
     assert _state(db, pid)[0] == 1 and _state(db, pid)[2] is None
 
 
 def test_restore_undoes_a_sync_reenable(db):
-    apply_manifest(db, _manifest('c-1', 'c-2'))
+    apply_catalog(db, _manifest('c-1', 'c-2'))
     pid = _ids(db)['c-1']
     db.update_community_pattern(pid, is_active=0, disabled_reason=DISABLED_TIER_UNPLACEABLE, disabled_at='2000-01-01T00:00:00Z')
     before = _state(db, pid)
-    apply_manifest(db, _manifest('c-1', 'c-2', version=2, text='server rewrite'))
+    apply_catalog(db, _manifest('c-1', 'c-2', version=2, text='server rewrite'))
     db.update_community_pattern(pid, is_active=1, disabled_reason=None, disabled_at=None)
     db.restore_community_snapshot(db.list_community_snapshots()[0]['id'])
     assert _state(db, pid) == before
 
 
 def test_restore_keeps_an_operator_disable_and_enable(db):
-    apply_manifest(db, _manifest('c-1', 'c-2'))
+    apply_catalog(db, _manifest('c-1', 'c-2'))
     ids = _ids(db)
-    apply_manifest(db, _manifest('c-1', 'c-2', version=2, text='server rewrite'))
+    apply_catalog(db, _manifest('c-1', 'c-2', version=2, text='server rewrite'))
     db.update_ad_pattern(ids['c-1'], is_active=0, disabled_reason='downvote')
     db.restore_community_snapshot(db.list_community_snapshots()[0]['id'])
     assert _state(db, ids['c-1'])[0] == 0 and _state(db, ids['c-1'])[2] == 'downvote'
     db.update_ad_pattern(ids['c-2'], is_active=0, disabled_reason='manual')
-    apply_manifest(db, _manifest('c-1', 'c-2', version=3, text='again'))
+    apply_catalog(db, _manifest('c-1', 'c-2', version=3, text='again'))
     db.update_ad_pattern(ids['c-2'], is_active=1, disabled_reason=None, disabled_at=None)
     db.restore_community_snapshot(db.list_community_snapshots()[0]['id'])
     assert _state(db, ids['c-2'])[0] == 1
 
 
 def test_purge_takes_no_snapshot_and_drops_existing_ones(db):
-    apply_manifest(db, _manifest('c-1', 'c-2'))
-    apply_manifest(db, _manifest('c-1', 'c-2', version=2, text='server rewrite'))
+    apply_catalog(db, _manifest('c-1', 'c-2'))
+    apply_catalog(db, _manifest('c-1', 'c-2', version=2, text='server rewrite'))
     local_id = db.create_ad_pattern(scope='global', text_template='my own acme text', source='local')
     assert db.list_community_snapshots()
     assert db.delete_all_community_patterns() == 2

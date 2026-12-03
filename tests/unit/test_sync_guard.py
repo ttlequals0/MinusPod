@@ -4,7 +4,7 @@ import threading
 
 import pytest
 
-from community_sync import apply_manifest
+from tests.community_apply import apply_catalog
 from database import Database
 from database.patterns import SYNC_GUARD_SQL, SYNC_GUARD_TRIGGER_NAMES
 
@@ -131,8 +131,8 @@ def test_guard_allows_synced_marker_on_protected_row(db):
 
 def test_full_sync_and_reconcile_pass_with_guard_on(db):
     local_id = _local(db)
-    apply_manifest(db, {'manifest_version': 1, 'patterns': [_entry('c-1'), _entry('c-2', 'second')]})
-    summary = apply_manifest(db, {'manifest_version': 2, 'patterns': [_entry('c-1', 'changed', 2)]})
+    apply_catalog(db, {'manifest_version': 1, 'patterns': [_entry('c-1'), _entry('c-2', 'second')]})
+    summary = apply_catalog(db, {'manifest_version': 2, 'patterns': [_entry('c-1', 'changed', 2)]})
     assert summary['deleted'] == 1 and summary['errors'] == 0
     conn = db.get_connection()
     assert conn.execute('SELECT text_template FROM ad_patterns WHERE id = ?', (local_id,)).fetchone()[0] == TEXT
@@ -232,7 +232,7 @@ def test_guard_dies_with_its_connection(db):
 
 def test_sync_that_writes_a_local_row_is_refused(db, monkeypatch):
     local_id = _local(db)
-    apply_manifest(db, {'manifest_version': 1, 'patterns': [_entry('c-1')]})
+    apply_catalog(db, {'manifest_version': 1, 'patterns': [_entry('c-1')]})
     real = db.update_ad_pattern
     real_community = db.update_community_pattern
 
@@ -241,7 +241,7 @@ def test_sync_that_writes_a_local_row_is_refused(db, monkeypatch):
         return real_community(pattern_id, **kwargs)
 
     monkeypatch.setattr(db, 'update_community_pattern', buggy)
-    summary = apply_manifest(db, {'manifest_version': 2, 'patterns': [_entry('c-1', 'changed text', 2)]})
+    summary = apply_catalog(db, {'manifest_version': 2, 'patterns': [_entry('c-1', 'changed text', 2)]})
     assert summary['errors'] == 1
     row = db.get_connection().execute('SELECT text_template, is_active FROM ad_patterns WHERE id = ?',
                                       (local_id,)).fetchone()

@@ -10,7 +10,7 @@ import pytest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', 'src'))
 
 from community_export import ExportError, build_export_payload  # noqa: E402
-from community_sync import apply_manifest  # noqa: E402
+from tests.community_apply import apply_catalog  # noqa: E402
 from community_text_rules import (  # noqa: E402
     clean,
     validate_name_chars,
@@ -227,7 +227,7 @@ def test_sync_rejects_hostile_with_logged_reason_and_continues(db, caplog):
         entries.append({'community_id': cid, 'version': 1, 'data': data})
     manifest = {'manifest_version': 1, 'patterns': entries}
     with caplog.at_level(logging.WARNING):
-        summary = apply_manifest(db, manifest)
+        summary = apply_catalog(db, manifest)
     assert summary['inserted'] == 1
     assert summary['errors'] == 2
     assert db.find_pattern_by_community_id('aaaaaaaa-0000-0000-0000-000000000003')
@@ -268,7 +268,7 @@ def test_sync_log_escapes_untrusted_community_id(db, caplog):
     manifest = {'manifest_version': 1, 'patterns': [
         {'community_id': cid, 'version': 1, 'data': _data(cid=cid)}]}
     with caplog.at_level(logging.WARNING):
-        apply_manifest(db, manifest)
+        apply_catalog(db, manifest)
     assert 'FAKE LOG LINE' in caplog.text
     assert all(not line.startswith('FAKE LOG LINE') for line in caplog.text.splitlines())
 

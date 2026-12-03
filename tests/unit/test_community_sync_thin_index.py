@@ -7,7 +7,7 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', 'src'))
 
-from community_sync import apply_manifest  # noqa: E402
+from tests.community_apply import apply_catalog  # noqa: E402
 from database import Database  # noqa: E402
 
 HASH_1 = '1' * 64
@@ -64,7 +64,7 @@ def test_thin_index_fetches_only_changed_or_new(db):
         _thin_entry('c1', HASH_1),   # unchanged -> skip, no fetch
         _thin_entry('c2', HASH_2),   # new -> fetch + insert
     ]}
-    summary = apply_manifest(db, manifest, fetch)
+    summary = apply_catalog(db, manifest, fetch)
     assert summary['inserted'] == 1
     assert summary['skipped'] == 1
     assert summary['updated'] == 0
@@ -74,7 +74,7 @@ def test_thin_index_fetches_only_changed_or_new(db):
 def test_thin_index_updates_on_hash_change(db):
     calls, fetch = _fetcher()
     _seed_community(db, 'c1', content_hash=HASH_1)
-    summary = apply_manifest(db, {'manifest_version': 2,
+    summary = apply_catalog(db, {'manifest_version': 2,
                                   'patterns': [_thin_entry('c1', HASH_2)]}, fetch)
     assert summary['updated'] == 1
     assert calls == ['c1.json']
@@ -86,7 +86,7 @@ def test_rolled_back_content_resyncs_version_not_a_gate(db):
     _seed_community(db, 'c1', content_hash=HASH_2, version=5)
     # Lower version but a different hash: version-greater-than would skip; the
     # hash gate must re-sync.
-    summary = apply_manifest(db, {'manifest_version': 2,
+    summary = apply_catalog(db, {'manifest_version': 2,
                                   'patterns': [_thin_entry('c1', HASH_1, version=2)]}, fetch)
     assert summary['updated'] == 1
     assert db.find_pattern_by_community_id('c1')['content_hash'] == HASH_1
@@ -95,7 +95,7 @@ def test_rolled_back_content_resyncs_version_not_a_gate(db):
 def test_thin_index_skips_protected_without_fetching(db):
     calls, fetch = _fetcher()
     _seed_community(db, 'c1', content_hash=HASH_1, protected=True)
-    summary = apply_manifest(db, {'manifest_version': 2,
+    summary = apply_catalog(db, {'manifest_version': 2,
                                   'patterns': [_thin_entry('c1', HASH_2)]}, fetch)
     assert summary['skipped'] == 1
     assert calls == []  # protected: never fetched
@@ -108,13 +108,13 @@ def test_migration_backfills_then_stays_stable(db):
     _seed_community(db, 'c1', content_hash=None)
     manifest = {'manifest_version': 2, 'patterns': [_thin_entry('c1', HASH_1)]}
     # First sync: None != HASH_1 -> one re-fetch to backfill the hash.
-    s1 = apply_manifest(db, manifest, fetch)
+    s1 = apply_catalog(db, manifest, fetch)
     assert s1['updated'] == 1 and calls == ['c1.json']
     # Second sync, same manifest: hash now stored -> skip, no further fetch.
-    s2 = apply_manifest(db, manifest, fetch)
+    s2 = apply_catalog(db, manifest, fetch)
     assert s2['skipped'] == 1 and calls == ['c1.json']
 
 
 def test_a_thin_entry_without_a_fetcher_counts_as_an_error(db):
-    summary = apply_manifest(db, {'manifest_version': 2, 'patterns': [_thin_entry('c9', HASH_1)]})
+    summary = apply_catalog(db, {'manifest_version': 2, 'patterns': [_thin_entry('c9', HASH_1)]})
     assert summary['errors'] == 1 and summary['inserted'] == 0

@@ -162,7 +162,7 @@ def _apply_upsert(db, ctx: ApplyContext, run: _Run, row: dict | None, cid: str, 
     data['community_id'] = cid
     if show_guid is not None:
         data['show_guid'] = show_guid
-    outcome = apply_entry(db, ctx, cid, None, data['content_hash'], 'public', 1, lambda _path: data, existing=row)
+    outcome = apply_entry(db, ctx, cid, data['content_hash'], 'public', 1, lambda _path: data, existing=row)
     if outcome in ('inserted', 'updated') and row is not None:
         run.touched_ids.add(row['id'])
     return outcome, data['content_hash']
