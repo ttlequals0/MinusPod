@@ -181,3 +181,21 @@ def test_preview_leaves_out_a_submitted_pattern(app_client, ready_pattern):
                                      community_submitted_at='2026-12-02T00:00:00Z')
     body = _preview(app_client, [ready_pattern]).get_json()
     assert body['ready'] == [] and body['omitted_reasons']['submitted'] == 1
+
+
+def test_preview_lists_an_edited_adsieve_row_as_a_variant(app_client):
+    from api import get_database
+    from tests.unit.community_submit_support import EDITED, PARENT_ID, TEXT, adsieve_row, edit_row
+    db = get_database()
+    db.set_setting('community_consent', 'contribute', is_default=False)
+    pid = adsieve_row(db, text=TEXT, community_id='7c1d9a40-5e2b-4f63-8a17-b0d4c2e91f58')
+    edit_row(db, pid, text=EDITED)
+    try:
+        body = _preview(app_client, [pid]).get_json()
+    finally:
+        db.set_setting('community_consent', 'neither', is_default=False)
+        db.delete_ad_pattern(pid)
+    assert body['ready'] == [pid]
+    assert body['tiers'][0]['variantOf'] == '7c1d9a40-5e2b-4f63-8a17-b0d4c2e91f58' != PARENT_ID
+    assert body['submissions'][0]['body']['variant_of'] == body['tiers'][0]['variantOf']
+    assert body['dedupe'][0]['band'] == 'variant'
