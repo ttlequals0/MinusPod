@@ -1,5 +1,6 @@
 """Pattern learning uses only words inside the accepted marker."""
 
+from tests.segment_helpers import timed_segment
 from text_pattern_matcher import TextPatternMatcher, _segments_for_pattern_learning
 
 
@@ -15,24 +16,9 @@ SECOND_AD = (
 )
 
 
-def _timed_segment(*parts):
-    text = ' '.join(part[0] for part in parts)
-    words = []
-    for passage, start, end in parts:
-        tokens = passage.split()
-        step = (end - start) / len(tokens)
-        words.extend(
-            {'word': token, 'start': start + index * step,
-             'end': start + (index + 1) * step}
-            for index, token in enumerate(tokens)
-        )
-    return {'start': parts[0][1], 'end': parts[-1][2],
-            'text': text, 'words': words}
-
-
 def test_saved_template_excludes_host_words_outside_cut(temp_db):
     temp_db.create_known_sponsor('Acme Tools')
-    segment = _timed_segment(
+    segment = timed_segment(
         ('Welcome back to the program.', 0.0, 10.0),
         (AD, 10.0, 30.0),
         ('Now the hosts return to their discussion.', 30.0, 40.0),
@@ -53,7 +39,7 @@ def test_saved_template_excludes_host_words_outside_cut(temp_db):
 
 def test_direct_creation_clips_partial_segment(temp_db):
     temp_db.create_known_sponsor('Acme Tools')
-    segment = _timed_segment(
+    segment = timed_segment(
         ('Welcome back to the program.', 0.0, 10.0),
         (AD, 10.0, 30.0),
         ('Now the hosts return to their discussion.', 30.0, 40.0),
@@ -73,7 +59,7 @@ def test_direct_creation_clips_partial_segment(temp_db):
 def test_split_inside_one_timed_segment_keeps_ad_text_separate(temp_db):
     temp_db.create_known_sponsor('Acme Tools')
     temp_db.create_known_sponsor('Beta Corp')
-    segment = _timed_segment((AD, 0.0, 20.0), (SECOND_AD, 20.0, 40.0))
+    segment = timed_segment((AD, 0.0, 20.0), (SECOND_AD, 20.0, 40.0))
     matcher = TextPatternMatcher(db=temp_db)
 
     created = matcher.create_patterns_from_ad(
@@ -93,7 +79,7 @@ def test_split_inside_one_timed_segment_keeps_ad_text_separate(temp_db):
 
 def test_partial_segment_with_missing_timed_word_is_not_learned(temp_db):
     temp_db.create_known_sponsor('Acme Tools')
-    segment = _timed_segment(
+    segment = timed_segment(
         ('Welcome back to the program.', 0.0, 10.0),
         (AD, 10.0, 30.0),
         ('Now the hosts return to their discussion.', 30.0, 40.0),
@@ -141,7 +127,7 @@ def test_divider_inside_untimed_segment_declines_learning(temp_db):
 
 
 def test_decimal_end_keeps_last_ad_word_but_not_first_host_word():
-    segment = _timed_segment(
+    segment = timed_segment(
         ('Welcome back.', 0.0, 10.0),
         (AD, 10.0, 30.0),
         ('Now the hosts return.', 30.0, 40.0),
@@ -155,7 +141,7 @@ def test_decimal_end_keeps_last_ad_word_but_not_first_host_word():
 def test_split_gives_a_zero_length_word_on_the_divider_to_the_later_piece(temp_db):
     temp_db.create_known_sponsor('Acme Tools')
     temp_db.create_known_sponsor('Beta Corp')
-    first, second = _timed_segment((AD, 0.0, 20.0)), _timed_segment((SECOND_AD, 20.0, 40.0))
+    first, second = timed_segment((AD, 0.0, 20.0)), timed_segment((SECOND_AD, 20.0, 40.0))
     second['words'][0].update(start=20.0, end=20.0)
     matcher = TextPatternMatcher(db=temp_db)
 

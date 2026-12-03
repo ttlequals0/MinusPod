@@ -1,7 +1,6 @@
 """Guessed segment sponsors need brand evidence before they become sponsor rows."""
-from unittest.mock import MagicMock
-
-from api.patterns import _create_patterns_from_segments, _resolve_or_create_pattern_from_text
+from api.patterns import _create_patterns_from_segments, _learn_new_patterns
+from pattern_service import PatternService
 from text_pattern_matcher import TextPatternMatcher
 
 SLUG = 'example-podcast'
@@ -89,13 +88,15 @@ def test_create_pattern_from_ad_reviewer_flag_skips_only_evidence_gate(temp_db):
 
 def test_reviewer_typed_sponsor_creates_pattern_on_confirm(temp_db):
     temp_db.create_podcast(SLUG, 'https://example.com/feed.xml', 'Example Podcast')
-    service = MagicMock()
-    kwargs = dict(label='confirmed', category=None)
+    temp_db.upsert_episode(slug=SLUG, episode_id='a1b2c3d4e5f6', original_url='https://example.com/e.mp3',
+                           title='E', original_duration=3600.0)
+    temp_db.save_original_segments(SLUG, 'a1b2c3d4e5f6', [
+        {'start': 0.0, 'end': 60.0, 'text': UNBACKED_ACME_TEXT}])
     original = {'start': 0.0, 'end': 60.0}
-    pid, _ = _resolve_or_create_pattern_from_text(
-        temp_db, service, SLUG, 'a1b2c3d4e5f6', UNBACKED_ACME_TEXT, original,
-        sponsor_override='Acme', **kwargs)
-    assert pid is not None
+    learn = dict(label='confirmed', sponsor_override=None)
+    assert _learn_new_patterns(temp_db, PatternService(temp_db), SLUG, 'a1b2c3d4e5f6', 0.0, 60.0, original, **learn) == []
+    learn['sponsor_override'] = 'Acme'
+    assert _learn_new_patterns(temp_db, PatternService(temp_db), SLUG, 'a1b2c3d4e5f6', 0.0, 60.0, original, **learn)
 
 
 def test_primary_with_resolved_id_is_never_checked(temp_db):

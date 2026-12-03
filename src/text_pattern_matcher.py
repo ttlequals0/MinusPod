@@ -29,6 +29,7 @@ from sponsor_service import (
 from utils.constants import (
     MAX_PATTERN_CHARS,
     canonical_sponsor,
+    canonical_sponsor_key,
     INVALID_SPONSOR_VALUES,
     squash_brand,
     LEARNING_BRAND_ONSET_FRACTION,
@@ -1817,6 +1818,8 @@ class TextPatternMatcher:
         episode_id: str = None,
         category: str = None,
         ad: dict = None,
+        sponsor_from_reviewer: bool = False,
+        keep_disabled_off: bool = False,
     ) -> list[dict]:
         """Learn from a detected span, splitting it when it holds several ads.
 
@@ -1825,6 +1828,10 @@ class TextPatternMatcher:
         source marker, its merge members and measured DAI cuts. Each piece goes through
         create_pattern_from_ad (all gates run). Returns one {'id', 'start', 'end'} per
         pattern so callers can key an audio fingerprint to its piece.
+
+        sponsor_from_reviewer: a person typed `sponsor`, which vouches for a piece of that
+        sponsor only; a piece of another brand still needs brand evidence.
+        keep_disabled_off: passed on to create_pattern_from_ad for every piece.
         """
         if not self.db:
             return []
@@ -1832,13 +1839,18 @@ class TextPatternMatcher:
         # Local import: split_planning imports this module for its phrase list.
         from split_planning import HANDOFF_RE, build_split_candidates, build_split_pieces
 
+        reviewer_sponsor = canonical_sponsor_key(sponsor)
+
         def create(piece_start, piece_end, piece_sponsor,
                    from_split=False, piece_text=None, piece_category=category):
+            vouched = (sponsor_from_reviewer and bool(reviewer_sponsor)
+                       and canonical_sponsor_key(piece_sponsor) == reviewer_sponsor)
             pattern_id = self.create_pattern_from_ad(
                 learning_segments, piece_start, piece_end, sponsor=piece_sponsor,
                 scope=scope, podcast_id=podcast_id, network_id=network_id,
                 episode_id=episode_id, category=piece_category,
-                from_split=from_split, ad_text=piece_text, brand_rows=rows)
+                from_split=from_split, ad_text=piece_text, brand_rows=rows,
+                sponsor_from_reviewer=vouched, keep_disabled_off=keep_disabled_off)
             return ([{'id': pattern_id, 'start': piece_start, 'end': piece_end}]
                     if pattern_id else [])
 
@@ -1978,6 +1990,7 @@ class TextPatternMatcher:
         ad_text: str = None,
         brand_rows: list[dict] = None,
         sponsor_from_reviewer: bool = False,
+        keep_disabled_off: bool = False,
     ) -> int | None:
         """Create an ad pattern from a detected ad segment; returns its ID, or None if rejected.
 
@@ -1988,6 +2001,9 @@ class TextPatternMatcher:
                 None stores NULL (read back as 'sponsor').
             brand_rows: Registry brand rows already resolved by the caller; None looks them up.
             sponsor_from_reviewer: A person typed the sponsor; skips the brand evidence gate only.
+            keep_disabled_off: The dedupe also sees disabled own patterns, and a near-duplicate
+                of one declines rather than inserting an active copy of a disabled
+                pattern. Review corrections set it; the pipeline does not.
         """
         if not self.db:
             return None
@@ -2127,10 +2143,14 @@ class TextPatternMatcher:
         try:
             # Own rows only (local and imported): a learned pattern never credits or reuses a community row.
             existing_patterns = (
-                self.db.get_ad_patterns(podcast_id=podcast_id, own_only=True) if podcast_id else []
+                self.db.get_ad_patterns(podcast_id=podcast_id, own_only=True,
+                                        active_only=not keep_disabled_off)
+                if podcast_id else []
             )
         except Exception:
             existing_patterns = []
+        # An active near-duplicate is reused before a disabled one declines.
+        existing_patterns = sorted(existing_patterns, key=lambda row: not row.get('is_active', 1))
         for existing_pattern in existing_patterns:
             existing_text = existing_pattern.get('text_template') or ''
             if not existing_text:
@@ -2138,6 +2158,14 @@ class TextPatternMatcher:
             lang = existing_pattern.get('source_language')
             sim = similarity(canonicalize_for_dedupe(ad_text, lang), canonicalize_for_dedupe(existing_text, lang))
             if sim >= LEARNING_DEDUPE_SIMILARITY_THRESHOLD:
+                if not existing_pattern.get('is_active', 1):
+                    reason = existing_pattern.get('disabled_reason')
+                    logger.info(
+                        f"Near-duplicate of disabled pattern #{existing_pattern['id']} "
+                        f"(sim {sim:.2f}{f', disabled: {reason}' if reason else ''}); "
+                        f"not learning it again"
+                    )
+                    return None
                 logger.info(
                     f"Near-duplicate of pattern #{existing_pattern['id']} "
                     f"(sim {sim:.2f}); updating stats instead of inserting"
