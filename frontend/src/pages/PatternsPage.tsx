@@ -304,6 +304,7 @@ function PatternsPage() {
         open={exportOpen}
         patterns={sortedPatterns || []}
         onClose={() => setExportOpen(false)}
+        onOpenPattern={setSelectedPattern}
       />
 
       <PageTabs id="patterns" label="Pattern sections" active={activeTab} onChange={switchTab} tabs={[

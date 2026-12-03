@@ -22374,7 +22374,8 @@ components:
           type:
             - string
             - 'null'
-          enum: [created, variant, duplicate, confirmed_existing, null]
+          enum: [created, variant, duplicate, confirmed_existing, rejected, null]
+          description: What AdSieve answered to the last submission, or confirmed_existing when a match was counted as an upvote instead; rejected leaves the pattern open to be sent again.
         community_variant_id:
           type:
             - string

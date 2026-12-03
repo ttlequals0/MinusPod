@@ -1,0 +1,284 @@
+import { useMemo, useState } from 'react';
+import { useMutation, useQuery } from '@tanstack/react-query';
+import {
+  getCommunityOutbox, submitCommunityPatterns,
+  type OutboxItem, type SubmitItem, type SubmitOutcome,
+} from '../api/community';
+import type {
+  AdPattern, BundlePreview, PatternOverride, PatternOverrides, ShareTier, SubmissionBody,
+} from '../api/patterns';
+import { getErrorMessage } from '../api/client';
+import { dialogFooterBtn } from './Modal';
+import Checkbox from './Checkbox';
+import { Badge } from './Badge';
+import { DemoDisabled } from './DemoDisabled';
+import { PatternExportEditRow } from './PatternExportEditRow';
+import { btnBase, btnOutline, btnPrimary } from './buttonStyles';
+import { focusRing, selectBase } from './fieldStyles';
+import { plural } from '../utils/format';
+
+export const TIER_LABEL: Record<ShareTier, string> = {
+  all: 'All', network: 'Network', ad_platform: 'Ad platform', show: 'Show',
+};
+
+const POLL_MS = 2000;
+const POLL_LIMIT = 60;
+
+function isWaiting(item: OutboxItem | undefined): boolean {
+  return !item || item.status === 'pending' || item.status === 'sending';
+}
+
+const BAND_LABEL = {
+  new: 'New to AdSieve',
+  variant: 'Variant of an AdSieve pattern',
+  duplicate: 'Already in AdSieve, will be counted as a confirm',
+} as const;
+
+interface ResultView { label: string; tone: 'success' | 'blue' | 'warning' | 'destructive' | 'secondary'; detail?: string[] }
+
+// What the operator reads for one pattern once it was sent, or is waiting to be.
+export function submissionResultView(outcome: SubmitOutcome | undefined, item: OutboxItem | undefined): ResultView {
+  if (!outcome) return { label: 'Waiting', tone: 'secondary' };
+  if (outcome.outcome === 'refused') return { label: 'Not sent', tone: 'destructive', detail: outcome.reasons };
+  if (outcome.outcome === 'confirmed_existing') return { label: 'Counted as a confirm', tone: 'blue' };
+  if (!item || item.status === 'pending' || item.status === 'sending') {
+    const limited = item?.lastError === 'rate_limited';
+    return {
+      label: 'Queued',
+      tone: 'secondary',
+      detail: [limited ? 'AdSieve is rate limiting this instance. It is sent later.'
+        : item?.lastError ? 'AdSieve could not be reached. It is sent later.' : 'It is sent in the background.'],
+    };
+  }
+  if (item.status === 'failed') {
+    const reasons = (item.result?.reasons ?? []).map((r) => r.message);
+    return { label: 'Rejected', tone: 'destructive', detail: reasons.length ? reasons : [item.lastError ?? 'AdSieve refused it.'] };
+  }
+  if (item.result?.rechecked === 'duplicate' || item.result?.result === 'duplicate') {
+    return { label: 'Counted as a confirm', tone: 'blue' };
+  }
+  return item.result?.result === 'variant'
+    ? { label: 'Variant published', tone: 'success' }
+    : { label: 'Published', tone: 'success' };
+}
+
+function tierId(body: SubmissionBody): string | null {
+  return body.show_guid ?? body.network_id ?? body.ad_platform_id ?? null;
+}
+
+function SendList({ body }: { body: SubmissionBody }) {
+  const id = tierId(body);
+  const rows: Array<[string, string]> = [
+    ['Sponsor', body.sponsor ?? 'None, a show-level pattern'],
+    ['Category', body.category ?? 'Not set'],
+    ['Language', body.source_language],
+    ['Tier', id ? `${TIER_LABEL[body.tier]}, id ${id}` : TIER_LABEL[body.tier]],
+  ];
+  if (body.sponsor_aliases?.length) rows.push(['Aliases', body.sponsor_aliases.join(', ')]);
+  if (body.sponsor_tags?.length) rows.push(['Tags', body.sponsor_tags.join(', ')]);
+  const intros = body.intro_variants?.length ?? 0;
+  const outros = body.outro_variants?.length ?? 0;
+  if (intros + outros > 0) rows.push(['Variants', `${plural(intros, 'intro variant')}, ${plural(outros, 'outro variant')}`]);
+  return (
+    <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-xs">
+      {rows.map(([label, value]) => (
+        <div key={label} className="contents">
+          <dt className="text-muted-foreground">{label}</dt>
+          <dd className="min-w-0 break-words">{value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+interface Props {
+  preview: BundlePreview;
+  patterns: Map<number, AdPattern>;
+  overrides: PatternOverrides;
+  refreshing: boolean;
+  onOverride: (id: number, next: PatternOverride | undefined) => void;
+  onTier: (id: number, tier: ShareTier) => void;
+  onBack: () => void;
+  onClose: () => void;
+  onOpenPattern?: (pattern: AdPattern) => void;
+}
+
+// The last step before anything leaves the instance: the exact body of each pattern, confirmed one by one.
+export function AdSieveReviewStep({
+  preview, patterns, overrides, refreshing, onOverride, onTier, onBack, onClose, onOpenPattern,
+}: Props) {
+  const [confirmed, setConfirmed] = useState<Set<number>>(() => new Set());
+  const [editing, setEditing] = useState<number | null>(null);
+  const [outcomes, setOutcomes] = useState<Map<number, SubmitOutcome> | null>(null);
+  const [polling, setPolling] = useState(false);
+
+  const bodies = useMemo(() => new Map(preview.submissions.map((s) => [s.id, s])), [preview.submissions]);
+  const bands = useMemo(() => new Map(preview.dedupe.map((d) => [d.id, d])), [preview.dedupe]);
+  const tierInfo = useMemo(() => new Map(preview.tiers.map((t) => [t.id, t])), [preview.tiers]);
+  const warned = useMemo(() => new Map(preview.warnings.map((w) => [w.id, w.warnings])), [preview.warnings]);
+  const ids = preview.ready.filter((id) => bodies.has(id));
+  // A pattern that stopped being ready after a recheck cannot stay confirmed.
+  const live = ids.filter((id) => confirmed.has(id));
+
+  const send = useMutation({
+    mutationFn: () => submitCommunityPatterns(live.map((id): SubmitItem => ({
+      id, tier: bodies.get(id)!.tier, ...(overrides[id] ? { overrides: overrides[id] } : {}),
+    }))),
+    onSuccess: (res) => {
+      setOutcomes(new Map(res.items.map((o) => [o.id, o])));
+      setPolling(res.items.some((o) => o.outcome === 'queued'));
+    },
+  });
+
+  const outboxIds = outcomes ? [...outcomes.values()].flatMap((o) => (o.outboxId ? [o.outboxId] : [])) : [];
+  const { data: outbox } = useQuery({
+    queryKey: ['communityOutbox', outboxIds.join(',')],
+    queryFn: () => getCommunityOutbox(outboxIds),
+    enabled: polling && outboxIds.length > 0,
+    // Two minutes of polling, then the rows stay as queued and are sent later.
+    refetchInterval: (query) => {
+      const items = query.state.data?.items;
+      const waiting = !items || outboxIds.some((id) => isWaiting(items.find((i) => i.id === id)));
+      return waiting && query.state.dataUpdateCount < POLL_LIMIT ? POLL_MS : false;
+    },
+  });
+  const byOutbox = new Map((outbox?.items ?? []).map((i) => [i.id, i]));
+
+  const toggle = (id: number, on: boolean) => setConfirmed((prev) => {
+    const next = new Set(prev);
+    if (on) next.add(id); else next.delete(id);
+    return next;
+  });
+
+  const done = outcomes !== null;
+  return (
+    <>
+      <div className="px-6 py-3 border-b border-border text-sm space-y-1">
+        <p>
+          {done
+            ? 'Sent to AdSieve. Results appear here as they arrive.'
+            : 'Check what will be sent. Only the fields shown leave this instance. Confirm each pattern you want to share.'}
+        </p>
+        {refreshing && <p className="text-xs text-muted-foreground" role="status">Checking again</p>}
+        {send.isError && <p className="text-sm text-destructive" role="alert">{getErrorMessage(send.error, 'Could not send')}</p>}
+      </div>
+      <div className="flex-1 overflow-y-auto p-3 space-y-3" data-testid="adsieve-review-list">
+        {ids.length === 0 && (
+          <p className="text-sm text-muted-foreground text-center py-8">No pattern is ready to send.</p>
+        )}
+        {ids.map((id) => {
+          const entry = bodies.get(id)!;
+          const body = entry.body;
+          const info = tierInfo.get(id);
+          const pattern = patterns.get(id);
+          const variantOf = info?.variantOf;
+          const band = bands.get(id)?.band ?? 'new';
+          const result = outcomes ? submissionResultView(outcomes.get(id), byOutbox.get(outcomes.get(id)?.outboxId ?? -1)) : null;
+          const allowed = info?.allowed ?? [body.tier];
+          return (
+            <section key={id} className="rounded-lg border border-border bg-card p-3 space-y-2" aria-label={`Pattern ${id}`}>
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <span className="font-mono text-xs text-muted-foreground">#{id}</span>
+                <span className="font-medium min-w-0 break-words">{body.sponsor ?? pattern?.sponsor ?? '(no sponsor)'}</span>
+                <Badge tone="secondary">{TIER_LABEL[body.tier]}</Badge>
+                {result && <Badge tone={result.tone} wrap>{result.label}</Badge>}
+              </div>
+              {variantOf && (
+                <p className="text-xs">
+                  Your edit of an AdSieve pattern, sent as a variant.{' '}
+                  {pattern && onOpenPattern && (
+                    <button type="button" className={`underline ${focusRing} pointer-coarse:min-h-11`} onClick={() => onOpenPattern(pattern)}>
+                      View the original
+                    </button>
+                  )}
+                </p>
+              )}
+              <p className="text-xs text-muted-foreground">{variantOf ? 'Variant of the original' : BAND_LABEL[band]}</p>
+              <p className="text-xs whitespace-pre-wrap break-words max-h-32 overflow-y-auto rounded bg-muted/40 p-2" tabIndex={0}>
+                {body.text_template}
+              </p>
+              <SendList body={body} />
+              {result?.detail && (
+                <ul className="text-xs text-muted-foreground list-disc pl-5">
+                  {result.detail.map((d, i) => <li key={i}>{d}</li>)}
+                </ul>
+              )}
+              {!done && (
+                <>
+                  {(warned.get(id) ?? []).length > 0 && (
+                    <ul className="text-xs text-warning list-disc pl-5">
+                      {warned.get(id)!.map((w) => <li key={w.code}>{w.message}</li>)}
+                    </ul>
+                  )}
+                  <div className="flex flex-wrap items-center gap-3">
+                    <label className="flex items-center gap-2 text-xs">
+                      <span>Share at</span>
+                      {variantOf || allowed.length < 2 ? (
+                        <span className="font-medium">{TIER_LABEL[body.tier]}</span>
+                      ) : (
+                        <select
+                          className={`${selectBase} max-w-[11rem]`}
+                          value={body.tier}
+                          onChange={(e) => onTier(id, e.target.value as ShareTier)}
+                          aria-label={`Share pattern ${id} at`}
+                        >
+                          {allowed.map((t) => <option key={t} value={t}>{TIER_LABEL[t]}</option>)}
+                        </select>
+                      )}
+                    </label>
+                    {body.tier === 'show' && !variantOf && (
+                      <span className="text-xs text-muted-foreground">Sharing at show level names the show to the server.</span>
+                    )}
+                    {!variantOf && (
+                      <button type="button" className={`${btnBase} ${btnOutline}`}
+                        onClick={() => setEditing((prev) => (prev === id ? null : id))}>
+                        {editing === id ? 'Close edit' : 'Edit sponsor and tags'}
+                      </button>
+                    )}
+                  </div>
+                  {editing === id && !variantOf && (
+                    <PatternExportEditRow
+                      patternId={id}
+                      baseSponsor={pattern?.sponsor ?? ''}
+                      baseAliases={[]}
+                      baseTags={[]}
+                      override={overrides[id]}
+                      onChange={(next) => onOverride(id, next)}
+                    />
+                  )}
+                  <Checkbox
+                    checked={confirmed.has(id)}
+                    onChange={(on) => toggle(id, on)}
+                    label="Send this pattern to AdSieve"
+                    disabled={refreshing}
+                  />
+                </>
+              )}
+            </section>
+          );
+        })}
+      </div>
+      <div className="p-6 pt-3 border-t border-border space-y-3">
+        <div className="flex flex-wrap justify-end gap-2">
+          {done ? (
+            <button type="button" onClick={onClose} className={`${dialogFooterBtn} ${btnPrimary}`}>Close</button>
+          ) : (
+            <>
+              <button type="button" onClick={onBack} className={`${dialogFooterBtn} ${btnOutline}`}>Back</button>
+              <DemoDisabled>
+                <button
+                  type="button"
+                  onClick={() => send.mutate()}
+                  disabled={live.length === 0 || refreshing || send.isPending}
+                  className={`${dialogFooterBtn} ${btnPrimary}`}
+                >
+                  {send.isPending ? 'Sending...' : `Send ${live.length} ${live.length === 1 ? 'pattern' : 'patterns'}`}
+                </button>
+              </DemoDisabled>
+            </>
+          )}
+        </div>
+      </div>
+    </>
+  );
+}

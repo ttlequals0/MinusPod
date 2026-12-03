@@ -1,0 +1,191 @@
+/** The review step: what will be sent, one confirm per pattern, the results and the cleanup pass. */
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { AdSieveReviewStep, submissionResultView } from './AdSieveReviewStep';
+import type { AdPattern, BundlePreview, SubmissionBody } from '../api/patterns';
+import type { OutboxItem, SubmitOutcome } from '../api/community';
+import { MARKUP, expectLiteralMarkup } from '../test/untrustedMarkup';
+
+const mockSubmit = vi.fn();
+const mockOutbox = vi.fn();
+
+vi.mock('../api/community', () => ({
+  submitCommunityPatterns: (...a: unknown[]) => mockSubmit(...a),
+  getCommunityOutbox: (...a: unknown[]) => mockOutbox(...a),
+  getTagVocabulary: () => Promise.resolve({ all_tags: ['universal'] }),
+}));
+
+const TEXT = 'This episode is brought to you by Acme. Go to acme.example slash show and use code SHOW.';
+const body = (over: Partial<SubmissionBody> = {}): SubmissionBody => ({
+  text_template: TEXT, sponsor: 'Acme', sponsor_tags: ['universal'], category: 'sponsor', source_language: 'en',
+  tier: 'all', ...over,
+});
+const preview = (over: Partial<BundlePreview> = {}): BundlePreview => ({
+  ready: [3], ready_count: 1, warning_count: 0, rejected_count: 0, pattern_count: 1, omitted_count: 0,
+  omitted_reasons: { disabled: 0, unused: 0, submitted: 0 },
+  warnings: [], rejected: [],
+  tiers: [{ id: 3, allowed: ['show', 'all'], narrowest: 'all' }],
+  submissions: [{ id: 3, tier: 'all', body: body() }],
+  dedupe: [{ id: 3, band: 'new', communityId: null, similarity: null }],
+  ...over,
+});
+const patterns = new Map<number, AdPattern>([[3, { id: 3, sponsor: 'Acme', source: 'local' } as AdPattern]]);
+
+interface Over { overrides?: Record<number, { sponsor?: string }>; preview?: BundlePreview; onTier?: () => void; onOverride?: () => void; onOpenPattern?: () => void }
+
+function renderStep(over: Over = {}) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+  return render(
+    <QueryClientProvider client={client}>
+      <AdSieveReviewStep
+        preview={over.preview ?? preview()} patterns={patterns} overrides={over.overrides ?? {}} refreshing={false}
+        onOverride={over.onOverride ?? vi.fn()} onTier={over.onTier ?? vi.fn()}
+        onBack={vi.fn()} onClose={vi.fn()} onOpenPattern={over.onOpenPattern}
+      />
+    </QueryClientProvider>,
+  );
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  mockSubmit.mockResolvedValue({ items: [{ id: 3, outboxId: 11, outcome: 'queued' }] });
+  mockOutbox.mockResolvedValue({ items: [{ id: 11, kind: 'submit', patternId: 3, status: 'done', result: { result: 'created' }, lastError: null, nextAttemptAt: null }] });
+});
+
+describe('AdSieveReviewStep', () => {
+  it('shows the text, sponsor, category, language and tier that will be sent', () => {
+    renderStep();
+    const card = screen.getByRole('region', { name: 'Pattern 3' });
+    expect(within(card).getByText(TEXT)).toBeDefined();
+    for (const value of ['Acme', 'Sponsor', 'Language', 'en', 'Tier', 'All']) {
+      expect(within(card).getAllByText(value).length).toBeGreaterThan(0);
+    }
+    expect(within(card).getByText('New to AdSieve')).toBeDefined();
+  });
+
+  it('sends nothing until a pattern is confirmed', async () => {
+    const user = userEvent.setup();
+    renderStep();
+    const send = screen.getByRole('button', { name: 'Send 0 patterns' }) as HTMLButtonElement;
+    expect(send.disabled).toBe(true);
+    await user.click(screen.getByRole('checkbox', { name: 'Send this pattern to AdSieve' }));
+    await user.click(screen.getByRole('button', { name: 'Send 1 pattern' }));
+    expect(mockSubmit).toHaveBeenCalledWith([{ id: 3, tier: 'all' }]);
+  });
+
+  it('sends a sponsor edit as an override', async () => {
+    const user = userEvent.setup();
+    renderStep({ overrides: { 3: { sponsor: 'Acme Inc' } } });
+    await user.click(screen.getByRole('checkbox', { name: 'Send this pattern to AdSieve' }));
+    await user.click(screen.getByRole('button', { name: 'Send 1 pattern' }));
+    expect(mockSubmit).toHaveBeenCalledWith([{ id: 3, tier: 'all', overrides: { sponsor: 'Acme Inc' } }]);
+  });
+
+  it('offers the allowed tiers and reports a change', async () => {
+    const onTier = vi.fn();
+    renderStep({ onTier });
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Share pattern 3 at' }), 'show');
+    expect(onTier).toHaveBeenCalledWith(3, 'show');
+  });
+
+  it('names the show to the server at show level', () => {
+    renderStep({ preview: preview({ submissions: [{ id: 3, tier: 'show', body: body({ tier: 'show', show_guid: '3b6f0c1e-8a52-4d27-9c41-6e0b7a1d2f53' }) }] }) });
+    expect(screen.getByText(/names the show to the server/)).toBeDefined();
+    expect(screen.getByText(/id 3b6f0c1e/)).toBeDefined();
+  });
+
+  it('labels an edited AdSieve pattern, fixes its tier and hides the sponsor edit', async () => {
+    const onOpenPattern = vi.fn();
+    renderStep({
+      onOpenPattern,
+      preview: preview({
+        tiers: [{ id: 3, allowed: ['all'], narrowest: 'all', variantOf: '0b6e5c1a-7d34-4f1e-9a52-3c8d1e6f7a40' }],
+        submissions: [{ id: 3, tier: 'all', body: body({ variant_of: '0b6e5c1a-7d34-4f1e-9a52-3c8d1e6f7a40' }) }],
+      }),
+    });
+    expect(screen.getByText(/Your edit of an AdSieve pattern, sent as a variant/)).toBeDefined();
+    expect(screen.getByText('Variant of the original')).toBeDefined();
+    expect(screen.queryByRole('combobox')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Edit sponsor/ })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'View the original' }));
+    expect(onOpenPattern).toHaveBeenCalled();
+  });
+
+  it('explains a duplicate and lists the warnings', () => {
+    renderStep({
+      preview: preview({
+        dedupe: [{ id: 3, band: 'duplicate', communityId: 'x', similarity: 0.97 }],
+        warnings: [{ id: 3, sponsor: 'Acme', warnings: [{ code: 'missing_tag', message: 'add a tag' }] }],
+      }),
+    });
+    expect(screen.getByText('Already in AdSieve, will be counted as a confirm')).toBeDefined();
+    expect(screen.getByText('add a tag')).toBeDefined();
+  });
+
+  it('shows the result per pattern once it arrives', async () => {
+    const user = userEvent.setup();
+    renderStep();
+    await user.click(screen.getByRole('checkbox', { name: 'Send this pattern to AdSieve' }));
+    await user.click(screen.getByRole('button', { name: 'Send 1 pattern' }));
+    expect(await screen.findByText('Published')).toBeDefined();
+    expect(mockOutbox).toHaveBeenCalledWith([11]);
+    expect(screen.queryByRole('checkbox')).toBeNull();
+  });
+
+  it('shows a rejection with the server reasons', async () => {
+    mockOutbox.mockResolvedValue({ items: [{ id: 11, kind: 'submit', patternId: 3, status: 'failed', lastError: 'rejected',
+      result: { reasons: [{ code: 'text_length', message: 'The text is too short' }] }, nextAttemptAt: null }] });
+    const user = userEvent.setup();
+    renderStep();
+    await user.click(screen.getByRole('checkbox', { name: 'Send this pattern to AdSieve' }));
+    await user.click(screen.getByRole('button', { name: 'Send 1 pattern' }));
+    expect(await screen.findByText('Rejected')).toBeDefined();
+    expect(screen.getByText('The text is too short')).toBeDefined();
+  });
+
+  it('shows a failed send and keeps the confirmations', async () => {
+    mockSubmit.mockRejectedValue(new Error('Submitting needs Receive and contribute in Settings.'));
+    const user = userEvent.setup();
+    renderStep();
+    await user.click(screen.getByRole('checkbox', { name: 'Send this pattern to AdSieve' }));
+    await user.click(screen.getByRole('button', { name: 'Send 1 pattern' }));
+    expect((await screen.findByRole('alert')).textContent).toMatch(/needs Receive and contribute/);
+  });
+
+  it('shows pattern text and sponsor as literal text', () => {
+    renderStep({ preview: preview({ submissions: [{ id: 3, tier: 'all', body: body({ text_template: `${TEXT} ${MARKUP}`, sponsor: `Acme ${MARKUP}` }) }] }) });
+    expectLiteralMarkup();
+  });
+});
+
+describe('submissionResultView', () => {
+  const queued: SubmitOutcome = { id: 3, outboxId: 11, outcome: 'queued' };
+  const row = (over: Partial<OutboxItem>): OutboxItem => ({
+    id: 11, kind: 'submit', patternId: 3, status: 'done', result: null, lastError: null, nextAttemptAt: null, ...over,
+  });
+
+  it.each([
+    [{ status: 'done', result: { result: 'created' } }, 'Published'],
+    [{ status: 'done', result: { result: 'variant' } }, 'Variant published'],
+    [{ status: 'done', result: { result: 'duplicate' } }, 'Counted as a confirm'],
+    [{ status: 'done', result: { result: 'ok', rechecked: 'duplicate' } }, 'Counted as a confirm'],
+    [{ status: 'pending', lastError: 'rate_limited' }, 'Queued'],
+    [{ status: 'pending', lastError: 'unavailable' }, 'Queued'],
+    [{ status: 'failed', result: { reasons: [{ code: 'variant_link', message: 'gone' }] } }, 'Rejected'],
+  ] as const)('maps %j to %s', (item, label) => {
+    expect(submissionResultView(queued, row(item as Partial<OutboxItem>)).label).toBe(label);
+  });
+
+  it('says why a rate limit holds a pattern', () => {
+    expect(submissionResultView(queued, row({ status: 'pending', lastError: 'rate_limited' })).detail?.[0]).toMatch(/rate limiting/);
+  });
+
+  it('maps the immediate outcomes', () => {
+    expect(submissionResultView({ id: 3, outboxId: null, outcome: 'confirmed_existing' }, undefined).label).toBe('Counted as a confirm');
+    const refused = submissionResultView({ id: 3, outboxId: null, outcome: 'refused', reasons: ['Too close.'] }, undefined);
+    expect(refused.label).toBe('Not sent');
+    expect(refused.detail).toEqual(['Too close.']);
+  });
+});

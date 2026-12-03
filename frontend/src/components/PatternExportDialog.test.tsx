@@ -1,4 +1,6 @@
-import { render, screen } from '@testing-library/react';
+import { render as rtlRender, screen } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { ReactElement } from 'react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { PatternExportDialog } from './PatternExportDialog';
@@ -6,6 +8,22 @@ import type { AdPattern } from '../api/patterns';
 import { MARKUP, MARKUP_LONG, expectLiteralMarkup } from '../test/untrustedMarkup';
 
 const mockPreview = vi.fn();
+
+const mockConsent = { value: 'receive' };
+const mockStartSync = vi.fn();
+
+vi.mock('../api/community', () => ({
+  getCommunitySyncStatus: () => Promise.resolve({ consent: mockConsent.value, running: false }),
+  startCommunitySync: (...a: unknown[]) => mockStartSync(...a),
+  getTagVocabulary: () => Promise.resolve({ all_tags: [] }),
+  submitCommunityPatterns: () => Promise.resolve({ items: [] }),
+  getCommunityOutbox: () => Promise.resolve({ items: [] }),
+}));
+
+function render(ui: ReactElement) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return rtlRender(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
+}
 
 vi.mock('../api/patterns', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../api/patterns')>()),
@@ -32,10 +50,24 @@ describe('PatternExportDialog untrusted markup', () => {
     expect(screen.getByText('Local sponsor')).toBeDefined();
     expect(screen.getByText('Imported sponsor')).toBeDefined();
     expect(screen.queryByText('Synced sponsor')).toBeNull();
+    expect(screen.getByText('Unchanged AdSieve patterns are left out; edit one to submit it as a variant.')).toBeDefined();
     await userEvent.click(screen.getByRole('radio', { name: /Download as JSON/ }));
     expect(screen.getByText('Local sponsor')).toBeDefined();
     expect(screen.getByText('Imported sponsor')).toBeDefined();
     expect(screen.getByText('Synced sponsor')).toBeDefined();
+  });
+
+  it('lists an edited AdSieve pattern for readiness without a sponsor edit button', async () => {
+    render(<PatternExportDialog open patterns={[
+      { ...pattern, id: 4, source: 'community', sponsor: 'Edited sponsor', adsieveEditState: 'edited' },
+      { ...pattern, id: 5, source: 'community', sponsor: 'Synced sponsor', adsieveEditState: 'unedited' },
+      { ...pattern, id: 6, source: 'community', sponsor: 'Unsynced sponsor', adsieveEditState: 'not_synced' },
+    ]} onClose={() => {}} />);
+    await userEvent.click(screen.getByRole('radio', { name: /Check readiness/ }));
+    expect(screen.getByText('Edited sponsor')).toBeDefined();
+    expect(screen.queryByText('Synced sponsor')).toBeNull();
+    expect(screen.queryByText('Unsynced sponsor')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
   });
 
   it('lists the pattern text and sponsor as literal text', () => {
@@ -95,5 +127,37 @@ describe('PatternExportDialog untrusted markup', () => {
     expect(rows[1].textContent).toContain('Network');
     expect(rows[1].textContent).not.toContain('also');
     expect(screen.getByText(/feed is private/)).toBeDefined();
+  });
+
+  it('offers Submit to AdSieve only with Receive and contribute, then reviews after the catalog update', async () => {
+    const ready = {
+      ready: [3], ready_count: 1, warning_count: 0, rejected_count: 0, pattern_count: 1,
+      omitted_count: 0, omitted_reasons: { disabled: 0, unused: 0, submitted: 0 }, warnings: [], rejected: [],
+      tiers: [{ id: 3, allowed: ['all'], narrowest: 'all' }],
+      submissions: [{ id: 3, tier: 'all', body: { text_template: 'Acme text', sponsor: 'Acme', source_language: 'en', tier: 'all' } }],
+      dedupe: [{ id: 3, band: 'new', communityId: null, similarity: null }],
+    };
+    mockPreview.mockResolvedValue(ready);
+    mockStartSync.mockResolvedValue({ started: true });
+    mockConsent.value = 'receive';
+    const { unmount } = render(<PatternExportDialog open patterns={[pattern]} onClose={() => {}} />);
+    await userEvent.click(screen.getByRole('radio', { name: /Check readiness/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Check readiness' }));
+    await screen.findByText('Ready (1)');
+    expect(screen.queryByRole('button', { name: 'Submit to AdSieve' })).toBeNull();
+    expect(screen.getByText(/choose Receive and contribute in Settings/)).toBeDefined();
+    unmount();
+    mockConsent.value = 'contribute';
+    render(<PatternExportDialog open patterns={[pattern]} onClose={() => {}} />);
+    await userEvent.click(screen.getByRole('radio', { name: /Check readiness/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Check readiness' }));
+    const submit = await screen.findByRole('button', { name: 'Submit to AdSieve' });
+    await vi.waitFor(() => expect((submit as HTMLButtonElement).disabled).toBe(false));
+    await userEvent.click(submit);
+    expect(await screen.findByText('Updating the AdSieve catalog')).toBeDefined();
+    expect(await screen.findByRole('region', { name: 'Pattern 3' }, { timeout: 4000 })).toBeDefined();
+    expect(mockStartSync).toHaveBeenCalled();
+    // Two checks before the review (one per render above) plus the one after the catalog update.
+    expect(mockPreview).toHaveBeenCalledTimes(3);
   });
 });

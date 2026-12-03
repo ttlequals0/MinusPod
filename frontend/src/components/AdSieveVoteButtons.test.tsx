@@ -129,7 +129,23 @@ describe('AdSieveStateBadges', () => {
   });
 
   it('marks an own pattern that was shared', () => {
-    badges({ source: 'local', community_id: null, community_submitted_at: '2026-12-01T00:00:00Z' });
+    badges({ source: 'local', community_id: null, community_submit_result: 'created' });
     expect(screen.getByText('Submitted')).toBeDefined();
+  });
+
+  it('marks an own pattern sent as a variant and one AdSieve already had', () => {
+    badges({ source: 'local', community_id: null, community_submit_result: 'variant' });
+    expect(screen.getByText('Submitted as a variant')).toBeDefined();
+  });
+
+  it('counts a confirmed duplicate as submitted', () => {
+    badges({ source: 'local', community_id: null, community_submit_result: 'confirmed_existing' });
+    expect(screen.getByText('Submitted')).toBeDefined();
+  });
+
+  it('shows a rejection without the submitted badge', () => {
+    badges({ source: 'local', community_id: null, community_submit_result: 'rejected' });
+    expect(screen.getByText('Rejected by AdSieve')).toBeDefined();
+    expect(screen.queryByText('Submitted')).toBeNull();
   });
 });

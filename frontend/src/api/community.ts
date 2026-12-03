@@ -162,3 +162,36 @@ interface TagVocabulary {
 export async function getTagVocabulary(): Promise<TagVocabulary> {
   return apiRequest<TagVocabulary>('/tags/vocabulary');
 }
+
+export interface SubmitItem {
+  id: number;
+  tier: 'all' | 'network' | 'ad_platform' | 'show';
+  overrides?: { sponsor?: string; sponsor_aliases?: string[]; sponsor_tags?: string[] };
+}
+
+export interface SubmitOutcome {
+  id: number;
+  outboxId: number | null;
+  outcome: 'queued' | 'confirmed_existing' | 'refused';
+  reasons?: string[];
+}
+
+export async function submitCommunityPatterns(items: SubmitItem[]): Promise<{ items: SubmitOutcome[] }> {
+  return apiRequest<{ items: SubmitOutcome[] }>('/community-patterns/submit', {
+    method: 'POST', body: { items }, skipRetry: true,
+  });
+}
+
+export interface OutboxItem {
+  id: number;
+  kind: 'submit' | 'vote';
+  patternId: number | null;
+  status: 'pending' | 'sending' | 'done' | 'failed';
+  result: { result?: string; reasons?: Array<{ code: string; message: string }>; rechecked?: string } | null;
+  lastError: string | null;
+  nextAttemptAt: string | null;
+}
+
+export async function getCommunityOutbox(ids: number[]): Promise<{ items: OutboxItem[] }> {
+  return apiRequest<{ items: OutboxItem[] }>(`/community-patterns/outbox?ids=${ids.join(',')}`);
+}

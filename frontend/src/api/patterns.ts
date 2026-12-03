@@ -67,6 +67,7 @@ export interface AdPattern {
   community_removal_reason?: string | null;
   // When this instance shared the pattern, and the id of the variant sent for an edited AdSieve pattern.
   community_submitted_at?: string | null;
+  community_submit_result?: CommunitySubmitResult | null;
   community_variant_id?: string | null;
   adsieveEditState?: 'own' | 'not_synced' | 'unedited' | 'edited';
   // What kind of content this pattern matches (issue #565); a NULL/legacy
@@ -393,6 +394,9 @@ export async function mergePatterns(args: {
   });
 }
 
+// What AdSieve answered to the last submission; confirmed_existing is a match counted as an upvote instead.
+export type CommunitySubmitResult = 'created' | 'variant' | 'duplicate' | 'confirmed_existing' | 'rejected';
+
 export interface PatternOverride {
   sponsor?: string;
   sponsor_aliases?: string[];
@@ -420,15 +424,53 @@ interface BundlePreviewTier {
   id: number;
   allowed: ShareTier[];
   narrowest: ShareTier;
+  // The AdSieve pattern an edited AdSieve pattern is a variant of.
+  variantOf?: string;
+}
+
+// The exact request body for one ready pattern; nothing else is sent.
+export interface SubmissionBody {
+  text_template: string;
+  intro_variants?: string[];
+  outro_variants?: string[];
+  avg_duration?: number | null;
+  category?: string;
+  sponsor?: string;
+  sponsor_aliases?: string[];
+  sponsor_tags?: string[];
+  source_language: string;
+  tier: ShareTier;
+  network_id?: string;
+  ad_platform_id?: string;
+  show_guid?: string;
+  variant_of?: string;
+}
+
+export interface BundlePreviewSubmission {
+  id: number;
+  tier: ShareTier;
+  body: SubmissionBody;
+}
+
+export type DedupeBand = 'new' | 'variant' | 'duplicate';
+
+export interface BundlePreviewDedupe {
+  id: number;
+  band: DedupeBand;
+  communityId: string | null;
+  similarity: number | null;
 }
 
 export interface BundlePreview {
   ready: number[];
   warnings: BundlePreviewWarning[];
   tiers: BundlePreviewTier[];
+  // Only with the consent Receive and contribute.
+  submissions: BundlePreviewSubmission[];
+  dedupe: BundlePreviewDedupe[];
   rejected: BundlePreviewRejection[];
   omitted_count: number;
-  omitted_reasons: { disabled: number; unused: number };
+  omitted_reasons: { disabled: number; unused: number; submitted: number };
   ready_count: number;
   warning_count: number;
   rejected_count: number;
@@ -438,10 +480,11 @@ export interface BundlePreview {
 export async function previewExportBundle(
   ids: number[],
   overrides?: PatternOverrides,
+  tiers?: Record<number, ShareTier>,
 ): Promise<BundlePreview> {
   return apiRequest<BundlePreview>('/patterns/preview-export', {
     method: 'POST',
-    body: overrides ? { ids, overrides } : { ids },
+    body: { ids, ...(overrides ? { overrides } : {}), ...(tiers ? { tiers } : {}) },
   });
 }
 
