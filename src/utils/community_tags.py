@@ -61,8 +61,8 @@ DISABLED_LANGUAGE_FILTERED = 'language_filtered'
 DISABLED_DOWNVOTED = 'community_downvoted'
 DISABLED_TAKEDOWN = 'community_takedown'
 
-# Placeholder until the public pattern server URL is set; operators can change it in Settings.
-DEFAULT_SERVER_URL = 'https://adsieve.example.com'
+# The public AdSieve server; operators can point an instance elsewhere in Settings.
+DEFAULT_SERVER_URL = 'https://adsieve.minuspod.app'
 CONSENT_NEITHER = 'neither'
 CONSENT_RECEIVE = 'receive'
 CONSENT_CONTRIBUTE = 'contribute'

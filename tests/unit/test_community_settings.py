@@ -63,7 +63,8 @@ def test_server_url_constraint_rejects_query_and_other_schemes(url):
     assert constraint.payload_issue('serverUrl', url)[1] is not None
 
 
-def test_server_url_defaults_to_the_constant():
+def test_server_url_defaults_to_the_public_server():
+    assert DEFAULT_SERVER_URL == 'https://adsieve.minuspod.app'
     assert registry_default('community_server_url') == DEFAULT_SERVER_URL
 
 
