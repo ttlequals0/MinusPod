@@ -131,9 +131,8 @@ Each instance syncs at its own random time, so instances do not all call the
 server together. Settings shows the last sync, the next sync and the last
 error.
 
-- A failed sync is retried after a delay that grows with each failure (1
-  minute, 5 minutes, 30 minutes, 2 hours, then 6 hours), never longer than the
-  sync interval. When the server rate limits the instance, the retry waits for
+- A failed sync is retried after one hour, then at growing delays (1 hour,
+  1 hour, 2 hours, then 6 hours) up to the sync interval. When the server rate limits the instance, the retry waits for
   the time the server gives. A retry after a pattern failed to apply resumes
   from the saved position instead of reading the whole catalog.
 - A pattern the server sends that this MinusPod cannot accept is skipped and

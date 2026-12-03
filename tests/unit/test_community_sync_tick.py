@@ -101,17 +101,17 @@ def test_not_due_before_the_slot_and_due_after(db):
     assert engine.community_sync_tick(db, client=Recorder()) == 'sync'
 
 
-def test_retry_after_failure_backs_off_from_one_minute(db):
+def test_retry_after_failure_backs_off_from_one_hour(db):
     before = datetime.now(timezone.utc)
     client = Recorder()
     client.get_changes = lambda base, since: Result('unavailable', 503, None, None, 'down')
     engine.sync_now(db, client=client)
     retry_at = datetime.strptime(db.get_setting('community_sync_retry_at'), '%Y-%m-%dT%H:%M:%SZ').replace(
         tzinfo=timezone.utc)
-    assert timedelta(seconds=59) < retry_at - before < timedelta(seconds=61)
+    assert timedelta(minutes=59) < retry_at - before < timedelta(minutes=61)
     engine.sync_now(db, client=client)
     second = datetime.strptime(db.get_setting('community_sync_retry_at'), '%Y-%m-%dT%H:%M:%SZ').replace(tzinfo=timezone.utc)
-    assert timedelta(minutes=4, seconds=50) < second - datetime.now(timezone.utc) < timedelta(minutes=5, seconds=10)
+    assert timedelta(minutes=59) < second - datetime.now(timezone.utc) < timedelta(minutes=61)
     assert engine.community_sync_tick(db, client=Recorder()) is None  # waits for the retry time
     db.set_setting('community_sync_retry_at', '2020-01-01T00:00:00Z', is_default=False)
     assert engine.community_sync_tick(db, client=Recorder()) == 'sync'

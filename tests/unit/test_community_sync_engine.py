@@ -645,15 +645,15 @@ def test_non_dict_pattern_is_a_rejection_not_a_retry(db, scopes_known):
 
 def test_transient_failure_backs_off_then_recovers_as_a_delta(db, scopes_known, clock, monkeypatch):
     seed(db, 1)
-    _fail_import_for(monkeypatch, 2, times=3)
+    _fail_import_for(monkeypatch, 2, times=5)
     answer = lambda since: page([upsert(pattern(2))], next_=101)  # noqa: E731
     delays = []
-    for _ in range(3):
+    for _ in range(5):
         sync(db, answer)
         retry = parse_iso_utc(db.get_setting('community_sync_retry_at'))
         delays.append(int((retry - clock.now).total_seconds()))
         clock.now += engine.timedelta(hours=7)
-    assert delays == [60, 300, 1800]
+    assert delays == [3600, 3600, 3600, 7200, 21600]
     summary, client = sync(db, answer)
     assert summary['mode'] == 'delta' and client.calls == [100] and cid(2) in rows(db)
     assert db.get_setting('community_sync_retry_at') is None and db.get_setting('community_sync_failures') is None
@@ -664,6 +664,7 @@ def test_retry_delay_is_capped_at_the_sync_interval(db, clock):
     engine._schedule_retry(db, None)
     retry = parse_iso_utc(db.get_setting('community_sync_retry_at'))
     assert abs((retry - clock.now - engine.community_hold.backoff_delay(41)).total_seconds()) < 2
+    assert engine.community_hold.backoff_delay(41) >= engine.RETRY_DELAY
 
 
 def test_page_budget_stops_an_endless_catalog(db, monkeypatch):

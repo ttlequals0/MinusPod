@@ -42,6 +42,7 @@ REJECTED_KEY = 'community_sync_rejected'
 MAX_PAGES_PER_RUN = 1000  # 100 entries per page (contract maximum) x 1000 = 100,000 entries
 MAX_RUN_SECONDS = 1800
 MAX_REMEMBERED_REJECTIONS = 1000
+RETRY_DELAY = timedelta(hours=1)
 SYNC_INTERVALS = {'daily': timedelta(days=1), 'weekly': timedelta(days=7)}
 _sync_lock = threading.Lock()
 PLACEMENT_REASONS = frozenset({REASON_NO_NETWORK, REASON_NO_PLATFORM, REASON_NO_PLATFORM_SCOPE})
@@ -431,13 +432,13 @@ def _stored_rejected(db) -> dict:
 
 
 def _schedule_retry(db, retry_at: str | None) -> str:
-    """Set the next sync attempt to the server's time, or a backed-off delay capped at the sync interval."""
+    """Set the next sync attempt to the server's time, or a backed-off delay of at least an hour, capped at the sync interval."""
     if retry_at is None:
         raw = db.get_setting(FAILURES_KEY) or '0'
         failures = (int(raw) if raw.isdigit() else 0) + 1
         db.set_setting(FAILURES_KEY, str(failures), is_default=False)
         cap = SYNC_INTERVALS[community_consent.sync_frequency(db)]
-        retry_at = iso_after(min(community_hold.backoff_delay(failures), cap))
+        retry_at = iso_after(min(max(community_hold.backoff_delay(failures), RETRY_DELAY), cap))
     at = retry_at
     db.set_setting(RETRY_AT_KEY, at, is_default=False)
     return at
