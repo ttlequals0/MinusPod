@@ -19,7 +19,7 @@ import transcriber
 from config import (
     FAILOVER_API_TARGET_NAMES, HTTP_TIMEOUT_PROBE, WHISPER_BACKEND_API, WHISPER_BACKEND_LOCAL,
     PARAKEET_MODEL_NAME, WHISPER_BACKEND_PARAKEET, WHISPER_LOCAL_BACKENDS,
-    DEFAULT_OPENAI_BASE_URL, coerce_bool_setting, resolve_whisper_device,
+    DEFAULT_OPENAI_BASE_URL, coerce_bool_setting, get_env_backed_int, resolve_whisper_device,
     PROVIDER_TYPESAFE, PROVIDER_SYSTEMONE_COMPATIBLE, TYPESAFE_SYSTEMONE_URL,
 )
 from utils.http import redact_exc, redact_log_text
@@ -557,8 +557,7 @@ def _local_runtime_config(settings: dict, environment: dict, backend: str) -> di
         'device': device,
         'compute_type': transcriber.settings.canonical_compute_type(
             settings.get('whisper_compute_type') or environment.get('WHISPER_COMPUTE_TYPE')),
-        'cpu_threads': transcriber.settings.canonical_cpu_threads(
-            settings.get('whisper_cpu_threads') or environment.get('WHISPER_CPU_THREADS')),
+        'cpu_threads': get_env_backed_int('whisper_cpu_threads', settings=settings) if device == 'cpu' else 0,
     }
 
 

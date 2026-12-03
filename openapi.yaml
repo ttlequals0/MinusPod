@@ -20360,7 +20360,7 @@ components:
         whisperCpuThreadsApplies:
           type: boolean
           readOnly: true
-          description: True only when the active transcription backend is local faster-whisper and the resolved device is CPU; otherwise whisperCpuThreads has no effect.
+          description: True only when the active transcription backend is local faster-whisper and the selected device is CPU; otherwise whisperCpuThreads has no effect. It does not reflect a load-time fall back from CUDA to CPU, where the configured count is still used.
         gpuTranscribeMaxConcurrent:
           type: object
           description: Local CUDA transcriptions allowed to decode at once (1 to 8, default 1).

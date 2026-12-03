@@ -574,7 +574,7 @@ def community_sync_view(db) -> dict:
         'instanceIdSet': bool(instance_id),
         'publicSubmitterId': community_consent.public_submitter_id(instance_id) if instance_id else None,
         'cryptoReady': crypto_available(),
-        'serverContract': db.get_setting('community_server_contract') or None,
+        'serverContract': community_contract.stored_contract(db),
         'writesPaused': community_contract.paused_view(db),
     }
 

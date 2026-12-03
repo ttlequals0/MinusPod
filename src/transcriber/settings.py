@@ -306,12 +306,6 @@ def _get_whisper_compute_type() -> str:
     return canonical
 
 
-def canonical_cpu_threads(raw) -> int:
-    """CPU thread count for a raw setting or env value; 0 (engine default) when missing or invalid."""
-    constraint = SETTING_CONSTRAINTS['whisper_cpu_threads']
-    return int(raw) if raw is not None and constraint.stored_valid(str(raw)) else 0
-
-
 def _get_whisper_cpu_threads() -> int:
     """Saved CPU thread count for local Whisper (0 = engine default), else WHISPER_CPU_THREADS."""
     return get_env_backed_int('whisper_cpu_threads')

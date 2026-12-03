@@ -38,31 +38,27 @@ export const PatternStateCell = memo(function PatternStateCell({ pattern, switch
   const [open, setOpen] = useState(false);
   const items = useMemo(() => patternStateItems(pattern, switchedOff), [pattern, switchedOff]);
   const toggleLabel = open ? 'Show less' : `${items.length - 1} more: ${items.slice(1).map((item) => item.label).join(', ')}`;
-  const toggle = items.length > 1 && (
-    <button
-      type="button"
-      aria-expanded={open}
-      aria-label={toggleLabel}
-      title={toggleLabel}
-      onClick={(e) => { e.stopPropagation(); setOpen((v) => !v); }}
-      className={`${tableActionBtn} ${btnOutline}`}
-    >
-      {open ? 'Show less' : `+${items.length - 1}`}
-    </button>
-  );
   return (
     <div className="flex flex-col items-start gap-1">
       <ScopeBadge pattern={pattern} />
       <SegmentCategoryBadge category={pattern.category} />
-      {open ? (
-        <>
-          {items.map((item) => <Fragment key={item.key}>{item.node}</Fragment>)}
-          {toggle}
-        </>
-      ) : items.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1">
-          {items[0].node}
-          {toggle}
+      {items.length > 0 && (
+        // One stable tree so the toggle keeps keyboard focus; `contents` lets the expanded list stack in the column.
+        <div className={open ? 'contents' : 'flex flex-wrap items-center gap-1'}>
+          {(open ? items : items.slice(0, 1)).map((item) => <Fragment key={item.key}>{item.node}</Fragment>)}
+          {items.length > 1 && (
+            <button
+              key="toggle"
+              type="button"
+              aria-expanded={open}
+              aria-label={toggleLabel}
+              title={toggleLabel}
+              onClick={(e) => { e.stopPropagation(); setOpen((v) => !v); }}
+              className={`${tableActionBtn} ${btnOutline}`}
+            >
+              {open ? 'Show less' : `+${items.length - 1}`}
+            </button>
+          )}
         </div>
       )}
     </div>

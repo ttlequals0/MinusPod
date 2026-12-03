@@ -290,7 +290,7 @@ against the newest catalog.
   submitting and voting pause and Settings says why. Patterns still sync.
   MinusPod reads the server's `/health` at sync time and before a send, at most
   once an hour. Queued items wait untouched and send again once the versions
-  match. A server that reports no version, or cannot be reached, never pauses.
+  match. A server that reports no version, or cannot be reached, never causes a pause.
 
 ## Your own patterns are protected
 

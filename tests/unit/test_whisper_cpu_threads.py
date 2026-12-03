@@ -62,6 +62,36 @@ def test_changed_thread_count_reloads_the_model(whisper):
     assert len(_FakeWhisper.calls) == 2
 
 
+def test_changing_threads_on_cuda_does_not_reload_the_model(whisper):
+    _load(whisper, 'cuda', 0)
+    _load(whisper, 'cuda', 8)
+    assert len(_FakeWhisper.calls) == 1
+
+
+def test_the_load_config_carries_no_threads_off_cpu(whisper):
+    _load(whisper, 'cuda', 8)
+    assert Singleton._load_config['cpu_threads'] == 0
+
+
+def test_a_cuda_fallback_to_cpu_uses_the_configured_threads(whisper):
+    whisper.setattr(local, 'ctranslate2', types.SimpleNamespace(get_cuda_device_count=lambda: 0))
+    call = _load(whisper, 'cuda', 6)
+    assert call['device'] == 'cpu' and call['cpu_threads'] == 6
+
+
+def test_a_failed_cuda_load_on_auto_falls_back_to_cpu_with_the_configured_threads(whisper):
+    class Flaky(_FakeWhisper):
+        def __init__(self, model, **kwargs):
+            if kwargs['device'] == 'cuda':
+                raise RuntimeError('no cuda')
+            super().__init__(model, **kwargs)
+    whisper.setattr(local, 'WhisperModel', Flaky)
+    whisper.setattr(local, 'whisper_device_is_auto', lambda: True)
+    whisper.setattr(local, 'note_auto_cuda_failure', lambda: None)
+    call = _load(whisper, 'cuda', 6)
+    assert call['device'] == 'cpu' and call['cpu_threads'] == 6
+
+
 @pytest.mark.parametrize('env,expected', [('6', 6), ('64', 64), ('0', 0), ('65', 0), ('-1', 0), ('many', 0), ('2.5', 0), (None, 0)])
 def test_env_seed_falls_back_to_zero_when_invalid(monkeypatch, env, expected):
     if env is None:

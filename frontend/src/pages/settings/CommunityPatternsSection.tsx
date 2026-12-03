@@ -28,8 +28,10 @@ import { btnBase, btnLg, btnSecondary, btnDestructive, btnDestructiveOutline } f
 import { subHeading } from '../../components/pageStyles';
 import { inputBase, labelBase, selectBase, underToggle } from '../../components/fieldStyles';
 import { DemoDisabled } from '../../components/DemoDisabled';
+import { serverSide } from '../../utils/contractVersion';
 
 const SYNC_PENDING_POLL_MS = 3000;
+const PAUSE_ADVICE = { newer: ' Update MinusPod.', older: ' The server needs an update.', none: '' };
 
 function syncErrorText(error: unknown): string {
   if (error instanceof ApiError) {
@@ -156,7 +158,7 @@ function CommunityPatternsSection() {
             {data.writesPaused && (
               <p role="status" className="text-sm text-warning">
                 Submitting and voting are paused: the AdSieve server uses API version {data.writesPaused.server} and this
-                MinusPod expects {data.writesPaused.pinned}. Update MinusPod. Patterns still sync.
+                MinusPod expects {data.writesPaused.pinned}.{PAUSE_ADVICE[serverSide(data.writesPaused.server, data.writesPaused.pinned) ?? 'none']} Patterns still sync.
               </p>
             )}
             {message && (

@@ -10,8 +10,8 @@ from utils.time import parse_iso_utc, utc_now, utc_now_iso
 
 logger = logging.getLogger(__name__)
 
-CONTRACT_KEY = 'community_server_contract'
-CHECKED_KEY = 'community_server_contract_checked_at'
+CONTRACT_KEY = community_consent.CONTRACT_KEY
+CHECKED_KEY = community_consent.CHECKED_KEY
 REFRESH_AFTER = timedelta(hours=1)
 REASON_MISMATCH = 'contract_mismatch'
 _VERSION_RE = re.compile(r'(\d{1,6})\.(\d{1,6})\.(\d{1,6})')
@@ -23,18 +23,36 @@ def contract_compatible(server, pinned: str = PINNED_CONTRACT_VERSION) -> bool |
     ours = _VERSION_RE.fullmatch(pinned)
     if theirs is None or ours is None:
         return None
-    if theirs[1] != ours[1]:
+    if int(theirs[1]) != int(ours[1]):
         return False
-    return theirs[1] != '0' or theirs[2] == ours[2]
+    return int(theirs[1]) != 0 or int(theirs[2]) == int(ours[2])
+
+
+def _read(db, key: str) -> str | None:
+    """A stored value counts only when it was read from the current server (stored as `value server`)."""
+    value, _, origin = (db.get_setting(key) or '').partition(' ')
+    return value if value and origin == community_consent.server_url(db) else None
+
+
+def _write(db, key: str, value: str, server: str | None) -> None:
+    db.set_setting(key, f'{value} {server or community_consent.server_url(db)}', is_default=False)
+
+
+def store_contract(db, version: str, server: str | None = None) -> None:
+    _write(db, CONTRACT_KEY, version, server)
+
+
+def store_checked(db, stamp: str, server: str | None = None) -> None:
+    _write(db, CHECKED_KEY, stamp, server)
 
 
 def stored_contract(db) -> str | None:
-    return db.get_setting(CONTRACT_KEY) or None
+    return _read(db, CONTRACT_KEY)
 
 
 def writes_paused(db) -> bool:
-    """True only for a definite mismatch; an unknown version never pauses."""
-    return contract_compatible(stored_contract(db)) is False
+    """True only while contributing and the server's version definitely mismatches; unknown never pauses."""
+    return community_consent.is_contributing(db) and contract_compatible(stored_contract(db)) is False
 
 
 def paused_view(db) -> dict | None:
@@ -45,7 +63,7 @@ def paused_view(db) -> dict | None:
 
 
 def check_due(db) -> bool:
-    checked = parse_iso_utc(db.get_setting(CHECKED_KEY) or '')
+    checked = parse_iso_utc(_read(db, CHECKED_KEY) or '')
     return checked is None or utc_now() - checked >= REFRESH_AFTER
 
 
@@ -54,14 +72,15 @@ def refresh(db, client=community_client, *, force: bool = False) -> None:
     try:
         if not force and not check_due(db):
             return
-        db.set_setting(CHECKED_KEY, utc_now_iso(), is_default=False)
-        result = client.get_health(community_consent.server_url(db))
+        server = community_consent.server_url(db)
+        store_checked(db, utc_now_iso(), server)
+        result = client.get_health(server)
         if result.status != 'ok':
             return
         version = (result.body or {}).get('contract_version')
         if contract_compatible(version) is None:
             db.clear_setting(CONTRACT_KEY)
         else:
-            db.set_setting(CONTRACT_KEY, version, is_default=False)
+            store_contract(db, version, server)
     except Exception as exc:  # noqa: BLE001 - a version check must never block a sync or a send
         logger.warning('contract check failed: %s', type(exc).__name__)

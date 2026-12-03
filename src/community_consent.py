@@ -25,6 +25,8 @@ RETRY_AT_KEY = 'community_sync_retry_at'
 LAST_SUCCESS_KEY = 'community_sync_last_success_at'
 FREQUENCY_KEY = 'community_sync_frequency'
 SERVER_URL_KEY = 'community_server_url'
+CONTRACT_KEY = 'community_server_contract'
+CHECKED_KEY = 'community_server_contract_checked_at'
 SLOTS_PER_WEEK = 10080
 MINUTES_PER_DAY = 1440
 
@@ -122,6 +124,9 @@ def apply_consent(db, new: str) -> None:
     if new in (CONSENT_RECEIVE, CONSENT_CONTRIBUTE) and old in (None, CONSENT_NEITHER):
         request_full_sync(db)
         ensure_slot(db)
+    if (old == CONSENT_CONTRIBUTE) != (new == CONSENT_CONTRIBUTE):
+        db.clear_setting(CONTRACT_KEY)
+        db.clear_setting(CHECKED_KEY)
     db.set_setting(CONSENT_KEY, new, is_default=False)
 
 

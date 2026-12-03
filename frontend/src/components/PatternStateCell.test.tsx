@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { PatternStateCell, patternStateItems, CARD_STATE_ORDER } from './PatternStateCell';
 import { STATE_PRIORITY } from './AdSieveStateBadges';
 
@@ -66,5 +67,21 @@ describe('PatternStateCell', () => {
     render(<div onClick={() => { rowClicks += 1; }}><PatternStateCell pattern={worst} switchedOff={false} /></div>);
     fireEvent.click(screen.getByRole('button'));
     expect(rowClicks).toBe(0);
+  });
+
+  it.each(['{Enter}', ' '])('keeps focus on the same button and flips aria-expanded on %j', async (key) => {
+    const user = userEvent.setup();
+    render(<PatternStateCell pattern={worst} switchedOff={false} />);
+    const button = screen.getByRole('button');
+    button.focus();
+    await user.keyboard(key);
+    const expanded = screen.getByRole('button');
+    expect(expanded).toBe(button);
+    expect(document.activeElement).toBe(button);
+    expect(button.getAttribute('aria-expanded')).toBe('true');
+    await user.keyboard(key);
+    expect(screen.getByRole('button')).toBe(button);
+    expect(document.activeElement).toBe(button);
+    expect(button.getAttribute('aria-expanded')).toBe('false');
   });
 });
