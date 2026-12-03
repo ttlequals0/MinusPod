@@ -2,6 +2,8 @@
 import hashlib
 import json
 import logging
+import secrets
+import threading
 from collections import Counter
 from dataclasses import dataclass, field
 from datetime import timedelta
@@ -23,7 +25,8 @@ from utils.pattern_catalog import invalidate_pattern_catalog_scope
 from utils.pattern_edit import edit_hash
 from utils.pattern_merge import is_own
 from utils.pattern_tiers import TIER_SHOW
-from utils.time import ISO_FORMAT, utc_now, utc_now_iso
+from utils.community_tags import SYNC_FREQUENCIES
+from utils.time import ISO_FORMAT, parse_iso_utc, utc_now, utc_now_iso
 
 logger = logging.getLogger('podcast.community_sync')
 
@@ -34,6 +37,7 @@ RETRY_AT_KEY = 'community_sync_retry_at'
 SCOPES_VERSION_KEY = 'community_ad_scopes_version'
 SHOW_HASHES_KEY = 'community_show_hashes'
 RETRY_DELAY = timedelta(hours=1)
+_sync_lock = threading.Lock()
 PLACEMENT_REASONS = frozenset({REASON_NO_NETWORK, REASON_NO_PLATFORM, REASON_NO_PLATFORM_SCOPE})
 REASON_FILTERED_LANGUAGE = 'filtered_language'
 _IMPORT_FIELDS = (
@@ -327,6 +331,8 @@ def sync_shows(db, *, client=community_client, guids: list[str] | None = None, c
                     summary['looked_up'] += 1
             db.set_setting(SHOW_HASHES_KEY, json.dumps(sorted(known)), is_default=False)
         if own_ctx:
+            if summary['failed'] and not summary['looked_up']:
+                db.set_setting(RETRY_AT_KEY, (utc_now() + RETRY_DELAY).strftime(ISO_FORMAT), is_default=False)
             _drop_caches(db, run)
             summary.update(ctx.summary(), own=run.own, disabled=run.disabled)
     except Exception as exc:  # noqa: BLE001 - show lookups must never break the caller
@@ -425,3 +431,71 @@ def sync_now(db, *, client=community_client, full: bool = False) -> dict:
     except Exception as exc:  # noqa: BLE001 - the contract is never to raise
         logger.warning('community sync could not start: %s', type(exc).__name__)
         return {'error': 'error', 'detail': f'sync failed: {type(exc).__name__}'}
+
+
+def sync_running() -> bool:
+    return _sync_lock.locked()
+
+
+def _background_sync(db, client, full: bool, guids: list[str] | None) -> None:
+    try:
+        if guids is not None:
+            sync_shows(db, client=client, guids=guids)
+        else:
+            sync_now(db, client=client, full=full)
+    except Exception as exc:  # noqa: BLE001 - a background sync must never take its thread down loudly
+        logger.warning('background community sync failed: %s', type(exc).__name__)
+    finally:
+        _sync_lock.release()
+
+
+def start_sync(db, *, full: bool = False, client=community_client, guids: list[str] | None = None) -> bool:
+    """Run a sync on the `adsieve-sync` thread and return at once; False when one is already running."""
+    if not _sync_lock.acquire(blocking=False):
+        return False
+    try:
+        threading.Thread(target=_background_sync, args=(db, client, full, guids), name='adsieve-sync',
+                         daemon=True).start()
+    except Exception:  # noqa: BLE001
+        _sync_lock.release()
+        logger.warning('could not start the community sync thread')
+        return False
+    return True
+
+
+def _slot(db) -> int:
+    """The instance's minute-of-week slot, created on first use."""
+    raw = db.get_setting(community_consent.SLOT_KEY)
+    if raw is None or not raw.isdigit():
+        raw = str(secrets.randbelow(community_consent.SLOTS_PER_WEEK))
+        db.set_setting(community_consent.SLOT_KEY, raw, is_default=False)
+    return int(raw)
+
+
+def _schedule_due(db, now) -> bool:
+    frequency = db.get_setting('community_sync_frequency')
+    due = community_consent.next_sync_at(frequency if frequency in SYNC_FREQUENCIES else 'daily', _slot(db),
+                                         db.get_setting('community_sync_last_success_at') or None, now)
+    return now >= due
+
+
+def _unlooked_guids(db) -> list[str]:
+    known = set(json.loads(db.get_setting(SHOW_HASHES_KEY) or '[]'))
+    return [g for g in db.get_slugs_by_source_guid() if _show_hash(g) not in known]
+
+
+def community_sync_tick(db, client=community_client) -> str | None:
+    """Start a sync thread when one is due; returns 'sync' or 'shows', never blocks or raises into the scheduler."""
+    if not community_consent.is_receiving(db):
+        return None
+    now = utc_now()
+    retry_at = parse_iso_utc(db.get_setting(RETRY_AT_KEY))
+    if retry_at is not None and now < retry_at:
+        return None
+    if (retry_at is not None or not db.get_setting('community_sync_last_success_at')
+            or db.get_setting(FULL_PENDING_KEY) == '1' or _schedule_due(db, now)):
+        return 'sync' if start_sync(db, client=client) else None
+    new_guids = _unlooked_guids(db)
+    if new_guids:
+        return 'shows' if start_sync(db, client=client, guids=new_guids) else None
+    return None
