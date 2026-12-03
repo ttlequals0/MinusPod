@@ -3,6 +3,7 @@ import hashlib
 import json
 import secrets
 from datetime import datetime, timedelta
+from typing import NamedTuple
 from urllib.parse import urlsplit
 
 from config import SETTING_CONSTRAINTS, resolve_community_sync_categories
@@ -131,19 +132,24 @@ def next_sync_at(frequency: str, slot: int, last_success: str | None, now: datet
     return candidate
 
 
-def sync_due_at(db, now: datetime) -> datetime:
-    """When the next sync is due, never before now: a retry time, a first or full sync, else the schedule."""
+class SyncDue(NamedTuple):
+    at: datetime  # when the next sync is due, never before now
+    held: bool  # waiting for a retry time that has not come
+
+
+def sync_due(db, now: datetime) -> SyncDue:
+    """When the next sync is due: a retry time, now for a first or full sync, else the schedule."""
     retry_at = parse_iso_utc(db.get_setting(RETRY_AT_KEY))
     if retry_at is not None:
-        return max(retry_at, now)
+        return SyncDue(max(retry_at, now), retry_at > now)
     last_success = db.get_setting(LAST_SUCCESS_KEY) or None
     if last_success is None or db.get_setting(FULL_PENDING_KEY) == '1':
-        return now
-    return max(next_sync_at(sync_frequency(db), ensure_slot(db), last_success, now), now)
+        return SyncDue(now, False)
+    return SyncDue(max(next_sync_at(sync_frequency(db), ensure_slot(db), last_success, now), now), False)
 
 
 def next_sync_iso(db, now: datetime | None = None) -> str | None:
     """nextSyncAt for the API; None when the instance is not receiving."""
     if not is_receiving(db):
         return None
-    return sync_due_at(db, now or utc_now()).strftime(ISO_FORMAT)
+    return sync_due(db, now or utc_now()).at.strftime(ISO_FORMAT)

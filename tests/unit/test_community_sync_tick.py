@@ -140,6 +140,29 @@ def test_new_source_guid_triggers_shows_only_run(db):
     assert engine.community_sync_tick(db, client=client) is None  # the show is known now
 
 
+def test_idle_passes_do_not_scan_the_feeds(db, monkeypatch):
+    synced_recently(db)
+    assert engine.community_sync_tick(db, client=Recorder()) is None
+    scans = []
+    original = db.get_slugs_by_source_guid
+    monkeypatch.setattr(db, 'get_slugs_by_source_guid', lambda: scans.append(1) or original())
+    for _ in range(3):
+        assert engine.community_sync_tick(db, client=Recorder()) is None
+    assert scans == []
+    feed(db, 'example-podcast', GUID)
+    assert engine.community_sync_tick(db, client=Recorder(buckets={digest(GUID)[:4]: {GUID: []}})) == 'shows'
+    assert len(scans) == 1
+
+
+def test_new_feed_is_looked_up_by_the_next_due_sync_when_no_tick_saw_it(db):
+    synced_recently(db, datetime.now(timezone.utc) - timedelta(days=2))
+    feed(db, 'example-podcast', GUID)
+    client = Recorder(buckets={digest(GUID)[:4]: {GUID: []}})
+    assert engine.community_sync_tick(db, client=client) == 'sync'
+    finish_threads()
+    assert client.calls == [digest(GUID)[:4]]
+
+
 def test_failed_show_run_waits_an_hour(db):
     synced_recently(db)
     feed(db, 'example-podcast', GUID)

@@ -34,6 +34,7 @@ LANGUAGES_KEY = 'community_sync_languages'
 RETRY_AT_KEY = community_consent.RETRY_AT_KEY
 SCOPES_VERSION_KEY = 'community_ad_scopes_version'
 SHOW_HASHES_KEY = 'community_show_hashes'
+SHOW_STAMP_KEY = 'community_show_stamp'
 RETRY_DELAY = timedelta(hours=1)
 _sync_lock = threading.Lock()
 PLACEMENT_REASONS = frozenset({REASON_NO_NETWORK, REASON_NO_PLATFORM, REASON_NO_PLATFORM_SCOPE})
@@ -138,15 +139,15 @@ def _apply_remove(db, ctx: ApplyContext, run: _Run, row: dict | None, reason: st
 
 
 def _apply_upsert(db, ctx: ApplyContext, run: _Run, row: dict | None, cid: str, pattern: dict,
-                  show_guid: str | None) -> str | None:
-    """Apply one upsert; returns the apply_entry outcome, or None when the pattern was set aside."""
+                  show_guid: str | None) -> tuple[str | None, str | None]:
+    """Apply one upsert; returns the apply_entry outcome (None when set aside) and the pattern's content hash."""
     if row is not None and is_own(row):
         run.own += 1
-        return None
+        return None, None
     if (pattern.get('tier') == TIER_SHOW) != (show_guid is not None):
         ctx.skips += 1
         ctx.skipped_reasons['show_tier_in_log' if show_guid is None else 'not_show_tier'] += 1
-        return None
+        return None, None
     if not _language_allowed(run.languages, pattern):
         if row is None:
             ctx.skips += 1
@@ -154,7 +155,7 @@ def _apply_upsert(db, ctx: ApplyContext, run: _Run, row: dict | None, cid: str, 
         elif disable_for_sync(db, row, DISABLED_LANGUAGE_FILTERED):
             run.disabled += 1
             run.touched_ids.add(row['id'])
-        return None
+        return None, None
     if row is not None and reenable_for_sync(db, row, DISABLED_LANGUAGE_FILTERED):
         run.touched_ids.add(row['id'])
     data = to_import_data(pattern)
@@ -164,7 +165,7 @@ def _apply_upsert(db, ctx: ApplyContext, run: _Run, row: dict | None, cid: str, 
     outcome = apply_entry(db, ctx, cid, None, data['content_hash'], 'public', 1, lambda _path: data, existing=row)
     if outcome in ('inserted', 'updated') and row is not None:
         run.touched_ids.add(row['id'])
-    return outcome
+    return outcome, data['content_hash']
 
 
 def _write_marker(db, run: _Run, row: dict, pattern: dict) -> None:
@@ -185,19 +186,19 @@ def _write_marker(db, run: _Run, row: dict, pattern: dict) -> None:
         run.marker_writes += 1
 
 
-def _marker_due(row: dict, outcome: str | None, pattern: dict) -> bool:
+def _marker_due(row: dict, outcome: str | None, chash: str | None) -> bool:
     """A protected row always records the server's content; others only when theirs is current."""
     if outcome is None:
         return False
     if row.get('protected_from_sync'):
         return True
-    return outcome in ('inserted', 'updated') or row.get('content_hash') == content_hash_of(pattern)
+    return outcome in ('inserted', 'updated') or row.get('content_hash') == chash
 
 
 def _apply_page(db, ctx: ApplyContext, run: _Run, changes: list[dict], variant_ids: set[str],
                 show_guid: str | None = None) -> None:
     existing = db.find_patterns_by_community_ids([c['community_id'] for c in changes])
-    applied: dict[str, tuple[str | None, dict]] = {}
+    applied: dict[str, tuple] = {}
     for change in changes:
         cid = change['community_id']
         row = existing.get(cid)
@@ -213,13 +214,13 @@ def _apply_page(db, ctx: ApplyContext, run: _Run, changes: list[dict], variant_i
         if cid in variant_ids:
             run.own += 1
             continue
-        outcome = _apply_upsert(db, ctx, run, row, cid, pattern, show_guid)
-        applied[cid] = (outcome, pattern)
-    if not applied:
-        return
-    for cid, row in db.find_patterns_by_community_ids(list(applied)).items():
-        outcome, pattern = applied[cid]
-        if not is_own(row) and _marker_due(row, outcome, pattern):
+        outcome, chash = _apply_upsert(db, ctx, run, row, cid, pattern, show_guid)
+        applied[cid] = (outcome, chash, pattern, row)
+    written = [cid for cid, (outcome, *_rest) in applied.items() if outcome in ('inserted', 'updated')]
+    fresh = db.find_patterns_by_community_ids(written) if written else {}
+    for cid, (outcome, chash, pattern, before) in applied.items():
+        row = fresh.get(cid, before)
+        if row is not None and not is_own(row) and _marker_due(row, outcome, chash):
             _write_marker(db, run, row, pattern)
 
 
@@ -276,16 +277,17 @@ def _show_hash(guid: str) -> str:
 
 
 def _sync_one_show(db, ctx: ApplyContext, run: _Run, guid: str, slugs: list[str], entry: dict | None,
-                   variant_ids: set[str]) -> None:
+                   variant_ids: set[str], rows_by_slug: dict[str, list[dict]]) -> None:
     """Apply a show's patterns, then drop the show's community rows the server no longer lists."""
     patterns = [p for p in (entry or {}).get('patterns') or [] if isinstance(p, dict)
                 and isinstance(p.get('community_id'), str)]
     changes = [{'op': 'upsert', 'community_id': p['community_id'], 'pattern': p} for p in patterns]
     _apply_page(db, ctx, run, changes, variant_ids, show_guid=guid)
     listed = {p['community_id'] for p in patterns}
-    for row in db.get_patterns_by_source(PATTERN_SOURCE_COMMUNITY, active_only=False):
-        if row.get('scope') == 'podcast' and row.get('podcast_id') in slugs and row.get('community_id') not in listed:
-            _apply_remove(db, ctx, run, row, 'other')
+    for slug in slugs:
+        for row in rows_by_slug.get(slug, ()):
+            if row.get('community_id') not in listed:
+                _apply_remove(db, ctx, run, row, 'other')
 
 
 def _show_buckets(db, guids: list[str] | None) -> tuple[dict[str, list[str]], dict[str, list[str]]]:
@@ -305,6 +307,10 @@ def _lookup_shows(db, client, ctx: ApplyContext, run: _Run, slugs_by_guid: dict[
     known = set(json.loads(db.get_setting(SHOW_HASHES_KEY) or '[]')) & {_show_hash(g) for g in slugs_by_guid}
     with db.community_sync_guard():
         variant_ids = _variant_ids(db)
+        rows_by_slug: dict[str, list[dict]] = {}
+        for row in db.get_patterns_by_source(PATTERN_SOURCE_COMMUNITY, active_only=False):
+            if row.get('scope') == 'podcast':
+                rows_by_slug.setdefault(row.get('podcast_id'), []).append(row)
         for prefix, bucket in buckets.items():
             result = client.get_shows(base, prefix)
             if result.status != 'ok':
@@ -315,7 +321,8 @@ def _lookup_shows(db, client, ctx: ApplyContext, run: _Run, slugs_by_guid: dict[
             by_hash = {e.get('show_hash'): e for e in result.body.get('shows', []) if isinstance(e, dict)}
             for guid in bucket:
                 full_hash = _show_hash(guid)
-                _sync_one_show(db, ctx, run, guid, slugs_by_guid[guid], by_hash.get(full_hash), variant_ids)
+                _sync_one_show(db, ctx, run, guid, slugs_by_guid[guid], by_hash.get(full_hash), variant_ids,
+                               rows_by_slug)
                 known.add(full_hash)
                 summary['looked_up'] += 1
         db.set_setting(SHOW_HASHES_KEY, json.dumps(sorted(known)), is_default=False)
@@ -325,6 +332,7 @@ def _sync_shows(db, client, ctx: ApplyContext, run: _Run) -> dict:
     """The show lookups of a running sync, into its context; never raises."""
     summary = {'looked_up': 0, 'failed': 0}
     try:
+        db.set_setting(SHOW_STAMP_KEY, db.get_source_guid_stamp(), is_default=False)
         slugs_by_guid, buckets = _show_buckets(db, None)
         if buckets:
             _lookup_shows(db, client, ctx, run, slugs_by_guid, buckets, summary)
@@ -497,11 +505,16 @@ def community_sync_tick(db, client=community_client) -> str | None:
     if not community_consent.is_receiving(db):
         return None
     now = utc_now()
-    if community_consent.sync_due_at(db, now) <= now:
+    due = community_consent.sync_due(db, now)
+    if due.at <= now:
         return 'sync' if start_sync(db, client=client) else None
-    if db.get_setting(RETRY_AT_KEY):
+    if due.held:
+        return None
+    stamp = db.get_source_guid_stamp()
+    if stamp == db.get_setting(SHOW_STAMP_KEY):
         return None
     new_guids = _unlooked_guids(db)
-    if new_guids:
-        return 'shows' if start_sync(db, client=client, guids=new_guids) else None
-    return None
+    if new_guids and not start_sync(db, client=client, guids=new_guids):
+        return None
+    db.set_setting(SHOW_STAMP_KEY, stamp, is_default=False)
+    return 'shows' if new_guids else None
