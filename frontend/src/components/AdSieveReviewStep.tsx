@@ -13,6 +13,7 @@ import Checkbox from './Checkbox';
 import { Badge } from './Badge';
 import { DemoDisabled } from './DemoDisabled';
 import { PatternExportEditRow } from './PatternExportEditRow';
+import { AdSieveCleanupFirst } from './AdSieveCleanupFirst';
 import { btnBase, btnOutline, btnPrimary } from './buttonStyles';
 import { focusRing, selectBase } from './fieldStyles';
 import { plural } from '../utils/format';
@@ -98,6 +99,7 @@ interface Props {
   refreshing: boolean;
   onOverride: (id: number, next: PatternOverride | undefined) => void;
   onTier: (id: number, tier: ShareTier) => void;
+  onRecheck: () => void;
   onBack: () => void;
   onClose: () => void;
   onOpenPattern?: (pattern: AdPattern) => void;
@@ -105,7 +107,7 @@ interface Props {
 
 // The last step before anything leaves the instance: the exact body of each pattern, confirmed one by one.
 export function AdSieveReviewStep({
-  preview, patterns, overrides, refreshing, onOverride, onTier, onBack, onClose, onOpenPattern,
+  preview, patterns, overrides, refreshing, onOverride, onTier, onRecheck, onBack, onClose, onOpenPattern,
 }: Props) {
   const [confirmed, setConfirmed] = useState<Set<number>>(() => new Set());
   const [editing, setEditing] = useState<number | null>(null);
@@ -163,6 +165,7 @@ export function AdSieveReviewStep({
         {send.isError && <p className="text-sm text-destructive" role="alert">{getErrorMessage(send.error, 'Could not send')}</p>}
       </div>
       <div className="flex-1 overflow-y-auto p-3 space-y-3" data-testid="adsieve-review-list">
+        {!done && <AdSieveCleanupFirst ids={ids} onDone={onRecheck} />}
         {ids.length === 0 && (
           <p className="text-sm text-muted-foreground text-center py-8">No pattern is ready to send.</p>
         )}

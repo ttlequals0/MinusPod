@@ -192,10 +192,11 @@ const PROPOSED_CHANGE: Record<CleanupKind, (s: PatternCleanupSuggestion, origina
   },
 };
 
-function SuggestionCard({ s, selected, onSelect, onAction, busy }: {
+// `onSelect` is left out where the card is shown for a single decision, such as before a submission.
+export function SuggestionCard({ s, selected, onSelect, onAction, busy }: {
   s: PatternCleanupSuggestion;
   selected: boolean;
-  onSelect: (checked: boolean) => void;
+  onSelect?: (checked: boolean) => void;
   onAction: (action: 'approve' | 'reject' | 'undo') => void;
   busy: boolean;
 }) {
@@ -209,7 +210,7 @@ function SuggestionCard({ s, selected, onSelect, onAction, busy }: {
       className="bg-card rounded-lg border border-border p-4 space-y-3"
     >
       <div className="flex items-start gap-3">
-        {s.status === 'pending' && (
+        {s.status === 'pending' && onSelect && (
           <Checkbox
             checked={selected}
             onChange={onSelect}

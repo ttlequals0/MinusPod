@@ -1,20 +1,33 @@
 /** The review step: what will be sent, one confirm per pattern, the results and the cleanup pass. */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AdSieveReviewStep, submissionResultView } from './AdSieveReviewStep';
 import type { AdPattern, BundlePreview, SubmissionBody } from '../api/patterns';
 import type { OutboxItem, SubmitOutcome } from '../api/community';
+import { setLlmEnabled } from '../test/llmEnabled';
 import { MARKUP, expectLiteralMarkup } from '../test/untrustedMarkup';
 
 const mockSubmit = vi.fn();
 const mockOutbox = vi.fn();
+const mockRun = vi.fn();
+const mockStatus = vi.fn();
+const mockSuggestions = vi.fn();
+const mockApprove = vi.fn();
 
+vi.mock('../hooks/useLlmEnabled', async () => (await import('../test/llmEnabled')).llmEnabledMock);
 vi.mock('../api/community', () => ({
   submitCommunityPatterns: (...a: unknown[]) => mockSubmit(...a),
   getCommunityOutbox: (...a: unknown[]) => mockOutbox(...a),
   getTagVocabulary: () => Promise.resolve({ all_tags: ['universal'] }),
+}));
+vi.mock('../api/patternCleanup', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../api/patternCleanup')>()),
+  runPatternCleanup: (...a: unknown[]) => mockRun(...a),
+  getPatternCleanupStatus: (...a: unknown[]) => mockStatus(...a),
+  getPatternCleanupSuggestions: (...a: unknown[]) => mockSuggestions(...a),
+  approveCleanupSuggestion: (...a: unknown[]) => mockApprove(...a),
 }));
 
 const TEXT = 'This episode is brought to you by Acme. Go to acme.example slash show and use code SHOW.';
@@ -33,7 +46,7 @@ const preview = (over: Partial<BundlePreview> = {}): BundlePreview => ({
 });
 const patterns = new Map<number, AdPattern>([[3, { id: 3, sponsor: 'Acme', source: 'local' } as AdPattern]]);
 
-interface Over { overrides?: Record<number, { sponsor?: string }>; preview?: BundlePreview; onTier?: () => void; onOverride?: () => void; onOpenPattern?: () => void }
+interface Over { overrides?: Record<number, { sponsor?: string }>; preview?: BundlePreview; onTier?: () => void; onOverride?: () => void; onRecheck?: () => void; onOpenPattern?: () => void }
 
 function renderStep(over: Over = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
@@ -41,7 +54,7 @@ function renderStep(over: Over = {}) {
     <QueryClientProvider client={client}>
       <AdSieveReviewStep
         preview={over.preview ?? preview()} patterns={patterns} overrides={over.overrides ?? {}} refreshing={false}
-        onOverride={over.onOverride ?? vi.fn()} onTier={over.onTier ?? vi.fn()}
+        onOverride={over.onOverride ?? vi.fn()} onTier={over.onTier ?? vi.fn()} onRecheck={over.onRecheck ?? vi.fn()}
         onBack={vi.fn()} onClose={vi.fn()} onOpenPattern={over.onOpenPattern}
       />
     </QueryClientProvider>,
@@ -50,6 +63,7 @@ function renderStep(over: Over = {}) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  setLlmEnabled(false);
   mockSubmit.mockResolvedValue({ items: [{ id: 3, outboxId: 11, outcome: 'queued' }] });
   mockOutbox.mockResolvedValue({ items: [{ id: 11, kind: 'submit', patternId: 3, status: 'done', result: { result: 'created' }, lastError: null, nextAttemptAt: null }] });
 });
@@ -187,5 +201,58 @@ describe('submissionResultView', () => {
     const refused = submissionResultView({ id: 3, outboxId: null, outcome: 'refused', reasons: ['Too close.'] }, undefined);
     expect(refused.label).toBe('Not sent');
     expect(refused.detail).toEqual(['Too close.']);
+  });
+});
+
+describe('cleanup first', () => {
+  beforeEach(() => {
+    setLlmEnabled(true);
+    mockRun.mockResolvedValue({ runId: 5 });
+    mockStatus.mockResolvedValue({ inProgress: false, lastSummary: { status: 'completed', error: null } });
+    mockSuggestions.mockResolvedValue([]);
+  });
+
+  it('is hidden without a chat provider', () => {
+    setLlmEnabled(false);
+    renderStep();
+    expect(screen.queryByRole('button', { name: 'Review with cleanup first' })).toBeNull();
+  });
+
+  it('starts a run for the shown ids, lists suggestions and checks again after a decision', async () => {
+    mockSuggestions.mockResolvedValue([{
+      id: 9, runId: 5, patternId: 3, kind: 'trim', status: 'pending', confidence: 0.9, reasons: ['Cut the lead-in'],
+      payload: { text: 'Trimmed text' }, before: { textTemplate: TEXT, sponsor: 'Acme' }, applied: null,
+      createdAt: '2026-12-01T00:00:00Z', reviewedAt: null,
+    }, {
+      id: 10, runId: 5, patternId: 99, kind: 'trim', status: 'pending', confidence: 0.9, reasons: [],
+      payload: { text: 'x' }, before: null, applied: null, createdAt: '2026-12-01T00:00:00Z', reviewedAt: null,
+    }]);
+    mockApprove.mockResolvedValue({});
+    const onRecheck = vi.fn();
+    const user = userEvent.setup();
+    renderStep({ onRecheck });
+    await user.click(screen.getByRole('button', { name: 'Review with cleanup first' }));
+    expect(mockRun).toHaveBeenCalledWith(false, [3]);
+    expect(await screen.findByTestId('cleanup-suggestion-9')).toBeDefined();
+    expect(screen.queryByTestId('cleanup-suggestion-10')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Approve' }));
+    await waitFor(() => expect(mockApprove).toHaveBeenCalledWith(9));
+    await user.click(screen.getByRole('button', { name: 'Check again with the new text' }));
+    expect(onRecheck).toHaveBeenCalled();
+  });
+
+  it('says so when nothing is suggested', async () => {
+    const user = userEvent.setup();
+    renderStep();
+    await user.click(screen.getByRole('button', { name: 'Review with cleanup first' }));
+    expect(await screen.findByText('No changes suggested for these patterns.')).toBeDefined();
+  });
+
+  it('shows why the run could not start', async () => {
+    mockRun.mockRejectedValue(new Error('Pattern cleanup is unavailable'));
+    const user = userEvent.setup();
+    renderStep();
+    await user.click(screen.getByRole('button', { name: 'Review with cleanup first' }));
+    expect((await screen.findByRole('alert')).textContent).toMatch(/unavailable/);
   });
 });

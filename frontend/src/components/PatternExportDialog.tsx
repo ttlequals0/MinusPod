@@ -311,6 +311,7 @@ function PatternExportDialogImpl({ patterns, onClose, onOpenPattern }: Omit<Prop
           refreshing={refreshing}
           onOverride={editOverride}
           onTier={chooseTier}
+          onRecheck={() => { recheck(patternOverrides, tiers, Array.from(effectiveSelection)).catch(() => undefined); }}
           onBack={leaveReview}
           onClose={handleClose}
           onOpenPattern={onOpenPattern}
