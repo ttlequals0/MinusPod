@@ -6,8 +6,10 @@ import path from 'node:path';
 const SHOTS = process.env.MINUSPOD_SHOTS;
 
 const SETTINGS = {
-  enabled: false, cron: '0 3 * * 0', lastRun: '2026-11-30T03:00:00Z', lastError: null, manifestVersion: '31',
-  lastSummary: null, categories: ['sponsor', 'cross_promo'], categoryBreakdown: { sponsor: 2, cross_promo: 0 },
+  consent: 'neither', consentPromptMoved: false, enabled: false, serverUrl: 'https://patterns.example.com', frequency: 'daily',
+  nextSyncAt: null, lastRun: '2026-11-30T03:00:00Z', lastSuccessAt: null, lastChanged: null, lastError: null,
+  lastSummary: null, cursor: 0, categories: ['sponsor', 'cross_promo'], categoryBreakdown: { sponsor: 2, cross_promo: 0 },
+  instanceIdSet: false, publicSubmitterId: null, cryptoReady: true, serverContract: null, writesPaused: null, running: false,
   communityPatternsMatchingEnabled: true, communitySnapshotsKeep: 3,
 };
 const community = (id: number, protectedFromSync: number) => ({
@@ -149,7 +151,7 @@ for (const matching of [true, false]) {
     await page.getByRole('button', { name: /AdSieve \(Beta\)/ }).first().evaluate((el) => el.scrollIntoView({ block: 'start' }));
     await page.evaluate(() => window.scrollBy(0, -90));
     await page.waitForTimeout(300);
-    await expect(page.getByText('Syncing from the community pattern set has ended. AdSieve sync comes in a later release. Patterns already here keep working.', { exact: true })).toBeVisible();
+    await expect(page.getByRole('radiogroup', { name: 'AdSieve sharing' })).toBeVisible();
     await shoot(page, `adsieve-section-top-${matching ? 'on' : 'off'}`);
     const toggle = page.getByRole('switch', { name: 'Use AdSieve patterns to find ads' });
     await expect(toggle).toHaveAttribute('aria-checked', String(matching));

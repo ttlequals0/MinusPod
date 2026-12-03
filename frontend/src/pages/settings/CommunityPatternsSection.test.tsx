@@ -1,25 +1,37 @@
-/** CommunityPatternsSection.tsx: the retired-sync notice, the matching switch and the purge control. */
+/** CommunityPatternsSection.tsx: consent, schedule, Sync now, categories, identity, matching switch and purge. */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import CommunityPatternsSection from './CommunityPatternsSection';
-import type { CommunitySyncSettings } from '../../api/community';
+import { ApiError } from '../../api/client';
+import type { CommunitySyncStatus } from '../../api/community';
 
 const mockGet = vi.fn();
 const mockUpdate = vi.fn();
 const mockPurge = vi.fn();
+const mockSync = vi.fn();
+const mockReveal = vi.fn();
+const mockSystem = vi.fn();
 
 vi.mock('../../api/community', () => ({
   getCommunitySyncSettings: (...args: unknown[]) => mockGet(...args),
+  getCommunitySyncStatus: (...args: unknown[]) => mockGet(...args),
+  startCommunitySync: (...args: unknown[]) => mockSync(...args),
+  getCommunityInstanceId: (...args: unknown[]) => mockReveal(...args),
   updateCommunitySyncSettings: (...args: unknown[]) => mockUpdate(...args),
   purgeAllCommunityPatterns: (...args: unknown[]) => mockPurge(...args),
   getCommunitySnapshots: () => Promise.resolve({ snapshots: [] }),
   restoreCommunitySnapshot: vi.fn(),
 }));
 
-function makeSettings(overrides: Partial<CommunitySyncSettings> = {}): CommunitySyncSettings {
+vi.mock('../../api/settings', () => ({
+  getSystemStatus: (...args: unknown[]) => mockSystem(...args),
+}));
+
+function makeSettings(overrides: Partial<CommunitySyncStatus> = {}): CommunitySyncStatus {
   return {
+    running: false,
     consent: null,
     consentPromptMoved: false,
     enabled: false,
@@ -66,18 +78,186 @@ beforeEach(() => {
   vi.clearAllMocks();
   mockGet.mockResolvedValue(makeSettings());
   mockUpdate.mockResolvedValue(makeSettings());
+  mockSystem.mockResolvedValue({ patternServer: null });
 });
 
-describe('CommunityPatternsSection', () => {
-  it('replaces the sync controls with the retired notice', async () => {
+describe('CommunityPatternsSection consent', () => {
+  it('shows no choice selected and no sync controls before an answer', async () => {
     renderSection();
-    expect(await screen.findByText(
-      'Syncing from the community pattern set has ended. AdSieve sync comes in a later release. Patterns already here keep working.',
-    )).toBeDefined();
-    expect(screen.queryByRole('button', { name: /sync now/i })).toBeNull();
-    expect(screen.queryByRole('button', { name: /^save$/i })).toBeNull();
-    expect(screen.queryByText('Categories to sync')).toBeNull();
-    expect(screen.queryByText(/Last sync/)).toBeNull();
+    await screen.findByRole('radiogroup', { name: 'AdSieve sharing' });
+    for (const radio of screen.getAllByRole('radio')) expect((radio as HTMLInputElement).checked).toBe(false);
+    expect(screen.getByText(/Nothing is sent to AdSieve until you choose/)).toBeDefined();
+    expect((screen.getByRole('button', { name: 'Sync now' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByText('What to sync')).toBeNull();
+    expect(mockUpdate).not.toHaveBeenCalled();
+  });
+
+  it('saves the chosen consent at once', async () => {
+    const user = userEvent.setup();
+    renderSection();
+    await user.click(await screen.findByRole('radio', { name: /Receive patterns/ }));
+    await waitFor(() => expect(mockUpdate).toHaveBeenCalledWith({ consent: 'receive' }));
+  });
+
+  it('shows schedule, categories and Sync now when receiving', async () => {
+    mockGet.mockResolvedValue(makeSettings({
+      consent: 'receive', enabled: true, nextSyncAt: '2030-01-02T03:04:00Z', lastSuccessAt: '2030-01-01T03:04:00Z',
+      lastChanged: 4, categories: ['sponsor'], categoryBreakdown: { sponsor: 12 },
+    }));
+    renderSection();
+    expect(await screen.findByRole('combobox', { name: 'Sync' })).toBeDefined();
+    expect(screen.getByText(/4 patterns changed/)).toBeDefined();
+    expect(screen.getByText('Next sync:')).toBeDefined();
+    expect(screen.getByText('Sponsor (12)')).toBeDefined();
+    expect((screen.getByRole('button', { name: 'Sync now' }) as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.queryByText('Instance ID')).toBeNull();
+  });
+
+  it('saves a changed frequency and a changed category set', async () => {
+    mockGet.mockResolvedValue(makeSettings({ consent: 'receive', enabled: true, categories: ['sponsor', 'intro'] }));
+    const user = userEvent.setup();
+    renderSection();
+    await user.selectOptions(await screen.findByRole('combobox', { name: 'Sync' }), 'weekly');
+    await waitFor(() => expect(mockUpdate).toHaveBeenCalledWith({ frequency: 'weekly' }));
+    await user.click(screen.getByRole('checkbox', { name: /Intro/ }));
+    await user.click(screen.getByRole('button', { name: 'Save categories' }));
+    await waitFor(() => expect(mockUpdate).toHaveBeenCalledWith({ categories: ['sponsor'] }));
+  });
+
+  it('disables contribute with a note when secret encryption is unavailable', async () => {
+    mockGet.mockResolvedValue(makeSettings({ cryptoReady: false }));
+    renderSection();
+    const radio = await screen.findByRole('radio', { name: /Receive and contribute/ }) as HTMLInputElement;
+    expect(radio.disabled).toBe(true);
+    expect(screen.getByText(/Needs secret encryption/)).toBeDefined();
+  });
+
+  it('shows the neither state with Sync now off', async () => {
+    mockGet.mockResolvedValue(makeSettings({ consent: 'neither' }));
+    renderSection();
+    expect(((await screen.findByRole('radio', { name: /Neither/ })) as HTMLInputElement).checked).toBe(true);
+    expect(screen.getByText('Choose Receive patterns to sync.')).toBeDefined();
+  });
+
+  it('warns that a server change discards unsent votes', async () => {
+    renderSection();
+    expect(await screen.findByText(/discards votes and submissions that have not been sent/)).toBeDefined();
+  });
+
+  it('shows a rate limit hold from the system status', async () => {
+    mockGet.mockResolvedValue(makeSettings({ consent: 'contribute', enabled: true }));
+    mockSystem.mockResolvedValue({ patternServer: { holdUntil: '2999-01-01T00:00:00Z', holdSince: '2998-12-31T00:00:00Z' } });
+    renderSection();
+    expect(await screen.findByText(/AdSieve rate limit\. Votes and submissions resume/)).toBeDefined();
+  });
+});
+
+describe('CommunityPatternsSection Sync now', () => {
+  beforeEach(() => {
+    mockGet.mockResolvedValue(makeSettings({ consent: 'receive', enabled: true }));
+  });
+
+  it('starts a sync', async () => {
+    mockSync.mockResolvedValue({ started: true });
+    const user = userEvent.setup();
+    renderSection();
+    await user.click(await screen.findByRole('button', { name: 'Sync now' }));
+    await waitFor(() => expect(mockSync).toHaveBeenCalled());
+  });
+
+  it('says a sync is already running on a 409', async () => {
+    mockSync.mockRejectedValue(new ApiError('A sync is already running.', 409, { code: 'sync_in_progress' }));
+    const user = userEvent.setup();
+    renderSection();
+    await user.click(await screen.findByRole('button', { name: 'Sync now' }));
+    expect(await screen.findByText('A sync is already running.')).toBeDefined();
+  });
+
+  it('asks for consent on a consent_required 409', async () => {
+    mockSync.mockRejectedValue(new ApiError('x', 409, { code: 'consent_required' }));
+    const user = userEvent.setup();
+    renderSection();
+    await user.click(await screen.findByRole('button', { name: 'Sync now' }));
+    expect(await screen.findByText('Choose Receive patterns before syncing.')).toBeDefined();
+  });
+
+  it('explains a 429', async () => {
+    mockSync.mockRejectedValue(new ApiError('Too many', 429, { error: 'Too many' }));
+    const user = userEvent.setup();
+    renderSection();
+    await user.click(await screen.findByRole('button', { name: 'Sync now' }));
+    expect(await screen.findByText(/limited to 6 times an hour/)).toBeDefined();
+  });
+
+  it('shows the running state and disables the button', async () => {
+    mockGet.mockResolvedValue(makeSettings({ consent: 'receive', enabled: true, running: true }));
+    renderSection();
+    const button = await screen.findByRole('button', { name: 'Syncing...' }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    expect(screen.getByText('Sync in progress.')).toBeDefined();
+  });
+});
+
+describe('CommunityPatternsSection instance ID', () => {
+  const settings = () => makeSettings({
+    consent: 'contribute', enabled: true, instanceIdSet: true, publicSubmitterId: 'ab'.repeat(32),
+  });
+
+  it('keeps the private ID hidden until asked, then reveals it', async () => {
+    mockGet.mockResolvedValue(settings());
+    mockReveal.mockResolvedValue({ instanceId: 'cd'.repeat(32) });
+    const user = userEvent.setup();
+    renderSection();
+    expect(await screen.findByTestId('public-submitter-id')).toBeDefined();
+    expect(screen.queryByText('cd'.repeat(32))).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Show' }));
+    expect(await screen.findByText('cd'.repeat(32))).toBeDefined();
+    await user.click(screen.getByRole('button', { name: 'Hide' }));
+    expect(screen.queryByText('cd'.repeat(32))).toBeNull();
+  });
+
+  it('saves a pasted ID only when it is 64 hex characters', async () => {
+    mockGet.mockResolvedValue(settings());
+    const user = userEvent.setup();
+    renderSection();
+    const field = await screen.findByLabelText('Use an existing ID');
+    const save = screen.getByRole('button', { name: 'Use this ID' }) as HTMLButtonElement;
+    fireEvent.change(field, { target: { value: 'abc' } });
+    expect(save.disabled).toBe(true);
+    fireEvent.change(field, { target: { value: 'EF'.repeat(32) } });
+    expect(save.disabled).toBe(false);
+    await user.click(save);
+    await waitFor(() => expect(mockUpdate).toHaveBeenCalledWith({ instanceId: 'EF'.repeat(32) }));
+  });
+});
+
+describe('CommunityPatternsSection Remove all', () => {
+  it('says the patterns come back when receiving', async () => {
+    mockGet.mockResolvedValue(makeSettings({ consent: 'receive', enabled: true, nextSyncAt: '2030-01-02T03:04:00Z' }));
+    const user = userEvent.setup();
+    renderSection();
+    await user.click(await screen.findByRole('button', { name: 'Remove all AdSieve patterns' }));
+    expect(screen.getByTestId('purge-comes-back').textContent)
+      .toMatch(/^The next sync downloads the current AdSieve patterns again, /);
+  });
+
+  it('says the patterns stay gone when receiving is off', async () => {
+    mockGet.mockResolvedValue(makeSettings({ consent: 'neither' }));
+    const user = userEvent.setup();
+    renderSection();
+    await user.click(await screen.findByRole('button', { name: 'Remove all AdSieve patterns' }));
+    expect(screen.getByTestId('purge-comes-back').textContent)
+      .toBe('Receiving is off, so they do not come back unless you turn on receiving.');
+  });
+
+  it('reports when they come back after removing', async () => {
+    mockGet.mockResolvedValue(makeSettings({ consent: 'receive', enabled: true }));
+    mockPurge.mockResolvedValue({ deleted: 3, comesBack: true, nextSyncAt: null });
+    const user = userEvent.setup();
+    renderSection();
+    await user.click(await screen.findByRole('button', { name: 'Remove all AdSieve patterns' }));
+    await user.click(screen.getByRole('button', { name: 'Remove all patterns' }));
+    expect(await screen.findByText(/Removed 3 AdSieve patterns\. They come back at the next sync/)).toBeDefined();
   });
 });
 
@@ -109,7 +289,7 @@ describe('CommunityPatternsSection loading placeholder', () => {
   it('drops the skeletons once the settings land', async () => {
     mockGet.mockResolvedValue(makeSettings());
     renderSection();
-    await screen.findByText(/Syncing from the community pattern set has ended/);
+    await screen.findByRole('radiogroup', { name: 'AdSieve sharing' });
     expect(screen.queryByTestId('skeleton-rows')).toBeNull();
   });
 });
