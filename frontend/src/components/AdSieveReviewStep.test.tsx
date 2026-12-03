@@ -1,6 +1,6 @@
 /** The review step: what will be sent, one confirm per pattern, the results and the cleanup pass. */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AdSieveReviewStep, submissionResultView } from './AdSieveReviewStep';
@@ -61,6 +61,7 @@ interface Over { client?: QueryClient; error?: string | null; overrides?: Record
 
 function renderStep(over: Over = {}) {
   const client = over.client ?? new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+  clients.push(client);
   return render(
     <QueryClientProvider client={client}>
       <AdSieveReviewStep
@@ -72,6 +73,15 @@ function renderStep(over: Over = {}) {
     </QueryClientProvider>,
   );
 }
+
+const clients: QueryClient[] = [];
+
+// A failing or timed-out test must not leave fake timers or mounted trees behind.
+afterEach(() => {
+  vi.useRealTimers();
+  cleanup();
+  clients.splice(0).forEach((c) => c.clear());
+});
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -406,20 +416,19 @@ describe('cleanup first', () => {
   });
 
   describe('lock release', () => {
-    afterEach(() => vi.useRealTimers());
-
     const sendDisabled = () => (screen.getByRole('button', { name: /^Send/ }) as HTMLButtonElement).disabled;
 
     it('frees the review step with a message when the run never finishes', async () => {
-      vi.useFakeTimers({ shouldAdvanceTime: true });
+      vi.useFakeTimers();
       mockStatus.mockResolvedValue({ inProgress: true, lastSummary: null });
       renderStep();
       fireEvent.click(screen.getByRole('checkbox', { name: 'Send this pattern to AdSieve' }));
       fireEvent.click(screen.getByRole('button', { name: 'Review with cleanup first' }));
-      await screen.findByText('Reviewing with your cleanup model');
+      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+      expect(screen.getByText('Reviewing with your cleanup model')).toBeDefined();
       expect(sendDisabled()).toBe(true);
       await act(async () => { await vi.advanceTimersByTimeAsync(10 * 60 * 1000 + 100); });
-      expect((await screen.findByRole('alert')).textContent).toBe('Cleanup did not finish. You can send without it or try again.');
+      expect(screen.getByRole('alert').textContent).toBe('Cleanup did not finish. You can send without it or try again.');
       expect(sendDisabled()).toBe(false);
       expect(screen.getByRole('button', { name: 'Review with cleanup first' })).toBeDefined();
     });
