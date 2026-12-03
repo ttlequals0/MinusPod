@@ -45,6 +45,7 @@ release notes.
 - The first start after upgrading rebuilds the patterns table once to allow the new scope. It needs free disk space for a second copy of the patterns table and takes about 2 seconds per 100,000 patterns. Every pattern and the rows that reference it are copied unchanged. If the rebuild fails, for example when the disk is full, it rolls back and tries again on the next start. Until it succeeds, asking for platform scope through the API returns 409.
 - Skipped pattern learning is logged at INFO, not WARNING. These lines record a guard working as intended, such as a span that is too long or names several brands.
 - Imported patterns are treated the same as local ones everywhere, including Pattern Cleanup, automatic trimming and the readiness check. Only AdSieve patterns are handled differently.
+- Every pattern on the Patterns page shows its source as a chip beside its scope: Local, Imported or AdSieve. The AdSieve chip is the same size as the other badges.
 
 ### Fixed
 

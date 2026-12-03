@@ -1,8 +1,8 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { describe, expect, it, vi } from 'vitest';
 import { ScopeBadge } from './ScopeBadge';
-import { CommunityBadge } from './CommunityBadge';
+import { PatternSourceBadge } from './PatternSourceBadge';
 
 vi.mock('../api/feeds', () => ({
   getPlatforms: () => Promise.resolve([{ id: 'example_dai', name: 'Example DAI' }]),
@@ -48,12 +48,16 @@ describe('ScopeBadge platform scope', () => {
   });
 });
 
-describe('CommunityBadge', () => {
-  it('shows a short label, with the id and protection in the title and on click', () => {
-    render(<CommunityBadge communityId="abc-123" version={3} protected />);
-    const button = screen.getByTitle('AdSieve v3 - abc-123 - protected');
-    expect(button.textContent).toBe('AdSieve v3');
-    fireEvent.click(button);
-    expect(button.textContent).toBe('AdSieve v3 - abc-123 - protected');
+describe('PatternSourceBadge', () => {
+  it('shows AdSieve as a static chip with the id and protection in the title', () => {
+    render(<PatternSourceBadge pattern={{ source: 'community', community_id: 'abc-123', version: 3, protected_from_sync: 1 }} />);
+    const chip = screen.getByTitle('AdSieve v3 - abc-123 - protected');
+    expect(chip.textContent).toBe('AdSieve v3');
+    expect(chip.tagName).toBe('SPAN');
+  });
+
+  it.each([['imported', 'Imported'], ['local', 'Local'], [undefined, 'Local']] as const)('shows %s as %s', (source, text) => {
+    render(<PatternSourceBadge pattern={{ source, community_id: null }} />);
+    expect(screen.getByText(text).closest('button')).toBeNull();
   });
 });

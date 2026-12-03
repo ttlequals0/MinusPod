@@ -18,7 +18,7 @@ import { tableBody, tableCard, tableHead, tableRow, tableLink, tdEmpty, thCompac
 import { SortHeader } from '../components/SortHeader';
 import SortControls from '../components/SortControls';
 import { ScopeBadge } from '../components/ScopeBadge';
-import { CommunityBadge } from '../components/CommunityBadge';
+import { PatternSourceBadge } from '../components/PatternSourceBadge';
 import { PatternTrustBadge } from '../components/PatternTrustBadge';
 import { Badge } from '../components/Badge';
 import { SegmentCategoryBadge } from '../components/SegmentCategoryBadge';
@@ -79,6 +79,7 @@ function ShortDate({ value }: { value: string | null }) {
   return <span title={value ? formatDateTime(value) : undefined}>{formatDateShort(value)}</span>;
 }
 
+// The card's second badge row holds Manual, the trust badge and the switched-off badge.
 const hasExtraBadges = (p: AdPattern) => p.created_by === 'user' || p.source === PATTERN_SOURCE_COMMUNITY;
 // An unprotected AdSieve pattern is left out of matching while the kill switch is off.
 const isSwitchedOff = (p: AdPattern, matchingOff: boolean) =>
@@ -474,11 +475,12 @@ function PatternsPage() {
             className={`${rowCard} mb-3 row-span-9 grid min-w-0 cursor-pointer grid-cols-[minmax(0,1fr)] grid-rows-subgrid hover:bg-accent/50 transition-colors`}
             onClick={() => setSelectedPattern(pattern)}
           >
-            {/* The podcast badge truncates; the category and status badges keep their size */}
-            <div className="flex min-w-0 items-center gap-2">
+            {/* The podcast badge truncates; the source, category and status badges keep their size and wrap to a second line at 320 px */}
+            <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
               <span className="shrink-0 text-xs font-mono text-muted-foreground">#{pattern.id}</span>
-              <div className="min-w-0 flex-1"><ScopeBadge pattern={pattern} truncate /></div>
-              <div className="flex shrink-0 items-center gap-2">
+              <div className="min-w-0 flex-1 basis-16"><ScopeBadge pattern={pattern} truncate /></div>
+              <PatternSourceBadge pattern={pattern} />
+              <div className="ml-auto flex shrink-0 items-center gap-2">
                 <SegmentCategoryBadge category={pattern.category} />
                 <ActiveBadge active={pattern.is_active} />
               </div>
@@ -486,13 +488,6 @@ function PatternsPage() {
             <div className={`flex min-w-0 flex-wrap items-center gap-2 ${hasExtraBadges(pattern) ? 'pt-2' : ''}`}>
               {pattern.created_by === 'user' && (
                 <Badge tone="warning" title="Manual">Manual</Badge>
-              )}
-              {pattern.source === PATTERN_SOURCE_COMMUNITY && pattern.community_id && (
-                <CommunityBadge
-                  communityId={pattern.community_id}
-                  version={pattern.version}
-                  protected={!!pattern.protected_from_sync}
-                />
               )}
               {pattern.source === PATTERN_SOURCE_COMMUNITY && (
                 <PatternTrustBadge trust={pattern.trust} />
@@ -605,16 +600,10 @@ function PatternsPage() {
                   <td className={`${tdCompact} text-sm overflow-hidden`}>
                     <div className="flex items-center gap-1 flex-wrap">
                       <ScopeBadge pattern={pattern} truncate />
+                      <PatternSourceBadge pattern={pattern} />
                       <SegmentCategoryBadge category={pattern.category} />
                       {pattern.created_by === 'user' && (
                         <Badge tone="warning" title="Manual">Manual</Badge>
-                      )}
-                      {pattern.source === PATTERN_SOURCE_COMMUNITY && pattern.community_id && (
-                        <CommunityBadge
-                          communityId={pattern.community_id}
-                          version={pattern.version}
-                          protected={!!pattern.protected_from_sync}
-                        />
                       )}
                       {pattern.source === PATTERN_SOURCE_COMMUNITY && (
                         <PatternTrustBadge trust={pattern.trust} />

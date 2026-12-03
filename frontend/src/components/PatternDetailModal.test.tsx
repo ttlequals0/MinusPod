@@ -119,6 +119,18 @@ beforeEach(() => {
   mockGetEpisode.mockResolvedValue({ id: 'a1b2c3d4e5f6', originalDuration: 1800, hasOriginalAudio: true, adMarkers: [] });
 });
 
+describe('AdSieve id line', () => {
+  it('shows the community id and protection for an AdSieve pattern only', () => {
+    renderModal(makePattern({ source: 'community', community_id: 'abc-123', protected_from_sync: 1 }));
+    expect(screen.getByText('AdSieve ID: abc-123 (protected from sync)')).toBeDefined();
+  });
+
+  it('shows no AdSieve id line for a local pattern', () => {
+    renderModal(makePattern({ source: 'local' }));
+    expect(screen.queryByText(/AdSieve ID/)).toBeNull();
+  });
+});
+
 describe('Split button', () => {
   it('renders for an active pattern', () => {
     renderModal(makePattern({ is_active: true }));

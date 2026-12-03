@@ -197,6 +197,21 @@ describe('PatternsPage tabs', () => {
     }
   });
 
+  it('shows each pattern source as a chip in the card header row', async () => {
+    const base = { ...basePattern, sponsor: 'Acme' };
+    mockGetPatterns.mockResolvedValueOnce([
+      { ...base, id: 11 },
+      { ...base, id: 12, source: 'imported' },
+      { ...base, id: 13, source: 'community', community_id: 'abc12345', version: 2 },
+    ]);
+    renderPage();
+    for (const [id, text] of [[11, 'Local'], [12, 'Imported'], [13, 'AdSieve v2']] as const) {
+      const card = (await screen.findAllByRole('button', { name: new RegExp(`View pattern ${id}:`) }))[0].parentElement as HTMLElement;
+      const chip = within(card.children[0] as HTMLElement).getByText(text);
+      expect(chip.closest('button')).toBeNull();
+    }
+  });
+
   it('shows a Stale badge on a stale community pattern', async () => {
     mockGetPatterns.mockResolvedValueOnce([
       {
