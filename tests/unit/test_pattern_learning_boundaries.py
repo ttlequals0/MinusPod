@@ -150,3 +150,23 @@ def test_decimal_end_keeps_last_ad_word_but_not_first_host_word():
     text = ' '.join(word['text'] for word in clipped)
     assert 'today.' in text
     assert 'Now' not in text
+
+
+def test_split_gives_a_zero_length_word_on_the_divider_to_the_later_piece(temp_db):
+    temp_db.create_known_sponsor('Acme Tools')
+    temp_db.create_known_sponsor('Beta Corp')
+    first, second = _timed_segment((AD, 0.0, 20.0)), _timed_segment((SECOND_AD, 20.0, 40.0))
+    second['words'][0].update(start=20.0, end=20.0)
+    matcher = TextPatternMatcher(db=temp_db)
+
+    created = matcher.create_patterns_from_ad(
+        [first, second], 0.0, 40.0, sponsor='Acme Tools',
+        podcast_id='example-podcast',
+        ad={'merged_member_spans': [
+            {'start': 0.0, 'end': 20.0, 'sponsor': 'Acme Tools'},
+            {'start': 20.0, 'end': 40.0, 'sponsor': 'Beta Corp'},
+        ]})
+
+    templates = [temp_db.get_ad_pattern_by_id(c['id'])['text_template'] for c in created]
+    assert templates[0].endswith('today.')
+    assert templates[1].startswith('Beta Corp files')

@@ -8,6 +8,12 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
+## [Unreleased]
+
+### Fixed
+
+- Word timestamps with identical start and end, or a first or last word up to 0.5 s outside its segment, no longer make a segment's words unusable. Pattern learning declined every cut ad span touching such a segment, silently; it now declines far fewer, and a declined span logs at INFO which span and segment and whether the segment has no word timestamps or words that do not match its text. The same alignment times text-pattern matches and clips span-edge text for sponsor checks, so a match edge in such a segment now sits on a word instead of the segment edge (on the benchmark corpus the two matches that change both shrink), and span-edge segments contribute their in-span words to the sponsor evidence instead of nothing. A zero-length word on a span edge is kept in learned text, including merge-member and split pieces.
+
 ## [2.104.3] - 2026-12-04
 
 ### Added
