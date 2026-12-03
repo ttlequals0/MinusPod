@@ -10,6 +10,7 @@ Experimental. Off by default. Nothing it suggests changes a pattern until you ap
 
 - [What it does](#what-it-does)
 - [Scope: learned patterns only](#scope-learned-patterns-only)
+- [Review a chosen set](#review-a-chosen-set)
 - [Schedule and model choice](#schedule-and-model-choice)
 - [How suggestions are produced](#how-suggestions-are-produced)
 - [Suggestion kinds](#suggestion-kinds)
@@ -32,7 +33,11 @@ Review suggestions in the Cleanup tab on the Patterns page. An approved change k
 
 ## Scope: learned patterns only
 
-Pattern Cleanup only reviews patterns where `created_by = 'auto'` and `source = 'local'` and the pattern is active, meaning patterns MinusPod itself learned from your episodes. AdSieve patterns and manually created patterns are never touched or reviewed, even while cleanup is enabled.
+Pattern Cleanup only reviews patterns where `created_by = 'auto'` and `source = 'local'` and the pattern is active, meaning patterns MinusPod itself learned from your episodes. Scheduled and Run now runs never touch AdSieve patterns or manually created patterns. A run on a chosen set is the one exception, described next.
+
+### Review a chosen set
+
+The AdSieve review step can send a chosen set of patterns to cleanup first (Review with cleanup first). A run started with `patternIds` reviews exactly those patterns and nothing else: it skips the statistics checks and the sponsor review, and it ignores the review stamp, so an unchanged pattern is reviewed again. It accepts your own patterns and AdSieve patterns you have edited. An unedited AdSieve pattern is refused with `not_edited`. You approve, reject and undo these suggestions the same way as any other, and approving one changes only your edited copy. See [AdSieve (Beta)](adsieve.md#submitting-your-own-patterns).
 
 ## Schedule and model choice
 
@@ -195,7 +200,7 @@ All routes are under `/api/v1`, and every `POST`/`PUT` needs the `X-CSRF-Token` 
 |---|---|
 | `GET /patterns/cleanup` | Settings plus live state: `inProgress`, `lastRun` (start of the newest run), `lastSummary` and `lastError` (newest finished run), pending counts by kind, and `sponsorPending` for sponsor-name suggestions |
 | `PUT /settings/pattern-cleanup` | Update the six settings |
-| `POST /patterns/cleanup/run` | Start a run (`{"force": true}` to force); 202 with `{"runId"}`, 409 if one is already running, rate limited to 6/hour |
+| `POST /patterns/cleanup/run` | Start a run (`{"force": true}` to force, or `{"patternIds": [...]}`, 1 to 50 ids, to review exactly those patterns); 202 with `{"runId"}`, 400 `not_edited` for an unedited AdSieve pattern, 409 if one is already running, rate limited to 6/hour |
 | `GET /patterns/cleanup/runs` | Recent runs, newest first |
 | `GET /patterns/cleanup/suggestions` | List suggestions, filterable by `status` and `kind`; paginate with `limit` (1-200, default 50) and `before_id` (smallest id already loaded); `offset` remains supported |
 | `POST /patterns/cleanup/suggestions/{id}/approve` | Approve one suggestion |

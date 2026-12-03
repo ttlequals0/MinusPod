@@ -2,129 +2,298 @@
 
 [< Docs index](README.md) | [Project README](../README.md)
 
-How MinusPod instances will share and receive ad patterns through AdSieve, and
-what already works in 2.104.
+How a MinusPod instance receives, votes on and submits ad patterns through AdSieve.
 
 ---
 
 ## Contents
 
-- [What it is and its status](#what-it-is-and-its-status)
-- [How it works for you](#how-it-works-for-you)
-- [What is shared](#what-is-shared)
+- [What it is](#what-it-is)
+- [Your choice](#your-choice)
+- [What is sent and what is never sent](#what-is-sent-and-what-is-never-sent)
+- [The instance ID](#the-instance-id)
+- [The server URL](#the-server-url)
+- [Receiving patterns](#receiving-patterns)
+- [Voting](#voting)
+- [Submitting your own patterns](#submitting-your-own-patterns)
+- [The outbox and the rate limit](#the-outbox-and-the-rate-limit)
+- [Your own patterns are protected](#your-own-patterns-are-protected)
 - [Sharing tiers](#sharing-tiers)
 - [The server](#the-server)
+- [Retired settings and endpoints](#retired-settings-and-endpoints)
 - [Feedback](#feedback)
 
-## What it is and its status
+## What it is
 
 MinusPod learns patterns on each instance: ad text and audio fingerprints that
-catch a repeat ad without asking a model again. AdSieve (Beta) is the feature
-that lets instances share those patterns. It replaces Community patterns, which
-are deprecated and no longer supported. The shared patterns are called AdSieve
-patterns. AdSieve sync is the service MinusPod will use to send and receive
-them.
+catch a repeat ad without asking a model again. AdSieve (Beta) lets instances
+share those patterns. It replaces Community patterns, which were bundled with
+the app and are no longer supported. Patterns that come from AdSieve are called
+AdSieve patterns. Patterns you made or imported are your own patterns.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/adsieve-overview-dark.svg">
-  <img alt="Several MinusPod instances share approved patterns up to the AdSieve server and sync AdSieve patterns back down, while local patterns stay on each instance" src="images/adsieve-overview-light.svg">
+  <img alt="Several MinusPod instances submit approved patterns up to the AdSieve server and sync AdSieve patterns back down, while your own patterns stay on each instance" src="images/adsieve-overview-light.svg">
 </picture>
 
-Status in MinusPod 2.104:
+Every pattern on the Patterns page shows its source as a chip: Local, Imported
+or AdSieve. The pattern detail dialog shows the AdSieve ID of an AdSieve
+pattern.
 
-- Syncing from the old bundled community set has ended.
-- The AdSieve sync client is not in the app yet. It comes in a later release.
-- Patterns already on your instance keep working.
-- 2.104 ships the groundwork: the readiness check with sharing tiers,
-  protection for your own patterns, sync history and restore, the Use AdSieve
-  patterns to find ads switch, and the rule that your own patterns and AdSieve
-  patterns are never merged.
+## Your choice
 
-Feedback on the design is welcome before it ships. See [Feedback](#feedback).
+The first time the app loads, it asks what this instance should do with
+AdSieve. Nothing is preselected, and nothing is sent to AdSieve before you
+answer.
 
-## How it works for you
+| Choice | What happens |
+|---|---|
+| Receive patterns | The instance downloads AdSieve patterns. It makes no instance ID and sends nothing that identifies it. |
+| Receive and contribute | The instance also votes on patterns and submits your own. It makes an instance ID, which needs secret encryption to be set up. |
+| Neither | The instance does not contact AdSieve. Patterns already on it keep working. |
 
-### In 2.104
+Closing the prompt without choosing counts as Neither, and the prompt does not
+return. An instance that already holds AdSieve patterns, or has synced before,
+sees a prompt that says AdSieve has a new server.
 
-Your own patterns are protected, both learned and imported. A sync can only
-change patterns whose source is AdSieve, and the database refuses any sync
-write to the rest. Your own patterns and AdSieve patterns are never merged:
-deduplication, promotion, merge suggestions, learning and file import keep
-them apart. You can also mark an AdSieve pattern
-Protect from sync, and it keeps its text and variants.
+You can change the choice later under Settings, AdSieve (Beta):
 
-Matching can be turned off. Switch off Use AdSieve patterns to find ads and
-AdSieve patterns stop being used for text matching, audio matching and the
-known-sponsor hint. They stay on your instance and are labelled Not used. A
-pattern you protected from sync keeps matching. The change applies from the
-next episode.
+- From Neither, or from no answer, to either receiving choice, the next sync
+  downloads every pattern again.
+- From Receive and contribute to another choice, votes and submissions that
+  have not been sent are discarded. The instance ID is kept.
+- To Neither, all contact stops. Patterns already on the instance stay.
 
-Sync history and restore are ready. Before a sync that changes anything,
-MinusPod saves a copy of the AdSieve patterns. It keeps the newest three by
-default, and the number is a setting from 1 to 3. Settings lists the copies
-under Sync history with a Restore button. Restore brings back removed
-patterns, undoes edits and removes patterns the sync added. Restored patterns
-keep their ids when those ids are still available.
-See [Configuration](configuration.md#adsieve-beta).
+## What is sent and what is never sent
 
-Remove all AdSieve patterns deletes every AdSieve pattern, protected ones
-included, and the saved sync history too, so Restore cannot bring them back.
+Reads send no ID. A sync request carries no instance ID and nothing that names
+your feeds.
 
-The readiness check works today. On the Patterns page, open Export and pick
-Check readiness. MinusPod lists which patterns are ready, which are ready with
-warnings and which are rejected, with reasons, and shows the tiers each ready
-pattern can use. It sends nothing and writes no file. The endpoint is
-`POST /api/v1/patterns/preview-export` in [API & Webhooks](api-and-webhooks.md).
-Ready means the pattern passed local checks. Submission and server validation
-are not connected yet.
+A submission sends the pattern text, its intro and outro variants, its average
+duration, the sponsor with its aliases and tags, the language, the category,
+the tier with its network ID, ad platform ID or show guid, and the MinusPod
+version. A vote sends the vote and its reason. Submissions and votes carry the
+instance ID. The server stores only a hash of it.
 
-### Planned
+These are never sent:
 
-Getting patterns. The first time you use the feature the app asks you to
-choose: receive only, receive and contribute, or neither. Nothing is
-preselected, and no request goes to the server before you answer. AdSieve sync
-then fetches changes since the last sync, daily or weekly. Reads carry no ID.
-A pattern the server removes is deleted locally unless you protected it.
+- Feed names and feed URLs.
+- Episode IDs.
+- Podcast titles, except where one appears inside pattern text you chose to
+  submit.
+- Local pattern IDs.
 
-Sharing your own. After the readiness check you choose a tier for each pattern
-and confirm each pattern one by one. Nothing is sent until you do. An optional
-cleanup pass can review the selection first when an LLM provider is set up.
+A show-tier submission names the show by its guid, so the server learns that
+some instance processes that show. The review step says this before you send.
+Show patterns are looked up with a 4-character hash prefix of the show guid, so
+the server sees the prefix and never the guid itself.
 
-Voting. You can upvote or downvote an AdSieve pattern. A downvote also turns
-the pattern off on your instance and keeps it off across syncs.
+Writes also store a salted hash of your IP address. The app never stores or
+logs the raw address, though the hosting platform's own request logs can show it
+to the server operator.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="images/adsieve-share-dark.svg">
-  <img alt="One pattern goes through the readiness check, tier choice and your approval on your instance, then the server gates, publishing and later moderation" src="images/adsieve-share-light.svg">
-</picture>
+Text is cleaned on your instance, checked again by the server, and checked a
+third time on your instance before an incoming pattern is stored.
+
+## The instance ID
+
+The instance ID is a random private ID. MinusPod makes it when you choose
+Receive and contribute and the instance has none. It is stored like the other
+secrets, so secret encryption must be set up.
+
+- Settings shows a public ID, which is a hash of the instance ID. Show reveals
+  the instance ID itself and Copy copies it.
+- To use the same identity on another instance, copy the ID and paste it into
+  Use an existing ID on the other instance.
+- Pasting replaces the current ID. The old one cannot be recovered unless you
+  copied it first. There is no button to make a new random ID.
+- API tokens cannot read or set the instance ID. Only a signed-in session can.
+
+Keep the ID private. Anyone who has it can vote and submit as you.
+
+## The server URL
+
+The default is the public AdSieve server. Under Settings, Server URL, you can
+point the instance at a self-hosted copy.
+
+- The URL must use HTTPS. Plain HTTP is accepted only for localhost and
+  loopback addresses.
+- API tokens cannot change it.
+- Changing it downloads the patterns again at the next sync. Changing the host
+  also discards votes and submissions that have not been sent.
+
+## Receiving patterns
+
+With either receiving choice, the instance syncs daily (the default) or weekly.
+Each instance syncs at its own random time, so instances do not all call the
+server together. Settings shows the last sync, the next sync and the last
+error.
+
+- A failed sync is retried one hour later. When the server rate limits the
+  instance, the retry waits for the time the server gives.
+- Sync now starts a sync at once. It is limited to 6 an hour.
+- A sync fetches what changed since the last one. A sync that stops part way
+  keeps the old position, so the next one starts from there.
+
+These make the next sync a full one, which reads the whole catalog and removes
+patterns the server no longer lists:
+
+- The first sync, including the first sync after Neither.
+- Adding a category under What to sync.
+- A new language among your subscribed feeds.
+- Changing the server URL.
+- Remove all while receiving is on.
+- The server saying the instance's position is too old.
+- A full sync that failed.
+- A pattern that could not be placed because its network or ad platform is not
+  on this instance yet.
+
+A full sync skips removals that would delete more than half of your unprotected
+AdSieve patterns.
+
+### Filters
+
+- Language. The instance keeps patterns in the languages of your subscribed
+  feeds. If any feed has no fixed language, or you have no feeds, it keeps every
+  language. An existing pattern outside the languages is turned off.
+- Categories. Under What to sync you choose the categories to receive.
+  Unchecking one turns off its AdSieve patterns here. They are not deleted, and
+  checking it again brings them back at the next sync.
+- Tier. A pattern is stored only when its network, ad platform or show exists
+  on this instance. The instance asks for show patterns by hash prefix, one per
+  subscribed show, at each sync and when a show is first added.
+- Character rules. Every incoming pattern passes the same text checks as a
+  submission before it is stored.
+
+### Removals and takedowns
+
+When the server removes a pattern, the instance deletes its copy, with two
+exceptions:
+
+- A pattern you protected from sync, or edited, stays on with a badge that says
+  AdSieve removed it, and keeps its text.
+- A pattern removed as a takedown is always turned off, even when protected.
+
+### Safety
+
+- Your own patterns are never changed by a sync.
+- Before a sync that changes anything, MinusPod saves a copy of the AdSieve
+  patterns. It keeps the newest three by default. Settings lists the copies
+  under Sync history with a Restore button. See
+  [Configuration](configuration.md#adsieve-beta).
+- Remove all AdSieve patterns deletes every AdSieve pattern, protected ones
+  included, and the saved sync history. While receiving is on, the patterns
+  download again at the next sync.
+- Use AdSieve patterns to find ads turns matching off. The patterns stay and
+  are labelled Not used.
+- A pattern you edit is marked Edited and keeps your text. A sync records the
+  server's version beside it, so the instance can tell an edit from the
+  original.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/adsieve-sync-dark.svg">
   <img alt="A sync fetches changes, applies the local-pattern fence, saves a copy, updates AdSieve patterns and feeds matching, with restore as a side path from the saved copy" src="images/adsieve-sync-light.svg">
 </picture>
 
-## What is shared
+### The server never blocks processing
 
-Shared: the pattern text, its intro and outro variants, its average duration,
-the sponsor with its aliases and tags, the language and the category. The tier
-goes with its network id, ad platform id or show guid.
+A server that is down or rate limiting never blocks or delays episode
+processing. Syncs, votes and submissions run in the background and a failure
+there never reaches the processing queue.
 
-Feed names, feed URLs, episode ids and local pattern ids are not included as
-metadata. Show names can appear in pattern text or sponsor names. Your
-subscription list and local matching settings stay on your instance.
+While you receive or contribute, System health shows an AdSieve row. It shows
+the mode, whether the server was reachable, the last sync and how many patterns
+it changed, how many items wait to send, and a rate limit or version pause when
+one applies. The row is not part of the overall health badge.
 
-Identity, as designed:
+## Voting
 
-- If you choose receive and contribute, your instance makes a random private
-  ID. The server stores only its SHA-256 hash.
-- Reads send no ID.
-- Writes also store a salted hash of your IP address. The raw address is never
-  stored or logged by the app, though the hosting platform's own request logs
-  can show it to the server operator.
-- A show-tier submission names the show, so the server knows your instance
-  processes it.
-- Text is cleaned on your instance, checked again by the server, and checked a
-  third time on your instance before an incoming pattern is stored.
+Voting needs Receive and contribute. Each AdSieve pattern has an upvote and a
+downvote button. Pressing the active one undoes the vote.
+
+- A downvote asks for a reason from a fixed list: false positive, wrong
+  sponsor, not an ad, contaminated text or other.
+- A downvote turns the pattern off on this instance, and it stays off across
+  syncs.
+- Confirming an ad match that came from an AdSieve pattern sends an upvote. A
+  vote you cast earlier stays as it was.
+- Marking a match as a false positive offers a downvote. Nothing is sent unless
+  you accept.
+- The thumbs-up on an episode sends no vote.
+- API tokens may cast votes with `POST /api/v1/patterns/{id}/vote`.
+
+Votes go through the outbox, so a slow or unreachable server does not make a
+vote fail.
+
+## Submitting your own patterns
+
+Submitting needs Receive and contribute. Your own patterns, local and imported,
+can be submitted. Open Patterns, then Export, then Check readiness.
+
+1. MinusPod updates its copy of the AdSieve catalog, so duplicates are found
+   against current data.
+2. The readiness check lists which patterns are ready, ready with warnings or
+   rejected. See
+   [Configuration](configuration.md#what-the-readiness-check-looks-at).
+3. Optionally, Review with cleanup first asks your Pattern Cleanup model to
+   review the patterns you picked. It shows only when a chat provider is set
+   up, and System One is not supported. Approving a suggestion uses the normal
+   approve step. See [Pattern Cleanup](pattern-cleanup.md).
+4. Submit to AdSieve opens the review step. It shows the exact fields each
+   pattern sends, the cleaned text, how the pattern compares with the patterns
+   AdSieve already has, and a tier choice with the narrowest tier preselected.
+   You can edit the sponsor and tags there.
+5. You confirm each pattern, then press Send. Nothing is sent until you do.
+
+Results appear on each pattern as they arrive:
+
+| Result | Meaning |
+|---|---|
+| Published | The pattern is now in AdSieve. |
+| Variant published | It was close to an existing pattern and was added as a variant of it. |
+| Counted as an upvote | AdSieve already had it, so your copy counted as an upvote. |
+| Rejected | AdSieve rejected it. The reasons are shown. |
+| Queued | It waits in the outbox to be sent. |
+
+The comparison uses two bands. A match of 95 percent or more with an AdSieve
+pattern counts as an upvote instead of a submission. A match of 75 percent or
+more is sent as a variant.
+
+An AdSieve pattern you have not edited is never submitted. If you edit one, you
+can submit your version as a variant of the original. It keeps the original's
+sponsor and language, and an edit too close to the original is refused. A
+rejected pattern can be fixed and submitted again.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/adsieve-share-dark.svg">
+  <img alt="One pattern goes through the readiness check, tier choice and your approval on your instance, then the server gates, publishing and later moderation" src="images/adsieve-share-light.svg">
+</picture>
+
+## The outbox and the rate limit
+
+Submissions and votes wait in a queue. A background sender delivers them one at
+a time. Before it sends a submission it runs a sync and checks the pattern
+against the newest catalog.
+
+- A failed attempt is retried after 1 minute, 5 minutes, 30 minutes, 2 hours
+  and 6 hours, and every 6 hours after that.
+- When the server rate limits the instance, the sender stops and holds every
+  vote and submission until the time the server gives. The status bar shows an
+  AdSieve rate limit message. Dismissing it hides only the message and the hold
+  stays. Syncs continue during a hold.
+- Finished and failed rows are deleted after 30 days.
+- If the server reports an API version this MinusPod does not expect,
+  submitting and voting pause and Settings says why. Patterns still sync.
+
+## Your own patterns are protected
+
+Your own patterns are protected, both learned and imported. A sync can only
+change patterns whose source is AdSieve, and the database refuses any sync
+write to the rest. Your own patterns and AdSieve patterns are never merged:
+deduplication, promotion, merge suggestions, learning and file import keep
+them apart. You can also mark an AdSieve pattern Protect from sync, and it
+keeps its text and variants. A pattern you submitted that comes back from the
+server is skipped, so it never makes a second copy.
 
 ## Sharing tiers
 
@@ -146,15 +315,15 @@ can only use Show, and a cross promo never uses All. A feed with no source
 guid has no Show tier. A feed whose network was typed by hand has no Network
 tier, and a feed with no listed platform detected or selected has no Ad
 platform tier. A pattern with no usable tier is rejected with the reason.
-The app starts with its built-in scope lists. The planned client will refresh
-them from the server. Retired scopes remain valid for incoming patterns but
+The app starts with its built-in scope lists and refreshes the network and ad
+platform lists from the server during a sync. Retired scopes remain valid for incoming patterns but
 are not offered for new submissions.
 
 ## The server
 
 | Topic | What happens |
 |---|---|
-| Where it runs | On a hosted server. The address will be a MinusPod setting, so you can point an instance at a self-hosted copy. |
+| Where it runs | On a hosted server. The address is the Server URL setting, so you can point an instance at a self-hosted copy. |
 | A submission | It must pass gates on shape, characters, length, language, category, tags, sponsor name, personal data and duplicates. A pattern that passes is published at once. There is no approval queue. A pattern that fails is rejected with reasons. |
 | Duplicates | Your instance compares first. An exact duplicate counts as an upvote instead of a new pattern, and a close one is sent as a variant of the original. Variants are never merged into a live pattern. |
 | Votes and strikes | Three counted downvotes remove a pattern. One instance counts once, and instances on one IP address count once. A submitter can withdraw their own pattern. An admin can restore a pattern and lock it against strikes. |
@@ -166,9 +335,28 @@ The server is open source: [ttlequals0/AdSieve](https://github.com/ttlequals0/Ad
 Its design document is
 [docs/design.md](https://github.com/ttlequals0/AdSieve/blob/main/docs/design.md).
 
+## Retired settings and endpoints
+
+- The `community_sync_cron` setting is retired. The sync schedule is now the
+  Sync setting, daily or weekly (`frequency` in the API). A config import that
+  carries `community_sync_cron` lists it as skipped and changes nothing.
+- `PUT /api/v1/settings/community-sync` refuses `cron` and `enabled`. Use
+  `frequency` and `consent`.
+- `POST /api/v1/community-patterns/sync` starts a sync. It no longer returns
+  410.
+- The bundled community pattern files and the tools that built their index are
+  removed. AdSieve patterns already in your database stay and keep matching.
+
+The routes and fields are listed in [API & Webhooks](api-and-webhooks.md):
+`/settings/community-sync`, `/settings/community-sync/instance-id`,
+`/community-patterns/sync`, `sync-status`, `all`, `submit` and `outbox`,
+`/patterns/{id}/vote`, the additions to `/patterns/preview-export`, the
+`patternIds` field of the cleanup run, `adsieveEditState`, `adsieveVoteOffer`
+and `patternServer` on the status routes.
+
 ## Feedback
 
-AdSieve is a beta design, and the app side is not finished. If something here
+AdSieve is in beta. If something here
 is unclear, wrong for your setup or missing, open an issue in the
 [MinusPod issue tracker](https://github.com/ttlequals0/MinusPod/issues) and
 choose the General feedback form.

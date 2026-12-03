@@ -33,7 +33,7 @@ https://github.com/user-attachments/assets/2078724e-ca79-4368-a901-3817f9a0d213
 
 **Patterns and sponsors**
 - Learned patterns scoped per podcast, network, or globally, with a sponsor list and aliases
-- [AdSieve (Beta)](https://docs.minuspod.app/configuration/#adsieve-beta) patterns. Syncing from the old community set has ended; AdSieve sync comes in a later release
+- [AdSieve (Beta)](https://docs.minuspod.app/configuration/#adsieve-beta) patterns. Receive shared ad patterns, vote on them and submit your own. You choose what the instance does, and nothing is sent before you do
 - Scheduled [Pattern Cleanup](https://docs.minuspod.app/pattern-cleanup/) suggests trims, splits, and retirements, with approval and undo
 
 **Publishing**

@@ -39,7 +39,7 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 **Addressing mode** - How the LLM names an ad's position: `timestamps` (it invents start and end times) or `segment_ids` (it names numbered transcript lines that MinusPod maps to exact times). The Ad addressing mode setting is experimental and `random` draws one per run. Each LLM-detected marker records the mode it was detected under (`addressing_mode`) and the model's raw bounds (`llm_start`, `llm_end`), and the stats API compares reviewer verdicts, correction rates and snap distance per mode. [Configuration > Ad Addressing Mode](configuration.md#ad-addressing-mode)
 
-**AdSieve (Beta)** - Shared ad patterns, called AdSieve patterns. The old community set is deprecated and no longer synced; AdSieve sync comes in a later release. [Configuration > AdSieve (Beta)](configuration.md#adsieve-beta)
+**AdSieve (Beta)** - Shared ad patterns, called AdSieve patterns. Your instance can receive them, vote on them and submit its own. The old bundled community set is gone. [AdSieve (Beta)](adsieve.md), [Configuration > AdSieve (Beta)](configuration.md#adsieve-beta)
 
 **API token** - A long-lived `Authorization: Bearer mp_...` credential for scripts, created under Settings > Data and security > Security. It needs no CSRF header and has less authority than a session. [API & Webhooks > API tokens](api-and-webhooks.md#api-tokens)
 

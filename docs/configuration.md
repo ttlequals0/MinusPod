@@ -720,26 +720,31 @@ Reprocessing an episode re-runs detection without re-fetching it from the source
 <a id="community-patterns-optional"></a>
 ## AdSieve (Beta)
 
-The bundled community pattern set is deprecated and is no longer updated or supported, and 2.104 no longer syncs from it. Patterns already on an instance keep working. AdSieve sync comes in a later release. See [AdSieve (Beta)](adsieve.md) for how it works.
+AdSieve patterns describe recognized ad reads (sponsor scripts, host-read pre-rolls, etc.) so an instance can skip the LLM detection step for ads that have already been identified. They come from AdSieve, a shared server. [AdSieve (Beta)](adsieve.md) explains consent, what is sent, voting, submitting and the outbox. This section covers the settings.
 
-AdSieve patterns describe recognized ad reads (sponsor scripts, host-read pre-rolls, etc.) so an instance can skip the LLM detection step for ads that have already been identified. To see whether your own patterns are ready to share, open the Patterns page Export dialog and pick **Check readiness**: the app runs quality gates over your selection and lists what is ready, what carries warnings and what is rejected. It produces no file.
+The first time the app loads it asks you to choose Receive patterns, Receive and contribute, or Neither. Nothing is sent before you answer. You can change the choice here at any time.
 
 ### What you control
 
-- **Per-pattern protection** - pin any AdSieve pattern with **Protect from sync** to prevent updates or deletion by a future sync. Splitting an AdSieve pattern keeps the pieces as AdSieve patterns and protects them, and the original, from sync.
+- **Consent** - Receive patterns downloads AdSieve patterns. Receive and contribute also lets the instance vote and submit your own patterns, and it makes an instance ID. Neither stops all contact and keeps the patterns you have.
+- **Server URL** - the AdSieve server. The default is the public server. It must be HTTPS, except for localhost and loopback addresses. Changing it downloads the patterns again, and changing the host discards votes and submissions that have not been sent. API tokens cannot change it.
+- **Sync** - Daily (the default) or Weekly, at a random time chosen once for this instance. **Sync now** starts a sync at once and is limited to 6 an hour. A failed sync is retried after one hour.
+- **What to sync** - the categories to receive. Unchecking one turns off its AdSieve patterns here without deleting them. Checking it again brings them back at the next sync.
+- **Instance ID** - shown on demand, copied to another instance, or replaced by pasting one. Only a signed-in session can read or set it.
+- **Per-pattern protection** - pin any AdSieve pattern with **Protect from sync** to prevent updates or deletion by a sync. Splitting an AdSieve pattern keeps the pieces as AdSieve patterns and protects them, and the original, from sync.
 - **Use AdSieve patterns to find ads** - a switch in the AdSieve (Beta) section. Off keeps AdSieve patterns out of text matching, audio matching and the known-sponsor hint. They stay on this instance and stay listed on the Patterns page with a "Not used" label. It takes effect on the next episode. An AdSieve pattern you protected from sync is your own copy and keeps matching.
 - **Sync history** - before a change to AdSieve patterns, MinusPod saves a copy of them. Under Sync history the newest copies are listed, each with a Restore button. **Copies to keep** sets how many are kept (1 to 3, default 3); lowering it deletes the extra oldest copies at once.
-- **Remove all at once** - "Remove all AdSieve patterns" in Settings wipes every AdSieve pattern (including any you marked Protect from sync). It also deletes the saved sync history, so a restore cannot bring them back.
+- **Remove all at once** - "Remove all AdSieve patterns" in Settings wipes every AdSieve pattern (including any you marked Protect from sync). It also deletes the saved sync history, so a restore cannot bring them back. While receiving is on, the patterns download again at the next sync.
 
 ### Your own patterns are never touched by sync
 
-A sync can only change patterns whose source is AdSieve. The database refuses any sync write to a local or imported pattern, so a bug or a bad manifest cannot edit or delete your own patterns. Your own patterns and AdSieve patterns are also never merged with each other: deduplication, promotion, merge suggestions, learning and file import keep them apart, and the merge API returns 409 for a mixed request.
+A sync can only change patterns whose source is AdSieve. The database refuses any sync write to a local or imported pattern, so a bug or a bad server answer cannot edit or delete your own patterns. Your own patterns and AdSieve patterns are also never merged with each other: deduplication, promotion, merge suggestions, learning and file import keep them apart, and the merge API returns 409 for a mixed request.
 
 Restoring a copy puts the AdSieve patterns back as they were, with the same ids. Every restored pattern gets its audio fingerprint and match history back exactly as saved. If its old id has been taken, it gets a new id and its corrections follow it. Your protect flags, match counts and on/off choices you made by hand stay as they are, while a pattern a sync turned on or off goes back to its saved state, and local patterns are not touched.
 
 ### What the readiness check looks at
 
-Check readiness in the Export dialog is read-only: it sends nothing and produces no file. For each pattern, the app:
+Check readiness in the Export dialog is read-only: it sends nothing and produces no file. With Receive and contribute, Submit to AdSieve then opens the review step. See [AdSieve (Beta)](adsieve.md#submitting-your-own-patterns). For each pattern, the app:
 
 - Checks the text, language, category and sponsor against the quality rules
 - Checks the sponsor name and aliases against the name rules
