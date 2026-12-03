@@ -186,6 +186,8 @@ def _write_marker(db, run: _Run, row: dict, pattern: dict) -> None:
         changes['community_synced_sponsor'] = pattern.get('sponsor')
     if row.get('community_synced_language') != pattern.get('source_language'):
         changes['community_synced_language'] = pattern.get('source_language')
+    if row.get('community_synced_text') != pattern.get('text_template'):
+        changes['community_synced_text'] = pattern.get('text_template')
     if row.get('community_removal_reason'):
         changes['community_removal_reason'] = None
     if changes and db.update_community_pattern(row['id'], **changes):

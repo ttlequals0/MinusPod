@@ -483,6 +483,7 @@ TABLE_DDL['ad_patterns'] = """CREATE TABLE IF NOT EXISTS ad_patterns (
     community_synced_hash TEXT,
     community_synced_sponsor TEXT,
     community_synced_language TEXT,
+    community_synced_text TEXT,
     community_variant_id TEXT
 )"""
 

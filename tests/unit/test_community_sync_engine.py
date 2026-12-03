@@ -210,6 +210,7 @@ def test_marker_written_for_protected_row_without_changing_its_content(db):
     assert kept['text_template'] == row['text_template']
     assert kept['community_synced_hash'] == edit_hash(incoming)
     assert kept['community_synced_sponsor'] == 'Acme' and kept['community_synced_language'] == 'en'
+    assert kept['community_synced_text'] == incoming['text_template']
     assert edit_state(kept) == 'edited'
 
 

@@ -2612,7 +2612,8 @@ class SchemaMixin(DeferredUpgradeMixin):
                                     'INTEGER NOT NULL DEFAULT 0', ap_cols)
         for name in ('community_vote', 'community_vote_reason', 'community_vote_at', 'community_removal_reason',
                      'community_submitted_at', 'community_submit_result', 'community_synced_hash',
-                     'community_synced_sponsor', 'community_synced_language', 'community_variant_id'):
+                     'community_synced_sponsor', 'community_synced_language', 'community_synced_text',
+                     'community_variant_id'):
             self._add_column_if_missing(conn, 'ad_patterns', name, 'TEXT', ap_cols)
         fp_cols = self._get_table_columns(conn, 'audio_fingerprints')
         for name, definition in (('enabled', 'INTEGER NOT NULL DEFAULT 1'),

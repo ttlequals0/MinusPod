@@ -9,7 +9,7 @@ from database import Database
 NEW_COLUMNS = (
     'community_vote', 'community_vote_reason', 'community_vote_at', 'community_removal_reason',
     'community_submitted_at', 'community_submit_result', 'community_synced_hash',
-    'community_synced_sponsor', 'community_synced_language', 'community_variant_id',
+    'community_synced_sponsor', 'community_synced_language', 'community_synced_text', 'community_variant_id',
 )
 CID = 'a1b2c3d4-0000-4000-8000-000000000001'
 

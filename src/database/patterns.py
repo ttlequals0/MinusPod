@@ -340,6 +340,7 @@ class PatternMixin:
                        'community_vote', 'community_vote_reason', 'community_vote_at',
                        'community_removal_reason', 'community_submitted_at', 'community_submit_result',
                        'community_synced_hash', 'community_synced_sponsor', 'community_synced_language',
+                       'community_synced_text',
                        'community_variant_id'):
                 fields.append(f"{key} = ?")
                 values.append(normalize_network_id(value) if key == 'network_id' else value)
