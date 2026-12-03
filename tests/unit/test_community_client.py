@@ -1,0 +1,269 @@
+"""AdSieve HTTP client: vendored contract fixtures through a mocked transport, never raising."""
+import json
+import logging
+import re
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+
+import pytest
+import requests
+
+import community_client
+from utils.safe_http import ResponseTooLargeError
+from utils.url import SSRFError
+
+FIXTURES = Path(__file__).parents[1] / 'fixtures' / 'adsieve'
+BASE = 'https://pattern.example.com'
+INSTANCE_ID = 'e' * 64
+OPERATIONS = ('get_changes', 'get_ad_scopes', 'get_shows', 'submit_pattern', 'vote_pattern')
+NOW = datetime(2026, 12, 3, 12, 0, 0, tzinfo=timezone.utc)
+
+
+def _load(rel):
+    return json.loads((FIXTURES / rel).read_text(encoding='utf-8'))
+
+
+INDEX = [e for e in _load('index.json')['fixtures'] if e['operation_id'] in OPERATIONS]
+
+
+class FakeResponse:
+    def __init__(self, status=200, body=None, headers=None, raw=None):
+        self.status_code = status
+        self.headers = dict(headers or {})
+        self._raw = raw if raw is not None else (json.dumps(body).encode('utf-8') if body is not None else b'')
+        self.closed = False
+
+    def iter_content(self, chunk_size=65536):
+        for i in range(0, len(self._raw), chunk_size):
+            yield self._raw[i:i + chunk_size]
+
+    def close(self):
+        self.closed = True
+
+
+class Transport:
+    def __init__(self, monkeypatch, response=None, error=None):
+        self.calls = []
+        self.response, self.error = response, error
+        monkeypatch.setattr(community_client, 'safe_get', lambda url, trust, **kw: self._call('GET', url, kw))
+        monkeypatch.setattr(community_client, 'safe_post', lambda url, trust, **kw: self._call('POST', url, kw))
+
+    def _call(self, method, url, kw):
+        self.calls.append({'method': method, 'url': url, **kw})
+        if self.error:
+            raise self.error
+        return self.response
+
+
+def _invoke(entry, request):
+    op = entry['operation_id']
+    instance_id = request['headers'].get('X-Instance-ID', '')
+    if op == 'get_changes':
+        return community_client.get_changes(BASE, request['query'].get('since', 0))
+    if op == 'get_ad_scopes':
+        return community_client.get_ad_scopes(BASE)
+    if op == 'get_shows':
+        return community_client.get_shows(BASE, request['path_params']['prefix'])
+    if op == 'submit_pattern':
+        return community_client.submit_pattern(BASE, instance_id, request['body'] or {})
+    return community_client.vote(BASE, instance_id, request['path_params']['community_id'], request['body'] or {})
+
+
+def _expected_status(response):
+    status, body = response['status'], response.get('body') or {}
+    if status == 200:
+        return 'duplicate' if body.get('result') == 'duplicate' else 'ok'
+    if status == 201:
+        return body['result']
+    return {410: 'cursor_expired', 422: 'rejected', 429: 'rate_limited', 404: 'not_found',
+            400: 'refused', 411: 'refused', 413: 'refused', 503: 'unavailable'}[status]
+
+
+@pytest.fixture(autouse=True)
+def _fixed_now(monkeypatch):
+    monkeypatch.setattr(community_client, 'utc_now', lambda: NOW)
+
+
+@pytest.mark.parametrize('entry', INDEX, ids=lambda e: f"{e['operation_id']}/{e['status']}_{e['name']}")
+def test_every_vendored_response_fixture_parses_to_the_expected_status(entry, monkeypatch):
+    request, response = _load(entry['request']), _load(entry['response'])
+    transport = Transport(monkeypatch, FakeResponse(response['status'], response.get('body'), response.get('headers')))
+    result = _invoke(entry, request)
+    assert result.status == _expected_status(response)
+    assert result.http_status == response['status']
+    assert len(result.detail) <= community_client.DETAIL_MAX
+    assert transport.calls[0]['url'].startswith(BASE)
+    if result.status == 'rate_limited':
+        assert result.retry_at == response['body']['retry_at']
+    if result.status in ('ok', 'created', 'variant', 'duplicate'):
+        assert result.body == response['body']
+
+
+@pytest.mark.parametrize('entry', [e for e in INDEX if e['request_kind'] == 'valid'],
+                         ids=lambda e: f"{e['operation_id']}/{e['status']}_{e['name']}")
+def test_request_fixtures_match_built_requests(entry, monkeypatch):
+    request, response = _load(entry['request']), _load(entry['response'])
+    transport = Transport(monkeypatch, FakeResponse(response['status'], response.get('body'), response.get('headers')))
+    _invoke(entry, request)
+    call = transport.calls[0]
+    parts = urlsplit(call['url'])
+    route = entry['route'].format(**request['path_params'])
+    assert call['method'] == entry['method']
+    assert parts.path == route
+    expected_query = {k: str(v) for k, v in request['query'].items()}
+    if entry['operation_id'] == 'get_changes':
+        expected_query['limit'] = '100'  # the client always asks for full pages so the edge cache keys match
+    assert {k: v[0] for k, v in parse_qs(parts.query).items()} == expected_query
+    headers = call['headers']
+    assert headers.get('X-Instance-ID') == request['headers'].get('X-Instance-ID')
+    assert 'CF-Connecting-IP' not in headers and 'cf-connecting-ip' not in {h.lower() for h in headers}
+    if entry['method'] == 'POST':
+        assert call['json'] == request['body']
+    else:
+        assert 'json' not in call
+
+
+def test_reads_never_carry_an_instance_id_and_changes_always_ask_for_100(monkeypatch):
+    transport = Transport(monkeypatch, FakeResponse(200, {'changes': [], 'next': 0, 'has_more': False}))
+    community_client.get_changes(BASE, 7)
+    community_client.get_health(BASE)
+    community_client.get_ad_scopes(BASE)
+    community_client.get_shows(BASE, '87d9')
+    for call in transport.calls:
+        assert {h.lower() for h in call['headers']}.isdisjoint({'x-instance-id', 'cf-connecting-ip'})
+        assert call['headers']['User-Agent'].startswith('MinusPod/')
+        assert call['stream'] is True and call['timeout'] == community_client.TIMEOUT_S
+    assert parse_qs(urlsplit(transport.calls[0]['url']).query) == {'since': ['7'], 'limit': ['100']}
+    assert urlsplit(transport.calls[1]['url']).path == '/health'
+
+
+def test_base_url_with_trailing_slash_and_path_prefix(monkeypatch):
+    transport = Transport(monkeypatch, FakeResponse(200, {'status': 'ok'}))
+    community_client.get_health('https://example.com/pattern/')
+    assert transport.calls[0]['url'] == 'https://example.com/pattern/health'
+
+
+def test_show_prefix_and_vote_id_are_quoted_in_the_path(monkeypatch):
+    transport = Transport(monkeypatch, FakeResponse(422, {'code': 'invalid_request', 'message': 'bad'}))
+    assert community_client.get_shows(BASE, '../x?y').status == 'rejected'
+    assert community_client.vote(BASE, INSTANCE_ID, 'a/b', {'vote': 'up'}).status == 'rejected'
+    assert [urlsplit(c['url']).path for c in transport.calls] == ['/v1/shows/..%2Fx%3Fy', '/v1/patterns/a%2Fb/vote']
+
+
+@pytest.mark.parametrize('error', [
+    requests.ConnectionError('connection refused'), requests.Timeout('slow'), SSRFError('blocked'),
+    OSError('network down'), RuntimeError('boom'), ResponseTooLargeError('big'),
+])
+def test_network_errors_return_error_never_raise(error, monkeypatch):
+    Transport(monkeypatch, error=error)
+    for result in (community_client.get_changes(BASE, 0), community_client.get_health(BASE),
+                   community_client.submit_pattern(BASE, INSTANCE_ID, {'text_template': 'x'}),
+                   community_client.vote(BASE, INSTANCE_ID, 'a' * 8, {'vote': 'up'})):
+        assert result.status == 'error' and result.http_status is None
+        assert type(error).__name__ in result.detail
+
+
+def test_oversize_truncated_and_bad_json_bodies_return_error(monkeypatch):
+    monkeypatch.setattr(community_client, 'SMALL_BODY_BYTES', 64)
+    Transport(monkeypatch, FakeResponse(200, raw=b'{"x": "' + b'a' * 200 + b'"}'))
+    assert community_client.get_ad_scopes(BASE).status == 'error'
+    Transport(monkeypatch, FakeResponse(200, raw=b'{"changes": [', headers={'Content-Length': '500'}))
+    assert community_client.get_health(BASE).status == 'error'
+    Transport(monkeypatch, FakeResponse(200, raw=b'not json'))
+    bad = community_client.get_health(BASE)
+    assert (bad.status, bad.detail) == ('error', 'malformed response')
+    Transport(monkeypatch, FakeResponse(200, raw=b''))
+    assert community_client.get_health(BASE).status == 'error'
+    Transport(monkeypatch, FakeResponse(503, raw=b'<html>down</html>'))
+    down = community_client.get_health(BASE)
+    assert (down.status, down.http_status, down.body) == ('unavailable', 503, None)
+
+
+@pytest.mark.parametrize('body', [
+    None, [], {}, {'changes': 'x', 'next': 1, 'has_more': False}, {'changes': [], 'next': True, 'has_more': False},
+    {'changes': [], 'next': 1, 'has_more': 'no'},
+    {'changes': [{'op': 'delete', 'community_id': 'a1b2c3d4-0000-4000-8000-000000000001'}], 'next': 1, 'has_more': False},
+    {'changes': [{'op': 'upsert', 'community_id': 'not-a-uuid'}], 'next': 1, 'has_more': False},
+    {'changes': ['x'], 'next': 1, 'has_more': False},
+])
+def test_malformed_changes_pages_are_errors(body, monkeypatch):
+    Transport(monkeypatch, FakeResponse(200, raw=json.dumps(body).encode()))
+    result = community_client.get_changes(BASE, 0)
+    assert (result.status, result.detail) == ('error', 'malformed response') and result.body is None
+
+
+def test_a_201_without_a_known_result_is_an_error(monkeypatch):
+    Transport(monkeypatch, FakeResponse(201, {'result': 'strange'}))
+    assert community_client.submit_pattern(BASE, INSTANCE_ID, {}).status == 'error'
+
+
+@pytest.mark.parametrize('status, expected', [(401, 'error'), (403, 'error'), (302, 'error'), (500, 'unavailable'),
+                                              (502, 'unavailable'), (409, 'error')])
+def test_other_statuses(status, expected, monkeypatch):
+    Transport(monkeypatch, FakeResponse(status, {'code': 'internal_error', 'message': 'x'}))
+    assert community_client.get_health(BASE).status == expected
+
+
+def _iso(dt):
+    return dt.strftime('%Y-%m-%dT%H:%M:%SZ')
+
+
+def test_rate_limited_uses_retry_at_then_header_then_default(monkeypatch):
+    soon = NOW + timedelta(hours=5)
+    body = {'code': 'rate_limited', 'message': 'cap', 'retry_at': _iso(soon)}
+    Transport(monkeypatch, FakeResponse(429, body, {'Retry-After': '60'}))
+    assert community_client.vote(BASE, INSTANCE_ID, 'a' * 8, {}).retry_at == _iso(soon)
+    Transport(monkeypatch, FakeResponse(429, {'code': 'rate_limited'}, {'Retry-After': '120'}))
+    assert community_client.vote(BASE, INSTANCE_ID, 'a' * 8, {}).retry_at == _iso(NOW + timedelta(seconds=120))
+    Transport(monkeypatch, FakeResponse(429, {'code': 'rate_limited', 'retry_at': 'garbage'}, {'Retry-After': 'soon'}))
+    assert community_client.vote(BASE, INSTANCE_ID, 'a' * 8, {}).retry_at == _iso(NOW + timedelta(hours=1))
+    Transport(monkeypatch, FakeResponse(429, raw=b''))
+    assert community_client.vote(BASE, INSTANCE_ID, 'a' * 8, {}).retry_at == _iso(NOW + timedelta(hours=1))
+
+
+def test_rate_limited_reset_is_capped_at_48_hours(monkeypatch):
+    far = {'code': 'rate_limited', 'retry_at': _iso(NOW + timedelta(days=30))}
+    Transport(monkeypatch, FakeResponse(429, far))
+    assert community_client.vote(BASE, INSTANCE_ID, 'a' * 8, {}).retry_at == _iso(NOW + timedelta(hours=48))
+    Transport(monkeypatch, FakeResponse(429, {'code': 'rate_limited'}, {'Retry-After': '999999999'}))
+    assert community_client.vote(BASE, INSTANCE_ID, 'a' * 8, {}).retry_at == _iso(NOW + timedelta(hours=48))
+
+
+def test_instance_id_never_logged(monkeypatch, caplog):
+    caplog.set_level(logging.DEBUG)
+    body = {'code': 'rejected', 'message': f'bad id {INSTANCE_ID}'}
+    Transport(monkeypatch, FakeResponse(422, body))
+    rejected = community_client.submit_pattern(BASE, INSTANCE_ID, {'text_template': 'x'})
+    Transport(monkeypatch, error=requests.ConnectionError(f'failed for {INSTANCE_ID}'))
+    failed = community_client.vote(BASE, INSTANCE_ID, 'a' * 8, {'vote': 'up'})
+    assert INSTANCE_ID not in caplog.text
+    assert INSTANCE_ID not in rejected.detail and INSTANCE_ID not in failed.detail
+    assert '[redacted]' in rejected.detail
+    assert any('POST /v1/patterns' in r.getMessage() for r in caplog.records)
+
+
+def test_logs_carry_method_path_and_status_only(monkeypatch, caplog):
+    caplog.set_level(logging.INFO)
+    Transport(monkeypatch, FakeResponse(201, {'result': 'created', 'community_id': 'x'}))
+    community_client.submit_pattern(BASE, INSTANCE_ID, {'text_template': 'secret pattern text'})
+    lines = [r.getMessage() for r in caplog.records if r.name == 'community_client']
+    assert lines == ['POST /v1/patterns 201']
+    assert 'secret pattern text' not in caplog.text
+
+
+def test_response_is_closed_after_reading(monkeypatch):
+    response = FakeResponse(200, {'status': 'ok'})
+    Transport(monkeypatch, response)
+    community_client.get_health(BASE)
+    assert response.closed
+
+
+def test_source_json_lists_every_vendored_file():
+    source = _load('source.json')
+    vendored = {str(p.relative_to(FIXTURES)) for p in FIXTURES.rglob('*') if p.is_file() and p.name != 'source.json'}
+    assert set(source['fixtures']) == vendored and len(source['fixtures']) == len(vendored)
+    assert re.fullmatch(r'[0-9a-f]{40}', source['commit'])
+    assert source['contract_version'] == _load('index.json')['contract_version'] == _load('openapi.json')['info']['version']
+    for directory in OPERATIONS:
+        assert any(f.startswith(directory + '/') for f in vendored)

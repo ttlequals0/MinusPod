@@ -1,0 +1,25 @@
+{
+  "headers": {
+    "X-Instance-ID": "3f9c1e7ab25d40c6988e1f0b7d6a2c4455aa19e3b0d7c8f2614e9a3d5b70c8e1"
+  },
+  "path_params": {},
+  "query": {},
+  "body": {
+    "text_template": "Este epis\u00f3dio es patrocinado por Example Co. Con Example Co puedes organizar tu oficina sin complicaciones: pedidos en l\u00ednea, env\u00edo gratis y atenci\u00f3n al cliente en espa\u00f1ol. Visita example.com barra programa y usa el c\u00f3digo PROGRAMA para obtener un descuento.",
+    "intro_variants": [
+      "Este epis\u00f3dio es patrocinado por Example Co. Con"
+    ],
+    "outro_variants": [
+      " usa el c\u00f3digo PROGRAMA para obtener un descuento."
+    ],
+    "avg_duration": 38.5,
+    "category": "sponsor",
+    "sponsor": "Example Co",
+    "sponsor_aliases": [],
+    "sponsor_tags": [
+      "business"
+    ],
+    "source_language": "pt-BR",
+    "tier": "all"
+  }
+}

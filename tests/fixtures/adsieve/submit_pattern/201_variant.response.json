@@ -1,0 +1,10 @@
+{
+  "status": 201,
+  "body": {
+    "result": "variant",
+    "community_id": "2f6d0b81-c4a3-4e97-95b8-7a1e3d60c2f4",
+    "canonical_hash": "2d6087ce4c12f4685b760e2bbb10022394bdf6e36d2f4047a6ff1438a9778a05",
+    "variant_of": "0b6e5c1a-7d34-4f1e-9a52-3c8d1e6f7a40",
+    "dropped_variants": []
+  }
+}

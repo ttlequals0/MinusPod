@@ -1,0 +1,3142 @@
+{
+  "components": {
+    "schemas": {
+      "AdScope": {
+        "additionalProperties": false,
+        "properties": {
+          "added_in": {
+            "description": "The ad_scopes_version that added the entry.",
+            "minimum": 1.0,
+            "title": "Added In",
+            "type": "integer"
+          },
+          "id": {
+            "description": "Permanent ad scope ID: lowercase letters, digits, underscores.",
+            "pattern": "^[a-z0-9_]{1,40}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "retired": {
+            "title": "Retired",
+            "type": "boolean"
+          },
+          "signatures": {
+            "items": {
+              "maxLength": 100,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Signatures",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "signatures",
+          "added_in",
+          "retired"
+        ],
+        "title": "AdScope",
+        "type": "object"
+      },
+      "AdScopeActionRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/ScopeAction"
+          },
+          "active_show_count": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Show Count"
+          },
+          "id": {
+            "description": "Permanent ad scope ID: lowercase letters, digits, underscores.",
+            "pattern": "^[a-z0-9_]{1,40}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ScopeKind"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "retired": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retired"
+          },
+          "signatures": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 100,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 20,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Signatures"
+          }
+        },
+        "required": [
+          "action",
+          "kind",
+          "id"
+        ],
+        "title": "AdScopeActionRequest",
+        "type": "object"
+      },
+      "AdScopeActionResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "ad_scopes_version": {
+            "minimum": 1.0,
+            "title": "Ad Scopes Version",
+            "type": "integer"
+          },
+          "id": {
+            "description": "Permanent ad scope ID: lowercase letters, digits, underscores.",
+            "pattern": "^[a-z0-9_]{1,40}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ScopeKind"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ScopeState"
+          }
+        },
+        "required": [
+          "ad_scopes_version",
+          "kind",
+          "id",
+          "state"
+        ],
+        "title": "AdScopeActionResponse",
+        "type": "object"
+      },
+      "AdScopesResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "ad_platforms": {
+            "items": {
+              "$ref": "#/components/schemas/AdScope"
+            },
+            "title": "Ad Platforms",
+            "type": "array"
+          },
+          "ad_scopes_version": {
+            "minimum": 1.0,
+            "title": "Ad Scopes Version",
+            "type": "integer"
+          },
+          "networks": {
+            "items": {
+              "$ref": "#/components/schemas/AdScope"
+            },
+            "title": "Networks",
+            "type": "array"
+          },
+          "published_at": {
+            "format": "date-time",
+            "title": "Published At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ad_scopes_version",
+          "published_at",
+          "ad_platforms",
+          "networks"
+        ],
+        "title": "AdScopesResponse",
+        "type": "object"
+      },
+      "AdminAdScopes": {
+        "additionalProperties": false,
+        "properties": {
+          "ad_platforms": {
+            "items": {
+              "$ref": "#/components/schemas/AdScope"
+            },
+            "title": "Ad Platforms",
+            "type": "array"
+          },
+          "ad_scopes_version": {
+            "minimum": 1.0,
+            "title": "Ad Scopes Version",
+            "type": "integer"
+          },
+          "candidates": {
+            "description": "Proposed, not yet published.",
+            "items": {
+              "$ref": "#/components/schemas/ScopeCandidate"
+            },
+            "title": "Candidates",
+            "type": "array"
+          },
+          "networks": {
+            "items": {
+              "$ref": "#/components/schemas/AdScope"
+            },
+            "title": "Networks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "ad_scopes_version",
+          "ad_platforms",
+          "networks",
+          "candidates"
+        ],
+        "title": "AdminAdScopes",
+        "type": "object"
+      },
+      "AdminPattern": {
+        "additionalProperties": false,
+        "properties": {
+          "ad_platform_id": {
+            "anyOf": [
+              {
+                "description": "Permanent ad scope ID: lowercase letters, digits, underscores.",
+                "pattern": "^[a-z0-9_]{1,40}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ad Platform Id"
+          },
+          "avg_duration": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avg Duration"
+          },
+          "canonical_hash": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Canonical Hash",
+            "type": "string"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Category"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "community_id": {
+            "description": "Server-assigned pattern ID (UUID, lowercase).",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Community Id",
+            "type": "string"
+          },
+          "counted_strikes": {
+            "minimum": 0.0,
+            "title": "Counted Strikes",
+            "type": "integer"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "downvotes": {
+            "minimum": 0.0,
+            "title": "Downvotes",
+            "type": "integer"
+          },
+          "intro_variants": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Intro Variants",
+            "type": "array"
+          },
+          "last_confirmed_at": {
+            "format": "date-time",
+            "title": "Last Confirmed At",
+            "type": "string"
+          },
+          "locked": {
+            "title": "Locked",
+            "type": "boolean"
+          },
+          "network_id": {
+            "anyOf": [
+              {
+                "description": "Permanent ad scope ID: lowercase letters, digits, underscores.",
+                "pattern": "^[a-z0-9_]{1,40}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Network Id"
+          },
+          "outro_variants": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Outro Variants",
+            "type": "array"
+          },
+          "removal_reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RemovalReason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "show_hash": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Show Hash"
+          },
+          "source_language": {
+            "description": "Lowercased primary language subtag, as stored and compared.",
+            "pattern": "^[a-z]{2,3}$",
+            "title": "Source Language",
+            "type": "string"
+          },
+          "sponsor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sponsor"
+          },
+          "sponsor_aliases": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Sponsor Aliases",
+            "type": "array"
+          },
+          "sponsor_match": {
+            "$ref": "#/components/schemas/SponsorMatch"
+          },
+          "sponsor_tags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Sponsor Tags",
+            "type": "array"
+          },
+          "status": {
+            "$ref": "#/components/schemas/PatternStatus"
+          },
+          "submitter": {
+            "description": "SHA-256 of the private instance ID.",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Submitter",
+            "type": "string"
+          },
+          "text_template": {
+            "title": "Text Template",
+            "type": "string"
+          },
+          "tier": {
+            "$ref": "#/components/schemas/Tier"
+          },
+          "upvotes": {
+            "minimum": 0.0,
+            "title": "Upvotes",
+            "type": "integer"
+          },
+          "variant_of": {
+            "anyOf": [
+              {
+                "description": "Server-assigned pattern ID (UUID, lowercase).",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Variant Of"
+          }
+        },
+        "required": [
+          "community_id",
+          "text_template",
+          "intro_variants",
+          "outro_variants",
+          "avg_duration",
+          "category",
+          "sponsor",
+          "sponsor_aliases",
+          "sponsor_tags",
+          "source_language",
+          "tier",
+          "created_at",
+          "last_confirmed_at",
+          "upvotes",
+          "status",
+          "locked",
+          "submitter",
+          "sponsor_match",
+          "canonical_hash",
+          "counted_strikes",
+          "downvotes"
+        ],
+        "title": "AdminPattern",
+        "type": "object"
+      },
+      "AdminPatternList": {
+        "additionalProperties": false,
+        "properties": {
+          "next_after": {
+            "anyOf": [
+              {
+                "description": "Server-assigned pattern ID (UUID, lowercase).",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `after` for the next page.",
+            "title": "Next After"
+          },
+          "patterns": {
+            "items": {
+              "$ref": "#/components/schemas/AdminPattern"
+            },
+            "title": "Patterns",
+            "type": "array"
+          }
+        },
+        "required": [
+          "patterns"
+        ],
+        "title": "AdminPatternList",
+        "type": "object"
+      },
+      "Category": {
+        "description": "MinusPod's SEGMENT_CATEGORIES.",
+        "enum": [
+          "sponsor",
+          "cross_promo",
+          "self_promo",
+          "interaction",
+          "intro",
+          "outro",
+          "recap"
+        ],
+        "title": "Category",
+        "type": "string"
+      },
+      "ChangesResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "ad_scopes_version": {
+            "description": "Fetch /v1/ad-scopes when it moves.",
+            "minimum": 1.0,
+            "title": "Ad Scopes Version",
+            "type": "integer"
+          },
+          "changes": {
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "remove": "#/components/schemas/RemoveChange",
+                  "upsert": "#/components/schemas/UpsertChange"
+                },
+                "propertyName": "op"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/UpsertChange"
+                },
+                {
+                  "$ref": "#/components/schemas/RemoveChange"
+                }
+              ]
+            },
+            "title": "Changes",
+            "type": "array"
+          },
+          "has_more": {
+            "title": "Has More",
+            "type": "boolean"
+          },
+          "next": {
+            "description": "Store as the cursor; pass as `since` next time.",
+            "minimum": 0.0,
+            "title": "Next",
+            "type": "integer"
+          },
+          "vocabulary_version": {
+            "minimum": 1.0,
+            "title": "Vocabulary Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "changes",
+          "next",
+          "has_more",
+          "vocabulary_version",
+          "ad_scopes_version"
+        ],
+        "title": "ChangesResponse",
+        "type": "object"
+      },
+      "DroppedVariant": {
+        "additionalProperties": false,
+        "description": "A submitted variant the server did not keep. `index` is its place in the submitted list.",
+        "properties": {
+          "index": {
+            "minimum": 0.0,
+            "title": "Index",
+            "type": "integer"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/VariantDropReason"
+          },
+          "side": {
+            "$ref": "#/components/schemas/VariantSide"
+          }
+        },
+        "required": [
+          "side",
+          "index",
+          "reason"
+        ],
+        "title": "DroppedVariant",
+        "type": "object"
+      },
+      "ErrorCode": {
+        "description": "Every machine-readable error code the API returns.",
+        "enum": [
+          "invalid_request",
+          "invalid_instance_id",
+          "payload_too_large",
+          "length_required",
+          "unauthorized",
+          "not_found",
+          "invalid_state",
+          "cursor_expired",
+          "rate_limited",
+          "unavailable",
+          "internal_error",
+          "rejected",
+          "shape_invalid",
+          "characters",
+          "text_length",
+          "variants",
+          "duration",
+          "language",
+          "category",
+          "tags",
+          "sponsor_name",
+          "category_rule",
+          "pii",
+          "variant_link",
+          "tier",
+          "taken_down",
+          "previously_removed"
+        ],
+        "title": "ErrorCode",
+        "type": "string"
+      },
+      "ErrorResponse": {
+        "additionalProperties": false,
+        "description": "The one error body. `code` is stable; `message` is for people.",
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RateKind"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "limit": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limit"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "oldest_seq": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Compaction floor. open: the design names only the 410.",
+            "title": "Oldest Seq"
+          },
+          "reasons": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/GateReason"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Present on `rejected`.",
+            "title": "Reasons"
+          },
+          "retry_after": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Seconds.",
+            "title": "Retry After"
+          },
+          "retry_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry At"
+          },
+          "scope": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RateScope"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "ErrorResponse",
+        "type": "object"
+      },
+      "GateReason": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "field": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Request field the reason is about.",
+            "title": "Field"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "GateReason",
+        "type": "object"
+      },
+      "LinkKind": {
+        "enum": [
+          "duplicate",
+          "variant"
+        ],
+        "title": "LinkKind",
+        "type": "string"
+      },
+      "LinkRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/LinkKind"
+          },
+          "remove_duplicate": {
+            "default": false,
+            "description": "Atomically remove an unlocked duplicate after linking it to an active target.",
+            "title": "Remove Duplicate",
+            "type": "boolean"
+          },
+          "target": {
+            "description": "The pattern this one duplicates or varies.",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "target"
+        ],
+        "title": "LinkRequest",
+        "type": "object"
+      },
+      "PatternActionResponse": {
+        "additionalProperties": false,
+        "description": "The pattern after a remove, restore, lock, unlock or link.",
+        "properties": {
+          "pattern": {
+            "$ref": "#/components/schemas/AdminPattern"
+          }
+        },
+        "required": [
+          "pattern"
+        ],
+        "title": "PatternActionResponse",
+        "type": "object"
+      },
+      "PatternStatus": {
+        "enum": [
+          "active",
+          "hidden",
+          "removed",
+          "archived"
+        ],
+        "title": "PatternStatus",
+        "type": "string"
+      },
+      "PatternSubmission": {
+        "additionalProperties": false,
+        "description": "One pattern. The server assigns `community_id`; the client never sends one.",
+        "properties": {
+          "ad_platform_id": {
+            "anyOf": [
+              {
+                "description": "Permanent ad scope ID: lowercase letters, digits, underscores.",
+                "pattern": "^[a-z0-9_]{1,40}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ad Platform Id"
+          },
+          "avg_duration": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 300.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avg Duration"
+          },
+          "canonical_hash": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Advisory only. The server recomputes it on its own Unicode data.",
+            "title": "Canonical Hash"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Category"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "intro_variants": {
+            "description": "At most 5 distinct after duplicates collapse. A variant that fails a quality check is dropped and listed in `dropped_variants`.",
+            "items": {
+              "maxLength": 3500,
+              "type": "string"
+            },
+            "maxItems": 500,
+            "title": "Intro Variants",
+            "type": "array"
+          },
+          "network_id": {
+            "anyOf": [
+              {
+                "description": "Permanent ad scope ID: lowercase letters, digits, underscores.",
+                "pattern": "^[a-z0-9_]{1,40}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Network Id"
+          },
+          "outro_variants": {
+            "description": "Same rules as `intro_variants`, matched at the end of the ad.",
+            "items": {
+              "maxLength": 3500,
+              "type": "string"
+            },
+            "maxItems": 500,
+            "title": "Outro Variants",
+            "type": "array"
+          },
+          "show_guid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Upstream podcast:guid, a UUID; upper case is folded to lower. Show tier only.",
+            "title": "Show Guid"
+          },
+          "source_language": {
+            "description": "Language tag such as en, yue or pt-BR. The server keeps the lowercased primary subtag.",
+            "pattern": "^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8}){0,2}$",
+            "title": "Source Language",
+            "type": "string"
+          },
+          "sponsor": {
+            "anyOf": [
+              {
+                "maxLength": 60,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "At most 60 characters. Punctuation allowed: ! & ' ( ) + , - . /. Required for sponsor, cross_promo and self_promo; absent for the other categories.",
+            "title": "Sponsor"
+          },
+          "sponsor_aliases": {
+            "items": {
+              "maxLength": 60,
+              "type": "string"
+            },
+            "maxItems": 10,
+            "title": "Sponsor Aliases",
+            "type": "array"
+          },
+          "sponsor_tags": {
+            "description": "Vocabulary tags. At least one, or `universal`, for the all tier.",
+            "items": {
+              "pattern": "^[a-z0-9_]{1,40}$",
+              "type": "string"
+            },
+            "maxItems": 10,
+            "title": "Sponsor Tags",
+            "type": "array"
+          },
+          "submitted_app_version": {
+            "anyOf": [
+              {
+                "maxLength": 32,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submitted App Version"
+          },
+          "text_template": {
+            "description": "Cleaned ad text. Character rules: see app.utils.shared_rules.",
+            "maxLength": 3500,
+            "minLength": 50,
+            "title": "Text Template",
+            "type": "string"
+          },
+          "tier": {
+            "$ref": "#/components/schemas/Tier"
+          },
+          "variant_of": {
+            "anyOf": [
+              {
+                "description": "Server-assigned pattern ID (UUID, lowercase).",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Variant Of"
+          }
+        },
+        "required": [
+          "text_template",
+          "source_language",
+          "tier"
+        ],
+        "title": "PatternSubmission",
+        "type": "object"
+      },
+      "PublicPattern": {
+        "additionalProperties": false,
+        "description": "A published pattern as sync and show lookup return it.",
+        "properties": {
+          "ad_platform_id": {
+            "anyOf": [
+              {
+                "description": "Permanent ad scope ID: lowercase letters, digits, underscores.",
+                "pattern": "^[a-z0-9_]{1,40}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ad Platform Id"
+          },
+          "avg_duration": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avg Duration"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Category"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "community_id": {
+            "description": "Server-assigned pattern ID (UUID, lowercase).",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Community Id",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "intro_variants": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Intro Variants",
+            "type": "array"
+          },
+          "last_confirmed_at": {
+            "format": "date-time",
+            "title": "Last Confirmed At",
+            "type": "string"
+          },
+          "network_id": {
+            "anyOf": [
+              {
+                "description": "Permanent ad scope ID: lowercase letters, digits, underscores.",
+                "pattern": "^[a-z0-9_]{1,40}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Network Id"
+          },
+          "outro_variants": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Outro Variants",
+            "type": "array"
+          },
+          "source_language": {
+            "description": "Lowercased primary language subtag, as stored and compared.",
+            "pattern": "^[a-z]{2,3}$",
+            "title": "Source Language",
+            "type": "string"
+          },
+          "sponsor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sponsor"
+          },
+          "sponsor_aliases": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Sponsor Aliases",
+            "type": "array"
+          },
+          "sponsor_tags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Sponsor Tags",
+            "type": "array"
+          },
+          "text_template": {
+            "title": "Text Template",
+            "type": "string"
+          },
+          "tier": {
+            "$ref": "#/components/schemas/Tier"
+          },
+          "upvotes": {
+            "minimum": 0.0,
+            "title": "Upvotes",
+            "type": "integer"
+          },
+          "variant_of": {
+            "anyOf": [
+              {
+                "description": "Server-assigned pattern ID (UUID, lowercase).",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Variant Of"
+          }
+        },
+        "required": [
+          "community_id",
+          "text_template",
+          "intro_variants",
+          "outro_variants",
+          "avg_duration",
+          "category",
+          "sponsor",
+          "sponsor_aliases",
+          "sponsor_tags",
+          "source_language",
+          "tier",
+          "created_at",
+          "last_confirmed_at",
+          "upvotes"
+        ],
+        "title": "PublicPattern",
+        "type": "object"
+      },
+      "RateKind": {
+        "enum": [
+          "submissions",
+          "votes",
+          "attempts"
+        ],
+        "title": "RateKind",
+        "type": "string"
+      },
+      "RateScope": {
+        "enum": [
+          "submitter",
+          "ip_hash"
+        ],
+        "title": "RateScope",
+        "type": "string"
+      },
+      "RemovalReason": {
+        "enum": [
+          "strikes",
+          "withdrawn",
+          "takedown",
+          "duplicate",
+          "abuse",
+          "other"
+        ],
+        "title": "RemovalReason",
+        "type": "string"
+      },
+      "RemoveChange": {
+        "additionalProperties": false,
+        "properties": {
+          "community_id": {
+            "description": "Server-assigned pattern ID (UUID, lowercase).",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Community Id",
+            "type": "string"
+          },
+          "op": {
+            "const": "remove",
+            "title": "Op",
+            "type": "string"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/RemovalReason",
+            "description": "Clients show it on a protected row."
+          },
+          "seq": {
+            "minimum": 1.0,
+            "title": "Seq",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "seq",
+          "op",
+          "community_id",
+          "reason"
+        ],
+        "title": "RemoveChange",
+        "type": "object"
+      },
+      "RemoveRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/RemovalReason"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "RemoveRequest",
+        "type": "object"
+      },
+      "ScopeAction": {
+        "enum": [
+          "add",
+          "approve",
+          "retire",
+          "refresh"
+        ],
+        "title": "ScopeAction",
+        "type": "string"
+      },
+      "ScopeCandidate": {
+        "additionalProperties": false,
+        "properties": {
+          "active_show_count": {
+            "minimum": 0.0,
+            "title": "Active Show Count",
+            "type": "integer"
+          },
+          "id": {
+            "description": "Permanent ad scope ID: lowercase letters, digits, underscores.",
+            "pattern": "^[a-z0-9_]{1,40}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ScopeKind"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "signatures": {
+            "items": {
+              "maxLength": 100,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Signatures",
+            "type": "array"
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "name",
+          "signatures",
+          "active_show_count"
+        ],
+        "title": "ScopeCandidate",
+        "type": "object"
+      },
+      "ScopeKind": {
+        "enum": [
+          "network",
+          "ad_platform"
+        ],
+        "title": "ScopeKind",
+        "type": "string"
+      },
+      "ScopeState": {
+        "enum": [
+          "candidate",
+          "published",
+          "retired"
+        ],
+        "title": "ScopeState",
+        "type": "string"
+      },
+      "ShadowbanRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "banned": {
+            "title": "Banned",
+            "type": "boolean"
+          },
+          "purge": {
+            "default": false,
+            "description": "With a ban: also remove what was published.",
+            "title": "Purge",
+            "type": "boolean"
+          },
+          "restore": {
+            "default": false,
+            "description": "With an unban: publish what was held back.",
+            "title": "Restore",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "banned"
+        ],
+        "title": "ShadowbanRequest",
+        "type": "object"
+      },
+      "ShadowbanResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "purged": {
+            "minimum": 0.0,
+            "title": "Purged",
+            "type": "integer"
+          },
+          "restored": {
+            "minimum": 0.0,
+            "title": "Restored",
+            "type": "integer"
+          },
+          "shadowbanned": {
+            "title": "Shadowbanned",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "shadowbanned",
+          "purged",
+          "restored"
+        ],
+        "title": "ShadowbanResponse",
+        "type": "object"
+      },
+      "ShowArchiveRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "archived": {
+            "title": "Archived",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "archived"
+        ],
+        "title": "ShowArchiveRequest",
+        "type": "object"
+      },
+      "ShowArchiveResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "archived": {
+            "title": "Archived",
+            "type": "boolean"
+          },
+          "changed": {
+            "minimum": 0.0,
+            "title": "Changed",
+            "type": "integer"
+          },
+          "show_hash": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Show Hash",
+            "type": "string"
+          }
+        },
+        "required": [
+          "show_hash",
+          "archived",
+          "changed"
+        ],
+        "title": "ShowArchiveResponse",
+        "type": "object"
+      },
+      "ShowEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "patterns": {
+            "items": {
+              "$ref": "#/components/schemas/PublicPattern"
+            },
+            "title": "Patterns",
+            "type": "array"
+          },
+          "show_hash": {
+            "description": "Full SHA-256 of the show guid.",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Show Hash",
+            "type": "string"
+          }
+        },
+        "required": [
+          "show_hash",
+          "patterns"
+        ],
+        "title": "ShowEntry",
+        "type": "object"
+      },
+      "ShowsResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "prefix": {
+            "description": "First 4 hex characters of SHA-256 of the show guid.",
+            "pattern": "^[0-9a-f]{4}$",
+            "title": "Prefix",
+            "type": "string"
+          },
+          "shows": {
+            "description": "Every show in the bucket. Keep your own, drop the rest.",
+            "items": {
+              "$ref": "#/components/schemas/ShowEntry"
+            },
+            "title": "Shows",
+            "type": "array"
+          }
+        },
+        "required": [
+          "prefix",
+          "shows"
+        ],
+        "title": "ShowsResponse",
+        "type": "object"
+      },
+      "SponsorMatch": {
+        "description": "MinusPod's _classify_sponsor values.",
+        "enum": [
+          "exact",
+          "alias",
+          "fuzzy",
+          "unknown"
+        ],
+        "title": "SponsorMatch",
+        "type": "string"
+      },
+      "SubmitResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "canonical_hash": {
+            "description": "The server's hash; authoritative.",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Canonical Hash",
+            "type": "string"
+          },
+          "community_id": {
+            "description": "The new pattern, or the existing one for `duplicate`. A shadowbanned submitter gets a `created` result with an ID that is never published.",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Community Id",
+            "type": "string"
+          },
+          "dropped_variants": {
+            "description": "Variants that were not kept: a duplicate, or one that failed a quality check. The pattern is accepted either way. Empty when nothing was dropped.",
+            "items": {
+              "$ref": "#/components/schemas/DroppedVariant"
+            },
+            "title": "Dropped Variants",
+            "type": "array"
+          },
+          "result": {
+            "$ref": "#/components/schemas/SubmitResult"
+          },
+          "variant_of": {
+            "anyOf": [
+              {
+                "description": "Server-assigned pattern ID (UUID, lowercase).",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Variant Of"
+          }
+        },
+        "required": [
+          "result",
+          "community_id",
+          "canonical_hash"
+        ],
+        "title": "SubmitResponse",
+        "type": "object"
+      },
+      "SubmitResult": {
+        "enum": [
+          "created",
+          "variant",
+          "duplicate"
+        ],
+        "title": "SubmitResult",
+        "type": "string"
+      },
+      "SubmitterDetail": {
+        "additionalProperties": false,
+        "properties": {
+          "first_seen": {
+            "format": "date-time",
+            "title": "First Seen",
+            "type": "string"
+          },
+          "public_id": {
+            "description": "SHA-256 of the private instance ID.",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Public Id",
+            "type": "string"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Unused for now.",
+            "title": "Role"
+          },
+          "shadowbanned": {
+            "title": "Shadowbanned",
+            "type": "boolean"
+          },
+          "submissions": {
+            "items": {
+              "$ref": "#/components/schemas/SubmitterSubmission"
+            },
+            "title": "Submissions",
+            "type": "array"
+          },
+          "votes": {
+            "items": {
+              "$ref": "#/components/schemas/SubmitterVote"
+            },
+            "title": "Votes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "public_id",
+          "role",
+          "shadowbanned",
+          "first_seen",
+          "submissions",
+          "votes"
+        ],
+        "title": "SubmitterDetail",
+        "type": "object"
+      },
+      "SubmitterSubmission": {
+        "additionalProperties": false,
+        "properties": {
+          "community_id": {
+            "description": "Server-assigned pattern ID (UUID, lowercase).",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Community Id",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/PatternStatus"
+          }
+        },
+        "required": [
+          "community_id",
+          "status",
+          "created_at"
+        ],
+        "title": "SubmitterSubmission",
+        "type": "object"
+      },
+      "SubmitterVote": {
+        "additionalProperties": false,
+        "properties": {
+          "community_id": {
+            "description": "Server-assigned pattern ID (UUID, lowercase).",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Community Id",
+            "type": "string"
+          },
+          "counted": {
+            "title": "Counted",
+            "type": "boolean"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "hidden": {
+            "title": "Hidden",
+            "type": "boolean"
+          },
+          "ip_hash": {
+            "description": "The hash of the reduced network: an IPv6 /48 since contract 0.9.0. A hash from an earlier /64 matches nothing now.",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Ip Hash",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VoteReason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "value": {
+            "$ref": "#/components/schemas/VoteValue"
+          }
+        },
+        "required": [
+          "community_id",
+          "value",
+          "counted",
+          "hidden",
+          "created_at",
+          "ip_hash"
+        ],
+        "title": "SubmitterVote",
+        "type": "object"
+      },
+      "Tier": {
+        "enum": [
+          "all",
+          "network",
+          "ad_platform",
+          "show"
+        ],
+        "title": "Tier",
+        "type": "string"
+      },
+      "UpsertChange": {
+        "additionalProperties": false,
+        "properties": {
+          "community_id": {
+            "description": "Server-assigned pattern ID (UUID, lowercase).",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Community Id",
+            "type": "string"
+          },
+          "op": {
+            "const": "upsert",
+            "title": "Op",
+            "type": "string"
+          },
+          "pattern": {
+            "$ref": "#/components/schemas/PublicPattern"
+          },
+          "seq": {
+            "minimum": 1.0,
+            "title": "Seq",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "seq",
+          "op",
+          "community_id",
+          "pattern"
+        ],
+        "title": "UpsertChange",
+        "type": "object"
+      },
+      "VariantDropReason": {
+        "enum": [
+          "duplicate",
+          "too_short",
+          "no_words",
+          "too_few_words",
+          "no_overlap"
+        ],
+        "title": "VariantDropReason",
+        "type": "string"
+      },
+      "VariantSide": {
+        "enum": [
+          "intro",
+          "outro"
+        ],
+        "title": "VariantSide",
+        "type": "string"
+      },
+      "VoteReason": {
+        "enum": [
+          "false_positive",
+          "wrong_sponsor",
+          "not_an_ad",
+          "contaminated_text",
+          "other"
+        ],
+        "title": "VoteReason",
+        "type": "string"
+      },
+      "VoteRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VoteReason"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only with a downvote."
+          },
+          "vote": {
+            "$ref": "#/components/schemas/VoteValue"
+          }
+        },
+        "required": [
+          "vote"
+        ],
+        "title": "VoteRequest",
+        "type": "object"
+      },
+      "VoteResponse": {
+        "additionalProperties": false,
+        "description": "The same shape whether or not the downvote counted as a strike.",
+        "properties": {
+          "community_id": {
+            "description": "Server-assigned pattern ID (UUID, lowercase).",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Community Id",
+            "type": "string"
+          },
+          "vote": {
+            "$ref": "#/components/schemas/VoteValue"
+          },
+          "withdrawn": {
+            "description": "True when the voter is the submitter and the pattern is now removed.",
+            "title": "Withdrawn",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "community_id",
+          "vote",
+          "withdrawn"
+        ],
+        "title": "VoteResponse",
+        "type": "object"
+      },
+      "VoteValue": {
+        "enum": [
+          "up",
+          "down",
+          "undo"
+        ],
+        "title": "VoteValue",
+        "type": "string"
+      }
+    },
+    "securitySchemes": {
+      "HTTPBearer": {
+        "description": "Admin token held as a Worker secret.",
+        "scheme": "bearer",
+        "type": "http"
+      }
+    }
+  },
+  "info": {
+    "description": "Community pattern server for MinusPod",
+    "title": "AdSieve",
+    "version": "0.14.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/admin/ad-scopes": {
+      "get": {
+        "description": "Published lists plus candidates with show counts.",
+        "operationId": "admin_get_ad_scopes",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminAdScopes"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing or wrong admin token."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Ad Scopes",
+        "tags": [
+          "admin"
+        ]
+      },
+      "post": {
+        "description": "Add, approve or retire a network or ad platform.",
+        "operationId": "admin_ad_scope_action",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdScopeActionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdScopeActionResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing or wrong admin token."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No such pattern, submitter or entry."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The target is not in a state that allows this action."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Refused. `code` says why; `reasons` lists gate failures."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Ad Scope Action",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/ip-hashes/{hash}/shadowban": {
+      "post": {
+        "description": "Ban or unban every write from an IP hash (of the reduced network, an IPv6 /48).",
+        "operationId": "admin_shadowban_ip_hash",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "hash",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-f]{64}$",
+              "title": "Hash",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShadowbanRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShadowbanResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing or wrong admin token."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Refused. `code` says why; `reasons` lists gate failures."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Shadowban Ip Hash",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/patterns": {
+      "get": {
+        "description": "List by status, submitter, sponsor match, or recent downvotes.",
+        "operationId": "admin_list_patterns",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/PatternStatus"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "submitter",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "description": "SHA-256 of the private instance ID.",
+                  "pattern": "^[0-9a-f]{64}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Submitter"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sponsor_match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/SponsorMatch"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Sponsor Match"
+            }
+          },
+          {
+            "in": "query",
+            "name": "downvoted_within_days",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 90,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Downvoted Within Days"
+            }
+          },
+          {
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "description": "Server-assigned pattern ID (UUID, lowercase).",
+                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "After"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminPatternList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing or wrong admin token."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Refused. `code` says why; `reasons` lists gate failures."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Patterns",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/patterns/{community_id}/link": {
+      "post": {
+        "description": "Mark a pattern as a duplicate or variant of another. Used by the scheduled dedupe job.",
+        "operationId": "admin_link_pattern",
+        "parameters": [
+          {
+            "description": "Server-assigned pattern ID (UUID, lowercase).",
+            "in": "path",
+            "name": "community_id",
+            "required": true,
+            "schema": {
+              "description": "Server-assigned pattern ID (UUID, lowercase).",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+              "title": "Community Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PatternActionResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing or wrong admin token."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No such pattern, submitter or entry."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The target is not in a state that allows this action."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Refused. `code` says why; `reasons` lists gate failures."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Link Pattern",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/patterns/{community_id}/lock": {
+      "delete": {
+        "description": "Remove the lock.",
+        "operationId": "admin_unlock_pattern",
+        "parameters": [
+          {
+            "description": "Server-assigned pattern ID (UUID, lowercase).",
+            "in": "path",
+            "name": "community_id",
+            "required": true,
+            "schema": {
+              "description": "Server-assigned pattern ID (UUID, lowercase).",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+              "title": "Community Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PatternActionResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing or wrong admin token."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No such pattern, submitter or entry."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Refused. `code` says why; `reasons` lists gate failures."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Unlock Pattern",
+        "tags": [
+          "admin"
+        ]
+      },
+      "post": {
+        "description": "Make the pattern immune to strikes.",
+        "operationId": "admin_lock_pattern",
+        "parameters": [
+          {
+            "description": "Server-assigned pattern ID (UUID, lowercase).",
+            "in": "path",
+            "name": "community_id",
+            "required": true,
+            "schema": {
+              "description": "Server-assigned pattern ID (UUID, lowercase).",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+              "title": "Community Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PatternActionResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing or wrong admin token."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No such pattern, submitter or entry."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Refused. `code` says why; `reasons` lists gate failures."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Lock Pattern",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/patterns/{community_id}/remove": {
+      "post": {
+        "description": "Remove with a reason, including `takedown`, which deletes the text and keeps its hash.",
+        "operationId": "admin_remove_pattern",
+        "parameters": [
+          {
+            "description": "Server-assigned pattern ID (UUID, lowercase).",
+            "in": "path",
+            "name": "community_id",
+            "required": true,
+            "schema": {
+              "description": "Server-assigned pattern ID (UUID, lowercase).",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+              "title": "Community Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RemoveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PatternActionResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing or wrong admin token."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No such pattern, submitter or entry."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The target is not in a state that allows this action."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Refused. `code` says why; `reasons` lists gate failures."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Remove Pattern",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/patterns/{community_id}/restore": {
+      "post": {
+        "description": "Republish a removed pattern, clear its counted strikes and lock it.",
+        "operationId": "admin_restore_pattern",
+        "parameters": [
+          {
+            "description": "Server-assigned pattern ID (UUID, lowercase).",
+            "in": "path",
+            "name": "community_id",
+            "required": true,
+            "schema": {
+              "description": "Server-assigned pattern ID (UUID, lowercase).",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+              "title": "Community Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PatternActionResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing or wrong admin token."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No such pattern, submitter or entry."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The target is not in a state that allows this action."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Refused. `code` says why; `reasons` lists gate failures."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Restore Pattern",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/shows/{show_hash}/archive": {
+      "post": {
+        "operationId": "admin_archive_show",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "show_hash",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-f]{64}$",
+              "title": "Show Hash",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShowArchiveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShowArchiveResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing or wrong admin token."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No such pattern, submitter or entry."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Refused. `code` says why; `reasons` lists gate failures."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Archive Show",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/submitters/{public_id}": {
+      "get": {
+        "description": "Submissions and votes for one submitter.",
+        "operationId": "admin_get_submitter",
+        "parameters": [
+          {
+            "description": "SHA-256 of the private instance ID.",
+            "in": "path",
+            "name": "public_id",
+            "required": true,
+            "schema": {
+              "description": "SHA-256 of the private instance ID.",
+              "pattern": "^[0-9a-f]{64}$",
+              "title": "Public Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubmitterDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing or wrong admin token."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No such pattern, submitter or entry."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Refused. `code` says why; `reasons` lists gate failures."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Submitter",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/submitters/{public_id}/shadowban": {
+      "post": {
+        "description": "Ban or unban a submitter.",
+        "operationId": "admin_shadowban_submitter",
+        "parameters": [
+          {
+            "description": "SHA-256 of the private instance ID.",
+            "in": "path",
+            "name": "public_id",
+            "required": true,
+            "schema": {
+              "description": "SHA-256 of the private instance ID.",
+              "pattern": "^[0-9a-f]{64}$",
+              "title": "Public Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShadowbanRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShadowbanResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing or wrong admin token."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No such pattern, submitter or entry."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Refused. `code` says why; `reasons` lists gate failures."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Shadowban Submitter",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/v1/ad-scopes": {
+      "get": {
+        "description": "The published lists. Public and cacheable. Fetch when `ad_scopes_version` moves.",
+        "operationId": "get_ad_scopes",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdScopesResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Ad Scopes",
+        "tags": [
+          "ad-scopes"
+        ]
+      }
+    },
+    "/v1/changes": {
+      "get": {
+        "description": "Changes after `since`, in sequence order. Public and cacheable; no instance ID.",
+        "operationId": "get_changes",
+        "parameters": [
+          {
+            "description": "Cursor. 0 returns every active pattern, paged.",
+            "in": "query",
+            "name": "since",
+            "required": true,
+            "schema": {
+              "description": "Cursor. 0 returns every active pattern, paged.",
+              "maximum": 9223372036854775807,
+              "minimum": 0,
+              "title": "Since",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangesResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "410": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The cursor is older than the compaction floor or ahead of the log; run a full resync."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Refused. `code` says why; `reasons` lists gate failures."
+          }
+        },
+        "summary": "Get Changes",
+        "tags": [
+          "sync"
+        ]
+      }
+    },
+    "/v1/patterns": {
+      "post": {
+        "description": "Submit one pattern. 201 created or variant, 200 duplicate.",
+        "operationId": "submit_pattern",
+        "parameters": [
+          {
+            "description": "Private instance ID: 32 random bytes, hex encoded. Never logged.",
+            "in": "header",
+            "name": "X-Instance-ID",
+            "required": true,
+            "schema": {
+              "description": "Private instance ID: 32 random bytes, hex encoded. Never logged.",
+              "pattern": "^[0-9a-f]{64}$",
+              "title": "X-Instance-Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PatternSubmission"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubmitResponse"
+                }
+              }
+            },
+            "description": "Exact duplicate. Not stored; counted as a confirm."
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubmitResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing or malformed instance ID."
+          },
+          "411": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A body without a valid Content-Length. Rejected before parsing."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Body over 16 KB. Rejected before parsing."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Refused. `code` says why; `reasons` lists gate failures."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Over a daily cap. Carries Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the cap resets.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Writes are unavailable: the server is missing its secret."
+          }
+        },
+        "summary": "Submit",
+        "tags": [
+          "patterns"
+        ]
+      }
+    },
+    "/v1/patterns/{community_id}/vote": {
+      "post": {
+        "description": "Cast, change or undo a vote. The response is the same whether or not a downvote counted.",
+        "operationId": "vote_pattern",
+        "parameters": [
+          {
+            "description": "Server-assigned pattern ID (UUID, lowercase).",
+            "in": "path",
+            "name": "community_id",
+            "required": true,
+            "schema": {
+              "description": "Server-assigned pattern ID (UUID, lowercase).",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+              "title": "Community Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Private instance ID: 32 random bytes, hex encoded. Never logged.",
+            "in": "header",
+            "name": "X-Instance-ID",
+            "required": true,
+            "schema": {
+              "description": "Private instance ID: 32 random bytes, hex encoded. Never logged.",
+              "pattern": "^[0-9a-f]{64}$",
+              "title": "X-Instance-Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VoteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoteResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing or malformed instance ID."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No such pattern, submitter or entry."
+          },
+          "411": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A body without a valid Content-Length. Rejected before parsing."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Body over 16 KB. Rejected before parsing."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Refused. `code` says why; `reasons` lists gate failures."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Over a daily cap. Carries Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the cap resets.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Writes are unavailable: the server is missing its secret."
+          }
+        },
+        "summary": "Vote Pattern",
+        "tags": [
+          "votes"
+        ]
+      }
+    },
+    "/v1/shows/{prefix}": {
+      "get": {
+        "description": "Every show in the bucket with its patterns. Public and cacheable; no instance ID.",
+        "operationId": "get_shows",
+        "parameters": [
+          {
+            "description": "First 4 hex characters of SHA-256 of the show guid.",
+            "in": "path",
+            "name": "prefix",
+            "required": true,
+            "schema": {
+              "description": "First 4 hex characters of SHA-256 of the show guid.",
+              "pattern": "^[0-9a-f]{4}$",
+              "title": "Prefix",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShowsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Refused. `code` says why; `reasons` lists gate failures."
+          }
+        },
+        "summary": "Get Shows",
+        "tags": [
+          "shows"
+        ]
+      }
+    }
+  }
+}

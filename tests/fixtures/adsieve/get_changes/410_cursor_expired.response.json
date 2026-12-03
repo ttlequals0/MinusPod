@@ -1,0 +1,8 @@
+{
+  "status": 410,
+  "body": {
+    "code": "cursor_expired",
+    "message": "The cursor is not in this log: it is older than the floor or ahead of it. Page from since=0.",
+    "oldest_seq": 300
+  }
+}
