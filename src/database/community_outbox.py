@@ -66,6 +66,12 @@ class CommunityOutboxMixin:
                 (status, json.dumps(result) if result is not None else None, error, next_attempt_at,
                  utc_now_iso(), outbox_id))
 
+    def release_outbox(self, outbox_id: int) -> None:
+        """Put a claimed row back to pending without counting the claim as an attempt."""
+        with self.transaction() as conn:
+            conn.execute("UPDATE community_outbox SET status = 'pending', attempts = MAX(attempts - 1, 0), "
+                         "updated_at = ? WHERE id = ? AND status = 'sending'", (utc_now_iso(), outbox_id))
+
     def release_sending_outbox(self) -> int:
         """Startup: rows a crashed sender left as sending go back to pending."""
         with self.transaction() as conn:

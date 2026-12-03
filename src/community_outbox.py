@@ -31,6 +31,12 @@ def _may_send(db) -> bool:
             and not community_contract.writes_paused(db))
 
 
+def _still_valid(db, base: str, instance_id: str) -> bool:
+    """True while sending is allowed and the destination and identity are the ones the drain started with."""
+    return (_may_send(db) and community_consent.server_url(db) == base
+            and db.get_secret(community_consent.INSTANCE_ID_KEY) == instance_id)
+
+
 def _can_send(db) -> bool:
     """While paused, a drain starts only to re-read the server's contract version."""
     if not community_consent.is_contributing(db) or community_hold.active_hold(db)[0] is not None:
@@ -132,7 +138,7 @@ def drain(db, *, client=community_client) -> dict:
         if instance_id:
             community_contract.refresh(db, client)
         synced, candidates = False, {}
-        while instance_id and _may_send(db):
+        while instance_id and _still_valid(db, base, instance_id):
             rows = db.claim_due_outbox(utc_now_iso(), 1)
             if not rows:
                 break
@@ -142,9 +148,8 @@ def drain(db, *, client=community_client) -> dict:
                     community_sync_engine.sync_inline(db, client=client)
                     synced = True
                 row, rechecked = _recheck_submit(db, row, candidates)
-            if (not _may_send(db) or community_consent.server_url(db) != base
-                    or db.get_secret(community_consent.INSTANCE_ID_KEY) != instance_id):
-                db.finish_outbox(row['id'], 'pending')
+            if row['kind'] == 'submit' and not _still_valid(db, base, instance_id):
+                db.release_outbox(row['id'])
                 break
             if not _settle(db, row, _send(client, base, instance_id, row), summary, rechecked):
                 break

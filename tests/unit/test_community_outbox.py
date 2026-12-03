@@ -214,7 +214,7 @@ def test_presend_sync_rechecks_permission_and_destination(db, monkeypatch, chang
     if change in ('consent', 'server'):
         assert db.list_outbox(ids=[oid]) == []
     else:
-        assert row(db, oid)['status'] == 'pending'
+        assert row(db, oid)['status'] == 'pending' and row(db, oid)['attempts'] == 0
 
 
 def test_drain_never_raises(db):
@@ -268,3 +268,30 @@ def test_tick_returns_immediately(db):
         if thread.name == 'adsieve-outbox':
             thread.join(timeout=10)
     assert len(client.calls) == 1 and db.count_pending_outbox() == 0
+
+
+def test_requeue_after_a_settings_change_keeps_the_attempt_count(db, monkeypatch):
+    oid = db.enqueue_outbox('submit', json.dumps({'text_template': 'x'}), pattern_id=1)
+    db.get_connection().execute('UPDATE community_outbox SET attempts = 2 WHERE id = ?', (oid,))
+    db.get_connection().commit()
+    client = FakeClient()
+    def during_sync(base, since):
+        community_hold.record_hold(db, FUTURE)
+        return page([], next_=5)
+
+    monkeypatch.setattr(client, 'get_changes', during_sync)
+    outbox.drain(db, client=client)
+    assert row(db, oid)['status'] == 'pending' and row(db, oid)['attempts'] == 2
+
+
+def test_row_deleted_during_a_send_is_not_resurrected(db):
+    oid = queue_vote(db)
+    client = FakeClient()
+
+    def vote(base, instance_id, community_id, body):
+        community_consent.apply_consent(db, 'receive')
+        return Result('ok', 200, {'vote': 'up'})
+
+    client.vote = vote
+    assert outbox.drain(db, client=client)['failed'] == 0
+    assert db.list_outbox(ids=[oid]) == []
