@@ -31,6 +31,7 @@ CURSOR_KEY = community_consent.CURSOR_KEY
 FULL_PENDING_KEY = community_consent.FULL_PENDING_KEY
 LANGUAGES_KEY = 'community_sync_languages'
 RETRY_AT_KEY = 'community_sync_retry_at'
+SHOW_HASHES_KEY = 'community_show_hashes'
 RETRY_DELAY = timedelta(hours=1)
 PLACEMENT_REASONS = frozenset({REASON_NO_NETWORK, REASON_NO_PLATFORM, REASON_NO_PLATFORM_SCOPE})
 REASON_FILTERED_LANGUAGE = 'filtered_language'
@@ -128,22 +129,26 @@ def _apply_remove(db, ctx: ApplyContext, run: _Run, row: dict | None, reason: st
             run.touched_ids.add(row['id'])
             run.removed_reasons[reason] += 1
         return
-    fields = {'community_removal_reason': reason}
+    fields = {}
+    if row.get('community_removal_reason') != reason:
+        fields['community_removal_reason'] = reason
     if reason == 'takedown' and row.get('is_active'):
         fields.update(is_active=0, disabled_reason=DISABLED_TAKEDOWN, disabled_at=utc_now_iso())
         run.disabled += 1
-    db.update_community_pattern(row['id'], **fields)
-    run.touched_ids.add(row['id'])
+    if fields:
+        db.update_community_pattern(row['id'], **fields)
+        run.touched_ids.add(row['id'])
 
 
-def _apply_upsert(db, ctx: ApplyContext, run: _Run, row: dict | None, cid: str, pattern: dict) -> str | None:
+def _apply_upsert(db, ctx: ApplyContext, run: _Run, row: dict | None, cid: str, pattern: dict,
+                  show_guid: str | None) -> str | None:
     """Apply one upsert; returns the _apply_entry outcome, or None when the pattern was set aside."""
     if row is not None and is_own(row):
         run.own += 1
         return None
-    if pattern.get('tier') == TIER_SHOW:
+    if (pattern.get('tier') == TIER_SHOW) != (show_guid is not None):
         ctx.skips += 1
-        ctx.skipped_reasons['show_tier_in_log'] += 1
+        ctx.skipped_reasons['show_tier_in_log' if show_guid is None else 'not_show_tier'] += 1
         return None
     if not _language_allowed(run.languages, pattern):
         if row is None:
@@ -157,6 +162,8 @@ def _apply_upsert(db, ctx: ApplyContext, run: _Run, row: dict | None, cid: str, 
         run.touched_ids.add(row['id'])
     data = to_import_data(pattern)
     data['community_id'] = cid
+    if show_guid is not None:
+        data['show_guid'] = show_guid
     outcome = _apply_entry(db, ctx, cid, None, data['content_hash'], 'public', 1, lambda _path: data, existing=row)
     if outcome in ('inserted', 'updated') and row is not None:
         run.touched_ids.add(row['id'])
@@ -188,7 +195,8 @@ def _marker_due(row: dict, outcome: str | None, pattern: dict) -> bool:
     return outcome in ('inserted', 'updated') or row.get('content_hash') == content_hash_of(pattern)
 
 
-def _apply_page(db, ctx: ApplyContext, run: _Run, changes: list[dict], variant_ids: set[str]) -> None:
+def _apply_page(db, ctx: ApplyContext, run: _Run, changes: list[dict], variant_ids: set[str],
+                show_guid: str | None = None) -> None:
     existing = db.find_patterns_by_community_ids([c['community_id'] for c in changes])
     applied: dict[str, tuple[str | None, dict]] = {}
     for change in changes:
@@ -206,7 +214,7 @@ def _apply_page(db, ctx: ApplyContext, run: _Run, changes: list[dict], variant_i
         if cid in variant_ids:
             run.own += 1
             continue
-        outcome = _apply_upsert(db, ctx, run, row, cid, pattern)
+        outcome = _apply_upsert(db, ctx, run, row, cid, pattern, show_guid)
         applied[cid] = (outcome, pattern)
     if not applied:
         return
@@ -241,6 +249,67 @@ def _fetch_pages(db, client, base: str, ctx: ApplyContext, run: _Run, since: int
         since = cursor
 
 
+def _show_hash(guid: str) -> str:
+    return hashlib.sha256(guid.encode('utf-8')).hexdigest()
+
+
+def _sync_one_show(db, ctx: ApplyContext, run: _Run, guid: str, slugs: list[str], entry: dict | None,
+                   variant_ids: set[str]) -> None:
+    """Apply a show's patterns, then drop the show's community rows the server no longer lists."""
+    patterns = [p for p in (entry or {}).get('patterns') or [] if isinstance(p, dict)
+                and isinstance(p.get('community_id'), str)]
+    changes = [{'op': 'upsert', 'community_id': p['community_id'], 'pattern': p} for p in patterns]
+    _apply_page(db, ctx, run, changes, variant_ids, show_guid=guid)
+    listed = {p['community_id'] for p in patterns}
+    for row in db.get_patterns_by_source(PATTERN_SOURCE_COMMUNITY, active_only=False):
+        if row.get('scope') == 'podcast' and row.get('podcast_id') in slugs and row.get('community_id') not in listed:
+            _apply_remove(db, ctx, run, row, 'other')
+
+
+def sync_shows(db, *, client=community_client, guids: list[str] | None = None, ctx: ApplyContext | None = None,
+               run: _Run | None = None) -> dict:
+    """Look up show-tier patterns by hash prefix for each feed with a source guid; never raises."""
+    if not community_consent.is_receiving(db):
+        return {'skipped': 'no_consent'}
+    summary = {'looked_up': 0, 'failed': 0}
+    try:
+        slugs_by_guid = db.get_slugs_by_source_guid()
+        wanted = [g for g in slugs_by_guid if guids is None or g in guids]
+        buckets: dict[str, list[str]] = {}
+        for guid in wanted:
+            buckets.setdefault(_show_hash(guid)[:4], []).append(guid)
+        if not buckets:
+            return summary
+        base = _server_url(db)
+        own_ctx = ctx is None
+        ctx = ctx or ApplyContext.create(db)
+        run = run or _Run(full=False, languages=accepted_languages(db))
+        known = set(json.loads(db.get_setting(SHOW_HASHES_KEY) or '[]')) & {_show_hash(g) for g in slugs_by_guid}
+        with db.community_sync_guard():
+            variant_ids = _variant_ids(db)
+            for prefix, bucket in buckets.items():
+                result = client.get_shows(base, prefix)
+                if result.status != 'ok':
+                    summary['failed'] += 1
+                    if result.status == 'rate_limited' and result.retry_at:
+                        community_hold.record_hold(db, result.retry_at)
+                    continue
+                by_hash = {e.get('show_hash'): e for e in result.body.get('shows', []) if isinstance(e, dict)}
+                for guid in bucket:
+                    full_hash = _show_hash(guid)
+                    _sync_one_show(db, ctx, run, guid, slugs_by_guid[guid], by_hash.get(full_hash), variant_ids)
+                    known.add(full_hash)
+                    summary['looked_up'] += 1
+            db.set_setting(SHOW_HASHES_KEY, json.dumps(sorted(known)), is_default=False)
+        if own_ctx:
+            _drop_caches(db, run)
+            summary.update(ctx.summary(), own=run.own, disabled=run.disabled)
+    except Exception as exc:  # noqa: BLE001 - show lookups must never break the caller
+        logger.warning('community show sync crashed: %s', type(exc).__name__)
+        summary['failed'] += 1
+    return summary
+
+
 def _stored_cursor(db) -> int:
     raw = db.get_setting(CURSOR_KEY) or '0'
     return int(raw) if raw.isdigit() else 0
@@ -262,11 +331,11 @@ def _fail(db, result, was_full: bool) -> dict:
     return {'error': result.status, 'detail': result.detail, 'retryAt': retry_at}
 
 
-def _succeed(db, ctx: ApplyContext, run: _Run) -> dict:
+def _succeed(db, ctx: ApplyContext, run: _Run, shows: dict) -> dict:
     summary = ctx.summary()
     changed = ctx.inserts + ctx.updates + ctx.deletes + run.disabled
     summary.update(own=run.own, disabled=run.disabled, pages=run.pages, mode='full' if run.full else 'delta',
-                   removed_reasons=dict(run.removed_reasons), changed=changed)
+                   removed_reasons=dict(run.removed_reasons), changed=changed, shows=shows)
     now = utc_now_iso()
     for key, value in (
         ('community_sync_last_run', now), ('community_sync_last_success_at', now),
@@ -312,7 +381,8 @@ def _sync(db, client, full: bool) -> dict:
                 _reconcile_absent(db, ctx, run.seen, rows)
                 run.removed_reasons['absent_from_server'] += ctx.deletes - before
             db.set_setting(CURSOR_KEY, str(last), is_default=False)
-            return _succeed(db, ctx, run)
+            shows = sync_shows(db, client=client, ctx=ctx, run=run)
+            return _succeed(db, ctx, run, shows)
     except Exception as exc:  # noqa: BLE001 - a sync must never break its caller
         logger.warning('community sync crashed: %s', type(exc).__name__)
         return _fail(db, community_client.Result('error', None, None, None, f'sync failed: {type(exc).__name__}'),
