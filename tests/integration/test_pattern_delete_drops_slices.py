@@ -1,7 +1,7 @@
 """Deleting or folding a pattern forgets its cached preview slices."""
 import pytest
 
-from api import preview_cache
+from utils import preview_cache
 from tests.integration.fingerprint_helpers import SLUG, csrf  # noqa: E402
 
 

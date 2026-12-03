@@ -12,7 +12,7 @@ from config import (
     SNIPPET_EXCLUDED_HOLD_REASONS, SNIPPET_EXCLUDED_SQL, SNIPPET_EXCLUDED_SQL_PARAMS,
     SNIPPET_EXCLUDED_STAGE_REASONS,
 )
-from api import preview_cache
+from utils import preview_cache
 from database.ad_scope import PlatformScopeNotReady, UnknownPlatform, validate_platform_scope
 from database.fingerprint_cleanup import delete_pattern_dependents
 from database.fingerprint_matches import fingerprint_member_pattern_ids

@@ -12,6 +12,8 @@ import failover
 import geo_lookup
 import run_context
 import run_log
+from community_outbox import outbox_tick
+from community_sync_engine import community_sync_tick
 from config import (
     resolve_download_history_retention_days,
     DEFER_SERVICE_LLM, DEFER_SERVICE_WHISPER,
@@ -351,8 +353,6 @@ def background_rss_refresh():
     """
     from main_app.feeds import refresh_due_feeds
     from pricing_fetcher import refresh_pricing_if_stale
-    from community_outbox import outbox_tick
-    from community_sync_engine import community_sync_tick
     from db_backup_service import db_backup_tick
     from pattern_cleanup import pattern_cleanup_tick
     from update_checker import update_check_tick

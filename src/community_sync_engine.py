@@ -11,7 +11,7 @@ from datetime import timedelta
 import community_client
 import community_consent
 import community_hold
-from api import preview_cache
+from utils import preview_cache
 from community_import_scope import (
     DISABLED_LANGUAGE_FILTERED, REASON_NO_NETWORK, REASON_NO_PLATFORM, REASON_NO_PLATFORM_SCOPE, ScopeLookups,
     disable_for_sync, reenable_for_sync,

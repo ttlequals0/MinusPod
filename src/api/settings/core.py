@@ -6,7 +6,7 @@ from api import (
     api, log_request, json_response, error_response,
     get_database, coded_error_response, limiter,
 )
-from api import preview_cache
+from utils import preview_cache
 import community_consent
 import community_sync_engine
 from utils.gpu import cuda_available
