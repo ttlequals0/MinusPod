@@ -13610,6 +13610,129 @@ paths:
                       running:
                         type: boolean
 
+  /community-patterns/submit:
+    post:
+      summary: Submit patterns to AdSieve
+      operationId: submitCommunityPatterns
+      description: |
+        Queues the chosen patterns for AdSieve and returns at once; a background sender delivers them
+        and records the result on each pattern. Needs the consent Receive and contribute (409
+        `consent_required` otherwise). Each item is checked again with the readiness check, so only a
+        ready pattern is queued, and its `tier` must be one the pattern may use. A pattern that matches
+        an AdSieve pattern 95 percent or more is not submitted: an upvote on the existing pattern is
+        queued instead (`confirmed_existing`). An edited AdSieve pattern is submitted as a variant of its
+        original. Patterns from AdSieve that were not edited are refused.
+      tags: [CommunityPatterns]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [items]
+              properties:
+                items:
+                  type: array
+                  minItems: 1
+                  maxItems: 50
+                  items:
+                    type: object
+                    required: [id, tier]
+                    properties:
+                      id: { type: integer }
+                      tier:
+                        type: string
+                        enum: [show, network, ad_platform, all]
+                      overrides:
+                        type: object
+                        description: Edits the readiness check accepts, as in `POST /patterns/preview-export`.
+                        properties:
+                          sponsor: { type: string }
+                          sponsor_aliases:
+                            type: array
+                            items: { type: string }
+                          sponsor_tags:
+                            type: array
+                            items: { type: string }
+      responses:
+        '202':
+          description: One outcome per item, in request order
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: integer }
+                        outboxId: { type: [integer, 'null'] }
+                        outcome:
+                          type: string
+                          enum: [queued, confirmed_existing, refused]
+                        reasons:
+                          type: array
+                          items: { type: string }
+        '400':
+          description: Malformed body, or items not a list of 1 to 50 objects with an integer id and a tier
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '409':
+          description: The consent is not Receive and contribute (`code` is `consent_required`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /community-patterns/outbox:
+    get:
+      summary: List queued and finished AdSieve writes
+      operationId: listCommunityOutbox
+      description: >-
+        Outbox rows by id, or the 50 newest. A submission shows `pending` while it waits (the
+        server is unreachable or a rate limit holds it), then `done` with the server's answer in
+        `result` (`created`, `variant` or `duplicate`) or `failed` with the reasons.
+      tags: [CommunityPatterns]
+      parameters:
+        - name: ids
+          in: query
+          required: false
+          description: Comma separated outbox ids, at most 50.
+          schema: { type: string }
+      responses:
+        '200':
+          description: Outbox rows, newest first
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: integer }
+                        kind:
+                          type: string
+                          enum: [submit, vote]
+                        patternId: { type: [integer, 'null'] }
+                        status:
+                          type: string
+                          enum: [pending, sending, done, failed]
+                        result:
+                          type: [object, 'null']
+                          additionalProperties: true
+                        lastError: { type: [string, 'null'] }
+                        nextAttemptAt: { type: [string, 'null'] }
+        '400':
+          description: ids is not a comma separated list of up to 50 integers
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
   /community-patterns/snapshots:
     get:
       summary: List sync-history copies of AdSieve patterns

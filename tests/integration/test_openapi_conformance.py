@@ -163,6 +163,8 @@ GET_ROUTES = [
     ('/podping/nodes', ''),
     ('/community-patterns/sync-status', ''),
     ('/community-patterns/snapshots', ''),
+    ('/community-patterns/outbox', ''),
+    ('/community-patterns/outbox', 'ids=1'),
     ('/cue-detections/aggregate', ''),
     ('/patterns', ''),
     ('/patterns/{pattern_id}', ''),

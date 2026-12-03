@@ -15,6 +15,8 @@ export const DEFAULT_ALLOW = [
   '/feeds/*/episodes/*/split-candidates',
   // fetched only when a password is set, and the demo has none
   '/auth/tokens',
+  // submission results are polled only after a write, and the demo refuses every write
+  '/community-patterns/outbox',
 ];
 
 const CALL = /\bapi(?:File)?Request\b\s*(?:<[^()`]*>)?\s*\(\s*/g;
