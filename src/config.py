@@ -2769,7 +2769,7 @@ def valid_server_url(value) -> bool:
         return False
     try:
         parts = urlsplit(value)
-        if parts.port is not None and not 1 <= parts.port <= 65535:
+        if parts.port == 0:  # above 65535 raises ValueError below
             return False
         scheme_ok = parts.scheme == 'https' or (parts.scheme == 'http' and parts.hostname in _LOOPBACK_HOSTS)
         return (scheme_ok and bool(parts.hostname) and not parts.username

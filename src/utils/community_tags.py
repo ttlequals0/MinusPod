@@ -16,6 +16,7 @@ UNIVERSAL_TAG = 'universal'
 GITHUB_REPO = 'ttlequals0/MinusPod'
 
 VOCABULARY_VERSION = 1
+ADSIEVE_BATCH_LIMIT = 50  # patterns per submission or selected cleanup run; the UI repeats it
 
 # ad_patterns.source values. Centralized so API/DB/UI agree on spelling.
 PATTERN_SOURCE_LOCAL = 'local'

@@ -47,7 +47,7 @@ def test_frequency_defaults_to_daily_and_rejects_other_values():
 
 @pytest.mark.parametrize('url', [
     DEFAULT_SERVER_URL, 'https://pattern.example.com', 'http://localhost:8787', 'https://example.com/base/',
-    'http://127.0.0.1:8787', 'http://[::1]:8787', 'http://LOCALHOST',
+    'http://127.0.0.1:8787', 'http://[::1]:8787', 'http://LOCALHOST', 'https://example.com:65535',
 ])
 def test_server_url_constraint_accepts_https_and_loopback_http(url):
     assert SETTING_CONSTRAINTS['community_server_url'].stored_valid(url)
@@ -57,6 +57,7 @@ def test_server_url_constraint_accepts_https_and_loopback_http(url):
 @pytest.mark.parametrize('url', [
     'https://example.com/?x=1', 'https://example.com/#frag', 'ftp://example.com', 'file:///etc/passwd',
     'http://example.com', 'http://192.0.2.1', 'http://10.0.0.5', 'http://localhost.example.com',
+    'https://example.com:0', 'https://example.com:65536', 'https://example.com:99999',
     'javascript:alert(1)', 'example.com', 'https://', '', None, 5, 'https://exa mple.com',
     'https://example.com:invalid', 'https://example.com:65536', 'https://example.com:0',
 ])
@@ -161,3 +162,11 @@ def test_config_import_of_retired_cron_key_changes_nothing(temp_db, monkeypatch)
 @pytest.mark.parametrize('url', ['https://user:pw@example.com', 'https://example.com/a/../b', 'https://example.com/./x'])
 def test_server_url_constraint_rejects_credentials_and_dot_segments(url):
     assert not SETTING_CONSTRAINTS['community_server_url'].stored_valid(url)
+
+
+def test_batch_limit_matches_the_frontend_constant():
+    import pathlib
+    import re
+    from utils.community_tags import ADSIEVE_BATCH_LIMIT
+    source = (pathlib.Path(__file__).parents[2] / 'frontend' / 'src' / 'api' / 'community.ts').read_text()
+    assert int(re.search(r'ADSIEVE_BATCH_LIMIT = (\d+)', source)[1]) == ADSIEVE_BATCH_LIMIT

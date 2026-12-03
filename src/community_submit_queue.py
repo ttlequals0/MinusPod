@@ -6,8 +6,8 @@ from community_export import REASON_OMITTED, REASON_OMITTED_DEFAULT, check_readi
 from community_submit import BAND_DUPLICATE, body_from_payload, record_confirmed_existing
 from community_votes import cast_vote
 from pattern_cleanup import unused_days_setting
+from utils.community_tags import ADSIEVE_BATCH_LIMIT
 
-MAX_ITEMS = 50
 OUTCOME_QUEUED = 'queued'
 OUTCOME_CONFIRMED = 'confirmed_existing'
 OUTCOME_REFUSED = 'refused'
@@ -19,8 +19,8 @@ class ItemError(ValueError):
 
 def parse_items(raw) -> list[dict]:
     """Validate and de-duplicate the request items; raises ItemError."""
-    if not isinstance(raw, list) or not 1 <= len(raw) <= MAX_ITEMS:
-        raise ItemError(f'items must be a list of 1 to {MAX_ITEMS} entries')
+    if not isinstance(raw, list) or not 1 <= len(raw) <= ADSIEVE_BATCH_LIMIT:
+        raise ItemError(f'items must be a list of 1 to {ADSIEVE_BATCH_LIMIT} entries')
     items: dict[int, dict] = {}
     for entry in raw:
         if not isinstance(entry, dict):
