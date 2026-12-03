@@ -16,7 +16,6 @@ from config import normalize_segment_category, resolve_community_sync_categories
 from pattern_service import PatternService
 
 logger = logging.getLogger('podcast.community_sync')
-DEFAULT_CRON = '0 3 * * 0'  # Sunday 3am UTC
 
 
 def apply_manifest(db, manifest: dict[str, Any],
@@ -75,10 +74,10 @@ def _apply_manifest(db, manifest: dict[str, Any],
     existing_by_cid = db.find_patterns_by_community_ids(list(incoming_ids))
 
     for community_id, data, content_hash, path, manifest_version in valid_entries:
-        _apply_entry(db, ctx, community_id, data, content_hash, path, manifest_version, fetch_pattern,
+        apply_entry(db, ctx, community_id, data, content_hash, path, manifest_version, fetch_pattern,
                      existing=existing_by_cid.get(community_id))
 
-    _reconcile_absent(db, ctx, incoming_ids, db.get_patterns_by_source('community', active_only=False))
+    reconcile_absent(db, ctx, incoming_ids, db.get_patterns_by_source('community', active_only=False))
     return ctx.summary()
 
 
@@ -118,7 +117,7 @@ class ApplyContext:
 _LOOKUP = object()
 
 
-def _apply_entry(db, ctx: ApplyContext, community_id: str, data: dict | None, content_hash: str | None,
+def apply_entry(db, ctx: ApplyContext, community_id: str, data: dict | None, content_hash: str | None,
                  path: str | None, version, fetch_pattern, existing=_LOOKUP) -> str:
     """Apply one entry and update ctx; returns inserted, updated, skipped, filtered or error."""
     if existing is _LOOKUP:
@@ -206,7 +205,7 @@ def _apply_entry_inner(db, ctx: ApplyContext, community_id, data, content_hash, 
     return 'updated'
 
 
-def _reconcile_absent(db, ctx: ApplyContext, incoming_ids: set, community_rows: list[dict]) -> None:
+def reconcile_absent(db, ctx: ApplyContext, incoming_ids: set, community_rows: list[dict]) -> None:
     """Delete unprotected rows absent from incoming_ids, unless that would remove over half of them."""
     # Guard against an empty, truncated or mis-regenerated feed mass-deleting the catalog: with no
     # applicable entries, or a reconcile that would remove over half of the non-protected rows, skip it.

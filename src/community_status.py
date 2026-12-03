@@ -3,6 +3,7 @@ import logging
 
 import community_consent
 import community_hold
+from utils.time import utc_now_iso
 from utils.ttl_cache import TTLCache
 
 logger = logging.getLogger(__name__)
@@ -12,11 +13,16 @@ _cache = TTLCache(ttl_seconds=_CACHE_TTL_SECONDS)
 _KEY = 'block'
 
 
-def _int_or_none(value):
+def int_or_none(value):
     try:
         return int(value)
     except (TypeError, ValueError):
         return None
+
+
+def note_reachable(db, reachable: bool, checked_at: str | None = None) -> None:
+    db.set_setting('community_server_reachable', '1' if reachable else '0', is_default=False)
+    db.set_setting('community_server_checked_at', checked_at or utc_now_iso(), is_default=False)
 
 
 def _build(db) -> dict | None:
@@ -29,7 +35,7 @@ def _build(db) -> dict | None:
         'reachable': {'1': True, '0': False}.get(db.get_setting('community_server_reachable')),
         'checkedAt': db.get_setting('community_server_checked_at') or None,
         'lastSuccessAt': db.get_setting('community_sync_last_success_at') or None,
-        'lastChanged': _int_or_none(db.get_setting('community_sync_last_changed')),
+        'lastChanged': int_or_none(db.get_setting('community_sync_last_changed')),
         'holdUntil': until,
         'holdSince': since,
         'outboxCount': db.count_pending_outbox(),

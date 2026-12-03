@@ -10,8 +10,9 @@ from utils.time import utc_now_iso
 BAND_NEW = 'new'
 BAND_VARIANT = 'variant'
 BAND_DUPLICATE = 'duplicate'
+SUBMIT_RESULTS = frozenset({'created', 'variant', 'duplicate'})
 # Results that count as a submission: the pattern is not offered again.
-SUBMITTED_RESULTS = frozenset({'created', 'variant', 'duplicate', 'confirmed_existing'})
+SUBMITTED_RESULTS = SUBMIT_RESULTS | {'confirmed_existing'}
 RESULT_REJECTED = 'rejected'
 # The only keys a request may carry; nothing local (ids, feed, episode) is ever copied in.
 BODY_FIELDS = (
@@ -21,22 +22,18 @@ BODY_FIELDS = (
 _VERSION_MAX = 32
 
 
-def submission_body(payload: dict, tier: str, shared_id: str | None, variant_of: str | None = None) -> dict:
-    """The exact request body for one pattern: contract fields only, the tier and its id, and a variant link."""
+def body_from_payload(payload: dict) -> dict:
+    """The exact request body for a readiness payload: contract fields, its tier and tier id, and the variant link."""
+    tier = payload['tier']
     body = {key: payload[key] for key in BODY_FIELDS if payload.get(key) is not None}
     body['tier'] = tier
-    if shared_id and tier in TIER_ID_FIELDS:
-        body[TIER_ID_FIELDS[tier]] = shared_id
-    if variant_of:
-        body['variant_of'] = variant_of
+    id_field = TIER_ID_FIELDS.get(tier)
+    if id_field and payload.get(id_field):
+        body[id_field] = payload[id_field]
+    if payload.get('variant_of'):
+        body['variant_of'] = payload['variant_of']
     body['submitted_app_version'] = APP_VERSION[:_VERSION_MAX]
     return body
-
-
-def body_from_payload(payload: dict) -> dict:
-    """The body for a readiness payload, which already carries its tier, tier id and variant link."""
-    tier = payload['tier']
-    return submission_body(payload, tier, payload.get(TIER_ID_FIELDS.get(tier, '')), payload.get('variant_of'))
 
 
 def _primary_language(value: str | None) -> str:
@@ -44,27 +41,44 @@ def _primary_language(value: str | None) -> str:
 
 
 def _matcher(a: str, b: str) -> SequenceMatcher:
-    """Autojunk off: with it a 3 KB text scores very differently depending on argument order."""
+    """Autojunk off so a 3 KB text scores the same whichever side is first; the similarity shared with merge keeps it on."""
     return SequenceMatcher(None, a, b, autojunk=False)
 
 
-def dedupe(db, payload: dict) -> dict:
+def load_candidates(db, payload: dict, cache: dict | None = None) -> list[tuple[str, str]]:
+    """(community_id, canonical text) of the AdSieve rows sharing the payload's sponsor and language; read once per pair when `cache` is given."""
+    key = ((payload.get('sponsor') or '').casefold(), _primary_language(payload.get('source_language')))
+    if cache is not None and key in cache:
+        return cache[key]
+    found = [(c['community_id'], canonicalize_for_dedupe(c['text'])) for c in db.list_dedupe_candidates(*key)]
+    if cache is not None:
+        cache[key] = found
+    return found
+
+
+def dedupe(db, payload: dict, candidates: list[tuple[str, str]] | None = None) -> dict:
     """Band a payload against local AdSieve rows of the same sponsor and language."""
     text = canonicalize_for_dedupe(payload.get('text_template') or '')
     best_score, best_id = 0.0, None
-    for cand in db.list_dedupe_candidates((payload.get('sponsor') or '').casefold(),
-                                          _primary_language(payload.get('source_language'))):
-        matcher = _matcher(text, canonicalize_for_dedupe(cand['text']))
+    for community_id, cand_text in load_candidates(db, payload) if candidates is None else candidates:
+        matcher = _matcher(text, cand_text)
         if matcher.real_quick_ratio() < VARIANT_THRESHOLD or matcher.quick_ratio() < VARIANT_THRESHOLD:
             continue
         score = matcher.ratio()
         if score > best_score:
-            best_score, best_id = score, cand['community_id']
+            best_score, best_id = score, community_id
     if best_score >= DUPLICATE_THRESHOLD:
         return {'band': BAND_DUPLICATE, 'communityId': best_id, 'similarity': round(best_score, 4)}
     if best_score >= VARIANT_THRESHOLD:
         return {'band': BAND_VARIANT, 'communityId': best_id, 'similarity': round(best_score, 4)}
     return {'band': BAND_NEW, 'communityId': None, 'similarity': round(best_score, 4) if best_id else None}
+
+
+def band_of(db, payload: dict, cache: dict | None = None) -> dict:
+    """The dedupe band of a readiness payload; one that already links to an original is a variant."""
+    if payload.get('variant_of'):
+        return {'band': BAND_VARIANT, 'communityId': payload['variant_of'], 'similarity': None}
+    return dedupe(db, payload, load_candidates(db, payload, cache))
 
 
 def dedupe_edited(row: dict, payload: dict) -> dict:

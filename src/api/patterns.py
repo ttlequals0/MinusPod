@@ -22,13 +22,13 @@ from utils.markers import (
     restore_merge_spans, spans_match, stash_merge_spans)
 from utils.correction_guard import MIN_CORRECTION_SPAN_S
 from utils.time import utc_now_iso, utc_now, parse_iso_datetime
-from utils.community_tags import CONSENT_CONTRIBUTE, PATTERN_SOURCE_COMMUNITY, PATTERN_SOURCE_LOCAL
+from utils.community_tags import PATTERN_SOURCE_COMMUNITY, PATTERN_SOURCE_LOCAL
 from utils.constants import EpisodeStatus
 from utils.json_fields import decode_json_list
 from community_text_rules import validate_name_chars, validate_sponsor_text, validate_text_fields
 import community_consent
 from community_export import check_readiness
-from community_submit import body_from_payload, dedupe
+from community_submit import body_from_payload
 from community_votes import VoteError, cast_vote, downvote_offer, upvote_confirmed_match
 from pattern_cleanup import unused_days_setting
 from sponsor_normalize import find_known_sponsor, get_or_create_known_sponsor
@@ -2560,15 +2560,13 @@ def _coerce_tier_choices(raw):
     return out
 
 
-def _review_entries(db, ready_ids, ready):
+def _review_entries(ready_ids, ready):
     """What the review step shows for each ready pattern: the exact body and its dedupe band."""
     submissions, bands = [], []
     for pid, payload in zip(ready_ids, ready, strict=True):
         body = body_from_payload(payload)
         submissions.append({'id': pid, 'tier': body['tier'], 'body': body})
-        band = {'band': 'variant', 'communityId': payload['variant_of'], 'similarity': None} \
-            if payload.get('variant_of') else dedupe(db, payload)
-        bands.append({'id': pid, **band})
+        bands.append({'id': pid, **payload['dedupe_band']})
     return submissions, bands
 
 
@@ -2593,12 +2591,13 @@ def preview_export_to_community():
     except ValueError as e:
         return error_response(str(e), 400)
     db = get_database()
+    contributing = community_consent.is_contributing(db)
     ready, rejected, warnings, omitted, tiers = check_readiness(
-        ids, db, overrides=overrides, unused_days=unused_days_setting(db), tier_choices=tier_choices)
+        ids, db, overrides=overrides, unused_days=unused_days_setting(db), tier_choices=tier_choices,
+        band=contributing)
     left_out_ids = {r['id'] for r in rejected} | {o['id'] for o in omitted}
     ready_ids = [i for i in ids if i not in left_out_ids]
-    contributing = community_consent.get_consent(db) == CONSENT_CONTRIBUTE
-    submissions, dedupe_bands = _review_entries(db, ready_ids, ready) if contributing else ([], [])
+    submissions, dedupe_bands = _review_entries(ready_ids, ready) if contributing else ([], [])
     return json_response({
         'ready': ready_ids,
         'submissions': submissions,

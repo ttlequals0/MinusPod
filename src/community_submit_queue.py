@@ -1,23 +1,16 @@
 """Queue AdSieve submissions: re-check each chosen pattern, then queue a submission or an upvote."""
 import json
 
-import community_consent
 import community_outbox
-from community_export import check_readiness
-from community_submit import BAND_DUPLICATE, BAND_VARIANT, body_from_payload, dedupe, record_confirmed_existing
+from community_export import REASON_OMITTED, REASON_OMITTED_DEFAULT, check_readiness
+from community_submit import BAND_DUPLICATE, BAND_VARIANT, body_from_payload, record_confirmed_existing
 from community_votes import cast_vote
 from pattern_cleanup import unused_days_setting
-from utils.community_tags import CONSENT_CONTRIBUTE
 
 MAX_ITEMS = 50
 OUTCOME_QUEUED = 'queued'
 OUTCOME_CONFIRMED = 'confirmed_existing'
 OUTCOME_REFUSED = 'refused'
-_OMITTED_TEXT = {
-    'submitted': 'Already submitted.',
-    'disabled': 'Turned off, so it is left out.',
-    'unused': 'Not matched lately, so it is left out.',
-}
 
 
 class ItemError(ValueError):
@@ -41,10 +34,6 @@ def parse_items(raw) -> list[dict]:
             raise ItemError('item overrides must be an object')
         items.setdefault(pid, {'id': pid, 'tier': tier, 'overrides': overrides})
     return list(items.values())
-
-
-def consent_ok(db) -> bool:
-    return community_consent.get_consent(db) == CONSENT_CONTRIBUTE
 
 
 def _clean_overrides(overrides: dict | None) -> dict | None:
@@ -74,9 +63,9 @@ def queue_items(db, items: list[dict]) -> list[dict]:
     tier_choices = {i['id']: i['tier'] for i in items}
     overrides = {i['id']: cleaned for i in items if (cleaned := _clean_overrides(i['overrides'])) is not None}
     result = check_readiness([i['id'] for i in items], db, overrides=overrides,
-                             unused_days=unused_days_setting(db), tier_choices=tier_choices)
+                             unused_days=unused_days_setting(db), tier_choices=tier_choices, band=True)
     refused = {r['id']: r['reasons'] for r in result.rejected}
-    refused.update({o['id']: [_OMITTED_TEXT.get(o['reason'], 'Left out.')] for o in result.omitted})
+    refused.update({o['id']: [REASON_OMITTED.get(o['reason'], REASON_OMITTED_DEFAULT)] for o in result.omitted})
     ready_ids = [i['id'] for i in items if i['id'] not in refused]
     payloads = dict(zip(ready_ids, result.ready, strict=True))
     outcomes = []
@@ -86,7 +75,7 @@ def queue_items(db, items: list[dict]) -> list[dict]:
             outcomes.append({'id': pid, 'outboxId': None, 'outcome': OUTCOME_REFUSED, 'reasons': refused[pid]})
             continue
         payload = payloads[pid]
-        verdict = {'band': BAND_VARIANT} if payload.get('variant_of') else dedupe(db, payload)
+        verdict = payload['dedupe_band']
         if verdict['band'] == BAND_DUPLICATE:
             _confirm_existing(db, pid, verdict['communityId'])
             outcomes.append({'id': pid, 'outboxId': None, 'outcome': OUTCOME_CONFIRMED})

@@ -1,14 +1,16 @@
 """Consent, instance identity and sync schedule for the AdSieve pattern server."""
 import hashlib
 import json
-import re
 import secrets
 from datetime import datetime, timedelta
 from urllib.parse import urlsplit
 
-from config import resolve_community_sync_categories
+from config import SETTING_CONSTRAINTS, resolve_community_sync_categories
+from database.settings import registry_default
 from secrets_crypto import is_available as crypto_available
-from utils.community_tags import CONSENT_CONTRIBUTE, CONSENT_NEITHER, CONSENT_RECEIVE, CONSENTS, PATTERN_SOURCE_COMMUNITY
+from utils.community_tags import (
+    CONSENT_CONTRIBUTE, CONSENT_NEITHER, CONSENT_RECEIVE, CONSENTS, PATTERN_SOURCE_COMMUNITY, SYNC_FREQUENCIES,
+)
 from utils.secret_writes import set_or_clear_secret
 from utils.time import ISO_FORMAT, parse_iso_utc, utc_now
 
@@ -17,9 +19,12 @@ INSTANCE_ID_KEY = 'community_instance_id'
 CURSOR_KEY = 'community_sync_cursor'
 FULL_PENDING_KEY = 'community_sync_full_pending'
 SLOT_KEY = 'community_sync_slot'
+RETRY_AT_KEY = 'community_sync_retry_at'
+LAST_SUCCESS_KEY = 'community_sync_last_success_at'
+FREQUENCY_KEY = 'community_sync_frequency'
+SERVER_URL_KEY = 'community_server_url'
 SLOTS_PER_WEEK = 10080
 MINUTES_PER_DAY = 1440
-_INSTANCE_ID_RE = re.compile(r'[0-9a-f]{64}')
 
 
 def get_consent(db) -> str | None:
@@ -32,12 +37,32 @@ def is_receiving(db) -> bool:
     return get_consent(db) in (CONSENT_RECEIVE, CONSENT_CONTRIBUTE)
 
 
+def is_contributing(db) -> bool:
+    return get_consent(db) == CONSENT_CONTRIBUTE
+
+
+def server_url(db) -> str:
+    return db.get_setting(SERVER_URL_KEY) or registry_default(SERVER_URL_KEY)
+
+
+def sync_frequency(db) -> str:
+    value = db.get_setting(FREQUENCY_KEY)
+    return value if value in SYNC_FREQUENCIES else registry_default(FREQUENCY_KEY)
+
+
+def ensure_slot(db) -> int:
+    """The instance's minute-of-week slot; a missing or out-of-range one is replaced."""
+    raw = db.get_setting(SLOT_KEY)
+    if SETTING_CONSTRAINTS[SLOT_KEY].stored_valid(raw):
+        return int(raw)
+    slot = secrets.randbelow(SLOTS_PER_WEEK)
+    db.set_setting(SLOT_KEY, str(slot), is_default=False)
+    return slot
+
+
 def normalize_instance_id(value) -> str | None:
     """Lowercased 64-hex ID, or None when the value is not one."""
-    if not isinstance(value, str):
-        return None
-    folded = value.strip().lower()
-    return folded if _INSTANCE_ID_RE.fullmatch(folded) else None
+    return SETTING_CONSTRAINTS[INSTANCE_ID_KEY].payload_issue(INSTANCE_ID_KEY, value)[0]
 
 
 def public_submitter_id(instance_id: str) -> str:
@@ -82,8 +107,7 @@ def apply_consent(db, new: str) -> None:
         db.discard_pending_outbox()
     if new in (CONSENT_RECEIVE, CONSENT_CONTRIBUTE) and old in (None, CONSENT_NEITHER):
         request_full_sync(db)
-        if db.get_setting(SLOT_KEY) is None:
-            db.set_setting(SLOT_KEY, str(secrets.randbelow(SLOTS_PER_WEEK)), is_default=False)
+        ensure_slot(db)
     db.set_setting(CONSENT_KEY, new, is_default=False)
 
 
@@ -112,17 +136,19 @@ def next_sync_at(frequency: str, slot: int, last_success: str | None, now: datet
     return candidate
 
 
-def next_sync_iso(db, frequency: str, now: datetime | None = None) -> str | None:
-    """nextSyncAt for the API: None when sync is off or no slot exists yet; never earlier than now; a pending full sync is now."""
-    slot = db.get_setting(SLOT_KEY)
-    if not is_receiving(db) or slot is None or not slot.isdigit():
-        return None
-    now = now or utc_now()
-    retry_at = parse_iso_utc(db.get_setting('community_sync_retry_at'))
-    if retry_at is not None and retry_at > now:
-        return retry_at.strftime(ISO_FORMAT)
-    last_success = db.get_setting('community_sync_last_success_at') or None
+def sync_due_at(db, now: datetime) -> datetime:
+    """When the next sync is due, never before now: a retry time, a first or full sync, else the schedule."""
+    retry_at = parse_iso_utc(db.get_setting(RETRY_AT_KEY))
+    if retry_at is not None:
+        return max(retry_at, now)
+    last_success = db.get_setting(LAST_SUCCESS_KEY) or None
     if last_success is None or db.get_setting(FULL_PENDING_KEY) == '1':
-        return now.strftime(ISO_FORMAT)  # the scheduler starts a full sync on its next pass
-    return max(next_sync_at(frequency, int(slot), last_success, now), now).strftime(ISO_FORMAT)
+        return now
+    return max(next_sync_at(sync_frequency(db), ensure_slot(db), last_success, now), now)
 
+
+def next_sync_iso(db, now: datetime | None = None) -> str | None:
+    """nextSyncAt for the API; None when the instance is not receiving."""
+    if not is_receiving(db):
+        return None
+    return sync_due_at(db, now or utc_now()).strftime(ISO_FORMAT)

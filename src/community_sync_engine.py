@@ -2,7 +2,6 @@
 import hashlib
 import json
 import logging
-import secrets
 import threading
 from collections import Counter
 from dataclasses import dataclass, field
@@ -11,29 +10,28 @@ from datetime import timedelta
 import community_client
 import community_consent
 import community_hold
+import community_status
 from utils import preview_cache
 from community_import_scope import (
-    DISABLED_LANGUAGE_FILTERED, REASON_NO_NETWORK, REASON_NO_PLATFORM, REASON_NO_PLATFORM_SCOPE, ScopeLookups,
-    disable_for_sync, reenable_for_sync,
+    REASON_NO_NETWORK, REASON_NO_PLATFORM, REASON_NO_PLATFORM_SCOPE, ScopeLookups, disable_for_sync,
+    reenable_for_sync,
 )
-from community_sync import ApplyContext, _apply_entry, _reconcile_absent
+from community_sync import ApplyContext, apply_entry, reconcile_absent
 from database.error_text import redact_error
-from database.settings import registry_default
-from utils.community_tags import DISABLED_TAKEDOWN, PATTERN_SOURCE_COMMUNITY
+from utils.community_tags import DISABLED_LANGUAGE_FILTERED, DISABLED_TAKEDOWN, PATTERN_SOURCE_COMMUNITY
 from utils.language import get_pattern_language
 from utils.pattern_catalog import invalidate_pattern_catalog_scope
 from utils.pattern_edit import edit_hash
 from utils.pattern_merge import is_own
 from utils.pattern_tiers import TIER_SHOW
-from utils.community_tags import SYNC_FREQUENCIES
-from utils.time import ISO_FORMAT, parse_iso_utc, utc_now, utc_now_iso
+from utils.time import ISO_FORMAT, utc_now, utc_now_iso
 
 logger = logging.getLogger('podcast.community_sync')
 
 CURSOR_KEY = community_consent.CURSOR_KEY
 FULL_PENDING_KEY = community_consent.FULL_PENDING_KEY
 LANGUAGES_KEY = 'community_sync_languages'
-RETRY_AT_KEY = 'community_sync_retry_at'
+RETRY_AT_KEY = community_consent.RETRY_AT_KEY
 SCOPES_VERSION_KEY = 'community_ad_scopes_version'
 SHOW_HASHES_KEY = 'community_show_hashes'
 RETRY_DELAY = timedelta(hours=1)
@@ -112,10 +110,6 @@ def _note_languages(db, languages: set | None) -> None:
     db.set_setting(LANGUAGES_KEY, new, is_default=False)
 
 
-def server_url(db) -> str:
-    return db.get_setting('community_server_url') or registry_default('community_server_url')
-
-
 def _variant_ids(db) -> set[str]:
     rows = db.get_connection().execute(
         'SELECT community_variant_id FROM ad_patterns WHERE community_variant_id IS NOT NULL')
@@ -148,7 +142,7 @@ def _apply_remove(db, ctx: ApplyContext, run: _Run, row: dict | None, reason: st
 
 def _apply_upsert(db, ctx: ApplyContext, run: _Run, row: dict | None, cid: str, pattern: dict,
                   show_guid: str | None) -> str | None:
-    """Apply one upsert; returns the _apply_entry outcome, or None when the pattern was set aside."""
+    """Apply one upsert; returns the apply_entry outcome, or None when the pattern was set aside."""
     if row is not None and is_own(row):
         run.own += 1
         return None
@@ -170,7 +164,7 @@ def _apply_upsert(db, ctx: ApplyContext, run: _Run, row: dict | None, cid: str, 
     data['community_id'] = cid
     if show_guid is not None:
         data['show_guid'] = show_guid
-    outcome = _apply_entry(db, ctx, cid, None, data['content_hash'], 'public', 1, lambda _path: data, existing=row)
+    outcome = apply_entry(db, ctx, cid, None, data['content_hash'], 'public', 1, lambda _path: data, existing=row)
     if outcome in ('inserted', 'updated') and row is not None:
         run.touched_ids.add(row['id'])
     return outcome
@@ -311,7 +305,7 @@ def sync_shows(db, *, client=community_client, guids: list[str] | None = None, c
             buckets.setdefault(_show_hash(guid)[:4], []).append(guid)
         if not buckets:
             return summary
-        base = server_url(db)
+        base = community_consent.server_url(db)
         own_ctx = ctx is None
         ctx = ctx or ApplyContext.create(db)
         run = run or _Run(full=False, languages=accepted_languages(db))
@@ -356,8 +350,7 @@ def _fail(db, result, was_full: bool) -> dict:
         retry_at = result.retry_at
     if was_full:
         db.set_setting(FULL_PENDING_KEY, '1', is_default=False)
-    db.set_setting('community_server_reachable', '0', is_default=False)
-    db.set_setting('community_server_checked_at', utc_now_iso(), is_default=False)
+    community_status.note_reachable(db, False)
     db.set_setting('community_sync_last_error', redact_error(result.detail or result.status, 200), is_default=False)
     db.set_setting(RETRY_AT_KEY, retry_at, is_default=False)
     logger.warning('community sync failed: %s', result.status)
@@ -373,9 +366,9 @@ def _succeed(db, ctx: ApplyContext, run: _Run, shows: dict) -> dict:
     for key, value in (
         ('community_sync_last_run', now), ('community_sync_last_success_at', now),
         ('community_sync_last_changed', str(changed)), ('community_sync_last_summary', json.dumps(summary)),
-        ('community_server_reachable', '1'), ('community_server_checked_at', now),
     ):
         db.set_setting(key, value, is_default=False)
+    community_status.note_reachable(db, True, now)
     for key in ('community_sync_last_error', RETRY_AT_KEY):
         db.clear_setting(key)
     if not run.full and any(ctx.skipped_reasons[r] for r in PLACEMENT_REASONS):
@@ -389,7 +382,7 @@ def _drop_caches(db, run: _Run) -> None:
 
 
 def _sync(db, client, full: bool) -> dict:
-    base = server_url(db)
+    base = community_consent.server_url(db)
     languages = accepted_languages(db)
     _note_languages(db, languages)
     cursor = _stored_cursor(db)
@@ -411,7 +404,7 @@ def _sync(db, client, full: bool) -> dict:
                 rows = [r for r in db.get_patterns_by_source(PATTERN_SOURCE_COMMUNITY, active_only=False)
                         if r.get('scope') != 'podcast']
                 before = ctx.deletes
-                _reconcile_absent(db, ctx, run.seen, rows)
+                reconcile_absent(db, ctx, run.seen, rows)
                 run.removed_reasons['absent_from_server'] += ctx.deletes - before
             db.set_setting(CURSOR_KEY, str(last), is_default=False)
             shows = sync_shows(db, client=client, ctx=ctx, run=run)
@@ -475,22 +468,6 @@ def start_sync(db, *, full: bool = False, client=community_client, guids: list[s
     return True
 
 
-def _slot(db) -> int:
-    """The instance's minute-of-week slot, created on first use."""
-    raw = db.get_setting(community_consent.SLOT_KEY)
-    if raw is None or not raw.isdigit():
-        raw = str(secrets.randbelow(community_consent.SLOTS_PER_WEEK))
-        db.set_setting(community_consent.SLOT_KEY, raw, is_default=False)
-    return int(raw)
-
-
-def _schedule_due(db, now) -> bool:
-    frequency = db.get_setting('community_sync_frequency')
-    due = community_consent.next_sync_at(frequency if frequency in SYNC_FREQUENCIES else 'daily', _slot(db),
-                                         db.get_setting('community_sync_last_success_at') or None, now)
-    return now >= due
-
-
 def _unlooked_guids(db) -> list[str]:
     known = set(json.loads(db.get_setting(SHOW_HASHES_KEY) or '[]'))
     return [g for g in db.get_slugs_by_source_guid() if _show_hash(g) not in known]
@@ -501,12 +478,10 @@ def community_sync_tick(db, client=community_client) -> str | None:
     if not community_consent.is_receiving(db):
         return None
     now = utc_now()
-    retry_at = parse_iso_utc(db.get_setting(RETRY_AT_KEY))
-    if retry_at is not None and now < retry_at:
-        return None
-    if (retry_at is not None or not db.get_setting('community_sync_last_success_at')
-            or db.get_setting(FULL_PENDING_KEY) == '1' or _schedule_due(db, now)):
+    if community_consent.sync_due_at(db, now) <= now:
         return 'sync' if start_sync(db, client=client) else None
+    if db.get_setting(RETRY_AT_KEY):
+        return None
     new_guids = _unlooked_guids(db)
     if new_guids:
         return 'shows' if start_sync(db, client=client, guids=new_guids) else None

@@ -59,7 +59,7 @@ from config import (
     WHISPER_POOL_MAX_REQUESTS_RANGE, WHISPER_POOL_MAX_EPISODES_RANGE,
     PROCESSING_SCHEDULE_DAY_KEYS,
 )
-from utils.community_tags import CONSENTS, DEFAULT_SERVER_URL
+from utils.community_tags import DEFAULT_SERVER_URL
 from secrets_crypto import (
     CryptoUnavailableError, decrypt, encrypt, is_ciphertext,
     SECRET_SETTING_KEYS,
@@ -769,7 +769,7 @@ SETTINGS_REGISTRY: dict[str, SettingSpec] = {
     'community_sync_slot': SettingSpec(
         resettable=False, constraint=SETTING_CONSTRAINTS['community_sync_slot']),
     'community_consent': SettingSpec(
-        resettable=False, validator=lambda value: value in CONSENTS),
+        resettable=False, constraint=SETTING_CONSTRAINTS['community_consent']),
     'community_sync_cursor': SettingSpec(default='0', resettable=False),
     **{key: SettingSpec(resettable=False) for key in (
         'community_sync_full_pending', 'community_sync_last_success_at', 'community_sync_last_changed',
@@ -1161,7 +1161,7 @@ SETTINGS_REGISTRY: dict[str, SettingSpec] = {
 # two provider-adjacent keys participate in the bulk ad-detection reset.
 for _key in sorted(SECRET_SETTING_KEYS):
     SETTINGS_REGISTRY[_key] = SettingSpec(
-        secret=True,
+        secret=True, constraint=SETTING_CONSTRAINTS.get(_key),
         in_ad_reset=_key in ('openrouter_api_key', 'whisper_api_key'))
 
 # Stage tunables: reset clears the row (DB > env > default at read time) and all

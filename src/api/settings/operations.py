@@ -5,6 +5,7 @@ import sqlite3
 from flask import request, send_file
 import replacement_audio
 import community_consent
+import community_status
 from api import (
     api, log_request, json_response, error_response,
     get_database, limiter, coded_error_response,
@@ -17,7 +18,7 @@ from config import (
 )
 from api.pattern_cleanup import cleanup_settings_view
 from database.error_text import redact_error
-from database.settings import SETTINGS_REGISTRY, registry_default
+from database.settings import SETTINGS_REGISTRY
 from secrets_crypto import is_available as crypto_available
 from utils.secret_writes import SecretWriteRejected
 from offline_queue import (
@@ -547,22 +548,6 @@ def _community_category_breakdown(db) -> dict[str, int]:
     return breakdown
 
 
-def _server_url(db) -> str:
-    return db.get_setting('community_server_url') or registry_default('community_server_url')
-
-
-def sync_frequency(db) -> str:
-    value = db.get_setting('community_sync_frequency')
-    return value if SETTING_CONSTRAINTS['community_sync_frequency'].stored_valid(value) else 'daily'
-
-
-def _int_or_none(value):
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return None
-
-
 def community_sync_view(db) -> dict:
     """The AdSieve pattern server settings and last-sync state; the instance ID is never included."""
     consent = community_consent.get_consent(db)
@@ -571,15 +556,15 @@ def community_sync_view(db) -> dict:
         'consent': consent,
         'consentPromptMoved': community_consent.has_pattern_server_history(db),
         'enabled': community_consent.is_receiving(db),
-        'serverUrl': _server_url(db),
-        'frequency': sync_frequency(db),
-        'nextSyncAt': community_consent.next_sync_iso(db, sync_frequency(db)),
+        'serverUrl': community_consent.server_url(db),
+        'frequency': community_consent.sync_frequency(db),
+        'nextSyncAt': community_consent.next_sync_iso(db),
         'lastRun': db.get_setting('community_sync_last_run') or None,
         'lastSuccessAt': db.get_setting('community_sync_last_success_at') or None,
-        'lastChanged': _int_or_none(db.get_setting('community_sync_last_changed')),
+        'lastChanged': community_status.int_or_none(db.get_setting('community_sync_last_changed')),
         'lastError': redact_error(db.get_setting('community_sync_last_error')) or None,
         'lastSummary': db.get_setting('community_sync_last_summary') or None,
-        'cursor': _int_or_none(db.get_setting('community_sync_cursor')) or 0,
+        'cursor': community_status.int_or_none(db.get_setting('community_sync_cursor')) or 0,
         'categories': resolve_community_sync_categories(
             db.get_setting('community_sync_categories')),
         'categoryBreakdown': _community_category_breakdown(db),
@@ -635,9 +620,9 @@ def update_community_sync_settings():
         return error_response('communityPatternsMatchingEnabled must be true or false', 400)
     consent = None
     if 'consent' in data:
-        consent = data['consent']
-        if consent not in community_consent.CONSENTS:
-            return error_response(f"consent must be one of: {', '.join(community_consent.CONSENTS)}", 400)
+        consent, err = SETTING_CONSTRAINTS['community_consent'].payload_issue('consent', data['consent'])
+        if err is not None:
+            return error_response(err, 400)
     server_url = None
     if 'serverUrl' in data:
         server_url, err = SETTING_CONSTRAINTS['community_server_url'].payload_issue('serverUrl', data['serverUrl'])
@@ -650,9 +635,9 @@ def update_community_sync_settings():
             return error_response(err, 400)
     pasted = None
     if 'instanceId' in data:
-        pasted = community_consent.normalize_instance_id(data['instanceId'])
-        if pasted is None:
-            return error_response('instanceId must be 64 hexadecimal characters', 400)
+        pasted, err = SETTING_CONSTRAINTS['community_instance_id'].payload_issue('instanceId', data['instanceId'])
+        if err is not None:
+            return error_response(err, 400)
     categories = None
     if 'categories' in data:
         categories, err = common.validate_community_sync_categories(data['categories'])
@@ -668,8 +653,8 @@ def update_community_sync_settings():
             community_consent.apply_consent(db, consent)
     except SecretWriteRejected:
         return error_response('provider_crypto_unavailable', 409)
-    if server_url is not None and server_url != _server_url(db):
-        if not community_consent.same_server(server_url, _server_url(db)):
+    if server_url is not None and server_url != community_consent.server_url(db):
+        if not community_consent.same_server(server_url, community_consent.server_url(db)):
             db.discard_pending_outbox()  # queued rows carry no server identity
         community_consent.request_full_sync(db)
         db.clear_setting('community_ad_scopes_version')

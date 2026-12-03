@@ -2,7 +2,7 @@
 import json
 
 import community_consent
-from utils.community_tags import CONSENT_CONTRIBUTE, DISABLED_DOWNVOTED
+from utils.community_tags import DISABLED_DOWNVOTED
 from utils.pattern_merge import is_own
 from utils.time import utc_now_iso
 
@@ -45,7 +45,7 @@ def cast_vote(db, pattern_id: int, vote: str, reason: str | None = None) -> dict
         raise VoteError(404, 'not_found', 'Pattern not found')
     if is_own(row) or not row.get('community_id'):
         raise VoteError(409, 'not_adsieve', 'Only AdSieve patterns can be voted on')
-    if community_consent.get_consent(db) != CONSENT_CONTRIBUTE:
+    if not community_consent.is_contributing(db):
         raise VoteError(409, 'consent_required', 'Voting needs Receive and contribute in Settings')
     body = {'vote': vote} if reason is None else {'vote': vote, 'reason': reason}
     db.apply_vote(pattern_id, row['community_id'], _local_fields(row, vote, reason), json.dumps(body))
@@ -56,7 +56,7 @@ def _contributing_row(db, pattern_id) -> dict | None:
     """The AdSieve row behind a detection when this instance may vote on it, else None."""
     if isinstance(pattern_id, bool) or not isinstance(pattern_id, int):
         return None
-    if community_consent.get_consent(db) != CONSENT_CONTRIBUTE:
+    if not community_consent.is_contributing(db):
         return None
     row = db.get_ad_pattern_by_id(pattern_id)
     return None if row is None or is_own(row) or not row.get('community_id') else row

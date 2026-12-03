@@ -1040,4 +1040,4 @@ def delete_all_community_patterns():
     if comes_back:
         community_consent.request_full_sync(db)
     return json_response({'deleted': deleted, 'comesBack': comes_back,
-                          'nextSyncAt': community_consent.next_sync_iso(db, operations.sync_frequency(db))})
+                          'nextSyncAt': community_consent.next_sync_iso(db)})

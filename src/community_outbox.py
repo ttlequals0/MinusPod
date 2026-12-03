@@ -7,26 +7,26 @@ from datetime import timedelta
 import community_client
 import community_consent
 import community_hold
+import community_status
 import community_submit
 import community_sync_engine
-from community_submit import BAND_DUPLICATE, BAND_VARIANT, RESULT_REJECTED, dedupe
+from community_submit import BAND_DUPLICATE, BAND_VARIANT, RESULT_REJECTED, SUBMIT_RESULTS, dedupe
 from database.error_text import redact_error
-from utils.community_tags import CONSENT_CONTRIBUTE, PATTERN_SOURCE_COMMUNITY
+from utils.community_tags import PATTERN_SOURCE_COMMUNITY
 from utils.time import ISO_FORMAT, utc_now, utc_now_iso
 
 logger = logging.getLogger('podcast.community_outbox')
 
 BACKOFF_SECONDS = (60, 300, 1800, 7200, 21600)
 RETENTION = timedelta(days=30)
-DONE_STATUSES = frozenset({'ok', 'created', 'variant', 'duplicate'})
+DONE_STATUSES = SUBMIT_RESULTS | {'ok'}
 _FAILED_STATUSES = frozenset({'rejected', 'refused'})
-SUBMIT_RESULTS = frozenset({'created', 'variant', 'duplicate'})
 _send_lock = threading.Lock()
 
 
 def _can_send(db) -> bool:
     """Contribute consent, a stored instance ID and no pattern server hold."""
-    return (community_consent.get_consent(db) == CONSENT_CONTRIBUTE
+    return (community_consent.is_contributing(db)
             and bool(db.get_secret(community_consent.INSTANCE_ID_KEY))
             and community_hold.active_hold(db)[0] is None)
 
@@ -50,11 +50,6 @@ def _mark_gone(db, community_id: str | None) -> None:
     row = db.find_pattern_by_community_id(community_id) if community_id else None
     if row and not row.get('community_removal_reason'):
         db.update_ad_pattern(row['id'], community_removal_reason='other')
-
-
-def _note_reachable(db, reachable: bool) -> None:
-    db.set_setting('community_server_reachable', '1' if reachable else '0', is_default=False)
-    db.set_setting('community_server_checked_at', utc_now_iso(), is_default=False)
 
 
 def _send(client, base: str, instance_id: str, row: dict) -> community_client.Result:
@@ -94,7 +89,7 @@ def _record_outcome(db, row: dict, result: community_client.Result) -> None:
 def _settle(db, row: dict, result: community_client.Result, summary: dict) -> bool:
     """Record one outcome; False when the drain should stop."""
     if result.status in DONE_STATUSES:
-        _note_reachable(db, True)
+        community_status.note_reachable(db, True)
         record = _result_record(result)
         if row.get('recheck'):
             record['rechecked'] = row['recheck']
@@ -114,7 +109,7 @@ def _settle(db, row: dict, result: community_client.Result, summary: dict) -> bo
         _record_outcome(db, row, result)
         summary['failed'] += 1
         return True
-    _note_reachable(db, False)
+    community_status.note_reachable(db, False)
     delay = BACKOFF_SECONDS[min(max(row['attempts'], 1), len(BACKOFF_SECONDS)) - 1]
     db.finish_outbox(row['id'], 'pending', error=redact_error(result.detail or result.status, 200),
                      next_attempt_at=_retry_at(delay))
@@ -127,7 +122,7 @@ def drain(db, *, client=community_client) -> dict:
     summary = {'sent': 0, 'failed': 0, 'deferred': 0}
     try:
         db.prune_outbox((utc_now() - RETENTION).strftime(ISO_FORMAT))
-        base = community_sync_engine.server_url(db)
+        base = community_consent.server_url(db)
         synced = False
         while _can_send(db):
             rows = db.claim_due_outbox(utc_now_iso(), 1)

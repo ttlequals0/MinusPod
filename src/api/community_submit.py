@@ -3,6 +3,7 @@ import json
 
 from flask import request
 
+import community_consent
 import community_submit_queue
 from api import api, coded_error_response, error_response, get_database, json_response, log_request
 
@@ -37,7 +38,7 @@ def submit_community_patterns():
     except community_submit_queue.ItemError as exc:
         return error_response(str(exc), 400)
     db = get_database()
-    if not community_submit_queue.consent_ok(db):
+    if not community_consent.is_contributing(db):
         return coded_error_response('Submitting needs Receive and contribute in Settings.', 409, 'consent_required')
     return json_response({'items': community_submit_queue.queue_items(db, items)}, 202)
 

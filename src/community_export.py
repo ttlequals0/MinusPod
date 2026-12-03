@@ -11,7 +11,7 @@ from typing import NamedTuple
 from brand_contamination import contaminating_brands
 from brand_matchers import BrandScan, brand_scan, normalize_aliases
 from config import SEGMENT_CATEGORIES
-from community_submit import SUBMITTED_RESULTS, BAND_DUPLICATE, dedupe_edited
+from community_submit import SUBMITTED_RESULTS, BAND_DUPLICATE, band_of, dedupe_edited
 from community_text_rules import MAX_ALIASES, MAX_DURATION_SECONDS, clean, valid_language, validate_sponsor_name
 from pattern_usage import is_unused
 from sponsor_service import foreign_domain_labels
@@ -487,6 +487,12 @@ REASON_ORIGINAL_REMOVED = 'Its original was removed from AdSieve, so it cannot b
 REASON_VARIANT_KEEPS_SPONSOR = "A variant keeps the original's sponsor and language."
 REASON_TOO_CLOSE = 'Too close to the AdSieve original to be a variant.'
 REASON_TIER_NOT_ALLOWED = 'That sharing tier is not allowed for this pattern.'
+REASON_OMITTED_DEFAULT = 'Left out.'
+REASON_OMITTED = {
+    'submitted': 'Already submitted.',
+    'disabled': 'Turned off, so it is left out.',
+    'unused': 'Not matched lately, so it is left out.',
+}
 
 
 def _adsieve_refusal(pattern: dict) -> str | None:
@@ -527,12 +533,14 @@ def check_readiness(
     *,
     unused_days: int,
     tier_choices: dict[int, str] | None = None,
+    band: bool = False,
 ) -> Readiness:
     """Run the export checks on each id.
 
     `overrides` maps pattern id -> partial field dict forwarded to build_export_payload (e.g. a corrected
     sponsor name). `unused_days` is the Pattern Cleanup window for leaving out long-unused patterns.
     `tier_choices` maps pattern id -> the sharing tier to build the payload for; a tier the pattern cannot use rejects it.
+    `band` adds the AdSieve dedupe band to each ready payload as `dedupe_band`.
     """
     sponsors = db.get_known_sponsors(active_only=False)
     scan = brand_scan(sponsors)
@@ -545,6 +553,7 @@ def check_readiness(
     tiers: list[dict] = []
     languages: dict = {}
     podcast_rows: dict = {}
+    candidates: dict = {}
     facts, network_ids, platform_ids, slugs = _feed_facts_for(db, list(patterns_by_id.values()), podcast_rows)
     for pid in pattern_ids:
         pattern = patterns_by_id.get(pid)
@@ -606,6 +615,8 @@ def check_readiness(
                                  'reasons': [REASON_TOO_CLOSE]})
                 continue
             payload['variant_of'] = entry['variantOf'] = pattern['community_id']
+        if band:
+            payload['dedupe_band'] = band_of(db, payload, candidates)
         ready.append(payload)
         tiers.append(entry)
         found = _readiness_warnings(pattern, payload)
