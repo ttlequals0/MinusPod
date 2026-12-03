@@ -72,7 +72,7 @@ export default function AdReviewTab() {
   const [closeResult, setCloseResult] = useState<string | null>(null);
 
   const {
-    approve, dismiss, recategorize, adjust, busy, actionError, voteOffer, clearVoteOffer,
+    approve, dismiss, recategorize, adjust, busy, actionError, voteOffer,
   } = useDetectionCorrections({
     stopAudition: audition.stop,
     onSettled: () => setEditing(null),
@@ -209,7 +209,7 @@ export default function AdReviewTab() {
       {actionError && (
         <div className="text-destructive text-sm mb-3">{actionError}</div>
       )}
-      {voteOffer && <AdSieveDownvoteOffer offer={voteOffer} onDone={clearVoteOffer} />}
+      {voteOffer.offer && <AdSieveDownvoteOffer offer={voteOffer.offer} onDone={voteOffer.clear} />}
       {isLoading && <SkeletonRows count={6} />}
       {error && (
         <div className="text-destructive text-sm">

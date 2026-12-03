@@ -10,7 +10,10 @@ import type { AdPattern } from '../api/patterns';
 const mockVote = vi.fn();
 const mockSync = vi.fn();
 
-vi.mock('../api/community', () => ({ getCommunitySyncStatus: (...a: unknown[]) => mockSync(...a) }));
+vi.mock('../api/community', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../api/community')>()),
+  getCommunitySyncStatus: (...a: unknown[]) => mockSync(...a),
+}));
 vi.mock('../api/patterns', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../api/patterns')>()),
   voteOnPattern: (...a: unknown[]) => mockVote(...a),

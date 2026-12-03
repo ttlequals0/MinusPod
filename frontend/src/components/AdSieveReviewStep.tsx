@@ -1,11 +1,12 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import {
-  getCommunityOutbox, submitCommunityPatterns,
+  ADSIEVE_POLL_MS, getCommunityOutbox, submitCommunityPatterns,
   type OutboxItem, type SubmitItem, type SubmitOutcome,
 } from '../api/community';
-import type {
-  AdPattern, BundlePreview, PatternOverride, PatternOverrides, ShareTier, SubmissionBody,
+import {
+  TIER_LABEL,
+  type AdPattern, type BundlePreview, type PatternOverride, type PatternOverrides, type ShareTier, type SubmissionBody,
 } from '../api/patterns';
 import { getErrorMessage } from '../api/client';
 import { dialogFooterBtn } from './Modal';
@@ -18,11 +19,6 @@ import { btnBase, btnOutline, btnPrimary } from './buttonStyles';
 import { focusRing, selectBase } from './fieldStyles';
 import { plural } from '../utils/format';
 
-export const TIER_LABEL: Record<ShareTier, string> = {
-  all: 'All', network: 'Network', ad_platform: 'Ad platform', show: 'Show',
-};
-
-const POLL_MS = 2000;
 const POLL_LIMIT = 60;
 
 function isWaiting(item: OutboxItem | undefined): boolean {
@@ -112,7 +108,6 @@ export function AdSieveReviewStep({
   const [confirmed, setConfirmed] = useState<Set<number>>(() => new Set());
   const [editing, setEditing] = useState<number | null>(null);
   const [outcomes, setOutcomes] = useState<Map<number, SubmitOutcome> | null>(null);
-  const [polling, setPolling] = useState(false);
 
   const bodies = useMemo(() => new Map(preview.submissions.map((s) => [s.id, s])), [preview.submissions]);
   const bands = useMemo(() => new Map(preview.dedupe.map((d) => [d.id, d])), [preview.dedupe]);
@@ -128,23 +123,25 @@ export function AdSieveReviewStep({
     }))),
     onSuccess: (res) => {
       setOutcomes(new Map(res.items.map((o) => [o.id, o])));
-      setPolling(res.items.some((o) => o.outcome === 'queued'));
     },
   });
 
-  const outboxIds = outcomes ? [...outcomes.values()].flatMap((o) => (o.outboxId ? [o.outboxId] : [])) : [];
+  const outboxIds = useMemo(
+    () => (outcomes ? [...outcomes.values()].flatMap((o) => (o.outboxId ? [o.outboxId] : [])) : []),
+    [outcomes],
+  );
   const { data: outbox } = useQuery({
-    queryKey: ['communityOutbox', outboxIds.join(',')],
+    queryKey: ['communityOutbox', outboxIds],
     queryFn: () => getCommunityOutbox(outboxIds),
-    enabled: polling && outboxIds.length > 0,
+    enabled: outboxIds.length > 0,
     // Two minutes of polling, then the rows stay as queued and are sent later.
     refetchInterval: (query) => {
       const items = query.state.data?.items;
       const waiting = !items || outboxIds.some((id) => isWaiting(items.find((i) => i.id === id)));
-      return waiting && query.state.dataUpdateCount < POLL_LIMIT ? POLL_MS : false;
+      return waiting && query.state.dataUpdateCount < POLL_LIMIT ? ADSIEVE_POLL_MS : false;
     },
   });
-  const byOutbox = new Map((outbox?.items ?? []).map((i) => [i.id, i]));
+  const byOutbox = useMemo(() => new Map((outbox?.items ?? []).map((i) => [i.id, i])), [outbox]);
 
   const toggle = (id: number, on: boolean) => setConfirmed((prev) => {
     const next = new Set(prev);
@@ -275,7 +272,7 @@ export function AdSieveReviewStep({
                   disabled={live.length === 0 || refreshing || send.isPending}
                   className={`${dialogFooterBtn} ${btnPrimary}`}
                 >
-                  {send.isPending ? 'Sending...' : live.length === 0 ? 'Send' : `Send ${live.length} ${live.length === 1 ? 'pattern' : 'patterns'}`}
+                  {send.isPending ? 'Sending...' : live.length === 0 ? 'Send' : `Send ${plural(live.length, 'pattern')}`}
                 </button>
               </DemoDisabled>
             </>

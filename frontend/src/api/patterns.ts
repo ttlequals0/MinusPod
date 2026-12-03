@@ -5,7 +5,7 @@ import { apiUrl } from '../urlPrefix';
 import { mediaUrl } from '../utils/mediaUrl';
 
 // PatternSource mirrors the backend source values in src/utils/community_tags.py.
-export const PATTERN_SOURCE_COMMUNITY = 'community';
+const PATTERN_SOURCE_COMMUNITY = 'community';
 type PatternSource = 'local' | typeof PATTERN_SOURCE_COMMUNITY | 'imported';
 
 // Mirrors the scope discriminator on ad_patterns rows; PatternsPage filters and backend get_ad_patterns accept
@@ -27,7 +27,13 @@ export interface PatternAudioSummary {
   meanSimilarity: number | null;
 }
 
-export type CommunityVote = 'up' | 'down';
+export const isAdSievePattern = (p: { source?: string }): boolean => p.source === PATTERN_SOURCE_COMMUNITY;
+
+// An AdSieve pattern the operator changed after it synced.
+export const isEditedAdSieve = (p: { source?: string; adsieveEditState?: string }): boolean =>
+  isAdSievePattern(p) && p.adsieveEditState === 'edited';
+
+type CommunityVote = 'up' | 'down';
 export const COMMUNITY_VOTE_REASONS = [
   'false_positive', 'wrong_sponsor', 'not_an_ad', 'contaminated_text', 'other',
 ] as const;
@@ -395,7 +401,7 @@ export async function mergePatterns(args: {
 }
 
 // What AdSieve answered to the last submission; confirmed_existing is a match counted as an upvote instead.
-export type CommunitySubmitResult = 'created' | 'variant' | 'duplicate' | 'confirmed_existing' | 'rejected';
+type CommunitySubmitResult = 'created' | 'variant' | 'duplicate' | 'confirmed_existing' | 'rejected';
 
 export interface PatternOverride {
   sponsor?: string;
@@ -418,6 +424,10 @@ interface BundlePreviewWarning {
 }
 
 export type ShareTier = 'all' | 'network' | 'ad_platform' | 'show';
+
+export const TIER_LABEL: Record<ShareTier, string> = {
+  all: 'All', network: 'Network', ad_platform: 'Ad platform', show: 'Show',
+};
 
 // Tiers a ready pattern may be shared at, widest last, and the narrowest that fits it.
 interface BundlePreviewTier {
@@ -446,15 +456,15 @@ export interface SubmissionBody {
   variant_of?: string;
 }
 
-export interface BundlePreviewSubmission {
+interface BundlePreviewSubmission {
   id: number;
   tier: ShareTier;
   body: SubmissionBody;
 }
 
-export type DedupeBand = 'new' | 'variant' | 'duplicate';
+type DedupeBand = 'new' | 'variant' | 'duplicate';
 
-export interface BundlePreviewDedupe {
+interface BundlePreviewDedupe {
   id: number;
   band: DedupeBand;
   communityId: string | null;

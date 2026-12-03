@@ -14,7 +14,8 @@ const mockSync = vi.fn();
 const mockReveal = vi.fn();
 const mockSystem = vi.fn();
 
-vi.mock('../../api/community', () => ({
+vi.mock('../../api/community', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../api/community')>()),
   getCommunitySyncSettings: (...args: unknown[]) => mockGet(...args),
   getCommunitySyncStatus: (...args: unknown[]) => mockGet(...args),
   startCommunitySync: (...args: unknown[]) => mockSync(...args),
@@ -228,6 +229,18 @@ describe('CommunityPatternsSection instance ID', () => {
     expect(save.disabled).toBe(false);
     await user.click(save);
     await waitFor(() => expect(mockUpdate).toHaveBeenCalledWith({ instanceId: 'EF'.repeat(32) }));
+  });
+
+  it('refreshes System health after the instance ID changes', async () => {
+    mockGet.mockResolvedValue(settings());
+    const user = userEvent.setup();
+    renderSection();
+    const field = await screen.findByLabelText('Use an existing ID');
+    await waitFor(() => expect(mockSystem).toHaveBeenCalled());
+    const before = mockSystem.mock.calls.length;
+    fireEvent.change(field, { target: { value: 'EF'.repeat(32) } });
+    await user.click(screen.getByRole('button', { name: 'Use this ID' }));
+    await waitFor(() => expect(mockSystem.mock.calls.length).toBeGreaterThan(before));
   });
 });
 

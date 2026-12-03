@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import type { AdPattern, BundlePreview, PatternOverride, PatternOverrides, ShareTier } from '../api/patterns';
+import type { AdPattern, BundlePreview, PatternOverride, PatternOverrides } from '../api/patterns';
 import {
-  PATTERN_SOURCE_COMMUNITY,
-  previewExportBundle,
+  TIER_LABEL, isAdSievePattern, isEditedAdSieve, previewExportBundle,
 } from '../api/patterns';
-import { getCommunitySyncStatus, startCommunitySync } from '../api/community';
+import { startCommunitySync } from '../api/community';
+import { useCommunitySyncStatus } from '../hooks/useCommunitySyncStatus';
+import { useReviewRefresh } from '../hooks/useReviewRefresh';
 import { PatternExportEditRow } from './PatternExportEditRow';
-import { AdSieveReviewStep, TIER_LABEL } from './AdSieveReviewStep';
+import { AdSieveReviewStep } from './AdSieveReviewStep';
 import { getErrorMessage } from '../api/client';
 import { Modal, dialogFooterBtn } from './Modal';
 import CloseButton from './CloseButton';
@@ -30,12 +30,7 @@ type Destination = 'download' | 'community';
 type Phase = 'select' | 'updating' | 'review';
 
 const SYNC_POLL_MS = 1000;
-const SYNC_POLL_LIMIT = 120;
-const REFRESH_DELAY_MS = 400;
-
-function delay(ms: number) {
-  return new Promise<void>((resolve) => { setTimeout(resolve, ms); });
-}
+const SYNC_WAIT_LIMIT_MS = 120 * SYNC_POLL_MS;
 
 function PatternExportDialogImpl({ patterns, onClose, onOpenPattern }: Omit<Props, 'open'>) {
   const [destination, setDestination] = useState<Destination>('download');
@@ -53,26 +48,15 @@ function PatternExportDialogImpl({ patterns, onClose, onOpenPattern }: Omit<Prop
   const [patternOverrides, setPatternOverrides] = useState<PatternOverrides>({});
   const [expandedRowId, setExpandedRowId] = useState<number | null>(null);
   const [phase, setPhase] = useState<Phase>('select');
-  const [tiers, setTiers] = useState<Record<number, ShareTier>>({});
-  const [refreshing, setRefreshing] = useState(false);
-  const refreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const alive = useRef(true);
-  const { data: sync } = useQuery({ queryKey: ['communitySyncStatus'], queryFn: getCommunitySyncStatus, staleTime: 60_000 });
-  const contributing = sync?.consent === 'contribute';
-
-  // Set on mount as well as cleared on unmount: React runs the cleanup once between two mounts in development.
-  useEffect(() => {
-    alive.current = true;
-    return () => {
-      alive.current = false;
-      if (refreshTimer.current) clearTimeout(refreshTimer.current);
-    };
-  }, []);
+  // Set once the catalog sync was started; the status is polled until it reports finished.
+  const [syncWaitStart, setSyncWaitStart] = useState<number | null>(null);
+  const sync = useCommunitySyncStatus({ refetchInterval: syncWaitStart !== null ? SYNC_POLL_MS : false });
+  const contributing = sync.canContribute;
 
   // Own patterns, and AdSieve patterns the operator edited: those go out as variants of their original.
   const visiblePatterns = useMemo(
     () => destination === 'community'
-      ? patterns.filter((p) => p.source !== PATTERN_SOURCE_COMMUNITY || p.adsieveEditState === 'edited')
+      ? patterns.filter((p) => !isAdSievePattern(p) || isEditedAdSieve(p))
       : patterns,
     [patterns, destination],
   );
@@ -82,6 +66,16 @@ function PatternExportDialogImpl({ patterns, onClose, onOpenPattern }: Omit<Prop
     const visibleIds = new Set(visiblePatterns.map((p) => p.id));
     return new Set(Array.from(selected).filter((id) => visibleIds.has(id)));
   }, [selected, visiblePatterns]);
+
+  const selectedIds = useMemo(() => Array.from(effectiveSelection), [effectiveSelection]);
+  const review = useReviewRefresh({
+    ids: selectedIds,
+    overrides: patternOverrides,
+    onOverrides: setPatternOverrides,
+    onPreview: setPreview,
+    onError: setError,
+  });
+  const { alive } = review;
 
   const allSelected = useMemo(
     () => visiblePatterns.length > 0
@@ -125,7 +119,7 @@ function PatternExportDialogImpl({ patterns, onClose, onOpenPattern }: Omit<Prop
     setPatternOverrides({});
     setExpandedRowId(null);
     setPhase('select');
-    setTiers({});
+    review.reset();
   }
 
   function downloadSelected() {
@@ -167,39 +161,24 @@ function PatternExportDialogImpl({ patterns, onClose, onOpenPattern }: Omit<Prop
     }
   }
 
-  // Waits for the catalog sync that runs before a submission, so duplicates are found against fresh data.
-  async function waitForSync() {
-    try {
-      await startCommunitySync();
-    } catch {
-      // A sync already running is the one to wait for; any other failure shows up in the readiness check below.
-    }
-    for (let i = 0; i < SYNC_POLL_LIMIT && alive.current; i += 1) {
-      await delay(SYNC_POLL_MS);
-      try {
-        if (!(await getCommunitySyncStatus()).running) return;
-      } catch {
-        return;
-      }
-    }
-  }
-
-  async function recheck(nextOverrides: PatternOverrides, nextTiers: Record<number, ShareTier>, ids: number[]) {
-    const scoped: PatternOverrides = {};
-    for (const id of ids) if (nextOverrides[id]) scoped[id] = nextOverrides[id];
-    const result = await previewExportBundle(ids, scoped, nextTiers);
-    if (alive.current) setPreview(result);
-    return result;
-  }
-
   async function startSubmit() {
     if (!preview || busy) return;
     setBusy(true);
     setError(null);
     setPhase('updating');
     try {
-      await waitForSync();
-      await recheck(patternOverrides, tiers, Array.from(effectiveSelection));
+      await startCommunitySync();
+    } catch {
+      // A sync already running is the one to wait for; any other failure shows up in the readiness check.
+    }
+    if (alive.current) setSyncWaitStart(Date.now());
+  }
+
+  // Runs once the catalog sync has finished, failed to report, or the wait ran out.
+  async function openReview() {
+    setSyncWaitStart(null);
+    try {
+      await review.recheck();
       if (alive.current) setPhase('review');
     } catch (e) {
       if (alive.current) {
@@ -210,37 +189,26 @@ function PatternExportDialogImpl({ patterns, onClose, onOpenPattern }: Omit<Prop
       if (alive.current) setBusy(false);
     }
   }
+  const openReviewRef = useRef(openReview);
+  useEffect(() => { openReviewRef.current = openReview; });
 
-  // Tier and sponsor edits change the exact body, so the review asks the server for it again shortly after the last edit.
-  function scheduleRefresh(nextOverrides: PatternOverrides, nextTiers: Record<number, ShareTier>) {
-    setRefreshing(true);
-    if (refreshTimer.current) clearTimeout(refreshTimer.current);
-    refreshTimer.current = setTimeout(() => {
-      recheck(nextOverrides, nextTiers, Array.from(effectiveSelection))
-        .catch((e) => { if (alive.current) setError(getErrorMessage(e, 'Check failed')); })
-        .finally(() => { if (alive.current) setRefreshing(false); });
-    }, REFRESH_DELAY_MS);
-  }
+  useEffect(() => {
+    if (syncWaitStart === null) return;
+    const timer = setTimeout(() => { void openReviewRef.current(); }, SYNC_WAIT_LIMIT_MS);
+    return () => clearTimeout(timer);
+  }, [syncWaitStart]);
 
-  function chooseTier(id: number, tier: ShareTier) {
-    const next = { ...tiers, [id]: tier };
-    setTiers(next);
-    scheduleRefresh(patternOverrides, next);
-  }
-
-  function editOverride(id: number, next: PatternOverride | undefined) {
-    const copy = { ...patternOverrides };
-    if (next) copy[id] = next;
-    else delete copy[id];
-    setPatternOverrides(copy);
-    scheduleRefresh(copy, tiers);
-  }
+  const syncDone = syncWaitStart !== null && (
+    (sync.dataUpdatedAt > syncWaitStart && !sync.data?.running) || sync.errorUpdatedAt > syncWaitStart
+  );
+  useEffect(() => {
+    if (syncDone) void openReviewRef.current();
+  }, [syncDone]);
 
   function leaveReview() {
     setPhase('select');
     setPreview(null);
-    setTiers({});
-    setRefreshing(false);
+    review.reset();
   }
 
   const totalEligible = visiblePatterns.length;
@@ -308,10 +276,10 @@ function PatternExportDialogImpl({ patterns, onClose, onOpenPattern }: Omit<Prop
           preview={preview}
           patterns={new Map(patterns.map((p) => [p.id, p]))}
           overrides={patternOverrides}
-          refreshing={refreshing}
-          onOverride={editOverride}
-          onTier={chooseTier}
-          onRecheck={() => { recheck(patternOverrides, tiers, Array.from(effectiveSelection)).catch(() => undefined); }}
+          refreshing={review.refreshing}
+          onOverride={review.editOverride}
+          onTier={review.chooseTier}
+          onRecheck={() => { review.recheck().catch(() => undefined); }}
           onBack={leaveReview}
           onClose={handleClose}
           onOpenPattern={onOpenPattern}
@@ -374,7 +342,7 @@ function PatternExportDialogImpl({ patterns, onClose, onOpenPattern }: Omit<Prop
                         <span className="font-mono text-xs text-muted-foreground">#{p.id}</span>
                         <span className="font-medium">{p.sponsor || '(unknown sponsor)'}</span>
                         <span className="text-xs text-muted-foreground">[{p.scope}]</span>
-                        {p.source === PATTERN_SOURCE_COMMUNITY && (
+                        {isAdSievePattern(p) && (
                           <span className="text-xs text-c-teal">AdSieve</span>
                         )}
                         {patternOverrides[p.id] && destination === 'community' && (
@@ -387,7 +355,7 @@ function PatternExportDialogImpl({ patterns, onClose, onOpenPattern }: Omit<Prop
                         </div>
                       )}
                     </div>
-                    {destination === 'community' && p.source !== PATTERN_SOURCE_COMMUNITY && (
+                    {destination === 'community' && !isAdSievePattern(p) && (
                       <button
                         type="button"
                         className={`shrink-0 ${btnBase} ${btnOutline}`}
@@ -401,7 +369,7 @@ function PatternExportDialogImpl({ patterns, onClose, onOpenPattern }: Omit<Prop
                       </button>
                     )}
                   </label>
-                  {destination === 'community' && expandedRowId === p.id && p.source !== PATTERN_SOURCE_COMMUNITY && (
+                  {destination === 'community' && expandedRowId === p.id && !isAdSievePattern(p) && (
                     <PatternExportEditRow
                       patternId={p.id}
                       baseSponsor={p.sponsor || ''}

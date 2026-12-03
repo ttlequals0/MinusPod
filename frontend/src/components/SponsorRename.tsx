@@ -1,5 +1,5 @@
 import { ArrowRight } from 'lucide-react';
-import { badgeBase, tint } from '../../components/badgeStyles';
+import { badgeBase, tint } from './badgeStyles';
 
 export function SponsorRename({ from, to, combined = false }: { from: string; to: string; combined?: boolean }) {
   return (

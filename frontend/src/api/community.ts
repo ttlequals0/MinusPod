@@ -1,4 +1,18 @@
+import type { QueryClient } from '@tanstack/react-query';
 import { apiRequest } from './client';
+
+export const COMMUNITY_SYNC_KEY = ['communitySync'] as const;
+export const COMMUNITY_SYNC_STATUS_KEY = ['communitySyncStatus'] as const;
+
+// Poll interval while AdSieve work (the outbox, a cleanup review) runs in the background.
+export const ADSIEVE_POLL_MS = 2000;
+
+// Everything that reads the sync settings, status or System health after a change to them.
+export function invalidateCommunitySync(queryClient: QueryClient): void {
+  queryClient.invalidateQueries({ queryKey: COMMUNITY_SYNC_KEY });
+  queryClient.invalidateQueries({ queryKey: COMMUNITY_SYNC_STATUS_KEY });
+  queryClient.invalidateQueries({ queryKey: ['status'] });
+}
 
 export type CommunityConsent = 'neither' | 'receive' | 'contribute';
 export type CommunitySyncFrequency = 'daily' | 'weekly';
@@ -66,7 +80,7 @@ export async function startCommunitySync(full = false): Promise<{ started: boole
   return apiRequest<{ started: boolean }>('/community-patterns/sync', { method: 'POST', body: { full } });
 }
 
-export interface CommunityPurgeResult {
+interface CommunityPurgeResult {
   deleted: number;
   // True when receiving is on, so the next sync downloads the patterns again.
   comesBack: boolean;

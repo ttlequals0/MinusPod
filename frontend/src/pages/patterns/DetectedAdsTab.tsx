@@ -90,7 +90,7 @@ export default function DetectedAdsTab() {
   const closeModal = () => setEditing(null);
 
   const {
-    dismiss, recategorize, adjust, triggerRecut, busy, actionError, voteOffer, clearVoteOffer,
+    dismiss, recategorize, adjust, triggerRecut, busy, actionError, voteOffer,
   } = useDetectionCorrections({
     stopAudition: audition.stop,
     onSettled: () => setEditing(null),
@@ -156,7 +156,7 @@ export default function DetectedAdsTab() {
       {actionError && (
         <div className="text-destructive text-sm mb-3">{actionError}</div>
       )}
-      {voteOffer && <AdSieveDownvoteOffer offer={voteOffer} onDone={clearVoteOffer} />}
+      {voteOffer.offer && <AdSieveDownvoteOffer offer={voteOffer.offer} onDone={voteOffer.clear} />}
       {notice && (
         <div className="text-success text-sm mb-3" role="status">{notice}</div>
       )}

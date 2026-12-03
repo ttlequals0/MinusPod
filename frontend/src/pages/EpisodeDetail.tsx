@@ -12,7 +12,8 @@ import {
   updateLocalEpisode, uploadLocalEpisodeArtwork, setEpisodesPassthrough,
 } from '../api/feeds';
 import type { LocalEpisodePatch } from '../api/feeds';
-import { submitCorrection, type AdSieveVoteOffer } from '../api/patterns';
+import { submitCorrection } from '../api/patterns';
+import { useAdSieveVoteOffer } from '../hooks/useAdSieveVoteOffer';
 import AdSieveDownvoteOffer from '../components/AdSieveDownvoteOffer';
 import { APPROVAL_INVALIDATE_KEYS, getSettings } from '../api/settings';
 import { LLM_DISABLED_REASON, isLlmDisabledError } from './settings/LlmGate';
@@ -450,7 +451,7 @@ function EpisodeDetail() {
   // Transient banner for a rejected correction or reprocess; the backend's
   // own message is shown verbatim.
   const [correctionError, setCorrectionError] = useState<string | null>(null);
-  const [voteOffer, setVoteOffer] = useState<AdSieveVoteOffer | null>(null);
+  const voteOffer = useAdSieveVoteOffer();
   const [downloadError, setDownloadError] = useState<string | null>(null);
   const [editorSelectedAdIndex, setEditorSelectedAdIndex] = useState(0);
   // Held/rejected row currently open in the standalone waveform editor
@@ -650,7 +651,7 @@ function EpisodeDetail() {
       markerAudition.stop();
     },
     onSuccess: (data, correction) => {
-      setVoteOffer(data?.adsieveVoteOffer ?? null);
+      voteOffer.capture(data);
       setSaveStatus('success');
       setTimeout(() => setSaveStatus('idle'), 2000);
       queryClient.invalidateQueries({ queryKey: ['episode', slug, episodeId] });
@@ -1276,7 +1277,7 @@ function EpisodeDetail() {
         )}
       </div>
 
-      {voteOffer && <AdSieveDownvoteOffer offer={voteOffer} onDone={() => setVoteOffer(null)} />}
+      {voteOffer.offer && <AdSieveDownvoteOffer offer={voteOffer.offer} onDone={voteOffer.clear} />}
 
       {correctionError && (
         <div className="mb-4 p-3 rounded-lg bg-destructive/10 text-destructive text-sm flex items-center justify-between gap-3">

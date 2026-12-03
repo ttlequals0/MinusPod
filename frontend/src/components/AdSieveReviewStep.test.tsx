@@ -17,7 +17,8 @@ const mockSuggestions = vi.fn();
 const mockApprove = vi.fn();
 
 vi.mock('../hooks/useLlmEnabled', async () => (await import('../test/llmEnabled')).llmEnabledMock);
-vi.mock('../api/community', () => ({
+vi.mock('../api/community', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../api/community')>()),
   submitCommunityPatterns: (...a: unknown[]) => mockSubmit(...a),
   getCommunityOutbox: (...a: unknown[]) => mockOutbox(...a),
   getTagVocabulary: () => Promise.resolve({ all_tags: ['universal'] }),

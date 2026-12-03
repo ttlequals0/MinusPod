@@ -7,6 +7,7 @@ import { labelBase, selectBase } from '../../components/fieldStyles';
 import { subHeading } from '../../components/pageStyles';
 import { getErrorMessage } from '../../api/client';
 import {
+  COMMUNITY_SYNC_KEY,
   getCommunitySnapshots,
   getCommunitySyncSettings,
   restoreCommunitySnapshot,
@@ -18,7 +19,7 @@ import { formatDateTime, plural } from '../../utils/format';
 function CommunitySnapshotList() {
   const qc = useQueryClient();
   const { data } = useQuery({ queryKey: ['communitySnapshots'], queryFn: getCommunitySnapshots });
-  const { data: settings } = useQuery({ queryKey: ['communitySync'], queryFn: getCommunitySyncSettings });
+  const { data: settings } = useQuery({ queryKey: COMMUNITY_SYNC_KEY, queryFn: getCommunitySyncSettings });
   const keepId = useId();
   const [target, setTarget] = useState<CommunitySnapshot | null>(null);
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
@@ -31,8 +32,8 @@ function CommunitySnapshotList() {
         text: `Restored ${plural(r.restored, 'pattern')}. Re-added ${r.reinserted}, removed ${r.removed}, skipped ${r.skippedProtected} protected.`,
       });
       setTarget(null);
-      for (const key of ['patterns', 'patternStats', 'communitySync', 'communitySnapshots']) {
-        qc.invalidateQueries({ queryKey: [key] });
+      for (const queryKey of [['patterns'], ['patternStats'], COMMUNITY_SYNC_KEY, ['communitySnapshots']]) {
+        qc.invalidateQueries({ queryKey });
       }
     },
     onError: (e: unknown) => {
@@ -44,7 +45,7 @@ function CommunitySnapshotList() {
   const setKeep = useMutation({
     mutationFn: (value: number) => updateCommunitySyncSettings({ communitySnapshotsKeep: value }),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['communitySync'] });
+      qc.invalidateQueries({ queryKey: COMMUNITY_SYNC_KEY });
       qc.invalidateQueries({ queryKey: ['communitySnapshots'] });
     },
   });

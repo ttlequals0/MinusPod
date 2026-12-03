@@ -1,5 +1,5 @@
 import { Badge } from './Badge';
-import { PATTERN_SOURCE_COMMUNITY, type AdPattern } from '../api/patterns';
+import { isAdSievePattern, isEditedAdSieve, type AdPattern } from '../api/patterns';
 
 const REMOVAL_LABELS: Record<string, string> = {
   strikes: 'too many downvotes',
@@ -24,8 +24,8 @@ const SENT_TITLES: Record<string, string> = {
 
 export function hasAdSieveStateBadges(p: BadgePattern): boolean {
   const result = p.community_submit_result;
-  if (p.source === PATTERN_SOURCE_COMMUNITY) {
-    return !!p.community_removal_reason || p.adsieveEditState === 'edited' || !!p.community_variant_id
+  if (isAdSievePattern(p)) {
+    return !!p.community_removal_reason || isEditedAdSieve(p) || !!p.community_variant_id
       || !!result;
   }
   return !!result;
@@ -47,7 +47,7 @@ export function AdSieveStateBadges({ pattern }: { pattern: BadgePattern }) {
       Rejected by AdSieve
     </Badge>
   ) : null;
-  if (pattern.source !== PATTERN_SOURCE_COMMUNITY) {
+  if (!isAdSievePattern(pattern)) {
     return <>{sentBadge}{rejectedBadge}</>;
   }
   const reason = pattern.community_removal_reason;
@@ -58,7 +58,7 @@ export function AdSieveStateBadges({ pattern }: { pattern: BadgePattern }) {
           Removed from AdSieve: {REMOVAL_LABELS[reason] ?? reason}
         </Badge>
       )}
-      {pattern.adsieveEditState === 'edited' && (
+      {isEditedAdSieve(pattern) && (
         <Badge tone="purple" title="You changed this pattern after it was synced">Edited</Badge>
       )}
       {sentBadge}

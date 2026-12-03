@@ -5,7 +5,10 @@ import AdSieveConsentOptions from './AdSieveConsentOptions';
 import { btnPrimary } from './buttonStyles';
 import { tableLink } from './tableStyles';
 import { getErrorMessage } from '../api/client';
-import { getCommunitySyncSettings, updateCommunitySyncSettings, type CommunityConsent } from '../api/community';
+import {
+  COMMUNITY_SYNC_KEY, getCommunitySyncSettings, invalidateCommunitySync, updateCommunitySyncSettings,
+  type CommunityConsent,
+} from '../api/community';
 import { IS_DEMO } from '../demo/flag';
 
 const DOCS_URL = 'https://github.com/ttlequals0/MinusPod/blob/main/docs/adsieve.md';
@@ -17,17 +20,13 @@ function AdSieveConsentDialog({ enabled }: { enabled: boolean }) {
   const titleId = useId();
   const [choice, setChoice] = useState<CommunityConsent | null>(null);
   const { data } = useQuery({
-    queryKey: ['communitySync'],
+    queryKey: COMMUNITY_SYNC_KEY,
     queryFn: getCommunitySyncSettings,
     enabled: enabled && !IS_DEMO,
   });
   const answer = useMutation({
     mutationFn: (consent: CommunityConsent) => updateCommunitySyncSettings({ consent }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['communitySync'] });
-      qc.invalidateQueries({ queryKey: ['communitySyncStatus'] });
-      qc.invalidateQueries({ queryKey: ['status'] });
-    },
+    onSuccess: () => invalidateCommunitySync(qc),
   });
 
   if (IS_DEMO || !data || data.consent !== null || answer.isSuccess) return null;

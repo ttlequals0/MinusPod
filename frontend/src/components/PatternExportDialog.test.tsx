@@ -12,7 +12,8 @@ const mockPreview = vi.fn();
 const mockConsent = { value: 'receive' };
 const mockStartSync = vi.fn();
 
-vi.mock('../api/community', () => ({
+vi.mock('../api/community', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../api/community')>()),
   getCommunitySyncStatus: () => Promise.resolve({ consent: mockConsent.value, running: false }),
   startCommunitySync: (...a: unknown[]) => mockStartSync(...a),
   getTagVocabulary: () => Promise.resolve({ all_tags: [] }),

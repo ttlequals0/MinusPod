@@ -1,19 +1,19 @@
 import { useState } from 'react';
 import { ThumbsDown, ThumbsUp } from 'lucide-react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ConfirmModal } from './Modal';
 import { DemoDisabled } from './DemoDisabled';
 import { btnBase, btnDestructive, btnOutline, btnSuccess, touchTarget } from './buttonStyles';
 import { selectBase, labelBase } from './fieldStyles';
 import { tableActionBtn } from './rowActionStyles';
 import { getErrorMessage } from '../api/client';
-import { getCommunitySyncStatus } from '../api/community';
+import { useCommunitySyncStatus } from '../hooks/useCommunitySyncStatus';
 import {
-  COMMUNITY_VOTE_REASONS, PATTERN_SOURCE_COMMUNITY, voteOnPattern,
+  COMMUNITY_VOTE_REASONS, isAdSievePattern, voteOnPattern,
   type AdPattern, type CommunityVoteReason,
 } from '../api/patterns';
 
-export const VOTE_REASON_LABELS: Record<CommunityVoteReason, string> = {
+const VOTE_REASON_LABELS: Record<CommunityVoteReason, string> = {
   false_positive: 'It flags content that is not an ad',
   wrong_sponsor: 'Wrong sponsor',
   not_an_ad: 'Not an ad',
@@ -33,13 +33,13 @@ interface Props {
 }
 
 export function isVotable(pattern: Pick<AdPattern, 'source' | 'community_id'>): boolean {
-  return pattern.source === PATTERN_SOURCE_COMMUNITY && !!pattern.community_id;
+  return isAdSievePattern(pattern) && !!pattern.community_id;
 }
 
 // The pattern's own vote is the pressed button; a downvote asks for a reason first because it switches the pattern off.
 function AdSieveVoteButtons({ pattern, variant, onVoted }: Props) {
   const queryClient = useQueryClient();
-  const { data: sync } = useQuery({ queryKey: ['communitySyncStatus'], queryFn: getCommunitySyncStatus, staleTime: 60_000 });
+  const { canContribute: allowed } = useCommunitySyncStatus();
   const [asking, setAsking] = useState(false);
   const [reason, setReason] = useState<CommunityVoteReason>('false_positive');
   const [error, setError] = useState<string | null>(null);
@@ -58,7 +58,6 @@ function AdSieveVoteButtons({ pattern, variant, onVoted }: Props) {
   });
 
   if (!isVotable(pattern)) return null;
-  const allowed = sync?.consent === 'contribute';
   const current = pattern.community_vote ?? null;
   const label = pattern.sponsor || `pattern ${pattern.id}`;
   const busy = vote.isPending;

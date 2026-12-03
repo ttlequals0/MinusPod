@@ -1650,7 +1650,7 @@ export interface PodpingCheck {
 }
 
 // AdSieve pattern server state; null while consent is unset or neither.
-export interface PatternServerStatus {
+interface PatternServerStatus {
   mode: 'receive' | 'contribute';
   reachable: boolean | null;
   checkedAt: string | null;

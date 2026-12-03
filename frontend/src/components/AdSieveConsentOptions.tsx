@@ -6,7 +6,7 @@ interface Option {
   help: string;
 }
 
-export const CONSENT_OPTIONS: Option[] = [
+const CONSENT_OPTIONS: Option[] = [
   {
     value: 'receive',
     label: 'Receive patterns',
@@ -24,7 +24,7 @@ export const CONSENT_OPTIONS: Option[] = [
   },
 ];
 
-export const CRYPTO_NOTE = 'Needs secret encryption. Set the master passphrase and restart to turn this on.';
+const CRYPTO_NOTE = 'Needs secret encryption. Set the master passphrase and restart to turn this on.';
 
 interface Props {
   name: string;

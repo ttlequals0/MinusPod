@@ -4,7 +4,9 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import CopyButton from '../../components/CopyButton';
 import { DemoDisabled } from '../../components/DemoDisabled';
 import { getErrorMessage } from '../../api/client';
-import { getCommunityInstanceId, updateCommunitySyncSettings, type CommunitySyncSettings } from '../../api/community';
+import {
+  getCommunityInstanceId, invalidateCommunitySync, updateCommunitySyncSettings, type CommunitySyncSettings,
+} from '../../api/community';
 import { btnBase, btnGhost, btnSecondary, touchTarget } from '../../components/buttonStyles';
 import { inputBase, labelBase } from '../../components/fieldStyles';
 import { subHeading } from '../../components/pageStyles';
@@ -31,8 +33,7 @@ function AdSieveIdentity({ settings }: { settings: CommunitySyncSettings }) {
       setDraft('');
       setShown(null);
       setError(null);
-      qc.invalidateQueries({ queryKey: ['communitySync'] });
-      qc.invalidateQueries({ queryKey: ['communitySyncStatus'] });
+      invalidateCommunitySync(qc);
     },
     onError: (e: unknown) => setError(getErrorMessage(e, 'Could not save the instance ID.')),
   });

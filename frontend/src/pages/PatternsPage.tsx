@@ -1,15 +1,13 @@
-import { useState, useEffect, useMemo, useRef } from 'react';
+import { lazy, Suspense, useState, useEffect, useMemo, useRef } from 'react';
 import PageTabs from '../components/PageTabs';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router';
 import { useUrlParams, useUrlSearch, useUrlSort } from '../hooks/useUrlParams';
 import {
   getPatterns, getPattern, getPatternStats, AdPattern, updatePattern,
-  protectPattern, unprotectPattern, PATTERN_SOURCE_COMMUNITY,
+  protectPattern, unprotectPattern, isAdSievePattern,
 } from '../api/patterns';
-import {
-  getCommunitySyncStatus,
-} from '../api/community';
+import { useCommunitySyncStatus } from '../hooks/useCommunitySyncStatus';
 import PatternDetailModal from '../components/PatternDetailModal';
 import PatternMergeSuggestions from '../components/PatternMergeSuggestions';
 import { SkeletonRows } from '../components/Skeleton';
@@ -25,7 +23,6 @@ import { PatternTrustBadge } from '../components/PatternTrustBadge';
 import { Badge } from '../components/Badge';
 import { SegmentCategoryBadge } from '../components/SegmentCategoryBadge';
 import { PatternImportDialog } from '../components/PatternImportDialog';
-import { PatternExportDialog } from '../components/PatternExportDialog';
 import { formatDateShort, formatDateTime } from '../utils/format';
 import { audioSummaryLabel } from '../utils/patternAudio';
 import {
@@ -76,17 +73,21 @@ const PATTERN_PARAM_DEFAULTS = {
 // leave room for label, sort arrow and padding; the table's min-w is these plus about 96px for Sponsor.
 const COLUMN_WIDTHS = ['w-[66px]', 'w-[96px]', 'w-[112px]', '', 'w-[132px]', 'w-[88px]', 'w-[108px]', 'w-[108px]', 'w-[108px]', 'w-[124px]', 'w-[76px]', 'w-[96px]'];
 
+const PatternExportDialog = lazy(() => import('../components/PatternExportDialog').then(
+  (module) => ({ default: module.PatternExportDialog }),
+));
+
 // Short date with the full date and time as its tooltip, `-` when missing.
 function ShortDate({ value }: { value: string | null }) {
   return <span title={value ? formatDateTime(value) : undefined}>{formatDateShort(value)}</span>;
 }
 
 // The card's second badge row holds Manual, the trust badge and the switched-off badge.
-const hasExtraBadges = (p: AdPattern) => p.created_by === 'user' || p.source === PATTERN_SOURCE_COMMUNITY
+const hasExtraBadges = (p: AdPattern) => p.created_by === 'user' || isAdSievePattern(p)
   || hasAdSieveStateBadges(p);
 // An unprotected AdSieve pattern is left out of matching while the kill switch is off.
 const isSwitchedOff = (p: AdPattern, matchingOff: boolean) =>
-  matchingOff && p.source === PATTERN_SOURCE_COMMUNITY && !p.protected_from_sync;
+  matchingOff && isAdSievePattern(p) && !p.protected_from_sync;
 
 function SwitchedOffBadge({ pattern, matchingOff }: { pattern: AdPattern; matchingOff: boolean }) {
   if (!isSwitchedOff(pattern, matchingOff)) return null;
@@ -136,12 +137,7 @@ function PatternsPage() {
     }),
   });
 
-  const { data: syncStatus } = useQuery({
-    queryKey: ['communitySyncStatus'],
-    queryFn: getCommunitySyncStatus,
-  });
-
-  const matchingOff = syncStatus?.communityPatternsMatchingEnabled === false;
+  const { matchingOff } = useCommunitySyncStatus();
 
   async function handleToggleProtect(pattern: AdPattern) {
     try {
@@ -300,12 +296,16 @@ function PatternsPage() {
         onClose={() => setImportOpen(false)}
         onComplete={() => refetch()}
       />
-      <PatternExportDialog
-        open={exportOpen}
-        patterns={sortedPatterns || []}
-        onClose={() => setExportOpen(false)}
-        onOpenPattern={setSelectedPattern}
-      />
+      {exportOpen && (
+        <Suspense fallback={null}>
+          <PatternExportDialog
+            open
+            patterns={sortedPatterns || []}
+            onClose={() => setExportOpen(false)}
+            onOpenPattern={setSelectedPattern}
+          />
+        </Suspense>
+      )}
 
       <PageTabs id="patterns" label="Pattern sections" active={activeTab} onChange={switchTab} tabs={[
         { value: 'patterns', label: 'Patterns' },
@@ -495,7 +495,7 @@ function PatternsPage() {
               {pattern.created_by === 'user' && (
                 <Badge tone="warning" title="Manual">Manual</Badge>
               )}
-              {pattern.source === PATTERN_SOURCE_COMMUNITY && (
+              {isAdSievePattern(pattern) && (
                 <PatternTrustBadge trust={pattern.trust} />
               )}
               <SwitchedOffBadge pattern={pattern} matchingOff={matchingOff} />
@@ -540,8 +540,8 @@ function PatternsPage() {
             >
               Audio: {audioSummaryLabel(pattern.audio)}
             </div>
-            <div className={`flex items-center justify-between gap-2 ${pattern.source === PATTERN_SOURCE_COMMUNITY ? 'pt-2' : ''}`}>
-              {pattern.source === PATTERN_SOURCE_COMMUNITY && (
+            <div className={`flex items-center justify-between gap-2 ${isAdSievePattern(pattern) ? 'pt-2' : ''}`}>
+              {isAdSievePattern(pattern) && (
                 <DemoDisabled>
                   <button
                     type="button"
@@ -615,7 +615,7 @@ function PatternsPage() {
                       {pattern.created_by === 'user' && (
                         <Badge tone="warning" title="Manual">Manual</Badge>
                       )}
-                      {pattern.source === PATTERN_SOURCE_COMMUNITY && (
+                      {isAdSievePattern(pattern) && (
                         <PatternTrustBadge trust={pattern.trust} />
                       )}
                       <SwitchedOffBadge pattern={pattern} matchingOff={matchingOff} />
@@ -671,7 +671,7 @@ function PatternsPage() {
                     <ActiveBadge active={pattern.is_active} />
                   </td>
                   <td className={`${tdCompact} whitespace-nowrap text-xs`}>
-                    {pattern.source === PATTERN_SOURCE_COMMUNITY && (
+                    {isAdSievePattern(pattern) && (
                       <div className="flex flex-col items-start gap-1">
                         <DemoDisabled>
                           <button

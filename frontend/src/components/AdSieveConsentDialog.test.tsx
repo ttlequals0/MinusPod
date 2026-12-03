@@ -8,7 +8,8 @@ import AdSieveConsentDialog from './AdSieveConsentDialog';
 const mockGet = vi.fn();
 const mockUpdate = vi.fn();
 
-vi.mock('../api/community', () => ({
+vi.mock('../api/community', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../api/community')>()),
   getCommunitySyncSettings: (...args: unknown[]) => mockGet(...args),
   updateCommunitySyncSettings: (...args: unknown[]) => mockUpdate(...args),
 }));

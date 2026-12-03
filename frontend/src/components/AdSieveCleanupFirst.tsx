@@ -4,14 +4,14 @@ import {
   approveCleanupSuggestion, getPatternCleanupStatus, getPatternCleanupSuggestions, patternCleanupQueryKey,
   rejectCleanupSuggestion, runPatternCleanup,
 } from '../api/patternCleanup';
+import { ADSIEVE_POLL_MS } from '../api/community';
 import { getErrorMessage } from '../api/client';
-import { SuggestionCard } from '../pages/patterns/CleanupTab';
+import { SuggestionCard } from './SuggestionCard';
 import { DemoDisabled } from './DemoDisabled';
 import { useLlmEnabled } from '../hooks/useLlmEnabled';
 import { btnBase, btnOutline, btnPrimary } from './buttonStyles';
 import { plural } from '../utils/format';
 
-const POLL_MS = 2000;
 const SUGGESTION_LIMIT = 200;
 
 interface Props {
@@ -37,7 +37,7 @@ export function AdSieveCleanupFirst({ ids, onDone }: Props) {
     queryKey: [...patternCleanupQueryKey, 'selection-status'],
     queryFn: getPatternCleanupStatus,
     enabled: started,
-    refetchInterval: (query) => (query.state.data?.inProgress === false ? false : POLL_MS),
+    refetchInterval: (query) => (query.state.data?.inProgress === false ? false : ADSIEVE_POLL_MS),
   });
   const finished = started && status?.inProgress === false;
   const failed = finished && status?.lastSummary?.status === 'failed';

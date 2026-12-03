@@ -3,7 +3,7 @@ import { Plus } from 'lucide-react';
 import { useDraftClose } from '../hooks/useDraftClose';
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AdPattern, PATTERN_SOURCE_COMMUNITY, updatePattern, deletePattern, splitPattern, describePatternAudioOutcome } from '../api/patterns';
+import { AdPattern, isAdSievePattern, updatePattern, deletePattern, splitPattern, describePatternAudioOutcome } from '../api/patterns';
 import { getSponsors, addSponsor } from '../api/sponsors';
 import { getErrorMessage } from '../api/client';
 import { ScopeBadge } from './ScopeBadge';
@@ -256,7 +256,7 @@ function PatternDetailModal({ pattern, onClose, onSave }: PatternDetailModalProp
           <StatTile label="Status" value={pattern.is_active ? 'Active' : 'Inactive'} />
         </div>
 
-        {pattern.source === PATTERN_SOURCE_COMMUNITY && pattern.community_id && (
+        {isAdSievePattern(pattern) && pattern.community_id && (
           <p className="text-xs text-muted-foreground break-all">
             AdSieve ID: {pattern.community_id}{pattern.protected_from_sync ? ' (protected from sync)' : ''}
           </p>

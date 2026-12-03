@@ -4,10 +4,11 @@ import CollapsibleSection from '../../components/CollapsibleSection';
 import { SkeletonRows } from '../../components/Skeleton';
 import Checkbox from '../../components/Checkbox';
 import AdSieveConsentOptions from '../../components/AdSieveConsentOptions';
-import { ApiError, getErrorMessage } from '../../api/client';
+import { ApiError, getApiErrorCode, getErrorMessage } from '../../api/client';
 import ToggleSwitch from '../../components/ToggleSwitch';
 import {
-  getCommunitySyncStatus,
+  COMMUNITY_SYNC_KEY,
+  invalidateCommunitySync,
   startCommunitySync,
   updateCommunitySyncSettings,
   purgeAllCommunityPatterns,
@@ -17,6 +18,7 @@ import {
 import { getSystemStatus } from '../../api/settings';
 import { SEGMENT_CATEGORIES, SEGMENT_CATEGORY_LABELS, type SegmentCategory } from '../../utils/segmentCategory';
 import { formatDateTime, plural } from '../../utils/format';
+import { useCommunitySyncStatus } from '../../hooks/useCommunitySyncStatus';
 import { useUnsavedChanges } from '../../hooks/useUnsavedChanges';
 import SavedBadge from './SavedBadge';
 import CommunitySnapshotList from './CommunitySnapshotList';
@@ -30,7 +32,7 @@ const SYNC_PENDING_POLL_MS = 3000;
 
 function syncErrorText(error: unknown): string {
   if (error instanceof ApiError) {
-    const code = (error.body as { code?: string } | null)?.code;
+    const code = getApiErrorCode(error);
     if (code === 'consent_required') return 'Choose Receive patterns before syncing.';
     if (code === 'sync_in_progress') return 'A sync is already running.';
     if (error.status === 429) return 'Sync now is limited to 6 times an hour. Try again later.';
@@ -40,10 +42,8 @@ function syncErrorText(error: unknown): string {
 
 function CommunityPatternsSection() {
   const qc = useQueryClient();
-  const { data, isLoading } = useQuery({
-    queryKey: ['communitySyncStatus'],
-    queryFn: getCommunitySyncStatus,
-    refetchInterval: (query) => (query.state.data?.running ? SYNC_PENDING_POLL_MS : 60_000),
+  const { data, isLoading, consent } = useCommunitySyncStatus({
+    refetchInterval: (status) => (status?.running ? SYNC_PENDING_POLL_MS : 60_000),
   });
   const { data: system } = useQuery({ queryKey: ['status'], queryFn: getSystemStatus });
   const urlId = useId();
@@ -55,7 +55,6 @@ function CommunityPatternsSection() {
   const [confirmPurge, setConfirmPurge] = useState(false);
   const [purgeResult, setPurgeResult] = useState<string | null>(null);
 
-  const consent = data?.consent ?? null;
   const receiving = consent === 'receive' || consent === 'contribute';
   const running = data?.running ?? false;
   const url = urlDraft ?? data?.serverUrl ?? '';
@@ -64,11 +63,7 @@ function CommunityPatternsSection() {
     && (catDraft.length !== data.categories.length || catDraft.some((c) => !data.categories.includes(c)));
   useUnsavedChanges(categoriesDirty || (!!data && urlDraft !== null && urlDraft !== data.serverUrl));
 
-  const refresh = () => {
-    qc.invalidateQueries({ queryKey: ['communitySync'] });
-    qc.invalidateQueries({ queryKey: ['communitySyncStatus'] });
-    qc.invalidateQueries({ queryKey: ['status'] });
-  };
+  const refresh = () => invalidateCommunitySync(qc);
 
   // A sync that just finished may have changed the pattern list.
   const wasRunning = useRef(false);
@@ -76,7 +71,7 @@ function CommunityPatternsSection() {
     if (wasRunning.current && !running) {
       qc.invalidateQueries({ queryKey: ['patterns'] });
       qc.invalidateQueries({ queryKey: ['patternStats'] });
-      qc.invalidateQueries({ queryKey: ['communitySync'] });
+      qc.invalidateQueries({ queryKey: COMMUNITY_SYNC_KEY });
     }
     wasRunning.current = running;
   }, [running, qc]);
@@ -108,7 +103,7 @@ function CommunityPatternsSection() {
     mutationFn: () => startCommunitySync(),
     onSuccess: refresh,
     onError: (e: unknown) => {
-      if (e instanceof ApiError && (e.body as { code?: string } | null)?.code === 'sync_in_progress') refresh();
+      if (getApiErrorCode(e) === 'sync_in_progress') refresh();
     },
   });
 
