@@ -228,7 +228,15 @@ export async function deletePattern(id: number): Promise<void> {
 
 // Response of POST .../corrections. `recut_pending` and `marker` are only
 // present on backends that report the marker's state after the write.
+// Sent by a reject on an AdSieve match when the operator may downvote it; nothing has been sent yet.
+export interface AdSieveVoteOffer {
+  patternId: number;
+  communityId: string;
+  sponsor: string | null;
+}
+
 export interface CorrectionResult {
+  adsieveVoteOffer?: AdSieveVoteOffer;
   message?: string;
   pattern_id?: number | null;
   recut_pending?: boolean;

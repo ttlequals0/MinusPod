@@ -3,7 +3,7 @@ import { useMutation, useQueryClient, type QueryClient } from '@tanstack/react-q
 import { getErrorMessage } from '../../api/client';
 import type { DetectionListResponse, ReviewDetection } from '../../api/detections';
 import { reprocessEpisode } from '../../api/feeds';
-import { submitCorrection, type PatternCorrection } from '../../api/patterns';
+import { submitCorrection, type AdSieveVoteOffer, type PatternCorrection } from '../../api/patterns';
 
 // Refresh what a recut changes, then start it. Logs and resolves false when
 // the recut request fails; the caller picks how to surface that.
@@ -33,6 +33,7 @@ interface Options {
 export function useDetectionCorrections({ stopAudition, onSettled }: Options) {
   const queryClient = useQueryClient();
   const [actionError, setActionError] = useState<string | null>(null);
+  const [voteOffer, setVoteOffer] = useState<AdSieveVoteOffer | null>(null);
 
   // Fire-and-forget recut; a failure surfaces through actionError.
   const triggerRecut = (d: Pick<ReviewDetection, 'feedSlug' | 'episodeId'>) => {
@@ -46,13 +47,14 @@ export function useDetectionCorrections({ stopAudition, onSettled }: Options) {
       d: ReviewDetection;
       correction: PatternCorrection;
     }) => {
-      await submitCorrection(args.d.feedSlug, args.d.episodeId, args.correction);
+      return submitCorrection(args.d.feedSlug, args.d.episodeId, args.correction);
     },
     onMutate: () => {
       setActionError(null);
       stopAudition();
     },
-    onSuccess: () => {
+    onSuccess: (result) => {
+      setVoteOffer(result?.adsieveVoteOffer ?? null);
       onSettled?.();
       // The server stamps the episode when a decision needs new audio; the
       // Apply button cuts them in one pass per episode.
@@ -143,5 +145,7 @@ export function useDetectionCorrections({ stopAudition, onSettled }: Options) {
     busy: mutation.isPending,
     actionError,
     setActionError,
+    voteOffer,
+    clearVoteOffer: () => setVoteOffer(null),
   };
 }

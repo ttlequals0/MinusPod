@@ -26,6 +26,7 @@ import {
 } from './DetectionRows';
 import { DETECTION_REVIEWERS, DETECTION_SORTS, DetectionFilterBar } from './DetectionFilterBar';
 import { useDetectionCorrections } from './useDetectionCorrections';
+import AdSieveDownvoteOffer from '../../components/AdSieveDownvoteOffer';
 import { PendingRecutsBar } from './PendingRecutsBar';
 import { adReviewProps, splitTarget } from './detectionModalProps';
 import { sortFeeds } from '../../utils/feedSort';
@@ -71,7 +72,7 @@ export default function AdReviewTab() {
   const [closeResult, setCloseResult] = useState<string | null>(null);
 
   const {
-    approve, dismiss, recategorize, adjust, busy, actionError,
+    approve, dismiss, recategorize, adjust, busy, actionError, voteOffer, clearVoteOffer,
   } = useDetectionCorrections({
     stopAudition: audition.stop,
     onSettled: () => setEditing(null),
@@ -208,6 +209,7 @@ export default function AdReviewTab() {
       {actionError && (
         <div className="text-destructive text-sm mb-3">{actionError}</div>
       )}
+      {voteOffer && <AdSieveDownvoteOffer offer={voteOffer} onDone={clearVoteOffer} />}
       {isLoading && <SkeletonRows count={6} />}
       {error && (
         <div className="text-destructive text-sm">

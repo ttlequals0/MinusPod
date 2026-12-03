@@ -3,7 +3,8 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { getErrorMessage } from '../api/client';
 import { DEMO_AUDIO_TOOLTIP } from '../demo/copy';
 import { IS_DEMO } from '../demo/flag';
-import { AudioMatch, AudioMatchesPage, getPatternAudioMatches, patternAudioKey, submitCorrection } from '../api/patterns';
+import { AudioMatch, AudioMatchesPage, getPatternAudioMatches, patternAudioKey, submitCorrection, type AdSieveVoteOffer } from '../api/patterns';
+import AdSieveDownvoteOffer from './AdSieveDownvoteOffer';
 import type { PatternAudioPreview } from '../hooks/usePatternAudioPreview';
 import { formatElapsed, formatPercent, formatTimestamp } from '../utils/format';
 import { AuditionPlayButton } from './AuditionPlayButton';
@@ -41,6 +42,7 @@ export default function AudioMatchesList({ patternId, preview }: { patternId: nu
   const [focusMatchId, setFocusMatchId] = useState<number | null>(null);
   const [page, setPage] = useState(1);
   const [rejectError, setRejectError] = useState<string | null>(null);
+  const [voteOffer, setVoteOffer] = useState<AdSieveVoteOffer | null>(null);
   const matchesKey = ['pattern-audio-matches', patternId] as const;
 
   const { data, isPending, isError, refetch, isFetching, isPlaceholderData } = useQuery({
@@ -59,7 +61,8 @@ export default function AudioMatchesList({ patternId, preview }: { patternId: nu
       setRejectError(null);
     },
     onError: (error) => setRejectError(getErrorMessage(error, 'Could not save correction.')),
-    onSuccess: (_void, m) => {
+    onSuccess: (result, m) => {
+      setVoteOffer(result?.adsieveVoteOffer ?? null);
       setFocusMatchId(m.id);
       queryClient.setQueryData<AudioMatchesPage>([...matchesKey, page], (old) => old && {
         ...old, matches: old.matches.map((x) => (x.id === m.id ? { ...x, rejected: true } : x)),
@@ -171,6 +174,7 @@ export default function AudioMatchesList({ patternId, preview }: { patternId: nu
           })}
         </ul>
         {rejectError && <p role="alert" className="text-sm text-destructive">{rejectError}</p>}
+        {voteOffer && <AdSieveDownvoteOffer offer={voteOffer} onDone={() => setVoteOffer(null)} />}
         <Pagination page={data.page} totalPages={Math.ceil(data.total / data.perPage)} total={data.total} onPage={goTo} />
       </>
     );
