@@ -444,7 +444,7 @@ describe('PatternsPage audio column', () => {
     const table = await screen.findByRole('table');
     await within(table).findByText('91% match');
     const rows = within(table).getAllByRole('row').slice(1);
-    const cell = (row: number) => within(rows[row]).getAllByRole('cell')[4].textContent;
+    const cell = (row: number) => within(rows[row]).getAllByRole('cell')[5].textContent;
     expect(cell(0)).toBe('91% match');
     expect(cell(1)).toBe('Audio off');
     expect(cell(2)).toBe('No source audio');
@@ -459,10 +459,11 @@ describe('PatternsPage audio column', () => {
     renderPage();
     const table = await screen.findByRole('table');
     await within(table).findAllByText('Sponsor 1');
-    expect(within(table).getAllByRole('columnheader')).toHaveLength(11);
+    expect(within(table).getAllByRole('columnheader')).toHaveLength(12);
     expect(within(table).getByRole('columnheader', { name: 'Created' })).toBeDefined();
-    expect(within(table).getAllByRole('row')[1].querySelectorAll('td')).toHaveLength(11);
-    expect(table.querySelectorAll('col')).toHaveLength(11);
+    expect(within(table).getAllByRole('columnheader')[2].textContent).toBe('Source');
+    expect(within(table).getAllByRole('row')[1].querySelectorAll('td')).toHaveLength(12);
+    expect(table.querySelectorAll('col')).toHaveLength(12);
   });
 
   it('keeps full header names for shortened labels and shows dates as Mon/DD/YY with the full time in the title', async () => {
@@ -485,7 +486,7 @@ describe('PatternsPage audio column', () => {
     const table = await screen.findByRole('table');
     await within(table).findAllByText('Sponsor 1');
     const cols = [...table.querySelectorAll('col')];
-    expect(cols[2].className).toBe('');
+    expect(cols[3].className).toBe('');
     expect(cols.filter((c) => c.className === '')).toHaveLength(1);
   });
 
@@ -493,7 +494,7 @@ describe('PatternsPage audio column', () => {
     mockGetPatterns.mockResolvedValue([]);
     renderPage();
     const table = await screen.findByRole('table');
-    expect((await within(table).findByText('No patterns yet.')).getAttribute('colspan')).toBe('11');
+    expect((await within(table).findByText('No patterns yet.')).getAttribute('colspan')).toBe('12');
   });
 
   it('sorts the card layout by Created through the Sort by control', async () => {
@@ -519,8 +520,8 @@ describe('PatternsPage audio column', () => {
     const table = await screen.findByRole('table');
     await within(table).findAllByText('Sponsor 1');
     const rows = within(table).getAllByRole('row').slice(1);
-    expect(within(rows[0]).getAllByRole('cell')[4].textContent).toBe('No matches');
-    expect(within(rows[1]).getAllByRole('cell')[4].textContent).toBe('No audio');
+    expect(within(rows[0]).getAllByRole('cell')[5].textContent).toBe('No matches');
+    expect(within(rows[1]).getAllByRole('cell')[5].textContent).toBe('No audio');
   });
 
   it('shows the audio state on the phone card', async () => {

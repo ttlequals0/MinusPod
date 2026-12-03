@@ -70,9 +70,9 @@ const PATTERN_PARAM_DEFAULTS = {
   page: '1', scope: 'all', origin: 'all', source: 'all', audio: 'all', category: '', inactive: '',
 };
 
-// Column widths in px, Sponsor (index 2) unsized so it takes the spare width. Sortable headers
-// leave room for label, sort arrow and padding; the table's min-w is these plus about 108px for Sponsor.
-const COLUMN_WIDTHS = ['w-[66px]', 'w-[124px]', '', 'w-[148px]', 'w-[108px]', 'w-[116px]', 'w-[116px]', 'w-[108px]', 'w-[136px]', 'w-[84px]', 'w-[96px]'];
+// Column widths in px, Sponsor (index 3) unsized so it takes the spare width. Sortable headers
+// leave room for label, sort arrow and padding; the table's min-w is these plus about 96px for Sponsor.
+const COLUMN_WIDTHS = ['w-[66px]', 'w-[96px]', 'w-[112px]', '', 'w-[132px]', 'w-[88px]', 'w-[108px]', 'w-[108px]', 'w-[108px]', 'w-[124px]', 'w-[76px]', 'w-[96px]'];
 
 // Short date with the full date and time as its tooltip, `-` when missing.
 function ShortDate({ value }: { value: string | null }) {
@@ -465,7 +465,7 @@ function PatternsPage() {
         { value: 'id', label: 'ID' }, { value: 'scope', label: 'Scope' }, { value: 'sponsor', label: 'Sponsor' },
         { value: 'confirmation_count', label: 'Confirmed' }, { value: 'false_positive_count', label: 'False positives' },
       ]} />
-      {/* Card layout: the 11-column table needs about 1140 CSS px with touch-sized controls */}
+      {/* Card layout: the 12-column table needs about 1140 CSS px with touch-sized controls */}
       {/* Row gap lives on the cards: a subgrid row gap would also pad their empty rows */}
       <div className={`xl:hidden ${cardGrid} gap-y-0 mb-1`}>
         {paginatedPatterns?.map((pattern) => (
@@ -478,8 +478,10 @@ function PatternsPage() {
             {/* The podcast badge truncates; the source, category and status badges keep their size and wrap to a second line at 320 px */}
             <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
               <span className="shrink-0 text-xs font-mono text-muted-foreground">#{pattern.id}</span>
-              <div className="min-w-0 flex-1 basis-16"><ScopeBadge pattern={pattern} truncate /></div>
-              <PatternSourceBadge pattern={pattern} />
+              <div className="flex min-w-0 flex-1 basis-32 items-center gap-2">
+                <div className="min-w-0"><ScopeBadge pattern={pattern} truncate /></div>
+                <PatternSourceBadge pattern={pattern} />
+              </div>
               <div className="ml-auto flex shrink-0 items-center gap-2">
                 <SegmentCategoryBadge category={pattern.category} />
                 <ActiveBadge active={pattern.is_active} />
@@ -568,6 +570,9 @@ function PatternsPage() {
               <tr>
                 <SortHeader field="id" label="ID" className={padCompact} sortField={sortField} sortDirection={sortDirection} onSort={handleSort} />
                 <SortHeader field="scope" label="Scope" className={padCompact} sortField={sortField} sortDirection={sortDirection} onSort={handleSort} />
+                <th className={thCompact}>
+                  Source
+                </th>
                 <SortHeader field="sponsor" label="Sponsor" className={padCompact} sortField={sortField} sortDirection={sortDirection} onSort={handleSort} />
                 <th className={thCompact}>
                   Category
@@ -600,7 +605,6 @@ function PatternsPage() {
                   <td className={`${tdCompact} text-sm overflow-hidden`}>
                     <div className="flex items-center gap-1 flex-wrap">
                       <ScopeBadge pattern={pattern} truncate />
-                      <PatternSourceBadge pattern={pattern} />
                       <SegmentCategoryBadge category={pattern.category} />
                       {pattern.created_by === 'user' && (
                         <Badge tone="warning" title="Manual">Manual</Badge>
@@ -611,6 +615,7 @@ function PatternsPage() {
                       <SwitchedOffBadge pattern={pattern} matchingOff={matchingOff} />
                     </div>
                   </td>
+                  <td className={`${tdCompact} whitespace-nowrap`}><PatternSourceBadge pattern={pattern} /></td>
                   <td className={`${tdCompact} text-sm overflow-hidden`}>
                     <button
                       type="button"
@@ -675,7 +680,7 @@ function PatternsPage() {
               ))}
               {paginatedPatterns?.length === 0 && (
                 <tr>
-                  <td colSpan={11} className={tdEmpty}>
+                  <td colSpan={12} className={tdEmpty}>
                     {patterns.length === 0 ? 'No patterns yet.' : 'No patterns match these filters.'}
                   </td>
                 </tr>
