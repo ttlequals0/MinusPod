@@ -4,6 +4,7 @@ import json
 import re
 import secrets
 from datetime import datetime, timedelta
+from urllib.parse import urlsplit
 
 from config import resolve_community_sync_categories
 from secrets_crypto import is_available as crypto_available
@@ -49,6 +50,12 @@ def has_pattern_server_history(db) -> bool:
         return True
     return db.get_connection().execute(
         'SELECT 1 FROM ad_patterns WHERE source = ? LIMIT 1', (PATTERN_SOURCE_COMMUNITY,)).fetchone() is not None
+
+
+def same_server(a: str, b: str) -> bool:
+    """True when both URLs share scheme, host and port."""
+    left, right = urlsplit(a), urlsplit(b)
+    return (left.scheme, left.hostname, left.port) == (right.scheme, right.hostname, right.port)
 
 
 def request_full_sync(db) -> None:

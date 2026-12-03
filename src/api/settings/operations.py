@@ -44,6 +44,7 @@ from db_backup_service import (
 )
 from utils.cron import is_valid_expression
 from utils.time import utc_now_iso
+from api.auth_state import current_auth
 from api.settings import common
 
 logger = logging.getLogger('podcast.api')
@@ -612,6 +613,9 @@ def update_community_sync_settings():
     """Update AdSieve settings; every field is validated before any is written."""
     db = get_database()
     data = request.get_json() or {}
+    if current_auth().token_id is not None and {'serverUrl', 'instanceId'} & data.keys():
+        return coded_error_response('serverUrl and instanceId need a signed-in session; API tokens cannot set them',
+                                    403, 'session_only_field')
     if 'enabled' in data:
         return coded_error_response('Use consent to turn AdSieve sync on or off.', 400, 'use_consent')
     if 'cron' in data:
@@ -661,6 +665,8 @@ def update_community_sync_settings():
     except SecretWriteRejected:
         return error_response('provider_crypto_unavailable', 409)
     if server_url is not None and server_url != _server_url(db):
+        if not community_consent.same_server(server_url, _server_url(db)):
+            db.discard_pending_outbox()  # queued rows carry no server identity
         community_consent.request_full_sync(db)
         db.clear_setting('community_ad_scopes_version')
         db.clear_setting('community_server_contract')

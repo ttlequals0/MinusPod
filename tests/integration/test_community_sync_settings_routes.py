@@ -4,6 +4,7 @@ import logging
 import re
 
 import pytest
+from werkzeug.security import generate_password_hash
 
 import secrets_crypto
 from api import get_database
@@ -199,3 +200,50 @@ def test_instance_id_never_in_logs(app_client, db, caplog):
     app_client.get(REVEAL)
     _put(app_client, {'consent': 'receive'})
     assert generated not in caplog.text and PASTED.lower() not in caplog.text and PASTED not in caplog.text
+
+
+@pytest.fixture
+def bearer(app_client, db):
+    db.set_setting('app_password', generate_password_hash('token-test-password-1', method='scrypt'))
+    login = app_client.application.test_client()
+    assert login.post('/api/v1/auth/login', json={'password': 'token-test-password-1'}).status_code == 200
+    csrf_token = login.get_cookie('minuspod_csrf').value
+    created = login.post('/api/v1/auth/tokens', json={'name': 'sync-test'}, headers={'X-CSRF-Token': csrf_token})
+    yield {'Authorization': f"Bearer {created.get_json()['token']}"}
+    db.set_setting('app_password', '')
+    db.get_connection().execute('DELETE FROM api_tokens')
+    db.get_connection().commit()
+
+
+@pytest.mark.parametrize('body', [
+    {'serverUrl': 'https://other.example.com'}, {'instanceId': 'ab' * 32},
+    {'serverUrl': 'https://other.example.com', 'frequency': 'weekly', 'consent': 'receive'},
+])
+def test_api_token_cannot_set_server_url_or_instance_id(app_client, db, bearer, body):
+    before = {k: db.get_setting(k) for k in STATE_KEYS}
+    resp = app_client.application.test_client().put(URL, json=body, headers=bearer)
+    assert resp.status_code == 403 and resp.get_json()['code'] == 'session_only_field'
+    assert {k: db.get_setting(k) for k in STATE_KEYS} == before  # nothing else in the body was written
+    assert db.get_secret('community_instance_id') is None
+    assert_response_conforms('put', '/settings/community-sync', resp, 403)
+
+
+def test_api_token_can_still_set_other_fields(app_client, db, bearer):
+    resp = app_client.application.test_client().put(URL, json={'frequency': 'weekly'}, headers=bearer)
+    assert resp.status_code == 200 and resp.get_json()['frequency'] == 'weekly'
+
+
+def test_session_caller_can_set_server_url_and_instance_id(app_client, db):
+    assert _put(app_client, {'serverUrl': 'https://other.example.com', 'instanceId': PASTED}).status_code == 200
+    assert db.get_setting('community_server_url') == 'https://other.example.com'
+
+
+def test_changing_host_discards_queued_outbox_rows_but_a_path_change_keeps_them(app_client, db):
+    db.enqueue_outbox('vote', '{"vote": "up"}', community_id='a1b2c3d4-0000-4000-8000-000000000001')
+    assert _put(app_client, {'serverUrl': 'https://example.com/v2'}).status_code == 200
+    assert db.count_pending_outbox() == 0
+    db.enqueue_outbox('vote', '{"vote": "up"}', community_id='a1b2c3d4-0000-4000-8000-000000000001')
+    assert _put(app_client, {'serverUrl': 'https://example.com/v3'}).status_code == 200
+    assert db.count_pending_outbox() == 1
+    assert _put(app_client, {'serverUrl': 'https://other.example.com/v3'}).status_code == 200
+    assert db.count_pending_outbox() == 0

@@ -13151,14 +13151,14 @@ paths:
                     instance ID when none is stored; 409 provider_crypto_unavailable when secret encryption is unavailable.
                 serverUrl:
                   type: string
-                  description: https URL of the pattern server (http only for localhost or a loopback address), without credentials, query or fragment. Changing it asks for a full sync.
+                  description: https URL of the pattern server (http only for localhost or a loopback address), without credentials, query or fragment. Changing it asks for a full sync, and moving to a different host discards unsent submissions and votes. Session only, so an API token sending it gets 403.
                 frequency:
                   type: string
                   enum: [daily, weekly]
                 instanceId:
                   type: string
                   pattern: '^[0-9a-fA-F]{64}$'
-                  description: Paste an existing instance ID (stored lowercase). null is refused; there is no reset.
+                  description: Paste an existing instance ID (stored lowercase). null is refused; there is no reset. Session only, so an API token sending it gets 403.
                 communityPatternsMatchingEnabled:
                   type: boolean
                   description: Kill switch for matching with AdSieve patterns (see the GET field). Must be a boolean.
@@ -13184,6 +13184,21 @@ paths:
         '400':
           description: >-
             A field is invalid. Sending enabled returns code use_consent and cron returns code cron_retired.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  status:
+                    type: integer
+                  code:
+                    type: string
+        '403':
+          description: >-
+            An API token sent serverUrl or instanceId (code session_only_field); only a signed-in session may set
+            them, and nothing in the body was written.
           content:
             application/json:
               schema:
