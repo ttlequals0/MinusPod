@@ -245,7 +245,14 @@ test('Patterns header has no sync button and does not overflow', async ({ page }
   await shoot(page, 'patterns-header');
 });
 
-test('patterns table shows every status badge in full at its smallest and widest widths', async ({ page }) => {
+// Elements in the table whose text is wider than their box, ignoring the sponsor cell (its name and snippet truncate by design).
+const clippedInTable = (page: Page) => page.evaluate(() => [...document.querySelectorAll('table thead th, table thead th *, table tbody td:not(:nth-child(4)) *')].filter((el) => {
+  const range = document.createRange();
+  range.selectNodeContents(el);
+  return el.clientWidth > 0 && (el.scrollWidth > el.clientWidth || range.getBoundingClientRect().width > el.getBoundingClientRect().width + 0.05);
+}).map((el) => `${el.tagName} ${el.textContent}`));
+
+test('patterns table shows the top state badge with a +N control and clips nothing at its smallest and widest widths', async ({ page }) => {
   test.skip(page.viewportSize()!.width < 1280, 'the table replaces the cards from 1280 px');
   await mockApi(page);
   const worst = { ...community(4, 1), adsieveEditState: 'edited', community_removal_reason: 'withdrawn', community_submit_result: 'variant', created_by: 'user' };
@@ -254,14 +261,32 @@ test('patterns table shows every status badge in full at its smallest and widest
   for (const width of [1280, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto('patterns');
-    await expect(page.getByRole('table')).toBeVisible();
-    await expect(page.getByRole('table').getByText('Submitted as a variant')).toBeVisible();
-    const clipped = await page.evaluate(() => [...document.querySelectorAll('table tbody span.truncate')].filter((el) => {
-      const range = document.createRange();
-      range.selectNodeContents(el);
-      return el.scrollWidth > el.clientWidth || range.getBoundingClientRect().width > el.getBoundingClientRect().width + 0.05;
-    }).map((el) => el.textContent));
-    expect(clipped).toEqual([]);
+    const table = page.getByRole('table');
+    await expect(table).toBeVisible();
+    const row = table.getByRole('row').filter({ hasText: '#4' });
+    await expect(row.getByText('Removed: withdrawn')).toBeVisible();
+    await expect(row.getByText('Edited')).toHaveCount(0);
+    const toggle = row.getByRole('button', { name: '3 more: Edited, Submitted as a variant, Manual' });
+    await expect(toggle).toHaveText('+3');
+    expect(await clippedInTable(page)).toEqual([]);
+    await toggle.click();
+    for (const text of ['Removed: withdrawn', 'Edited', 'Submitted as a variant', 'Manual']) await expect(row.getByText(text, { exact: true })).toBeVisible();
+    const less = row.getByRole('button', { name: 'Show less' });
+    await expect(less).toHaveAttribute('aria-expanded', 'true');
+    expect(await clippedInTable(page)).toEqual([]);
+    await less.click();
+    await expect(row.getByText('Edited')).toHaveCount(0);
+    expect(await clippedInTable(page)).toEqual([]);
+    // Every category option must fit the select's content box (width minus both paddings, which hold the chevron).
+    const select = await page.evaluate(() => {
+      const sel = document.querySelector('table tbody select') as HTMLSelectElement;
+      const cs = getComputedStyle(sel);
+      const ctx = document.createElement('canvas').getContext('2d')!;
+      ctx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+      const avail = sel.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+      return { avail, widest: Math.max(...[...sel.options].map((o) => ctx.measureText(o.textContent ?? '').width)) };
+    });
+    expect(select.widest).toBeLessThanOrEqual(select.avail);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
   }
 });

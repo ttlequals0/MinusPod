@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { Badge } from './Badge';
 import { isAdSievePattern, isEditedAdSieve, type AdPattern } from '../api/patterns';
 
@@ -32,40 +33,50 @@ export function hasAdSieveStateBadges(p: BadgePattern): boolean {
   return !!result;
 }
 
-// Sharing and removal state that sits beside the source chip; renders nothing for a pattern with none of it.
-export function AdSieveStateBadges({ pattern }: { pattern: BadgePattern }) {
-  if (!hasAdSieveStateBadges(pattern)) return null;
+export type StateKey = 'removed' | 'rejected' | 'not_used' | 'edited' | 'submitted' | 'manual' | 'stale' | 'unproven';
+export interface StateItem { key: StateKey; label: string; node: ReactNode }
+
+// Removal, edit and sharing badges in display order, each with the label its badge shows.
+export function adSieveStateItems(pattern: BadgePattern): StateItem[] {
+  if (!hasAdSieveStateBadges(pattern)) return [];
   const result = pattern.community_submit_result;
-  const sentAsVariant = result === 'variant' || !!pattern.community_variant_id;
-  const sent = !!result && SENT_RESULTS.includes(result);
-  const sentBadge = sent || pattern.community_variant_id ? (
-    <Badge tone="blue" title={SENT_TITLES[sentAsVariant ? 'variant' : result ?? 'created']}>
-      {sentAsVariant ? 'Submitted as a variant' : 'Submitted'}
-    </Badge>
-  ) : null;
-  const rejectedBadge = result === 'rejected' ? (
-    <Badge tone="warning" title="AdSieve did not accept this pattern. Edit it and submit it again.">
-      Rejected by AdSieve
-    </Badge>
-  ) : null;
-  if (!isAdSievePattern(pattern)) {
-    return <>{sentBadge}{rejectedBadge}</>;
-  }
-  const reason = pattern.community_removal_reason;
-  const removal = reason ? REMOVAL_REASONS[reason] ?? UNKNOWN_REMOVAL : null;
-  return (
-    <>
-      {removal && (
+  const items: StateItem[] = [];
+  if (isAdSievePattern(pattern)) {
+    const reason = pattern.community_removal_reason;
+    const removal = reason ? REMOVAL_REASONS[reason] ?? UNKNOWN_REMOVAL : null;
+    if (removal) {
+      items.push({ key: 'removed', label: removal.label, node: (
         <Badge tone="warning"
           title={`AdSieve removed this pattern (${removal.detail}). It stays here because it is protected or edited.`}>
           {removal.label}
         </Badge>
-      )}
-      {isEditedAdSieve(pattern) && (
+      ) });
+    }
+    if (isEditedAdSieve(pattern)) {
+      items.push({ key: 'edited', label: 'Edited', node: (
         <Badge tone="purple" title="You changed this pattern after it was synced">Edited</Badge>
-      )}
-      {sentBadge}
-      {rejectedBadge}
-    </>
-  );
+      ) });
+    }
+  }
+  const sentAsVariant = result === 'variant' || !!pattern.community_variant_id;
+  const sent = !!result && SENT_RESULTS.includes(result);
+  if (sent || pattern.community_variant_id) {
+    const label = sentAsVariant ? 'Submitted as a variant' : 'Submitted';
+    items.push({ key: 'submitted', label, node: (
+      <Badge tone="blue" title={SENT_TITLES[sentAsVariant ? 'variant' : result ?? 'created']}>{label}</Badge>
+    ) });
+  }
+  if (result === 'rejected') {
+    items.push({ key: 'rejected', label: 'Rejected by AdSieve', node: (
+      <Badge tone="warning" title="AdSieve did not accept this pattern. Edit it and submit it again.">
+        Rejected by AdSieve
+      </Badge>
+    ) });
+  }
+  return items;
+}
+
+// Sharing and removal state that sits beside the source chip; renders nothing for a pattern with none of it.
+export function AdSieveStateBadges({ pattern }: { pattern: BadgePattern }) {
+  return <>{adSieveStateItems(pattern).map((item) => <span key={item.key} className="contents">{item.node}</span>)}</>;
 }

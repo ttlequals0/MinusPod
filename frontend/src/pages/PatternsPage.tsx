@@ -17,6 +17,7 @@ import { tableBody, tableCard, tableHead, tableRow, tableLink, tdEmpty, thCompac
 import { SortHeader } from '../components/SortHeader';
 import SortControls from '../components/SortControls';
 import { ScopeBadge } from '../components/ScopeBadge';
+import { PatternStateCell } from '../components/PatternStateCell';
 import { PatternSourceBadge } from '../components/PatternSourceBadge';
 import AdSieveVoteButtons from '../components/AdSieveVoteButtons';
 import { AdSieveStateBadges, hasAdSieveStateBadges } from '../components/AdSieveStateBadges';
@@ -72,7 +73,7 @@ const PATTERN_PARAM_DEFAULTS = {
 
 // Column widths in px, Sponsor (index 3) unsized so it takes the spare width. Sortable headers
 // leave room for label, sort arrow and padding; the table's min-w is these plus about 96px for Sponsor.
-const COLUMN_WIDTHS = ['w-[66px]', 'w-[168px]', 'w-[90px]', '', 'w-[120px]', 'w-[88px]', 'w-[100px]', 'w-[104px]', 'w-[96px]', 'w-[120px]', 'w-[76px]', 'w-[88px]'];
+const COLUMN_WIDTHS = ['w-[60px]', 'w-[156px]', 'w-[84px]', '', 'w-[166px]', 'w-[80px]', 'w-[92px]', 'w-[96px]', 'w-[88px]', 'w-[112px]', 'w-[72px]', 'w-[80px]'];
 
 const PatternExportDialog = lazy(() => import('../components/PatternExportDialog').then(
   (module) => ({ default: module.PatternExportDialog }),
@@ -621,18 +622,7 @@ function PatternsPage() {
                     #{pattern.id}
                   </td>
                   <td className={`${tdCompact} text-sm overflow-hidden`}>
-                    <div className="flex flex-col items-start gap-1">
-                      <ScopeBadge pattern={pattern} />
-                      <SegmentCategoryBadge category={pattern.category} />
-                      {pattern.created_by === 'user' && (
-                        <Badge tone="warning" title="Manual">Manual</Badge>
-                      )}
-                      {isAdSievePattern(pattern) && (
-                        <PatternTrustBadge trust={pattern.trust} />
-                      )}
-                      <SwitchedOffBadge pattern={pattern} matchingOff={matchingOff} />
-                      <AdSieveStateBadges pattern={pattern} />
-                    </div>
+                    <PatternStateCell pattern={pattern} switchedOff={isSwitchedOff(pattern, matchingOff)} />
                   </td>
                   <td className={`${tdCompact} whitespace-nowrap`}><PatternSourceBadge pattern={pattern} /></td>
                   <td className={`${tdCompact} text-sm overflow-hidden`}>
