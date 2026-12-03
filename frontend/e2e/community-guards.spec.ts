@@ -244,3 +244,24 @@ test('Patterns header has no sync button and does not overflow', async ({ page }
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
   await shoot(page, 'patterns-header');
 });
+
+test('patterns table shows every status badge in full at its smallest and widest widths', async ({ page }) => {
+  test.skip(page.viewportSize()!.width < 1280, 'the table replaces the cards from 1280 px');
+  await mockApi(page);
+  const worst = { ...community(4, 1), adsieveEditState: 'edited', community_removal_reason: 'withdrawn', community_submit_result: 'variant', created_by: 'user' };
+  const rejected = { ...community(5, 0), community_submit_result: 'rejected' };
+  await page.route(/\/api\/v1\/patterns(\?.*)?$/, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ patterns: [...PATTERNS, worst, rejected] }) }));
+  for (const width of [1280, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('patterns');
+    await expect(page.getByRole('table')).toBeVisible();
+    await expect(page.getByRole('table').getByText('Submitted as a variant')).toBeVisible();
+    const clipped = await page.evaluate(() => [...document.querySelectorAll('table tbody span.truncate')].filter((el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      return el.scrollWidth > el.clientWidth || range.getBoundingClientRect().width > el.getBoundingClientRect().width + 0.05;
+    }).map((el) => el.textContent));
+    expect(clipped).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+  }
+});

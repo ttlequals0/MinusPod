@@ -72,7 +72,7 @@ const PATTERN_PARAM_DEFAULTS = {
 
 // Column widths in px, Sponsor (index 3) unsized so it takes the spare width. Sortable headers
 // leave room for label, sort arrow and padding; the table's min-w is these plus about 96px for Sponsor.
-const COLUMN_WIDTHS = ['w-[66px]', 'w-[96px]', 'w-[112px]', '', 'w-[132px]', 'w-[88px]', 'w-[108px]', 'w-[108px]', 'w-[108px]', 'w-[124px]', 'w-[76px]', 'w-[96px]'];
+const COLUMN_WIDTHS = ['w-[66px]', 'w-[168px]', 'w-[90px]', '', 'w-[120px]', 'w-[88px]', 'w-[100px]', 'w-[104px]', 'w-[96px]', 'w-[120px]', 'w-[76px]', 'w-[88px]'];
 
 const PatternExportDialog = lazy(() => import('../components/PatternExportDialog').then(
   (module) => ({ default: module.PatternExportDialog }),
@@ -621,8 +621,8 @@ function PatternsPage() {
                     #{pattern.id}
                   </td>
                   <td className={`${tdCompact} text-sm overflow-hidden`}>
-                    <div className="flex items-center gap-1 flex-wrap">
-                      <ScopeBadge pattern={pattern} truncate />
+                    <div className="flex flex-col items-start gap-1">
+                      <ScopeBadge pattern={pattern} />
                       <SegmentCategoryBadge category={pattern.category} />
                       {pattern.created_by === 'user' && (
                         <Badge tone="warning" title="Manual">Manual</Badge>
