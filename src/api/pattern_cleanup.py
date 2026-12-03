@@ -5,7 +5,7 @@ from flask import request
 
 import pattern_cleanup
 import sponsor_cleanup
-from api import api, limiter, log_request, json_response, error_response, get_database
+from api import api, limiter, log_request, json_response, error_response, coded_error_response, get_database
 from api.patterns import fingerprint_response_fields
 from llm_client import require_llm
 from database.error_text import redact_error
@@ -136,6 +136,25 @@ def get_pattern_cleanup_status():
     return json_response(view)
 
 
+MAX_SELECTION = 50
+
+
+def _valid_pattern_ids(value) -> bool:
+    return (isinstance(value, list) and 1 <= len(value) <= MAX_SELECTION
+            and all(isinstance(i, int) and not isinstance(i, bool) for i in value))
+
+
+def _selection_refusal(db, pattern_ids: list[int]):
+    """An error response when a chosen pattern is missing or an AdSieve pattern the operator has not edited."""
+    rows = db.get_ad_patterns_by_ids(pattern_ids)
+    if any(i not in rows for i in pattern_ids):
+        return coded_error_response('A chosen pattern does not exist', 400, 'pattern_not_found')
+    if not all(pattern_cleanup.is_reviewable(rows[i]) for i in pattern_ids):
+        return coded_error_response('Only your own patterns and edited AdSieve patterns can be reviewed', 400,
+                                    'not_edited')
+    return None
+
+
 @api.route('/patterns/cleanup/run', methods=['POST'])
 # A validation 400 does not consume the budget; only a started run or an in-progress conflict does.
 @limiter.limit('6/hour', deduct_when=lambda response: response.status_code != 400)
@@ -147,10 +166,20 @@ def run_pattern_cleanup():
     force = data.get('force', False)
     if not isinstance(force, bool):
         return error_response('force must be a boolean', 400)
+    pattern_ids = data.get('patternIds')
+    if pattern_ids is not None and not _valid_pattern_ids(pattern_ids):
+        return error_response(f'patternIds must be a list of 1 to {MAX_SELECTION} integers', 400)
+    if pattern_ids is not None:
+        pattern_ids = list(dict.fromkeys(pattern_ids))
     require_llm('Pattern cleanup is unavailable while the LLM provider is set to None')
     db = get_database()
+    if pattern_ids is not None:
+        refusal = _selection_refusal(db, pattern_ids)
+        if refusal is not None:
+            return refusal
     try:
-        run_id = pattern_cleanup.start_cleanup_run(db, force=force, trigger='manual')
+        run_id = pattern_cleanup.start_cleanup_run(
+            db, force=force, trigger='manual', **({} if pattern_ids is None else {'pattern_ids': pattern_ids}))
     except pattern_cleanup.UnsupportedCleanupRouteError as error:
         return error_response(str(error), 400)
     if run_id is None:

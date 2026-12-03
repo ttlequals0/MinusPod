@@ -53,6 +53,7 @@ from utils.json_fields import decode_json_list
 from utils.llm_call import call_llm, schema_format_for
 from utils.llm_response import extract_json_object
 from utils.pattern_catalog import invalidate_pattern_catalog_scope
+from utils.pattern_edit import edit_state
 from utils.pattern_merge import is_own, split_origin
 from utils.pattern_similarity import canonicalize_for_dedupe, similarity
 from utils.time import parse_iso_utc, utc_now, utc_now_iso
@@ -223,6 +224,11 @@ def _suggestion_after_fields(suggestion: dict) -> tuple[str, ...]:
 
 
 # Selection and stats
+
+def is_reviewable(pattern: dict) -> bool:
+    """An own pattern, or an AdSieve pattern the operator has edited."""
+    return is_own(pattern) or edit_state(pattern) == 'edited'
+
 
 def select_candidates(db, *, force: bool, batch_size: int) -> list[dict]:
     """Return learned patterns due for review after any run-level force reset."""
@@ -1171,8 +1177,9 @@ def _guarded_review(db, run_id: int, counts: dict, streak: dict, label: str, ite
     return result
 
 
-def _execute_run(db, run_id: int, started_at: str, *, force: bool, trigger: str, original_route=None) -> dict:
-    """Body of a run; the caller holds the lock and created the run row."""
+def _execute_run(db, run_id: int, started_at: str, *, force: bool, trigger: str, original_route=None,
+                 pattern_ids: list[int] | None = None) -> dict:
+    """Body of a run; the caller holds the lock and created the run row. With `pattern_ids` it reviews only those."""
     start = time.monotonic()
     counts = {'reviewed': 0, 'suggested': 0, 'skipped': 0, 'errors': 0}
     suggestion_keys = set()
@@ -1185,7 +1192,8 @@ def _execute_run(db, run_id: int, started_at: str, *, force: bool, trigger: str,
         batch_size = _clamped_int(db, 'pattern_cleanup_batch_size', BATCH_SIZE_RANGE)
         unused_days = unused_days_setting(db)
         segments_cache: dict = {}
-        suggestion_keys.update(_run_stats_sweep(db, run_id, unused_days, segments_cache))
+        if pattern_ids is None:
+            suggestion_keys.update(_run_stats_sweep(db, run_id, unused_days, segments_cache))
         db.supersede_orphaned_cleanup_suggestions()
         if original_route is None:
             original_route = resolve_route(PHASE)
@@ -1193,7 +1201,8 @@ def _execute_run(db, run_id: int, started_at: str, *, force: bool, trigger: str,
         system_prompt = _system_prompt(db)
         sponsors = SponsorService(db)
         streak = {'call_errors': 0}
-        due = sponsor_cleanup.select_sponsors(db, batch_size=sponsor_review_slots(batch_size))
+        due = ([] if pattern_ids is not None
+               else sponsor_cleanup.select_sponsors(db, batch_size=sponsor_review_slots(batch_size)))
         claimed: set = set()
         for sponsor in due:
             live = _live_route(original_route)
@@ -1209,7 +1218,9 @@ def _execute_run(db, run_id: int, started_at: str, *, force: bool, trigger: str,
             counts['reviewed'] += 1
             suggestion_keys.update(('sponsor', sponsor['id'], kind) for kind in stored)
             counts['skipped'] += int(skipped)
-        for pattern in select_candidates(db, force=force, batch_size=batch_size - len(due)):
+        candidates = (db.get_cleanup_selection_rows(pattern_ids) if pattern_ids is not None
+                      else select_candidates(db, force=force, batch_size=batch_size - len(due)))
+        for pattern in candidates:
             live = _live_route(original_route)
             db.record_cleanup_check(run_id, pattern, model_status='running')
             outcome = _guarded_review(
@@ -1252,7 +1263,7 @@ def _execute_run(db, run_id: int, started_at: str, *, force: bool, trigger: str,
     return summary
 
 
-def run_cleanup(db, *, force: bool = False, trigger: str = 'schedule') -> dict:
+def run_cleanup(db, *, force: bool = False, trigger: str = 'schedule', pattern_ids: list[int] | None = None) -> dict:
     """Review one batch of learned patterns and store suggestions. Returns the run summary."""
     begun = _begin_run(db, force, trigger)
     if begun is None:
@@ -1260,13 +1271,17 @@ def run_cleanup(db, *, force: bool = False, trigger: str = 'schedule') -> dict:
     fd, run_id, started_at, original_route = begun
     try:
         return _execute_run(db, run_id, started_at, force=force, trigger=trigger,
-                            original_route=original_route)
+                            original_route=original_route, pattern_ids=pattern_ids)
     finally:
         fd.close()
 
 
-def start_cleanup_run(db, *, force: bool = False, trigger: str = 'schedule') -> int | None:
-    """Start a run in a daemon thread; the run id, or None when another run holds the lock."""
+def start_cleanup_run(db, *, force: bool = False, trigger: str = 'schedule',
+                      pattern_ids: list[int] | None = None) -> int | None:
+    """Start a run in a daemon thread; the run id, or None when another run holds the lock.
+
+    With `pattern_ids` the run reviews exactly those patterns, whatever their creator or review stamp.
+    """
     begun = _begin_run(db, force, trigger)
     if begun is None:
         return None
@@ -1275,7 +1290,7 @@ def start_cleanup_run(db, *, force: bool = False, trigger: str = 'schedule') -> 
     def work():
         try:
             _execute_run(db, run_id, started_at, force=force, trigger=trigger,
-                            original_route=original_route)
+                         original_route=original_route, pattern_ids=pattern_ids)
         except Exception:
             logger.exception("pattern_cleanup: run %s crashed", run_id)
         finally:
@@ -1502,7 +1517,7 @@ def _apply_kind(db, conn, kind: str, pattern: dict, payload: dict) -> dict:
 def _is_stale(pattern: dict | None, suggestion: dict, fields: tuple[str, ...],
               need_active: bool = False) -> bool:
     return (pattern is None
-            or not is_own(pattern)
+            or not is_reviewable(pattern)
             or (need_active and not pattern['is_active'])
             or not _matches_snapshot(pattern, suggestion['before'] or {}, fields))
 

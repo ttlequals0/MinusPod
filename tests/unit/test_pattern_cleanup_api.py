@@ -195,6 +195,32 @@ def test_run_conflict_when_lock_held(app_client, podcast):
     assert r.get_json()['error'] == 'cleanup_in_progress'
 
 
+@pytest.mark.parametrize('ids', [[], 'x', [True], [1.5], list(range(1, 52))])
+def test_run_rejects_bad_pattern_ids(app_client, podcast, ids):
+    with patch.object(pattern_cleanup, 'start_cleanup_run') as start:
+        response = app_client.post('/api/v1/patterns/cleanup/run', json={'patternIds': ids})
+    assert response.status_code == 400
+    start.assert_not_called()
+
+
+def test_run_with_ids_reviews_own_rows_and_refuses_unedited_adsieve_rows(app_client, podcast):
+    from tests.unit.test_pattern_cleanup_service import _pattern
+    from utils.pattern_edit import edit_hash
+    own = _pattern(podcast, created_by='manual')
+    adsieve = _pattern(podcast, source='community', community_id='0b6e5c1a-7d34-4f1e-9a52-3c8d1e6f7a40')
+    podcast.update_ad_pattern(adsieve['id'], community_synced_hash=edit_hash(adsieve))
+    def fake(db, *, force=False, trigger='manual', pattern_ids=None):
+        return db.create_cleanup_run(forced=force, trigger=trigger)
+    with patch.object(pattern_cleanup, 'start_cleanup_run', side_effect=fake) as start:
+        refused = app_client.post('/api/v1/patterns/cleanup/run', json={'patternIds': [own['id'], adsieve['id']]})
+        missing = app_client.post('/api/v1/patterns/cleanup/run', json={'patternIds': [987654]})
+        accepted = app_client.post('/api/v1/patterns/cleanup/run', json={'patternIds': [own['id'], own['id']]})
+    assert refused.status_code == 400 and refused.get_json()['code'] == 'not_edited'
+    assert missing.status_code == 400 and missing.get_json()['code'] == 'pattern_not_found'
+    assert accepted.status_code == 202
+    start.assert_called_once_with(podcast, force=False, trigger='manual', pattern_ids=[own['id']])
+
+
 def test_run_requires_csrf(app_client, csrf_required):
     r = app_client.post('/api/v1/patterns/cleanup/run', json={})
     assert r.status_code == 403

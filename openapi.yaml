@@ -6107,7 +6107,12 @@ paths:
         decision records remain. Later normal runs continue the remaining
         batches. Calling force again restarts this process. A missing body
         means force=false. A supplied body must be a JSON object and force
-        must be a JSON boolean. Rate limited to 6/hour.
+        must be a JSON boolean. `patternIds` (1 to 50 integers) reviews
+        exactly those patterns instead of a batch, whatever their creator or
+        review history: your own patterns and AdSieve patterns you have edited.
+        An AdSieve pattern you have not edited is refused with `code`
+        `not_edited`, and an unknown id with `pattern_not_found`. Rate limited
+        to 6/hour.
       operationId: runPatternCleanup
       requestBody:
         required: false
@@ -6119,6 +6124,11 @@ paths:
                 force:
                   type: boolean
                   default: false
+                patternIds:
+                  type: array
+                  minItems: 1
+                  maxItems: 50
+                  items: { type: integer }
       responses:
         '202':
           description: Run started

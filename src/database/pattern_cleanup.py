@@ -330,6 +330,20 @@ class PatternCleanupMixin:
         return [dict(row) for row in cursor.fetchall()]
 
 
+    def get_cleanup_selection_rows(self, pattern_ids: list[int]) -> list[dict]:
+        """The chosen patterns in the same shape as the candidate rows, in the order given."""
+        if not pattern_ids:
+            return []
+        marks = ', '.join('?' * len(pattern_ids))
+        cursor = self.get_connection().execute(
+            f"""SELECT ap.*, ks.name AS sponsor, ks.origin AS sponsor_origin, pc.title AS podcast_title
+                FROM ad_patterns ap
+                LEFT JOIN known_sponsors ks ON ks.id = ap.sponsor_id
+                LEFT JOIN podcasts pc ON pc.slug = ap.podcast_id
+                WHERE ap.id IN ({marks})""", pattern_ids)  # noqa: S608
+        by_id = {row['id']: dict(row) for row in cursor.fetchall()}
+        return [by_id[i] for i in pattern_ids if i in by_id]
+
     def record_cleanup_check(self, run_id, pattern, *, stats_checked=False,
                              model_status=None):
         if run_id is None:
