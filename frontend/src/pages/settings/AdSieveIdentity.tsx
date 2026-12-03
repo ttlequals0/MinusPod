@@ -62,7 +62,7 @@ function AdSieveIdentity({ settings }: { settings: CommunitySyncSettings }) {
               data-testid="instance-id-value"
               className={`${inputBase} min-w-0 flex-1 basis-64 max-w-md break-all font-mono h-auto ${revealed ? 'select-all' : 'tracking-widest'}`}
             >
-              {shown ?? '•'.repeat(24)}
+              {shown ?? '*'.repeat(24)}
             </code>
             <button
               type="button"

@@ -235,14 +235,14 @@ can be submitted. Open Patterns, then Export, then Check readiness.
 2. The readiness check lists which patterns are ready, ready with warnings or
    rejected. See
    [Configuration](configuration.md#what-the-readiness-check-looks-at).
-3. Optionally, Review with cleanup first asks your Pattern Cleanup model to
-   review the patterns you picked. It shows only when a chat provider is set
-   up, and System One is not supported. Approving a suggestion uses the normal
-   approve step. See [Pattern Cleanup](pattern-cleanup.md).
-4. Submit to AdSieve opens the review step. It shows the exact fields each
+3. Submit to AdSieve opens the review step. It shows the exact fields each
    pattern sends, the cleaned text, how the pattern compares with the patterns
    AdSieve already has, and a tier choice with the narrowest tier preselected.
    You can edit the sponsor and tags there.
+4. Optionally, Review with cleanup first asks your Pattern Cleanup model to
+   review the patterns in the step. It shows only when an LLM provider is set
+   up, and Pattern Cleanup does not support System One. Approving a suggestion
+   uses the normal approve step. See [Pattern Cleanup](pattern-cleanup.md).
 5. You confirm each pattern, then press Send. Nothing is sent until you do.
 
 Results appear on each pattern as they arrive:

@@ -16,10 +16,36 @@ release notes.
 - A detection that runs past a duration-estimated text-pattern span keeps the part beyond the pattern's guessed end (or before its guessed start), however short. Before, that part was dropped as a short uncovered remainder and the marker stopped at start + `avg_duration`, so the measured end of a back-to-back read was lost. Validation still decides whether it is cut.
 ## [2.104.1] - 2026-12-03
 
+### Breaking
+
+- The `community_sync_cron` setting is retired. AdSieve syncs daily or weekly, set with `frequency` in `PUT /api/v1/settings/community-sync`. That route now answers `cron` with a 400 (`cron_retired`) and `enabled` with a 400 (`use_consent`). Use `frequency` and `consent`. A config import that carries `community_sync_cron` lists it as skipped and changes nothing.
+
+### Added
+
+- AdSieve syncing is back. The first time the app loads it asks what this instance should do: Receive patterns, Receive and contribute, or Neither. Nothing is preselected and nothing is sent to AdSieve before you answer. Closing the prompt counts as Neither. An instance that already holds AdSieve patterns sees a prompt that says AdSieve has a new server. The choice can be changed in Settings, AdSieve (Beta).
+- A sync fetches only what changed since the last one, daily (the default) or weekly, at a random time chosen once for each instance. A failed sync is retried after one hour. **Sync now** starts one at once and is limited to 6 an hour. Settings shows the last sync, the next sync and the last error. A sync keeps only the languages of your subscribed feeds and the categories you check under What to sync. Patterns for one show are fetched by a 4-character hash prefix of the show guid. Network and ad platform lists refresh from the server.
+- Removals and takedowns. A pattern the server removes is deleted here. A pattern you protected from sync or edited stays, with a badge that says AdSieve removed it. A pattern removed as a takedown is always turned off. Your own patterns are never changed by a sync, and a sync saves a copy of the AdSieve patterns before it changes anything.
+- Voting. With Receive and contribute, each AdSieve pattern has an upvote and a downvote button. A downvote asks for a reason, turns the pattern off on this instance and keeps it off across syncs. Confirming an ad match that came from an AdSieve pattern sends an upvote. Marking a match as a false positive offers a downvote and sends nothing unless you accept. The thumbs-up on an episode sends no vote. API tokens may vote with `POST /api/v1/patterns/{id}/vote`.
+- Submitting. With Receive and contribute, Check readiness in the Patterns export dialog leads to Submit to AdSieve. MinusPod first updates its copy of the AdSieve catalog. The review step shows the exact fields each pattern sends, how it compares with patterns AdSieve already has, and a tier choice. An optional Review with cleanup first runs Pattern Cleanup on those patterns when an LLM provider is set up. You confirm each pattern before anything is sent. Results show as Published, Variant published, Counted as an upvote, Rejected or Queued. Local and imported patterns can both be submitted.
+- An AdSieve pattern you have edited can be submitted as a variant of the original. It keeps the original's sponsor and language, and an edit too close to the original is refused. An unchanged AdSieve pattern is never submitted. A rejected pattern can be fixed and submitted again.
+- Votes and submissions wait in a queue and a background sender delivers them, retrying after a failure. When the server rate limits the instance, the sender holds them until the time the server gives, and the status bar shows an AdSieve rate limit message you can dismiss. If the server uses an API version this MinusPod does not expect, submitting and voting pause and Settings says why. Patterns still sync.
+- System health shows an AdSieve row with the mode, whether the server was reachable, the last sync, how many items wait to send, and any rate limit or version pause. The row is not part of the overall health badge. A server that is down or rate limiting never blocks or delays episode processing.
+- The instance ID. Receive and contribute makes a random private ID, which needs secret encryption. Settings shows it on demand, copies it, and accepts a pasted one to use the same identity on another instance. Pasting replaces the current ID, and the old one cannot be recovered unless you copied it. API tokens cannot read or set it. The server stores only a hash of it.
+- The server URL is a setting. The default is the public AdSieve server. It must use HTTPS, except for localhost and loopback addresses, and API tokens cannot change it. Changing it downloads the patterns again, and changing the host discards votes and submissions that have not been sent.
+- Pattern Cleanup can review a chosen set. `POST /api/v1/patterns/cleanup/run` takes `patternIds` and reviews exactly those patterns, your own and AdSieve patterns you have edited. An unedited AdSieve pattern is refused with `not_edited`.
+- New and changed API fields and routes: `GET` and `PUT /api/v1/settings/community-sync`, `GET /api/v1/settings/community-sync/instance-id`, `POST /api/v1/community-patterns/sync`, `GET /api/v1/community-patterns/sync-status`, `POST /api/v1/community-patterns/submit`, `GET /api/v1/community-patterns/outbox`, `DELETE /api/v1/community-patterns/all`, `adsieveEditState` on patterns, `adsieveVoteOffer` in the corrections response and `patternServer` on the status routes. API tokens that send `serverUrl` or `instanceId` get a 403 with code `session_only_field`. See [AdSieve (Beta)](docs/adsieve.md) and the API reference.
+- On the first start after the upgrade, MinusPod adds columns to the patterns table and a table for queued votes and submissions. It changes no existing pattern and loses nothing.
+
 ### Changed
 
 - Every pattern on the Patterns page shows its source as a chip beside its scope: Local, Imported or AdSieve. The desktop table has a Source column. The AdSieve chip is the same size as the other badges.
 - The pattern detail dialog shows the AdSieve id of an AdSieve pattern.
+- Remove all AdSieve patterns now says whether the patterns come back. While receiving is on, they download again at the next sync. With Neither, they stay gone until you choose Receive.
+- If your AdSieve patterns were removed, choose Receive patterns in Settings and they download again.
+
+### Removed
+
+- The bundled community pattern files, their index and the tool that built it. AdSieve patterns already in your database stay and keep matching. Contributing a pattern now means submitting it from the app.
 
 ## [2.104.0] - 2026-12-02
 
