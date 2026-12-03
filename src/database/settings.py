@@ -782,6 +782,9 @@ SETTINGS_REGISTRY: dict[str, SettingSpec] = {
         constraint=SETTING_CONSTRAINTS['parakeet_cpu_workers']),
 
     # Whisper pool (parallel processing against a remote backend)
+    'whisper_cpu_threads': SettingSpec(
+        env_backed=True, in_ad_reset=True, payload_key='whisperCpuThreads', payload_kind='int',
+        constraint=SETTING_CONSTRAINTS['whisper_cpu_threads']),
     'whisper_pool_enabled': SettingSpec(
         default='false', env='WHISPER_POOL_ENABLED', seeded=True, in_ad_reset=True,
         payload_key='whisperPoolEnabled', payload_kind='bool'),

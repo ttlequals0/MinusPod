@@ -21,7 +21,7 @@ from config import (
     AD_REVIEWER_PARALLEL_ADS_MIN,
     AD_REVIEWER_PARALLEL_ADS_MAX,
     coerce_bool_setting,
-    WHISPER_BACKEND_PARAKEET, resolve_whisper_device,
+    WHISPER_BACKEND_LOCAL, WHISPER_BACKEND_PARAKEET, resolve_whisper_device,
     resolve_tail_retranscribe_tunables,
     global_hold_for_review,
     ad_chapter_compat_view,
@@ -480,6 +480,7 @@ def _build_settings_payload():
     tail_window = resolve_tail_retranscribe_tunables(db)
     device = resolve_whisper_device()
     gpu_transcribe_max_concurrent = get_env_backed_int('gpu_transcribe_max_concurrent', settings=settings)
+    whisper_cpu_threads = get_env_backed_int('whisper_cpu_threads', settings=settings)
     parakeet_cpu_workers = _db_int(
         'parakeet_cpu_workers', registry_get_default('parakeet_cpu_workers'))
     transcribe_chunk_overlap_seconds = _db_int(
@@ -882,6 +883,9 @@ def _build_settings_payload():
         'whisperDeviceCudaAvailable': cuda_available(),
         'gpuTranscribeMaxConcurrent': _sv('gpu_transcribe_max_concurrent', gpu_transcribe_max_concurrent),
         'gpuTranscribeMaxConcurrentApplies': device == 'cuda',
+        'whisperCpuThreads': _sv('whisper_cpu_threads', whisper_cpu_threads),
+        'whisperCpuThreadsApplies': (
+            whisper_backend == WHISPER_BACKEND_LOCAL and device == 'cpu'),
         'parakeetCpuWorkers': _sv('parakeet_cpu_workers', parakeet_cpu_workers),
         'parakeetCpuWorkersApplies': (
             whisper_backend == WHISPER_BACKEND_PARAKEET and device == 'cpu'),

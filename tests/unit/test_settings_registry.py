@@ -224,7 +224,7 @@ EXPECTED_AD_RESET_KEYS = {
     'transcribe_max_chunk_seconds', 'transcribe_concurrent_chunks',
     'transcribe_chunk_overlap_seconds', 'parakeet_cpu_workers',
     'tail_retranscribe_min_seconds', 'tail_retranscribe_max_seconds',
-    'gpu_transcribe_max_concurrent', 'whisper_device',
+    'gpu_transcribe_max_concurrent', 'whisper_device', 'whisper_cpu_threads',
     'whisper_pool_enabled', 'whisper_pool_max_requests', 'whisper_pool_max_episodes',
     'ad_detection_parallel_windows',
     'ad_reviewer_parallel_ads', 'max_artwork_bytes', 'max_rss_bytes',
@@ -523,6 +523,7 @@ class TestGetDefaults:
             'transcribeChunkOverlapSeconds': 30,
             'parakeetCpuWorkers': 1,
             'gpuTranscribeMaxConcurrent': 1,
+            'whisperCpuThreads': 0,
             'whisperDevice': 'cpu',
             'tailRetranscribeMinSeconds': 10.0,
             'tailRetranscribeMaxSeconds': 600.0,
@@ -558,7 +559,7 @@ class TestGetDefaults:
             spec.payload_key for spec in SETTINGS_REGISTRY.values()
             if spec.payload_key
         }
-        assert len(payload_keys) == 201
+        assert len(payload_keys) == 202
         assert 'systemoneBaseUrl' in payload_keys
         assert 'failoverWhisperMaxAttempts' in payload_keys
         assert 'audioCuePairOrientWindowSeconds' not in payload_keys

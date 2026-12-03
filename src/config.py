@@ -2872,6 +2872,7 @@ SETTING_CONSTRAINTS = {
     'community_snapshots_keep': SettingConstraint(
         'int', COMMUNITY_SNAPSHOTS_KEEP_MIN, COMMUNITY_SNAPSHOTS_KEEP_MAX),
     'gpu_transcribe_max_concurrent': SettingConstraint('int', 1, 8),
+    'whisper_cpu_threads': SettingConstraint('int', 0, 64),
     'community_consent': SettingConstraint('choice', options=CONSENTS),
     'community_instance_id': SettingConstraint('pattern', pattern=r'[0-9a-f]{64}', hint='64 hexadecimal characters'),
     'community_server_url': SettingConstraint('url'),
@@ -3017,6 +3018,8 @@ ENV_BACKED_SETTINGS = (
     ('whisper_device', 'WHISPER_DEVICE', WHISPER_DEVICE_DEFAULT, lambda value: normalize_whisper_device(value) is not None),
     ('gpu_transcribe_max_concurrent', 'GPU_TRANSCRIBE_MAX_CONCURRENT', '1',
      lambda value: SETTING_CONSTRAINTS['gpu_transcribe_max_concurrent'].stored_valid(value)),
+    ('whisper_cpu_threads', 'WHISPER_CPU_THREADS', '0',
+     lambda value: SETTING_CONSTRAINTS['whisper_cpu_threads'].stored_valid(value)),
     ('transcribe_raw_api_chunks', 'MINUSPOD_RAW_API_CHUNKS', 'false', _validate_bool_string),
     (
         'ad_detection_parallel_windows',

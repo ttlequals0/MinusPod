@@ -8784,6 +8784,18 @@ paths:
                     progress. This is the configured value; the effective device is
                     the status endpoint's whisperDevice.
                   example: cpu
+                whisperCpuThreads:
+                  type: integer
+                  minimum: 0
+                  maximum: 64
+                  description: |
+                    Threads the local faster-whisper backend uses on the CPU
+                    (default 0, which keeps the engine default of 4;
+                    WHISPER_CPU_THREADS seeds it). Ignored on CUDA and by the
+                    Parakeet and remote backends. A change reloads the model on
+                    the next transcription, without a restart. Out-of-range or
+                    non-integer values return 400.
+                  example: 0
                 gpuTranscribeMaxConcurrent:
                   type: integer
                   minimum: 1
@@ -20324,6 +20336,18 @@ components:
           type: boolean
           readOnly: true
           description: True when a CUDA GPU is usable by the container, which is what whisperDevice cuda requires.
+        whisperCpuThreads:
+          type: object
+          description: Threads the local faster-whisper backend uses on the CPU (0 to 64, default 0 for the engine default of 4).
+          properties:
+            value:
+              type: integer
+            isDefault:
+              type: boolean
+        whisperCpuThreadsApplies:
+          type: boolean
+          readOnly: true
+          description: True only when the active transcription backend is local faster-whisper and the resolved device is CPU; otherwise whisperCpuThreads has no effect.
         gpuTranscribeMaxConcurrent:
           type: object
           description: Local CUDA transcriptions allowed to decode at once (1 to 8, default 1).
@@ -21553,6 +21577,8 @@ components:
               format: float
             whisperDevice:
               type: string
+            whisperCpuThreads:
+              type: integer
             gpuTranscribeMaxConcurrent:
               type: integer
             tailRetranscribeMinSeconds:
