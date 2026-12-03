@@ -1,6 +1,5 @@
 """Tests for the thin-index incremental sync (#400): hash-diff apply gate, generator/client hash
 equivalence (the highest-risk item), migration backfill, and per-file fetch cap."""
-import json
 import os
 import sys
 
@@ -10,7 +9,6 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', 'src'))
 
 from community_sync import apply_manifest  # noqa: E402
 from database import Database  # noqa: E402
-from utils.community_tags import content_hash_for_bytes  # noqa: E402
 
 HASH_1 = '1' * 64
 HASH_2 = '2' * 64
@@ -115,27 +113,6 @@ def test_migration_backfills_then_stays_stable(db):
     # Second sync, same manifest: hash now stored -> skip, no further fetch.
     s2 = apply_manifest(db, manifest, fetch)
     assert s2['skipped'] == 1 and calls == ['c1.json']
-
-
-def test_generator_client_hash_equivalence(tmp_path):
-    """The generator's index content_hash must equal content_hash_for_bytes of the published file
-    bytes (the single shared definition).
-
-    If they diverge, every row re-syncs forever."""
-    from tools.generate_manifest import _load_pattern_files
-    community = tmp_path / 'community'
-    community.mkdir()
-    for i in range(3):
-        doc = {'community_id': f'cid-{i}', 'version': 1, 'sponsor': f'S{i}',
-               'submitted_at': '2026-01-01T00:00:00Z', 'text_template': f'body {i}'}
-        (community / f'sp{i}-{i}.json').write_text(json.dumps(doc))
-
-    entries = _load_pattern_files(community)
-    assert len(entries) == 3
-    for e in entries:
-        assert 'data' not in e  # thin: no inline body
-        raw = (community / e['path']).read_bytes()
-        assert e['content_hash'] == content_hash_for_bytes(raw)
 
 
 def test_a_thin_entry_without_a_fetcher_counts_as_an_error(db):

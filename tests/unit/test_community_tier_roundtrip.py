@@ -1,5 +1,4 @@
 """The sharing tier travels in the export payload and maps back to a local scope on import."""
-import glob
 import json
 import os
 import sys
@@ -18,7 +17,6 @@ GUID = 'aaaaaaaa-1111-4222-8333-444444444444'
 OTHER_GUID = 'bbbbbbbb-1111-4222-8333-444444444444'
 TEXT = ('This episode is brought to you by Zorbix. Go to zorbix.com and use code SHOW '
         'to start your free trial today. Zorbix makes everything easier.')
-COMMUNITY_DIR = os.path.join(os.path.dirname(__file__), '..', '..', 'patterns', 'community')
 
 
 def _fresh_db(path):
@@ -478,18 +476,13 @@ def test_skipped_pattern_is_not_deleted_by_reconcile(db):
     assert apply_manifest(db, manifest)['deleted'] == 0
 
 
-# --- bundled index parity ---
+# --- untiered import ---
 
-def test_bundled_patterns_import_as_global_rows_with_no_scope_ids(db):
-    files = sorted(glob.glob(os.path.join(COMMUNITY_DIR, '*-*.json')))
-    assert len(files) >= 197
-    service = PatternService(db)
-    for path in files:
-        with open(path) as fh:
-            data = json.load(fh)
-        assert 'tier' not in data
-        pid = service.import_community_pattern(data)
-        row = db.get_ad_pattern_by_id(pid)
-        assert (row['scope'], row['podcast_id'], row['network_id'], row['dai_platform']) == ('global', None, None, None)
-        assert row['source'] == 'community' and row['community_id'] == data['community_id']
-        assert row['text_template'] == data['text_template']
+def test_a_pattern_without_a_tier_imports_as_a_global_row_with_no_scope_ids(db):
+    data = {'community_id': 'a1b2c3d4-0000-4000-8000-000000000002', 'version': 1, 'sponsor': 'Zorbix',
+            'text_template': TEXT, 'submitted_at': '2026-01-01T00:00:00Z'}
+    pid = PatternService(db).import_community_pattern(data)
+    row = db.get_ad_pattern_by_id(pid)
+    assert (row['scope'], row['podcast_id'], row['network_id'], row['dai_platform']) == ('global', None, None, None)
+    assert row['source'] == 'community' and row['community_id'] == data['community_id']
+    assert row['text_template'] == data['text_template']

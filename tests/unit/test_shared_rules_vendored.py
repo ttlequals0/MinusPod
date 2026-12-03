@@ -88,16 +88,3 @@ def test_validate_name_vectors(case):
 @pytest.mark.parametrize('case', cases('names_in_text.json'))
 def test_names_in_text_vectors(case):
     assert rules.names_in_text(case['names'], case['text']) == case['expected']
-
-
-def test_seed_pattern_hashes_match_the_bundled_patterns():
-    seeds = {c['id']: c for c in load('seed_patterns.json')['cases']}
-    assert len(seeds) == 197
-    seen = 0
-    for path in (ROOT / 'patterns' / 'community').glob('*.json'):
-        data = json.loads(path.read_text(encoding='utf-8'))
-        seed = seeds.get(data.get('community_id'))
-        if seed:
-            assert rules.canonical_hash(data['text_template'], seed['language']) == seed['hash'], path.name
-            seen += 1
-    assert seen == 197

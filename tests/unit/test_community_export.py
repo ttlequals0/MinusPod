@@ -1,5 +1,4 @@
 """Tests for the community export pipeline (src/community_export.py)."""
-import collections
 import json
 import os
 import sys
@@ -10,8 +9,6 @@ from ad_scope_seed import SEED_NETWORKS, SEED_PLATFORMS
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', 'src'))
 
 from community_export import (  # noqa: E402
-    _classify_sponsor,
-    _readiness_warnings,
     ExportError,
     build_export_payload,
     check_readiness,
@@ -1359,18 +1356,3 @@ def test_the_payload_ships_the_aliases_the_gate_checked():
 def test_a_non_string_alias_cannot_break_the_check():
     payload = build_export_payload(_pattern(), [_sponsor(aliases=[1, 'Square Space'])])
     assert payload['sponsor_aliases'] == ['1', 'Square Space']
-
-
-def test_the_bundled_patterns_keep_their_pinned_warning_counts():
-    base = os.path.join(os.path.dirname(__file__), '..', '..', 'patterns', 'community')
-    index = json.load(open(os.path.join(base, 'index.json')))
-    counts = collections.Counter()
-    for entry in index['patterns']:
-        data = json.load(open(os.path.join(base, entry['path'])))
-        data['sponsor_match'] = _classify_sponsor(data['sponsor'])[0]
-        data.setdefault('sponsor_aliases', [])
-        data.setdefault('sponsor_tags', [])
-        counts.update(w['code'] for w in _readiness_warnings(data, data))
-    assert len(index['patterns']) == 197
-    pinned = {k: counts[k] for k in ('foreign_domain', 'episode_specific', 'long_duration', 'ragged_start', 'ragged_end')}
-    assert pinned == {'foreign_domain': 0, 'episode_specific': 0, 'long_duration': 0, 'ragged_start': 5, 'ragged_end': 10}

@@ -1,5 +1,4 @@
 """Character and sponsor-name rules for text that crosses between instances."""
-import glob
 import json
 import logging
 import os
@@ -152,23 +151,6 @@ def test_seed_sponsor_names_and_aliases_pass():
     assert failures == []
 
 
-def _seed_files():
-    paths = glob.glob(os.path.join(REPO_ROOT, 'patterns', 'community', '*.json'))
-    return sorted(p for p in paths if not p.endswith('index.json'))
-
-
-def test_seed_pattern_files_pass():
-    files = _seed_files()
-    assert len(files) > 150
-    failures = {}
-    for path in files:
-        with open(path, encoding='utf-8') as fh:
-            reasons = validate_pattern(json.load(fh))
-        if reasons:
-            failures[os.path.basename(path)] = reasons
-    assert failures == {}
-
-
 def test_validate_pattern_checks_every_text_field():
     assert validate_pattern(_data()) == []
     assert validate_pattern(_data(intro_variants=['ok', 'bad\u200B']))
@@ -302,14 +284,15 @@ def test_clean_output_always_validates():
         assert validate_text(clean(s)) is None, repr(s)
 
 
-def test_seed_patterns_import_with_a_sponsor(db):
-    service = PatternService(db)
-    for path in _seed_files():
-        with open(path, encoding='utf-8') as fh:
-            service.import_community_pattern(json.load(fh))
-    rows = db.get_patterns_by_source('community', active_only=False)
-    assert len(rows) == len(_seed_files())
-    assert all(r.get('sponsor_id') for r in rows)
+def test_a_synthetic_community_pattern_imports_with_a_sponsor(db):
+    data = {
+        'community_id': 'a1b2c3d4-0000-4000-8000-000000000001', 'version': 1, 'sponsor': 'Acme',
+        'text_template': 'This episode is brought to you by Acme. Go to acme.example.com and use code SHOW.',
+        'submitted_at': '2026-01-01T00:00:00Z',
+    }
+    pid = PatternService(db).import_community_pattern(data)
+    row = db.get_ad_pattern_by_id(pid)
+    assert row['source'] == 'community' and row['sponsor_id']
 
 
 def test_name_chars_accepts_what_shape_rules_refuse():
