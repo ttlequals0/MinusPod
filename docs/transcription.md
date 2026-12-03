@@ -53,7 +53,7 @@ The default local backend. It runs faster-whisper on CTranslate2, with the model
 
 ### CPU threads
 
-**CPU threads** in Settings > Transcription sets how many threads faster-whisper uses on the CPU, from 0 to 64. `WHISPER_CPU_THREADS` seeds it. The default is 0, which keeps the engine default of 4. More threads can be faster on a machine with more cores, and slower when those cores are busy. It has no effect while the selected device is CUDA, or on Parakeet or a remote backend; if a CUDA load falls back to the CPU, the count applies to that load. Changing it reloads the model on the next transcription and does not interrupt one already running.
+**CPU threads** in Settings > Transcription sets how many threads faster-whisper uses on the CPU, from 0 to 64. `WHISPER_CPU_THREADS` seeds it. The default is 0, which keeps the engine default of 4. More threads can be faster on a machine with more cores, and slower when those cores are busy. It has no effect while the selected device is CUDA, or on Parakeet or a remote backend. If a CUDA load falls back to the CPU, the count applies to that load. Changing it reloads the model on the next transcription and does not interrupt one already running.
 
 ### GPU compute type
 
