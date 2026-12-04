@@ -281,7 +281,10 @@ function PatternServerRow({ p }: { p: NonNullable<SystemStatus['patternServer']>
   const lines: string[] = [];
   if (p.reachable !== null && p.reachable !== undefined) {
     const when = p.checkedAt ? `, checked ${formatDateTime(p.checkedAt)}` : '';
-    lines.push(`${p.reachable ? 'Reachable' : 'Not reachable'}${when}`);
+    const why = !p.reachable && p.reachableDetail ? `: ${p.reachableDetail}` : '';
+    lines.push(`${p.reachable ? 'Reachable' : 'Not reachable'}${when}${why}`);
+  } else {
+    lines.push('Not checked yet');
   }
   if (p.lastSuccessAt) {
     lines.push(`Last sync ${formatDateTime(p.lastSuccessAt)}${p.lastChanged != null ? `, ${plural(p.lastChanged, 'pattern')} changed` : ''}`);

@@ -1657,6 +1657,7 @@ export interface PodpingCheck {
 interface PatternServerStatus {
   mode: 'receive' | 'contribute';
   reachable: boolean | null;
+  reachableDetail?: string | null;
   checkedAt: string | null;
   lastSuccessAt: string | null;
   lastChanged: number | null;

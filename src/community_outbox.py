@@ -137,7 +137,7 @@ def _settle(db, row: dict, result: community_client.Result, summary: dict, reche
         db.finish_outbox(row['id'], 'failed', result=_result_record(result), error=redact_error(result.detail, 200))
         summary['failed'] += 1
     else:
-        community_status.note_reachable(db, False)
+        community_status.note_reachable(db, False, detail=result.detail or status)
         db.finish_outbox(row['id'], 'pending', error=redact_error(result.detail or status, 200),
                          next_attempt_at=iso_after(community_hold.backoff_delay(row['attempts'])))
         summary['deferred'] += 1

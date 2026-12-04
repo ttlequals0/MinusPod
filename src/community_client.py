@@ -102,7 +102,8 @@ def _decode(raw: bytes):
 
 
 def _send(method: str, base_url: str, path: str, *, query: dict | None = None, instance_id: str | None = None,
-          payload: dict | None = None, max_bytes: int = SMALL_BODY_BYTES, shape_ok=_dict_shape_ok) -> Result:
+          payload: dict | None = None, max_bytes: int = SMALL_BODY_BYTES, shape_ok=_dict_shape_ok,
+          timeout: float = TIMEOUT_S, deadline_s: float = BODY_DEADLINE_S) -> Result:
     """One request; maps the HTTP outcome to a Result and swallows every failure."""
     secrets = (instance_id,) if instance_id else ()
     response = None
@@ -114,13 +115,13 @@ def _send(method: str, base_url: str, path: str, *, query: dict | None = None, i
         if instance_id is not None:
             headers[INSTANCE_HEADER] = instance_id
         if method == 'GET':
-            response = safe_get(url, URLTrust.OPERATOR_CONFIGURED, timeout=TIMEOUT_S, stream=True, headers=headers,
+            response = safe_get(url, URLTrust.OPERATOR_CONFIGURED, timeout=timeout, stream=True, headers=headers,
                                 max_redirects=0)
         else:
             response = safe_post(url, URLTrust.OPERATOR_CONFIGURED, timeout=TIMEOUT_S, stream=True,
                                  json=payload, headers=headers, max_redirects=0)
         http_status = response.status_code
-        body = _decode(read_response_capped(response, max_bytes, deadline=time.monotonic() + BODY_DEADLINE_S))
+        body = _decode(read_response_capped(response, max_bytes, deadline=time.monotonic() + deadline_s))
         result = _map(http_status, body, response.headers, shape_ok, secrets)
     except Exception as exc:  # noqa: BLE001 - the contract is never to raise
         result = Result('error', None, None, None, _clean(f'request failed: {type(exc).__name__}', secrets))
@@ -161,8 +162,9 @@ def _map(http_status: int, body, headers, shape_ok, secrets) -> Result:
     return Result('error', http_status, safe_body, None, detail)
 
 
-def get_health(base_url: str) -> Result:
-    return _send('GET', base_url, '/health')
+def get_health(base_url: str, timeout: float = TIMEOUT_S) -> Result:
+    """GET /health; a shorter timeout also caps the total body read time."""
+    return _send('GET', base_url, '/health', timeout=timeout, deadline_s=min(BODY_DEADLINE_S, timeout))
 
 
 def get_changes(base_url: str, since: int) -> Result:

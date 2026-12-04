@@ -460,7 +460,7 @@ def _fail(db, result, was_full: bool) -> dict:
         community_hold.record_hold(db, result.retry_at)
     if was_full:
         db.set_setting(FULL_PENDING_KEY, '1', is_default=False)
-    community_status.note_reachable(db, False)
+    community_status.note_reachable(db, False, detail=result.detail or result.status)
     db.set_setting('community_sync_last_error', redact_error(result.detail or result.status, 200), is_default=False)
     retry_at = _schedule_retry(db, result.retry_at if held else None)
     logger.warning('community sync failed: %s', result.status)

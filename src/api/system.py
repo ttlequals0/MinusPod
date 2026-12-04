@@ -173,6 +173,7 @@ def get_system_status():
 
     retention_days = int(db.get_setting('retention_days') or '30')
     plaintext_secrets = count_plaintext_secrets(db)
+    community_status.refresh_reachable(db)
 
     return json_response({
         'status': 'running',

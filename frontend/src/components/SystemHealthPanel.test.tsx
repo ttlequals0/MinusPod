@@ -498,6 +498,23 @@ describe('SystemHealthPanel: pattern server', () => {
     expect(lines()[0]).toMatch(/^Not reachable, checked /);
   });
 
+  it('adds the reason when the server answered but is unhealthy', () => {
+    render(<SystemHealthPanel status={status({
+      patternServer: server({ reachable: false, reachableDetail: 'the server answered 500' }),
+    })} />);
+    open();
+    expand();
+    expect(lines()[0]).toMatch(/^Not reachable, checked .*: the server answered 500$/);
+  });
+
+  it('says not checked yet rather than reachable before any check', () => {
+    render(<SystemHealthPanel status={status({ patternServer: server({ reachable: null, checkedAt: null }) })} />);
+    open();
+    expand();
+    expect(lines()[0]).toBe('Not checked yet');
+    expect(lines().some((l) => /^Reachable/.test(l!))).toBe(false);
+  });
+
   it('toggles from the keyboard-activated button and wires aria-controls', () => {
     render(<SystemHealthPanel status={status({ patternServer: server() })} />);
     open();

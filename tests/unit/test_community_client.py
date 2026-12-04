@@ -2,6 +2,7 @@
 import json
 import logging
 import re
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -376,3 +377,23 @@ def test_redirects_are_never_followed(monkeypatch, caplog, status, location, met
     assert result.status in ('error', 'unavailable')
     assert INSTANCE_ID not in caplog.text and 'other.example.org' not in caplog.text
     assert INSTANCE_ID not in result.detail and 'other.example.org' not in result.detail
+
+
+def test_health_probe_uses_the_checked_path_with_a_short_timeout_and_no_redirects(monkeypatch):
+    transport = Transport(monkeypatch, FakeResponse(200, {'status': 'healthy'}))
+    assert community_client.get_health(BASE, timeout=4).status == 'ok'
+    call = transport.calls[0]
+    assert call['timeout'] == 4 and call['max_redirects'] == 0 and call['stream'] is True
+
+
+def test_health_probe_cuts_a_slow_body_off_at_the_short_timeout(monkeypatch):
+    seen = {}
+    Transport(monkeypatch, FakeResponse(200, {'status': 'healthy'}))
+
+    def capped(response, max_bytes, deadline):
+        seen['left'] = deadline - time.monotonic()
+        raise TimeoutError('slow')
+
+    monkeypatch.setattr(community_client, 'read_response_capped', capped)
+    result = community_client.get_health(BASE, timeout=4)
+    assert result.status == 'error' and seen['left'] <= 4

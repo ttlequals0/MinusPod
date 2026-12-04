@@ -1,10 +1,14 @@
 """The pattern server status block and its hold summary."""
 
+import threading
+
 import pytest
 
+import community_client
 import community_hold
 import community_status
 from database import Database
+from utils.time import utc_now_iso
 
 FUTURE = '2099-01-01T00:00:00Z'
 
@@ -36,7 +40,7 @@ def test_block_reports_state(db):
     community_hold.record_hold(db, FUTURE)
     block = community_status.status_block(db)
     assert block == {
-        'mode': 'contribute', 'reachable': True, 'checkedAt': '2026-12-03T10:00:00Z',
+        'mode': 'contribute', 'reachable': True, 'reachableDetail': None, 'checkedAt': '2026-12-03T10:00:00Z',
         'lastSuccessAt': '2026-12-03T10:00:00Z', 'lastChanged': 12, 'holdUntil': FUTURE,
         'holdSince': block['holdSince'], 'outboxCount': 1, 'contractCompatible': None, 'writesPaused': False,
     }
@@ -74,3 +78,115 @@ def test_a_failing_read_returns_none_and_never_raises(db, monkeypatch):
 
     monkeypatch.setattr(db, 'count_pending_outbox', boom)
     assert community_status.status_block(db) is None
+
+
+STALE = '2026-12-03T10:00:00Z'
+HEALTHY = community_client.Result('ok', 200, {'status': 'healthy', 'contract_version': '0.15.2'})
+
+
+class Probe:
+    def __init__(self, *results):
+        self.results, self.calls = list(results), []
+
+    def get_health(self, base_url, timeout=None):
+        self.calls.append((base_url, timeout))
+        return self.results.pop(0) if len(self.results) > 1 else self.results[0]
+
+
+def _stale(db, consent='receive', reachable=True):
+    db.set_setting('community_consent', consent, is_default=False)
+    community_status.note_reachable(db, reachable, STALE)
+
+
+def test_stale_reachable_with_a_failing_server_reads_not_reachable_now(db):
+    _stale(db)
+    probe = Probe(community_client.Result('unavailable', 500, None, None, 'HTTP 500'))
+    community_status.refresh_reachable(db, probe)
+    block = community_status.status_block(db)
+    assert block['reachable'] is False and block['reachableDetail'] == 'the server answered 500'
+    assert block['checkedAt'] > STALE and probe.calls[0][1] == community_status.PROBE_TIMEOUT_S
+
+
+def test_fresh_check_sends_nothing(db):
+    db.set_setting('community_consent', 'receive', is_default=False)
+    community_status.note_reachable(db, True, utc_now_iso())
+    probe = Probe(HEALTHY)
+    community_status.refresh_reachable(db, probe)
+    assert probe.calls == []
+
+
+@pytest.mark.parametrize('consent', [None, 'neither'])
+def test_no_consent_sends_nothing(db, consent):
+    _stale(db, consent or 'neither')
+    if consent is None:
+        db.clear_setting('community_consent')
+    probe = Probe(HEALTHY)
+    community_status.refresh_reachable(db, probe)
+    assert probe.calls == [] and community_status.status_block(db) is None
+
+
+@pytest.mark.parametrize('result,detail', [
+    (community_client.Result('error', 200, None, None, 'malformed response'), 'the server answered 200'),
+    (community_client.Result('ok', 200, {'status': 'degraded'}), 'the server reports it is not healthy'),
+    (community_client.Result('ok', 200, {'version': '1'}), 'unexpected health response'),
+    (community_client.Result('error', None, None, None, 'request failed: ConnectTimeout'), 'request failed: ConnectTimeout'),
+])
+def test_unhealthy_answers_count_as_not_reachable_with_a_reason(db, result, detail):
+    _stale(db)
+    community_status.refresh_reachable(db, Probe(result))
+    block = community_status.status_block(db)
+    assert block['reachable'] is False and block['reachableDetail'] == detail
+
+
+def test_recovery_flips_back_and_clears_the_reason(db):
+    _stale(db, reachable=False)
+    db.set_setting(community_status.DETAIL_KEY, 'the server answered 500', is_default=False)
+    community_status.refresh_reachable(db, Probe(HEALTHY))
+    block = community_status.status_block(db)
+    assert block['reachable'] is True and block['reachableDetail'] is None
+
+
+def test_a_rate_limited_answer_means_the_server_is_up(db):
+    _stale(db, reachable=False)
+    community_status.refresh_reachable(db, Probe(community_client.Result('rate_limited', 429, None, '2099-01-01T00:00:00Z')))
+    assert community_status.status_block(db)['reachable'] is True
+
+
+def test_two_calls_inside_the_window_make_one_request(db):
+    _stale(db)
+    probe = Probe(HEALTHY)
+    community_status.refresh_reachable(db, probe)
+    community_status.refresh_reachable(db, probe)
+    assert len(probe.calls) == 1
+
+
+def test_a_caller_during_a_probe_sends_nothing(db):
+    _stale(db)
+    started, release = threading.Event(), threading.Event()
+
+    class Slow(Probe):
+        def get_health(self, base_url, timeout=None):
+            started.set()
+            release.wait(5)
+            return super().get_health(base_url, timeout)
+
+    probe = Slow(HEALTHY)
+    worker = threading.Thread(target=community_status.refresh_reachable, args=(db, probe))
+    worker.start()
+    assert started.wait(5)
+    community_status.refresh_reachable(db, probe)
+    release.set()
+    worker.join(5)
+    assert len(probe.calls) == 1
+
+
+def test_a_probe_that_raises_never_propagates(db):
+    _stale(db)
+
+    class Boom:
+        def get_health(self, base_url, timeout=None):
+            raise RuntimeError('boom')
+
+    community_status.refresh_reachable(db, Boom())
+    assert community_status.status_block(db)['reachable'] is True
+    assert not community_status._probe_lock.locked()
