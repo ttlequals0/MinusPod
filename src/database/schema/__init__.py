@@ -875,6 +875,8 @@ class SchemaMixin(DeferredUpgradeMixin):
             if 'approval_pending_at' in self._get_table_columns(conn, 'episodes'):
                 conn.execute("CREATE INDEX IF NOT EXISTS idx_episodes_approval_pending "
                              "ON episodes(approval_pending_at) WHERE approval_pending_at IS NOT NULL")
+                conn.execute("CREATE INDEX IF NOT EXISTS idx_episodes_feed_counts "
+                             "ON episodes(podcast_id, status, created_at, approval_pending_at)")
 
         # audio_cue_templates table columns
         act_cols = self._get_table_columns(conn, 'audio_cue_templates')
