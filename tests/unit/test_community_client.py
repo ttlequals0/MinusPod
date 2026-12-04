@@ -4,7 +4,6 @@ import logging
 import re
 import time
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -14,12 +13,13 @@ from requests.models import Response
 import community_client
 import community_consent
 from config import valid_server_url
+from tests.unit.adsieve_fixtures import ADSIEVE
 from utils import safe_http
 from utils.pinned_transport import PinnedHTTPAdapter
 from utils.safe_http import ResponseTooLargeError
 from utils.url import SSRFError
 
-FIXTURES = Path(__file__).parents[1] / 'fixtures' / 'adsieve'
+FIXTURES = ADSIEVE
 BASE = 'https://pattern.example.com'
 INSTANCE_ID = 'e' * 64
 OPERATIONS = ('get_changes', 'get_ad_scopes', 'get_shows', 'get_health', 'get_health_ready', 'submit_pattern', 'vote_pattern')

@@ -166,15 +166,18 @@ def _map(http_status: int, body, headers, shape_ok, secrets) -> Result:
     return Result('error', http_status, safe_body, None, detail)
 
 
+def _get_health(base_url: str, path: str, timeout: float, shape_ok) -> Result:
+    """GET a health path; a shorter timeout also caps the total body read time."""
+    return _send('GET', base_url, path, timeout=timeout, shape_ok=shape_ok, deadline_s=min(BODY_DEADLINE_S, timeout))
+
+
 def get_health(base_url: str, timeout: float = TIMEOUT_S) -> Result:
-    """GET /health; a shorter timeout also caps the total body read time."""
-    return _send('GET', base_url, '/health', timeout=timeout, deadline_s=min(BODY_DEADLINE_S, timeout))
+    return _get_health(base_url, '/health', timeout, _dict_shape_ok)
 
 
 def get_health_ready(base_url: str, timeout: float = TIMEOUT_S) -> Result:
-    """GET /health/ready, which also queries the server's database; a shorter timeout also caps the body read."""
-    return _send('GET', base_url, '/health/ready', timeout=timeout, shape_ok=_ready_shape_ok,
-                 deadline_s=min(BODY_DEADLINE_S, timeout))
+    """GET /health/ready, which also queries the server's database."""
+    return _get_health(base_url, '/health/ready', timeout, _ready_shape_ok)
 
 
 def get_changes(base_url: str, since: int) -> Result:
