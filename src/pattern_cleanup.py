@@ -16,6 +16,7 @@ from datetime import timedelta
 from pathlib import Path
 
 from brand_matchers import count_brand_occurrences, get_sponsor_row_or_stub, normalize_aliases
+from cancel import ProcessingCancelled, ProcessingOwnershipLost
 from config import SEGMENT_CATEGORIES
 from rapidfuzz import fuzz
 
@@ -130,7 +131,7 @@ def unused_days_setting(db) -> int:
     return _clamped_int(db, 'pattern_cleanup_unused_days', UNUSED_DAYS_RANGE)
 
 
-def _system_prompt(db) -> str:
+def cleanup_system_prompt(db) -> str:
     return db.get_setting('pattern_cleanup_prompt') or registry_default('pattern_cleanup_prompt')
 
 
@@ -423,7 +424,8 @@ def _trim_keeps_sponsor(pattern: dict, original: str, kept: str, sponsors) -> bo
 
 
 def _validate_pieces(pieces, original: str, pattern: dict | None = None,
-                     default_category: str | None = None) -> list[dict] | None:
+                     default_category: str | None = None) -> list[tuple[int, int, dict]] | None:
+    """(start, end, piece) per located piece in text order, or None when any piece fails."""
     if not isinstance(pieces, list) or len(pieces) < 2:
         return None
     pattern = pattern or {}
@@ -450,11 +452,15 @@ def _validate_pieces(pieces, original: str, pattern: dict | None = None,
             return None
     if not _keeps_sponsor(pattern, original, [item[2]['text'] for item in located]):
         return None
-    return [item[2] for item in located]
+    return located
 
 
-def validate_review(pattern: dict, raw: dict, sponsors=None) -> dict | None:
-    """Gate the model's answer; None means no suggestion. Stored text is always an exact original window."""
+def validate_review(pattern: dict, raw: dict, sponsors=None, *, trim_min_words: int = TRIM_MIN_WORDS,
+                    trim_min_fraction: float = TRIM_MIN_FRACTION) -> dict | None:
+    """Gate the model's answer; None means no suggestion. Stored text is always an exact original window.
+
+    A trim removing fewer than trim_min_words words and less than trim_min_fraction of the text becomes keep.
+    'windows' holds the (start, end) offsets of a trim's text or of each split piece in the original."""
     original = pattern.get('text_template') or ''
     pid = pattern.get('id')
     raw_confidence = raw.get('confidence')
@@ -479,7 +485,7 @@ def validate_review(pattern: dict, raw: dict, sponsors=None) -> dict | None:
         'action': 'keep', 'text': None, 'sponsor': None, 'category': None, 'pieces': [],
         'contaminated': contaminated,
         'contamination_reason': _short(raw.get('contamination_reason')) if contaminated else None,
-        'confidence': round(confidence, 3), 'reasons': reasons,
+        'confidence': round(confidence, 3), 'reasons': reasons, 'windows': [],
     }
     proposed_category = raw.get('category')
     if proposed_category is not None:
@@ -510,19 +516,20 @@ def validate_review(pattern: dict, raw: dict, sponsors=None) -> dict | None:
             return verdict if contaminated else None
         total = len(original.split())
         removed = total - len(loc[2].split())
-        if removed < TRIM_MIN_WORDS and removed < total * TRIM_MIN_FRACTION:
+        if removed < trim_min_words and removed < total * trim_min_fraction:
             if sponsor is not None:
                 verdict.update(action='rename', sponsor=sponsor)
             return verdict
-        verdict.update(action='trim', text=loc[2], sponsor=sponsor)
+        verdict.update(action='trim', text=loc[2], sponsor=sponsor, windows=[(loc[0], loc[1])])
         return verdict
     if action == 'split':
-        pieces = _validate_pieces(
+        located = _validate_pieces(
             raw.get('pieces'), original, pattern, default_category=verdict.get('category'))
-        if pieces is None:
+        if located is None:
             logger.warning("pattern_cleanup: pattern %s split pieces failed validation", pid)
             return verdict if contaminated else None
-        verdict.update(action='split', pieces=pieces)
+        verdict.update(action='split', pieces=[piece for _, _, piece in located],
+                       windows=[(start, end) for start, end, _ in located])
         return verdict
     if action == 'rename':
         sponsor = _clean_sponsor(raw.get('sponsor'), pattern)
@@ -547,11 +554,14 @@ def _user_prompt(pattern: dict, context: str | None) -> str:
     return body + "No transcript context is available; judge from the pattern text alone."
 
 
-def review_pattern(pattern: dict, context: str | None, *, live: LiveRoute,
-                   system_prompt: str | None = None, sponsors=None) -> dict | None:
-    """One LLM review of a pattern, validated; None when the answer is unusable."""
-    if system_prompt is None:
-        system_prompt = _system_prompt(Database())
+def request_review(pattern: dict, context: str | None, *, live: LiveRoute, system_prompt: str,
+                   call_label: str, phase_key: str = PHASE, episode_id: str | None = None,
+                   single_dispatch: bool = False) -> dict | None:
+    """One LLM review call for `pattern`; the parsed JSON object, or None when the answer is not one.
+    single_dispatch: one request, no retries or standby (call_llm's option).
+
+    Raises ProviderRateLimitedError, ProcessingCancelled or ProcessingOwnershipLost as the call returned
+    it, or PatternCleanupCallError for any other call that returns no response."""
     response, error = call_llm(
         llm_client=client_for_route(live.route),
         model=live.model,
@@ -561,23 +571,36 @@ def review_pattern(pattern: dict, context: str | None, *, live: LiveRoute,
         max_retries=live.max_retries,
         max_tokens=MAX_TOKENS,
         slug=pattern.get('podcast_id') if pattern.get('scope') == 'podcast' else None,
-        episode_id=None,
-        call_label=f"pattern cleanup {pattern.get('id')}",
-        phase_key=PHASE,
+        episode_id=episode_id,
+        call_label=call_label,
+        phase_key=phase_key,
         route_phase=PHASE,
         provider=live.provider,
         credential_slot=live.credential_slot,
         response_format=schema_format_for(
             live.model, 'pattern_cleanup', REVIEW_SCHEMA,
             'Cleanup verdict for one learned ad pattern.', provider=live.provider),
+        single_dispatch=single_dispatch,
     )
     if response is None:
-        if isinstance(error, ProviderRateLimitedError):
+        if isinstance(error, (ProviderRateLimitedError, ProcessingCancelled, ProcessingOwnershipLost)):
             raise error
         raise PatternCleanupCallError(str(error) if error else 'no response')
     parsed, _ = extract_json_object(getattr(response, 'content', '') or '')
     if not isinstance(parsed, dict):
         logger.warning("pattern_cleanup: pattern %s review was not a JSON object", pattern.get('id'))
+        return None
+    return parsed
+
+
+def review_pattern(pattern: dict, context: str | None, *, live: LiveRoute,
+                   system_prompt: str | None = None, sponsors=None) -> dict | None:
+    """One LLM review of a pattern, validated; None when the answer is unusable."""
+    if system_prompt is None:
+        system_prompt = cleanup_system_prompt(Database())
+    parsed = request_review(pattern, context, live=live, system_prompt=system_prompt,
+                            call_label=f"pattern cleanup {pattern.get('id')}")
+    if parsed is None:
         return None
     return validate_review(pattern, parsed, sponsors)
 
@@ -1198,7 +1221,7 @@ def _execute_run(db, run_id: int, started_at: str, *, force: bool, trigger: str,
         if original_route is None:
             original_route = resolve_route(PHASE)
         original_live = live_route_from(original_route)
-        system_prompt = _system_prompt(db)
+        system_prompt = cleanup_system_prompt(db)
         sponsors = SponsorService(db)
         streak = {'call_errors': 0}
         due = ([] if pattern_ids is not None

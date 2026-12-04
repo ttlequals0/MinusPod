@@ -399,6 +399,9 @@ SETTINGS_REGISTRY: dict[str, SettingSpec] = {
         default='90', payload_key='patternCleanupUnusedDays', payload_kind='int'),
     'pattern_cleanup_provider': SettingSpec(default=None, payload_key='patternCleanupProvider'),
     'pattern_cleanup_model': SettingSpec(default=None, payload_key='patternCleanupModel'),
+    # Review each learned pattern candidate with cleanup's route and prompt before it is stored.
+    'pattern_review_at_birth_enabled': SettingSpec(
+        default='false', payload_key='patternReviewAtBirthEnabled', payload_kind='bool'),
     # Set when scheduling turns on so the next run waits for a cron slot after it.
     'pattern_cleanup_schedule_anchor': SettingSpec(resettable=False),
     'failover_whisper_enabled': SettingSpec(

@@ -11,6 +11,7 @@ from tests.app_bootstrap import bootstrap
 bootstrap('verify_status_test_')
 
 import ad_detector
+from cancel import ProcessingCancelled, ProcessingOwnershipLost
 from llm_client import ProviderRateLimitedError
 from main_app import processing
 from main_app.pipeline import verify
@@ -202,6 +203,15 @@ class TestVerificationWindowCounts:
 def test_model_load_failure_raises_for_the_run_level_retry():
     with pytest.raises(ModelLoadError):
         _run(ModelLoadError('Whisper model could not be loaded'))
+
+
+@pytest.mark.parametrize('error', [ProcessingCancelled('stopped during review'),
+                                   ProcessingOwnershipLost('reclaimed during review')],
+                         ids=['cancelled', 'ownership-lost'])
+def test_a_cancel_inside_the_pass_stops_the_run(error):
+    """Learning a miss can wait on review at birth's model call; a cancel there is not a failed pass."""
+    with pytest.raises(type(error)):
+        _run(error)
 
 
 def test_other_verification_errors_still_finish_unverified():

@@ -5,6 +5,8 @@ import sys
 from copy import deepcopy
 from unittest.mock import MagicMock
 
+import pytest
+
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', 'src'))
 
 from verification_pass import VerificationPass
@@ -186,3 +188,17 @@ def test_pass2_transcription_repairs_skipped_holes(monkeypatch):
     assert [s['text'] for s in segments] == ['a', 'recovered', 'b']
     args = v.transcriber.repair_gaps.call_args.args
     assert args[0] == '/processed.mp3' and args[2] == 8.0
+
+
+@pytest.mark.parametrize('error_name', ['ProcessingCancelled', 'ProcessingOwnershipLost'])
+def test_a_cancel_while_learning_a_miss_is_not_swallowed(error_name):
+    """Learning a miss may wait on review at birth's model call; a run stopped meanwhile stops here."""
+    import cancel
+    error = getattr(cancel, error_name)('stop')
+    v = _verifier()
+    v.pattern_service = MagicMock()
+    v.pattern_service.record_verification_misses.side_effect = error
+    v.ad_detector.run_verification_detection.return_value = {
+        'ads': [{'start': 40.0, 'end': 70.0, 'category': 'sponsor', 'sponsor': 'Acme'}]}
+    with pytest.raises(type(error)):
+        v.verify(**_kwargs(pass1_cuts=[], original_segments=[_seg(0.0, 90.0, 'acme sponsor')]))

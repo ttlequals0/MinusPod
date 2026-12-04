@@ -68,6 +68,14 @@ class TestGateBShortSponsor:
         )
         detector.text_pattern_matcher.create_patterns_from_ad.assert_called_once()
 
+    def test_pipeline_learning_asks_for_review_at_birth(self, detector):
+        detector.sponsor_service.get_sponsors.return_value = [{"name": "Foobr", "aliases": "[]"}]
+        detector.learn_from_detections(
+            [_ad("Foobr")], _segments(), podcast_id="podA", episode_id="ep1"
+        )
+        kwargs = detector.text_pattern_matcher.create_patterns_from_ad.call_args.kwargs
+        assert kwargs['llm_review'] is True
+
     def test_passes_when_pattern_exists_for_sponsor(self, detector):
         detector.db.get_active_pattern_sponsors.return_value = {"pura"}
         detector.learn_from_detections(
@@ -525,3 +533,14 @@ def test_a_mention_tie_goes_to_the_earliest_brand(detector):
     _registry(detector, "Globex Foods", "Acme Wash")
     text = "Acme Wash is great. Globex Foods too. Acme Wash again. Globex Foods again."
     assert _piece_sponsor(detector, text) == "Acme Wash"
+
+
+@pytest.mark.parametrize("error_name", ["ProcessingCancelled", "ProcessingOwnershipLost"])
+def test_a_cancel_while_learning_is_not_swallowed(detector, error_name):
+    """Learning may wait on review at birth's model call; a run cancelled or reclaimed meanwhile must stop."""
+    import cancel
+    error = getattr(cancel, error_name)("stop")
+    detector.text_pattern_matcher.create_patterns_from_ad.side_effect = error
+    with pytest.raises(type(error)):
+        detector._create_pattern_and_fingerprint(
+            {"start": 0.0, "end": 60.0}, _segments(), "Xero", "example-podcast", "ep1", None)

@@ -890,11 +890,16 @@ def call_llm(
     is_window: bool = False,
     route_phase: str | None = None,
     stage_tunable_prefix: str | None = None,
+    single_dispatch: bool = False,
 ) -> tuple[object | None, Exception | None]:
     """Return (response, last_error) after account-scoped retries and eligible standby dispatch.
     route_phase selects standby model; phase_key labels usage; is_window logs coverage loss.
     blank_json_is_failure rejects truncated empty JSON; cut_off_answer_is_failure rejects an answer
-    cut off after mostly reasoning; provider/credential_slot scope the account."""
+    cut off after mostly reasoning; provider/credential_slot scope the account.
+    single_dispatch sends one request on the given route: no retries, fixed rungs, standby or
+    reduced-reasoning retry after an exhausted output budget, and no wait, whatever max_retries says."""
+    if single_dispatch:
+        max_retries = 0
     provider_key = provider or get_effective_provider()
     effective_phase = route_phase or (phase_key if phase_key in PHASES else None)
     supported_phases = systemone_supported_phases(provider_key, model)
@@ -925,7 +930,8 @@ def call_llm(
     def _run_ladder(client, model, llm_kwargs, max_retries, credential_slot, provider_key):
         """In-loop retry then two fixed per-window rungs, all on one route/slot."""
         nonlocal reasoning_retried
-        per_request_dispatch = bool(
+        # A single dispatch runs the ladder as a per-request-dispatch client does: one attempt.
+        per_request_dispatch = single_dispatch or bool(
             getattr(client, 'uses_per_request_dispatch', False) is True)
         response = None
         last_error = None
@@ -1116,7 +1122,7 @@ def call_llm(
 
     phase = route_phase or (phase_key if phase_key in PHASES else None)
     target = failover.llm_target_for_slot(credential_slot)
-    if (last_error is not None and phase and target
+    if (not single_dispatch and last_error is not None and phase and target
             and is_failover_trigger_error(last_error) and failover.is_configured(target)):
         try:
             response, last_error = _dispatch_on_failover(

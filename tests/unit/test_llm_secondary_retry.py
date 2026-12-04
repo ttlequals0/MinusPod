@@ -809,3 +809,42 @@ def test_cut_off_answer_after_the_retry_was_spent_is_kept(no_retry_wait):
     assert error is None
     assert response is partial
     assert client.calls == 3
+
+
+@pytest.mark.parametrize('error', [
+    FakeProviderError('503 unavailable', status_code=503),
+    FakeProviderError('429 rate limit hit', status_code=429),
+], ids=['503', '429'])
+@pytest.mark.parametrize('single_dispatch', [True, False], ids=['single', 'ladder'])
+def test_single_dispatch_sends_one_request_and_never_waits(monkeypatch, no_retry_wait, error,
+                                                          single_dispatch):
+    """One request on the given route whatever max_retries says: no wait, no re-send, no standby."""
+    import failover
+    monkeypatch.setattr(llm_call, 'is_rate_limit_hold_enabled', lambda: False)
+    standby = _SequenceClient(SimpleNamespace(content='[]'))
+    monkeypatch.setattr(failover, 'llm_target_for_slot', lambda _slot: 'llm:primary')
+    monkeypatch.setattr(failover, 'is_configured', lambda _target: True)
+    monkeypatch.setattr(failover, 'trigger', lambda *_args, **_kwargs: True)
+    monkeypatch.setattr(llm_call, 'is_failover_trigger_error', lambda _error: True)
+    monkeypatch.setattr(llm_call, '_failover_route', lambda *_args, **_kwargs: SimpleNamespace(
+        provider_key='anthropic', model_id='standby-model'))
+    monkeypatch.setattr(llm_call, 'client_for_route', lambda _route: standby)
+    monkeypatch.setattr(llm_call, 'get_llm_max_retries', lambda *_args: 0)
+    monkeypatch.setattr(llm_call, 'get_llm_timeout', lambda *_args: 1.0)
+    client = _SequenceClient(error)
+
+    response, last_error = llm_call.call_llm(
+        llm_client=client, model='test-model', system_prompt='sys', prompt='user',
+        llm_timeout=1.0, max_retries=3, max_tokens=4096, slug='t', episode_id='e',
+        call_label='review', phase_key='test', route_phase='pattern_cleanup',
+        single_dispatch=single_dispatch)
+
+    if single_dispatch:
+        assert response is None and last_error is error
+        assert client.calls == 1
+        assert no_retry_wait == []
+        assert standby.calls == 0
+    else:
+        # The same stubs reach the standby without the flag.
+        assert client.calls > 1 and no_retry_wait
+        assert standby.calls == 1

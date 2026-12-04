@@ -12,6 +12,7 @@ from utils.constants import (
     NON_BRAND_WORDS,
     is_brand_token,
     is_non_brand_name,
+    is_non_brand_token,
     REASON_DESCRIPTION_WORDS,
     REASON_DESCRIPTION_MAX,
     DOMAIN_TLDS,
@@ -98,6 +99,28 @@ def is_known_single_word_sponsor(label: str, registry_names, active_pattern_spon
     keys = {label.strip().lower(), (canonical_sponsor(label.strip()) or '').lower()}
     return any(key in registry_names or key in active_pattern_sponsors
                or key in KNOWN_SHORT_BRANDS or key in SEED_BRAND_NAMES for key in keys)
+
+
+def learning_sponsor_blocked(sponsor: str, registry_rows, registry_names, active_pattern_sponsors,
+                             evidence_text: str | None = None) -> bool:
+    """Whether `sponsor` may not name a learned pattern, logged: Gate A, a strict prefix of a registry
+    sponsor's name; Gate B, an unknown single word under 6 characters. `evidence_text`, the read the
+    pattern is learned from, lets an unknown short word through when it writes the brand's own domain
+    ("ikea.se" for IKEA) and the word is not one that is never a brand (is_non_brand_token)."""
+    sponsor_lower = sponsor.lower()
+    for row in registry_rows or []:
+        known = row['name'].lower()
+        if known != sponsor_lower and known.startswith(sponsor_lower + ' '):
+            logger.info(f"Skipping pattern: '{sponsor}' is prefix of '{row['name']}'")
+            return True
+    words = sponsor.strip().split()
+    if (len(words) == 1 and len(sponsor.strip()) < 6
+            and not is_known_single_word_sponsor(sponsor, registry_names, active_pattern_sponsors)
+            and not (evidence_text and not is_non_brand_token(sponsor)
+                     and has_own_domain(sponsor.strip(), evidence_text))):
+        logger.info(f"Skipping pattern for unknown short sponsor: '{sponsor}'")
+        return True
+    return False
 
 
 _LABEL_PREFIXES = ('try', 'get', 'join', 'go', 'use', 'shop', 'my', 'the')

@@ -791,6 +791,10 @@ def update_pattern_cleanup_settings():
         if enabling and not was_enabled:
             # Turning the schedule on waits for the next cron slot, even after a stale run.
             staged['pattern_cleanup_schedule_anchor'] = utc_now_iso()
+    if 'reviewAtBirth' in data:
+        if not isinstance(data['reviewAtBirth'], bool):
+            return error_response('reviewAtBirth must be a boolean', 400)
+        staged['pattern_review_at_birth_enabled'] = 'true' if data['reviewAtBirth'] else 'false'
     if 'cron' in data:
         if not isinstance(data['cron'], str):
             return error_response('cron must be a string', 400)
