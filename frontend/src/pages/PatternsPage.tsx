@@ -541,13 +541,13 @@ function PatternsPage() {
             >
               Audio: {audioSummaryLabel(pattern.audio)}
             </div>
-            <div className={`flex items-center justify-between gap-2 ${isAdSievePattern(pattern) ? 'pt-2' : ''}`}>
+            <div className={`flex flex-wrap items-center justify-end gap-2 ${isAdSievePattern(pattern) ? 'pt-2' : ''}`}>
               {isAdSievePattern(pattern) && (
                 <DemoDisabled>
                   <button
                     type="button"
                     onClick={(e) => { e.stopPropagation(); handleToggleProtect(pattern); }}
-                    className={`${btnBase} ${btnOutline} justify-center`}
+                    className={`${btnBase} ${btnOutline} mr-auto shrink-0 justify-center`}
                   >
                     <SwapLabel label={pattern.protected_from_sync ? 'Unprotect' : 'Protect from sync'} sizer="Protect from sync" />
                   </button>

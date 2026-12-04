@@ -82,7 +82,7 @@ function AdSieveVoteButtons({ pattern, variant, onVoted }: Props) {
   const tone = (kind: 'up' | 'down') => (current !== kind ? btnOutline : kind === 'up' ? btnSuccess : btnDestructive);
 
   return (
-    <div className="flex min-w-0 flex-col items-end gap-1" onClick={(e) => e.stopPropagation()}>
+    <div className="flex shrink-0 flex-col items-end gap-1" onClick={(e) => e.stopPropagation()}>
       <div role="group" aria-label={`Your vote on ${label}`} className="flex items-center gap-1.5">
         {(['up', 'down'] as const).map((kind) => {
           const Icon = kind === 'up' ? ThumbsUp : ThumbsDown;

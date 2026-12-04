@@ -8,6 +8,17 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
+## [2.104.2] - 2026-12-03
+
+### Changed
+
+- The AdSieve row in System health shows a short summary and expands to one line each for reachability, the last sync, items waiting to send, and any rate limit or version pause.
+- The AdSieve prompt links to the documentation site.
+
+### Fixed
+
+- On the Patterns page the Protect from sync button no longer overlaps the vote buttons on mid-width screens.
+
 ## [2.104.1] - 2026-12-03
 
 ### Breaking

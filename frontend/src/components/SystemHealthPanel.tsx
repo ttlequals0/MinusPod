@@ -112,6 +112,30 @@ function TranscriberRow({ t }: { t: NonNullable<SystemStatus['transcriber']> }) 
   );
 }
 
+const DETAIL_BOX = 'min-w-0 ml-4 mt-2 space-y-2 border-l border-border pl-3';
+
+function ExpandToggle({ open, onToggle, controls, label, dot, name, detail }: {
+  open: boolean; onToggle: () => void; controls: string; label: string; dot: string; name: string; detail: string;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      aria-expanded={open}
+      aria-controls={controls}
+      aria-label={label}
+      className={`min-w-0 flex-1 min-h-[44px] flex items-center gap-2 text-sm text-left ${focusRing}`}
+    >
+      <span className={`mt-1.5 w-2 h-2 rounded-full shrink-0 ${dot}`} aria-hidden="true" />
+      <span className="min-w-0 flex-1">
+        <span className="text-foreground">{name}</span>
+        <span className="text-muted-foreground"> {detail}</span>
+      </span>
+      <ChevronCaret expanded={open} className="w-4 h-4 shrink-0" />
+    </button>
+  );
+}
+
 function PodpingRow({ p }: { p: NonNullable<SystemStatus['podping']> }) {
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
@@ -166,21 +190,15 @@ function PodpingRow({ p }: { p: NonNullable<SystemStatus['podping']> }) {
   return (
     <div>
       <div className="flex items-center gap-2">
-        <button
-          type="button"
-          onClick={() => setOpen((value) => !value)}
-          aria-expanded={open}
-          aria-controls="podping-node-details"
-          aria-label="Podping details"
-          className={`min-w-0 flex-1 min-h-[44px] flex items-center gap-2 text-sm text-left ${focusRing}`}
-        >
-          <span className={`mt-1.5 w-2 h-2 rounded-full shrink-0 ${DOT[tone]}`} aria-hidden="true" />
-          <span className="min-w-0 flex-1">
-            <span className="text-foreground">Podping</span>
-            <span className="text-muted-foreground"> {detail}</span>
-          </span>
-          <ChevronCaret expanded={open} className="w-4 h-4 shrink-0" />
-        </button>
+        <ExpandToggle
+          open={open}
+          onToggle={() => setOpen((value) => !value)}
+          controls="podping-node-details"
+          label="Podping details"
+          dot={DOT[tone]}
+          name="Podping"
+          detail={detail}
+        />
         <button
           type="button"
           disabled={isChecking}
@@ -207,7 +225,7 @@ function PodpingRow({ p }: { p: NonNullable<SystemStatus['podping']> }) {
         </button>
       </div>
       {open && (
-        <div id="podping-node-details" className="min-w-0 ml-4 mt-2 space-y-2 border-l border-border pl-3">
+        <div id="podping-node-details" className={DETAIL_BOX}>
           {p.nodes.map((node) => {
             const state = nodeState(node);
             return (
@@ -257,18 +275,44 @@ function FailoverRow({ status }: { status: SystemStatus }) {
 
 // Not part of rollupHealth: a pattern server outage never degrades the instance.
 function PatternServerRow({ p }: { p: NonNullable<SystemStatus['patternServer']> }) {
+  const [open, setOpen] = useState(false);
   const mode = p.mode === 'contribute' ? 'receiving and contributing' : 'receiving';
-  const parts = [mode];
-  if (p.reachable === false) parts.push(`unreachable${p.checkedAt ? `, last tried ${formatDateTime(p.checkedAt)}` : ''}`);
-  else if (p.reachable === true) parts.push(`reachable${p.checkedAt ? `, checked ${formatDateTime(p.checkedAt)}` : ''}`);
-  if (p.lastSuccessAt) {
-    parts.push(`last sync ${formatDateTime(p.lastSuccessAt)}${p.lastChanged != null ? `, ${plural(p.lastChanged, 'pattern')} changed` : ''}`);
+  const paused = p.contractCompatible === false;
+  const attention = paused ? 'sending paused' : p.holdUntil ? 'rate limited' : p.reachable === false ? 'not reachable' : null;
+  const lines: string[] = [];
+  if (p.reachable !== null && p.reachable !== undefined) {
+    const when = p.checkedAt ? `, checked ${formatDateTime(p.checkedAt)}` : '';
+    lines.push(`${p.reachable ? 'Reachable' : 'Not reachable'}${when}`);
   }
-  if (p.outboxCount > 0) parts.push(`${p.outboxCount} waiting to send`);
-  if (p.holdUntil) parts.push(`rate limited, votes and submissions resume ${formatDateTime(p.holdUntil)}`);
-  if (p.contractCompatible === false) parts.push('submitting and voting paused, the server uses a different API version');
-  const tone = p.reachable === false || p.holdUntil || p.contractCompatible === false ? 'warning' : p.reachable ? 'healthy' : 'neutral';
-  return <Row tone={tone} label="AdSieve" detail={parts.join('; ')} />;
+  if (p.lastSuccessAt) {
+    lines.push(`Last sync ${formatDateTime(p.lastSuccessAt)}${p.lastChanged != null ? `, ${plural(p.lastChanged, 'pattern')} changed` : ''}`);
+  }
+  if (p.mode === 'contribute' && p.outboxCount > 0) lines.push(`${p.outboxCount} waiting to send`);
+  if (p.holdUntil) lines.push(`Rate limited, votes and submissions resume ${formatDateTime(p.holdUntil)}`);
+  if (paused) lines.push('Submitting and voting paused, the server uses a different API version');
+  const tone = p.reachable === false || p.holdUntil || paused ? 'warning' : p.reachable ? 'healthy' : 'neutral';
+  return (
+    <div>
+      <div className="flex items-center gap-2">
+        <ExpandToggle
+          open={open}
+          onToggle={() => setOpen((v) => !v)}
+          controls="adsieve-details"
+          label="AdSieve details"
+          dot={DOT[tone]}
+          name="AdSieve"
+          detail={attention ? `${mode}; ${attention}` : mode}
+        />
+      </div>
+      {open && (
+        <div id="adsieve-details" className={DETAIL_BOX}>
+          {lines.map((line) => (
+            <div key={line} className="text-xs text-muted-foreground break-words">{line}</div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
 }
 
 function SystemHealthPanel({ status }: { status: SystemStatus }) {

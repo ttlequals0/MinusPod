@@ -433,18 +433,81 @@ describe('SystemHealthPanel: pattern server', () => {
   });
   const open = () => fireEvent.click(screen.getByRole('button', { name: /system health/i }));
 
-  it('says submitting and voting are paused on a contract mismatch and keeps waiting items counted', () => {
-    render(<SystemHealthPanel status={status({
-      patternServer: server({ outboxCount: 2, contractCompatible: false, writesPaused: true }),
-    })} />);
+  const expand = () => fireEvent.click(screen.getByRole('button', { name: 'AdSieve details' }));
+  const lines = () => Array.from(document.getElementById('adsieve-details')!.children).map((el) => el.textContent);
+
+  it('collapsed shows only the summary', () => {
+    render(<SystemHealthPanel status={status({ patternServer: server({ outboxCount: 2 }) })} />);
     open();
-    expect(screen.getByText(/2 waiting to send; submitting and voting paused, the server uses a different API version/)).toBeTruthy();
+    const toggle = screen.getByRole('button', { name: 'AdSieve details' });
+    expect(toggle.textContent).toBe('AdSieve receiving and contributing');
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(document.getElementById('adsieve-details')).toBeNull();
+    expect(screen.queryByText(/waiting to send/)).toBeNull();
   });
 
-  it('does not mention a pause when the contract is unknown', () => {
+  it('expands to one element per fact, in order', () => {
+    render(<SystemHealthPanel status={status({
+      patternServer: server({ outboxCount: 1, holdUntil: '2026-12-02T00:00:00Z', contractCompatible: false }),
+    })} />);
+    open();
+    expand();
+    const got = lines();
+    expect(got).toHaveLength(5);
+    expect(got[0]).toMatch(/^Reachable, checked /);
+    expect(got[1]).toMatch(/^Last sync .*, 3 patterns changed$/);
+    expect(got[2]).toBe('1 waiting to send');
+    expect(got[3]).toMatch(/^Rate limited, votes and submissions resume /);
+    expect(got[4]).toBe('Submitting and voting paused, the server uses a different API version');
+  });
+
+  it('names each attention state in the summary, pause first, then hold, then unreachable', () => {
+    const summary = () => screen.getByRole('button', { name: 'AdSieve details' }).textContent;
+    const hold = '2026-12-02T00:00:00Z';
+    const { unmount } = render(<SystemHealthPanel status={status({
+      patternServer: server({ reachable: false, holdUntil: hold, contractCompatible: false }),
+    })} />);
+    open();
+    expect(summary()).toBe('AdSieve receiving and contributing; sending paused');
+    unmount();
+    for (const [over, text] of [
+      [{ reachable: false, holdUntil: hold }, 'rate limited'],
+      [{ reachable: false }, 'not reachable'],
+    ] as const) {
+      const r = render(<SystemHealthPanel status={status({ patternServer: server(over) })} />);
+      open();
+      expect(summary()).toBe(`AdSieve receiving and contributing; ${text}`);
+      r.unmount();
+    }
+  });
+
+  it('shows no waiting line when receive-only', () => {
+    render(<SystemHealthPanel status={status({
+      patternServer: server({ mode: 'receive', outboxCount: 4 }),
+    })} />);
+    open();
+    expand();
+    expect(screen.getByRole('button', { name: 'AdSieve details' }).textContent).toBe('AdSieve receiving');
+    expect(lines().some((l) => /waiting/.test(l!))).toBe(false);
+  });
+
+  it('says the server is not reachable with the check time', () => {
+    render(<SystemHealthPanel status={status({ patternServer: server({ reachable: false }) })} />);
+    open();
+    expand();
+    expect(lines()[0]).toMatch(/^Not reachable, checked /);
+  });
+
+  it('toggles from the keyboard-activated button and wires aria-controls', () => {
     render(<SystemHealthPanel status={status({ patternServer: server() })} />);
     open();
-    expect(screen.queryByText(/paused/)).toBeNull();
+    const toggle = screen.getByRole('button', { name: 'AdSieve details' });
+    expect(toggle.getAttribute('aria-controls')).toBe('adsieve-details');
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(document.getElementById('adsieve-details')).not.toBeNull();
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
   });
 
   it('hides the row while the pattern server is off', () => {
@@ -453,20 +516,16 @@ describe('SystemHealthPanel: pattern server', () => {
     expect(screen.queryByText('AdSieve')).toBeNull();
   });
 
-  it('shows mode, reachability, last sync, outbox and hold', () => {
+  it('leaves the Podping toggle markup unchanged', () => {
     render(<SystemHealthPanel status={status({
-      patternServer: server({ outboxCount: 2, holdUntil: '2026-12-02T00:00:00Z' }),
+      podping: { listenerEnabled: true, allNodesDown: false, degradedSince: null, nodes: [] } as SystemStatus['podping'],
     })} />);
     open();
-    const row = screen.getByText('AdSieve').parentElement!;
-    expect(row.textContent).toMatch(/receiving and contributing; reachable, checked/);
-    expect(row.textContent).toMatch(/3 patterns changed; 2 waiting to send; rate limited/);
-  });
-
-  it('says when the server is unreachable', () => {
-    render(<SystemHealthPanel status={status({ patternServer: server({ reachable: false }) })} />);
-    open();
-    expect(screen.getByText('AdSieve').parentElement!.textContent).toMatch(/unreachable, last tried/);
+    const toggle = screen.getByRole('button', { name: 'Podping details' });
+    expect(toggle.getAttribute('aria-controls')).toBe('podping-node-details');
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(toggle.className).toContain('min-w-0 flex-1 min-h-[44px] flex items-center gap-2 text-sm text-left');
+    expect(toggle.textContent).toMatch(/^Podping /);
   });
 
   it('never changes the overall rollup', () => {

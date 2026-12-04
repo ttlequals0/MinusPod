@@ -1,0 +1,116 @@
+import { test, expect, type Page, type Route } from '@playwright/test';
+import { mkdirSync } from 'node:fs';
+import path from 'node:path';
+
+// Screenshots are written only when MINUSPOD_SHOTS names a directory.
+const SHOTS = process.env.MINUSPOD_SHOTS;
+const WIDTHS = [600, 640, 700, 712, 740, 768, 820, 900, 1024, 1100];
+const SHOT_WIDTHS = [600, 712, 768, 900];
+
+const SYNC = {
+  consent: 'contribute', consentPromptMoved: false, enabled: true, serverUrl: 'https://patterns.example.com', frequency: 'daily',
+  nextSyncAt: '2999-01-01T00:00:00Z', lastRun: '2026-11-30T03:00:00Z', lastSuccessAt: '2026-11-30T03:00:00Z', lastChanged: 4, lastError: null,
+  lastSummary: null, cursor: 5, categories: ['sponsor'], categoryBreakdown: { sponsor: 3 }, instanceIdSet: true,
+  publicSubmitterId: 'ab'.repeat(32), cryptoReady: true, serverContract: null, writesPaused: null, running: false,
+  communityPatternsMatchingEnabled: true, communitySnapshotsKeep: 3,
+};
+const pattern = (id: number, vote: 'up' | 'down' | null, isProtected: boolean) => ({
+  id, scope: 'global', network_id: null, podcast_id: null, podcast_name: null, dai_platform: null,
+  text_template: 'This episode is brought to you by Acme. Visit example.com/show for twenty percent off.',
+  intro_variants: '[]', outro_variants: '[]', sponsor: 'Acme', confirmation_count: 5, false_positive_count: 0,
+  last_matched_at: '2026-10-01T00:00:00Z', created_at: '2026-09-01T00:00:00Z', created_from_episode_id: null,
+  is_active: true, can_split: false, disabled_at: null, disabled_reason: null, created_by: 'auto', source: 'community',
+  community_id: `a1b2c3d4-0000-4000-8000-00000000000${id % 10}`, version: 1, category: 'sponsor', trust: 'active',
+  community_vote: vote, adsieveEditState: 'unedited', protected_from_sync: isProtected ? 1 : 0,
+});
+const PATTERNS = [pattern(11, null, false), pattern(12, null, true), pattern(13, 'up', false), pattern(14, null, true)];
+
+async function mockApi(page: Page) {
+  await page.route('**/api/v1/**', async (route: Route) => {
+    const p = new URL(route.request().url()).pathname.replace(/^.*\/api\/v1/, '');
+    let body: unknown = {};
+    if (p === '/auth/status') body = { passwordSet: true, authenticated: true };
+    else if (p === '/settings/community-sync' || p === '/community-patterns/sync-status') body = SYNC;
+    else if (p === '/patterns') body = { patterns: PATTERNS };
+    else if (p === '/patterns/stats') {
+      body = { total: 4, active: 4, inactive: 0, by_scope: { global: 4 }, no_sponsor: 0, never_matched: 0, stale_count: 0,
+        high_false_positive_count: 0, stale_patterns: [], no_sponsor_patterns: [], high_false_positive_patterns: [] };
+    } else if (p === '/patterns/cleanup') body = { enabled: true, pending: { total: 0, byKind: {} }, sponsorPending: { total: 0, byKind: {} } };
+    else if (p === '/patterns/cleanup/suggestions' || p === '/patterns/cleanup/sponsor-suggestions') body = { suggestions: [] };
+    else if (p === '/platforms') body = { platforms: [] };
+    else if (p === '/networks') body = { networks: [] };
+    else if (p === '/sponsors') body = { sponsors: [] };
+    else if (p === '/status') body = { currentJob: null, queueLength: 0, queuedEpisodes: [], feedRefreshes: [], lastUpdated: 1 };
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+  });
+}
+
+type Box = { x: number; y: number; width: number; height: number };
+const overlaps = (a: Box, b: Box) =>
+  a.x < b.x + b.width - 0.5 && b.x < a.x + a.width - 0.5 && a.y < b.y + b.height - 0.5 && b.y < a.y + a.height - 0.5;
+const inside = (inner: Box, outer: Box) =>
+  inner.x >= outer.x - 0.5 && inner.y >= outer.y - 0.5
+  && inner.x + inner.width <= outer.x + outer.width + 0.5 && inner.y + inner.height <= outer.y + outer.height + 0.5;
+
+// Card layout is shown below xl (1280 px); at xl the table replaces it, so measure its rows instead.
+async function checkActions(page: Page, inset = 0) {
+  await page.goto('patterns');
+  // A display cutout narrows the gutters the same way: it shrinks every card without changing the viewport.
+  if (inset) await page.addStyleTag({ content: `:root, [data-side-cutout] { --safe-left: ${inset}px !important; --safe-right: ${inset}px !important; }` });
+  await page.getByRole('button', { name: 'Upvote Acme' }).locator('visible=true').first().waitFor();
+  const tableMode = await page.locator('table').first().isVisible();
+  const rows = tableMode ? page.locator('tbody tr') : page.locator('[data-testid^="pattern-card-audio-"]').locator('xpath=ancestor::div[contains(@class,"row-span-9")][1]');
+  const count = await rows.count();
+  expect(count).toBe(4);
+  for (let i = 0; i < count; i++) {
+    const card = rows.nth(i);
+    const cardBox = (await card.boundingBox())!;
+    const protect = card.getByRole('button', { name: /^(Protect|Unprotect)/ });
+    const up = card.getByRole('button', { name: 'Upvote Acme' });
+    const down = card.getByRole('button', { name: 'Downvote Acme' });
+    const boxes = [(await protect.boundingBox())!, (await up.boundingBox())!, (await down.boundingBox())!];
+    if (process.env.MINUSPOD_LOG_BOXES) console.log(`BOX ${page.viewportSize()!.width} card=${cardBox.width.toFixed(1)} protect=${boxes[0].width.toFixed(1)}@${boxes[0].x.toFixed(1)} up=${boxes[1].width.toFixed(1)}x${boxes[1].height.toFixed(1)}@${boxes[1].x.toFixed(1)} down=${boxes[2].x.toFixed(1)}`);
+    for (const b of boxes) expect(inside(b, cardBox), `button inside card ${i}: ${JSON.stringify([b, cardBox])}`).toBe(true);
+    expect(overlaps(boxes[0], boxes[1]), `protect/up overlap in card ${i}: ${JSON.stringify(boxes)}`).toBe(false);
+    expect(overlaps(boxes[0], boxes[2]), `protect/down overlap in card ${i}`).toBe(false);
+    expect(overlaps(boxes[1], boxes[2]), `up/down overlap in card ${i}`).toBe(false);
+    const clipped = await protect.evaluate((el) => el.scrollWidth > el.clientWidth + 0.5);
+    expect(clipped, `protect label clipped in card ${i}`).toBe(false);
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+}
+
+test('the card actions do not overlap at the project width', async ({ page }) => {
+  await mockApi(page);
+  await checkActions(page);
+});
+
+test('an unvoted pattern shows neutral vote buttons and only a real vote fills one', async ({ page }) => {
+  await mockApi(page);
+  await page.goto('patterns');
+  const up = page.getByRole('button', { name: 'Upvote Acme' }).locator('visible=true');
+  await expect(up).toHaveCount(4);
+  const pressed = await up.evaluateAll((els) => els.map((el) => el.getAttribute('aria-pressed')));
+  expect(pressed).toEqual(['false', 'false', 'true', 'false']);
+});
+
+for (const width of WIDTHS) {
+  test.describe(`card actions at ${width}`, () => {
+    test.use({ viewport: { width, height: 900 }, hasTouch: true });
+    for (const inset of [0, 90, 130]) {
+      test(`no overlap or clipping at ${width} px with ${inset} px side insets`, async ({ page }, info) => {
+        test.skip(info.project.name !== 'desktop-1440', 'width is set by the describe, one project is enough');
+        test.skip(inset === 130 && width < 700, 'a card under 190 px cannot hold the label on one line');
+        await mockApi(page);
+        await checkActions(page, inset);
+        if (SHOTS && SHOT_WIDTHS.includes(width)) {
+          mkdirSync(SHOTS, { recursive: true });
+          await page.locator('[data-testid^="pattern-card-audio-"]').first().evaluate((el) =>
+            window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 260, behavior: 'instant' }));
+          await page.waitForTimeout(250);
+          await page.screenshot({ path: path.join(SHOTS, `cards-${width}-inset${inset}.png`), fullPage: false });
+        }
+      });
+    }
+  });
+}

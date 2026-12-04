@@ -209,10 +209,11 @@ A server that is down or rate limiting never blocks or delays episode
 processing. Syncs, votes and submissions run in the background and a failure
 there never reaches the processing queue.
 
-While you receive or contribute, System health shows an AdSieve row. It shows
-the mode, whether the server was reachable, the last sync and how many patterns
-it changed, how many items wait to send, and any rate limit or version pause.
-The row is not part of the overall health badge.
+While you receive or contribute, System health shows an AdSieve row. It starts
+as a short summary with the mode and any rate limit, version pause or
+unreachable server. Expand it to see whether the server was reachable, the last
+sync and how many patterns it changed, how many items wait to send, and any
+rate limit or version pause. The row is not part of the overall health badge.
 
 ## Voting
 
