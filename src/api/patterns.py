@@ -1426,8 +1426,17 @@ def _handle_confirm_correction(
         new_start=adjusted_start, new_end=adjusted_end,
     )
 
+    _upvote_confirmed_pattern(db, original_ad.get('pattern_id'))
     return json_response({'message': 'Correction recorded', 'pattern_id': pattern_id,
                           **fingerprint_response_fields(outcomes)})
+
+
+def _upvote_confirmed_pattern(db, pattern_id):
+    """Upvote the AdSieve pattern a recorded confirm matched. Never fails the confirm."""
+    try:
+        upvote_confirmed_match(db, pattern_id)
+    except Exception as exc:  # noqa: BLE001 - a vote must never fail the correction
+        logger.warning('AdSieve vote after a confirm failed: %s', type(exc).__name__)
 
 
 def _handle_reject_correction(db, slug, episode_id, original_ad, addressing_mode=None):
@@ -1849,19 +1858,15 @@ def _with_marker_state(db, slug, episode_id, response, spans):
     return json_response(body, response.status_code)
 
 
-def _with_adsieve_vote(db, correction_type, original_ad, response):
-    """Upvote an AdSieve pattern on a per-ad confirm; offer a downvote on a false positive. Never fails the correction."""
-    pattern_id = original_ad.get('pattern_id')
+def _with_downvote_offer(db, original_ad, response):
+    """Offer a downvote on a false positive of an AdSieve pattern. Never fails the correction."""
     try:
-        if correction_type == 'confirm':
-            upvote_confirmed_match(db, pattern_id)
-        elif correction_type == 'reject':
-            offer = downvote_offer(db, pattern_id)
-            body = response.get_json(silent=True)
-            if offer is not None and isinstance(body, dict):
-                return json_response({**body, 'adsieveVoteOffer': offer}, response.status_code)
+        offer = downvote_offer(db, original_ad.get('pattern_id'))
+        body = response.get_json(silent=True)
+        if offer is not None and isinstance(body, dict):
+            return json_response({**body, 'adsieveVoteOffer': offer}, response.status_code)
     except Exception as exc:  # noqa: BLE001 - a vote must never fail the correction
-        logger.warning('AdSieve vote after a correction failed: %s', type(exc).__name__)
+        logger.warning('AdSieve vote offer after a correction failed: %s', type(exc).__name__)
     return response
 
 
@@ -1955,7 +1960,8 @@ def submit_correction(slug, episode_id):
     # its chapters. The apply decides which of the two an episode needs.
     if getattr(response, 'status_code', 500) < 400:
         db.mark_episode_pending_recut(slug, episode_id)
-        response = _with_adsieve_vote(db, correction_type, original_ad, response)
+        if correction_type == 'reject':
+            response = _with_downvote_offer(db, original_ad, response)
         if correction_type in ('confirm', 'reject', 'adjust', 'recategorize'):
             spans = [(original_start, original_end)]
             try:

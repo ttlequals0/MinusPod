@@ -2751,6 +2751,21 @@ describe('Episode rating', () => {
     expect(await screen.findByText('Saved. 4 cut segments confirmed.')).not.toBeNull();
   });
 
+  it('refreshes the pattern lists after a thumbs up that confirmed cuts, which can upvote AdSieve patterns', async () => {
+    const invalidateSpy = vi.spyOn(QueryClient.prototype, 'invalidateQueries');
+    const user = userEvent.setup();
+    mockRateEpisode.mockResolvedValue({ rating: { value: 'up', notes: null, ratedAt: '2026-10-31T10:00:00Z' }, confirmedMarkers: 2, dismissedMarkers: 0 });
+    renderDetail(makeEpisode({ rating: null }));
+    await user.click(await screen.findByRole('radio', { name: 'Thumbs up' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => {
+      const keys = invalidateSpy.mock.calls.map((c) => (c[0] as { queryKey?: unknown[] })?.queryKey?.[0]);
+      expect(keys).toContain('patterns');
+      expect(keys).toContain('patternStats');
+    });
+    invalidateSpy.mockRestore();
+  });
+
   it('shows the confirm option ticked on thumbs up and saves exactly as before', async () => {
     const user = userEvent.setup();
     mockRateEpisode.mockResolvedValue({ rating: { value: 'up', notes: null, ratedAt: '2026-10-31T10:00:00Z' }, confirmedMarkers: 2, dismissedMarkers: 0 });

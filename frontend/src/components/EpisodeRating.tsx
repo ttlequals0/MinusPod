@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { ThumbsDown, ThumbsUp } from 'lucide-react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { clearEpisodeRating, rateEpisode } from '../api/feeds';
+import { invalidatePatternLists } from '../api/patternQueries';
 import { getErrorMessage } from '../api/client';
 import type { EpisodeDetail, EpisodeRating as Rating, RatingValue } from '../api/types';
 import { btnBase, btnPrimary, btnSecondary, touchTarget } from './buttonStyles';
@@ -82,6 +83,8 @@ function EpisodeRating({ slug, episodeId, rating, requestedRating, onRequestedRa
         setMessage(choice === 'up' && confirm !== false ? `Saved. ${parts.join(', ')}.` : 'Rating saved.');
       }
       setRating(result.rating);
+      // Confirming cuts can upvote the AdSieve patterns that matched.
+      if (choice === 'up' && result.confirmedMarkers > 0) invalidatePatternLists(queryClient);
     },
     onError: (e) => setError(getErrorMessage(e, 'Could not save the rating.')),
   });
