@@ -14,7 +14,7 @@ import {
 } from '../api/patterns';
 import { invalidatePatternLists } from '../api/patternQueries';
 
-const VOTE_REASON_LABELS: Record<CommunityVoteReason, string> = {
+export const VOTE_REASON_LABELS: Record<CommunityVoteReason, string> = {
   false_positive: 'It flags content that is not an ad',
   wrong_sponsor: 'Wrong sponsor',
   not_an_ad: 'Not an ad',

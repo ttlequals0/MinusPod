@@ -25,6 +25,7 @@ EMPTIED = {
     '_orphaned_audio_fingerprints', 'episode_feed_details', 'episode_snap_stats',
     'episode_detection_markers',
     'audio_fingerprint_matches', 'deferred_upgrade_steps', 'community_pattern_snapshots', 'community_outbox',
+    'pattern_cut_log', 'community_activity',
 }
 
 COLUMN_DROPS = {

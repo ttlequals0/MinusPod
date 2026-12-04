@@ -4483,6 +4483,118 @@ paths:
         '400':
           $ref: '#/components/responses/LedgerDateBadRequest'
 
+  /stats/adsieve:
+    get:
+      tags:
+        - Stats
+      summary: AdSieve statistics for this instance
+      description: |
+        What patterns from AdSieve did here, computed from local records only. The call sends nothing.
+        `consent` is `neither`, `receive`, `contribute`, or null when no choice was made; `enabled` is true when the
+        instance receives patterns and `contributing` when it also sends. `adsCut`, `secondsSaved`,
+        `patternMatchedAds` and `topSponsors` come from a log of cut ads that records the pattern's source at cut
+        time, so a later sync cannot erase them; the log starts at `since` and earlier cuts are not counted.
+        `upvotesSent`, `downvotesSent`, `downvoteReasons` and `contributed` come from a ledger of sent votes and
+        submission results, seeded at `since` from the votes and results the pattern rows held. The remaining
+        fields describe the patterns held now. `contributed.duplicate` counts submissions counted as an upvote on
+        an existing pattern. `upvotesSent` includes those upvotes.
+      operationId: getAdsieveStats
+      responses:
+        '200':
+          description: AdSieve statistics
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [consent, enabled, contributing, adsCut, secondsSaved, patternMatchedAds, topSponsors,
+                  patternsHeld, patternsByCategory, patternsMatched, patternsNeverMatched, upvotesSent,
+                  downvotesSent, downvoteReasons, contributed, protectedPatterns, editedPatterns,
+                  removedAfterKeeping, since]
+                properties:
+                  consent:
+                    type: [string, 'null']
+                    enum: [neither, receive, contribute, null]
+                  enabled:
+                    type: boolean
+                  contributing:
+                    type: boolean
+                  adsCut:
+                    type: integer
+                    description: Ads cut since `since` that an AdSieve pattern matched.
+                  secondsSaved:
+                    type: number
+                    description: Seconds of audio in those ads.
+                  patternMatchedAds:
+                    type: integer
+                    description: Ads cut since `since` that any pattern matched; the base of the AdSieve share.
+                  topSponsors:
+                    type: array
+                    description: Up to 5 sponsors with the most AdSieve-matched cut ads.
+                    items:
+                      type: object
+                      required: [sponsor, ads]
+                      properties:
+                        sponsor:
+                          type: string
+                        ads:
+                          type: integer
+                  patternsHeld:
+                    type: integer
+                    description: Patterns currently held from AdSieve.
+                  patternsByCategory:
+                    type: array
+                    items:
+                      type: object
+                      required: [category, patterns]
+                      properties:
+                        category:
+                          type: [string, 'null']
+                        patterns:
+                          type: integer
+                  patternsMatched:
+                    type: integer
+                    description: Held AdSieve patterns that have matched at least once here.
+                  patternsNeverMatched:
+                    type: integer
+                  upvotesSent:
+                    type: integer
+                  downvotesSent:
+                    type: integer
+                  downvoteReasons:
+                    type: array
+                    items:
+                      type: object
+                      required: [reason, votes]
+                      properties:
+                        reason:
+                          type: string
+                        votes:
+                          type: integer
+                  contributed:
+                    type: object
+                    required: [created, variant, duplicate, rejected]
+                    properties:
+                      created:
+                        type: integer
+                      variant:
+                        type: integer
+                      duplicate:
+                        type: integer
+                      rejected:
+                        type: integer
+                  protectedPatterns:
+                    type: integer
+                    description: AdSieve patterns protected from sync.
+                  editedPatterns:
+                    type: integer
+                    description: AdSieve patterns edited after their last sync.
+                  removedAfterKeeping:
+                    type: integer
+                    description: Protected or edited patterns that the server has since removed.
+                  since:
+                    type: [string, 'null']
+                    description: UTC time the cut log and the activity ledger started counting.
+
   /stats/episode-costs:
     get:
       tags:

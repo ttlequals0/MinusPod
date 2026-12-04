@@ -78,6 +78,7 @@ TOKEN_ALLOWED = frozenset({
     'api.generate_sb_user_id',
     'api.get_ad_distribution',
     'api.get_addressing_stats',
+    'api.get_adsieve_stats',
     'api.get_audio_matching_stats',
     'api.get_audio_settings',
     'api.get_available_models',

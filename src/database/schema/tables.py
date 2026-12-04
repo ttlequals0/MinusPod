@@ -1023,6 +1023,37 @@ TABLE_DDL['community_outbox'] = """CREATE TABLE IF NOT EXISTS community_outbox (
 COMMUNITY_OUTBOX_INDEX_SQL = (
     "CREATE INDEX IF NOT EXISTS idx_community_outbox_due ON community_outbox(status, next_attempt_at)")
 
+# Cut ads a pattern matched, with the pattern's source at cut time; a later sync cannot erase them.
+TABLE_DDL['pattern_cut_log'] = """CREATE TABLE IF NOT EXISTS pattern_cut_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    podcast_slug TEXT NOT NULL,
+    episode_id TEXT NOT NULL,
+    start_s REAL NOT NULL,
+    end_s REAL NOT NULL,
+    duration_s REAL NOT NULL,
+    source TEXT NOT NULL,
+    pattern_id INTEGER,
+    community_id TEXT,
+    sponsor TEXT,
+    category TEXT,
+    recorded_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+)"""
+PATTERN_CUT_LOG_INDEX_SQL = (
+    "CREATE INDEX IF NOT EXISTS idx_pattern_cut_log_episode ON pattern_cut_log(podcast_slug, episode_id)",
+    "CREATE INDEX IF NOT EXISTS idx_pattern_cut_log_source ON pattern_cut_log(source)",
+)
+
+# Votes sent and contribution outcomes, one row each; the outbox prunes after 30 days and a sync can delete the pattern.
+TABLE_DDL['community_activity'] = """CREATE TABLE IF NOT EXISTS community_activity (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind TEXT NOT NULL,
+    detail TEXT,
+    recorded_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+)"""
+COMMUNITY_ACTIVITY_INDEX_SQL = (
+    "CREATE INDEX IF NOT EXISTS idx_community_activity_kind ON community_activity(kind)",
+)
+
 TABLE_DDL['ad_scope_networks'] = """CREATE TABLE IF NOT EXISTS ad_scope_networks (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
@@ -1376,4 +1407,8 @@ CREATE INDEX IF NOT EXISTS idx_addressing_log_podcast ON addressing_log(podcast_
 """ + TABLE_DDL['community_pattern_snapshots'] + """;
 """ + TABLE_DDL['community_outbox'] + """;
 """ + COMMUNITY_OUTBOX_INDEX_SQL + """;
+""" + TABLE_DDL['pattern_cut_log'] + """;
+""" + ";\n".join(PATTERN_CUT_LOG_INDEX_SQL) + """;
+""" + TABLE_DDL['community_activity'] + """;
+""" + ";\n".join(COMMUNITY_ACTIVITY_INDEX_SQL) + """;
 """

@@ -108,8 +108,10 @@ def record_result(db, row: dict, outcome: str, server_body: dict | None) -> None
     if outcome in ('created', 'variant') and returned:
         fields['community_variant_id' if pattern.get('source') == PATTERN_SOURCE_COMMUNITY else 'community_id'] = returned
     db.update_ad_pattern(pattern['id'], **fields)
+    db.record_community_activity(f'submit_{outcome}')
 
 
 def record_confirmed_existing(db, pattern_id: int) -> None:
     """A duplicate was counted as a confirm on the existing pattern instead of being submitted."""
     db.update_ad_pattern(pattern_id, **_stamp('confirmed_existing'))
+    db.record_community_activity('submit_duplicate')

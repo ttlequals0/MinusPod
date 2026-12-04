@@ -10,6 +10,7 @@ from api import (
     api, error_response, log_request, json_response,
     get_database,
 )
+import community_consent
 import episode_runs
 # The ledger's own billable predicate, so this endpoint lists exactly the rows
 # the totals are summed from rather than re-deriving the rule.
@@ -200,6 +201,19 @@ def get_cleanup_stats():
     if invalid:
         return error_response(_DATE_PARAM_ERROR.format(name=invalid), 400)
     return json_response(get_database().get_cleanup_stats(**params))
+
+
+@api.route('/stats/adsieve', methods=['GET'])
+@log_request
+def get_adsieve_stats():
+    """What AdSieve patterns did on this instance, from local records only; sends nothing."""
+    db = get_database()
+    return json_response({
+        'consent': community_consent.get_consent(db),
+        'enabled': community_consent.is_receiving(db),
+        'contributing': community_consent.is_contributing(db),
+        **db.get_community_stats(),
+    })
 
 
 @api.route('/stats/episode-costs', methods=['GET'])

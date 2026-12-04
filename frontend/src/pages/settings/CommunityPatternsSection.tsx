@@ -152,7 +152,7 @@ function CommunityPatternsSection() {
   const lastChanged = data?.lastChanged;
 
   return (
-    <CollapsibleSection title="AdSieve (Beta)">
+    <CollapsibleSection title="AdSieve (Beta)" anchorId="adsieve">
       {isLoading || !data ? (
         <SkeletonRows count={3} />
       ) : (

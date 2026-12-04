@@ -10,7 +10,7 @@ import {
 import {
   getDashboardStats, getStatsByDay, getStatsByPodcast, getReviewerStats, getAddressingStats, getCleanupStats,
   getModelUsageStats, getEpisodeCostStats, getEpisodeCostRuns, getLedgerFilterOptions,
-  getSpendAttempts, getSystemOneStats, getLlmStats, getAudioMatchingStats, ModelUsageQueryParams, EpisodeCostQueryParams,
+  getSpendAttempts, getSystemOneStats, getLlmStats, getAudioMatchingStats, getAdSieveStats, ModelUsageQueryParams, EpisodeCostQueryParams,
 } from '../api/stats';
 import ProcessingRunsTable from '../components/ProcessingRunsTable';
 import { getCueAggregateStats } from '../api/cueDetections';
@@ -30,6 +30,7 @@ import { SLOT_LABELS } from '../api/types';
 import { ArrowDown, ArrowUp } from 'lucide-react';
 import { tabStrip, tabItem } from '../components/PageTabs';
 import StatTile from '../components/StatTile';
+import { AdSieveStatsPanel } from '../components/AdSieveStatsPanel';
 import { btnBase, btnSecondary } from '../components/buttonStyles';
 import { badgeBase, tint } from '../components/badgeStyles';
 import { getErrorMessage } from '../api/client';
@@ -779,6 +780,10 @@ export default function StatsPage() {
     queryFn: () => getAudioMatchingStats(ledgerScope),
   });
   const {
+    data: adsieveStats, isLoading: adsieveLoading,
+    error: adsieveError, refetch: refetchAdsieve,
+  } = useQuery({ queryKey: ['stats-adsieve'], queryFn: getAdSieveStats });
+  const {
     data: systemOneStats, isLoading: systemOneLoading,
     error: systemOneError, refetch: refetchSystemOne,
   } = useQuery({
@@ -879,6 +884,7 @@ export default function StatsPage() {
     { id: 'stats-systemone', label: 'System One', show: true },
     { id: 'stats-cleanup', label: 'Cleanup', show: true },
     { id: 'stats-audio-matching', label: 'Audio matching', show: true },
+    { id: 'stats-adsieve', label: 'AdSieve', show: true },
     { id: 'stats-podcasts', label: 'Podcasts', show: sortedPodcasts.length > 0 },
   ].filter((entry) => entry.show);
 
@@ -1529,6 +1535,26 @@ export default function StatsPage() {
             {IS_DEMO ? 'Match history does not update in this demo.' : 'Match history is still being filled in.'}
           </p>
         )}
+      </div>
+
+      <div id="stats-adsieve" className={`scroll-mt-28 bg-card rounded-lg border border-border ${sectionPad} mb-6`}>
+        <h2 className={`${cardTitle} mb-1`}>AdSieve (Beta)</h2>
+        <p className="text-sm text-muted-foreground mb-4">
+          What patterns shared through AdSieve did on this instance. These numbers ignore the filters above and come from this instance only.
+        </p>
+        {adsieveLoading && (
+          <div role="status" aria-label="Loading AdSieve stats" aria-busy="true" className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+            {[0, 1, 2].map((i) => <Skeleton key={i} className="h-20" />)}
+          </div>
+        )}
+        {adsieveError && (
+          <QueryErrorPanel
+            message={`Could not load AdSieve stats: ${getErrorMessage(adsieveError)}.`}
+            onRetry={() => { void refetchAdsieve(); }}
+            retryLabel="Retry AdSieve stats"
+          />
+        )}
+        {adsieveStats && !adsieveError && <AdSieveStatsPanel stats={adsieveStats} />}
       </div>
 
       {/* Podcast Stats Table */}

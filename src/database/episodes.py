@@ -707,10 +707,18 @@ class EpisodeMixin:
         try:
             if ad_markers is not None:
                 replace_marker_refs(conn, db_episode_id, ad_markers)
+                self._replace_pattern_cuts_safely(conn, slug, episode_id, ad_markers)
             conn.commit()
         except Exception:
             conn.rollback()
             raise
+
+    def _replace_pattern_cuts_safely(self, conn, slug: str, episode_id: str, markers) -> None:
+        """Refresh the AdSieve cut log; a failure here must not undo the marker write."""
+        try:
+            self.replace_pattern_cuts(conn, slug, episode_id, markers)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning('[%s:%s] could not update the pattern cut log: %s', slug, episode_id, type(exc).__name__)
 
     def save_original_transcript(self, slug: str, episode_id: str, transcript_text: str):
         """Save original (pre-cut) transcript. Write-once: never overwrites an existing value."""

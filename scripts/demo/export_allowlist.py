@@ -29,6 +29,7 @@ _EMPTIED = (
     '_orphaned_audio_fingerprints', 'episode_feed_details', 'episode_snap_stats',
     'episode_detection_markers',
     'audio_fingerprint_matches', 'deferred_upgrade_steps', 'community_pattern_snapshots', 'community_outbox',
+    'pattern_cut_log', 'community_activity',
 )
 
 # Dropped before export; startup recreates them.
@@ -138,6 +139,7 @@ PODCAST_REF: dict[str, tuple[str, str]] = {
     'pattern_cleanup_deleted_actions': ('podcast_slug', 'slug'),
     'addressing_log': ('podcast_slug', 'slug'),
     'audio_fingerprint_matches': ('podcast_slug', 'slug'),
+    'pattern_cut_log': ('podcast_slug', 'slug'),
 }
 
 # Table -> (podcast column, episode column, podcast key kind) for rows keyed by

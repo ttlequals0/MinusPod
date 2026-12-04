@@ -55,6 +55,13 @@ def _result_record(result: community_client.Result) -> dict:
     return record
 
 
+def _record_vote_sent(db, row: dict) -> None:
+    """Add a sent up or down vote to the activity ledger, which outlives the outbox and the pattern."""
+    body = _load_body(row)
+    if body.get('vote') in ('up', 'down'):
+        db.record_community_activity(f"vote_{body['vote']}", body.get('reason'))
+
+
 def _mark_gone(db, community_id: str | None) -> None:
     """A vote on a pattern the server no longer knows: note it on the local row."""
     row = db.find_pattern_by_community_id(community_id) if community_id else None
@@ -122,6 +129,8 @@ def _settle(db, row: dict, result: community_client.Result, summary: dict, reche
             record['rechecked'] = rechecked
         db.finish_outbox(row['id'], 'done', result=record)
         summary['sent'] += 1
+        if row['kind'] == 'vote':
+            _record_vote_sent(db, row)
     elif status in _FAILED_STATUSES or (status == 'not_found' and row['kind'] == 'vote'):
         if status == 'not_found':
             _mark_gone(db, row['community_id'])
