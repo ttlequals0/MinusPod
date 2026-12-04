@@ -1221,6 +1221,7 @@ describe('StatsPage AdSieve section', () => {
     expect(s.getByRole('list', { name: 'Patterns synced by category' }).textContent).toContain('Sponsor90 patterns');
     expect(s.getByRole('list', { name: 'Downvote reasons' }).textContent).toContain('Not an ad2 votes');
     expect(s.getByText(/Ads are counted from/)).toBeTruthy();
+    expect(s.getByText(/Matches are counted from .*, like the ads above/)).toBeTruthy();
   });
 
   it('hides votes and contributions when only receiving and says contributing is off', async () => {

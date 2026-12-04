@@ -178,6 +178,25 @@ def test_pattern_counts_by_category_and_matched(db):
     assert {c['category']: c['patterns'] for c in stats['patternsByCategory']} == {'sponsor': 1, 'intro': 1}
 
 
+def _matched_at(db, pid, stamp):
+    db.get_connection().execute('UPDATE ad_patterns SET confirmation_count = 1, last_matched_at = ? WHERE id = ?', (stamp, pid))
+    db.get_connection().commit()
+
+
+def test_matched_patterns_count_only_matches_since_the_log_started(db):
+    since = db.get_community_stats()['since']
+    before = _pattern(db, 'community', CID)
+    after = _pattern(db, 'community', '22222222-2222-4222-8222-222222222222')
+    local = _pattern(db, 'local')
+    _matched_at(db, before, '2000-01-01T00:00:00Z')
+    stats = db.get_community_stats()
+    assert (stats['patternsMatched'], stats['patternsNeverMatched']) == (0, 2)
+    _matched_at(db, after, since)
+    _matched_at(db, local, since)
+    stats = db.get_community_stats()
+    assert (stats['patternsHeld'], stats['patternsMatched'], stats['patternsNeverMatched']) == (2, 1, 1)
+
+
 def test_sent_votes_and_results_are_counted_once_and_outlive_the_pattern(db):
     class Client:
         def vote(self, *a):

@@ -147,21 +147,23 @@ class CommunityStatsMixin:
             'upvotesSent': 0, 'downvotesSent': 0, 'downvoteReasons': [],
             'contributed': dict.fromkeys(OUTCOME_KINDS, 0),
         }
+        row = conn.execute("SELECT applied_at FROM schema_migrations WHERE name = ?", (COMMUNITY_ACTIVITY_GATE,)).fetchone()
+        since = row['applied_at'] if row else None
         if receiving:
-            stats.update(self._pattern_stats(conn))
+            stats.update(self._pattern_stats(conn, since))
         if contributing:
             stats.update(self._activity_stats(conn))
-        since = conn.execute("SELECT applied_at FROM schema_migrations WHERE name = ?", (COMMUNITY_ACTIVITY_GATE,)).fetchone()
-        stats['since'] = since['applied_at'] if since else None
+        stats['since'] = since
         return stats
 
     @staticmethod
-    def _pattern_stats(conn) -> dict:
+    def _pattern_stats(conn, since: str | None) -> dict:
+        # Matched counts from `since`, the window the cut log covers; both are UTC ISO strings.
         groups = conn.execute(
-            "SELECT category, COUNT(*) AS n, COALESCE(SUM(confirmation_count > 0), 0) AS matched, "
+            "SELECT category, COUNT(*) AS n, COALESCE(SUM(last_matched_at >= ?), 0) AS matched, "
             "COALESCE(SUM(protected_from_sync = 1), 0) AS protected, "
             "COALESCE(SUM(protected_from_sync = 1 AND community_removal_reason IS NOT NULL), 0) AS protected_removed "
-            "FROM ad_patterns WHERE source = ? GROUP BY category", (PATTERN_SOURCE_COMMUNITY,)).fetchall()
+            "FROM ad_patterns WHERE source = ? GROUP BY category", (since or '', PATTERN_SOURCE_COMMUNITY)).fetchall()
         total = sum(g['n'] for g in groups)
         matched = sum(g['matched'] for g in groups)
         # Only rows that can differ from their synced snapshot are loaded; edit_state decides the rest.
