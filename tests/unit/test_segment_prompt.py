@@ -91,6 +91,15 @@ class TestShowSegmentsSection:
         for cat in ('intro', 'outro', 'recap'):
             assert cat in SHOW_SEGMENTS_PROMPT_SECTION
 
+    def test_intro_is_the_produced_opening_not_the_host_welcome(self):
+        from ad_detector.prompts import CATEGORY_REPAIR_SYSTEM_PROMPT
+        from database import DEFAULT_VERIFICATION_PROMPT
+        for prompt in (SHOW_SEGMENTS_PROMPT_SECTION, CATEGORY_REPAIR_SYSTEM_PROMPT,
+                       DEFAULT_VERIFICATION_PROMPT):
+            intro = next(line for line in prompt.splitlines() if line.startswith('- intro:'))
+            assert 'host introduction' not in intro
+        assert 'A host welcome is content, not intro.' in SHOW_SEGMENTS_PROMPT_SECTION
+
 
 class TestPromptComposition:
     def test_section_appended_when_flag_on(self):

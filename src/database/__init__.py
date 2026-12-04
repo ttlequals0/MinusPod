@@ -272,7 +272,7 @@ Each ad segment: {"start": FLOAT_SECONDS, "end": FLOAT_SECONDS, "confidence": FL
 - cross_promo: a produced segment promoting a different show
 - self_promo: the show promoting its own other content (another show, Patreon, merch, mailing list)
 - interaction: asking listeners to subscribe, rate, review, or follow the show
-- intro: the show's own opening billboard or theme
+- intro: the show's own opening billboard or theme (not the hosts' spoken welcome)
 - outro: the show's own sign-off, credits, or closing theme
 - recap: a summary of earlier content in the same episode
 An orphaned fragment left by a cut takes the category of the ad it belonged to.

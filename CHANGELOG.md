@@ -14,6 +14,7 @@ release notes.
 
 - Window dedup no longer fuses two ads that the same detection window reported side by side (touching or a few seconds apart). The fused span took the higher confidence and, when an estimated pattern span covered most of it, the second ad's tail was dropped as a short uncovered remainder, so a back-to-back sponsor at the end of an episode stayed uncut even after the held part was confirmed. The same ad seen by two overlapping windows still merges across a small gap.
 - A detection that runs past a duration-estimated text-pattern span keeps the part beyond the pattern's guessed end (or before its guessed start), however short. Before, that part was dropped as a short uncovered remainder and the marker stopped at start + `avg_duration`, so the measured end of a back-to-back read was lost. Validation still decides whether it is cut.
+- With show segments on, the detection prompt defined intro as the opening theme "and/or host introduction", so the model labelled the hosts' spoken welcome and opening chat as intro and a feed that removes intros cut it. Intro is now the produced opening (theme music, jingle or billboard) in the detection, verification and category repair prompts, a new rule says a host welcome is content, and the category description in the UI reads "Opening theme or jingle".
 
 ## [2.104.0] - 2026-12-02
 
