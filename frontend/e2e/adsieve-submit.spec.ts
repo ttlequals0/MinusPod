@@ -18,7 +18,7 @@ const PREVIEW = {
   ready: [101], ready_count: 1, warning_count: 0, rejected_count: 0, pattern_count: 1, omitted_count: 0,
   omitted_reasons: { disabled: 0, unused: 0, submitted: 0 }, warnings: [], rejected: [],
   tiers: [{ id: 101, allowed: ['all'], narrowest: 'all' }],
-  submissions: [{ id: 101, tier: 'all', body: { text_template: TEXT, sponsor: 'Acme', category: 'sponsor', source_language: 'en', tier: 'all', sponsor_tags: ['business'] } }],
+  submissions: [{ id: 101, tier: 'all', body: { text_template: TEXT, sponsor: 'Acme', category: 'sponsor', source_language: 'en', tier: 'all', sponsor_tags: ['business'] }, base: { sponsor: 'Acme', aliases: [], tags: ['business'] } }],
   dedupe: [{ id: 101, band: 'new', communityId: null, similarity: null }],
 };
 

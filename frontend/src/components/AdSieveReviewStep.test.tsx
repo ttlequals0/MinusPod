@@ -11,6 +11,7 @@ import type { AdPattern, BundlePreview, SubmissionBody } from '../api/patterns';
 import type { OutboxItem, SubmitOutcome } from '../api/community';
 import { setLlmEnabled } from '../test/llmEnabled';
 import { MARKUP, expectLiteralMarkup } from '../test/untrustedMarkup';
+import { submissionEntry } from '../test/submission';
 
 const mockSubmit = vi.fn();
 const mockOutbox = vi.fn();
@@ -34,10 +35,7 @@ vi.mock('../api/community', async (importOriginal) => ({
   submitCommunityPatterns: (...a: unknown[]) => mockSubmit(...a),
   getCommunityOutbox: (...a: unknown[]) => mockOutbox(...a),
   getCommunitySyncStatus: (...a: unknown[]) => mockSync(...a),
-  getTagVocabulary: () => Promise.resolve({
-    vocabulary_version: 1, all_tags: ['business', 'universal'], podcast_genres: [{ tag: 'business', description: 'Business shows' }],
-    sponsor_industries: [], special_tags: [{ tag: 'universal', description: 'Sponsors that advertise broadly' }],
-  }),
+  getTagVocabulary: async () => (await import('../test/tagVocabulary')).TAG_VOCAB,
 }));
 vi.mock('../api/settings', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../api/settings')>()),
@@ -61,7 +59,7 @@ const preview = (over: Partial<BundlePreview> = {}): BundlePreview => ({
   omitted_reasons: { disabled: 0, unused: 0, submitted: 0 },
   warnings: [], rejected: [],
   tiers: [{ id: 3, allowed: ['show', 'all'], narrowest: 'all' }],
-  submissions: [{ id: 3, tier: 'all', body: body() }],
+  submissions: [submissionEntry(3, 'all', body())],
   dedupe: [{ id: 3, band: 'new', communityId: null, similarity: null }],
   ...over,
 });
@@ -105,7 +103,7 @@ beforeEach(() => {
 describe('AdSieveReviewStep', () => {
   it('opens the editor with the sponsor, aliases and tags of the body and reports a toggled tag', async () => {
     const onOverride = vi.fn();
-    renderStep({ preview: preview({ submissions: [{ id: 3, tier: 'all', body: body({ sponsor_aliases: ['Acme Corp'] }) }] }), onOverride });
+    renderStep({ preview: preview({ submissions: [submissionEntry(3, 'all', body({ sponsor_aliases: ['Acme Corp'] }))] }), onOverride });
     await userEvent.click(screen.getByRole('button', { name: 'Edit sponsor and tags' }));
     expect((screen.getByLabelText('Sponsor') as HTMLInputElement).value).toBe('Acme');
     expect((screen.getByLabelText('Aliases') as HTMLInputElement).value).toBe('Acme Corp');
@@ -128,10 +126,10 @@ describe('AdSieveReviewStep', () => {
 
   it('shows variant text, duration, app version and the parent ID', () => {
     const parent = '0b6e5c1a-7d34-4f1e-9a52-3c8d1e6f7a40';
-    renderStep({ preview: preview({ submissions: [{ id: 3, tier: 'all', body: body({
+    renderStep({ preview: preview({ submissions: [submissionEntry(3, 'all', body({
       intro_variants: [TEXT], outro_variants: [MARKUP], avg_duration: 30,
       submitted_app_version: '2.104.1', variant_of: parent,
-    }) }] }) });
+    }))] }) });
     expect(screen.getByText('Intro variants')).toBeDefined();
     expect(screen.getByText('Outro variants')).toBeDefined();
     for (const value of [MARKUP, '30 seconds', '2.104.1', parent]) expect(screen.getByText(value)).toBeDefined();
@@ -145,7 +143,7 @@ describe('AdSieveReviewStep', () => {
     view.rerender(
       <QueryClientProvider client={client}>
         <AdSieveReviewStep
-          preview={preview({ submissions: [{ id: 3, tier: 'all', body: body({ text_template: MARKUP }) }] })}
+          preview={preview({ submissions: [submissionEntry(3, 'all', body({ text_template: MARKUP }))] })}
           patterns={patterns} overrides={{}} refreshing={false}
           onOverride={vi.fn()} onTier={vi.fn()} onRecheck={vi.fn()} onBack={vi.fn()} onClose={vi.fn()}
         />
@@ -168,7 +166,7 @@ describe('AdSieveReviewStep', () => {
     const ids = Array.from({ length: 51 }, (_, i) => i + 3);
     renderStep({ preview: preview({
       ready: ids, ready_count: ids.length,
-      submissions: ids.map((id) => ({ id, tier: 'all', body: body() })),
+      submissions: ids.map((id) => submissionEntry(id, 'all', body())),
     }) });
     const boxes = screen.getAllByRole('checkbox', { name: 'Send this pattern to AdSieve' });
     for (const box of boxes.slice(0, 50)) await userEvent.click(box);
@@ -213,7 +211,7 @@ describe('AdSieveReviewStep', () => {
   });
 
   it('names the show to the server at show level', () => {
-    renderStep({ preview: preview({ submissions: [{ id: 3, tier: 'show', body: body({ tier: 'show', show_guid: '3b6f0c1e-8a52-4d27-9c41-6e0b7a1d2f53' }) }] }) });
+    renderStep({ preview: preview({ submissions: [submissionEntry(3, 'show', body({ tier: 'show', show_guid: '3b6f0c1e-8a52-4d27-9c41-6e0b7a1d2f53' }))] }) });
     expect(screen.getByText(/names the show to the server/)).toBeDefined();
     expect(screen.getByText('Show ID').nextElementSibling?.textContent).toMatch(/^3b6f0c1e/);
   });
@@ -224,7 +222,7 @@ describe('AdSieveReviewStep', () => {
       onOpenPattern,
       preview: preview({
         tiers: [{ id: 3, allowed: ['all'], narrowest: 'all', variantOf: '0b6e5c1a-7d34-4f1e-9a52-3c8d1e6f7a40' }],
-        submissions: [{ id: 3, tier: 'all', body: body({ variant_of: '0b6e5c1a-7d34-4f1e-9a52-3c8d1e6f7a40' }) }],
+        submissions: [submissionEntry(3, 'all', body({ variant_of: '0b6e5c1a-7d34-4f1e-9a52-3c8d1e6f7a40' }))],
       }),
     });
     expect(screen.getByText(/Your edit of an AdSieve pattern, sent as a variant/)).toBeDefined();
@@ -325,7 +323,7 @@ describe('AdSieveReviewStep', () => {
   });
 
   it('shows pattern text and sponsor as literal text', () => {
-    renderStep({ preview: preview({ submissions: [{ id: 3, tier: 'all', body: body({ text_template: `${TEXT} ${MARKUP}`, sponsor: `Acme ${MARKUP}` }) }] }) });
+    renderStep({ preview: preview({ submissions: [submissionEntry(3, 'all', body({ text_template: `${TEXT} ${MARKUP}`, sponsor: `Acme ${MARKUP}` }))] }) });
     expectLiteralMarkup();
   });
 });
@@ -579,7 +577,7 @@ describe('review refresh ordering', () => {
     expect(onPreview).not.toHaveBeenCalled();
     expect(result.current.refreshing).toBe(true);
     await waitFor(() => expect(mockPreview).toHaveBeenCalledTimes(2));
-    const updated = preview({ submissions: [{ id: 3, tier: 'show', body: body({ tier: 'show' }) }] });
+    const updated = preview({ submissions: [submissionEntry(3, 'show', body({ tier: 'show' }))] });
     await act(async () => finishSecond(updated));
     expect(onPreview).toHaveBeenCalledExactlyOnceWith(updated);
     expect(result.current.refreshing).toBe(false);

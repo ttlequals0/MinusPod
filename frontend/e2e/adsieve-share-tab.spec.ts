@@ -26,7 +26,8 @@ const BODY = {
 function previewFor(scenario: Scenario, tags?: string[]) {
   const base = {
     ready: [7], warnings: [] as unknown[], tiers: [{ id: 7, allowed: ['all', 'network', 'show'], narrowest: 'show' }],
-    submissions: [{ id: 7, tier: 'show', body: { ...BODY, network_id: undefined, tier: 'show', show_guid: 'a1b2c3d4-0000-4000-8000-000000000001' } }],
+    submissions: [{ id: 7, tier: 'show', body: { ...BODY, network_id: undefined, tier: 'show', show_guid: 'a1b2c3d4-0000-4000-8000-000000000001' },
+      base: { sponsor: 'Acme', aliases: ['Acme Inc', 'ACME'], tags: [] } }],
     dedupe: [{ id: 7, band: 'new', communityId: null, similarity: null }], rejected: [] as unknown[], omitted_count: 0,
     omitted_reasons: { disabled: 0, unused: 0, submitted: 0 }, ready_count: 1, warning_count: 0, rejected_count: 0, pattern_count: 1,
   };
@@ -134,14 +135,14 @@ for (const { width, scale } of CASES) {
         expect(box.x + box.width).toBeLessThanOrEqual(width + 0.5);
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
         expect(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
-        await shoot(page, `${scenario}-${width}-${scale}`, 'share-tab-v4');
+        await shoot(page, `${scenario}-${width}-${scale}`, 'share-tab-v5');
         if (scenario === 'ready') {
           await send.scrollIntoViewIfNeeded();
           await send.click();
           await expect(dialog.getByText('Published')).toBeVisible();
           await expect(send).toHaveCount(0);
           await expect(dialog.getByLabel('What was sent')).toBeVisible();
-          await shoot(page, `sent-${width}-${scale}`, 'share-tab-v4');
+          await shoot(page, `sent-${width}-${scale}`, 'share-tab-v5');
         }
       });
     }
@@ -189,16 +190,13 @@ for (const { width, scale } of CASES) {
         for (const h of heights) expect(h).toBeGreaterThanOrEqual(44);
         const chipHeights = await tags.getByRole('button').evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height));
         expect(Math.min(...chipHeights), 'chip height').toBeGreaterThanOrEqual(44);
-        if (process.env.MINUSPOD_LOG_BOXES) console.log(`EDGES ${width}-${scale} dx=${(editor.x - section.x).toFixed(2)} dr=${(editor.x + editor.width - section.x - section.width).toFixed(2)} chipMin=${Math.min(...chipHeights)} buttons=${heights.join(',')}`);
-      } else if (process.env.MINUSPOD_LOG_BOXES) {
-        console.log(`EDGES ${width}-${scale} dx=${(editor.x - section.x).toFixed(2)} dr=${(editor.x + editor.width - section.x - section.width).toFixed(2)}`);
       }
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
       expect(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
       await close.evaluate((el) => el.scrollIntoView({ block: 'start' }));
-      await shoot(page, `tag-editor-${width}-${scale}`, 'share-tab-v4');
+      await shoot(page, `tag-editor-${width}-${scale}`, 'share-tab-v5');
       await cleanup.scrollIntoViewIfNeeded();
-      await shoot(page, `tag-editor-bottom-${width}-${scale}`, 'share-tab-v4');
+      await shoot(page, `tag-editor-bottom-${width}-${scale}`, 'share-tab-v5');
       await expect(send).toBeEnabled();
       await send.click();
       await expect(dialog.getByText('Published')).toBeVisible();
@@ -216,7 +214,7 @@ for (const { width, scale } of CASES) {
       await dialog.getByRole('tab', { name: 'Share' }).click();
       await expect(dialog.getByText('Save your changes before sharing.')).toBeVisible();
       await expect(dialog.getByRole('button', { name: 'Share to AdSieve' })).toBeDisabled();
-      await shoot(page, `unsaved-${width}-${scale}`, 'share-tab-v4');
+      await shoot(page, `unsaved-${width}-${scale}`, 'share-tab-v5');
     });
   });
 }

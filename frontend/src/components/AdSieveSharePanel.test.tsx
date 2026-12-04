@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AdSieveSharePanel, canSharePattern } from './AdSieveSharePanel';
 import type { AdPattern, BundlePreview } from '../api/patterns';
+import { submissionEntry } from '../test/submission';
 
 const dd = (label: string) => screen.getByText(label, { selector: 'dt' }).nextElementSibling?.textContent;
 
@@ -22,13 +23,7 @@ vi.mock('../api/community', async (importOriginal) => ({
   getCommunitySyncStatus: (...a: unknown[]) => mockSync(...a),
   submitCommunityPatterns: (...a: unknown[]) => mockSubmit(...a),
   getCommunityOutbox: (...a: unknown[]) => mockOutbox(...a),
-  getTagVocabulary: () => Promise.resolve({
-    vocabulary_version: 1,
-    all_tags: ['business', 'technology', 'universal', 'vpn'],
-    podcast_genres: [{ tag: 'business', description: 'Business shows' }, { tag: 'technology', description: 'Technology shows' }],
-    sponsor_industries: [{ tag: 'vpn', description: 'VPN and privacy services' }],
-    special_tags: [{ tag: 'universal', description: 'Sponsors that advertise broadly' }],
-  }),
+  getTagVocabulary: async () => (await import('../test/tagVocabulary')).TAG_VOCAB,
 }));
 vi.mock('../api/settings', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../api/settings')>()),
@@ -52,7 +47,7 @@ const body = {
 };
 const readyPreview = (over: Partial<BundlePreview> = {}): BundlePreview => ({
   ready: [7], warnings: [], tiers: [{ id: 7, allowed: ['all', 'network'], narrowest: 'network' }],
-  submissions: [{ id: 7, tier: 'network', body: { ...body, tier: 'network', network_id: 'example-network' } }],
+  submissions: [submissionEntry(7, 'network', { ...body, tier: 'network', network_id: 'example-network' })],
   dedupe: [{ id: 7, band: 'new', communityId: null, similarity: null }], rejected: [],
   omitted_count: 0, omitted_reasons: { disabled: 0, unused: 0, submitted: 0 },
   ready_count: 1, warning_count: 0, rejected_count: 0, pattern_count: 1, ...over,
@@ -125,7 +120,7 @@ describe('AdSieveSharePanel', () => {
 
   it('shows the category label the app uses and the tier name apart from its id', async () => {
     mockPreview.mockResolvedValue(readyPreview({
-      submissions: [{ id: 7, tier: 'show', body: { ...body, category: 'cross_promo', tier: 'show', show_guid: 'a1b2c3d4-0000-4000-8000-000000000001' } }],
+      submissions: [submissionEntry(7, 'show', { ...body, category: 'cross_promo', tier: 'show', show_guid: 'a1b2c3d4-0000-4000-8000-000000000001' })],
     }));
     renderPanel();
     await screen.findByText('Ready');
@@ -250,7 +245,7 @@ describe('AdSieveSharePanel', () => {
     it('checks again with the override and shows the edited tags', async () => {
       mockPreview.mockImplementation(async (_ids: number[], overrides?: Record<number, { sponsor_tags?: string[] }>) => (
         overrides?.[7]?.sponsor_tags
-          ? readyPreview({ submissions: [{ id: 7, tier: 'network', body: { ...body, tier: 'network', network_id: 'example-network', sponsor_tags: overrides[7].sponsor_tags } }] })
+          ? readyPreview({ submissions: [{ ...submissionEntry(7, 'network', { ...body, tier: 'network', network_id: 'example-network', sponsor_tags: overrides[7].sponsor_tags }), base: { sponsor: 'Acme', aliases: [], tags: [] } }] })
           : readyPreview({ warnings: [tagWarning], warning_count: 1 })
       ));
       renderPanel();
@@ -289,7 +284,7 @@ describe('AdSieveSharePanel', () => {
 
     it('is hidden for a show-level pattern with no sponsor', async () => {
       mockPreview.mockResolvedValue(readyPreview({
-        submissions: [{ id: 7, tier: 'show', body: { ...body, sponsor: undefined, category: 'cross_promo', tier: 'show', show_guid: 'a1b2c3d4-0000-4000-8000-000000000001' } }],
+        submissions: [submissionEntry(7, 'show', { ...body, sponsor: undefined, category: 'cross_promo', tier: 'show', show_guid: 'a1b2c3d4-0000-4000-8000-000000000001' })],
       }));
       renderPanel();
       await screen.findByText('Ready');
@@ -326,10 +321,10 @@ describe('AdSieveSharePanel', () => {
 
     describe('prefill', () => {
       const withTags = readyPreview({
-        submissions: [{ id: 7, tier: 'network', body: { ...body, tier: 'network', network_id: 'example-network', sponsor_aliases: ['Acme Corp', 'ACME'], sponsor_tags: ['business', 'vpn'] } }],
+        submissions: [submissionEntry(7, 'network', { ...body, tier: 'network', network_id: 'example-network', sponsor_aliases: ['Acme Corp', 'ACME'], sponsor_tags: ['business', 'vpn'] })],
       });
       const sentOverride = (overrides?: Record<number, { sponsor_tags?: string[]; sponsor_aliases?: string[] }>) => (overrides?.[7]
-        ? readyPreview({ submissions: [{ id: 7, tier: 'network', body: { ...body, tier: 'network', network_id: 'example-network', sponsor_aliases: ['Acme Corp', 'ACME'], sponsor_tags: overrides[7].sponsor_tags ?? ['business', 'vpn'] } }] })
+        ? readyPreview({ submissions: [{ ...submissionEntry(7, 'network', { ...body, tier: 'network', network_id: 'example-network', sponsor_aliases: ['Acme Corp', 'ACME'], sponsor_tags: overrides[7].sponsor_tags ?? ['business', 'vpn'] }), base: withTags.submissions[0].base }] })
         : withTags);
 
       it('opens with the sponsor, aliases and tags the body carries', async () => {

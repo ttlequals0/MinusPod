@@ -24,7 +24,7 @@ const PREVIEW = {
   ready: [1, 2], ready_count: 2, warning_count: 0, rejected_count: 0, pattern_count: 2, omitted_count: 0,
   omitted_reasons: { disabled: 0, unused: 0, submitted: 0 }, warnings: [], rejected: [],
   tiers: [1, 2].map((id) => ({ id, allowed: ['all', 'network', 'show'], narrowest: 'show' })),
-  submissions: [1, 2].map((id) => ({ id, tier: 'show', body: { text_template: TEXT, sponsor: 'Acme', category: 'sponsor', source_language: 'en', tier: 'show', show_guid: 'a1b2c3d4-0000-4000-8000-000000000001' } })),
+  submissions: [1, 2].map((id) => ({ id, tier: 'show', body: { text_template: TEXT, sponsor: 'Acme', category: 'sponsor', source_language: 'en', tier: 'show', show_guid: 'a1b2c3d4-0000-4000-8000-000000000001' }, base: { sponsor: 'Acme', aliases: [], tags: [] } })),
   dedupe: [1, 2].map((id) => ({ id, band: 'new', communityId: null, similarity: null })),
 };
 
@@ -224,7 +224,7 @@ for (const { width, scale } of CASES) {
       const card = dialog.getByLabel('Pattern 1');
       await expect(card.getByText('add a tag')).toBeVisible();
       await expect(card.getByText(/podcast genre .* or sponsor industry/)).toBeVisible();
-      await capture(page, `tag-warning-${width}-${scale}`, 'bulk-v4');
+      await capture(page, `tag-warning-${width}-${scale}`, 'bulk-v5');
       await card.getByRole('button', { name: 'Edit sponsor and tags' }).click();
       await expect(card.getByLabel('Sponsor', { exact: true })).toHaveValue('Acme');
       const chip = card.getByRole('group', { name: 'Tags' }).getByRole('button', { name: 'business', exact: true });
@@ -235,7 +235,7 @@ for (const { width, scale } of CASES) {
       await expectNoWrappedGroups(dialog.getByTestId('adsieve-review-list'), 'review step');
       expect(await noSideways(page)).toBe(true);
       await card.getByRole('button', { name: 'Close edit' }).evaluate((el) => el.scrollIntoView({ block: 'start' }));
-      await capture(page, `tag-editor-${width}-${scale}`, 'bulk-v4');
+      await capture(page, `tag-editor-${width}-${scale}`, 'bulk-v5');
     });
 
     test('Settings AdSieve card and its dialogs keep button groups on one line', async ({ page }) => {

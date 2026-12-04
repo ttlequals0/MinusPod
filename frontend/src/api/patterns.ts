@@ -461,6 +461,8 @@ interface BundlePreviewSubmission {
   id: number;
   tier: ShareTier;
   body: SubmissionBody;
+  // What the body carries with no override applied.
+  base: { sponsor: string; aliases: string[]; tags: string[] };
 }
 
 type DedupeBand = 'new' | 'variant' | 'duplicate';
