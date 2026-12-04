@@ -11,7 +11,7 @@ import {
 } from '../api/community';
 import { IS_DEMO } from '../demo/flag';
 
-const DOCS_URL = 'https://github.com/ttlequals0/MinusPod/blob/main/docs/adsieve.md';
+const DOCS_URL = 'https://docs.minuspod.app/adsieve/';
 const footerLink = `${tableLink} inline-flex items-center pointer-coarse:min-h-11 text-sm`;
 
 // Asked once: shown only while consent is strictly null. Closing the dialog counts as Neither.
