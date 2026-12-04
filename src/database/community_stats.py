@@ -71,10 +71,7 @@ class CommunityStatsMixin:
     """Writes and reads behind GET /stats/adsieve."""
 
     def replace_pattern_cuts(self, conn, slug: str, episode_id: str, markers: list[dict]) -> None:
-        """Reconcile the episode's cut-log rows with its markers; a failure is rolled back to a savepoint and logged.
-
-        A stored row matches a cut on pattern id plus start and end within CUT_MATCH_TOLERANCE_S and is kept as written.
-        """
+        """Reconcile the episode's cut-log rows with its markers; a failure rolls back to a savepoint and is logged."""
         conn.execute('SAVEPOINT pattern_cuts')
         try:
             self._reconcile_pattern_cuts(conn, slug, episode_id, markers)

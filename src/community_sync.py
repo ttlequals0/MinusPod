@@ -1,5 +1,4 @@
-"""Applies synced community patterns to ad_patterns rows tagged `source='community'`, honouring
-`protected_from_sync`. Nothing here downloads a pattern."""
+"""Applies synced community patterns to `source='community'` ad_patterns rows, honouring `protected_from_sync`."""
 from __future__ import annotations
 
 import logging
@@ -131,10 +130,7 @@ def _apply_entry_inner(db, ctx: ApplyContext, community_id, content_hash, path, 
 
 def reconcile_absent(db, ctx: ApplyContext, incoming_ids: set, community_rows: list[dict],
                      server_changed: bool = False) -> None:
-    """Delete unprotected rows absent from incoming_ids, unless that would remove over half of them.
-
-    After a server change the half guard is off and protected or edited rows stay with a removal reason.
-    """
+    """Delete unprotected rows absent from incoming_ids, unless that removes over half; a server change lifts that guard."""
     # Guard against an empty, truncated or mis-regenerated feed mass-deleting the catalog: with no
     # applicable entries, or a reconcile that would remove over half of the non-protected rows, skip it.
     non_protected_absent = [

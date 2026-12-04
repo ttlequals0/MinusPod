@@ -6,11 +6,7 @@ from community_sync import ApplyContext, apply_entry, reconcile_absent
 
 
 def apply_catalog(db, catalog, fetch_pattern=None):
-    """Apply catalog['patterns'] under the sync guard and return the summary counts.
-
-    An entry carries `data` (the body the fetch returns, hashed when no content_hash is given) or
-    `content_hash` + `path` with a `fetch_pattern(path)` callable.
-    """
+    """Apply catalog['patterns'] under the sync guard; an entry has inline `data` or `content_hash` + `path` for fetch_pattern."""
     with db.community_sync_guard():
         ctx = ApplyContext.create(db)
         bodies = {}

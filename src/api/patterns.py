@@ -2572,11 +2572,7 @@ def _review_entries(ready_ids, ready):
 @api.route('/patterns/preview-export', methods=['POST'])
 @log_request
 def preview_export_to_community():
-    """Dry-run: which pattern ids would pass quality gates. Body ``{ids, overrides?, tiers?}``.
-
-    A pattern with warnings is also in ``ready``; disabled, unused and already submitted ones are only counted
-    in ``omitted_count``. With contribute consent each ready pattern also carries the exact body and dedupe band.
-    """
+    """Dry-run which pattern ids pass the quality gates; warned ones stay in ``ready``, skipped ones only in ``omitted_count``."""
     body = request.get_json(silent=True) or {}
     ids = coerce_int_ids(body.get('ids'))
     if not ids:
