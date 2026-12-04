@@ -1,21 +1,12 @@
 import { test, expect, type Locator, type Page, type Route } from '@playwright/test';
-import { mkdirSync } from 'node:fs';
-import path from 'node:path';
 import { settingsFixture } from './fixtures/settings-page';
 import { setTextScale } from './fixtures/text-scale';
+import { shoot as capture } from './fixtures/shots';
+import { sharedStub, syncStatus } from './fixtures/stubs';
 import { expectSingleRow, wrappedGroups } from './fixtures/single-row';
 
-// Screenshots are written only when MINUSPOD_SHOTS names a directory.
-const SHOTS = process.env.MINUSPOD_SHOTS;
 const TEXT = 'This episode is brought to you by Acme. Visit example.com/show for twenty percent off your first order.';
 
-const sync = (consent: string | null) => ({
-  consent, consentPromptMoved: false, enabled: consent === 'receive' || consent === 'contribute', serverUrl: 'https://patterns.example.com',
-  frequency: 'daily', nextSyncAt: '2999-01-01T00:00:00Z', lastRun: '2026-11-30T03:00:00Z', lastSuccessAt: '2026-11-30T03:00:00Z', lastChanged: 4,
-  lastError: null, lastSummary: null, cursor: 5, categories: ['sponsor'], categoryBreakdown: { sponsor: 3 }, instanceIdSet: true,
-  publicSubmitterId: 'ab'.repeat(32), cryptoReady: true, serverContract: null, writesPaused: null, running: false,
-  communityPatternsMatchingEnabled: true, communitySnapshotsKeep: 3,
-});
 const pattern = (id: number, over: Record<string, unknown> = {}) => ({
   id, scope: 'global', network_id: null, podcast_id: null, podcast_name: null, dai_platform: null, text_template: TEXT,
   intro_variants: '[]', outro_variants: '[]', sponsor: 'Acme', confirmation_count: 5, false_positive_count: 0,
@@ -43,9 +34,8 @@ async function mockApi(page: Page, { consent, paused = false, rateLimit = false,
     const req = route.request();
     const p = new URL(req.url()).pathname.replace(/^.*\/api\/v1/, '');
     let body: unknown;
-    if (p === '/auth/status') body = { passwordSet: true, authenticated: true };
-    else if (p === '/settings/community-sync' || p === '/community-patterns/sync-status') {
-      body = { ...sync(consent), writesPaused: paused ? { reason: 'version', server: '2', pinned: '1' } : null };
+    if (p === '/settings/community-sync' || p === '/community-patterns/sync-status') {
+      body = { ...syncStatus(consent), writesPaused: paused ? { reason: 'version', server: '2', pinned: '1' } : null };
     } else if (p === '/settings') body = { ...settingsFixture(), whatsNewOnUpgrade: { value: true, isDefault: true } };
     else if (p === '/health') body = whatsNew ? { version: '2.104.2' } : {};
     else if (p === '/settings/community-sync/instance-id') body = { instanceId: 'cd'.repeat(32) };
@@ -62,13 +52,7 @@ async function mockApi(page: Page, { consent, paused = false, rateLimit = false,
     else if (p === '/community-patterns/submit') body = { items: [{ id: 1, outboxId: 7, outcome: 'queued' }, { id: 2, outboxId: 8, outcome: 'queued' }] };
     else if (p === '/community-patterns/outbox') {
       body = { items: [7, 8].map((id) => ({ id, kind: 'submit', patternId: id - 6, status: 'done', result: { result: 'created' }, lastError: null, nextAttemptAt: null })) };
-    } else if (p === '/patterns/cleanup') body = { enabled: true, pending: { total: 0, byKind: {} }, sponsorPending: { total: 0, byKind: {} } };
-    else if (p === '/patterns/cleanup/suggestions' || p === '/patterns/cleanup/sponsor-suggestions') body = { suggestions: [] };
-    else if (p === '/platforms') body = { platforms: [] };
-    else if (p === '/networks') body = { networks: [] };
-    else if (p === '/sponsors') body = { sponsors: [] };
-    else if (p === '/tags/vocabulary') body = { all_tags: ['business'], tags: [] };
-    else if (p === '/status') body = { currentJob: null, queueLength: 0, queuedEpisodes: [], feedRefreshes: [], lastUpdated: 1 };
+    } else if (p === '/tags/vocabulary') body = { all_tags: ['business'], tags: [] };
     else if (p === '/system/status') {
       body = { status: 'ok', version: '2.104.2', uptime: 100, feeds: { total: 1 }, episodes: { total: 1, byStatus: {} }, storage: { usedMb: 1, fileCount: 1 },
         settings: { retentionDays: 30, whisperModel: 'small', whisperDevice: 'cpu', baseUrl: '' },
@@ -76,24 +60,21 @@ async function mockApi(page: Page, { consent, paused = false, rateLimit = false,
         patternServer: { mode: 'contribute', reachable: true, checkedAt: '2026-12-03T19:19:00Z', lastSuccessAt: '2026-12-03T19:19:00Z', lastChanged: 193,
           holdUntil: rateLimit ? '2999-01-01T12:00:00Z' : null, holdSince: null, outboxCount: 1, contractCompatible: null, writesPaused: paused } };
     } else if (p === '/changelog') {
-      body = { current: '2.104.2', sections: [{ version: '2.104.2', date: '2026-12-03', body: '- A Share with AdSieve button on the Patterns page opens the submit flow directly.\n- AdSieve statistics on the Stats page.' }] };
+      body = { current: '2.104.2', sections: [{ version: '2.104.2', date: '2026-12-03', body: '- A Share button on the Patterns page opens the AdSieve submit flow directly.\n- AdSieve statistics on the Stats page.' }] };
     } else if (p === '/settings/processing-timeouts') {
       body = { softTimeoutSeconds: 3600, hardTimeoutSeconds: 7200, defaults: { softTimeoutSeconds: 3600, hardTimeoutSeconds: 7200 }, limits: { softMin: 300, hardMax: 86400 } };
     } else if (p === '/settings/whisper-models') body = { models: [] };
     else if (p === '/settings/webhooks') body = { webhooks: [] };
     else if (p === '/auth/tokens') body = { tokens: [] };
     else if (p.endsWith('/problems')) body = { count: 0, threshold: 3, problems: [] };
+    else body = sharedStub(p, 4);
     // The Settings page needs real shapes, so unmocked routes fail there instead of returning an empty object.
     if (body === undefined && settingsPage) return route.fulfill({ status: 404, contentType: 'application/json', body: '{"error":"not mocked"}' });
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body ?? {}) });
   });
 }
 
-async function shoot(page: Page, name: string) {
-  if (!SHOTS) return;
-  mkdirSync(path.join(SHOTS, 'polish'), { recursive: true });
-  await page.screenshot({ path: path.join(SHOTS, 'polish', `${name}.png`), fullPage: false });
-}
+const shoot = (page: Page, name: string) => capture(page, name, 'polish');
 
 const noSideways = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
 
@@ -120,7 +101,7 @@ for (const { width, scale } of CASES) {
       await setTextScale(page, scale);
       await mockApi(page, { consent: 'contribute' });
       await page.goto('patterns');
-      const share = page.getByRole('button', { name: 'Share with AdSieve' });
+      const share = page.getByRole('button', { name: 'Share to AdSieve' });
       await expect(share).toBeEnabled();
       const row = share.locator('..');
       await expectSingleRow([page.getByRole('button', { name: 'Import' }), page.getByRole('button', { name: 'Export' }), share],
@@ -129,8 +110,9 @@ for (const { width, scale } of CASES) {
         const widths = await Promise.all([page.getByRole('button', { name: 'Import' }), page.getByRole('button', { name: 'Export' }), share].map(async (b) => (await b.boundingBox())!.width.toFixed(1)));
         console.log(`HEADER ${width}-${scale} widths=${widths.join(',')} row=${(await row.boundingBox())!.width.toFixed(1)}`);
       }
-      if (width === 320) expect(await share.innerText()).toBe('Share');
-      if (width >= 390 && scale === 100) expect(await share.innerText()).toBe('Share with AdSieve');
+      expect(await share.innerText()).toBe('Share');
+      expect(await share.locator('svg').evaluate((el) => [...el.querySelectorAll('[fill], [stroke]')].concat(el)
+        .flatMap((n) => [n.getAttribute('fill'), n.getAttribute('stroke')]).filter((v) => v && v !== 'none' && v !== 'currentColor'))).toEqual([]);
       expect(await noSideways(page)).toBe(true);
       await shoot(page, `patterns-header-${width}-${scale}`);
     });
@@ -202,17 +184,17 @@ for (const { width, scale } of CASES) {
       await setTextScale(page, scale);
       await mockApi(page, { consent: 'receive' });
       await page.goto('patterns');
-      await page.getByRole('button', { name: 'Share with AdSieve' }).click();
-      const dialog = page.getByRole('dialog', { name: 'Share patterns with AdSieve' });
+      await page.getByRole('button', { name: 'Share to AdSieve' }).click();
+      const dialog = page.getByRole('dialog', { name: 'Share to AdSieve' });
       await expectSingleRow([dialog.getByRole('button', { name: 'Cancel' }), dialog.getByRole('button', { name: 'Open AdSieve settings' })], { label: 'receive-only buttons' });
       await shoot(page, `receive-only-${width}-${scale}`);
     });
 
-    test('Share with AdSieve runs the readiness check and the review shows write holds', async ({ page }) => {
+    test('Share to AdSieve runs the readiness check and the review shows write holds', async ({ page }) => {
       await setTextScale(page, scale);
       await mockApi(page, { consent: 'contribute', paused: true });
       await page.goto('patterns');
-      await page.getByRole('button', { name: 'Share with AdSieve' }).click();
+      await page.getByRole('button', { name: 'Share to AdSieve' }).click();
       const dialog = page.getByRole('dialog', { name: 'Export patterns' });
       await expect(dialog.getByText('2', { exact: true }).first()).toBeVisible();
       await expect(dialog.getByRole('button', { name: 'Submit to AdSieve' })).toBeVisible();

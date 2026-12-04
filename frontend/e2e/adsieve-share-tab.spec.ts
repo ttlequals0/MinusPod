@@ -1,20 +1,9 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
-import { mkdirSync } from 'node:fs';
-import path from 'node:path';
 import { setTextScale } from './fixtures/text-scale';
-
-// Screenshots are written only when MINUSPOD_SHOTS names a directory.
-const SHOTS = process.env.MINUSPOD_SHOTS;
+import { shoot } from './fixtures/shots';
+import { sharedStub, syncStatus } from './fixtures/stubs';
 
 type Scenario = 'ready' | 'warnings' | 'not-ready' | 'paused' | 'rate-limit' | 'submitted' | 'rejected';
-
-const SYNC = (paused: boolean) => ({
-  consent: 'contribute', consentPromptMoved: false, enabled: true, serverUrl: 'https://patterns.example.com', frequency: 'daily',
-  nextSyncAt: '2999-01-01T00:00:00Z', lastRun: null, lastSuccessAt: null, lastChanged: null, lastError: null, lastSummary: null, cursor: 0,
-  categories: ['sponsor'], categoryBreakdown: {}, instanceIdSet: true, publicSubmitterId: null, cryptoReady: true, serverContract: null,
-  writesPaused: paused ? { reason: 'version', server: '2', pinned: '1' } : null, running: false,
-  communityPatternsMatchingEnabled: true, communitySnapshotsKeep: 3,
-});
 
 const pattern = (scenario: Scenario) => ({
   id: 7, scope: 'global', network_id: null, podcast_id: null, podcast_name: null, dai_platform: null,
@@ -54,8 +43,7 @@ async function mockApi(page: Page, scenario: Scenario) {
     const req = route.request();
     const p = new URL(req.url()).pathname.replace(/^.*\/api\/v1/, '');
     let body: unknown = {};
-    if (p === '/auth/status') body = { passwordSet: true, authenticated: true };
-    else if (p === '/settings/community-sync' || p === '/community-patterns/sync-status') body = SYNC(scenario === 'paused');
+    if (p === '/settings/community-sync' || p === '/community-patterns/sync-status') body = syncStatus('contribute', { writesPaused: scenario === 'paused' ? { reason: 'version', server: '2', pinned: '1' } : null });
     else if (p === '/patterns') body = { patterns: [pattern(scenario)] };
     else if (p === '/patterns/7') body = pattern(scenario);
     else if (p === '/patterns/7/audio') body = { state: 'none', available: false, counts: { matches: 0, rejected: 0, outOfScope: 0 } };
@@ -63,26 +51,11 @@ async function mockApi(page: Page, scenario: Scenario) {
     else if (p === '/community-patterns/submit') body = { items: [{ id: 7, outboxId: 11, outcome: 'queued' }] };
     else if (p === '/community-patterns/outbox') {
       body = { items: [{ id: 11, kind: 'submit', patternId: 7, status: 'done', result: { result: 'created' }, lastError: null, nextAttemptAt: null }] };
-    } else if (p === '/patterns/stats') {
-      body = { total: 1, active: 1, inactive: 0, by_scope: { global: 1 }, no_sponsor: 0, never_matched: 0, stale_count: 0,
-        high_false_positive_count: 0, stale_patterns: [], no_sponsor_patterns: [], high_false_positive_patterns: [] };
-    } else if (p === '/patterns/cleanup') body = { enabled: true, pending: { total: 0, byKind: {} }, sponsorPending: { total: 0, byKind: {} } };
-    else if (p === '/patterns/cleanup/suggestions' || p === '/patterns/cleanup/sponsor-suggestions') body = { suggestions: [] };
-    else if (p === '/platforms') body = { platforms: [] };
-    else if (p === '/networks') body = { networks: [] };
-    else if (p === '/sponsors') body = { sponsors: [] };
-    else if (p === '/status') body = { currentJob: null, queueLength: 0, queuedEpisodes: [], feedRefreshes: [], lastUpdated: 1 };
-    else if (p === '/system/status') {
+    } else if (p === '/system/status') {
       body = { patternServer: scenario === 'rate-limit' ? { holdUntil: '2999-01-01T12:00:00Z', holdSince: '2999-01-01T11:00:00Z' } : null };
-    }
+    } else body = sharedStub(p, 1) ?? body;
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
   });
-}
-
-async function shoot(page: Page, name: string) {
-  if (!SHOTS) return;
-  mkdirSync(path.join(SHOTS, 'share-tab'), { recursive: true });
-  await page.screenshot({ path: path.join(SHOTS, 'share-tab', `${name}.png`), fullPage: false });
 }
 
 async function openShare(page: Page) {
@@ -125,13 +98,13 @@ for (const { width, scale } of CASES) {
         expect(box.x + box.width).toBeLessThanOrEqual(width + 0.5);
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
         expect(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
-        await shoot(page, `${scenario}-${width}-${scale}`);
+        await shoot(page, `${scenario}-${width}-${scale}`, 'share-tab');
         if (scenario === 'ready') {
           await dialog.getByTestId('adsieve-share-panel').getByRole('button', { name: 'Send to AdSieve' }).scrollIntoViewIfNeeded();
           await send.click();
           await expect(dialog.getByText('Published')).toBeVisible();
           await expect(send).toBeDisabled();
-          await shoot(page, `sent-${width}-${scale}`);
+          await shoot(page, `sent-${width}-${scale}`, 'share-tab');
         }
       });
     }
@@ -147,7 +120,7 @@ for (const { width, scale } of CASES) {
       await dialog.getByRole('tab', { name: 'Share' }).click();
       await expect(dialog.getByText('Save your changes before sharing.')).toBeVisible();
       await expect(dialog.getByRole('button', { name: 'Send to AdSieve' })).toBeDisabled();
-      await shoot(page, `unsaved-${width}-${scale}`);
+      await shoot(page, `unsaved-${width}-${scale}`, 'share-tab');
     });
   });
 }

@@ -1,20 +1,11 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
-import { mkdirSync } from 'node:fs';
-import path from 'node:path';
 import { setTextScale } from './fixtures/text-scale';
+import { SHOTS, shoot, shotPath } from './fixtures/shots';
+import { sharedStub, syncStatus } from './fixtures/stubs';
 
-// Screenshots are written only when MINUSPOD_SHOTS names a directory.
-const SHOTS = process.env.MINUSPOD_SHOTS;
 const WIDTHS = [600, 640, 700, 712, 740, 768, 820, 900, 1024, 1100];
 const SHOT_WIDTHS = [600, 712, 768, 900];
 
-const SYNC = {
-  consent: 'contribute', consentPromptMoved: false, enabled: true, serverUrl: 'https://patterns.example.com', frequency: 'daily',
-  nextSyncAt: '2999-01-01T00:00:00Z', lastRun: '2026-11-30T03:00:00Z', lastSuccessAt: '2026-11-30T03:00:00Z', lastChanged: 4, lastError: null,
-  lastSummary: null, cursor: 5, categories: ['sponsor'], categoryBreakdown: { sponsor: 3 }, instanceIdSet: true,
-  publicSubmitterId: 'ab'.repeat(32), cryptoReady: true, serverContract: null, writesPaused: null, running: false,
-  communityPatternsMatchingEnabled: true, communitySnapshotsKeep: 3,
-};
 const pattern = (id: number, vote: 'up' | 'down' | null, isProtected: boolean) => ({
   id, scope: 'global', network_id: null, podcast_id: null, podcast_name: null, dai_platform: null,
   text_template: 'This episode is brought to you by Acme. Visit example.com/show for twenty percent off.',
@@ -30,18 +21,9 @@ async function mockApi(page: Page) {
   await page.route('**/api/v1/**', async (route: Route) => {
     const p = new URL(route.request().url()).pathname.replace(/^.*\/api\/v1/, '');
     let body: unknown = {};
-    if (p === '/auth/status') body = { passwordSet: true, authenticated: true };
-    else if (p === '/settings/community-sync' || p === '/community-patterns/sync-status') body = SYNC;
+    if (p === '/settings/community-sync' || p === '/community-patterns/sync-status') body = syncStatus('contribute', { lastChanged: 4 });
     else if (p === '/patterns') body = { patterns: PATTERNS };
-    else if (p === '/patterns/stats') {
-      body = { total: 4, active: 4, inactive: 0, by_scope: { global: 4 }, no_sponsor: 0, never_matched: 0, stale_count: 0,
-        high_false_positive_count: 0, stale_patterns: [], no_sponsor_patterns: [], high_false_positive_patterns: [] };
-    } else if (p === '/patterns/cleanup') body = { enabled: true, pending: { total: 0, byKind: {} }, sponsorPending: { total: 0, byKind: {} } };
-    else if (p === '/patterns/cleanup/suggestions' || p === '/patterns/cleanup/sponsor-suggestions') body = { suggestions: [] };
-    else if (p === '/platforms') body = { platforms: [] };
-    else if (p === '/networks') body = { networks: [] };
-    else if (p === '/sponsors') body = { sponsors: [] };
-    else if (p === '/status') body = { currentJob: null, queueLength: 0, queuedEpisodes: [], feedRefreshes: [], lastUpdated: 1 };
+    else body = sharedStub(p, 4) ?? body;
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
   });
 }
@@ -165,7 +147,7 @@ test('an unvoted pattern shows neutral vote buttons and only a real vote fills o
   expect(pressed).toEqual(['false', 'false', 'true', 'false']);
 });
 
-// Touch tablets: coarse pointer enlarges every button, so the row is tightest here; 125% and 150% model a larger browser text size.
+// Coarse pointers enlarge buttons, so touch tablets are tightest; 125% and 150% model a larger text size.
 const SCALES = [100, 125, 150];
 for (const scale of SCALES) {
   for (const width of [600, 640, 700, 712, 740, 768, 820, 900, 1024]) {
@@ -182,8 +164,8 @@ for (const scale of SCALES) {
         if (SHOTS && ((scale === 150 && width === 712) || (scale === 125 && width === 640))) {
           await shootCards(page, `oneline2-${width}-${scale}-both`);
           const cards = page.locator('[data-testid^="pattern-card-audio-"]').locator('xpath=ancestor::div[contains(@class,"row-span-9")][1]');
-          await cards.nth(0).screenshot({ path: path.join(SHOTS, `oneline2-${width}-${scale}-protect.png`) });
-          await cards.nth(1).screenshot({ path: path.join(SHOTS, `oneline2-${width}-${scale}-unprotect.png`) });
+          await cards.nth(0).screenshot({ path: shotPath(`oneline2-${width}-${scale}-protect.png`)! });
+          await cards.nth(1).screenshot({ path: shotPath(`oneline2-${width}-${scale}-unprotect.png`)! });
         }
       });
     });
@@ -191,19 +173,17 @@ for (const scale of SCALES) {
 }
 
 async function shootChips(page: Page, name: string) {
-  mkdirSync(SHOTS!, { recursive: true });
   await page.locator('[data-testid^="pattern-card-audio-"]').first().evaluate((el) =>
     window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 330, behavior: 'instant' }));
   await page.waitForTimeout(250);
-  await page.screenshot({ path: path.join(SHOTS!, `chips-${name}.png`), fullPage: false });
+  await shoot(page, `chips-${name}`);
 }
 
 async function shootCards(page: Page, name: string) {
-  mkdirSync(SHOTS!, { recursive: true });
   await page.locator('[data-testid^="pattern-card-audio-"]').first().evaluate((el) =>
     window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 260, behavior: 'instant' }));
   await page.waitForTimeout(250);
-  await page.screenshot({ path: path.join(SHOTS!, `${name}.png`), fullPage: false });
+  await shoot(page, name);
 }
 
 // Phone projects keep their own viewport; the cards are one column there.
@@ -227,11 +207,10 @@ for (const width of WIDTHS) {
         await mockApi(page);
         await checkActions(page, inset);
         if (SHOTS && SHOT_WIDTHS.includes(width)) {
-          mkdirSync(SHOTS, { recursive: true });
           await page.locator('[data-testid^="pattern-card-audio-"]').first().evaluate((el) =>
             window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 260, behavior: 'instant' }));
           await page.waitForTimeout(250);
-          await page.screenshot({ path: path.join(SHOTS, `cards-${width}-inset${inset}.png`), fullPage: false });
+          await shoot(page, `cards-${width}-inset${inset}`);
         }
       });
     }

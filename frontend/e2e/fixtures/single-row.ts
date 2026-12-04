@@ -8,7 +8,7 @@ interface RowOptions {
   label?: string;
 }
 
-// Asserts the controls share one line (vertical centres within 2 px) and, with minFill, that the group spans that share of its container.
+// The controls share one line (centres within 2 px) and, with minFill, span that share of the container.
 export async function expectSingleRow(controls: Locator[], { container, minFill, label = 'controls' }: RowOptions = {}) {
   const boxes = [];
   for (const control of controls) {

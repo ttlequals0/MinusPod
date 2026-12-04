@@ -1,11 +1,9 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
-import { mkdirSync } from 'node:fs';
-import path from 'node:path';
 import { settingsFixture } from './fixtures/settings-page';
 import { setTextScale } from './fixtures/text-scale';
+import { SHOTS, shoot as capture } from './fixtures/shots';
+import { sharedStub } from './fixtures/stubs';
 
-// Screenshots are written only when MINUSPOD_SHOTS names a directory.
-const SHOTS = process.env.MINUSPOD_SHOTS;
 const WIDTHS = [320, 390, 768, 1280, 1440];
 
 const node = (name: string, active: boolean) => ({
@@ -27,14 +25,14 @@ async function mockApi(page: Page, patternServer: unknown) {
   await page.route('**/api/v1/**', async (route: Route) => {
     const p = new URL(route.request().url()).pathname.replace(/^.*\/api\/v1/, '');
     let body: unknown;
-    if (p === '/auth/status') body = { passwordSet: true, authenticated: true };
-    else if (p === '/settings') body = settingsFixture();
+    if (p === '/settings') body = settingsFixture();
     else if (p === '/settings/whisper-models') body = { models: [] };
     else if (p === '/settings/processing-timeouts') body = { softTimeoutSeconds: 3600, hardTimeoutSeconds: 7200, defaults: { softTimeoutSeconds: 3600, hardTimeoutSeconds: 7200 }, limits: { softMin: 300, hardMax: 86400 } };
     else if (p === '/settings/webhooks') body = { webhooks: [] };
     else if (p === '/auth/tokens') body = { tokens: [] };
     else if (p === '/system/status') body = status(patternServer);
     else if (p === '/feeds/problems' || p.endsWith('/problems')) body = { count: 0, threshold: 3, problems: [] };
+    body ??= sharedStub(p);
     if (body === undefined) return route.fulfill({ status: 404, contentType: 'application/json', body: '{"error":"not mocked"}' });
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
   });
@@ -53,11 +51,10 @@ const noOverflow = (page: Page) =>
 
 async function shoot(page: Page, name: string, width: number) {
   if (!SHOTS) return;
-  mkdirSync(SHOTS, { recursive: true });
   await page.getByRole('button', { name: 'Podping details' }).evaluate((el) =>
     window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 140, behavior: 'instant' }));
   await page.waitForTimeout(250);
-  await page.screenshot({ path: path.join(SHOTS, `${name}-${width}.png`), fullPage: false });
+  await capture(page, `${name}-${width}`);
 }
 
 test('the AdSieve row collapses to a summary and expands to one line per fact', async ({ page }) => {

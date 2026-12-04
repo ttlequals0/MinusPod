@@ -1,10 +1,7 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
-import { mkdirSync } from 'node:fs';
-import path from 'node:path';
 import { setTextScale } from './fixtures/text-scale';
-
-// Screenshots are written only when MINUSPOD_SHOTS names a directory.
-const SHOTS = process.env.MINUSPOD_SHOTS;
+import { shoot } from './fixtures/shots';
+import { sharedStub, syncStatus } from './fixtures/stubs';
 
 type State = 'contribute' | 'receive' | 'neither' | 'error';
 
@@ -24,22 +21,15 @@ async function mockApi(page: Page, state: State) {
     const p = new URL(route.request().url()).pathname.replace(/^.*\/api\/v1/, '');
     let status = 200;
     let body: unknown = {};
-    if (p === '/auth/status') body = { passwordSet: true, authenticated: true };
-    else if (p === '/stats/adsieve') {
+    if (p === '/stats/adsieve') {
       if (state === 'error') { status = 500; body = { error: 'boom' }; } else body = STATS(state);
     } else if (p === '/settings/community-sync' || p === '/community-patterns/sync-status') {
-      body = { consent: state === 'error' ? 'contribute' : state, enabled: true, writesPaused: null, running: false, communityPatternsMatchingEnabled: true };
+      body = syncStatus(state === 'error' ? 'contribute' : state);
     } else if (p === '/feeds') body = { feeds: [] };
-    else if (p === '/status') body = { currentJob: null, queueLength: 0, queuedEpisodes: [], feedRefreshes: [], lastUpdated: 1 };
+    else if (sharedStub(p) !== undefined) body = sharedStub(p);
     else { status = 503; body = { error: 'not mocked' }; }
     await route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
   });
-}
-
-async function shoot(page: Page, name: string) {
-  if (!SHOTS) return;
-  mkdirSync(path.join(SHOTS, 'stats'), { recursive: true });
-  await page.screenshot({ path: path.join(SHOTS, 'stats', `${name}.png`), fullPage: false });
 }
 
 const CASES = [{ width: 320, scale: 100 }, { width: 390, scale: 100 }, { width: 712, scale: 125 }, { width: 768, scale: 100 },
@@ -75,12 +65,12 @@ for (const { width, scale } of CASES) {
           expect(t.over).toBe(false);
         }
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
-        await shoot(page, `${state}-${width}-${scale}-top`);
+        await shoot(page, `${state}-${width}-${scale}-top`, 'stats');
         if (state === 'contribute' || state === 'receive') {
           await page.evaluate(() => window.scrollBy({ top: 650, behavior: 'instant' }));
-          await shoot(page, `${state}-${width}-${scale}-mid`);
+          await shoot(page, `${state}-${width}-${scale}-mid`, 'stats');
           await page.evaluate(() => window.scrollBy({ top: 650, behavior: 'instant' }));
-          await shoot(page, `${state}-${width}-${scale}-bottom`);
+          await shoot(page, `${state}-${width}-${scale}-bottom`, 'stats');
         }
       });
     }

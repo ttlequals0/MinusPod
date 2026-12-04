@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 
-// Root text size as a percentage, set before first paint. A style tag models the browser font setting for rem sizes only; px media queries are unaffected, as with the real setting.
+// Root text size as a percentage, set before first paint; rem sizes scale and px media queries do not, as with the browser setting.
 export async function setTextScale(page: Page, percent: number) {
   if (percent === 100) return;
   await page.addInitScript((pct) => {
