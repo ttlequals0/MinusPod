@@ -4,6 +4,7 @@ import { setTextScale } from './fixtures/text-scale';
 import { shoot as capture } from './fixtures/shots';
 import { sharedStub, syncStatus } from './fixtures/stubs';
 import { expectSingleRow, wrappedGroups } from './fixtures/single-row';
+import { tagVocabulary } from './fixtures/tag-vocabulary';
 
 const TEXT = 'This episode is brought to you by Acme. Visit example.com/show for twenty percent off your first order.';
 
@@ -52,7 +53,7 @@ async function mockApi(page: Page, { consent, paused = false, rateLimit = false,
     else if (p === '/community-patterns/submit') body = { items: [{ id: 1, outboxId: 7, outcome: 'queued' }, { id: 2, outboxId: 8, outcome: 'queued' }] };
     else if (p === '/community-patterns/outbox') {
       body = { items: [7, 8].map((id) => ({ id, kind: 'submit', patternId: id - 6, status: 'done', result: { result: 'created' }, lastError: null, nextAttemptAt: null })) };
-    } else if (p === '/tags/vocabulary') body = { all_tags: ['business'], tags: [] };
+    } else if (p === '/tags/vocabulary') body = tagVocabulary();
     else if (p === '/system/status') {
       body = { status: 'ok', version: '2.104.2', uptime: 100, feeds: { total: 1 }, episodes: { total: 1, byStatus: {} }, storage: { usedMb: 1, fileCount: 1 },
         settings: { retentionDays: 30, whisperModel: 'small', whisperDevice: 'cpu', baseUrl: '' },
@@ -223,14 +224,18 @@ for (const { width, scale } of CASES) {
       const card = dialog.getByLabel('Pattern 1');
       await expect(card.getByText('add a tag')).toBeVisible();
       await expect(card.getByText(/podcast genre .* or sponsor industry/)).toBeVisible();
-      await capture(page, `tag-warning-${width}-${scale}`, 'bulk-v3');
+      await capture(page, `tag-warning-${width}-${scale}`, 'bulk-v4');
       await card.getByRole('button', { name: 'Edit sponsor and tags' }).click();
-      await card.getByLabel('Tags', { exact: true }).fill('business');
+      await expect(card.getByLabel('Sponsor', { exact: true })).toHaveValue('Acme');
+      const chip = card.getByRole('group', { name: 'Tags' }).getByRole('button', { name: 'business', exact: true });
+      await chip.click();
+      await expect(chip).toHaveAttribute('aria-pressed', 'true');
       await expect(card.getByText('add a tag')).toHaveCount(0);
       await expectSingleRow([dialog.getByRole('button', { name: 'Back' }), dialog.getByRole('button', { name: /^Send/ })], { label: 'review footer' });
       await expectNoWrappedGroups(dialog.getByTestId('adsieve-review-list'), 'review step');
       expect(await noSideways(page)).toBe(true);
-      await capture(page, `tag-editor-${width}-${scale}`, 'bulk-v3');
+      await card.getByRole('button', { name: 'Close edit' }).evaluate((el) => el.scrollIntoView({ block: 'start' }));
+      await capture(page, `tag-editor-${width}-${scale}`, 'bulk-v4');
     });
 
     test('Settings AdSieve card and its dialogs keep button groups on one line', async ({ page }) => {

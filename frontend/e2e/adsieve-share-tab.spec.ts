@@ -3,6 +3,7 @@ import { setTextScale } from './fixtures/text-scale';
 import { shoot } from './fixtures/shots';
 import { expectSingleRow } from './fixtures/single-row';
 import { sharedStub, syncStatus } from './fixtures/stubs';
+import { tagVocabulary } from './fixtures/tag-vocabulary';
 
 type Scenario = 'ready' | 'warnings' | 'tag-warning' | 'not-ready' | 'paused' | 'rate-limit' | 'submitted' | 'rejected';
 
@@ -19,7 +20,7 @@ const pattern = (scenario: Scenario) => ({
 
 const BODY = {
   text_template: 'This episode is brought to you by Acme. Visit example.com/show for twenty percent off your first order.',
-  source_language: 'en', sponsor: 'Acme', category: 'sponsor', tier: 'network', network_id: 'example-network', submitted_app_version: '2.104.2',
+  source_language: 'en', sponsor: 'Acme', sponsor_aliases: ['Acme Inc', 'ACME'], category: 'sponsor', tier: 'network', network_id: 'example-network', submitted_app_version: '2.104.2',
 };
 
 function previewFor(scenario: Scenario, tags?: string[]) {
@@ -56,7 +57,7 @@ async function mockApi(page: Page, scenario: Scenario) {
     else if (p === '/patterns/7') body = pattern(scenario);
     else if (p === '/patterns/7/audio') body = { state: 'none', available: false, counts: { matches: 0, rejected: 0, outOfScope: 0 } };
     else if (p === '/patterns/preview-export') body = previewFor(scenario, req.postDataJSON()?.overrides?.[7]?.sponsor_tags);
-    else if (p === '/tags/vocabulary') body = { all_tags: ['business', 'technology', 'vpn', 'finance'], groups: [] };
+    else if (p === '/tags/vocabulary') body = tagVocabulary();
     else if (p === '/community-patterns/submit') body = { items: [{ id: 7, outboxId: 11, outcome: 'queued' }] };
     else if (p === '/community-patterns/outbox') {
       body = { items: [{ id: 11, kind: 'submit', patternId: 7, status: 'done', result: { result: 'created' }, lastError: null, nextAttemptAt: null }] };
@@ -133,19 +134,19 @@ for (const { width, scale } of CASES) {
         expect(box.x + box.width).toBeLessThanOrEqual(width + 0.5);
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
         expect(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
-        await shoot(page, `${scenario}-${width}-${scale}`, 'share-tab-v3');
+        await shoot(page, `${scenario}-${width}-${scale}`, 'share-tab-v4');
         if (scenario === 'ready') {
           await send.scrollIntoViewIfNeeded();
           await send.click();
           await expect(dialog.getByText('Published')).toBeVisible();
           await expect(send).toHaveCount(0);
           await expect(dialog.getByLabel('What was sent')).toBeVisible();
-          await shoot(page, `sent-${width}-${scale}`, 'share-tab-v3');
+          await shoot(page, `sent-${width}-${scale}`, 'share-tab-v4');
         }
       });
     }
 
-    test('the editor adds a tag, re-checks and sends it', async ({ page }, info) => {
+    test('the editor offers the tag list, re-checks a chosen tag and sends it', async ({ page }, info) => {
       test.skip(info.project.name !== 'desktop-1440', 'width is set by the describe, one project is enough');
       await setTextScale(page, scale);
       await mockApi(page, 'tag-warning');
@@ -160,8 +161,17 @@ for (const { width, scale } of CASES) {
       await expect(toggle).toBeVisible();
       await expectSingleRow([toggle], { container: panel, label: 'Edit toggle' });
       await toggle.click();
-      const tags = dialog.getByLabel('Tags', { exact: true });
-      await tags.fill('business');
+      await expect(dialog.getByLabel('Sponsor', { exact: true })).toHaveValue('Acme');
+      await expect(dialog.getByLabel('Aliases')).toHaveValue('Acme Inc, ACME');
+      const tags = dialog.getByRole('group', { name: 'Tags' });
+      await expect(tags.getByRole('group', { name: 'Podcast genre' })).toBeVisible();
+      await expect(tags.getByRole('group', { name: 'Sponsor industry' })).toBeVisible();
+      await expect(tags.getByRole('button')).toHaveCount(49);
+      const chip = tags.getByRole('button', { name: 'business', exact: true });
+      await expect(chip).toHaveAttribute('aria-pressed', 'false');
+      await expect(chip).toHaveAttribute('title', /Business/);
+      await chip.click();
+      await expect(chip).toHaveAttribute('aria-pressed', 'true');
       const list = dialog.getByLabel('What will be sent');
       await expect(list.locator('dt', { hasText: 'Tags' })).toBeVisible();
       await expect(dialog.getByText('add a tag')).toHaveCount(0);
@@ -170,15 +180,25 @@ for (const { width, scale } of CASES) {
       const cleanup = dialog.getByRole('button', { name: /cleanup first/i });
       await expectSingleRow([close], { container: panel, label: 'Editor toggle' });
       await expectSingleRow([cleanup, send], { container: panel, label: 'Share tab actions' });
+      const editorBox = panel.locator('fieldset > div').first();
+      const [section, editor] = [(await list.boundingBox())!, (await editorBox.boundingBox())!];
+      expect(Math.abs(editor.x - section.x), `editor left edge ${editor.x} vs ${section.x}`).toBeLessThanOrEqual(1);
+      expect(Math.abs(editor.x + editor.width - (section.x + section.width)), 'editor right edge').toBeLessThanOrEqual(1);
       if (width < 1280) {
         const heights = [(await close.boundingBox())!.height, (await send.boundingBox())!.height];
         for (const h of heights) expect(h).toBeGreaterThanOrEqual(44);
-        const box = (await tags.boundingBox())!;
-        expect(box.height).toBeGreaterThanOrEqual(44);
+        const chipHeights = await tags.getByRole('button').evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height));
+        expect(Math.min(...chipHeights), 'chip height').toBeGreaterThanOrEqual(44);
+        if (process.env.MINUSPOD_LOG_BOXES) console.log(`EDGES ${width}-${scale} dx=${(editor.x - section.x).toFixed(2)} dr=${(editor.x + editor.width - section.x - section.width).toFixed(2)} chipMin=${Math.min(...chipHeights)} buttons=${heights.join(',')}`);
+      } else if (process.env.MINUSPOD_LOG_BOXES) {
+        console.log(`EDGES ${width}-${scale} dx=${(editor.x - section.x).toFixed(2)} dr=${(editor.x + editor.width - section.x - section.width).toFixed(2)}`);
       }
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
       expect(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
-      await shoot(page, `tag-editor-${width}-${scale}`, 'share-tab-v3');
+      await close.evaluate((el) => el.scrollIntoView({ block: 'start' }));
+      await shoot(page, `tag-editor-${width}-${scale}`, 'share-tab-v4');
+      await cleanup.scrollIntoViewIfNeeded();
+      await shoot(page, `tag-editor-bottom-${width}-${scale}`, 'share-tab-v4');
       await expect(send).toBeEnabled();
       await send.click();
       await expect(dialog.getByText('Published')).toBeVisible();
@@ -196,7 +216,7 @@ for (const { width, scale } of CASES) {
       await dialog.getByRole('tab', { name: 'Share' }).click();
       await expect(dialog.getByText('Save your changes before sharing.')).toBeVisible();
       await expect(dialog.getByRole('button', { name: 'Share to AdSieve' })).toBeDisabled();
-      await shoot(page, `unsaved-${width}-${scale}`, 'share-tab-v3');
+      await shoot(page, `unsaved-${width}-${scale}`, 'share-tab-v4');
     });
   });
 }

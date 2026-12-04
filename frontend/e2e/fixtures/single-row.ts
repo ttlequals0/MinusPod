@@ -34,7 +34,8 @@ export async function wrappedGroups(root: Locator | Page): Promise<string[]> {
     const isAction = (el: Element) => el.matches('button, a[href], [role="button"]') && (el as HTMLElement).offsetWidth > 0;
     for (const parent of Array.from(rootEl.querySelectorAll<HTMLElement>('*'))) {
       const cs = getComputedStyle(parent);
-      if (!/flex|grid/.test(cs.display) || cs.flexDirection.startsWith('column')) continue;
+      // A set of toggle chips is not a button row and may wrap.
+      if (!/flex|grid/.test(cs.display) || cs.flexDirection.startsWith('column') || parent.hasAttribute('data-chip-set')) continue;
       const kids = Array.from(parent.children).map((k) => (isAction(k) ? k : k.querySelector('button, a[href]'))).filter((k): k is Element => !!k && isAction(k));
       if (kids.length < 2) continue;
       const mids = kids.map((k) => { const r = k.getBoundingClientRect(); return r.top + r.height / 2; });
