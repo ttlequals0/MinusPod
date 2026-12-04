@@ -112,10 +112,14 @@ export function AdSieveSharePanel({ pattern, active, unsaved }: Props) {
     invalidateCommunitySync(queryClient);
   }, [settled, queryClient]);
 
+  // A rejected send changed nothing on the server, so the pattern can be shared again; every other outcome is final here.
+  const rejectedSend = settled && outbox.data?.items[0]?.status === 'failed';
+  const finished = !!outcome && !rejectedSend;
+
   if (!opened) return null;
   const allowed = info?.allowed ?? [];
   const variantOf = info?.variantOf;
-  const canSend = ready && !check.isPlaceholderData && override === applied && !unsaved && !blocked && !cleanupPending && !send.isPending && !outcome;
+  const canSend = ready && !check.isPlaceholderData && override === applied && !unsaved && !blocked && !cleanupPending && !send.isPending && !finished;
 
   // A show-level pattern ships no sponsor, so there is nothing to edit.
   const editable = !variantOf && submission?.body.sponsor != null;
@@ -158,7 +162,7 @@ export function AdSieveSharePanel({ pattern, active, unsaved }: Props) {
         </section>
       )}
 
-      {pattern.community_submit_result === 'rejected' && !result && (
+      {pattern.community_submit_result === 'rejected' && (!result || rejectedSend) && (
         <p className="text-sm text-muted-foreground">
           {pattern.community_submitted_at ? `AdSieve rejected this pattern on ${formatDateTime(pattern.community_submitted_at)}. ` : ''}
           Edit it and share it again.
@@ -167,7 +171,7 @@ export function AdSieveSharePanel({ pattern, active, unsaved }: Props) {
 
       {!alreadySent && (
         <>
-          {!outcome && <section aria-label="Readiness" className="space-y-2">
+          {!finished && <section aria-label="Readiness" className="space-y-2">
             <h3 className={subHeading}>Readiness</h3>
             {check.isPending && (
               <div role="status" aria-label="Checking this pattern" aria-busy="true"><Skeleton className="h-10" /></div>
@@ -199,18 +203,18 @@ export function AdSieveSharePanel({ pattern, active, unsaved }: Props) {
 
           {ready && submission && (
             <>
-              <section aria-label={outcome ? 'What was sent' : 'What will be sent'} className="space-y-2">
-                <h3 className={subHeading}>{outcome ? 'What was sent' : 'What will be sent'}</h3>
+              <section aria-label={finished ? 'What was sent' : 'What will be sent'} className="space-y-2">
+                <h3 className={subHeading}>{finished ? 'What was sent' : 'What will be sent'}</h3>
                 <p className="text-xs text-muted-foreground">{variantOf ? 'Variant of the original' : BAND_LABEL[band]}</p>
                 <p className="text-xs whitespace-pre-wrap break-words max-h-32 overflow-y-auto rounded bg-muted/40 p-2" tabIndex={0}>
                   {submission.body.text_template}
                 </p>
                 <SendList body={submission.body} />
-                {!outcome && <p className="text-xs text-muted-foreground">Sending also carries your instance ID.</p>}
-                {!outcome && editable && editor}
+                {!finished && <p className="text-xs text-muted-foreground">Sending also carries your instance ID.</p>}
+                {!finished && editable && editor}
               </section>
 
-              {!outcome && <section aria-label="Sharing tier" className="space-y-2">
+              {!finished && <section aria-label="Sharing tier" className="space-y-2">
                 <h3 className={subHeading}>Share at</h3>
                 {variantOf || allowed.length < 2 ? (
                   <p className="text-sm font-medium">{TIER_LABEL[submission.tier]}</p>
@@ -220,7 +224,7 @@ export function AdSieveSharePanel({ pattern, active, unsaved }: Props) {
                     aria-label="Share at"
                     value={submission.tier}
                     onChange={(e) => setTier(e.target.value as ShareTier)}
-                    disabled={send.isPending || !!outcome}
+                    disabled={send.isPending || finished}
                   >
                     {allowed.map((t) => <option key={t} value={t}>{TIER_LABEL[t]}{t === info?.narrowest ? ' (narrowest)' : ''}</option>)}
                   </select>
@@ -231,7 +235,7 @@ export function AdSieveSharePanel({ pattern, active, unsaved }: Props) {
               </section>}
 
               {send.isError && <p role="alert" className="text-sm text-destructive">{getErrorMessage(send.error, 'Could not send.')}</p>}
-              {!outcome && (
+              {!finished && (
                 <AdSieveCleanupFirst ids={[pattern.id]} onDone={() => check.refetch().then((r) => !r.isError)}
                   onPendingChange={setCleanupPending} disabled={send.isPending || unsaved} trailing={sendButton} />
               )}

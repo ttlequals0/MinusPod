@@ -98,6 +98,11 @@ for (const { width, scale } of CASES) {
           if (scenario === 'submitted') {
             await expect(send).toHaveCount(0);
             await expect(dialog.getByText('Sent ', { exact: false })).toBeVisible();
+          } else {
+            const cleanup = dialog.getByRole('button', { name: /cleanup first/i });
+            await expect(send).toBeVisible();
+            await expect(send).toBeEnabled();
+            await expectSingleRow([cleanup, send], { container: panel, label: 'Share tab actions after a rejection' });
           }
         } else if (scenario === 'not-ready') {
           await expect(dialog.getByText('Not ready')).toBeVisible();

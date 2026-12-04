@@ -219,6 +219,36 @@ describe('AdSieveSharePanel', () => {
     expect(await screen.findByText('Rejected by AdSieve')).toBeDefined();
     expect(screen.getByText(/Edit it and share it again\./)).toBeDefined();
     await screen.findByText('Ready');
+    expect((screen.getByRole('button', { name: 'Share to AdSieve' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('lets a pattern be shared again after the server rejected the send it just made', async () => {
+    mockOutbox.mockImplementation(async (ids: number[]) => ({ items: [ids[0] === 11
+      ? { id: 11, kind: 'submit', patternId: 7, status: 'failed', result: null, lastError: 'rejected', nextAttemptAt: null }
+      : { id: 12, kind: 'submit', patternId: 7, status: 'done', result: { result: 'created' }, lastError: null, nextAttemptAt: null }] }));
+    mockSubmit.mockResolvedValueOnce({ items: [{ id: 7, outboxId: 11, outcome: 'queued' }] })
+      .mockResolvedValueOnce({ items: [{ id: 7, outboxId: 12, outcome: 'queued' }] });
+    renderPanel();
+    await userEvent.click(await screen.findByRole('button', { name: 'Share to AdSieve' }));
+    expect(await screen.findByText('Rejected')).toBeDefined();
+    const again = await screen.findByRole('button', { name: 'Share to AdSieve' }) as HTMLButtonElement;
+    expect(again.disabled).toBe(false);
+    await userEvent.click(again);
+    expect(mockSubmit).toHaveBeenCalledTimes(2);
+    expect(await screen.findByText('Published')).toBeDefined();
+    expect(screen.queryByRole('button', { name: 'Share to AdSieve' })).toBeNull();
+  });
+
+  it.each([
+    ['created', 'Published'],
+    ['variant', 'Variant published'],
+    ['duplicate', 'Counted as an upvote'],
+  ])('keeps Share hidden after the send ended as %s', async (result, label) => {
+    mockOutbox.mockResolvedValue({ items: [{ id: 11, kind: 'submit', patternId: 7, status: 'done', result: { result }, lastError: null, nextAttemptAt: null }] });
+    renderPanel();
+    await userEvent.click(await screen.findByRole('button', { name: 'Share to AdSieve' }));
+    expect(await screen.findByText(label)).toBeDefined();
+    expect(screen.queryByRole('button', { name: 'Share to AdSieve' })).toBeNull();
   });
 
   it('shows a failed check with a retry instead of a verdict', async () => {
