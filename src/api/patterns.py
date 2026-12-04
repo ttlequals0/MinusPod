@@ -2,6 +2,7 @@
 import json
 import logging
 import math
+import time
 from datetime import datetime, timedelta, timezone
 from itertools import combinations
 
@@ -1374,9 +1375,12 @@ def _handle_confirm_correction(
 
     pattern_ids = [pattern_id] if pattern_id else []
     resolved_text = None
+    t_start = time.monotonic()
+    t_match = t_resolve = 0.0
     if pattern_id:
         _mark_named_sponsor_local(db, sponsor_override)
         pattern_service.record_pattern_match(pattern_id, episode_id)
+        t_match = time.monotonic() - t_start
         if has_trim:
             # A human-approved trim is at least as strong a signal as a
             # reviewer adjustment; narrow the pattern the same way.
@@ -1386,6 +1390,7 @@ def _handle_confirm_correction(
                 original_start, original_end, adjusted_start, adjusted_end,
             )
     else:
+        t_begin = time.monotonic()
         transcript = transcript or db.get_transcript_for_timestamps(slug, episode_id)
         if transcript:
             ad_text = extract_transcript_segment(transcript, eff_start, eff_end)
@@ -1398,9 +1403,18 @@ def _handle_confirm_correction(
                     category=_reviewed_marker_category(
                         db, slug, episode_id, original_start, original_end),
                 )
+        t_resolve = time.monotonic() - t_begin
 
+    t_store = time.monotonic()
     outcomes = store_patterns_audio(
         db, slug, episode_id, pattern_ids, eff_start, eff_end, text=resolved_text)
+    t_store = time.monotonic() - t_store
+    total_s = time.monotonic() - t_start
+    logger.log(
+        logging.INFO if total_s > 1.0 else logging.DEBUG,
+        f"[{slug}:{episode_id}] Confirm correction: record_match={t_match * 1000:.0f}ms "
+        f"resolve_pattern={t_resolve * 1000:.0f}ms store_audio={t_store * 1000:.0f}ms "
+        f"total={total_s * 1000:.0f}ms")
 
     podcast_id = (podcast or db.get_podcast_row(slug))['id']
     deleted = db.delete_conflicting_corrections(podcast_id, episode_id, 'confirm', original_start, original_end)
