@@ -66,6 +66,7 @@ logger = logging.getLogger('podcast.api')
 NO_AUDIO_SUMMARY = {'state': 'none', 'available': False, 'matchCount': 0, 'meanSimilarity': None}
 # 64-bit bound keeps an oversized id a 404 instead of an SQLite overflow.
 PATTERN_ROUTE = '/patterns/<int(max=9223372036854775807):pattern_id>'
+SLOW_CONFIRM_S = 1.0
 
 
 # ========== Pattern & Correction Endpoints ==========
@@ -1376,11 +1377,11 @@ def _handle_confirm_correction(
     pattern_ids = [pattern_id] if pattern_id else []
     resolved_text = None
     t_start = time.monotonic()
-    t_match = t_resolve = 0.0
+    match_s = resolve_s = 0.0
     if pattern_id:
         _mark_named_sponsor_local(db, sponsor_override)
         pattern_service.record_pattern_match(pattern_id, episode_id)
-        t_match = time.monotonic() - t_start
+        match_s = time.monotonic() - t_start
         if has_trim:
             # A human-approved trim is at least as strong a signal as a
             # reviewer adjustment; narrow the pattern the same way.
@@ -1390,7 +1391,7 @@ def _handle_confirm_correction(
                 original_start, original_end, adjusted_start, adjusted_end,
             )
     else:
-        t_begin = time.monotonic()
+        t_resolve_start = time.monotonic()
         transcript = transcript or db.get_transcript_for_timestamps(slug, episode_id)
         if transcript:
             ad_text = extract_transcript_segment(transcript, eff_start, eff_end)
@@ -1403,18 +1404,22 @@ def _handle_confirm_correction(
                     category=_reviewed_marker_category(
                         db, slug, episode_id, original_start, original_end),
                 )
-        t_resolve = time.monotonic() - t_begin
+        resolve_s = time.monotonic() - t_resolve_start
 
-    t_store = time.monotonic()
+    t_store_start = time.monotonic()
     outcomes = store_patterns_audio(
         db, slug, episode_id, pattern_ids, eff_start, eff_end, text=resolved_text)
-    t_store = time.monotonic() - t_store
-    total_s = time.monotonic() - t_start
-    logger.log(
-        logging.INFO if total_s > 1.0 else logging.DEBUG,
-        f"[{slug}:{episode_id}] Confirm correction: record_match={t_match * 1000:.0f}ms "
-        f"resolve_pattern={t_resolve * 1000:.0f}ms store_audio={t_store * 1000:.0f}ms "
-        f"total={total_s * 1000:.0f}ms")
+    t_end = time.monotonic()
+    store_s = t_end - t_store_start
+    total_s = t_end - t_start
+    level = logging.INFO if total_s > SLOW_CONFIRM_S else logging.DEBUG
+    if logger.isEnabledFor(level):
+        other_s = total_s - match_s - resolve_s - store_s
+        logger.log(
+            level,
+            f"[{slug}:{episode_id}] Confirm correction: record_match={match_s * 1000:.0f}ms "
+            f"resolve_pattern={resolve_s * 1000:.0f}ms store_audio={store_s * 1000:.0f}ms "
+            f"other={other_s * 1000:.0f}ms total={total_s * 1000:.0f}ms")
 
     podcast_id = (podcast or db.get_podcast_row(slug))['id']
     deleted = db.delete_conflicting_corrections(podcast_id, episode_id, 'confirm', original_start, original_end)
