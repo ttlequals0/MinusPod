@@ -1,0 +1,181 @@
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { AdSieveSharePanel, canSharePattern } from './AdSieveSharePanel';
+import type { AdPattern, BundlePreview } from '../api/patterns';
+
+const mockPreview = vi.fn();
+const mockSubmit = vi.fn();
+const mockOutbox = vi.fn();
+const mockSync = vi.fn();
+const mockStatus = vi.fn();
+
+vi.mock('../api/patterns', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../api/patterns')>()),
+  previewExportBundle: (...a: unknown[]) => mockPreview(...a),
+}));
+vi.mock('../api/community', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../api/community')>()),
+  getCommunitySyncStatus: (...a: unknown[]) => mockSync(...a),
+  submitCommunityPatterns: (...a: unknown[]) => mockSubmit(...a),
+  getCommunityOutbox: (...a: unknown[]) => mockOutbox(...a),
+}));
+vi.mock('../api/settings', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../api/settings')>()),
+  getSystemStatus: (...a: unknown[]) => mockStatus(...a),
+}));
+vi.mock('./AdSieveCleanupFirst', () => ({ AdSieveCleanupFirst: () => <div>cleanup step</div> }));
+
+const pattern: AdPattern = {
+  id: 7, scope: 'global', network_id: null, podcast_id: null, dai_platform: null,
+  text_template: 'Brought to you by Acme. Visit example.com for a deal.', intro_variants: '[]', outro_variants: '[]',
+  sponsor: 'Acme', confirmation_count: 2, false_positive_count: 0, last_matched_at: null,
+  created_at: '2026-01-01T00:00:00Z', created_from_episode_id: null, is_active: true, can_split: false,
+  disabled_at: null, disabled_reason: null, source: 'local',
+};
+
+const body = {
+  text_template: pattern.text_template!, source_language: 'en', sponsor: 'Acme', category: 'sponsor', tier: 'all' as const,
+};
+const readyPreview = (over: Partial<BundlePreview> = {}): BundlePreview => ({
+  ready: [7], warnings: [], tiers: [{ id: 7, allowed: ['all', 'network'], narrowest: 'network' }],
+  submissions: [{ id: 7, tier: 'network', body: { ...body, tier: 'network', network_id: 'example-network' } }],
+  dedupe: [{ id: 7, band: 'new', communityId: null, similarity: null }], rejected: [],
+  omitted_count: 0, omitted_reasons: { disabled: 0, unused: 0, submitted: 0 },
+  ready_count: 1, warning_count: 0, rejected_count: 0, pattern_count: 1, ...over,
+});
+
+function renderPanel(props: Partial<Parameters<typeof AdSieveSharePanel>[0]> = {}, p: AdPattern = pattern) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={client}>
+      <AdSieveSharePanel pattern={p} active unsaved={false} {...props} />
+    </QueryClientProvider>,
+  );
+}
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  mockPreview.mockResolvedValue(readyPreview());
+  mockSync.mockResolvedValue({ consent: 'contribute', writesPaused: null, running: false });
+  mockStatus.mockResolvedValue({});
+  mockSubmit.mockResolvedValue({ items: [{ id: 7, outboxId: 11, outcome: 'queued' }] });
+  mockOutbox.mockResolvedValue({ items: [{ id: 11, kind: 'submit', patternId: 7, status: 'done', result: { result: 'created' }, lastError: null, nextAttemptAt: null }] });
+});
+
+describe('canSharePattern', () => {
+  it('allows own patterns and edited AdSieve patterns only', () => {
+    expect(canSharePattern({ source: 'local' })).toBe(true);
+    expect(canSharePattern({ source: 'imported' })).toBe(true);
+    expect(canSharePattern({ source: 'community', adsieveEditState: 'edited' })).toBe(true);
+    expect(canSharePattern({ source: 'community', adsieveEditState: 'unedited' })).toBe(false);
+  });
+});
+
+describe('AdSieveSharePanel', () => {
+  it('checks the pattern only once the tab is opened', async () => {
+    const { rerender } = renderPanel({ active: false });
+    expect(mockPreview).not.toHaveBeenCalled();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    rerender(<QueryClientProvider client={client}><AdSieveSharePanel pattern={pattern} active unsaved={false} /></QueryClientProvider>);
+    await screen.findByText('Ready');
+    expect(mockPreview).toHaveBeenCalledWith([7], undefined, undefined);
+  });
+
+  it('shows Ready, the exact fields, the narrowest tier preselected and sends with that tier', async () => {
+    renderPanel();
+    expect(await screen.findByText('Ready')).toBeDefined();
+    expect(screen.getByText('What will be sent')).toBeDefined();
+    expect(screen.getByText('Acme')).toBeDefined();
+    expect(screen.getByText('New to AdSieve')).toBeDefined();
+    expect((screen.getByRole('combobox', { name: 'Share at' }) as HTMLSelectElement).value).toBe('network');
+    await userEvent.click(screen.getByRole('button', { name: 'Send to AdSieve' }));
+    expect(mockSubmit).toHaveBeenCalledWith([{ id: 7, tier: 'network' }]);
+    expect(await screen.findByText('Published')).toBeDefined();
+    expect((screen.getByRole('button', { name: 'Send to AdSieve' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('checks again when another tier is chosen', async () => {
+    renderPanel();
+    await userEvent.selectOptions(await screen.findByRole('combobox', { name: 'Share at' }), 'all');
+    await waitFor(() => expect(mockPreview).toHaveBeenLastCalledWith([7], undefined, { 7: 'all' }));
+  });
+
+  it('lists warnings under Ready with warnings', async () => {
+    mockPreview.mockResolvedValue(readyPreview({ warnings: [{ id: 7, sponsor: 'Acme', warnings: [{ code: 'w', message: 'Short text.' }] }] }));
+    renderPanel();
+    expect(await screen.findByText('Ready with warnings')).toBeDefined();
+    expect(screen.getByText('Short text.')).toBeDefined();
+  });
+
+  it('shows Not ready with the reasons and no Send button', async () => {
+    mockPreview.mockResolvedValue(readyPreview({
+      ready: [], submissions: [], tiers: [], dedupe: [], rejected: [{ id: 7, sponsor: 'Acme', reasons: ['Too short to share.'] }],
+    }));
+    renderPanel();
+    expect(await screen.findByText('Not ready')).toBeDefined();
+    expect(screen.getByText('Too short to share.')).toBeDefined();
+    expect(screen.queryByRole('button', { name: 'Send to AdSieve' })).toBeNull();
+  });
+
+  it('explains a pattern the check leaves out', async () => {
+    mockPreview.mockResolvedValue(readyPreview({
+      ready: [], submissions: [], tiers: [], dedupe: [], omitted_count: 1, omitted_reasons: { disabled: 1, unused: 0, submitted: 0 },
+    }));
+    renderPanel();
+    expect(await screen.findByText('This pattern is turned off, so it cannot be shared.')).toBeDefined();
+  });
+
+  it('asks to save first and disables Send while edits are unsaved', async () => {
+    renderPanel({ unsaved: true });
+    expect(await screen.findByText('Save your changes before sharing.')).toBeDefined();
+    await screen.findByText('Ready');
+    expect((screen.getByRole('button', { name: 'Send to AdSieve' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('shows the version pause and disables Send', async () => {
+    mockSync.mockResolvedValue({ consent: 'contribute', writesPaused: { reason: 'version', server: '2', pinned: '1' }, running: false });
+    renderPanel();
+    expect(await screen.findByText(/Submitting and voting are paused/)).toBeDefined();
+    await screen.findByText('Ready');
+    expect((screen.getByRole('button', { name: 'Send to AdSieve' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('shows the rate limit and disables Send', async () => {
+    mockStatus.mockResolvedValue({ patternServer: { holdUntil: '2999-01-01T00:00:00Z', holdSince: null } });
+    renderPanel();
+    expect(await screen.findByText(/AdSieve is rate limiting this instance until/)).toBeDefined();
+    await screen.findByText('Ready');
+    expect((screen.getByRole('button', { name: 'Send to AdSieve' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('shows the Submitted state and when it was sent, with no check and no Send', async () => {
+    renderPanel({}, { ...pattern, community_submit_result: 'created', community_submitted_at: '2026-11-01T10:00:00Z' });
+    expect(await screen.findByText('Submitted')).toBeDefined();
+    expect(screen.getByText(/^Sent /)).toBeDefined();
+    expect(mockPreview).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Send to AdSieve' })).toBeNull();
+  });
+
+  it('shows Submitted as a variant', async () => {
+    renderPanel({}, { ...pattern, source: 'community', adsieveEditState: 'edited', community_submit_result: 'variant', community_submitted_at: '2026-11-01T10:00:00Z' });
+    expect(await screen.findByText('Submitted as a variant')).toBeDefined();
+  });
+
+  it('shows a rejected pattern as Rejected by AdSieve and lets it be checked again', async () => {
+    renderPanel({}, { ...pattern, community_submit_result: 'rejected', community_submitted_at: '2026-11-01T10:00:00Z' });
+    expect(await screen.findByText('Rejected by AdSieve')).toBeDefined();
+    expect(screen.getByText(/Edit it and share it again\./)).toBeDefined();
+    await screen.findByText('Ready');
+  });
+
+  it('shows a failed check with a retry instead of a verdict', async () => {
+    mockPreview.mockRejectedValueOnce(new Error('boom'));
+    renderPanel();
+    expect(await screen.findByRole('alert')).toBeDefined();
+    expect(screen.queryByText('Ready')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Check again' }));
+    expect(await screen.findByText('Ready')).toBeDefined();
+  });
+});

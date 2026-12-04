@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router';
@@ -55,6 +55,12 @@ vi.mock('./AdReviewModal', () => ({
       </div>
     );
   },
+}));
+
+const mockConsent = { value: 'receive' as string | null };
+vi.mock('../api/community', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../api/community')>()),
+  getCommunitySyncStatus: () => Promise.resolve({ consent: mockConsent.value, writesPaused: null, running: false }),
 }));
 
 vi.mock('../api/sponsors', () => ({
@@ -115,6 +121,7 @@ afterEach(() => {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mockConsent.value = 'receive';
   mockGetPatternAudio.mockResolvedValue(NO_AUDIO);
   mockGetEpisode.mockResolvedValue({ id: 'a1b2c3d4e5f6', originalDuration: 1800, hasOriginalAudio: true, adMarkers: [] });
 });
@@ -783,5 +790,41 @@ describe('Untrusted markup', () => {
       outro_variants: JSON.stringify([`Outro ${MARKUP}`]),
     }));
     expectLiteralMarkup();
+  });
+});
+
+describe('PatternDetailModal Share tab', () => {
+  beforeEach(() => { mockConsent.value = 'contribute'; });
+  const tabNames = () => screen.getAllByRole('tab').map((t) => t.textContent);
+
+  it('is offered for an own pattern when contributing', async () => {
+    renderModal(makePattern({ source: 'local' }));
+    expect(await screen.findByRole('tab', { name: 'Share' })).toBeDefined();
+    expect(tabNames()).toEqual(['Details', 'Audio', 'Share']);
+  });
+
+  it('is offered for an edited AdSieve pattern and not for an unedited one', async () => {
+    renderModal(makePattern({ source: 'community', community_id: 'a1b2c3d4-0000-4000-8000-000000000001', adsieveEditState: 'edited' }));
+    expect(await screen.findByRole('tab', { name: 'Share' })).toBeDefined();
+    cleanup();
+    renderModal(makePattern({ source: 'community', community_id: 'a1b2c3d4-0000-4000-8000-000000000001', adsieveEditState: 'unedited' }));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(tabNames()).toEqual(['Details', 'Audio']);
+  });
+
+  it.each(['receive', 'neither', null])('is hidden when consent is %s', async (consent) => {
+    mockConsent.value = consent;
+    renderModal(makePattern({ source: 'local' }));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(tabNames()).toEqual(['Details', 'Audio']);
+  });
+
+  it('shows Save your changes before sharing while the Details edits are unsaved', async () => {
+    renderModal(makePattern({ source: 'local' }));
+    await screen.findByRole('tab', { name: 'Share' });
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    fireEvent.change(screen.getByDisplayValue('Acme'), { target: { value: 'Acme Two' } });
+    fireEvent.click(screen.getByRole('tab', { name: 'Share' }));
+    expect(await screen.findByText('Save your changes before sharing.')).toBeDefined();
   });
 });

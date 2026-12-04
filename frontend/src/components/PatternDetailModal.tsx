@@ -23,14 +23,17 @@ import StatTile from './StatTile';
 import { DemoDisabled } from './DemoDisabled';
 import PatternAudioSection from './PatternAudioSection';
 import PageTabs from './PageTabs';
+import { AdSieveSharePanel, canSharePattern } from './AdSieveSharePanel';
+import { useCommunitySyncStatus } from '../hooks/useCommunitySyncStatus';
 import AdSieveVoteButtons, { isVotable } from './AdSieveVoteButtons';
 import { AdSieveStateBadges } from './AdSieveStateBadges';
 
-type DialogTab = 'details' | 'audio';
-const DIALOG_TABS = [
+type DialogTab = 'details' | 'audio' | 'share';
+const BASE_TABS = [
   { value: 'details', label: 'Details' },
   { value: 'audio', label: 'Audio' },
 ] as const;
+const SHARE_TAB = { value: 'share', label: 'Share' } as const;
 
 // 44px icon buttons below sm, text buttons from sm
 
@@ -43,7 +46,11 @@ interface PatternDetailModalProps {
 function PatternDetailModal({ pattern, onClose, onSave }: PatternDetailModalProps) {
   const queryClient = useQueryClient();
   const [isEditing, setIsEditing] = useState(false);
-  const [tab, setTab] = useState<DialogTab>('details');
+  const [requestedTab, setTab] = useState<DialogTab>('details');
+  const { canContribute } = useCommunitySyncStatus();
+  const showShare = canContribute && canSharePattern(pattern);
+  const tab: DialogTab = requestedTab === 'share' && !showShare ? 'details' : requestedTab;
+  const dialogTabs = showShare ? [...BASE_TABS, SHARE_TAB] : BASE_TABS;
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [editedPattern, setEditedPattern] = useState({
     text_template: pattern.text_template || '',
@@ -150,7 +157,7 @@ function PatternDetailModal({ pattern, onClose, onSave }: PatternDetailModalProp
           </div>
           {/* -mb-[17px] lays the tab rule over the header rule below the 16px padding */}
           <div className="mt-3 -mb-[17px]">
-            <PageTabs id="pattern-dialog" label="Pattern sections" tabs={DIALOG_TABS} active={tab} onChange={setTab} flush />
+            <PageTabs id="pattern-dialog" label="Pattern sections" tabs={dialogTabs} active={tab} onChange={setTab} flush />
           </div>
         </div>
       )}
@@ -480,6 +487,13 @@ function PatternDetailModal({ pattern, onClose, onSave }: PatternDetailModalProp
         hidden={tab !== 'audio'} className={`p-4 space-y-4 ${focusRing}`}>
         <PatternAudioSection pattern={pattern} active={tab === 'audio'} />
       </div>
+
+      {showShare && (
+        <div role="tabpanel" id="pattern-dialog-panel-share" aria-labelledby="pattern-dialog-tab-share" tabIndex={0}
+          hidden={tab !== 'share'} className={`p-4 space-y-4 ${focusRing}`}>
+          <AdSieveSharePanel pattern={pattern} active={tab === 'share'} unsaved={dirty} />
+        </div>
+      )}
 
       {splitMutation.data && describePatternAudioOutcome(splitMutation.data) && (
         <div className="px-4 pb-4">

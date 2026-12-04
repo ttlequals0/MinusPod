@@ -29,7 +29,7 @@ function isWaiting(item: OutboxItem | undefined): boolean {
   return !item || item.status === 'pending' || item.status === 'sending';
 }
 
-const BAND_LABEL = {
+export const BAND_LABEL = {
   new: 'New to AdSieve',
   variant: 'Variant of an AdSieve pattern',
   duplicate: 'Already in AdSieve, counts as an upvote',
@@ -67,7 +67,7 @@ function tierId(body: SubmissionBody): string | null {
   return body.show_guid ?? body.network_id ?? body.ad_platform_id ?? null;
 }
 
-function SendList({ body }: { body: SubmissionBody }) {
+export function SendList({ body }: { body: SubmissionBody }) {
   const id = tierId(body);
   const rows: Array<[string, string]> = [
     ['Sponsor', body.sponsor ?? 'None, a show-level pattern'],
