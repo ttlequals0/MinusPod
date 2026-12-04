@@ -21,14 +21,13 @@ import { CARD_STATE_ORDER, PatternStateCell, patternStateItems } from '../compon
 import { SwapLabel } from '../components/SwapLabel';
 import { ActionRow, ACTION_GROW } from '../components/ActionRow';
 import { ResponsiveLabel } from '../components/ResponsiveLabel';
-import { AdSieveIcon } from '../components/AdSieveIcon';
 import { PatternSourceBadge } from '../components/PatternSourceBadge';
 import AdSieveVoteButtons from '../components/AdSieveVoteButtons';
 import { hasAdSieveStateBadges } from '../components/AdSieveStateBadges';
 import { SegmentCategoryBadge } from '../components/SegmentCategoryBadge';
-import { AdSieveShareInfoModal, SHARE_LABEL, shareButtonTitle } from '../components/AdSieveShareInfoModal';
+import { AdSieveShareInfoModal, SHARE_LABEL, ShareButtonContent, shareButtonTitle } from '../components/AdSieveShareInfoModal';
 import { PatternImportDialog } from '../components/PatternImportDialog';
-import { formatDateShort, formatDateTime } from '../utils/format';
+import { formatDateShort, formatDateTime, plural } from '../utils/format';
 import { audioSummaryLabel } from '../utils/patternAudio';
 import {
   SEGMENT_CATEGORY_FILTER_OPTIONS, UNSET_CATEGORY,
@@ -289,7 +288,7 @@ function PatternsPage() {
       <div className={pageHeader}>
         <div className="min-w-0">
           <h1 className={pageTitle}>Patterns</h1>
-          {activeTab === 'patterns' && <p className={pageDescription}>{sortedPatterns?.length || 0} patterns</p>}
+          {activeTab === 'patterns' && <p className={pageDescription}>{plural(sortedPatterns?.length ?? 0, 'pattern')}</p>}
         </div>
         {activeTab === 'patterns' && (
           // Phones: one full-width row whose buttons share the space; the container width picks the label that fits.
@@ -316,8 +315,7 @@ function PatternsPage() {
               title={shareButtonTitle(consentPending, consentError)}
               className={`${btnBase} ${btnOutline} ${ACTION_GROW}`}
             >
-              <AdSieveIcon />
-              Share
+              <ShareButtonContent />
             </button>
           </ActionRow>
         )}

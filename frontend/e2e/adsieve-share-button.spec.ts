@@ -1,6 +1,7 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
 import { setTextScale } from './fixtures/text-scale';
 import { shoot } from './fixtures/shots';
+import { expectSingleRow } from './fixtures/single-row';
 import { sharedStub, syncStatus } from './fixtures/stubs';
 
 const local = (id: number) => ({
@@ -12,12 +13,12 @@ const local = (id: number) => ({
   community_id: null, version: 1, category: 'sponsor', trust: 'active', community_vote: null, adsieveEditState: 'own', protected_from_sync: 0,
 });
 
-async function mockApi(page: Page, consent: string | null) {
+async function mockApi(page: Page, consent: string | null, count = 2) {
   await page.route('**/api/v1/**', async (route: Route) => {
     const p = new URL(route.request().url()).pathname.replace(/^.*\/api\/v1/, '');
     let body: unknown = {};
     if (p === '/settings/community-sync' || p === '/community-patterns/sync-status') body = syncStatus(consent);
-    else if (p === '/patterns') body = { patterns: [local(1), local(2)] };
+    else if (p === '/patterns') body = { patterns: [local(1), local(2)].slice(0, count) };
     else if (p === '/patterns/preview-export') {
       body = { ready: [1, 2], ready_count: 2, warning_count: 0, rejected_count: 0, pattern_count: 2, omitted_count: 0,
         omitted_reasons: { disabled: 0, unused: 0, submitted: 0 }, warnings: [], rejected: [],
@@ -50,6 +51,7 @@ for (const { width, scale } of CASES) {
         expect(box.x).toBeGreaterThanOrEqual(0);
         expect(box.x + box.width).toBeLessThanOrEqual(width + 0.5);
         if (coarse) expect(box.height).toBeGreaterThanOrEqual(44);
+        if (process.env.MINUSPOD_SHOTS) console.log(`MEASURE header ${width}x${scale} coarse=${coarse} height ${box.height}`);
       }
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
       await shoot(page, `button/${width}-${scale}-header`);
@@ -58,6 +60,18 @@ for (const { width, scale } of CASES) {
       await expect(dialog.getByRole('button', { name: 'Submit to AdSieve' })).toBeVisible();
       await expect(dialog.getByText('ready', { exact: false }).first()).toBeVisible();
       await shoot(page, `button/${width}-${scale}-contributing`);
+    });
+
+    test('the count line is singular for one pattern', async ({ page }, info) => {
+      test.skip(info.project.name !== 'desktop-1440', 'width is set by the describe, one project is enough');
+      await setTextScale(page, scale);
+      await mockApi(page, 'contribute', 1);
+      await page.goto('patterns');
+      await expect(page.getByText('1 pattern', { exact: true })).toBeVisible();
+      const share = page.getByRole('button', { name: 'Share to AdSieve' });
+      await expect(share).toHaveText('Share');
+      await expectSingleRow([page.getByRole('button', { name: 'Import' }), page.getByRole('button', { name: 'Export' }), share], { label: 'header actions' });
+      await shoot(page, `${width}-${scale}-one-pattern`, 'header-v2');
     });
 
     // The not-chosen state is covered in vitest: with no choice the first-run prompt covers the page.

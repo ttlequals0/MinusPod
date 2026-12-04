@@ -199,7 +199,7 @@ describe('AdSieveReviewStep', () => {
   it('names the show to the server at show level', () => {
     renderStep({ preview: preview({ submissions: [{ id: 3, tier: 'show', body: body({ tier: 'show', show_guid: '3b6f0c1e-8a52-4d27-9c41-6e0b7a1d2f53' }) }] }) });
     expect(screen.getByText(/names the show to the server/)).toBeDefined();
-    expect(screen.getByText(/id 3b6f0c1e/)).toBeDefined();
+    expect(screen.getByText('Show ID').nextElementSibling?.textContent).toMatch(/^3b6f0c1e/);
   });
 
   it('labels an edited AdSieve pattern, fixes its tier and hides the sponsor edit', async () => {

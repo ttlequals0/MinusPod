@@ -9,7 +9,8 @@ import { getErrorMessage } from '../api/client';
 import { useCommunitySyncStatus } from '../hooks/useCommunitySyncStatus';
 import { Badge } from './Badge';
 import { AdSieveStateBadges, adSieveStateItems } from './AdSieveStateBadges';
-import { ActionRow, ACTION_FILL } from './ActionRow';
+import { ACTION_FILL } from './ActionRow';
+import { SHARE_LABEL, ShareButtonContent } from './AdSieveShareInfoModal';
 import { AdSieveCleanupFirst } from './AdSieveCleanupFirst';
 import { BAND_LABEL, SendList, submissionResultView } from './AdSieveReviewStep';
 import { useAdSieveWriteBlock } from './AdSieveWriteNotice';
@@ -109,8 +110,9 @@ export function AdSieveSharePanel({ pattern, active, unsaved }: Props) {
   const sendButton = (
     <DemoDisabled>
       <button type="button" onClick={() => send.mutate()} disabled={!canSend}
+        aria-label={send.isPending ? undefined : SHARE_LABEL} title={SHARE_LABEL}
         className={`${btnBase} ${btnPrimary} ${ACTION_FILL}`}>
-        {send.isPending ? 'Sending...' : 'Send to AdSieve'}
+        <ShareButtonContent label={send.isPending ? 'Sharing...' : 'Share'} />
       </button>
     </DemoDisabled>
   );
@@ -208,7 +210,7 @@ export function AdSieveSharePanel({ pattern, active, unsaved }: Props) {
               </section>}
 
               {send.isError && <p role="alert" className="text-sm text-destructive">{getErrorMessage(send.error, 'Could not send.')}</p>}
-              {outcome ? <ActionRow>{sendButton}</ActionRow> : (
+              {!outcome && (
                 <AdSieveCleanupFirst ids={[pattern.id]} onDone={() => check.refetch().then((r) => !r.isError)}
                   onPendingChange={setCleanupPending} disabled={send.isPending || unsaved} trailing={sendButton} />
               )}

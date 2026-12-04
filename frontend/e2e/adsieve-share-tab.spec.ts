@@ -1,6 +1,7 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
 import { setTextScale } from './fixtures/text-scale';
 import { shoot } from './fixtures/shots';
+import { expectSingleRow } from './fixtures/single-row';
 import { sharedStub, syncStatus } from './fixtures/stubs';
 
 type Scenario = 'ready' | 'warnings' | 'not-ready' | 'paused' | 'rate-limit' | 'submitted' | 'rejected';
@@ -81,30 +82,49 @@ for (const { width, scale } of CASES) {
         const dialog = await openShare(page);
         const panel = dialog.getByTestId('adsieve-share-panel');
         await expect(panel).toBeVisible();
-        const send = dialog.getByRole('button', { name: 'Send to AdSieve' });
+        const send = dialog.getByRole('button', { name: 'Share to AdSieve' });
         if (scenario === 'submitted' || scenario === 'rejected') {
           await expect(dialog.getByText(scenario === 'submitted' ? 'Submitted' : 'Rejected by AdSieve', { exact: true })).toBeVisible();
           if (scenario === 'submitted') await expect(send).toHaveCount(0);
+          if (scenario === 'submitted') await expect(dialog.getByText('Sent ', { exact: false })).toBeVisible();
         } else if (scenario === 'not-ready') {
           await expect(dialog.getByText('Not ready')).toBeVisible();
           await expect(send).toHaveCount(0);
         } else {
           await expect(send).toBeVisible();
+          await expect(send).toHaveText('Share');
+          await expect(send).toHaveAttribute('title', 'Share to AdSieve');
+          await expect(send.locator('svg')).toHaveCount(1);
+          const cleanup = dialog.getByRole('button', { name: /cleanup first/i });
+          const row = (await cleanup.count()) > 0 ? [cleanup, send] : [send];
+          await expectSingleRow(row, { container: panel, label: 'Share tab actions' });
           if (scenario === 'paused' || scenario === 'rate-limit') await expect(send).toBeDisabled();
           else await expect(send).toBeEnabled();
           if (width < 1280) expect((await send.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+          if (process.env.MINUSPOD_SHOTS) console.log(`MEASURE share-tab ${scenario} ${width}x${scale} send height ${(await send.boundingBox())!.height}`);
+        }
+        const footer = dialog.locator('button', { hasText: /^Close$/ });
+        await expect(footer).toHaveCount(1);
+        for (const name of ['Split', 'Delete', 'Edit']) await expect(dialog.getByRole('button', { name, exact: true })).toHaveCount(0);
+        await expect(dialog.getByText('No reliable ad boundary found.')).toHaveCount(0);
+        if (scenario === 'ready' || scenario === 'warnings') {
+          const list = dialog.getByLabel('What will be sent');
+          await expect(list.getByText('Sponsor', { exact: true }).last()).toBeVisible();
+          await expect(list.locator('dt', { hasText: 'Tier' })).toBeVisible();
+          await expect(list.locator('dt', { hasText: 'Show ID' })).toBeVisible();
         }
         const box = (await dialog.locator('[role="tabpanel"]:visible').boundingBox())!;
         expect(box.x + box.width).toBeLessThanOrEqual(width + 0.5);
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
         expect(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
-        await shoot(page, `${scenario}-${width}-${scale}`, 'share-tab');
+        await shoot(page, `${scenario}-${width}-${scale}`, 'share-tab-v2');
         if (scenario === 'ready') {
-          await dialog.getByTestId('adsieve-share-panel').getByRole('button', { name: 'Send to AdSieve' }).scrollIntoViewIfNeeded();
+          await send.scrollIntoViewIfNeeded();
           await send.click();
           await expect(dialog.getByText('Published')).toBeVisible();
-          await expect(send).toBeDisabled();
-          await shoot(page, `sent-${width}-${scale}`, 'share-tab');
+          await expect(send).toHaveCount(0);
+          await expect(dialog.getByLabel('What was sent')).toBeVisible();
+          await shoot(page, `sent-${width}-${scale}`, 'share-tab-v2');
         }
       });
     }
@@ -119,8 +139,8 @@ for (const { width, scale } of CASES) {
       await dialog.getByLabel(/Sponsor/).first().fill('Acme Two');
       await dialog.getByRole('tab', { name: 'Share' }).click();
       await expect(dialog.getByText('Save your changes before sharing.')).toBeVisible();
-      await expect(dialog.getByRole('button', { name: 'Send to AdSieve' })).toBeDisabled();
-      await shoot(page, `unsaved-${width}-${scale}`, 'share-tab');
+      await expect(dialog.getByRole('button', { name: 'Share to AdSieve' })).toBeDisabled();
+      await shoot(page, `unsaved-${width}-${scale}`, 'share-tab-v2');
     });
   });
 }

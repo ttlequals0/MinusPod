@@ -178,6 +178,13 @@ describe('PatternsPage tabs', () => {
     expect((box as HTMLInputElement).value).toBe('');
   });
 
+  it.each([[[], '0 patterns'], [[{ ...basePattern, id: 1 }], '1 pattern'], [[{ ...basePattern, id: 1 }, { ...basePattern, id: 2 }], '2 patterns']])(
+    'counts %j as %s', async (rows, text) => {
+      mockGetPatterns.mockResolvedValueOnce(rows);
+      renderPage();
+      expect(await screen.findByText(text, { exact: true })).toBeDefined();
+    });
+
   it('shows the patterns tab by default', async () => {
     renderPage();
     const tab = await screen.findByRole('tab', { name: 'Patterns' });

@@ -165,13 +165,13 @@ for (const { width, scale } of CASES) {
       await shoot(page, `consent-${width}-${scale}`);
     });
 
-    test('the Share tab pairs cleanup and Send on one line', async ({ page }) => {
+    test('the Share tab pairs cleanup and Share on one line', async ({ page }) => {
       await setTextScale(page, scale);
       await mockApi(page, { consent: 'contribute' });
       await page.goto('patterns?id=1');
       const dialog = page.getByRole('dialog', { name: 'Pattern details' });
       await dialog.getByRole('tab', { name: 'Share' }).click();
-      const send = dialog.getByRole('button', { name: 'Send to AdSieve' });
+      const send = dialog.getByRole('button', { name: 'Share to AdSieve' });
       await expect(send).toBeEnabled();
       await send.scrollIntoViewIfNeeded();
       const cleanup = dialog.getByRole('button', { name: 'Review with cleanup first' });

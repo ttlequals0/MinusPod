@@ -21,6 +21,8 @@ import { useAdSieveWriteBlock } from './AdSieveWriteNotice';
 import { useCommunitySyncStatus } from '../hooks/useCommunitySyncStatus';
 import { focusRing, selectBase } from './fieldStyles';
 import { plural } from '../utils/format';
+import { usePlatformNames } from '../hooks/usePlatformNames';
+import { SEGMENT_CATEGORY_LABELS, type SegmentCategory } from '../utils/segmentCategory';
 
 const POLL_LIMIT = 60;
 const POLL_FAILURE_LIMIT = 3;
@@ -65,18 +67,19 @@ export function submissionResultView(outcome: SubmitOutcome | undefined, item: O
     : { label: 'Published', tone: 'success' };
 }
 
-function tierId(body: SubmissionBody): string | null {
-  return body.show_guid ?? body.network_id ?? body.ad_platform_id ?? null;
-}
 
 export function SendList({ body }: { body: SubmissionBody }) {
-  const id = tierId(body);
+  const platformName = usePlatformNames();
+  const category = body.category && (SEGMENT_CATEGORY_LABELS[body.category as SegmentCategory] ?? body.category);
   const rows: Array<[string, string]> = [
     ['Sponsor', body.sponsor ?? 'None, a show-level pattern'],
-    ['Category', body.category ?? 'Not set'],
+    ['Category', category || 'Not set'],
     ['Language', body.source_language],
-    ['Tier', id ? `${TIER_LABEL[body.tier]}, id ${id}` : TIER_LABEL[body.tier]],
+    ['Tier', TIER_LABEL[body.tier]],
   ];
+  if (body.show_guid) rows.push(['Show ID', body.show_guid]);
+  if (body.network_id) rows.push(['Network', body.network_id]);
+  if (body.ad_platform_id) rows.push(['Ad platform', platformName(body.ad_platform_id)]);
   if (body.sponsor_aliases?.length) rows.push(['Aliases', body.sponsor_aliases.join(', ')]);
   if (body.sponsor_tags?.length) rows.push(['Tags', body.sponsor_tags.join(', ')]);
   if (body.intro_variants?.length) rows.push(['Intro variants', body.intro_variants.join('\n')]);

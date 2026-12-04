@@ -93,10 +93,45 @@ describe('AdSieveSharePanel', () => {
     expect(screen.getByText('Acme')).toBeDefined();
     expect(screen.getByText('New to AdSieve')).toBeDefined();
     expect((screen.getByRole('combobox', { name: 'Share at' }) as HTMLSelectElement).value).toBe('network');
-    await userEvent.click(screen.getByRole('button', { name: 'Send to AdSieve' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Share to AdSieve' }));
     expect(mockSubmit).toHaveBeenCalledWith([{ id: 7, tier: 'network' }]);
     expect(await screen.findByText('Published')).toBeDefined();
-    expect((screen.getByRole('button', { name: 'Send to AdSieve' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Share to AdSieve' })).toBeNull();
+    expect(screen.getByText('What was sent')).toBeDefined();
+  });
+
+  it('labels the button Share with a tooltip, and Sharing... while sending', async () => {
+    let resolve: (v: unknown) => void = () => {};
+    mockSubmit.mockReturnValue(new Promise((r) => { resolve = r; }));
+    renderPanel();
+    const button = await screen.findByRole('button', { name: 'Share to AdSieve' });
+    expect(button.textContent).toBe('Share');
+    expect(button.getAttribute('title')).toBe('Share to AdSieve');
+    expect(button.querySelector('svg')).not.toBeNull();
+    await userEvent.click(button);
+    expect((await screen.findByRole('button', { name: 'Sharing...' })).textContent).toBe('Sharing...');
+    resolve({ items: [{ id: 7, outboxId: 11, outcome: 'queued' }] });
+    await screen.findByText('Published');
+  });
+
+  it('shows the category label the app uses and the tier name apart from its id', async () => {
+    mockPreview.mockResolvedValue(readyPreview({
+      submissions: [{ id: 7, tier: 'show', body: { ...body, category: 'cross_promo', tier: 'show', show_guid: 'a1b2c3d4-0000-4000-8000-000000000001' } }],
+    }));
+    renderPanel();
+    await screen.findByText('Ready');
+    const dd = (label: string) => screen.getByText(label, { selector: 'dt' }).nextElementSibling?.textContent;
+    expect(dd('Category')).toBe('Cross-promo');
+    expect(dd('Tier')).toBe('Show');
+    expect(dd('Show ID')).toBe('a1b2c3d4-0000-4000-8000-000000000001');
+  });
+
+  it('names the network on its own row', async () => {
+    renderPanel();
+    await screen.findByText('Ready');
+    const dd = (label: string) => screen.getByText(label, { selector: 'dt' }).nextElementSibling?.textContent;
+    expect(dd('Tier')).toBe('Network');
+    expect(dd('Network')).toBe('example-network');
   });
 
   it('checks again when another tier is chosen', async () => {
@@ -119,7 +154,7 @@ describe('AdSieveSharePanel', () => {
     renderPanel();
     expect(await screen.findByText('Not ready')).toBeDefined();
     expect(screen.getByText('Too short to share.')).toBeDefined();
-    expect(screen.queryByRole('button', { name: 'Send to AdSieve' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Share to AdSieve' })).toBeNull();
   });
 
   it('explains a pattern the check leaves out', async () => {
@@ -134,7 +169,7 @@ describe('AdSieveSharePanel', () => {
     renderPanel({ unsaved: true });
     expect(await screen.findByText('Save your changes before sharing.')).toBeDefined();
     await screen.findByText('Ready');
-    expect((screen.getByRole('button', { name: 'Send to AdSieve' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Share to AdSieve' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it('shows the version pause and disables Send', async () => {
@@ -142,7 +177,7 @@ describe('AdSieveSharePanel', () => {
     renderPanel();
     expect(await screen.findByText(/Submitting and voting are paused/)).toBeDefined();
     await screen.findByText('Ready');
-    expect((screen.getByRole('button', { name: 'Send to AdSieve' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Share to AdSieve' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it('shows the rate limit and disables Send', async () => {
@@ -150,7 +185,7 @@ describe('AdSieveSharePanel', () => {
     renderPanel();
     expect(await screen.findByText(/AdSieve is rate limiting this instance until/)).toBeDefined();
     await screen.findByText('Ready');
-    expect((screen.getByRole('button', { name: 'Send to AdSieve' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Share to AdSieve' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it('shows the Submitted state and when it was sent, with no check and no Send', async () => {
@@ -158,7 +193,7 @@ describe('AdSieveSharePanel', () => {
     expect(await screen.findByText('Submitted')).toBeDefined();
     expect(screen.getByText(/^Sent /)).toBeDefined();
     expect(mockPreview).not.toHaveBeenCalled();
-    expect(screen.queryByRole('button', { name: 'Send to AdSieve' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Share to AdSieve' })).toBeNull();
   });
 
   it('shows Submitted as a variant', async () => {

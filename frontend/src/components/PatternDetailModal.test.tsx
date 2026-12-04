@@ -819,6 +819,19 @@ describe('PatternDetailModal Share tab', () => {
     expect(tabNames()).toEqual(['Details', 'Audio']);
   });
 
+  it('shows only Close in the footer on the Share tab and the full footer elsewhere', async () => {
+    renderModal(makePattern({ source: 'local', can_split: false }));
+    await screen.findByRole('tab', { name: 'Share' });
+    expect(screen.getByRole('button', { name: 'Edit' })).toBeDefined();
+    fireEvent.click(screen.getByRole('tab', { name: 'Share' }));
+    for (const name of ['Split', 'Delete', 'Edit']) expect(screen.queryByRole('button', { name })).toBeNull();
+    expect(screen.queryByText('No reliable ad boundary found.')).toBeNull();
+    expect(screen.getAllByRole('button', { name: 'Close' }).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole('tab', { name: 'Details' }));
+    expect(screen.getByRole('button', { name: 'Edit' })).toBeDefined();
+    expect(screen.getByRole('button', { name: 'Delete' })).toBeDefined();
+  });
+
   it('shows Save your changes before sharing while the Details edits are unsaved', async () => {
     renderModal(makePattern({ source: 'local' }));
     await screen.findByRole('tab', { name: 'Share' });
