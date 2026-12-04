@@ -6,10 +6,9 @@ import pytest
 import community_consent
 import community_outbox as outbox
 import community_sync_engine as engine
-import secrets_crypto
 from community_client import Result
-from database import Database
-from tests.unit.test_community_outbox import CID, INSTANCE_ID, FakeClient
+from tests.unit.test_community_outbox import CID, FakeClient
+from tests.unit.community_submit_support import close_db, make_db
 from tests.unit.test_community_sync_engine import page, pattern, upsert
 
 GUID = '00000000-0000-4000-8000-0000000000aa'
@@ -17,15 +16,9 @@ GUID = '00000000-0000-4000-8000-0000000000aa'
 
 @pytest.fixture
 def db(tmp_path, monkeypatch):
-    monkeypatch.setenv('MINUSPOD_MASTER_PASSPHRASE', 'test-pass-presubmit')
-    secrets_crypto.reset_cache()
-    Database._instance = None  # type: ignore[attr-defined]
-    instance = Database(data_dir=str(tmp_path))
-    instance.set_setting('community_consent', 'contribute', is_default=False)
-    community_consent.store_instance_id(instance, INSTANCE_ID)
+    instance = make_db(tmp_path, monkeypatch, tag='presubmit')
     yield instance
-    Database._instance = None  # type: ignore[attr-defined]
-    secrets_crypto.reset_cache()
+    close_db()
 
 
 class Recorder(FakeClient):
