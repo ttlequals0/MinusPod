@@ -499,17 +499,13 @@ function PatternsPage() {
             className={`${rowCard} mb-3 row-span-9 grid min-w-0 cursor-pointer grid-cols-[minmax(0,1fr)] grid-rows-subgrid hover:bg-accent/50 transition-colors`}
             onClick={() => setSelectedPattern(pattern)}
           >
-            {/* The podcast badge truncates; the source, category and status badges keep their size and wrap to a second line at 320 px */}
+            {/* One left-aligned wrapping row: a second line starts at the left edge. The scope badge truncates and the rest keep their size */}
             <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
               <span className="shrink-0 text-xs font-mono text-muted-foreground">#{pattern.id}</span>
-              <div className="flex min-w-0 flex-1 basis-32 items-center gap-2">
-                <div className="min-w-0"><ScopeBadge pattern={pattern} truncate /></div>
-                <PatternSourceBadge pattern={pattern} />
-              </div>
-              <div className="ml-auto flex shrink-0 items-center gap-2">
-                <SegmentCategoryBadge category={pattern.category} />
-                <ActiveBadge active={pattern.is_active} />
-              </div>
+              <div className="min-w-0 max-w-full"><ScopeBadge pattern={pattern} truncate /></div>
+              <PatternSourceBadge pattern={pattern} />
+              <SegmentCategoryBadge category={pattern.category} />
+              <ActiveBadge active={pattern.is_active} />
             </div>
             <div className={`flex min-w-0 flex-wrap items-center gap-2 ${hasExtraBadges(pattern) ? 'pt-2' : ''}`}>
               {patternStateItems(pattern, isSwitchedOff(pattern, matchingOff), CARD_STATE_ORDER)

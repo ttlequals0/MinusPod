@@ -107,6 +107,19 @@ async function checkActions(page: Page, inset = 0) {
       });
       const shortFits = shortWidth + gap + (boxes[2].x + boxes[2].width - boxes[1].x) <= rowWidth + 0.5;
       expect(oneLine || !shortFits, `Protect/Unprotect and the votes share a line in card ${i} when short Protect fits`).toBe(true);
+      // Wrapped chips continue from the left edge, like text.
+      for (const rowIndex of [0, 1]) {
+        const lefts = await card.locator(`xpath=./div[${rowIndex + 1}]/*`).evaluateAll((els) =>
+          els.map((el) => el.getBoundingClientRect()).filter((r) => r.width > 0)
+            .map((r) => ({ top: Math.round(r.top + r.height / 2), left: r.left })));
+        const lineStarts = new Map<number, number>();
+        for (const c of lefts) {
+          const key = [...lineStarts.keys()].find((t) => Math.abs(t - c.top) <= 6) ?? c.top;
+          if (!lineStarts.has(key)) lineStarts.set(key, c.left);
+        }
+        const starts = [...lineStarts.values()];
+        for (const x of starts) expect(Math.abs(x - starts[0]), `chip row ${rowIndex} line starts in card ${i}: ${JSON.stringify(starts)}`).toBeLessThanOrEqual(1);
+      }
       for (const label of ['Confirmed:', 'False positives:', 'Created:', 'Last matched:']) {
         const item = card.getByText(label).first();
         const m = await item.evaluate((el) => ({ over: el.scrollWidth > el.clientWidth + 0.5, ellipsis: getComputedStyle(el).textOverflow === 'ellipsis' }));
@@ -164,6 +177,7 @@ for (const scale of SCALES) {
         await mockApi(page);
         await checkActions(page);
         expect(await page.evaluate(() => window.matchMedia('(pointer: coarse)').matches)).toBe(true);
+        if (SHOTS && scale === 125 && width === 712) await shootChips(page, '712-125');
         if (SHOTS && scale === 125 && [390, 640, 712, 768].includes(width)) await shootCards(page, `scale125-cards-${width}`);
         if (SHOTS && ((scale === 150 && width === 712) || (scale === 125 && width === 640))) {
           await shootCards(page, `oneline2-${width}-${scale}-both`);
@@ -174,6 +188,14 @@ for (const scale of SCALES) {
       });
     });
   }
+}
+
+async function shootChips(page: Page, name: string) {
+  mkdirSync(SHOTS!, { recursive: true });
+  await page.locator('[data-testid^="pattern-card-audio-"]').first().evaluate((el) =>
+    window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 330, behavior: 'instant' }));
+  await page.waitForTimeout(250);
+  await page.screenshot({ path: path.join(SHOTS!, `chips-${name}.png`), fullPage: false });
 }
 
 async function shootCards(page: Page, name: string) {
@@ -191,6 +213,7 @@ for (const scale of SCALES) {
     await mockApi(page);
     await checkActions(page);
     if (SHOTS && scale === 125 && info.project.name === 'phone-390') await shootCards(page, 'scale125-cards-390');
+    if (SHOTS && scale === 100 && info.project.name === 'phone-390') await shootChips(page, '390-100');
   });
 }
 
