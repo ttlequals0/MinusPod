@@ -10,19 +10,20 @@ interface RowOptions {
 
 // The controls share one line (centres within 2 px) and, with minFill, span that share of the container.
 export async function expectSingleRow(controls: Locator[], { container, minFill, label = 'controls' }: RowOptions = {}) {
-  const boxes = [];
-  for (const control of controls) {
-    const box = await control.boundingBox();
-    expect(box, `${label}: a control is not visible`).not.toBeNull();
-    boxes.push(box!);
-    expect(await control.evaluate((el) => el.matches('input, select, textarea') || el.scrollWidth <= el.clientWidth + 1), `${label}: a label is clipped`).toBe(true);
-  }
+  // One synchronous read: a font swap re-centring a dialog between awaits would otherwise offset the controls.
+  const handles = await Promise.all(controls.map((control) => control.elementHandle()));
+  const outerHandle = container ? await container.elementHandle() : null;
+  const { boxes, fits, outerWidth } = await controls[0].page().evaluate(({ els, outer }) => ({
+    boxes: els.map((el) => el.getBoundingClientRect().toJSON() as DOMRect),
+    fits: els.map((el) => el.matches('input, select, textarea') || el.scrollWidth <= el.clientWidth + 1),
+    outerWidth: outer ? outer.getBoundingClientRect().width : 0,
+  }), { els: handles, outer: outerHandle });
+  fits.forEach((ok) => expect(ok, `${label}: a label is clipped`).toBe(true));
   const mids = boxes.map((b) => b.y + b.height / 2);
   expect(Math.max(...mids) - Math.min(...mids), `${label} share one line: centres ${mids.map((m) => m.toFixed(1)).join(', ')}`).toBeLessThanOrEqual(2);
   if (minFill !== undefined) {
-    const outer = await container!.boundingBox();
     const span = Math.max(...boxes.map((b) => b.x + b.width)) - Math.min(...boxes.map((b) => b.x));
-    expect(span / outer!.width, `${label} use the row: ${span.toFixed(1)} of ${outer!.width.toFixed(1)} px`).toBeGreaterThanOrEqual(minFill);
+    expect(span / outerWidth, `${label} use the row: ${span.toFixed(1)} of ${outerWidth.toFixed(1)} px`).toBeGreaterThanOrEqual(minFill);
   }
 }
 

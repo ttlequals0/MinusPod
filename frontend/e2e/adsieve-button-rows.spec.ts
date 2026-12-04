@@ -91,6 +91,32 @@ const CASES = [
   { width: 712, scale: 125 }, { width: 768, scale: 100 }, { width: 1280, scale: 100 }, { width: 1440, scale: 100 },
 ];
 
+test.describe('expectSingleRow under a layout shift', () => {
+  test.use({ viewport: { width: 320, height: 900 }, hasTouch: true });
+  test.beforeEach(async ({}, info) => {
+    test.skip(info.project.name !== 'desktop-1440', 'width is set by the describe, one project is enough');
+  });
+
+  // A late web font swap re-wraps the centred dialog; reading the buttons one await at a time then saw them at different offsets.
+  test('reads both buttons from one frame while the dialog keeps resizing', async ({ page }) => {
+    await mockApi(page, { consent: 'contribute' });
+    await page.goto('patterns');
+    await page.getByRole('button', { name: 'Downvote Acme' }).locator('visible=true').first().click();
+    const dialog = page.getByRole('dialog', { name: 'Downvote this pattern?' });
+    await expect(dialog).toBeVisible();
+    await page.evaluate(() => {
+      let big = false;
+      const tick = () => { big = !big; document.documentElement.style.fontSize = big ? '140%' : '100%'; (window as unknown as { flap: number }).flap = requestAnimationFrame(tick); };
+      tick();
+    });
+    for (let i = 0; i < 5; i++) {
+      await expectSingleRow([dialog.getByRole('button', { name: 'Cancel' }), dialog.getByRole('button', { name: 'Downvote', exact: true })], { label: 'resizing dialog' });
+    }
+    await page.evaluate(() => { cancelAnimationFrame((window as unknown as { flap: number }).flap); document.documentElement.style.fontSize = '140%'; });
+    await shoot(page, 'downvote-wide-320');
+  });
+});
+
 for (const { width, scale } of CASES) {
   test.describe(`AdSieve button rows at ${width} px, text ${scale}%`, () => {
     test.use({ viewport: { width, height: 900 }, hasTouch: width < 1280 });
