@@ -11,6 +11,7 @@ import pytest
 # Add src to path for imports
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'src'))
 
+from tests import credential_scrub  # noqa: F401  (scrubs provider credentials on import)
 from database import Database
 from llm_client import clear_settings_cache
 from storage import Storage
