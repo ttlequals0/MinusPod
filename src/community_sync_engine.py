@@ -382,9 +382,11 @@ def _lookup_shows(db, client, ctx: ApplyContext, run: _Run, slugs_by_guid: dict[
         db.set_setting(SHOW_HASHES_KEY, json.dumps(sorted(known)), is_default=False)
 
 
-def _sync_shows(db, client, ctx: ApplyContext, run: _Run, base: str) -> dict:
-    """Run show lookups, stopping if consent or the server changes."""
+def _sync_shows(db, client, ctx: ApplyContext, run: _Run, base: str, enabled: bool = True) -> dict:
+    """Run show lookups, stopping if consent or the server changes; `enabled` False returns the empty summary."""
     summary = {'looked_up': 0, 'failed': 0}
+    if not enabled:
+        return summary
     try:
         db.set_setting(SHOW_STAMP_KEY, db.get_source_guid_stamp(), is_default=False)
         slugs_by_guid, buckets = _show_buckets(db, None)
@@ -541,7 +543,7 @@ def _sync(db, client, full: bool, show_lookups: bool = True) -> dict:
                                is_default=False)
             run.catalog_done = True
             # A delta-only run skips the show buckets; a full run still looks them up.
-            shows = _sync_shows(db, client, ctx, run, base) if show_lookups or run.full else {'looked_up': 0, 'failed': 0}
+            shows = _sync_shows(db, client, ctx, run, base, enabled=show_lookups or run.full)
             return _succeed(db, ctx, run, shows)
     except _SyncCancelled:
         if run.full and not run.catalog_done:
@@ -555,8 +557,12 @@ def _sync(db, client, full: bool, show_lookups: bool = True) -> dict:
         _drop_caches(db, run)
 
 
-def sync_now(db, *, client=community_client, full: bool = False, show_lookups: bool = True) -> dict:
+def sync_now(db, *, client=community_client, full: bool = False) -> dict:
     """Sync AdSieve patterns once; returns the run summary or an error dict, never raises."""
+    return _sync_once(db, client, full, True)
+
+
+def _sync_once(db, client, full: bool, show_lookups: bool) -> dict:
     if not community_consent.is_receiving(db):
         return {'skipped': 'no_consent'}
     try:
@@ -576,7 +582,7 @@ def sync_inline(db, *, client=community_client) -> dict | None:
     if not _sync_lock.acquire(blocking=False):
         return None
     try:
-        return sync_now(db, client=client, show_lookups=False)
+        return _sync_once(db, client, False, False)
     finally:
         _sync_lock.release()
 
