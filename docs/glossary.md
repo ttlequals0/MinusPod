@@ -391,7 +391,7 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 ## T
 
-**Tag (AdSieve)** - A label from a fixed list that names the podcast genre or sponsor industry a sponsor fits. The readiness check warns when a sponsor has none. Set tags on the Sponsors tab to save them on the sponsor, or in the Share tab or the bulk review step to change one submission only. [AdSieve (Beta) > Tags](adsieve.md#tags)
+**Tag (AdSieve)** - A label from a fixed list that names the podcast genre or sponsor industry a sponsor fits. The readiness check warns when a sponsor has none. Pick tags from the list on the Sponsors tab to save them on the sponsor, or in the Share tab or the bulk review step to change one submission only. [AdSieve (Beta) > Tags](adsieve.md#tags)
 
 **Text pattern** - A learned chunk of ad transcript matched against new episodes by similarity. Deterministic: if the same ad copy appears, it hits. [How It Works > Pattern Learning](how-it-works.md#pattern-learning)
 

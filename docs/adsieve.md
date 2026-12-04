@@ -379,7 +379,8 @@ tab disable Share until you save.
 A tag names the podcast genre (such as `business` or `true_crime`) or the sponsor
 industry (such as `vpn` or `finance`) a sponsor fits. Receiving instances filter
 the All tier locally by tag and language. The tags come from a fixed list, and a
-tag outside it makes the readiness check reject the pattern. The check
+tag outside it makes the readiness check reject the pattern. You pick tags from
+that list, shown as buttons grouped by genre and industry; nothing is typed. The check
 warns "add a tag" when the sponsor has none. A show-level pattern names no
 sponsor, so it has no tags to add.
 
@@ -387,9 +388,9 @@ You can set tags in three places:
 
 | Where | What it does |
 |---|---|
-| Sponsors tab on the Patterns page | Saves the tags on the sponsor. Every later submission for that sponsor carries them. |
-| Share tab, Edit sponsor and tags | Applies to this submission only. The sponsor keeps its saved tags. |
-| Bulk review step, Edit sponsor and tags | Applies to that pattern's submission only. The sponsor keeps its saved tags. |
+| Sponsors tab on the Patterns page | Pick tags to save them on the sponsor. Every later submission for that sponsor carries them. |
+| Share tab, Edit sponsor and tags | Opens with the sponsor, aliases and tags that would be sent. Pick tags to change this submission only. The sponsor keeps its saved tags. |
+| Bulk review step, Edit sponsor and tags | Opens the same way. Applies to that pattern's submission only. The sponsor keeps its saved tags. |
 
 An edit in the Share tab or the bulk review step runs the readiness check again
 with your values, and Share or Send then sends them. Neither one changes the
