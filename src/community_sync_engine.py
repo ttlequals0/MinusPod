@@ -12,7 +12,7 @@ import community_client
 import community_consent
 import community_contract
 import community_hold
-import community_status
+import community_reachability
 from utils import preview_cache
 from community_import_scope import (
     REASON_NO_NETWORK, REASON_NO_PLATFORM, REASON_NO_PLATFORM_SCOPE, ScopeLookups, disable_for_sync,
@@ -453,14 +453,15 @@ def _stored_cursor(db) -> int:
     return int(raw) if raw.isdigit() else 0
 
 
-def _fail(db, result, was_full: bool) -> dict:
-    """Record a failed run; the cursor stays where it was."""
+def _fail(db, result, was_full: bool, from_server: bool = True) -> dict:
+    """Record a failed run; the cursor stays where it was. A local crash says nothing about the server."""
     held = result.status == 'rate_limited' and result.retry_at
     if held:
         community_hold.record_hold(db, result.retry_at)
     if was_full:
         db.set_setting(FULL_PENDING_KEY, '1', is_default=False)
-    community_status.note_reachable(db, False, detail=result.detail or result.status)
+    if from_server:
+        community_reachability.note_result(db, result)
     db.set_setting('community_sync_last_error', redact_error(result.detail or result.status, 200), is_default=False)
     retry_at = _schedule_retry(db, result.retry_at if held else None)
     logger.warning('community sync failed: %s', result.status)
@@ -479,7 +480,7 @@ def _succeed(db, ctx: ApplyContext, run: _Run, shows: dict) -> dict:
         ('community_sync_last_changed', str(changed)), ('community_sync_last_summary', json.dumps(summary)),
     ):
         db.set_setting(key, value, is_default=False)
-    community_status.note_reachable(db, True, now)
+    community_reachability.note_reachable(db, True, now)
     for key in ('community_sync_last_error', RETRY_AT_KEY):
         db.clear_setting(key)
     if not run.full and any(ctx.skipped_reasons[r] for r in PLACEMENT_REASONS):
@@ -552,7 +553,7 @@ def _sync(db, client, full: bool, show_lookups: bool = True) -> dict:
     except Exception as exc:  # noqa: BLE001 - a sync must never break its caller
         logger.warning('community sync crashed: %s', type(exc).__name__)
         return _fail(db, community_client.Result('error', None, None, None, f'sync failed: {type(exc).__name__}'),
-                     run.full)
+                     run.full, from_server=False)
     finally:
         _drop_caches(db, run)
 

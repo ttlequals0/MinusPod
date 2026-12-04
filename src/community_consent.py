@@ -26,7 +26,10 @@ LAST_SUCCESS_KEY = 'community_sync_last_success_at'
 FREQUENCY_KEY = 'community_sync_frequency'
 SERVER_URL_KEY = 'community_server_url'
 CONTRACT_KEY = 'community_server_contract'
-CHECKED_KEY = 'community_server_contract_checked_at'
+CONTRACT_CHECKED_KEY = 'community_server_contract_checked_at'
+REACHABLE_KEY = 'community_server_reachable'
+REACHABLE_CHECKED_KEY = 'community_server_checked_at'
+REACHABLE_DETAIL_KEY = 'community_server_reachable_detail'
 SLOTS_PER_WEEK = 10080
 MINUTES_PER_DAY = 1440
 
@@ -100,8 +103,8 @@ def save_server_url(db, url: str | None) -> None:
                             'community_sync_failures', 'community_sync_rejected', 'community_sync_rejected_rules'):
                     db.clear_setting(key)
             request_full_sync(db)
-            for key in ('community_ad_scopes_version', CONTRACT_KEY, CHECKED_KEY,
-                        'community_server_reachable', 'community_server_checked_at'):
+            for key in ('community_ad_scopes_version', CONTRACT_KEY, CONTRACT_CHECKED_KEY,
+                        REACHABLE_KEY, REACHABLE_CHECKED_KEY, REACHABLE_DETAIL_KEY):
                 db.clear_setting(key)
         if url:
             db.set_setting(SERVER_URL_KEY, url, is_default=False)
@@ -131,7 +134,7 @@ def apply_consent(db, new: str) -> None:
         ensure_slot(db)
     if (old == CONSENT_CONTRIBUTE) != (new == CONSENT_CONTRIBUTE):
         db.clear_setting(CONTRACT_KEY)
-        db.clear_setting(CHECKED_KEY)
+        db.clear_setting(CONTRACT_CHECKED_KEY)
     db.set_setting(CONSENT_KEY, new, is_default=False)
 
 

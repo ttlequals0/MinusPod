@@ -5,13 +5,14 @@ from datetime import timedelta
 
 import community_client
 import community_consent
+import community_reachability
 from utils.community_tags import PINNED_CONTRACT_VERSION
 from utils.time import parse_iso_utc, utc_now, utc_now_iso
 
 logger = logging.getLogger(__name__)
 
 CONTRACT_KEY = community_consent.CONTRACT_KEY
-CHECKED_KEY = community_consent.CHECKED_KEY
+CONTRACT_CHECKED_KEY = community_consent.CONTRACT_CHECKED_KEY
 REFRESH_AFTER = timedelta(hours=1)
 REASON_MISMATCH = 'contract_mismatch'
 _VERSION_RE = re.compile(r'(\d{1,6})\.(\d{1,6})\.(\d{1,6})')
@@ -43,7 +44,7 @@ def store_contract(db, version: str, server: str | None = None) -> None:
 
 
 def store_checked(db, stamp: str, server: str | None = None) -> None:
-    _write(db, CHECKED_KEY, stamp, server)
+    _write(db, CONTRACT_CHECKED_KEY, stamp, server)
 
 
 def stored_contract(db) -> str | None:
@@ -63,8 +64,21 @@ def paused_view(db) -> dict | None:
 
 
 def check_due(db) -> bool:
-    checked = parse_iso_utc(_read(db, CHECKED_KEY) or '')
+    checked = parse_iso_utc(_read(db, CONTRACT_CHECKED_KEY) or '')
     return checked is None or utc_now() - checked >= REFRESH_AFTER
+
+
+def record_health(db, result, server: str) -> None:
+    """Record one /health result: reachability always, the contract facts when the server answered ok."""
+    community_reachability.note_health(db, result, server)
+    if result.status != 'ok':
+        return
+    store_checked(db, utc_now_iso(), server)
+    version = (result.body or {}).get('contract_version')
+    if contract_compatible(version) is None:
+        db.clear_setting(CONTRACT_KEY)
+    else:
+        store_contract(db, version, server)
 
 
 def refresh(db, client=community_client, *, force: bool = False) -> None:
@@ -74,13 +88,6 @@ def refresh(db, client=community_client, *, force: bool = False) -> None:
             return
         server = community_consent.server_url(db)
         store_checked(db, utc_now_iso(), server)
-        result = client.get_health(server)
-        if result.status != 'ok':
-            return
-        version = (result.body or {}).get('contract_version')
-        if contract_compatible(version) is None:
-            db.clear_setting(CONTRACT_KEY)
-        else:
-            store_contract(db, version, server)
+        record_health(db, client.get_health(server), server)
     except Exception as exc:  # noqa: BLE001 - a version check must never block a sync or a send
         logger.warning('contract check failed: %s', type(exc).__name__)

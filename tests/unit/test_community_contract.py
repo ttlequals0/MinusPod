@@ -82,7 +82,7 @@ def test_a_fresh_check_reads_and_stores_the_version(db):
     client = HealthClient()
     contract.refresh(db, client)
     assert client.health_calls == 1 and contract.stored_contract(db) == PINNED_CONTRACT_VERSION
-    assert db.get_setting(contract.CHECKED_KEY) and not contract.writes_paused(db)
+    assert db.get_setting(contract.CONTRACT_CHECKED_KEY) and not contract.writes_paused(db)
 
 
 def test_a_check_inside_the_hour_does_not_read_again(db):
@@ -104,7 +104,7 @@ def test_a_stale_check_reads_again_and_a_changed_server_updates_the_pause(db):
 def test_clearing_the_stamp_after_a_url_change_forces_a_read(db):
     contract.refresh(db, HealthClient())
     db.clear_setting(contract.CONTRACT_KEY)
-    db.clear_setting(contract.CHECKED_KEY)
+    db.clear_setting(contract.CONTRACT_CHECKED_KEY)
     client = HealthClient()
     contract.refresh(db, client)
     assert client.health_calls == 1

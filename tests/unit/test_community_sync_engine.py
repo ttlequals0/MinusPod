@@ -362,7 +362,6 @@ def test_interrupted_full_sync_keeps_old_cursor(db):
 @pytest.mark.parametrize('result', [
     Result('error', None, None, None, 'request failed: ConnectionError'),
     Result('unavailable', 503, None, None, 'unavailable'),
-    Result('refused', 400, None, None, 'invalid_request'),
     Result('error', 200, None, None, 'malformed response'),
 ])
 def test_unreachable_server_records_state_and_never_raises(db, result):
@@ -371,6 +370,31 @@ def test_unreachable_server_records_state_and_never_raises(db, result):
     assert 'error' in summary and db.get_setting('community_sync_cursor') == '9'
     assert db.get_setting('community_server_reachable') == '0' and db.get_setting('community_sync_last_error')
     assert db.get_setting('community_sync_retry_at')
+
+
+@pytest.mark.parametrize('result', [
+    Result('refused', 400, None, None, 'invalid_request'),
+    Result('cursor_expired', 410, None, None, 'cursor_expired'),
+    Result('rate_limited', 429, None, '2099-01-01T00:00:00Z', 'rate_limited'),
+    Result('not_found', 404, None, None, 'not_found'),
+    Result('rejected', 422, None, None, 'invalid'),
+])
+def test_a_failed_sync_the_server_answered_records_it_reachable(db, result):
+    db.set_setting('community_server_reachable', '0', is_default=False)
+    db.set_setting('community_server_reachable_detail', 'timed out', is_default=False)
+    summary, _ = sync(db, lambda since: result, full=True)
+    assert 'error' in summary and db.get_setting('community_sync_last_error')
+    assert db.get_setting('community_server_reachable') == '1'
+    assert db.get_setting('community_server_reachable_detail') is None
+
+
+def test_a_local_crash_says_nothing_about_the_server(db):
+    def boom(since):
+        raise RuntimeError('socket exploded')
+
+    db.set_setting('community_server_reachable', '1', is_default=False)
+    sync(db, boom)
+    assert db.get_setting('community_server_reachable') == '1'
 
 
 def test_raising_client_never_raises(db):

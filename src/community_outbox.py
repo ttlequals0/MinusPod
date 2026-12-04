@@ -8,7 +8,7 @@ import community_client
 import community_consent
 import community_contract
 import community_hold
-import community_status
+import community_reachability
 import community_submit
 import community_sync_engine
 from community_submit import BAND_DUPLICATE, BAND_VARIANT, RESULT_REJECTED, SUBMIT_RESULTS, dedupe, load_candidates
@@ -119,13 +119,13 @@ def _record_submission(db, row: dict, result: community_client.Result, rechecked
 def _settle(db, row: dict, result: community_client.Result, summary: dict, rechecked: str | None) -> bool:
     """Record one outcome; False when the drain should stop."""
     status = result.status
+    community_reachability.note_result(db, result)
     if status == 'rate_limited':
         until, _ = community_hold.record_hold(db, result.retry_at)
         db.finish_outbox(row['id'], 'pending', error='rate_limited', next_attempt_at=until)
         summary['deferred'] += 1
         return False
     if status in DONE_STATUSES:
-        community_status.note_reachable(db, True)
         record = _result_record(result)
         if rechecked:
             record['rechecked'] = rechecked
@@ -137,7 +137,6 @@ def _settle(db, row: dict, result: community_client.Result, summary: dict, reche
         db.finish_outbox(row['id'], 'failed', result=_result_record(result), error=redact_error(result.detail, 200))
         summary['failed'] += 1
     else:
-        community_status.note_reachable(db, False, detail=result.detail or status)
         db.finish_outbox(row['id'], 'pending', error=redact_error(result.detail or status, 200),
                          next_attempt_at=iso_after(community_hold.backoff_delay(row['attempts'])))
         summary['deferred'] += 1
