@@ -143,7 +143,7 @@ def test_thumbs_up_logs_a_confirm_timing_summary(seeded, caplog):
     db.save_episode_details(SLUG, EPISODE, ad_markers=[MARKERS[0]])
     with caplog.at_level('INFO', logger='podcast.api'):
         assert _put(client, {'rating': 'up'}).get_json()['confirmedMarkers'] == 1
-    assert any(f'[{SLUG}:{EPISODE}] Rating confirm: 1 markers in ' in r.getMessage() for r in caplog.records)
+    assert any(f'[{SLUG}:{EPISODE}] Rating confirm: 1 markers attempted, 1 confirmed in ' in r.getMessage() for r in caplog.records)
 
 
 def _seed_cut_and_held(db):

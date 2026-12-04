@@ -56,8 +56,9 @@ def _confirm_cut_markers(db, slug, episode_id) -> int:
         else:
             logger.warning(f"[{slug}:{episode_id}] Rating confirm skipped {marker['start']}-{marker['end']}: "
                            f"{response.status_code}")
-    if processed:
-        logger.info(f"[{slug}:{episode_id}] Rating confirm: {processed} markers in {time.monotonic() - started:.2f}s")
+    if processed and logger.isEnabledFor(logging.INFO):
+        logger.info(f"[{slug}:{episode_id}] Rating confirm: {processed} markers attempted, {confirmed} confirmed "
+                    f"in {time.monotonic() - started:.2f}s")
     return confirmed
 
 
