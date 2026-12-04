@@ -26,6 +26,9 @@ MARKERS = [
 ]
 
 
+pytestmark = pytest.mark.usefixtures('no_feed_fetch')
+
+
 @pytest.fixture(scope='module')
 def seeded_rows():
     from api import get_database
