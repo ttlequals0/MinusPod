@@ -24,6 +24,11 @@ def test_pattern_on_a_local_feed_is_rejected(db):
     result = check(db, pid)
     assert result.ready == [] and result.tiers == []
     assert result.rejected[0]['reasons'] == [community_export.REASON_LOCAL_FEED]
+    assert result.rejected[0]['code'] == community_export.REJECT_LOCAL_FEED
+
+
+def test_missing_pattern_is_rejected_with_its_own_code(db):
+    assert community_export.check_readiness([987654], db, unused_days=3650).rejected[0]['code'] == community_export.REJECT_NOT_FOUND
 
 
 def test_pattern_learned_from_a_local_feed_episode_is_rejected(db):
@@ -72,3 +77,9 @@ def test_submit_refuses_a_local_feed_pattern_without_the_readiness_call(db):
     assert outcomes[local]['outcome'] == OUTCOME_REFUSED
     assert outcomes[local]['reasons'] == [community_export.REASON_LOCAL_FEED]
     assert outcomes[other]['outcome'] == OUTCOME_QUEUED
+
+
+def test_name_rule_failure_has_the_invalid_code(db):
+    pid = own_row(db, scope='podcast', podcast_id='example-podcast')
+    result = community_export.check_readiness([pid], db, overrides={pid: {'sponsor': 'Zzyzx Unrelated'}}, unused_days=3650, band=True)
+    assert result.ready == [] and result.rejected[0]['code'] == community_export.REJECT_INVALID

@@ -26,7 +26,8 @@ def check(db, pid):
 
 def test_unedited_adsieve_row_rejected_with_reason(db):
     pid = adsieve_row(db)
-    assert check(db, pid).rejected[0]['reasons'] == [community_export.REASON_UNEDITED]
+    rejected = check(db, pid).rejected[0]
+    assert rejected['reasons'] == [community_export.REASON_UNEDITED] and rejected['code'] == community_export.REJECT_ADSIEVE_STATE
 
 
 def test_not_synced_adsieve_row_rejected_with_reason(db):

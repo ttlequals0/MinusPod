@@ -367,7 +367,7 @@ def _base_values(pattern, sponsors, payload, override, build_kwargs) -> dict:
         except ExportError:
             # Runs when the stored values fail a gate that the override cleared; start from them unprocessed.
             subject = _resolve_subject(pattern, sponsors, None)
-            return {'sponsor': subject.name or '', 'aliases': subject.aliases, 'tags': []}
+            return {'sponsor': subject.name or '', 'aliases': list(subject.aliases), 'tags': []}
     return {
         'sponsor': payload.get('sponsor') or '',
         'aliases': list(payload.get('sponsor_aliases') or []),
@@ -470,7 +470,7 @@ class Readiness(NamedTuple):
     """Outcome of a readiness check.
 
     ready: the cleaned payload of each ready pattern.
-    rejected: `{id, sponsor, reasons:[str]}` for patterns that failed pre-flight.
+    rejected: `{id, sponsor, reasons:[str], code}` for patterns that failed pre-flight; `code` names the kind of failure.
     warnings: `{id, sponsor, warnings:[{code, message}]}` for ready patterns with non-blocking findings.
     omitted: `{id, reason}` ('disabled' or 'unused') for patterns left out of the list, not rejected.
     tiers: `{id, allowed:[tier], narrowest}` for each ready pattern; a pattern with no allowed tier is rejected.
@@ -505,6 +505,13 @@ REASON_VARIANT_KEEPS_SPONSOR = "A variant keeps the original's sponsor and langu
 REASON_TOO_CLOSE = 'Too close to the AdSieve original to be a variant.'
 REASON_LOCAL_FEED = 'This pattern comes from a local feed, which is not shared.'
 REASON_TIER_NOT_ALLOWED = 'That sharing tier is not allowed for this pattern.'
+# Stable `code` of a rejection; only `invalid` can be fixed by editing the sponsor or tags.
+REJECT_NOT_FOUND = 'not_found'
+REJECT_ADSIEVE_STATE = 'adsieve_state'
+REJECT_LOCAL_FEED = 'local_feed'
+REJECT_TIER = 'tier'
+REJECT_INVALID = 'invalid'
+REJECT_VARIANT = 'variant'
 REASON_OMITTED_DEFAULT = 'Left out.'
 REASON_OMITTED = {
     'submitted': 'Already submitted.',
@@ -583,20 +590,20 @@ def check_readiness(
     candidates: dict = {}
     facts, network_ids, platform_ids, slugs = _feed_facts_for(db, list(patterns_by_id.values()), podcast_rows)
 
-    def reject(pid: int, pattern: dict | None, reasons: list[str]) -> None:
+    def reject(pid: int, pattern: dict | None, reasons: list[str], code: str) -> None:
         sponsor = _sponsor_name_for(pattern, sponsors) if pattern else None
-        rejected.append({'id': pid, 'sponsor': sponsor, 'reasons': list(reasons)})
+        rejected.append({'id': pid, 'sponsor': sponsor, 'reasons': list(reasons), 'code': code})
 
     for pid in pattern_ids:
         pattern = patterns_by_id.get(pid)
         if not pattern:
-            reject(pid, None, ['pattern not found'])
+            reject(pid, None, ['pattern not found'], REJECT_NOT_FOUND)
             continue
         adsieve = not is_own(pattern)
         if adsieve:
             refusal = _adsieve_refusal(pattern)
             if refusal:
-                reject(pid, pattern, [refusal])
+                reject(pid, pattern, [refusal], REJECT_ADSIEVE_STATE)
                 continue
         if not pattern.get('is_active', 1):
             omitted.append({'id': pid, 'reason': 'disabled'})
@@ -608,7 +615,7 @@ def check_readiness(
             omitted.append({'id': pid, 'reason': 'submitted'})
             continue
         if band and is_local_feed(_podcast_row(db, slugs[pid], podcast_rows)):
-            reject(pid, pattern, [REASON_LOCAL_FEED])
+            reject(pid, pattern, [REASON_LOCAL_FEED], REJECT_LOCAL_FEED)
             continue
         if not (pattern.get('source_language') or '').strip():
             # Copy so the stored row stays untouched; the language goes into the payload only.
@@ -618,7 +625,7 @@ def check_readiness(
             tier = _own_tier_only(pattern, tier)
         chosen = (tier_choices or {}).get(pid)
         if chosen and tier.allowed and chosen not in tier.allowed:
-            reject(pid, pattern, [REASON_TIER_NOT_ALLOWED])
+            reject(pid, pattern, [REASON_TIER_NOT_ALLOWED], REJECT_TIER)
             continue
         chosen = chosen or tier.narrowest
         try:
@@ -629,16 +636,16 @@ def check_readiness(
                 'shared_id': tier_id(chosen, pattern, facts.get(pid))}
             payload = build_export_payload(pattern, sponsors, override=override, **build_kwargs)
         except ExportError as e:
-            reject(pid, pattern, e.reasons)
+            reject(pid, pattern, e.reasons, REJECT_INVALID)
             continue
         if not tier.allowed:
-            reject(pid, pattern, list(tier.blocked.values()))
+            reject(pid, pattern, list(tier.blocked.values()), REJECT_TIER)
             continue
         entry = {'id': pid, 'allowed': list(tier.allowed), 'narrowest': tier.narrowest}
         if adsieve:
             refusal = _variant_refusal(pattern, payload)
             if refusal:
-                reject(pid, pattern, [refusal])
+                reject(pid, pattern, [refusal], REJECT_VARIANT)
                 continue
             payload['variant_of'] = entry['variantOf'] = pattern['community_id']
         if band:
