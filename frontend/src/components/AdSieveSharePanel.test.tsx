@@ -22,6 +22,7 @@ vi.mock('../api/community', async (importOriginal) => ({
   getCommunitySyncStatus: (...a: unknown[]) => mockSync(...a),
   submitCommunityPatterns: (...a: unknown[]) => mockSubmit(...a),
   getCommunityOutbox: (...a: unknown[]) => mockOutbox(...a),
+  getTagVocabulary: () => Promise.resolve({ all_tags: ['business', 'vpn'], groups: [] }),
 }));
 vi.mock('../api/settings', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../api/settings')>()),
@@ -215,5 +216,104 @@ describe('AdSieveSharePanel', () => {
     expect(screen.queryByText('Ready')).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Check again' }));
     expect(await screen.findByText('Ready')).toBeDefined();
+  });
+  describe('sponsor and tags editor', () => {
+    const tagWarning = { id: 7, sponsor: 'Acme', warnings: [{ code: 'missing_tag', message: 'add a tag' }] };
+    const editToggle = () => screen.queryByRole('button', { name: /Edit sponsor and tags|Close edit/ });
+
+    it('explains the missing tag warning next to it, in plain words', async () => {
+      mockPreview.mockResolvedValue(readyPreview({ warnings: [tagWarning], warning_count: 1 }));
+      renderPanel();
+      expect(await screen.findByText('add a tag')).toBeDefined();
+      expect(screen.getByText(/podcast genre .* or sponsor industry/)).toBeDefined();
+    });
+
+    it('shows the control with What will be sent, closed at first, and says the edit is per submission', async () => {
+      renderPanel();
+      await screen.findByText('Ready');
+      expect(editToggle()?.getAttribute('aria-expanded')).toBe('false');
+      expect(screen.queryByLabelText('Tags')).toBeNull();
+      await userEvent.click(editToggle()!);
+      expect(screen.getByLabelText('Tags')).toBeDefined();
+      expect(screen.getByText(/apply to this submission only/)).toBeDefined();
+      expect(editToggle()?.textContent).toBe('Close edit');
+    });
+
+    it('checks again with the override and shows the edited tags', async () => {
+      mockPreview.mockImplementation(async (_ids: number[], overrides?: Record<number, { sponsor_tags?: string[] }>) => (
+        overrides?.[7]?.sponsor_tags
+          ? readyPreview({ submissions: [{ id: 7, tier: 'network', body: { ...body, tier: 'network', network_id: 'example-network', sponsor_tags: overrides[7].sponsor_tags } }] })
+          : readyPreview({ warnings: [tagWarning], warning_count: 1 })
+      ));
+      renderPanel();
+      await screen.findByText('add a tag');
+      await userEvent.click(editToggle()!);
+      await userEvent.type(screen.getByLabelText('Tags'), 'business');
+      await waitFor(() => expect(mockPreview).toHaveBeenLastCalledWith([7], { 7: { sponsor_tags: ['business'] } }, undefined));
+      await waitFor(() => expect(dd('Tags')).toBe('business'));
+      expect(screen.queryByText('add a tag')).toBeNull();
+      expect(screen.getByLabelText('Tags')).toBeDefined();
+    });
+
+    it('sends with the override once the check has caught up', async () => {
+      renderPanel();
+      await screen.findByText('Ready');
+      await userEvent.click(editToggle()!);
+      await userEvent.type(screen.getByLabelText('Tags'), 'vpn');
+      const share = screen.getByRole('button', { name: 'Share to AdSieve' });
+      expect((share as HTMLButtonElement).disabled).toBe(true);
+      await waitFor(() => expect((share as HTMLButtonElement).disabled).toBe(false));
+      await userEvent.click(share);
+      expect(mockSubmit).toHaveBeenCalledWith([{ id: 7, tier: 'network', overrides: { sponsor_tags: ['vpn'] } }]);
+    });
+
+    it('is hidden once the pattern is submitted and after it is sent', async () => {
+      const { unmount } = renderPanel({}, { ...pattern, community_submit_result: 'created', community_submitted_at: '2026-11-01T10:00:00Z' });
+      await screen.findByText('Submitted');
+      expect(editToggle()).toBeNull();
+      unmount();
+      renderPanel();
+      await screen.findByText('Ready');
+      await userEvent.click(screen.getByRole('button', { name: 'Share to AdSieve' }));
+      await screen.findByText('Published');
+      expect(editToggle()).toBeNull();
+    });
+
+    it('is hidden for a show-level pattern with no sponsor', async () => {
+      mockPreview.mockResolvedValue(readyPreview({
+        submissions: [{ id: 7, tier: 'show', body: { ...body, sponsor: undefined, category: 'cross_promo', tier: 'show', show_guid: 'a1b2c3d4-0000-4000-8000-000000000001' } }],
+      }));
+      renderPanel();
+      await screen.findByText('Ready');
+      expect(editToggle()).toBeNull();
+    });
+
+    it('is disabled while the Details tab has unsaved edits', async () => {
+      renderPanel({ unsaved: true });
+      await screen.findByText('Ready');
+      expect((editToggle() as HTMLButtonElement).disabled).toBe(true);
+    });
+
+    it('is disabled while the send is pending', async () => {
+      mockSubmit.mockReturnValue(new Promise(() => {}));
+      renderPanel();
+      await screen.findByText('Ready');
+      await userEvent.click(screen.getByRole('button', { name: 'Share to AdSieve' }));
+      await waitFor(() => expect((editToggle() as HTMLButtonElement).disabled).toBe(true));
+    });
+
+    it('keeps the editor reachable when an edit makes the pattern not ready', async () => {
+      mockPreview.mockImplementation(async (_ids: number[], overrides?: Record<number, unknown>) => (
+        overrides?.[7]
+          ? readyPreview({ ready: [], submissions: [], rejected: [{ id: 7, sponsor: 'Acme', reasons: ['unknown tag: zzz'] }] })
+          : readyPreview()
+      ));
+      renderPanel();
+      await screen.findByText('Ready');
+      await userEvent.click(editToggle()!);
+      await userEvent.type(screen.getByLabelText('Tags'), 'zzz');
+      await screen.findByText('unknown tag: zzz');
+      expect(screen.getByLabelText('Tags')).toBeDefined();
+    });
   });
 });

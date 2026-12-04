@@ -4,7 +4,7 @@ import { shoot } from './fixtures/shots';
 import { expectSingleRow } from './fixtures/single-row';
 import { sharedStub, syncStatus } from './fixtures/stubs';
 
-type Scenario = 'ready' | 'warnings' | 'not-ready' | 'paused' | 'rate-limit' | 'submitted' | 'rejected';
+type Scenario = 'ready' | 'warnings' | 'tag-warning' | 'not-ready' | 'paused' | 'rate-limit' | 'submitted' | 'rejected';
 
 const pattern = (scenario: Scenario) => ({
   id: 7, scope: 'global', network_id: null, podcast_id: null, podcast_name: null, dai_platform: null,
@@ -22,7 +22,7 @@ const BODY = {
   source_language: 'en', sponsor: 'Acme', category: 'sponsor', tier: 'network', network_id: 'example-network', submitted_app_version: '2.104.2',
 };
 
-function previewFor(scenario: Scenario) {
+function previewFor(scenario: Scenario, tags?: string[]) {
   const base = {
     ready: [7], warnings: [] as unknown[], tiers: [{ id: 7, allowed: ['all', 'network', 'show'], narrowest: 'show' }],
     submissions: [{ id: 7, tier: 'show', body: { ...BODY, network_id: undefined, tier: 'show', show_guid: 'a1b2c3d4-0000-4000-8000-000000000001' } }],
@@ -31,6 +31,13 @@ function previewFor(scenario: Scenario) {
   };
   if (scenario === 'warnings') {
     return { ...base, warnings: [{ id: 7, sponsor: 'Acme', warnings: [{ code: 'short', message: 'The text is short, so it may match other ads.' }] }], warning_count: 1 };
+  }
+  if (scenario === 'tag-warning' && tags?.length) {
+    const [sub] = base.submissions;
+    return { ...base, submissions: [{ ...sub, body: { ...sub.body, sponsor_tags: tags } }] };
+  }
+  if (scenario === 'tag-warning') {
+    return { ...base, warnings: [{ id: 7, sponsor: 'Acme', warnings: [{ code: 'missing_tag', message: 'add a tag' }] }], warning_count: 1 };
   }
   if (scenario === 'not-ready') {
     return { ...base, ready: [], submissions: [], tiers: [], dedupe: [], ready_count: 0, rejected_count: 1,
@@ -48,7 +55,8 @@ async function mockApi(page: Page, scenario: Scenario) {
     else if (p === '/patterns') body = { patterns: [pattern(scenario)] };
     else if (p === '/patterns/7') body = pattern(scenario);
     else if (p === '/patterns/7/audio') body = { state: 'none', available: false, counts: { matches: 0, rejected: 0, outOfScope: 0 } };
-    else if (p === '/patterns/preview-export') body = previewFor(scenario);
+    else if (p === '/patterns/preview-export') body = previewFor(scenario, req.postDataJSON()?.overrides?.[7]?.sponsor_tags);
+    else if (p === '/tags/vocabulary') body = { all_tags: ['business', 'technology', 'vpn', 'finance'], groups: [] };
     else if (p === '/community-patterns/submit') body = { items: [{ id: 7, outboxId: 11, outcome: 'queued' }] };
     else if (p === '/community-patterns/outbox') {
       body = { items: [{ id: 11, kind: 'submit', patternId: 7, status: 'done', result: { result: 'created' }, lastError: null, nextAttemptAt: null }] };
@@ -68,7 +76,7 @@ async function openShare(page: Page) {
 
 const CASES = [{ width: 320, scale: 100 }, { width: 390, scale: 100 }, { width: 712, scale: 125 }, { width: 768, scale: 100 },
   { width: 1280, scale: 100 }, { width: 1440, scale: 100 }];
-const SCENARIOS: Scenario[] = ['ready', 'warnings', 'not-ready', 'paused', 'rate-limit', 'submitted', 'rejected'];
+const SCENARIOS: Scenario[] = ['ready', 'warnings', 'tag-warning', 'not-ready', 'paused', 'rate-limit', 'submitted', 'rejected'];
 
 for (const { width, scale } of CASES) {
   test.describe(`Share tab at ${width} px, text ${scale}%`, () => {
@@ -108,7 +116,14 @@ for (const { width, scale } of CASES) {
         await expect(footer).toHaveCount(1);
         for (const name of ['Split', 'Delete', 'Edit']) await expect(dialog.getByRole('button', { name, exact: true })).toHaveCount(0);
         await expect(dialog.getByText('No reliable ad boundary found.')).toHaveCount(0);
-        if (scenario === 'ready' || scenario === 'warnings') {
+        if (scenario === 'tag-warning') {
+          await expect(dialog.getByText('add a tag')).toBeVisible();
+          const help = dialog.getByText(/podcast genre .* or sponsor industry/);
+          await expect(help).toBeVisible();
+          expect(await help.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+          await expect(dialog.getByLabel('What will be sent').locator('dt', { hasText: 'Tags' })).toHaveCount(0);
+        }
+        if (scenario === 'ready' || scenario === 'warnings' || scenario === 'tag-warning') {
           const list = dialog.getByLabel('What will be sent');
           await expect(list.getByText('Sponsor', { exact: true }).last()).toBeVisible();
           await expect(list.locator('dt', { hasText: 'Tier' })).toBeVisible();
@@ -118,17 +133,57 @@ for (const { width, scale } of CASES) {
         expect(box.x + box.width).toBeLessThanOrEqual(width + 0.5);
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
         expect(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
-        await shoot(page, `${scenario}-${width}-${scale}`, 'share-tab-v2');
+        await shoot(page, `${scenario}-${width}-${scale}`, 'share-tab-v3');
         if (scenario === 'ready') {
           await send.scrollIntoViewIfNeeded();
           await send.click();
           await expect(dialog.getByText('Published')).toBeVisible();
           await expect(send).toHaveCount(0);
           await expect(dialog.getByLabel('What was sent')).toBeVisible();
-          await shoot(page, `sent-${width}-${scale}`, 'share-tab-v2');
+          await shoot(page, `sent-${width}-${scale}`, 'share-tab-v3');
         }
       });
     }
+
+    test('the editor adds a tag, re-checks and sends it', async ({ page }, info) => {
+      test.skip(info.project.name !== 'desktop-1440', 'width is set by the describe, one project is enough');
+      await setTextScale(page, scale);
+      await mockApi(page, 'tag-warning');
+      const submits: unknown[] = [];
+      await page.route('**/api/v1/community-patterns/submit', async (route) => {
+        submits.push(route.request().postDataJSON());
+        await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ items: [{ id: 7, outboxId: 11, outcome: 'queued' }] }) });
+      });
+      const dialog = await openShare(page);
+      const panel = dialog.getByTestId('adsieve-share-panel');
+      const toggle = dialog.getByRole('button', { name: 'Edit sponsor and tags' });
+      await expect(toggle).toBeVisible();
+      await expectSingleRow([toggle], { container: panel, label: 'Edit toggle' });
+      await toggle.click();
+      const tags = dialog.getByLabel('Tags', { exact: true });
+      await tags.fill('business');
+      const list = dialog.getByLabel('What will be sent');
+      await expect(list.locator('dt', { hasText: 'Tags' })).toBeVisible();
+      await expect(dialog.getByText('add a tag')).toHaveCount(0);
+      const close = dialog.getByRole('button', { name: 'Close edit' });
+      const send = dialog.getByRole('button', { name: 'Share to AdSieve' });
+      const cleanup = dialog.getByRole('button', { name: /cleanup first/i });
+      await expectSingleRow([close], { container: panel, label: 'Editor toggle' });
+      await expectSingleRow([cleanup, send], { container: panel, label: 'Share tab actions' });
+      if (width < 1280) {
+        const heights = [(await close.boundingBox())!.height, (await send.boundingBox())!.height];
+        for (const h of heights) expect(h).toBeGreaterThanOrEqual(44);
+        const box = (await tags.boundingBox())!;
+        expect(box.height).toBeGreaterThanOrEqual(44);
+      }
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+      expect(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+      await shoot(page, `tag-editor-${width}-${scale}`, 'share-tab-v3');
+      await expect(send).toBeEnabled();
+      await send.click();
+      await expect(dialog.getByText('Published')).toBeVisible();
+      expect(submits).toEqual([{ items: [{ id: 7, tier: 'show', overrides: { sponsor_tags: ['business'] } }] }]);
+    });
 
     test('unsaved edits disable Send and say why', async ({ page }, info) => {
       test.skip(info.project.name !== 'desktop-1440', 'width is set by the describe, one project is enough');
@@ -141,7 +196,7 @@ for (const { width, scale } of CASES) {
       await dialog.getByRole('tab', { name: 'Share' }).click();
       await expect(dialog.getByText('Save your changes before sharing.')).toBeVisible();
       await expect(dialog.getByRole('button', { name: 'Share to AdSieve' })).toBeDisabled();
-      await shoot(page, `unsaved-${width}-${scale}`, 'share-tab-v2');
+      await shoot(page, `unsaved-${width}-${scale}`, 'share-tab-v3');
     });
   });
 }

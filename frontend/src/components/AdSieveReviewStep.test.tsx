@@ -228,6 +228,7 @@ describe('AdSieveReviewStep', () => {
     });
     expect(screen.getByText('Already in AdSieve, counts as an upvote')).toBeDefined();
     expect(screen.getByText('add a tag')).toBeDefined();
+    expect(screen.getByText(/podcast genre .* or sponsor industry/)).toBeDefined();
   });
 
   it('shows the result per pattern once it arrives', async () => {

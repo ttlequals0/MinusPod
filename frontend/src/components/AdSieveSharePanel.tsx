@@ -1,18 +1,20 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ADSIEVE_POLL_MS, getCommunityOutbox, invalidateCommunitySync, submitCommunityPatterns, type OutboxItem,
 } from '../api/community';
-import { TIER_LABEL, previewExportBundle, type AdPattern, type ShareTier } from '../api/patterns';
+import { TIER_LABEL, previewExportBundle, type AdPattern, type PatternOverride, type ShareTier } from '../api/patterns';
 import { invalidatePatternLists } from '../api/patternQueries';
 import { getErrorMessage } from '../api/client';
 import { useCommunitySyncStatus } from '../hooks/useCommunitySyncStatus';
+import { useDebouncedValue } from '../hooks/useDebouncedValue';
 import { Badge } from './Badge';
 import { AdSieveStateBadges, adSieveStateItems } from './AdSieveStateBadges';
 import { ACTION_FILL } from './ActionRow';
 import { SHARE_LABEL } from './AdSieveShareInfoModal';
 import { ShareButtonContent } from './AdSieveIcon';
 import { AdSieveCleanupFirst } from './AdSieveCleanupFirst';
+import { ReadinessWarnings, SponsorTagsEditor, SponsorTagsToggle } from './SponsorTagsEditor';
 import { BAND_LABEL, SendList, submissionResultView } from './AdSieveReviewStep';
 import { useAdSieveWriteBlock } from './AdSieveWriteNotice';
 import { DemoDisabled } from './DemoDisabled';
@@ -28,6 +30,7 @@ const OMITTED_TEXT = {
   submitted: 'This pattern was already submitted.',
 } as const;
 const POLL_LIMIT = 60;
+const OVERRIDE_RECHECK_MS = 400;
 
 function isWaiting(item: OutboxItem | undefined): boolean {
   return !item || item.status === 'pending' || item.status === 'sending';
@@ -54,6 +57,10 @@ export function AdSieveSharePanel({ pattern, active, unsaved }: Props) {
   const [seen, setSeen] = useState(false);
   const [tier, setTier] = useState<ShareTier | null>(null);
   const [cleanupPending, setCleanupPending] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [override, setOverride] = useState<PatternOverride | undefined>();
+  // The check follows the edit after a pause, so typing does not send one request per key.
+  const applied = useDebouncedValue(override, OVERRIDE_RECHECK_MS);
   const polls = useRef(0);
   // Set during render, so a tab that was shown once stays checked; no effect is needed.
   if (active && !seen) setSeen(true);
@@ -61,13 +68,15 @@ export function AdSieveSharePanel({ pattern, active, unsaved }: Props) {
 
   const sentState = adSieveStateItems(pattern);
   const alreadySent = sentState.some((i) => i.key === 'submitted');
-  const checkKey = ['adsieve-share', pattern.id, pattern.text_template, pattern.sponsor, pattern.category, pattern.is_active, tier] as const;
+  const checkKey = ['adsieve-share', pattern.id, pattern.text_template, pattern.sponsor, pattern.category, pattern.is_active, tier, applied] as const;
   const check = useQuery({
     queryKey: checkKey,
-    queryFn: () => previewExportBundle([pattern.id], undefined, tier ? { [pattern.id]: tier } : undefined),
+    queryFn: () => previewExportBundle([pattern.id], applied ? { [pattern.id]: applied } : undefined, tier ? { [pattern.id]: tier } : undefined),
     enabled: opened && !alreadySent,
     staleTime: 0,
     gcTime: 0,
+    // The editor stays on screen while an edit is checked again.
+    placeholderData: keepPreviousData,
   });
   const preview = check.data;
   const submission = preview?.submissions.find((s) => s.id === pattern.id);
@@ -80,7 +89,7 @@ export function AdSieveSharePanel({ pattern, active, unsaved }: Props) {
     .find((k) => preview.omitted_reasons[k] > 0) : undefined;
 
   const send = useMutation({
-    mutationFn: () => submitCommunityPatterns([{ id: pattern.id, tier: submission!.tier }]),
+    mutationFn: () => submitCommunityPatterns([{ id: pattern.id, tier: submission!.tier, ...(applied ? { overrides: applied } : {}) }]),
     onSuccess: () => {
       polls.current = 0;
       invalidatePatternLists(queryClient);
@@ -106,7 +115,18 @@ export function AdSieveSharePanel({ pattern, active, unsaved }: Props) {
   if (!opened) return null;
   const allowed = info?.allowed ?? [];
   const variantOf = info?.variantOf;
-  const canSend = ready && !unsaved && !blocked && !cleanupPending && !send.isPending && !outcome;
+  const canSend = ready && !check.isPlaceholderData && override === applied && !unsaved && !blocked && !cleanupPending && !send.isPending && !outcome;
+
+  // A show-level pattern ships no sponsor, so there is nothing to edit.
+  const editable = !variantOf && submission?.body.sponsor != null;
+  const editBusy = send.isPending || cleanupPending || unsaved;
+  const editor = (
+    <div className="space-y-2">
+      <SponsorTagsToggle open={editing} disabled={editBusy} className="max-sm:w-full" onToggle={() => setEditing((o) => !o)} />
+      {editing && <SponsorTagsEditor patternId={pattern.id} baseSponsor={pattern.sponsor ?? ''} override={override}
+        disabled={editBusy} onChange={setOverride} />}
+    </div>
+  );
 
   const sendButton = (
     <DemoDisabled>
@@ -161,9 +181,7 @@ export function AdSieveSharePanel({ pattern, active, unsaved }: Props) {
             {ready && (
               <>
                 <Badge tone={warnings.length > 0 ? 'warning' : 'success'}>{warnings.length > 0 ? 'Ready with warnings' : 'Ready'}</Badge>
-                {warnings.length > 0 && (
-                  <ul className="text-xs text-warning list-disc pl-5">{warnings.map((w) => <li key={w.code}>{w.message}</li>)}</ul>
-                )}
+                <ReadinessWarnings warnings={warnings} />
               </>
             )}
             {preview && !ready && (
@@ -174,6 +192,7 @@ export function AdSieveSharePanel({ pattern, active, unsaved }: Props) {
                     ? rejected.reasons.map((r) => <li key={r}>{r}</li>)
                     : <li>{omitted ? OMITTED_TEXT[omitted] : 'This pattern cannot be shared right now.'}</li>}
                 </ul>
+                {override && editor}
               </>
             )}
           </section>}
@@ -188,6 +207,7 @@ export function AdSieveSharePanel({ pattern, active, unsaved }: Props) {
                 </p>
                 <SendList body={submission.body} />
                 {!outcome && <p className="text-xs text-muted-foreground">Sending also carries your instance ID.</p>}
+                {!outcome && editable && editor}
               </section>
 
               {!outcome && <section aria-label="Sharing tier" className="space-y-2">

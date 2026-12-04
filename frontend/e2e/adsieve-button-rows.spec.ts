@@ -206,6 +206,33 @@ for (const { width, scale } of CASES) {
       await shoot(page, `bulk-review-${width}-${scale}`);
     });
 
+    test('the review step explains the missing tag warning and its editor keeps one line', async ({ page }) => {
+      test.skip(![390, 1280].includes(width) || scale !== 100, 'two widths are enough for the review step');
+      await setTextScale(page, scale);
+      await mockApi(page, { consent: 'contribute' });
+      await page.route('**/api/v1/patterns/preview-export', async (route) => {
+        const tags: string[] | undefined = route.request().postDataJSON()?.overrides?.[1]?.sponsor_tags;
+        const submissions = PREVIEW.submissions.map((sub) => (sub.id === 1 && tags ? { ...sub, body: { ...sub.body, sponsor_tags: tags } } : sub));
+        const warnings = tags ? [] : [{ id: 1, sponsor: 'Acme', warnings: [{ code: 'missing_tag', message: 'add a tag' }] }];
+        await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...PREVIEW, submissions, warnings, warning_count: warnings.length }) });
+      });
+      await page.goto('patterns');
+      await page.getByRole('button', { name: 'Share to AdSieve' }).click();
+      const dialog = page.getByRole('dialog', { name: 'Export patterns' });
+      await dialog.getByRole('button', { name: 'Submit to AdSieve' }).click();
+      const card = dialog.getByLabel('Pattern 1');
+      await expect(card.getByText('add a tag')).toBeVisible();
+      await expect(card.getByText(/podcast genre .* or sponsor industry/)).toBeVisible();
+      await capture(page, `tag-warning-${width}-${scale}`, 'bulk-v3');
+      await card.getByRole('button', { name: 'Edit sponsor and tags' }).click();
+      await card.getByLabel('Tags', { exact: true }).fill('business');
+      await expect(card.getByText('add a tag')).toHaveCount(0);
+      await expectSingleRow([dialog.getByRole('button', { name: 'Back' }), dialog.getByRole('button', { name: /^Send/ })], { label: 'review footer' });
+      await expectNoWrappedGroups(dialog.getByTestId('adsieve-review-list'), 'review step');
+      expect(await noSideways(page)).toBe(true);
+      await capture(page, `tag-editor-${width}-${scale}`, 'bulk-v3');
+    });
+
     test('Settings AdSieve card and its dialogs keep button groups on one line', async ({ page }) => {
       await setTextScale(page, scale);
       await mockApi(page, { consent: 'contribute', settingsPage: true });

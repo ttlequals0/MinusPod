@@ -14,9 +14,9 @@ import { dialogFooterBtn } from './Modal';
 import Checkbox from './Checkbox';
 import { Badge } from './Badge';
 import { DemoDisabled } from './DemoDisabled';
-import { PatternExportEditRow } from './PatternExportEditRow';
+import { ReadinessWarnings, SponsorTagsEditor, SponsorTagsToggle } from './SponsorTagsEditor';
 import { AdSieveCleanupFirst } from './AdSieveCleanupFirst';
-import { btnBase, btnOutline, btnPrimary } from './buttonStyles';
+import { btnOutline, btnPrimary } from './buttonStyles';
 import { useAdSieveWriteBlock } from './AdSieveWriteNotice';
 import { useCommunitySyncStatus } from '../hooks/useCommunitySyncStatus';
 import { focusRing, selectBase } from './fieldStyles';
@@ -255,11 +255,7 @@ export function AdSieveReviewStep({
               )}
               {!done && (
                 <>
-                  {(warned.get(id) ?? []).length > 0 && (
-                    <ul className="text-xs text-warning list-disc pl-5">
-                      {warned.get(id)!.map((w) => <li key={w.code}>{w.message}</li>)}
-                    </ul>
-                  )}
+                  <ReadinessWarnings warnings={warned.get(id) ?? []} />
                   <div className="flex flex-wrap items-center gap-3">
                     <label className="flex items-center gap-2 text-xs">
                       <span>Share at</span>
@@ -281,24 +277,13 @@ export function AdSieveReviewStep({
                       <span className="text-xs text-muted-foreground">Sharing at the show tier names the show to the server.</span>
                     )}
                     {!variantOf && (
-                      <button type="button" className={`${btnBase} ${btnOutline}`}
-                        disabled={send.isPending || cleanupPending}
-                        onClick={() => setEditing((prev) => (prev === id ? null : id))}>
-                        {editing === id ? 'Close edit' : 'Edit sponsor and tags'}
-                      </button>
+                      <SponsorTagsToggle open={editing === id} disabled={send.isPending || cleanupPending}
+                        onToggle={() => setEditing((prev) => (prev === id ? null : id))} />
                     )}
                   </div>
                   {editing === id && !variantOf && (
-                    <fieldset disabled={send.isPending || cleanupPending}>
-                      <PatternExportEditRow
-                        patternId={id}
-                        baseSponsor={pattern?.sponsor ?? ''}
-                        baseAliases={[]}
-                        baseTags={[]}
-                        override={overrides[id]}
-                        onChange={(next) => onOverride(id, next)}
-                      />
-                    </fieldset>
+                    <SponsorTagsEditor patternId={id} baseSponsor={pattern?.sponsor ?? ''} override={overrides[id]}
+                      disabled={send.isPending || cleanupPending} onChange={(next) => onOverride(id, next)} />
                   )}
                   {confirmed.has(id) && !live.includes(id) && (
                     <p className="text-xs text-warning" role="status">This changed since you confirmed it. Check it again.</p>
