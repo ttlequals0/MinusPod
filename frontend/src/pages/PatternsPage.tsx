@@ -23,6 +23,7 @@ import { PatternSourceBadge } from '../components/PatternSourceBadge';
 import AdSieveVoteButtons from '../components/AdSieveVoteButtons';
 import { hasAdSieveStateBadges } from '../components/AdSieveStateBadges';
 import { SegmentCategoryBadge } from '../components/SegmentCategoryBadge';
+import { AdSieveShareInfoModal } from '../components/AdSieveShareInfoModal';
 import { PatternImportDialog } from '../components/PatternImportDialog';
 import { formatDateShort, formatDateTime } from '../utils/format';
 import { audioSummaryLabel } from '../utils/patternAudio';
@@ -121,6 +122,7 @@ function PatternsPage() {
   const { sortBy: sortField, sortDirection, onSort: handleSort } = useUrlSort(SORT_FIELDS, 'created_at', 'desc');
   const [importOpen, setImportOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
   const limit = 20;
 
 
@@ -157,7 +159,7 @@ function PatternsPage() {
     gcTime: 0,
   });
 
-  const { matchingOff } = useCommunitySyncStatus();
+  const { matchingOff, canContribute, consent, isPending: consentPending, isError: consentError } = useCommunitySyncStatus();
 
   async function handleToggleProtect(pattern: AdPattern) {
     try {
@@ -308,6 +310,15 @@ function PatternsPage() {
             >
               Export
             </button>
+            <button
+              type="button"
+              onClick={() => setShareOpen(true)}
+              disabled={consentPending || consentError}
+              title={consentPending ? 'Checking AdSieve settings' : consentError ? 'Could not check AdSieve settings.' : undefined}
+              className={`${btnBase} ${btnOutline}`}
+            >
+              Share with AdSieve
+            </button>
           </div>
         )}
       </div>
@@ -316,6 +327,18 @@ function PatternsPage() {
         onClose={() => setImportOpen(false)}
         onComplete={() => refetch()}
       />
+      {shareOpen && canContribute && (
+        <Suspense fallback={null}>
+          <PatternExportDialog
+            open
+            initialDestination="community"
+            patterns={sortedPatterns || []}
+            onClose={() => setShareOpen(false)}
+            onOpenPattern={setSelectedPattern}
+          />
+        </Suspense>
+      )}
+      {shareOpen && !canContribute && <AdSieveShareInfoModal consent={consent} onClose={() => setShareOpen(false)} />}
       {exportOpen && (
         <Suspense fallback={null}>
           <PatternExportDialog

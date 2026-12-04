@@ -68,7 +68,8 @@ vi.mock('../api/patternCleanup', async (importOriginal) => ({
 }));
 
 function LocationProbe() {
-  return <div data-testid="loc">{useLocation().search}</div>;
+  const location = useLocation();
+  return <div data-testid="loc" data-path={`${location.pathname}${location.hash}`}>{location.search}</div>;
 }
 
 function renderPage(initialEntry = '/patterns') {
@@ -337,6 +338,55 @@ describe('PatternsPage header', () => {
     renderPage();
     await screen.findByRole('button', { name: 'Import' });
     expect(screen.queryByRole('button', { name: /Synced/ })).toBeNull();
+  });
+});
+
+describe('PatternsPage Share with AdSieve button', () => {
+  it('sits beside Import and Export and opens Check readiness when contributing', async () => {
+    mockSyncStatus.mockResolvedValue({ consent: 'contribute', communityPatternsMatchingEnabled: true });
+    mockGetPatterns.mockResolvedValueOnce([]);
+    renderPage();
+    const buttons = (await screen.findAllByRole('button', { name: /^(Import|Export|Share with AdSieve)$/ })).map((b) => b.textContent);
+    expect(buttons).toEqual(['Import', 'Export', 'Share with AdSieve']);
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Share with AdSieve' }) as HTMLButtonElement).disabled).toBe(false));
+    await userEvent.click(screen.getByRole('button', { name: 'Share with AdSieve' }));
+    const radio = await screen.findByRole('radio', { name: /Check readiness/ });
+    expect((radio as HTMLInputElement).checked).toBe(true);
+    expect(screen.queryByText('Share patterns with AdSieve')).toBeNull();
+  });
+
+  it.each([
+    ['receive', 'Your instance is set to receive only.'],
+    [null, 'Your instance has not chosen whether to use AdSieve yet.'],
+    ['neither', 'AdSieve is off on this instance.'],
+  ])('explains the %s state and offers the AdSieve settings', async (consent, sentence) => {
+    mockSyncStatus.mockResolvedValue({ consent, communityPatternsMatchingEnabled: true });
+    mockGetPatterns.mockResolvedValueOnce([]);
+    renderPage();
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Share with AdSieve' }) as HTMLButtonElement).disabled).toBe(false));
+    await userEvent.click(screen.getByRole('button', { name: 'Share with AdSieve' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Share patterns with AdSieve' });
+    expect(within(dialog).getByText('Sharing sends patterns you choose to the AdSieve server so other MinusPod instances can use them.')).toBeDefined();
+    expect(within(dialog).getByText(sentence)).toBeDefined();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog', { name: 'Share patterns with AdSieve' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Share with AdSieve' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Open AdSieve settings' }));
+    expect(screen.getByTestId('loc').getAttribute('data-path')).toBe('/settings#adsieve');
+  });
+
+  it('is disabled while the AdSieve settings load and when they cannot be read', async () => {
+    mockSyncStatus.mockReturnValueOnce(new Promise(() => {}));
+    mockGetPatterns.mockResolvedValueOnce([]);
+    const { unmount } = renderPage();
+    const pending = await screen.findByRole('button', { name: 'Share with AdSieve' });
+    expect((pending as HTMLButtonElement).disabled).toBe(true);
+    unmount();
+    mockSyncStatus.mockRejectedValueOnce(new Error('boom'));
+    mockGetPatterns.mockResolvedValueOnce([]);
+    renderPage();
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Share with AdSieve' }) as HTMLButtonElement).title).toBe('Could not check AdSieve settings.'));
+    expect((screen.getByRole('button', { name: 'Share with AdSieve' }) as HTMLButtonElement).disabled).toBe(true);
   });
 });
 

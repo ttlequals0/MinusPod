@@ -24,6 +24,8 @@ interface Props {
   onClose: () => void;
   // Opens a pattern in its detail dialog, for the link to an original in the review step.
   onOpenPattern?: (pattern: AdPattern) => void;
+  // The Share with AdSieve button opens straight on Check readiness.
+  initialDestination?: Destination;
 }
 
 type Destination = 'download' | 'community';
@@ -32,8 +34,8 @@ type Phase = 'select' | 'updating' | 'review';
 const SYNC_POLL_MS = 1000;
 const SYNC_WAIT_LIMIT_MS = 120 * SYNC_POLL_MS;
 
-function PatternExportDialogImpl({ patterns, onClose, onOpenPattern }: Omit<Props, 'open'>) {
-  const [destination, setDestination] = useState<Destination>('download');
+function PatternExportDialogImpl({ patterns, onClose, onOpenPattern, initialDestination = 'download' }: Omit<Props, 'open'>) {
+  const [destination, setDestination] = useState<Destination>(initialDestination);
   // Initial selection = every pattern in the current filter. The parent
   // remounts this component each open (see key= below), so useState
   // initializer runs fresh and stays in sync with the filter.
@@ -626,7 +628,7 @@ function CommunityPreview({
   );
 }
 
-export function PatternExportDialog({ open, patterns, onClose, onOpenPattern }: Props) {
+export function PatternExportDialog({ open, patterns, onClose, onOpenPattern, initialDestination }: Props) {
   if (!open) return null;
-  return <PatternExportDialogImpl patterns={patterns} onClose={onClose} onOpenPattern={onOpenPattern} />;
+  return <PatternExportDialogImpl patterns={patterns} onClose={onClose} onOpenPattern={onOpenPattern} initialDestination={initialDestination} />;
 }
