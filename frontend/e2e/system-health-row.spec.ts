@@ -2,6 +2,7 @@ import { test, expect, type Page, type Route } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { settingsFixture } from './fixtures/settings-page';
+import { setTextScale } from './fixtures/text-scale';
 
 // Screenshots are written only when MINUSPOD_SHOTS names a directory.
 const SHOTS = process.env.MINUSPOD_SHOTS;
@@ -105,5 +106,39 @@ for (const width of WIDTHS) {
         await shoot(page, name, width);
       });
     }
+  });
+}
+
+for (const scale of [100, 125, 150]) {
+  test(`the AdSieve row stays inside the panel with text ${scale}%`, async ({ page }, info) => {
+    await setTextScale(page, scale);
+    await mockApi(page, sync({ holdUntil: '2026-12-04T00:00:00Z', contractCompatible: false, outboxCount: 3 }));
+    await openPanel(page);
+    const toggle = page.getByRole('button', { name: 'AdSieve details' });
+    const panel = toggle.locator('xpath=ancestor::div[contains(@class,"border-t")][1]');
+    const podping = page.getByRole('button', { name: 'Podping details' });
+    expect((await podping.boundingBox())!.width).toBeGreaterThanOrEqual(110);
+    const measure = async (label: string) => {
+      const tb = (await toggle.boundingBox())!;
+      const pb = (await panel.boundingBox())!;
+      console.log(`TOGGLE ${info.project.name} ${scale}% ${label} ${tb.width.toFixed(1)}x${tb.height.toFixed(1)}`);
+      expect(tb.height).toBeGreaterThanOrEqual(44);
+      expect(tb.x).toBeGreaterThanOrEqual(pb.x - 0.5);
+      expect(tb.x + tb.width).toBeLessThanOrEqual(pb.x + pb.width + 0.5);
+      for (const el of await panel.locator('div, span, button').all()) {
+        const clipped = await el.evaluate((n) => (n.scrollWidth > n.clientWidth + 1 && getComputedStyle(n).display !== 'inline' ? n.outerHTML.slice(0, 200) : ''));
+        expect(clipped, 'clipped element').toBe('');
+      }
+      expect(await noOverflow(page)).toBe(true);
+    };
+    await measure('collapsed');
+    await toggle.click();
+    for (const line of await page.locator('#adsieve-details > div').all()) {
+      const lb = (await line.boundingBox())!;
+      const pb = (await panel.boundingBox())!;
+      expect(lb.x + lb.width).toBeLessThanOrEqual(pb.x + pb.width + 0.5);
+    }
+    await measure('expanded');
+    if (SHOTS && scale === 125 && info.project.name === 'phone-390') await shoot(page, 'scale125-health', 390);
   });
 }

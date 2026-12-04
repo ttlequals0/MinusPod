@@ -124,7 +124,7 @@ function ExpandToggle({ open, onToggle, controls, label, dot, name, detail }: {
       aria-expanded={open}
       aria-controls={controls}
       aria-label={label}
-      className={`min-w-0 flex-1 min-h-[44px] flex items-center gap-2 text-sm text-left ${focusRing}`}
+      className={`min-w-[7rem] flex-1 min-h-[44px] flex items-center gap-2 text-sm text-left ${focusRing}`}
     >
       <span className={`mt-1.5 w-2 h-2 rounded-full shrink-0 ${dot}`} aria-hidden="true" />
       <span className="min-w-0 flex-1">
@@ -189,7 +189,7 @@ function PodpingRow({ p }: { p: NonNullable<SystemStatus['podping']> }) {
   if (p.listenerEnabled && p.allNodesDown) detail += '; RSS polling remains independent';
   return (
     <div>
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <ExpandToggle
           open={open}
           onToggle={() => setOpen((value) => !value)}

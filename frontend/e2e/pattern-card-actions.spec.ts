@@ -1,6 +1,7 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
+import { setTextScale } from './fixtures/text-scale';
 
 // Screenshots are written only when MINUSPOD_SHOTS names a directory.
 const SHOTS = process.env.MINUSPOD_SHOTS;
@@ -55,6 +56,7 @@ const inside = (inner: Box, outer: Box) =>
 // Card layout is shown below xl (1280 px); at xl the table replaces it, so measure its rows instead.
 async function checkActions(page: Page, inset = 0) {
   await page.goto('patterns');
+  const coarse = await page.evaluate(() => window.matchMedia('(pointer: coarse)').matches);
   // A display cutout narrows the gutters the same way: it shrinks every card without changing the viewport.
   if (inset) await page.addStyleTag({ content: `:root, [data-side-cutout] { --safe-left: ${inset}px !important; --safe-right: ${inset}px !important; }` });
   await page.getByRole('button', { name: 'Upvote Acme' }).locator('visible=true').first().waitFor();
@@ -74,6 +76,33 @@ async function checkActions(page: Page, inset = 0) {
     expect(overlaps(boxes[0], boxes[1]), `protect/up overlap in card ${i}: ${JSON.stringify(boxes)}`).toBe(false);
     expect(overlaps(boxes[0], boxes[2]), `protect/down overlap in card ${i}`).toBe(false);
     expect(overlaps(boxes[1], boxes[2]), `up/down overlap in card ${i}`).toBe(false);
+    if (coarse) {
+      for (const b of [boxes[1], boxes[2]]) {
+        expect(b.width, `vote button width in card ${i}`).toBeGreaterThanOrEqual(44);
+        expect(b.height, `vote button height in card ${i}`).toBeGreaterThanOrEqual(44);
+      }
+    }
+    if (!tableMode) {
+      const problems = await card.evaluate((root) => {
+        const r = root.getBoundingClientRect();
+        const out: string[] = [];
+        const hit = (a: DOMRect, b: DOMRect) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
+        for (const el of Array.from(root.querySelectorAll<HTMLElement>('*'))) {
+          const b = el.getBoundingClientRect();
+          if (b.width === 0 || b.height === 0) continue;
+          if (b.left < r.left - 0.5 || b.right > r.right + 0.5) out.push(`outside card: ${el.outerHTML.slice(0, 160)} ${Math.round(b.right - r.right)}px`);
+          if (!/truncate/.test(el.className) && el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).display !== 'inline') out.push(`clipped: ${el.tagName} ${el.textContent?.slice(0, 20)}`);
+          const kids = Array.from(el.children).filter((k) => !k.matches('[aria-hidden="true"]') && getComputedStyle(k).position !== 'absolute');
+          if (getComputedStyle(el).display.includes('flex')) {
+            for (let a = 0; a < kids.length; a++) for (let c = a + 1; c < kids.length; c++) {
+              if (hit(kids[a].getBoundingClientRect(), kids[c].getBoundingClientRect())) out.push(`overlap: ${kids[a].textContent?.slice(0, 15)} / ${kids[c].textContent?.slice(0, 15)}`);
+            }
+          }
+        }
+        return out;
+      });
+      expect(problems.length, `card ${i} layout: ${JSON.stringify(problems)}`).toBe(0);
+    }
     const clipped = await protect.evaluate((el) => el.scrollWidth > el.clientWidth + 0.5);
     expect(clipped, `protect label clipped in card ${i}`).toBe(false);
   }
@@ -93,6 +122,42 @@ test('an unvoted pattern shows neutral vote buttons and only a real vote fills o
   const pressed = await up.evaluateAll((els) => els.map((el) => el.getAttribute('aria-pressed')));
   expect(pressed).toEqual(['false', 'false', 'true', 'false']);
 });
+
+// Touch tablets: coarse pointer enlarges every button, so the row is tightest here; 125% and 150% model a larger browser text size.
+const SCALES = [100, 125, 150];
+for (const scale of SCALES) {
+  for (const width of [600, 640, 700, 712, 740, 768, 820, 900, 1024]) {
+    test.describe(`coarse-pointer card actions at ${width}, text ${scale}%`, () => {
+      test.use({ viewport: { width, height: 900 }, hasTouch: true });
+      test(`touch targets fit the row at ${width} px`, async ({ page }, info) => {
+        test.skip(info.project.name !== 'desktop-1440', 'width is set by the describe, one project is enough');
+        await setTextScale(page, scale);
+        await mockApi(page);
+        await checkActions(page);
+        expect(await page.evaluate(() => window.matchMedia('(pointer: coarse)').matches)).toBe(true);
+        if (SHOTS && scale === 125 && [390, 640, 712, 768].includes(width)) await shootCards(page, `scale125-cards-${width}`);
+      });
+    });
+  }
+}
+
+async function shootCards(page: Page, name: string) {
+  mkdirSync(SHOTS!, { recursive: true });
+  await page.locator('[data-testid^="pattern-card-audio-"]').first().evaluate((el) =>
+    window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 260, behavior: 'instant' }));
+  await page.waitForTimeout(250);
+  await page.screenshot({ path: path.join(SHOTS!, `${name}.png`), fullPage: false });
+}
+
+// Phone projects keep their own viewport; the cards are one column there.
+for (const scale of SCALES) {
+  test(`card actions fit at the project width with text ${scale}%`, async ({ page }, info) => {
+    await setTextScale(page, scale);
+    await mockApi(page);
+    await checkActions(page);
+    if (SHOTS && scale === 125 && info.project.name === 'phone-390') await shootCards(page, 'scale125-cards-390');
+  });
+}
 
 for (const width of WIDTHS) {
   test.describe(`card actions at ${width}`, () => {

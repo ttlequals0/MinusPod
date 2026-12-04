@@ -72,7 +72,7 @@ const PATTERN_PARAM_DEFAULTS = {
 
 // Column widths in px, Sponsor (index 3) unsized so it takes the spare width. Sortable headers
 // leave room for label, sort arrow and padding; the table's min-w is these plus about 96px for Sponsor.
-const COLUMN_WIDTHS = ['w-[60px]', 'w-[156px]', 'w-[84px]', '', 'w-[166px]', 'w-[80px]', 'w-[92px]', 'w-[96px]', 'w-[88px]', 'w-[112px]', 'w-[72px]', 'w-[80px]'];
+const COLUMN_WIDTHS = ['w-[60px]', 'w-[156px]', 'w-[84px]', '', 'w-[166px]', 'w-[80px]', 'w-[92px]', 'w-[96px]', 'w-[88px]', 'w-[112px]', 'w-[72px]', 'w-20'];
 
 const PatternExportDialog = lazy(() => import('../components/PatternExportDialog').then(
   (module) => ({ default: module.PatternExportDialog }),
@@ -530,9 +530,9 @@ function PatternsPage() {
                 False positives: {pattern.false_positive_count}
               </span>
             </div>
-            <div className="mt-1 flex gap-x-4 text-xs text-muted-foreground">
-              <span className="shrink-0 whitespace-nowrap">Created: <ShortDate value={pattern.created_at} /></span>
-              <span className="min-w-0 truncate">Last matched: <ShortDate value={pattern.last_matched_at} /></span>
+            <div className="mt-1 flex flex-wrap gap-x-4 text-xs text-muted-foreground">
+              <span className="whitespace-nowrap">Created: <ShortDate value={pattern.created_at} /></span>
+              <span className="whitespace-nowrap">Last matched: <ShortDate value={pattern.last_matched_at} /></span>
             </div>
             <div
               data-testid={`pattern-card-audio-${pattern.id}`}

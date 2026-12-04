@@ -17,7 +17,7 @@ release notes.
 
 ### Fixed
 
-- On the Patterns page the Protect from sync button no longer overlaps the vote buttons on mid-width screens.
+- On the Patterns page the Protect from sync button no longer overlaps the vote buttons when the browser uses a larger text size.
 
 ## [2.104.1] - 2026-12-03
 
