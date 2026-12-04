@@ -81,10 +81,10 @@ export function AdSieveStatsPanel({ stats }: { stats: AdSieveStats }) {
       <Group title="Patterns from AdSieve">
         <div className={TILE_GRID}>
           <StatTile label="Patterns synced" value={plural(stats.patternsHeld, 'pattern')} />
-          <StatTile label="Matched here" value={plural(stats.patternsMatched, 'pattern')} />
+          <StatTile label={stats.since ? `Matched since ${formatDateShort(stats.since)}` : 'Matched here'} value={plural(stats.patternsMatched, 'pattern')} />
           <StatTile label="Never matched" value={plural(stats.patternsNeverMatched, 'pattern')} />
         </div>
-        {stats.since && <p className="text-xs text-muted-foreground">Matches are counted from {formatDateShort(stats.since)}, like the ads above.</p>}
+        {stats.since && <p className="text-xs text-muted-foreground">Matches are counted from {formatDateShort(stats.since)}, like the ads above. Never matched means no match on record at any date.</p>}
         {stats.patternsByCategory.length > 0 && (
           <BreakdownList label="Patterns synced by category"
             items={stats.patternsByCategory.map((c) => ({

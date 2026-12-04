@@ -158,9 +158,9 @@ class CommunityStatsMixin:
 
     @staticmethod
     def _pattern_stats(conn, since: str | None) -> dict:
-        # Matched counts from `since`, the window the cut log covers; both are UTC ISO strings.
+        # Matched counts from `since`, the window the cut log covers (UTC ISO strings); never matched has no match at any time.
         groups = conn.execute(
-            "SELECT category, COUNT(*) AS n, COALESCE(SUM(last_matched_at >= ?), 0) AS matched, "
+            "SELECT category, COUNT(*) AS n, COALESCE(SUM(last_matched_at >= ?), 0) AS matched, COALESCE(SUM(last_matched_at IS NULL), 0) AS never, "
             "COALESCE(SUM(protected_from_sync = 1), 0) AS protected, "
             "COALESCE(SUM(protected_from_sync = 1 AND community_removal_reason IS NOT NULL), 0) AS protected_removed "
             "FROM ad_patterns WHERE source = ? GROUP BY category", (since or '', PATTERN_SOURCE_COMMUNITY)).fetchall()
@@ -179,7 +179,7 @@ class CommunityStatsMixin:
             'patternsByCategory': sorted(
                 ({'category': g['category'], 'patterns': g['n']} for g in groups),
                 key=lambda c: (-c['patterns'], c['category'] or '')),
-            'patternsMatched': matched, 'patternsNeverMatched': total - matched,
+            'patternsMatched': matched, 'patternsNeverMatched': sum(g['never'] for g in groups),
             'protectedPatterns': sum(g['protected'] for g in groups), 'editedPatterns': len(edited),
             'removedAfterKeeping': sum(g['protected_removed'] for g in groups) + sum(
                 1 for r in edited if r['community_removal_reason'] and not r['protected_from_sync']),

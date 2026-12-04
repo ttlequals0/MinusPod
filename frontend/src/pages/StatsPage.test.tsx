@@ -133,7 +133,7 @@ const {
     consent: 'contribute', enabled: true, contributing: true, adsCut: 12, secondsSaved: 1500.5, patternMatchedAds: 40,
     topSponsors: [{ sponsor: 'Acme', ads: 7 }, { sponsor: 'Globex', ads: 5 }],
     patternsHeld: 120, patternsByCategory: [{ category: 'sponsor', patterns: 90 }, { category: 'intro', patterns: 30 }],
-    patternsMatched: 45, patternsNeverMatched: 75, upvotesSent: 9, downvotesSent: 2,
+    patternsMatched: 45, patternsNeverMatched: 60, upvotesSent: 9, downvotesSent: 2,
     downvoteReasons: [{ reason: 'not_an_ad', votes: 2 }], contributed: { created: 3, variant: 1, duplicate: 2, rejected: 1 },
     protectedPatterns: 4, editedPatterns: 2, removedAfterKeeping: 1, since: '2026-12-01T00:00:00Z',
   };
@@ -1207,13 +1207,14 @@ describe('StatsPage AdSieve section', () => {
     const heads = (await s.findAllByRole('heading', { level: 3 })).map((h) => h.textContent);
     expect(heads).toEqual(['What AdSieve did for you', 'Top sponsors matched', 'Patterns from AdSieve', 'Votes you sent',
       'Patterns you contributed', 'Patterns you changed']);
-    const tile = (label: string) => s.getByText(label).parentElement!.textContent;
+    const tile = (label: string | RegExp) => s.getByText(label).parentElement!.textContent;
     expect(tile('Ads cut by AdSieve patterns')).toContain('12 ads');
     expect(tile('Time saved')).toContain('25m 1s');
     expect(tile('Share of pattern matches')).toContain('30%');
     expect(tile('Share of pattern matches')).toContain('12 of 40 ads cut by a pattern');
     expect(tile('Patterns synced')).toContain('120 patterns');
-    expect(tile('Never matched')).toContain('75 patterns');
+    expect(tile(/^Matched since /)).toContain('45 patterns');
+    expect(tile('Never matched')).toContain('60 patterns');
     expect(tile('Upvotes sent')).toContain('9 votes');
     expect(tile('Counted as an upvote')).toContain('2 patterns');
     expect(tile('Removed by the server since')).toContain('1 pattern');
@@ -1221,7 +1222,7 @@ describe('StatsPage AdSieve section', () => {
     expect(s.getByRole('list', { name: 'Patterns synced by category' }).textContent).toContain('Sponsor90 patterns');
     expect(s.getByRole('list', { name: 'Downvote reasons' }).textContent).toContain('Not an ad2 votes');
     expect(s.getByText(/Ads are counted from/)).toBeTruthy();
-    expect(s.getByText(/Matches are counted from .*, like the ads above/)).toBeTruthy();
+    expect(s.getByText(/Matches are counted from .*, like the ads above. Never matched means no match on record at any date/)).toBeTruthy();
   });
 
   it('hides votes and contributions when only receiving and says contributing is off', async () => {

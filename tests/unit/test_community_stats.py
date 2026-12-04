@@ -190,11 +190,11 @@ def test_matched_patterns_count_only_matches_since_the_log_started(db):
     local = _pattern(db, 'local')
     _matched_at(db, before, '2000-01-01T00:00:00Z')
     stats = db.get_community_stats()
-    assert (stats['patternsMatched'], stats['patternsNeverMatched']) == (0, 2)
+    assert (stats['patternsMatched'], stats['patternsNeverMatched']) == (0, 1)
     _matched_at(db, after, since)
     _matched_at(db, local, since)
     stats = db.get_community_stats()
-    assert (stats['patternsHeld'], stats['patternsMatched'], stats['patternsNeverMatched']) == (2, 1, 1)
+    assert (stats['patternsHeld'], stats['patternsMatched'], stats['patternsNeverMatched']) == (2, 1, 0)
 
 
 def test_sent_votes_and_results_are_counted_once_and_outlive_the_pattern(db):
