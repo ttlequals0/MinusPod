@@ -1,7 +1,7 @@
 {
   "repository": "https://github.com/ttlequals0/AdSieve",
-  "commit": "768f5d496073fb083231286d31eb406da747e47a",
-  "contract_version": "0.15.0",
+  "commit": "8003735f5b76c1e59d7db47bc58343401254ad19",
+  "contract_version": "0.15.1",
   "fixtures": [
     "get_ad_scopes/200_lists.request.json",
     "get_ad_scopes/200_lists.response.json",
@@ -21,6 +21,10 @@
     "get_changes/422_since_over_range.response.json",
     "get_health/200_ok.request.json",
     "get_health/200_ok.response.json",
+    "get_health_ready/200_ready.request.json",
+    "get_health_ready/200_ready.response.json",
+    "get_health_ready/503_not_ready.request.json",
+    "get_health_ready/503_not_ready.response.json",
     "get_shows/200_bucket.request.json",
     "get_shows/200_bucket.response.json",
     "get_shows/422_bad_prefix.request.json",

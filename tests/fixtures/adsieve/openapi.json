@@ -298,6 +298,7 @@
             "items": {
               "type": "string"
             },
+            "maxItems": 5,
             "title": "Intro Variants",
             "type": "array"
           },
@@ -327,6 +328,7 @@
             "items": {
               "type": "string"
             },
+            "maxItems": 5,
             "title": "Outro Variants",
             "type": "array"
           },
@@ -1060,6 +1062,7 @@
             "items": {
               "type": "string"
             },
+            "maxItems": 5,
             "title": "Intro Variants",
             "type": "array"
           },
@@ -1085,6 +1088,7 @@
             "items": {
               "type": "string"
             },
+            "maxItems": 5,
             "title": "Outro Variants",
             "type": "array"
           },
@@ -1850,7 +1854,7 @@
   "info": {
     "description": "Community pattern server for MinusPod",
     "title": "AdSieve",
-    "version": "0.15.0"
+    "version": "0.15.1"
   },
   "openapi": "3.1.0",
   "paths": {

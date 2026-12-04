@@ -11,7 +11,9 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', 'src'))
 
 from community_export import ExportError, build_export_payload  # noqa: E402
 from tests.community_apply import apply_catalog  # noqa: E402
+from community_import_scope import PatternRejected  # noqa: E402
 from community_text_rules import (  # noqa: E402
+    cap_received_variants,
     clean,
     validate_name_chars,
     validate_pattern,
@@ -312,7 +314,7 @@ def test_name_chars_refuses_a_non_string():
 
 @pytest.mark.parametrize('over', [
     {'text_template': 'word ' * 800},
-    {'intro_variants': ['ok'] * 6},
+    {'intro_variants': ['ok'] * 501},
     {'outro_variants': ['x' * 3501]},
 ])
 def test_validate_pattern_rejects_oversized_text_and_variant_lists(over):
@@ -323,3 +325,58 @@ def test_validate_pattern_accepts_text_and_variants_at_the_limits():
     at_limit = ('word ' * 700)[:3500]
     assert validate_pattern(_data(text_template=at_limit, intro_variants=['ok'] * 5,
                                   outro_variants=['x' * 3500])) == []
+
+
+_WORDS = ['alpha', 'bravo', 'charlie', 'delta', 'echo', 'foxtrot', 'golf', 'hotel']
+
+
+def _variants(count, tail='welcome back to the show'):
+    return [f'{_WORDS[i % 8]} {i} {tail} number {i * 7} with {_WORDS[(i + 3) % 8]}' for i in range(count)]
+
+
+def _stored(db, pid, side):
+    value = db.get_ad_pattern_by_id(pid)[side]
+    return json.loads(value) if isinstance(value, str) else value
+
+
+@pytest.mark.parametrize('side', ['intro_variants', 'outro_variants'])
+def test_import_keeps_the_first_five_distinct_variants_of_an_over_cap_side(db, side):
+    variants = _variants(8)
+    pid = PatternService(db).import_community_pattern(_data(**{side: variants}))
+    assert _stored(db, pid, side) == variants[:5]
+
+
+def test_import_collapses_near_duplicates_before_the_cap(db):
+    base = _variants(3)
+    variants = [base[0], base[0] + '.', base[1], base[1].upper(), base[2]] + _variants(9)[3:]
+    pid = PatternService(db).import_community_pattern(_data(intro_variants=variants))
+    stored = _stored(db, pid, 'intro_variants')
+    assert stored[:3] == base and len(stored) == 5
+
+
+def test_import_refuses_more_than_the_raw_ceiling(db):
+    with pytest.raises(PatternRejected):
+        PatternService(db).import_community_pattern(_data(intro_variants=_variants(501)))
+
+
+def test_import_accepts_the_raw_ceiling(db):
+    assert PatternService(db).import_community_pattern(_data(intro_variants=_variants(500)))
+
+
+def test_a_bad_variant_among_the_kept_ones_still_rejects_the_pattern(db):
+    variants = _variants(7)
+    variants[1] = '<b>bold</b> variant'
+    with pytest.raises(PatternRejected):
+        PatternService(db).import_community_pattern(_data(intro_variants=variants))
+
+
+def test_a_bad_variant_beyond_the_cap_is_dropped_with_the_rest(db):
+    variants = _variants(7)
+    variants[6] = '<b>bold</b> variant'
+    assert PatternService(db).import_community_pattern(_data(intro_variants=variants))
+
+
+def test_export_readiness_does_not_use_the_import_rules():
+    import community_export
+    assert 'validate_pattern' not in vars(community_export)
+    assert cap_received_variants(_data(intro_variants=['ok'] * 5))['intro_variants'] == ['ok'] * 5

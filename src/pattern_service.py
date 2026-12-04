@@ -28,7 +28,7 @@ from utils.time import parse_iso_utc
 from community_import_scope import (
     DISABLED_TIER_UNPLACEABLE, PatternRejected, PatternSkipped, ScopeLookups, disable_for_sync, reenable_fields, resolve_import_scope,
 )
-from community_text_rules import validate_pattern
+from community_text_rules import cap_received_variants, validate_pattern
 from sponsor_normalize import get_or_create_known_sponsor
 from brand_matchers import (
     find_foreign_sponsors,
@@ -90,6 +90,12 @@ def _splice_suffix(text: str, suffix: str) -> tuple[str, bool]:
     if not stripped.lower().endswith(suffix.lower()):
         return text, False
     return stripped[:-len(suffix)].rstrip(), True
+
+
+def _side_count(data, field):
+    values = data.get(field)
+    return len(values) if isinstance(values, list) else 0
+
 
 class PatternService:
     """Manages the pattern hierarchy and promotion.
@@ -986,11 +992,16 @@ class PatternService:
         if missing:
             raise PatternRejected(f"import_community_pattern: missing fields {missing}")
 
+        sides = {f: _side_count(data, f) for f in ('intro_variants', 'outro_variants')}
+        data = cap_received_variants(data)
         rejections = validate_pattern(data)
         if rejections:
             raise PatternRejected(f"import_community_pattern: rejected: {'; '.join(rejections)}")
 
         community_id = data['community_id']
+        kept = {f: _side_count(data, f) for f in sides}
+        if kept != sides:
+            logger.info(f"import_community_pattern: community_id={community_id} variants capped {sides} -> {kept}")
         version = int(data.get('version') or 1)
         content_hash = data.get('content_hash')
 

@@ -18,6 +18,7 @@ release notes.
 ### Fixed
 
 - On the Patterns page the Protect from sync button no longer overlaps the vote buttons when the browser uses a larger text size.
+- An AdSieve pattern with more than 5 variants on one side is imported with the first 5 instead of being skipped. Patterns skipped for that reason are picked up at the next sync.
 
 ## [2.104.1] - 2026-12-03
 

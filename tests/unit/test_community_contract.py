@@ -31,6 +31,12 @@ def test_rule_on_a_zero_major_pin(server, expected):
     assert contract.contract_compatible(server, '0.15.0') is expected
 
 
+@pytest.mark.parametrize('server, pinned', [('0.15.0', '0.15.1'), ('0.15.1', '0.15.0')])
+def test_a_patch_difference_is_compatible_in_both_directions(server, pinned):
+    assert contract.contract_compatible(server, pinned) is True
+    assert contract.contract_compatible(PINNED_CONTRACT_VERSION, server) is True
+
+
 @pytest.mark.parametrize('server, expected', [('2.0.0', True), ('2.9.1', True), ('3.0.0', False), ('1.9.0', False)])
 def test_minors_are_compatible_from_one_up(server, expected):
     assert contract.contract_compatible(server, '2.1.0') is expected
@@ -75,7 +81,7 @@ def ok(body):
 def test_a_fresh_check_reads_and_stores_the_version(db):
     client = HealthClient()
     contract.refresh(db, client)
-    assert client.health_calls == 1 and contract.stored_contract(db) == '0.15.0'
+    assert client.health_calls == 1 and contract.stored_contract(db) == PINNED_CONTRACT_VERSION
     assert db.get_setting(contract.CHECKED_KEY) and not contract.writes_paused(db)
 
 
@@ -92,7 +98,7 @@ def test_a_stale_check_reads_again_and_a_changed_server_updates_the_pause(db):
     client = HealthClient(ok({**HEALTH, 'contract_version': '0.16.0'}))
     contract.refresh(db, client)
     assert client.health_calls == 1 and contract.writes_paused(db)
-    assert contract.paused_view(db) == {'reason': 'contract_mismatch', 'server': '0.16.0', 'pinned': '0.15.0'}
+    assert contract.paused_view(db) == {'reason': 'contract_mismatch', 'server': '0.16.0', 'pinned': PINNED_CONTRACT_VERSION}
 
 
 def test_clearing_the_stamp_after_a_url_change_forces_a_read(db):
@@ -119,7 +125,7 @@ def test_an_unreachable_server_pauses_nothing_and_keeps_the_last_known_version(d
     contract.refresh(db, HealthClient())
     contract.store_checked(db, iso_after(-timedelta(hours=2)))
     contract.refresh(db, HealthClient(Result('error', None, None, None, 'request failed')))
-    assert contract.stored_contract(db) == '0.15.0' and not contract.writes_paused(db)
+    assert contract.stored_contract(db) == PINNED_CONTRACT_VERSION and not contract.writes_paused(db)
 
 
 def test_a_client_that_raises_never_propagates(db):
@@ -140,7 +146,7 @@ def test_the_real_client_reads_the_fixture_through_get_health(db, monkeypatch):
             pass
     monkeypatch.setattr(community_client, 'safe_get', lambda url, trust, **kw: Response())
     contract.refresh(db, community_client)
-    assert contract.stored_contract(db) == '0.15.0'
+    assert contract.stored_contract(db) == PINNED_CONTRACT_VERSION
 
 
 def test_drain_leaves_rows_untouched_while_paused_then_sends_after_resume(db):

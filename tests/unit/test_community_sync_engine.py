@@ -684,3 +684,30 @@ def test_wall_clock_budget_stops_a_slow_catalog(db, monkeypatch):
 def test_cursor_that_does_not_advance_on_a_has_more_page_fails_the_run(db):
     summary, client = sync(db, lambda since: page([], next_=since, has_more=True))
     assert summary['detail'] == 'cursor did not advance' and len(client.calls) == 1
+
+
+def _over_cap(n):
+    words = ['alpha', 'bravo', 'charlie', 'delta', 'echo', 'foxtrot', 'golf', 'hotel']
+    return pattern(n, intro_variants=[f'{words[i]} {i} welcome back to the show number {i * 7}' for i in range(7)])
+
+
+def test_entries_refused_under_older_rules_are_retried_by_one_full_sync(db, scopes_known):
+    seed(db, 99)
+    old = {cid(n): engine.content_hash_of(_over_cap(n)) for n in range(1, 5)}
+    db.set_setting('community_sync_rejected', json.dumps(old), is_default=False)
+    answer = lambda since: page([upsert(_over_cap(n)) for n in range(1, 5)] + [upsert(pattern(99))], next_=100) \
+        if since == 0 else page([], next_=100)  # noqa: E731
+    summary, client = sync(db, answer)
+    assert client.calls == [0] and summary['mode'] == 'full'
+    assert summary['inserted'] == 4 and summary['rejected'] == 0
+    assert db.get_setting('community_sync_rejected') is None and db.get_setting('community_sync_rejected_rules') is None
+    summary, client = sync(db, answer)
+    assert client.calls == [100] and summary['mode'] == 'delta'
+
+
+def test_a_rejection_recorded_under_the_current_rules_stays_in_a_delta_sync(db, scopes_known):
+    seed(db, 99)
+    db.set_setting('community_sync_rejected', json.dumps({cid(2): engine.content_hash_of(_bad(2))}), is_default=False)
+    db.set_setting('community_sync_rejected_rules', engine.REJECTION_RULES_VERSION, is_default=False)
+    summary, client = sync(db, lambda since: page([upsert(_bad(2))], next_=101))
+    assert client.calls == [100] and summary['mode'] == 'delta' and summary['rejected'] == 1

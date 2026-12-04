@@ -97,7 +97,7 @@ def save_server_url(db, url: str | None) -> None:
                 db.discard_pending_outbox()
                 db.set_setting(SERVER_CHANGED_KEY, '1', is_default=False)
                 for key in (RETRY_AT_KEY, 'community_server_hold_until', 'community_server_hold_since',
-                            'community_sync_failures', 'community_sync_rejected'):
+                            'community_sync_failures', 'community_sync_rejected', 'community_sync_rejected_rules'):
                     db.clear_setting(key)
             request_full_sync(db)
             for key in ('community_ad_scopes_version', CONTRACT_KEY, CHECKED_KEY,

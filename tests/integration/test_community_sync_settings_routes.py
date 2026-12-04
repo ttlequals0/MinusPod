@@ -272,7 +272,7 @@ def test_settings_reports_writes_paused_only_for_a_known_mismatch(app_client, db
     assert app_client.get(URL).get_json()['writesPaused'] is None
     community_contract.store_contract(db, '0.16.0')
     resp = app_client.get(URL)
-    assert resp.get_json()['writesPaused'] == {'reason': 'contract_mismatch', 'server': '0.16.0', 'pinned': '0.15.0'}
+    assert resp.get_json()['writesPaused'] == {'reason': 'contract_mismatch', 'server': '0.16.0', 'pinned': '0.15.1'}
     assert_response_conforms('get', '/settings/community-sync', resp)
 
 

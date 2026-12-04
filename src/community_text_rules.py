@@ -5,6 +5,7 @@
 import re
 
 from config import SEGMENT_CATEGORIES
+from pattern_variants import dedupe_and_cap
 from sponsor_normalize import sanitize_sponsor_name
 from utils.constants import MAX_PATTERN_CHARS, VARIANT_CAP
 from utils.pattern_tiers import SHOW_ONLY_CATEGORIES, TIER_SHOW
@@ -22,7 +23,7 @@ from utils.shared_rules import (  # noqa: F401
 )
 
 MAX_DURATION_SECONDS = 300
-MAX_VARIANTS = VARIANT_CAP
+MAX_RAW_VARIANTS = 500  # matches the server's raw maximum per side
 _TEXT_LIST_FIELDS = ('intro_variants', 'outro_variants')
 
 _COMMUNITY_ID_RE = re.compile(r'[A-Za-z0-9_-]{1,64}')
@@ -67,11 +68,22 @@ def _length_reasons(data):
         values = data.get(field) or []
         if not isinstance(values, list):
             continue
-        if len(values) > MAX_VARIANTS:
-            reasons.append(f'more than {MAX_VARIANTS} {field}')
+        if len(values) > MAX_RAW_VARIANTS:
+            reasons.append(f'more than {MAX_RAW_VARIANTS} {field}')
         if any(isinstance(v, str) and len(v) > MAX_PATTERN_CHARS for v in values):
             reasons.append(f'{field} entry is longer than {MAX_PATTERN_CHARS} characters')
     return reasons
+
+
+def cap_received_variants(data):
+    """Copy of a received pattern with each side over VARIANT_CAP cut to its first distinct ones; sides over the raw ceiling are left for validate_pattern."""
+    capped = dict(data)
+    language = data.get('source_language') if valid_language(data.get('source_language')) else None
+    for field in _TEXT_LIST_FIELDS:
+        values = data.get(field)
+        if isinstance(values, list) and VARIANT_CAP < len(values) <= MAX_RAW_VARIANTS:
+            capped[field] = dedupe_and_cap(values, VARIANT_CAP, language)
+    return capped
 
 
 def validate_pattern(data):

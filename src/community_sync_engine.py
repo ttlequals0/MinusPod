@@ -39,6 +39,8 @@ SHOW_HASHES_KEY = 'community_show_hashes'
 SHOW_STAMP_KEY = 'community_show_stamp'
 FAILURES_KEY = 'community_sync_failures'
 REJECTED_KEY = 'community_sync_rejected'
+REJECTED_RULES_KEY = 'community_sync_rejected_rules'
+REJECTION_RULES_VERSION = '2'  # bump when a rule change can accept entries an older build refused
 MAX_PAGES_PER_RUN = 1000  # 100 entries per page (contract maximum) x 1000 = 100,000 entries
 MAX_RUN_SECONDS = 1800
 MAX_REMEMBERED_REJECTIONS = 1000
@@ -482,8 +484,10 @@ def _succeed(db, ctx: ApplyContext, run: _Run, shows: dict) -> dict:
         db.set_setting(FULL_PENDING_KEY, '1', is_default=False)
     if run.rejected:
         db.set_setting(REJECTED_KEY, json.dumps(run.rejected), is_default=False)
+        db.set_setting(REJECTED_RULES_KEY, REJECTION_RULES_VERSION, is_default=False)
     else:
         db.clear_setting(REJECTED_KEY)
+        db.clear_setting(REJECTED_RULES_KEY)
     if run.entry_errors or run.scopes_failed or shows['failed']:
         _schedule_retry(db, run.retry_at)
     else:
@@ -501,8 +505,11 @@ def _sync(db, client, full: bool) -> dict:
     languages = accepted_languages(db)
     _note_languages(db, languages)
     cursor = _stored_cursor(db)
+    prior_rejected = _stored_rejected(db)
+    if prior_rejected and db.get_setting(REJECTED_RULES_KEY) != REJECTION_RULES_VERSION:
+        prior_rejected, full = {}, True  # refused under older rules: forget them and retry in one full sync
     full = full or cursor == 0 or db.get_setting(FULL_PENDING_KEY) == '1'
-    run = _Run(full=full, languages=languages, prior_rejected=_stored_rejected(db))
+    run = _Run(full=full, languages=languages, prior_rejected=prior_rejected)
     if not full:
         run.rejected = dict(run.prior_rejected)
     if full:
