@@ -3032,8 +3032,9 @@ paths:
         Stores a thumbs rating, "up" or "down". The legacy integers still work:
         5 means up and 1 to 4 mean down. Notes are trimmed, limited to 2000
         characters and kept only for down. An up rating confirms every cut ad
-        segment through the same path as a confirm correction, without changing
-        the audio or queuing a recut. An up also dismisses every held segment
+        segment through the same path as a confirm correction, including the
+        upvote on a matched AdSieve pattern when consent is contribute, without
+        changing the audio or queuing a recut. An up also dismisses every held segment
         without recording a correction. Send confirm_markers false to store the
         rating without either; omitted behaves as true. A down rating changes
         no markers. Any other rating value is a 400.
@@ -4558,9 +4559,10 @@ paths:
                           type: integer
                   patternsMatched:
                     type: integer
-                    description: Held AdSieve patterns that have matched at least once here.
+                    description: Held AdSieve patterns that matched here on or after `since`, the window the ad counts use.
                   patternsNeverMatched:
                     type: integer
+                    description: Held AdSieve patterns with no match here at any date, so a pattern that matched before `since` is not counted.
                   upvotesSent:
                     type: integer
                     description: Upvotes the server accepted since `since`, one per send.
@@ -12802,7 +12804,11 @@ paths:
         `ragged_end` and `episode_specific`. Duplicate ids count once.
         Each ready pattern also appears in `tiers` with the sharing tiers it can use. A pattern
         with no usable tier is rejected, with a reason saying why (for example the show's feed is
-        private, so it cannot be shared at show level).
+        private, so it cannot be shared at show level). A pattern from a local feed
+        (its own feed, or the feed of the episode it was learned from) is rejected
+        with the reason "This pattern comes from a local feed, which is not shared."
+        when the instance has Receive and contribute. A file export check without that
+        consent is unaffected, and an already submitted pattern is left out as submitted.
         `ready_count` includes the patterns with warnings, so `ready_count`
         plus `rejected_count` plus `omitted_count` is the number of ids.
         Disabled patterns and patterns not matched within the
@@ -12956,6 +12962,12 @@ paths:
                         reasons:
                           type: array
                           items: { type: string }
+                        code:
+                          type: string
+                          enum: [not_found, adsieve_state, local_feed, tier, variant, invalid]
+                          description: >-
+                            The kind of failure. Only `invalid` can be fixed by editing the sponsor
+                            or tags; `local_feed` means the pattern is never shared.
                   omitted_count:
                     type: integer
                     description: Patterns left out of the list, neither ready nor rejected.

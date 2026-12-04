@@ -197,7 +197,7 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 **LLM window cap** - The longest single ad the LLM may report within one detection window; a longer one is discarded. The global Longest single LLM detection setting defaults to 7 minutes (60 to 900 s), and a feed's max ad duration cap or reject override raises it for that feed. Also called the longest single LLM detection. [Configuration > Longest single LLM detection](configuration.md#longest-single-llm-detection)
 
-**Local feed** - A podcast feed MinusPod builds and serves from your own audio files, with no upstream RSS feed behind it. Episodes still run through the same ad-removal pipeline; MinusPod is the publisher rather than a proxy. [Local Feeds](local-feeds.md)
+**Local feed** - A podcast feed MinusPod builds and serves from your own audio files, with no upstream RSS feed behind it. Episodes still run through the same ad-removal pipeline; MinusPod is the publisher rather than a proxy. Patterns from a local feed are not shared with AdSieve. [Local Feeds](local-feeds.md)
 
 **Long-form playlist** - The channel uploads list without Shorts that a YouTube channel feed reads by default. Turn on Shorts for the feed to read the full list. [YouTube Feeds > Shorts and duration filters](youtube-feeds.md#shorts-and-duration-filters)
 
@@ -205,7 +205,7 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 ## M
 
-**Matched here (AdSieve)** - The Stats count of synced AdSieve patterns that have matched at least once on this instance. [AdSieve (Beta) > Statistics](adsieve.md#statistics)
+**Matched here (AdSieve)** - The Stats count of synced AdSieve patterns that have matched on this instance since the date the Stats counts start. Its tile is labeled Matched since and that date. [AdSieve (Beta) > Statistics](adsieve.md#statistics)
 
 **MP3 stream copy** - An opt-in cut path that preserves source-coded MP3 audio outside splice transitions and falls back to re-encoding when the cut is incompatible or fails validation. [Configuration > Output audio](configuration.md#output-audio)
 
@@ -219,7 +219,7 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 **Neither (AdSieve)** - The consent choice that keeps this instance from contacting AdSieve. Patterns already on it keep working. Closing the first-run prompt counts as Neither. [AdSieve (Beta) > Your choice](adsieve.md#your-choice)
 
-**Never matched (AdSieve)** - The Stats count of synced AdSieve patterns that have not matched on this instance yet. [AdSieve (Beta) > Statistics](adsieve.md#statistics)
+**Never matched (AdSieve)** - The Stats count of synced AdSieve patterns that have no match on record on this instance at any date. [AdSieve (Beta) > Statistics](adsieve.md#statistics)
 
 **Normalization** - A rule that maps sponsor name variants ("acme.com slash pod", "Acme Co") onto one sponsor so patterns and history stay tidy. [Web Interface > Sponsors and Normalizations](web-interface.md#sponsors-and-normalizations)
 
@@ -413,7 +413,7 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 ## U
 
-**Upvote (AdSieve)** - The vote that says an AdSieve pattern works. Confirming an ad match that came from an AdSieve pattern sends one. A duplicate submission counts as one. Needs Receive and contribute. [AdSieve (Beta) > Voting](adsieve.md#voting)
+**Upvote (AdSieve)** - The vote that says an AdSieve pattern works. Confirming an ad match that came from an AdSieve pattern sends one, and so does a thumbs up on an episode that confirms it. A duplicate submission counts as one. Needs Receive and contribute. [AdSieve (Beta) > Voting](adsieve.md#voting)
 
 **Upvotes sent (AdSieve)** - The Stats count of upvotes the server accepted. Each send counts once, so changing an upvote to a downvote adds a downvote and keeps the upvote. Downvotes sent works the same way. [AdSieve (Beta) > Statistics](adsieve.md#statistics)
 

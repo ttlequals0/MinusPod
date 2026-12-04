@@ -8,13 +8,35 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
+## [2.104.3] - 2026-12-04
+
+### Added
+
+- On the Share tab you can edit the sponsor and tags of a pattern for the submission, and the tag warning explains what a tag is. Tags are picked from the list of valid tags, there and in the bulk review step.
+- Each `rejected` entry of the readiness response carries a `code` (`not_found`, `adsieve_state`, `local_feed`, `tier`, `variant` or `invalid`) beside its `reasons`.
+- The readiness response (`POST /api/v1/patterns/preview-export`) carries `base` in each `submissions` entry: the sponsor, aliases and tags the body would carry with no override applied.
+
+### Changed
+
+- A thumbs up on an episode now also upvotes the AdSieve patterns that matched the ads it confirms, once per pattern, the same as confirming each ad. It needs Receive and contribute. A thumbs down and clearing a rating send no vote.
+- The Stats page counts a pattern as matched only when it matched on or after the date the ad counts start. The matched patterns and the ads cut now cover the same period, and the tile says so. Never matched counts patterns with no match at any date, so the two counts no longer add up to the patterns synced. `patternsMatched` in `GET /api/v1/stats/adsieve` follows the same window and `patternsNeverMatched` counts patterns with no match at all.
+- Sharing a pattern no longer repeats the show lookups. Before it sends, MinusPod reads only the catalog changes since the last sync. The scheduled sync, Sync now and the first sync still look up shows.
+- Patterns from a local feed are no longer offered for sharing with AdSieve. The readiness check lists them as not ready and a submission for one is refused. Exporting patterns to a file is unaffected.
+
+### Fixed
+
+- After AdSieve rejects a pattern you shared from the Share tab, you can edit it and share it again without closing the dialog. Before, the Share button stayed hidden until you reopened it.
+- A pattern the Share tab calls Not ready for a reason the sponsor or tags can fix now offers Edit sponsor and tags, so you can correct it. A pattern from a local feed does not, since no edit can help.
+- A submission whose saved copy cannot be read is shown on the Share tab as Not sent, with the reason, and can be shared again.
+- The feeds list loads faster on a large library after a restart. An upgrade adds an index on episodes, which is built once at start.
+
 ## [2.104.2] - 2026-12-03
 
 ### Added
 
 - The Stats page has an AdSieve section: ads cut and time saved by AdSieve patterns, the share of matches they account for, patterns synced by category, top sponsors, votes sent, and what happened to the patterns you contributed.
 - A Share button on the Patterns page opens the AdSieve submit flow directly.
-- The pattern editor has a Share tab that checks one pattern, shows exactly what would be sent and submits it with the same Share button as the Patterns header. The footer shows only Close on that tab, and a submitted pattern has no Share button. It can edit the sponsor and tags of that pattern for the submission, and the tag warning explains what a tag is.
+- The pattern editor has a Share tab that checks one pattern, shows exactly what would be sent and submits it with the same Share button as the Patterns header. The footer shows only Close on that tab, and a submitted pattern has no Share button.
 - On the first start after the upgrade, MinusPod adds two tables for the AdSieve statistics. It changes no existing pattern and loses nothing.
 
 ### Changed

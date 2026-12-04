@@ -263,9 +263,12 @@ downvote button. Pressing the active one undoes the vote.
   syncs.
 - Confirming an ad match that came from an AdSieve pattern sends an upvote. A
   vote you cast earlier stays as it was.
+- A thumbs up on an episode confirms its cut ads, so it upvotes each AdSieve
+  pattern that matched them, once per pattern. An ad that was already confirmed,
+  or a thumbs up with Confirm all cuts and dismiss held ones unticked, sends no
+  vote. A thumbs down sends no vote, and clearing a rating does not withdraw one.
 - Marking a match as a false positive offers a downvote. Nothing is sent unless
   you accept.
-- The thumbs-up on an episode sends no vote.
 - API tokens may cast votes with `POST /api/v1/patterns/{id}/vote`.
 
 Votes go through the send queue, so a slow or unreachable server does not make a
@@ -321,12 +324,12 @@ says that contributing is off.
 | Statistic | Source |
 |---|---|
 | Ads cut by AdSieve patterns, time saved, share of pattern matches, top 5 sponsors | A log of cut ads. Each ad is written once, with the pattern's source and sponsor as they were when it was cut. A later sync, a downvote or a removed pattern does not change or erase it. The time is the length of the cut ads. The share is cut ads that an AdSieve pattern matched, out of cut ads that any pattern matched. |
-| Patterns synced, by category, matched here and never matched | The AdSieve patterns held now. Matched means the pattern has matched at least once. |
+| Patterns synced, by category, matched here and never matched | The AdSieve patterns held now. Matched since the date means the pattern matched at least once since the date the counts start, the same window as the ad counts. Never matched means no match on record at any date, so a pattern that matched only before that date is in neither count. |
 | Upvotes sent, downvotes sent, downvote reasons | A ledger of votes the server accepted. Each send counts once, so these are sends over time and not the current state of your votes: changing an upvote to a downvote adds one downvote and keeps the upvote. Undoing a vote counts nothing. An upvote that counted a duplicate submission is included. |
 | Patterns you contributed | The same ledger, split into published, variant, counted as an upvote and rejected. |
 | Protected, edited, and removed by the server since | The AdSieve patterns you kept: protected from sync, edited after their last sync, and the ones the server has since removed. |
 
-These are lifetime totals. Deleting an episode, its audio, a feed or a pattern, or
+The ad counts are lifetime totals from the date the counts start, and so is the number of patterns matched. Deleting an episode, its audio, a feed or a pattern, or
 retention cleanup, does not lower them. When an episode or feed is deleted its
 rows lose the link to it, so the log keeps no feed or episode identifier. A
 reprocessed episode keeps its rows until the rerun saves new markers, which are
@@ -347,7 +350,14 @@ from `GET /api/v1/stats/adsieve`.
 ## Submitting your own patterns
 
 Submitting needs Receive and contribute. Your own patterns, local and imported,
-and AdSieve patterns you edited, can be submitted.
+and AdSieve patterns you edited, can be submitted. A pattern that comes from a
+local feed is never offered for sharing. The readiness check lists it as not
+ready and gives that reason, and a submission for it is refused. Exporting your patterns to a file is unaffected. The readiness preview
+on an instance that has not chosen Receive and contribute does not flag local
+feeds, because that instance cannot share at all. The feed is the
+pattern's own feed or, when none is recorded, the feed of the episode it was
+learned from. A global pattern with no recorded feed cannot be traced to
+a local feed and stays eligible. Votes and receiving patterns are unaffected.
 
 Two ways to share:
 
@@ -380,7 +390,7 @@ A tag names the podcast genre (such as `business` or `true_crime`) or the sponso
 industry (such as `vpn` or `finance`) a sponsor fits. Receiving instances filter
 the All tier locally by tag and language. The tags come from a fixed list, and a
 tag outside it makes the readiness check reject the pattern. You pick tags from
-that list, shown as buttons grouped by genre and industry; nothing is typed. The check
+that list, shown as buttons in groups. The check
 warns "add a tag" when the sponsor has none. A show-level pattern names no
 sponsor, so it has no tags to add.
 
@@ -448,8 +458,9 @@ rejected pattern can be fixed and submitted again.
 ## The send queue and the rate limit
 
 Submissions and votes wait in a queue. A background sender delivers them one at
-a time. Before it sends a submission it runs a sync and checks the pattern
-against the newest catalog.
+a time. Before it sends a submission it reads the catalog changes since the last
+sync, one request and no show lookups, and checks the pattern against the newest
+catalog. The scheduled sync, Sync now and the first sync still look up shows.
 
 - A failed attempt is retried after 1 minute, 5 minutes, 30 minutes, 2 hours
   and 6 hours, and every 6 hours after that.
