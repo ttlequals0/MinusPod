@@ -252,6 +252,39 @@ unreachable server. Expand it to see whether the server was reachable, the last
 sync and how many patterns it changed, how many items wait to send, and any
 rate limit or version pause. The row is not part of the overall health badge.
 
+The row reflects the server's current state. While the System health panel is
+open and the last check is more than 5 minutes old, MinusPod sends one small
+request to the server's `/health/ready` (at most once every 5 minutes per worker
+process) and shows the result. That route also queries the server's database.
+Closing the panel, or collapsing the System status section, stops the checks.
+With the System health panel closed nothing re-checks the server, so after an
+outage the stored state stays "not reachable" until the next successful sync or
+send, or until the panel is opened, which checks again.
+The status read waits at most 5 seconds for the check. A slower check finishes
+in the background, records its result, and the next status read shows it. The
+request itself has a 4 second connect timeout, a 4 second wait for the
+headers and a 4 second limit on the body. One last read can block for up to 4
+more seconds after the body limit passes, and a DNS lookup has no timeout of its
+own. So a hung check can run for about 16 seconds plus the lookup, and no new
+check starts until it ends. A sync uses a 20 second timeout, so a slow server can read
+as timed out in this panel check and as reachable after a sync.
+
+The panel check is strict. The row reads reachable only when the server answers
+200 with status "ready", or when a sync or send completes with a 2xx answer.
+No answer, a server error (500 or above) or an answer that is not ready
+shows as not reachable with one of these reasons: "could not connect", "timed
+out", "the server answered 503" (or another 5xx status), "the server's database
+is not answering", "unexpected health response", "the server reports it is not
+healthy" or "the server address is not valid". The reason is always written by
+MinusPod, never copied from the server. A rejected or rate-limited answer to a
+check, sync or send proves the server answers but not that its database does.
+It leaves the row and its check time as they were. The hourly contract check
+reads the server's `/health` route, which does not query the database, so it can
+mark the server not reachable but never marks it reachable.
+Nothing is sent before you choose Receive patterns or Receive and contribute, or
+while the server has you rate limited; the row then shows the last known state
+and the rate limit.
+
 ## Voting
 
 Voting needs Receive and contribute. Each AdSieve pattern has an upvote and a

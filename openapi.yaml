@@ -10242,6 +10242,16 @@ paths:
         configured transcription backend. None of them gates readiness;
         /health is the readiness probe.
       operationId: getSystemStatus
+      parameters:
+        - name: probe
+          in: query
+          description: >-
+            Set to 1 to let this read check the AdSieve server. Without it the read sends nothing. The System
+            health panel sends it while it is open. The check runs only when the last one is over 5 minutes old,
+            consent is Receive or Receive and contribute, and no rate-limit hold is active.
+          schema:
+            type: string
+            enum: ['1']
       responses:
         '200':
           description: System status
@@ -22234,7 +22244,11 @@ components:
             - type: 'null'
           description: >-
             AdSieve pattern server state. Null while consent is unset or neither. Informational only,
-            never gates readiness and is not part of the overall health roll-up. Cached for 15 seconds.
+            never gates readiness and is not part of the overall health roll-up. Cached for 15 seconds. Only with
+            probe=1, and when the last check is older than 5 minutes, this read sends one GET /health/ready to the
+            server (at most once every 5 minutes per worker process) and records the result. The read waits at most
+            5 seconds for it; a slower check finishes in the background and shows on the next read. The request times
+            out after 4 seconds each for connecting, for the headers and for the body.
         security:
           type: object
           properties:
@@ -22251,9 +22265,19 @@ components:
           enum: [receive, contribute]
         reachable:
           type: [boolean, 'null']
-          description: Whether the last sync reached the server; null before the first attempt.
+          description: >-
+            Whether the last check found the server up; null before the first check. Only a ready answer to the
+            panel check (probe=1) or a sync or send the server completed marks it up. No answer or a server error
+            marks it down. A rejected or rate-limited answer leaves it unchanged.
+        reachableDetail:
+          type: [string, 'null']
+          description: >-
+            Fixed reason for a false reachable, chosen by MinusPod and never copied from the server: could not
+            connect, timed out, the server answered N, the server's database is not answering, unexpected health
+            response, the server reports it is not healthy, or the server address is not valid. Null otherwise.
         checkedAt:
           type: [string, 'null']
+          description: When the server was last checked, by a sync, a send, a probe=1 read, or the contract check when it finds the server not reachable.
         lastSuccessAt:
           type: [string, 'null']
         lastChanged:
