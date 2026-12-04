@@ -135,7 +135,7 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 ## E
 
-**Edited badge (AdSieve)** - The badge on an AdSieve pattern you changed. It keeps your text through syncs, and only an edited AdSieve pattern can be shared, as a variant of the original. [AdSieve (Beta) > On the Patterns page](adsieve.md#on-the-patterns-page)
+**Edited badge (AdSieve)** - The badge on an AdSieve pattern you changed. An edited pattern keeps your text through syncs, and an AdSieve pattern can be shared only after you edit it, as a variant of the original. [AdSieve (Beta) > On the Patterns page](adsieve.md#on-the-patterns-page)
 
 **Enclosure length** - The audio file size in bytes declared in an RSS item. MinusPod uses the processed file size after cutting and the publisher's declared size for unprocessed audio. [Podcasting 2.0 > Regenerated for the processed audio](podcasting-2.0.md#regenerated-for-the-processed-audio)
 
@@ -343,7 +343,7 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 **Share tab (AdSieve)** - The tab in a pattern's editor that checks that one pattern, shows exactly what would be sent and the tier, and has the Share button. It appears with Receive and contribute for your own patterns and AdSieve patterns you edited. [AdSieve (Beta) > Submitting your own patterns](adsieve.md#submitting-your-own-patterns)
 
-**Show lookup (AdSieve)** - A request for the show-tier patterns of one subscribed show, sent as a 4-character hash prefix of the show guid at each sync and when a show is added. The server calls the prefix a show hash. [AdSieve (Beta) > Receiving patterns](adsieve.md#receiving-patterns)
+**Show lookup (AdSieve)** - A request for the show-tier patterns of one subscribed show, sent as a 4-character hash prefix of the show guid at each sync and when a show is added. The server calls it a hash prefix. [AdSieve (Beta) > Receiving patterns](adsieve.md#receiving-patterns)
 
 **Sidecar file** - An optional file next to an archive-import audio file, sharing its exact basename: a `.txt` description, a `.jpg`/`.jpeg`/`.png` cover, or a `.json` file overriding title, description, publish date, season, and episode. A JSON sidecar overrides everything else, including the filename's sNNeNN token. [Local Feeds > JSON sidecar](local-feeds.md#json-sidecar)
 

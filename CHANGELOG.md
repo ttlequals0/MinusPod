@@ -28,7 +28,6 @@ release notes.
 - An AdSieve pattern with more than 5 variants on one side is imported with the first 5 instead of being skipped. Patterns skipped for that reason are picked up at the next sync.
 - Documentation links in the What's new dialog open the documentation site.
 - Badges on a Patterns card wrap from the left when they need a second line.
-- The count under the Patterns title reads `1 pattern` for a single pattern.
 - Submitting a pattern twice in quick succession queues one submission, even when the first is already being sent.
 
 ## [2.104.1] - 2026-12-03

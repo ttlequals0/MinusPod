@@ -375,7 +375,7 @@ state and when it was sent, with no Share button. Unsaved edits on the Details
 tab disable Share until you save.
 
 A version pause or a rate limit shows its notice and disables Share in the Share
-tab and in the bulk review step.
+tab and Send in the bulk review step.
 
 The steps of the bulk flow:
 
