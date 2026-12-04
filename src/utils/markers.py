@@ -804,7 +804,7 @@ def member_spans(marker: dict) -> list[dict]:
         lo, hi = text
     stage = marker.get('detection_stage')
     member = {'start': lo, 'end': hi, 'stage': stage}
-    if marker.get('span_estimated') and not marker.get('pattern_defined'):
+    if marker.get('span_estimated'):
         member['span_estimated'] = True
     if stage == 'text_pattern' and marker.get(PATTERN_EDGE_UNPLACED):
         member[PATTERN_EDGE_UNPLACED] = True

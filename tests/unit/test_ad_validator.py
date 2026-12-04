@@ -3892,3 +3892,14 @@ class TestTranscriptDifferentialEvidence:
         high = self._validate(dict(self._llm_ad(), confidence=1.0), [self._span()])
         assert (high['validation']['adjusted_confidence']
                 == base['validation']['adjusted_confidence'])
+
+
+def test_duration_estimated_edge_is_held_even_for_a_defined_pattern():
+    # A user pattern's intro match: the end is start + avg_duration, not a measured edge.
+    estimated = {'start': 600.0, 'end': 690.0, 'confidence': 0.9,
+                 'reason': 'Acme (pattern #7, intro match)', 'sponsor': 'Acme',
+                 'detection_stage': 'text_pattern', 'pattern_id': 7, 'pattern_defined': True,
+                 'span_estimated': True, 'text_start': 600.0, 'text_end': 606.0}
+    (held,) = AdValidator(3600.0, [], splice_veto_enabled=False).validate([estimated]).ads
+    assert held['validation']['decision'] == Decision.REVIEW.value
+    assert held['hold_reason'] == HOLD_REASON_ESTIMATED_PATTERN

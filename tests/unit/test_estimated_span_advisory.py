@@ -450,6 +450,68 @@ def test_measured_marker_absorbing_an_unplaced_hull_is_cut_only_where_it_measure
         (540.0, 590.0, 'ACCEPT'), (590.0, 680.0, 'REVIEW')]
 
 
+@pytest.mark.parametrize('defined', [False, True])
+def test_duration_estimated_end_is_held_whoever_wrote_the_pattern(defined):
+    # An intro match ends at start + avg_duration: a guess, whether a user, the community or
+    # the LLM wrote the pattern. The LLM measured the read at 600-640; the rest of the guess
+    # is held, not cut.
+    d = AdDetector.__new__(AdDetector)
+    d.pattern_service = None
+    all_ads, regions = [], []
+    d._add_pattern_match(
+        TextMatch(pattern_id=7, start=600.0, end=690.0, confidence=0.9, match_type='intro',
+                  defined=defined, span_estimated=True, text_start=600.0, text_end=606.0),
+        'text_pattern', 'intro', all_ads, regions, 'ep1')
+    read = {'start': 600.0, 'end': 640.0, 'confidence': 0.95, 'detection_stage': 'claude',
+            'reason': 'Acme read', 'category': 'sponsor'}
+    merged = d._merge_detection_results([read, *all_ads], [], action_map=None)
+
+    result = AdValidator(3600.0, [], splice_veto_enabled=False).validate(merged)
+
+    assert [(a['start'], a['end'], a['validation']['decision'], a.get('hold_reason'))
+            for a in result.ads] == [(600.0, 640.0, 'ACCEPT', None),
+                                     (640.0, 690.0, 'REVIEW', HOLD_REASON_ESTIMATED_PATTERN)]
+
+
+def _estimate(defined, pattern_id=7, sponsor='Acme', start=600.0, end=690.0, text_end=608.0):
+    """An intro match's marker: the intro text is measured, the end is start + avg_duration."""
+    d = AdDetector.__new__(AdDetector)
+    d.pattern_service = None
+    ads = []
+    d._add_pattern_match(
+        TextMatch(pattern_id=pattern_id, start=start, end=end, confidence=0.9, sponsor=sponsor,
+                  match_type='intro', defined=defined, span_estimated=True,
+                  text_start=start, text_end=text_end),
+        'text_pattern', 'intro', ads, [], 'ep1')
+    return ads[0]
+
+
+@pytest.mark.parametrize('defined', [False, True])
+def test_estimate_text_does_not_stand_in_for_the_read_measured_behind_it(defined):
+    assert _validated([_estimate(defined), _beside('claude', 640.0, 700.0)]) == [
+        (600.0, 640.0, 'REVIEW'), (640.0, 700.0, 'ACCEPT')]
+
+
+@pytest.mark.parametrize('defined', [False, True])
+def test_two_estimates_on_one_generic_phrase_cut_nothing(defined):
+    # "This episode is brought to you by" matched two sponsors' intros on the same read.
+    ads = [_estimate(defined, 7, 'Acme'), _estimate(defined, 8, 'Other')]
+    assert {decision for *_, decision in _validated(ads)} == {'REVIEW'}
+
+
+@pytest.mark.parametrize('defined', [False, True])
+def test_estimate_folded_under_a_fingerprint_is_held_past_it(defined):
+    assert _validated([_beside('fingerprint', 590.0, 630.0), _estimate(defined)]) == [
+        (590.0, 630.0, 'ACCEPT'), (630.0, 690.0, 'REVIEW')]
+
+
+@pytest.mark.parametrize('defined', [False, True])
+def test_estimate_merged_across_a_gap_after_a_read_is_held_past_it(defined):
+    # The intro text 2 s after the read is cut with it; the guess past the text is not.
+    assert _validated([_beside('claude', 560.0, 598.0), _estimate(defined)]) == [
+        (560.0, 608.0, 'ACCEPT'), (608.0, 690.0, 'REVIEW')]
+
+
 def _probe_segments(timing):
     """30 s segments; the one at 600 s is 25 s of show talk ending in an intro line.
 
@@ -480,14 +542,14 @@ def _probe_segments(timing):
     return segments
 
 
-def _lone_estimate(start, end, text_start, text_end):
-    """An auto pattern's intro match: its text is measured, its end is start + avg_duration."""
+def _lone_estimate(start, end, text_start, text_end, defined=False):
+    """An intro match: its text is measured, its end is start + avg_duration."""
     d = AdDetector.__new__(AdDetector)
     d.pattern_service = None
     ads = []
     d._add_pattern_match(
         TextMatch(pattern_id=7, start=start, end=end, confidence=0.9, sponsor='Acme',
-                  match_type='intro', span_estimated=True,
+                  match_type='intro', defined=defined, span_estimated=True,
                   text_start=text_start, text_end=text_end),
         'text_pattern', 'intro', ads, [], 'ep1')
     return ads[0]
@@ -508,11 +570,13 @@ TIMED_LINE = ((625.0, 715.0, 625.0, 630.0), [(625.0, 690.0, 'ACCEPT'), (690.0, 7
     ('intro_only', *TIMED_LINE),
     ('blank', *TIMED_LINE),
 ])
-def test_estimate_text_joins_a_measured_cut_only_by_its_timed_words(timing, estimate, expected):
+@pytest.mark.parametrize('defined', [False, True])
+def test_estimate_text_joins_a_measured_cut_only_by_its_timed_words(
+        timing, estimate, expected, defined):
     segments = _probe_segments(timing)
     read = {'start': 630.0, 'end': 690.0, 'confidence': 0.95, 'detection_stage': 'claude',
             'sponsor': 'Other', 'reason': 'Other read', 'category': 'sponsor'}
     merged = AdDetector.__new__(AdDetector)._merge_detection_results(
-        [_lone_estimate(*estimate), read], segments, action_map=None)
+        [_lone_estimate(*estimate, defined=defined), read], segments, action_map=None)
     result = AdValidator(3600.0, segments, splice_veto_enabled=False).validate(merged)
     assert [(a['start'], a['end'], a['validation']['decision']) for a in result.ads] == expected

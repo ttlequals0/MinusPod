@@ -48,10 +48,16 @@ def _detect(match, claude_ads):
 
 
 def _cut_spans(markers):
+    return _cut_and_held(markers)[0]
+
+
+def _cut_and_held(markers):
     result = AdValidator(3600.0, SEGMENTS, splice_veto_enabled=False).validate(markers)
-    return [(ad['start'], ad['end']) for ad in result.ads
-            if ad['validation']['decision'] == Decision.ACCEPT.value
-            and not ad.get('held_for_review')]
+    cut = [(ad['start'], ad['end']) for ad in result.ads
+           if ad['validation']['decision'] == Decision.ACCEPT.value
+           and not ad.get('held_for_review')]
+    held = [(ad['start'], ad['end']) for ad in result.ads if ad.get('held_for_review')]
+    return cut, held
 
 
 def _estimated_end_match(defined):
@@ -61,19 +67,37 @@ def _estimated_end_match(defined):
                      span_estimated=True, text_start=177.7, text_end=184.0)
 
 
+# The defined pattern's guessed span (177.7-221.3) is held like an auto pattern's (the
+# estimate hold for user and community patterns), so only what a detection at cut confidence
+# measured inside it is cut. The tail past the guessed end (221.3-231.8) is judged on the
+# detection's own confidence: below 0.9 it neither joins the marker nor is kept as a remainder.
+
+
 @pytest.mark.parametrize('confidence', [0.6, 0.75])
 def test_a_weak_tail_past_a_defined_patterns_guessed_end_is_not_cut(confidence):
     markers = _detect(_estimated_end_match(defined=True),
                       [{'start': 189.9, 'end': 231.8, 'confidence': confidence}])
 
-    assert _cut_spans(markers) == [(177.7, 221.3)]
+    # Folded in, the weak tail would widen the held marker to 231.8.
+    assert _cut_and_held(markers) == ([], [(177.7, 221.3)])
+
+
+def test_a_measured_tail_below_the_bar_is_cut_only_inside_the_guess():
+    markers = _detect(_estimated_end_match(defined=True),
+                      [{'start': 189.9, 'end': 231.8, 'confidence': 0.89}])
+
+    # The detection measured 189.9-221.3 inside the guess at cut confidence; its tail past
+    # the guessed end needs 0.9 and is dropped.
+    assert _cut_and_held(markers) == ([(189.9, 221.3)], [(177.7, 189.9)])
 
 
 def test_a_confident_tail_past_a_defined_patterns_guessed_end_is_cut():
     markers = _detect(_estimated_end_match(defined=True),
                       [{'start': 189.9, 'end': 231.8, 'confidence': 0.95}])
 
-    assert _cut_spans(markers) == [(177.7, 231.8)]
+    # The detection's own span is cut, its tail included; the phrase and guess before it,
+    # which nothing measured, stay held.
+    assert _cut_and_held(markers) == ([(189.9, 231.8)], [(177.7, 189.9)])
 
 
 def test_a_confident_tail_past_an_auto_patterns_guessed_end_is_cut():

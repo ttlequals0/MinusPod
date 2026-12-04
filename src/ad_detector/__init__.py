@@ -2876,11 +2876,10 @@ class AdDetector:
             'text_end': getattr(match, 'text_end', None),
             'content_end': getattr(match, 'content_end', None),
         }
-        if (detection_stage == 'text_pattern' and span_estimated
-                and not getattr(match, 'defined', False)):
+        # A duration guess or a window edge no phrase placed is unmeasured whoever wrote
+        # the pattern: the validator holds it, defined patterns included.
+        if detection_stage == 'text_pattern' and span_estimated:
             entry['has_estimated_pattern_member'] = True
-        # A window edge no phrase placed is unmeasured whoever wrote the pattern: the
-        # validator holds it like an auto pattern's estimate, defined patterns included.
         if getattr(match, 'edge_unplaced', False):
             entry[PATTERN_EDGE_UNPLACED] = True
             entry[HAS_UNPLACED_PATTERN_MEMBER] = True

@@ -1256,12 +1256,12 @@ def estimated_region_edges(regions: list, all_ads: list[dict]) -> GuessedEdges:
     """Edges of pattern regions that a stored average duration guessed.
 
     Each edge comes with the confidence a detection needs for its audio past
-    that edge to be kept however short. A defined (user or community) pattern
-    is cut on its own confidence, so audio a detection measured past its
-    guessed edge is only kept at PATTERN_TIGHTEN_MIN_CONFIDENCE, the bar an LLM
-    bound needs to move a pattern edge. An auto pattern's marker is held unless
-    a member at the cut bar measured it, so validation already judges the
-    detection's own confidence.
+    that edge to be kept however short. A pattern marker with a guessed edge
+    is held unless a member at the cut bar measured it, so validation judges
+    the detection's own confidence. A defined (user or community) pattern
+    still asks PATTERN_TIGHTEN_MIN_CONFIDENCE, the bar an LLM bound needs to
+    move a pattern edge: below it, a short tail past the guess stays dropped,
+    as it was while such a guess was cut on the pattern's confidence.
     """
     edges = GuessedEdges([], [])
     for region in regions:

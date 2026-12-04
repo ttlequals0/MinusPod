@@ -1680,11 +1680,10 @@ class AdValidator:
 
     @staticmethod
     def _has_unmeasured_pattern_edge(ad: dict) -> bool:
-        """Whether a pattern edge in this ad's span is unmeasured: an auto pattern's duration
-        guess, or a content match's window edge no phrase placed (any pattern's). The detector
+        """Whether a pattern edge in this ad's span is unmeasured: a duration guess, or a
+        content match's window edge no phrase placed, whoever wrote the pattern. The detector
         sets has_unplaced_pattern_member with every own-span pattern_edge_unplaced."""
-        return bool(ad.get('has_estimated_pattern_member')
-                    or (ad.get('span_estimated') and not ad.get('pattern_defined'))
+        return bool(ad.get('has_estimated_pattern_member') or ad.get('span_estimated')
                     or ad.get(HAS_UNPLACED_PATTERN_MEMBER))
 
     @classmethod
