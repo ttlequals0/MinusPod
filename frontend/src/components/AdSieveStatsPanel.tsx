@@ -133,7 +133,7 @@ export function AdSieveStatsPanel({ stats }: { stats: AdSieveStats }) {
 
       {stats.contributing && stats.since && (
         <p className="text-xs text-muted-foreground">
-          Votes and contributions are counted from {formatDateShort(stats.since)} and include those already on your patterns then.
+          Votes and contributions are counted from {formatDateShort(stats.since)}, including those your patterns already held.
           Each send counts once, so changing a vote adds to the other side.
         </p>
       )}

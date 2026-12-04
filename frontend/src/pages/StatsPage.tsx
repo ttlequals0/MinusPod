@@ -1545,7 +1545,7 @@ export default function StatsPage() {
       <div id="stats-adsieve" className={`scroll-mt-28 bg-card rounded-lg border border-border ${sectionPad} mb-6`}>
         <h2 className={`${cardTitle} mb-1`}>AdSieve (Beta)</h2>
         <p className="text-sm text-muted-foreground mb-4">
-          What patterns shared through AdSieve did on this instance. These numbers ignore the filters above and come from this instance only.
+          What AdSieve patterns did on this instance. These numbers ignore the filters above.
         </p>
         <StatTilesState what="AdSieve stats" loading={adsieveLoading} error={adsieveError}
           onRetry={() => { void refetchAdsieve(); }} tiles={3} grid="grid grid-cols-2 sm:grid-cols-3 gap-3" />
