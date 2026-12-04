@@ -25,7 +25,7 @@ const BODY = {
 function previewFor(scenario: Scenario) {
   const base = {
     ready: [7], warnings: [] as unknown[], tiers: [{ id: 7, allowed: ['all', 'network', 'show'], narrowest: 'show' }],
-    submissions: [{ id: 7, tier: 'show', body: { ...BODY, tier: 'show', show_guid: 'a1b2c3d4-0000-4000-8000-000000000001' } }],
+    submissions: [{ id: 7, tier: 'show', body: { ...BODY, network_id: undefined, tier: 'show', show_guid: 'a1b2c3d4-0000-4000-8000-000000000001' } }],
     dedupe: [{ id: 7, band: 'new', communityId: null, similarity: null }], rejected: [] as unknown[], omitted_count: 0,
     omitted_reasons: { disabled: 0, unused: 0, submitted: 0 }, ready_count: 1, warning_count: 0, rejected_count: 0, pattern_count: 1,
   };

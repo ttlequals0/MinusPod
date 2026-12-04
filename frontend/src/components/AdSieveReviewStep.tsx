@@ -67,7 +67,6 @@ export function submissionResultView(outcome: SubmitOutcome | undefined, item: O
     : { label: 'Published', tone: 'success' };
 }
 
-
 export function SendList({ body }: { body: SubmissionBody }) {
   const platformName = usePlatformNames();
   const category = body.category && (SEGMENT_CATEGORY_LABELS[body.category as SegmentCategory] ?? body.category);
