@@ -12,6 +12,7 @@ release notes.
 
 ### Fixed
 
+- The PR auto-label workflow runs again. GitHub now blocks `pull_request_target` on public repositories by default, so every run since 2026-12-02 ended in a startup failure. Labels are applied from a `workflow_run` that starts when CI is requested for a pull request, and the pull request is found by its head commit, since `workflow_run` lists no pull requests for forks.
 - Window dedup no longer fuses two ads that the same detection window reported side by side (touching or a few seconds apart). The fused span took the higher confidence and, when an estimated pattern span covered most of it, the second ad's tail was dropped as a short uncovered remainder, so a back-to-back sponsor at the end of an episode stayed uncut even after the held part was confirmed. The same ad seen by two overlapping windows still merges across a small gap.
 - A detection that runs past a duration-estimated text-pattern span keeps the part beyond the pattern's guessed end (or before its guessed start), however short. Before, that part was dropped as a short uncovered remainder and the marker stopped at start + `avg_duration`, so the measured end of a back-to-back read was lost. Validation still decides whether it is cut.
 

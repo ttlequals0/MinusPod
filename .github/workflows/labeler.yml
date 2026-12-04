@@ -1,12 +1,16 @@
 name: Auto-label PRs
 
-# pull_request_target runs in the context of the BASE branch and has write
-# access to the PR. The actions/labeler action only reads the file diff and
-# applies labels -- no untrusted PR input flows into shell commands here.
+# GitHub blocks pull_request_target on public repositories by default, so
+# labels are applied from a workflow_run instead. It starts when CI is
+# requested for a pull request and runs from the default branch with a write
+# token, like pull_request_target did. Nothing from the pull request is checked
+# out or run: the PR is found by its head commit and actions/labeler reads the
+# changed file list through the API.
 
 on:
-  pull_request_target:
-    types: [opened, synchronize, reopened]
+  workflow_run:
+    workflows: [CI]
+    types: [requested]
 
 permissions:
   contents: read
@@ -15,9 +19,24 @@ permissions:
 jobs:
   label:
     name: Apply path-based labels
+    if: github.event.workflow_run.event == 'pull_request'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/labeler@bf12e9b00b37c5c0ca2b87b79b2daf7891dbda13  # v7.0.0
+      # workflow_run.pull_requests is empty for PRs from forks, so look the PR
+      # up by its head commit instead.
+      - name: Find the pull request
+        id: pr
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          number=$(gh api --paginate "repos/${GITHUB_REPOSITORY}/pulls?state=open&per_page=100" \
+            --jq '.[] | select(.head.sha == env.HEAD_SHA) | .number' | head -n 1)
+          echo "number=${number}" >> "$GITHUB_OUTPUT"
+
+      - if: steps.pr.outputs.number != ''
+        uses: actions/labeler@bf12e9b00b37c5c0ca2b87b79b2daf7891dbda13  # v7.0.0
         with:
           repo-token: ${{ secrets.GITHUB_TOKEN }}
           configuration-path: .github/labeler.yml
+          pr-number: ${{ steps.pr.outputs.number }}
