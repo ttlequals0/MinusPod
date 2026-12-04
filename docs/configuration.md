@@ -757,7 +757,7 @@ Restoring a copy puts the AdSieve patterns back as they were, with the same ids.
 
 ### What the readiness check looks at
 
-Check readiness in the Export dialog is read-only: it sends nothing and produces no file. With Receive and contribute, Submit to AdSieve then opens the review step. See [AdSieve (Beta)](adsieve.md#submitting-your-own-patterns). For each pattern, the app:
+Check readiness is read-only: it sends nothing and produces no file. It runs from the Share with AdSieve button, from the Export dialog, and for one pattern from the Share tab. With Receive and contribute, Submit to AdSieve then opens the review step. See [AdSieve (Beta)](adsieve.md#submitting-your-own-patterns). For each pattern, the app:
 
 - Checks the text, language, category and sponsor against the quality rules
 - Checks the sponsor name and aliases against the name rules

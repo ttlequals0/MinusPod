@@ -59,11 +59,11 @@ The versions are the MinusPod releases that first carried each part.
 | Receiving patterns | A delta sync daily or weekly at a random time, Sync now (6 an hour), language, category and tier filters, show lookups by hash prefix, a scope list refresh, removals and takedowns, bounded runs (1000 pages or 30 minutes), retry delays that grow, and skipped patterns that are counted and not retried. The Stats page has an AdSieve section. | 2.104.1 (Statistics 2.104.2) | None |
 | Over-cap patterns | A received pattern with more than 5 variants on one side is kept with the first 5 distinct ones. Patterns skipped for that reason before are picked up at the next sync. | 2.104.2 | None |
 | Voting | Upvote and downvote on each AdSieve pattern, a reason for every downvote, an upvote when you confirm a match, and an offered downvote on a false positive. | 2.104.1 | None |
-| Submitting | Check readiness leads to Submit to AdSieve: catalog refresh, review of the exact fields, the duplicate comparison, a tier choice, optional Review with cleanup, and Send for up to 50 patterns. An edited AdSieve pattern goes as a variant of the original. The pattern editor has a Share tab for one pattern. | 2.104.1 (Share tab 2.104.2) | None |
+| Submitting | Two ways to share. The bulk flow (Share with AdSieve in the Patterns header, or Export) runs Check readiness, then Submit to AdSieve: catalog refresh, review of the exact fields, the duplicate comparison, a tier choice, optional Review with cleanup, and Send for up to 50 patterns. The Share tab in the pattern editor does the same for one pattern. An edited AdSieve pattern goes as a variant of the original. | 2.104.1 (bulk flow, Share tab 2.104.2, header button runs Check readiness itself 2.104.2) | None |
 | Send queue and rate limit | Votes and submissions wait in a persistent queue, are rechecked against consent and the server before each send, retry at growing delays and stop for a rate limit until the server's reset time. | 2.104.1 | None |
 | Contract version check | MinusPod reads the server's API version at sync time and before a send, at most once an hour, and pauses voting and submitting when it differs. Patches never pause. | 2.104.1 | None |
 | Instance ID | A random private ID made when you choose Receive and contribute, stored encrypted, revealed on demand to a signed-in session only, replaceable by pasting one. | 2.104.1 | None |
-| Health and Patterns page | System health has an AdSieve row, which expands in 2.104.2. The Patterns page shows a source chip and state badges on each pattern, a Source filter, vote buttons and Protect from sync. A Share with AdSieve button sits in the page header. | 2.104.1 (expandable row, Share with AdSieve button 2.104.2) | None |
+| Health and Patterns page | System health has an AdSieve row, which expands in 2.104.2. The Patterns page shows a source chip and state badges on each pattern, a Source filter, vote buttons and Protect from sync. A Share with AdSieve button sits in the page header for the bulk flow, and the pattern editor has a Share tab for one pattern. | 2.104.1 (expandable row, Share with AdSieve button and Share tab 2.104.2) | None |
 | Served feeds | Served feeds and the OPML export send an ETag and answer a matching If-None-Match with 304. This is not specific to AdSieve. | 2.104.1 | None |
 
 ## Your choice
@@ -287,10 +287,13 @@ vote fail.
 - A pattern you protected from sync keeps matching when the matching switch is
   off.
 - Share with AdSieve sits in the header beside Import and Export. With Receive
-  and contribute it opens the Export dialog on Check readiness, the same flow as
-  Export. With Receive patterns or Neither, or before you have chosen, it opens
-  a short explanation with a button to Settings, AdSieve (Beta). On a phone the
-  header buttons wrap onto a second line.
+  and contribute it opens the Export dialog and runs Check readiness at once for
+  the patterns in the current list, the same flow as Export. With Receive
+  patterns or Neither, or before you have chosen, it opens a short explanation
+  with a button to Settings, AdSieve (Beta). On a phone the three header buttons
+  share one row, and the label shortens to Share on the narrowest screens. Its
+  accessible name stays Share with AdSieve. A pattern's own Share tab is the
+  other way in, for one pattern.
 
 ## Statistics
 
@@ -317,18 +320,37 @@ comes from `GET /api/v1/stats/adsieve`.
 ## Submitting your own patterns
 
 Submitting needs Receive and contribute. Your own patterns, local and imported,
-can be submitted. Open Patterns, then Share with AdSieve or Export, then Check
-readiness.
+and AdSieve patterns you edited, can be submitted.
 
-To share one pattern, open it and choose the Share tab. The tab appears with
-Receive and contribute, for your own patterns and for AdSieve patterns you
-edited. It runs the readiness check for that pattern when you open the tab. It
-shows Ready, Ready with warnings or Not ready with the reasons, the exact fields
-that would be sent, and the tier with the narrowest preselected. Send to AdSieve
-queues it the same way as the list below, and the tab then shows the result.
-After a pattern is submitted the tab shows its state and when it was sent
-instead of a Send button. Unsaved edits on the Details tab disable Send until you
-save. A version pause or a rate limit shows its notice and disables Send.
+Two ways to share:
+
+- One pattern: open it on the Patterns page and choose its Share tab. The tab
+  checks readiness, shows exactly what would be sent, lets you choose the tier
+  and has Send to AdSieve.
+- Several at once: press Share with AdSieve in the Patterns page header (Export
+  reaches the same flow). It runs Check readiness over the patterns in the
+  current list, then the review and Send, for up to 50 patterns at a time.
+
+Both use the same readiness rules, the same review of the exact fields, the same
+tier choice and the same send queue with its rechecks. Both need Receive and
+contribute, and an edited AdSieve pattern goes as a variant of its original in
+either. They differ in scope and in where they start: the Share tab handles the
+one pattern you opened and checks it when you open the tab, while the header
+button works on a selection and runs Check readiness when it opens. The bulk
+flow also refreshes the AdSieve catalog before its review.
+
+The Share tab appears with Receive and contribute, for your own patterns and for
+AdSieve patterns you edited. It shows Ready, Ready with warnings or Not ready
+with the reasons, the exact fields that would be sent, and the tier with the
+narrowest preselected. Send to AdSieve queues it the same way as the list below,
+and the tab then shows the result. After a pattern is submitted the tab shows its
+state and when it was sent instead of a Send button. Unsaved edits on the Details
+tab disable Send until you save.
+
+A version pause or a rate limit shows its notice and disables Send in the Share
+tab and in the bulk review step.
+
+The steps of the bulk flow:
 
 1. The readiness check lists patterns as ready, ready with warnings or rejected. See
    [Configuration](configuration.md#what-the-readiness-check-looks-at).
