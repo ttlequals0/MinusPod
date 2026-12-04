@@ -92,7 +92,8 @@ def test_vote_sent_and_marked_done(db):
     ('vote', Result('rejected', 422, None, None, 'invalid'), '1'),
     ('vote', Result('unavailable', 503, None, None, 'down'), '0'),
     ('vote', Result('error', None, None, None, 'request failed: ConnectTimeout'), '0'),
-    ('vote', Result('error', 200, None, None, 'malformed response'), '0'),
+    ('vote', Result('error', 200, None, None, 'malformed response'), '1'),
+    ('vote', Result('error', 401, None, None, 'HTTP 401'), '1'),
 ])
 def test_reachability_follows_whether_the_server_answered(db, kind, answer, reachable):
     db.set_setting('community_server_reachable', '1' if reachable == '0' else '0', is_default=False)

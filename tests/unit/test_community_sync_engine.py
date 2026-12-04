@@ -362,7 +362,6 @@ def test_interrupted_full_sync_keeps_old_cursor(db):
 @pytest.mark.parametrize('result', [
     Result('error', None, None, None, 'request failed: ConnectionError'),
     Result('unavailable', 503, None, None, 'unavailable'),
-    Result('error', 200, None, None, 'malformed response'),
 ])
 def test_unreachable_server_records_state_and_never_raises(db, result):
     db.set_setting('community_sync_cursor', '9', is_default=False)
@@ -373,6 +372,8 @@ def test_unreachable_server_records_state_and_never_raises(db, result):
 
 
 @pytest.mark.parametrize('result', [
+    Result('error', 200, None, None, 'malformed response'),
+    Result('error', 403, None, None, 'HTTP 403'),
     Result('refused', 400, None, None, 'invalid_request'),
     Result('cursor_expired', 410, None, None, 'cursor_expired'),
     Result('rate_limited', 429, None, '2099-01-01T00:00:00Z', 'rate_limited'),
