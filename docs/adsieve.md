@@ -17,6 +17,7 @@ How a MinusPod instance receives, votes on and submits ad patterns through AdSie
 - [Receiving patterns](#receiving-patterns)
 - [Voting](#voting)
 - [On the Patterns page](#on-the-patterns-page)
+- [Statistics](#statistics)
 - [Submitting your own patterns](#submitting-your-own-patterns)
 - [The send queue and the rate limit](#the-send-queue-and-the-rate-limit)
 - [Your own patterns are protected](#your-own-patterns-are-protected)
@@ -55,14 +56,14 @@ The versions are the MinusPod releases that first carried each part.
 | Platform scope and sharing tiers | A pattern can be limited to one ad platform. Each ready pattern lists the tiers it can use (show, network, ad platform, all) and the narrowest that fits. A feed's ad platform can be set by hand. | 2.104.0 | None |
 | Sync guards, sync history and the matching switch | A sync cannot change your own patterns. A copy of the AdSieve patterns is saved before each sync that changes them, with Restore in Settings. Protect from sync keeps one pattern as it is. Use AdSieve patterns to find ads turns matching off without deleting anything. Syncing from the bundled set ended. | 2.104.0 | None |
 | Consent and the Settings card | The first-run prompt asks Receive patterns, Receive and contribute or Neither, and sends nothing before the answer. Settings, AdSieve (Beta) holds the choice, the server URL (HTTPS, confirmed before a change, no redirects followed), the sync schedule, the categories, the instance ID, sync history, the matching switch and Remove all. The prompt links to this page. | 2.104.1 (link in the prompt 2.104.2) | None |
-| Receiving patterns | A delta sync daily or weekly at a random time, Sync now (6 an hour), language, category and tier filters, show lookups by hash prefix, a scope list refresh, removals and takedowns, bounded runs (1000 pages or 30 minutes), retry delays that grow, and skipped patterns that are counted and not retried. | 2.104.1 | Statistics for AdSieve activity |
+| Receiving patterns | A delta sync daily or weekly at a random time, Sync now (6 an hour), language, category and tier filters, show lookups by hash prefix, a scope list refresh, removals and takedowns, bounded runs (1000 pages or 30 minutes), retry delays that grow, and skipped patterns that are counted and not retried. The Stats page has an AdSieve section. | 2.104.1 (Statistics 2.104.2) | None |
 | Over-cap patterns | A received pattern with more than 5 variants on one side is kept with the first 5 distinct ones. Patterns skipped for that reason before are picked up at the next sync. | 2.104.2 | None |
 | Voting | Upvote and downvote on each AdSieve pattern, a reason for every downvote, an upvote when you confirm a match, and an offered downvote on a false positive. | 2.104.1 | None |
-| Submitting | Check readiness leads to Submit to AdSieve: catalog refresh, review of the exact fields, the duplicate comparison, a tier choice, optional Review with cleanup, and Send for up to 50 patterns. An edited AdSieve pattern goes as a variant of the original. | 2.104.1 | A share tab in the pattern editor |
+| Submitting | Check readiness leads to Submit to AdSieve: catalog refresh, review of the exact fields, the duplicate comparison, a tier choice, optional Review with cleanup, and Send for up to 50 patterns. An edited AdSieve pattern goes as a variant of the original. The pattern editor has a Share tab for one pattern. | 2.104.1 (Share tab 2.104.2) | None |
 | Send queue and rate limit | Votes and submissions wait in a persistent queue, are rechecked against consent and the server before each send, retry at growing delays and stop for a rate limit until the server's reset time. | 2.104.1 | None |
 | Contract version check | MinusPod reads the server's API version at sync time and before a send, at most once an hour, and pauses voting and submitting when it differs. Patches never pause. | 2.104.1 | None |
 | Instance ID | A random private ID made when you choose Receive and contribute, stored encrypted, revealed on demand to a signed-in session only, replaceable by pasting one. | 2.104.1 | None |
-| Health and Patterns page | System health has an AdSieve row, which expands in 2.104.2. The Patterns page shows a source chip and state badges on each pattern, a Source filter, vote buttons and Protect from sync. | 2.104.1 (expandable row 2.104.2) | A dedicated AdSieve button on the Patterns page |
+| Health and Patterns page | System health has an AdSieve row, which expands in 2.104.2. The Patterns page shows a source chip and state badges on each pattern, a Source filter, vote buttons and Protect from sync. A Share with AdSieve button sits in the page header. | 2.104.1 (expandable row, Share with AdSieve button 2.104.2) | None |
 | Served feeds | Served feeds and the OPML export send an ETag and answer a matching If-None-Match with 304. This is not specific to AdSieve. | 2.104.1 | None |
 
 ## Your choice
@@ -285,11 +286,49 @@ vote fail.
   accessible name stays Protect from sync.
 - A pattern you protected from sync keeps matching when the matching switch is
   off.
+- Share with AdSieve sits in the header beside Import and Export. With Receive
+  and contribute it opens the Export dialog on Check readiness, the same flow as
+  Export. With Receive patterns or Neither, or before you have chosen, it opens
+  a short explanation with a button to Settings, AdSieve (Beta). On a phone the
+  header buttons wrap onto a second line.
+
+## Statistics
+
+The Stats page has an AdSieve (Beta) section, built from records on this
+instance. Nothing is sent to compute it. It ignores the date and podcast
+filters. With Neither, or before a choice, it shows one sentence and a link to
+Settings. With Receive patterns it hides the vote and contribution numbers and
+says that contributing is off.
+
+| Statistic | Source |
+|---|---|
+| Ads cut by AdSieve patterns, time saved, share of pattern matches, top 5 sponsors | A log of cut ads that records the pattern's source when the ad is cut, so removing a pattern later does not erase them. The time is the length of the cut ads. The share is cut ads that an AdSieve pattern matched, out of cut ads that any pattern matched. |
+| Patterns synced, by category, matched here and never matched | The AdSieve patterns held now. Matched means the pattern has matched at least once. |
+| Upvotes sent, downvotes sent, downvote reasons | A ledger of votes sent. An upvote that counted a duplicate submission is included. |
+| Patterns you contributed | The same ledger, split into published, variant, counted as an upvote and rejected. |
+| Protected, edited, and removed by the server since | The AdSieve patterns you kept: protected from sync, edited after their last sync, and the ones the server has since removed. |
+
+The cut log and the ledger start counting when you upgrade to 2.104.2. The
+ledger starts from the votes and contribution results that your patterns held at
+that point. Ads cut before the upgrade are not counted, because earlier cuts did
+not record the pattern's source. The Stats page shows the start date. The data
+comes from `GET /api/v1/stats/adsieve`.
 
 ## Submitting your own patterns
 
 Submitting needs Receive and contribute. Your own patterns, local and imported,
-can be submitted. Open Patterns, then Export, then Check readiness.
+can be submitted. Open Patterns, then Share with AdSieve or Export, then Check
+readiness.
+
+To share one pattern, open it and choose the Share tab. The tab appears with
+Receive and contribute, for your own patterns and for AdSieve patterns you
+edited. It runs the readiness check for that pattern when you open the tab. It
+shows Ready, Ready with warnings or Not ready with the reasons, the exact fields
+that would be sent, and the tier with the narrowest preselected. Send to AdSieve
+queues it the same way as the list below, and the tab then shows the result.
+After a pattern is submitted the tab shows its state and when it was sent
+instead of a Send button. Unsaved edits on the Details tab disable Send until you
+save. A version pause or a rate limit shows its notice and disables Send.
 
 1. The readiness check lists patterns as ready, ready with warnings or rejected. See
    [Configuration](configuration.md#what-the-readiness-check-looks-at).

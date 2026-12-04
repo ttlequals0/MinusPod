@@ -9,7 +9,7 @@ import { formatDateShort, formatElapsed, formatPercent, plural } from '../utils/
 import { SEGMENT_CATEGORY_LABELS, type SegmentCategory } from '../utils/segmentCategory';
 
 const SETTINGS_LINK = '/settings#adsieve';
-const TILE_GRID = 'grid grid-cols-2 sm:grid-cols-3 gap-3';
+const TILE_GRID = 'grid grid-cols-1 sm:grid-cols-3 gap-3';
 
 function categoryLabel(category: string | null): string {
   if (!category) return 'Uncategorized';
@@ -111,7 +111,7 @@ export function AdSieveStatsPanel({ stats }: { stats: AdSieveStats }) {
           </Group>
 
           <Group title="Patterns you contributed">
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
               <StatTile label="Published" value={plural(contributed.created, 'pattern')} />
               <StatTile label="Sent as a variant" value={plural(contributed.variant, 'pattern')} />
               <StatTile label="Counted as an upvote" value={plural(contributed.duplicate, 'pattern')} hint="Already on AdSieve" />
