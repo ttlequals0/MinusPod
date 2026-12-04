@@ -286,14 +286,29 @@ vote fail.
   accessible name stays Protect from sync.
 - A pattern you protected from sync keeps matching when the matching switch is
   off.
-- The Share button (Share to AdSieve) sits in the header beside Import and Export. With Receive
-  and contribute it opens the Export dialog and runs Check readiness at once for
-  the patterns in the current list, the same flow as Export. With Receive
-  patterns or Neither, or before you have chosen, it opens a short explanation
-  with a button to Settings, AdSieve (Beta). On a phone the three header buttons
-  share one row. It shows the AdSieve icon and the word Share at every width,
-  and its accessible name is Share to AdSieve. A pattern's own Share tab is the
-  other way in, for one pattern.
+### The Share button
+
+- Looks like: the AdSieve icon, a funnel with bars above and below it, and the
+  word Share. Its full name, shown as a tooltip and read by screen readers, is
+  Share to AdSieve.
+- Where it appears: in the Patterns page header beside Import and Export, and as
+  the send button on the Share tab of a pattern's editor.
+- Header button: opens the bulk flow, which runs Check readiness at once on the
+  patterns in the current filtered list, up to 50, then the review step. On a
+  phone the three header buttons share one row and keep the icon and the word
+  at every width.
+- Share tab button: sends that one pattern. While it sends it reads Sharing...,
+  and once the pattern is submitted the button is gone and the tab shows the
+  result.
+- Who sees it: the header button is always there. With Receive and contribute
+  it opens the flow. With Receive patterns, Neither, or before you have chosen,
+  it opens a short explanation with a button to Settings, AdSieve (Beta). The
+  Share tab appears only with Receive and contribute, for your own patterns and
+  AdSieve patterns you edited.
+- What it never does: send anything on its own. The header button only checks
+  and opens the review, and nothing is sent until you press Send there. The
+  Share tab button sends only that pattern, only when you press it, and is off
+  while edits on the Details tab are unsaved.
 
 ## Statistics
 
@@ -338,7 +353,7 @@ Two ways to share:
 
 - One pattern: open it on the Patterns page and choose its Share tab. The tab
   checks readiness, shows exactly what would be sent, lets you choose the tier
-  and has Send to AdSieve.
+  and has the Share button.
 - Several at once: press the Share button (Share to AdSieve) in the Patterns page header (Export
   reaches the same flow). It runs Check readiness over the patterns in the
   current list, then the review and Send, for up to 50 patterns at a time.
@@ -354,12 +369,12 @@ flow also refreshes the AdSieve catalog before its review.
 The Share tab appears with Receive and contribute, for your own patterns and for
 AdSieve patterns you edited. It shows Ready, Ready with warnings or Not ready
 with the reasons, the exact fields that would be sent, and the tier with the
-narrowest preselected. Send to AdSieve queues it the same way as the list below,
+narrowest preselected. Share queues it the same way as the list below,
 and the tab then shows the result. After a pattern is submitted the tab shows its
-state and when it was sent instead of a Send button. Unsaved edits on the Details
-tab disable Send until you save.
+state and when it was sent, with no Share button. Unsaved edits on the Details
+tab disable Share until you save.
 
-A version pause or a rate limit shows its notice and disables Send in the Share
+A version pause or a rate limit shows its notice and disables Share in the Share
 tab and in the bulk review step.
 
 The steps of the bulk flow:
@@ -474,6 +489,8 @@ are not offered for new submissions.
 | Public mirror | Active patterns, without writer IDs or IP hashes, are published on a `data` branch of the server repository, replaced on each export. |
 
 The server is open source: [ttlequals0/AdSieve](https://github.com/ttlequals0/AdSieve).
+Its own words for the same things, such as community ID, created and show hash,
+are in its [glossary](https://github.com/ttlequals0/AdSieve/blob/main/docs/glossary.md).
 Its design document is
 [docs/design.md](https://github.com/ttlequals0/AdSieve/blob/main/docs/design.md)
 and its status is in
