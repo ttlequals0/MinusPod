@@ -4,23 +4,34 @@ import { Modal, dialogFooterBtn } from './Modal';
 import { btnSecondary } from './buttonStyles';
 import { tableLink } from './tableStyles';
 import LoadingSpinner from './LoadingSpinner';
+import { MARKDOWN_LINK_RE, parseChangelogLink } from '../utils/changelogLinks';
 
 const REPO_URL = 'https://github.com/ttlequals0/MinusPod';
 const INLINE_RE = /(`[^`]+`|\*\*[^*]+\*\*|#\d+)/g;
 const footerLink = `${tableLink} inline-flex items-center pointer-coarse:min-h-11 text-sm`;
 
 function renderInline(text: string): ReactNode[] {
+  return text.split(MARKDOWN_LINK_RE).flatMap((chunk, k) => {
+    const link = parseChangelogLink(chunk);
+    if (link) {
+      return [<a key={`l${k}`} href={link.href} target="_blank" rel="noopener noreferrer" className={tableLink}>{link.label}</a>];
+    }
+    return renderPlain(chunk, k);
+  });
+}
+
+function renderPlain(text: string, group: number): ReactNode[] {
   return text.split(INLINE_RE).map((part, i) => {
     if (part.startsWith('`') && part.endsWith('`') && part.length > 1) {
-      return <code key={i} className="rounded bg-muted px-1 py-0.5 text-[0.85em] break-words">{part.slice(1, -1)}</code>;
+      return <code key={`${group}-${i}`} className="rounded bg-muted px-1 py-0.5 text-[0.85em] break-words">{part.slice(1, -1)}</code>;
     }
     if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
-      return <strong key={i} className="font-semibold text-foreground">{part.slice(2, -2)}</strong>;
+      return <strong key={`${group}-${i}`} className="font-semibold text-foreground">{part.slice(2, -2)}</strong>;
     }
     if (/^#\d+$/.test(part)) {
-      return <a key={i} href={`${REPO_URL}/pull/${part.slice(1)}`} target="_blank" rel="noopener noreferrer" className={tableLink}>{part}</a>;
+      return <a key={`${group}-${i}`} href={`${REPO_URL}/pull/${part.slice(1)}`} target="_blank" rel="noopener noreferrer" className={tableLink}>{part}</a>;
     }
-    return <Fragment key={i}>{part}</Fragment>;
+    return <Fragment key={`${group}-${i}`}>{part}</Fragment>;
   });
 }
 
