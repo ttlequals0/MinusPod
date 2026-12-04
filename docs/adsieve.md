@@ -51,7 +51,7 @@ The versions are the MinusPod releases that first carried each part.
 
 | Area | What the app does | Since | Not built yet |
 |---|---|---|---|
-| Readiness check and sharing safety | Check readiness in the Patterns export dialog sorts your own patterns into ready, ready with warnings and rejected, with the reason. Text and sponsor names from other sources, and from pattern files, pass the character rules before they are stored. Language is resolved per pattern. | 2.103.5 | None |
+| Readiness check and sharing safety | Check readiness in the Patterns export dialog sorts your own patterns into ready, ready with warnings and rejected, with the reason. Text and sponsor names from other sources, and from pattern files, pass the character rules before they are stored. Language is resolved per pattern. | 2.103.4 | None |
 | Platform scope and sharing tiers | A pattern can be limited to one ad platform. Each ready pattern lists the tiers it can use (show, network, ad platform, all) and the narrowest that fits. A feed's ad platform can be set by hand. | 2.104.0 | None |
 | Sync guards, sync history and the matching switch | A sync cannot change your own patterns. A copy of the AdSieve patterns is saved before each sync that changes them, with Restore in Settings. Protect from sync keeps one pattern as it is. Use AdSieve patterns to find ads turns matching off without deleting anything. Syncing from the bundled set ended. | 2.104.0 | None |
 | Consent and the Settings card | The first-run prompt asks Receive patterns, Receive and contribute or Neither, and sends nothing before the answer. Settings, AdSieve (Beta) holds the choice, the server URL (HTTPS, confirmed before a change, no redirects followed), the sync schedule, the categories, the instance ID, sync history, the matching switch and Remove all. The prompt links to this page. | 2.104.1 (link in the prompt 2.104.2) | None |
@@ -200,13 +200,14 @@ AdSieve patterns.
   subscribed show, at each sync and when a show is first added.
 - Character rules. Every incoming pattern passes the same text checks as a
   submission before it is stored.
-- Size rules. A pattern with more than 5 intro or 5 outro variants is not
-  refused: MinusPod keeps the first 5 distinct ones, dropping any that is 95
-  percent similar to one it already kept, and logs the counts. Only the kept
-  variants are then checked. A side with more than 500 variants or more than
-  35,000 characters in total, a variant that is not text or is over 3,500
-  characters, and a pattern text over 3,500 characters are refused before any
-  comparison is done.
+- Size rules. MinusPod keeps the first 5 distinct variants of a side that has
+  more, dropping any that is 95 percent similar to one it already kept, and logs
+  the counts. Only the kept variants are then checked. These are refused before
+  any comparison is done:
+  - a side with more than 500 variants
+  - a side with more than 35,000 characters in total
+  - a variant that is not text or is over 3,500 characters
+  - a pattern text over 3,500 characters
 
 ### Removals and takedowns
 
@@ -404,8 +405,8 @@ Its design document is
 [docs/design.md](https://github.com/ttlequals0/AdSieve/blob/main/docs/design.md)
 and its status is in
 [docs/status.md](https://github.com/ttlequals0/AdSieve/blob/main/docs/status.md).
-The server never publishes more than 5 variants on a side. A server that does
-is still read: see Size rules above.
+From version 0.3.0 the public server publishes at most 5 variants on a side. A
+pattern with more is still read: see Size rules above.
 
 ## Retired settings and endpoints
 
