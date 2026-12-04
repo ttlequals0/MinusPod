@@ -62,7 +62,11 @@ def cast_vote(db, pattern_id: int, vote: str, reason: str | None = None) -> dict
         raise VoteError(400, 'invalid_vote', f"vote must be one of {', '.join(VOTES)}")
     if reason is not None and (vote != 'down' or reason not in VOTE_REASONS):
         raise VoteError(400, 'invalid_reason', f"reason is only for a downvote and must be one of {', '.join(VOTE_REASONS)}")
-    row = _votable_row(db, pattern_id)
+    return _apply_vote(db, _votable_row(db, pattern_id), vote, reason)
+
+
+def _apply_vote(db, row: dict, vote: str, reason: str | None) -> dict:
+    pattern_id = row['id']
     body = {'vote': vote} if reason is None else {'vote': vote, 'reason': reason}
     db.apply_vote(pattern_id, row['community_id'], _local_fields(row, vote, reason), json.dumps(body))
     return db.get_ad_pattern_by_id(pattern_id)
@@ -72,7 +76,7 @@ def upvote_confirmed_match(db, pattern_id) -> None:
     """A confirmed match upvotes its AdSieve pattern once; an earlier up or down vote stays."""
     row = _contributing_row(db, pattern_id)
     if row is not None and row.get('community_vote') is None:
-        cast_vote(db, pattern_id, 'up')
+        _apply_vote(db, row, 'up', None)
 
 
 def downvote_offer(db, pattern_id) -> dict | None:
