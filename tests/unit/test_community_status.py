@@ -291,3 +291,16 @@ def test_a_probe_is_allowed_again_once_the_window_has_passed(db, monkeypatch):
     again = Probe(HEALTHY)
     community_status.refresh_reachable(db, again)
     assert len(again.calls) == 1
+
+
+def test_a_probe_thread_that_cannot_start_does_not_suppress_the_next_probe(db, monkeypatch):
+    _stale(db)
+    monkeypatch.setattr(community_status, '_last_attempt', None)
+
+    def refuse(self):
+        raise RuntimeError("can't start new thread")
+
+    monkeypatch.setattr(threading.Thread, 'start', refuse)
+    community_status.refresh_reachable(db, Probe(HEALTHY))
+    monkeypatch.undo()
+    assert community_status._last_attempt is None and not community_status._probe_lock.locked()

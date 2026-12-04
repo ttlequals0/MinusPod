@@ -23,7 +23,7 @@ def note_reachable(db, reachable: bool, checked_at: str | None = None, detail: s
 
 
 def classify(result) -> tuple[bool | None, str | None]:
-    """(reachable, fixed reason): True on a 2xx, False on no answer or a 5xx, None for no request or a 3xx or 4xx."""
+    """(reachable, fixed reason): True on an accepted 2xx, False on no answer or a 5xx, None otherwise (no request, 3xx, 4xx, malformed 2xx)."""
     if result.http_status is None:
         if result.status == 'refused':
             return None, None
@@ -31,7 +31,7 @@ def classify(result) -> tuple[bool | None, str | None]:
         return False, 'timed out' if 'timeout' in text or 'timed out' in text else 'could not connect'
     if result.http_status >= 500:
         return False, f'the server answered {result.http_status}'
-    return (True, None) if result.http_status < 300 else (None, None)
+    return (True, None) if result.http_status < 300 and result.status != 'error' else (None, None)
 
 
 def judge_ready(result) -> tuple[bool | None, str | None]:
@@ -42,10 +42,10 @@ def judge_ready(result) -> tuple[bool | None, str | None]:
     body = result.body or {}
     if result.http_status == 503 and body.get('status') == 'not_ready':
         return False, DATABASE_DOWN
+    if result.http_status is not None and result.http_status < 300 and result.status != 'ok':
+        return False, 'unexpected health response'
     if reachable is not True:
         return reachable, reason
-    if result.status != 'ok':
-        return False, 'unexpected health response'
     health = body.get('status')
     if health == 'ready':
         return True, None

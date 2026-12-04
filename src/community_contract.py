@@ -69,12 +69,15 @@ def check_due(db) -> bool:
 
 
 def _store_facts(db, result, server: str) -> None:
-    store_checked(db, utc_now_iso(), server)
     version = (result.body or {}).get('contract_version')
-    if contract_compatible(version) is None:
-        db.clear_setting(CONTRACT_KEY)
-    else:
-        store_contract(db, version, server)
+    with db.settings_transaction():
+        if community_consent.server_url(db) != server:
+            return
+        store_checked(db, utc_now_iso(), server)
+        if contract_compatible(version) is None:
+            db.clear_setting(CONTRACT_KEY)
+        else:
+            store_contract(db, version, server)
 
 
 def record_health(db, result, server: str) -> None:

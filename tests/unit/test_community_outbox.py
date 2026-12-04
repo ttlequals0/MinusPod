@@ -86,7 +86,7 @@ def test_vote_sent_and_marked_done(db):
 
 @pytest.mark.parametrize('answer,expected', [
     (Result('ok', 200, {'vote': 'up'}), '1'),
-    (Result('error', 200, None, None, 'malformed response'), '1'),
+    (Result('error', 200, None, None, 'malformed response'), None),
     (Result('unavailable', 503, None, None, 'down'), '0'),
     (Result('error', None, None, None, 'request failed: ConnectTimeout'), '0'),
     (Result('rate_limited', 429, {'code': 'rate_limited'}, FUTURE, 'rate_limited'), None),

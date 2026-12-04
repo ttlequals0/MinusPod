@@ -274,3 +274,10 @@ def test_a_failing_liveness_check_records_not_reachable(db):
     contract.refresh(db, HealthClient(Result('unavailable', 500)), force=True)
     assert db.get_setting(reach.REACHABLE_KEY) == '0'
     assert db.get_setting(reach.DETAIL_KEY) == 'the server answered 500'
+
+
+def test_facts_for_a_replaced_server_url_are_not_written(db):
+    old = community_consent.server_url(db)
+    community_consent.save_server_url(db, 'https://other.example.com')
+    contract.record_health(db, Result('ok', 200, {**HEALTH, 'contract_version': '0.15.2'}), old)
+    assert db.get_setting(contract.CONTRACT_KEY) is None and db.get_setting(contract.CONTRACT_CHECKED_KEY) is None

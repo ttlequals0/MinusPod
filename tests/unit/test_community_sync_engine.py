@@ -379,6 +379,7 @@ def test_unreachable_server_records_state_and_never_raises(db, result):
     Result('rate_limited', 429, None, '2099-01-01T00:00:00Z', 'rate_limited'),
     Result('not_found', 404, None, None, 'not_found'),
     Result('rejected', 422, None, None, 'invalid'),
+    Result('error', 200, None, None, 'malformed response'),
 ])
 def test_a_failed_sync_the_server_rejected_leaves_reachability_alone(db, result):
     db.set_setting('community_server_reachable', '0', is_default=False)

@@ -65,9 +65,9 @@ def refresh_reachable(db, client=community_client) -> None:
     thread = None
     try:
         if _probe_due(db):
-            _last_attempt = time.monotonic()
             candidate = threading.Thread(target=_run_probe, args=(db, client), name='adsieve-probe', daemon=True)
             candidate.start()
+            _last_attempt = time.monotonic()
             thread = candidate
     except Exception as exc:
         logger.warning('pattern server probe failed: %s', type(exc).__name__)

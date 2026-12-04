@@ -23,7 +23,7 @@ def db(tmp_path):
     (R('ok', 200, {}), (True, None)),
     (R('duplicate', 200, {}), (True, None)),
     (R('created', 201, {}), (True, None)),
-    (R('error', 200, None, None, 'malformed response'), (True, None)),
+    (R('error', 200, None, None, 'malformed response'), (None, None)),
     (R('rate_limited', 429), (None, None)),
     (R('not_found', 404), (None, None)),
     (R('cursor_expired', 410), (None, None)),
