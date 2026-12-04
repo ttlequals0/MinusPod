@@ -159,7 +159,14 @@ def no_feed_fetch(monkeypatch):
     """Feed fetches return their failure shape instead of requesting the feed host."""
     import rss_parser
     monkeypatch.setattr(rss_parser.RSSParser, 'fetch_feed', lambda self, *a, **k: None)
-    monkeypatch.setattr(rss_parser.RSSParser, 'fetch_feed_conditional', lambda self, *a, **k: (None, None, None))
+
+    def conditional_failure(self, *args, meta=None, **kwargs):
+        if meta is not None:
+            meta.clear()
+            meta.update(kind='connection', detail='Feed fetch blocked in tests')
+        return None, None, None
+
+    monkeypatch.setattr(rss_parser.RSSParser, 'fetch_feed_conditional', conditional_failure)
 
 
 @pytest.fixture

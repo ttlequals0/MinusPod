@@ -51,6 +51,7 @@ _installed = False
 
 
 def _guarded(real, name):
+    # connect_ex raises too: a swallowed errno could let product code retry or hide the block.
     def call(self, address, *args):
         if isinstance(address, tuple) and not is_loopback_host(address[0]):
             entry = f'{name}({address[0]})'
