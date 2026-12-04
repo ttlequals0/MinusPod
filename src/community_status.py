@@ -40,7 +40,7 @@ def _probe_due(db) -> bool:
 
 
 def refresh_reachable(db, client=community_client) -> None:
-    """Probe /health when the stored check is stale, consent allows and no hold is active; never raises."""
+    """Probe /health/ready when the stored check is stale, consent allows and no hold is active; never raises."""
     try:
         if not _probe_due(db) or not _probe_lock.acquire(blocking=False):
             return
@@ -48,7 +48,8 @@ def refresh_reachable(db, client=community_client) -> None:
             if not _probe_due(db):
                 return
             server = community_consent.server_url(db)
-            community_contract.record_health(db, client.get_health(server, timeout=PROBE_TIMEOUT_S), server)
+            result = client.get_health_ready(server, timeout=PROBE_TIMEOUT_S)
+            community_contract.record_health(db, result, server, 'ready')
             _cache.clear()
         finally:
             _probe_lock.release()

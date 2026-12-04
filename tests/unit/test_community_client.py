@@ -22,7 +22,7 @@ from utils.url import SSRFError
 FIXTURES = Path(__file__).parents[1] / 'fixtures' / 'adsieve'
 BASE = 'https://pattern.example.com'
 INSTANCE_ID = 'e' * 64
-OPERATIONS = ('get_changes', 'get_ad_scopes', 'get_shows', 'get_health', 'submit_pattern', 'vote_pattern')
+OPERATIONS = ('get_changes', 'get_ad_scopes', 'get_shows', 'get_health', 'get_health_ready', 'submit_pattern', 'vote_pattern')
 NOW = datetime(2026, 12, 3, 12, 0, 0, tzinfo=timezone.utc)
 
 
@@ -71,6 +71,8 @@ def _invoke(entry, request):
         return community_client.get_ad_scopes(BASE)
     if op == 'get_health':
         return community_client.get_health(BASE)
+    if op == 'get_health_ready':
+        return community_client.get_health_ready(BASE)
     if op == 'get_shows':
         return community_client.get_shows(BASE, request['path_params']['prefix'])
     if op == 'submit_pattern':
@@ -384,6 +386,19 @@ def test_health_probe_uses_the_checked_path_with_a_short_timeout_and_no_redirect
     assert community_client.get_health(BASE, timeout=4).status == 'ok'
     call = transport.calls[0]
     assert call['timeout'] == 4 and call['max_redirects'] == 0 and call['stream'] is True
+
+
+def test_ready_probe_uses_the_checked_path_with_a_short_timeout_and_no_redirects(monkeypatch):
+    transport = Transport(monkeypatch, FakeResponse(200, {'status': 'ready'}))
+    assert community_client.get_health_ready(BASE, timeout=4).status == 'ok'
+    call = transport.calls[0]
+    assert call['url'] == BASE.rstrip('/') + '/health/ready'
+    assert call['timeout'] == 4 and call['max_redirects'] == 0 and call['stream'] is True
+
+
+def test_ready_probe_rejects_a_body_without_a_status(monkeypatch):
+    Transport(monkeypatch, FakeResponse(200, {'version': '1'}))
+    assert community_client.get_health_ready(BASE).status == 'error'
 
 
 def test_health_probe_cuts_a_slow_body_off_at_the_short_timeout(monkeypatch):

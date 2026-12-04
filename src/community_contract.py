@@ -68,10 +68,10 @@ def check_due(db) -> bool:
     return checked is None or utc_now() - checked >= REFRESH_AFTER
 
 
-def record_health(db, result, server: str) -> None:
-    """Record one /health result: reachability always, the contract facts when the server answered ok."""
-    community_reachability.note_health(db, result, server)
-    if result.status != 'ok':
+def record_health(db, result, server: str, ok_status: str = 'healthy') -> None:
+    """Record a /health or /health/ready result: reachability always, the contract facts on a 200 that is up."""
+    community_reachability.note_health(db, result, server, ok_status)
+    if result.status != 'ok' or (ok_status == 'ready' and (result.body or {}).get('status') != 'ready'):
         return
     store_checked(db, utc_now_iso(), server)
     version = (result.body or {}).get('contract_version')

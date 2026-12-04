@@ -60,7 +60,7 @@ def health_calls(monkeypatch):
         calls.append(timeout)
         return community_client.Result('unavailable', 500, None, None, 'down')
 
-    monkeypatch.setattr(community_client, 'get_health', fake)
+    monkeypatch.setattr(community_client, 'get_health_ready', fake)
     return calls
 
 

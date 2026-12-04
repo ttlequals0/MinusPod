@@ -5,7 +5,7 @@ from utils.time import utc_now_iso
 REACHABLE_KEY = community_consent.REACHABLE_KEY
 CHECKED_AT_KEY = community_consent.REACHABLE_CHECKED_KEY
 DETAIL_KEY = community_consent.REACHABLE_DETAIL_KEY
-_SERVER_ERROR_STATUSES = frozenset({'unavailable', 'error'})
+DATABASE_DOWN = "the server's database is not answering"
 
 
 def note_reachable(db, reachable: bool, checked_at: str | None = None, detail: str | None = None,
@@ -23,39 +23,40 @@ def note_reachable(db, reachable: bool, checked_at: str | None = None, detail: s
 
 
 def classify(result) -> tuple[bool | None, str | None]:
-    """(reachable, fixed reason): None when no request was sent; any HTTP answer but a 5xx or error counts as up."""
+    """(reachable, fixed reason): None when no request was sent; any HTTP answer below 500 counts as up."""
     if result.http_status is None:
         if result.status == 'refused':
             return None, None
         text = (result.detail or '').lower()
         return False, 'timed out' if 'timeout' in text or 'timed out' in text else 'could not connect'
-    if result.status in _SERVER_ERROR_STATUSES:
-        if result.http_status < 300:
-            return False, 'unexpected response'
+    if result.http_status >= 500:
         return False, f'the server answered {result.http_status}'
     return True, None
 
 
-def judge_health(result) -> tuple[bool, str | None]:
-    """Reachable and healthy, or not with a fixed reason; a 429 means the server is up."""
+def judge_health(result, ok_status: str = 'healthy') -> tuple[bool, str | None]:
+    """Up only on a 200 whose status is `ok_status` or on a 429, else down with a fixed reason."""
     reachable, reason = classify(result)
     if result.status == 'rate_limited':
         return True, None
     if reachable is None:
         return False, 'the server address is not valid'
+    body = result.body or {}
     if result.status != 'ok':
+        if ok_status == 'ready' and result.http_status == 503 and body.get('status') == 'not_ready':
+            return False, DATABASE_DOWN
         if result.http_status is not None and result.http_status < 300:
             return False, 'unexpected health response'
         return False, reason or f'the server answered {result.http_status}'
-    health = (result.body or {}).get('status')
-    if health == 'healthy':
+    health = body.get('status')
+    if health == ok_status:
         return True, None
     return False, 'the server reports it is not healthy' if isinstance(health, str) else 'unexpected health response'
 
 
-def note_health(db, result, server: str) -> None:
-    """Record a /health result for `server`."""
-    reachable, detail = judge_health(result)
+def note_health(db, result, server: str, ok_status: str = 'healthy') -> None:
+    """Record a /health or /health/ready result for `server`."""
+    reachable, detail = judge_health(result, ok_status)
     note_reachable(db, reachable, detail=detail, server=server)
 
 

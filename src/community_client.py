@@ -94,6 +94,10 @@ def _dict_shape_ok(body) -> bool:
     return isinstance(body, dict)
 
 
+def _ready_shape_ok(body) -> bool:
+    return isinstance(body, dict) and isinstance(body.get('status'), str)
+
+
 def _decode(raw: bytes):
     try:
         return json.loads(raw) if raw else None
@@ -165,6 +169,12 @@ def _map(http_status: int, body, headers, shape_ok, secrets) -> Result:
 def get_health(base_url: str, timeout: float = TIMEOUT_S) -> Result:
     """GET /health; a shorter timeout also caps the total body read time."""
     return _send('GET', base_url, '/health', timeout=timeout, deadline_s=min(BODY_DEADLINE_S, timeout))
+
+
+def get_health_ready(base_url: str, timeout: float = TIMEOUT_S) -> Result:
+    """GET /health/ready, which also queries the server's database; a shorter timeout also caps the body read."""
+    return _send('GET', base_url, '/health/ready', timeout=timeout, shape_ok=_ready_shape_ok,
+                 deadline_s=min(BODY_DEADLINE_S, timeout))
 
 
 def get_changes(base_url: str, since: int) -> Result:

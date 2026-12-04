@@ -1,4 +1,7 @@
 """Stored reachability: the atomic write, the status classes and the fixed reasons."""
+import json
+from pathlib import Path
+
 import pytest
 
 import community_client
@@ -8,6 +11,7 @@ import community_reachability as reach
 from database import Database
 
 R = community_client.Result
+FIXTURES = Path(__file__).resolve().parents[1] / 'fixtures' / 'adsieve'
 
 
 @pytest.fixture
@@ -30,13 +34,42 @@ def db(tmp_path):
     (R('refused', 413), (True, None)),
     (R('refused', None, None, None, 'invalid server URL'), (None, None)),
     (R('unavailable', 503, None, None, 'server_error: <private text>'), (False, 'the server answered 503')),
-    (R('error', 401), (False, 'the server answered 401')),
-    (R('error', 200, None, None, 'malformed response'), (False, 'unexpected response')),
+    (R('error', 401), (True, None)),
+    (R('error', 403), (True, None)),
+    (R('error', 405), (True, None)),
+    (R('error', 302), (True, None)),
+    (R('error', 200, None, None, 'malformed response'), (True, None)),
     (R('error', None, None, None, 'request failed: ReadTimeout'), (False, 'timed out')),
     (R('error', None, None, None, 'request failed: ConnectionError'), (False, 'could not connect')),
 ])
 def test_classify_every_client_result(result, expected):
     assert reach.classify(result) == expected
+
+
+READY = json.loads((FIXTURES / 'get_health_ready' / '200_ready.response.json').read_text())['body']
+NOT_READY = json.loads((FIXTURES / 'get_health_ready' / '503_not_ready.response.json').read_text())['body']
+
+
+@pytest.mark.parametrize('result,expected', [
+    (R('ok', 200, READY), (True, None)),
+    (R('rate_limited', 429), (True, None)),
+    (R('unavailable', 503, NOT_READY), (False, reach.DATABASE_DOWN)),
+    (R('unavailable', 503, {'status': 'healthy'}), (False, 'the server answered 503')),
+    (R('unavailable', 503), (False, 'the server answered 503')),
+    (R('unavailable', 500, NOT_READY), (False, 'the server answered 500')),
+    (R('ok', 200, {'status': 'healthy'}), (False, 'the server reports it is not healthy')),
+    (R('ok', 200, NOT_READY), (False, 'the server reports it is not healthy')),
+    (R('ok', 200, {'version': '1'}), (False, 'unexpected health response')),
+    (R('error', 200, None, None, 'malformed response'), (False, 'unexpected health response')),
+    (R('error', 401), (False, 'the server answered 401')),
+    (R('error', 302), (False, 'the server answered 302')),
+    (R('not_found', 404), (False, 'the server answered 404')),
+    (R('error', None, None, None, 'request failed: ReadTimeout'), (False, 'timed out')),
+    (R('error', None, None, None, 'request failed: ConnectionError'), (False, 'could not connect')),
+    (R('refused', None, None, None, 'invalid server URL'), (False, 'the server address is not valid')),
+])
+def test_the_panel_probe_is_strict(result, expected):
+    assert reach.judge_health(result, 'ready') == expected
 
 
 def test_reasons_never_carry_server_text(db):

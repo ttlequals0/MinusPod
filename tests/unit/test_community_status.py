@@ -1,6 +1,8 @@
 """The pattern server status block and its hold summary."""
 
+import json
 import threading
+from pathlib import Path
 from datetime import timedelta
 
 import pytest
@@ -84,15 +86,18 @@ def test_a_failing_read_returns_none_and_never_raises(db, monkeypatch):
     assert community_status.status_block(db) is None
 
 
+FIXTURES = Path(__file__).resolve().parents[1] / 'fixtures' / 'adsieve'
 STALE = '2026-12-03T10:00:00Z'
-HEALTHY = community_client.Result('ok', 200, {'status': 'healthy', 'contract_version': '0.15.2'})
+READY = json.loads((FIXTURES / 'get_health_ready' / '200_ready.response.json').read_text())['body']
+NOT_READY = json.loads((FIXTURES / 'get_health_ready' / '503_not_ready.response.json').read_text())['body']
+HEALTHY = community_client.Result('ok', 200, READY)
 
 
 class Probe:
     def __init__(self, *results):
         self.results, self.calls = list(results), []
 
-    def get_health(self, base_url, timeout=None):
+    def get_health_ready(self, base_url, timeout=None):
         self.calls.append((base_url, timeout))
         return self.results.pop(0) if len(self.results) > 1 else self.results[0]
 
@@ -148,6 +153,7 @@ def test_no_consent_sends_nothing(db, consent):
 @pytest.mark.parametrize('result,detail', [
     (community_client.Result('error', 200, None, None, 'malformed response'), 'unexpected health response'),
     (community_client.Result('ok', 200, {'status': 'degraded'}), 'the server reports it is not healthy'),
+    (community_client.Result('unavailable', 503, NOT_READY), "the server's database is not answering"),
     (community_client.Result('ok', 200, {'version': '1'}), 'unexpected health response'),
     (community_client.Result('not_found', 404, None, None, 'not_found: x'), 'the server answered 404'),
     (community_client.Result('error', None, None, None, 'request failed: ConnectTimeout'), 'timed out'),
@@ -188,10 +194,10 @@ def test_a_caller_during_a_probe_sends_nothing(db):
     started, release = threading.Event(), threading.Event()
 
     class Slow(Probe):
-        def get_health(self, base_url, timeout=None):
+        def get_health_ready(self, base_url, timeout=None):
             started.set()
             release.wait(5)
-            return super().get_health(base_url, timeout)
+            return super().get_health_ready(base_url, timeout)
 
     probe = Slow(HEALTHY)
     worker = threading.Thread(target=community_status.refresh_reachable, args=(db, probe))
@@ -207,7 +213,7 @@ def test_a_probe_that_raises_never_propagates(db):
     _stale(db)
 
     class Boom:
-        def get_health(self, base_url, timeout=None):
+        def get_health_ready(self, base_url, timeout=None):
             raise RuntimeError('boom')
 
     community_status.refresh_reachable(db, Boom())
@@ -219,9 +225,9 @@ def test_a_url_change_during_the_probe_drops_the_result(db):
     _stale(db)
 
     class Switch(Probe):
-        def get_health(self, base_url, timeout=None):
+        def get_health_ready(self, base_url, timeout=None):
             community_consent.save_server_url(db, 'https://other.example.com')
-            return super().get_health(base_url, timeout)
+            return super().get_health_ready(base_url, timeout)
 
     community_status.refresh_reachable(db, Switch(community_client.Result('unavailable', 500)))
     assert db.get_setting(community_reachability.REACHABLE_KEY) is None
@@ -234,7 +240,12 @@ def test_a_probe_also_stores_the_contract_facts(db):
     assert community_contract.stored_contract(db) == '0.15.2' and not community_contract.check_due(db)
 
 
-def test_a_failed_probe_leaves_the_contract_facts_alone(db):
+@pytest.mark.parametrize('result', [
+    community_client.Result('unavailable', 500),
+    community_client.Result('unavailable', 503, NOT_READY),
+    community_client.Result('ok', 200, {'status': 'not_ready', 'contract_version': '0.15.2'}),
+])
+def test_a_failed_probe_leaves_the_contract_facts_alone(db, result):
     _stale(db)
-    community_status.refresh_reachable(db, Probe(community_client.Result('unavailable', 500)))
+    community_status.refresh_reachable(db, Probe(result))
     assert community_contract.stored_contract(db) is None and community_contract.check_due(db)
