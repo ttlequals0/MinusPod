@@ -22,7 +22,7 @@ import { useCommunitySyncStatus } from '../hooks/useCommunitySyncStatus';
 import { focusRing, selectBase } from './fieldStyles';
 import { plural } from '../utils/format';
 import { usePlatformNames } from '../hooks/usePlatformNames';
-import { SEGMENT_CATEGORY_LABELS, type SegmentCategory } from '../utils/segmentCategory';
+import { segmentCategoryLabel } from '../utils/segmentCategory';
 
 const POLL_LIMIT = 60;
 const POLL_FAILURE_LIMIT = 3;
@@ -69,10 +69,9 @@ export function submissionResultView(outcome: SubmitOutcome | undefined, item: O
 
 export function SendList({ body }: { body: SubmissionBody }) {
   const platformName = usePlatformNames();
-  const category = body.category && (SEGMENT_CATEGORY_LABELS[body.category as SegmentCategory] ?? body.category);
   const rows: Array<[string, string]> = [
     ['Sponsor', body.sponsor ?? 'None, a show-level pattern'],
-    ['Category', category || 'Not set'],
+    ['Category', segmentCategoryLabel(body.category) || 'Not set'],
     ['Language', body.source_language],
     ['Tier', TIER_LABEL[body.tier]],
   ];

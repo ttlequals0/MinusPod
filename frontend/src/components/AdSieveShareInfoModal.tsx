@@ -1,16 +1,10 @@
 import { useId } from 'react';
 import { useNavigate } from 'react-router';
 import { Modal, dialogFooterBtn } from './Modal';
-import { AdSieveIcon } from './AdSieveIcon';
 import { btnOutline, btnPrimary } from './buttonStyles';
 import type { CommunityConsent } from '../api/community';
 
 export const SHARE_LABEL = 'Share to AdSieve';
-
-// The icon and word both Share buttons show.
-export function ShareButtonContent({ label = 'Share' }: { label?: string }) {
-  return <><AdSieveIcon />{label}</>;
-}
 
 // The Patterns header button's tooltip: its label, or why it is not ready.
 export function shareButtonTitle(pending: boolean, failed: boolean): string {

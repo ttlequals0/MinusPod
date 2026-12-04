@@ -13,3 +13,8 @@ export function AdSieveIcon({ className = 'h-4 w-5' }: { className?: string }) {
     </svg>
   );
 }
+
+// The icon and word both Share buttons show.
+export function ShareButtonContent({ label = 'Share' }: { label?: string }) {
+  return <><AdSieveIcon />{label}</>;
+}

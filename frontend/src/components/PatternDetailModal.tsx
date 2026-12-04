@@ -144,6 +144,10 @@ function PatternDetailModal({ pattern, onClose, onSave }: PatternDetailModalProp
   const splitLabel = splitMutation.isPending ? 'Splitting...' : 'Split';
   const saveLabel = updateMutation.isPending ? 'Saving...' : 'Save';
 
+  const closeButton = (
+    <button onClick={requestClose} className={`${dialogFooterBtn} max-sm:w-full ${btnOutline}`}>Close</button>
+  );
+
   return (
     <Modal ariaLabel="Pattern details" onClose={requestClose} panelClassName="max-w-2xl w-full"
       header={(
@@ -163,7 +167,7 @@ function PatternDetailModal({ pattern, onClose, onSave }: PatternDetailModalProp
       )}
       footer={tab === 'share' ? (
         <div className="flex w-full justify-end">
-          <button onClick={requestClose} className={`${dialogFooterBtn} max-sm:w-full ${btnOutline}`}>Close</button>
+          {closeButton}
         </div>
       ) : (
         <div className={`flex flex-nowrap items-start justify-between gap-2 w-full ${showDeleteConfirm ? 'max-sm:grid max-sm:grid-cols-2 max-sm:gap-2' : dialogFooterGrid}`}>
@@ -240,12 +244,7 @@ function PatternDetailModal({ pattern, onClose, onSave }: PatternDetailModalProp
               </>
             ) : (
               <>
-                <button
-                  onClick={requestClose}
-                  className={`${dialogFooterBtn} max-sm:w-full ${btnOutline}`}
-                >
-                  Close
-                </button>
+                {closeButton}
                 <button
                   onClick={() => { setTab('details'); setIsEditing(true); }}
                   className={`${dialogFooterBtn} max-sm:w-full ${btnPrimary}`}
