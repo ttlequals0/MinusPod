@@ -51,7 +51,6 @@ for (const { width, scale } of CASES) {
         expect(box.x).toBeGreaterThanOrEqual(0);
         expect(box.x + box.width).toBeLessThanOrEqual(width + 0.5);
         if (coarse) expect(box.height).toBeGreaterThanOrEqual(44);
-        if (process.env.MINUSPOD_SHOTS) console.log(`MEASURE header ${width}x${scale} coarse=${coarse} height ${box.height}`);
       }
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
       await shoot(page, `button/${width}-${scale}-header`);

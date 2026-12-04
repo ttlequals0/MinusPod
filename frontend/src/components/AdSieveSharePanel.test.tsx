@@ -5,6 +5,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AdSieveSharePanel, canSharePattern } from './AdSieveSharePanel';
 import type { AdPattern, BundlePreview } from '../api/patterns';
 
+const dd = (label: string) => screen.getByText(label, { selector: 'dt' }).nextElementSibling?.textContent;
+
 const mockPreview = vi.fn();
 const mockSubmit = vi.fn();
 const mockOutbox = vi.fn();
@@ -120,7 +122,6 @@ describe('AdSieveSharePanel', () => {
     }));
     renderPanel();
     await screen.findByText('Ready');
-    const dd = (label: string) => screen.getByText(label, { selector: 'dt' }).nextElementSibling?.textContent;
     expect(dd('Category')).toBe('Cross-promo');
     expect(dd('Tier')).toBe('Show');
     expect(dd('Show ID')).toBe('a1b2c3d4-0000-4000-8000-000000000001');
@@ -129,7 +130,6 @@ describe('AdSieveSharePanel', () => {
   it('names the network on its own row', async () => {
     renderPanel();
     await screen.findByText('Ready');
-    const dd = (label: string) => screen.getByText(label, { selector: 'dt' }).nextElementSibling?.textContent;
     expect(dd('Tier')).toBe('Network');
     expect(dd('Network')).toBe('example-network');
   });

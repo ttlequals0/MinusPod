@@ -85,8 +85,10 @@ for (const { width, scale } of CASES) {
         const send = dialog.getByRole('button', { name: 'Share to AdSieve' });
         if (scenario === 'submitted' || scenario === 'rejected') {
           await expect(dialog.getByText(scenario === 'submitted' ? 'Submitted' : 'Rejected by AdSieve', { exact: true })).toBeVisible();
-          if (scenario === 'submitted') await expect(send).toHaveCount(0);
-          if (scenario === 'submitted') await expect(dialog.getByText('Sent ', { exact: false })).toBeVisible();
+          if (scenario === 'submitted') {
+            await expect(send).toHaveCount(0);
+            await expect(dialog.getByText('Sent ', { exact: false })).toBeVisible();
+          }
         } else if (scenario === 'not-ready') {
           await expect(dialog.getByText('Not ready')).toBeVisible();
           await expect(send).toHaveCount(0);
@@ -96,12 +98,11 @@ for (const { width, scale } of CASES) {
           await expect(send).toHaveAttribute('title', 'Share to AdSieve');
           await expect(send.locator('svg')).toHaveCount(1);
           const cleanup = dialog.getByRole('button', { name: /cleanup first/i });
-          const row = (await cleanup.count()) > 0 ? [cleanup, send] : [send];
-          await expectSingleRow(row, { container: panel, label: 'Share tab actions' });
+          await expect(cleanup).toBeVisible();
+          await expectSingleRow([cleanup, send], { container: panel, label: 'Share tab actions' });
           if (scenario === 'paused' || scenario === 'rate-limit') await expect(send).toBeDisabled();
           else await expect(send).toBeEnabled();
           if (width < 1280) expect((await send.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-          if (process.env.MINUSPOD_SHOTS) console.log(`MEASURE share-tab ${scenario} ${width}x${scale} send height ${(await send.boundingBox())!.height}`);
         }
         const footer = dialog.locator('button', { hasText: /^Close$/ });
         await expect(footer).toHaveCount(1);
