@@ -56,6 +56,7 @@ export function submissionResultView(outcome: SubmitOutcome | undefined, item: O
     };
   }
   if (item.status === 'failed') {
+    if (!item.result) return { label: 'Not sent', tone: 'destructive', detail: [item.lastError ?? 'It could not be sent.'] };
     const reasons = (item.result?.reasons ?? []).map((r) => r.message);
     return { label: 'Rejected', tone: 'destructive', detail: reasons.length ? reasons : [item.lastError ?? 'AdSieve rejected it.'] };
   }

@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -224,7 +224,7 @@ describe('AdSieveSharePanel', () => {
 
   it('lets a pattern be shared again after the server rejected the send it just made', async () => {
     mockOutbox.mockImplementation(async (ids: number[]) => ({ items: [ids[0] === 11
-      ? { id: 11, kind: 'submit', patternId: 7, status: 'failed', result: null, lastError: 'rejected', nextAttemptAt: null }
+      ? { id: 11, kind: 'submit', patternId: 7, status: 'failed', result: { reasons: [] }, lastError: 'rejected', nextAttemptAt: null }
       : { id: 12, kind: 'submit', patternId: 7, status: 'done', result: { result: 'created' }, lastError: null, nextAttemptAt: null }] }));
     mockSubmit.mockResolvedValueOnce({ items: [{ id: 7, outboxId: 11, outcome: 'queued' }] })
       .mockResolvedValueOnce({ items: [{ id: 7, outboxId: 12, outcome: 'queued' }] });
@@ -237,6 +237,16 @@ describe('AdSieveSharePanel', () => {
     expect(mockSubmit).toHaveBeenCalledTimes(2);
     expect(await screen.findByText('Published')).toBeDefined();
     expect(screen.queryByRole('button', { name: 'Share to AdSieve' })).toBeNull();
+  });
+
+  it('shows the row own reason and offers Share again when the saved payload could not be read', async () => {
+    const reason = 'The saved submission could not be read, so it was not sent.';
+    mockOutbox.mockResolvedValue({ items: [{ id: 11, kind: 'submit', patternId: 7, status: 'failed', result: null, lastError: reason, nextAttemptAt: null }] });
+    renderPanel();
+    await userEvent.click(await screen.findByRole('button', { name: 'Share to AdSieve' }));
+    expect(await screen.findByText('Not sent')).toBeDefined();
+    expect(screen.getByText(reason)).toBeDefined();
+    expect((await screen.findByRole('button', { name: 'Share to AdSieve' }) as HTMLButtonElement).disabled).toBe(false);
   });
 
   it.each([
@@ -297,6 +307,24 @@ describe('AdSieveSharePanel', () => {
       await waitFor(() => expect(dd('Tags')).toBe('business'));
       expect(screen.queryByText('add a tag')).toBeNull();
       expect(screen.getByRole('group', { name: 'Tags' })).toBeDefined();
+    });
+
+    it('starts from the stored sponsor, shows the typed override and compares with the stored values', async () => {
+      const stored = { sponsor: 'Bad Name!', aliases: [], tags: [] };
+      mockPreview.mockImplementation(async (_ids: number[], overrides?: Record<number, { sponsor?: string }>) => readyPreview({
+        submissions: [{ ...submissionEntry(7, 'network', { ...body, sponsor: overrides?.[7]?.sponsor ?? stored.sponsor, tier: 'network', network_id: 'example-network' }), base: stored }],
+      }));
+      renderPanel();
+      await screen.findByText('Ready');
+      await userEvent.click(editToggle()!);
+      const field = screen.getByLabelText('Sponsor') as HTMLInputElement;
+      expect(field.value).toBe('Bad Name!');
+      fireEvent.change(field, { target: { value: 'Acme' } });
+      expect(field.value).toBe('Acme');
+      await waitFor(() => expect(mockPreview).toHaveBeenLastCalledWith([7], { 7: { sponsor: 'Acme' } }, undefined));
+      fireEvent.change(field, { target: { value: 'Bad Name!' } });
+      await waitFor(() => expect(mockPreview).toHaveBeenLastCalledWith([7], undefined, undefined));
+      expect(field.value).toBe('Bad Name!');
     });
 
     it('sends with the override once the check has caught up', async () => {

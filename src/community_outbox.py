@@ -21,6 +21,7 @@ logger = logging.getLogger('podcast.community_outbox')
 RETENTION = timedelta(days=30)
 DONE_STATUSES = SUBMIT_RESULTS | {'ok'}
 _FAILED_STATUSES = frozenset({'rejected', 'refused'})
+BAD_PAYLOAD_REASON = 'The saved submission could not be read, so it was not sent.'
 _send_lock = threading.Lock()
 
 
@@ -190,7 +191,7 @@ def drain(db, *, client=community_client) -> dict:
                 if not _settle(db, row, result, summary, rechecked):
                     break
             except _BadPayload:
-                db.finish_outbox(rows[0]['id'], 'failed', error='bad_payload')
+                db.finish_outbox(rows[0]['id'], 'failed', error=BAD_PAYLOAD_REASON)
                 summary['failed'] += 1
             except Exception:
                 _unstick(db, rows[0], sending)

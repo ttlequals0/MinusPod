@@ -113,7 +113,7 @@ export function AdSieveSharePanel({ pattern, active, unsaved }: Props) {
   }, [settled, queryClient]);
 
   // A rejected send changed nothing on the server, so the pattern can be shared again; every other outcome is final here.
-  const rejectedSend = settled && outbox.data?.items[0]?.status === 'failed';
+  const rejectedSend = outbox.data?.items[0]?.status === 'failed';
   const finished = !!outcome && !rejectedSend;
 
   if (!opened) return null;

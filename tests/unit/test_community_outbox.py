@@ -10,10 +10,9 @@ import community_consent
 import community_hold
 import community_outbox as outbox
 import rate_limit_hold
-import secrets_crypto
 from community_client import Result
-from database import Database
 from tests.unit.test_community_sync_engine import page
+from tests.unit.community_submit_support import close_db, make_db
 from utils.time import utc_now_iso
 
 INSTANCE_ID = 'ab' * 32
@@ -23,15 +22,9 @@ FUTURE = '2099-01-01T00:00:00Z'
 
 @pytest.fixture
 def db(tmp_path, monkeypatch):
-    monkeypatch.setenv('MINUSPOD_MASTER_PASSPHRASE', 'test-pass-outbox')
-    secrets_crypto.reset_cache()
-    Database._instance = None  # type: ignore[attr-defined]
-    instance = Database(data_dir=str(tmp_path))
-    instance.set_setting('community_consent', 'contribute', is_default=False)
-    community_consent.store_instance_id(instance, INSTANCE_ID)
+    instance = make_db(tmp_path, monkeypatch, tag='outbox')
     yield instance
-    Database._instance = None  # type: ignore[attr-defined]
-    secrets_crypto.reset_cache()
+    close_db()
 
 
 @pytest.fixture(autouse=True)
@@ -361,6 +354,6 @@ def test_an_undecodable_payload_fails_the_row(db, caplog):
     client = FakeClient()
     outbox.drain(db, client=client)
     saved = row(db, oid)
-    assert saved['status'] == 'failed' and saved['last_error'] == 'bad_payload'
+    assert saved['status'] == 'failed' and saved['last_error'] == outbox.BAD_PAYLOAD_REASON
     assert client.calls == []
     assert '{not json' not in caplog.text
