@@ -122,6 +122,10 @@ so a configured base URL is checked when you save it and on the calls MinusPod
 makes directly, but the SDK's own connections are not pinned. Point base URLs
 at hosts you control.
 
+### AdSieve traffic
+
+MinusPod sends to the AdSieve server only what [AdSieve (Beta)](adsieve.md#what-is-sent-and-what-is-never-sent) lists, and nothing before you choose. The server URL must be HTTPS, except for localhost and loopback addresses. Requests go through the same SSRF-checked path as other outbound fetches, with redirects refused, a 20 second request timeout and a 60 second limit on reading a body. A response is capped at 8 MiB for catalog pages and 1 MiB for everything else. The instance ID is stored encrypted like other secrets, so secret encryption must be set up for Receive and contribute. API tokens cannot read or set the instance ID or the server URL. An incoming pattern passes the character, length and sponsor-name rules, and its size is checked before any comparison runs, so a hostile server cannot make a sync spend time on oversized text.
+
 ### Rate limiting storage
 
 The default `memory-threadsafe://` backend tracks limits inside each worker. With two workers, a client can receive up to twice a declared limit. Set `RATE_LIMIT_STORAGE_URI=redis://redis:6379` and provide Redis when the limit must apply across every worker or host. Validate Redis connectivity before exposing the service. Keep two or more application workers because long refresh requests can occupy one worker.

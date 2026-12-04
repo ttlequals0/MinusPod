@@ -161,6 +161,8 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 ## J
 
+**Instance ID (AdSieve)** - The random private ID an instance uses to vote and submit to AdSieve. It is stored encrypted, shown on demand to a signed-in session, and the server keeps only a hash of it. [AdSieve (Beta) > The instance ID](adsieve.md#the-instance-id)
+
 **JIT blocked user agent** - An entry in Settings > Data and security > Security > Agents that skip processing. A client whose User-Agent matches is redirected to the original audio when it asks for an episode MinusPod has not processed yet, instead of starting a run. Download history's Block action adds `^` plus the client's first product token. [Configuration > Blocked user agents](configuration.md#blocked-user-agents-for-just-in-time-processing)
 
 ## K
@@ -235,6 +237,8 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 **Processing stats** - The per-run table at the bottom of the episode page: what each run downloaded, detected, cut, held, and verified, plus elapsed stage and FFmpeg timing when available. [Web Interface > Processing stats](web-interface.md#processing-stats)
 
+**Protect from sync** - A per-pattern switch that keeps an AdSieve pattern as it is: a sync cannot change or delete it. A protected pattern keeps matching when the matching switch is off. [AdSieve (Beta) > Your own patterns are protected](adsieve.md#your-own-patterns-are-protected)
+
 **Provider A / Provider B** - The two LLM provider slots a pipeline stage can be routed to. The API also accepts the older `primary`/`secondary` slot values and `secondary*` settings keys. [LLM Providers > Per-Stage Providers](llm-providers.md#per-stage-providers)
 
 ## Q
@@ -273,9 +277,13 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 **Seed sponsors** - Four toggles, one per LLM pass (detection, verification, reviewer, resurrect), that control whether that pass is handed the known-sponsor list. All on by default; turning one off lets that pass judge each candidate without a prior nudge from sponsors seen before. [Configuration > Seed sponsors](configuration.md#seed-sponsors)
 
+**Send queue (AdSieve)** - The persistent queue that holds votes and submissions until a background sender delivers them. It retries failures, holds everything during a server rate limit, and is rechecked against consent and the server before each send. [AdSieve (Beta) > The send queue](adsieve.md#the-send-queue-and-the-rate-limit)
+
 **Sidecar file** - An optional file next to an archive-import audio file, sharing its exact basename: a `.txt` description, a `.jpg`/`.jpeg`/`.png` cover, or a `.json` file overriding title, description, publish date, season, and episode. A JSON sidecar overrides everything else, including the filename's sNNeNN token. [Local Feeds > JSON sidecar](local-feeds.md#json-sidecar)
 
 **Segment category** - What kind of content a detected marker spans: sponsor, cross-promo, self-promo, interaction, intro, outro, or recap. Each category resolves to an action (remove, beep, keep, or mark). [How It Works > Segment Categories](how-it-works.md#segment-categories)
+
+**Sharing tier (AdSieve)** - How widely a shared pattern reaches: show, network, ad platform or all. The readiness check names the tiers a pattern can use and the narrowest that fits, and the review step preselects the narrowest. [AdSieve (Beta) > Sharing tiers](adsieve.md#sharing-tiers)
 
 **Short ask** - A 2 to 40 second host ask (subscribe, rate, the host's own promotion) or sponsor thank-you that the model flags when Detect short host asks and sponsor thanks is on. It keeps its segment category and follows that category's action. [Configuration > Segment categories](configuration.md#segment-categories)
 
@@ -288,6 +296,8 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 **Splice evidence** - A mark in the audio where something was joined: a transition pair, an ad-break cue, a sharp volume step, or a detected splice event. Server-inserted and edited-in ads leave these; an ad spoken straight through in a single take does not. [How It Works > Held for Review](how-it-works.md#held-for-review)
 
 **sNNeNN naming token** - The `s01e01`-style prefix a local feed's archive-import files must start with to be matched: case-insensitive, zero-padded to at least 2 digits for both season and episode. Mints the episode's id and is what sidecar files are matched against. [Local Feeds > Naming scheme](local-feeds.md#naming-scheme)
+
+**Sync history (AdSieve)** - The saved copies of your AdSieve patterns that MinusPod takes before a sync changes them, listed in Settings with a Restore button. [Configuration > AdSieve (Beta)](configuration.md#adsieve-beta)
 
 **Sponsor** - The advertiser behind a detection. Sponsors accumulate history per feed, which gets fed back into detection as a hint. [Web Interface > Sponsors and Normalizations](web-interface.md#sponsors-and-normalizations)
 

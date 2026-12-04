@@ -9,12 +9,14 @@ How a MinusPod instance receives, votes on and submits ad patterns through AdSie
 ## Contents
 
 - [What it is](#what-it-is)
+- [What is built](#what-is-built)
 - [Your choice](#your-choice)
 - [What is sent and what is never sent](#what-is-sent-and-what-is-never-sent)
 - [The instance ID](#the-instance-id)
 - [The server URL](#the-server-url)
 - [Receiving patterns](#receiving-patterns)
 - [Voting](#voting)
+- [On the Patterns page](#on-the-patterns-page)
 - [Submitting your own patterns](#submitting-your-own-patterns)
 - [The send queue and the rate limit](#the-send-queue-and-the-rate-limit)
 - [Your own patterns are protected](#your-own-patterns-are-protected)
@@ -38,7 +40,30 @@ AdSieve patterns. Patterns you made or imported are your own patterns.
 
 Every pattern on the Patterns page shows its source as a chip: Local, Imported
 or AdSieve. The pattern detail dialog shows the AdSieve ID of an AdSieve
-pattern.
+pattern. See [On the Patterns page](#on-the-patterns-page).
+
+## What is built
+
+This is the state of the app side. The server side is described under
+[The server](#the-server), and its own status is on the
+[AdSieve status page](https://github.com/ttlequals0/AdSieve/blob/main/docs/status.md).
+The versions are the MinusPod releases that first carried each part.
+
+| Area | What the app does | Since | Not built yet |
+|---|---|---|---|
+| Readiness check and sharing safety | Check readiness in the Patterns export dialog sorts your own patterns into ready, ready with warnings and rejected, with the reason. Text and sponsor names from other sources, and from pattern files, pass the character rules before they are stored. Language is resolved per pattern. | 2.103.5 | None |
+| Platform scope and sharing tiers | A pattern can be limited to one ad platform. Each ready pattern lists the tiers it can use (show, network, ad platform, all) and the narrowest that fits. A feed's ad platform can be set by hand. | 2.104.0 | None |
+| Sync guards, sync history and the matching switch | A sync cannot change your own patterns. A copy of the AdSieve patterns is saved before each sync that changes them, with Restore in Settings. Protect from sync keeps one pattern as it is. Use AdSieve patterns to find ads turns matching off without deleting anything. Syncing from the bundled set ended. | 2.104.0 | None |
+| Consent and the Settings card | The first-run prompt asks Receive patterns, Receive and contribute or Neither, and sends nothing before the answer. Settings, AdSieve (Beta) holds the choice, the server URL (HTTPS, confirmed before a change, no redirects followed), the sync schedule, the categories, the instance ID, sync history, the matching switch and Remove all. The prompt links to this page. | 2.104.1 (link in the prompt 2.104.2) | None |
+| Receiving patterns | A delta sync daily or weekly at a random time, Sync now (6 an hour), language, category and tier filters, show lookups by hash prefix, a scope list refresh, removals and takedowns, bounded runs (1000 pages or 30 minutes), retry delays that grow, and skipped patterns that are counted and not retried. | 2.104.1 | Statistics for AdSieve activity |
+| Over-cap patterns | A received pattern with more than 5 variants on one side is kept with the first 5 distinct ones. Patterns skipped for that reason before are picked up at the next sync. | 2.104.2 | None |
+| Voting | Upvote and downvote on each AdSieve pattern, a reason for every downvote, an upvote when you confirm a match, and an offered downvote on a false positive. | 2.104.1 | None |
+| Submitting | Check readiness leads to Submit to AdSieve: catalog refresh, review of the exact fields, the duplicate comparison, a tier choice, optional Review with cleanup, and Send for up to 50 patterns. An edited AdSieve pattern goes as a variant of the original. | 2.104.1 | A share tab in the pattern editor |
+| Send queue and rate limit | Votes and submissions wait in a persistent queue, are rechecked against consent and the server before each send, retry at growing delays and stop for a rate limit until the server's reset time. | 2.104.1 | None |
+| Contract version check | MinusPod reads the server's API version at sync time and before a send, at most once an hour, and pauses voting and submitting when it differs. Patches never pause. | 2.104.1 | None |
+| Instance ID | A random private ID made when you choose Receive and contribute, stored encrypted, revealed on demand to a signed-in session only, replaceable by pasting one. | 2.104.1 | None |
+| Health and Patterns page | System health has an AdSieve row, which expands in 2.104.2. The Patterns page shows a source chip and state badges on each pattern, a Source filter, vote buttons and Protect from sync. | 2.104.1 (expandable row 2.104.2) | A dedicated AdSieve button on the Patterns page |
+| Served feeds | Served feeds and the OPML export send an ETag and answer a matching If-None-Match with 304. This is not specific to AdSieve. | 2.104.1 | None |
 
 ## Your choice
 
@@ -119,6 +144,8 @@ point the instance at a self-hosted copy.
   loopback addresses.
 - API tokens cannot change it.
 - Settings asks you to confirm before it saves a different server.
+- MinusPod does not follow redirects from the server, so a redirect is a failed
+  request.
 - Changing it downloads the patterns again at the next sync. Changing the host
   also discards votes and submissions that have not been sent. Patterns the
   new server does not list are removed at the next sync, except ones you
@@ -137,7 +164,8 @@ error.
   from the saved position instead of reading the whole catalog.
 - A pattern the server sends that this MinusPod cannot accept is skipped and
   counted, and does not cause a retry. It is tried again only when the server
-  changes it.
+  changes it, or when an update of MinusPod changes the rules that refused it.
+  The next sync after such an update is a full one.
 - A sync stops and counts as failed after 1000 pages or 30 minutes.
 - Sync now starts a sync at once. It is limited to 6 an hour.
 - A sync fetches changes since its saved position. A delta sync saves progress
@@ -172,6 +200,13 @@ AdSieve patterns.
   subscribed show, at each sync and when a show is first added.
 - Character rules. Every incoming pattern passes the same text checks as a
   submission before it is stored.
+- Size rules. A pattern with more than 5 intro or 5 outro variants is not
+  refused: MinusPod keeps the first 5 distinct ones, dropping any that is 95
+  percent similar to one it already kept, and logs the counts. Only the kept
+  variants are then checked. A side with more than 500 variants or more than
+  35,000 characters in total, a variant that is not text or is over 3,500
+  characters, and a pattern text over 3,500 characters are refused before any
+  comparison is done.
 
 ### Removals and takedowns
 
@@ -234,6 +269,22 @@ downvote button. Pressing the active one undoes the vote.
 Votes go through the send queue, so a slow or unreachable server does not make a
 vote fail.
 
+## On the Patterns page
+
+- Each pattern shows a source chip: Local, Imported or AdSieve. The Source
+  filter lists All, Local, AdSieve and Imported. The desktop table has a Source
+  column.
+- State badges sit beside the chip: Edited for an AdSieve pattern you changed,
+  a removal badge when AdSieve removed a pattern that you protected or edited,
+  Submitted or Submitted as a variant, and Rejected by AdSieve. Not used shows
+  while the matching switch is off.
+- An AdSieve pattern has upvote and downvote buttons and a Protect from sync
+  button that turns into Unprotect. On a narrow card the Protect label
+  shortens to Protect so the button and the votes stay on one line. Its
+  accessible name stays Protect from sync.
+- A pattern you protected from sync keeps matching when the matching switch is
+  off.
+
 ## Submitting your own patterns
 
 Submitting needs Receive and contribute. Your own patterns, local and imported,
@@ -266,6 +317,8 @@ then, the step says the rest are sent in the background, and System health
 shows how many wait. If MinusPod cannot check the results, the step says so,
 and the rows are still sent.
 
+A pattern sends at most 5 intro and 5 outro variants.
+
 The comparison uses two bands. A match of 95 percent or more with an AdSieve
 pattern counts as an upvote instead of a submission. A match of 75 percent or
 more is sent as a variant.
@@ -294,7 +347,9 @@ against the newest catalog.
   stays. Syncs continue during a hold.
 - Finished and failed rows are deleted after 30 days.
 - If the server reports an API version this MinusPod does not expect,
-  submitting and voting pause and Settings says why. Patterns still sync.
+  submitting and voting pause and Settings says why. While the major version
+  is 0, a different minor version pauses and a different patch does not. From
+  1.0 on, a different major version pauses. Patterns still sync.
   MinusPod reads the server's `/health` at sync time and before a send, at most
   once an hour. Queued items wait untouched and send again once the versions
   match. A server that reports no version, or cannot be reached, never causes a pause.
@@ -346,7 +401,11 @@ are not offered for new submissions.
 
 The server is open source: [ttlequals0/AdSieve](https://github.com/ttlequals0/AdSieve).
 Its design document is
-[docs/design.md](https://github.com/ttlequals0/AdSieve/blob/main/docs/design.md).
+[docs/design.md](https://github.com/ttlequals0/AdSieve/blob/main/docs/design.md)
+and its status is in
+[docs/status.md](https://github.com/ttlequals0/AdSieve/blob/main/docs/status.md).
+The server never publishes more than 5 variants on a side. A server that does
+is still read: see Size rules above.
 
 ## Retired settings and endpoints
 
