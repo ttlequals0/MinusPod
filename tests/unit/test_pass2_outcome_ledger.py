@@ -125,7 +125,9 @@ def test_finding_ending_at_a_hold_start_leaves_no_fragment(caplog):
 def test_bounds_are_in_original_time_across_a_pass1_cut(caplog):
     cuts = [{'start': 100.0, 'end': 200.0}]
     run = _run([(900.0, 1100.0)], holds=[_hold(1000.0, 1100.0)], cuts=cuts, caplog=caplog)
-    assert sorted(run.lines) == [(900.0, 1000.0, 'cut'), (1000.0, 1100.0, 'covered:pass1_hold')]
+    # The finding lies half inside its hold, so its part before the hold is held, not cut.
+    assert sorted(run.lines) == [(900.0, 1000.0, 'held:verification_miss'),
+                                 (1000.0, 1100.0, 'covered:pass1_hold')]
 
 
 def test_carved_off_parts_are_labelled_by_what_protects_them(caplog):

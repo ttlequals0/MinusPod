@@ -12,6 +12,7 @@ release notes.
 
 ### Fixed
 
+- When a pass-2 finding lies mostly inside a pass-1 hold, its parts outside the hold are now held for review instead of cut. Its category and sponsor describe the held audio, so a keep action for what the outside part really is, such as a listener review request after a sponsor read, could never apply. This includes the tail past an estimated pattern hold's guessed end.
 - Window dedup no longer fuses two ads that the same detection window reported side by side (touching or a few seconds apart). The fused span took the higher confidence and, when an estimated pattern span covered most of it, the second ad's tail was dropped as a short uncovered remainder, so a back-to-back sponsor at the end of an episode stayed uncut even after the held part was confirmed. The same ad seen by two overlapping windows still merges across a small gap.
 - A detection that runs past a duration-estimated text-pattern span keeps the part beyond the pattern's guessed end (or before its guessed start), however short. Before, that part was dropped as a short uncovered remainder and the marker stopped at start + `avg_duration`, so the measured end of a back-to-back read was lost. Validation still decides whether it is cut.
 
