@@ -29,6 +29,7 @@ _pytest_excepthooks = None
 @pytest.hookimpl(trylast=True)
 def pytest_configure(config):
     config.addinivalue_line('markers', 'allow_network: the test may open sockets to non-loopback hosts')
+    config.addinivalue_line('markers', 'real_reprobe: the test runs the real provider_phases._reprobe_primary')
     config.addinivalue_line('markers', 'real_outbox_tick: the test runs the real community_outbox.outbox_tick')
     network_guard.install()
     # After pytest's own threading.excepthook is in place, before collection imports the app.
@@ -92,6 +93,13 @@ def _no_real_outbox_tick(request, monkeypatch):
     if request.node.get_closest_marker('real_outbox_tick') is None:
         import community_outbox
         monkeypatch.setattr(community_outbox, 'outbox_tick', lambda db, *args, **kwargs: None)
+
+
+@pytest.fixture(autouse=True)
+def _no_primary_reprobe_thread(request, monkeypatch):
+    """A provider change starts a real endpoint probe thread that can outlive a test and reach a real host."""
+    if request.node.get_closest_marker('real_reprobe') is None:
+        monkeypatch.setattr('api.settings.provider_phases._reprobe_primary', lambda: None)
 
 
 @pytest.fixture(autouse=True)

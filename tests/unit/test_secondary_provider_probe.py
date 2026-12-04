@@ -2,6 +2,8 @@
 import unittest
 from unittest.mock import patch, MagicMock
 
+import pytest
+
 import llm_client
 from api.settings import common, provider_phases
 from tests.unit.thread_fakes import SyncThread
@@ -76,6 +78,7 @@ class TestSlotClientEndpoint(unittest.TestCase):
 
 class TestReprobeHooks(unittest.TestCase):
 
+    @pytest.mark.real_reprobe
     def test_primary_reprobe_verifies_off_thread(self):
         client = MagicMock()
         with patch('api.settings.provider_phases.get_llm_client', return_value=client), \
