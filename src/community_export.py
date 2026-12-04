@@ -11,6 +11,7 @@ from typing import NamedTuple
 from brand_contamination import contaminating_brands
 from brand_matchers import BrandScan, brand_scan, normalize_aliases
 from config import SEGMENT_CATEGORIES
+from database.podcasts import is_local_feed
 from community_submit import SUBMITTED_RESULTS, BAND_DUPLICATE, band_of, dedupe_edited
 from community_text_rules import MAX_ALIASES, MAX_DURATION_SECONDS, clean, valid_language, validate_sponsor_name
 from pattern_usage import is_unused
@@ -503,6 +504,7 @@ REASON_NOT_SYNCED = "AdSieve has not confirmed this pattern's original yet. Run 
 REASON_ORIGINAL_REMOVED = 'Its original was removed from AdSieve, so it cannot be a variant.'
 REASON_VARIANT_KEEPS_SPONSOR = "A variant keeps the original's sponsor and language."
 REASON_TOO_CLOSE = 'Too close to the AdSieve original to be a variant.'
+REASON_LOCAL_FEED = 'This pattern comes from a local feed, which is not shared.'
 REASON_TIER_NOT_ALLOWED = 'That sharing tier is not allowed for this pattern.'
 REASON_OMITTED_DEFAULT = 'Left out.'
 REASON_OMITTED = {
@@ -590,6 +592,9 @@ def check_readiness(
         pattern = patterns_by_id.get(pid)
         if not pattern:
             reject(pid, None, ['pattern not found'])
+            continue
+        if is_local_feed(_podcast_row(db, slugs[pid], podcast_rows)):
+            reject(pid, pattern, [REASON_LOCAL_FEED])
             continue
         adsieve = not is_own(pattern)
         if adsieve:

@@ -159,6 +159,17 @@ describe('AdSieveSharePanel', () => {
     expect(screen.queryByRole('button', { name: 'Share to AdSieve' })).toBeNull();
   });
 
+  it('shows a pattern from a local feed as Not ready with the local feed reason', async () => {
+    const reason = 'This pattern comes from a local feed, which is not shared.';
+    mockPreview.mockResolvedValue(readyPreview({
+      ready: [], submissions: [], tiers: [], dedupe: [], rejected: [{ id: 7, sponsor: 'Acme', reasons: [reason] }], rejected_count: 1,
+    }));
+    renderPanel();
+    expect(await screen.findByText('Not ready')).toBeDefined();
+    expect(screen.getByText(reason)).toBeDefined();
+    expect(screen.queryByRole('button', { name: 'Share to AdSieve' })).toBeNull();
+  });
+
   it('explains a pattern the check leaves out', async () => {
     mockPreview.mockResolvedValue(readyPreview({
       ready: [], submissions: [], tiers: [], dedupe: [], omitted_count: 1, omitted_reasons: { disabled: 1, unused: 0, submitted: 0 },
