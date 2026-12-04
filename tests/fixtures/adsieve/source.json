@@ -1,6 +1,6 @@
 {
   "repository": "https://github.com/ttlequals0/AdSieve",
-  "commit": "a9c4aa4a0668f66f41fe0adeec793c4f179c24b0",
+  "commit": "438faab9c9778f9b94824ae05437858e9f1b5d9f",
   "contract_version": "0.15.2",
   "fixtures": [
     "get_ad_scopes/200_lists.request.json",
