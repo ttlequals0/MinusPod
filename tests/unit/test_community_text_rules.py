@@ -380,3 +380,59 @@ def test_export_readiness_does_not_use_the_import_rules():
     import community_export
     assert 'validate_pattern' not in vars(community_export)
     assert cap_received_variants(_data(intro_variants=['ok'] * 5))['intro_variants'] == ['ok'] * 5
+
+
+def _count_similarity(monkeypatch):
+    import pattern_variants
+    calls = []
+    real = pattern_variants.similarity
+    monkeypatch.setattr(pattern_variants, 'similarity', lambda a, b: calls.append(1) or real(a, b))
+    return calls
+
+
+def test_raw_ceiling_of_maximum_length_variants_is_refused_without_similarity_work(monkeypatch):
+    calls = _count_similarity(monkeypatch)
+    data = _data(intro_variants=['x' * 3500] * 500)
+    assert cap_received_variants(data) is data
+    assert validate_pattern(data) and calls == []
+
+
+def test_a_non_string_variant_is_refused_before_any_dedupe(monkeypatch):
+    calls = _count_similarity(monkeypatch)
+    data = _data(intro_variants=_variants(7) + [5])
+    assert cap_received_variants(data) is data
+    assert validate_pattern(data) == ['intro_variants entry is not a string'] and calls == []
+
+
+def test_a_variant_over_the_character_cap_is_refused_before_any_dedupe(monkeypatch):
+    calls = _count_similarity(monkeypatch)
+    data = _data(outro_variants=_variants(7) + ['y' * 3501])
+    assert cap_received_variants(data) is data
+    assert validate_pattern(data) and calls == []
+
+
+def test_the_total_character_budget_of_a_side_is_enforced(monkeypatch):
+    calls = _count_similarity(monkeypatch)
+    over = _data(intro_variants=['z' * 3490 + str(i) for i in range(11)])
+    assert any('in total' in r for r in validate_pattern(over)) and cap_received_variants(over) is over
+    at = _data(intro_variants=['z' * 3000 + str(i) for i in range(11)])
+    assert not any('in total' in r for r in validate_pattern(at))
+    assert calls == []
+
+
+def test_dedupe_stops_canonicalizing_once_the_cap_is_kept(monkeypatch):
+    calls = _count_similarity(monkeypatch)
+    capped = cap_received_variants(_data(intro_variants=_variants(8) * 60))
+    assert len(capped['intro_variants']) == 5
+    assert len(calls) <= 10
+
+
+def test_oversized_text_and_sponsor_are_refused_before_content_scans(monkeypatch):
+    import community_text_rules
+    scans = []
+    monkeypatch.setattr(community_text_rules, 'validate_text_fields', lambda *a: scans.append(1) or [])
+    monkeypatch.setattr(community_text_rules, 'validate_sponsor_text', lambda *a, **k: scans.append(1))
+    assert validate_pattern(_data(text_template='a' * 3501))
+    assert validate_pattern(_data(sponsor='Acme' * 200))
+    assert validate_pattern(_data(sponsor_aliases=['a'] * 11))
+    assert scans == []
