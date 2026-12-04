@@ -19,6 +19,7 @@ _KEY = 'block'
 # Short enough to show an outage within a page load, long enough to keep a viewed page at a few requests an hour.
 FRESH_FOR = timedelta(minutes=5)
 PROBE_TIMEOUT_S = 4
+PROBE_WAIT_S = 5
 _probe_lock = threading.Lock()
 
 
@@ -39,20 +40,35 @@ def _probe_due(db) -> bool:
             and not _is_fresh(db))
 
 
+def _run_probe(db, client, done: threading.Event) -> None:
+    """Probe on the `adsieve-probe` thread, record the result, then free the lock; never raises."""
+    try:
+        server = community_consent.server_url(db)
+        result = client.get_health_ready(server, timeout=PROBE_TIMEOUT_S)
+        community_contract.record_health(db, result, server, 'ready')
+        _cache.clear()
+    except Exception as exc:  # noqa: BLE001 - a background probe must never take its thread down loudly
+        logger.warning('pattern server probe failed: %s', type(exc).__name__)
+    finally:
+        _probe_lock.release()
+        done.set()
+
+
 def refresh_reachable(db, client=community_client) -> None:
-    """Probe /health/ready when the stored check is stale, consent allows and no hold is active; never raises."""
+    """Start a /health/ready probe when due and wait up to PROBE_WAIT_S; a slower one records when it ends. Never raises."""
     try:
         if not _probe_due(db) or not _probe_lock.acquire(blocking=False):
             return
+        done = threading.Event()
         try:
             if not _probe_due(db):
+                _probe_lock.release()
                 return
-            server = community_consent.server_url(db)
-            result = client.get_health_ready(server, timeout=PROBE_TIMEOUT_S)
-            community_contract.record_health(db, result, server, 'ready')
-            _cache.clear()
-        finally:
+            threading.Thread(target=_run_probe, args=(db, client, done), name='adsieve-probe', daemon=True).start()
+        except Exception:
             _probe_lock.release()
+            raise
+        done.wait(PROBE_WAIT_S)
     except Exception as exc:  # noqa: BLE001 - a status read must never fail
         logger.warning('pattern server probe failed: %s', type(exc).__name__)
 

@@ -2,6 +2,7 @@
 
 import json
 import threading
+import time
 from pathlib import Path
 from datetime import timedelta
 
@@ -249,3 +250,61 @@ def test_a_failed_probe_leaves_the_contract_facts_alone(db, result):
     _stale(db)
     community_status.refresh_reachable(db, Probe(result))
     assert community_contract.stored_contract(db) is None and community_contract.check_due(db)
+
+
+class Gated(Probe):
+    def __init__(self, *results):
+        super().__init__(*results)
+        self.started, self.release = threading.Event(), threading.Event()
+
+    def get_health_ready(self, base_url, timeout=None):
+        self.started.set()
+        assert self.release.wait(5)
+        return super().get_health_ready(base_url, timeout)
+
+
+def _probe_thread():
+    return [t for t in threading.enumerate() if t.name == 'adsieve-probe']
+
+
+def test_a_probe_that_outlasts_the_wait_returns_the_stored_state_and_records_later(db, monkeypatch):
+    monkeypatch.setattr(community_status, 'PROBE_WAIT_S', 0.05)
+    _stale(db)
+    probe = Gated(community_client.Result('unavailable', 500))
+    started_at = time.monotonic()
+    community_status.refresh_reachable(db, probe)
+    assert time.monotonic() - started_at < 2
+    assert probe.started.wait(5) and community_status.status_block(db)['reachable'] is True
+    community_status.refresh_reachable(db, probe)
+    assert len(probe.calls) == 0 and len(_probe_thread()) == 1
+    probe.release.set()
+    _probe_thread()[0].join(5)
+    community_status.reset_cache()
+    assert community_status.status_block(db)['reachable'] is False and len(probe.calls) == 1
+    assert not community_status._probe_lock.locked()
+
+
+def test_a_slow_probe_is_dropped_when_the_url_changed(db, monkeypatch):
+    monkeypatch.setattr(community_status, 'PROBE_WAIT_S', 0.05)
+    _stale(db)
+    probe = Gated(community_client.Result('unavailable', 500))
+    community_status.refresh_reachable(db, probe)
+    community_consent.save_server_url(db, 'https://other.example.com')
+    probe.release.set()
+    _probe_thread()[0].join(5)
+    assert db.get_setting(community_reachability.DETAIL_KEY) is None
+    assert db.get_setting(community_reachability.REACHABLE_KEY) is None
+
+
+def test_a_probe_that_raises_in_its_thread_clears_the_in_flight_state(db):
+    _stale(db)
+
+    class Boom:
+        def get_health_ready(self, base_url, timeout=None):
+            raise RuntimeError('boom')
+
+    community_status.refresh_reachable(db, Boom())
+    assert not community_status._probe_lock.locked() and not _probe_thread()
+    probe = Probe(HEALTHY)
+    community_status.refresh_reachable(db, probe)
+    assert len(probe.calls) == 1
