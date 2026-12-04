@@ -1,6 +1,5 @@
 """The AdSieve contract check: the compatibility rule, the hourly cached /health read and the pause."""
 import json
-import pathlib
 from datetime import timedelta
 
 import pytest
@@ -14,13 +13,13 @@ import community_status
 import secrets_crypto
 from community_client import Result
 from database import Database
+from tests.unit.adsieve_fixtures import load_body
 from tests.unit.test_community_outbox import FakeClient as OutboxClient, queue_vote, row
 from utils.community_tags import PINNED_CONTRACT_VERSION
 from utils.time import iso_after
 
-FIXTURES = pathlib.Path(__file__).parent.parent / 'fixtures'
-HEALTH = json.loads((FIXTURES / 'adsieve' / 'get_health' / '200_ok.response.json').read_text())['body']
-LEGACY = json.loads((FIXTURES / 'adsieve_legacy' / 'health_pre_0.2.0.json').read_text())['body']
+HEALTH = load_body('adsieve', 'get_health', '200_ok.response.json')
+LEGACY = load_body('adsieve_legacy', 'health_pre_0.2.0.json')
 INSTANCE_ID = 'ab' * 32
 
 

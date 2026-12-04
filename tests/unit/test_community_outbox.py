@@ -84,22 +84,24 @@ def test_vote_sent_and_marked_done(db):
     assert db.get_setting('community_server_reachable') == '1'
 
 
-@pytest.mark.parametrize('kind,answer,reachable', [
-    ('vote', Result('ok', 200, {'vote': 'up'}), '1'),
-    ('vote', Result('rate_limited', 429, {'code': 'rate_limited'}, FUTURE, 'rate_limited'), '1'),
-    ('vote', Result('not_found', 404, None, None, 'not_found'), '1'),
-    ('vote', Result('refused', 400, None, None, 'invalid_request'), '1'),
-    ('vote', Result('rejected', 422, None, None, 'invalid'), '1'),
-    ('vote', Result('unavailable', 503, None, None, 'down'), '0'),
-    ('vote', Result('error', None, None, None, 'request failed: ConnectTimeout'), '0'),
-    ('vote', Result('error', 200, None, None, 'malformed response'), '1'),
-    ('vote', Result('error', 401, None, None, 'HTTP 401'), '1'),
+@pytest.mark.parametrize('answer,expected', [
+    (Result('ok', 200, {'vote': 'up'}), '1'),
+    (Result('error', 200, None, None, 'malformed response'), '1'),
+    (Result('unavailable', 503, None, None, 'down'), '0'),
+    (Result('error', None, None, None, 'request failed: ConnectTimeout'), '0'),
+    (Result('rate_limited', 429, {'code': 'rate_limited'}, FUTURE, 'rate_limited'), None),
+    (Result('not_found', 404, None, None, 'not_found'), None),
+    (Result('refused', 400, None, None, 'invalid_request'), None),
+    (Result('rejected', 422, None, None, 'invalid'), None),
+    (Result('error', 401, None, None, 'HTTP 401'), None),
 ])
-def test_reachability_follows_whether_the_server_answered(db, kind, answer, reachable):
-    db.set_setting('community_server_reachable', '1' if reachable == '0' else '0', is_default=False)
+def test_reachability_follows_whether_the_server_completed_or_failed(db, answer, expected):
+    start = '1' if expected == '0' else '0'
+    db.set_setting('community_server_reachable', start, is_default=False)
     queue_vote(db)
     outbox.drain(db, client=FakeClient(answer))
-    assert db.get_setting('community_server_reachable') == reachable
+    assert db.get_setting('community_server_reachable') == (expected or start)
+    assert (db.get_setting('community_server_checked_at') is None) is (expected is None)
 
 
 def test_429_records_hold_and_keeps_item(db):

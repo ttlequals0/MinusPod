@@ -1,7 +1,4 @@
 """Stored reachability: the atomic write, the status classes and the fixed reasons."""
-import json
-from pathlib import Path
-
 import pytest
 
 import community_client
@@ -9,9 +6,9 @@ import community_consent
 import community_contract
 import community_reachability as reach
 from database import Database
+from tests.unit.adsieve_fixtures import NOT_READY, READY
 
 R = community_client.Result
-FIXTURES = Path(__file__).resolve().parents[1] / 'fixtures' / 'adsieve'
 
 
 @pytest.fixture
@@ -26,19 +23,20 @@ def db(tmp_path):
     (R('ok', 200, {}), (True, None)),
     (R('duplicate', 200, {}), (True, None)),
     (R('created', 201, {}), (True, None)),
-    (R('rate_limited', 429), (True, None)),
-    (R('not_found', 404), (True, None)),
-    (R('cursor_expired', 410), (True, None)),
-    (R('rejected', 422), (True, None)),
-    (R('refused', 400), (True, None)),
-    (R('refused', 413), (True, None)),
+    (R('error', 200, None, None, 'malformed response'), (True, None)),
+    (R('rate_limited', 429), (None, None)),
+    (R('not_found', 404), (None, None)),
+    (R('cursor_expired', 410), (None, None)),
+    (R('rejected', 422), (None, None)),
+    (R('refused', 400), (None, None)),
+    (R('refused', 413), (None, None)),
+    (R('error', 401), (None, None)),
+    (R('error', 403), (None, None)),
+    (R('error', 405), (None, None)),
+    (R('error', 302), (None, None)),
     (R('refused', None, None, None, 'invalid server URL'), (None, None)),
     (R('unavailable', 503, None, None, 'server_error: <private text>'), (False, 'the server answered 503')),
-    (R('error', 401), (True, None)),
-    (R('error', 403), (True, None)),
-    (R('error', 405), (True, None)),
-    (R('error', 302), (True, None)),
-    (R('error', 200, None, None, 'malformed response'), (True, None)),
+    (R('unavailable', 500), (False, 'the server answered 500')),
     (R('error', None, None, None, 'request failed: ReadTimeout'), (False, 'timed out')),
     (R('error', None, None, None, 'request failed: ConnectionError'), (False, 'could not connect')),
 ])
@@ -46,13 +44,9 @@ def test_classify_every_client_result(result, expected):
     assert reach.classify(result) == expected
 
 
-READY = json.loads((FIXTURES / 'get_health_ready' / '200_ready.response.json').read_text())['body']
-NOT_READY = json.loads((FIXTURES / 'get_health_ready' / '503_not_ready.response.json').read_text())['body']
-
-
 @pytest.mark.parametrize('result,expected', [
     (R('ok', 200, READY), (True, None)),
-    (R('rate_limited', 429), (True, None)),
+    (R('rate_limited', 429), (None, None)),
     (R('unavailable', 503, NOT_READY), (False, reach.DATABASE_DOWN)),
     (R('unavailable', 503, {'status': 'healthy'}), (False, 'the server answered 503')),
     (R('unavailable', 503), (False, 'the server answered 503')),
@@ -61,20 +55,55 @@ NOT_READY = json.loads((FIXTURES / 'get_health_ready' / '503_not_ready.response.
     (R('ok', 200, NOT_READY), (False, 'the server reports it is not healthy')),
     (R('ok', 200, {'version': '1'}), (False, 'unexpected health response')),
     (R('error', 200, None, None, 'malformed response'), (False, 'unexpected health response')),
-    (R('error', 401), (False, 'the server answered 401')),
-    (R('error', 302), (False, 'the server answered 302')),
-    (R('not_found', 404), (False, 'the server answered 404')),
+    (R('error', 401), (None, None)),
+    (R('error', 302), (None, None)),
+    (R('not_found', 404), (None, None)),
     (R('error', None, None, None, 'request failed: ReadTimeout'), (False, 'timed out')),
     (R('error', None, None, None, 'request failed: ConnectionError'), (False, 'could not connect')),
     (R('refused', None, None, None, 'invalid server URL'), (False, 'the server address is not valid')),
 ])
 def test_the_panel_probe_is_strict(result, expected):
-    assert reach.judge_health(result, 'ready') == expected
+    assert reach.judge_ready(result) == expected
+
+
+@pytest.mark.parametrize('result,expected', [
+    (R('ok', 200, READY), True),
+    (R('unavailable', 503, NOT_READY), False),
+    (R('rate_limited', 429), None),
+    (R('error', 401), None),
+])
+def test_note_ready_records_only_a_verdict(db, result, expected):
+    reach.note_reachable(db, True, '2026-12-03T10:00:00Z')
+    assert reach.note_ready(db, result, community_consent.server_url(db)) is expected
+    stamped = db.get_setting(reach.CHECKED_AT_KEY) != '2026-12-03T10:00:00Z'
+    assert stamped is (expected is not None)
+    assert db.get_setting(reach.REACHABLE_KEY) == {True: '1', False: '0', None: '1'}[expected]
+
+
+@pytest.mark.parametrize('result,recorded', [
+    (R('ok', 200, {'status': 'healthy'}), False),
+    (R('error', 401), False),
+    (R('refused', None, None, None, 'invalid server URL'), False),
+    (R('unavailable', 503), True),
+    (R('error', None, None, None, 'request failed: ReadTimeout'), True),
+])
+def test_a_liveness_check_can_only_record_a_failure(db, result, recorded):
+    reach.note_reachable(db, True, '2026-12-03T10:00:00Z')
+    reach.note_liveness_failure(db, result, community_consent.server_url(db))
+    assert db.get_setting(reach.REACHABLE_KEY) == ('0' if recorded else '1')
+    assert (db.get_setting(reach.CHECKED_AT_KEY) != '2026-12-03T10:00:00Z') is recorded
 
 
 def test_reasons_never_carry_server_text(db):
     reach.note_result(db, R('unavailable', 500, None, None, 'oops: https://secret.example.com/x'))
     assert db.get_setting(reach.DETAIL_KEY) == 'the server answered 500'
+
+
+def test_a_rejected_answer_changes_nothing(db):
+    reach.note_reachable(db, False, '2026-12-03T10:00:00Z', reach.DATABASE_DOWN)
+    reach.note_result(db, R('rejected', 422))
+    assert (db.get_setting(reach.REACHABLE_KEY), db.get_setting(reach.CHECKED_AT_KEY),
+            db.get_setting(reach.DETAIL_KEY)) == ('0', '2026-12-03T10:00:00Z', reach.DATABASE_DOWN)
 
 
 def test_the_three_values_commit_together(db, monkeypatch):

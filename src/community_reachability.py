@@ -23,7 +23,7 @@ def note_reachable(db, reachable: bool, checked_at: str | None = None, detail: s
 
 
 def classify(result) -> tuple[bool | None, str | None]:
-    """(reachable, fixed reason): None when no request was sent; any HTTP answer below 500 counts as up."""
+    """(reachable, fixed reason): True on a 2xx, False on no answer or a 5xx, None for no request or a 3xx or 4xx."""
     if result.http_status is None:
         if result.status == 'refused':
             return None, None
@@ -31,39 +31,44 @@ def classify(result) -> tuple[bool | None, str | None]:
         return False, 'timed out' if 'timeout' in text or 'timed out' in text else 'could not connect'
     if result.http_status >= 500:
         return False, f'the server answered {result.http_status}'
-    return True, None
+    return (True, None) if result.http_status < 300 else (None, None)
 
 
-def judge_health(result, ok_status: str = 'healthy') -> tuple[bool, str | None]:
-    """Up only on a 200 whose status is `ok_status` or on a 429, else down with a fixed reason."""
+def judge_ready(result) -> tuple[bool | None, str | None]:
+    """Verdict on a /health/ready answer: True only when ready, None when the answer says nothing about the database."""
     reachable, reason = classify(result)
-    if result.status == 'rate_limited':
-        return True, None
-    if reachable is None:
+    if result.http_status is None and result.status == 'refused':
         return False, 'the server address is not valid'
     body = result.body or {}
+    if result.http_status == 503 and body.get('status') == 'not_ready':
+        return False, DATABASE_DOWN
+    if reachable is not True:
+        return reachable, reason
     if result.status != 'ok':
-        if ok_status == 'ready' and result.http_status == 503 and body.get('status') == 'not_ready':
-            return False, DATABASE_DOWN
-        if result.http_status is not None and result.http_status < 300:
-            return False, 'unexpected health response'
-        return False, reason or f'the server answered {result.http_status}'
+        return False, 'unexpected health response'
     health = body.get('status')
-    if health == ok_status:
+    if health == 'ready':
         return True, None
     return False, 'the server reports it is not healthy' if isinstance(health, str) else 'unexpected health response'
 
 
-def note_health(db, result, server: str, ok_status: str = 'healthy') -> None:
-    """Record a /health or /health/ready result for `server`; a liveness answer never records reachable."""
-    reachable, detail = judge_health(result, ok_status)
-    if reachable and ok_status != 'ready':
-        return
-    note_reachable(db, reachable, detail=detail, server=server)
+def note_ready(db, result, server: str) -> bool | None:
+    """Record a /health/ready verdict for `server` and return it; None records nothing."""
+    reachable, detail = judge_ready(result)
+    if reachable is not None:
+        note_reachable(db, reachable, detail=detail, server=server)
+    return reachable
+
+
+def note_liveness_failure(db, result, server: str) -> None:
+    """Record a /health result only when it is a failure: a liveness answer never proves the database is up."""
+    reachable, detail = classify(result)
+    if reachable is False:
+        note_reachable(db, False, detail=detail, server=server)
 
 
 def note_result(db, result) -> None:
-    """Record a sync or send result: up when the server answered, down only without an answer or on a server error."""
+    """Record a sync or send result: up on a 2xx, down on no answer or a 5xx, otherwise nothing."""
     reachable, detail = classify(result)
     if reachable is not None:
         note_reachable(db, reachable, detail=detail)

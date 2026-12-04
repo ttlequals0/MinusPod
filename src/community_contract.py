@@ -68,17 +68,27 @@ def check_due(db) -> bool:
     return checked is None or utc_now() - checked >= REFRESH_AFTER
 
 
-def record_health(db, result, server: str, ok_status: str = 'healthy') -> None:
-    """Record a /health or /health/ready result: reachability always, the contract facts on a 200 that is up."""
-    community_reachability.note_health(db, result, server, ok_status)
-    if result.status != 'ok' or (ok_status == 'ready' and (result.body or {}).get('status') != 'ready'):
-        return
+def _store_facts(db, result, server: str) -> None:
     store_checked(db, utc_now_iso(), server)
     version = (result.body or {}).get('contract_version')
     if contract_compatible(version) is None:
         db.clear_setting(CONTRACT_KEY)
     else:
         store_contract(db, version, server)
+
+
+def record_health(db, result, server: str) -> None:
+    """Record a /health result: the contract facts on a 200, otherwise only a reachability failure."""
+    if result.status == 'ok':
+        _store_facts(db, result, server)
+    else:
+        community_reachability.note_liveness_failure(db, result, server)
+
+
+def record_ready(db, result, server: str) -> None:
+    """Record a /health/ready result: reachability always, the contract facts only when the server is ready."""
+    if community_reachability.note_ready(db, result, server):
+        _store_facts(db, result, server)
 
 
 def refresh(db, client=community_client, *, force: bool = False) -> None:

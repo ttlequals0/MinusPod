@@ -7,6 +7,7 @@ import uuid
 import pytest
 
 import community_consent
+import community_reachability as reach
 import community_sync_engine as engine
 from community_client import Result
 from database import Database
@@ -372,7 +373,6 @@ def test_unreachable_server_records_state_and_never_raises(db, result):
 
 
 @pytest.mark.parametrize('result', [
-    Result('error', 200, None, None, 'malformed response'),
     Result('error', 403, None, None, 'HTTP 403'),
     Result('refused', 400, None, None, 'invalid_request'),
     Result('cursor_expired', 410, None, None, 'cursor_expired'),
@@ -380,11 +380,22 @@ def test_unreachable_server_records_state_and_never_raises(db, result):
     Result('not_found', 404, None, None, 'not_found'),
     Result('rejected', 422, None, None, 'invalid'),
 ])
-def test_a_failed_sync_the_server_answered_records_it_reachable(db, result):
+def test_a_failed_sync_the_server_rejected_leaves_reachability_alone(db, result):
     db.set_setting('community_server_reachable', '0', is_default=False)
-    db.set_setting('community_server_reachable_detail', 'timed out', is_default=False)
+    db.set_setting('community_server_checked_at', '2026-12-03T10:00:00Z', is_default=False)
+    db.set_setting('community_server_reachable_detail', reach.DATABASE_DOWN, is_default=False)
     summary, _ = sync(db, lambda since: result, full=True)
     assert 'error' in summary and db.get_setting('community_sync_last_error')
+    assert db.get_setting('community_server_reachable') == '0'
+    assert db.get_setting('community_server_checked_at') == '2026-12-03T10:00:00Z'
+    assert db.get_setting('community_server_reachable_detail') == reach.DATABASE_DOWN
+
+
+def test_a_sync_the_server_completed_records_it_reachable(db):
+    db.set_setting('community_server_reachable', '0', is_default=False)
+    db.set_setting('community_server_reachable_detail', reach.DATABASE_DOWN, is_default=False)
+    summary, _ = sync(db, lambda since: page([], next_=5), full=True)
+    assert 'error' not in summary
     assert db.get_setting('community_server_reachable') == '1'
     assert db.get_setting('community_server_reachable_detail') is None
 
