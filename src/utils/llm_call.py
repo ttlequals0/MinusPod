@@ -144,7 +144,18 @@ def _output_budget_spent(response, max_tokens) -> bool:
             and output_tokens >= max_tokens)
 
 
-def _call_once(llm_client, llm_kwargs, model, blank_json_is_failure=False):
+def _mostly_reasoning(response) -> bool:
+    """True when reported usage shows reasoning took most of the output."""
+    usage = getattr(response, 'usage', None)
+    if not isinstance(usage, dict):
+        return False
+    reasoning, output = usage.get('reasoning_tokens'), usage.get('output_tokens')
+    return (isinstance(reasoning, (int, float)) and isinstance(output, (int, float))
+            and reasoning * 2 > output)
+
+
+def _call_once(llm_client, llm_kwargs, model, blank_json_is_failure=False,
+               cut_off_answer_is_failure=False):
     """One LLM call; raise EmptyCompletionError if it comes back content-less."""
     response = llm_client.messages_create(**llm_kwargs)
     budget_spent = _output_budget_spent(response, llm_kwargs.get('max_tokens'))
@@ -174,6 +185,14 @@ def _call_once(llm_client, llm_kwargs, model, blank_json_is_failure=False):
             )
         raise OutputTruncatedError(
             f"{model} spent its output budget without producing an answer",
+            response=response,
+        )
+    # A line-per-item answer cut off after reasoning took most of the budget is
+    # missing its tail. Callers that would read it as complete opt in; window
+    # calls keep a partial JSON answer instead.
+    if cut_off_answer_is_failure and budget_spent and _mostly_reasoning(response):
+        raise ReasoningExhaustedError(
+            f"{model} spent most of its output budget on reasoning and its answer was cut off",
             response=response,
         )
     return response
@@ -213,8 +232,8 @@ def _reserved_tokens(llm_kwargs) -> int:
 
 def _ledger_call_once(llm_client, llm_kwargs, model, *, phase_key, invoking_pass,
                       provider_key, credential_slot, slug, episode_id, call_label,
-                      blank_json_is_failure=False, original_slot=None,
-                      route_phase=None, max_retries=None):
+                      blank_json_is_failure=False, cut_off_answer_is_failure=False,
+                      original_slot=None, route_phase=None, max_retries=None):
     """One ledger-tracked adapter dispatch.
 
     Creates the attempt row before the network call and finalizes it after, so every dispatch
@@ -256,7 +275,8 @@ def _ledger_call_once(llm_client, llm_kwargs, model, *, phase_key, invoking_pass
     run_context.begin_dispatch(attempt_id)
     started = time.monotonic()
     try:
-        response = _call_once(llm_client, llm_kwargs, model, blank_json_is_failure)
+        response = _call_once(llm_client, llm_kwargs, model, blank_json_is_failure,
+                              cut_off_answer_is_failure)
     except ProcessingCancelled:
         db.finalize_llm_attempt(
             attempt_id, state='cancelled',
@@ -856,13 +876,15 @@ def call_llm(
     provider: str | None = None,
     credential_slot: str = 'primary',
     blank_json_is_failure: bool = False,
+    cut_off_answer_is_failure: bool = False,
     is_window: bool = False,
     route_phase: str | None = None,
     stage_tunable_prefix: str | None = None,
 ) -> tuple[object | None, Exception | None]:
     """Return (response, last_error) after account-scoped retries and eligible standby dispatch.
     route_phase selects standby model; phase_key labels usage; is_window logs coverage loss.
-    blank_json_is_failure rejects truncated empty JSON; provider/credential_slot scope the account."""
+    blank_json_is_failure rejects truncated empty JSON; cut_off_answer_is_failure rejects an answer
+    cut off after mostly reasoning; provider/credential_slot scope the account."""
     provider_key = provider or get_effective_provider()
     effective_phase = route_phase or (phase_key if phase_key in PHASES else None)
     supported_phases = systemone_supported_phases(provider_key, model)
@@ -907,7 +929,8 @@ def call_llm(
                 phase_key=phase_key, invoking_pass=invoking_pass,
                 provider_key=provider_key, credential_slot=credential_slot,
                 slug=slug, episode_id=episode_id, call_label=call_label,
-                blank_json_is_failure=blank_json_is_failure, original_slot=original_slot,
+                blank_json_is_failure=blank_json_is_failure,
+                cut_off_answer_is_failure=cut_off_answer_is_failure, original_slot=original_slot,
                 route_phase=route_phase, max_retries=max_retries)
             try:
                 return _ledger_call_once(client, llm_kwargs, model, **call)

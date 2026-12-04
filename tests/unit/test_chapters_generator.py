@@ -421,6 +421,70 @@ class TestChapterTunablesAreConfigDriven:
         assert stub.calls[-1]['max_tokens'] == 512
 
 
+class _SequenceClient:
+    """Stub LLM client that returns its responses in order."""
+
+    def __init__(self, *responses):
+        self.responses = list(responses)
+        self.calls: list = []
+
+    def messages_create(self, **kwargs):
+        self.calls.append(kwargs)
+        return self.responses[min(len(self.calls), len(self.responses)) - 1]
+
+
+def _cut_off(content, reasoning_tokens=1478):
+    """An answer the provider stopped at a 1500-token budget."""
+    return SimpleNamespace(
+        content=content, model='stub-model', finish_reason='length',
+        usage={'input_tokens': 100, 'output_tokens': 1500,
+               'reasoning_tokens': reasoning_tokens})
+
+
+class TestCutOffAnswerAfterReasoning:
+    """A reasoning model that spends most of the budget thinking leaves a
+    partial list of boundaries. That earns the retry with reasoning off,
+    like an empty answer does, instead of passing as a complete answer."""
+
+    FULL = "05:30 Opening segment\n45:00 Guest interview\n90:15 Closing\n"
+
+    def _generator(self, *responses):
+        gen = ChaptersGenerator(api_key='test')
+        gen._llm_client = _SequenceClient(*responses)
+        return gen, gen._llm_client
+
+    def test_topic_detection_retries_without_reasoning(self):
+        gen, client = self._generator(
+            _cut_off("05:30 Opening segment\n45:0"), _StubResponse(self.FULL))
+        chapters = gen._detect_topic_boundaries(
+            transcript='[00:00] x', start_time=0.0, end_time=7200.0,
+            budget=_budget(3),
+        )
+        assert [c['title'] for c in chapters] == [
+            'Opening segment', 'Guest interview', 'Closing',
+        ]
+        assert len(client.calls) == 2
+        assert client.calls[1]['reasoning_effort'] == 'none'
+
+    def test_show_notes_call_retries_without_reasoning(self):
+        gen, client = self._generator(
+            _cut_off("05:30 Opening segment\n45:0"), _StubResponse(self.FULL))
+        assert gen._show_notes_call('prompt', 'chapter show-notes alignment') == self.FULL
+        assert client.calls[1]['reasoning_effort'] == 'none'
+
+    def test_answer_cut_off_without_much_reasoning_is_kept(self):
+        """Mostly answer, little reasoning: turning reasoning off would buy
+        the same cut-off answer, so the partial one stands."""
+        partial = _cut_off("05:30 Opening segment\n45:0", reasoning_tokens=200)
+        gen, client = self._generator(partial, _StubResponse(self.FULL))
+        chapters = gen._detect_topic_boundaries(
+            transcript='[00:00] x', start_time=0.0, end_time=7200.0,
+            budget=_budget(3),
+        )
+        assert [c['title'] for c in chapters] == ['Opening segment']
+        assert len(client.calls) == 1
+
+
 class TestAdjustSegmentsReplacementDuration:
     def test_shift_compensates_for_beep_insertion(self):
         gen = ChaptersGenerator(api_key='test')
