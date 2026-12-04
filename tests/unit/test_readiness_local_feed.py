@@ -2,14 +2,12 @@
 import pytest
 
 import community_export
-import community_outbox
 from community_submit_queue import OUTCOME_QUEUED, OUTCOME_REFUSED, queue_items
 from tests.unit.community_submit_support import adsieve_row, close_db, edit_row, make_db, own_row
 
 
 @pytest.fixture
 def db(tmp_path, monkeypatch):
-    monkeypatch.setattr(community_outbox, 'outbox_tick', lambda db_, *a, **k: None)  # no real sender thread
     instance = make_db(tmp_path, monkeypatch, tag='localfeed')
     instance.create_podcast('local-show', 'local://local-show', 'Local show', feed_type='local')
     instance.create_podcast('example-podcast', 'https://example.com/feed.xml', 'The Daily Tech Show')

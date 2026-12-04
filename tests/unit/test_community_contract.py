@@ -167,6 +167,7 @@ def test_an_unknown_contract_does_not_stop_the_drain(db):
     assert outbox.drain(db, client=HealthClient(ok(LEGACY)))['sent'] == 1
 
 
+@pytest.mark.real_outbox_tick
 def test_the_tick_skips_a_paused_queue_until_the_check_is_due(db, monkeypatch):
     queue_vote(db)
     contract.store_contract(db, '0.16.0')

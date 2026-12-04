@@ -116,6 +116,7 @@ def test_429_records_hold_and_keeps_item(db):
     assert rate_limit_hold.get_any_active_hold(db) == (None, None)
 
 
+@pytest.mark.real_outbox_tick
 def test_no_send_while_hold_active(db):
     queue_vote(db)
     community_hold.record_hold(db, FUTURE)
@@ -167,6 +168,7 @@ def test_vote_for_an_unknown_pattern_fails_and_marks_the_row(db):
     assert db.get_ad_pattern_by_id(pid)['community_removal_reason'] == 'other'
 
 
+@pytest.mark.real_outbox_tick
 @pytest.mark.parametrize('consent', ['receive', 'neither', None])
 def test_no_send_without_contribute(db, consent):
     queue_vote(db)
@@ -270,6 +272,7 @@ class Hanging(FakeClient):
         return super().vote(base_url, instance_id, community_id, body)
 
 
+@pytest.mark.real_outbox_tick
 def test_tick_returns_immediately(db):
     queue_vote(db)
     client = Hanging()
