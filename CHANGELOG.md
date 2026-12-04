@@ -10,6 +10,12 @@ release notes.
 
 ## [2.104.2] - 2026-12-03
 
+### Added
+
+- The Stats page has an AdSieve section: ads cut and time saved by AdSieve patterns, the share of matches they account for, patterns synced by category, top sponsors, votes sent, and what happened to the patterns you contributed.
+- A Share with AdSieve button on the Patterns page opens the submit flow directly.
+- The pattern editor has a Share tab that checks one pattern, shows exactly what would be sent and submits it.
+
 ### Changed
 
 - The AdSieve row in System health shows a short summary and expands to one line each for reachability, the last sync, items waiting to send, and any rate limit or version pause.
@@ -20,6 +26,7 @@ release notes.
 - On the Patterns page the Protect from sync button no longer overlaps the vote buttons when the browser uses a larger text size.
 - An AdSieve pattern with more than 5 variants on one side is imported with the first 5 instead of being skipped. Patterns skipped for that reason are picked up at the next sync.
 - Documentation links in the What's new dialog open the documentation site.
+- Badges on a Patterns card wrap from the left when they need a second line.
 
 ## [2.104.1] - 2026-12-03
 
