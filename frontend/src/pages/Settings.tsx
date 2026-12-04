@@ -816,7 +816,7 @@ function Settings() {
 
   const { data: status, isLoading: statusLoading } = useQuery({
     queryKey: ['status'],
-    queryFn: getSystemStatus,
+    queryFn: () => getSystemStatus(),
     refetchInterval: (query) => systemStatusRefetchInterval(
       query.state.data as SystemStatus | undefined,
     ),

@@ -86,6 +86,8 @@ describe('CommunityPatternsSection consent', () => {
   it('shows no choice selected and no sync controls before an answer', async () => {
     renderSection();
     await screen.findByRole('radiogroup', { name: 'AdSieve sharing' });
+    await waitFor(() => expect(mockSystem).toHaveBeenCalled());
+    for (const call of mockSystem.mock.calls) expect(call).toEqual([]);
     for (const radio of screen.getAllByRole('radio')) expect((radio as HTMLInputElement).checked).toBe(false);
     expect(screen.getByText(/Nothing is sent to AdSieve until you choose/)).toBeDefined();
     expect((screen.getByRole('button', { name: 'Sync now' }) as HTMLButtonElement).disabled).toBe(true);

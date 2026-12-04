@@ -139,3 +139,74 @@ for (const scale of [100, 125, 150]) {
     if (SHOTS && scale === 125 && info.project.name === 'phone-390') await shoot(page, 'scale125-health', 390);
   });
 }
+
+const LONGEST_REASON = 'the server reports it is not healthy';
+const HEALTH_STATES = [
+  ['reachable', sync({})],
+  ['not-reachable', sync({ reachable: false, reachableDetail: LONGEST_REASON, outboxCount: 3 })],
+  ['not-checked', sync({ reachable: null, checkedAt: null, lastSuccessAt: null, lastChanged: null, outboxCount: 0 })],
+] as const;
+
+test('the panel asks for a server check only while it is open', async ({ page }) => {
+  const probes: string[] = [];
+  page.on('request', (req) => {
+    const url = new URL(req.url());
+    if (url.pathname.endsWith('/system/status')) probes.push(url.search);
+  });
+  await mockApi(page, sync({}));
+  await page.goto('settings');
+  const panel = page.getByRole('button', { name: /system health/i });
+  await panel.scrollIntoViewIfNeeded();
+  if ((await panel.getAttribute('aria-expanded')) === 'true') await panel.click();
+  await page.waitForTimeout(500);
+  expect(probes.length).toBeGreaterThan(0);
+  expect(probes.every((q) => q === '')).toBe(true);
+  await panel.click();
+  await expect.poll(() => probes.includes('?probe=1')).toBe(true);
+});
+
+test.describe('health row with the longest reason at 320 px', () => {
+  test.use({ viewport: { width: 320, height: 900 }, hasTouch: true, isMobile: true });
+
+  test('wraps inside the panel with no horizontal overflow', async ({ page }) => {
+    await mockApi(page, sync({ reachable: false, reachableDetail: LONGEST_REASON, outboxCount: 3 }));
+    await openPanel(page);
+    await page.getByRole('button', { name: 'AdSieve details' }).click();
+    const row = page.locator('#adsieve-details').locator('xpath=..');
+    await expect(page.locator('#adsieve-details > div').first()).toContainText('Not reachable, checked');
+    await expect(page.locator('#adsieve-details > div').first()).toContainText(LONGEST_REASON);
+    // Polled so the caret's rotate transition has settled.
+    await expect.poll(() => row.evaluate((el) => [el, ...Array.from(el.querySelectorAll('*'))]
+      .filter((n) => n.scrollWidth > n.clientWidth + 1 && getComputedStyle(n).display !== 'inline')
+      .map((n) => `${n.tagName} ${n.scrollWidth}>${n.clientWidth} ${n.outerHTML.slice(0, 120)}`))).toEqual([]);
+    expect(await noOverflow(page)).toBe(true);
+  });
+});
+
+const HEALTH_SHOTS: ReadonlyArray<readonly [number, number, boolean]> = [
+  [320, 100, false], [390, 100, false], [768, 100, false], [1280, 100, false], [1440, 100, false], [712, 125, false],
+  [390, 100, true], [1280, 100, true],
+];
+for (const [width, scale, dark] of HEALTH_SHOTS) {
+  for (const [state, server] of HEALTH_STATES) {
+    if (dark && state !== 'not-reachable') continue;
+    test.describe(`health shot ${state} ${width} ${scale}${dark ? ' dark' : ''}`, () => {
+      const phone = width < 768;
+      test.use({ viewport: { width, height: 900 }, hasTouch: phone, isMobile: phone, colorScheme: dark ? 'dark' : 'light' });
+
+      test('captures the expanded AdSieve row', async ({ page }, info) => {
+        test.skip(!SHOTS || info.project.name !== 'desktop-1440', 'screenshots run once, on request');
+        await setTextScale(page, scale);
+        await page.addInitScript((t) => localStorage.setItem('theme', t), dark ? 'dark' : 'light');
+        await mockApi(page, server);
+        await openPanel(page);
+        await page.getByRole('button', { name: 'AdSieve details' }).click();
+        expect(await noOverflow(page)).toBe(true);
+        await page.getByRole('button', { name: 'Podping details' }).evaluate((el) =>
+          window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 140, behavior: 'instant' }));
+        await page.waitForTimeout(250);
+        await capture(page, `${state}${dark ? '-dark' : ''}-${width}-${scale}`, 'final/health-v1');
+      });
+    });
+  }
+}

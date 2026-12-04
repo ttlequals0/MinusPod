@@ -18,7 +18,7 @@ export function WritesPausedNotice({ paused }: { paused: NonNullable<CommunitySy
 
 // A version pause or an active AdSieve rate limit; `blocked` is true while either holds sending back.
 export function useAdSieveWriteBlock(sync: Pick<CommunitySyncStatus, 'writesPaused'> | undefined) {
-  const { data: system } = useQuery({ queryKey: ['status'], queryFn: getSystemStatus });
+  const { data: system } = useQuery({ queryKey: ['status'], queryFn: () => getSystemStatus() });
   const holdUntil = system?.patternServer?.holdUntil ?? null;
   const rateLimited = !!holdUntil;
   const paused = sync?.writesPaused ?? null;

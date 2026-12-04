@@ -63,7 +63,7 @@ function CommunityPatternsSection() {
   const { data, isLoading, consent } = useCommunitySyncStatus({
     refetchInterval: (status) => (status?.running ? SYNC_PENDING_POLL_MS : 60_000),
   });
-  const { data: system } = useQuery({ queryKey: ['status'], queryFn: getSystemStatus });
+  const { data: system } = useQuery({ queryKey: ['status'], queryFn: () => getSystemStatus() });
   const urlId = useId();
   const freqId = useId();
 

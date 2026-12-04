@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { PodpingCheck, SystemStatus } from '../api/types';
-import { requestPodpingCheck } from '../api/settings';
+import { getSystemStatus, requestPodpingCheck } from '../api/settings';
 import { formatDateTime, plural } from '../utils/format';
 import ChevronCaret from './ChevronCaret';
 import { FAILOVER_TARGETS, FAILOVER_TARGET_LABELS, type FailoverTargetName } from '../api/failover';
@@ -308,9 +308,19 @@ function PatternServerRow({ p }: { p: NonNullable<SystemStatus['patternServer']>
   );
 }
 
-function SystemHealthPanel({ status }: { status: SystemStatus }) {
+const PROBE_REFETCH_MS = 60_000;
+
+// sectionVisible: the host section is expanded. Only an open panel asks the server to check AdSieve.
+function SystemHealthPanel({ status, sectionVisible }: { status: SystemStatus; sectionVisible: boolean }) {
   const [open, setOpen] = useState(false);
   const problemCount = useFeedProblems().data?.count ?? 0;
+  const probe = useQuery({
+    queryKey: ['status-probe'],
+    queryFn: () => getSystemStatus({ probe: true }),
+    enabled: open && sectionVisible && !!status.patternServer,
+    refetchInterval: PROBE_REFETCH_MS,
+  });
+  const patternServer = (open && sectionVisible ? probe.data?.patternServer : null) ?? status.patternServer;
   if (!status.transcriber && !status.podping && !status.feedRefresh && !status.failover && !status.patternServer) return null;
   const overall = rollupHealth(status);
   return (
@@ -341,7 +351,7 @@ function SystemHealthPanel({ status }: { status: SystemStatus }) {
           {status.podping && <PodpingRow p={status.podping} />}
           {status.feedRefresh && <FeedRefreshRow f={status.feedRefresh} />}
           {status.failover && <FailoverRow status={status} />}
-          {status.patternServer && <PatternServerRow p={status.patternServer} />}
+          {patternServer && <PatternServerRow p={patternServer} />}
           <FeedProblems />
         </div>
       )}

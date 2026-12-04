@@ -9,10 +9,11 @@ import { badgeBase } from './badgeStyles';
 import { makeFailoverProbe, makeFailoverTarget } from '../test/failover';
 
 const requestPodpingCheck = vi.hoisted(() => vi.fn());
+const getSystemStatus = vi.hoisted(() => vi.fn());
 
 const getFeedProblems = vi.hoisted(() => vi.fn());
 
-vi.mock('../api/settings', () => ({ requestPodpingCheck }));
+vi.mock('../api/settings', () => ({ requestPodpingCheck, getSystemStatus }));
 vi.mock('../api/feeds', () => ({ getFeedProblems, refreshFeed: vi.fn() }));
 
 function render(ui: ReactElement, queryClient = new QueryClient()) {
@@ -106,6 +107,7 @@ describe('SystemHealthPanel', () => {
     getFeedProblems.mockReset();
     getFeedProblems.mockResolvedValue({ problems: [], count: 0, threshold: 3 });
     requestPodpingCheck.mockReset();
+    getSystemStatus.mockReset();
     requestPodpingCheck.mockResolvedValue({
       checkId: 'check-1', status: 'pending', requestedAt: '2026-09-20T00:00:00Z',
       startedAt: null, completedAt: null,
@@ -113,14 +115,14 @@ describe('SystemHealthPanel', () => {
   });
 
   it('renders nothing when no health fields are present', () => {
-    const { container } = render(<SystemHealthPanel status={status({
+    const { container } = render(<SystemHealthPanel sectionVisible status={status({
       transcriber: undefined, podping: undefined, feedRefresh: undefined,
     })} />);
     expect(container.innerHTML).toBe('');
   });
 
   it('is collapsed by default and shows the overall label', () => {
-    render(<SystemHealthPanel status={status({})} />);
+    render(<SystemHealthPanel sectionVisible status={status({})} />);
     expect(screen.getByText('System health')).toBeDefined();
     expect(screen.getByText('Healthy')).toBeDefined();
     // Row detail is hidden until expanded.
@@ -129,7 +131,7 @@ describe('SystemHealthPanel', () => {
   });
 
   it('expands to show each health row', () => {
-    render(<SystemHealthPanel status={status({
+    render(<SystemHealthPanel sectionVisible status={status({
       podping: { listenerEnabled: true, allNodesDown: false, degradedSince: null, nodes: [
         { node: 'a', consecutiveFailures: 0, lastFailureReason: null, lastSuccessAt: null, nextRetryAt: null },
       ] },
@@ -141,7 +143,7 @@ describe('SystemHealthPanel', () => {
   });
 
   it('tints the transcriber row warning when the last transcription failed, matching the pill', () => {
-    render(<SystemHealthPanel status={status({
+    render(<SystemHealthPanel sectionVisible status={status({
       transcriber: {
         available: true, backend: 'local', device: 'cpu',
         lastOutcome: { status: 'failed', observedAt: '2026-09-14T00:00:00Z' },
@@ -154,7 +156,7 @@ describe('SystemHealthPanel', () => {
   });
 
   it('renders the parakeet backend in the transcriber row', () => {
-    render(<SystemHealthPanel status={status({
+    render(<SystemHealthPanel sectionVisible status={status({
       transcriber: { available: true, backend: 'parakeet', device: 'cuda', lastOutcome: null },
     })} />);
     fireEvent.click(screen.getByRole('button', { name: /system health/i }));
@@ -162,14 +164,14 @@ describe('SystemHealthPanel', () => {
   });
 
   it('shows a Critical pill when the transcriber is down', () => {
-    render(<SystemHealthPanel status={status({
+    render(<SystemHealthPanel sectionVisible status={status({
       transcriber: { available: false, backend: 'openai-api', device: null, lastOutcome: null },
     })} />);
     expect(screen.getByText('Critical')).toBeDefined();
   });
 
   it('shows the missing-package reason under an unavailable transcriber', () => {
-    render(<SystemHealthPanel status={status({
+    render(<SystemHealthPanel sectionVisible status={status({
       transcriber: {
         available: false, backend: 'local', device: 'cpu', lastOutcome: null,
         reason: 'Local Whisper backend needs faster-whisper and ctranslate2',
@@ -181,7 +183,7 @@ describe('SystemHealthPanel', () => {
 
   it('shows only endpoint, status, and last seen in Podping details', () => {
     const lastSeen = new Date().toISOString();
-    render(<SystemHealthPanel status={status({
+    render(<SystemHealthPanel sectionVisible status={status({
       podping: { listenerEnabled: true, allNodesDown: false, degradedSince: null, nodes: [
         { node: 'api.one', selected: true, consecutiveFailures: 0, lastFailureReason: null, lastSuccessAt: lastSeen, nextRetryAt: null, httpStatus: 200, outcome: 'healthy' },
         { node: 'api.two', selected: false, consecutiveFailures: 0, lastFailureReason: null, lastSuccessAt: null, nextRetryAt: null },
@@ -199,7 +201,7 @@ describe('SystemHealthPanel', () => {
 
   it('hides raw Podping diagnostics and retry details', () => {
     const reason = 'HTTPSConnectionPool(host=example.invalid):MaxRetriesExceededWithoutBreaks';
-    render(<SystemHealthPanel status={status({
+    render(<SystemHealthPanel sectionVisible status={status({
       podping: { listenerEnabled: true, allNodesDown: true, degradedSince: null, nodes: [
         { node: 'example.invalid', consecutiveFailures: 1, lastFailureReason: reason, lastSuccessAt: null, nextRetryAt: null },
       ] },
@@ -212,7 +214,7 @@ describe('SystemHealthPanel', () => {
   });
 
   it('does not call a malformed HTTP 200 response healthy', () => {
-    render(<SystemHealthPanel status={status({
+    render(<SystemHealthPanel sectionVisible status={status({
       podping: { listenerEnabled: true, allNodesDown: true, degradedSince: null, nodes: [
         { node: 'example.invalid', consecutiveFailures: 1, lastFailureReason: 'bad json', lastSuccessAt: null, nextRetryAt: null, httpStatus: 200, outcome: 'invalid_response' },
       ] },
@@ -234,7 +236,7 @@ describe('SystemHealthPanel', () => {
     };
     expect(rollupHealth(status({ podping }))).toBe('healthy');
 
-    render(<SystemHealthPanel status={status({ podping })} />);
+    render(<SystemHealthPanel sectionVisible status={status({ podping })} />);
     fireEvent.click(screen.getByRole('button', { name: /system health/i }));
     fireEvent.click(screen.getByRole('button', { name: /podping details/i }));
     expect(screen.getByText('Active')).toBeDefined();
@@ -250,7 +252,7 @@ describe('SystemHealthPanel', () => {
   });
 
   it('places the compact check action beside the Podping details trigger', () => {
-    render(<SystemHealthPanel status={status({})} />);
+    render(<SystemHealthPanel sectionVisible status={status({})} />);
     fireEvent.click(screen.getByRole('button', { name: /system health/i }));
     const details = screen.getByRole('button', { name: /podping details/i });
     const check = screen.getByRole('button', { name: 'Check now' });
@@ -270,7 +272,7 @@ describe('SystemHealthPanel', () => {
     const queryClient = new QueryClient();
     queryClient.setQueryData(['status'], current);
     const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
-    render(<SystemHealthPanel status={current} />, queryClient);
+    render(<SystemHealthPanel sectionVisible status={current} />, queryClient);
     fireEvent.click(screen.getByRole('button', { name: /system health/i }));
     fireEvent.click(screen.getByRole('button', { name: /podping details/i }));
     fireEvent.click(screen.getByRole('button', { name: 'Check now' }));
@@ -291,7 +293,7 @@ describe('SystemHealthPanel', () => {
     const first = status({});
     const queryClient = new QueryClient();
     queryClient.setQueryData(['status'], first);
-    const view = render(<SystemHealthPanel status={first} />, queryClient);
+    const view = render(<SystemHealthPanel sectionVisible status={first} />, queryClient);
     fireEvent.click(screen.getByRole('button', { name: /system health/i }));
     fireEvent.click(screen.getByRole('button', { name: /podping details/i }));
     fireEvent.click(screen.getByRole('button', { name: 'Check now' }));
@@ -308,14 +310,14 @@ describe('SystemHealthPanel', () => {
     });
     view.rerender(
       <QueryClientProvider client={queryClient}>
-        <SystemHealthPanel status={newer} />
+        <SystemHealthPanel sectionVisible status={newer} />
       </QueryClientProvider>,
     );
     expect(screen.getByRole('alert').textContent).toBe('Newer check failed.');
   });
 
   it('summarizes a completed manual check while automatic listening is disabled', () => {
-    render(<SystemHealthPanel status={status({
+    render(<SystemHealthPanel sectionVisible status={status({
       podping: {
         listenerEnabled: false, allNodesDown: true,
         degradedSince: '2026-09-19T00:00:00Z', nodes: [],
@@ -333,7 +335,7 @@ describe('SystemHealthPanel', () => {
   });
 
   it('shows a backend check error without claiming success', () => {
-    render(<SystemHealthPanel status={status({
+    render(<SystemHealthPanel sectionVisible status={status({
       podping: {
         listenerEnabled: false, allNodesDown: false, degradedSince: null, nodes: [],
         check: { checkId: 'check-1', status: 'error', requestedAt: '2026-09-20T00:00:00Z', startedAt: null, completedAt: null, message: 'Leader unavailable.' },
@@ -347,7 +349,7 @@ describe('SystemHealthPanel', () => {
 
   it('shows the request error returned when a manual check cannot start', async () => {
     requestPodpingCheck.mockRejectedValue(new Error('Podping monitor leader is unavailable.'));
-    render(<SystemHealthPanel status={status({})} />);
+    render(<SystemHealthPanel sectionVisible status={status({})} />);
     fireEvent.click(screen.getByRole('button', { name: /system health/i }));
     fireEvent.click(screen.getByRole('button', { name: /podping details/i }));
     fireEvent.click(screen.getByRole('button', { name: 'Check now' }));
@@ -358,7 +360,7 @@ describe('SystemHealthPanel', () => {
 
 describe('SystemHealthPanel: house recipes', () => {
   it('uses the shared badge shape and tint on the rollup pill', () => {
-    render(<SystemHealthPanel status={status({})} />);
+    render(<SystemHealthPanel sectionVisible status={status({})} />);
     const pill = screen.getByText('Healthy');
     expect(pill.className).toContain(badgeBase);
     expect(pill.className).toContain('bg-success/20');
@@ -366,7 +368,7 @@ describe('SystemHealthPanel: house recipes', () => {
   });
 
   it('gives the panel a card radius and the header a 44px tap target', () => {
-    render(<SystemHealthPanel status={status({})} />);
+    render(<SystemHealthPanel sectionVisible status={status({})} />);
     const trigger = screen.getByRole('button', { name: /system health/i });
     expect(trigger.className).toContain('min-h-[44px]');
     expect(trigger.parentElement?.className).toContain('rounded-lg');
@@ -388,14 +390,14 @@ describe('SystemHealthPanel: failover', () => {
   });
 
   it('reads all providers on their own config while nothing is failed over', () => {
-    render(<SystemHealthPanel status={status({ failover: failover(false) })} />);
+    render(<SystemHealthPanel sectionVisible status={status({ failover: failover(false) })} />);
     fireEvent.click(screen.getByRole('button', { name: /system health/i }));
     expect(screen.getByText('All providers on their own config')).toBeDefined();
     expect(rollupHealth(status({ failover: failover(false) }))).toBe('healthy');
   });
 
   it('names the failed-over target and warns in the rollup', () => {
-    render(<SystemHealthPanel status={status({ failover: failover(true) })} />);
+    render(<SystemHealthPanel sectionVisible status={status({ failover: failover(true) })} />);
     fireEvent.click(screen.getByRole('button', { name: /system health/i }));
     expect(screen.getByText('Provider A on failover')).toBeDefined();
     expect(rollupHealth(status({ failover: failover(true) }))).toBe('warning');
@@ -410,7 +412,7 @@ describe('SystemHealthPanel: failover', () => {
         failingSince: null, lastSuccessAt: null, nextRetryAt: null,
       }],
     });
-    render(<SystemHealthPanel status={status({})} />);
+    render(<SystemHealthPanel sectionVisible status={status({})} />);
     expect((await screen.findByLabelText('1 failing feed')).textContent).toBe('1');
     fireEvent.click(screen.getByRole('button', { name: /system health/i }));
     expect(await screen.findByText('The host name could not be found.')).toBeDefined();
@@ -418,7 +420,7 @@ describe('SystemHealthPanel: failover', () => {
 
   it('shows no badge while every feed refreshes', async () => {
     getFeedProblems.mockResolvedValue({ problems: [], count: 0, threshold: 3 });
-    render(<SystemHealthPanel status={status({})} />);
+    render(<SystemHealthPanel sectionVisible status={status({})} />);
     fireEvent.click(screen.getByRole('button', { name: /system health/i }));
     expect(await screen.findByText('No feeds are failing.')).toBeDefined();
     expect(screen.queryByLabelText(/failing feed/)).toBeNull();
@@ -437,7 +439,7 @@ describe('SystemHealthPanel: pattern server', () => {
   const lines = () => Array.from(document.getElementById('adsieve-details')!.children).map((el) => el.textContent);
 
   it('collapsed shows only the summary', () => {
-    render(<SystemHealthPanel status={status({ patternServer: server({ outboxCount: 2 }) })} />);
+    render(<SystemHealthPanel sectionVisible status={status({ patternServer: server({ outboxCount: 2 }) })} />);
     open();
     const toggle = screen.getByRole('button', { name: 'AdSieve details' });
     expect(toggle.textContent).toBe('AdSieve receiving and contributing');
@@ -447,7 +449,7 @@ describe('SystemHealthPanel: pattern server', () => {
   });
 
   it('expands to one element per fact, in order', () => {
-    render(<SystemHealthPanel status={status({
+    render(<SystemHealthPanel sectionVisible status={status({
       patternServer: server({ outboxCount: 1, holdUntil: '2026-12-02T00:00:00Z', contractCompatible: false }),
     })} />);
     open();
@@ -464,7 +466,7 @@ describe('SystemHealthPanel: pattern server', () => {
   it('names each attention state in the summary, pause first, then hold, then unreachable', () => {
     const summary = () => screen.getByRole('button', { name: 'AdSieve details' }).textContent;
     const hold = '2026-12-02T00:00:00Z';
-    const { unmount } = render(<SystemHealthPanel status={status({
+    const { unmount } = render(<SystemHealthPanel sectionVisible status={status({
       patternServer: server({ reachable: false, holdUntil: hold, contractCompatible: false }),
     })} />);
     open();
@@ -474,7 +476,7 @@ describe('SystemHealthPanel: pattern server', () => {
       [{ reachable: false, holdUntil: hold }, 'rate limited'],
       [{ reachable: false }, 'not reachable'],
     ] as const) {
-      const r = render(<SystemHealthPanel status={status({ patternServer: server(over) })} />);
+      const r = render(<SystemHealthPanel sectionVisible status={status({ patternServer: server(over) })} />);
       open();
       expect(summary()).toBe(`AdSieve receiving and contributing; ${text}`);
       r.unmount();
@@ -482,7 +484,7 @@ describe('SystemHealthPanel: pattern server', () => {
   });
 
   it('shows no waiting line when receive-only', () => {
-    render(<SystemHealthPanel status={status({
+    render(<SystemHealthPanel sectionVisible status={status({
       patternServer: server({ mode: 'receive', outboxCount: 4 }),
     })} />);
     open();
@@ -492,14 +494,14 @@ describe('SystemHealthPanel: pattern server', () => {
   });
 
   it('says the server is not reachable with the check time', () => {
-    render(<SystemHealthPanel status={status({ patternServer: server({ reachable: false }) })} />);
+    render(<SystemHealthPanel sectionVisible status={status({ patternServer: server({ reachable: false }) })} />);
     open();
     expand();
     expect(lines()[0]).toMatch(/^Not reachable, checked /);
   });
 
   it('adds the reason when the server answered but is unhealthy', () => {
-    render(<SystemHealthPanel status={status({
+    render(<SystemHealthPanel sectionVisible status={status({
       patternServer: server({ reachable: false, reachableDetail: 'the server answered 500' }),
     })} />);
     open();
@@ -508,7 +510,7 @@ describe('SystemHealthPanel: pattern server', () => {
   });
 
   it('says not checked yet rather than reachable before any check', () => {
-    render(<SystemHealthPanel status={status({ patternServer: server({ reachable: null, checkedAt: null }) })} />);
+    render(<SystemHealthPanel sectionVisible status={status({ patternServer: server({ reachable: null, checkedAt: null }) })} />);
     open();
     expand();
     expect(lines()[0]).toBe('Not checked yet');
@@ -516,7 +518,7 @@ describe('SystemHealthPanel: pattern server', () => {
   });
 
   it('toggles from the keyboard-activated button and wires aria-controls', () => {
-    render(<SystemHealthPanel status={status({ patternServer: server() })} />);
+    render(<SystemHealthPanel sectionVisible status={status({ patternServer: server() })} />);
     open();
     const toggle = screen.getByRole('button', { name: 'AdSieve details' });
     expect(toggle.getAttribute('aria-controls')).toBe('adsieve-details');
@@ -528,13 +530,13 @@ describe('SystemHealthPanel: pattern server', () => {
   });
 
   it('hides the row while the pattern server is off', () => {
-    render(<SystemHealthPanel status={status({ patternServer: null })} />);
+    render(<SystemHealthPanel sectionVisible status={status({ patternServer: null })} />);
     open();
     expect(screen.queryByText('AdSieve')).toBeNull();
   });
 
   it('leaves the Podping toggle markup unchanged', () => {
-    render(<SystemHealthPanel status={status({
+    render(<SystemHealthPanel sectionVisible status={status({
       podping: { listenerEnabled: true, allNodesDown: false, degradedSince: null, nodes: [] } as SystemStatus['podping'],
     })} />);
     open();
@@ -548,7 +550,52 @@ describe('SystemHealthPanel: pattern server', () => {
   it('never changes the overall rollup', () => {
     const down = status({ patternServer: server({ reachable: false, holdUntil: '2026-12-02T00:00:00Z' }) });
     expect(rollupHealth(down)).toBe('healthy');
-    render(<SystemHealthPanel status={down} />);
+    render(<SystemHealthPanel sectionVisible status={down} />);
     expect(screen.getByText('Healthy')).toBeDefined();
+  });
+});
+
+describe('SystemHealthPanel: server check', () => {
+  const server = (over = {}) => ({
+    mode: 'receive' as const, reachable: true, checkedAt: '2026-12-01T10:00:00Z', lastSuccessAt: null,
+    lastChanged: null, holdUntil: null, holdSince: null, outboxCount: 0, contractCompatible: null,
+    writesPaused: false, ...over,
+  });
+  const open = () => fireEvent.click(screen.getByRole('button', { name: /system health/i }));
+
+  beforeEach(() => {
+    getFeedProblems.mockResolvedValue({ problems: [], count: 0, threshold: 3 });
+    getSystemStatus.mockReset();
+    getSystemStatus.mockResolvedValue(status({
+      patternServer: server({ reachable: false, reachableDetail: 'timed out' }),
+    }));
+  });
+
+  it('sends nothing while the panel is closed', async () => {
+    render(<SystemHealthPanel sectionVisible status={status({ patternServer: server() })} />);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(getSystemStatus).not.toHaveBeenCalled();
+  });
+
+  it('asks for a check once opened and shows the result', async () => {
+    render(<SystemHealthPanel sectionVisible status={status({ patternServer: server() })} />);
+    open();
+    await waitFor(() => expect(getSystemStatus).toHaveBeenCalledWith({ probe: true }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'AdSieve details' }).textContent)
+      .toBe('AdSieve receiving; not reachable'));
+  });
+
+  it('sends nothing while the host section is collapsed', async () => {
+    render(<SystemHealthPanel sectionVisible={false} status={status({ patternServer: server() })} />);
+    open();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(getSystemStatus).not.toHaveBeenCalled();
+  });
+
+  it('sends nothing when no AdSieve choice was made', async () => {
+    render(<SystemHealthPanel sectionVisible status={status({ patternServer: null })} />);
+    open();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(getSystemStatus).not.toHaveBeenCalled();
   });
 });
