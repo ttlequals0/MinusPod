@@ -415,6 +415,8 @@ interface BundlePreviewRejection {
   id: number;
   sponsor: string | null;
   reasons: string[];
+  // Only 'invalid' can be fixed by editing the sponsor or tags.
+  code: 'not_found' | 'adsieve_state' | 'local_feed' | 'tier' | 'variant' | 'invalid';
 }
 
 interface BundlePreviewWarning {

@@ -196,7 +196,7 @@ export function AdSieveSharePanel({ pattern, active, unsaved }: Props) {
                     ? rejected.reasons.map((r) => <li key={r}>{r}</li>)
                     : <li>{omitted ? OMITTED_TEXT[omitted] : 'This pattern cannot be shared right now.'}</li>}
                 </ul>
-                {override && editor}
+                {(override || (rejected?.code === 'invalid' && rejected.sponsor != null)) && editor}
               </>
             )}
           </section>}

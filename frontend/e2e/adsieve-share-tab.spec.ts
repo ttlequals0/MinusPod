@@ -5,7 +5,7 @@ import { expectSingleRow } from './fixtures/single-row';
 import { sharedStub, syncStatus } from './fixtures/stubs';
 import { tagVocabulary } from './fixtures/tag-vocabulary';
 
-type Scenario = 'ready' | 'warnings' | 'tag-warning' | 'not-ready' | 'paused' | 'rate-limit' | 'submitted' | 'rejected';
+type Scenario = 'ready' | 'warnings' | 'tag-warning' | 'not-ready' | 'paused' | 'rate-limit' | 'submitted' | 'rejected' | 'fixable' | 'local-feed';
 
 const pattern = (scenario: Scenario) => ({
   id: 7, scope: 'global', network_id: null, podcast_id: null, podcast_name: null, dai_platform: null,
@@ -43,7 +43,15 @@ function previewFor(scenario: Scenario, tags?: string[]) {
   }
   if (scenario === 'not-ready') {
     return { ...base, ready: [], submissions: [], tiers: [], dedupe: [], ready_count: 0, rejected_count: 1,
-      rejected: [{ id: 7, sponsor: 'Acme', reasons: ['The text names a URL that is not part of the sponsor read.', 'The text is too close to an existing pattern.'] }] };
+      rejected: [{ id: 7, sponsor: 'Acme', code: 'tier', reasons: ['The text names a URL that is not part of the sponsor read.', 'The text is too close to an existing pattern.'] }] };
+  }
+  if (scenario === 'local-feed') {
+    return { ...base, ready: [], submissions: [], tiers: [], dedupe: [], ready_count: 0, rejected_count: 1,
+      rejected: [{ id: 7, sponsor: 'Acme', code: 'local_feed', reasons: ['This pattern comes from a local feed, which is not shared.'] }] };
+  }
+  if (scenario === 'fixable' && !tags?.length) {
+    return { ...base, ready: [], submissions: [], tiers: [], dedupe: [], ready_count: 0, rejected_count: 1,
+      rejected: [{ id: 7, sponsor: 'Acme', code: 'invalid', reasons: ['The sponsor name is not in the text.'] }] };
   }
   return base;
 }
@@ -73,12 +81,15 @@ async function openShare(page: Page) {
   await page.goto('patterns?id=7');
   const dialog = page.getByRole('dialog', { name: 'Pattern details' });
   await dialog.getByRole('tab', { name: 'Share' }).click();
+  // The old tab's underline fades out; capture only after it has.
+  const details = dialog.getByRole('tab', { name: 'Details' });
+  await expect.poll(() => details.evaluate((el) => getComputedStyle(el).borderBottomColor)).toBe('rgba(0, 0, 0, 0)');
   return dialog;
 }
 
 const CASES = [{ width: 320, scale: 100 }, { width: 390, scale: 100 }, { width: 712, scale: 125 }, { width: 768, scale: 100 },
   { width: 1280, scale: 100 }, { width: 1440, scale: 100 }];
-const SCENARIOS: Scenario[] = ['ready', 'warnings', 'tag-warning', 'not-ready', 'paused', 'rate-limit', 'submitted', 'rejected'];
+const SCENARIOS: Scenario[] = ['ready', 'warnings', 'tag-warning', 'not-ready', 'local-feed', 'paused', 'rate-limit', 'submitted', 'rejected'];
 
 for (const { width, scale } of CASES) {
   test.describe(`Share tab at ${width} px, text ${scale}%`, () => {
@@ -104,9 +115,10 @@ for (const { width, scale } of CASES) {
             await expect(send).toBeEnabled();
             await expectSingleRow([cleanup, send], { container: panel, label: 'Share tab actions after a rejection' });
           }
-        } else if (scenario === 'not-ready') {
+        } else if (scenario === 'not-ready' || scenario === 'local-feed') {
           await expect(dialog.getByText('Not ready')).toBeVisible();
           await expect(send).toHaveCount(0);
+          await expect(dialog.getByRole('button', { name: 'Edit sponsor and tags' })).toHaveCount(0);
         } else {
           await expect(send).toBeVisible();
           await expect(send).toHaveText('Share');
@@ -141,6 +153,7 @@ for (const { width, scale } of CASES) {
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
         expect(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
         await shoot(page, `${scenario}-${width}-${scale}`, 'share-tab-v5');
+        if (scenario === 'local-feed') await shoot(page, `share-local-feed-${width}-${scale}`, 'pass5');
         if (scenario === 'ready') {
           await send.scrollIntoViewIfNeeded();
           await send.click();
@@ -206,6 +219,56 @@ for (const { width, scale } of CASES) {
       await send.click();
       await expect(dialog.getByText('Published')).toBeVisible();
       expect(submits).toEqual([{ items: [{ id: 7, tier: 'show', overrides: { sponsor_tags: ['business'] } }] }]);
+    });
+
+    test('a not-ready pattern is fixed through the editor', async ({ page }, info) => {
+      test.skip(info.project.name !== 'desktop-1440', 'width is set by the describe, one project is enough');
+      await setTextScale(page, scale);
+      await mockApi(page, 'fixable');
+      const dialog = await openShare(page);
+      const panel = dialog.getByTestId('adsieve-share-panel');
+      await expect(dialog.getByText('Not ready')).toBeVisible();
+      const toggle = dialog.getByRole('button', { name: 'Edit sponsor and tags' });
+      await expect(toggle).toBeVisible();
+      await expectSingleRow([toggle], { container: panel, label: 'Edit toggle on a not-ready pattern' });
+      if (width < 1280) expect((await toggle.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      await shoot(page, `share-not-ready-editable-${width}-${scale}`, 'pass5');
+      await toggle.click();
+      await expect(dialog.getByLabel('Sponsor', { exact: true })).toHaveValue('Acme');
+      await dialog.getByRole('button', { name: 'Close edit' }).evaluate((el) => el.scrollIntoView({ block: 'start' }));
+      await shoot(page, `share-not-ready-editor-open-${width}-${scale}`, 'pass5');
+      await dialog.getByRole('group', { name: 'Tags' }).getByRole('button', { name: 'business', exact: true }).click();
+      await expect(dialog.getByText('Ready', { exact: true })).toBeVisible();
+      await expect(dialog.getByText('Not ready')).toHaveCount(0);
+      await expect(dialog.getByRole('button', { name: 'Close edit' })).toBeVisible();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+    });
+
+    test('switching to Share leaves exactly one tab selected', async ({ page }, info) => {
+      test.skip(info.project.name !== 'desktop-1440', 'width is set by the describe, one project is enough');
+      await setTextScale(page, scale);
+      await mockApi(page, 'local-feed');
+      await page.goto('patterns?id=7');
+      const dialog = page.getByRole('dialog', { name: 'Pattern details' });
+      const tabs = dialog.getByRole('tab');
+      const expectOneActive = async (name: string) => {
+        await expect(dialog.getByRole('tab', { selected: true })).toHaveCount(1);
+        await expect(dialog.getByRole('tab', { name, selected: true })).toHaveCount(1);
+        const styled = await tabs.evaluateAll((els) => els.filter((el) => el.classList.contains('border-primary')).map((el) => el.textContent));
+        expect(styled, 'tabs with the active underline style').toEqual([name]);
+        // The underline fades over the colour transition; wait it out so a capture never shows both.
+        await expect.poll(() => tabs.evaluateAll((els) => els.filter((el) => getComputedStyle(el).borderBottomColor !== 'rgba(0, 0, 0, 0)').map((el) => el.textContent)),
+          { message: 'tabs drawing an underline' }).toEqual([name]);
+      };
+      await expectOneActive('Details');
+      await dialog.getByRole('tab', { name: 'Share' }).click();
+      await expectOneActive('Share');
+      await page.mouse.move(0, 0);
+      await shoot(page, `tabs-${width}-${scale}`, 'pass5');
+      await dialog.getByRole('tab', { name: 'Share' }).press('Home');
+      await expectOneActive('Details');
+      await dialog.getByRole('tab', { name: 'Details' }).press('End');
+      await expectOneActive('Share');
     });
 
     test('unsaved edits disable Send and say why', async ({ page }, info) => {

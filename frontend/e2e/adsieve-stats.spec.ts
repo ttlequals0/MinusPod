@@ -66,6 +66,14 @@ for (const { width, scale } of CASES) {
         }
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
         await shoot(page, `${state}-${width}-${scale}-top`, 'stats');
+        if (state === 'contribute') {
+          const group = section.getByRole('heading', { level: 3, name: 'Patterns from AdSieve' }).locator('..');
+          const tops = await group.locator('div.row-span-3 > div:nth-child(2)').evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().top)));
+          expect(tops).toHaveLength(3);
+          if (width >= 640) expect(new Set(tops).size, `value rows at ${tops.join(', ')}`).toBe(1);
+          await group.evaluate((el) => window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 90, behavior: 'instant' }));
+          await shoot(page, `stats-adsieve-${width}-${scale}`, 'pass5');
+        }
         if (state === 'contribute' || state === 'receive') {
           await page.evaluate(() => window.scrollBy({ top: 650, behavior: 'instant' }));
           await shoot(page, `${state}-${width}-${scale}-mid`, 'stats');

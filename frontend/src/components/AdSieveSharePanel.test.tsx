@@ -151,7 +151,7 @@ describe('AdSieveSharePanel', () => {
 
   it('shows Not ready with the reasons and no Send button', async () => {
     mockPreview.mockResolvedValue(readyPreview({
-      ready: [], submissions: [], tiers: [], dedupe: [], rejected: [{ id: 7, sponsor: 'Acme', reasons: ['Too short to share.'] }],
+      ready: [], submissions: [], tiers: [], dedupe: [], rejected: [{ id: 7, sponsor: 'Acme', reasons: ['Too short to share.'], code: 'tier' }],
     }));
     renderPanel();
     expect(await screen.findByText('Not ready')).toBeDefined();
@@ -162,12 +162,36 @@ describe('AdSieveSharePanel', () => {
   it('shows a pattern from a local feed as Not ready with the local feed reason', async () => {
     const reason = 'This pattern comes from a local feed, which is not shared.';
     mockPreview.mockResolvedValue(readyPreview({
-      ready: [], submissions: [], tiers: [], dedupe: [], rejected: [{ id: 7, sponsor: 'Acme', reasons: [reason] }], rejected_count: 1,
+      ready: [], submissions: [], tiers: [], dedupe: [], rejected: [{ id: 7, sponsor: 'Acme', reasons: [reason], code: 'local_feed' }], rejected_count: 1,
     }));
     renderPanel();
     expect(await screen.findByText('Not ready')).toBeDefined();
     expect(screen.getByText(reason)).toBeDefined();
     expect(screen.queryByRole('button', { name: 'Share to AdSieve' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Edit sponsor and tags' })).toBeNull();
+  });
+
+  it('offers the sponsor editor on a pattern the sponsor or tags can fix, and shows the fix', async () => {
+    mockPreview.mockImplementation(async (_ids: number[], overrides?: Record<number, unknown>) => (
+      overrides?.[7]
+        ? readyPreview()
+        : readyPreview({ ready: [], submissions: [], tiers: [], dedupe: [], rejected: [{ id: 7, sponsor: 'Acme', reasons: ['sponsor name is not in the text'], code: 'invalid' }] })
+    ));
+    renderPanel();
+    await screen.findByText('Not ready');
+    await userEvent.click(screen.getByRole('button', { name: 'Edit sponsor and tags' }));
+    expect(screen.getByLabelText('Sponsor')).toBeDefined();
+    await userEvent.click(await screen.findByRole('button', { name: 'vpn' }));
+    expect(await screen.findByText('Ready', {}, { timeout: 3000 })).toBeDefined();
+  });
+
+  it('keeps the editor toggle off a Not ready pattern an edit cannot fix', async () => {
+    mockPreview.mockResolvedValue(readyPreview({
+      ready: [], submissions: [], tiers: [], dedupe: [], rejected: [{ id: 7, sponsor: 'Acme', reasons: ['Too close.'], code: 'variant' }],
+    }));
+    renderPanel();
+    await screen.findByText('Not ready');
+    expect(screen.queryByRole('button', { name: 'Edit sponsor and tags' })).toBeNull();
   });
 
   it('explains a pattern the check leaves out', async () => {
@@ -377,7 +401,7 @@ describe('AdSieveSharePanel', () => {
     it('keeps the editor reachable when an edit makes the pattern not ready', async () => {
       mockPreview.mockImplementation(async (_ids: number[], overrides?: Record<number, unknown>) => (
         overrides?.[7]
-          ? readyPreview({ ready: [], submissions: [], rejected: [{ id: 7, sponsor: 'Acme', reasons: ['unknown tag: zzz'] }] })
+          ? readyPreview({ ready: [], submissions: [], rejected: [{ id: 7, sponsor: 'Acme', reasons: ['unknown tag: zzz'], code: 'invalid' }] })
           : readyPreview()
       ));
       renderPanel();
