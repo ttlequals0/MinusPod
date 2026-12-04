@@ -359,14 +359,13 @@ def build_export_payload(
     return payload
 
 
-def _base_values(pattern, sponsors, payload, override, scan, tier, shared_id, own_names) -> dict:
+def _base_values(pattern, sponsors, payload, override, build_kwargs) -> dict:
     """Sponsor, aliases and tags the payload carries with no override, the starting point for the editor."""
     if override:
         try:
-            payload = build_export_payload(
-                pattern, sponsors, scan=scan, own_names=own_names, tier=tier, shared_id=shared_id)
+            payload = build_export_payload(pattern, sponsors, **build_kwargs)
         except ExportError:
-            # The stored sponsor fails a gate on its own; start from its unprocessed values.
+            # Runs when the stored values fail a gate that the override cleared; start from them unprocessed.
             subject = _resolve_subject(pattern, sponsors, None)
             return {'sponsor': subject.name or '', 'aliases': subject.aliases, 'tags': []}
     return {
@@ -593,9 +592,6 @@ def check_readiness(
         if not pattern:
             reject(pid, None, ['pattern not found'])
             continue
-        if is_local_feed(_podcast_row(db, slugs[pid], podcast_rows)):
-            reject(pid, pattern, [REASON_LOCAL_FEED])
-            continue
         adsieve = not is_own(pattern)
         if adsieve:
             refusal = _adsieve_refusal(pattern)
@@ -611,6 +607,9 @@ def check_readiness(
         if _already_submitted(pattern) or (adsieve and pattern.get('community_variant_id')):
             omitted.append({'id': pid, 'reason': 'submitted'})
             continue
+        if band and is_local_feed(_podcast_row(db, slugs[pid], podcast_rows)):
+            reject(pid, pattern, [REASON_LOCAL_FEED])
+            continue
         if not (pattern.get('source_language') or '').strip():
             # Copy so the stored row stays untouched; the language goes into the payload only.
             pattern = {**pattern, 'source_language': _learned_language(db, slugs[pid], languages)}
@@ -624,10 +623,11 @@ def check_readiness(
         chosen = chosen or tier.narrowest
         try:
             override = (overrides or {}).get(pid)
-            payload = build_export_payload(
-                pattern, sponsors, override=override, scan=scan,
-                own_names=_own_show_names(db, slugs[pid], show_names, podcast_rows),
-                tier=chosen or TIER_ALL, shared_id=tier_id(chosen, pattern, facts.get(pid)))
+            build_kwargs = {
+                'scan': scan, 'tier': chosen or TIER_ALL,
+                'own_names': _own_show_names(db, slugs[pid], show_names, podcast_rows),
+                'shared_id': tier_id(chosen, pattern, facts.get(pid))}
+            payload = build_export_payload(pattern, sponsors, override=override, **build_kwargs)
         except ExportError as e:
             reject(pid, pattern, e.reasons)
             continue
@@ -643,9 +643,7 @@ def check_readiness(
             payload['variant_of'] = entry['variantOf'] = pattern['community_id']
         if band:
             payload['dedupe_band'] = band_of(db, payload, candidates)
-            payload['base'] = _base_values(
-                pattern, sponsors, payload, override, scan, chosen or TIER_ALL, tier_id(chosen, pattern, facts.get(pid)),
-                _own_show_names(db, slugs[pid], show_names, podcast_rows))
+            payload['base'] = _base_values(pattern, sponsors, payload, override, build_kwargs)
         ready.append(payload)
         tiers.append(entry)
         found = _readiness_warnings(pattern, payload)

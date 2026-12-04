@@ -1,4 +1,4 @@
-"""A pattern that belongs to a local feed is never offered for sharing."""
+"""A pattern that belongs to a local feed is never offered for sharing to AdSieve; file export is unaffected."""
 import pytest
 
 import community_export
@@ -15,8 +15,8 @@ def db(tmp_path, monkeypatch):
     close_db()
 
 
-def check(db, pid):
-    return community_export.check_readiness([pid], db, unused_days=3650)
+def check(db, pid, band=True):
+    return community_export.check_readiness([pid], db, unused_days=3650, band=band)
 
 
 def test_pattern_on_a_local_feed_is_rejected(db):
@@ -37,6 +37,19 @@ def test_edited_adsieve_pattern_on_a_local_feed_is_rejected(db):
     edit_row(db, pid)
     db.update_ad_pattern(pid, podcast_id='local-show')
     assert check(db, pid).rejected[0]['reasons'] == [community_export.REASON_LOCAL_FEED]
+
+
+def test_file_export_of_a_local_feed_pattern_is_unchanged(db):
+    pid = own_row(db, scope='podcast', podcast_id='local-show')
+    result = check(db, pid, band=False)
+    assert result.rejected == [] and result.ready[0]['text_template'] and 'dedupe_band' not in result.ready[0]
+
+
+def test_submitted_local_feed_pattern_is_omitted_not_rejected(db):
+    pid = own_row(db, scope='podcast', podcast_id='local-show')
+    db.update_ad_pattern(pid, community_submit_result='created')
+    result = check(db, pid)
+    assert result.rejected == [] and result.omitted == [{'id': pid, 'reason': 'submitted'}]
 
 
 def test_pattern_on_a_subscribed_feed_is_unchanged(db):
