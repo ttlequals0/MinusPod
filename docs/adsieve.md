@@ -374,6 +374,27 @@ and the tab then shows the result. After a pattern is submitted the tab shows it
 state and when it was sent, with no Share button. Unsaved edits on the Details
 tab disable Share until you save.
 
+### Tags
+
+A tag names the podcast genre (such as `business` or `true_crime`) or the sponsor
+industry (such as `vpn` or `finance`) a sponsor fits. Receiving instances filter
+the All tier locally by tag and language. The tags come from a fixed list, and a
+tag outside it makes the readiness check reject the pattern. The check
+warns "add a tag" when the sponsor has none. A show-level pattern names no
+sponsor, so it has no tags to add.
+
+You can set tags in three places:
+
+| Where | What it does |
+|---|---|
+| Sponsors tab on the Patterns page | Saves the tags on the sponsor. Every later submission for that sponsor carries them. |
+| Share tab, Edit sponsor and tags | Applies to this submission only. The sponsor keeps its saved tags. |
+| Bulk review step, Edit sponsor and tags | Applies to that pattern's submission only. The sponsor keeps its saved tags. |
+
+An edit in the Share tab or the bulk review step runs the readiness check again
+with your values, and Share or Send then sends them. Neither one changes the
+sponsor, so set the tags on the Sponsors tab when you want them kept.
+
 A version pause or a rate limit shows its notice and disables Share in the Share
 tab and Send in the bulk review step.
 
@@ -384,7 +405,8 @@ The steps of the bulk flow:
 2. Submit to AdSieve tries to update the catalog, checks again, then opens the review.
    If the sync fails, the check uses the catalog already on this instance.
 3. Review the cleaned text, variants and other fields, the duplicate comparison,
-   and the sharing tier. The narrowest tier is preselected. You can edit the sponsor and tags.
+   and the sharing tier. The narrowest tier is preselected. You can edit the sponsor and tags for this
+   submission only; see [Tags](#tags).
 4. Review with cleanup first asks your Pattern Cleanup model to review up to 50 selected patterns.
    It needs an LLM provider; System One is unsupported. Approve or reject suggestions, then check again before sending.
    See [Pattern Cleanup](pattern-cleanup.md).

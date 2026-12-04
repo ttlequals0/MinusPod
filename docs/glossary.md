@@ -391,6 +391,8 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 ## T
 
+**Tag (AdSieve)** - A label from a fixed list that names the podcast genre or sponsor industry a sponsor fits. The readiness check warns when a sponsor has none. Set tags on the Sponsors tab to save them on the sponsor, or in the Share tab or the bulk review step to change one submission only. [AdSieve (Beta) > Tags](adsieve.md#tags)
+
 **Text pattern** - A learned chunk of ad transcript matched against new episodes by similarity. Deterministic: if the same ad copy appears, it hits. [How It Works > Pattern Learning](how-it-works.md#pattern-learning)
 
 **Text recurrence hint** - An optional signal that flags transcript spans repeating near-verbatim across a show's last two or more episodes (intros, credits, boilerplate) and passes them to pass 1 detection as a hint. Off by default, and never enough by itself to cut anything. [Configuration > Text recurrence hints](configuration.md#text-recurrence-hints)

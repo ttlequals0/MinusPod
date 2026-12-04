@@ -14,7 +14,7 @@ release notes.
 
 - The Stats page has an AdSieve section: ads cut and time saved by AdSieve patterns, the share of matches they account for, patterns synced by category, top sponsors, votes sent, and what happened to the patterns you contributed.
 - A Share button on the Patterns page opens the AdSieve submit flow directly.
-- The pattern editor has a Share tab that checks one pattern, shows exactly what would be sent and submits it with the same Share button as the Patterns header. The footer shows only Close on that tab, and a submitted pattern has no Share button.
+- The pattern editor has a Share tab that checks one pattern, shows exactly what would be sent and submits it with the same Share button as the Patterns header. The footer shows only Close on that tab, and a submitted pattern has no Share button. It can edit the sponsor and tags of that pattern for the submission, and the tag warning explains what a tag is.
 - On the first start after the upgrade, MinusPod adds two tables for the AdSieve statistics. It changes no existing pattern and loses nothing.
 
 ### Changed
