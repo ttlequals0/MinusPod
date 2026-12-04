@@ -12896,6 +12896,22 @@ paths:
                           type: string
                           enum: [show, network, ad_platform, all]
                         body: { type: object, additionalProperties: true }
+                        base:
+                          type: object
+                          description: >-
+                            The sponsor, aliases and tags the body would carry with no
+                            override applied, including tags added from the seed list. Equal
+                            to the body's own values when the request has no override for the
+                            pattern.
+                          required: [sponsor, aliases, tags]
+                          properties:
+                            sponsor: { type: string }
+                            aliases:
+                              type: array
+                              items: { type: string }
+                            tags:
+                              type: array
+                              items: { type: string }
                   dedupe:
                     type: array
                     description: >-

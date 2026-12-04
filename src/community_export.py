@@ -358,6 +358,23 @@ def build_export_payload(
     return payload
 
 
+def _base_values(pattern, sponsors, payload, override, scan, tier, shared_id, own_names) -> dict:
+    """Sponsor, aliases and tags the payload carries with no override, the starting point for the editor."""
+    if override:
+        try:
+            payload = build_export_payload(
+                pattern, sponsors, scan=scan, own_names=own_names, tier=tier, shared_id=shared_id)
+        except ExportError:
+            # The stored sponsor fails a gate on its own; start from its unprocessed values.
+            subject = _resolve_subject(pattern, sponsors, None)
+            return {'sponsor': subject.name or '', 'aliases': subject.aliases, 'tags': []}
+    return {
+        'sponsor': payload.get('sponsor') or '',
+        'aliases': list(payload.get('sponsor_aliases') or []),
+        'tags': list(payload.get('sponsor_tags') or []),
+    }
+
+
 def _use_seed_spelling(payload: dict, seed_name: str) -> None:
     """Ship the seed list's spelling and keep the original as an alias so the name still appears in the text; left alone when the alias list is full."""
     original = payload['sponsor']
@@ -621,6 +638,9 @@ def check_readiness(
             payload['variant_of'] = entry['variantOf'] = pattern['community_id']
         if band:
             payload['dedupe_band'] = band_of(db, payload, candidates)
+            payload['base'] = _base_values(
+                pattern, sponsors, payload, override, scan, chosen or TIER_ALL, tier_id(chosen, pattern, facts.get(pid)),
+                _own_show_names(db, slugs[pid], show_names, podcast_rows))
         ready.append(payload)
         tiers.append(entry)
         found = _readiness_warnings(pattern, payload)

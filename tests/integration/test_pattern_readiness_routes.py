@@ -172,6 +172,32 @@ def test_preview_carries_the_exact_body_and_dedupe_only_when_contributing(app_cl
     assert sent['tier'] == 'all' and sent['sponsor'] == 'Zorbix' and sent['text_template'] == TEXT
     assert not {'id', 'sponsor_match', 'tier_limit', 'podcast_id'} & set(sent)
     assert body['dedupe'] == [{'id': ready_pattern, 'band': 'new', 'communityId': None, 'similarity': None}]
+    entry = body['submissions'][0]
+    assert entry['base'] == {'sponsor': sent['sponsor'], 'aliases': sent['sponsor_aliases'], 'tags': sent['sponsor_tags']}
+
+
+def test_preview_base_ignores_an_override_and_keeps_seed_tags(app_client):
+    from api import get_database
+    db = get_database()
+    text = TEXT.replace('Zorbix', 'Acorns').replace('zorbix', 'acorns')
+    sponsor_id = db.get_known_sponsor_by_name('Acorns')['id']
+    pid = db.create_ad_pattern(scope='global', text_template=text, sponsor_id=sponsor_id, source_language='en')
+    db.update_ad_pattern(pid, confirmation_count=1)
+    _contribute(db)
+    try:
+        plain = app_client.post('/api/v1/patterns/preview-export', json={'ids': [pid]}, headers=csrf(app_client)).get_json()
+        edited = app_client.post(
+            '/api/v1/patterns/preview-export',
+            json={'ids': [pid], 'overrides': {str(pid): {'sponsor_tags': ['business'], 'sponsor_aliases': ['Acorn']}}},
+            headers=csrf(app_client)).get_json()
+    finally:
+        db.set_setting('community_consent', 'neither', is_default=False)
+        db.delete_ad_pattern(pid)
+    base = plain['submissions'][0]['base']
+    assert base['sponsor'] == 'Acorns' and set(base['tags']) >= {'finance', 'universal'}
+    sent = edited['submissions'][0]
+    assert sent['body']['sponsor_tags'] == ['business'] and sent['body']['sponsor_aliases'] == ['Acorn']
+    assert sent['base'] == base
 
 
 def test_preview_rejects_a_tier_the_pattern_cannot_use(app_client, ready_pattern):

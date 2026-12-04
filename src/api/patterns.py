@@ -2558,7 +2558,7 @@ def _review_entries(ready_ids, ready):
     submissions, bands = [], []
     for pid, payload in zip(ready_ids, ready, strict=True):
         body = body_from_payload(payload)
-        submissions.append({'id': pid, 'tier': body['tier'], 'body': body})
+        submissions.append({'id': pid, 'tier': body['tier'], 'body': body, 'base': payload['base']})
         bands.append({'id': pid, **payload['dedupe_band']})
     return submissions, bands
 
