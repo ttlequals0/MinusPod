@@ -55,8 +55,10 @@ def judge_health(result, ok_status: str = 'healthy') -> tuple[bool, str | None]:
 
 
 def note_health(db, result, server: str, ok_status: str = 'healthy') -> None:
-    """Record a /health or /health/ready result for `server`."""
+    """Record a /health or /health/ready result for `server`; a liveness answer never records reachable."""
     reachable, detail = judge_health(result, ok_status)
+    if reachable and ok_status != 'ready':
+        return
     note_reachable(db, reachable, detail=detail, server=server)
 
 

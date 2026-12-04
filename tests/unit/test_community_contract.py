@@ -8,6 +8,7 @@ import pytest
 import community_client
 import community_contract as contract
 import community_outbox as outbox
+import community_reachability as reach
 import community_consent
 import community_status
 import secrets_crypto
@@ -246,3 +247,31 @@ def test_changing_consent_clears_the_stored_contract_so_the_next_check_is_fresh(
     community_consent.apply_consent(db, 'contribute')
     assert contract.stored_contract(db) is None and contract.check_due(db)
     community_consent.apply_consent(db, 'contribute')
+
+
+def _reachable_state(db):
+    return tuple(db.get_setting(k) for k in (reach.REACHABLE_KEY, reach.CHECKED_AT_KEY, reach.DETAIL_KEY))
+
+
+def test_a_healthy_liveness_check_does_not_upgrade_a_stored_database_outage(db):
+    reach.note_reachable(db, False, '2026-12-03T10:00:00Z', detail=reach.DATABASE_DOWN)
+    before = _reachable_state(db)
+    contract.refresh(db, HealthClient(), force=True)
+    assert _reachable_state(db) == before == ('0', '2026-12-03T10:00:00Z', reach.DATABASE_DOWN)
+    assert contract.stored_contract(db) == PINNED_CONTRACT_VERSION
+
+
+@pytest.mark.parametrize('stored', [None, True])
+def test_a_healthy_liveness_check_leaves_reachability_untouched(db, stored):
+    if stored:
+        reach.note_reachable(db, True, '2026-12-03T10:00:00Z')
+    before = _reachable_state(db)
+    contract.refresh(db, HealthClient(), force=True)
+    assert _reachable_state(db) == before
+
+
+def test_a_failing_liveness_check_records_not_reachable(db):
+    reach.note_reachable(db, True, '2026-12-03T10:00:00Z')
+    contract.refresh(db, HealthClient(Result('unavailable', 500)), force=True)
+    assert db.get_setting(reach.REACHABLE_KEY) == '0'
+    assert db.get_setting(reach.DETAIL_KEY) == 'the server answered 500'

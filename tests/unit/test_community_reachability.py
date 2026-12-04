@@ -124,13 +124,13 @@ def test_changing_the_server_url_clears_the_reason(db):
     assert all(db.get_setting(key) is None for key in (reach.REACHABLE_KEY, reach.CHECKED_AT_KEY, reach.DETAIL_KEY))
 
 
-def test_a_contract_refresh_records_reachability_and_a_probe_stamps_the_contract(db):
+def test_a_contract_refresh_stamps_the_contract_without_recording_reachable(db):
     class Client:
         def get_health(self, base_url, timeout=None):
             return R('ok', 200, {'status': 'healthy', 'contract_version': '0.15.2'})
 
     community_contract.refresh(db, Client(), force=True)
-    assert db.get_setting(reach.REACHABLE_KEY) == '1' and community_contract.stored_contract(db) == '0.15.2'
+    assert db.get_setting(reach.REACHABLE_KEY) is None and community_contract.stored_contract(db) == '0.15.2'
     server = community_consent.server_url(db)
     community_contract.record_health(db, R('unavailable', 503), server)
     assert db.get_setting(reach.REACHABLE_KEY) == '0' and community_contract.stored_contract(db) == '0.15.2'
