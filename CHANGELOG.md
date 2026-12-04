@@ -22,6 +22,7 @@ release notes.
 - The Stats page counts a pattern as matched only when it matched on or after the date the ad counts start. The matched patterns and the ads cut now cover the same period, and the tile says so. Never matched counts patterns with no match at any date, so the two counts no longer add up to the patterns synced. `patternsMatched` in `GET /api/v1/stats/adsieve` follows the same window and `patternsNeverMatched` counts patterns with no match at all.
 - Sharing a pattern no longer repeats the show lookups. Before it sends, MinusPod reads only the catalog changes since the last sync. The scheduled sync, Sync now and the first sync still look up shows.
 - Patterns from a local feed are no longer offered for sharing with AdSieve. The readiness check lists them as not ready and a submission for one is refused. Exporting patterns to a file is unaffected.
+- A thumbs up on an episode now logs how many ads it tried to confirm, how many it confirmed and how long that took. A confirmation that takes more than a second also logs the time spent in each step.
 
 ### Fixed
 
