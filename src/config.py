@@ -609,6 +609,9 @@ SPONSOR_GLOBAL_THRESHOLD = 3       # Podcasts with same sponsor for global promo
 PATTERN_CORRECTION_OVERLAP_THRESHOLD = 0.5  # 50% overlap triggers duration correction
 PATTERN_TIGHTEN_MIN_EXCESS_SECONDS = 15.0  # Pattern span overshoot before LLM bounds win
 PATTERN_TIGHTEN_MIN_CONFIDENCE = 0.9       # LLM confidence needed to tighten a pattern span
+# Overlap a pattern match may share with a neighbour of another category and still count as touching it:
+# the fingerprint matcher places an alignment to within one second, and LLM edges are coarser still.
+PATTERN_SEAM_OVERLAP_SECONDS = 1.0
 # Minimum fraction of a span a user correction must cover to match it. Single source for the validator's
 # force-accept checks and the auto-approve idempotency check in processing.py: a correction that would not
 # force-accept a span at recut must never suppress filing a new confirm for it (stale confirms from a previous

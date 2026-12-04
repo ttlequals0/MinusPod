@@ -205,7 +205,7 @@ class TestMergeGatedOnResolvedAction:
         same adjacency-window pair into one marker, exactly as pre-fix."""
         det = self._det()
         action_map = _all_remove_map()
-        sponsor_ad = _ad(0.0, 20.0, 'text_pattern', category='sponsor')
+        sponsor_ad = _ad(0.0, 20.0, 'claude', category='sponsor')
         self_promo_ad = _ad(20.0, 30.0, 'claude', category='self_promo')
 
         out = det._merge_detection_results(
@@ -220,7 +220,7 @@ class TestMergeGatedOnResolvedAction:
         (None); the merge must behave exactly as before this fix regardless
         of differing categories."""
         det = self._det()
-        sponsor_ad = _ad(0.0, 20.0, 'text_pattern', category='sponsor')
+        sponsor_ad = _ad(0.0, 20.0, 'claude', category='sponsor')
         self_promo_ad = _ad(20.0, 30.0, 'claude', category='self_promo')
 
         out = det._merge_detection_results([sponsor_ad, self_promo_ad])

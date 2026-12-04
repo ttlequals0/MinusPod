@@ -84,7 +84,7 @@ from utils.constants import (AUDIO_ECHO_RE, is_brand_token, is_non_brand_name,
 from utils.short_asks import floor_for
 from utils.text import extract_text_from_segments, word_boundary_re
 from utils.time import overlap_ratio
-from ad_detector.boundaries import effective_resolved_action
+from ad_detector.boundaries import effective_resolved_action, pattern_match_category_differs
 from ad_detector.cue_boundary_snap import show_cue_overlapping, snap_min_confidence, snap_split_edge
 from audio_analysis.base import AudioSegmentSignal
 
@@ -2229,6 +2229,12 @@ class AdValidator:
                 if a_last != a_cur:
                     merged.append(current.copy())
                     continue
+
+            # A pattern match keeps its own category and evidence next to a
+            # marker of another category (see _merge_detection_results).
+            if pattern_match_category_differs(last, current):
+                merged.append(current.copy())
+                continue
 
             # Recut path: never fold a previously-cut ad or a reviewer reject
             # into a marker without the same stamp; the fold would decide both
