@@ -208,11 +208,10 @@ def get_cleanup_stats():
 def get_adsieve_stats():
     """What AdSieve patterns did on this instance, from local records only; sends nothing."""
     db = get_database()
+    receiving, contributing = community_consent.is_receiving(db), community_consent.is_contributing(db)
     return json_response({
-        'consent': community_consent.get_consent(db),
-        'enabled': community_consent.is_receiving(db),
-        'contributing': community_consent.is_contributing(db),
-        **db.get_community_stats(),
+        'consent': community_consent.get_consent(db), 'enabled': receiving, 'contributing': contributing,
+        **db.get_community_stats(receiving, contributing),
     })
 
 

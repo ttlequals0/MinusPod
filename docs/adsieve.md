@@ -59,11 +59,11 @@ The versions are the MinusPod releases that first carried each part.
 | Receiving patterns | A delta sync daily or weekly at a random time, Sync now (6 an hour), language, category and tier filters, show lookups by hash prefix, a scope list refresh, removals and takedowns, bounded runs (1000 pages or 30 minutes), retry delays that grow, and skipped patterns that are counted and not retried. The Stats page has an AdSieve section. | 2.104.1 (Statistics 2.104.2) | None |
 | Over-cap patterns | A received pattern with more than 5 variants on one side is kept with the first 5 distinct ones. Patterns skipped for that reason before are picked up at the next sync. | 2.104.2 | None |
 | Voting | Upvote and downvote on each AdSieve pattern, a reason for every downvote, an upvote when you confirm a match, and an offered downvote on a false positive. | 2.104.1 | None |
-| Submitting | Two ways to share. The bulk flow (Share with AdSieve in the Patterns header, or Export) runs Check readiness, then Submit to AdSieve: catalog refresh, review of the exact fields, the duplicate comparison, a tier choice, optional Review with cleanup, and Send for up to 50 patterns. The Share tab in the pattern editor does the same for one pattern. An edited AdSieve pattern goes as a variant of the original. | 2.104.1 (bulk flow, Share tab 2.104.2, header button runs Check readiness itself 2.104.2) | None |
+| Submitting | Two ways to share. The bulk flow (the Share button in the Patterns header, or Export) runs Check readiness, then Submit to AdSieve: catalog refresh, review of the exact fields, the duplicate comparison, a tier choice, optional Review with cleanup, and Send for up to 50 patterns. The Share tab in the pattern editor does the same for one pattern. An edited AdSieve pattern goes as a variant of the original. | 2.104.1 (bulk flow, Share tab 2.104.2, header button runs Check readiness itself 2.104.2) | None |
 | Send queue and rate limit | Votes and submissions wait in a persistent queue, are rechecked against consent and the server before each send, retry at growing delays and stop for a rate limit until the server's reset time. | 2.104.1 | None |
 | Contract version check | MinusPod reads the server's API version at sync time and before a send, at most once an hour, and pauses voting and submitting when it differs. Patches never pause. | 2.104.1 | None |
 | Instance ID | A random private ID made when you choose Receive and contribute, stored encrypted, revealed on demand to a signed-in session only, replaceable by pasting one. | 2.104.1 | None |
-| Health and Patterns page | System health has an AdSieve row, which expands in 2.104.2. The Patterns page shows a source chip and state badges on each pattern, a Source filter, vote buttons and Protect from sync. A Share with AdSieve button sits in the page header for the bulk flow, and the pattern editor has a Share tab for one pattern. | 2.104.1 (expandable row, Share with AdSieve button and Share tab 2.104.2) | None |
+| Health and Patterns page | System health has an AdSieve row, which expands in 2.104.2. The Patterns page shows a source chip and state badges on each pattern, a Source filter, vote buttons and Protect from sync. A Share button (Share to AdSieve) sits in the page header for the bulk flow, and the pattern editor has a Share tab for one pattern. | 2.104.1 (expandable row, Share button and Share tab 2.104.2) | None |
 | Served feeds | Served feeds and the OPML export send an ETag and answer a matching If-None-Match with 304. This is not specific to AdSieve. | 2.104.1 | None |
 
 ## Your choice
@@ -286,13 +286,13 @@ vote fail.
   accessible name stays Protect from sync.
 - A pattern you protected from sync keeps matching when the matching switch is
   off.
-- Share with AdSieve sits in the header beside Import and Export. With Receive
+- The Share button (Share to AdSieve) sits in the header beside Import and Export. With Receive
   and contribute it opens the Export dialog and runs Check readiness at once for
   the patterns in the current list, the same flow as Export. With Receive
   patterns or Neither, or before you have chosen, it opens a short explanation
   with a button to Settings, AdSieve (Beta). On a phone the three header buttons
-  share one row, and the label shortens to Share on the narrowest screens. Its
-  accessible name stays Share with AdSieve. A pattern's own Share tab is the
+  share one row. It shows the AdSieve icon and the word Share at every width,
+  and its accessible name is Share to AdSieve. A pattern's own Share tab is the
   other way in, for one pattern.
 
 ## Statistics
@@ -305,17 +305,29 @@ says that contributing is off.
 
 | Statistic | Source |
 |---|---|
-| Ads cut by AdSieve patterns, time saved, share of pattern matches, top 5 sponsors | A log of cut ads that records the pattern's source when the ad is cut, so removing a pattern later does not erase them. The time is the length of the cut ads. The share is cut ads that an AdSieve pattern matched, out of cut ads that any pattern matched. |
+| Ads cut by AdSieve patterns, time saved, share of pattern matches, top 5 sponsors | A log of cut ads. Each ad is written once, with the pattern's source and sponsor as they were when it was cut. A later sync, a downvote or a removed pattern does not change or erase it. The time is the length of the cut ads. The share is cut ads that an AdSieve pattern matched, out of cut ads that any pattern matched. |
 | Patterns synced, by category, matched here and never matched | The AdSieve patterns held now. Matched means the pattern has matched at least once. |
-| Upvotes sent, downvotes sent, downvote reasons | A ledger of votes sent. An upvote that counted a duplicate submission is included. |
+| Upvotes sent, downvotes sent, downvote reasons | A ledger of votes the server accepted. Each send counts once, so these are sends over time and not the current state of your votes: changing an upvote to a downvote adds one downvote and keeps the upvote. Undoing a vote counts nothing. An upvote that counted a duplicate submission is included. |
 | Patterns you contributed | The same ledger, split into published, variant, counted as an upvote and rejected. |
 | Protected, edited, and removed by the server since | The AdSieve patterns you kept: protected from sync, edited after their last sync, and the ones the server has since removed. |
 
+These are lifetime totals. Deleting an episode, its audio, a feed or a pattern, or
+retention cleanup, does not lower them. When an episode or feed is deleted its
+rows lose the link to it, so the log keeps no feed or episode identifier. A
+reprocessed episode keeps its rows until the rerun saves new markers, which are
+then matched to the old rows, so the same ad is not counted twice. An episode
+whose audio was deleted and is processed again counts its ads again. The log
+holds one small row per cut ad, grows with use and is never pruned. The ledger is
+kept when you change your choice or the server URL, but the vote and contribution
+numbers are shown only while Receive and contribute is on.
+
 The cut log and the ledger start counting when you upgrade to 2.104.2. The
-ledger starts from the votes and contribution results that your patterns held at
-that point. Ads cut before the upgrade are not counted, because earlier cuts did
-not record the pattern's source. The Stats page shows the start date. The data
-comes from `GET /api/v1/stats/adsieve`.
+ledger starts from the vote and contribution result each pattern held at that
+point, so a vote you changed before the upgrade counts as its last value. A vote
+still waiting to send at the upgrade is counted when it sends, not at the
+upgrade. Ads cut before the upgrade are not counted, because earlier cuts did not
+record the pattern's source. The Stats page shows the start date. The data comes
+from `GET /api/v1/stats/adsieve`.
 
 ## Submitting your own patterns
 
@@ -327,7 +339,7 @@ Two ways to share:
 - One pattern: open it on the Patterns page and choose its Share tab. The tab
   checks readiness, shows exactly what would be sent, lets you choose the tier
   and has Send to AdSieve.
-- Several at once: press Share with AdSieve in the Patterns page header (Export
+- Several at once: press the Share button (Share to AdSieve) in the Patterns page header (Export
   reaches the same flow). It runs Check readiness over the patterns in the
   current list, then the review and Send, for up to 50 patterns at a time.
 

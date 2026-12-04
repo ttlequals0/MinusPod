@@ -2790,7 +2790,7 @@ class SchemaMixin(DeferredUpgradeMixin):
         self._run_community_activity_backfill(conn)
 
     def _run_community_activity_backfill(self, conn, gate=COMMUNITY_ACTIVITY_GATE):
-        """One-shot: seed community_activity from the votes and submission results the pattern rows hold; never raises."""
+        """One-shot: seed community_activity from sent votes and submissions on pattern rows; queued ones count when they send."""
         try:
             if _migration_done(conn, gate):
                 return
@@ -2799,14 +2799,18 @@ class SchemaMixin(DeferredUpgradeMixin):
                     "INSERT INTO community_activity (kind, detail, recorded_at) "
                     "SELECT 'vote_' || community_vote, community_vote_reason, "
                     "COALESCE(community_vote_at, strftime('%Y-%m-%dT%H:%M:%SZ', 'now')) "
-                    "FROM ad_patterns WHERE community_vote IN ('up', 'down')")
+                    "FROM ad_patterns WHERE community_vote IN ('up', 'down') AND id NOT IN "
+                    "(SELECT pattern_id FROM community_outbox WHERE kind = 'vote' "
+                    "AND status IN ('pending', 'sending') AND pattern_id IS NOT NULL)")
                 conn.execute(
                     "INSERT INTO community_activity (kind, recorded_at) "
                     "SELECT 'submit_' || CASE community_submit_result WHEN 'confirmed_existing' THEN 'duplicate' "
                     "ELSE community_submit_result END, "
                     "COALESCE(community_submitted_at, strftime('%Y-%m-%dT%H:%M:%SZ', 'now')) "
                     "FROM ad_patterns WHERE community_submit_result IN "
-                    "('created', 'variant', 'duplicate', 'rejected', 'confirmed_existing')")
+                    "('created', 'variant', 'duplicate', 'rejected', 'confirmed_existing') AND id NOT IN "
+                    "(SELECT pattern_id FROM community_outbox WHERE kind = 'submit' "
+                    "AND status IN ('pending', 'sending') AND pattern_id IS NOT NULL)")
             conn.execute("INSERT OR IGNORE INTO schema_migrations (name) VALUES (?)", (gate,))
             conn.commit()
         except Exception as e:

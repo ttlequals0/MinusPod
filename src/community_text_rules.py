@@ -24,7 +24,7 @@ from utils.shared_rules import (  # noqa: F401
 
 MAX_DURATION_SECONDS = 300
 MAX_RAW_VARIANTS = 500  # matches the server's raw maximum per side
-# Characters across one side's raw variants: 5 at the per-variant cap plus as many again, so a legitimate over-cap list passes and a hostile one costs a bounded scan.
+# Total characters per side of raw variants; bounds the scan of an over-cap list.
 MAX_VARIANT_SIDE_CHARS = 10 * MAX_PATTERN_CHARS
 _NFKC_SPREAD = 10  # raw sponsor text longer than this multiple of the name cap is refused before normalizing
 _TEXT_LIST_FIELDS = ('intro_variants', 'outro_variants')
@@ -95,7 +95,7 @@ def _size_reasons(data):
 
 
 def cap_received_variants(data):
-    """Copy of a received pattern with each side over VARIANT_CAP cut to its first distinct ones; a pattern that fails the size bounds is returned unchanged for validate_pattern to refuse."""
+    """Copy of a received pattern with each side over VARIANT_CAP cut to its first distinct ones; one that fails the size bounds is returned as is."""
     if _size_reasons(data):
         return data  # validate_pattern refuses it; nothing is deduped first
     capped = dict(data)

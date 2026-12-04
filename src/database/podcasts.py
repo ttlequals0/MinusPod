@@ -773,6 +773,7 @@ class PodcastMixin:
             "DELETE FROM ad_reviewer_log WHERE podcast_id = ?", (slug,))
         conn.execute(
             "DELETE FROM addressing_log WHERE podcast_slug = ?", (slug,))
+        self.detach_pattern_cuts(conn, slug)
         delete_matches_for_podcast(conn, slug)
         conn.execute(
             "UPDATE audio_fingerprints SET source_podcast_slug = NULL, source_episode_id = NULL, "

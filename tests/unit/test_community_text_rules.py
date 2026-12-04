@@ -9,6 +9,9 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', 'src'))
 
+import community_export  # noqa: E402
+import community_text_rules  # noqa: E402
+import pattern_variants  # noqa: E402
 from community_export import ExportError, build_export_payload  # noqa: E402
 from tests.community_apply import apply_catalog  # noqa: E402
 from community_import_scope import PatternRejected  # noqa: E402
@@ -377,13 +380,11 @@ def test_a_bad_variant_beyond_the_cap_is_dropped_with_the_rest(db):
 
 
 def test_export_readiness_does_not_use_the_import_rules():
-    import community_export
     assert 'validate_pattern' not in vars(community_export)
     assert cap_received_variants(_data(intro_variants=['ok'] * 5))['intro_variants'] == ['ok'] * 5
 
 
 def _count_similarity(monkeypatch):
-    import pattern_variants
     calls = []
     real = pattern_variants.similarity
     monkeypatch.setattr(pattern_variants, 'similarity', lambda a, b: calls.append(1) or real(a, b))
@@ -428,7 +429,6 @@ def test_dedupe_stops_canonicalizing_once_the_cap_is_kept(monkeypatch):
 
 
 def test_oversized_text_and_sponsor_are_refused_before_content_scans(monkeypatch):
-    import community_text_rules
     scans = []
     monkeypatch.setattr(community_text_rules, 'validate_text_fields', lambda *a: scans.append(1) or [])
     monkeypatch.setattr(community_text_rules, 'validate_sponsor_text', lambda *a, **k: scans.append(1))

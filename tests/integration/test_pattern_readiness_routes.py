@@ -38,6 +38,11 @@ def test_preview_lists_a_missing_pattern_as_rejected(app_client):
     assert body['rejected_count'] == 1 and body['warning_count'] == 0
 
 
+@pytest.mark.parametrize('ids', [[], 'x', ['abc'], None])
+def test_preview_refuses_ids_that_are_not_integers(app_client, ids):
+    assert _preview(app_client, ids).status_code == 400
+
+
 def test_preview_carries_the_new_sponsor_warning_for_a_ready_pattern(app_client, ready_pattern):
     body = _preview(app_client, [ready_pattern]).get_json()
     assert body['ready'] == [ready_pattern] and body['ready_count'] == 1 and body['rejected'] == []

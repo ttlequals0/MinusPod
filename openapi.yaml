@@ -4491,13 +4491,18 @@ paths:
       description: |
         What patterns from AdSieve did here, computed from local records only. The call sends nothing.
         `consent` is `neither`, `receive`, `contribute`, or null when no choice was made; `enabled` is true when the
-        instance receives patterns and `contributing` when it also sends. `adsCut`, `secondsSaved`,
-        `patternMatchedAds` and `topSponsors` come from a log of cut ads that records the pattern's source at cut
-        time, so a later sync cannot erase them; the log starts at `since` and earlier cuts are not counted.
-        `upvotesSent`, `downvotesSent`, `downvoteReasons` and `contributed` come from a ledger of sent votes and
-        submission results, seeded at `since` from the votes and results the pattern rows held. The remaining
-        fields describe the patterns held now. `contributed.duplicate` counts submissions counted as an upvote on
-        an existing pattern. `upvotesSent` includes those upvotes.
+        instance receives patterns and `contributing` when it also sends. The pattern fields are zero unless
+        `enabled`, and the vote and contribution fields are zero unless `contributing`.
+        `adsCut`, `secondsSaved`, `patternMatchedAds` and `topSponsors` are lifetime totals from a log of cut
+        ads. Each ad is written once with the pattern's source and sponsor as they were at cut time, so a later
+        sync, downvote or removed pattern cannot change or erase it. Deleting an episode, its audio or a feed
+        removes the link to it and keeps the row, so the totals do not fall. An ad cut before `since` is not
+        counted. `upvotesSent`, `downvotesSent`, `downvoteReasons` and `contributed` come from a ledger with one
+        row per send the server accepted: they count sends over time, not the current votes, so changing an
+        upvote to a downvote adds a downvote and keeps the upvote. The ledger is kept when consent or the server
+        URL changes. It is seeded at `since` from the vote and result each pattern row held; a vote queued then is
+        counted when it sends. The remaining fields describe the patterns held now. `contributed.duplicate` counts
+        submissions counted as an upvote on an existing pattern. `upvotesSent` includes those upvotes.
       operationId: getAdsieveStats
       responses:
         '200':
@@ -4558,8 +4563,10 @@ paths:
                     type: integer
                   upvotesSent:
                     type: integer
+                    description: Upvotes the server accepted since `since`, one per send.
                   downvotesSent:
                     type: integer
+                    description: Downvotes the server accepted since `since`, one per send.
                   downvoteReasons:
                     type: array
                     items:

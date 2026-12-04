@@ -13,8 +13,9 @@ release notes.
 ### Added
 
 - The Stats page has an AdSieve section: ads cut and time saved by AdSieve patterns, the share of matches they account for, patterns synced by category, top sponsors, votes sent, and what happened to the patterns you contributed.
-- A Share with AdSieve button on the Patterns page opens the submit flow directly.
+- A Share button on the Patterns page opens the AdSieve submit flow directly.
 - The pattern editor has a Share tab that checks one pattern, shows exactly what would be sent and submits it.
+- On the first start after the upgrade, MinusPod adds two tables for the AdSieve statistics. It changes no existing pattern and loses nothing.
 
 ### Changed
 
@@ -27,6 +28,7 @@ release notes.
 - An AdSieve pattern with more than 5 variants on one side is imported with the first 5 instead of being skipped. Patterns skipped for that reason are picked up at the next sync.
 - Documentation links in the What's new dialog open the documentation site.
 - Badges on a Patterns card wrap from the left when they need a second line.
+- Submitting a pattern twice in quick succession queues one submission, even when the first is already being sent.
 
 ## [2.104.1] - 2026-12-03
 

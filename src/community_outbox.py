@@ -55,11 +55,12 @@ def _result_record(result: community_client.Result) -> dict:
     return record
 
 
-def _record_vote_sent(db, row: dict) -> None:
-    """Add a sent up or down vote to the activity ledger, which outlives the outbox and the pattern."""
+def _vote_activity(row: dict) -> tuple[str, str | None] | None:
+    """The ledger row for a sent up or down vote; the ledger outlives the outbox and the pattern."""
+    if row['kind'] != 'vote':
+        return None
     body = _load_body(row)
-    if body.get('vote') in ('up', 'down'):
-        db.record_community_activity(f"vote_{body['vote']}", body.get('reason'))
+    return (f"vote_{body['vote']}", body.get('reason')) if body.get('vote') in ('up', 'down') else None
 
 
 def _mark_gone(db, community_id: str | None) -> None:
@@ -127,10 +128,8 @@ def _settle(db, row: dict, result: community_client.Result, summary: dict, reche
         record = _result_record(result)
         if rechecked:
             record['rechecked'] = rechecked
-        db.finish_outbox(row['id'], 'done', result=record)
+        db.finish_outbox(row['id'], 'done', result=record, activity=_vote_activity(row))
         summary['sent'] += 1
-        if row['kind'] == 'vote':
-            _record_vote_sent(db, row)
     elif status in _FAILED_STATUSES or (status == 'not_found' and row['kind'] == 'vote'):
         if status == 'not_found':
             _mark_gone(db, row['community_id'])

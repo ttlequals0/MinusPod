@@ -3,6 +3,9 @@ import json
 
 import pytest
 
+import community_consent
+import community_contract
+import community_hold
 import community_outbox
 import secrets_crypto
 from api import get_database
@@ -46,7 +49,6 @@ def db(app_client, monkeypatch):
 
 @pytest.fixture
 def contributing(db):
-    import community_consent
     community_consent.store_instance_id(db, INSTANCE_ID)
     db.set_setting('community_consent', 'contribute', is_default=False)
     return db
@@ -171,6 +173,41 @@ def test_submitted_pattern_is_refused_the_second_time(app_client, own, contribut
     community_outbox.drain(contributing, client=FakeClient(Result('created', 201, {'result': 'created', 'community_id': NEW_ID})))
     outcome = submit(app_client, item(own)).get_json()['items'][0]
     assert outcome['outcome'] == 'refused'
+
+
+def _submit_rows(db):
+    return [r for r in db.list_outbox() if r['kind'] == 'submit']
+
+
+def test_a_double_submit_queues_one_row(app_client, own, contributing):
+    first = submit(app_client, item(own)).get_json()['items'][0]
+    second = submit(app_client, item(own)).get_json()['items'][0]
+    assert len(_submit_rows(contributing)) == 1 and second['outboxId'] != first['outboxId']
+
+
+def test_a_submit_while_the_first_is_sending_queues_nothing_more(app_client, own, contributing):
+    first = submit(app_client, item(own)).get_json()['items'][0]
+    contributing.claim_due_outbox('2999-01-01T00:00:00Z', 1)
+    second = submit(app_client, item(own)).get_json()['items'][0]
+    assert second['outboxId'] == first['outboxId'] and len(_submit_rows(contributing)) == 1
+
+
+def test_a_version_pause_queues_the_submission_and_sends_nothing(app_client, own, contributing):
+    community_contract.store_contract(contributing, '9.0.0', community_consent.server_url(contributing))
+    assert community_contract.writes_paused(contributing)
+    queued = submit(app_client, item(own)).get_json()['items'][0]
+    client = FakeClient()
+    community_outbox.drain(contributing, client=client)
+    assert queued['outcome'] == 'queued' and [c for c in client.calls if c[0] == 'submit'] == []
+    assert _submit_rows(contributing)[0]['status'] == 'pending'
+
+
+def test_a_rate_limit_hold_queues_the_submission_and_sends_nothing(app_client, own, contributing):
+    community_hold.record_hold(contributing, '2099-01-01T00:00:00Z')
+    queued = submit(app_client, item(own)).get_json()['items'][0]
+    client = FakeClient()
+    community_outbox.drain(contributing, client=client)
+    assert queued['outcome'] == 'queued' and client.calls == []
 
 
 def test_presend_sync_runs_once_per_drain(app_client, contributing):

@@ -10,6 +10,7 @@ import community_consent
 import community_sync_engine as engine
 from community_client import Result
 from database import Database
+from pattern_service import PatternService
 from utils.community_tags import (
     CONSENT_NEITHER, CONSENT_RECEIVE, DISABLED_DOWNVOTED, DISABLED_LANGUAGE_FILTERED, DISABLED_TAKEDOWN,
 )
@@ -451,7 +452,6 @@ def test_contract_fixture_pages_apply(db):
 
 
 def _fail_import_for(monkeypatch, number, times=None):
-    from pattern_service import PatternService
     real = PatternService.import_community_pattern
     left = {'n': times}
 

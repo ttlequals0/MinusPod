@@ -1,8 +1,12 @@
 """Queue of pattern server submissions and votes waiting to be sent."""
 import json
+import logging
 
+from database.community_stats import insert_activity
 from utils.pattern_catalog import invalidate_pattern_catalog_scope
 from utils.time import utc_now_iso
+
+logger = logging.getLogger(__name__)
 
 _COLUMNS = ('id, kind, pattern_id, community_id, body, status, attempts, next_attempt_at, '
             'last_error, result, created_at, updated_at')
@@ -17,6 +21,10 @@ class CommunityOutboxMixin:
             conn.execute("DELETE FROM community_outbox WHERE kind = 'vote' AND status = 'pending' "
                          "AND community_id = ?", (community_id,))
         elif kind == 'submit' and pattern_id is not None:
+            inflight = conn.execute("SELECT id FROM community_outbox WHERE kind = 'submit' AND status = 'sending' "
+                                    "AND pattern_id = ?", (pattern_id,)).fetchone()
+            if inflight:
+                return inflight['id']
             conn.execute("DELETE FROM community_outbox WHERE kind = 'submit' AND status = 'pending' "
                          "AND pattern_id = ?", (pattern_id,))
         return conn.execute(
@@ -25,7 +33,7 @@ class CommunityOutboxMixin:
 
     def enqueue_outbox(self, kind: str, body: str, pattern_id: int | None = None,
                        community_id: str | None = None) -> int:
-        """Queue a write; replaces a pending vote for the same pattern or a pending submit for the same local row."""
+        """Queue a write; replaces a pending vote for the same pattern or a pending submit for the same local row; a submit already sending is kept."""
         with self.transaction(immediate=True) as conn:
             return self._enqueue_conn(conn, kind, body, pattern_id, community_id)
 
@@ -57,14 +65,24 @@ class CommunityOutboxMixin:
             "AND (next_attempt_at IS NULL OR next_attempt_at <= ?) LIMIT 1", (now_iso,)).fetchone() is not None
 
     def finish_outbox(self, outbox_id: int, status: str, result: dict | None = None,
-                      error: str | None = None, next_attempt_at: str | None = None) -> None:
-        """Record the outcome; status pending with next_attempt_at schedules a retry."""
+                      error: str | None = None, next_attempt_at: str | None = None,
+                      activity: tuple[str, str | None] | None = None) -> None:
+        """Record the outcome; status pending with next_attempt_at schedules a retry; `activity` is a ledger row written in the same transaction."""
         with self.transaction() as conn:
             conn.execute(
                 "UPDATE community_outbox SET status = ?, result = ?, last_error = ?, next_attempt_at = ?, "
                 "updated_at = ? WHERE id = ?",
                 (status, json.dumps(result) if result is not None else None, error, next_attempt_at,
                  utc_now_iso(), outbox_id))
+            if activity:
+                conn.execute('SAVEPOINT outbox_activity')
+                try:
+                    insert_activity(conn, *activity)
+                except Exception as exc:  # noqa: BLE001 - a ledger fault must not undo the settled row
+                    conn.execute('ROLLBACK TO outbox_activity')
+                    logger.warning('could not record AdSieve activity: %s', type(exc).__name__)
+                finally:
+                    conn.execute('RELEASE outbox_activity')
 
     def release_outbox(self, outbox_id: int) -> None:
         """Put a claimed row back to pending without counting the claim as an attempt."""

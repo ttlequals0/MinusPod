@@ -1023,11 +1023,11 @@ TABLE_DDL['community_outbox'] = """CREATE TABLE IF NOT EXISTS community_outbox (
 COMMUNITY_OUTBOX_INDEX_SQL = (
     "CREATE INDEX IF NOT EXISTS idx_community_outbox_due ON community_outbox(status, next_attempt_at)")
 
-# Cut ads a pattern matched, with the pattern's source at cut time; a later sync cannot erase them.
+# Cut ads a pattern matched, written once with the source at cut time; slug and episode are NULL after a delete.
 TABLE_DDL['pattern_cut_log'] = """CREATE TABLE IF NOT EXISTS pattern_cut_log (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    podcast_slug TEXT NOT NULL,
-    episode_id TEXT NOT NULL,
+    podcast_slug TEXT,
+    episode_id TEXT,
     start_s REAL NOT NULL,
     end_s REAL NOT NULL,
     duration_s REAL NOT NULL,
@@ -1040,10 +1040,9 @@ TABLE_DDL['pattern_cut_log'] = """CREATE TABLE IF NOT EXISTS pattern_cut_log (
 )"""
 PATTERN_CUT_LOG_INDEX_SQL = (
     "CREATE INDEX IF NOT EXISTS idx_pattern_cut_log_episode ON pattern_cut_log(podcast_slug, episode_id)",
-    "CREATE INDEX IF NOT EXISTS idx_pattern_cut_log_source ON pattern_cut_log(source)",
 )
 
-# Votes sent and contribution outcomes, one row each; the outbox prunes after 30 days and a sync can delete the pattern.
+# One row per vote sent or contribution outcome; outlives the outbox and the pattern.
 TABLE_DDL['community_activity'] = """CREATE TABLE IF NOT EXISTS community_activity (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     kind TEXT NOT NULL,
