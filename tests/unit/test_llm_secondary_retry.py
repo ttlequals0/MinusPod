@@ -773,3 +773,39 @@ def test_cut_off_retry_never_switches_the_pass_to_its_defaults(
     assert response.content == '05:30 Opening\n45:0'
     assert sdk.chat.completions.create.call_count == 2
     assert is_fallback_set(episode_id, PASS_CHAPTER_GENERATION) is False
+
+
+def _empty_after_reasoning():
+    return SimpleNamespace(
+        content='', finish_reason='length',
+        usage={'input_tokens': 100, 'output_tokens': 1500,
+               'reasoning_tokens': 1500})
+
+
+def test_cut_off_answer_from_the_reasoning_retry_is_kept(no_retry_wait):
+    """The empty answer spent the retry; a cut-off answer from it is still
+    an answer, not a lost window."""
+    partial = _cut_off_line_list('05:30 Opening\n45:0')
+    client = _SequenceClient(_empty_after_reasoning(), partial)
+
+    response, error = _call_line_list(client, reasoning_effort='high')
+
+    assert error is None
+    assert response is partial
+    assert client.calls == 2
+
+
+def test_cut_off_answer_after_the_retry_was_spent_is_kept(no_retry_wait):
+    """A later rung of the ladder that comes back cut off keeps its answer
+    once the single reasoning retry is gone."""
+    partial = _cut_off_line_list('05:30 Opening\n45:0')
+    client = _SequenceClient(
+        _empty_after_reasoning(),
+        FakeProviderError('503 unavailable', status_code=503),
+        partial)
+
+    response, error = _call_line_list(client, reasoning_effort='high')
+
+    assert error is None
+    assert response is partial
+    assert client.calls == 3

@@ -949,6 +949,9 @@ def call_llm(
                 if per_request_dispatch:
                     raise
                 if reasoning_retried:
+                    if isinstance(e, AnswerCutOffError):
+                        # The retry is spent; a cut-off answer still beats none.
+                        return e.response
                     logger.warning(
                         f"[{slug}:{episode_id}] {call_label} exhausted its output "
                         f"budget again; giving up"
@@ -964,8 +967,11 @@ def call_llm(
             if partial is None:
                 if held is not None:
                     raise held
-                return _ledger_call_once(client, llm_kwargs, model, **call)
-            # A partial answer is in hand, so the retry may only improve on it.
+                # Without the opt-in, a cut-off answer to the retry is returned.
+                return _ledger_call_once(client, llm_kwargs, model,
+                                         **{**call, 'cut_off_answer_is_failure': False})
+            # A partial answer is in hand: any answer the retry returns replaces
+            # it, and a retry that fails or cannot help keeps it.
             if held is not None or not lowered:
                 return partial
             try:
