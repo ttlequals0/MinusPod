@@ -430,7 +430,10 @@ class _SequenceClient:
 
     def messages_create(self, **kwargs):
         self.calls.append(kwargs)
-        return self.responses[min(len(self.calls), len(self.responses)) - 1]
+        response = self.responses[min(len(self.calls), len(self.responses)) - 1]
+        if isinstance(response, Exception):
+            raise response
+        return response
 
 
 def _cut_off(content, reasoning_tokens=1478):
@@ -483,6 +486,48 @@ class TestCutOffAnswerAfterReasoning:
         )
         assert [c['title'] for c in chapters] == ['Opening segment']
         assert len(client.calls) == 1
+
+    def _detect(self, gen):
+        return gen._detect_topic_boundaries(
+            transcript='[00:00] x', start_time=0.0, end_time=7200.0,
+            budget=_budget(3),
+        )
+
+    def test_retry_cut_off_again_returns_the_retry_answer(self):
+        """The retry is never worse than the first answer: cut off a second
+        time, its own partial list stands instead of failing the window."""
+        gen, client = self._generator(
+            _cut_off("05:30 Opening segment\n45:0"),
+            _cut_off("05:30 Opening segment\n45:00 Guest interview\n90:"))
+        assert [c['title'] for c in self._detect(gen)] == [
+            'Opening segment', 'Guest interview',
+        ]
+        assert len(client.calls) == 2
+
+    def test_retry_that_raises_keeps_the_first_answer(self):
+        gen, client = self._generator(
+            _cut_off("05:30 Opening segment\n45:0"), ValueError('bad request'))
+        assert [c['title'] for c in self._detect(gen)] == ['Opening segment']
+        assert len(client.calls) == 2
+
+    def test_usage_without_reasoning_tokens_keeps_the_answer(self):
+        """Anthropic and Ollama report no reasoning count, so the share of
+        the budget reasoning took is unknown and the answer stands."""
+        partial = SimpleNamespace(
+            content="05:30 Opening segment\n45:0", model='stub-model',
+            finish_reason='max_tokens', reasoning_present=True,
+            usage={'input_tokens': 100, 'output_tokens': 1500})
+        gen, client = self._generator(partial, _StubResponse(self.FULL))
+        assert [c['title'] for c in self._detect(gen)] == ['Opening segment']
+        assert len(client.calls) == 1
+
+    @pytest.mark.parametrize('reasoning_tokens, calls', [(750, 1), (751, 2)])
+    def test_retry_starts_above_half_the_output(self, reasoning_tokens, calls):
+        gen, client = self._generator(
+            _cut_off("05:30 Opening segment\n45:0", reasoning_tokens=reasoning_tokens),
+            _StubResponse(self.FULL))
+        self._detect(gen)
+        assert len(client.calls) == calls
 
 
 class TestAdjustSegmentsReplacementDuration:
