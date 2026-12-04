@@ -93,6 +93,25 @@ async function checkActions(page: Page, inset = 0) {
       const oneLine = Math.abs(mid(boxes[0]) - mid(boxes[1])) <= 1 && Math.abs(mid(boxes[1]) - mid(boxes[2])) <= 1;
       if (!oneLine) console.log(`WRAP ${page.viewportSize()!.width} text=${await page.evaluate(() => Math.round(parseFloat(getComputedStyle(document.documentElement).fontSize) / 0.16))} card=${cardBox.width.toFixed(1)} row=${rowWidth.toFixed(1)} protect=${boxes[0].width.toFixed(1)} votes=${(boxes[2].x + boxes[2].width - boxes[1].x).toFixed(1)}`);
       expect(oneLine || !fits, `protect and the votes share a line in card ${i} when they fit`).toBe(true);
+      // Unprotect must share the line wherever the short `Protect` label at the default padding would.
+      const shortWidth = await protect.evaluate((el) => {
+        const probe = document.createElement('span');
+        probe.textContent = 'Protect';
+        probe.style.cssText = 'position:absolute;visibility:hidden;white-space:nowrap';
+        el.appendChild(probe);
+        const w = probe.getBoundingClientRect().width;
+        probe.remove();
+        const cs = getComputedStyle(el);
+        const defaultPad = parseFloat(getComputedStyle(document.documentElement).fontSize) * 1.5;
+        return w + defaultPad + parseFloat(cs.borderLeftWidth) * 2;
+      });
+      const shortFits = shortWidth + gap + (boxes[2].x + boxes[2].width - boxes[1].x) <= rowWidth + 0.5;
+      expect(oneLine || !shortFits, `Protect/Unprotect and the votes share a line in card ${i} when short Protect fits`).toBe(true);
+      for (const label of ['Confirmed:', 'False positives:', 'Created:', 'Last matched:']) {
+        const item = card.getByText(label).first();
+        const m = await item.evaluate((el) => ({ over: el.scrollWidth > el.clientWidth + 0.5, ellipsis: getComputedStyle(el).textOverflow === 'ellipsis' }));
+        expect(m, `stats item "${label}" is shown whole in card ${i}`).toEqual({ over: false, ellipsis: false });
+      }
       const problems = await card.evaluate((root) => {
         const r = root.getBoundingClientRect();
         const out: string[] = [];
@@ -146,6 +165,12 @@ for (const scale of SCALES) {
         await checkActions(page);
         expect(await page.evaluate(() => window.matchMedia('(pointer: coarse)').matches)).toBe(true);
         if (SHOTS && scale === 125 && [390, 640, 712, 768].includes(width)) await shootCards(page, `scale125-cards-${width}`);
+        if (SHOTS && ((scale === 150 && width === 712) || (scale === 125 && width === 640))) {
+          await shootCards(page, `oneline2-${width}-${scale}-both`);
+          const cards = page.locator('[data-testid^="pattern-card-audio-"]').locator('xpath=ancestor::div[contains(@class,"row-span-9")][1]');
+          await cards.nth(0).screenshot({ path: path.join(SHOTS, `oneline2-${width}-${scale}-protect.png`) });
+          await cards.nth(1).screenshot({ path: path.join(SHOTS, `oneline2-${width}-${scale}-unprotect.png`) });
+        }
       });
     });
   }

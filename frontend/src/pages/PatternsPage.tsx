@@ -79,6 +79,7 @@ const PatternExportDialog = lazy(() => import('../components/PatternExportDialog
 ));
 
 const PROTECT_LABEL = 'Protect from sync';
+// Below the full-label width the button also tightens its horizontal padding so Unprotect keeps the line with the votes.
 // The @min-[...] width is where the full label, the vote pair (44 px floor) and the gaps fit on one line.
 // Full label where the card row has room, `Protect` where it does not; as the sizer it keeps both states one width only where the full label shows.
 function ProtectLabel() {
@@ -531,14 +532,11 @@ function PatternsPage() {
               <span className="text-xs text-muted-foreground shrink-0">Category</span>
               {categorySelect(pattern, 'min-w-0 flex-1 max-w-[11rem]')}
             </div>
-            <div className="flex gap-x-4 text-xs">
-              <span className="shrink-0 whitespace-nowrap text-success">
+            <div className="flex flex-wrap gap-x-4 text-xs">
+              <span className="whitespace-nowrap text-success">
                 Confirmed: {pattern.confirmation_count}
               </span>
-              <span
-                className={`min-w-0 truncate ${pattern.false_positive_count > 0 ? 'text-destructive' : 'text-muted-foreground'}`}
-                title={`False positives: ${pattern.false_positive_count}`}
-              >
+              <span className={`whitespace-nowrap ${pattern.false_positive_count > 0 ? 'text-destructive' : 'text-muted-foreground'}`}>
                 False positives: {pattern.false_positive_count}
               </span>
             </div>
@@ -561,7 +559,7 @@ function PatternsPage() {
                     aria-label={pattern.protected_from_sync ? 'Unprotect' : PROTECT_LABEL}
                     title={pattern.protected_from_sync ? 'Unprotect' : PROTECT_LABEL}
                     onClick={(e) => { e.stopPropagation(); handleToggleProtect(pattern); }}
-                    className={`${btnBase} ${btnOutline} mr-auto min-w-0 justify-center`}
+                    className={`${btnBase} ${btnOutline} mr-auto min-w-0 justify-center @max-[calc(9.4rem+max(44px,2.5rem)*2-1px)]:px-1.5`}
                   >
                     <SwapLabel
                       label={pattern.protected_from_sync ? 'Unprotect' : <ProtectLabel />}
