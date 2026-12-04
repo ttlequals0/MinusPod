@@ -4,23 +4,20 @@ import StatTile from './StatTile';
 import { subHeading } from './pageStyles';
 import { VOTE_REASON_LABELS } from './AdSieveVoteButtons';
 import type { AdSieveStats } from '../api/stats';
-import type { CommunityVoteReason } from '../api/patterns';
 import { formatDateShort, formatElapsed, formatPercent, plural } from '../utils/format';
-import { SEGMENT_CATEGORY_LABELS, type SegmentCategory } from '../utils/segmentCategory';
+import { SEGMENT_CATEGORY_LABELS } from '../utils/segmentCategory';
 
 const SETTINGS_LINK = '/settings#adsieve';
 const TILE_GRID = 'grid grid-cols-1 sm:grid-cols-3 gap-3';
 
-function categoryLabel(category: string | null): string {
-  if (!category) return 'Uncategorized';
-  return SEGMENT_CATEGORY_LABELS[category as SegmentCategory] ?? category;
+function labelFor(labels: Record<string, string>, key: string, fallback = key): string {
+  return labels[key] ?? fallback;
 }
 
-function reasonLabel(reason: string): string {
-  return VOTE_REASON_LABELS[reason as CommunityVoteReason] ?? reason;
-}
+const categoryLabel = (category: string | null) =>
+  category ? labelFor(SEGMENT_CATEGORY_LABELS, category) : 'Uncategorized';
 
-// One accent for the bars, scaled to the largest row, with the count in text so touch users never rely on the bar.
+// Bars scale to the largest row; the count is also text so touch users never rely on the bar.
 function BreakdownList({ label, items }: { label: string; items: { key: string; label: string; value: number; text: string }[] }) {
   const max = Math.max(1, ...items.map((i) => i.value));
   return (
@@ -105,7 +102,7 @@ export function AdSieveStatsPanel({ stats }: { stats: AdSieveStats }) {
             {stats.downvoteReasons.length > 0 && (
               <BreakdownList label="Downvote reasons"
                 items={stats.downvoteReasons.map((r) => ({
-                  key: r.reason, label: reasonLabel(r.reason), value: r.votes, text: plural(r.votes, 'vote'),
+                  key: r.reason, label: labelFor(VOTE_REASON_LABELS, r.reason), value: r.votes, text: plural(r.votes, 'vote'),
                 }))} />
             )}
           </Group>
@@ -137,6 +134,7 @@ export function AdSieveStatsPanel({ stats }: { stats: AdSieveStats }) {
       {stats.contributing && stats.since && (
         <p className="text-xs text-muted-foreground">
           Votes and contributions are counted from {formatDateShort(stats.since)} and include those already on your patterns then.
+          Each send counts once, so changing a vote adds to the other side.
         </p>
       )}
     </div>

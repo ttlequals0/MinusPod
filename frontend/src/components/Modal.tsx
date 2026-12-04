@@ -176,7 +176,7 @@ export function Modal({
               </div>
             )}
             <div className="min-h-0 flex-1 overflow-y-auto">{children}</div>
-            {footer !== undefined && <div className="shrink-0 flex flex-wrap items-center justify-end gap-2 p-4 border-t border-border">{footer}</div>}
+            {footer !== undefined && <div className="@container shrink-0 flex flex-wrap items-center justify-end gap-2 p-4 border-t border-border">{footer}</div>}
           </>
         ) : children}
       </div>

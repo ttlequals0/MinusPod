@@ -4,6 +4,14 @@ import { Modal, dialogFooterBtn } from './Modal';
 import { btnOutline, btnPrimary } from './buttonStyles';
 import type { CommunityConsent } from '../api/community';
 
+export const SHARE_LABEL = 'Share to AdSieve';
+
+// The Patterns header button's tooltip: its label, or why it is not ready.
+export function shareButtonTitle(pending: boolean, failed: boolean): string {
+  if (pending) return 'Checking AdSieve settings';
+  return failed ? 'Could not check AdSieve settings.' : SHARE_LABEL;
+}
+
 // Shown instead of the submit flow when this instance does not contribute.
 export function AdSieveShareInfoModal({ consent, onClose }: { consent: CommunityConsent | null; onClose: () => void }) {
   const titleId = useId();
@@ -13,7 +21,7 @@ export function AdSieveShareInfoModal({ consent, onClose }: { consent: Community
       onClose={onClose}
       ariaLabelledBy={titleId}
       panelClassName="max-w-md w-full"
-      header={<h2 id={titleId} className="text-lg font-semibold text-foreground">Share patterns with AdSieve</h2>}
+      header={<h2 id={titleId} className="text-lg font-semibold text-foreground">Share to AdSieve</h2>}
       footer={(
         <div className="flex w-full justify-end gap-2 max-sm:[&>*]:flex-auto">
           <button type="button" onClick={onClose} className={`${dialogFooterBtn} ${btnOutline}`}>Cancel</button>

@@ -19,11 +19,14 @@ import SortControls from '../components/SortControls';
 import { ScopeBadge } from '../components/ScopeBadge';
 import { CARD_STATE_ORDER, PatternStateCell, patternStateItems } from '../components/PatternStateCell';
 import { SwapLabel } from '../components/SwapLabel';
+import { ActionRow, ACTION_GROW } from '../components/ActionRow';
+import { ResponsiveLabel } from '../components/ResponsiveLabel';
+import { AdSieveIcon } from '../components/AdSieveIcon';
 import { PatternSourceBadge } from '../components/PatternSourceBadge';
 import AdSieveVoteButtons from '../components/AdSieveVoteButtons';
 import { hasAdSieveStateBadges } from '../components/AdSieveStateBadges';
 import { SegmentCategoryBadge } from '../components/SegmentCategoryBadge';
-import { AdSieveShareInfoModal } from '../components/AdSieveShareInfoModal';
+import { AdSieveShareInfoModal, SHARE_LABEL, shareButtonTitle } from '../components/AdSieveShareInfoModal';
 import { PatternImportDialog } from '../components/PatternImportDialog';
 import { formatDateShort, formatDateTime } from '../utils/format';
 import { audioSummaryLabel } from '../utils/patternAudio';
@@ -80,15 +83,10 @@ const PatternExportDialog = lazy(() => import('../components/PatternExportDialog
 ));
 
 const PROTECT_LABEL = 'Protect from sync';
-// Two card-row widths (each adds the vote pair, 44 px floor each): the full label fits from 9.4rem, Unprotect at normal padding from 7rem.
-// Full label where the row has room, `Protect` below it; the button tightens its padding only below the second width.
+// The card row's vote pair has a 44 px floor each; Unprotect at normal padding needs 7rem beside it.
+const TIGHT_PROTECT = '@max-[calc(7rem+max(44px,2.5rem)*2-1px)]:px-1.5';
 function ProtectLabel() {
-  return (
-    <>
-      <span className="hidden @min-[calc(9.4rem+max(44px,2.5rem)*2)]:inline">{PROTECT_LABEL}</span>
-      <span className="@min-[calc(9.4rem+max(44px,2.5rem)*2)]:hidden">Protect</span>
-    </>
-  );
+  return <ResponsiveLabel full={PROTECT_LABEL} short="Protect" at="protect" />;
 }
 
 // Short date with the full date and time as its tooltip, `-` when missing.
@@ -294,34 +292,34 @@ function PatternsPage() {
           {activeTab === 'patterns' && <p className={pageDescription}>{sortedPatterns?.length || 0} patterns</p>}
         </div>
         {activeTab === 'patterns' && (
-          // Phones: one full-width row whose buttons share the space. The container query picks the label that fits.
-          <div className="flex items-center gap-2 text-sm max-sm:@container sm:gap-3 sm:justify-end">
+          // Phones: one full-width row whose buttons share the space; the container width picks the label that fits.
+          <ActionRow variant="header">
             <button
               type="button"
               onClick={() => setImportOpen(true)}
-              className={`${btnBase} ${btnOutline} min-w-0 flex-auto justify-center sm:flex-none`}
+              className={`${btnBase} ${btnOutline} ${ACTION_GROW}`}
             >
               Import
             </button>
             <button
               type="button"
               onClick={() => setExportOpen(true)}
-              className={`${btnBase} ${btnOutline} min-w-0 flex-auto justify-center sm:flex-none`}
+              className={`${btnBase} ${btnOutline} ${ACTION_GROW}`}
             >
               Export
             </button>
             <button
               type="button"
-              aria-label="Share with AdSieve"
+              aria-label={SHARE_LABEL}
               onClick={() => setShareOpen(true)}
               disabled={consentPending || consentError}
-              title={consentPending ? 'Checking AdSieve settings' : consentError ? 'Could not check AdSieve settings.' : 'Share with AdSieve'}
-              className={`${btnBase} ${btnOutline} min-w-0 flex-auto justify-center sm:flex-none`}
+              title={shareButtonTitle(consentPending, consentError)}
+              className={`${btnBase} ${btnOutline} ${ACTION_GROW}`}
             >
-              <span className="hidden sm:inline @min-[20rem]:inline">Share with AdSieve</span>
-              <span className="sm:hidden @min-[20rem]:hidden">Share</span>
+              <AdSieveIcon />
+              Share
             </button>
-          </div>
+          </ActionRow>
         )}
       </div>
       <PatternImportDialog
@@ -573,7 +571,7 @@ function PatternsPage() {
             >
               Audio: {audioSummaryLabel(pattern.audio)}
             </div>
-            <div className={`@container flex flex-wrap items-center justify-end gap-2 ${isAdSievePattern(pattern) ? 'pt-2' : ''}`}>
+            <ActionRow variant="end" className={isAdSievePattern(pattern) ? 'pt-2' : ''}>
               {isAdSievePattern(pattern) && (
                 <DemoDisabled>
                   <button
@@ -581,7 +579,7 @@ function PatternsPage() {
                     aria-label={pattern.protected_from_sync ? 'Unprotect' : PROTECT_LABEL}
                     title={pattern.protected_from_sync ? 'Unprotect' : PROTECT_LABEL}
                     onClick={(e) => { e.stopPropagation(); handleToggleProtect(pattern); }}
-                    className={`${btnBase} ${btnOutline} mr-auto min-w-0 justify-center @max-[calc(7rem+max(44px,2.5rem)*2-1px)]:px-1.5`}
+                    className={`${btnBase} ${btnOutline} mr-auto min-w-0 justify-center ${TIGHT_PROTECT}`}
                   >
                     <SwapLabel
                       label={pattern.protected_from_sync ? 'Unprotect' : <ProtectLabel />}
@@ -591,7 +589,7 @@ function PatternsPage() {
                 </DemoDisabled>
               )}
               <AdSieveVoteButtons pattern={pattern} variant="card" />
-            </div>
+            </ActionRow>
           </div>
         ))}
         {paginatedPatterns?.length === 0 && (

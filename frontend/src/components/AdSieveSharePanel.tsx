@@ -9,7 +9,8 @@ import { getErrorMessage } from '../api/client';
 import { useCommunitySyncStatus } from '../hooks/useCommunitySyncStatus';
 import { Badge } from './Badge';
 import { AdSieveStateBadges, adSieveStateItems } from './AdSieveStateBadges';
-import { ACTION_FILL, ActionRow, AdSieveCleanupFirst } from './AdSieveCleanupFirst';
+import { ActionRow, ACTION_FILL } from './ActionRow';
+import { AdSieveCleanupFirst } from './AdSieveCleanupFirst';
 import { BAND_LABEL, SendList, submissionResultView } from './AdSieveReviewStep';
 import { useAdSieveWriteBlock } from './AdSieveWriteNotice';
 import { DemoDisabled } from './DemoDisabled';
@@ -43,19 +44,18 @@ interface Props {
   unsaved: boolean;
 }
 
-// One pattern's readiness, the exact fields that would be sent, the tier choice and Send, on the same routes as the bulk flow.
+// One pattern's readiness, what would be sent, the tier choice and Send, on the bulk flow's routes.
 export function AdSieveSharePanel({ pattern, active, unsaved }: Props) {
   const queryClient = useQueryClient();
   const sync = useCommunitySyncStatus();
   const { blocked, notice } = useAdSieveWriteBlock(sync.data);
-  const [opened, setOpened] = useState(false);
+  const [seen, setSeen] = useState(false);
   const [tier, setTier] = useState<ShareTier | null>(null);
   const [cleanupPending, setCleanupPending] = useState(false);
   const polls = useRef(0);
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (active) setOpened(true);
-  }, [active]);
+  // Set during render, so a tab that was shown once stays checked; no effect is needed.
+  if (active && !seen) setSeen(true);
+  const opened = active || seen;
 
   const sentState = adSieveStateItems(pattern);
   const alreadySent = sentState.some((i) => i.key === 'submitted');

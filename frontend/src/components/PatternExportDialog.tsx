@@ -24,7 +24,7 @@ interface Props {
   onClose: () => void;
   // Opens a pattern in its detail dialog, for the link to an original in the review step.
   onOpenPattern?: (pattern: AdPattern) => void;
-  // The Share with AdSieve button opens on Check readiness and runs it for the default selection.
+  // The Patterns header Share button opens on Check readiness and runs it for the default selection.
   initialDestination?: Destination;
   checkOnOpen?: boolean;
 }
