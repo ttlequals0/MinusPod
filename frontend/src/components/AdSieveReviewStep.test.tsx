@@ -21,6 +21,7 @@ const mockSuggestions = vi.fn();
 const mockApprove = vi.fn();
 const mockPreview = vi.fn();
 const mockSync = vi.fn();
+const poll = vi.hoisted(() => ({ ms: 20 }));
 const mockSystem = vi.fn();
 
 vi.mock('../api/patterns', async (importOriginal) => ({
@@ -31,7 +32,7 @@ vi.mock('../api/patterns', async (importOriginal) => ({
 vi.mock('../hooks/useLlmEnabled', async () => (await import('../test/llmEnabled')).llmEnabledMock);
 vi.mock('../api/community', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../api/community')>()),
-  ADSIEVE_POLL_MS: 20,
+  get ADSIEVE_POLL_MS() { return poll.ms; },
   submitCommunityPatterns: (...a: unknown[]) => mockSubmit(...a),
   getCommunityOutbox: (...a: unknown[]) => mockOutbox(...a),
   getCommunitySyncStatus: (...a: unknown[]) => mockSync(...a),
@@ -86,6 +87,7 @@ const clients: QueryClient[] = [];
 
 // A failing or timed-out test must not leave fake timers or mounted trees behind.
 afterEach(() => {
+  poll.ms = 20;
   vi.useRealTimers();
   cleanup();
   clients.splice(0).forEach((c) => c.clear());
@@ -454,6 +456,7 @@ describe('cleanup first', () => {
 
     it('frees the review step with a message when the run never finishes', async () => {
       vi.useFakeTimers();
+      poll.ms = 30_000; // few poll ticks across the 10 minute run limit, so speed does not matter
       mockStatus.mockResolvedValue({ inProgress: true, lastSummary: null });
       renderStep();
       fireEvent.click(screen.getByRole('checkbox', { name: 'Send this pattern to AdSieve' }));
