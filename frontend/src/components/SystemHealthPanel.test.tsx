@@ -509,6 +509,15 @@ describe('SystemHealthPanel: pattern server', () => {
     expect(lines()[0]).toMatch(/^Not reachable, checked .*: the server answered 500$/);
   });
 
+  it('shows the database reason from the readiness check', () => {
+    render(<SystemHealthPanel sectionVisible status={status({
+      patternServer: server({ reachable: false, reachableDetail: "the server's database is not answering" }),
+    })} />);
+    open();
+    expand();
+    expect(lines()[0]).toMatch(/^Not reachable, checked .*: the server's database is not answering$/);
+  });
+
   it('says not checked yet rather than reachable before any check', () => {
     render(<SystemHealthPanel sectionVisible status={status({ patternServer: server({ reachable: null, checkedAt: null }) })} />);
     open();

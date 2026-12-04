@@ -140,7 +140,7 @@ for (const scale of [100, 125, 150]) {
   });
 }
 
-const LONGEST_REASON = 'the server reports it is not healthy';
+const LONGEST_REASON = "the server's database is not answering";
 const HEALTH_STATES = [
   ['reachable', sync({})],
   ['not-reachable', sync({ reachable: false, reachableDetail: LONGEST_REASON, outboxCount: 3 })],
@@ -205,7 +205,7 @@ for (const [width, scale, dark] of HEALTH_SHOTS) {
         await page.getByRole('button', { name: 'Podping details' }).evaluate((el) =>
           window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 140, behavior: 'instant' }));
         await page.waitForTimeout(250);
-        await capture(page, `${state}${dark ? '-dark' : ''}-${width}-${scale}`, 'final/health-v1');
+        await capture(page, `${state}${dark ? '-dark' : ''}-${width}-${scale}`, 'final/health-v2');
       });
     });
   }
