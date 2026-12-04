@@ -14,7 +14,7 @@ import { dialogFooterBtn } from './Modal';
 import Checkbox from './Checkbox';
 import { Badge } from './Badge';
 import { DemoDisabled } from './DemoDisabled';
-import { ReadinessWarnings, SponsorTagsEditor, SponsorTagsToggle } from './SponsorTagsEditor';
+import { ReadinessWarnings, SponsorTagsEditor, SponsorTagsToggle, useSponsorBases } from './SponsorTagsEditor';
 import { AdSieveCleanupFirst } from './AdSieveCleanupFirst';
 import { btnOutline, btnPrimary } from './buttonStyles';
 import { useAdSieveWriteBlock } from './AdSieveWriteNotice';
@@ -134,6 +134,8 @@ export function AdSieveReviewStep({
   const tierInfo = useMemo(() => new Map(preview.tiers.map((t) => [t.id, t])), [preview.tiers]);
   const warned = useMemo(() => new Map(preview.warnings.map((w) => [w.id, w.warnings])), [preview.warnings]);
   const ids = preview.ready.filter((id) => bodies.has(id));
+  const bases = useSponsorBases();
+  for (const id of ids) bases.remember(id, bodies.get(id)!.body, !!overrides[id] || refreshing);
   // Confirmation applies only to the body the user reviewed.
   const live = ids.filter((id) => confirmed.get(id) === bodies.get(id)!.signature);
 
@@ -282,7 +284,7 @@ export function AdSieveReviewStep({
                     )}
                   </div>
                   {editing === id && !variantOf && (
-                    <SponsorTagsEditor patternId={id} baseSponsor={pattern?.sponsor ?? ''} override={overrides[id]}
+                    <SponsorTagsEditor patternId={id} base={bases.get(id) ?? { sponsor: pattern?.sponsor ?? '', aliases: [], tags: [] }} override={overrides[id]}
                       disabled={send.isPending || cleanupPending} onChange={(next) => onOverride(id, next)} />
                   )}
                   {confirmed.has(id) && !live.includes(id) && (

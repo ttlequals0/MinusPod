@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { getTagVocabulary } from '../api/community';
 import type { PatternOverride } from '../api/patterns';
-import { TagChips } from './TagChips';
+import { TagPicker } from './TagPicker';
 import { inputBase } from './fieldStyles';
 
 interface Props {
@@ -10,6 +10,8 @@ interface Props {
   baseAliases: string[];
   baseTags: string[];
   override?: PatternOverride;
+  // The table row indents under its checkbox; a panel fills its column.
+  flush?: boolean;
   onChange: (next: PatternOverride | undefined) => void;
 }
 
@@ -26,6 +28,7 @@ export function PatternExportEditRow({
   baseAliases,
   baseTags,
   override,
+  flush = false,
   onChange,
 }: Props) {
   const { data: vocab } = useQuery({
@@ -70,7 +73,7 @@ export function PatternExportEditRow({
     `flex-1 min-w-0 ${inputBase}`;
 
   return (
-    <div className="sm:ml-6 mt-1 mb-2 p-3 rounded border border-border bg-muted/30 space-y-2 text-xs">
+    <div className={`${flush ? '' : 'sm:ml-6 mt-1 mb-2'} p-3 rounded border border-border bg-muted/30 space-y-2 text-xs`}>
       <div className="flex flex-col sm:flex-row sm:items-center gap-2">
         <label
           className="w-24 shrink-0 text-muted-foreground"
@@ -103,25 +106,16 @@ export function PatternExportEditRow({
         />
       </div>
       <div className="flex flex-col sm:flex-row sm:items-start gap-2">
-        <label
-          className="w-24 shrink-0 pt-1 text-muted-foreground"
-          htmlFor={`tags-${patternId}`}
-        >
-          Tags
-        </label>
-        <div className="flex-1 space-y-1">
-          <input
-            id={`tags-${patternId}`}
-            type="text"
-            placeholder="comma-separated, e.g. universal, business"
-            className={`w-full ${inputBase}`}
-            value={tags.join(', ')}
-            onChange={(e) => update({ sponsor_tags: chips(e.target.value) })}
+        <span id={`tags-${patternId}`} className="w-24 shrink-0 pt-1 text-muted-foreground">Tags</span>
+        <div className="min-w-0 flex-1 space-y-1">
+          <TagPicker
+            selected={tags}
+            ariaLabelledBy={`tags-${patternId}`}
+            onToggle={(tag) => update({ sponsor_tags: tags.includes(tag) ? tags.filter((t) => t !== tag) : [...tags, tag] })}
           />
-          <TagChips tags={tags} />
           {unknownTags.length > 0 && (
             <p className="text-xs text-destructive">
-              Unknown tags will be rejected: {unknownTags.join(', ')}. See patterns/vocabulary.json.
+              Unknown tags will be rejected: {unknownTags.join(', ')}. Select them to remove them.
             </p>
           )}
         </div>

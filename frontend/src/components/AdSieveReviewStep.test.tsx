@@ -34,7 +34,10 @@ vi.mock('../api/community', async (importOriginal) => ({
   submitCommunityPatterns: (...a: unknown[]) => mockSubmit(...a),
   getCommunityOutbox: (...a: unknown[]) => mockOutbox(...a),
   getCommunitySyncStatus: (...a: unknown[]) => mockSync(...a),
-  getTagVocabulary: () => Promise.resolve({ all_tags: ['universal'] }),
+  getTagVocabulary: () => Promise.resolve({
+    vocabulary_version: 1, all_tags: ['business', 'universal'], podcast_genres: [{ tag: 'business', description: 'Business shows' }],
+    sponsor_industries: [], special_tags: [{ tag: 'universal', description: 'Sponsors that advertise broadly' }],
+  }),
 }));
 vi.mock('../api/settings', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../api/settings')>()),
@@ -100,6 +103,19 @@ beforeEach(() => {
 });
 
 describe('AdSieveReviewStep', () => {
+  it('opens the editor with the sponsor, aliases and tags of the body and reports a toggled tag', async () => {
+    const onOverride = vi.fn();
+    renderStep({ preview: preview({ submissions: [{ id: 3, tier: 'all', body: body({ sponsor_aliases: ['Acme Corp'] }) }] }), onOverride });
+    await userEvent.click(screen.getByRole('button', { name: 'Edit sponsor and tags' }));
+    expect((screen.getByLabelText('Sponsor') as HTMLInputElement).value).toBe('Acme');
+    expect((screen.getByLabelText('Aliases') as HTMLInputElement).value).toBe('Acme Corp');
+    expect((await screen.findByRole('button', { name: 'universal' })).getAttribute('aria-pressed')).toBe('true');
+    await userEvent.click(screen.getByRole('button', { name: 'business' }));
+    expect(onOverride).toHaveBeenLastCalledWith(3, { sponsor_tags: ['universal', 'business'] });
+    await userEvent.click(screen.getByRole('button', { name: 'universal' }));
+    expect(onOverride).toHaveBeenLastCalledWith(3, { sponsor_tags: [] });
+  });
+
   it('shows the text, sponsor, category, language and tier that will be sent', () => {
     renderStep();
     const card = screen.getByRole('region', { name: 'Pattern 3' });

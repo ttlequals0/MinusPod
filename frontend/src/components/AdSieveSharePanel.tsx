@@ -14,7 +14,7 @@ import { ACTION_FILL } from './ActionRow';
 import { SHARE_LABEL } from './AdSieveShareInfoModal';
 import { ShareButtonContent } from './AdSieveIcon';
 import { AdSieveCleanupFirst } from './AdSieveCleanupFirst';
-import { ReadinessWarnings, SponsorTagsEditor, SponsorTagsToggle } from './SponsorTagsEditor';
+import { ReadinessWarnings, SponsorTagsEditor, SponsorTagsToggle, useSponsorBases } from './SponsorTagsEditor';
 import { BAND_LABEL, SendList, submissionResultView } from './AdSieveReviewStep';
 import { useAdSieveWriteBlock } from './AdSieveWriteNotice';
 import { DemoDisabled } from './DemoDisabled';
@@ -80,6 +80,8 @@ export function AdSieveSharePanel({ pattern, active, unsaved }: Props) {
   });
   const preview = check.data;
   const submission = preview?.submissions.find((s) => s.id === pattern.id);
+  const bases = useSponsorBases();
+  if (submission) bases.remember(pattern.id, submission.body, !!applied || check.isPlaceholderData);
   const info = preview?.tiers.find((t) => t.id === pattern.id);
   const band = preview?.dedupe.find((d) => d.id === pattern.id)?.band ?? 'new';
   const rejected = preview?.rejected.find((r) => r.id === pattern.id);
@@ -123,7 +125,7 @@ export function AdSieveSharePanel({ pattern, active, unsaved }: Props) {
   const editor = (
     <div className="space-y-2">
       <SponsorTagsToggle open={editing} disabled={editBusy} className="max-sm:w-full" onToggle={() => setEditing((o) => !o)} />
-      {editing && <SponsorTagsEditor patternId={pattern.id} baseSponsor={pattern.sponsor ?? ''} override={override}
+      {editing && <SponsorTagsEditor patternId={pattern.id} base={bases.get(pattern.id) ?? { sponsor: pattern.sponsor ?? '', aliases: [], tags: [] }} override={override}
         disabled={editBusy} onChange={setOverride} />}
     </div>
   );
