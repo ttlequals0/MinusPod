@@ -5,6 +5,7 @@ import logging
 import math
 import re
 import threading
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 import json
 
@@ -290,6 +291,46 @@ def trim_piece_to_read(units, segment_bounds, lo, hi, sponsor_re, other_brand_re
         sentences = untrimmed
     return (sentences[0]['start'], sentences[-1]['end'],
             ' '.join(x['text'] for x in sentences))
+
+
+def _unit_offsets(units, text) -> list[tuple[dict, int, int]] | None:
+    """(unit, start, end) char offsets of the contiguous run of learning units whose
+    whitespace-joined text is `text`, or None when no run is."""
+    timed = [(unit, (unit.get('text') or '').strip()) for unit in units]
+    timed = [(unit, unit_text) for unit, unit_text in timed if unit_text]
+    lead = len(text) - len(text.lstrip())
+    for first in range(len(timed)):
+        if not text.startswith(timed[first][1], lead):
+            continue
+        out, pos = [], lead
+        for unit, unit_text in timed[first:]:
+            if text[pos:pos + len(unit_text)] != unit_text:
+                break
+            out.append((unit, pos, pos + len(unit_text)))
+            pos += len(unit_text)
+            gap = pos
+            while pos < len(text) and text[pos].isspace():
+                pos += 1
+            if pos == len(text):
+                return out
+            if pos == gap:
+                break
+    return None
+
+
+_WORD_CHAR = re.compile(r'\w')
+
+
+def _piece_times(offsets, text, start, end) -> tuple[float, float] | None:
+    """Start of the unit text[start:end] begins on and end of the one it ends on. An edge may cut
+    a unit only where the cut-off part has no word character (a dropped comma or period); None
+    when an edge splits a word, or the words of an untimed segment that holds several under one time."""
+    first = next(((unit, lo) for unit, lo, hi in offsets if lo <= start < hi), None)
+    last = next(((unit, hi) for unit, lo, hi in offsets if lo < end <= hi), None)
+    if (first is None or last is None
+            or _WORD_CHAR.search(text, first[1], start) or _WORD_CHAR.search(text, end, last[1])):
+        return None
+    return first[0]['start'], last[0]['end']
 
 
 def bounded_segment_texts(segments, start, end) -> list[str]:
@@ -1820,6 +1861,7 @@ class TextPatternMatcher:
         ad: dict = None,
         sponsor_from_reviewer: bool = False,
         keep_disabled_off: bool = False,
+        llm_review: bool = False,
     ) -> list[dict]:
         """Learn from a detected span, splitting it when it holds several ads.
 
@@ -1832,25 +1874,36 @@ class TextPatternMatcher:
         sponsor_from_reviewer: a person typed `sponsor`, which vouches for a piece of that
         sponsor only; a piece of another brand still needs brand evidence.
         keep_disabled_off: passed on to create_pattern_from_ad for every piece.
+
+        llm_review: while pattern_review_at_birth_enabled is on, every candidate piece first goes
+        through Pattern Cleanup's LLM review (pattern_birth_review) and only what it keeps, trims
+        or splits off is learned. Pipeline learning passes it; request handlers never do, so no
+        model call runs inside a web request.
         """
         if not self.db:
             return []
 
-        # Local import: split_planning imports this module for its phrase list.
-        from split_planning import HANDOFF_RE, build_split_candidates, build_split_pieces
+        # Local imports: split_planning imports this module for its phrase list, and
+        # pattern_birth_review for its learning helpers.
+        from pattern_birth_review import birth_reviewer, stamp_reviewed
+        from split_planning import (
+            HANDOFF_RE, build_split_candidates, build_split_pieces)
 
         reviewer_sponsor = canonical_sponsor_key(sponsor)
 
-        def create(piece_start, piece_end, piece_sponsor,
-                   from_split=False, piece_text=None, piece_category=category):
-            vouched = (sponsor_from_reviewer and bool(reviewer_sponsor)
-                       and canonical_sponsor_key(piece_sponsor) == reviewer_sponsor)
+        def vouched(piece_sponsor):
+            return (sponsor_from_reviewer and bool(reviewer_sponsor)
+                    and canonical_sponsor_key(piece_sponsor) == reviewer_sponsor)
+
+        def create(piece_start, piece_end, piece_sponsor, from_split=False, piece_text=None,
+                   piece_category=category, on_created=None):
             pattern_id = self.create_pattern_from_ad(
                 learning_segments, piece_start, piece_end, sponsor=piece_sponsor,
                 scope=scope, podcast_id=podcast_id, network_id=network_id,
                 episode_id=episode_id, category=piece_category,
                 from_split=from_split, ad_text=piece_text, brand_rows=rows,
-                sponsor_from_reviewer=vouched, keep_disabled_off=keep_disabled_off)
+                sponsor_from_reviewer=vouched(piece_sponsor), keep_disabled_off=keep_disabled_off,
+                on_created=on_created)
             return ([{'id': pattern_id, 'start': piece_start, 'end': piece_end}]
                     if pattern_id else [])
 
@@ -1889,6 +1942,8 @@ class TextPatternMatcher:
         members, cuts, brands = self.split_sources(ad or {}, sponsor, rows)
         member_sponsors = {member_label(m)[0] for m in members} - {None}
         merged_distinct = bool((ad or {}).get('merged_distinct_ads'))
+        reviewer = (birth_reviewer(self.db, podcast_id=podcast_id, episode_id=episode_id,
+                                   sponsors=self._registry()) if llm_review else None)
         labeled = [m for m in members if member_label(m) != (None, None)]
         intro_label = outro_label = (None, None)
         if labeled:
@@ -1904,18 +1959,50 @@ class TextPatternMatcher:
         repeated = [name for name, offsets in
                     brand_mention_offsets(ad_text, rows, patterns).items()
                     if len(offsets) >= 2]
-        if (end - start <= max_duration
-                and len(find_transition_offsets(ad_text)) <= 1
-                and not contaminated and not merged_distinct):
+        one_read = (end - start <= max_duration
+                    and len(find_transition_offsets(ad_text)) <= 1
+                    and not contaminated and not merged_distinct)
+        spans = timed_spans_from_segments(learning_segments, start, end)
+        # The split path divides here; a reviewed piece may move inside these dividers but never
+        # across a hard one.
+        dividers = (build_split_candidates(
+            spans, start, end, members=members, brands=brands, cuts=cuts, compiled=patterns,
+            segments=segments, with_source=True) if reviewer is not None or not one_read else [])
+        hard_times = [c['hard_time'] for c in dividers if 'hard_time' in c]
+
+        def learn(piece_start, piece_end, piece_sponsor,
+                  from_split=False, piece_text=None, piece_category=category):
+            if reviewer is None:
+                return create(piece_start, piece_end, piece_sponsor, from_split=from_split,
+                              piece_text=piece_text, piece_category=piece_category)
+            # Review on learns a subset of review off: a candidate the learning gates decline as a
+            # whole is declined, and no trim or split of it is asked for.
+            vetted = self._vetted_for_learning(
+                learning_segments, piece_start, piece_end, piece_sponsor, podcast_id=podcast_id,
+                from_split=from_split, ad_text=piece_text, brand_rows=rows,
+                sponsor_from_reviewer=vouched(piece_sponsor))
+            if vetted is None:
+                logger.info(f"Not learning {piece_start:.1f}-{piece_end:.1f}s: a learning gate "
+                            f"declines it; not reviewed")
+                return []
+            created = []
+            for lo, hi, piece in self._review_candidate_pieces(
+                    reviewer, piece_start, piece_end, *vetted, category=piece_category,
+                    segments=segments, units=learning_segments, hard_times=hard_times):
+                created.extend(create(
+                    lo, hi, piece.sponsor, from_split=from_split, piece_text=piece.text,
+                    piece_category=piece_category,
+                    on_created=(lambda pattern_id: stamp_reviewed(self.db, pattern_id))
+                    if piece.as_reviewed else None))
+            return created
+
+        if one_read:
             if (ad or {}).get('_member_of') and sponsor:
                 piece = trimmed(start, end, sponsor, cut_down, repeated)
-                return create(piece[0], piece[1], sponsor, piece_text=piece[2]) if piece else []
-            return create(start, end, sponsor, piece_text=ad_text)
+                return learn(piece[0], piece[1], sponsor, piece_text=piece[2]) if piece else []
+            return learn(start, end, sponsor, piece_text=ad_text)
 
-        spans = timed_spans_from_segments(learning_segments, start, end)
-        times = [c['time'] for c in build_split_candidates(
-            spans, start, end, members=members, brands=brands, cuts=cuts,
-            compiled=patterns, segments=segments)]
+        times = [c['time'] for c in dividers]
         if not times:
             if merged_distinct:
                 logger.info("Skipping pattern learning: merged ads have no reliable divider")
@@ -1927,7 +2014,7 @@ class TextPatternMatcher:
                     f"({a_cat}/{a_sp} vs {b_cat}/{b_sp}) and no divider was found")
                 return []
             # Nothing to split on; create_pattern_from_ad logs why it declines.
-            return create(start, end, sponsor, piece_text=ad_text)
+            return learn(start, end, sponsor, piece_text=ad_text)
         if any(span['start'] < cut < span['end']
                for cut in times for span in spans):
             logger.info("Skipping pattern learning: divider crosses untimed speech")
@@ -1969,66 +2056,59 @@ class TextPatternMatcher:
             if bounds is None:
                 continue
             created.extend(
-                create(bounds[0], bounds[1],
-                       canonical_sponsor(piece_sponsor),
-                       from_split=True, piece_text=bounds[2],
-                       piece_category=piece_category))
+                learn(bounds[0], bounds[1],
+                      canonical_sponsor(piece_sponsor),
+                      from_split=True, piece_text=bounds[2],
+                      piece_category=piece_category))
         return created
 
-    def create_pattern_from_ad(
-        self,
-        segments: list[dict],
-        start: float,
-        end: float,
-        sponsor: str = None,
-        scope: str = "podcast",
-        podcast_id: str = None,
-        network_id: str = None,
-        episode_id: str = None,
-        category: str = None,
-        from_split: bool = False,
-        ad_text: str = None,
-        brand_rows: list[dict] = None,
-        sponsor_from_reviewer: bool = False,
-        keep_disabled_off: bool = False,
-    ) -> int | None:
-        """Create an ad pattern from a detected ad segment; returns its ID, or None if rejected.
+    def _review_candidate_pieces(self, reviewer, lo, hi, sponsor, text, *, category, segments, units,
+                                 hard_times) -> list[tuple]:
+        """(start, end, piece) for each piece review at birth learns from the candidate lo-hi, which the
+        learning gates passed under `sponsor` with `text`; [] when the review declines it. A keep learns the
+        candidate's own span, as learning without review would; a trimmed or split-off piece takes its times
+        from the words it starts and ends on, and may not cross a merge-member or measured DAI divider
+        (hard_times)."""
+        from pattern_birth_review import context_around, review_candidate
 
-        Args:
-            scope: "global", "network" or "podcast"
-            episode_id: Tracks pattern origin
-            category: Segment category (#565) of the source marker; normalized, and
-                None stores NULL (read back as 'sponsor').
-            brand_rows: Registry brand rows already resolved by the caller; None looks them up.
-            sponsor_from_reviewer: A person typed the sponsor; skips the brand evidence gate only.
-            keep_disabled_off: The dedupe also sees disabled own patterns, and a near-duplicate
-                of one declines rather than inserting an active copy of a disabled
-                pattern. Review corrections set it; the pipeline does not.
-        """
-        if not self.db:
-            return None
+        review = review_candidate(
+            reviewer, text, sponsor=sponsor, category=category,
+            context=context_around(segments, lo, hi, text), label=f"{lo:.1f}-{hi:.1f}s")
+        if not review.pieces:
+            logger.info(f"Not learning {lo:.1f}-{hi:.1f}s: review at birth declined it ({review.reason})")
+            return []
+        if review.keep:
+            return [(lo, hi, review.pieces[0])]
+        offsets = _unit_offsets(units, text)
+        if offsets is None:
+            logger.info(f"Not learning {lo:.1f}-{hi:.1f}s: its text does not line up with "
+                        f"the word-timed transcript")
+            return []
+        out = []
+        for piece in review.pieces:
+            bounds = _piece_times(offsets, text, piece.start, piece.end)
+            if bounds is None:
+                logger.info(f"Not learning reviewed piece of {lo:.1f}-{hi:.1f}s for "
+                            f"{piece.sponsor}: an edge splits a word, or an untimed segment's words")
+                continue
+            crossed = [t for t in hard_times if bounds[0] + 0.01 < t < bounds[1] - 0.01]
+            if crossed:
+                logger.info(f"Not learning reviewed piece {bounds[0]:.1f}-{bounds[1]:.1f}s for "
+                            f"{piece.sponsor}: it crosses a recorded divider at {crossed[0]:.1f}s")
+                continue
+            logger.info(f"Review at birth: learning {bounds[0]:.1f}-{bounds[1]:.1f}s for "
+                        f"{piece.sponsor} from candidate {lo:.1f}-{hi:.1f}s")
+            out.append((bounds[0], bounds[1], piece))
+        return out
 
-        # Validate sponsor name before creating pattern
-        if not sponsor or len(sponsor.strip()) < 2:
-            logger.warning(f"Rejecting pattern: invalid sponsor name '{sponsor}'")
+    def _vetted_for_learning(self, segments, start, end, sponsor, *, podcast_id=None, from_split=False,
+                             ad_text=None, brand_rows=None, sponsor_from_reviewer=False) -> tuple[str, str] | None:
+        """(sponsor, text) a pattern learned from start-end would store, or None (logged) when a learning gate
+        declines it: sponsor label, duration, text length, transitions, other brands, brand reads. Stores
+        nothing; create_pattern_from_ad's arguments mean the same here."""
+        sponsor = self._learnable_sponsor(sponsor, podcast_id)
+        if sponsor is None:
             return None
-
-        sponsor_lower = sponsor.lower().strip()
-        if sponsor_lower in self.INVALID_SPONSORS:
-            logger.warning(f"Rejecting pattern: generic/invalid sponsor '{sponsor}'")
-            return None
-        # Segment, structure, and show-name labels arrive here as sponsors when
-        # the model has no advertiser to name. podcast_id is the feed slug, and
-        # names_the_show compares with separators stripped, so it matches.
-        clean_sponsor = sanitize_sponsor_label(sponsor, show_name=podcast_id)
-        if clean_sponsor is None:
-            logger.warning(
-                f"Rejecting pattern: '{sponsor}' is a segment or structure "
-                f"name, not an advertiser")
-            return None
-        # The normalized label is what is stored: a lead-in the model left on
-        # ("Sponsored by Acme") would otherwise become the pattern's brand.
-        sponsor = clean_sponsor
 
         # Reject contaminated multi-ad spans (upper) and short spans (lower): real
         # sponsor reads almost never fit in under 15 seconds (an 8 s span was the
@@ -2075,10 +2155,6 @@ class TextPatternMatcher:
                 f"max {MAX_PATTERN_CHARS} chars (likely contaminated with multiple ads)"
             )
             return None
-
-        # Extract intro and outro at sentence boundaries
-        intro = _extract_intro_phrase(ad_text)
-        outro = _extract_outro_phrase(ad_text)
 
         # Counts positions, not phrase-list entries: "this episode is brought
         # to you by" contains "brought to you by", so the commonest opener in
@@ -2136,6 +2212,53 @@ class TextPatternMatcher:
                 f"Rejecting pattern: '{sponsor}' is a new single-word sponsor with no "
                 f"domain or promo code in the text backing it as a brand")
             return None
+        return sponsor, ad_text
+
+    def create_pattern_from_ad(
+        self,
+        segments: list[dict],
+        start: float,
+        end: float,
+        sponsor: str = None,
+        scope: str = "podcast",
+        podcast_id: str = None,
+        network_id: str = None,
+        episode_id: str = None,
+        category: str = None,
+        from_split: bool = False,
+        ad_text: str = None,
+        brand_rows: list[dict] = None,
+        sponsor_from_reviewer: bool = False,
+        keep_disabled_off: bool = False,
+        on_created: Callable[[int], None] | None = None,
+    ) -> int | None:
+        """Create an ad pattern from a detected ad segment; returns its ID, or None if rejected.
+
+        Args:
+            scope: "global", "network" or "podcast"
+            episode_id: Tracks pattern origin
+            category: Segment category (#565) of the source marker; normalized, and
+                None stores NULL (read back as 'sponsor').
+            brand_rows: Registry brand rows already resolved by the caller; None looks them up.
+            sponsor_from_reviewer: A person typed the sponsor; skips the brand evidence gate only.
+            keep_disabled_off: The dedupe also sees disabled own patterns, and a near-duplicate
+                of one declines rather than inserting an active copy of a disabled
+                pattern. Review corrections set it; the pipeline does not.
+            on_created: Called with the new pattern's ID once it is stored; not for a reused
+                near-duplicate.
+        """
+        if not self.db:
+            return None
+
+        vetted = self._vetted_for_learning(
+            segments, start, end, sponsor, podcast_id=podcast_id, from_split=from_split,
+            ad_text=ad_text, brand_rows=brand_rows, sponsor_from_reviewer=sponsor_from_reviewer)
+        if vetted is None:
+            return None
+        sponsor, ad_text = vetted
+        duration = end - start
+        intro = _extract_intro_phrase(ad_text)
+        outro = _extract_outro_phrase(ad_text)
 
         # Only a span that passed every validation gate above may credit an
         # existing pattern's confirmation_count, and reuses a near-identical
@@ -2198,6 +2321,8 @@ class TextPatternMatcher:
             )
 
             logger.info(f"Created text pattern {pattern_id} for sponsor: {sponsor}")
+            if on_created is not None:
+                on_created(pattern_id)
 
             # Reload patterns
             self._load_patterns()
@@ -2207,6 +2332,29 @@ class TextPatternMatcher:
         except Exception as e:
             logger.error(f"Failed to create pattern: {e}")
             return None
+
+    def _learnable_sponsor(self, sponsor: str | None, podcast_id: str | None) -> str | None:
+        """The advertiser label a learned pattern stores for `sponsor`, or None (logged) when it names none."""
+        if not sponsor or len(sponsor.strip()) < 2:
+            logger.warning(f"Rejecting pattern: invalid sponsor name '{sponsor}'")
+            return None
+
+        sponsor_lower = sponsor.lower().strip()
+        if sponsor_lower in self.INVALID_SPONSORS:
+            logger.warning(f"Rejecting pattern: generic/invalid sponsor '{sponsor}'")
+            return None
+        # Segment, structure, and show-name labels arrive here as sponsors when
+        # the model has no advertiser to name. podcast_id is the feed slug, and
+        # names_the_show compares with separators stripped, so it matches.
+        clean_sponsor = sanitize_sponsor_label(sponsor, show_name=podcast_id)
+        if clean_sponsor is None:
+            logger.warning(
+                f"Rejecting pattern: '{sponsor}' is a segment or structure "
+                f"name, not an advertiser")
+            return None
+        # The normalized label is what is stored: a lead-in the model left on
+        # ("Sponsored by Acme") would otherwise become the pattern's brand.
+        return clean_sponsor
 
     def split_pattern(self, pattern_id: int) -> list[int]:
         """Split a multi-sponsor pattern into separate patterns.

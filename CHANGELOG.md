@@ -10,6 +10,10 @@ release notes.
 
 ## [Unreleased]
 
+### Added
+
+- Review at birth, off by default: with Settings > Detection > Pattern cleanup > Review new patterns before they are learned (`pattern_review_at_birth_enabled`, `reviewAtBirth` on the pattern cleanup settings route) on, processing sends each pattern it is about to learn through Pattern Cleanup's review first, with the cleanup provider, model and prompt. A keep learns the candidate, a trim learns the kept words (any trim, with the duration from their word times), a split learns each sponsor's read on its own, and a contaminated verdict, an answer that fails validation or a failed or rate-limited call learns nothing from that ad. A candidate the usual learning checks decline as a whole is not reviewed, so a trim or split never makes a declined candidate learnable. Each review is one request with no retries, re-sends or failover and a timeout of at most 60 seconds. After a failed call or an answer that is not JSON the rest of the episode is not reviewed, and a rate-limited call holds the queue as chapter generation does. A piece keeps the recorded category. A kept or trimmed candidate keeps the recorded sponsor; a split-off piece takes the review's sponsor name only when it is read more often in the piece and passes the same sponsor-name checks as the recorded one. A trimmed or split-off piece may not cross a recorded merge or measured ad-insertion boundary. A run cancelled or taken over during a review stops before the episode is published. Confirm and adjust are not reviewed, a pattern learned as the review answered is not sent to the model again by scheduled cleanup until it changes, and a System One cleanup route or the provider set to None counts as off.
+
 ### Fixed
 
 - An audio fingerprint match now ends where the learned span ended. It used to end about 2.7 seconds early, because the stored fingerprint stops short of the end of its audio, so the last seconds of a matched ad, intro or outro were left in the episode.

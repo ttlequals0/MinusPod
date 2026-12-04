@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from typing import NamedTuple
 
 from audio_enforcer import AudioEnforcer
-from cancel import _check_cancel
+from cancel import ProcessingCancelled, ProcessingOwnershipLost, _check_cancel
 from llm_client import (
     get_llm_client, get_api_key, route_has_credential, LLMClient,
     is_connectivity_error, is_retryable_error, is_not_found_error,
@@ -103,8 +103,7 @@ from ad_detector.cue_pair_ads import synthesize_ads_from_cue_pairs
 from ad_detector.keep_content import CONTENT_SYSTEM_PROMPT, invert_content_to_ads
 from llm_capabilities import PASS_AD_DETECTION_1, PASS_AD_DETECTION_2
 from sponsor_service import (
-    SponsorService, has_own_domain, is_known_single_word_sponsor, prompt_sponsor_name,
-    registry_name_set)
+    SponsorService, learning_sponsor_blocked, prompt_sponsor_name, registry_name_set)
 from text_pattern_matcher import is_defined_pattern
 from transcriber.segments import drop_loop_cues, find_loop_runs
 from text_recurrence import format_recurrence_hint
@@ -223,12 +222,6 @@ __all__ = [
 ]
 
 logger = logging.getLogger('podcast.claude')
-
-
-def _evidenced_short_brand(sponsor: str, text: str) -> bool:
-    """Whether the read writes sponsor's own domain ("ikea.se" for IKEA) and sponsor
-    is not a word that is never a brand (is_non_brand_token)."""
-    return not is_non_brand_token(sponsor) and has_own_domain(sponsor.strip(), text)
 
 
 def _interior_text(segments: list[dict], lo: float, hi: float) -> str:
@@ -3101,26 +3094,10 @@ class AdDetector:
         Gate B lets an unknown short word through only when the transcript in
         bounds writes the brand's own domain (has_own_domain). Returns True if the sponsor
         should be rejected."""
-        # Gate A: reject sponsors that are strict prefixes of known sponsors
-        if self.sponsor_service:
-            sponsor_lower = sponsor.lower()
-            all_sponsors = self.sponsor_service.get_sponsors()
-            for s in all_sponsors:
-                known = s['name'].lower()
-                if known != sponsor_lower and known.startswith(sponsor_lower + ' '):
-                    logger.info(f"Skipping pattern: '{sponsor}' is prefix of '{s['name']}'")
-                    return True
-
-        # Gate B: reject single short words for unknown sponsors.
-        # "Known" is defined once in is_known_single_word_sponsor.
-        words = sponsor.strip().split()
-        if len(words) == 1 and len(sponsor.strip()) < 6:
-            if not (is_known_single_word_sponsor(sponsor, registry_names, active_pattern_sponsors)
-                    or _evidenced_short_brand(sponsor, extract_text_from_segments(segments, *bounds))):
-                logger.info(f"Skipping pattern for unknown short sponsor: '{sponsor}'")
-                return True
-
-        return False
+        return learning_sponsor_blocked(
+            sponsor, self.sponsor_service.get_sponsors() if self.sponsor_service else [],
+            registry_names, active_pattern_sponsors,
+            evidence_text=extract_text_from_segments(segments, *bounds))
 
     def _create_pattern_and_fingerprint(
         self, ad: dict, segments: list[dict], sponsor: str,
@@ -3141,6 +3118,7 @@ class AdDetector:
                 episode_id=episode_id,
                 category=ad.get('category'),
                 ad=ad,
+                llm_review=True,
             )
 
             if pattern_ids:
@@ -3167,6 +3145,9 @@ class AdDetector:
                                 f"No fingerprint for pattern {created['id']}: "
                                 f"{result.skipped_reason}")
                 return True
+        except (ProcessingCancelled, ProcessingOwnershipLost):
+            # Review at birth can wait on a model call; a run stopped meanwhile stops here too.
+            raise
         except Exception as e:
             logger.warning(f"Failed to create pattern from detection: {e}")
         return False

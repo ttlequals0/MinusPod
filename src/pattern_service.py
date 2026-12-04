@@ -10,6 +10,7 @@ from config import (
     PROMOTION_SIMILARITY_THRESHOLD,
     SPONSOR_GLOBAL_THRESHOLD
 )
+from cancel import ProcessingCancelled, ProcessingOwnershipLost
 from text_pattern_matcher import TextPatternMatcher
 from pattern_variants import merge_variants
 from utils.pattern_merge import is_own, merge_refusal
@@ -853,6 +854,7 @@ class PatternService:
                     episode_id=episode_id,
                     category=ad.get('category'),
                     ad=ad,
+                    llm_review=True,
                 )
                 if pattern_ids:
                     logger.info(
@@ -864,6 +866,8 @@ class PatternService:
                         f"[{slug}:{episode_id}] Declined to auto-create pattern "
                         f"for '{sponsor}' (validator rejected)"
                     )
+            except (ProcessingCancelled, ProcessingOwnershipLost):
+                raise
             except Exception as e:
                 logger.warning(
                     f"[{slug}:{episode_id}] Failed to process verification miss "

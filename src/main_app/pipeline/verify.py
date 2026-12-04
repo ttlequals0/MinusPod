@@ -8,6 +8,7 @@ from ad_detector.cue_boundary_snap import (
     MIN_CUE_CONFIDENCE_FOR_SNAP, show_cue_overlapping, snap_min_confidence, snap_split_edge)
 
 from audio_processor import get_replacement_duration
+from cancel import ProcessingCancelled, ProcessingOwnershipLost
 from ad_validator import user_trimmed_keep_ranges
 from utils.markers import (EDGE_TOLERANCE, auto_confirm_releases, covering_confirm,
                            dai_core_spans, finite_number, fold_marker_pair, foldable_twin,
@@ -1310,8 +1311,9 @@ def _run_verification_pass(ctx, processed_path, pass1_cuts,
         ledger.emit(slug, episode_id, run_stats)
 
         verification_ok = not crosspass_rerender_failed
-    except (ProviderRateLimitedError, ModelLoadError):
-        # The run-level handler must see these: re-queue and redo the run, not finalize unverified.
+    except (ProviderRateLimitedError, ModelLoadError, ProcessingCancelled, ProcessingOwnershipLost):
+        # The run-level handler must see these: re-queue and redo the run, or stop it, not finalize
+        # unverified.
         raise
     except Exception as e:
         audio_logger.error(f"[{slug}:{episode_id}] Verification pass failed: {e}")

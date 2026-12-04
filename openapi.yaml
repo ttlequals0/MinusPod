@@ -13700,6 +13700,11 @@ paths:
                   type: [string, 'null']
                   maxLength: 200
                   description: Blank or null inherits the detection model.
+                reviewAtBirth:
+                  type: boolean
+                  description: >-
+                    Review each learned pattern candidate with the cleanup
+                    route and prompt before it is stored. Default false.
       responses:
         '200':
           description: Updated settings
@@ -16593,6 +16598,11 @@ components:
           type: string
           maxLength: 200
           description: Blank inherits the detection model.
+        reviewAtBirth:
+          type: boolean
+          description: >-
+            Whether pipeline learning reviews each pattern candidate with the
+            cleanup route and prompt before storing it (pattern_review_at_birth_enabled).
 
     PatternCleanupStatus:
       allOf:
@@ -19906,6 +19916,14 @@ components:
           properties:
             value:
               type: [string, 'null']
+            isDefault:
+              type: boolean
+        patternReviewAtBirthEnabled:
+          type: object
+          description: Whether pipeline learning reviews each pattern candidate with the pattern cleanup route and prompt before storing it. Default false.
+          properties:
+            value:
+              type: boolean
             isDefault:
               type: boolean
         whisperModel:
