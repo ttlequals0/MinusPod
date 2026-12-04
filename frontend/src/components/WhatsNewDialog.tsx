@@ -11,12 +11,12 @@ const INLINE_RE = /(`[^`]+`|\*\*[^*]+\*\*|#\d+)/g;
 const footerLink = `${tableLink} inline-flex items-center pointer-coarse:min-h-11 text-sm`;
 
 function renderInline(text: string): ReactNode[] {
-  return text.split(MARKDOWN_LINK_RE).flatMap((chunk, k) => {
+  return text.split(MARKDOWN_LINK_RE).map((chunk, k) => {
     const link = parseChangelogLink(chunk);
     if (link) {
-      return [<a key={`l${k}`} href={link.href} target="_blank" rel="noopener noreferrer" className={tableLink}>{link.label}</a>];
+      return <a key={k} href={link.href} target="_blank" rel="noopener noreferrer" className={tableLink}>{link.label}</a>;
     }
-    return renderPlain(chunk, k);
+    return <Fragment key={k}>{renderPlain(chunk, k)}</Fragment>;
   });
 }
 
