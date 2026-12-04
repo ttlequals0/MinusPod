@@ -9,7 +9,7 @@ import { getErrorMessage } from '../api/client';
 import { useCommunitySyncStatus } from '../hooks/useCommunitySyncStatus';
 import { Badge } from './Badge';
 import { AdSieveStateBadges, adSieveStateItems } from './AdSieveStateBadges';
-import { AdSieveCleanupFirst } from './AdSieveCleanupFirst';
+import { ACTION_FILL, ActionRow, AdSieveCleanupFirst } from './AdSieveCleanupFirst';
 import { BAND_LABEL, SendList, submissionResultView } from './AdSieveReviewStep';
 import { useAdSieveWriteBlock } from './AdSieveWriteNotice';
 import { DemoDisabled } from './DemoDisabled';
@@ -106,6 +106,15 @@ export function AdSieveSharePanel({ pattern, active, unsaved }: Props) {
   const variantOf = info?.variantOf;
   const canSend = ready && !unsaved && !blocked && !cleanupPending && !send.isPending && !outcome;
 
+  const sendButton = (
+    <DemoDisabled>
+      <button type="button" onClick={() => send.mutate()} disabled={!canSend}
+        className={`${btnBase} ${btnPrimary} ${ACTION_FILL}`}>
+        {send.isPending ? 'Sending...' : 'Send to AdSieve'}
+      </button>
+    </DemoDisabled>
+  );
+
   return (
     <div className="space-y-4" data-testid="adsieve-share-panel">
       {unsaved && <p role="status" className="text-sm text-warning">Save your changes before sharing.</p>}
@@ -198,20 +207,11 @@ export function AdSieveSharePanel({ pattern, active, unsaved }: Props) {
                 )}
               </section>}
 
-              {!outcome && (
-                <AdSieveCleanupFirst ids={[pattern.id]} onDone={() => check.refetch().then((r) => !r.isError)}
-                  onPendingChange={setCleanupPending} disabled={send.isPending || unsaved} />
-              )}
-
               {send.isError && <p role="alert" className="text-sm text-destructive">{getErrorMessage(send.error, 'Could not send.')}</p>}
-              <div className="flex justify-end">
-                <DemoDisabled>
-                  <button type="button" onClick={() => send.mutate()} disabled={!canSend}
-                    className={`${btnBase} ${btnPrimary} max-sm:w-full`}>
-                    {send.isPending ? 'Sending...' : 'Send to AdSieve'}
-                  </button>
-                </DemoDisabled>
-              </div>
+              {outcome ? <ActionRow>{sendButton}</ActionRow> : (
+                <AdSieveCleanupFirst ids={[pattern.id]} onDone={() => check.refetch().then((r) => !r.isError)}
+                  onPendingChange={setCleanupPending} disabled={send.isPending || unsaved} trailing={sendButton} />
+              )}
             </>
           )}
         </>

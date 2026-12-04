@@ -19,6 +19,8 @@ const mockStatus = vi.fn();
 const mockSuggestions = vi.fn();
 const mockApprove = vi.fn();
 const mockPreview = vi.fn();
+const mockSync = vi.fn();
+const mockSystem = vi.fn();
 
 vi.mock('../api/patterns', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../api/patterns')>()),
@@ -31,7 +33,12 @@ vi.mock('../api/community', async (importOriginal) => ({
   ADSIEVE_POLL_MS: 20,
   submitCommunityPatterns: (...a: unknown[]) => mockSubmit(...a),
   getCommunityOutbox: (...a: unknown[]) => mockOutbox(...a),
+  getCommunitySyncStatus: (...a: unknown[]) => mockSync(...a),
   getTagVocabulary: () => Promise.resolve({ all_tags: ['universal'] }),
+}));
+vi.mock('../api/settings', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../api/settings')>()),
+  getSystemStatus: (...a: unknown[]) => mockSystem(...a),
 }));
 vi.mock('../api/patternCleanup', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../api/patternCleanup')>()),
@@ -86,6 +93,8 @@ afterEach(() => {
 beforeEach(() => {
   vi.clearAllMocks();
   setLlmEnabled(false);
+  mockSync.mockResolvedValue({ consent: 'contribute', writesPaused: null });
+  mockSystem.mockResolvedValue({ patternServer: null });
   mockSubmit.mockResolvedValue({ items: [{ id: 3, outboxId: 11, outcome: 'queued' }] });
   mockOutbox.mockResolvedValue({ items: [{ id: 11, kind: 'submit', patternId: 3, status: 'done', result: { result: 'created' }, lastError: null, nextAttemptAt: null }] });
 });
@@ -150,6 +159,16 @@ describe('AdSieveReviewStep', () => {
     expect((boxes[50] as HTMLInputElement).disabled).toBe(true);
     await userEvent.click(screen.getByRole('button', { name: 'Send 50 patterns' }));
     expect(mockSubmit.mock.calls[0][0]).toHaveLength(50);
+  });
+
+  it('explains a version pause and a rate limit and keeps Send off', async () => {
+    mockSync.mockResolvedValue({ consent: 'contribute', writesPaused: { reason: 'version', server: '2', pinned: '1' } });
+    mockSystem.mockResolvedValue({ patternServer: { holdUntil: '2999-01-01T12:00:00Z' } });
+    renderStep();
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Send this pattern to AdSieve' }));
+    expect(await screen.findByText(/Submitting and voting are paused/)).toBeDefined();
+    expect(await screen.findByText(/AdSieve is rate limiting this instance/)).toBeDefined();
+    expect((screen.getByRole('button', { name: 'Send 1 pattern' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it('sends nothing until a pattern is confirmed', async () => {

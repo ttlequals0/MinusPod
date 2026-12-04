@@ -31,7 +31,7 @@ function AdSieveDownvoteOffer({ offer, onDone }: Props) {
           <p role="alert" className="text-destructive">{getErrorMessage(vote.error, 'Could not send the vote.')}</p>
         )}
       </div>
-      <div className="flex shrink-0 items-center gap-2">
+      <div className="flex w-full shrink-0 items-center gap-2 max-sm:[&>*]:flex-1 sm:w-auto">
         <DemoDisabled>
           <button type="button" onClick={() => vote.mutate()} disabled={vote.isPending} className={`${btnBase} ${btnDestructive}`}>
             {vote.isPending ? 'Sending...' : 'Downvote'}

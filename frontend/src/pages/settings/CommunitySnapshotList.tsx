@@ -79,7 +79,7 @@ function CommunitySnapshotList() {
       {snapshots.length === 0 && <p className="text-sm text-muted-foreground">No copies yet.</p>}
       <ul className="space-y-2">
         {snapshots.map((snap) => (
-          <li key={snap.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border px-3 py-2">
+          <li key={snap.id} className="flex items-center justify-between gap-2 rounded-lg border border-border px-3 py-2">
             <div className="text-sm min-w-0">
               <div className="font-medium text-foreground">{formatDateTime(snap.takenAt)}</div>
               <div className="text-muted-foreground">
@@ -90,7 +90,7 @@ function CommunitySnapshotList() {
               <button
                 type="button"
                 onClick={() => { setResult(null); setTarget(snap); }}
-                className={`${btnBase} ${btnSecondary}`}
+                className={`${btnBase} ${btnSecondary} shrink-0`}
                 aria-label={`Restore the snapshot from ${formatDateTime(snap.takenAt)}`}
               >
                 Restore

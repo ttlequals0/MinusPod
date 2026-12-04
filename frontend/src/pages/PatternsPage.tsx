@@ -45,7 +45,7 @@ import { ActiveBadge } from '../components/ActiveBadge';
 import { btnBase, btnOutline } from '../components/buttonStyles';
 import { focusRing, inputBase, selectBase, filterGrid, filterLabel, filterControl } from '../components/fieldStyles';
 import { countPill, tint } from '../components/badgeStyles';
-import { pageHeader, pageTitle } from '../components/pageStyles';
+import { pageHeader, pageTitle, pageDescription } from '../components/pageStyles';
 import { tableActionBtn } from '../components/rowActionStyles';
 import { DemoDisabled } from '../components/DemoDisabled';
 
@@ -80,9 +80,8 @@ const PatternExportDialog = lazy(() => import('../components/PatternExportDialog
 ));
 
 const PROTECT_LABEL = 'Protect from sync';
-// Below the full-label width the button also tightens its horizontal padding so Unprotect keeps the line with the votes.
-// The @min-[...] width is where the full label, the vote pair (44 px floor) and the gaps fit on one line.
-// Full label where the card row has room, `Protect` where it does not; as the sizer it keeps both states one width only where the full label shows.
+// Two card-row widths (each adds the vote pair, 44 px floor each): the full label fits from 9.4rem, Unprotect at normal padding from 7rem.
+// Full label where the row has room, `Protect` below it; the button tightens its padding only below the second width.
 function ProtectLabel() {
   return (
     <>
@@ -290,34 +289,37 @@ function PatternsPage() {
   return (
     <div>
       <div className={pageHeader}>
-        <h1 className={pageTitle}>Patterns</h1>
+        <div className="min-w-0">
+          <h1 className={pageTitle}>Patterns</h1>
+          {activeTab === 'patterns' && <p className={pageDescription}>{sortedPatterns?.length || 0} patterns</p>}
+        </div>
         {activeTab === 'patterns' && (
-          <div className="flex flex-wrap items-center gap-2 sm:gap-3 text-sm sm:justify-end">
-            <span className="text-muted-foreground">
-              {sortedPatterns?.length || 0} patterns
-            </span>
+          // Phones: one full-width row whose buttons share the space. The container query picks the label that fits.
+          <div className="flex items-center gap-2 text-sm max-sm:@container sm:gap-3 sm:justify-end">
             <button
               type="button"
               onClick={() => setImportOpen(true)}
-              className={`${btnBase} ${btnOutline}`}
+              className={`${btnBase} ${btnOutline} min-w-0 flex-auto justify-center sm:flex-none`}
             >
               Import
             </button>
             <button
               type="button"
               onClick={() => setExportOpen(true)}
-              className={`${btnBase} ${btnOutline}`}
+              className={`${btnBase} ${btnOutline} min-w-0 flex-auto justify-center sm:flex-none`}
             >
               Export
             </button>
             <button
               type="button"
+              aria-label="Share with AdSieve"
               onClick={() => setShareOpen(true)}
               disabled={consentPending || consentError}
-              title={consentPending ? 'Checking AdSieve settings' : consentError ? 'Could not check AdSieve settings.' : undefined}
-              className={`${btnBase} ${btnOutline}`}
+              title={consentPending ? 'Checking AdSieve settings' : consentError ? 'Could not check AdSieve settings.' : 'Share with AdSieve'}
+              className={`${btnBase} ${btnOutline} min-w-0 flex-auto justify-center sm:flex-none`}
             >
-              Share with AdSieve
+              <span className="hidden sm:inline @min-[20rem]:inline">Share with AdSieve</span>
+              <span className="sm:hidden @min-[20rem]:hidden">Share</span>
             </button>
           </div>
         )}
@@ -332,6 +334,7 @@ function PatternsPage() {
           <PatternExportDialog
             open
             initialDestination="community"
+            checkOnOpen
             patterns={sortedPatterns || []}
             onClose={() => setShareOpen(false)}
             onOpenPattern={setSelectedPattern}
@@ -578,7 +581,7 @@ function PatternsPage() {
                     aria-label={pattern.protected_from_sync ? 'Unprotect' : PROTECT_LABEL}
                     title={pattern.protected_from_sync ? 'Unprotect' : PROTECT_LABEL}
                     onClick={(e) => { e.stopPropagation(); handleToggleProtect(pattern); }}
-                    className={`${btnBase} ${btnOutline} mr-auto min-w-0 justify-center @max-[calc(9.4rem+max(44px,2.5rem)*2-1px)]:px-1.5`}
+                    className={`${btnBase} ${btnOutline} mr-auto min-w-0 justify-center @max-[calc(7rem+max(44px,2.5rem)*2-1px)]:px-1.5`}
                   >
                     <SwapLabel
                       label={pattern.protected_from_sync ? 'Unprotect' : <ProtectLabel />}

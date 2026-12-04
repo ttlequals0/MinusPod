@@ -15,12 +15,12 @@ export function AdSieveShareInfoModal({ consent, onClose }: { consent: Community
       panelClassName="max-w-md w-full"
       header={<h2 id={titleId} className="text-lg font-semibold text-foreground">Share patterns with AdSieve</h2>}
       footer={(
-        <>
+        <div className="flex w-full justify-end gap-2 max-sm:[&>*]:flex-auto">
           <button type="button" onClick={onClose} className={`${dialogFooterBtn} ${btnOutline}`}>Cancel</button>
           <button type="button" onClick={() => navigate('/settings#adsieve')} className={`${dialogFooterBtn} ${btnPrimary}`}>
             Open AdSieve settings
           </button>
-        </>
+        </div>
       )}
     >
       <div className="p-4 space-y-3 text-sm text-foreground">

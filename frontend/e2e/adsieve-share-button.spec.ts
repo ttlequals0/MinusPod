@@ -28,7 +28,11 @@ async function mockApi(page: Page, consent: string | null) {
     if (p === '/auth/status') body = { passwordSet: true, authenticated: true };
     else if (p === '/settings/community-sync' || p === '/community-patterns/sync-status') body = sync(consent);
     else if (p === '/patterns') body = { patterns: [local(1), local(2)] };
-    else if (p === '/patterns/stats') {
+    else if (p === '/patterns/preview-export') {
+      body = { ready: [1, 2], ready_count: 2, warning_count: 0, rejected_count: 0, pattern_count: 2, omitted_count: 0,
+        omitted_reasons: { disabled: 0, unused: 0, submitted: 0 }, warnings: [], rejected: [],
+        tiers: [1, 2].map((id) => ({ id, allowed: ['show'], narrowest: 'show' })), submissions: [], dedupe: [] };
+    } else if (p === '/patterns/stats') {
       body = { total: 2, active: 2, inactive: 0, by_scope: { global: 2 }, no_sponsor: 0, never_matched: 0, stale_count: 0,
         high_false_positive_count: 0, stale_patterns: [], no_sponsor_patterns: [], high_false_positive_patterns: [] };
     } else if (p === '/patterns/cleanup') body = { enabled: true, pending: { total: 0, byKind: {} }, sponsorPending: { total: 0, byKind: {} } };
@@ -74,7 +78,9 @@ for (const { width, scale } of CASES) {
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
       await shoot(page, `button/${width}-${scale}-header`);
       await share.click();
-      await expect(page.getByRole('radio', { name: /Check readiness/ })).toBeChecked();
+      const dialog = page.getByRole('dialog', { name: 'Export patterns' });
+      await expect(dialog.getByRole('button', { name: 'Submit to AdSieve' })).toBeVisible();
+      await expect(dialog.getByText('ready', { exact: false }).first()).toBeVisible();
       await shoot(page, `button/${width}-${scale}-contributing`);
     });
 

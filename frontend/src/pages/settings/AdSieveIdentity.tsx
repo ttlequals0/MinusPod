@@ -61,13 +61,13 @@ function AdSieveIdentity({ settings }: { settings: CommunitySyncSettings }) {
           <div className="flex flex-wrap items-center gap-2">
             <code
               data-testid="instance-id-value"
-              className={`${inputBase} min-w-0 flex-1 basis-64 max-w-md break-all font-mono h-auto ${revealed ? 'select-all' : 'tracking-widest'}`}
+              className={`${inputBase} min-w-0 flex-1 basis-full sm:basis-64 max-w-md break-all font-mono h-auto ${revealed ? 'select-all' : 'tracking-widest'}`}
             >
               {shown ?? '*'.repeat(24)}
             </code>
             <button
               type="button"
-              className={`${btnBase} ${btnGhost} ${touchTarget} shrink-0`}
+              className={`${btnBase} ${btnGhost} ${touchTarget} min-w-0 flex-1 justify-center sm:flex-none`}
               aria-pressed={revealed}
               disabled={reveal.isPending}
               onClick={() => (revealed ? setShown(null) : reveal.mutate())}
@@ -76,7 +76,7 @@ function AdSieveIdentity({ settings }: { settings: CommunitySyncSettings }) {
               {revealed ? 'Hide' : 'Show'}
             </button>
             {revealed && (
-              <CopyButton text={shown} label="Copy" className={`${touchTarget} px-3 py-1.5 text-sm shrink-0`} labelClassName="text-sm" />
+              <CopyButton text={shown} label="Copy" className={`${touchTarget} px-3 py-1.5 text-sm min-w-0 flex-1 justify-center sm:flex-none`} labelClassName="text-sm" />
             )}
           </div>
           <p className="text-sm text-muted-foreground">
@@ -86,13 +86,13 @@ function AdSieveIdentity({ settings }: { settings: CommunitySyncSettings }) {
       )}
       <div className="space-y-2">
         <label htmlFor={pasteId} className={labelBase}>Use an existing ID</label>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex items-center gap-2">
           <input
             id={pasteId}
             type="password"
             autoComplete="off"
-            className={`${inputBase} min-w-0 flex-1 basis-64 max-w-md font-mono`}
-            placeholder="64 hex characters"
+            className={`${inputBase} min-w-0 flex-1 max-w-md font-mono`}
+            placeholder="64 hex digits"
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             aria-invalid={trimmed !== '' && !valid ? true : undefined}
@@ -100,15 +100,15 @@ function AdSieveIdentity({ settings }: { settings: CommunitySyncSettings }) {
           <DemoDisabled>
             <button
               type="button"
-              className={`${btnBase} ${btnSecondary}`}
+              className={`${btnBase} ${btnSecondary} shrink-0`}
               disabled={!valid || save.isPending}
               onClick={() => save.mutate(trimmed)}
             >
               {save.isPending ? 'Saving...' : 'Use this ID'}
             </button>
           </DemoDisabled>
-          {save.isSuccess && !error && <SavedBadge />}
         </div>
+        {save.isSuccess && !error && <SavedBadge />}
         <p className="text-sm text-muted-foreground">This replaces the current ID, and the old one cannot be recovered unless you copied it first. There is no button to make a new random ID.</p>
       </div>
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}

@@ -24,8 +24,9 @@ interface Props {
   onClose: () => void;
   // Opens a pattern in its detail dialog, for the link to an original in the review step.
   onOpenPattern?: (pattern: AdPattern) => void;
-  // The Share with AdSieve button opens straight on Check readiness.
+  // The Share with AdSieve button opens on Check readiness and runs it for the default selection.
   initialDestination?: Destination;
+  checkOnOpen?: boolean;
 }
 
 type Destination = 'download' | 'community';
@@ -34,7 +35,7 @@ type Phase = 'select' | 'updating' | 'review';
 const SYNC_POLL_MS = 1000;
 const SYNC_WAIT_LIMIT_MS = 120 * SYNC_POLL_MS;
 
-function PatternExportDialogImpl({ patterns, onClose, onOpenPattern, initialDestination = 'download' }: Omit<Props, 'open'>) {
+function PatternExportDialogImpl({ patterns, onClose, onOpenPattern, initialDestination = 'download', checkOnOpen = false }: Omit<Props, 'open'>) {
   const [destination, setDestination] = useState<Destination>(initialDestination);
   // Initial selection = every pattern in the current filter. The parent
   // remounts this component each open (see key= below), so useState
@@ -165,6 +166,15 @@ function PatternExportDialogImpl({ patterns, onClose, onOpenPattern, initialDest
       setBusy(false);
     }
   }
+
+  const runPreviewRef = useRef(runPreview);
+  useEffect(() => { runPreviewRef.current = runPreview; });
+  const autoChecked = useRef(false);
+  useEffect(() => {
+    if (!checkOnOpen || autoChecked.current) return;
+    autoChecked.current = true;
+    void runPreviewRef.current();
+  }, [checkOnOpen]);
 
   async function startSubmit() {
     if (!preview || busy) return;
@@ -412,7 +422,7 @@ function PatternExportDialogImpl({ patterns, onClose, onOpenPattern, initialDest
             </ul>
           </div>
 
-          <div className="p-6 pt-3 border-t border-border space-y-3">
+          <div className="p-4 pt-3 sm:p-6 sm:pt-3 border-t border-border space-y-3">
             {destination === 'download' && (
               <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
                 <Checkbox
@@ -434,7 +444,7 @@ function PatternExportDialogImpl({ patterns, onClose, onOpenPattern, initialDest
               <p className="text-sm text-destructive">{error}</p>
             )}
 
-            <div className="flex justify-end gap-2">
+            <div className="flex justify-end gap-2 max-sm:[&>*]:flex-auto">
               <button
                 type="button"
                 onClick={handleClose}
@@ -589,14 +599,14 @@ function CommunityPreview({
           </details>
         )}
       </div>
-      <div className="p-6 pt-3 border-t border-border space-y-3">
+      <div className="p-4 pt-3 sm:p-6 sm:pt-3 border-t border-border space-y-3">
         {ready_count > 0 && !contributing && (
           <p className="text-xs text-muted-foreground">
             To submit these to AdSieve, choose Receive and contribute in Settings.
           </p>
         )}
         {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
-        <div className="flex justify-end gap-2">
+        <div className="flex justify-end gap-2 max-sm:[&>*]:flex-auto">
           <button
             type="button"
             onClick={onBack}
@@ -628,7 +638,7 @@ function CommunityPreview({
   );
 }
 
-export function PatternExportDialog({ open, patterns, onClose, onOpenPattern, initialDestination }: Props) {
+export function PatternExportDialog({ open, patterns, onClose, onOpenPattern, initialDestination, checkOnOpen }: Props) {
   if (!open) return null;
-  return <PatternExportDialogImpl patterns={patterns} onClose={onClose} onOpenPattern={onOpenPattern} initialDestination={initialDestination} />;
+  return <PatternExportDialogImpl patterns={patterns} onClose={onClose} onOpenPattern={onOpenPattern} initialDestination={initialDestination} checkOnOpen={checkOnOpen} />;
 }

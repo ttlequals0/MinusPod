@@ -181,18 +181,18 @@ function CommunityPatternsSection() {
 
           <div className="pt-3 border-t border-border space-y-2">
             <label htmlFor={urlId} className={labelBase}>Server URL</label>
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-2">
               <input
                 id={urlId}
                 type="url"
-                className={`${inputBase} min-w-0 flex-1 basis-64 max-w-md`}
+                className={`${inputBase} min-w-0 flex-1 max-w-md`}
                 value={url}
                 onChange={(e) => setUrlDraft(e.target.value)}
               />
               <DemoDisabled>
                 <button
                   type="button"
-                  className={`${btnBase} ${btnSecondary}`}
+                  className={`${btnBase} ${btnSecondary} shrink-0`}
                   disabled={saveUrl.isPending || url.trim() === '' || url === data.serverUrl}
                   onClick={() => {
                     const next = url.trim();
@@ -309,7 +309,7 @@ function CommunityPatternsSection() {
                   />
                 ))}
               </div>
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex items-center gap-2 max-sm:[&>*]:flex-auto">
                 <DemoDisabled>
                   <button
                     type="button"
@@ -367,7 +367,7 @@ function CommunityPatternsSection() {
               </p>
             )}
             {confirmPurge ? (
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex items-center gap-2 max-sm:[&>*]:flex-auto">
                 <button
                   type="button"
                   onClick={() => purge.mutate()}

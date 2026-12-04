@@ -25,7 +25,10 @@ vi.mock('../api/settings', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../api/settings')>()),
   getSystemStatus: (...a: unknown[]) => mockStatus(...a),
 }));
-vi.mock('./AdSieveCleanupFirst', () => ({ AdSieveCleanupFirst: () => <div>cleanup step</div> }));
+vi.mock('./AdSieveCleanupFirst', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./AdSieveCleanupFirst')>()),
+  AdSieveCleanupFirst: ({ trailing }: { trailing?: React.ReactNode }) => <div>cleanup step{trailing}</div>,
+}));
 
 const pattern: AdPattern = {
   id: 7, scope: 'global', network_id: null, podcast_id: null, dai_platform: null,

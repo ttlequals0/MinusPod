@@ -8,6 +8,7 @@ import { MARKUP, MARKUP_LONG, expectLiteralMarkup } from '../test/untrustedMarku
 
 const mockGetPatterns = vi.fn().mockResolvedValue([]);
 const mockGetPattern = vi.fn();
+const mockPreview = vi.fn();
 const mockVote = vi.fn();
 const mockGetDetections = vi.fn().mockResolvedValue({
   detections: [], total: 0, page: 1, totalPages: 1, limit: 20,
@@ -26,6 +27,7 @@ vi.mock('../api/patterns', async (importOriginal) => ({
   getPatterns: (...a: unknown[]) => mockGetPatterns(...a),
   getPattern: (...a: unknown[]) => mockGetPattern(...a),
   voteOnPattern: (...a: unknown[]) => mockVote(...a),
+  previewExportBundle: (...a: unknown[]) => mockPreview(...a),
   getPatternStats: vi.fn().mockResolvedValue({
     total: 0, active: 0, inactive: 0,
     by_scope: { global: 0, network: 0, platform: 4, podcast: 0 },
@@ -342,16 +344,20 @@ describe('PatternsPage header', () => {
 });
 
 describe('PatternsPage Share with AdSieve button', () => {
-  it('sits beside Import and Export and opens Check readiness when contributing', async () => {
+  it('sits beside Import and Export and runs Check readiness when contributing', async () => {
     mockSyncStatus.mockResolvedValue({ consent: 'contribute', communityPatternsMatchingEnabled: true });
-    mockGetPatterns.mockResolvedValueOnce([]);
+    mockGetPatterns.mockResolvedValueOnce([{ ...basePattern, id: 3, sponsor: 'Acme' }]);
+    mockPreview.mockResolvedValue({
+      ready: [3], warnings: [], rejected: [], tiers: [{ id: 3, allowed: ['show'], narrowest: 'show' }], ready_count: 1, warning_count: 0,
+      rejected_count: 0, omitted_count: 0, omitted_reasons: { disabled: 0, unused: 0, submitted: 0 }, pattern_count: 1, submissions: [], dedupe: [],
+    });
     renderPage();
-    const buttons = (await screen.findAllByRole('button', { name: /^(Import|Export|Share with AdSieve)$/ })).map((b) => b.textContent);
+    const buttons = (await screen.findAllByRole('button', { name: /^(Import|Export|Share with AdSieve)$/ })).map((b) => b.getAttribute('aria-label') ?? b.textContent);
     expect(buttons).toEqual(['Import', 'Export', 'Share with AdSieve']);
     await waitFor(() => expect((screen.getByRole('button', { name: 'Share with AdSieve' }) as HTMLButtonElement).disabled).toBe(false));
     await userEvent.click(screen.getByRole('button', { name: 'Share with AdSieve' }));
-    const radio = await screen.findByRole('radio', { name: /Check readiness/ });
-    expect((radio as HTMLInputElement).checked).toBe(true);
+    expect(await screen.findByRole('button', { name: 'Submit to AdSieve' })).toBeDefined();
+    expect(mockPreview).toHaveBeenCalledWith([3], undefined);
     expect(screen.queryByText('Share patterns with AdSieve')).toBeNull();
   });
 

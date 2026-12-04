@@ -207,7 +207,7 @@ export function ConfirmModal({
         <h2 id={titleId} className="text-lg font-semibold text-foreground">{title}</h2>
       )}
       footer={(
-        <>
+        <div className="flex w-full justify-end gap-2 max-sm:[&>*]:flex-auto">
           <button
             onClick={onCancel}
             disabled={pending}
@@ -222,7 +222,7 @@ export function ConfirmModal({
           >
             {pending ? busyLabel : confirmLabel}
           </button>
-        </>
+        </div>
       )}
     >
       <div className="p-4 space-y-3 text-sm text-foreground">{children}</div>

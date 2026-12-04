@@ -17,6 +17,8 @@ import { DemoDisabled } from './DemoDisabled';
 import { PatternExportEditRow } from './PatternExportEditRow';
 import { AdSieveCleanupFirst } from './AdSieveCleanupFirst';
 import { btnBase, btnOutline, btnPrimary } from './buttonStyles';
+import { useAdSieveWriteBlock } from './AdSieveWriteNotice';
+import { useCommunitySyncStatus } from '../hooks/useCommunitySyncStatus';
 import { focusRing, selectBase } from './fieldStyles';
 import { plural } from '../utils/format';
 
@@ -114,6 +116,8 @@ export function AdSieveReviewStep({
   preview, patterns, overrides, refreshing, error, onOverride, onTier, onRecheck, onBack, onClose, onOpenPattern,
 }: Props) {
   const queryClient = useQueryClient();
+  const sync = useCommunitySyncStatus();
+  const { blocked, notice } = useAdSieveWriteBlock(sync.data);
   const [confirmed, setConfirmed] = useState<Map<number, string>>(() => new Map());
   const [cleanupPending, setCleanupPending] = useState(false);
   const [editing, setEditing] = useState<number | null>(null);
@@ -200,6 +204,7 @@ export function AdSieveReviewStep({
         {!done && ids.length > ADSIEVE_BATCH_LIMIT && (
           <p>Send up to {ADSIEVE_BATCH_LIMIT} patterns at a time.</p>
         )}
+        {!done && notice}
         {pollStop === 'error' && <p className="text-sm text-destructive" role="alert">{POLL_ERROR_TEXT}</p>}
         {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
         {refreshing && <p className="text-xs text-muted-foreground" role="status">Checking again</p>}
@@ -310,8 +315,8 @@ export function AdSieveReviewStep({
           );
         })}
       </div>
-      <div className="p-6 pt-3 border-t border-border space-y-3">
-        <div className="flex flex-wrap justify-end gap-2">
+      <div className="p-4 pt-3 sm:p-6 sm:pt-3 border-t border-border space-y-3">
+        <div className="flex justify-end gap-2 max-sm:[&>*]:flex-auto">
           {done ? (
             <button type="button" onClick={onClose} className={`${dialogFooterBtn} ${btnPrimary}`}>Close</button>
           ) : (
@@ -321,7 +326,7 @@ export function AdSieveReviewStep({
                 <button
                   type="button"
                   onClick={() => send.mutate()}
-                  disabled={live.length === 0 || refreshing || cleanupPending || !!error || send.isPending}
+                  disabled={live.length === 0 || refreshing || cleanupPending || !!error || send.isPending || blocked}
                   className={`${dialogFooterBtn} ${btnPrimary}`}
                 >
                   {send.isPending ? 'Sending...' : live.length === 0 ? 'Send' : `Send ${plural(live.length, 'pattern')}`}

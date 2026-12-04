@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   approveCleanupSuggestion, getPatternCleanupStatus, getPatternCleanupSuggestions, patternCleanupQueryKey,
@@ -29,10 +29,23 @@ interface Props {
   onDone: () => Promise<boolean> | void;
   onPendingChange: (pending: boolean) => void;
   disabled: boolean;
+  // The primary action that goes with this step, shown in one row with the cleanup button.
+  trailing?: ReactNode;
 }
 
+// One row at every width: the controls share it on narrow containers, the secondary sits left from 28rem.
+const ACTION_ROW = 'flex items-center gap-2 @min-[28rem]:justify-between @min-[28rem]:[&>:only-child]:ml-auto';
+export const ACTION_FILL = 'min-w-0 flex-1 justify-center @min-[28rem]:flex-none';
+
+// The container is a separate element because a container query cannot restyle its own container.
+export function ActionRow({ children }: { children: ReactNode }) {
+  return <div className="@container"><div className={ACTION_ROW}>{children}</div></div>;
+}
+
+const Row = ({ trailing, children }: { trailing: ReactNode; children: ReactNode }) => (trailing ? <ActionRow>{children}</ActionRow> : <>{children}</>);
+
 // Optional pass before submitting: the cleanup model reviews exactly these patterns and the operator decides each suggestion.
-export function AdSieveCleanupFirst({ ids, onDone, onPendingChange, disabled }: Props) {
+export function AdSieveCleanupFirst({ ids, onDone, onPendingChange, disabled, trailing }: Props) {
   const llmEnabled = useLlmEnabled();
   const queryClient = useQueryClient();
   // When the current run was started; null before one is.
@@ -131,17 +144,26 @@ export function AdSieveCleanupFirst({ ids, onDone, onPendingChange, disabled }: 
     },
   });
 
-  if (!llmEnabled) return null;
+  if (!llmEnabled) return trailing ? <ActionRow>{trailing}</ActionRow> : null;
   if (!started) {
     return (
       <div className="space-y-1">
-        <DemoDisabled>
-          <button type="button" className={`${btnBase} ${btnOutline}`}
-            disabled={disabled || ids.length === 0 || ids.length > ADSIEVE_BATCH_LIMIT || start.isPending}
-            onClick={() => start.mutate()}>
-            {start.isPending ? 'Starting...' : 'Review with cleanup first'}
-          </button>
-        </DemoDisabled>
+        <Row trailing={trailing}>
+          <DemoDisabled>
+            <button type="button" className={`${btnBase} ${btnOutline} ${trailing ? ACTION_FILL : ''}`}
+              aria-label={trailing && !start.isPending ? 'Review with cleanup first' : undefined}
+              disabled={disabled || ids.length === 0 || ids.length > ADSIEVE_BATCH_LIMIT || start.isPending}
+              onClick={() => start.mutate()}>
+              {start.isPending ? 'Starting...' : trailing ? (
+                <>
+                  <span className="hidden @min-[28rem]:inline">Review with cleanup first</span>
+                  <span aria-hidden="true" className="@min-[28rem]:hidden">Cleanup first</span>
+                </>
+              ) : 'Review with cleanup first'}
+            </button>
+          </DemoDisabled>
+          {trailing}
+        </Row>
         <p className="text-xs text-muted-foreground">
           Your cleanup model reads these patterns and suggests trims. You approve each one before anything is sent.
         </p>
@@ -173,17 +195,26 @@ export function AdSieveCleanupFirst({ ids, onDone, onPendingChange, disabled }: 
         </>
       )}
       {notice && <p className="text-xs text-destructive" role="alert">{notice}</p>}
-      {finished && (
-        <button type="button" className={`${btnBase} ${btnPrimary}`} disabled={decide.isPending || checking || isFetching}
-          onClick={async () => {
-            setChecking(true);
-            try {
-              if ((await onDone()) !== false) { setStartedAt(null); onPendingChange(false); }
-            } finally { setChecking(false); }
-          }}>
-          Check again with the new text
-        </button>
-      )}
+      <Row trailing={trailing}>
+        {finished && (
+          <button type="button" className={`${btnBase} ${btnPrimary} ${trailing ? ACTION_FILL : ''}`}
+            aria-label={trailing ? 'Check again with the new text' : undefined} disabled={decide.isPending || checking || isFetching}
+            onClick={async () => {
+              setChecking(true);
+              try {
+                if ((await onDone()) !== false) { setStartedAt(null); onPendingChange(false); }
+              } finally { setChecking(false); }
+            }}>
+            {trailing ? (
+              <>
+                <span className="hidden @min-[28rem]:inline">Check again with the new text</span>
+                <span aria-hidden="true" className="@min-[28rem]:hidden">Check again</span>
+              </>
+            ) : 'Check again with the new text'}
+          </button>
+        )}
+        {trailing}
+      </Row>
     </div>
   );
 }

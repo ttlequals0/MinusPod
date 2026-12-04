@@ -84,12 +84,18 @@ function WhatsNewDialog({ current, sections, isError = false, onClose }: WhatsNe
         <h2 id="whats-new-title" className="text-lg font-semibold">What's new in {current}</h2>
       )}
       footer={(
-        <div className="flex w-full flex-wrap items-center justify-between gap-x-4 gap-y-2">
-          <div className="flex flex-wrap items-center gap-x-4">
-            <a href={REPO_URL} target="_blank" rel="noopener noreferrer" className={footerLink}>MinusPod on GitHub</a>
-            <a href={`${REPO_URL}/releases`} target="_blank" rel="noopener noreferrer" className={footerLink}>Release notes</a>
+        // One line: the repository link shortens to GitHub where its full label would crowd Close.
+        <div className="@container w-full">
+          <div className="flex items-center justify-between gap-x-4">
+            <div className="flex min-w-0 items-center gap-x-4">
+              <a href={REPO_URL} target="_blank" rel="noopener noreferrer" aria-label="MinusPod on GitHub" className={footerLink}>
+                <span className="hidden @min-[21rem]:inline">MinusPod on GitHub</span>
+                <span aria-hidden="true" className="@min-[21rem]:hidden">GitHub</span>
+              </a>
+              <a href={`${REPO_URL}/releases`} target="_blank" rel="noopener noreferrer" className={footerLink}>Release notes</a>
+            </div>
+            <button type="button" onClick={onClose} className={`${dialogFooterBtn} ${btnSecondary}`}>Close</button>
           </div>
-          <button type="button" onClick={onClose} className={`${dialogFooterBtn} ${btnSecondary}`}>Close</button>
         </div>
       )}
     >
