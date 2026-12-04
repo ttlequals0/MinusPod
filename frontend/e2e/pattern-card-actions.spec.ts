@@ -83,6 +83,16 @@ async function checkActions(page: Page, inset = 0) {
       }
     }
     if (!tableMode) {
+      const expectedName = PATTERNS[i].protected_from_sync ? 'Unprotect' : 'Protect from sync';
+      expect(await protect.getAttribute('aria-label'), `accessible name of card ${i}`).toBe(expectedName);
+      expect(await protect.getAttribute('title')).toBe(expectedName);
+      const gap = await protect.evaluate((el) => parseFloat(getComputedStyle(el.closest('.flex-wrap')!).columnGap));
+      const rowWidth = await protect.evaluate((el) => el.closest('.flex-wrap')!.getBoundingClientRect().width);
+      const fits = boxes[0].width + gap + (boxes[2].x + boxes[2].width - boxes[1].x) <= rowWidth + 0.5;
+      const mid = (b: Box) => b.y + b.height / 2;
+      const oneLine = Math.abs(mid(boxes[0]) - mid(boxes[1])) <= 1 && Math.abs(mid(boxes[1]) - mid(boxes[2])) <= 1;
+      if (!oneLine) console.log(`WRAP ${page.viewportSize()!.width} text=${await page.evaluate(() => Math.round(parseFloat(getComputedStyle(document.documentElement).fontSize) / 0.16))} card=${cardBox.width.toFixed(1)} row=${rowWidth.toFixed(1)} protect=${boxes[0].width.toFixed(1)} votes=${(boxes[2].x + boxes[2].width - boxes[1].x).toFixed(1)}`);
+      expect(oneLine || !fits, `protect and the votes share a line in card ${i} when they fit`).toBe(true);
       const problems = await card.evaluate((root) => {
         const r = root.getBoundingClientRect();
         const out: string[] = [];

@@ -78,6 +78,18 @@ const PatternExportDialog = lazy(() => import('../components/PatternExportDialog
   (module) => ({ default: module.PatternExportDialog }),
 ));
 
+const PROTECT_LABEL = 'Protect from sync';
+// The @min-[...] width is where the full label, the vote pair (44 px floor) and the gaps fit on one line.
+// Full label where the card row has room, `Protect` where it does not; as the sizer it keeps both states one width only where the full label shows.
+function ProtectLabel() {
+  return (
+    <>
+      <span className="hidden @min-[calc(9.4rem+max(44px,2.5rem)*2)]:inline">{PROTECT_LABEL}</span>
+      <span className="@min-[calc(9.4rem+max(44px,2.5rem)*2)]:hidden">Protect</span>
+    </>
+  );
+}
+
 // Short date with the full date and time as its tooltip, `-` when missing.
 function ShortDate({ value }: { value: string | null }) {
   return <span title={value ? formatDateTime(value) : undefined}>{formatDateShort(value)}</span>;
@@ -541,15 +553,20 @@ function PatternsPage() {
             >
               Audio: {audioSummaryLabel(pattern.audio)}
             </div>
-            <div className={`flex flex-wrap items-center justify-end gap-2 ${isAdSievePattern(pattern) ? 'pt-2' : ''}`}>
+            <div className={`@container flex flex-wrap items-center justify-end gap-2 ${isAdSievePattern(pattern) ? 'pt-2' : ''}`}>
               {isAdSievePattern(pattern) && (
                 <DemoDisabled>
                   <button
                     type="button"
+                    aria-label={pattern.protected_from_sync ? 'Unprotect' : PROTECT_LABEL}
+                    title={pattern.protected_from_sync ? 'Unprotect' : PROTECT_LABEL}
                     onClick={(e) => { e.stopPropagation(); handleToggleProtect(pattern); }}
-                    className={`${btnBase} ${btnOutline} mr-auto shrink-0 justify-center`}
+                    className={`${btnBase} ${btnOutline} mr-auto min-w-0 justify-center`}
                   >
-                    <SwapLabel label={pattern.protected_from_sync ? 'Unprotect' : 'Protect from sync'} sizer="Protect from sync" />
+                    <SwapLabel
+                      label={pattern.protected_from_sync ? 'Unprotect' : <ProtectLabel />}
+                      sizer={<ProtectLabel />}
+                    />
                   </button>
                 </DemoDisabled>
               )}
