@@ -1,5 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
-import { getTagVocabulary } from '../api/community';
+import { useTagVocabulary } from '../hooks/useTagVocabulary';
 import type { PatternOverride } from '../api/patterns';
 import { TagPicker } from './TagPicker';
 import { inputBase } from './fieldStyles';
@@ -10,8 +9,7 @@ interface Props {
   baseAliases: string[];
   baseTags: string[];
   override?: PatternOverride;
-  // The table row indents under its checkbox; a panel fills its column.
-  flush?: boolean;
+  className?: string;
   onChange: (next: PatternOverride | undefined) => void;
 }
 
@@ -28,15 +26,10 @@ export function PatternExportEditRow({
   baseAliases,
   baseTags,
   override,
-  flush = false,
+  className = '',
   onChange,
 }: Props) {
-  const { data: vocab } = useQuery({
-    queryKey: ['tagVocabulary'],
-    queryFn: getTagVocabulary,
-    staleTime: Infinity,
-    gcTime: Infinity,
-  });
+  const { data: vocab } = useTagVocabulary();
   const sponsor = override?.sponsor ?? baseSponsor;
   const aliases = override?.sponsor_aliases ?? baseAliases;
   const tags = override?.sponsor_tags ?? baseTags;
@@ -73,7 +66,7 @@ export function PatternExportEditRow({
     `flex-1 min-w-0 ${inputBase}`;
 
   return (
-    <div className={`${flush ? '' : 'sm:ml-6 mt-1 mb-2'} p-3 rounded border border-border bg-muted/30 space-y-2 text-xs`}>
+    <div className={`${className} p-3 rounded border border-border bg-muted/30 space-y-2 text-xs`}>
       <div className="flex flex-col sm:flex-row sm:items-center gap-2">
         <label
           className="w-24 shrink-0 text-muted-foreground"

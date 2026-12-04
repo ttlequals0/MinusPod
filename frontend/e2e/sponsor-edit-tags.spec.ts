@@ -39,7 +39,7 @@ for (const width of [390, 1280]) {
       }
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
       await tags.scrollIntoViewIfNeeded();
-      await shoot(page, `sponsor-edit-${width}-100`, 'sponsor-edit-v4');
+      await shoot(page, `sponsor-edit-${width}-100`, 'sponsor-edit-v5');
       await tags.getByRole('button', { name: 'business', exact: true }).click();
       await dialog.getByRole('button', { name: /^Save/ }).click();
       await expect.poll(() => saved.length).toBe(1);

@@ -400,6 +400,7 @@ function PatternExportDialogImpl({ patterns, onClose, onOpenPattern, initialDest
                   </label>
                   {destination === 'community' && expandedRowId === p.id && !isAdSievePattern(p) && (
                     <PatternExportEditRow
+                      className="sm:ml-6 mt-1 mb-2"
                       patternId={p.id}
                       baseSponsor={p.sponsor || ''}
                       baseAliases={[]}

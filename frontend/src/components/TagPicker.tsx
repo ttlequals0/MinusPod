@@ -1,6 +1,5 @@
 import { useId } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { getTagVocabulary } from '../api/community';
+import { useTagVocabulary } from '../hooks/useTagVocabulary';
 import { badgeBase, tint } from './badgeStyles';
 import { focusRing } from './fieldStyles';
 
@@ -25,12 +24,7 @@ const UNKNOWN_TITLE = 'Not in the tag list. AdSieve rejects it. Select it to rem
 // The whole tag vocabulary as toggle chips, grouped by what the tag names.
 export function TagPicker({ selected, onToggle, ariaLabel, ariaLabelledBy, className = '' }: Props) {
   const idBase = useId();
-  const { data: vocab } = useQuery({
-    queryKey: ['tagVocabulary'],
-    queryFn: getTagVocabulary,
-    staleTime: Infinity,
-    gcTime: Infinity,
-  });
+  const { data: vocab } = useTagVocabulary();
   const known = new Set(vocab?.all_tags ?? []);
   const grouped = new Set<string>();
   const groups: Group[] = [

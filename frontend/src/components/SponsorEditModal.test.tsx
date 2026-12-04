@@ -13,13 +13,7 @@ vi.mock('../api/sponsors', () => ({
   updateSponsor: (...a: unknown[]) => mockUpdateSponsor(...a),
 }));
 vi.mock('../api/community', () => ({
-  getTagVocabulary: () => Promise.resolve({
-    vocabulary_version: 1,
-    all_tags: ['business', 'vpn'],
-    podcast_genres: [{ tag: 'business', description: 'Business shows' }],
-    sponsor_industries: [{ tag: 'vpn', description: 'VPN and privacy services' }],
-    special_tags: [],
-  }),
+  getTagVocabulary: async () => (await import('../test/tagVocabulary')).TAG_VOCAB,
   updateSponsorTags: (...a: unknown[]) => mockUpdateTags(...a),
 }));
 
