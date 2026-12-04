@@ -500,7 +500,7 @@ def _drop_caches(db, run: _Run) -> None:
     preview_cache.drop_cached_slices(list(run.touched_ids))
 
 
-def _sync(db, client, full: bool) -> dict:
+def _sync(db, client, full: bool, show_lookups: bool = True) -> dict:
     base = community_consent.server_url(db)
     languages = accepted_languages(db)
     _note_languages(db, languages)
@@ -540,7 +540,8 @@ def _sync(db, client, full: bool) -> dict:
                 db.set_setting(CURSOR_KEY, str(last if run.error_cursor is None else run.error_cursor),
                                is_default=False)
             run.catalog_done = True
-            shows = _sync_shows(db, client, ctx, run, base)
+            # A delta-only run skips the show buckets; a full run still looks them up.
+            shows = _sync_shows(db, client, ctx, run, base) if show_lookups or run.full else {'looked_up': 0, 'failed': 0}
             return _succeed(db, ctx, run, shows)
     except _SyncCancelled:
         if run.full and not run.catalog_done:
@@ -554,13 +555,13 @@ def _sync(db, client, full: bool) -> dict:
         _drop_caches(db, run)
 
 
-def sync_now(db, *, client=community_client, full: bool = False) -> dict:
+def sync_now(db, *, client=community_client, full: bool = False, show_lookups: bool = True) -> dict:
     """Sync AdSieve patterns once; returns the run summary or an error dict, never raises."""
     if not community_consent.is_receiving(db):
         return {'skipped': 'no_consent'}
     try:
         community_contract.refresh(db, client)
-        return _sync(db, client, full)
+        return _sync(db, client, full, show_lookups)
     except Exception as exc:  # noqa: BLE001 - the contract is never to raise
         logger.warning('community sync could not start: %s', type(exc).__name__)
         return {'error': 'error', 'detail': f'sync failed: {type(exc).__name__}'}
@@ -571,11 +572,11 @@ def sync_running() -> bool:
 
 
 def sync_inline(db, *, client=community_client) -> dict | None:
-    """Run one delta sync on the calling thread; None when another sync already holds the lock."""
+    """Run one delta-only sync (changes read, no show lookups) on the calling thread; None when another sync holds the lock."""
     if not _sync_lock.acquire(blocking=False):
         return None
     try:
-        return sync_now(db, client=client)
+        return sync_now(db, client=client, show_lookups=False)
     finally:
         _sync_lock.release()
 
