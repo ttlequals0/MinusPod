@@ -8,6 +8,7 @@ import pytest
 
 import community_client
 import community_consent
+from tests import network_guard
 from tests.network_guard import NetworkAccessError, UNREACHABLE_SERVER_URL
 
 
@@ -56,3 +57,32 @@ def test_loopback_fake_server_still_works(loopback_server):
     url = f'http://127.0.0.1:{loopback_server.server_port}'
     result = community_client.get_health(url)
     assert result.status == 'ok'
+
+
+def test_connect_with_no_running_test_is_blocked_and_recorded():
+    before = len(network_guard._orphans)
+    saved, network_guard._current = network_guard._current, None
+    try:
+        with pytest.raises(NetworkAccessError, match='no running test'):
+            socket.socket().connect(('192.0.2.1', 80))
+    finally:
+        network_guard._current = saved
+    entry = network_guard._orphans.pop()
+    assert len(network_guard._orphans) == before and '192.0.2.1' in entry
+
+
+def test_orphan_from_a_background_thread_names_the_thread():
+    saved, network_guard._current = network_guard._current, None
+    errors = []
+
+    def connect():
+        try:
+            socket.socket().connect(('192.0.2.1', 80))
+        except NetworkAccessError as exc:
+            errors.append(exc)
+
+    thread = threading.Thread(target=connect, name='late-sender')
+    thread.start()
+    thread.join()
+    network_guard._current = saved
+    assert len(errors) == 1 and 'late-sender' in network_guard._orphans.pop()

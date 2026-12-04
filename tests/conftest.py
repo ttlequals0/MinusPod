@@ -15,7 +15,11 @@ from database import Database
 from llm_client import clear_settings_cache
 from storage import Storage
 from tests.model_guard import _no_real_model_loads  # noqa: F401  (autouse fixture)
-from tests.network_guard import _no_real_network, _unreachable_default_adsieve_url  # noqa: F401  (autouse fixtures)
+from tests import network_guard
+from tests.network_guard import (  # noqa: F401  (autouse fixtures and session hooks)
+    _no_real_network, _unreachable_default_adsieve_url,
+    pytest_sessionfinish, pytest_terminal_summary, pytest_testnodedown,
+)
 
 
 _GUNICORN_LOGGERS = ('gunicorn.error', 'gunicorn.access')
@@ -25,6 +29,8 @@ _pytest_excepthooks = None
 @pytest.hookimpl(trylast=True)
 def pytest_configure(config):
     config.addinivalue_line('markers', 'allow_network: the test may open sockets to non-loopback hosts')
+    config.addinivalue_line('markers', 'real_outbox_tick: the test runs the real community_outbox.outbox_tick')
+    network_guard.install()
     # After pytest's own threading.excepthook is in place, before collection imports the app.
     global _pytest_excepthooks
     _pytest_excepthooks = (threading.excepthook, sys.excepthook)
@@ -78,6 +84,14 @@ def _no_leaked_threads():
             leaked.append(f"{thread.name} (daemon={thread.daemon})")
     if leaked:
         pytest.fail(f"test left threads running: {', '.join(leaked)}", pytrace=False)
+
+
+@pytest.fixture(autouse=True)
+def _no_real_outbox_tick(request, monkeypatch):
+    """queue_items ticks the outbox with the real AdSieve client; only marked tests run the real tick."""
+    if request.node.get_closest_marker('real_outbox_tick') is None:
+        import community_outbox
+        monkeypatch.setattr(community_outbox, 'outbox_tick', lambda db, *args, **kwargs: None)
 
 
 @pytest.fixture(autouse=True)
