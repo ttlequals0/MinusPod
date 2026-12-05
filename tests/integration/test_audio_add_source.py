@@ -584,6 +584,18 @@ def test_estimated_span_is_not_offered(app_client, fp_feed, fp_original, monkeyp
     assert _detail(app_client, pid)['addSource'] is None
 
 
+def test_unplaced_match_is_offered_at_the_template_aligned_span(app_client, fp_feed, fp_original, monkeypatch):
+    from text_pattern_matcher import TextMatch, TextPatternMatcher
+    pid = _text_pattern(fp_feed)
+    start, end = _transcript(fp_feed, SLUG, EPISODE)
+    # A window hull reaching 9 s into the show talk on each side of the read.
+    monkeypatch.setattr(TextPatternMatcher, 'find_matches', lambda self, *a, **k: [
+        TextMatch(pattern_id=pid, start=start - 9.0, end=end + 9.0, confidence=0.9,
+                  match_type='content', start_unplaced=True, end_unplaced=True)])
+    body = _detail(app_client, pid)['addSource']
+    assert abs(body['start'] - start) <= 2.0 and abs(body['end'] - end) <= 2.0
+
+
 def test_rebuild_route_accepts_a_transcript_found_span(app_client, fp_feed, fp_original, stub_fingerprinting):
     pid = _text_pattern(fp_feed)
     _transcript(fp_feed, SLUG, EPISODE)

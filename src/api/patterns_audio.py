@@ -23,10 +23,10 @@ from audio_fingerprinter import (
     clamped_fingerprint_setting, decode_fingerprint_ints, fingerprint_is_matchable,
 )
 from brand_matchers import normalize_aliases
-from config import FFMPEG_SHORT_TIMEOUT, MIN_AD_DURATION, is_queued
+from config import FFMPEG_SHORT_TIMEOUT, is_queued
 from database.podcasts import effective_dai_platform
 from storage import PathContainmentError
-from text_pattern_matcher import MAX_MATCH_DURATION
+from text_pattern_matcher import plausible_ad_length
 from utils.ffmpeg_run import SAFE_MEDIA_INPUT_ARGS
 from utils.markers import displayed_span, episode_markers, is_rejected_marker, own_marker_span, usable_span
 from utils.language import get_pattern_language
@@ -43,8 +43,6 @@ TRANSCRIPT_SEARCH_EPISODES = 10
 SPONSOR_NAME_CAP = 8
 # Sponsor-named episodes leave the rest of the cap to the newest, whose markers may omit or misspell the sponsor
 SPONSOR_EPISODE_SHARE = 7
-# A found span may differ from the pattern's known ad length by this factor either way
-KNOWN_LENGTH_FACTOR = 2
 MATCHES_PER_PAGE_DEFAULT = 10
 MATCHES_PER_PAGE_MAX = 50
 MAX_REBUILD_SECONDS = 600
@@ -111,16 +109,6 @@ def _rejected_spans(episode):
             and (span := displayed_span(marker))]
 
 
-def _plausible_length(pattern, start, end):
-    """Whether the span is a plausible ad length for the pattern."""
-    length = end - start
-    if length < MIN_AD_DURATION or length > MAX_MATCH_DURATION:
-        return False
-    known = pattern.get('avg_duration')
-    # NULL or a non-positive average means no length has been learned
-    return not known or known <= 0 or known / KNOWN_LENGTH_FACTOR <= length <= known * KNOWN_LENGTH_FACTOR
-
-
 def _search_context(db, slug):
     """(network id, language, ad platform) detection passes the matcher for a feed."""
     row = db.get_podcast_row(slug) or {}
@@ -170,10 +158,12 @@ def _transcript_source(db, storage, pattern):
                 continue
             rejected = _rejected_spans(episode)
             for match in sorted(matches, key=lambda m: m.start):
+                # An estimated span may not hold the read at all. An unplaced window edge is fine:
+                # the offered span never takes the match's edges, the template's phrases place both.
                 if match.span_estimated or not usable_span(match.start, match.end):
                     continue
                 aligned = matcher.align_to_template(segments, match, pattern['text_template'])
-                if aligned is None or not _plausible_length(pattern, *aligned):
+                if aligned is None or not plausible_ad_length(*aligned, pattern.get('avg_duration')):
                     continue
                 if not any(overlap_seconds(*aligned, lo, hi) > 0 for lo, hi in rejected):
                     return {'podcastSlug': slug, 'episodeId': episode_id,

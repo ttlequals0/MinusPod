@@ -484,6 +484,19 @@ PHRASE_PAUSE_S = 2.0
 # Seconds around a content match searched for the template's opening and closing phrases
 ALIGN_PAD_S = 20.0
 
+# A placed span may differ from the pattern's known ad length by this factor either way
+KNOWN_LENGTH_FACTOR = 2
+
+
+def plausible_ad_length(start: float, end: float, avg_duration: float | None) -> bool:
+    """Whether start-end is a plausible ad length for a pattern with this average duration."""
+    length = end - start
+    if length < MIN_AD_DURATION or length > MAX_MATCH_DURATION:
+        return False
+    # NULL or a non-positive average means no length has been learned
+    return not avg_duration or avg_duration <= 0 or (
+        avg_duration / KNOWN_LENGTH_FACTOR <= length <= avg_duration * KNOWN_LENGTH_FACTOR)
+
 # Proportional TF-IDF window sizing
 WINDOW_SIZES = [500, 1000, 1500, 2500]
 WINDOW_SIZE_TOLERANCE = 0.6
@@ -667,6 +680,16 @@ class TextMatch:
     # Content-match end before outro refinement pulled the end in, so an
     # end cue inside the matched text can still bound the ad (#838).
     content_end: float | None = None
+    # True when that edge is still a TF-IDF window's, not placed by an intro or
+    # outro phrase: the hull of matching windows can run past the read. Unlike
+    # span_estimated, the matched text is the read itself, so the match still
+    # counts as evidence that an ad is there; only its extent is unmeasured.
+    start_unplaced: bool = False
+    end_unplaced: bool = False
+
+    @property
+    def edge_unplaced(self) -> bool:
+        return self.start_unplaced or self.end_unplaced
 
 
 @dataclass
@@ -1182,6 +1205,8 @@ class TextPatternMatcher:
                         match_type="content",
                         category=pattern.category,
                         defined=pattern.is_defined,
+                        start_unplaced=True,
+                        end_unplaced=True,
                     ))
 
         window_bounds = []
@@ -1623,6 +1648,13 @@ class TextPatternMatcher:
                 # text only (None-safe: an estimated edge has no text bound).
                 text_starts = [t for t in (current.text_start, match.text_start) if t is not None]
                 text_ends = [t for t in (current.text_end, match.text_end) if t is not None]
+                # Each merged edge is placed when the match supplying it placed it; sorted by
+                # start, so only an equal start can come from both.
+                start_unplaced = current.start_unplaced and (
+                    current.start < match.start or match.start_unplaced)
+                end_unplaced = (current.end_unplaced if current.end > match.end
+                                else match.end_unplaced if match.end > current.end
+                                else current.end_unplaced and match.end_unplaced)
                 current = replace(
                     best,
                     start=min(current.start, match.start),
@@ -1639,6 +1671,8 @@ class TextPatternMatcher:
                                    if current.length_anchor == match.length_anchor else None),
                     text_start=min(text_starts) if text_starts else None,
                     text_end=max(text_ends) if text_ends else None,
+                    start_unplaced=start_unplaced,
+                    end_unplaced=end_unplaced,
                 )
             else:
                 merged.append(current)
@@ -1830,6 +1864,8 @@ class TextPatternMatcher:
 
                 new_start = match.start
                 new_end = match.end
+                start_unplaced = match.start_unplaced
+                end_unplaced = match.end_unplaced
 
                 # Content spans are window-granular, so the phrase may sit well inside the span.
                 intro = self._refine_edge(
@@ -1839,6 +1875,7 @@ class TextPatternMatcher:
                 )
                 if intro is not None and match.end - intro >= MIN_AD_DURATION:
                     new_start = intro
+                    start_unplaced = False
                 outro = self._refine_edge(
                     text_lower, segment_map, segments, pattern.outro_variants,
                     match.start, match.end + 10.0, self._phrase_end_time,
@@ -1846,6 +1883,7 @@ class TextPatternMatcher:
                 )
                 if outro is not None and outro - new_start >= MIN_AD_DURATION:
                     new_end = outro
+                    end_unplaced = False
 
                 changed = new_start != match.start or new_end != match.end
                 if changed:
@@ -1853,9 +1891,26 @@ class TextPatternMatcher:
                         f"Refined text match {match.start:.1f}-{match.end:.1f}s -> "
                         f"{new_start:.1f}-{new_end:.1f}s via intro/outro phrase"
                     )
+                # Two phrase hits prove two edges of a read, not that the audio between them is
+                # one read: an intro and an outro minutes apart pair across show talk.
+                if (not (start_unplaced or end_unplaced or match.span_estimated)
+                        and not plausible_ad_length(new_start, new_end, pattern.avg_duration)):
+                    logger.info(
+                        f"Text match {new_start:.1f}-{new_end:.1f}s (pattern {match.pattern_id}): "
+                        f"{new_end - new_start:.0f}s between its phrases is not a plausible read"
+                    )
+                    start_unplaced = end_unplaced = True
+                elif start_unplaced or end_unplaced:
+                    unplaced = ' and '.join(edge for edge, flag in (
+                        ('start', start_unplaced), ('end', end_unplaced)) if flag)
+                    logger.info(
+                        f"Text match {new_start:.1f}-{new_end:.1f}s (pattern {match.pattern_id}): "
+                        f"no phrase placed its {unplaced}, which stays at the matching window"
+                    )
                 refined.append(replace(
                     match, start=new_start, end=new_end,
-                    content_end=match.end if new_end < match.end else None))
+                    content_end=match.end if new_end < match.end else None,
+                    start_unplaced=start_unplaced, end_unplaced=end_unplaced))
 
         except Exception as e:
             logger.error(f"Boundary refinement failed: {e}")

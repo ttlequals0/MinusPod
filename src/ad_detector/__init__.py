@@ -38,6 +38,7 @@ from utils.llm_call import (
 from utils.markers import (
     DAI_CORE_SPANS,
     DAI_PROBE_SPANS,
+    PATTERN_EDGE_UNPLACED,
     TRANSCRIPT_SPAN,
     carve_fragment,
     dai_probe_window,
@@ -668,10 +669,23 @@ def _set_hold(marker: dict, flag: str, held: bool) -> None:
             marker.pop(key, None)
 
 
+def _advisory_pattern_span(ad: dict) -> bool:
+    """A text_pattern span that recognized an ad but did not measure this audio: a guessed
+    (estimated) edge, or a window edge no phrase placed. It corroborates nothing."""
+    return ad.get('detection_stage') == 'text_pattern' and bool(
+        ad.get('span_estimated') or ad.get(PATTERN_EDGE_UNPLACED))
+
+
+def _corroborating_spans(ads: list[dict]) -> list[tuple[float, float]]:
+    """Spans of markers that corroborate a differential region; an unplaced pattern
+    span does not, or the differing audio beside a read would be cut with it."""
+    return [(a['start'], a['end']) for a in ads if not a.get(PATTERN_EDGE_UNPLACED)]
+
+
 def _corroborating_stages(ad: dict) -> set:
-    """Stages an ad contributes; an estimated text_pattern span is advisory."""
+    """Stages an ad contributes; an advisory text_pattern span contributes none."""
     stages = set(ad.get(_MEMBER_STAGES) or [])
-    if not (ad.get('detection_stage') == 'text_pattern' and ad.get('span_estimated')):
+    if not _advisory_pattern_span(ad):
         stages.add(ad.get('detection_stage'))
     return stages
 
@@ -2579,7 +2593,7 @@ class AdDetector:
         # Claude ad is folded later, which clears the held flag, and is still
         # corroborated via the validator's audio-corroboration path.
         if dai_differential:
-            corroborating_spans = [(a['start'], a['end']) for a in all_ads]
+            corroborating_spans = _corroborating_spans(all_ads)
             # Cue fusion (2.76.0): template cues corroborate differential candidates
             # directly (cue_marks) and via bracketing pair spans. Pair spans join
             # corroborating_spans only; no cue_pair ads are minted here.
@@ -2864,6 +2878,10 @@ class AdDetector:
         if (detection_stage == 'text_pattern' and span_estimated
                 and not getattr(match, 'defined', False)):
             entry['has_estimated_pattern_member'] = True
+        # A window edge no phrase placed is unmeasured whoever wrote the pattern: the
+        # validator holds it like an auto pattern's estimate, defined patterns included.
+        if getattr(match, 'edge_unplaced', False):
+            entry[PATTERN_EDGE_UNPLACED] = True
         if detection_stage == 'fingerprint':
             entry['fingerprint_match_start'] = match.start
             entry['fingerprint_match_end'] = match.end
@@ -3367,12 +3385,11 @@ class AdDetector:
                 last_stage_before_merge = last.get('detection_stage')
                 last_sponsor_before_merge = last.get('sponsor')
                 last_confidence_before_merge = last.get('confidence', 0)
-                # An estimated text_pattern span is advisory: it recognized a
-                # phrase but a paired boundary is a guess, so it contributes
-                # no stage toward corroboration.
+                # An advisory text_pattern span recognized the ad but a boundary
+                # is a guess or a window's, so it contributes no stage toward
+                # corroboration.
                 last_corroborating_stage = (
-                    None if last_stage_before_merge == 'text_pattern'
-                    and last.get('span_estimated') else last_stage_before_merge)
+                    None if _advisory_pattern_span(last) else last_stage_before_merge)
                 # A pattern match next to a marker of another category is a
                 # different segment, not more of the same one: folded in, it
                 # would lose its category, stage and pattern_id to whichever
@@ -3447,7 +3464,7 @@ class AdDetector:
                     _MEMBER_STAGES,
                     [last_corroborating_stage] if last_corroborating_stage else [])
                 cur_stage = current.get('detection_stage')
-                if cur_stage == 'text_pattern' and current.get('span_estimated'):
+                if _advisory_pattern_span(current):
                     cur_stage = None  # advisory span: recognition, not corroboration
                 if cur_stage and cur_stage not in member_stages:
                     member_stages.append(cur_stage)

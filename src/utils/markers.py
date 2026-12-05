@@ -634,6 +634,10 @@ COARSE_MEMBER_STAGES = frozenset({
 })
 
 MERGED_MEMBER_SPANS = 'merged_member_spans'
+# A text-pattern edge still at its matching window, not placed by a phrase. On a marker it
+# survives every merge, like has_estimated_pattern_member; on a member it marks the
+# pattern's own span, which proves an ad is there but not where it ends.
+PATTERN_EDGE_UNPLACED = 'pattern_edge_unplaced'
 # Stages whose member spans name the pattern that produced them.
 PATTERN_MEMBER_STAGES = frozenset({'fingerprint', 'text_pattern'})
 # Every detection stage folded into a marker, including those that leave no member span.
@@ -643,7 +647,7 @@ MERGED_STAGES = 'merged_stages'
 _MEMBER_FIELDS = ('confidence', 'precise_start', 'precise_end',
                   'fingerprint_match_start', 'fingerprint_match_end',
                   'fingerprint_similarity', 'fingerprint_coverage',
-                  'span_estimated', 'pattern_id', 'sponsor', 'category')
+                  'span_estimated', PATTERN_EDGE_UNPLACED, 'pattern_id', 'sponsor', 'category')
 
 # Stages measured from audio or matched transcript text, not proposed by a model.
 # dai_differential is not one: a cross-fetch diff earns KeepDifferentialOverride
@@ -799,6 +803,8 @@ def member_spans(marker: dict) -> list[dict]:
     member = {'start': lo, 'end': hi, 'stage': stage}
     if marker.get('span_estimated') and not marker.get('pattern_defined'):
         member['span_estimated'] = True
+    if stage == 'text_pattern' and marker.get(PATTERN_EDGE_UNPLACED):
+        member[PATTERN_EDGE_UNPLACED] = True
     # Labels let pattern learning tell a self-promo intro from the sponsor read after it.
     sponsor = marker.get('sponsor')
     if isinstance(sponsor, str) and sponsor.strip():
@@ -921,8 +927,9 @@ def note_merged_members(target: dict, other: dict) -> None:
     and merged_member_spans (None/None and [] when no member is anchored) so the reviewer can
     tell a tracked merge from a pre-tracking legacy marker.
     """
-    if other.get('has_estimated_pattern_member'):
-        target['has_estimated_pattern_member'] = True
+    for flag in ('has_estimated_pattern_member', PATTERN_EDGE_UNPLACED):
+        if other.get(flag):
+            target[flag] = True
     merge_dai_core_spans(target, other)
     spans = _coalesce_coarse_members(member_spans(target) + member_spans(other))
     target[MERGED_MEMBER_SPANS] = spans
@@ -939,14 +946,19 @@ def note_merged_members(target: dict, other: dict) -> None:
 
 
 def measured_member_spans(marker: dict, min_conf: float, *,
-                          include_dai_core: bool = True) -> list[tuple[float, float, bool]]:
-    """Measured (start, end, is_anchor) spans of a marker, sorted by start."""
+                          include_dai_core: bool = True,
+                          include_unplaced: bool = True) -> list[tuple[float, float, bool]]:
+    """Measured (start, end, is_anchor) spans of a marker, sorted by start.
+
+    include_unplaced=False leaves out a pattern member whose window edge no phrase placed.
+    """
     # Anchors are independent member evidence: no DAI core, no estimate's own text.
     spans = ([(s['start'], s['end'], False) for s in _valid_dai_core_spans(marker)]
              if include_dai_core else [])
     # Same hard extents the reviewer uses: a fingerprint's whole matched run is measured.
     spans.extend((m['start'], m['end'], not m.get('span_estimated'))
-                 for m in hard_members(marker, min_conf) if _is_evidence(m, min_conf))
+                 for m in hard_members(marker, min_conf) if _is_evidence(m, min_conf)
+                 and (include_unplaced or not m.get(PATTERN_EDGE_UNPLACED)))
     return sorted(spans)
 
 

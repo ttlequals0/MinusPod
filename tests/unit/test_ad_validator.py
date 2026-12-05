@@ -12,7 +12,7 @@ from ad_validator import AdValidator, Decision, ValidationResult, user_trimmed_k
 from audio_analysis.base import AudioAnalysisResult, AudioSegmentSignal
 from audio_processor import AudioProcessor
 from sponsor_service import SponsorService
-from utils.markers import carve_fragment, learning_bounds, mark_distinct_merge
+from utils.markers import carve_fragment, learning_bounds, mark_distinct_merge, note_merged_members
 from utils.text import word_boundary_re
 from tests.unit.marker_test_utils import RegistryStub, registry_confirms
 from config import (
@@ -2860,6 +2860,54 @@ def test_estimated_tail_split_at_measured_claude_end():
     assert held['hold_reason'] == HOLD_REASON_ESTIMATED_PATTERN
     assert held['_skip_pattern_learning'] is True and held['_estimated_remainder'] is True
     assert held['reason'].endswith(' (estimated pattern remainder)')
+
+
+def _unplaced_content_match(**extra):
+    """A defined pattern's content match whose end is the window hull's, past the read."""
+    return {'start': 78.4, 'end': 122.6, 'confidence': 0.9,
+            'reason': 'Acme (pattern #7, content match)', 'sponsor': 'Acme',
+            'detection_stage': 'text_pattern', 'pattern_id': 7, 'pattern_defined': True,
+            'pattern_edge_unplaced': True, **extra}
+
+
+def test_unplaced_pattern_edge_is_held_even_for_a_defined_pattern():
+    result = AdValidator(3600.0, [], splice_veto_enabled=False).validate([_unplaced_content_match()])
+    (held,) = result.ads
+    assert held['validation']['decision'] == Decision.REVIEW.value
+    assert held['hold_reason'] == HOLD_REASON_ESTIMATED_PATTERN
+
+    placed = AdValidator(3600.0, [], splice_veto_enabled=False).validate(
+        [_unplaced_content_match(pattern_edge_unplaced=False)])
+    assert placed.ads[0]['validation']['decision'] == Decision.ACCEPT.value
+
+
+def test_unplaced_hull_is_held_outside_an_absorbed_llm_read():
+    ad = _unplaced_content_match()
+    # A covered LLM ad is recorded as a member of the pattern marker (record_absorbed_detection).
+    note_merged_members(ad, {'start': 80.0, 'end': 104.3, 'confidence': 0.95,
+                             'detection_stage': 'claude', 'reason': 'Acme read'})
+
+    result = AdValidator(3600.0, [], splice_veto_enabled=False).validate([ad])
+
+    # The hull's 1.6 s before the read is too short to hold and stays in the audio.
+    assert _spans(result) == [(80.0, 104.3), (104.3, 122.6)]
+    cut, held = result.ads
+    assert cut['validation']['decision'] == Decision.ACCEPT.value
+    assert not cut.get('pattern_edge_unplaced')
+    assert held['validation']['decision'] == Decision.REVIEW.value
+    assert held['hold_reason'] == HOLD_REASON_ESTIMATED_PATTERN
+
+
+def test_unplaced_hull_with_no_independent_member_is_held_whole():
+    ad = _unplaced_content_match()
+    note_merged_members(ad, {'start': 100.0, 'end': 130.0, 'confidence': 0.4,
+                             'detection_stage': 'claude', 'reason': 'maybe an ad'})
+    ad['end'] = 130.0
+
+    result = AdValidator(3600.0, [], splice_veto_enabled=False).validate([ad])
+
+    assert _spans(result) == [(78.4, 130.0)]
+    assert result.ads[0]['hold_reason'] == HOLD_REASON_ESTIMATED_PATTERN
 
 
 def _template_snap(**extra):

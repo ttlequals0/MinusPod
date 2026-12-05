@@ -6,11 +6,13 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from ad_detector import AdDetector, _label_reach
+from ad_detector import AdDetector, _corroborating_spans, _label_reach, dai_differential_ads
+from ad_validator import AdValidator
+from config import HOLD_REASON_ESTIMATED_PATTERN
 from ad_detector.boundaries import get_uncovered_portions, tighten_pattern_regions
 from text_pattern_matcher import TextPatternMatcher, AdPattern, TextMatch
 from tests.unit.marker_test_utils import member_bases
-from utils.markers import note_fold
+from utils.markers import note_fold, note_merged_members
 
 SEGMENTS = [{'start': s, 'end': s + 5.0, 'text': 'words ' * 12}
             for s in range(1970, 2100, 5)]
@@ -306,3 +308,75 @@ def test_content_match_span_estimated_stays_false():
 
     assert matches, "expected the ad-copy window to match its own pattern"
     assert all(m.span_estimated is False for m in matches)
+
+
+def _unplaced_pattern_ad(start=1976.0, end=2043.0):
+    return {'start': start, 'end': end, 'confidence': 0.94,
+            'detection_stage': 'text_pattern', 'pattern_id': 600, 'pattern_defined': True,
+            'pattern_edge_unplaced': True, 'sponsor': 'Acme',
+            'reason': 'Acme (pattern #600)', 'category': 'sponsor'}
+
+
+def test_pattern_match_with_an_unplaced_edge_marks_its_ad():
+    d = AdDetector.__new__(AdDetector)
+    d.pattern_service = None
+    all_ads, regions = [], []
+    for match in (TextMatch(pattern_id=7, start=78.4, end=122.6, confidence=0.9,
+                            match_type='content', end_unplaced=True),
+                  TextMatch(pattern_id=8, start=200.0, end=230.0, confidence=0.9,
+                            match_type='content')):
+        d._add_pattern_match(match, 'text_pattern', 'content', all_ads, regions, 'ep1')
+
+    assert all_ads[0]['pattern_edge_unplaced'] is True
+    assert all_ads[0]['span_estimated'] is False
+    assert 'pattern_edge_unplaced' not in all_ads[1]
+
+
+def test_unplaced_member_is_recorded_on_the_merged_marker():
+    ad = _unplaced_pattern_ad()
+    note_fold(ad, {'start': 2000.0, 'end': 2030.0, 'confidence': 0.9,
+                   'detection_stage': 'claude', 'reason': 'ad read'})
+
+    text, claude = ad['merged_member_spans']
+    assert (text['stage'], text['pattern_edge_unplaced']) == ('text_pattern', True)
+    assert 'pattern_edge_unplaced' not in claude
+    assert ad['pattern_edge_unplaced'] is True
+
+
+def _differential(start=2040.0, end=2084.0, corroborating=()):
+    regions = {'regions': [{'kind': 'differential', 'corr': 0.1, 'start_s': start, 'end_s': end}]}
+    (ad,) = dai_differential_ads(regions, [], corroborating_spans=list(corroborating))
+    return ad
+
+
+def test_unplaced_pattern_does_not_corroborate_a_differential():
+    # The hull shows a read is near, not that the differing audio is that read.
+    hull = _unplaced_pattern_ad()
+    assert _differential(corroborating=_corroborating_spans([hull])).get('differential_uncorroborated')
+    assert not _differential(corroborating=_corroborating_spans(
+        [dict(hull, pattern_edge_unplaced=False)])).get('differential_uncorroborated')
+
+    merged = AdDetector.__new__(AdDetector)._merge_detection_results(
+        [hull, _differential()], SEGMENTS, action_map=None)
+    assert [m.get('differential_uncorroborated') for m in merged] == [True]
+    assert not any(a.get('validation', {}).get('decision') == 'ACCEPT'
+                   for a in AdValidator(3600.0, SEGMENTS, splice_veto_enabled=False).validate(merged).ads)
+
+
+def test_differential_under_an_unplaced_hull_is_not_cut_with_the_read_beside_it():
+    # Hull 570-680 holding an LLM read at 600-653.6, a differential at 572-596 beside it.
+    hull = _unplaced_pattern_ad(570.0, 680.0)
+    note_merged_members(hull, {'start': 600.0, 'end': 653.6, 'confidence': 0.95,
+                               'detection_stage': 'claude', 'reason': 'Acme read'})
+    differential = _differential(572.0, 596.0, _corroborating_spans([hull]))
+    merged = AdDetector.__new__(AdDetector)._merge_detection_results(
+        [hull, differential], [], action_map=None)
+
+    result = AdValidator(3600.0, [], splice_veto_enabled=False).validate(merged)
+
+    # The overlap folds the held differential into the hull's marker, so the read is held
+    # with it: nothing is cut, the differing audio least of all.
+    assert [(a['start'], a['end'], a['validation']['decision'], a['hold_reason'])
+            for a in result.ads] == [
+        (572.0, 653.6, 'REVIEW', 'differential_uncorroborated'),
+        (653.6, 680.0, 'REVIEW', HOLD_REASON_ESTIMATED_PATTERN)]

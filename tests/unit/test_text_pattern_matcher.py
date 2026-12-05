@@ -4,6 +4,7 @@ import os
 import sqlite3
 import sys
 import threading
+from dataclasses import replace
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', 'src'))
 
@@ -1341,6 +1342,124 @@ class TestContentMatchRefinesInsideFewSegments:
         # The end already refined here; the start kept the window (582s).
         out = self._matches(temp_db, self._segments(3, 7.0))
         assert self._spans(out) == [(603.0, 624.0, False)]
+
+
+class TestUnplacedContentEdges:
+    """A content match edge no intro or outro phrase placed is where the window hull put it,
+    which can run past the read into show talk; the match says which edges those are."""
+
+    READ = TestContentMatchRefinesInsideFewSegments.READ
+    # Absent from the episode; the outro still names the sponsor and an offer, so an auto
+    # pattern keeps content matching.
+    ABSENT_INTRO = "Today's show comes to you courtesy of our partners over at Acme Mattress"
+    ABSENT_OUTRO = "Acme Mattress members always get free shipping, use code sleep"
+
+    def _matches(self, temp_db, intros, outros):
+        segments = TestContentMatchRefinesInsideFewSegments()._segments(4, 10.0)
+        sponsor_id = temp_db.create_known_sponsor('Acme Mattress')
+        temp_db.create_ad_pattern(
+            scope='podcast', podcast_id='feed', sponsor_id=sponsor_id, text_template=self.READ,
+            intro_variants=intros, outro_variants=outros, duration=40.0)
+        return TextPatternMatcher(db=temp_db).find_matches(segments, podcast_id='feed')
+
+    @staticmethod
+    def _edges(matches):
+        return [(m.start_unplaced, m.end_unplaced, m.span_estimated) for m in matches]
+
+    def test_pattern_without_phrases_leaves_both_edges_unplaced(self, temp_db):
+        out = self._matches(temp_db, [], [])
+        assert self._edges(out) == [(True, True, False)]
+        assert out[0].edge_unplaced
+        assert out[0].start <= 600.0 and out[0].end >= 640.0
+
+    def test_feed_pattern_whose_phrases_are_absent_leaves_both_edges_unplaced(self, temp_db):
+        out = self._matches(temp_db, [self.ABSENT_INTRO], [self.ABSENT_OUTRO])
+        assert self._edges(out) == [(True, True, False)]
+
+    def test_placed_intro_with_an_absent_outro_leaves_only_the_end_unplaced(self, temp_db):
+        out = self._matches(temp_db, [_extract_intro_phrase(self.READ)], [self.ABSENT_OUTRO])
+        # The intro match guesses its end from the 40 s duration (estimated); the window hull
+        # reaches past that guess, so the merged end is the window's.
+        assert self._edges(out) == [(False, True, True)]
+        assert out[0].start == 600.0 and out[0].end > 640.0
+
+    def test_phrases_found_place_both_edges(self, temp_db):
+        out = self._matches(temp_db, [_extract_intro_phrase(self.READ)],
+                            [_extract_outro_phrase(self.READ)])
+        assert self._edges(out) == [(False, False, False)]
+        assert not out[0].edge_unplaced
+
+    def test_defined_owner_of_a_merged_match_keeps_its_unplaced_edges_held(self, temp_db):
+        from ad_validator import AdValidator
+        from config import HOLD_REASON_ESTIMATED_PATTERN
+        segments = TestContentMatchRefinesInsideFewSegments()._segments(4, 10.0)
+        sponsor_id = temp_db.create_known_sponsor('Acme Mattress')
+        # Each pattern holds one half of the read, so windows over each half pick a different one.
+        halves = TestContentMatchRefinesInsideFewSegments.READ.split('. ')
+        defined_id = temp_db.create_ad_pattern(
+            scope='global', sponsor_id=sponsor_id, text_template='. '.join(halves[:2]) + '.',
+            created_by='user', intro_variants=[self.ABSENT_INTRO],
+            outro_variants=[self.ABSENT_OUTRO], duration=40.0)
+        auto_id = temp_db.create_ad_pattern(
+            scope='podcast', podcast_id='feed', sponsor_id=sponsor_id,
+            text_template='. '.join(halves[2:]), duration=40.0)
+
+        out = TextPatternMatcher(db=temp_db).find_matches(segments, podcast_id='feed')
+
+        assert [(m.pattern_id, m.defined) for m in out] == [(defined_id, True)]
+        assert auto_id in out[0].absorbed_ids
+        assert self._edges(out) == [(True, True, False)]
+        detector = AdDetector.__new__(AdDetector)
+        detector.pattern_service = None
+        ads = []
+        detector._add_pattern_match(out[0], 'text_pattern', 'content', ads, [], 'ep1')
+        (held,) = AdValidator(3600.0, segments, splice_veto_enabled=False).validate(ads).ads
+        assert held['pattern_defined'] is True
+        assert held['hold_reason'] == HOLD_REASON_ESTIMATED_PATTERN
+
+    @pytest.mark.parametrize('gap, edges', [
+        (20.0, (False, False, False)),
+        # Show talk between the phrases: the pair spans 160 s or 260 s of a 40 s read.
+        (140.0, (True, True, False)),
+        (240.0, (True, True, False)),
+    ])
+    def test_phrase_pair_too_far_apart_for_the_read_leaves_both_edges_unplaced(
+            self, temp_db, gap, edges):
+        intro, outro = _extract_intro_phrase(self.READ), _extract_outro_phrase(self.READ)
+        segments = []
+        for n, t in enumerate(range(400, 1100, 10)):
+            text = (intro if t == 600 else outro if t == 610 + gap
+                    else f"{TestContentMatchRefinesInsideFewSegments.SHOW[n % 6]} Part {n}.")
+            segments.append({'start': float(t), 'end': t + 10.0, 'text': text})
+        sponsor_id = temp_db.create_known_sponsor('Acme Mattress')
+        temp_db.create_ad_pattern(
+            scope='podcast', podcast_id='feed', sponsor_id=sponsor_id, text_template=self.READ,
+            intro_variants=[intro], outro_variants=[outro], duration=40.0)
+        out = TextPatternMatcher(db=temp_db).find_matches(segments, podcast_id='feed')
+        assert [(m.start, m.end) for m in out] == [(600.0, 620.0 + gap)]
+        assert self._edges(out) == [edges]
+
+    @staticmethod
+    def _merge(*matches):
+        return TextPatternMatcher(db=None)._merge_matches(list(matches))
+
+    def test_merge_takes_each_edge_from_the_match_that_supplies_it(self):
+        content = TextMatch(pattern_id=1, start=595.0, end=650.0, confidence=0.8,
+                            match_type='content', start_unplaced=True, end_unplaced=True)
+        intro = TextMatch(pattern_id=1, start=600.0, end=640.0, confidence=0.9, match_type='intro')
+        (merged,) = self._merge(content, intro)
+        assert (merged.start, merged.end) == (595.0, 650.0)
+        assert (merged.start_unplaced, merged.end_unplaced) == (True, True)
+
+        (merged,) = self._merge(content, replace(intro, start=590.0, end=655.0))
+        assert (merged.start_unplaced, merged.end_unplaced) == (False, False)
+
+    def test_merge_of_two_matches_sharing_an_edge_keeps_it_placed(self):
+        content = TextMatch(pattern_id=1, start=600.0, end=650.0, confidence=0.8,
+                            match_type='content', start_unplaced=True, end_unplaced=True)
+        intro = TextMatch(pattern_id=1, start=600.0, end=650.0, confidence=0.9, match_type='intro')
+        (merged,) = self._merge(content, intro)
+        assert (merged.start_unplaced, merged.end_unplaced) == (False, False)
 
 
 class TestCharPosToTimeWordLevel:
