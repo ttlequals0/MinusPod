@@ -11,10 +11,16 @@ import pytest
 # Add src to path for imports
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'src'))
 
+from tests import credential_scrub  # noqa: F401  (scrubs provider credentials on import)
 from database import Database
 from llm_client import clear_settings_cache
 from storage import Storage
 from tests.model_guard import _no_real_model_loads  # noqa: F401  (autouse fixture)
+from tests import network_guard
+from tests.network_guard import (  # noqa: F401  (autouse fixtures and session hooks)
+    _no_real_network, _unreachable_default_adsieve_url,
+    pytest_sessionfinish, pytest_terminal_summary, pytest_testnodedown,
+)
 
 
 _GUNICORN_LOGGERS = ('gunicorn.error', 'gunicorn.access')
@@ -23,6 +29,10 @@ _pytest_excepthooks = None
 
 @pytest.hookimpl(trylast=True)
 def pytest_configure(config):
+    config.addinivalue_line('markers', 'allow_network: the test may open sockets to non-loopback hosts')
+    config.addinivalue_line('markers', 'real_reprobe: the test runs the real provider_phases._reprobe_primary')
+    config.addinivalue_line('markers', 'real_outbox_tick: the test runs the real community_outbox.outbox_tick')
+    network_guard.install()
     # After pytest's own threading.excepthook is in place, before collection imports the app.
     global _pytest_excepthooks
     _pytest_excepthooks = (threading.excepthook, sys.excepthook)
@@ -79,6 +89,21 @@ def _no_leaked_threads():
 
 
 @pytest.fixture(autouse=True)
+def _no_real_outbox_tick(request, monkeypatch):
+    """queue_items ticks the outbox with the real AdSieve client; only marked tests run the real tick."""
+    if request.node.get_closest_marker('real_outbox_tick') is None:
+        import community_outbox
+        monkeypatch.setattr(community_outbox, 'outbox_tick', lambda db, *args, **kwargs: None)
+
+
+@pytest.fixture(autouse=True)
+def _no_primary_reprobe_thread(request, monkeypatch):
+    """A provider change starts a real endpoint probe thread that can outlive a test and reach a real host."""
+    if request.node.get_closest_marker('real_reprobe') is None:
+        monkeypatch.setattr('api.settings.provider_phases._reprobe_primary', lambda: None)
+
+
+@pytest.fixture(autouse=True)
 def _no_pricing_refresh_thread(monkeypatch):
     """Provider changes start a real pricing fetch thread that can outlive a test."""
     monkeypatch.setattr('api.settings.provider_phases.force_refresh_pricing', lambda: None)
@@ -128,6 +153,21 @@ def _isolate_reviewer_calibration(request, monkeypatch, _reset_rate_limiter):
     settings_module = sys.modules.get('api.settings')
     if settings_module is not None and 'calibration_runs' not in request.fixturenames:
         monkeypatch.setattr(settings_module.ad_detection, 'trigger_reviewer_calibration', lambda *args: None)
+
+
+@pytest.fixture
+def no_feed_fetch(monkeypatch):
+    """Feed fetches return their failure shape instead of requesting the feed host."""
+    import rss_parser
+    monkeypatch.setattr(rss_parser.RSSParser, 'fetch_feed', lambda self, *a, **k: None)
+
+    def conditional_failure(self, *args, meta=None, **kwargs):
+        if meta is not None:
+            meta.clear()
+            meta.update(kind='connection', detail='Feed fetch blocked in tests')
+        return None, None, None
+
+    monkeypatch.setattr(rss_parser.RSSParser, 'fetch_feed_conditional', conditional_failure)
 
 
 @pytest.fixture

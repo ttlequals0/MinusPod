@@ -707,6 +707,7 @@ class EpisodeMixin:
         try:
             if ad_markers is not None:
                 replace_marker_refs(conn, db_episode_id, ad_markers)
+                self.replace_pattern_cuts(conn, slug, episode_id, ad_markers)
             conn.commit()
         except Exception:
             conn.rollback()
@@ -2111,6 +2112,9 @@ class EpisodeMixin:
             ids_to_reset.append(episode_id)
 
         if ids_to_reset:
+            conn = self.get_connection()
+            self.detach_pattern_cuts(conn, slug, ids_to_reset)
+            conn.commit()
             self.batch_clear_episode_details(slug, ids_to_reset)
             if keep_original:
                 for episode_id in ids_to_reset:
@@ -2198,6 +2202,7 @@ class EpisodeMixin:
             params
         )
         delete_matches_for_episodes(conn, slug, episode_ids)
+        self.detach_pattern_cuts(conn, slug, episode_ids)
         cursor = conn.execute(
             f"DELETE FROM episodes WHERE podcast_id = ? AND episode_id IN ({placeholders})",  # noqa: S608
             params

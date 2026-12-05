@@ -274,7 +274,8 @@ def probe_local_transcription(request_config: dict) -> dict:
     if not local_transcription_available(backend):
         return {'reachable': False, 'status': None, 'detail': 'Local stack unavailable'}
     load_config = {'model': request_config['local_model'], 'device': request_config['device'],
-                   'compute_type': request_config.get('compute_type')}
+                   'compute_type': request_config.get('compute_type'),
+                   'cpu_threads': request_config.get('cpu_threads', 0)}
     outcome = _latest_local_outcome(load_config['device'], backend)
     failed = (outcome and outcome.get('outcome') == 'failed'
               and outcome.get('model') in (None, load_config['model']))
@@ -371,13 +372,15 @@ class WhisperModelSingleton:
         return cls._instance is not None or cls._base_model is not None
 
     @classmethod
-    def _create_base_model(cls, model_size, device, compute_type):
+    def _create_base_model(cls, model_size, device, compute_type, cpu_threads=0):
         """Load the base model, retrying float16 failures down the compute-type chain; returns (model, compute_type)."""
         # CTranslate2 float16 needs compute capability >= 7.0 (Pascal, Maxwell and
         # Jetson TX2 raise at init). Fall back only from float16; any other
         # explicit choice that fails is a config error, so re-raise.
+        # Only CPU loads take cpu_threads; 0 leaves the engine default untouched.
+        extra = {'cpu_threads': cpu_threads} if device == "cpu" and cpu_threads > 0 else {}
         try:
-            return WhisperModel(model_size, device=device, compute_type=compute_type), compute_type
+            return WhisperModel(model_size, device=device, compute_type=compute_type, **extra), compute_type
         except Exception as init_err:
             if device == "cuda" and compute_type == "float16":
                 last_err = init_err
@@ -404,9 +407,15 @@ class WhisperModelSingleton:
     @classmethod
     def get_instance(cls, *, load_config: dict | None = None) -> tuple[WhisperModel, BatchedInferencePipeline]:
         """Return the local model and pipeline, reloading for a captured probe config when needed."""
-        requested_config = load_config or {
-            'model': cls.get_configured_model(), 'device': resolve_whisper_device(),
-            'compute_type': settings._get_whisper_compute_type()}
+        if load_config:
+            requested_config = load_config
+        else:
+            device = resolve_whisper_device()
+            requested_config = {
+                'model': cls.get_configured_model(), 'device': device,
+                'compute_type': settings._get_whisper_compute_type(),
+                # Threads only matter on the CPU; keeping them out of the config avoids a pointless GPU reload.
+                'cpu_threads': settings._get_whisper_cpu_threads() if device == 'cpu' else 0}
         if cls._instance is not None and (cls._needs_reload or cls._load_config != requested_config):
             cls.unload_model()
 
@@ -415,6 +424,7 @@ class WhisperModelSingleton:
             model_size = requested_config['model']
             device = requested_config['device']
             configured_compute_type = requested_config['compute_type']
+            cpu_threads = requested_config.get('cpu_threads', 0)
 
             # Resolve device and the compute type 'auto' falls back to.
             if device == "cuda":
@@ -425,9 +435,10 @@ class WhisperModelSingleton:
                 else:
                     logger.warning("CUDA requested but not available, falling back to CPU")
                     device = "cpu"
+                    cpu_threads = settings._get_whisper_cpu_threads()
                     if whisper_device_is_auto():
                         note_auto_cuda_failure()
-                        requested_config = {**requested_config, 'device': device}
+                        requested_config = {**requested_config, 'device': device, 'cpu_threads': cpu_threads}
                     auto_compute_type = "int8"
             else:
                 auto_compute_type = "int8"
@@ -439,16 +450,19 @@ class WhisperModelSingleton:
             logger.info(f"Initializing Whisper model: {model_size} on {device} with {compute_type}")
 
             try:
-                cls._base_model, compute_type = cls._create_base_model(model_size, device, compute_type)
+                cls._base_model, compute_type = cls._create_base_model(
+                    model_size, device, compute_type, cpu_threads)
             except Exception as load_err:
                 if device != "cuda" or not whisper_device_is_auto():
                     raise
                 logger.warning(f"Device auto: the CUDA load failed ({load_err}); using the CPU")
                 note_auto_cuda_failure()
                 device = "cpu"
-                requested_config = {**requested_config, 'device': device}
+                cpu_threads = settings._get_whisper_cpu_threads()
+                requested_config = {**requested_config, 'device': device, 'cpu_threads': cpu_threads}
                 compute_type = "int8" if configured_compute_type in ("auto", "float16", "int8_float16") else configured_compute_type
-                cls._base_model, compute_type = cls._create_base_model(model_size, device, compute_type)
+                cls._base_model, compute_type = cls._create_base_model(
+                    model_size, device, compute_type, cpu_threads)
 
             # Initialize batched pipeline
             cls._instance = BatchedInferencePipeline(

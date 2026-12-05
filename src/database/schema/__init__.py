@@ -43,7 +43,7 @@ _AUTO_FILED_REASON_RE = re.compile(r'\s*corroborated (\S+) hold')
 
 # SQL DDL constants live in tables.py - re-exported for backward compat
 from database.schema.tables import (
-    DOWNLOAD_INDEX_SQL, EPISODE_FEED_DETAILS_TRIGGERS, EPISODE_MARKER_REFS_INDEX_SQL,
+    COMMUNITY_ACTIVITY_INDEX_SQL, COMMUNITY_OUTBOX_INDEX_SQL, DOWNLOAD_INDEX_SQL, PATTERN_CUT_LOG_INDEX_SQL, EPISODE_FEED_DETAILS_TRIGGERS, EPISODE_MARKER_REFS_INDEX_SQL,
     EPISODE_DETECTION_MARKERS_TRIGGERS, EPISODE_MARKER_REFS_TRIGGERS,
     EPISODE_SNAP_STATS_TRIGGERS,
     CLEANUP_PATTERN_INDEX, CLEANUP_PENDING_ACTIVE_INDEX, CLEANUP_STATUS_INDEX,
@@ -56,6 +56,7 @@ from utils.platform_hosts import platform_for_urls
 from database.ad_scope import AD_SCOPE_VERSION_SQL, PLATFORM_SCOPE_GATE, seed_ad_scope_tables_once
 from database.patterns import PATTERN_CATALOG_VERSION_SQL, _parse_bounds
 from database.podcasts import normalize_network_id
+from database.community_stats import COMMUNITY_ACTIVITY_GATE
 from database.settings import HOLD_FOR_REVIEW_UPGRADE_MARKER, migration_recorded as _migration_done, registry_default
 from database.search import (
     SEARCH_CHANGE_JOURNAL_DDL,
@@ -259,6 +260,9 @@ class SchemaMixin(DeferredUpgradeMixin):
         'ad_scope_networks',
         'ad_scope_platforms',
         'community_pattern_snapshots',
+        'community_outbox',
+        'pattern_cut_log',
+        'community_activity',
     )
 
     def _create_new_tables_only(self, conn):
@@ -269,6 +273,9 @@ class SchemaMixin(DeferredUpgradeMixin):
         for table in self._MIGRATION_CREATED_TABLES:
             conn.execute(TABLE_DDL[table])
         conn.execute(EPISODE_MARKER_REFS_INDEX_SQL)
+        conn.execute(COMMUNITY_OUTBOX_INDEX_SQL)
+        for statement in PATTERN_CUT_LOG_INDEX_SQL + COMMUNITY_ACTIVITY_INDEX_SQL:
+            conn.execute(statement)
 
         # Create indexes for processing_history
         conn.execute("CREATE INDEX IF NOT EXISTS idx_history_processed_at ON processing_history(processed_at DESC)")
@@ -868,6 +875,8 @@ class SchemaMixin(DeferredUpgradeMixin):
             if 'approval_pending_at' in self._get_table_columns(conn, 'episodes'):
                 conn.execute("CREATE INDEX IF NOT EXISTS idx_episodes_approval_pending "
                              "ON episodes(approval_pending_at) WHERE approval_pending_at IS NOT NULL")
+                conn.execute("CREATE INDEX IF NOT EXISTS idx_episodes_feed_counts "
+                             "ON episodes(podcast_id, status, created_at, approval_pending_at)")
 
         # audio_cue_templates table columns
         act_cols = self._get_table_columns(conn, 'audio_cue_templates')
@@ -2608,6 +2617,11 @@ class SchemaMixin(DeferredUpgradeMixin):
         ap_cols = self._get_table_columns(conn, 'ad_patterns')
         self._add_column_if_missing(conn, 'ad_patterns', 'audio_removed',
                                     'INTEGER NOT NULL DEFAULT 0', ap_cols)
+        for name in ('community_vote', 'community_vote_reason', 'community_vote_at', 'community_removal_reason',
+                     'community_submitted_at', 'community_submit_result', 'community_synced_hash',
+                     'community_synced_sponsor', 'community_synced_language', 'community_synced_text',
+                     'community_variant_id'):
+            self._add_column_if_missing(conn, 'ad_patterns', name, 'TEXT', ap_cols)
         fp_cols = self._get_table_columns(conn, 'audio_fingerprints')
         for name, definition in (('enabled', 'INTEGER NOT NULL DEFAULT 1'),
                                  ('source_podcast_slug', 'TEXT'),
@@ -2774,6 +2788,36 @@ class SchemaMixin(DeferredUpgradeMixin):
 
         self._run_fetch_tracking_baseline(conn)
         self._run_adaptive_refresh_baseline(conn)
+
+        self._run_community_activity_backfill(conn)
+
+    def _run_community_activity_backfill(self, conn, gate=COMMUNITY_ACTIVITY_GATE):
+        """One-shot: seed community_activity from sent votes and submissions on pattern rows; queued ones count when they send."""
+        try:
+            if _migration_done(conn, gate):
+                return
+            if self._table_exists(conn, 'ad_patterns') and 'community_vote' in self._get_table_columns(conn, 'ad_patterns'):
+                conn.execute(
+                    "INSERT INTO community_activity (kind, detail, recorded_at) "
+                    "SELECT 'vote_' || community_vote, community_vote_reason, "
+                    "COALESCE(community_vote_at, strftime('%Y-%m-%dT%H:%M:%SZ', 'now')) "
+                    "FROM ad_patterns WHERE community_vote IN ('up', 'down') AND id NOT IN "
+                    "(SELECT pattern_id FROM community_outbox WHERE kind = 'vote' "
+                    "AND status IN ('pending', 'sending') AND pattern_id IS NOT NULL)")
+                conn.execute(
+                    "INSERT INTO community_activity (kind, recorded_at) "
+                    "SELECT 'submit_' || CASE community_submit_result WHEN 'confirmed_existing' THEN 'duplicate' "
+                    "ELSE community_submit_result END, "
+                    "COALESCE(community_submitted_at, strftime('%Y-%m-%dT%H:%M:%SZ', 'now')) "
+                    "FROM ad_patterns WHERE community_submit_result IN "
+                    "('created', 'variant', 'duplicate', 'rejected', 'confirmed_existing') AND id NOT IN "
+                    "(SELECT pattern_id FROM community_outbox WHERE kind = 'submit' "
+                    "AND status IN ('pending', 'sending') AND pattern_id IS NOT NULL)")
+            conn.execute("INSERT OR IGNORE INTO schema_migrations (name) VALUES (?)", (gate,))
+            conn.commit()
+        except Exception as e:
+            conn.rollback()
+            logger.error(f"AdSieve activity backfill failed, retrying on the next start: {e}")
 
     def _run_ad_patterns_platform_scope(self, conn, gate=PLATFORM_SCOPE_GATE):
         """One-shot: rebuild ad_patterns so its scope CHECK allows 'platform'; never raises."""

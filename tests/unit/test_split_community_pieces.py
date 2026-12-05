@@ -1,7 +1,7 @@
 """Splitting a community pattern keeps the pieces community and protected from sync."""
 import pytest
 
-from community_sync import apply_manifest
+from tests.community_apply import apply_catalog
 from pattern_cleanup import _apply_split, _before_snapshot, _pattern_on, _undo_split
 from text_pattern_matcher import TextPatternMatcher
 from utils.community_tags import PATTERN_SOURCE_COMMUNITY, PATTERN_SOURCE_LOCAL
@@ -78,13 +78,13 @@ def test_sync_leaves_split_community_rows_alone(temp_db):
     ids = TextPatternMatcher(db=temp_db).split_pattern(parent_id)
     before = {i: dict(temp_db.get_ad_pattern_by_id(i)) for i in ids + [parent_id]}
 
-    summary = apply_manifest(temp_db, {
+    summary = apply_catalog(temp_db, {
         'manifest_version': 1, 'patterns': [_manifest_entry('c-keep'), _manifest_entry('c-parent')]})
     assert summary['errors'] == 0 and summary['deleted'] == 0
     for pid, row in before.items():
         assert dict(temp_db.get_ad_pattern_by_id(pid)) == row
 
-    summary = apply_manifest(temp_db, {'manifest_version': 2, 'patterns': [_manifest_entry('c-keep')]})
+    summary = apply_catalog(temp_db, {'manifest_version': 2, 'patterns': [_manifest_entry('c-keep')]})
     assert summary['errors'] == 0 and summary['deleted'] == 0
     for pid, row in before.items():
         assert dict(temp_db.get_ad_pattern_by_id(pid)) == row

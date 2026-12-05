@@ -6,7 +6,7 @@ import pytest
 import yaml
 
 import api.patterns_audio as module
-from api import preview_cache
+from utils import preview_cache
 from pattern_audio import store_pattern_audio
 from tests.integration.fingerprint_helpers import EPISODE, SLUG, csrf  # noqa: E402
 from tests.fingerprint_match_helpers import record_fingerprint_match

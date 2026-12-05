@@ -53,3 +53,6 @@ export type IconSize = keyof typeof iconSizes;
 export const iconTarget = iconSizes.row.target;
 /** Filled square inside iconTarget: fills the 44px target on phones and coarse pointers, 28px otherwise; carries the focus ring for the hit box. */
 export const iconVisual = iconSizes.row.visual;
+
+/** Approve, Reject and Undo buttons on a cleanup suggestion card. */
+export const suggestionActionBtn = `${cardActionBtnMobileOnly} grow basis-0 sm:grow-0 sm:basis-auto disabled:opacity-50 transition-colors ${focusRing}`;

@@ -4,7 +4,7 @@ import threading
 
 import pytest
 
-from community_sync import apply_manifest
+from tests.community_apply import apply_catalog
 from database import Database
 from database.patterns import SYNC_GUARD_SQL, SYNC_GUARD_TRIGGER_NAMES
 
@@ -114,10 +114,25 @@ def test_protected_content_blocked_but_disable_allowed(db):
     assert conn.execute('SELECT is_active FROM ad_patterns WHERE id = ?', (pid,)).fetchone()[0] == 0
 
 
+def test_guard_allows_synced_marker_on_protected_row(db):
+    pid = _community(db, protected=1)
+    conn = db.get_connection()
+    with db.community_sync_guard():
+        db.update_community_pattern(pid, community_synced_hash='h' * 64, community_synced_sponsor='Acme',
+                                    community_synced_language='en')
+        with pytest.raises(sqlite3.DatabaseError, match='protected pattern'):
+            conn.execute("UPDATE ad_patterns SET text_template = 'x' WHERE id = ?", (pid,))
+        conn.rollback()
+    row = conn.execute('SELECT * FROM ad_patterns WHERE id = ?', (pid,)).fetchone()
+    assert (row['community_synced_hash'], row['community_synced_sponsor'], row['community_synced_language']) == (
+        'h' * 64, 'Acme', 'en')
+    assert row['text_template'].endswith('community')
+
+
 def test_full_sync_and_reconcile_pass_with_guard_on(db):
     local_id = _local(db)
-    apply_manifest(db, {'manifest_version': 1, 'patterns': [_entry('c-1'), _entry('c-2', 'second')]})
-    summary = apply_manifest(db, {'manifest_version': 2, 'patterns': [_entry('c-1', 'changed', 2)]})
+    apply_catalog(db, {'manifest_version': 1, 'patterns': [_entry('c-1'), _entry('c-2', 'second')]})
+    summary = apply_catalog(db, {'manifest_version': 2, 'patterns': [_entry('c-1', 'changed', 2)]})
     assert summary['deleted'] == 1 and summary['errors'] == 0
     conn = db.get_connection()
     assert conn.execute('SELECT text_template FROM ad_patterns WHERE id = ?', (local_id,)).fetchone()[0] == TEXT
@@ -217,7 +232,7 @@ def test_guard_dies_with_its_connection(db):
 
 def test_sync_that_writes_a_local_row_is_refused(db, monkeypatch):
     local_id = _local(db)
-    apply_manifest(db, {'manifest_version': 1, 'patterns': [_entry('c-1')]})
+    apply_catalog(db, {'manifest_version': 1, 'patterns': [_entry('c-1')]})
     real = db.update_ad_pattern
     real_community = db.update_community_pattern
 
@@ -226,7 +241,7 @@ def test_sync_that_writes_a_local_row_is_refused(db, monkeypatch):
         return real_community(pattern_id, **kwargs)
 
     monkeypatch.setattr(db, 'update_community_pattern', buggy)
-    summary = apply_manifest(db, {'manifest_version': 2, 'patterns': [_entry('c-1', 'changed text', 2)]})
+    summary = apply_catalog(db, {'manifest_version': 2, 'patterns': [_entry('c-1', 'changed text', 2)]})
     assert summary['errors'] == 1
     row = db.get_connection().execute('SELECT text_template, is_active FROM ad_patterns WHERE id = ?',
                                       (local_id,)).fetchone()

@@ -59,6 +59,11 @@ def _downgrade(conn):
     conn.execute("DROP TABLE audio_fingerprints")
     conn.execute(OLD_AUDIO_FINGERPRINTS_DDL)
     conn.execute("CREATE INDEX idx_fingerprints_pattern ON audio_fingerprints(pattern_id)")
+    for column in ('community_vote', 'community_vote_reason', 'community_vote_at', 'community_removal_reason',
+                   'community_submitted_at', 'community_submit_result', 'community_synced_hash',
+                   'community_synced_sponsor', 'community_synced_language', 'community_synced_text',
+                   'community_variant_id'):
+        conn.execute(f"ALTER TABLE ad_patterns DROP COLUMN {column}")
     conn.execute("ALTER TABLE ad_patterns DROP COLUMN audio_removed")
     conn.commit()
     conn.execute("PRAGMA foreign_keys = ON")

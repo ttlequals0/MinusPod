@@ -1,5 +1,4 @@
 """Maintenance and cleanup mixin for MinusPod database."""
-import json
 import logging
 import re
 import sqlite3
@@ -8,14 +7,12 @@ from datetime import timedelta
 from pathlib import Path
 
 from config import (
-    CORRECTION_ORIGIN_USER,
     resolve_fetched_retention_grace_days,
     resolve_unfetched_retention_days,
 )
 from database.fingerprint_cleanup import delete_pattern_dependents, move_matches
 from utils.community_tags import own_source_sql
 from utils.sql import chunked
-from utils.text import extract_text_in_range
 from utils.time import ISO_FORMAT, utc_now
 
 logger = logging.getLogger(__name__)
@@ -442,107 +439,6 @@ class MaintenanceMixin:
         if removed_count > 0:
             logger.info(f"Deduplicated {removed_count} patterns total")
         return removed_count
-
-    def backfill_patterns_from_corrections(self) -> int:
-        """Create patterns from existing 'confirm' corrections that have no pattern_id.
-
-        Retroactively learns from confirmations submitted before pattern learning
-        existed. Returns count of patterns created.
-        """
-        conn = self.get_connection()
-        created_count = 0
-
-        # Find all 'confirm' corrections without a pattern_id
-        cursor = conn.execute('''
-            SELECT pc.id, pc.episode_id, pc.original_bounds, pc.podcast_title,
-                   pc.podcast_id
-            FROM pattern_corrections pc
-            WHERE pc.correction_type = 'confirm'
-              AND pc.pattern_id IS NULL
-              AND pc.origin = ?
-        ''', (CORRECTION_ORIGIN_USER,))
-        corrections = cursor.fetchall()
-
-        for correction in corrections:
-            correction_id = correction['id']
-            episode_id = correction['episode_id']
-            original_bounds = correction['original_bounds']
-
-            if not episode_id or not original_bounds:
-                continue
-
-            try:
-                bounds = json.loads(original_bounds)
-                start = bounds.get('start')
-                end = bounds.get('end')
-                if start is None or end is None:
-                    continue
-
-                # Get episode with transcript - need to find by episode_id
-                # episode_id in corrections is the episode GUID, not slug
-                cursor2 = conn.execute('''
-                    SELECT e.*, p.id as podcast_db_id, p.slug, ed.transcript_text
-                    FROM episodes e
-                    JOIN podcasts p ON e.podcast_id = p.id
-                    LEFT JOIN episode_details ed ON e.id = ed.episode_id
-                    WHERE e.podcast_id = ? AND e.episode_id = ?
-                ''', (correction['podcast_id'], episode_id))
-                episode = cursor2.fetchone()
-
-                if not episode:
-                    continue
-
-                transcript = episode['transcript_text'] or ''
-                podcast_id = episode['podcast_db_id']
-
-                # Extract ad text from transcript
-                ad_text = extract_text_in_range(transcript, start, end)
-
-                if ad_text and len(ad_text) >= 50:
-                    # Check for existing pattern with same text (deduplication)
-                    existing = conn.execute(
-                        f'''SELECT id FROM ad_patterns
-                           WHERE text_template = ? AND podcast_id = ? AND {own_source_sql()}''',  # noqa: S608
-                        (ad_text, str(podcast_id))
-                    ).fetchone()
-
-                    if existing:
-                        # Link correction to existing pattern instead of creating duplicate
-                        conn.execute(
-                            'UPDATE pattern_corrections SET pattern_id = ? WHERE id = ?',
-                            (existing['id'], correction_id)
-                        )
-                        logger.info(f"Linked correction {correction_id} to existing pattern {existing['id']}")
-                    else:
-                        # Create new pattern
-                        cursor3 = conn.execute(
-                            '''INSERT INTO ad_patterns
-                               (scope, text_template, podcast_id, intro_variants, outro_variants,
-                                created_from_episode_id)
-                               VALUES (?, ?, ?, ?, ?, ?)''',
-                            ('podcast', ad_text, str(podcast_id),
-                             json.dumps([ad_text[:200]] if len(ad_text) > 200 else [ad_text]),
-                             json.dumps([ad_text[-150:]] if len(ad_text) > 150 else []),
-                             episode_id)
-                        )
-                        new_pattern_id = cursor3.lastrowid
-
-                        # Update correction to link to new pattern
-                        conn.execute(
-                            'UPDATE pattern_corrections SET pattern_id = ? WHERE id = ?',
-                            (new_pattern_id, correction_id)
-                        )
-                        created_count += 1
-                        logger.info(f"Created pattern {new_pattern_id} from correction {correction_id}")
-
-            except (json.JSONDecodeError, KeyError, TypeError) as e:
-                logger.warning(f"Failed to process correction {correction_id}: {e}")
-                continue
-
-        conn.commit()
-        if created_count > 0:
-            logger.info(f"Backfilled {created_count} patterns from corrections")
-        return created_count
 
     def extract_sponsors_for_patterns(self) -> int:
         """Extract sponsor names for patterns that have text_template but no sponsor.

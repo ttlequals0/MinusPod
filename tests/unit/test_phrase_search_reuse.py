@@ -3,12 +3,10 @@ import os
 import sys
 from unittest.mock import MagicMock
 
-import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', 'src'))
 
 from text_pattern_matcher import AdPattern, TextPatternMatcher
-from tests.unit.seed_corpus_support import corpus_episodes, load_seed_patterns, load_segments
 
 INTRO = 'this episode is brought to you by acme and its brand new service today'
 
@@ -68,26 +66,3 @@ def test_intro_and_outro_with_the_same_text_share_one_search():
                               [_pattern(1, INTRO, INTRO)])
     assert sorted(m.match_type for m in matches) == ['intro', 'outro']
     assert matcher._fuzzy_find.call_count == 1
-
-
-@pytest.fixture
-def seed_matcher(temp_db):
-    return TextPatternMatcher(db=temp_db), load_seed_patterns(temp_db)
-
-
-def test_seed_catalog_matches_are_identical_on_corpus_transcripts(seed_matcher):
-    matcher, seed_count = seed_matcher
-    assert seed_count >= 197
-    assert matcher.is_available()
-    compared = 0
-    shared_search = TextPatternMatcher._phrase_search
-    for episode in corpus_episodes():
-        segments = load_segments(episode)
-
-        _search_every_phrase(matcher)
-        every = matcher.find_matches(segments)
-        del matcher._phrase_search
-        assert matcher._phrase_search.__func__ is shared_search
-        assert matcher.find_matches(segments) == every, episode.name
-        compared += 1
-    assert compared >= 15

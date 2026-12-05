@@ -28,6 +28,7 @@ function renderSection(
   const noop = () => {};
   const props = {
     limits: {
+      whisperCpuThreads: { min: 0, max: 64, fallback: 0 },
       gpuTranscribeMaxConcurrent: { min: 1, max: 8, fallback: 1 },
       parakeetCpuWorkers: { min: 1, max: 16, fallback: 1 },
       tailRetranscribeMinSeconds: { min: 0, max: 7200, fallback: 10 },
@@ -43,6 +44,7 @@ function renderSection(
     localModelIdleUnloadSeconds: 300, onLocalModelIdleUnloadSecondsChange: noop,
     transcribeMaxChunkSeconds: 600, onTranscribeMaxChunkSecondsChange: noop,
     transcribeConcurrentChunks: 4, onTranscribeConcurrentChunksChange: noop,
+    whisperCpuThreads: 0, onWhisperCpuThreadsChange: noop, whisperCpuThreadsApplies: true,
     gpuTranscribeMaxConcurrent: 2, onGpuTranscribeMaxConcurrentChange: noop, gpuTranscribeMaxConcurrentApplies: true,
     tailRetranscribeMinSeconds: 10, onTailRetranscribeMinSecondsChange: noop,
     tailRetranscribeMaxSeconds: 600, onTailRetranscribeMaxSecondsChange: noop,
@@ -382,6 +384,29 @@ describe('TranscriptionSection concurrent GPU decodes', () => {
   it('is not shown for the remote API backend', () => {
     renderSection({ whisperBackend: 'openai-api' });
     expect(screen.queryByLabelText('Concurrent GPU decodes')).toBeNull();
+  });
+});
+
+describe('TranscriptionSection CPU threads', () => {
+  it('commits a value inside 0 to 64 and clamps one outside it', () => {
+    const onWhisperCpuThreadsChange = vi.fn();
+    renderSection({ whisperBackend: 'local', whisperCpuThreads: 0, onWhisperCpuThreadsChange });
+    const input = screen.getByLabelText('CPU threads') as HTMLInputElement;
+    expect(input.value).toBe('0');
+    expect(screen.getByText(/0 uses the default of 4/)).toBeTruthy();
+    fireEvent.change(input, { target: { value: '6' } });
+    expect(onWhisperCpuThreadsChange).toHaveBeenLastCalledWith(6);
+    fireEvent.change(input, { target: { value: '99' } });
+    expect(onWhisperCpuThreadsChange).not.toHaveBeenCalledWith(99);
+  });
+
+  it.each([
+    ['openai-api', true],
+    ['parakeet', true],
+    ['local', false],
+  ])('is hidden for backend %s when applies is %s', (whisperBackend, applies) => {
+    renderSection({ whisperBackend, whisperCpuThreadsApplies: applies } as never);
+    expect(screen.queryByLabelText('CPU threads')).toBeNull();
   });
 });
 

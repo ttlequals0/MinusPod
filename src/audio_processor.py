@@ -15,7 +15,7 @@ from utils.subprocess_registry import tracked_run
 from utils.ffmpeg_run import SAFE_MEDIA_INPUT_ARGS
 from utils.http import redact_stored_text
 from utils.paths import resolve_data_dir
-from utils.markers import precise_edge, subtract_spans
+from utils.markers import overlaps_any_span, precise_edge, subtract_spans
 from utils.short_asks import floor_for
 from mp3_stream_copy import copy_mp3
 from config import (
@@ -262,12 +262,7 @@ class AudioProcessor:
         sorted_segments = sorted(clamped, key=lambda x: x['start'])
 
         def crosses_barrier(start, end):
-            if end <= start:
-                return False
-            return any(
-                barrier['start'] < end and barrier['end'] > start
-                for barrier in cut_barriers or []
-            )
+            return end > start and overlaps_any_span(cut_barriers, start, end)
 
         # Merge segments with < 1 second gaps. Remove and beep spans render
         # differently below, so the gap check also requires matching 'beep' status.

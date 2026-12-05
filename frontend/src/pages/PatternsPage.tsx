@@ -1,15 +1,14 @@
-import { useState, useEffect, useMemo, useRef } from 'react';
+import { Fragment, lazy, Suspense, useState, useEffect, useMemo, useRef } from 'react';
 import PageTabs from '../components/PageTabs';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router';
 import { useUrlParams, useUrlSearch, useUrlSort } from '../hooks/useUrlParams';
 import {
   getPatterns, getPattern, getPatternStats, AdPattern, updatePattern,
-  protectPattern, unprotectPattern, PATTERN_SOURCE_COMMUNITY,
+  protectPattern, unprotectPattern, isAdSievePattern,
 } from '../api/patterns';
-import {
-  getCommunitySyncStatus,
-} from '../api/community';
+import { PATTERNS_KEY } from '../api/patternQueries';
+import { useCommunitySyncStatus } from '../hooks/useCommunitySyncStatus';
 import PatternDetailModal from '../components/PatternDetailModal';
 import PatternMergeSuggestions from '../components/PatternMergeSuggestions';
 import { SkeletonRows } from '../components/Skeleton';
@@ -18,13 +17,18 @@ import { tableBody, tableCard, tableHead, tableRow, tableLink, tdEmpty, thCompac
 import { SortHeader } from '../components/SortHeader';
 import SortControls from '../components/SortControls';
 import { ScopeBadge } from '../components/ScopeBadge';
-import { CommunityBadge } from '../components/CommunityBadge';
-import { PatternTrustBadge } from '../components/PatternTrustBadge';
-import { Badge } from '../components/Badge';
+import { CARD_STATE_ORDER, PatternStateCell, patternStateItems } from '../components/PatternStateCell';
+import { SwapLabel } from '../components/SwapLabel';
+import { ActionRow, ACTION_GROW } from '../components/ActionRow';
+import { ResponsiveLabel } from '../components/ResponsiveLabel';
+import { PatternSourceBadge } from '../components/PatternSourceBadge';
+import AdSieveVoteButtons from '../components/AdSieveVoteButtons';
+import { hasAdSieveStateBadges } from '../components/AdSieveStateBadges';
 import { SegmentCategoryBadge } from '../components/SegmentCategoryBadge';
+import { AdSieveShareInfoModal, SHARE_LABEL, shareButtonTitle } from '../components/AdSieveShareInfoModal';
+import { ShareButtonContent } from '../components/AdSieveIcon';
 import { PatternImportDialog } from '../components/PatternImportDialog';
-import { PatternExportDialog } from '../components/PatternExportDialog';
-import { formatDateShort, formatDateTime } from '../utils/format';
+import { formatDateShort, formatDateTime, plural } from '../utils/format';
 import { audioSummaryLabel } from '../utils/patternAudio';
 import {
   SEGMENT_CATEGORY_FILTER_OPTIONS, UNSET_CATEGORY,
@@ -44,7 +48,7 @@ import { ActiveBadge } from '../components/ActiveBadge';
 import { btnBase, btnOutline } from '../components/buttonStyles';
 import { focusRing, inputBase, selectBase, filterGrid, filterLabel, filterControl } from '../components/fieldStyles';
 import { countPill, tint } from '../components/badgeStyles';
-import { pageHeader, pageTitle } from '../components/pageStyles';
+import { pageHeader, pageTitle, pageDescription } from '../components/pageStyles';
 import { tableActionBtn } from '../components/rowActionStyles';
 import { DemoDisabled } from '../components/DemoDisabled';
 
@@ -70,24 +74,32 @@ const PATTERN_PARAM_DEFAULTS = {
   page: '1', scope: 'all', origin: 'all', source: 'all', audio: 'all', category: '', inactive: '',
 };
 
-// Column widths in px, Sponsor (index 2) unsized so it takes the spare width. Sortable headers
-// leave room for label, sort arrow and padding; the table's min-w is these plus about 108px for Sponsor.
-const COLUMN_WIDTHS = ['w-[66px]', 'w-[124px]', '', 'w-[148px]', 'w-[108px]', 'w-[116px]', 'w-[116px]', 'w-[108px]', 'w-[136px]', 'w-[84px]', 'w-[96px]'];
+// Column widths in px, Sponsor (index 3) unsized so it takes the spare width. Sortable headers
+// leave room for label, sort arrow and padding; the table's min-w is these plus about 96px for Sponsor.
+const COLUMN_WIDTHS = ['w-[60px]', 'w-[156px]', 'w-[84px]', '', 'w-[166px]', 'w-[80px]', 'w-[92px]', 'w-[96px]', 'w-[88px]', 'w-[112px]', 'w-[72px]', 'w-20'];
+
+const PatternExportDialog = lazy(() => import('../components/PatternExportDialog').then(
+  (module) => ({ default: module.PatternExportDialog }),
+));
+
+const PROTECT_LABEL = 'Protect from sync';
+// The card row's vote pair has a 44 px floor each; Unprotect at normal padding needs 7rem beside it.
+const TIGHT_PROTECT = '@max-[calc(7rem+max(44px,2.5rem)*2-1px)]:px-1.5';
+function ProtectLabel() {
+  return <ResponsiveLabel full={PROTECT_LABEL} short="Protect" at="protect" />;
+}
 
 // Short date with the full date and time as its tooltip, `-` when missing.
 function ShortDate({ value }: { value: string | null }) {
   return <span title={value ? formatDateTime(value) : undefined}>{formatDateShort(value)}</span>;
 }
 
-const hasExtraBadges = (p: AdPattern) => p.created_by === 'user' || p.source === PATTERN_SOURCE_COMMUNITY;
+// The card's second badge row holds Manual, the trust badge and the switched-off badge.
+const hasExtraBadges = (p: AdPattern) => p.created_by === 'user' || isAdSievePattern(p)
+  || hasAdSieveStateBadges(p);
 // An unprotected AdSieve pattern is left out of matching while the kill switch is off.
 const isSwitchedOff = (p: AdPattern, matchingOff: boolean) =>
-  matchingOff && p.source === PATTERN_SOURCE_COMMUNITY && !p.protected_from_sync;
-
-function SwitchedOffBadge({ pattern, matchingOff }: { pattern: AdPattern; matchingOff: boolean }) {
-  if (!isSwitchedOff(pattern, matchingOff)) return null;
-  return <Badge tone="warning" title={'"Use AdSieve patterns to find ads" is off'}>Not used</Badge>;
-}
+  matchingOff && isAdSievePattern(p) && !p.protected_from_sync;
 
 function PatternsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -107,6 +119,7 @@ function PatternsPage() {
   const { sortBy: sortField, sortDirection, onSort: handleSort } = useUrlSort(SORT_FIELDS, 'created_at', 'desc');
   const [importOpen, setImportOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
   const limit = 20;
 
 
@@ -124,7 +137,7 @@ function PatternsPage() {
   });
 
   const { data: patterns, isLoading, error, refetch } = useQuery({
-    queryKey: ['patterns', scopeFilter, showInactive, sourceFilter],
+    queryKey: [...PATTERNS_KEY, scopeFilter, showInactive, sourceFilter],
     queryFn: () => getPatterns({
       scope: scopeFilter === 'all' ? undefined : scopeFilter,
       active: showInactive ? undefined : true,
@@ -132,12 +145,18 @@ function PatternsPage() {
     }),
   });
 
-  const { data: syncStatus } = useQuery({
-    queryKey: ['communitySyncStatus'],
-    queryFn: getCommunitySyncStatus,
+  // The open dialog reads its pattern by id, so a vote that drops the row from the list still shows.
+  const { data: openPattern } = useQuery({
+    queryKey: [...PATTERNS_KEY, 'detail', selectedPattern?.id],
+    queryFn: () => getPattern(selectedPattern!.id),
+    enabled: selectedPattern !== null,
+    // Seeded from the row that was opened; only an invalidation (a vote, protect or edit) fetches it again.
+    initialData: selectedPattern ?? undefined,
+    staleTime: 30_000,
+    gcTime: 0,
   });
 
-  const matchingOff = syncStatus?.communityPatternsMatchingEnabled === false;
+  const { matchingOff, canContribute, consent, isPending: consentPending, isError: consentError } = useCommunitySyncStatus();
 
   async function handleToggleProtect(pattern: AdPattern) {
     try {
@@ -146,7 +165,7 @@ function PatternsPage() {
       } else {
         await protectPattern(pattern.id);
       }
-      refetch();
+      queryClient.invalidateQueries({ queryKey: PATTERNS_KEY });
     } catch (e) {
       console.error('Protect toggle failed', e);
     }
@@ -268,27 +287,38 @@ function PatternsPage() {
   return (
     <div>
       <div className={pageHeader}>
-        <h1 className={pageTitle}>Patterns</h1>
+        <div className="min-w-0">
+          <h1 className={pageTitle}>Patterns</h1>
+          {activeTab === 'patterns' && <p className={pageDescription}>{plural(sortedPatterns?.length ?? 0, 'pattern')}</p>}
+        </div>
         {activeTab === 'patterns' && (
-          <div className="flex flex-wrap items-center gap-2 sm:gap-3 text-sm sm:justify-end">
-            <span className="text-muted-foreground">
-              {sortedPatterns?.length || 0} patterns
-            </span>
+          // Phones: one full-width row whose buttons share the space; the container width picks the label that fits.
+          <ActionRow variant="header">
             <button
               type="button"
               onClick={() => setImportOpen(true)}
-              className={`${btnBase} ${btnOutline}`}
+              className={`${btnBase} ${btnOutline} ${ACTION_GROW}`}
             >
               Import
             </button>
             <button
               type="button"
               onClick={() => setExportOpen(true)}
-              className={`${btnBase} ${btnOutline}`}
+              className={`${btnBase} ${btnOutline} ${ACTION_GROW}`}
             >
               Export
             </button>
-          </div>
+            <button
+              type="button"
+              aria-label={SHARE_LABEL}
+              onClick={() => setShareOpen(true)}
+              disabled={consentPending || consentError}
+              title={shareButtonTitle(consentPending, consentError)}
+              className={`${btnBase} ${btnOutline} ${ACTION_GROW}`}
+            >
+              <ShareButtonContent />
+            </button>
+          </ActionRow>
         )}
       </div>
       <PatternImportDialog
@@ -296,11 +326,29 @@ function PatternsPage() {
         onClose={() => setImportOpen(false)}
         onComplete={() => refetch()}
       />
-      <PatternExportDialog
-        open={exportOpen}
-        patterns={sortedPatterns || []}
-        onClose={() => setExportOpen(false)}
-      />
+      {shareOpen && canContribute && (
+        <Suspense fallback={null}>
+          <PatternExportDialog
+            open
+            initialDestination="community"
+            checkOnOpen
+            patterns={sortedPatterns || []}
+            onClose={() => setShareOpen(false)}
+            onOpenPattern={setSelectedPattern}
+          />
+        </Suspense>
+      )}
+      {shareOpen && !canContribute && <AdSieveShareInfoModal consent={consent} onClose={() => setShareOpen(false)} />}
+      {exportOpen && (
+        <Suspense fallback={null}>
+          <PatternExportDialog
+            open
+            patterns={sortedPatterns || []}
+            onClose={() => setExportOpen(false)}
+            onOpenPattern={setSelectedPattern}
+          />
+        </Suspense>
+      )}
 
       <PageTabs id="patterns" label="Pattern sections" active={activeTab} onChange={switchTab} tabs={[
         { value: 'patterns', label: 'Patterns' },
@@ -464,7 +512,7 @@ function PatternsPage() {
         { value: 'id', label: 'ID' }, { value: 'scope', label: 'Scope' }, { value: 'sponsor', label: 'Sponsor' },
         { value: 'confirmation_count', label: 'Confirmed' }, { value: 'false_positive_count', label: 'False positives' },
       ]} />
-      {/* Card layout: the 11-column table needs about 1140 CSS px with touch-sized controls */}
+      {/* Card layout: the 12-column table needs about 1140 CSS px with touch-sized controls */}
       {/* Row gap lives on the cards: a subgrid row gap would also pad their empty rows */}
       <div className={`xl:hidden ${cardGrid} gap-y-0 mb-1`}>
         {paginatedPatterns?.map((pattern) => (
@@ -474,30 +522,17 @@ function PatternsPage() {
             className={`${rowCard} mb-3 row-span-9 grid min-w-0 cursor-pointer grid-cols-[minmax(0,1fr)] grid-rows-subgrid hover:bg-accent/50 transition-colors`}
             onClick={() => setSelectedPattern(pattern)}
           >
-            {/* The podcast badge truncates; the category and status badges keep their size */}
-            <div className="flex min-w-0 items-center gap-2">
+            {/* One left-aligned wrapping row: a second line starts at the left edge. The scope badge truncates and the rest keep their size */}
+            <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
               <span className="shrink-0 text-xs font-mono text-muted-foreground">#{pattern.id}</span>
-              <div className="min-w-0 flex-1"><ScopeBadge pattern={pattern} truncate /></div>
-              <div className="flex shrink-0 items-center gap-2">
-                <SegmentCategoryBadge category={pattern.category} />
-                <ActiveBadge active={pattern.is_active} />
-              </div>
+              <div className="min-w-0 max-w-full"><ScopeBadge pattern={pattern} truncate /></div>
+              <PatternSourceBadge pattern={pattern} />
+              <SegmentCategoryBadge category={pattern.category} />
+              <ActiveBadge active={pattern.is_active} />
             </div>
             <div className={`flex min-w-0 flex-wrap items-center gap-2 ${hasExtraBadges(pattern) ? 'pt-2' : ''}`}>
-              {pattern.created_by === 'user' && (
-                <Badge tone="warning" title="Manual">Manual</Badge>
-              )}
-              {pattern.source === PATTERN_SOURCE_COMMUNITY && pattern.community_id && (
-                <CommunityBadge
-                  communityId={pattern.community_id}
-                  version={pattern.version}
-                  protected={!!pattern.protected_from_sync}
-                />
-              )}
-              {pattern.source === PATTERN_SOURCE_COMMUNITY && (
-                <PatternTrustBadge trust={pattern.trust} />
-              )}
-              <SwitchedOffBadge pattern={pattern} matchingOff={matchingOff} />
+              {patternStateItems(pattern, isSwitchedOff(pattern, matchingOff), CARD_STATE_ORDER)
+                .map((item) => <Fragment key={item.key}>{item.node}</Fragment>)}
             </div>
             <button
               type="button"
@@ -516,20 +551,17 @@ function PatternsPage() {
               <span className="text-xs text-muted-foreground shrink-0">Category</span>
               {categorySelect(pattern, 'min-w-0 flex-1 max-w-[11rem]')}
             </div>
-            <div className="flex gap-x-4 text-xs">
-              <span className="shrink-0 whitespace-nowrap text-success">
+            <div className="flex flex-wrap gap-x-4 text-xs">
+              <span className="whitespace-nowrap text-success">
                 Confirmed: {pattern.confirmation_count}
               </span>
-              <span
-                className={`min-w-0 truncate ${pattern.false_positive_count > 0 ? 'text-destructive' : 'text-muted-foreground'}`}
-                title={`False positives: ${pattern.false_positive_count}`}
-              >
+              <span className={`whitespace-nowrap ${pattern.false_positive_count > 0 ? 'text-destructive' : 'text-muted-foreground'}`}>
                 False positives: {pattern.false_positive_count}
               </span>
             </div>
-            <div className="mt-1 flex gap-x-4 text-xs text-muted-foreground">
-              <span className="shrink-0 whitespace-nowrap">Created: <ShortDate value={pattern.created_at} /></span>
-              <span className="min-w-0 truncate">Last matched: <ShortDate value={pattern.last_matched_at} /></span>
+            <div className="mt-1 flex flex-wrap gap-x-4 text-xs text-muted-foreground">
+              <span className="whitespace-nowrap">Created: <ShortDate value={pattern.created_at} /></span>
+              <span className="whitespace-nowrap">Last matched: <ShortDate value={pattern.last_matched_at} /></span>
             </div>
             <div
               data-testid={`pattern-card-audio-${pattern.id}`}
@@ -538,19 +570,25 @@ function PatternsPage() {
             >
               Audio: {audioSummaryLabel(pattern.audio)}
             </div>
-            <div className={`flex items-center gap-2 ${pattern.source === PATTERN_SOURCE_COMMUNITY ? 'pt-2' : ''}`}>
-              {pattern.source === PATTERN_SOURCE_COMMUNITY && (
+            <ActionRow variant="end" className={isAdSievePattern(pattern) ? 'pt-2' : ''}>
+              {isAdSievePattern(pattern) && (
                 <DemoDisabled>
                   <button
                     type="button"
+                    aria-label={pattern.protected_from_sync ? 'Unprotect' : PROTECT_LABEL}
+                    title={pattern.protected_from_sync ? 'Unprotect' : PROTECT_LABEL}
                     onClick={(e) => { e.stopPropagation(); handleToggleProtect(pattern); }}
-                    className={`${btnBase} ${btnOutline}`}
+                    className={`${btnBase} ${btnOutline} mr-auto min-w-0 justify-center ${TIGHT_PROTECT}`}
                   >
-                    {pattern.protected_from_sync ? 'Unprotect' : 'Protect from sync'}
+                    <SwapLabel
+                      label={pattern.protected_from_sync ? 'Unprotect' : <ProtectLabel />}
+                      sizer={<ProtectLabel />}
+                    />
                   </button>
                 </DemoDisabled>
               )}
-            </div>
+              <AdSieveVoteButtons pattern={pattern} variant="card" />
+            </ActionRow>
           </div>
         ))}
         {paginatedPatterns?.length === 0 && (
@@ -573,6 +611,9 @@ function PatternsPage() {
               <tr>
                 <SortHeader field="id" label="ID" className={padCompact} sortField={sortField} sortDirection={sortDirection} onSort={handleSort} />
                 <SortHeader field="scope" label="Scope" className={padCompact} sortField={sortField} sortDirection={sortDirection} onSort={handleSort} />
+                <th className={thCompact}>
+                  Source
+                </th>
                 <SortHeader field="sponsor" label="Sponsor" className={padCompact} sortField={sortField} sortDirection={sortDirection} onSort={handleSort} />
                 <th className={thCompact}>
                   Category
@@ -603,25 +644,9 @@ function PatternsPage() {
                     #{pattern.id}
                   </td>
                   <td className={`${tdCompact} text-sm overflow-hidden`}>
-                    <div className="flex items-center gap-1 flex-wrap">
-                      <ScopeBadge pattern={pattern} truncate />
-                      <SegmentCategoryBadge category={pattern.category} />
-                      {pattern.created_by === 'user' && (
-                        <Badge tone="warning" title="Manual">Manual</Badge>
-                      )}
-                      {pattern.source === PATTERN_SOURCE_COMMUNITY && pattern.community_id && (
-                        <CommunityBadge
-                          communityId={pattern.community_id}
-                          version={pattern.version}
-                          protected={!!pattern.protected_from_sync}
-                        />
-                      )}
-                      {pattern.source === PATTERN_SOURCE_COMMUNITY && (
-                        <PatternTrustBadge trust={pattern.trust} />
-                      )}
-                      <SwitchedOffBadge pattern={pattern} matchingOff={matchingOff} />
-                    </div>
+                    <PatternStateCell pattern={pattern} switchedOff={isSwitchedOff(pattern, matchingOff)} />
                   </td>
+                  <td className={`${tdCompact} whitespace-nowrap`}><PatternSourceBadge pattern={pattern} /></td>
                   <td className={`${tdCompact} text-sm overflow-hidden`}>
                     <button
                       type="button"
@@ -670,23 +695,26 @@ function PatternsPage() {
                     <ActiveBadge active={pattern.is_active} />
                   </td>
                   <td className={`${tdCompact} whitespace-nowrap text-xs`}>
-                    {pattern.source === PATTERN_SOURCE_COMMUNITY && (
-                      <DemoDisabled>
-                        <button
-                          type="button"
-                          onClick={(e) => { e.stopPropagation(); handleToggleProtect(pattern); }}
-                          className={`${tableActionBtn} ${btnOutline} ${focusRing}`}
-                        >
-                          {pattern.protected_from_sync ? 'Unprotect' : 'Protect'}
-                        </button>
-                      </DemoDisabled>
+                    {isAdSievePattern(pattern) && (
+                      <div className="flex flex-col items-start gap-1">
+                        <DemoDisabled>
+                          <button
+                            type="button"
+                            onClick={(e) => { e.stopPropagation(); handleToggleProtect(pattern); }}
+                            className={`${tableActionBtn} ${btnOutline} ${focusRing} px-1! min-w-[calc(var(--spacing)*7*2+var(--spacing)*1.5)]`}
+                          >
+                            <SwapLabel label={pattern.protected_from_sync ? 'Unprotect' : 'Protect'} sizer="Unprotect" />
+                          </button>
+                        </DemoDisabled>
+                        <AdSieveVoteButtons pattern={pattern} variant="table" />
+                      </div>
                     )}
                   </td>
                 </tr>
               ))}
               {paginatedPatterns?.length === 0 && (
                 <tr>
-                  <td colSpan={11} className={tdEmpty}>
+                  <td colSpan={12} className={tdEmpty}>
                     {patterns.length === 0 ? 'No patterns yet.' : 'No patterns match these filters.'}
                   </td>
                 </tr>
@@ -702,7 +730,7 @@ function PatternsPage() {
       {/* Detail Modal */}
       {selectedPattern && (
         <PatternDetailModal
-          pattern={selectedPattern}
+          pattern={openPattern ?? selectedPattern}
           onClose={() => setSelectedPattern(null)}
           onSave={() => {
             refetch();
