@@ -1,5 +1,6 @@
 """Tests for utils.safe_http trust-tier validation and redirect guards."""
 import itertools
+import threading
 import time
 from unittest.mock import MagicMock, patch
 
@@ -14,6 +15,7 @@ from utils.safe_http import (
     _reject_https_downgrade,
     _validate_for_tier,
     safe_get,
+    safe_post,
 )
 from utils.url import SSRFError
 
@@ -88,7 +90,6 @@ def test_read_response_capped_size_cap_holds_with_deadline(monkeypatch):
 
 def test_read_response_capped_drip_over_a_real_socket_hits_the_deadline():
     import socket
-    import threading
     import requests
 
     srv = socket.socket()
@@ -246,3 +247,82 @@ def test_stream_to_file_capped_progress_fires_at_interval_not_per_chunk(monkeypa
                           progress=lambda total, elapsed: calls.append((total, elapsed)))
     assert 0 < len(calls) < 10
     assert calls[0][0] > 0
+
+
+def _stalling_server(drip_headers):
+    """Local server that accepts, then sends nothing or a header line every 0.1 s."""
+    import socket
+
+    srv = socket.socket()
+    srv.bind(('127.0.0.1', 0))
+    srv.listen(1)
+    stop = threading.Event()
+
+    def serve():
+        try:
+            conn, _ = srv.accept()
+        except OSError:
+            return
+        conn.recv(4096)
+        if drip_headers:
+            conn.sendall(b'HTTP/1.1 200 OK\r\n')
+        while not stop.is_set():
+            try:
+                if drip_headers:
+                    conn.sendall(b'X-Drip: 1\r\n')
+            except OSError:
+                break
+            time.sleep(0.1)
+        conn.close()
+
+    threading.Thread(target=serve, daemon=True).start()
+    return f'http://127.0.0.1:{srv.getsockname()[1]}/', stop, srv
+
+
+@pytest.mark.parametrize('drip_headers', [False, True])
+def test_safe_get_deadline_covers_a_header_stall(drip_headers):
+    url, stop, srv = _stalling_server(drip_headers)
+    start = time.monotonic()
+    try:
+        with pytest.raises(ResponseDeadlineError):
+            safe_get(url, URLTrust.OPERATOR_CONFIGURED, timeout=5, stream=True, deadline=start + 0.4)
+        assert time.monotonic() - start < 2.0
+    finally:
+        stop.set()
+        srv.close()
+
+
+def test_safe_get_deadline_already_passed_does_not_connect():
+    with patch('utils.safe_http._RevalidatingSession') as session:
+        with pytest.raises(ResponseDeadlineError):
+            safe_get('http://127.0.0.1:1/', URLTrust.OPERATOR_CONFIGURED, deadline=time.monotonic() - 1)
+    session.return_value.get.assert_not_called()
+
+
+def test_safe_get_with_deadline_returns_a_fast_response():
+    with patch('utils.safe_http._RevalidatingSession') as session:
+        session.return_value.get.return_value = 'resp'
+        assert safe_get('http://127.0.0.1:1/', URLTrust.OPERATOR_CONFIGURED,
+                        deadline=time.monotonic() + 30) == 'resp'
+        assert session.return_value.get.call_args.kwargs['timeout'] <= 30
+
+
+def test_deadline_expiry_leaves_the_session_to_the_worker():
+    release = threading.Event()
+    with patch('utils.safe_http._RevalidatingSession') as session:
+        session.return_value.get.side_effect = lambda *a, **k: release.wait(5) and None
+        with pytest.raises(ResponseDeadlineError):
+            safe_get('http://127.0.0.1:1/', URLTrust.OPERATOR_CONFIGURED, deadline=time.monotonic() + 0.1)
+        session.return_value.close.assert_not_called()
+        release.set()
+        for _ in range(100):
+            if session.return_value.close.called:
+                break
+            time.sleep(0.01)
+        session.return_value.close.assert_called_once()
+
+
+def test_safe_post_refuses_a_deadline_with_a_shared_session():
+    with pytest.raises(ValueError):
+        safe_post('http://127.0.0.1:1/', URLTrust.OPERATOR_CONFIGURED, session=object(),
+                  deadline=time.monotonic() + 1)

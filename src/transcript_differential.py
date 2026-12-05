@@ -85,7 +85,7 @@ def fetch_upstream_transcript(url: str, mime: str | None, user_agent: str | None
         agents = list(dict.fromkeys(
             ua for ua in (user_agent or download_user_agent(), fallback_user_agent) if ua))
         response = get_feed_content_with_agents(
-            url, agents, f'{mime}, */*;q=0.5' if mime else '*/*')
+            url, agents, f'{mime}, */*;q=0.5' if mime else '*/*', deadline=deadline)
         try:
             response.raise_for_status()
             body = read_response_capped(response, MAX_UPSTREAM_TRANSCRIPT_BYTES,
