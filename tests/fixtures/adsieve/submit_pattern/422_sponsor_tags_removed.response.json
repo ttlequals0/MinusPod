@@ -1,0 +1,14 @@
+{
+  "status": 422,
+  "body": {
+    "code": "rejected",
+    "message": "Request refused.",
+    "reasons": [
+      {
+        "code": "shape_invalid",
+        "field": "sponsor_tags",
+        "message": "Extra inputs are not permitted"
+      }
+    ]
+  }
+}

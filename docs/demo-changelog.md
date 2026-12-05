@@ -12,6 +12,7 @@ This file tracks the hosted demo and its tooling, which are separate from the se
 
 ### Changed
 
+- The crawl no longer requests `/feeds/{slug}/tags`, because the route is gone. The two crawl tests that used it as their example path now use `/feeds/{slug}/ad-distribution`.
 - The snapshot export excludes the AdSieve consent, instance ID, server URL, sync schedule, cursor, language, reachability, contract and rate limit hold settings, so the demo starts with registry defaults and no AdSieve state.
 - The snapshot export empties the new `community_outbox` table, which holds queued AdSieve votes and submissions.
 - The demo status stub reports `patternServer: null`, so the demo shows no AdSieve row in System health and no rate limit message. The consent prompt never shows in the demo.

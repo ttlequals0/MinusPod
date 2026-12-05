@@ -2,12 +2,17 @@
   "status": 422,
   "body": {
     "code": "rejected",
-    "message": "The pattern failed 1 gate.",
+    "message": "The pattern failed 2 gates.",
     "reasons": [
       {
         "code": "sponsor_name",
         "field": "sponsor",
         "message": "sponsor contains angle bracket"
+      },
+      {
+        "code": "pii",
+        "field": "text_template",
+        "message": "contains an email address or phone number"
       }
     ]
   }

@@ -96,7 +96,7 @@ A sync request carries no instance ID and nothing that names your feeds.
 MinusPod does not follow redirects from the AdSieve server.
 
 A submission sends the pattern text, its intro and outro variants and its
-average duration. It also sends the sponsor with its aliases and tags, the
+average duration. It also sends the sponsor with its aliases, the
 language, the category, the MinusPod version, and the tier with its network ID,
 ad platform ID or show guid. A vote sends the vote and its reason. Submissions and votes carry the
 instance ID. The server stores only a hash of it.
@@ -417,27 +417,9 @@ and the tab then shows the result. After a pattern is submitted the tab shows it
 state and when it was sent, with no Share button. Unsaved edits on the Details
 tab disable Share until you save.
 
-### Tags
-
-A tag names the podcast genre (such as `business` or `true_crime`) or the sponsor
-industry (such as `vpn` or `finance`) a sponsor fits. Receiving instances filter
-the All tier locally by tag and language. The tags come from a fixed list, and a
-tag outside it makes the readiness check reject the pattern. You pick tags from
-that list, shown as buttons in groups. The check
-warns "add a tag" when the sponsor has none. A show-level pattern names no
-sponsor, so it has no tags to add.
-
-You can set tags in three places:
-
-| Where | What it does |
-|---|---|
-| Sponsors tab on the Patterns page | Pick tags to save them on the sponsor. Every later submission for that sponsor carries them. |
-| Share tab, Edit sponsor and tags | Opens with the sponsor, aliases and tags that would be sent. Pick tags to change this submission only. The sponsor keeps its saved tags. |
-| Bulk review step, Edit sponsor and tags | Opens the same way. Applies to that pattern's submission only. The sponsor keeps its saved tags. |
-
-An edit in the Share tab or the bulk review step runs the readiness check again
-with your values, and Share or Send then sends them. Neither one changes the
-sponsor, so set the tags on the Sponsors tab when you want them kept.
+An edit of the sponsor or its aliases in the Share tab or the bulk review step
+runs the readiness check again with your values, and Share or Send then sends
+them. Neither one changes the saved sponsor.
 
 A version pause or a rate limit shows its notice and disables Share in the Share
 tab and Send in the bulk review step.
@@ -449,8 +431,8 @@ The steps of the bulk flow:
 2. Submit to AdSieve tries to update the catalog, checks again, then opens the review.
    If the sync fails, the check uses the catalog already on this instance.
 3. Review the cleaned text, variants and other fields, the duplicate comparison,
-   and the sharing tier. The narrowest tier is preselected. You can edit the sponsor and tags for this
-   submission only; see [Tags](#tags).
+   and the sharing tier. The narrowest tier is preselected. You can edit the sponsor for this
+   submission only.
 4. Review with cleanup first asks your Pattern Cleanup model to review up to 50 selected patterns.
    It needs an LLM provider; System One is unsupported. Approve or reject suggestions, then check again before sending.
    See [Pattern Cleanup](pattern-cleanup.md).
@@ -531,7 +513,7 @@ server is skipped, so it never makes a second copy.
 | Show | Intros, outros, recaps, self promo and host reads for one show | Instances with that show |
 | Network | Patterns for one publisher's shows | Feeds from that network |
 | Ad platform | Patterns for one ad-insertion service | Feeds on that platform |
-| All | Sponsor reads that air on any show | Every instance, filtered locally by tags and language |
+| All | Sponsor reads that air on any show | Every instance, filtered locally by language |
 
 The readiness check returns, for each ready pattern, the tiers it can use and
 the narrowest that fits. Intros, outros, recaps, interactions and self promos
@@ -548,7 +530,7 @@ are not offered for new submissions.
 | Topic | What happens |
 |---|---|
 | Where it runs | On a hosted server. The address is the Server URL setting, so you can point an instance at a self-hosted copy. |
-| A submission | It must pass gates on shape, characters, length, language, category, tags, sponsor name, personal data and duplicates. A pattern that passes is published at once. There is no approval queue. A pattern that fails is rejected with reasons. |
+| A submission | It must pass gates on shape, characters, length, language, category, sponsor name, personal data and duplicates. A pattern that passes is published at once. There is no approval queue. A pattern that fails is rejected with reasons. |
 | Duplicates | Your instance compares first. An exact duplicate counts as an upvote instead of a new pattern, and a close one is sent as a variant of the original. Variants are never merged into a live pattern. |
 | Votes and strikes | Three counted downvotes remove a pattern. One instance counts once, and instances on one IP address count once. A submitter can withdraw their own pattern. An admin can restore a pattern and lock it against strikes. |
 | Retention | Removed patterns are kept so the same text is refused. A takedown deletes the text and keeps a hash. Hidden items from banned submitters are deleted after 90 days. Private backups expire after 30 days. |

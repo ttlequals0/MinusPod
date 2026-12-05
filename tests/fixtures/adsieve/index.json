@@ -256,6 +256,16 @@
       "method": "POST",
       "route": "/v1/patterns",
       "status": 422,
+      "name": "sponsor_tags_removed",
+      "request": "submit_pattern/422_sponsor_tags_removed.request.json",
+      "response": "submit_pattern/422_sponsor_tags_removed.response.json",
+      "request_kind": "invalid"
+    },
+    {
+      "operation_id": "submit_pattern",
+      "method": "POST",
+      "route": "/v1/patterns",
+      "status": 422,
       "name": "gate_failures",
       "request": "submit_pattern/422_gate_failures.request.json",
       "response": "submit_pattern/422_gate_failures.response.json",

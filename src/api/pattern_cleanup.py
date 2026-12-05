@@ -100,7 +100,8 @@ def _without_retired_tag_keys(s: dict) -> dict:
     """A copy of the suggestion with the tag keys of old stored rows left out."""
     out = {**s}
     for section, key in _RETIRED_PAYLOAD_KEYS.items():
-        out[section] = {k: v for k, v in (s.get(section) or {}).items() if k != key}
+        if isinstance(s.get(section), dict):
+            out[section] = {k: v for k, v in s[section].items() if k != key}
     before = s.get('before')
     if isinstance(before, dict):
         out['before'] = {k: ({a: b for a, b in v.items() if a != 'tags'} if isinstance(v, dict) else v)

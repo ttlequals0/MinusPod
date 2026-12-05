@@ -76,7 +76,7 @@ The server includes a web-based management UI at `/ui/` (under the prefix when `
 - Review decisions are recorded as you make them, then applied together. The Ad Review and Detected Ads pages show an Apply recuts button that recuts each waiting episode once, however many decisions it collected. A feed's own page has the same button for just that feed's episodes
 - Segment category is editable in place: on an Ad Review or Detected Ads row, in the Detected ad window, and per pattern in the Ad Patterns table. It is what decides whether a span is cut, beeped, or left in
 - Episode page marker badges: a segment left in by Keep shows "Kept"; one left in by Mark shows "Marked" instead, in the header and in the kept-segments list
-- Sponsor management: view, add, edit, and remove sponsors, each with its linked-pattern count, created and last-matched dates, and tags
+- Sponsor management: view, add, edit, and remove sponsors, each with its linked-pattern count, created and last-matched dates
 - Processing history with stats, filtering by podcast, and CSV/JSON export; failed runs show their error reason under the episode title, with the full text on hover
 - Stats dashboard with charts: avg/min/max metrics, top podcasts by ads, episodes by day, token usage, sortable podcast table, and an addressing-modes card comparing contract compliance and ad yield per mode (see [Configuration > Ad Addressing Mode](configuration.md#ad-addressing-mode))
 - JSON schema response format (Settings > AI and transcription > LLM provider): opt-in for OpenAI-compatible endpoints, probed per model and falling back to plain JSON mode where it is not supported, and for Ollama (see [Configuration](configuration.md#json-schema-response-format))
@@ -201,7 +201,7 @@ The description under the feed name has its own pencil. Edit it in the text box 
 
 ### Sponsors and Normalizations
 
-The list of known sponsors lives on the Patterns page under the Sponsors tab (the old `/sponsors` address still redirects there, keeping any `?q=` search). It shows each sponsor with its linked ad-pattern count, created date, last-matched date, and tags. You can add and edit a sponsor's name, aliases, category, and tags, toggle it active or inactive, filter by tag, search by name, and reveal inactive sponsors.
+The list of known sponsors lives on the Patterns page under the Sponsors tab (the old `/sponsors` address still redirects there, keeping any `?q=` search). It shows each sponsor with its linked ad-pattern count, created date and last-matched date. You can add and edit a sponsor's name, aliases, and category, toggle it active or inactive, search by name, and reveal inactive sponsors.
 
 A sponsor can also carry a segment category. When set, every read that names the sponsor is filed under that category, whatever the detector called it. The marker takes it before the per-category action is applied, existing patterns for the sponsor show and match with it, the pass-1 prompt hint states it, and a pattern learned from a cut stores it. Use it for a host's own product that the model keeps labeling as a paid sponsor: set the sponsor to Self-promo once instead of re-categorizing each learned pattern.
 

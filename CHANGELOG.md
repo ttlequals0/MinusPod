@@ -8,6 +8,36 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
+## [2.104.7] - 2026-12-05
+
+### Breaking
+
+- Sponsor tags, podcast tags and the tag vocabulary are removed. Sharing tiers already decide where a shared pattern applies. Stored tags stay in the database, unused, and nothing is deleted. A community pattern now applies wherever its tier allows, where a tag mismatch used to exclude it. This build needs an AdSieve server on client contract 0.16.0. An instance on an older build keeps receiving patterns but pauses votes and submissions until it upgrades. After the upgrade, a community pattern you have not edited locally is applied again once, the next time AdSieve sends it. That resets a category, sponsor or scope you changed on it. Text edits and disabled patterns are kept. A config export no longer contains feed tags, and an older export that has them still imports.
+
+### Added
+
+- The `itunes:episodeType` value (`full`, `bonus` or `trailer`) from the source feed is kept in the served feed, including for episodes that have dropped out of the source feed (issue #1158).
+
+### Changed
+
+- The export readiness check is several times faster for an instance with many patterns and sponsors. On a test database with 1500 patterns and 250 sponsors it went from about 13.3 s to 1.7 s.
+- The storage figure on System status is computed about three times faster on a large library. On a test tree with 25,000 files it went from about 180 ms to 60 ms.
+- With `LOG_LEVEL=DEBUG`, full prompts and model responses are logged on the `podcast.llm_io` logger in parts of up to 12 KB, so a log collector no longer receives a line cut in two. One info line per slow or recomputed merge suggestions call reports cache use and timing.
+
+### Removed
+
+- The Tag filter and Tags column on the Sponsors tab, the Tags field in the sponsor editor, the Tags section in feed settings, and the tag picker and the "add a tag" warning in the export and Share flows.
+- The API routes `GET /api/v1/tags/vocabulary`, `GET` and `PUT /api/v1/feeds/{slug}/tags` and `PUT /api/v1/sponsors/{id}/tags`, along with the `tags` field on sponsors, `sponsor_tags` in export overrides and submissions, the `missing_tag` readiness warning, `tags` in the readiness `base` block, and `gainedTags` and `addedTags` on sponsor cleanup suggestions.
+
+### Fixed
+
+- After Retry now succeeds, the rate limit message and button disappear at once in the status bar, Settings, System health and the export dialog. The rest of the AdSieve row in System health stays visible.
+- On the Sponsors tab, Add sponsor keeps its natural width on wide screens, a long category wraps and is no longer cut off, and category chips line up at the same edge.
+- An audio fingerprint match now ends where the learned span ended. It used to end about 2.7 seconds early, because the stored fingerprint stops short of the end of its audio, so the last seconds of a matched ad, intro or outro were left in the episode.
+- An intro, outro or recap you marked yourself is no longer sent to the ad reviewer when its audio fingerprint matches (not a partial match). The reviewer only judges whether a span is an ad, so it rejected such an intro, which held it for review, or trimmed into it. Partial matches, matches of learned or community patterns, ad categories and markers merged with an ad are still reviewed.
+- Word timestamps with identical start and end, or a first or last word up to 0.5 s outside its segment, no longer make a segment's words unusable. Pattern learning declined every cut ad span touching such a segment, silently; it now declines far fewer, and a declined span logs at INFO which span and segment and whether the segment has no word timestamps or words that do not match its text. The same alignment times text-pattern matches and clips span-edge text for sponsor checks, so a match edge in such a segment now sits on a word instead of the segment edge (on the benchmark corpus the two matches that change both shrink), and span-edge segments contribute their in-span words to the sponsor evidence instead of nothing. A zero-length word on a span edge is kept in learned text, including merge-member and split pieces.
+- Confirming or adjusting a reviewed ad with no pattern learns from the episode's word-timed transcript, like automatic learning. The learned text no longer opens with the host's last words from a shared segment, the learned duration is the confirmed or adjusted span rather than the detected one, a span holding two sponsors' reads is split at its merge members or brand handoff, and each learned pattern gets its own audio fingerprint. Nothing is learned from whole-segment transcript text any more: a transcript without word times (YouTube captions, a whisper API that returns none, older episodes) learns only when the span starts and ends on segment edges, an episode without stored segments learns nothing, and a confirm whose text matches a disabled pattern no longer adds an active copy of it. The correction is still recorded.
+
 ## [2.104.6] - 2026-12-05
 
 ### Added
