@@ -10,7 +10,9 @@ from typing import Literal
 from collections.abc import Callable
 
 from config import (
+    AD_CATEGORIES,
     CUE_MATCH_STAGE,
+    normalize_segment_category,
     resolve_stage_tunables,
     UNREVIEWABLE_GAP_SECONDS,
     AD_REVIEWER_PARALLEL_ADS_DEFAULT,
@@ -27,7 +29,6 @@ from config import (
     AUDIO_CUE_SOURCE_TEMPLATE,
     AUDIO_CUE_START_EDGE_ROLES,
     AUDIO_CUE_END_EDGE_ROLES,
-    is_edge_cue_snapped,
     is_template_cue,
     measured_evidence,
     MIN_AD_DURATION_FOR_REMOVAL,
@@ -117,10 +118,59 @@ def _review_failure_reason(error: Exception) -> str:
     return "Review unavailable: LLM call failed"
 
 
-def _skips_reviewer(ad) -> bool:
-    """Human-confirmed ads and cue_match markers (a measured cue, no spoken ad) skip the LLM."""
+def _skips_reviewer(ad, db=None) -> bool:
+    """Human-confirmed ads, cue_match markers (a measured cue, no spoken ad) and non-partial audio matches of
+    the user's own non-ad segments skip the LLM."""
     return (bool((ad.get("validation") or {}).get("user_confirmed"))
-            or ad.get("detection_stage") == CUE_MATCH_STAGE)
+            or ad.get("detection_stage") == CUE_MATCH_STAGE
+            or _is_own_segment_match(ad, db))
+
+
+def _cue_snapped_from(ad, edge):
+    """The edge's value before a template cue snap that still holds, else None."""
+    rec = (ad.get('cue_snap') or {}).get(edge) or {}
+    value = finite_number(ad.get(edge))
+    original = finite_number(rec.get('original'))
+    shift = finite_number(rec.get('shift_seconds'))
+    if (value is None or original is None or shift is None or rec.get('template_id') is None
+            or rec.get('source') != AUDIO_CUE_SOURCE_TEMPLATE
+            or abs(value - original - shift) > EDGE_TOLERANCE):
+        return None
+    return original
+
+
+def _pre_snap_edge(ad, edge):
+    """The edge where it was before a template cue snap that still holds, else where it is now."""
+    snapped_from = _cue_snapped_from(ad, edge)
+    return finite_number(ad.get(edge)) if snapped_from is None else snapped_from
+
+
+def _is_own_segment_match(ad, db) -> bool:
+    """A non-partial audio match of an active pattern the user created for a non-ad segment, such as an intro.
+
+    The reviewer only asks whether a span is an advertisement, so it rejects or trims the user's own intro.
+    An edge a template cue snap moved is judged where it was before the snap. A partial match (or a marker
+    that does not say), a marker that merged another ad or reaches past the match, an ad category, an
+    auto-learned or community pattern and an inactive pattern are still reviewed.
+    """
+    if (db is None or ad.get('detection_stage') != 'fingerprint'
+            or ad.get('merged_distinct_ads')
+            or ad.get('fingerprint_partial') is None or ad['fingerprint_partial']
+            or normalize_segment_category(ad.get('category')) in AD_CATEGORIES):
+        return False
+    start, end = (_pre_snap_edge(ad, edge) for edge in ('start', 'end'))
+    match_lo = finite_number(ad.get('fingerprint_match_start'))
+    match_hi = finite_number(ad.get('fingerprint_match_end'))
+    pattern_id = ad.get('pattern_id')
+    if (None in (start, end, match_lo, match_hi) or pattern_id is None
+            or start < match_lo - EDGE_TOLERANCE or end > match_hi + EDGE_TOLERANCE):
+        return False
+    try:
+        pattern = db.get_ad_pattern_by_id(pattern_id)
+    except Exception:
+        return False
+    return bool(pattern and pattern.get('is_active') and pattern.get('created_by') == 'user'
+                and normalize_segment_category(pattern.get('category')) not in AD_CATEGORIES)
 
 
 REVIEWER_FAILED_SUPPORTED_FLAG = 'INFO: Reviewer failed; bounds supported'
@@ -154,17 +204,7 @@ def inconclusive_bounds_supported(ad: dict, db) -> bool:
             and abs(end - (pair['end']['cue_start'] - 0.05)) <= EDGE_TOLERANCE):
         return True
 
-    snap = ad.get('cue_snap') or {}
-    if (all(is_edge_cue_snapped(ad, edge)
-            and (snap[edge].get('template_id') is not None)
-            and snap[edge].get('source') == AUDIO_CUE_SOURCE_TEMPLATE
-            and finite_number((snap.get(edge) or {}).get('original')) is not None
-            and finite_number((snap.get(edge) or {}).get('shift_seconds')) is not None
-            for edge in ('start', 'end'))
-            and abs(start - snap['start']['original']
-                    - snap['start']['shift_seconds']) <= EDGE_TOLERANCE
-            and abs(end - snap['end']['original']
-                    - snap['end']['shift_seconds']) <= EDGE_TOLERANCE):
+    if all(_cue_snapped_from(ad, edge) is not None for edge in ('start', 'end')):
         return True
 
     pattern_id = ad.get('pattern_id')
@@ -1386,7 +1426,7 @@ class AdReviewer:
         """Apply the per-ad failure rule to every accepted ad after a batch failure."""
         result = ReviewResult()
         for ad in accepted_ads:
-            if _skips_reviewer(ad):
+            if _skips_reviewer(ad, self.db):
                 result.accepted_after_review.append(ad)
                 continue
             verdict = ReviewVerdict(
@@ -1473,7 +1513,8 @@ class AdReviewer:
         for verdict, updated_ad in accepted_results:
             # Human corrections are the highest-confidence signal: omitted from the reviewer call, keeping
             # validated bounds and cut decision. No ReviewVerdict is synthesized (ad_reviewer_log and totalReviews
-            # count actual LLM calls); validation.user_confirmed is the audit record for this bypass.
+            # count actual LLM calls); validation.user_confirmed is the audit record for this bypass. Cue matches
+            # and full matches of the user's own non-ad patterns skip the same way (see _skips_reviewer).
             if verdict is None:
                 result.accepted_after_review.append(updated_ad)
                 continue
@@ -1671,7 +1712,7 @@ class AdReviewer:
             return []
 
         def _run_one(idx):
-            if pool == "accepted" and _skips_reviewer(ads[idx]):
+            if pool == "accepted" and _skips_reviewer(ads[idx], self.db):
                 return None, ads[idx]
             verdict, updated = self._review_single(
                 ad=ads[idx],
