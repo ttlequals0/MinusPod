@@ -11,6 +11,7 @@ from utils.segments import words_spell_text
 from utils.errors import AudioExtractionTimeout
 from utils.gpu import get_available_memory_gb
 from utils.http import safe_url_for_log
+from utils.text import transcript_gaps
 import utils.subprocess_registry
 from utils.ffmpeg_run import SAFE_MEDIA_INPUT_ARGS
 from config import (
@@ -126,6 +127,26 @@ def extract_audio_chunk(
             common.unlink_quiet(output_path)
 
 
+# The two chunks put the same segment boundary a little apart. A cut pairs a
+# segment start of the previous chunk with one of the new chunk. When the new
+# chunk's start comes first, the stretch between them is kept twice; when it
+# comes later, that stretch is in neither chunk's kept segments, so it may only
+# be timestamp jitter: a word between two boundaries the chunks place less than
+# this far apart can still be lost.
+_SEAM_DUPLICATE_SECONDS = 0.5
+_SEAM_GAP_SECONDS = 0.15
+
+# Keep the cut away from the edges of the span both chunks transcribed, where
+# one chunk's audio starts or stops mid-sentence and its segment is truncated.
+_SEAM_EDGE_SECONDS = 1.0
+
+# A cut hands everything after it to the new chunk. When a gap of at least this
+# length between new-chunk segments holds more than this much of the
+# previous-chunk segments the cut drops (the new chunk's decoder skipped that
+# speech), the cut is not used.
+_SEAM_HOLE_SECONDS = 1.0
+
+
 def merge_overlapping_segments(
     existing_segments: list[dict],
     new_segments: list[dict],
@@ -134,8 +155,14 @@ def merge_overlapping_segments(
 ) -> list[dict]:
     """Merge new segments into existing, deduplicating the overlap_duration seconds transcribed in both chunks.
 
-    Keeps previous-chunk segments up to the overlap zone, drops the new chunk's duplicates
-    inside it, and appends the rest. new_segments timestamps are already adjusted to the full audio.
+    The previous chunk ends at chunk_start + overlap_duration and the new one starts at
+    chunk_start, so both transcribe that span, each with a truncated segment at its own edge.
+    The cut is a segment boundary both chunks agree on, nearest the middle of the stretch
+    where both have speech, provided the new chunk has speech wherever the existing
+    segments it replaces do: existing segments starting before it and new segments starting
+    at or after it are kept. Without such a boundary, every existing segment is kept plus
+    the new ones ending after the last of them: a sentence kept twice is a lesser harm than
+    one missing from both. new_segments timestamps are already adjusted to the full audio.
     """
     if not existing_segments:
         return new_segments
@@ -143,41 +170,46 @@ def merge_overlapping_segments(
     if not new_segments:
         return existing_segments
 
-    # The overlap zone is at the beginning of the new chunk
-    overlap_end = chunk_start + overlap_duration
-
-    result = existing_segments.copy()
-
-    # Find the last segment end time from existing segments
-    # to avoid adding duplicates (existing_segments is non-empty here;
-    # the empty case returned early above)
     last_existing_end = max(seg['end'] for seg in existing_segments)
+    shared_start = max(chunk_start, min(seg['start'] for seg in new_segments))
+    shared_end = min(chunk_start + overlap_duration, last_existing_end)
+    if shared_end <= shared_start:
+        # The chunks have no speech in common (silence in the overlap, a failed
+        # previous chunk): nothing can be a duplicate.
+        return existing_segments + new_segments
 
-    for seg in new_segments:
-        # Skip segments that are entirely in the overlap zone AND
-        # have a corresponding segment in existing (based on end time)
-        if seg['end'] <= overlap_end:
-            # This segment is in the overlap zone
-            # Check if there's already a segment covering this time
-            overlap_covered = any(
-                existing_seg['start'] <= seg['start'] and
-                existing_seg['end'] >= seg['end'] - 1.0  # 1s tolerance
-                for existing_seg in existing_segments
-            )
-            if overlap_covered:
-                logger.debug("Skipping duplicate segment in overlap zone: %.1f-%.1f", seg['start'], seg['end'])
-                continue
+    def starts(segments):
+        return [s['start'] for s in segments
+                if shared_start + _SEAM_EDGE_SECONDS <= s['start'] <= shared_end - _SEAM_EDGE_SECONDS]
 
-        # Skip segments that end before our last known position
-        # (they're duplicates from the overlap)
-        if seg['end'] <= last_existing_end:
-            continue
+    # Stretches of the shared span where the new segments a cut keeps leave no cover.
+    # transcript_gaps only reports gaps between segments; the zero-length mark at
+    # shared_end makes it also report a new chunk that stops before the span ends.
+    new_in_span = sorted((s for s in new_segments if s['start'] < shared_end), key=lambda s: s['start'])
+    end_mark = {'start': shared_end, 'end': shared_end}
 
-        # For segments that span the overlap boundary, we keep them
-        # since they extend beyond what we have
-        result.append(seg)
+    def new_chunk_has_the_text(existing_cut, new_cut):
+        new_holes = transcript_gaps([s for s in new_in_span if s['start'] >= new_cut] + [end_mark],
+                                    _SEAM_HOLE_SECONDS)
+        dropped = [s for s in existing_segments if s['start'] >= existing_cut]
+        return not any(
+            sum(max(0.0, min(s['end'], hole_end) - max(s['start'], hole_start)) for s in dropped)
+            > _SEAM_HOLE_SECONDS
+            for hole_start, hole_end in new_holes)
 
-    return result
+    cuts = [(e, n) for e in starts(existing_segments) for n in starts(new_segments)
+            if -_SEAM_DUPLICATE_SECONDS <= n - e <= _SEAM_GAP_SECONDS and new_chunk_has_the_text(e, n)]
+    if not cuts:
+        logger.debug("Merging chunk at %.1fs: no usable shared boundary, keeping the previous chunk whole",
+                     chunk_start)
+        return existing_segments + [s for s in new_segments if s['end'] > last_existing_end]
+
+    middle = (shared_start + shared_end) / 2
+    existing_cut, new_cut = min(cuts, key=lambda c: abs((c[0] + c[1]) / 2 - middle))
+    logger.debug("Merging chunk at %.1fs: overlap cut at %.2fs/%.2fs",
+                 chunk_start, existing_cut, new_cut)
+    return ([s for s in existing_segments if s['start'] < existing_cut]
+            + [s for s in new_segments if s['start'] >= new_cut])
 
 
 def _chunk_bounds_ahead(start, chunk_duration, duration, overlap, count):
