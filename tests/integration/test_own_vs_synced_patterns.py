@@ -23,7 +23,8 @@ def _add(db, source, text=TEXT, **kw):
 
 def test_merge_suggestions_pair_local_with_imported_and_skip_community(app_client):
     db = get_database()
-    sid = db.create_known_sponsor(name='Acme Widgets', aliases=[], category=None)
+    existing = db.get_known_sponsor_by_name('Acme Widgets')
+    sid = existing['id'] if existing else db.create_known_sponsor(name='Acme Widgets', aliases=[], category=None)
     local = _add(db, 'local', sponsor_id=sid)
     imported = _add(db, 'imported', text=TEXT + ' now', sponsor_id=sid)
     _add(db, 'community', text=TEXT + ' too', sponsor_id=sid)

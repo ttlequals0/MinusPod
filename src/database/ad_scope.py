@@ -1,10 +1,12 @@
 """Network and DAI platform lists kept in ad_scope_networks and ad_scope_platforms."""
 import json
 import logging
+import re
 import threading
 
 import ad_scope_seed
 from utils.app_version import APP_VERSION
+from utils.shared_rules import validate_text
 
 logger = logging.getLogger(__name__)
 
@@ -20,6 +22,10 @@ AD_SCOPE_VERSION_SQL = (
       for table in AD_SCOPE_KINDS.values() for event in ('INSERT', 'UPDATE', 'DELETE')),
 )
 
+_SCOPE_ID_RE = re.compile(r'[a-z0-9_]{1,40}')
+MAX_SCOPE_NAME = 80
+MAX_SCOPE_SIGNATURES = 20
+MAX_SIGNATURE_CHARS = 100
 PLATFORM_SCOPE_GATE = 'ad_patterns_platform_scope_v1'
 _platform_scope_ready: set[str] = set()
 _cache: dict[tuple[str, str], tuple[int, list[dict]]] = {}
@@ -92,6 +98,21 @@ def seed_ad_scope_tables_once(conn) -> None:
     conn.execute('INSERT OR IGNORE INTO schema_migrations (name) VALUES (?)', (gate,))
 
 
+def _valid_server_scope(entry) -> bool:
+    """True when a server-listed network or platform has a safe id, name and signature list."""
+    if not isinstance(entry, dict):
+        return False
+    scope_id, name, signatures = entry.get('id'), entry.get('name'), entry.get('signatures')
+    if not isinstance(scope_id, str) or not _SCOPE_ID_RE.fullmatch(scope_id):
+        return False
+    if not isinstance(name, str) or not 1 <= len(name) <= MAX_SCOPE_NAME or not name.strip() or validate_text(name):
+        return False
+    if not isinstance(signatures, list) or len(signatures) > MAX_SCOPE_SIGNATURES:
+        return False
+    return all(isinstance(sig, str) and 1 <= len(sig) <= MAX_SIGNATURE_CHARS and sig.strip() and not validate_text(sig)
+               for sig in signatures) and isinstance(entry.get('retired', False), bool)
+
+
 class AdScopeMixin:
     """Cached reads of the network and DAI platform tables."""
 
@@ -152,3 +173,31 @@ class AdScopeMixin:
         # Retired scopes remain valid for receiving existing patterns.
         table = AD_SCOPE_KINDS[kind]
         return {r['id'] for r in self.get_connection().execute(f'SELECT id FROM {table}')}  # noqa: S608
+
+    def apply_server_ad_scopes(self, payload: dict) -> dict:
+        """Merge the server's network and platform lists; rows are inserted or updated, never deleted."""
+        counts = {'inserted': 0, 'updated': 0, 'skipped': 0}
+        with self.transaction() as conn:
+            for kind, key in (('networks', 'networks'), ('platforms', 'ad_platforms')):
+                table = AD_SCOPE_KINDS[kind]
+                position = conn.execute(f'SELECT COALESCE(MAX(position), -1) FROM {table}').fetchone()[0]  # noqa: S608
+                seen = set()
+                for entry in payload.get(key) or []:
+                    if not _valid_server_scope(entry) or entry['id'] in seen:
+                        counts['skipped'] += 1
+                        continue
+                    seen.add(entry['id'])
+                    values = (entry['name'], json.dumps(entry['signatures']), str(entry.get('added_in') or ''),
+                              int(entry.get('retired', False)))
+                    updated = conn.execute(
+                        f"UPDATE ad_scope_{kind} SET name = ?, signatures = ?, added_in_version = ?, retired = ?, "  # noqa: S608
+                        "source = 'server' WHERE id = ?", (*values, entry['id'])).rowcount
+                    if updated:
+                        counts['updated'] += 1
+                        continue
+                    position += 1
+                    conn.execute(
+                        f'INSERT INTO {table} (id, name, signatures, added_in_version, retired, position, source) '  # noqa: S608
+                        "VALUES (?, ?, ?, ?, ?, ?, 'server')", (entry['id'], *values, position))
+                    counts['inserted'] += 1
+        return counts

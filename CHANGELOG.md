@@ -8,12 +8,91 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
-## [Unreleased]
+## [2.104.3] - 2026-12-04
+
+### Added
+
+- On the Share tab you can edit the sponsor and tags of a pattern for the submission, and the tag warning explains what a tag is. Tags are picked from the list of valid tags, there and in the bulk review step.
+- Each `rejected` entry of the readiness response carries a `code` (`not_found`, `adsieve_state`, `local_feed`, `tier`, `variant` or `invalid`) beside its `reasons`.
+- The readiness response (`POST /api/v1/patterns/preview-export`) carries `base` in each `submissions` entry: the sponsor, aliases and tags the body would carry with no override applied.
+
+### Changed
+
+- A thumbs up on an episode now also upvotes the AdSieve patterns that matched the ads it confirms, once per pattern, the same as confirming each ad. It needs Receive and contribute. A thumbs down and clearing a rating send no vote.
+- The Stats page counts a pattern as matched only when it matched on or after the date the ad counts start. The matched patterns and the ads cut now cover the same period, and the tile says so. Never matched counts patterns with no match at any date, so the two counts no longer add up to the patterns synced. `patternsMatched` in `GET /api/v1/stats/adsieve` follows the same window and `patternsNeverMatched` counts patterns with no match at all.
+- Sharing a pattern no longer repeats the show lookups. Before it sends, MinusPod reads only the catalog changes since the last sync. The scheduled sync, Sync now and the first sync still look up shows.
+- Patterns from a local feed are no longer offered for sharing with AdSieve. The readiness check lists them as not ready and a submission for one is refused. Exporting patterns to a file is unaffected.
+- A thumbs up on an episode now logs how many ads it tried to confirm, how many it confirmed and how long that took. A confirmation that takes more than a second also logs the time spent in each step.
 
 ### Fixed
 
-- Window dedup no longer fuses two ads that the same detection window reported side by side (touching or a few seconds apart). The fused span took the higher confidence and, when an estimated pattern span covered most of it, the second ad's tail was dropped as a short uncovered remainder, so a back-to-back sponsor at the end of an episode stayed uncut even after the held part was confirmed. The same ad seen by two overlapping windows still merges across a small gap.
-- A detection that runs past a duration-estimated text-pattern span keeps the part beyond the pattern's guessed end (or before its guessed start), however short. Before, that part was dropped as a short uncovered remainder and the marker stopped at start + `avg_duration`, so the measured end of a back-to-back read was lost. Validation still decides whether it is cut.
+- The AdSieve row in System health now shows whether the server is up right now. It used to repeat the result of the last sync, which could be a day or a week old, so a server that was down still read as reachable. While the System health panel is open and the last check is more than 5 minutes old, MinusPod sends one small request to the server's `/health/ready`, at most once every 5 minutes per worker process. That route queries the server's database, so a server whose database is down shows as not reachable. The status read waits at most 5 seconds for the check; a slower check finishes in the background and shows on the next read. A server that does not answer, answers with a server error or reports itself not ready shows as not reachable, with a short reason. A rejected or rate-limited answer says nothing about the server's database, so the row keeps its last state. Only a readiness check that succeeds, or a sync or send the server completed, marks the server reachable. The hourly contract check can mark it not reachable but never reachable, because its route does not query the database. Nothing is sent before you choose Receive patterns or Receive and contribute, or while the server has you rate limited.
+- After AdSieve rejects a pattern you shared from the Share tab, you can edit it and share it again without closing the dialog. Before, the Share button stayed hidden until you reopened it.
+- A pattern the Share tab calls Not ready for a reason the sponsor or tags can fix now offers Edit sponsor and tags, so you can correct it. A pattern from a local feed does not, since no edit can help.
+- A submission whose saved copy cannot be read is shown on the Share tab as Not sent, with the reason, and can be shared again.
+- The feeds list loads faster on a large library after a restart. An upgrade adds an index on episodes, which is built once at start.
+
+## [2.104.2] - 2026-12-03
+
+### Added
+
+- The Stats page has an AdSieve section: ads cut and time saved by AdSieve patterns, the share of matches they account for, patterns synced by category, top sponsors, votes sent, and what happened to the patterns you contributed.
+- A Share button on the Patterns page opens the AdSieve submit flow directly.
+- The pattern editor has a Share tab that checks one pattern, shows exactly what would be sent and submits it with the same Share button as the Patterns header. The footer shows only Close on that tab, and a submitted pattern has no Share button.
+- On the first start after the upgrade, MinusPod adds two tables for the AdSieve statistics. It changes no existing pattern and loses nothing.
+
+### Changed
+
+- The AdSieve row in System health shows a short summary and expands to one line each for reachability, the last sync, items waiting to send, and any rate limit or version pause.
+- The AdSieve prompt links to the documentation site.
+
+### Fixed
+
+- On the Patterns page the Protect from sync button no longer overlaps the vote buttons when the browser uses a larger text size.
+- An AdSieve pattern with more than 5 variants on one side is imported with the first 5 instead of being skipped. Patterns skipped for that reason are picked up at the next sync.
+- Documentation links in the What's new dialog open the documentation site.
+- Badges on a Patterns card wrap from the left when they need a second line.
+- Submitting a pattern twice in quick succession queues one submission, even when the first is already being sent.
+
+## [2.104.1] - 2026-12-03
+
+### Breaking
+
+- The `community_sync_cron` setting is retired. AdSieve syncs daily or weekly, set with `frequency` in `PUT /api/v1/settings/community-sync`. That route now answers `cron` with a 400 (`cron_retired`) and `enabled` with a 400 (`use_consent`). Use `frequency` and `consent`. A config import that carries `community_sync_cron` lists it as skipped and changes nothing.
+
+### Added
+
+- Served feeds and the OPML export send an ETag and answer a matching If-None-Match with 304 Not Modified, so a podcast app that polls an unchanged feed no longer downloads it again.
+- AdSieve syncing is back. The first time the app loads it asks what this instance should do: Receive patterns, Receive and contribute, or Neither. Nothing is preselected and nothing is sent to AdSieve before you answer. Closing the prompt with its close button or Escape counts as Neither, and clicking outside it does nothing. An instance that already holds AdSieve patterns sees a prompt that says AdSieve has a new server. The choice can be changed in Settings, AdSieve (Beta).
+- A sync fetches only what changed since the last one, daily (the default) or weekly, at a random time chosen once for each instance. A failed sync is retried after one hour, then at growing delays up to the sync interval. **Sync now** starts one at once and is limited to 6 an hour. Settings shows the last sync, the next sync and the last error. A sync keeps only the languages of your subscribed feeds and the categories you check under What to sync. Changing either re-checks every pattern at the next sync. A show lookup that hits a rate limit stops the remaining lookups and retries at the server's time. Patterns for one show are fetched by a 4-character hash prefix of the show guid. Network and ad platform lists refresh from the server. A pattern the server sends that this MinusPod cannot accept is skipped and counted, and does not cause a retry.
+- Removals and takedowns. A pattern the server removes is deleted here. A pattern you protected from sync or edited stays, with a badge that says AdSieve removed it. A pattern removed as a takedown is always turned off. Your own patterns are never changed by a sync, and a sync saves a copy of the AdSieve patterns before it changes anything.
+- Voting. With Receive and contribute, each AdSieve pattern has an upvote and a downvote button. A downvote asks for a reason, turns the pattern off on this instance and keeps it off across syncs. Confirming an ad match that came from an AdSieve pattern sends an upvote. Marking a match as a false positive offers a downvote and sends nothing unless you accept. The thumbs-up on an episode sends no vote. API tokens may vote with `POST /api/v1/patterns/{id}/vote`.
+- Submitting. With Receive and contribute, Check readiness in the Patterns export dialog leads to Submit to AdSieve. MinusPod first updates its copy of the AdSieve catalog. The review step shows the exact fields each pattern sends, including the variant link, how it compares with patterns AdSieve already has, and a tier choice. An optional Review with cleanup first runs Pattern Cleanup on those patterns when an LLM provider is set up. You confirm each pattern before anything is sent, and one submission holds at most 50 patterns. Results show as Published, Variant published, Counted as an upvote, Rejected or Queued. Local and imported patterns can both be submitted.
+- An AdSieve pattern you have edited can be submitted as a variant of the original. It keeps the original's sponsor and language, and an edit too close to the original is refused. An unchanged AdSieve pattern is never submitted. A rejected pattern can be fixed and submitted again.
+- Votes and submissions wait in a queue. A background sender delivers them and retries failures. A rate limit holds the queue until the server's retry time. You can dismiss its status message. Syncs continue. If the server uses an API version this MinusPod does not expect, submitting and voting pause and Settings says why.
+- System health shows the AdSieve mode, reachability, last sync, queued items and any rate limit or version pause. This row does not affect the overall health badge. A server outage or rate limit does not block episode processing.
+- The instance ID. Receive and contribute makes a random private ID, which needs secret encryption. Settings shows it on demand, copies it, and accepts a pasted one to use the same identity on another instance. Pasting replaces the current ID, and the old one cannot be recovered unless you copied it. API tokens cannot read or set it. The server stores only a hash of it.
+- The server URL is a setting. The default is the public AdSieve server. It must use HTTPS, except for localhost and loopback addresses, and port 0 is rejected. API tokens cannot change it. Changing it downloads the patterns again, and changing the host discards votes and submissions that have not been sent. Patterns the new server does not list are removed at the next sync, except ones you protected or edited. MinusPod does not follow redirects from the AdSieve server, so the instance ID is only ever sent to the server you configured. Settings asks you to confirm a change.
+- Pattern Cleanup can review a chosen set. `POST /api/v1/patterns/cleanup/run` takes `patternIds` and reviews exactly those patterns, your own and AdSieve patterns you have edited. An unedited AdSieve pattern is refused with `not_edited`.
+- New and changed API fields and routes: `GET` and `PUT /api/v1/settings/community-sync`, `GET /api/v1/settings/community-sync/instance-id`, `POST /api/v1/community-patterns/sync`, `GET /api/v1/community-patterns/sync-status`, `POST /api/v1/community-patterns/submit`, `GET /api/v1/community-patterns/outbox`, `DELETE /api/v1/community-patterns/all`, `adsieveEditState` on patterns, `adsieveVoteOffer` in the corrections response and `patternServer` on the status routes. API tokens that send `serverUrl` or `instanceId` get a 403 with code `session_only_field`. See [AdSieve (Beta)](https://docs.minuspod.app/adsieve/) and the API reference.
+- On the first start after the upgrade, MinusPod adds columns to the patterns table and a table for queued votes and submissions. It changes no existing pattern and loses nothing.
+- A **CPU threads** setting for local transcription, in Settings > Transcription. It sets how many threads faster-whisper uses on the CPU, from 0 to 64. 0 keeps the default of 4. More threads can be faster on a machine with more cores, and slower when those cores are busy. It has no effect on CUDA, Parakeet or a remote backend. `WHISPER_CPU_THREADS` seeds it, and the API field is `whisperCpuThreads` on `GET` and `PUT /api/v1/settings/ad-detection`. A change loads the model again on the next transcription.
+
+### Changed
+
+- Every pattern on the Patterns page shows its source as a chip beside its scope: Local, Imported or AdSieve. The desktop table has a Source column. The AdSieve chip is the same size as the other badges.
+- The pattern detail dialog shows the AdSieve id of an AdSieve pattern.
+- Remove all AdSieve patterns now says whether the patterns come back. While receiving is on, they download again at the next sync. With Neither, they stay gone until you choose Receive.
+- If your AdSieve patterns were removed, choose Receive patterns in Settings and they download again.
+
+### Removed
+
+- The bundled community pattern files, their index and the tool that built it. AdSieve patterns already in your database stay and keep matching. Contributing a pattern now means submitting it from the app.
+
+### Fixed
+
+- Two ads read back to back are no longer joined into one when a single detection window reported them as two. The joined ad took the higher confidence of the pair, and the end of the second ad could be dropped. That end then stayed in the audio even after you confirmed the held part. One ad found by two overlapping windows is still joined.
+- When a text pattern matches only the start of an ad, the end is estimated from the pattern's average length. A detection that runs past that estimate now keeps the extra audio, however short, and the same applies before an estimated start. Until now, anything under 15 seconds past the estimate was dropped. Validation still decides whether it is cut.
 
 ## [2.104.0] - 2026-12-02
 

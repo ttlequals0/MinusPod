@@ -220,6 +220,12 @@ class PodcastMixin:
             slugs.setdefault(r['source_guid'], []).append(r['slug'])
         return slugs
 
+    def get_source_guid_stamp(self) -> str:
+        """A cheap stamp that changes when a feed with a source guid is added or removed."""
+        count, newest = self.get_connection().execute(
+            "SELECT COUNT(*), COALESCE(MAX(id), 0) FROM podcasts WHERE source_guid IS NOT NULL").fetchone()
+        return f'{count}:{newest}'
+
     def get_effective_dai_platform(self, slug: str) -> str | None:
         """The feed's ad platform: the override, else the one its URLs name, else None; the one pattern scope uses."""
         row = self.get_connection().execute(
@@ -767,6 +773,7 @@ class PodcastMixin:
             "DELETE FROM ad_reviewer_log WHERE podcast_id = ?", (slug,))
         conn.execute(
             "DELETE FROM addressing_log WHERE podcast_slug = ?", (slug,))
+        self.detach_pattern_cuts(conn, slug)
         delete_matches_for_podcast(conn, slug)
         conn.execute(
             "UPDATE audio_fingerprints SET source_podcast_slug = NULL, source_episode_id = NULL, "

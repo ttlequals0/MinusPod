@@ -27,6 +27,7 @@ from sponsor_service import (
     SponsorService, has_brand_evidence, is_known_single_word_sponsor,
     registry_name_set)
 from utils.constants import (
+    MAX_PATTERN_CHARS,
     canonical_sponsor,
     INVALID_SPONSOR_VALUES,
     squash_brand,
@@ -281,9 +282,7 @@ AD_TRANSITION_PHRASES = [
     "thanks to",
 ]
 
-# Sanity cap on ad text length (~230s at 15 chars/sec); longer implies several ads.
-# Single-ad guard in create_pattern_from_ad and per-segment cap for split_template_text callers.
-MAX_PATTERN_CHARS = 3500
+# MAX_PATTERN_CHARS is the single-ad guard in create_pattern_from_ad and the per-segment cap for split_template_text.
 
 # Near-duplicate threshold for learning dedupe in create_pattern_from_ad.
 # Applies to canonicalized text (see canonicalize_for_dedupe), not raw text.

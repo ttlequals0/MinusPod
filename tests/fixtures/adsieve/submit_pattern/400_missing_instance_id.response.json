@@ -1,0 +1,7 @@
+{
+  "status": 400,
+  "body": {
+    "code": "invalid_instance_id",
+    "message": "X-Instance-ID must be 64 lowercase hex characters."
+  }
+}

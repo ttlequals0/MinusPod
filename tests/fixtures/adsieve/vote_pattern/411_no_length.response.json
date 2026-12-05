@@ -1,0 +1,7 @@
+{
+  "status": 411,
+  "body": {
+    "code": "length_required",
+    "message": "A request body needs a valid Content-Length."
+  }
+}
