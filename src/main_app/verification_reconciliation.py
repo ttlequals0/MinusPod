@@ -45,6 +45,13 @@ _HOLD_SPLIT_DROPPED_KEYS = (
     'hold_id', 'feed_cap_hold',
 )
 
+# Share of a pass-2 finding inside holds from which its category and sponsor are taken to
+# describe the held audio rather than the parts outside, which are then held, not cut.
+HOLD_SPLIT_LABEL_INSIDE_MIN = 0.5
+
+# Gate stamp on a collected parent whose outside parts are held (HOLD_SPLIT_LABEL_INSIDE_MIN).
+_LABEL_FROM_HOLD_KEY = '_label_from_hold'
+
 
 class Pass2Ledger:
     """The final outcome of each pass-2 span; recording a span again replaces its outcome."""
@@ -453,6 +460,11 @@ def _split_pass2_candidates_around_holds(parents, holds, pass1_cuts, ledger=None
         for key in [*_HOLD_SPLIT_DROPPED_KEYS,
                     *(k for k in fragment if k.startswith('reviewer_'))]:
             fragment.pop(key, None)
+        if fragment.pop(_LABEL_FROM_HOLD_KEY, False):
+            # The label was judged on held audio, so no category action ever applied to
+            # this part. Only a human decides it; validation keeps the hold reason.
+            fragment.update(held_for_review=True, hold_reason=HOLD_REASON_VERIFICATION_MISS,
+                            detection_stage='verification_miss', pass2_hold_remainder=True)
     return processed, original
 
 
@@ -521,6 +533,18 @@ def _gate_hold_split_fragments(slug, episode_id, parents, protection, fp, valida
     processed, original, (to_cut, for_ui, held, _count, _candidates) = _run_candidate_stages(
         slug, episode_id, processed, original, protection.barriers_proc(),
         protection, validate, gate, ledger=ledger)
+    # A sibling fragment's cut covers this held fragment, whatever held it. Holding it
+    # too would only add a pending item, and a reject would block the sibling next run.
+    # Later steps may still undo that cut; the audio then stays, a missed ad at worst.
+    cut_spans = [(c['start'], c['end']) for c in for_ui]
+    still_held = []
+    for orig in held:
+        if any(b - a > EDGE_TOLERANCE
+               for a, b in subtract_spans([(orig['start'], orig['end'])], cut_spans)):
+            still_held.append(orig)
+        else:
+            ledger.record(orig, 'covered')
+    held = still_held
     audio_logger.info(
         f"[{slug}:{episode_id}] {len(processed)} pass-2 fragment(s) outside held "
         f"spans: {len(to_cut)} cut, {len(held)} held")
@@ -631,10 +655,23 @@ def _gate_verification_ads_by_confidence(verification_ads_processed,
                                          m['start'], m['end'])]
         if overlapping:
             # Only a finding reaching past its holds has parts left to cut.
-            if hold_overlaps is not None and subtract_spans(
-                    [(orig_ad['start'], orig_ad['end'])],
-                    [(h['start'], h['end']) for h in overlapping]):
-                hold_overlaps.append((dict(ad), dict(orig_ad)))
+            outside = subtract_spans([(orig_ad['start'], orig_ad['end'])],
+                                     [(h['start'], h['end']) for h in overlapping])
+            if hold_overlaps is not None and outside:
+                parent = (dict(ad), dict(orig_ad))
+                # Stamped when the outside parts could leave the audio or reach review.
+                # They are revalidated, so a part can clear the cut floor its parent
+                # missed; a finding below every floor adds no review item.
+                raw = float(ad.get('confidence') or 0.0)
+                may_leave_or_reach_review = (
+                    confidence >= min_cut_confidence
+                    or raw >= verification_miss_hold_min_confidence
+                    or 0 < verification_miss_autocut_min_confidence <= raw)
+                if may_leave_or_reach_review and sum(b - a for a, b in outside) <= (
+                        (1 - HOLD_SPLIT_LABEL_INSIDE_MIN) * (orig_ad['end'] - orig_ad['start'])):
+                    for collected in parent:
+                        collected[_LABEL_FROM_HOLD_KEY] = True
+                hold_overlaps.append(parent)
             ledger.record_carved(orig_ad, labelled_spans(overlapping, 'covered:pass1_hold'))
             ledger.supersede(orig_ad)
             # A pass-2 cut overlapping a pass-1 held span would destroy the audio the
