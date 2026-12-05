@@ -8,6 +8,12 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
+## [Unreleased]
+
+### Fixed
+
+- An audio fingerprint match now ends where the learned span ended. It used to end about 2.7 seconds early, because the stored fingerprint stops short of the end of its audio, so the last seconds of a matched ad, intro or outro were left in the episode.
+
 ## [2.104.3] - 2026-12-04
 
 ### Added
