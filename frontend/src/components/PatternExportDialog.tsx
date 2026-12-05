@@ -567,9 +567,9 @@ function CommunityPreview({
 }) {
   const { ready_count, warning_count, rejected_count, rejected, warnings, omitted_count, omitted_reasons } = preview;
   const tierById = new Map((preview.tiers ?? []).map((t) => [t.id, t]));
-  const { clean } = readyGroupIds(preview);
-  const readyTotal = clean.length + warnings.length;
-  const chosen = (include.clean ? clean.length : 0) + (include.warned ? warnings.length : 0);
+  const { clean, warned } = readyGroupIds(preview);
+  const readyTotal = clean.length + warned.length;
+  const chosen = (include.clean ? clean.length : 0) + (include.warned ? warned.length : 0);
   const leftOut = [
     omitted_reasons.disabled > 0 && `${omitted_reasons.disabled} disabled`,
     omitted_reasons.unused > 0 && `${omitted_reasons.unused} not matched recently`,

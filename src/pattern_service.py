@@ -122,7 +122,7 @@ class PatternService:
         """get_ad_patterns(**filters), reused inside pattern_snapshot until a pattern write bumps the db generation."""
         if self._snapshot is None:
             return self.db.get_ad_patterns(**filters)
-        generation = self.db._pattern_generation
+        generation = self.db._pattern_generation  # one int read, atomic without the writer's lock
         key = tuple(sorted(filters.items()))
         cached = self._snapshot.get(key)
         if cached is None or cached[0] != generation:

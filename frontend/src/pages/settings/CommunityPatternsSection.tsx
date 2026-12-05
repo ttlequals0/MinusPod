@@ -29,7 +29,7 @@ import { btnBase, btnLg, btnSecondary, btnDestructive, btnDestructiveOutline } f
 import { subHeading } from '../../components/pageStyles';
 import { inputBase, labelBase, selectBase, underToggle } from '../../components/fieldStyles';
 import { DemoDisabled } from '../../components/DemoDisabled';
-import { WritesPausedNotice } from '../../components/AdSieveWriteNotice';
+import { RetryHoldButton, WritesPausedNotice } from '../../components/AdSieveWriteNotice';
 
 const SYNC_PENDING_POLL_MS = 3000;
 
@@ -267,9 +267,10 @@ function CommunityPatternsSection() {
                   )}
                 </div>
                 {holdActive && (
-                  <p role="status" className="text-sm text-warning">
-                    AdSieve rate limit. Votes and submissions resume {formatDateTime(holdUntil)}. Syncing and episode processing carry on.
-                  </p>
+                  <div role="status" className="flex flex-wrap items-center gap-2 text-sm text-warning">
+                    <p>AdSieve rate limit. Votes and submissions resume {formatDateTime(holdUntil)}. Syncing and episode processing carry on.</p>
+                    <RetryHoldButton />
+                  </div>
                 )}
               </>
             )}

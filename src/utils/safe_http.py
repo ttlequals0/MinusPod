@@ -236,12 +236,25 @@ def new_revalidating_session(
 
 
 _DEADLINE_GRACE_S = 0.5
+# A server that drips headers keeps an abandoned worker alive; past this many, new deadline calls fail fast.
+_MAX_STALLED_WORKERS = 8
+_stalled_workers = 0
+_stalled_lock = threading.Lock()
+
+
+def _stalled(change: int) -> int:
+    global _stalled_workers
+    with _stalled_lock:
+        _stalled_workers += change
+        return _stalled_workers
 
 
 def _call_within_deadline(call, timeout: float, deadline: float | None, on_abandon=None):
     """Run call(socket_timeout) under a time.monotonic() deadline; an abandoned worker closes a late response, then on_abandon()."""
     if deadline is None:
         return call(timeout)
+    if _stalled(0) >= _MAX_STALLED_WORKERS:
+        raise ResponseDeadlineError("too many earlier requests are still stalled past their deadline")
     remaining = deadline - time.monotonic()
     if remaining <= 0:
         raise ResponseDeadlineError("deadline passed before the request started")
@@ -258,6 +271,7 @@ def _call_within_deadline(call, timeout: float, deadline: float | None, on_aband
             outcome = {'error': exc}
         with lock:
             if box.get('abandoned'):
+                _stalled(-1)
                 late = outcome.get('value')
                 if late is not None:
                     late.close()
@@ -273,6 +287,7 @@ def _call_within_deadline(call, timeout: float, deadline: float | None, on_aband
         with lock:
             if not box:
                 box['abandoned'] = True
+                _stalled(1)
                 raise _WorkerAbandoned("no response headers by the deadline")
     if 'error' in box:
         raise box['error']

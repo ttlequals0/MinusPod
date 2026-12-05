@@ -380,3 +380,30 @@ def test_an_undecodable_payload_fails_the_row(db, caplog):
     assert saved['status'] == 'failed' and saved['last_error'] == outbox.BAD_PAYLOAD_REASON
     assert client.calls == []
     assert '{not json' not in caplog.text
+
+
+def test_clear_hold_removes_both_settings(db):
+    community_hold.record_hold(db, FUTURE)
+    assert community_hold.active_hold(db)[0] == FUTURE
+    community_hold.clear_hold(db)
+    assert community_hold.active_hold(db) == (None, None)
+    assert db.get_setting(community_hold.HOLD_SINCE_KEY) is None
+
+
+def test_release_rate_limited_outbox_leaves_other_deferrals(db):
+    limited, backoff = queue_vote(db), queue_vote(db, community_id='22222222-2222-4222-8222-222222222222')
+    db.finish_outbox(limited, 'pending', error='rate_limited', next_attempt_at=FUTURE)
+    db.finish_outbox(backoff, 'pending', error='unreachable', next_attempt_at=FUTURE)
+    assert db.release_rate_limited_outbox() == 1
+    assert row(db, limited)['next_attempt_at'] is None
+    assert row(db, backoff)['next_attempt_at'] == FUTURE
+    assert db.release_rate_limited_outbox() == 0
+
+
+def test_a_new_429_records_the_hold_again_after_clear(db):
+    queue_vote(db)
+    community_hold.record_hold(db, FUTURE)
+    community_hold.clear_hold(db)
+    client = FakeClient(Result('rate_limited', 429, {'code': 'rate_limited'}, FUTURE, 'rate_limited'))
+    assert outbox.drain(db, client=client)['deferred'] == 1
+    assert community_hold.active_hold(db)[0] == FUTURE

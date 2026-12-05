@@ -81,6 +81,10 @@ export async function startCommunitySync(full = false): Promise<{ started: boole
   return apiRequest<{ started: boolean }>('/community-patterns/sync', { method: 'POST', body: { full } });
 }
 
+export async function retryCommunityHold(): Promise<{ cleared: boolean; released: number }> {
+  return apiRequest<{ cleared: boolean; released: number }>('/community-patterns/hold/retry', { method: 'POST' });
+}
+
 interface CommunityPurgeResult {
   deleted: number;
   // True when receiving is on, so the next sync downloads the patterns again.

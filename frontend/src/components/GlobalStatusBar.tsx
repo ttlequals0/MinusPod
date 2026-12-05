@@ -16,6 +16,7 @@ import { focusRing } from './fieldStyles';
 import { btnBase, btnSecondary } from './buttonStyles';
 import { useLocalStorageState } from '../hooks/useLocalStorageState';
 import { badgeBase, tint } from './badgeStyles';
+import { RetryHoldButton } from './AdSieveWriteNotice';
 
 interface ProcessingJob {
   slug: string;
@@ -375,6 +376,7 @@ function GlobalStatusBar() {
           <p className="min-w-0 flex-1 text-xs font-medium text-warning">
             AdSieve rate limit. {resumesText(patternHold.holdUntil)}
           </p>
+          <RetryHoldButton />
           <button
             type="button"
             onClick={() => setDismissedHold(patternHold.holdSince ?? patternHold.holdUntil ?? '')}

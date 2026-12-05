@@ -13857,6 +13857,33 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
 
+  /community-patterns/hold/retry:
+    post:
+      summary: End the AdSieve rate limit hold early
+      operationId: retryCommunityHold
+      description: >-
+        Clears the hold a 429 from AdSieve recorded, releases the writes it deferred and
+        starts the background sender. Returns at once. If AdSieve still limits this instance, its
+        next 429 records the hold again. Needs the consent Receive and contribute (409
+        `consent_required` otherwise). With no active hold nothing changes and `cleared` is false.
+      tags: [CommunityPatterns]
+      responses:
+        '200':
+          description: Whether a hold was cleared and how many deferred writes were released
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [cleared, released]
+                properties:
+                  cleared: { type: boolean }
+                  released: { type: integer }
+        '409':
+          description: The consent is not Receive and contribute (`code` is `consent_required`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
   /community-patterns/outbox:
     get:
       summary: List queued and finished AdSieve writes

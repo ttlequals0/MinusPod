@@ -36,3 +36,9 @@ def active_hold(db) -> tuple[str | None, str | None]:
         return None, None
     return until, db.get_setting(HOLD_SINCE_KEY) or None
 
+
+def clear_hold(db) -> None:
+    """End the hold early; the server's next 429 records it again."""
+    with db.settings_transaction():  # a 429 landing between the two deletes would keep a hold with no start
+        db.clear_setting(HOLD_UNTIL_KEY)
+        db.clear_setting(HOLD_SINCE_KEY)

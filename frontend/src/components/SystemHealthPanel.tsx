@@ -9,6 +9,7 @@ import { btnBase, btnSecondary, touchTarget } from './buttonStyles';
 import { focusRing } from './fieldStyles';
 import { badgeBase, countPill, tint } from './badgeStyles';
 import { subCard } from './pageStyles';
+import { RetryHoldButton } from './AdSieveWriteNotice';
 import FeedProblems, { useFeedProblems } from './FeedProblems';
 
 const NODE_STALE_MS = 10 * 60 * 1000;
@@ -307,6 +308,7 @@ function PatternServerRow({ p }: { p: NonNullable<SystemStatus['patternServer']>
       {lines.map((line) => (
         <div key={line} className="text-xs text-muted-foreground break-words">{line}</div>
       ))}
+      {p.holdUntil && <div className="mt-1 flex flex-wrap items-center gap-2"><RetryHoldButton /></div>}
     </Disclosure>
   );
 }

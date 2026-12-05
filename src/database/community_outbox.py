@@ -96,6 +96,13 @@ class CommunityOutboxMixin:
             return conn.execute("UPDATE community_outbox SET status = 'pending', updated_at = ? "
                                 "WHERE status = 'sending'", (utc_now_iso(),)).rowcount
 
+    def release_rate_limited_outbox(self) -> int:
+        """Clear the retry time on pending rows a rate limit deferred; returns how many."""
+        with self.transaction() as conn:
+            return conn.execute("UPDATE community_outbox SET next_attempt_at = NULL, updated_at = ? "
+                                "WHERE status = 'pending' AND last_error = 'rate_limited' "
+                                "AND next_attempt_at IS NOT NULL", (utc_now_iso(),)).rowcount
+
     def discard_pending_outbox(self) -> int:
         """Delete every unsent row; returns how many."""
         with self._settings_write() as conn:

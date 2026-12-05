@@ -8,6 +8,15 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
+## [2.104.6] - 2026-12-05
+
+### Added
+- Retry now for the AdSieve rate limit. When AdSieve answers that this instance has reached its daily limit, MinusPod holds every vote and submission until the time AdSieve gave. A Retry now button beside that message, in the status bar, Settings, System health and the export review step, ends the hold and sends what is waiting. If AdSieve still limits the instance, the hold comes back. The route is `POST /api/v1/community-patterns/hold/retry`.
+
+### Fixed
+- A server that keeps a connection open by sending its response headers a few bytes at a time could leave one background thread waiting per request. After 8 such requests are still waiting, new requests with a time limit fail at once instead of adding more.
+- The count of patterns that go to review from the export readiness check now uses the same list that is sent.
+
 ## [2.104.5] - 2026-12-05
 
 ### Changed

@@ -6,6 +6,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from utils import safe_http
 from utils.safe_http import (
     URLTrust,
     ResponseDeadlineError,
@@ -326,3 +327,28 @@ def test_safe_post_refuses_a_deadline_with_a_shared_session():
     with pytest.raises(ValueError):
         safe_post('http://127.0.0.1:1/', URLTrust.OPERATOR_CONFIGURED, session=object(),
                   deadline=time.monotonic() + 1)
+
+
+def test_deadline_calls_fail_fast_while_too_many_workers_are_stalled(monkeypatch):
+    monkeypatch.setattr(safe_http, '_stalled_workers', safe_http._MAX_STALLED_WORKERS)
+    with patch('utils.safe_http._RevalidatingSession') as session:
+        with pytest.raises(ResponseDeadlineError, match='stalled'):
+            safe_get('http://127.0.0.1:1/', URLTrust.OPERATOR_CONFIGURED, deadline=time.monotonic() + 5)
+        session.return_value.get.assert_not_called()
+        session.return_value.close.assert_called_once()
+
+
+def test_an_abandoned_worker_is_counted_until_it_returns():
+    release = threading.Event()
+    before = safe_http._stalled_workers
+    with patch('utils.safe_http._RevalidatingSession') as session:
+        session.return_value.get.side_effect = lambda *a, **k: release.wait(5) and None
+        with pytest.raises(ResponseDeadlineError):
+            safe_get('http://127.0.0.1:1/', URLTrust.OPERATOR_CONFIGURED, deadline=time.monotonic() + 0.1)
+        assert safe_http._stalled_workers == before + 1
+        release.set()
+        for _ in range(100):
+            if safe_http._stalled_workers == before:
+                break
+            time.sleep(0.01)
+        assert safe_http._stalled_workers == before

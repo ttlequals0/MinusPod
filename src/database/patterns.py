@@ -400,10 +400,12 @@ class PatternMixin:
         values.append(pattern_id)
         with self.transaction() as conn:
             self._before_community_write(conn)
-            self.bump_pattern_generation()
-            return conn.execute(
+            changed = conn.execute(
                 f"UPDATE ad_patterns SET {', '.join(fields)} WHERE id = ? AND source = 'community'",  # noqa: S608
                 values).rowcount > 0
+        if changed:
+            self.bump_pattern_generation()
+        return changed
 
     def update_ad_pattern(self, pattern_id: int, **kwargs) -> bool:
         """Update an ad pattern in its own transaction."""
