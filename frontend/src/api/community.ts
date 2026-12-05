@@ -1,6 +1,45 @@
+import type { QueryClient } from '@tanstack/react-query';
 import { apiRequest } from './client';
 
+export const COMMUNITY_SYNC_KEY = ['communitySync'] as const;
+export const COMMUNITY_SYNC_STATUS_KEY = ['communitySyncStatus'] as const;
+
+// Poll interval while AdSieve work (the outbox, a cleanup review) runs in the background.
+export const ADSIEVE_POLL_MS = 2000;
+export const ADSIEVE_BATCH_LIMIT = 50;
+
+// Everything that reads the sync settings, status or System health after a change to them.
+export function invalidateCommunitySync(queryClient: QueryClient): void {
+  queryClient.invalidateQueries({ queryKey: COMMUNITY_SYNC_KEY });
+  queryClient.invalidateQueries({ queryKey: COMMUNITY_SYNC_STATUS_KEY });
+  queryClient.invalidateQueries({ queryKey: ['status'] });
+}
+
+export type CommunityConsent = 'neither' | 'receive' | 'contribute';
+export type CommunitySyncFrequency = 'daily' | 'weekly';
+
 export interface CommunitySyncSettings {
+  // null until the operator answers; nothing is sent to the pattern server before then.
+  consent: CommunityConsent | null;
+  consentPromptMoved: boolean;
+  // Read only: consent is receive or contribute.
+  enabled: boolean;
+  serverUrl: string;
+  frequency: CommunitySyncFrequency;
+  nextSyncAt: string | null;
+  lastRun: string | null;
+  lastSuccessAt: string | null;
+  lastChanged: number | null;
+  lastError: string | null;
+  lastSummary: string | null;
+  cursor: number;
+  categories: string[];
+  categoryBreakdown: Record<string, number>;
+  instanceIdSet: boolean;
+  publicSubmitterId: string | null;
+  cryptoReady: boolean;
+  serverContract: string | null;
+  writesPaused: { reason: string; server: string; pinned: string } | null;
   // Kill switch: false keeps synced patterns out of matching while they stay on the instance and keep syncing.
   communityPatternsMatchingEnabled: boolean;
   // Sync-history copies kept, 1 to 3.
@@ -12,6 +51,11 @@ export async function getCommunitySyncSettings(): Promise<CommunitySyncSettings>
 }
 
 export async function updateCommunitySyncSettings(args: {
+  consent?: CommunityConsent;
+  serverUrl?: string;
+  frequency?: CommunitySyncFrequency;
+  categories?: string[];
+  instanceId?: string;
   communityPatternsMatchingEnabled?: boolean;
   communitySnapshotsKeep?: number;
 }): Promise<CommunitySyncSettings> {
@@ -21,12 +65,31 @@ export async function updateCommunitySyncSettings(args: {
   });
 }
 
-export async function getCommunitySyncStatus(): Promise<CommunitySyncSettings> {
-  return apiRequest<CommunitySyncSettings>('/community-patterns/sync-status');
+export async function getCommunityInstanceId(): Promise<{ instanceId: string }> {
+  return apiRequest<{ instanceId: string }>('/settings/community-sync/instance-id');
 }
 
-export async function purgeAllCommunityPatterns(): Promise<{ deleted: number }> {
-  return apiRequest<{ deleted: number }>('/community-patterns/all', {
+export interface CommunitySyncStatus extends CommunitySyncSettings {
+  running: boolean;
+}
+
+export async function getCommunitySyncStatus(): Promise<CommunitySyncStatus> {
+  return apiRequest<CommunitySyncStatus>('/community-patterns/sync-status');
+}
+
+export async function startCommunitySync(full = false): Promise<{ started: boolean }> {
+  return apiRequest<{ started: boolean }>('/community-patterns/sync', { method: 'POST', body: { full } });
+}
+
+interface CommunityPurgeResult {
+  deleted: number;
+  // True when receiving is on, so the next sync downloads the patterns again.
+  comesBack: boolean;
+  nextSyncAt: string | null;
+}
+
+export async function purgeAllCommunityPatterns(): Promise<CommunityPurgeResult> {
+  return apiRequest<CommunityPurgeResult>('/community-patterns/all', {
     method: 'DELETE',
     body: { confirm: true },
   });
@@ -113,4 +176,37 @@ interface TagVocabulary {
 
 export async function getTagVocabulary(): Promise<TagVocabulary> {
   return apiRequest<TagVocabulary>('/tags/vocabulary');
+}
+
+export interface SubmitItem {
+  id: number;
+  tier: 'all' | 'network' | 'ad_platform' | 'show';
+  overrides?: { sponsor?: string; sponsor_aliases?: string[]; sponsor_tags?: string[] };
+}
+
+export interface SubmitOutcome {
+  id: number;
+  outboxId: number | null;
+  outcome: 'queued' | 'confirmed_existing' | 'refused';
+  reasons?: string[];
+}
+
+export async function submitCommunityPatterns(items: SubmitItem[]): Promise<{ items: SubmitOutcome[] }> {
+  return apiRequest<{ items: SubmitOutcome[] }>('/community-patterns/submit', {
+    method: 'POST', body: { items }, skipRetry: true,
+  });
+}
+
+export interface OutboxItem {
+  id: number;
+  kind: 'submit' | 'vote';
+  patternId: number | null;
+  status: 'pending' | 'sending' | 'done' | 'failed';
+  result: { result?: string; reasons?: Array<{ code: string; message: string }>; rechecked?: string } | null;
+  lastError: string | null;
+  nextAttemptAt: string | null;
+}
+
+export async function getCommunityOutbox(ids: number[]): Promise<{ items: OutboxItem[] }> {
+  return apiRequest<{ items: OutboxItem[] }>(`/community-patterns/outbox?ids=${ids.join(',')}`);
 }

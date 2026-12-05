@@ -1,0 +1,9 @@
+{
+  "status": 201,
+  "body": {
+    "result": "created",
+    "community_id": "e18f4b72-5a09-4c3d-b6e7-2d1a8f90c345",
+    "canonical_hash": "46ac04865c67f13a2357cafaf6cf09b60a65e2528a5cc0d0acdb9808b5a781ca",
+    "dropped_variants": []
+  }
+}

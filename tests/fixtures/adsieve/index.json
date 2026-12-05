@@ -1,0 +1,435 @@
+{
+  "contract_version": "0.15.2",
+  "fixtures": [
+    {
+      "operation_id": "get_changes",
+      "method": "GET",
+      "route": "/v1/changes",
+      "status": 200,
+      "name": "full_page",
+      "request": "get_changes/200_full_page.request.json",
+      "response": "get_changes/200_full_page.response.json",
+      "request_kind": "valid"
+    },
+    {
+      "operation_id": "get_changes",
+      "method": "GET",
+      "route": "/v1/changes",
+      "status": 200,
+      "name": "delta_removal",
+      "request": "get_changes/200_delta_removal.request.json",
+      "response": "get_changes/200_delta_removal.response.json",
+      "request_kind": "valid"
+    },
+    {
+      "operation_id": "get_changes",
+      "method": "GET",
+      "route": "/v1/changes",
+      "status": 200,
+      "name": "non_latin",
+      "request": "get_changes/200_non_latin.request.json",
+      "response": "get_changes/200_non_latin.response.json",
+      "request_kind": "valid"
+    },
+    {
+      "operation_id": "get_changes",
+      "method": "GET",
+      "route": "/v1/changes",
+      "status": 410,
+      "name": "cursor_expired",
+      "request": "get_changes/410_cursor_expired.request.json",
+      "response": "get_changes/410_cursor_expired.response.json",
+      "request_kind": "valid"
+    },
+    {
+      "operation_id": "get_changes",
+      "method": "GET",
+      "route": "/v1/changes",
+      "status": 422,
+      "name": "bad_since",
+      "request": "get_changes/422_bad_since.request.json",
+      "response": "get_changes/422_bad_since.response.json",
+      "request_kind": "invalid"
+    },
+    {
+      "operation_id": "get_changes",
+      "method": "GET",
+      "route": "/v1/changes",
+      "status": 422,
+      "name": "since_over_range",
+      "request": "get_changes/422_since_over_range.request.json",
+      "response": "get_changes/422_since_over_range.response.json",
+      "request_kind": "invalid"
+    },
+    {
+      "operation_id": "get_changes",
+      "method": "GET",
+      "route": "/v1/changes",
+      "status": 422,
+      "name": "limit_over_max",
+      "request": "get_changes/422_limit_over_max.request.json",
+      "response": "get_changes/422_limit_over_max.response.json",
+      "request_kind": "invalid"
+    },
+    {
+      "operation_id": "get_ad_scopes",
+      "method": "GET",
+      "route": "/v1/ad-scopes",
+      "status": 200,
+      "name": "lists",
+      "request": "get_ad_scopes/200_lists.request.json",
+      "response": "get_ad_scopes/200_lists.response.json",
+      "request_kind": "valid"
+    },
+    {
+      "operation_id": "get_shows",
+      "method": "GET",
+      "route": "/v1/shows/{prefix}",
+      "status": 200,
+      "name": "bucket",
+      "request": "get_shows/200_bucket.request.json",
+      "response": "get_shows/200_bucket.response.json",
+      "request_kind": "valid"
+    },
+    {
+      "operation_id": "get_shows",
+      "method": "GET",
+      "route": "/v1/shows/{prefix}",
+      "status": 422,
+      "name": "bad_prefix",
+      "request": "get_shows/422_bad_prefix.request.json",
+      "response": "get_shows/422_bad_prefix.response.json",
+      "request_kind": "invalid"
+    },
+    {
+      "operation_id": "submit_pattern",
+      "method": "POST",
+      "route": "/v1/patterns",
+      "status": 201,
+      "name": "created",
+      "request": "submit_pattern/201_created.request.json",
+      "response": "submit_pattern/201_created.response.json",
+      "request_kind": "valid"
+    },
+    {
+      "operation_id": "submit_pattern",
+      "method": "POST",
+      "route": "/v1/patterns",
+      "status": 201,
+      "name": "dropped_variants",
+      "request": "submit_pattern/201_dropped_variants.request.json",
+      "response": "submit_pattern/201_dropped_variants.response.json",
+      "request_kind": "valid"
+    },
+    {
+      "operation_id": "submit_pattern",
+      "method": "POST",
+      "route": "/v1/patterns",
+      "status": 201,
+      "name": "created_spanish",
+      "request": "submit_pattern/201_created_spanish.request.json",
+      "response": "submit_pattern/201_created_spanish.response.json",
+      "request_kind": "valid"
+    },
+    {
+      "operation_id": "submit_pattern",
+      "method": "POST",
+      "route": "/v1/patterns",
+      "status": 201,
+      "name": "created_russian",
+      "request": "submit_pattern/201_created_russian.request.json",
+      "response": "submit_pattern/201_created_russian.response.json",
+      "request_kind": "valid"
+    },
+    {
+      "operation_id": "submit_pattern",
+      "method": "POST",
+      "route": "/v1/patterns",
+      "status": 201,
+      "name": "created_arabic",
+      "request": "submit_pattern/201_created_arabic.request.json",
+      "response": "submit_pattern/201_created_arabic.response.json",
+      "request_kind": "valid"
+    },
+    {
+      "operation_id": "submit_pattern",
+      "method": "POST",
+      "route": "/v1/patterns",
+      "status": 201,
+      "name": "created_chinese_network",
+      "request": "submit_pattern/201_created_chinese_network.request.json",
+      "response": "submit_pattern/201_created_chinese_network.response.json",
+      "request_kind": "valid"
+    },
+    {
+      "operation_id": "submit_pattern",
+      "method": "POST",
+      "route": "/v1/patterns",
+      "status": 201,
+      "name": "created_japanese_show",
+      "request": "submit_pattern/201_created_japanese_show.request.json",
+      "response": "submit_pattern/201_created_japanese_show.response.json",
+      "request_kind": "valid"
+    },
+    {
+      "operation_id": "submit_pattern",
+      "method": "POST",
+      "route": "/v1/patterns",
+      "status": 201,
+      "name": "created_portuguese_region",
+      "request": "submit_pattern/201_created_portuguese_region.request.json",
+      "response": "submit_pattern/201_created_portuguese_region.response.json",
+      "request_kind": "valid"
+    },
+    {
+      "operation_id": "submit_pattern",
+      "method": "POST",
+      "route": "/v1/patterns",
+      "status": 422,
+      "name": "bad_language",
+      "request": "submit_pattern/422_bad_language.request.json",
+      "response": "submit_pattern/422_bad_language.response.json",
+      "request_kind": "invalid"
+    },
+    {
+      "operation_id": "submit_pattern",
+      "method": "POST",
+      "route": "/v1/patterns",
+      "status": 201,
+      "name": "variant",
+      "request": "submit_pattern/201_variant.request.json",
+      "response": "submit_pattern/201_variant.response.json",
+      "request_kind": "valid"
+    },
+    {
+      "operation_id": "submit_pattern",
+      "method": "POST",
+      "route": "/v1/patterns",
+      "status": 200,
+      "name": "duplicate",
+      "request": "submit_pattern/200_duplicate.request.json",
+      "response": "submit_pattern/200_duplicate.response.json",
+      "request_kind": "valid"
+    },
+    {
+      "operation_id": "submit_pattern",
+      "method": "POST",
+      "route": "/v1/patterns",
+      "status": 400,
+      "name": "missing_instance_id",
+      "request": "submit_pattern/400_missing_instance_id.request.json",
+      "response": "submit_pattern/400_missing_instance_id.response.json",
+      "request_kind": "invalid"
+    },
+    {
+      "operation_id": "submit_pattern",
+      "method": "POST",
+      "route": "/v1/patterns",
+      "status": 413,
+      "name": "too_large",
+      "request": "submit_pattern/413_too_large.request.json",
+      "response": "submit_pattern/413_too_large.response.json",
+      "request_kind": "oversize"
+    },
+    {
+      "operation_id": "submit_pattern",
+      "method": "POST",
+      "route": "/v1/patterns",
+      "status": 422,
+      "name": "too_short",
+      "request": "submit_pattern/422_too_short.request.json",
+      "response": "submit_pattern/422_too_short.response.json",
+      "request_kind": "invalid"
+    },
+    {
+      "operation_id": "submit_pattern",
+      "method": "POST",
+      "route": "/v1/patterns",
+      "status": 422,
+      "name": "unknown_field",
+      "request": "submit_pattern/422_unknown_field.request.json",
+      "response": "submit_pattern/422_unknown_field.response.json",
+      "request_kind": "invalid"
+    },
+    {
+      "operation_id": "submit_pattern",
+      "method": "POST",
+      "route": "/v1/patterns",
+      "status": 422,
+      "name": "gate_failures",
+      "request": "submit_pattern/422_gate_failures.request.json",
+      "response": "submit_pattern/422_gate_failures.response.json",
+      "request_kind": "valid"
+    },
+    {
+      "operation_id": "submit_pattern",
+      "method": "POST",
+      "route": "/v1/patterns",
+      "status": 429,
+      "name": "submissions_cap",
+      "request": "submit_pattern/429_submissions_cap.request.json",
+      "response": "submit_pattern/429_submissions_cap.response.json",
+      "request_kind": "valid"
+    },
+    {
+      "operation_id": "vote_pattern",
+      "method": "POST",
+      "route": "/v1/patterns/{community_id}/vote",
+      "status": 200,
+      "name": "up",
+      "request": "vote_pattern/200_up.request.json",
+      "response": "vote_pattern/200_up.response.json",
+      "request_kind": "valid"
+    },
+    {
+      "operation_id": "vote_pattern",
+      "method": "POST",
+      "route": "/v1/patterns/{community_id}/vote",
+      "status": 200,
+      "name": "down_with_reason",
+      "request": "vote_pattern/200_down_with_reason.request.json",
+      "response": "vote_pattern/200_down_with_reason.response.json",
+      "request_kind": "valid"
+    },
+    {
+      "operation_id": "vote_pattern",
+      "method": "POST",
+      "route": "/v1/patterns/{community_id}/vote",
+      "status": 200,
+      "name": "withdrawal",
+      "request": "vote_pattern/200_withdrawal.request.json",
+      "response": "vote_pattern/200_withdrawal.response.json",
+      "request_kind": "valid"
+    },
+    {
+      "operation_id": "vote_pattern",
+      "method": "POST",
+      "route": "/v1/patterns/{community_id}/vote",
+      "status": 200,
+      "name": "undo",
+      "request": "vote_pattern/200_undo.request.json",
+      "response": "vote_pattern/200_undo.response.json",
+      "request_kind": "valid"
+    },
+    {
+      "operation_id": "vote_pattern",
+      "method": "POST",
+      "route": "/v1/patterns/{community_id}/vote",
+      "status": 400,
+      "name": "bad_instance_id",
+      "request": "vote_pattern/400_bad_instance_id.request.json",
+      "response": "vote_pattern/400_bad_instance_id.response.json",
+      "request_kind": "invalid"
+    },
+    {
+      "operation_id": "vote_pattern",
+      "method": "POST",
+      "route": "/v1/patterns/{community_id}/vote",
+      "status": 404,
+      "name": "unknown_pattern",
+      "request": "vote_pattern/404_unknown_pattern.request.json",
+      "response": "vote_pattern/404_unknown_pattern.response.json",
+      "request_kind": "valid"
+    },
+    {
+      "operation_id": "vote_pattern",
+      "method": "POST",
+      "route": "/v1/patterns/{community_id}/vote",
+      "status": 413,
+      "name": "too_large",
+      "request": "vote_pattern/413_too_large.request.json",
+      "response": "vote_pattern/413_too_large.response.json",
+      "request_kind": "oversize"
+    },
+    {
+      "operation_id": "vote_pattern",
+      "method": "POST",
+      "route": "/v1/patterns/{community_id}/vote",
+      "status": 422,
+      "name": "reason_on_upvote",
+      "request": "vote_pattern/422_reason_on_upvote.request.json",
+      "response": "vote_pattern/422_reason_on_upvote.response.json",
+      "request_kind": "invalid"
+    },
+    {
+      "operation_id": "vote_pattern",
+      "method": "POST",
+      "route": "/v1/patterns/{community_id}/vote",
+      "status": 429,
+      "name": "votes_cap",
+      "request": "vote_pattern/429_votes_cap.request.json",
+      "response": "vote_pattern/429_votes_cap.response.json",
+      "request_kind": "valid"
+    },
+    {
+      "operation_id": "submit_pattern",
+      "method": "POST",
+      "route": "/v1/patterns",
+      "status": 503,
+      "name": "no_secret",
+      "request": "submit_pattern/503_no_secret.request.json",
+      "response": "submit_pattern/503_no_secret.response.json",
+      "request_kind": "valid"
+    },
+    {
+      "operation_id": "submit_pattern",
+      "method": "POST",
+      "route": "/v1/patterns",
+      "status": 411,
+      "name": "no_length",
+      "request": "submit_pattern/411_no_length.request.json",
+      "response": "submit_pattern/411_no_length.response.json",
+      "request_kind": "unsized"
+    },
+    {
+      "operation_id": "vote_pattern",
+      "method": "POST",
+      "route": "/v1/patterns/{community_id}/vote",
+      "status": 503,
+      "name": "no_secret",
+      "request": "vote_pattern/503_no_secret.request.json",
+      "response": "vote_pattern/503_no_secret.response.json",
+      "request_kind": "valid"
+    },
+    {
+      "operation_id": "vote_pattern",
+      "method": "POST",
+      "route": "/v1/patterns/{community_id}/vote",
+      "status": 411,
+      "name": "no_length",
+      "request": "vote_pattern/411_no_length.request.json",
+      "response": "vote_pattern/411_no_length.response.json",
+      "request_kind": "unsized"
+    },
+    {
+      "operation_id": "get_health",
+      "method": "GET",
+      "route": "/health",
+      "status": 200,
+      "name": "ok",
+      "request_kind": "valid",
+      "request": "get_health/200_ok.request.json",
+      "response": "get_health/200_ok.response.json"
+    },
+    {
+      "operation_id": "get_health_ready",
+      "method": "GET",
+      "route": "/health/ready",
+      "status": 200,
+      "name": "ready",
+      "request_kind": "valid",
+      "request": "get_health_ready/200_ready.request.json",
+      "response": "get_health_ready/200_ready.response.json"
+    },
+    {
+      "operation_id": "get_health_ready",
+      "method": "GET",
+      "route": "/health/ready",
+      "status": 503,
+      "name": "not_ready",
+      "request_kind": "valid",
+      "request": "get_health_ready/503_not_ready.request.json",
+      "response": "get_health_ready/503_not_ready.response.json"
+    }
+  ]
+}

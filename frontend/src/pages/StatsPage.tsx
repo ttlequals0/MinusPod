@@ -10,7 +10,7 @@ import {
 import {
   getDashboardStats, getStatsByDay, getStatsByPodcast, getReviewerStats, getAddressingStats, getCleanupStats,
   getModelUsageStats, getEpisodeCostStats, getEpisodeCostRuns, getLedgerFilterOptions,
-  getSpendAttempts, getSystemOneStats, getLlmStats, getAudioMatchingStats, ModelUsageQueryParams, EpisodeCostQueryParams,
+  getSpendAttempts, getSystemOneStats, getLlmStats, getAudioMatchingStats, getAdSieveStats, ModelUsageQueryParams, EpisodeCostQueryParams,
 } from '../api/stats';
 import ProcessingRunsTable from '../components/ProcessingRunsTable';
 import { getCueAggregateStats } from '../api/cueDetections';
@@ -30,6 +30,7 @@ import { SLOT_LABELS } from '../api/types';
 import { ArrowDown, ArrowUp } from 'lucide-react';
 import { tabStrip, tabItem } from '../components/PageTabs';
 import StatTile from '../components/StatTile';
+import { AdSieveStatsPanel } from '../components/AdSieveStatsPanel';
 import { btnBase, btnSecondary } from '../components/buttonStyles';
 import { badgeBase, tint } from '../components/badgeStyles';
 import { getErrorMessage } from '../api/client';
@@ -128,6 +129,21 @@ function QueryErrorPanel({ message, onRetry, retryLabel = 'Retry' }: { message: 
       </button>
     </div>
   );
+}
+
+// Tile skeletons while a stats card loads, or the retry panel when it failed; `what` names it in both messages.
+function StatTilesState({ what, loading, error, onRetry, tiles, grid }: {
+  what: string; loading: boolean; error: unknown; onRetry: () => void; tiles: number; grid: string;
+}) {
+  if (loading) {
+    return (
+      <div role="status" aria-label={`Loading ${what}`} aria-busy="true" className={grid}>
+        {Array.from({ length: tiles }, (_, i) => <Skeleton key={i} className="h-20" />)}
+      </div>
+    );
+  }
+  if (!error) return null;
+  return <QueryErrorPanel message={`Could not load ${what}: ${getErrorMessage(error)}.`} onRetry={onRetry} retryLabel={`Retry ${what}`} />;
 }
 
 function ModelUsageDetail({ stat }: { stat: ModelUsageStat }) {
@@ -779,6 +795,10 @@ export default function StatsPage() {
     queryFn: () => getAudioMatchingStats(ledgerScope),
   });
   const {
+    data: adsieveStats, isLoading: adsieveLoading,
+    error: adsieveError, refetch: refetchAdsieve,
+  } = useQuery({ queryKey: ['stats-adsieve'], queryFn: getAdSieveStats });
+  const {
     data: systemOneStats, isLoading: systemOneLoading,
     error: systemOneError, refetch: refetchSystemOne,
   } = useQuery({
@@ -879,6 +899,7 @@ export default function StatsPage() {
     { id: 'stats-systemone', label: 'System One', show: true },
     { id: 'stats-cleanup', label: 'Cleanup', show: true },
     { id: 'stats-audio-matching', label: 'Audio matching', show: true },
+    { id: 'stats-adsieve', label: 'AdSieve', show: true },
     { id: 'stats-podcasts', label: 'Podcasts', show: sortedPodcasts.length > 0 },
   ].filter((entry) => entry.show);
 
@@ -1504,18 +1525,8 @@ export default function StatsPage() {
         <p className="text-sm text-muted-foreground mb-3">
           Uses the date range and podcast filter above. Counts audio fingerprint matches in that period.
         </p>
-        {audioMatchingLoading && (
-          <div role="status" aria-label="Loading audio matching stats" aria-busy="true" className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            {[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-20" />)}
-          </div>
-        )}
-        {audioMatchingError && (
-          <QueryErrorPanel
-            message={`Could not load audio matching stats: ${getErrorMessage(audioMatchingError)}.`}
-            onRetry={() => { void refetchAudioMatching(); }}
-            retryLabel="Retry audio matching stats"
-          />
-        )}
+        <StatTilesState what="audio matching stats" loading={audioMatchingLoading} error={audioMatchingError}
+          onRetry={() => { void refetchAudioMatching(); }} tiles={4} grid="grid grid-cols-2 sm:grid-cols-4 gap-3" />
         {audioMatching && (
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <StatTile label="Patterns with audio" value={audioMatching.patternsWithAudio} hint={`of ${audioMatching.patternsTotal}`} />
@@ -1529,6 +1540,16 @@ export default function StatsPage() {
             {IS_DEMO ? 'Match history does not update in this demo.' : 'Match history is still being filled in.'}
           </p>
         )}
+      </div>
+
+      <div id="stats-adsieve" className={`scroll-mt-28 bg-card rounded-lg border border-border ${sectionPad} mb-6`}>
+        <h2 className={`${cardTitle} mb-1`}>AdSieve (Beta)</h2>
+        <p className="text-sm text-muted-foreground mb-4">
+          What AdSieve patterns did on this instance. These numbers ignore the filters above.
+        </p>
+        <StatTilesState what="AdSieve stats" loading={adsieveLoading} error={adsieveError}
+          onRetry={() => { void refetchAdsieve(); }} tiles={3} grid="grid grid-cols-2 sm:grid-cols-3 gap-3" />
+        {adsieveStats && !adsieveError && <AdSieveStatsPanel stats={adsieveStats} />}
       </div>
 
       {/* Podcast Stats Table */}

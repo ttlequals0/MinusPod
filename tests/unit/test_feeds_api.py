@@ -15,6 +15,9 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', 'src'))
 os.environ.setdefault('MINUSPOD_DATA_DIR', tempfile.mkdtemp(prefix='chapters-mode-api-test-'))
 
 
+pytestmark = pytest.mark.usefixtures('no_feed_fetch')
+
+
 @pytest.fixture
 def seeded_feed(app_client):
     from api import get_database

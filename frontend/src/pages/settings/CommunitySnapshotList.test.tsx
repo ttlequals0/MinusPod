@@ -9,7 +9,8 @@ const mockRestore = vi.fn();
 const mockSettings = vi.fn();
 const mockUpdate = vi.fn();
 
-vi.mock('../../api/community', () => ({
+vi.mock('../../api/community', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../api/community')>()),
   getCommunitySnapshots: (...a: unknown[]) => mockList(...a),
   restoreCommunitySnapshot: (...a: unknown[]) => mockRestore(...a),
   getCommunitySyncSettings: (...a: unknown[]) => mockSettings(...a),

@@ -38,6 +38,11 @@ def test_preview_lists_a_missing_pattern_as_rejected(app_client):
     assert body['rejected_count'] == 1 and body['warning_count'] == 0
 
 
+@pytest.mark.parametrize('ids', [[], 'x', ['abc'], None])
+def test_preview_refuses_ids_that_are_not_integers(app_client, ids):
+    assert _preview(app_client, ids).status_code == 400
+
+
 def test_preview_carries_the_new_sponsor_warning_for_a_ready_pattern(app_client, ready_pattern):
     body = _preview(app_client, [ready_pattern]).get_json()
     assert body['ready'] == [ready_pattern] and body['ready_count'] == 1 and body['rejected'] == []
@@ -60,7 +65,7 @@ def test_preview_leaves_out_a_disabled_pattern_and_counts_it(app_client, ready_p
     body = _preview(app_client, [ready_pattern]).get_json()
     assert body['ready'] == [] and body['rejected'] == []
     assert body['omitted_count'] == 1
-    assert body['omitted_reasons'] == {'disabled': 1, 'unused': 0}
+    assert body['omitted_reasons'] == {'disabled': 1, 'unused': 0, 'submitted': 0}
     assert body['ready_count'] == 0 and body['rejected_count'] == 0
 
 
@@ -70,12 +75,12 @@ def test_preview_leaves_out_an_unused_pattern(app_client, ready_pattern):
     conn.execute("UPDATE ad_patterns SET created_at = '2020-01-01T00:00:00Z' WHERE id = ?", (ready_pattern,))
     conn.commit()
     body = _preview(app_client, [ready_pattern]).get_json()
-    assert body['ready'] == [] and body['omitted_reasons'] == {'disabled': 0, 'unused': 1}
+    assert body['ready'] == [] and body['omitted_reasons'] == {'disabled': 0, 'unused': 1, 'submitted': 0}
 
 
 def test_preview_reports_no_omissions_for_a_ready_pattern(app_client, ready_pattern):
     body = _preview(app_client, [ready_pattern]).get_json()
-    assert body['omitted_count'] == 0 and body['omitted_reasons'] == {'disabled': 0, 'unused': 0}
+    assert body['omitted_count'] == 0 and body['omitted_reasons'] == {'disabled': 0, 'unused': 0, 'submitted': 0}
 
 
 def test_preview_has_no_warnings_for_a_ready_seed_sponsor_pattern(app_client):
@@ -145,3 +150,83 @@ def test_preview_carries_allowed_tiers_and_the_narrowest_fit(app_client):
         for slug in ('tier-full', 'tier-typed', 'tier-private'):
             db.delete_podcast(slug)
         db.hard_delete_known_sponsor(sponsor_id)
+
+
+def _contribute(db):
+    db.set_setting('community_consent', 'contribute', is_default=False)
+
+
+def test_preview_carries_the_exact_body_and_dedupe_only_when_contributing(app_client, ready_pattern):
+    from api import get_database
+    db = get_database()
+    db.set_setting('community_consent', 'receive', is_default=False)
+    body = _preview(app_client, [ready_pattern]).get_json()
+    assert body['submissions'] == [] and body['dedupe'] == []
+    _contribute(db)
+    try:
+        body = _preview(app_client, [ready_pattern]).get_json()
+    finally:
+        db.set_setting('community_consent', 'neither', is_default=False)
+    assert [s['id'] for s in body['submissions']] == [ready_pattern]
+    sent = body['submissions'][0]['body']
+    assert sent['tier'] == 'all' and sent['sponsor'] == 'Zorbix' and sent['text_template'] == TEXT
+    assert not {'id', 'sponsor_match', 'tier_limit', 'podcast_id'} & set(sent)
+    assert body['dedupe'] == [{'id': ready_pattern, 'band': 'new', 'communityId': None, 'similarity': None}]
+    entry = body['submissions'][0]
+    assert entry['base'] == {'sponsor': sent['sponsor'], 'aliases': sent['sponsor_aliases'], 'tags': sent['sponsor_tags']}
+
+
+def test_preview_base_ignores_an_override_and_keeps_seed_tags(app_client):
+    from api import get_database
+    db = get_database()
+    text = TEXT.replace('Zorbix', 'Acorns').replace('zorbix', 'acorns')
+    sponsor_id = db.get_known_sponsor_by_name('Acorns')['id']
+    pid = db.create_ad_pattern(scope='global', text_template=text, sponsor_id=sponsor_id, source_language='en')
+    db.update_ad_pattern(pid, confirmation_count=1)
+    _contribute(db)
+    try:
+        plain = app_client.post('/api/v1/patterns/preview-export', json={'ids': [pid]}, headers=csrf(app_client)).get_json()
+        edited = app_client.post(
+            '/api/v1/patterns/preview-export',
+            json={'ids': [pid], 'overrides': {str(pid): {'sponsor_tags': ['business'], 'sponsor_aliases': ['Acorn']}}},
+            headers=csrf(app_client)).get_json()
+    finally:
+        db.set_setting('community_consent', 'neither', is_default=False)
+        db.delete_ad_pattern(pid)
+    base = plain['submissions'][0]['base']
+    assert base['sponsor'] == 'Acorns' and set(base['tags']) >= {'finance', 'universal'}
+    sent = edited['submissions'][0]
+    assert sent['body']['sponsor_tags'] == ['business'] and sent['body']['sponsor_aliases'] == ['Acorn']
+    assert sent['base'] == base
+
+
+def test_preview_rejects_a_tier_the_pattern_cannot_use(app_client, ready_pattern):
+    body = app_client.post('/api/v1/patterns/preview-export', json={'ids': [ready_pattern], 'tiers': {str(ready_pattern): 'show'}},
+                           headers=csrf(app_client)).get_json()
+    assert body['ready'] == [] and body['rejected_count'] == 1
+
+
+def test_preview_leaves_out_a_submitted_pattern(app_client, ready_pattern):
+    from api import get_database
+    get_database().update_ad_pattern(ready_pattern, community_submit_result='created',
+                                     community_submitted_at='2026-12-02T00:00:00Z')
+    body = _preview(app_client, [ready_pattern]).get_json()
+    assert body['ready'] == [] and body['omitted_reasons']['submitted'] == 1
+
+
+def test_preview_lists_an_edited_adsieve_row_as_a_variant(app_client):
+    from api import get_database
+    from tests.unit.community_submit_support import EDITED, PARENT_ID, TEXT, adsieve_row, edit_row
+    db = get_database()
+    db.set_setting('community_consent', 'contribute', is_default=False)
+    pid = adsieve_row(db, text=TEXT, community_id='7c1d9a40-5e2b-4f63-8a17-b0d4c2e91f58')
+    edit_row(db, pid, text=EDITED)
+    try:
+        body = _preview(app_client, [pid]).get_json()
+    finally:
+        db.set_setting('community_consent', 'neither', is_default=False)
+        db.delete_ad_pattern(pid)
+    assert body['ready'] == [pid]
+    assert body['tiers'][0]['variantOf'] == '7c1d9a40-5e2b-4f63-8a17-b0d4c2e91f58' != PARENT_ID
+    assert body['submissions'][0]['body']['variant_of'] == body['tiers'][0]['variantOf']
+    assert body['dedupe'][0]['band'] == 'variant'

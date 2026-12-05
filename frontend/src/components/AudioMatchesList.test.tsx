@@ -135,6 +135,17 @@ describe('AudioMatchesList', () => {
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['pattern-audio-matches', 7] });
   });
 
+  it('offers an AdSieve downvote after a reject when the server returns one, and sends nothing itself', async () => {
+    mockSubmitCorrection.mockResolvedValue({ adsieveVoteOffer: { patternId: 7, communityId: 'c1', sponsor: null } });
+    renderList();
+    const row = (await screen.findAllByRole('listitem'))[0];
+    await userEvent.click(within(row).getByRole('button', { name: /^Not this ad/ }));
+    expect(await screen.findByText(/This match came from an AdSieve pattern/)).toBeDefined();
+    expect(mockSubmitCorrection).toHaveBeenCalledTimes(1);
+    await userEvent.click(screen.getByRole('button', { name: 'Not now' }));
+    expect(screen.queryByText(/This match came from an AdSieve pattern/)).toBeNull();
+  });
+
   it('refreshes the detections and the episode the way the other correction flows do', async () => {
     mockSubmitCorrection.mockResolvedValue(undefined);
     const { invalidateSpy } = renderList();

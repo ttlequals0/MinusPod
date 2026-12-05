@@ -6,8 +6,10 @@ import path from 'node:path';
 const SHOTS = process.env.MINUSPOD_SHOTS;
 
 const SETTINGS = {
-  enabled: false, cron: '0 3 * * 0', lastRun: '2026-11-30T03:00:00Z', lastError: null, manifestVersion: '31',
-  lastSummary: null, categories: ['sponsor', 'cross_promo'], categoryBreakdown: { sponsor: 2, cross_promo: 0 },
+  consent: 'neither', consentPromptMoved: false, enabled: false, serverUrl: 'https://patterns.example.com', frequency: 'daily',
+  nextSyncAt: null, lastRun: '2026-11-30T03:00:00Z', lastSuccessAt: null, lastChanged: null, lastError: null,
+  lastSummary: null, cursor: 0, categories: ['sponsor', 'cross_promo'], categoryBreakdown: { sponsor: 2, cross_promo: 0 },
+  instanceIdSet: false, publicSubmitterId: null, cryptoReady: true, serverContract: null, writesPaused: null, running: false,
   communityPatternsMatchingEnabled: true, communitySnapshotsKeep: 3,
 };
 const community = (id: number, protectedFromSync: number) => ({
@@ -43,14 +45,14 @@ function settingsFixture(): Record<string, unknown> {
   });
 }
 
-async function mockApi(page: Page, matching = true, snapshots = SNAPSHOTS) {
+async function mockApi(page: Page, matching = true, snapshots = SNAPSHOTS, overrides: Record<string, unknown> = {}) {
   await page.route('**/api/v1/**', async (route: Route) => {
     const p = new URL(route.request().url()).pathname.replace(/^.*\/api\/v1/, '');
     let body: unknown;
     if (p === '/auth/status') body = { passwordSet: true, authenticated: true };
-    else if (p === '/settings/community-sync') body = { ...SETTINGS, communityPatternsMatchingEnabled: matching };
+    else if (p === '/settings/community-sync') body = { ...SETTINGS, ...overrides, communityPatternsMatchingEnabled: matching };
     else if (p === '/community-patterns/snapshots') body = { snapshots };
-    else if (p === '/community-patterns/sync-status') body = { ...SETTINGS, communityPatternsMatchingEnabled: matching };
+    else if (p === '/community-patterns/sync-status') body = { ...SETTINGS, ...overrides, communityPatternsMatchingEnabled: matching };
     else if (p === '/patterns') body = { patterns: PATTERNS };
     else if (p === '/patterns/stats') {
       body = { total: 3, active: 3, inactive: 0, by_scope: { global: 3, network: 0, platform: 0, podcast: 0 }, no_sponsor: 0, never_matched: 0, stale_count: 0,
@@ -149,7 +151,7 @@ for (const matching of [true, false]) {
     await page.getByRole('button', { name: /AdSieve \(Beta\)/ }).first().evaluate((el) => el.scrollIntoView({ block: 'start' }));
     await page.evaluate(() => window.scrollBy(0, -90));
     await page.waitForTimeout(300);
-    await expect(page.getByText('Syncing from the community pattern set has ended. AdSieve sync comes in a later release. Patterns already here keep working.', { exact: true })).toBeVisible();
+    await expect(page.getByRole('radiogroup', { name: 'AdSieve sharing' })).toBeVisible();
     await shoot(page, `adsieve-section-top-${matching ? 'on' : 'off'}`);
     const toggle = page.getByRole('switch', { name: 'Use AdSieve patterns to find ads' });
     await expect(toggle).toHaveAttribute('aria-checked', String(matching));
@@ -219,7 +221,7 @@ test('purge control uses the AdSieve wording', async ({ page }) => {
   await mockApi(page);
   await openSection(page);
   const heading = page.getByRole('heading', { name: 'Remove all AdSieve patterns' });
-  await expect(page.getByText('Deletes every AdSieve pattern on this instance, including protected ones. Your own patterns are kept. Sync history is removed too.', { exact: true })).toBeVisible();
+  await expect(page.getByText('Deletes every AdSieve pattern on this instance, including protected ones, and the sync history. Your own patterns are kept.')).toBeVisible();
   const button = page.getByRole('button', { name: 'Remove all AdSieve patterns' });
   await page.waitForTimeout(500);
   await heading.evaluate((el) => el.scrollIntoView({ block: 'center' }));
@@ -242,3 +244,94 @@ test('Patterns header has no sync button and does not overflow', async ({ page }
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
   await shoot(page, 'patterns-header');
 });
+
+// Elements in the table whose text is wider than their box, ignoring the sponsor cell (its name and snippet truncate by design).
+const clippedInTable = (page: Page) => page.evaluate(() => [...document.querySelectorAll('table thead th, table thead th *, table tbody td:not(:nth-child(4)) *')].filter((el) => {
+  const range = document.createRange();
+  range.selectNodeContents(el);
+  return el.clientWidth > 0 && (el.scrollWidth > el.clientWidth || range.getBoundingClientRect().width > el.getBoundingClientRect().width + 0.05);
+}).map((el) => `${el.tagName} ${el.textContent}`));
+
+test('patterns table shows the top state badge with a +N control and clips nothing at its smallest and widest widths', async ({ page }) => {
+  test.skip(page.viewportSize()!.width < 1280, 'the table replaces the cards from 1280 px');
+  await mockApi(page);
+  const worst = { ...community(4, 1), adsieveEditState: 'edited', community_removal_reason: 'withdrawn', community_submit_result: 'variant', created_by: 'user' };
+  const rejected = { ...community(5, 0), community_submit_result: 'rejected' };
+  await page.route(/\/api\/v1\/patterns(\?.*)?$/, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ patterns: [...PATTERNS, worst, rejected] }) }));
+  for (const width of [1280, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('patterns');
+    const table = page.getByRole('table');
+    await expect(table).toBeVisible();
+    const row = table.getByRole('row').filter({ hasText: '#4' });
+    await expect(row.getByText('Removed: withdrawn')).toBeVisible();
+    await expect(row.getByText('Edited')).toHaveCount(0);
+    const toggle = row.getByRole('button', { name: '3 more: Edited, Submitted as a variant, Manual' });
+    await expect(toggle).toHaveText('+3');
+    expect(await clippedInTable(page)).toEqual([]);
+    await toggle.click();
+    for (const text of ['Removed: withdrawn', 'Edited', 'Submitted as a variant', 'Manual']) await expect(row.getByText(text, { exact: true })).toBeVisible();
+    const less = row.getByRole('button', { name: 'Show less' });
+    await expect(less).toHaveAttribute('aria-expanded', 'true');
+    expect(await clippedInTable(page)).toEqual([]);
+    await less.click();
+    await expect(row.getByText('Edited')).toHaveCount(0);
+    expect(await clippedInTable(page)).toEqual([]);
+    // Every category option must fit the select's content box (width minus both paddings, which hold the chevron).
+    const select = await page.evaluate(() => {
+      const sel = document.querySelector('table tbody select') as HTMLSelectElement;
+      const cs = getComputedStyle(sel);
+      const ctx = document.createElement('canvas').getContext('2d')!;
+      ctx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+      const avail = sel.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+      return { avail, widest: Math.max(...[...sel.options].map((o) => ctx.measureText(o.textContent ?? '').width)) };
+    });
+    expect(select.widest).toBeLessThanOrEqual(select.avail);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+  }
+});
+
+const LONG_HOST = 'https://a-very-long-subdomain-name.patterns.example.org:8443';
+
+for (const consent of ['contribute', 'receive'] as const) {
+  test(`changing the server asks first (${consent})`, async ({ page }) => {
+    const width = Number(process.env.MINUSPOD_WIDTH);
+    if (width) await page.setViewportSize({ width, height: width < 768 ? 844 : 1000 });
+    await mockApi(page, true, SNAPSHOTS, { consent, enabled: true, instanceIdSet: consent === 'contribute' });
+    let sent: unknown = null;
+    await page.route('**/api/v1/settings/community-sync', async (route) => {
+      if (route.request().method() === 'PUT') {
+        sent = route.request().postDataJSON();
+        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...SETTINGS, consent, enabled: true }) });
+      }
+      return route.fallback();
+    });
+    await openSection(page);
+    const input = page.getByLabel('Server URL');
+    await input.fill(LONG_HOST);
+    const save = page.getByRole('button', { name: 'Save URL' });
+    await save.click();
+    const dialog = page.getByRole('dialog', { name: 'Change the AdSieve server?' });
+    await expect(dialog).toBeVisible();
+    expect(sent).toBeNull();
+    await expect(dialog).toContainText('a-very-long-subdomain-name.patterns.example.org:8443');
+    await page.waitForTimeout(300);
+    await shoot(page, `server-confirm-${consent}`);
+    const cancel = dialog.getByRole('button', { name: 'Cancel' });
+    const confirm = dialog.getByRole('button', { name: 'Change server' });
+    const coarse = await page.evaluate(() => window.matchMedia('(pointer: coarse)').matches);
+    const buttons = { cancel: await box(cancel), confirm: await box(confirm) };
+    record(page, `server-confirm-${consent}`, { buttons, coarsePointer: coarse });
+    if (coarse) for (const b of Object.values(buttons)) expect(b.height).toBeGreaterThanOrEqual(44);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+    expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await expect(input).toHaveValue(LONG_HOST);
+    await expect(save).toBeFocused();
+    expect(sent).toBeNull();
+    await save.click();
+    await dialog.getByRole('button', { name: 'Change server' }).click();
+    await expect.poll(() => sent).toEqual({ serverUrl: LONG_HOST });
+  });
+}

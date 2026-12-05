@@ -1,7 +1,7 @@
 """Preview slice cache: expiry sweep on read and insert, entry and byte caps."""
 import pytest
 
-from api import preview_cache
+from utils import preview_cache
 
 
 @pytest.fixture(autouse=True)

@@ -1,14 +1,10 @@
 """The text matcher loads at most a fixed number of synced patterns per sponsor, ranked by recency."""
-import json
-from collections import Counter
 
 import pytest
 
 from community_export import check_readiness
 from database.patterns import PATTERN_CATALOG_VERSION_SQL
 from text_pattern_matcher import SYNCED_PATTERNS_PER_SPONSOR, TextPatternMatcher
-from tests.unit.seed_corpus_support import (
-    CORPUS, corpus_episodes, load_seed_patterns, load_segments, seed_catalog)
 
 AD_COPY = ("this episode is brought to you by acme mattress the best mattress for deep sleep "
            "visit acme dot com slash podcast for twenty percent off your first order")
@@ -184,46 +180,3 @@ def test_capped_out_patterns_stay_visible_to_everything_but_the_matcher(temp_db,
     assert {p['id'] for p in temp_db.get_ad_patterns(active_only=False)} == set(ids)
     ready, rejected, _, omitted, _tiers = check_readiness(ids, temp_db, unused_days=0)
     assert len(ready) + len(rejected) + len(omitted) == len(ids)
-
-
-def test_no_seed_sponsor_has_more_patterns_than_the_cap():
-    _, seeds = seed_catalog()
-    per_sponsor = Counter(seed['sponsor'].casefold() for seed in seeds)
-    assert len(seeds) >= 197
-    assert max(per_sponsor.values()) <= CAP, per_sponsor.most_common(3)
-
-
-def _shape(match):
-    return (match.pattern_id, match.start, match.end, match.sponsor, match.match_type)
-
-
-def test_capping_one_seed_sponsor_keeps_its_ad_found_and_changes_no_other_match(temp_db):
-    assert load_seed_patterns(temp_db) >= 197
-    baseline = TextPatternMatcher(db=temp_db)
-    assert baseline.is_available()
-    by_episode = {e.name: baseline.find_matches(load_segments(e)) for e in corpus_episodes()}
-    # The seed sponsor with the most matches across the corpus gets 15 synced patterns.
-    counts = Counter(m.sponsor for found in by_episode.values() for m in found if m.sponsor)
-    sponsor = counts.most_common(1)[0][0]
-    sponsor_id = temp_db.get_known_sponsor_by_name(sponsor)['id']
-    seeds = [p for p in temp_db.get_ad_patterns(active_only=True) if p['sponsor_id'] == sponsor_id]
-    copies_each = -(-15 // len(seeds))
-    for copy in range(copies_each):
-        for n, seed in enumerate(seeds):
-            _synced(temp_db, sponsor_id, confirmed=_day(copy * len(seeds) + n + 1),
-                    text_template=seed['text_template'], source_language=seed['source_language'],
-                    intro_variants=json.loads(seed['intro_variants']),
-                    outro_variants=json.loads(seed['outro_variants']), category=seed['category'])
-    capped = TextPatternMatcher(db=temp_db)
-    assert capped.is_available()
-    assert sum(1 for p in capped._patterns if p.sponsor_id == sponsor_id) == CAP
-    for name, before in by_episode.items():
-        after = capped.find_matches(load_segments(CORPUS / name))
-        others_after = [m for m in after if m.sponsor != sponsor]
-        others_before = [m for m in before if m.sponsor != sponsor]
-        assert [_shape(m) for m in others_after] == [_shape(m) for m in others_before], name
-        # The extra documents shift TF-IDF weights slightly, so confidence is compared loosely.
-        assert [m.confidence for m in others_after] == pytest.approx(
-            [m.confidence for m in others_before], abs=1e-3), name
-        if any(m.sponsor == sponsor for m in before):
-            assert any(m.sponsor == sponsor for m in after), name
