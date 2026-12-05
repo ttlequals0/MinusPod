@@ -17,7 +17,7 @@ RESULT_REJECTED = 'rejected'
 # The only keys a request may carry; nothing local (ids, feed, episode) is ever copied in.
 BODY_FIELDS = (
     'text_template', 'intro_variants', 'outro_variants', 'avg_duration', 'category', 'sponsor',
-    'sponsor_aliases', 'sponsor_tags', 'source_language',
+    'sponsor_aliases', 'source_language',
 )
 _VERSION_MAX = 32
 

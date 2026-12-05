@@ -86,6 +86,8 @@ def _send(client, base: str, instance_id: str, row: dict) -> community_client.Re
     body = _load_body(row)
     if row['kind'] == 'vote':
         return client.vote(base, instance_id, row['community_id'], body)
+    # Rows queued by an older build still carry the retired sponsor_tags key, which the server rejects.
+    body.pop('sponsor_tags', None)
     return client.submit_pattern(base, instance_id, body)
 
 

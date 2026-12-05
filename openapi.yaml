@@ -4429,8 +4429,7 @@ paths:
         With `podcastSlug`, the row counts cover that feed's rows and the two
         pattern counts cover the patterns whose scope applies to that feed,
         by the same scope rule both matchers use (global, the feed's own
-        podcast scope, its effective network, its detected ad platform, and
-        tag eligibility).
+        podcast scope, its effective network and its detected ad platform).
         An unknown `podcastSlug` answers 200 with every count 0.
 
         Dates work as on the other ledger Stats routes. `from` is the start of
@@ -6518,7 +6517,7 @@ paths:
       description: >-
         Applies the change in one transaction after checking it again against the current sponsor rows.
         A rename gives the sponsor its new name and keeps the old name as an alias. A merge moves the
-        sponsor's patterns, corrections, aliases and tags to the target row, adds its name as an alias
+        sponsor's patterns, corrections and aliases to the target row, adds its name as an alias
         there and retires the row. Not a sponsor retires the row and leaves its patterns in place.
       operationId: approveSponsorCleanupSuggestion
       parameters:
@@ -7243,11 +7242,6 @@ paths:
                     - 'null'
                   enum: [sponsor, cross_promo, self_promo, interaction, intro, outro, recap, null]
                   description: Segment category applied to every read naming this sponsor; null clears it
-                tags:
-                  type: array
-                  items:
-                    type: string
-                  description: Community tags for grouping and filtering
                 common_ctas:
                   type: array
                   items:
@@ -12810,7 +12804,7 @@ paths:
         warnings is ready: it is in `ready` and also listed in `warnings`.
         Each warning has a stable snake_case `code` and a `message`. A
         pattern carries each code at most once. The codes are `long_duration`,
-        `new_sponsor`, `missing_tag`, `foreign_domain`, `ragged_start`,
+        `new_sponsor`, `foreign_domain`, `ragged_start`,
         `ragged_end` and `episode_specific`. Duplicate ids count once.
         Each ready pattern also appears in `tiers` with the sharing tiers it can use. A pattern
         with no usable tier is rejected, with a reason saying why (for example the show's feed is
@@ -12852,16 +12846,12 @@ paths:
                   type: object
                   description: >-
                     Optional per-pattern edits to check, keyed by pattern id.
-                    Each value may carry `sponsor`, `sponsor_aliases` and
-                    `sponsor_tags`.
+                    Each value may carry `sponsor` and `sponsor_aliases`.
                   additionalProperties:
                     type: object
                     properties:
                       sponsor: { type: string }
                       sponsor_aliases:
-                        type: array
-                        items: { type: string }
-                      sponsor_tags:
                         type: array
                         items: { type: string }
                 tiers:
@@ -12897,7 +12887,7 @@ paths:
                             properties:
                               code:
                                 type: string
-                                enum: [long_duration, new_sponsor, missing_tag, foreign_domain, ragged_start, ragged_end, episode_specific]
+                                enum: [long_duration, new_sponsor, foreign_domain, ragged_start, ragged_end, episode_specific]
                               message: { type: string }
                   submissions:
                     type: array
@@ -12915,17 +12905,13 @@ paths:
                         base:
                           type: object
                           description: >-
-                            The sponsor, aliases and tags the body would carry with no
-                            override applied, including tags added from the seed list. Equal
-                            to the body's own values when the request has no override for the
-                            pattern.
-                          required: [sponsor, aliases, tags]
+                            The sponsor and aliases the body would carry with no override
+                            applied. Equal to the body's own values when the request has no
+                            override for the pattern.
+                          required: [sponsor, aliases]
                           properties:
                             sponsor: { type: string }
                             aliases:
-                              type: array
-                              items: { type: string }
-                            tags:
                               type: array
                               items: { type: string }
                   dedupe:
@@ -12976,8 +12962,8 @@ paths:
                           type: string
                           enum: [not_found, adsieve_state, local_feed, tier, variant, invalid]
                           description: >-
-                            The kind of failure. Only `invalid` can be fixed by editing the sponsor
-                            or tags; `local_feed` means the pattern is never shared.
+                            The kind of failure. Only `invalid` can be fixed by editing the sponsor;
+                            `local_feed` means the pattern is never shared.
                   omitted_count:
                     type: integer
                     description: Patterns left out of the list, neither ready nor rejected.
@@ -13063,47 +13049,6 @@ paths:
       responses:
         '200':
           description: Updated protection state
-
-  /tags/vocabulary:
-    get:
-      summary: Get the canonical AdSieve pattern tag vocabulary
-      tags: [Patterns]
-      description: >
-        Returns the fixed tag vocabulary used by the pattern and sponsor tag
-        pickers: the full tag list plus the podcast-genre, sponsor-industry, and
-        special-tag groupings. The vocabulary ships with the app image and only
-        changes when vocabulary_version is bumped.
-      responses:
-        '200':
-          description: Tag vocabulary
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  vocabulary_version: { type: integer }
-                  all_tags: { type: array, items: { type: string } }
-                  podcast_genres:
-                    type: array
-                    items:
-                      type: object
-                      properties:
-                        tag:         { type: string }
-                        description: { type: string }
-                  sponsor_industries:
-                    type: array
-                    items:
-                      type: object
-                      properties:
-                        tag:         { type: string }
-                        description: { type: string }
-                  special_tags:
-                    type: array
-                    items:
-                      type: object
-                      properties:
-                        tag:         { type: string }
-                        description: { type: string }
 
   /podping/nodes:
     get:
@@ -13236,63 +13181,6 @@ paths:
                           enum: [healthy, http_error, invalid_response, unreachable, null]
                           description: Latest RPC outcome; null before the first check.
 
-  /feeds/{slug}/tags:
-    get:
-      summary: Get a feed's tag breakdown (rss / episode / user / effective)
-      tags: [Feeds]
-      parameters:
-        - in: path
-          name: slug
-          required: true
-          schema: { type: string }
-      responses:
-        '200':
-          description: Tag breakdown
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  effective: { type: array, items: { type: string } }
-                  rss:       { type: array, items: { type: string } }
-                  episode:   { type: array, items: { type: string } }
-                  user:      { type: array, items: { type: string } }
-        '404':
-          description: Feed not found
-    put:
-      summary: Update a feed's user-added tags
-      tags: [Feeds]
-      parameters:
-        - in: path
-          name: slug
-          required: true
-          schema: { type: string }
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [user_tags]
-              properties:
-                user_tags:
-                  type: array
-                  items: { type: string }
-      responses:
-        '200':
-          description: Updated tag breakdown
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  effective: { type: array, items: { type: string } }
-                  rss:       { type: array, items: { type: string } }
-                  episode:   { type: array, items: { type: string } }
-                  user:      { type: array, items: { type: string } }
-        '400':
-          description: Unknown or invalid tag(s)
-
   /feeds/{slug}/rerender-segments:
     post:
       summary: Re-cut every processed episode of a feed against the current segment-category action maps
@@ -13323,32 +13211,6 @@ paths:
           description: Feed not found
         '429':
           $ref: '#/components/responses/RateLimited'
-
-  /sponsors/{sponsor_id}/tags:
-    put:
-      summary: Update a sponsor's tags
-      tags: [Sponsors]
-      parameters:
-        - in: path
-          name: sponsor_id
-          required: true
-          schema: { type: integer }
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [tags]
-              properties:
-                tags:
-                  type: array
-                  items: { type: string }
-      responses:
-        '200':
-          description: Updated sponsor tags
-        '404':
-          description: Sponsor not found
 
   /settings/reviewer:
     get:
@@ -13820,9 +13682,6 @@ paths:
                         properties:
                           sponsor: { type: string }
                           sponsor_aliases:
-                            type: array
-                            items: { type: string }
-                          sponsor_tags:
                             type: array
                             items: { type: string }
       responses:
@@ -16699,14 +16558,14 @@ components:
             type: string
         payload:
           type: object
-          description: 'sponsor_rename {name}, the corrected name; sponsor_merge {intoId, into, gainedTags}, the surviving sponsor and the tags it gains from the merged row; sponsor_not_sponsor {}.'
+          description: 'sponsor_rename {name}, the corrected name; sponsor_merge {intoId, into}, the surviving sponsor; sponsor_not_sponsor {}.'
         before:
           type: [object, 'null']
-          description: Snapshot of the sponsor (and for a merge, the target) at review time, with id, name, aliases, tags, isActive and origin.
+          description: Snapshot of the sponsor (and for a merge, the target) at review time, with id, name, aliases, isActive and origin.
         applied:
           type: [object, 'null']
           description: >-
-            Saved approval result used by undo: added aliases and tags, moved pattern and correction ids,
+            Saved approval result used by undo: added aliases, moved pattern and correction ids,
             the sponsor state after the approval and its previous review stamp.
         createdAt:
           type: string
@@ -23325,11 +23184,6 @@ components:
           items:
             type: string
           description: Common calls to action associated with this sponsor
-        tags:
-          type: array
-          items:
-            type: string
-          description: Community tags applied to this sponsor
         is_active:
           type: boolean
           description: Whether the sponsor is active

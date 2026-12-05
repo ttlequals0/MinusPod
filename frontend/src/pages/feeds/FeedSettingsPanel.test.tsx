@@ -53,11 +53,6 @@ vi.mock('../../api/settings', () => ({
   getAudioSettings: () => Promise.resolve({ keepOriginalAudio: true }),
 }));
 
-// FeedTagsEditor queries api/community internally; not under test here.
-vi.mock('../../components/FeedTagsEditor', () => ({
-  FeedTagsEditor: () => null,
-}));
-
 function makeFeed(overrides: Partial<Feed> = {}): Feed {
   return {
     slug: 'test-feed',

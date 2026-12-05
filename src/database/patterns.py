@@ -10,7 +10,6 @@ from config import (
 from database.fingerprint_cleanup import delete_pattern_dependents, delete_pattern_dependents_in
 from database.podcasts import effective_platform_sql, normalize_network_id
 from utils.community_tags import PATTERN_SOURCE_COMMUNITY, own_source_sql
-from utils.json_fields import load_json_list
 from utils.markers import normalize_sponsor_key, parse_ad_markers
 from utils.pattern_catalog import invalidate_pattern_catalog_scope
 
@@ -179,7 +178,7 @@ class PatternMixin:
         query = """
             SELECT ap.*, ks.name AS sponsor, ks.origin AS sponsor_origin,
                    ks.segment_category AS sponsor_segment_category,
-                   ks.tags AS sponsor_tags, ks.is_active AS sponsor_active,
+                   ks.is_active AS sponsor_active,
                    p.title as podcast_name, p.slug as podcast_slug
             FROM ad_patterns ap
             LEFT JOIN podcasts p ON ap.podcast_id = p.slug
@@ -497,15 +496,6 @@ class PatternMixin:
             return None
         row = conn.execute('SELECT version FROM pattern_catalog_version WHERE id = 1').fetchone()
         return row[0] if row else None
-
-    def get_sponsor_tags_map(self) -> dict[int, list[str]]:
-        """Return {sponsor_id: [tags]} for every sponsor, retired ones included so their patterns keep their gate."""
-        conn = self.get_connection()
-        cursor = conn.execute("SELECT id, tags FROM known_sponsors")
-        result: dict[int, list[str]] = {}
-        for row in cursor.fetchall():
-            result[row['id']] = load_json_list(row['tags'])
-        return result
 
     def increment_pattern_match(self, pattern_id: int):
         """Increment pattern confirmation count and update last_matched_at."""

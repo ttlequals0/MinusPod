@@ -36,7 +36,6 @@ vi.mock('../api/community', async (importOriginal) => ({
   submitCommunityPatterns: (...a: unknown[]) => mockSubmit(...a),
   getCommunityOutbox: (...a: unknown[]) => mockOutbox(...a),
   getCommunitySyncStatus: (...a: unknown[]) => mockSync(...a),
-  getTagVocabulary: async () => (await import('../test/tagVocabulary')).TAG_VOCAB,
 }));
 vi.mock('../api/settings', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../api/settings')>()),
@@ -52,7 +51,7 @@ vi.mock('../api/patternCleanup', async (importOriginal) => ({
 
 const TEXT = 'This episode is brought to you by Acme. Go to acme.example slash show and use code SHOW.';
 const body = (over: Partial<SubmissionBody> = {}): SubmissionBody => ({
-  text_template: TEXT, sponsor: 'Acme', sponsor_tags: ['universal'], category: 'sponsor', source_language: 'en',
+  text_template: TEXT, sponsor: 'Acme', category: 'sponsor', source_language: 'en',
   tier: 'all', ...over,
 });
 const preview = (over: Partial<BundlePreview> = {}): BundlePreview => ({
@@ -103,17 +102,14 @@ beforeEach(() => {
 });
 
 describe('AdSieveReviewStep', () => {
-  it('opens the editor with the sponsor, aliases and tags of the body and reports a toggled tag', async () => {
+  it('opens the editor with the sponsor and aliases of the body and reports an edited sponsor', async () => {
     const onOverride = vi.fn();
     renderStep({ preview: preview({ submissions: [submissionEntry(3, 'all', body({ sponsor_aliases: ['Acme Corp'] }))] }), onOverride });
-    await userEvent.click(screen.getByRole('button', { name: 'Edit sponsor and tags' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Edit sponsor' }));
     expect((screen.getByLabelText('Sponsor') as HTMLInputElement).value).toBe('Acme');
     expect((screen.getByLabelText('Aliases') as HTMLInputElement).value).toBe('Acme Corp');
-    expect((await screen.findByRole('button', { name: 'universal' })).getAttribute('aria-pressed')).toBe('true');
-    await userEvent.click(screen.getByRole('button', { name: 'business' }));
-    expect(onOverride).toHaveBeenLastCalledWith(3, { sponsor_tags: ['universal', 'business'] });
-    await userEvent.click(screen.getByRole('button', { name: 'universal' }));
-    expect(onOverride).toHaveBeenLastCalledWith(3, { sponsor_tags: [] });
+    await userEvent.type(screen.getByLabelText('Sponsor'), 's');
+    expect(onOverride).toHaveBeenLastCalledWith(3, { sponsor: 'Acmes', sponsor_aliases: undefined });
   });
 
   it('shows the text, sponsor, category, language and tier that will be sent', () => {
@@ -239,12 +235,11 @@ describe('AdSieveReviewStep', () => {
     renderStep({
       preview: preview({
         dedupe: [{ id: 3, band: 'duplicate', communityId: 'x', similarity: 0.97 }],
-        warnings: [{ id: 3, sponsor: 'Acme', warnings: [{ code: 'missing_tag', message: 'add a tag' }] }],
+        warnings: [{ id: 3, sponsor: 'Acme', warnings: [{ code: 'other', message: 'check the sponsor' }] }],
       }),
     });
     expect(screen.getByText('Already in AdSieve, counts as an upvote')).toBeDefined();
-    expect(screen.getByText('add a tag')).toBeDefined();
-    expect(screen.getByText(/podcast genre .* or sponsor industry/)).toBeDefined();
+    expect(screen.getByText('check the sponsor')).toBeDefined();
   });
 
   it('shows the result per pattern once it arrives', async () => {

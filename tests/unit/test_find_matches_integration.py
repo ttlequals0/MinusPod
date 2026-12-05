@@ -13,7 +13,6 @@ from config import (
     FPCALC_TIMEOUT_FULL,
 )
 from ad_detector import AdDetector
-from utils.pattern_scope import pattern_passes_scope
 
 IPS = 8.0
 EP_SECONDS = 300.0
@@ -66,12 +65,12 @@ def _pids(matches):
 
 
 def test_scope_filters_out_of_scope_patterns(world):
-    out = world.fp.find_matches('x.mp3', podcast_id='showA', network_id=None, podcast_tags=set())
+    out = world.fp.find_matches('x.mp3', podcast_id='showA', network_id=None)
     assert _pids(out) == sorted([world.ids.a, world.ids.g])
 
 
 def test_network_scope_requires_matching_network(world):
-    out = world.fp.find_matches('x.mp3', podcast_id='showB', network_id='net1', podcast_tags=set())
+    out = world.fp.find_matches('x.mp3', podcast_id='showB', network_id='net1')
     assert _pids(out) == sorted([world.ids.b, world.ids.g, world.ids.n])
 
 
@@ -190,7 +189,10 @@ def test_successful_scan_logs_one_info_line(world, caplog):
 
 
 def _community_pattern_with_tags(world, tags, active):
-    sid = world.db.create_known_sponsor(f'Acme {active}', tags=tags)
+    sid = world.db.create_known_sponsor(f'Acme {active}')
+    conn = world.db.get_connection()
+    conn.execute("UPDATE known_sponsors SET tags = ? WHERE id = ?", (json.dumps(tags), sid))
+    conn.commit()
     if not active:
         world.db.update_known_sponsor(sid, is_active=0)
     pid = world.db.create_ad_pattern(scope='global', text_template='read ' * 12,
@@ -199,54 +201,25 @@ def _community_pattern_with_tags(world, tags, active):
     return pid, sid
 
 
-def test_scope_uses_the_tags_of_retired_sponsors_too(world):
-    active_pid, _ = _community_pattern_with_tags(world, ['sports'], active=True)
+def test_stored_sponsor_tags_no_longer_gate_audio_scope(world):
+    active_pid, sid = _community_pattern_with_tags(world, ['sports'], active=True)
     retired_pid, _ = _community_pattern_with_tags(world, ['sports'], active=False)
-    rows = world.fp._in_scope_fingerprints('showC', None, {'tech'})
-    assert active_pid not in [r[0] for r in rows]
-    assert retired_pid not in [r[0] for r in rows]
+    ids = [r[0] for r in world.fp._in_scope_fingerprints('showC', None)]
+    assert active_pid in ids and retired_pid in ids
+    assert json.loads(world.db.get_known_sponsor_by_id(sid)['tags']) == ['sports']
 
 
-def _scope_reference(world, podcast_id, network_id, podcast_tags):
-    """Scope filtering as a separate sponsor-tag lookup computes it."""
-    tags_map = {sid: set(tags) for sid, tags in world.db.get_sponsor_tags_map().items()}
-    return [
-        (r['pattern_id'], r['fingerprint'], r['duration'], r['sponsor'], r.get('category'))
-        for r in world.fp._load_fingerprints_from_db()
-        if pattern_passes_scope(
-            r['scope'], r['network_id'], r['podcast_id'], r['source'],
-            tags_map.get(r['sponsor_id'], set()),
-            podcast_id=podcast_id, network_id=network_id, podcast_tag_set=set(podcast_tags or ()))
-    ]
-
-
-def test_scope_matches_a_separate_sponsor_tag_lookup(world):
-    conn = world.db.get_connection()
-    cases = [(['sports'], True), (['sports'], False), (['tech', 'news'], True),
-             ('"sports"', True), ('', True), (['tech'], False)]
-    for i, (tags, active) in enumerate(cases):
-        sid = world.db.create_known_sponsor(f'Acme {i}')
-        world.db.update_known_sponsor(sid, is_active=int(active))
-        raw = tags if isinstance(tags, str) else json.dumps(tags)
-        conn.execute("UPDATE known_sponsors SET tags = ? WHERE id = ?", (raw, sid))
-        pid = world.db.create_ad_pattern(scope='global', text_template='read ' * 12,
-                                         sponsor_id=sid, source='community')
-        world.db.create_audio_fingerprint(pid, b'FPA', 10.0)
-    conn.commit()
-    for podcast_id in ('showA', 'showB', 'showC'):
-        for network_id in (None, 'net1'):
-            for podcast_tags in (None, {'tech'}, {'sports'}, {'tech', 'news', 'sports'}):
-                assert (world.fp._in_scope_fingerprints(podcast_id, network_id, podcast_tags)
-                        == _scope_reference(world, podcast_id, network_id, podcast_tags))
-
-
-def test_scope_ignores_tags_that_are_not_a_list(world):
-    pid, sid = _community_pattern_with_tags(world, ['sports'], active=True)
-    conn = world.db.get_connection()
-    conn.execute("UPDATE known_sponsors SET tags = ? WHERE id = ?", ('"sports"', sid))
-    conn.commit()
-    rows = world.fp._in_scope_fingerprints('showC', None, {'tech'})
-    assert pid in [r[0] for r in rows]
+def test_community_scope_rules_still_exclude_other_shows_and_networks(world):
+    sid = world.db.create_known_sponsor('Acme scoped')
+    pids = {}
+    for scope, kwargs in (('podcast', {'podcast_id': 'showA'}), ('network', {'network_id': 'net1'})):
+        pids[scope] = world.db.create_ad_pattern(scope=scope, text_template='read ' * 12,
+                                                 sponsor_id=sid, source='community', **kwargs)
+        world.db.create_audio_fingerprint(pids[scope], b'FPA', 10.0)
+    other = [r[0] for r in world.fp._in_scope_fingerprints('showC', None)]
+    assert pids['podcast'] not in other and pids['network'] not in other
+    own = [r[0] for r in world.fp._in_scope_fingerprints('showA', 'net1')]
+    assert pids['podcast'] in own and pids['network'] in own
 
 
 @pytest.mark.parametrize('key,raw,expected', [
@@ -333,10 +306,9 @@ def test_detector_call_site_passes_text_matcher_scope_values():
         detector.process_transcript(
             segments, 'Example Podcast', 'Episode One', slug='example-podcast',
             episode_id='a1b2c3d4e5f6', podcast_id='example-podcast', skip_patterns=False,
-            audio_path='x.mp3', dai_differential=None, keep_content=False,
-            podcast_tags={'tech'})
+            audio_path='x.mp3', dai_differential=None, keep_content=False)
     assert calls['podcast_id'] == 'example-podcast'
-    assert calls['podcast_tags'] == {'tech'}
+    assert 'podcast_tags' not in calls
     assert calls.get('network_id') is None
 
 

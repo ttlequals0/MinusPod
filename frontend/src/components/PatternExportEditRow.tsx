@@ -1,13 +1,10 @@
-import { useTagVocabulary } from '../hooks/useTagVocabulary';
 import type { PatternOverride } from '../api/patterns';
-import { TagPicker } from './TagPicker';
 import { inputBase } from './fieldStyles';
 
 interface Props {
   patternId: number;
   baseSponsor: string;
   baseAliases: string[];
-  baseTags: string[];
   override?: PatternOverride;
   className?: string;
   onChange: (next: PatternOverride | undefined) => void;
@@ -24,26 +21,20 @@ export function PatternExportEditRow({
   patternId,
   baseSponsor,
   baseAliases,
-  baseTags,
   override,
   className = '',
   onChange,
 }: Props) {
-  const { data: vocab } = useTagVocabulary();
   const sponsor = override?.sponsor ?? baseSponsor;
   const aliases = override?.sponsor_aliases ?? baseAliases;
-  const tags = override?.sponsor_tags ?? baseTags;
-  const allowed = new Set(vocab?.all_tags ?? []);
-  const unknownTags = tags.filter((t) => !allowed.has(t));
 
   function update(next: Partial<PatternOverride>) {
     const merged: PatternOverride = {
       sponsor: override?.sponsor ?? undefined,
       sponsor_aliases: override?.sponsor_aliases ?? undefined,
-      sponsor_tags: override?.sponsor_tags ?? undefined,
       ...next,
     };
-    // Sort before comparison so reordering aliases or tags (with no
+    // Sort before comparison so reordering aliases (with no
     // semantic change) does not light the "override" badge.
     const sameList = (a: string[] | undefined, b: string[]) =>
       a === undefined || JSON.stringify([...a].sort()) === JSON.stringify([...b].sort());
@@ -55,10 +46,7 @@ export function PatternExportEditRow({
       merged.sponsor === undefined ||
       trimmedSponsor === '' ||
       merged.sponsor === baseSponsor;
-    const same =
-      sameSponsor &&
-      sameList(merged.sponsor_aliases, baseAliases) &&
-      sameList(merged.sponsor_tags, baseTags);
+    const same = sameSponsor && sameList(merged.sponsor_aliases, baseAliases);
     onChange(same ? undefined : merged);
   }
 
@@ -97,21 +85,6 @@ export function PatternExportEditRow({
           value={aliases.join(', ')}
           onChange={(e) => update({ sponsor_aliases: chips(e.target.value) })}
         />
-      </div>
-      <div className="flex flex-col sm:flex-row sm:items-start gap-2">
-        <span id={`tags-${patternId}`} className="w-24 shrink-0 pt-1 text-muted-foreground">Tags</span>
-        <div className="min-w-0 flex-1 space-y-1">
-          <TagPicker
-            selected={tags}
-            ariaLabelledBy={`tags-${patternId}`}
-            onToggle={(tag) => update({ sponsor_tags: tags.includes(tag) ? tags.filter((t) => t !== tag) : [...tags, tag] })}
-          />
-          {unknownTags.length > 0 && (
-            <p className="text-xs text-destructive">
-              Unknown tags will be rejected: {unknownTags.join(', ')}. Select them to remove them.
-            </p>
-          )}
-        </div>
       </div>
     </div>
   );

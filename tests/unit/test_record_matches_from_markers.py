@@ -14,7 +14,7 @@ EP = 'a1b2c3d4e5f6'
 @pytest.fixture
 def world(temp_db):
     temp_db.create_podcast(SLUG, 'https://example.com/feed.xml', 'Example')
-    temp_db.update_podcast(SLUG, network_id='net1', tags=json.dumps(['tech']))
+    temp_db.update_podcast(SLUG, network_id='net1')
     temp_db.create_podcast('other', 'https://example.com/other.xml', 'Other')
     pid = temp_db.create_ad_pattern(scope='podcast', podcast_id=SLUG, text_template='acme read ' * 12)
     return temp_db, pid
@@ -170,7 +170,7 @@ def test_in_scope_uses_the_network_override(world):
     assert _rows(db, net_ok)[0]['in_scope'] == 1 and _rows(db, net_old)[0]['in_scope'] == 0
 
 
-def test_community_pattern_needs_a_tag_overlap(world):
+def test_stored_sponsor_tags_do_not_take_a_community_pattern_out_of_scope(world):
     db, _ = world
     sponsor = db.create_known_sponsor('Acme')
     db.get_connection().execute(
@@ -179,7 +179,7 @@ def test_community_pattern_needs_a_tag_overlap(world):
     pid = db.create_ad_pattern(scope='global', text_template='e read ' * 12,
                                sponsor_id=sponsor, source='community')
     db.record_fingerprint_matches_from_markers(SLUG, EP, [_fp(pid)])
-    assert _rows(db, pid)[0]['in_scope'] == 0
+    assert _rows(db, pid)[0]['in_scope'] == 1
 
 
 def _status(marker, **fields):

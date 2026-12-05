@@ -13,7 +13,6 @@ import CopyButton from '../../components/CopyButton';
 import SubscriberKeysPanel from '../../components/SubscriberKeysPanel';
 import SearchableSectionGroup from '../../components/SearchableSectionGroup';
 import { ExperimentalBadge } from '../../components/ExperimentalBadge';
-import { FeedTagsEditor } from '../../components/FeedTagsEditor';
 import ToggleSwitch from '../../components/ToggleSwitch';
 import TriStateSelect from '../../components/TriStateSelect';
 import SegmentedToggle from '../../components/SegmentedToggle';
@@ -551,7 +550,7 @@ function FeedSettingsPanel({ feed, slug }: Props) {
     <div className="mb-6">
       <TabPanelCard
         title="Feed settings"
-        subtitle="Source, processing, episode filters, tags, chapters, and storage"
+        subtitle="Source, processing, episode filters, chapters, and storage"
       >
         <div className="space-y-4">
           <p className="text-sm text-muted-foreground">Notes, source URL, and network edits need Save. Other controls apply when changed; numeric fields save when you leave the field.</p>
@@ -1227,23 +1226,6 @@ function FeedSettingsPanel({ feed, slug }: Props) {
             </div>
           </CollapsibleSection>
           )}
-
-          <CollapsibleSection
-            variant="subsection"
-            title="Tags"
-            defaultOpen
-            storageKey={`feed-title-tags-${slug}`}
-          >
-            <div className="space-y-4 pt-1">
-              {/* Feed tags */}
-              <div className="flex flex-col sm:flex-row sm:items-start gap-2 sm:gap-3 text-sm">
-                <span className={rowLabelTopSm}>Tags</span>
-                <div className="flex-1 min-w-0">
-                  <FeedTagsEditor slug={slug} />
-                </div>
-              </div>
-            </div>
-          </CollapsibleSection>
 
           <CollapsibleSection
             variant="subsection"

@@ -203,17 +203,6 @@ def load_patterns(conn, decode):
     return patterns
 
 
-def load_sponsor_tags(conn):
-    out = {}
-    for r in conn.execute("SELECT id, tags FROM known_sponsors WHERE is_active = 1"):
-        try:
-            tags = json.loads(r['tags'] or '[]')
-        except (TypeError, ValueError):
-            tags = []
-        out[r['id']] = set(tags) if isinstance(tags, list) else set()
-    return out
-
-
 def find_original(audio_root, slug, episode_id):
     """Retained original of an episode under audio_root, or None."""
     if not (SAFE_NAME.match(str(slug)) and SAFE_NAME.match(str(episode_id))):
@@ -230,7 +219,7 @@ def find_original(audio_root, slug, episode_id):
 def load_episodes(conn, podcast=None):
     sql = """SELECT e.id AS row_id, e.episode_id, p.slug,
                     COALESCE(NULLIF(TRIM(p.network_id_override), ''), p.network_id) AS network,
-                    p.tags AS podcast_tags, ed.ad_markers_json
+                    ed.ad_markers_json
              FROM episodes e JOIN podcasts p ON p.id = e.podcast_id
              LEFT JOIN episode_details ed ON ed.episode_id = e.id"""
     args = ()
@@ -732,7 +721,6 @@ def run_compare(args, *, old_module=None, fp_provider=None, log=print):
     try:
         settings, strictness_info = load_settings(conn)
         patterns = load_patterns(conn, af.decode_fingerprint_ints)
-        sponsor_tags = load_sponsor_tags(conn)
         episodes = load_episodes(conn, args.podcast)
     finally:
         conn.close()
@@ -749,15 +737,10 @@ def run_compare(args, *, old_module=None, fp_provider=None, log=print):
         if fp is None:
             failed += 1
             continue
-        try:
-            tags = set(json.loads(row['podcast_tags'] or '[]'))
-        except (TypeError, ValueError):
-            tags = set()
         ep = {'slug': row['slug'], 'episode_id': row['episode_id'], 'markers': _markers(row['ad_markers_json']),
               'scope_ids': {p['pattern_id'] for p in patterns if pattern_passes_scope(
-                  p['scope'], p['network_id'], p['podcast_id'], p['source'],
-                  sponsor_tags.get(p['sponsor_id'], set()), podcast_id=row['slug'],
-                  network_id=row['network'], podcast_tag_set=tags)}}
+                  p['scope'], p['network_id'], p['podcast_id'], podcast_id=row['slug'],
+                  network_id=row['network'])}}
         ints, fp_duration, total = fp
         log(f"episode {redact.slug(row['slug'])}/{redact.episode(row['episode_id'])}")
         results.append(compare_episode(ctx, ep, ints, fp_duration or total, total, old_matcher))

@@ -181,16 +181,18 @@ FEED_COLUMNS = (
     'description_trim_pattern', 'description_trim_mode',
     'title_skip_action', 'min_duration_seconds', 'max_duration_seconds',
     'low_ad_yield_action', 'episode_logs', 'retention_days_override',
-    'keep_original_audio_override', 'user_tags', 'author', 'explicit',
+    'keep_original_audio_override', 'author', 'explicit',
     'audio_replacement_sound_override', 'audio_mp3_stream_copy_override',
     'categories', 'p20_channel_json',
     *_YOUTUBE_COLUMN_ORDER,
 )
+# Feed settings an older export carries that are accepted and ignored on import.
+RETIRED_FEED_COLUMNS = frozenset({'user_tags'})
 YOUTUBE_SOURCE_RE = re.compile(r'youtube://(playlist|channel|video)/[A-Za-z0-9_-]+')
 YOUTUBE_ID_RE = re.compile(r'[A-Za-z0-9_-]+')
 FEED_JSON_COLUMNS = frozenset({
     'segment_category_actions', 'title_skip_patterns', 'title_include_patterns',
-    'description_skip_patterns', 'user_tags', 'categories', 'p20_channel_json',
+    'description_skip_patterns', 'categories', 'p20_channel_json',
 })
 FEED_BOOL_COLUMNS = frozenset({
     'own_episode_guids', 'silence_snap_enabled', 'transition_snap_enabled',
@@ -519,7 +521,8 @@ def _validate_document(document):
         seen.add(slug)
         if feed_type not in FEED_TYPES:
             raise ConfigTransferError(f'Unsupported feed type for {slug}')
-        fields = feed.get('settings', {})
+        fields = {k: v for k, v in feed.get('settings', {}).items() if k not in RETIRED_FEED_COLUMNS}
+        feed = {**feed, 'settings': fields}
         if set(fields) - set(FEED_COLUMNS):
             raise ConfigTransferError(f'Feed {slug} contains unsupported settings')
         source_url = fields.get('source_url', '')
@@ -1101,10 +1104,6 @@ def _validated_feed_updates(db, podcast, payload, feed_type, *, confirmed_ceilin
             value, error = feed_api._validate_local_categories(value)
             if error:
                 raise ConfigTransferError(error)
-        elif key == 'user_tags' and value is not None:
-            if not isinstance(value, list) or any(not isinstance(tag, str) for tag in value):
-                raise ConfigTransferError('user_tags must be an array of strings or null')
-            value = _canonical_json(value)
         elif key in YT_INT_COLUMNS:
             error = validate_yt_int(key, value, YT_INT_COLUMNS[key])
             if error:

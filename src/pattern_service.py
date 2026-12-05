@@ -220,8 +220,8 @@ class PatternService:
         if dai_platform:
             platform_patterns = [
                 p for p in self.db.get_ad_patterns(scope='platform', active_only=True, for_matching=True)
-                if pattern_passes_scope('platform', None, None, None, set(), podcast_id=podcast_id,
-                                        network_id=network_id, podcast_tag_set=set(),
+                if pattern_passes_scope('platform', None, None, podcast_id=podcast_id,
+                                        network_id=network_id,
                                         pattern_platform=p.get('dai_platform'), platform=dai_platform)
             ]
             for p in platform_patterns:

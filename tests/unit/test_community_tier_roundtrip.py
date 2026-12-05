@@ -38,7 +38,7 @@ def _feed(db, slug, **cols):
 
 
 def _local_pattern(db, scope='podcast', podcast_id=None, category=None, **kw):
-    sponsor_id = db.create_known_sponsor('Zorbix', tags=['universal'])
+    sponsor_id = db.create_known_sponsor('Zorbix')
     pid = db.create_ad_pattern(scope=scope, text_template=TEXT, sponsor_id=sponsor_id, podcast_id=podcast_id,
                                source_language='en', category=category, **kw)
     db.update_ad_pattern(pid, confirmation_count=1)

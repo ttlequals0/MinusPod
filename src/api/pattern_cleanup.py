@@ -92,8 +92,24 @@ def _suggestion_view(s: dict) -> dict:
     return view
 
 
+# Keys older stored suggestions still carry from when a merge also moved tags.
+_RETIRED_PAYLOAD_KEYS = {'payload': 'gained_tags', 'applied': 'added_tags'}
+
+
+def _without_retired_tag_keys(s: dict) -> dict:
+    """A copy of the suggestion with the tag keys of old stored rows left out."""
+    out = {**s}
+    for section, key in _RETIRED_PAYLOAD_KEYS.items():
+        out[section] = {k: v for k, v in (s.get(section) or {}).items() if k != key}
+    before = s.get('before')
+    if isinstance(before, dict):
+        out['before'] = {k: ({a: b for a, b in v.items() if a != 'tags'} if isinstance(v, dict) else v)
+                         for k, v in before.items()}
+    return out
+
+
 def _sponsor_suggestion_view(s: dict) -> dict:
-    view = _common_view(s, 'sponsorId', 'sponsor_id')
+    view = _common_view(_without_retired_tag_keys(s), 'sponsorId', 'sponsor_id')
     if 'sponsor' in s:
         view['sponsor'] = {'id': s['sponsor']['id'], 'name': s['sponsor']['name'],
                            'isActive': bool(s['sponsor']['is_active']),

@@ -14,7 +14,7 @@ import { ACTION_FILL } from './ActionRow';
 import { SHARE_LABEL } from './AdSieveShareInfoModal';
 import { ShareButtonContent } from './AdSieveIcon';
 import { AdSieveCleanupFirst } from './AdSieveCleanupFirst';
-import { ReadinessWarnings, SponsorTagsEditor, SponsorTagsToggle } from './SponsorTagsEditor';
+import { ReadinessWarnings, SponsorOverrideEditor, SponsorOverrideToggle } from './SponsorOverrideEditor';
 import { BAND_LABEL, SendList, submissionResultView } from './AdSieveReviewStep';
 import { useAdSieveWriteBlock } from './AdSieveWriteNotice';
 import { DemoDisabled } from './DemoDisabled';
@@ -126,8 +126,8 @@ export function AdSieveSharePanel({ pattern, active, unsaved }: Props) {
   const editBusy = send.isPending || cleanupPending || unsaved;
   const editor = (
     <div className="space-y-2">
-      <SponsorTagsToggle open={editing} disabled={editBusy} className="max-sm:w-full" onToggle={() => setEditing((o) => !o)} />
-      {editing && <SponsorTagsEditor patternId={pattern.id} base={submission?.base ?? { sponsor: pattern.sponsor ?? '', aliases: [], tags: [] }} override={override}
+      <SponsorOverrideToggle open={editing} disabled={editBusy} className="max-sm:w-full" onToggle={() => setEditing((o) => !o)} />
+      {editing && <SponsorOverrideEditor patternId={pattern.id} base={submission?.base ?? { sponsor: pattern.sponsor ?? '', aliases: [] }} override={override}
         disabled={editBusy} onChange={setOverride} />}
     </div>
   );

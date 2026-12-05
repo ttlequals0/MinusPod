@@ -427,7 +427,6 @@ function PatternExportDialogImpl({ patterns, onClose, onOpenPattern, initialDest
                       patternId={p.id}
                       baseSponsor={p.sponsor || ''}
                       baseAliases={[]}
-                      baseTags={[]}
                       override={patternOverrides[p.id]}
                       onChange={(next: PatternOverride | undefined) => {
                         // Any edit invalidates the last check; it must re-run against the new override map.

@@ -41,7 +41,7 @@ def show_pattern(n, **over):
         'community_id': str(uuid.UUID(int=n)),
         'text_template': f'Welcome back to The Daily Tech Show number {n}. Today we cover the week in technology.',
         'intro_variants': [], 'outro_variants': [], 'avg_duration': 20.0, 'category': 'intro', 'sponsor': None,
-        'sponsor_aliases': [], 'sponsor_tags': [], 'source_language': 'en', 'tier': 'show', 'network_id': None,
+        'sponsor_aliases': [], 'source_language': 'en', 'tier': 'show', 'network_id': None,
         'ad_platform_id': None, 'variant_of': None, 'created_at': '2026-10-02T14:20:11Z',
         'last_confirmed_at': '2026-11-20T08:00:00Z', 'upvotes': 1,
     }
@@ -213,7 +213,7 @@ def test_sync_now_runs_the_show_lookup(db):
             return Result('unavailable', 503, None, None, 'down')
 
         def get_changes(self, base_url, since):
-            return Result('ok', 200, {'changes': [], 'next': 3, 'has_more': False, 'vocabulary_version': 1,
+            return Result('ok', 200, {'changes': [], 'next': 3, 'has_more': False,
                                       'ad_scopes_version': 1})
 
     client = Both({prefix: {GUID: [show_pattern(1)]}})

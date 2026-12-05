@@ -86,7 +86,6 @@ class SponsorMixin:
 
     def create_known_sponsor(self, name: str, aliases: list[str] = None,
                               category: str = None, common_ctas: list[str] = None,
-                              tags: list[str] = None,
                               segment_category: str = None, origin: str = None,
                               conn=None) -> int:
         """Create a known sponsor. Returns sponsor ID."""
@@ -94,10 +93,10 @@ class SponsorMixin:
         conn = conn if conn is not None else self.get_connection()
         cursor = conn.execute(
             """INSERT INTO known_sponsors
-               (name, aliases, category, common_ctas, tags, segment_category, origin)
-               VALUES (?, ?, ?, ?, ?, ?, ?)""",
+               (name, aliases, category, common_ctas, segment_category, origin)
+               VALUES (?, ?, ?, ?, ?, ?)""",
             (name, json.dumps(aliases or []), category,
-             json.dumps(common_ctas or []), json.dumps(tags or []),
+             json.dumps(common_ctas or []),
              segment_category, origin)
         )
         if owns_connection:
@@ -134,7 +133,7 @@ class SponsorMixin:
             if key in ('name', 'category', 'segment_category', 'is_active'):
                 fields.append(f"{key} = ?")
                 values.append(value)
-            elif key in ('aliases', 'common_ctas', 'tags'):
+            elif key in ('aliases', 'common_ctas'):
                 fields.append(f"{key} = ?")
                 values.append(json.dumps(value) if isinstance(value, list) else value)
 
@@ -151,23 +150,6 @@ class SponsorMixin:
         if 'name' in kwargs:
             self.bump_pattern_generation()
         return True
-
-    def get_sponsors_by_tag(self, tag: str, active_only: bool = True) -> list[dict]:
-        """Return sponsors whose tags JSON array contains the given tag.
-
-        Uses SQLite json_each instead of loading every row into Python.
-        """
-        conn = self.get_connection()
-        query = (
-            "SELECT s.* FROM known_sponsors s, json_each(s.tags) j "
-            "WHERE j.value = ?"
-        )
-        params: list = [tag]
-        if active_only:
-            query += " AND s.is_active = 1"
-        query += " ORDER BY s.name"
-        cursor = conn.execute(query, params)
-        return [dict(row) for row in cursor.fetchall()]
 
     def hard_delete_known_sponsor(self, sponsor_id: int) -> tuple:
         """Permanently remove a known sponsor; linked ad_patterns are unlinked (sponsor_id NULL), not deleted.

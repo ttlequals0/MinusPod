@@ -65,25 +65,18 @@ class FingerprintMixin:
         return cursor.rowcount > 0
 
     def get_active_fingerprints_with_scope(self) -> list[dict]:
-        """Enabled fingerprints of active patterns with scope, sponsor and the sponsor's tags, retired sponsors included."""
+        """Enabled fingerprints of active patterns with scope and sponsor, retired sponsors included."""
         conn = self.get_connection()
         cursor = conn.execute(
             """SELECT af.pattern_id, af.fingerprint, af.duration, ks.name AS sponsor,
                       COALESCE(ks.segment_category, ap.category) AS category,
-                      ap.scope, ap.network_id, ap.podcast_id, ap.dai_platform, ap.source,
-                      ap.sponsor_id
+                      ap.scope, ap.network_id, ap.podcast_id, ap.dai_platform
                FROM audio_fingerprints af
                JOIN ad_patterns ap ON af.pattern_id = ap.id
                LEFT JOIN known_sponsors ks ON ap.sponsor_id = ks.id
                WHERE ap.is_active = 1 AND af.enabled = 1""" + self._matching_exclusion_sql('ap')  # noqa: S608
         )
-        tags_map = self.get_sponsor_tags_map()
-        rows = []
-        for row in cursor.fetchall():
-            item = dict(row)
-            item['sponsor_tags'] = tags_map.get(item['sponsor_id'], [])
-            rows.append(_row_with_category(item))
-        return rows
+        return [_row_with_category(dict(row)) for row in cursor.fetchall()]
 
     def set_pattern_audio_removed(self, pattern_id: int, removed: bool) -> None:
         """Mark that the user deleted this pattern's audio, so it is not rebuilt."""

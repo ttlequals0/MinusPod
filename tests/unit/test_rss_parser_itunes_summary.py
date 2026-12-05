@@ -139,7 +139,7 @@ def test_migration_adds_itunes_summary_column(temp_db):
 def _discover(temp_db, **fields):
     temp_db.create_podcast('show', 'https://example.com/feed.xml', 'Show')
     ep = {'id': 'e1', 'url': 'https://example.com/1.mp3', 'title': 'Ep', 'description': 'd',
-          'published': 'Mon, 01 Jan 2024 00:00:00 GMT', 'tags': [], **fields}
+          'published': 'Mon, 01 Jan 2024 00:00:00 GMT', **fields}
     temp_db.bulk_upsert_discovered_episodes('show', [ep])
     return ep
 

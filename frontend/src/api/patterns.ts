@@ -406,7 +406,6 @@ type CommunitySubmitResult = 'created' | 'variant' | 'duplicate' | 'confirmed_ex
 export interface PatternOverride {
   sponsor?: string;
   sponsor_aliases?: string[];
-  sponsor_tags?: string[];
 }
 
 export type PatternOverrides = Record<number, PatternOverride>;
@@ -415,7 +414,7 @@ interface BundlePreviewRejection {
   id: number;
   sponsor: string | null;
   reasons: string[];
-  // Only 'invalid' can be fixed by editing the sponsor or tags.
+  // Only 'invalid' can be fixed by editing the sponsor.
   code: 'not_found' | 'adsieve_state' | 'local_feed' | 'tier' | 'variant' | 'invalid';
 }
 
@@ -449,7 +448,6 @@ export interface SubmissionBody {
   category?: string;
   sponsor?: string;
   sponsor_aliases?: string[];
-  sponsor_tags?: string[];
   source_language: string;
   tier: ShareTier;
   network_id?: string;
@@ -464,7 +462,7 @@ interface BundlePreviewSubmission {
   tier: ShareTier;
   body: SubmissionBody;
   // What the body carries with no override applied.
-  base: { sponsor: string; aliases: string[]; tags: string[] };
+  base: { sponsor: string; aliases: string[] };
 }
 
 type DedupeBand = 'new' | 'variant' | 'duplicate';

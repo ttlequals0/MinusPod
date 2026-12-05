@@ -1,7 +1,6 @@
 """Audio fingerprint routes of a pattern: source resolution and playback."""
 import functools
 import io
-import json
 import logging
 import math
 import os
@@ -123,14 +122,10 @@ def _plausible_length(pattern, start, end):
 
 
 def _search_context(db, slug):
-    """(network id, tags, language, ad platform) detection passes the matcher for a feed."""
+    """(network id, language, ad platform) detection passes the matcher for a feed."""
     row = db.get_podcast_row(slug) or {}
-    try:
-        tags = set(json.loads(row['tags'])) if row.get('tags') else None
-    except (TypeError, ValueError):
-        tags = None
     return (row.get('network_id_override') or row.get('network_id') or None,
-            tags, get_pattern_language(db, slug=slug), effective_dai_platform(row))
+            get_pattern_language(db, slug=slug), effective_dai_platform(row))
 
 
 def _transcript_candidates(db, pattern):
@@ -166,10 +161,10 @@ def _transcript_source(db, storage, pattern):
                 continue
             if slug not in contexts:
                 contexts[slug] = _search_context(db, slug)
-            network_id, tags, language, dai_platform = contexts[slug]
+            network_id, language, dai_platform = contexts[slug]
             # A capped-out pattern refits the shared matcher on each switch between this call and a pipeline call.
             matches = matcher.find_matches(
-                segments, podcast_id=slug, network_id=network_id, podcast_tags=tags,
+                segments, podcast_id=slug, network_id=network_id,
                 language=language, only_pattern_id=pattern['id'], dai_platform=dai_platform)
             if not matches:
                 continue

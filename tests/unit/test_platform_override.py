@@ -61,7 +61,7 @@ def test_every_scope_reader_uses_the_effective_platform(feed):
     from database.patterns import _pattern_scope_sql
     feed.update_podcast('show', dai_platform='acast', dai_platform_override='megaphone')
     assert feed._episode_scope('show')['platform'] == 'megaphone'
-    assert _search_context(feed, 'show')[3] == 'megaphone'
+    assert _search_context(feed, 'show')[2] == 'megaphone'
     service = PatternService(feed)
     pid = feed.create_ad_pattern(scope='platform', text_template='pl', dai_platform='megaphone')
     assert [p['id'] for p in service.get_patterns_for_podcast('show', None, feed.get_effective_dai_platform('show'))] == [pid]

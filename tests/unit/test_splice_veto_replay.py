@@ -29,7 +29,7 @@ def _service(*names):
     db = MagicMock()
     db.get_sponsor_normalizations.return_value = []
     db.get_known_sponsors.return_value = [
-        {'id': i, 'name': n, 'aliases': '[]', 'tags': '[]', 'is_active': 1}
+        {'id': i, 'name': n, 'aliases': '[]', 'is_active': 1}
         for i, n in enumerate(names)]
     return SponsorService(db)
 

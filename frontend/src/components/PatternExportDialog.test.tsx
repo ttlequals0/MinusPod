@@ -17,7 +17,6 @@ vi.mock('../api/community', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../api/community')>()),
   getCommunitySyncStatus: () => Promise.resolve({ consent: mockConsent.value, running: false }),
   startCommunitySync: (...a: unknown[]) => mockStartSync(...a),
-  getTagVocabulary: () => Promise.resolve({ all_tags: [] }),
   submitCommunityPatterns: () => Promise.resolve({ items: [] }),
   getCommunityOutbox: () => Promise.resolve({ items: [] }),
 }));
@@ -103,7 +102,7 @@ describe('PatternExportDialog untrusted markup', () => {
     mockPreview.mockResolvedValue({
       ready: [3], ready_count: 1, warning_count: 1, rejected_count: 1, pattern_count: 1,
       omitted_count: 0, omitted_reasons: { disabled: 0, unused: 0 },
-      warnings: [{ id: 3, sponsor: `Acme ${MARKUP}`, warnings: [{ code: 'missing_tag', message: `Warn ${MARKUP}` }] }],
+      warnings: [{ id: 3, sponsor: `Acme ${MARKUP}`, warnings: [{ code: 'other', message: `Warn ${MARKUP}` }] }],
       rejected: [{ id: 4, sponsor: `Beta ${MARKUP}`, reasons: [`Reason ${MARKUP}`] }],
     });
     render(<PatternExportDialog open patterns={[pattern]} onClose={() => {}} />);
@@ -117,7 +116,7 @@ describe('PatternExportDialog untrusted markup', () => {
     mockPreview.mockResolvedValue({
       ready: [3, 5, 6], ready_count: 3, warning_count: 1, rejected_count: 1, pattern_count: 3,
       omitted_count: 2, omitted_reasons: { disabled: 1, unused: 1 },
-      warnings: [{ id: 3, sponsor: 'Acme', warnings: [{ code: 'missing_tag', message: 'add a tag' }] }],
+      warnings: [{ id: 3, sponsor: 'Acme', warnings: [{ code: 'other', message: 'check the sponsor' }] }],
       rejected: [{ id: 4, sponsor: 'Beta', reasons: ['too short'] }],
     });
     render(<PatternExportDialog open patterns={[pattern]} onClose={() => {}} />);

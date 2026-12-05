@@ -101,7 +101,6 @@ def list_patterns():
     for pattern in patterns:
         pattern['audio'] = audio.get(pattern['id'], NO_AUDIO_SUMMARY)
         # Matcher-only join columns; the list response does not carry them.
-        pattern.pop('sponsor_tags', None)
         pattern.pop('sponsor_active', None)
         pattern['is_active'] = bool(pattern.get('is_active'))
         pattern['trust'] = compute_pattern_trust(pattern, now)
@@ -2523,16 +2522,13 @@ def bulk_disable_patterns():
     return json_response({'disabled': disabled, 'ids': ids})
 
 
-_ALLOWED_OVERRIDE_FIELDS = ('sponsor', 'sponsor_aliases', 'sponsor_tags')
-
-
 def _coerce_overrides(raw):
     """Validate and coerce the optional `overrides` body field.
 
-    Expects ``{ "<pattern_id>": { sponsor?, sponsor_aliases?, sponsor_tags? } }`` with
+    Expects ``{ "<pattern_id>": { sponsor?, sponsor_aliases? } }`` with
     int-coercible keys. Drops keys whose pattern id is not int-coercible and fields outside
-    the allowed set. Values are type-checked here (`sponsor` a string, `sponsor_aliases` and
-    `sponsor_tags` lists of strings) and bad ones dropped, so a malformed body cannot reach
+    the allowed set. Values are type-checked here (`sponsor` a string, `sponsor_aliases` a list of
+    strings) and bad ones dropped, a legacy `sponsor_tags` key included, so a malformed body cannot reach
     the export pipeline and hit `.strip()` on a non-string or a `list(str)` char explosion.
     Returns None when `raw` is None; raises ValueError when present but not a dict.
     """
@@ -2554,9 +2550,6 @@ def _coerce_overrides(raw):
         aliases = v.get('sponsor_aliases')
         if isinstance(aliases, list) and all(isinstance(x, str) for x in aliases):
             cleaned['sponsor_aliases'] = aliases
-        tags = v.get('sponsor_tags')
-        if isinstance(tags, list) and all(isinstance(x, str) for x in tags):
-            cleaned['sponsor_tags'] = tags
         out[pid] = cleaned
     return out
 

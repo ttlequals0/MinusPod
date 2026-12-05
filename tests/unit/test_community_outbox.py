@@ -208,6 +208,16 @@ def test_a_submit_runs_one_delta_sync_first(db):
     assert kinds == ['changes', 'submit', 'submit']
 
 
+def test_a_row_queued_with_sponsor_tags_is_sent_without_them_and_stays_stored_as_queued(db):
+    stored_body = json.dumps({'text_template': 'x', 'sponsor': 'Acme', 'sponsor_tags': ['business']})
+    oid = db.enqueue_outbox('submit', stored_body, pattern_id=1)
+    client = FakeClient(Result('created', 201, {'result': 'created', 'community_id': CID}))
+    outbox.drain(db, client=client)
+    sent = [call[4] for call in client.calls if call[0] == 'submit'][0]
+    assert sent == {'text_template': 'x', 'sponsor': 'Acme'}
+    assert json.loads(row(db, oid)['body'])['sponsor_tags'] == ['business']
+
+
 @pytest.mark.parametrize('change', ['consent', 'server', 'identity', 'hold'])
 def test_presend_sync_rechecks_permission_and_destination(db, monkeypatch, change):
     oid = db.enqueue_outbox('submit', json.dumps({'text_template': 'x'}), pattern_id=1)

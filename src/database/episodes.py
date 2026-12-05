@@ -450,11 +450,6 @@ class EpisodeMixin:
                                'approval_pending_at', 'approved_at'):
                         fields.append(f"{key} = ?")
                         values.append(redact_error(value) if key in _ERROR_KEYS and isinstance(value, str) else value)
-                    elif key == 'tags':
-                        fields.append("tags = ?")
-                        values.append(
-                            json.dumps(value) if isinstance(value, list) else value
-                        )
 
                 if fields:
                     fields.append("updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')")
@@ -1738,7 +1733,6 @@ class EpisodeMixin:
         for episode in episodes:
             item = dict(episode)
             item['_iso_published'] = normalize_published_at(item.get('published', '')) or None
-            item['_tags_json'] = json.dumps(item.get('tags') or [])
             normalized.append(item)
 
         rows = self.get_connection().execute(
@@ -1927,16 +1921,15 @@ class EpisodeMixin:
                     # Episode already exists under a different GUID.
                     return 0, 0
 
-            tags_json = ep['_tags_json']
             current = existing_by_id.get(ep['id'])
             conn.execute(
                 f"""INSERT INTO episodes
                    (podcast_id, episode_id, original_url, title, description,
                     artwork_url, episode_number, episode_type, published_at, rss_duration,
                     upstream_chapters_url, upstream_transcript_url,
-                    upstream_transcript_type, tags, youtube_video_id, yt_metadata_at,
+                    upstream_transcript_type, youtube_video_id, yt_metadata_at,
                     content_encoded, itunes_summary, status)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'discovered')
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'discovered')
                    ON CONFLICT(podcast_id, episode_id) DO UPDATE SET
                     episode_number = COALESCE(excluded.episode_number, episodes.episode_number),
                     episode_type = COALESCE(excluded.episode_type, episodes.episode_type),
@@ -1950,7 +1943,6 @@ class EpisodeMixin:
                     title = CASE WHEN COALESCE(episodes.title, '') = '' THEN excluded.title ELSE episodes.title END,
                     description = {_UPSERT_DESCRIPTION_SQL},
                     artwork_url = COALESCE(episodes.artwork_url, excluded.artwork_url),
-                    tags = CASE WHEN COALESCE(episodes.tags, '[]') = '[]' THEN excluded.tags ELSE episodes.tags END,
                     youtube_video_id = COALESCE(episodes.youtube_video_id, excluded.youtube_video_id),
                     content_encoded = CASE
                         WHEN COALESCE(episodes.content_encoded, '') = '' THEN excluded.content_encoded
@@ -1969,7 +1961,6 @@ class EpisodeMixin:
                       OR episodes.title IS NOT CASE WHEN COALESCE(episodes.title, '') = '' THEN excluded.title ELSE episodes.title END
                       OR episodes.description IS NOT {_UPSERT_DESCRIPTION_SQL}
                       OR episodes.artwork_url IS NOT COALESCE(episodes.artwork_url, excluded.artwork_url)
-                      OR episodes.tags IS NOT CASE WHEN COALESCE(episodes.tags, '[]') = '[]' THEN excluded.tags ELSE episodes.tags END
                       OR episodes.youtube_video_id IS NOT COALESCE(episodes.youtube_video_id, excluded.youtube_video_id)
                       OR (COALESCE(episodes.content_encoded, '') = '' AND excluded.content_encoded IS NOT NULL)
                       OR ({_UPSERT_CONTENT_HEALS})
@@ -1988,7 +1979,6 @@ class EpisodeMixin:
                     ep.get('upstream_chapters_url'),
                     ep.get('upstream_transcript_url'),
                     ep.get('upstream_transcript_type'),
-                    tags_json,
                     ep.get('video_id'),
                     stamp_now if stamp_now and ep.get('description') and iso_published
                     and not MIDNIGHT_ONLY.match(iso_published)

@@ -3,9 +3,8 @@ import { setTextScale } from './fixtures/text-scale';
 import { shoot } from './fixtures/shots';
 import { expectSingleRow } from './fixtures/single-row';
 import { sharedStub, syncStatus } from './fixtures/stubs';
-import { tagVocabulary } from './fixtures/tag-vocabulary';
 
-type Scenario = 'ready' | 'warnings' | 'tag-warning' | 'not-ready' | 'paused' | 'rate-limit' | 'submitted' | 'rejected' | 'fixable' | 'local-feed';
+type Scenario = 'ready' | 'warnings' | 'sponsor-warning' | 'not-ready' | 'paused' | 'rate-limit' | 'submitted' | 'rejected' | 'fixable' | 'local-feed';
 
 const pattern = (scenario: Scenario) => ({
   id: 7, scope: 'global', network_id: null, podcast_id: null, podcast_name: null, dai_platform: null,
@@ -23,23 +22,23 @@ const BODY = {
   source_language: 'en', sponsor: 'Acme', sponsor_aliases: ['Acme Inc', 'ACME'], category: 'sponsor', tier: 'network', network_id: 'example-network', submitted_app_version: '2.104.2',
 };
 
-function previewFor(scenario: Scenario, tags?: string[]) {
+function previewFor(scenario: Scenario, sponsor?: string) {
   const base = {
     ready: [7], warnings: [] as unknown[], tiers: [{ id: 7, allowed: ['all', 'network', 'show'], narrowest: 'show' }],
     submissions: [{ id: 7, tier: 'show', body: { ...BODY, network_id: undefined, tier: 'show', show_guid: 'a1b2c3d4-0000-4000-8000-000000000001' },
-      base: { sponsor: 'Acme', aliases: ['Acme Inc', 'ACME'], tags: [] } }],
+      base: { sponsor: 'Acme', aliases: ['Acme Inc', 'ACME'] } }],
     dedupe: [{ id: 7, band: 'new', communityId: null, similarity: null }], rejected: [] as unknown[], omitted_count: 0,
     omitted_reasons: { disabled: 0, unused: 0, submitted: 0 }, ready_count: 1, warning_count: 0, rejected_count: 0, pattern_count: 1,
   };
   if (scenario === 'warnings') {
     return { ...base, warnings: [{ id: 7, sponsor: 'Acme', warnings: [{ code: 'short', message: 'The text is short, so it may match other ads.' }] }], warning_count: 1 };
   }
-  if (scenario === 'tag-warning' && tags?.length) {
+  if (scenario === 'sponsor-warning' && sponsor) {
     const [sub] = base.submissions;
-    return { ...base, submissions: [{ ...sub, body: { ...sub.body, sponsor_tags: tags } }] };
+    return { ...base, submissions: [{ ...sub, body: { ...sub.body, sponsor } }] };
   }
-  if (scenario === 'tag-warning') {
-    return { ...base, warnings: [{ id: 7, sponsor: 'Acme', warnings: [{ code: 'missing_tag', message: 'add a tag' }] }], warning_count: 1 };
+  if (scenario === 'sponsor-warning') {
+    return { ...base, warnings: [{ id: 7, sponsor: 'Acme', warnings: [{ code: 'other', message: 'check the sponsor' }] }], warning_count: 1 };
   }
   if (scenario === 'not-ready') {
     return { ...base, ready: [], submissions: [], tiers: [], dedupe: [], ready_count: 0, rejected_count: 1,
@@ -49,7 +48,7 @@ function previewFor(scenario: Scenario, tags?: string[]) {
     return { ...base, ready: [], submissions: [], tiers: [], dedupe: [], ready_count: 0, rejected_count: 1,
       rejected: [{ id: 7, sponsor: 'Acme', code: 'local_feed', reasons: ['This pattern comes from a local feed, which is not shared.'] }] };
   }
-  if (scenario === 'fixable' && !tags?.length) {
+  if (scenario === 'fixable' && !sponsor) {
     return { ...base, ready: [], submissions: [], tiers: [], dedupe: [], ready_count: 0, rejected_count: 1,
       rejected: [{ id: 7, sponsor: 'Acme', code: 'invalid', reasons: ['The sponsor name is not in the text.'] }] };
   }
@@ -65,8 +64,7 @@ async function mockApi(page: Page, scenario: Scenario) {
     else if (p === '/patterns') body = { patterns: [pattern(scenario)] };
     else if (p === '/patterns/7') body = pattern(scenario);
     else if (p === '/patterns/7/audio') body = { state: 'none', available: false, counts: { matches: 0, rejected: 0, outOfScope: 0 } };
-    else if (p === '/patterns/preview-export') body = previewFor(scenario, req.postDataJSON()?.overrides?.[7]?.sponsor_tags);
-    else if (p === '/tags/vocabulary') body = tagVocabulary();
+    else if (p === '/patterns/preview-export') body = previewFor(scenario, req.postDataJSON()?.overrides?.[7]?.sponsor);
     else if (p === '/community-patterns/submit') body = { items: [{ id: 7, outboxId: 11, outcome: 'queued' }] };
     else if (p === '/community-patterns/outbox') {
       body = { items: [{ id: 11, kind: 'submit', patternId: 7, status: 'done', result: { result: 'created' }, lastError: null, nextAttemptAt: null }] };
@@ -89,7 +87,7 @@ async function openShare(page: Page) {
 
 const CASES = [{ width: 320, scale: 100 }, { width: 390, scale: 100 }, { width: 712, scale: 125 }, { width: 768, scale: 100 },
   { width: 1280, scale: 100 }, { width: 1440, scale: 100 }];
-const SCENARIOS: Scenario[] = ['ready', 'warnings', 'tag-warning', 'not-ready', 'local-feed', 'paused', 'rate-limit', 'submitted', 'rejected'];
+const SCENARIOS: Scenario[] = ['ready', 'warnings', 'sponsor-warning', 'not-ready', 'local-feed', 'paused', 'rate-limit', 'submitted', 'rejected'];
 
 for (const { width, scale } of CASES) {
   test.describe(`Share tab at ${width} px, text ${scale}%`, () => {
@@ -118,7 +116,7 @@ for (const { width, scale } of CASES) {
         } else if (scenario === 'not-ready' || scenario === 'local-feed') {
           await expect(dialog.getByText('Not ready')).toBeVisible();
           await expect(send).toHaveCount(0);
-          await expect(dialog.getByRole('button', { name: 'Edit sponsor and tags' })).toHaveCount(0);
+          await expect(dialog.getByRole('button', { name: 'Edit sponsor' })).toHaveCount(0);
         } else {
           await expect(send).toBeVisible();
           await expect(send).toHaveText('Share');
@@ -135,14 +133,10 @@ for (const { width, scale } of CASES) {
         await expect(footer).toHaveCount(1);
         for (const name of ['Split', 'Delete', 'Edit']) await expect(dialog.getByRole('button', { name, exact: true })).toHaveCount(0);
         await expect(dialog.getByText('No reliable ad boundary found.')).toHaveCount(0);
-        if (scenario === 'tag-warning') {
-          await expect(dialog.getByText('add a tag')).toBeVisible();
-          const help = dialog.getByText(/podcast genre .* or sponsor industry/);
-          await expect(help).toBeVisible();
-          expect(await help.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
-          await expect(dialog.getByLabel('What will be sent').locator('dt', { hasText: 'Tags' })).toHaveCount(0);
+        if (scenario === 'sponsor-warning') {
+          await expect(dialog.getByText('check the sponsor')).toBeVisible();
         }
-        if (scenario === 'ready' || scenario === 'warnings' || scenario === 'tag-warning') {
+        if (scenario === 'ready' || scenario === 'warnings' || scenario === 'sponsor-warning') {
           const list = dialog.getByLabel('What will be sent');
           await expect(list.getByText('Sponsor', { exact: true }).last()).toBeVisible();
           await expect(list.locator('dt', { hasText: 'Tier' })).toBeVisible();
@@ -165,10 +159,10 @@ for (const { width, scale } of CASES) {
       });
     }
 
-    test('the editor offers the tag list, re-checks a chosen tag and sends it', async ({ page }, info) => {
+    test('the editor offers the sponsor and aliases, re-checks an edit and sends it', async ({ page }, info) => {
       test.skip(info.project.name !== 'desktop-1440', 'width is set by the describe, one project is enough');
       await setTextScale(page, scale);
-      await mockApi(page, 'tag-warning');
+      await mockApi(page, 'sponsor-warning');
       const submits: unknown[] = [];
       await page.route('**/api/v1/community-patterns/submit', async (route) => {
         submits.push(route.request().postDataJSON());
@@ -176,24 +170,15 @@ for (const { width, scale } of CASES) {
       });
       const dialog = await openShare(page);
       const panel = dialog.getByTestId('adsieve-share-panel');
-      const toggle = dialog.getByRole('button', { name: 'Edit sponsor and tags' });
+      const toggle = dialog.getByRole('button', { name: 'Edit sponsor' });
       await expect(toggle).toBeVisible();
       await expectSingleRow([toggle], { container: panel, label: 'Edit toggle' });
       await toggle.click();
       await expect(dialog.getByLabel('Sponsor', { exact: true })).toHaveValue('Acme');
       await expect(dialog.getByLabel('Aliases')).toHaveValue('Acme Inc, ACME');
-      const tags = dialog.getByRole('group', { name: 'Tags' });
-      await expect(tags.getByRole('group', { name: 'Podcast genre' })).toBeVisible();
-      await expect(tags.getByRole('group', { name: 'Sponsor industry' })).toBeVisible();
-      await expect(tags.getByRole('button')).toHaveCount(49);
-      const chip = tags.getByRole('button', { name: 'business', exact: true });
-      await expect(chip).toHaveAttribute('aria-pressed', 'false');
-      await expect(chip).toHaveAttribute('title', /Business/);
-      await chip.click();
-      await expect(chip).toHaveAttribute('aria-pressed', 'true');
+      await dialog.getByLabel('Sponsor', { exact: true }).fill('Acme Corp');
       const list = dialog.getByLabel('What will be sent');
-      await expect(list.locator('dt', { hasText: 'Tags' })).toBeVisible();
-      await expect(dialog.getByText('add a tag')).toHaveCount(0);
+      await expect(dialog.getByText('check the sponsor')).toHaveCount(0);
       const close = dialog.getByRole('button', { name: 'Close edit' });
       const send = dialog.getByRole('button', { name: 'Share to AdSieve' });
       const cleanup = dialog.getByRole('button', { name: /cleanup first/i });
@@ -206,19 +191,20 @@ for (const { width, scale } of CASES) {
       if (width < 1280) {
         const heights = [(await close.boundingBox())!.height, (await send.boundingBox())!.height];
         for (const h of heights) expect(h).toBeGreaterThanOrEqual(44);
-        const chipHeights = await tags.getByRole('button').evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height));
-        expect(Math.min(...chipHeights), 'chip height').toBeGreaterThanOrEqual(44);
+        for (const field of [dialog.getByLabel('Sponsor', { exact: true }), dialog.getByLabel('Aliases')]) {
+          expect((await field.boundingBox())!.height, 'field height').toBeGreaterThanOrEqual(44);
+        }
       }
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
       expect(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
       await close.evaluate((el) => el.scrollIntoView({ block: 'start' }));
-      await shoot(page, `tag-editor-${width}-${scale}`, 'share-tab-v5');
+      await shoot(page, `sponsor-editor-${width}-${scale}`, 'share-tab-v5');
       await cleanup.scrollIntoViewIfNeeded();
-      await shoot(page, `tag-editor-bottom-${width}-${scale}`, 'share-tab-v5');
+      await shoot(page, `sponsor-editor-bottom-${width}-${scale}`, 'share-tab-v5');
       await expect(send).toBeEnabled();
       await send.click();
       await expect(dialog.getByText('Published')).toBeVisible();
-      expect(submits).toEqual([{ items: [{ id: 7, tier: 'show', overrides: { sponsor_tags: ['business'] } }] }]);
+      expect(submits).toEqual([{ items: [{ id: 7, tier: 'show', overrides: { sponsor: 'Acme Corp' } }] }]);
     });
 
     test('a not-ready pattern is fixed through the editor', async ({ page }, info) => {
@@ -228,7 +214,7 @@ for (const { width, scale } of CASES) {
       const dialog = await openShare(page);
       const panel = dialog.getByTestId('adsieve-share-panel');
       await expect(dialog.getByText('Not ready')).toBeVisible();
-      const toggle = dialog.getByRole('button', { name: 'Edit sponsor and tags' });
+      const toggle = dialog.getByRole('button', { name: 'Edit sponsor' });
       await expect(toggle).toBeVisible();
       await expectSingleRow([toggle], { container: panel, label: 'Edit toggle on a not-ready pattern' });
       if (width < 1280) expect((await toggle.boundingBox())!.height).toBeGreaterThanOrEqual(44);
@@ -237,7 +223,7 @@ for (const { width, scale } of CASES) {
       await expect(dialog.getByLabel('Sponsor', { exact: true })).toHaveValue('Acme');
       await dialog.getByRole('button', { name: 'Close edit' }).evaluate((el) => el.scrollIntoView({ block: 'start' }));
       await shoot(page, `share-not-ready-editor-open-${width}-${scale}`, 'pass5');
-      await dialog.getByRole('group', { name: 'Tags' }).getByRole('button', { name: 'business', exact: true }).click();
+      await dialog.getByLabel('Sponsor', { exact: true }).fill('Acme Corp');
       await expect(dialog.getByText('Ready', { exact: true })).toBeVisible();
       await expect(dialog.getByText('Not ready')).toHaveCount(0);
       await expect(dialog.getByRole('button', { name: 'Close edit' })).toBeVisible();

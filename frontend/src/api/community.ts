@@ -154,52 +154,10 @@ export async function updateReviewerSettings(args: Partial<ReviewerSettings>): P
   });
 }
 
-export interface FeedTagBreakdown {
-  effective: string[];
-  rss: string[];
-  episode: string[];
-  user: string[];
-}
-
-export async function getFeedTags(slug: string): Promise<FeedTagBreakdown> {
-  return apiRequest<FeedTagBreakdown>(`/feeds/${encodeURIComponent(slug)}/tags`);
-}
-
-export async function setFeedUserTags(slug: string, userTags: string[]): Promise<FeedTagBreakdown> {
-  return apiRequest<FeedTagBreakdown>(`/feeds/${encodeURIComponent(slug)}/tags`, {
-    method: 'PUT',
-    body: { user_tags: userTags },
-  });
-}
-
-export async function updateSponsorTags(sponsorId: number, tags: string[]): Promise<{ sponsor_id: number; tags: string[] }> {
-  return apiRequest(`/sponsors/${sponsorId}/tags`, {
-    method: 'PUT',
-    body: { tags },
-  });
-}
-
-interface TagVocabularyEntry {
-  tag: string;
-  description: string;
-}
-
-interface TagVocabulary {
-  vocabulary_version: number;
-  all_tags: string[];
-  podcast_genres: TagVocabularyEntry[];
-  sponsor_industries: TagVocabularyEntry[];
-  special_tags: TagVocabularyEntry[];
-}
-
-export async function getTagVocabulary(): Promise<TagVocabulary> {
-  return apiRequest<TagVocabulary>('/tags/vocabulary');
-}
-
 export interface SubmitItem {
   id: number;
   tier: 'all' | 'network' | 'ad_platform' | 'show';
-  overrides?: { sponsor?: string; sponsor_aliases?: string[]; sponsor_tags?: string[] };
+  overrides?: { sponsor?: string; sponsor_aliases?: string[] };
 }
 
 export interface SubmitOutcome {

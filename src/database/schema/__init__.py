@@ -4257,20 +4257,19 @@ class SchemaMixin(DeferredUpgradeMixin):
         for row in seed:
             name = row['name']
             aliases_json = json.dumps(row['aliases'])
-            tags_json = json.dumps(row['tags'])
             existing_id = existing_by_lower.get(name.lower())
             if existing_id is not None:
                 conn.execute(
-                    "UPDATE known_sponsors SET aliases = ?, tags = ?, is_active = 1 "
+                    "UPDATE known_sponsors SET aliases = ?, is_active = 1 "
                     "WHERE id = ?",
-                    (aliases_json, tags_json, existing_id),
+                    (aliases_json, existing_id),
                 )
                 updated += 1
             else:
                 conn.execute(
-                    "INSERT INTO known_sponsors (name, aliases, tags, is_active) "
-                    "VALUES (?, ?, ?, 1)",
-                    (name, aliases_json, tags_json),
+                    "INSERT INTO known_sponsors (name, aliases, is_active) "
+                    "VALUES (?, ?, 1)",
+                    (name, aliases_json),
                 )
                 inserted += 1
 

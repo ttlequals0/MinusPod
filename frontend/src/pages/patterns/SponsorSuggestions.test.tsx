@@ -30,7 +30,7 @@ vi.mock('../../api/patternCleanup', () => ({
 }));
 
 const state = (id: number, name: string) => ({
-  id, name, aliases: [], tags: [], isActive: true, origin: null,
+  id, name, aliases: [], isActive: true, origin: null,
 });
 
 function suggestion(
@@ -137,17 +137,6 @@ describe('Sponsor name suggestions', () => {
     expect(within(card(1)).getByRole('button', { name: 'Approve Akme Holdings' })).toBeDefined();
     expect(within(card(1)).getByRole('button', { name: 'Reject Akme Holdings' })).toBeDefined();
     expect(within(card(3)).getByRole('button', { name: 'Approve Security Hour' })).toBeDefined();
-  });
-
-  it('states the tags a merge gives the kept sponsor and says nothing when there are none', async () => {
-    mockList.mockResolvedValue([
-      suggestion(2, 'sponsor_merge', { intoId: 99, into: 'Acme Corp', gainedTags: ['finance', 'tech'] }),
-      suggestion(4, 'sponsor_merge', { intoId: 99, into: 'Acme Corp', gainedTags: [] }),
-    ]);
-    renderTab();
-    await screen.findByTestId('sponsor-suggestion-2');
-    expect(within(card(2)).getByText('Acme Corp also gains the tags: finance, tech.')).toBeDefined();
-    expect(within(card(4)).queryByText(/also gains/)).toBeNull();
   });
 
   it('moves focus to the next card heading after an action removes a card, then to the section heading', async () => {

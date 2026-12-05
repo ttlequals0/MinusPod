@@ -38,7 +38,6 @@ from utils.constants import (
     is_non_brand_name,
     sanitize_sponsor_label,
 )
-from utils.community_tags import UNIVERSAL_TAG  # noqa: F401
 from utils.pattern_scope import pattern_passes_scope
 from utils.language import get_pattern_language
 from utils.markers import labels_compatible, member_label
@@ -564,8 +563,6 @@ class TextPatternMatcher:
         self._catalog_version = None
         # Pattern the loaded catalog was exempted from the cap for (only_pattern_id), if any.
         self._catalog_exempt = None
-        # sponsor_id -> set of tags; populated alongside _load_patterns.
-        self._sponsor_tags: dict[int, set] = {}
 
     def _ensure_initialized(self):
         """Lazy initialization of TF-IDF vectorizer."""
@@ -605,7 +602,7 @@ class TextPatternMatcher:
             'id', 'text_template', 'intro_variants', 'outro_variants',
             'sponsor_id', 'sponsor', 'scope', 'podcast_id', 'network_id', 'dai_platform',
             'avg_duration', 'source', 'source_language', 'category',
-            'sponsor_segment_category', 'sponsor_tags', 'sponsor_active',
+            'sponsor_segment_category', 'sponsor_active',
             'created_by',
         )
         return tuple(sorted(tuple(p.get(field) for field in fields)
@@ -664,14 +661,6 @@ class TextPatternMatcher:
                     created_by=p.get('created_by'),
                 ))
 
-            # Cache sponsor_id -> tags for matcher eligibility checks.
-            try:
-                tags_map = self.db.get_sponsor_tags_map()
-                self._sponsor_tags = {sid: set(tags) for sid, tags in tags_map.items()}
-            except Exception as e:
-                logger.warning(f"Could not load sponsor tags map: {e}")
-                self._sponsor_tags = {}
-
             # Build TF-IDF vectors for pattern templates
             if self._patterns:
                 templates = [p.text_template for p in self._patterns if p.text_template]
@@ -726,14 +715,13 @@ class TextPatternMatcher:
         segments: list[dict],
         podcast_id: str = None,
         network_id: str = None,
-        podcast_tags: set | None = None,
         language: str | None = None,
         only_pattern_id: int | None = None,
         dai_platform: str | None = None,
     ) -> list[TextMatch]:
         with self._match_lock:
             return self._find_matches_locked(
-                segments, podcast_id, network_id, podcast_tags, language, only_pattern_id,
+                segments, podcast_id, network_id, language, only_pattern_id,
                 dai_platform)
 
     def _refresh_catalog(self, only_pattern_id: int | None) -> bool:
@@ -771,7 +759,6 @@ class TextPatternMatcher:
         segments: list[dict],
         podcast_id: str = None,
         network_id: str = None,
-        podcast_tags: set | None = None,
         language: str | None = None,
         only_pattern_id: int | None = None,
         dai_platform: str | None = None,
@@ -780,8 +767,6 @@ class TextPatternMatcher:
 
         Args:
             podcast_id / network_id / dai_platform: Optional scope filters.
-            podcast_tags: Community patterns are dropped when their sponsor tags do
-                not overlap (unless either side has no tags or the sponsor is 'universal').
             language: Optional ISO 639-1 code. Patterns with a different source_language
                 are excluded (#252); null means language-agnostic.
             only_pattern_id: Match just this pattern, still scored against the whole catalog.
@@ -802,9 +787,9 @@ class TextPatternMatcher:
         if len(full_text.strip()) < MIN_TEXT_LENGTH:
             return []
 
-        # Filter patterns by scope (+ tag eligibility for community patterns)
+        # Filter patterns by scope 
         applicable_patterns = self._filter_patterns_by_scope(
-            podcast_id, network_id, podcast_tags, dai_platform
+            podcast_id, network_id, dai_platform
         )
 
         # Filter by source_language (#252).
@@ -904,30 +889,21 @@ class TextPatternMatcher:
         self,
         podcast_id: str = None,
         network_id: str = None,
-        podcast_tags: set | None = None,
         dai_platform: str | None = None,
     ) -> list[AdPattern]:
-        """Filter patterns by scope hierarchy and (for community) tag eligibility.
+        """Filter patterns by scope hierarchy.
 
         Scope rules:
         - Global patterns apply to all podcasts.
         - Network patterns apply to podcasts in the same network.
         - Platform patterns apply to podcasts on the same ad platform; no platform, no match.
         - Podcast patterns apply only to the specific podcast.
-
-        Tag eligibility (community patterns only):
-        - Sponsor with 'universal' tag matches everything.
-        - Overlap between sponsor tags and podcast tags matches.
-        - Either side empty -> match (fallback).
-        Local and imported patterns bypass the tag check entirely.
         """
-        podcast_tag_set = set(podcast_tags) if podcast_tags else set()
         return [
             pattern for pattern in self._patterns
             if pattern_passes_scope(
-                pattern.scope, pattern.network_id, pattern.podcast_id, pattern.source,
-                self._sponsor_tags.get(pattern.sponsor_id, set()),
-                podcast_id=podcast_id, network_id=network_id, podcast_tag_set=podcast_tag_set,
+                pattern.scope, pattern.network_id, pattern.podcast_id,
+                podcast_id=podcast_id, network_id=network_id,
                 pattern_platform=pattern.dai_platform, platform=dai_platform)
         ]
 

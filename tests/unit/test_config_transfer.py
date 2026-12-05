@@ -57,7 +57,7 @@ def test_export_includes_only_config_fields_and_round_trips_recents(temp_db):
     }
     subscribed = next(feed for feed in exported['feeds'] if feed['slug'] == 'example-feed')
     assert 'last_refresh_error' not in subscribed['settings']
-    assert 'user_tags' in subscribed['settings']
+    assert 'user_tags' not in subscribed['settings']
 
 
 def test_export_carries_youtube_settings_but_not_ytdlp_status(temp_db):

@@ -2,13 +2,8 @@
   "status": 422,
   "body": {
     "code": "rejected",
-    "message": "The pattern failed 2 gates.",
+    "message": "The pattern failed 1 gate.",
     "reasons": [
-      {
-        "code": "tags",
-        "field": "sponsor_tags",
-        "message": "the all tier needs at least one tag, or universal"
-      },
       {
         "code": "sponsor_name",
         "field": "sponsor",

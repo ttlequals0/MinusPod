@@ -1652,17 +1652,15 @@ class AudioFingerprinter:
         )
 
     def _in_scope_fingerprints(
-        self, podcast_id, network_id, podcast_tags, dai_platform=None
+        self, podcast_id, network_id, dai_platform=None
     ) -> list[tuple[int, str, float, str, str | None]]:
         """Stored fingerprints whose pattern scope applies to this podcast."""
-        podcast_tag_set = set(podcast_tags) if podcast_tags else set()
         return [
             (row['pattern_id'], row['fingerprint'], row['duration'], row['sponsor'], row.get('category'))
             for row in self._load_fingerprints_from_db()
             if pattern_passes_scope(
-                row['scope'], row['network_id'], row['podcast_id'], row['source'],
-                set(row.get('sponsor_tags') or ()),
-                podcast_id=podcast_id, network_id=network_id, podcast_tag_set=podcast_tag_set,
+                row['scope'], row['network_id'], row['podcast_id'],
+                podcast_id=podcast_id, network_id=network_id,
                 pattern_platform=row.get('dai_platform'), platform=dai_platform)
         ]
 
@@ -1707,14 +1705,13 @@ class AudioFingerprinter:
         *,
         podcast_id: str | None = None,
         network_id: str | None = None,
-        podcast_tags: set | None = None,
         episode_label: str | None = None,
         dai_platform: str | None = None,
     ) -> list[FingerprintMatch]:
         """Search for known ad fingerprints in an audio file; returns FingerprintMatch objects.
 
         known_fingerprints: (pattern_id, fingerprint, duration, sponsor, category) tuples, used as given; if None,
-            loads from the database and keeps those whose scope applies to podcast_id / network_id / dai_platform / podcast_tags.
+            loads from the database and keeps those whose scope applies to podcast_id / network_id / dai_platform.
         timeout: maximum seconds to spend matching (default 600s / 10 minutes); partial results if exceeded.
         cancel_event: optional threading.Event; if set, scanning stops early.
         episode_label: "slug:episode_id", named in the warning when the audio cannot be fingerprinted.
@@ -1728,7 +1725,7 @@ class AudioFingerprinter:
             return []
 
         if known_fingerprints is None and self.db:
-            known_fingerprints = self._in_scope_fingerprints(podcast_id, network_id, podcast_tags, dai_platform)
+            known_fingerprints = self._in_scope_fingerprints(podcast_id, network_id, dai_platform)
 
         if not known_fingerprints:
             return []

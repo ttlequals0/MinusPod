@@ -48,11 +48,6 @@ vi.mock('../api/sponsors', () => ({
 vi.mock('../api/community', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../api/community')>()),
   getCommunitySyncStatus: (...a: unknown[]) => mockSyncStatus(...a),
-  getTagVocabulary: vi.fn().mockResolvedValue({
-    vocabulary_version: 1, all_tags: [], podcast_genres: [],
-    sponsor_industries: [], special_tags: [],
-  }),
-  updateSponsorTags: vi.fn(),
 }));
 
 const mockSyncStatus = vi.fn().mockResolvedValue({

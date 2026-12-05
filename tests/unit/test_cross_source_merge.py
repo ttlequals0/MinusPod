@@ -160,8 +160,8 @@ def test_sponsor_merge_only_repoints_pattern_rows(temp_db):
     local, community = _row(temp_db, 'local', sponsor_id=a), _row(temp_db, 'community', n=10, sponsor_id=a)
     before = {r['id']: r for r in _state(temp_db)}
     conn = temp_db.get_connection()
-    subject = {'id': a, 'name': 'Acme Widgets', 'aliases': [], 'tags': []}
-    target = {'id': b, 'name': 'Acme', 'aliases': [], 'tags': []}
+    subject = {'id': a, 'name': 'Acme Widgets', 'aliases': []}
+    target = {'id': b, 'name': 'Acme', 'aliases': []}
     sponsor_cleanup._apply_merge(conn, {'subject': subject, 'target': target}, {})
     conn.commit()
     after = {r['id']: r for r in _state(temp_db)}

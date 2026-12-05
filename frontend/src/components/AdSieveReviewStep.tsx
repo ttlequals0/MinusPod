@@ -14,7 +14,7 @@ import { dialogFooterBtn } from './Modal';
 import Checkbox from './Checkbox';
 import { Badge } from './Badge';
 import { DemoDisabled } from './DemoDisabled';
-import { ReadinessWarnings, SponsorTagsEditor, SponsorTagsToggle } from './SponsorTagsEditor';
+import { ReadinessWarnings, SponsorOverrideEditor, SponsorOverrideToggle } from './SponsorOverrideEditor';
 import { AdSieveCleanupFirst } from './AdSieveCleanupFirst';
 import { btnBase, btnOutline, btnPrimary } from './buttonStyles';
 import { useAdSieveWriteBlock } from './AdSieveWriteNotice';
@@ -80,7 +80,6 @@ export function SendList({ body }: { body: SubmissionBody }) {
   if (body.network_id) rows.push(['Network', body.network_id]);
   if (body.ad_platform_id) rows.push(['Ad platform', platformName(body.ad_platform_id)]);
   if (body.sponsor_aliases?.length) rows.push(['Aliases', body.sponsor_aliases.join(', ')]);
-  if (body.sponsor_tags?.length) rows.push(['Tags', body.sponsor_tags.join(', ')]);
   if (body.intro_variants?.length) rows.push(['Intro variants', body.intro_variants.join('\n')]);
   if (body.outro_variants?.length) rows.push(['Outro variants', body.outro_variants.join('\n')]);
   if (body.avg_duration != null) rows.push(['Average duration', `${body.avg_duration} seconds`]);
@@ -406,12 +405,12 @@ export function AdSieveReviewStep({
                       <span className="text-xs text-muted-foreground">Sharing at the show tier names the show to the server.</span>
                     )}
                     {!variantOf && (
-                      <SponsorTagsToggle open={editing === id} disabled={send.isPending || cleanupPending}
+                      <SponsorOverrideToggle open={editing === id} disabled={send.isPending || cleanupPending}
                         onToggle={() => setEditing((prev) => (prev === id ? null : id))} />
                     )}
                   </div>
                   {editing === id && !variantOf && (
-                    <SponsorTagsEditor patternId={id} base={bodies.get(id)!.base} override={overrides[id]}
+                    <SponsorOverrideEditor patternId={id} base={bodies.get(id)!.base} override={overrides[id]}
                       disabled={send.isPending || cleanupPending} onChange={(next) => onOverride(id, next)} />
                   )}
                   {confirmed.has(id) && !liveSet.has(id) && (

@@ -108,7 +108,7 @@ def _run_pipeline(first_pass_ads, segment_actions, feed_actions=None):
     """Drive process_episode's pass-1 flow with every stage but the cut partition mocked (as in
     test_keep_bypass.py); returns the recorded mocks."""
     podcast_row = {'id': 1, 'slug': 'cut-feed', 'description': None,
-                   'tags': None, 'dai_platform': None,
+                   'dai_platform': None,
                    'passthrough_enabled': None, 'skip_ad_detection': None,
                    'detection_mode': None, 'segment_category_actions': feed_actions}
 

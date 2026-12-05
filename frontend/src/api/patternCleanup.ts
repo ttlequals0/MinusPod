@@ -169,7 +169,6 @@ export interface SponsorState {
   id: number;
   name: string;
   aliases: string[];
-  tags: string[];
   isActive: boolean;
   origin: string | null;
 }
@@ -182,8 +181,8 @@ export interface SponsorCleanupSuggestion {
   status: CleanupStatus;
   confidence: number | null;
   reasons: string[];
-  // sponsor_rename: the corrected name. sponsor_merge: the surviving sponsor and the tags it gains. sponsor_not_sponsor: empty.
-  payload: { name?: string; intoId?: number; into?: string; gainedTags?: string[] };
+  // sponsor_rename: the corrected name. sponsor_merge: the surviving sponsor. sponsor_not_sponsor: empty.
+  payload: { name?: string; intoId?: number; into?: string };
   before: { sponsor: SponsorState; target?: SponsorState } | null;
   applied: Record<string, unknown> | null;
   createdAt: string;

@@ -6,7 +6,6 @@ from config import is_keep_like, is_pending_review
 from database.fingerprint_cleanup import delete_matches_for_episode
 from database.podcasts import EFFECTIVE_PLATFORM_SQL
 from database.stats import _date_range_clauses
-from utils.json_fields import load_json_list
 from utils.markers import MERGED_MEMBER_SPANS, finite_number, marker_stages, merge_stages_unrecorded, parse_ad_markers
 from utils.pattern_scope import pattern_passes_scope
 from utils.sql import chunked
@@ -127,8 +126,8 @@ def fingerprint_match_rows(planned: list[tuple], patterns: dict, scope: dict | N
             continue
         seen.add((pattern_id, lo, hi))
         in_scope = pattern_passes_scope(
-            pattern['scope'], pattern['network_id'], pattern['podcast_id'], pattern['source'],
-            pattern['sponsor_tags'], pattern_platform=pattern['dai_platform'], **scope)
+            pattern['scope'], pattern['network_id'], pattern['podcast_id'],
+            pattern_platform=pattern['dai_platform'], **scope)
         rows.append((pattern_id, lo, hi, finite_number(member.get('fingerprint_similarity')),
                      finite_number(member.get('fingerprint_coverage')), in_scope, audio_only))
     return rows
@@ -179,29 +178,25 @@ class FingerprintMatchMixin:
     def _episode_scope(self, podcast_slug: str) -> dict:
         """The scope identifiers the matchers use for this feed."""
         row = self.get_connection().execute(
-            f"SELECT tags, {EFFECTIVE_PLATFORM_SQL} AS platform FROM podcasts WHERE slug = ?",  # noqa: S608
+            f"SELECT {EFFECTIVE_PLATFORM_SQL} AS platform FROM podcasts WHERE slug = ?",  # noqa: S608
             (podcast_slug,)).fetchone()
         return {'podcast_id': podcast_slug,
                 'network_id': self.get_effective_network_id(podcast_slug),
-                'platform': (row['platform'] or None) if row else None,
-                'podcast_tag_set': set(load_json_list(row['tags'] if row else None))}
+                'platform': (row['platform'] or None) if row else None}
 
     def _patterns_for_scope(self, pattern_ids: set) -> dict:
-        """Scope fields and sponsor tags of the given patterns that still exist."""
+        """Scope fields of the given patterns that still exist."""
         if not pattern_ids:
             return {}
-        tags_map = self.get_sponsor_tags_map()
         ids = sorted(pattern_ids)
         found = {}
         for chunk in chunked(ids, SUMMARY_ID_CHUNK):
             rows = self.get_connection().execute(
-                f"SELECT id, scope, network_id, podcast_id, dai_platform, source, sponsor_id "  # noqa: S608
+                f"SELECT id, scope, network_id, podcast_id, dai_platform "  # noqa: S608
                 f"FROM ad_patterns WHERE id IN ({','.join('?' * len(chunk))})", chunk).fetchall()
             for r in rows:
                 found[r['id']] = {'scope': r['scope'], 'network_id': r['network_id'],
-                                  'podcast_id': r['podcast_id'], 'dai_platform': r['dai_platform'],
-                                  'source': r['source'],
-                                  'sponsor_tags': set(tags_map.get(r['sponsor_id'], []))}
+                                  'podcast_id': r['podcast_id'], 'dai_platform': r['dai_platform']}
         return found
 
     def get_fingerprint_matches_with_episodes(self, pattern_id: int, limit: int, offset: int) -> list[dict]:
@@ -381,16 +376,14 @@ class FingerprintMatchMixin:
                    WHERE ap.is_active = 1""").fetchone()
             return row['total'], row['with_audio']
         rows = self.get_connection().execute(
-            """SELECT ap.id, ap.scope, ap.network_id, ap.podcast_id, ap.dai_platform, ap.source, ap.sponsor_id,
+            """SELECT ap.id, ap.scope, ap.network_id, ap.podcast_id, ap.dai_platform,
                       EXISTS(SELECT 1 FROM audio_fingerprints af
                              WHERE af.pattern_id = ap.id AND af.enabled = 1) AS has_audio
                FROM ad_patterns ap WHERE ap.is_active = 1""").fetchall()
         if podcast_slug:
             scope = self._episode_scope(podcast_slug)
-            tags_map = self.get_sponsor_tags_map()
             rows = [r for r in rows if pattern_passes_scope(
-                r['scope'], r['network_id'], r['podcast_id'], r['source'],
-                set(tags_map.get(r['sponsor_id'], [])), pattern_platform=r['dai_platform'], **scope)]
+                r['scope'], r['network_id'], r['podcast_id'], pattern_platform=r['dai_platform'], **scope)]
         return len(rows), sum(r['has_audio'] for r in rows)
 
     def _fingerprint_marker_rows(self, after_row_id: int, limit: int | None) -> list:

@@ -18,9 +18,6 @@
     "sponsor_aliases": [
       "acme.example"
     ],
-    "sponsor_tags": [
-      "business"
-    ],
     "source_language": "en",
     "tier": "all"
   }

@@ -2,7 +2,6 @@ import { useDraftClose } from '../hooks/useDraftClose';
 import { useId, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { addSponsor, updateSponsor } from '../api/sponsors';
-import { updateSponsorTags } from '../api/community';
 import { Sponsor } from '../api/types';
 import { getErrorMessage } from '../api/client';
 import { Modal } from './Modal';
@@ -10,7 +9,6 @@ import Checkbox from './Checkbox';
 import { SEGMENT_CATEGORIES, SEGMENT_CATEGORY_LABELS, type SegmentCategory } from '../utils/segmentCategory';
 import SaveCancelFooter from './SaveCancelFooter';
 import { inputBase, labelBase, selectBase } from './fieldStyles';
-import { TagPicker } from './TagPicker';
 
 interface Props {
   // null = create a new sponsor
@@ -28,7 +26,6 @@ function SponsorEditModal({ sponsor, onClose, onSaved }: Props) {
   const [aliasesText, setAliasesText] = useState((sponsor?.aliases ?? []).join(', '));
   const [category, setCategory] = useState(sponsor?.category ?? '');
   const [segmentCategory, setSegmentCategory] = useState<SegmentCategory | ''>(sponsor?.segment_category ?? '');
-  const [tags, setTags] = useState<string[]>(sponsor?.tags ?? []);
   const [isActive, setIsActive] = useState(sponsor?.is_active ?? true);
   const [error, setError] = useState<string | null>(null);
 
@@ -44,8 +41,7 @@ function SponsorEditModal({ sponsor, onClose, onSaved }: Props) {
       const segment = segmentCategory || null;
 
       if (isNew) {
-        const created = await addSponsor({ name: trimmed, aliases, category: cat, segment_category: segment });
-        if (tags.length > 0) await updateSponsorTags(created.id, tags);
+        await addSponsor({ name: trimmed, aliases, category: cat, segment_category: segment });
       } else {
         await updateSponsor(sponsor!.id, {
           name: trimmed,
@@ -54,7 +50,6 @@ function SponsorEditModal({ sponsor, onClose, onSaved }: Props) {
           segment_category: segment,
           is_active: isActive,
         });
-        await updateSponsorTags(sponsor!.id, tags);
       }
     },
     onSuccess: () => {
@@ -66,11 +61,8 @@ function SponsorEditModal({ sponsor, onClose, onSaved }: Props) {
 
   const dirty = name !== (sponsor?.name ?? '') || aliasesText !== (sponsor?.aliases ?? []).join(', ')
     || category !== (sponsor?.category ?? '') || segmentCategory !== (sponsor?.segment_category ?? '')
-    || isActive !== (sponsor?.is_active ?? true) || JSON.stringify(tags) !== JSON.stringify(sponsor?.tags ?? []);
+    || isActive !== (sponsor?.is_active ?? true);
   const { requestClose, confirmation } = useDraftClose(dirty, onClose, save.isPending);
-
-  const toggleTag = (tag: string) =>
-    setTags((prev) => (prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]));
 
   return (
     <Modal ariaLabel={isNew ? 'Add sponsor' : `Edit ${sponsor!.name}`} onClose={requestClose} panelClassName="max-w-lg w-full"
@@ -150,11 +142,6 @@ function SponsorEditModal({ sponsor, onClose, onSaved }: Props) {
             Overrides the detected category for this sponsor.
           </p>
         </div>
-
-        <fieldset>
-          <legend className={labelBase}>Tags</legend>
-          <TagPicker selected={tags} onToggle={toggleTag} className="max-h-60 overflow-y-auto" />
-        </fieldset>
 
         {!isNew && (
           <div className="flex items-center gap-2">

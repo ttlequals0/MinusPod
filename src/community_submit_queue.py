@@ -37,16 +37,15 @@ def parse_items(raw) -> list[dict]:
 
 
 def _clean_overrides(overrides: dict | None) -> dict | None:
-    """Only the three fields the readiness check accepts, each of the right type."""
+    """Only the two fields the readiness check accepts, each of the right type; a legacy sponsor_tags key is dropped."""
     if not overrides:
         return None
     out = {}
     if isinstance(overrides.get('sponsor'), str):
         out['sponsor'] = overrides['sponsor']
-    for key in ('sponsor_aliases', 'sponsor_tags'):
-        value = overrides.get(key)
-        if isinstance(value, list) and all(isinstance(v, str) for v in value):
-            out[key] = value
+    aliases = overrides.get('sponsor_aliases')
+    if isinstance(aliases, list) and all(isinstance(v, str) for v in aliases):
+        out['sponsor_aliases'] = aliases
     return out
 
 

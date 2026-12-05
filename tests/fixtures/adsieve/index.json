@@ -1,5 +1,5 @@
 {
-  "contract_version": "0.15.2",
+  "contract_version": "0.16.0",
   "fixtures": [
     {
       "operation_id": "get_changes",

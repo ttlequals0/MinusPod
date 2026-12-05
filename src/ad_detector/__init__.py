@@ -2392,7 +2392,6 @@ class AdDetector:
                           skip_patterns: bool = False,
                           podcast_description: str = None,
                           detection_notes: str = None,
-                          podcast_tags: set | None = None,
                           progress_callback=None,
                           audio_analysis=None,
                           dai_differential=None,
@@ -2464,7 +2463,6 @@ class AdDetector:
             podcast_description = ctx.podcast_description
             detection_notes = ctx.detection_notes
             episode_description = ctx.episode_description
-            podcast_tags = ctx.podcast_tags
         elif self.db and slug:
             podcast_row = self.db.get_podcast_row(slug)
             podcast_db_id = podcast_row['id'] if podcast_row else None
@@ -2519,7 +2517,7 @@ class AdDetector:
                 fp_matches = self.audio_fingerprinter.find_matches(
                     audio_path, cancel_event=cancel_event,
                     podcast_id=podcast_id, network_id=network_id,
-                    podcast_tags=podcast_tags, episode_label=f"{slug}:{episode_id}",
+                    episode_label=f"{slug}:{episode_id}",
                     dai_platform=dai_platform)
 
                 fp_added = 0
@@ -2552,7 +2550,6 @@ class AdDetector:
                     drop_loop_cues(segments, find_loop_runs(segments) if loop_runs is None else loop_runs),
                     podcast_id=podcast_id,
                     network_id=network_id,
-                    podcast_tags=podcast_tags,
                     language=get_pattern_language(self.db, slug=slug),
                     dai_platform=dai_platform,
                 )

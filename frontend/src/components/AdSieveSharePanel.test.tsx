@@ -23,7 +23,6 @@ vi.mock('../api/community', async (importOriginal) => ({
   getCommunitySyncStatus: (...a: unknown[]) => mockSync(...a),
   submitCommunityPatterns: (...a: unknown[]) => mockSubmit(...a),
   getCommunityOutbox: (...a: unknown[]) => mockOutbox(...a),
-  getTagVocabulary: async () => (await import('../test/tagVocabulary')).TAG_VOCAB,
 }));
 vi.mock('../api/settings', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../api/settings')>()),
@@ -168,10 +167,10 @@ describe('AdSieveSharePanel', () => {
     expect(await screen.findByText('Not ready')).toBeDefined();
     expect(screen.getByText(reason)).toBeDefined();
     expect(screen.queryByRole('button', { name: 'Share to AdSieve' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Edit sponsor and tags' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Edit sponsor' })).toBeNull();
   });
 
-  it('offers the sponsor editor on a pattern the sponsor or tags can fix, and shows the fix', async () => {
+  it('offers the sponsor editor on a pattern the sponsor can fix, and shows the fix', async () => {
     mockPreview.mockImplementation(async (_ids: number[], overrides?: Record<number, unknown>) => (
       overrides?.[7]
         ? readyPreview()
@@ -179,9 +178,9 @@ describe('AdSieveSharePanel', () => {
     ));
     renderPanel();
     await screen.findByText('Not ready');
-    await userEvent.click(screen.getByRole('button', { name: 'Edit sponsor and tags' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Edit sponsor' }));
     expect(screen.getByLabelText('Sponsor')).toBeDefined();
-    await userEvent.click(await screen.findByRole('button', { name: 'vpn' }));
+    fireEvent.change(screen.getByLabelText('Sponsor'), { target: { value: 'Acme Inc' } });
     expect(await screen.findByText('Ready', {}, { timeout: 3000 })).toBeDefined();
   });
 
@@ -191,7 +190,7 @@ describe('AdSieveSharePanel', () => {
     }));
     renderPanel();
     await screen.findByText('Not ready');
-    expect(screen.queryByRole('button', { name: 'Edit sponsor and tags' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Edit sponsor' })).toBeNull();
   });
 
   it('explains a pattern the check leaves out', async () => {
@@ -293,48 +292,38 @@ describe('AdSieveSharePanel', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Check again' }));
     expect(await screen.findByText('Ready')).toBeDefined();
   });
-  describe('sponsor and tags editor', () => {
-    const tagWarning = { id: 7, sponsor: 'Acme', warnings: [{ code: 'missing_tag', message: 'add a tag' }] };
-    const chip = (name: string) => screen.findByRole('button', { name });
-    const editToggle = () => screen.queryByRole('button', { name: /Edit sponsor and tags|Close edit/ });
-
-    it('explains the missing tag warning next to it, in plain words', async () => {
-      mockPreview.mockResolvedValue(readyPreview({ warnings: [tagWarning], warning_count: 1 }));
-      renderPanel();
-      expect(await screen.findByText('add a tag')).toBeDefined();
-      expect(screen.getByText(/podcast genre .* or sponsor industry/)).toBeDefined();
-    });
+  describe('sponsor editor', () => {
+    const sponsorWarning = { id: 7, sponsor: 'Acme', warnings: [{ code: 'other', message: 'check the sponsor' }] };
+    const editToggle = () => screen.queryByRole('button', { name: /Edit sponsor|Close edit/ });
 
     it('shows the control with What will be sent, closed at first, and says the edit is per submission', async () => {
       renderPanel();
       await screen.findByText('Ready');
       expect(editToggle()?.getAttribute('aria-expanded')).toBe('false');
-      expect(screen.queryByRole('group', { name: 'Tags' })).toBeNull();
+      expect(screen.queryByLabelText('Sponsor')).toBeNull();
       await userEvent.click(editToggle()!);
-      expect(screen.getByRole('group', { name: 'Tags' })).toBeDefined();
+      expect(screen.getByLabelText('Sponsor')).toBeDefined();
       expect(screen.getByText(/apply to this submission only/)).toBeDefined();
-      expect(screen.getByText(/Tags saved on the sponsor, on the Sponsors tab, apply to every pattern of that sponsor/)).toBeDefined();
       expect(editToggle()?.textContent).toBe('Close edit');
     });
 
-    it('checks again with the override and shows the edited tags', async () => {
-      mockPreview.mockImplementation(async (_ids: number[], overrides?: Record<number, { sponsor_tags?: string[] }>) => (
-        overrides?.[7]?.sponsor_tags
-          ? readyPreview({ submissions: [{ ...submissionEntry(7, 'network', { ...body, tier: 'network', network_id: 'example-network', sponsor_tags: overrides[7].sponsor_tags }), base: { sponsor: 'Acme', aliases: [], tags: [] } }] })
-          : readyPreview({ warnings: [tagWarning], warning_count: 1 })
+    it('checks again with the override and drops the warning it fixes', async () => {
+      mockPreview.mockImplementation(async (_ids: number[], overrides?: Record<number, { sponsor?: string }>) => (
+        overrides?.[7]?.sponsor
+          ? readyPreview()
+          : readyPreview({ warnings: [sponsorWarning], warning_count: 1 })
       ));
       renderPanel();
-      await screen.findByText('add a tag');
+      await screen.findByText('check the sponsor');
       await userEvent.click(editToggle()!);
-      await userEvent.click(await chip('business'));
-      await waitFor(() => expect(mockPreview).toHaveBeenLastCalledWith([7], { 7: { sponsor_tags: ['business'] } }, undefined));
-      await waitFor(() => expect(dd('Tags')).toBe('business'));
-      expect(screen.queryByText('add a tag')).toBeNull();
-      expect(screen.getByRole('group', { name: 'Tags' })).toBeDefined();
+      fireEvent.change(screen.getByLabelText('Sponsor'), { target: { value: 'Acme Inc' } });
+      await waitFor(() => expect(mockPreview).toHaveBeenLastCalledWith([7], { 7: { sponsor: 'Acme Inc' } }, undefined));
+      await waitFor(() => expect(screen.queryByText('check the sponsor')).toBeNull());
+      expect(screen.getByLabelText('Sponsor')).toBeDefined();
     });
 
     it('starts from the stored sponsor, shows the typed override and compares with the stored values', async () => {
-      const stored = { sponsor: 'Bad Name!', aliases: [], tags: [] };
+      const stored = { sponsor: 'Bad Name!', aliases: [] };
       mockPreview.mockImplementation(async (_ids: number[], overrides?: Record<number, { sponsor?: string }>) => readyPreview({
         submissions: [{ ...submissionEntry(7, 'network', { ...body, sponsor: overrides?.[7]?.sponsor ?? stored.sponsor, tier: 'network', network_id: 'example-network' }), base: stored }],
       }));
@@ -355,12 +344,12 @@ describe('AdSieveSharePanel', () => {
       renderPanel();
       await screen.findByText('Ready');
       await userEvent.click(editToggle()!);
-      await userEvent.click(await chip('vpn'));
+      fireEvent.change(screen.getByLabelText('Aliases'), { target: { value: 'Acme Corp' } });
       const share = screen.getByRole('button', { name: 'Share to AdSieve' });
       expect((share as HTMLButtonElement).disabled).toBe(true);
       await waitFor(() => expect((share as HTMLButtonElement).disabled).toBe(false));
       await userEvent.click(share);
-      expect(mockSubmit).toHaveBeenCalledWith([{ id: 7, tier: 'network', overrides: { sponsor_tags: ['vpn'] } }]);
+      expect(mockSubmit).toHaveBeenCalledWith([{ id: 7, tier: 'network', overrides: { sponsor_aliases: ['Acme Corp'] } }]);
     });
 
     it('is hidden once the pattern is submitted and after it is sent', async () => {
@@ -401,35 +390,32 @@ describe('AdSieveSharePanel', () => {
     it('keeps the editor reachable when an edit makes the pattern not ready', async () => {
       mockPreview.mockImplementation(async (_ids: number[], overrides?: Record<number, unknown>) => (
         overrides?.[7]
-          ? readyPreview({ ready: [], submissions: [], rejected: [{ id: 7, sponsor: 'Acme', reasons: ['unknown tag: zzz'], code: 'invalid' }] })
+          ? readyPreview({ ready: [], submissions: [], rejected: [{ id: 7, sponsor: 'Acme', reasons: ['sponsor name is not in the text'], code: 'invalid' }] })
           : readyPreview()
       ));
       renderPanel();
       await screen.findByText('Ready');
       await userEvent.click(editToggle()!);
-      await userEvent.click(await chip('vpn'));
-      await screen.findByText('unknown tag: zzz');
-      expect(screen.getByRole('group', { name: 'Tags' })).toBeDefined();
+      fireEvent.change(screen.getByLabelText('Sponsor'), { target: { value: 'Acme Inc' } });
+      await screen.findByText('sponsor name is not in the text');
+      expect(screen.getByLabelText('Sponsor')).toBeDefined();
     });
 
     describe('prefill', () => {
-      const withTags = readyPreview({
-        submissions: [submissionEntry(7, 'network', { ...body, tier: 'network', network_id: 'example-network', sponsor_aliases: ['Acme Corp', 'ACME'], sponsor_tags: ['business', 'vpn'] })],
+      const withAliases = readyPreview({
+        submissions: [submissionEntry(7, 'network', { ...body, tier: 'network', network_id: 'example-network', sponsor_aliases: ['Acme Corp', 'ACME'] })],
       });
-      const sentOverride = (overrides?: Record<number, { sponsor_tags?: string[]; sponsor_aliases?: string[] }>) => (overrides?.[7]
-        ? readyPreview({ submissions: [{ ...submissionEntry(7, 'network', { ...body, tier: 'network', network_id: 'example-network', sponsor_aliases: ['Acme Corp', 'ACME'], sponsor_tags: overrides[7].sponsor_tags ?? ['business', 'vpn'] }), base: withTags.submissions[0].base }] })
-        : withTags);
+      const sentOverride = (overrides?: Record<number, { sponsor?: string; sponsor_aliases?: string[] }>) => (overrides?.[7]
+        ? readyPreview({ submissions: [{ ...submissionEntry(7, 'network', { ...body, tier: 'network', network_id: 'example-network', sponsor_aliases: ['Acme Corp', 'ACME'] }), base: withAliases.submissions[0].base }] })
+        : withAliases);
 
-      it('opens with the sponsor, aliases and tags the body carries', async () => {
+      it('opens with the sponsor and aliases the body carries', async () => {
         mockPreview.mockImplementation(async (_ids: number[], o?: Record<number, never>) => sentOverride(o));
         renderPanel();
         await screen.findByText('Ready');
         await userEvent.click(editToggle()!);
         expect((screen.getByLabelText('Sponsor') as HTMLInputElement).value).toBe('Acme');
         expect((screen.getByLabelText('Aliases') as HTMLInputElement).value).toBe('Acme Corp, ACME');
-        expect(screen.getByRole('button', { name: 'business' }).getAttribute('aria-pressed')).toBe('true');
-        expect(screen.getByRole('button', { name: 'vpn' }).getAttribute('aria-pressed')).toBe('true');
-        expect(screen.getByRole('button', { name: 'technology' }).getAttribute('aria-pressed')).toBe('false');
       });
 
       it('sends no override when the editor is untouched', async () => {
@@ -442,30 +428,29 @@ describe('AdSieveSharePanel', () => {
         expect(mockPreview).toHaveBeenCalledTimes(1);
       });
 
-      it('keeps the prefill after an edit is checked and shows it again after toggling a tag back', async () => {
+      it('keeps the prefill after an edit is checked and shows it again after the edit is reverted', async () => {
         mockPreview.mockImplementation(async (_ids: number[], o?: Record<number, never>) => sentOverride(o));
         renderPanel();
         await screen.findByText('Ready');
         await userEvent.click(editToggle()!);
-        await userEvent.click(screen.getByRole('button', { name: 'technology' }));
-        await waitFor(() => expect(mockPreview).toHaveBeenLastCalledWith([7], { 7: { sponsor_tags: ['business', 'vpn', 'technology'] } }, undefined));
+        fireEvent.change(screen.getByLabelText('Sponsor'), { target: { value: 'Acme Inc' } });
+        await waitFor(() => expect(mockPreview).toHaveBeenLastCalledWith([7], { 7: { sponsor: 'Acme Inc' } }, undefined));
         expect((screen.getByLabelText('Aliases') as HTMLInputElement).value).toBe('Acme Corp, ACME');
-        await userEvent.click(screen.getByRole('button', { name: 'technology' }));
+        fireEvent.change(screen.getByLabelText('Sponsor'), { target: { value: 'Acme' } });
         await waitFor(() => expect(mockPreview).toHaveBeenLastCalledWith([7], undefined, undefined));
       });
 
-      it('sends an empty tag list once every tag is cleared', async () => {
+      it('sends an empty alias list once every alias is cleared', async () => {
         mockPreview.mockImplementation(async (_ids: number[], o?: Record<number, never>) => sentOverride(o));
         renderPanel();
         await screen.findByText('Ready');
         await userEvent.click(editToggle()!);
-        await userEvent.click(screen.getByRole('button', { name: 'business' }));
-        await userEvent.click(screen.getByRole('button', { name: 'vpn' }));
-        await waitFor(() => expect(mockPreview).toHaveBeenLastCalledWith([7], { 7: { sponsor_tags: [] } }, undefined));
+        fireEvent.change(screen.getByLabelText('Aliases'), { target: { value: '' } });
+        await waitFor(() => expect(mockPreview).toHaveBeenLastCalledWith([7], { 7: { sponsor_aliases: [] } }, undefined));
         const share = screen.getByRole('button', { name: 'Share to AdSieve' });
         await waitFor(() => expect((share as HTMLButtonElement).disabled).toBe(false));
         await userEvent.click(share);
-        expect(mockSubmit).toHaveBeenCalledWith([{ id: 7, tier: 'network', overrides: { sponsor_tags: [] } }]);
+        expect(mockSubmit).toHaveBeenCalledWith([{ id: 7, tier: 'network', overrides: { sponsor_aliases: [] } }]);
       });
     });
   });

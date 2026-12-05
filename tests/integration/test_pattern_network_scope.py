@@ -19,8 +19,8 @@ def _network(db, network, override=None):
 def _matches_feed(db, pid):
     pattern = db.get_ad_pattern_by_id(pid)
     return pattern_passes_scope(
-        pattern['scope'], pattern['network_id'], pattern['podcast_id'], pattern['source'], set(),
-        podcast_id=SLUG, network_id=db.get_effective_network_id(SLUG), podcast_tag_set=set())
+        pattern['scope'], pattern['network_id'], pattern['podcast_id'],
+        podcast_id=SLUG, network_id=db.get_effective_network_id(SLUG))
 
 
 def test_put_network_scope_takes_the_feeds_network(app_client, fp_feed, fp_pattern):

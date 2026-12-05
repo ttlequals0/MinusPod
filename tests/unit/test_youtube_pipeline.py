@@ -20,7 +20,7 @@ from youtube.settings import YouTubeSettings
 from tests.unit.pipeline_run_support import _install_recorder
 
 PODCAST = {'id': 7, 'slug': 'yt-feed', 'feed_type': 'youtube', 'youtube_source_kind': 'playlist',
-           'youtube_source_id': 'PL1', 'description': None, 'tags': None, 'dai_platform': None,
+           'youtube_source_id': 'PL1', 'description': None, 'dai_platform': None,
            'passthrough_enabled': None, 'skip_ad_detection': None, 'detection_mode': None,
            'yt_llm_on_top_override': None}
 SEGMENTS = [{'start': 0.0, 'end': 60.0, 'text': 'hello', 'words': []}]

@@ -44,7 +44,7 @@ const PAGED = [
 // The frontend builds these paths raw and ids are hex today, so these keys agree with its requests.
 const FEED_PATHS = (slug) => {
   const f = `/feeds/${encodeURIComponent(slug)}`;
-  return [f, `${f}/tags`, `${f}/cue-templates`, `${f}/cue-detections/advisory`, `${f}/ad-distribution`,
+  return [f, `${f}/cue-templates`, `${f}/cue-detections/advisory`, `${f}/ad-distribution`,
     `${f}/subscriber-keys`, `${f}/cue-candidate-dismissals`];
 };
 

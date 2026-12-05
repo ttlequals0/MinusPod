@@ -4,7 +4,6 @@ import { setTextScale } from './fixtures/text-scale';
 import { shoot as capture } from './fixtures/shots';
 import { sharedStub, syncStatus } from './fixtures/stubs';
 import { expectSingleRow, wrappedGroups } from './fixtures/single-row';
-import { tagVocabulary } from './fixtures/tag-vocabulary';
 
 const TEXT = 'This episode is brought to you by Acme. Visit example.com/show for twenty percent off your first order.';
 
@@ -24,7 +23,7 @@ const PREVIEW = {
   ready: [1, 2], ready_count: 2, warning_count: 0, rejected_count: 0, pattern_count: 2, omitted_count: 0,
   omitted_reasons: { disabled: 0, unused: 0, submitted: 0 }, warnings: [], rejected: [],
   tiers: [1, 2].map((id) => ({ id, allowed: ['all', 'network', 'show'], narrowest: 'show' })),
-  submissions: [1, 2].map((id) => ({ id, tier: 'show', body: { text_template: TEXT, sponsor: 'Acme', category: 'sponsor', source_language: 'en', tier: 'show', show_guid: 'a1b2c3d4-0000-4000-8000-000000000001' }, base: { sponsor: 'Acme', aliases: [], tags: [] } })),
+  submissions: [1, 2].map((id) => ({ id, tier: 'show', body: { text_template: TEXT, sponsor: 'Acme', category: 'sponsor', source_language: 'en', tier: 'show', show_guid: 'a1b2c3d4-0000-4000-8000-000000000001' }, base: { sponsor: 'Acme', aliases: [] } })),
   dedupe: [1, 2].map((id) => ({ id, band: 'new', communityId: null, similarity: null })),
 };
 
@@ -53,8 +52,7 @@ async function mockApi(page: Page, { consent, paused = false, rateLimit = false,
     else if (p === '/community-patterns/submit') body = { items: [{ id: 1, outboxId: 7, outcome: 'queued' }, { id: 2, outboxId: 8, outcome: 'queued' }] };
     else if (p === '/community-patterns/outbox') {
       body = { items: [7, 8].map((id) => ({ id, kind: 'submit', patternId: id - 6, status: 'done', result: { result: 'created' }, lastError: null, nextAttemptAt: null })) };
-    } else if (p === '/tags/vocabulary') body = tagVocabulary();
-    else if (p === '/system/status') {
+    } else if (p === '/system/status') {
       body = { status: 'ok', version: '2.104.2', uptime: 100, feeds: { total: 1 }, episodes: { total: 1, byStatus: {} }, storage: { usedMb: 1, fileCount: 1 },
         settings: { retentionDays: 30, whisperModel: 'small', whisperDevice: 'cpu', baseUrl: '' },
         podping: { listenerEnabled: true, allNodesDown: false, degradedSince: null, nodes: [], check: null },
@@ -233,14 +231,14 @@ for (const { width, scale } of CASES) {
       await shoot(page, `bulk-review-${width}-${scale}`);
     });
 
-    test('the review step explains the missing tag warning and its editor keeps one line', async ({ page }) => {
+    test('the review step shows a warning and its sponsor editor keeps one line', async ({ page }) => {
       test.skip(![390, 1280].includes(width) || scale !== 100, 'two widths are enough for the review step');
       await setTextScale(page, scale);
       await mockApi(page, { consent: 'contribute' });
       await page.route('**/api/v1/patterns/preview-export', async (route) => {
-        const tags: string[] | undefined = route.request().postDataJSON()?.overrides?.[1]?.sponsor_tags;
-        const submissions = PREVIEW.submissions.map((sub) => (sub.id === 1 && tags ? { ...sub, body: { ...sub.body, sponsor_tags: tags } } : sub));
-        const warnings = tags ? [] : [{ id: 1, sponsor: 'Acme', warnings: [{ code: 'missing_tag', message: 'add a tag' }] }];
+        const sponsor: string | undefined = route.request().postDataJSON()?.overrides?.[1]?.sponsor;
+        const submissions = PREVIEW.submissions.map((sub) => (sub.id === 1 && sponsor ? { ...sub, body: { ...sub.body, sponsor } } : sub));
+        const warnings = sponsor ? [] : [{ id: 1, sponsor: 'Acme', warnings: [{ code: 'other', message: 'check the sponsor' }] }];
         await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...PREVIEW, submissions, warnings, warning_count: warnings.length }) });
       });
       await page.goto('patterns');
@@ -248,20 +246,17 @@ for (const { width, scale } of CASES) {
       const dialog = page.getByRole('dialog', { name: 'Export patterns' });
       await dialog.getByRole('button', { name: 'Submit to AdSieve' }).click();
       const card = dialog.getByLabel('Pattern 1');
-      await expect(card.getByText('add a tag')).toBeVisible();
-      await expect(card.getByText(/podcast genre .* or sponsor industry/)).toBeVisible();
-      await capture(page, `tag-warning-${width}-${scale}`, 'bulk-v5');
-      await card.getByRole('button', { name: 'Edit sponsor and tags' }).click();
+      await expect(card.getByText('check the sponsor')).toBeVisible();
+      await capture(page, `sponsor-warning-${width}-${scale}`, 'bulk-v5');
+      await card.getByRole('button', { name: 'Edit sponsor' }).click();
       await expect(card.getByLabel('Sponsor', { exact: true })).toHaveValue('Acme');
-      const chip = card.getByRole('group', { name: 'Tags' }).getByRole('button', { name: 'business', exact: true });
-      await chip.click();
-      await expect(chip).toHaveAttribute('aria-pressed', 'true');
-      await expect(card.getByText('add a tag')).toHaveCount(0);
+      await card.getByLabel('Sponsor', { exact: true }).fill('Acme Corp');
+      await expect(card.getByText('check the sponsor')).toHaveCount(0);
       await expectSingleRow([dialog.getByRole('button', { name: 'Back' }), dialog.getByRole('button', { name: /^Send/ })], { label: 'review footer' });
       await expectNoWrappedGroups(dialog.getByTestId('adsieve-review-list'), 'review step');
       expect(await noSideways(page)).toBe(true);
       await card.getByRole('button', { name: 'Close edit' }).evaluate((el) => el.scrollIntoView({ block: 'start' }));
-      await capture(page, `tag-editor-${width}-${scale}`, 'bulk-v5');
+      await capture(page, `sponsor-editor-${width}-${scale}`, 'bulk-v5');
     });
 
     test('Settings AdSieve card and its dialogs keep button groups on one line', async ({ page }) => {

@@ -21,9 +21,6 @@
           "sponsor_aliases": [
             "acme.example"
           ],
-          "sponsor_tags": [
-            "business"
-          ],
           "source_language": "ru",
           "tier": "all",
           "network_id": null,
@@ -52,9 +49,6 @@
           "sponsor": "Acme",
           "sponsor_aliases": [
             "acme.example"
-          ],
-          "sponsor_tags": [
-            "business"
           ],
           "source_language": "ar",
           "tier": "all",
@@ -85,9 +79,6 @@
           "sponsor_aliases": [
             "acme.example"
           ],
-          "sponsor_tags": [
-            "business"
-          ],
           "source_language": "zh",
           "tier": "all",
           "network_id": null,
@@ -117,9 +108,6 @@
           "sponsor_aliases": [
             "acme.example"
           ],
-          "sponsor_tags": [
-            "business"
-          ],
           "source_language": "ja",
           "tier": "network",
           "network_id": "example_network",
@@ -139,7 +127,6 @@
     ],
     "next": 418,
     "has_more": true,
-    "vocabulary_version": 1,
     "ad_scopes_version": 7
   }
 }

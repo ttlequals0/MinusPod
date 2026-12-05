@@ -22,7 +22,7 @@ const PATTERNS = [
   pattern(4, { scope: 'podcast', podcast_id: 'p1', podcast_name: 'The Daily Tech Show', sponsor: 'Acme' }),
 ];
 
-const sponsorState = (id: number, name: string) => ({ id, name, aliases: [], tags: [], isActive: true, origin: null });
+const sponsorState = (id: number, name: string) => ({ id, name, aliases: [], isActive: true, origin: null });
 const sponsorSuggestion = (id: number, kind: string, payload: object, name: string, over: object = {}) => ({
   id, runId: 1, sponsorId: 40 + id, kind, status: 'pending', confidence: 0.91,
   reasons: ['The name looks like a misspelling of the brand heard in the ad.'], payload,
@@ -33,7 +33,7 @@ const sponsorSuggestion = (id: number, kind: string, payload: object, name: stri
 
 const SPONSOR_SUGGESTIONS = [
   sponsorSuggestion(1, 'sponsor_rename', { name: 'Acme Holdings' }, 'Akme Holdngs'),
-  sponsorSuggestion(2, 'sponsor_merge', { intoId: 99, into: 'Acme Corp', gainedTags: ['finance'] }, 'Akme Holdings'),
+  sponsorSuggestion(2, 'sponsor_merge', { intoId: 99, into: 'Acme Corp' }, 'Akme Holdings'),
   sponsorSuggestion(3, 'sponsor_not_sponsor', {}, 'The Daily Tech Show', {
     reasons: ['This is the name of a show, not a company that buys ads.'],
   }),

@@ -1119,14 +1119,6 @@ class RSSParser:
                 out.append(lab)
         return out
 
-    @staticmethod
-    def extract_episode_categories(entry) -> list[str]:
-        """Extract iTunes category strings from a single feedparser entry."""
-        if entry is None:
-            return []
-        tags = entry.get('tags', []) if hasattr(entry, 'get') else getattr(entry, 'tags', [])
-        return RSSParser._dedup_category_labels(tags)
-
     def generate_episode_id(self, episode_url: str, guid: str = None) -> str:
         """Generate consistent episode ID from GUID or URL.
 
@@ -2052,20 +2044,6 @@ class RSSParser:
                     if best:
                         upstream_transcript_url, upstream_transcript_type = best
 
-                # Map per-episode iTunes categories to vocabulary tags.
-                ep_tags: list[str] = []
-                try:
-                    from utils.community_tags import map_itunes_category
-                    raw_cats = self.extract_episode_categories(entry)
-                    seen = set()
-                    for cat in raw_cats:
-                        tag = map_itunes_category(cat)
-                        if tag and tag not in seen:
-                            seen.add(tag)
-                            ep_tags.append(tag)
-                except Exception as e:
-                    logger.warning(f"Episode iTunes category mapping failed: {e}")
-
                 description, itunes_summary = self._resolve_item_text(entry, raw_item)
                 content_encoded = self._resolve_item_content(entry, raw_item, description)
                 episodes.append({
@@ -2083,7 +2061,6 @@ class RSSParser:
                     'upstream_chapters_url': upstream_chapters_url,
                     'upstream_transcript_url': upstream_transcript_url,
                     'upstream_transcript_type': upstream_transcript_type,
-                    'tags': ep_tags,
                 })
 
         # De-duplicate episodes (keep latest when multiple versions exist)

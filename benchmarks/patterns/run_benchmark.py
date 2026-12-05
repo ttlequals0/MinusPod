@@ -112,7 +112,7 @@ def run_child(args):
     save()
 
     feed = catalog.TARGET_FEED
-    scoped = matcher._filter_patterns_by_scope(feed["podcast_id"], feed["network_id"], feed["tags"])
+    scoped = matcher._filter_patterns_by_scope(feed["podcast_id"], feed["network_id"])
     langed = [p for p in scoped if not p.source_language or p.source_language == feed["language"]]
     result["filtering"] = {"loaded": len(matcher._patterns), "after_scope_and_tags": len(scoped),
                            "after_language": len(langed)}
@@ -133,7 +133,7 @@ def run_child(args):
             start = time.perf_counter()
             matches = matcher.find_matches(segments, podcast_id=feed["podcast_id"],
                                            network_id=feed["network_id"],
-                                           podcast_tags=feed["tags"], language=feed["language"])
+                                           language=feed["language"])
             total = time.perf_counter() - start
             for attr in ("_find_content_matches", "_find_phrase_matches", "_matching_pattern_snapshot"):
                 matcher.__dict__.pop(attr, None)
@@ -157,7 +157,7 @@ def run_child(args):
         segments = load_segments(args.transcripts[-1])
         profiler = cProfile.Profile()
         profiler.runcall(matcher.find_matches, segments, podcast_id=feed["podcast_id"],
-                         network_id=feed["network_id"], podcast_tags=feed["tags"],
+                         network_id=feed["network_id"],
                          language=feed["language"])
         stats = pstats.Stats(profiler)
         stats.strip_dirs().sort_stats("cumulative")
@@ -251,8 +251,8 @@ def render_markdown(report):
                          f"{med['catalog_refresh_s']} | {med['tfidf_scoring_s']} | {med['fuzzy_phrase_s']} | "
                          f"{med['other_s']} | {int(med['matches'])} |")
     lines += ["", "## Patterns that survive filtering", "",
-              "Target feed: podcast example-podcast-0 in network example-network-0, tags business and technology, language en.", "",
-              "| Patterns loaded | After scope and tags | After language |", "|---|---|---|"]
+              "Target feed: podcast example-podcast-0 in network example-network-0, language en.", "",
+              "| Patterns loaded | After scope | After language |", "|---|---|---|"]
     for r in report["sizes"]:
         f = r.get("filtering")
         if f:
