@@ -21,6 +21,7 @@ from brand_contamination import brand_mention_offsets, contaminating_brands
 from brand_matchers import (
     count_brand_occurrences, brand_match_candidates,
     declared_sponsor_names_lower, first_brand_occurrence, get_sponsor_row_or_stub)
+from utils.json_fields import decode_json_list
 from utils.text import (
     extract_text_from_segments, timed_spans_from_segments, transcript_gaps, word_boundary_re,
 )
@@ -496,6 +497,15 @@ MIN_READ_WORDS_PER_SECOND = 2.0
 MAX_CHARS_PER_WORD = 20
 
 
+def _stored_variants(raw) -> list[str] | None:
+    """A pattern's stored intro or outro phrases, non-string items dropped; None when the value
+    is not a JSON list."""
+    if raw in (None, '', 'null'):
+        return []
+    phrases = decode_json_list(raw)
+    return None if phrases is None else [p for p in phrases if isinstance(p, str)]
+
+
 def max_read_length(avg_duration: float | None, template: str = '') -> float:
     """Longest span a read of this pattern can take, never above MAX_MATCH_DURATION.
 
@@ -833,21 +843,21 @@ class TextPatternMatcher:
             self._pattern_row_index = {}
             self._pattern_buckets = {}
 
+            unreadable = []
             for p in patterns:
-                # Parse JSON fields
-                intro_variants = p.get('intro_variants', '[]')
-                if isinstance(intro_variants, str):
-                    intro_variants = json.loads(intro_variants)
-
-                outro_variants = p.get('outro_variants', '[]')
-                if isinstance(outro_variants, str):
-                    outro_variants = json.loads(outro_variants)
+                intro_variants = _stored_variants(p.get('intro_variants'))
+                outro_variants = _stored_variants(p.get('outro_variants'))
+                # Rows written by global promotion before this fix hold their variants JSON-encoded
+                # twice, so they decode to a string; such rows stay out of matching.
+                if intro_variants is None or outro_variants is None:
+                    unreadable.append(p['id'])
+                    continue
 
                 self._patterns.append(AdPattern(
                     id=p['id'],
                     text_template=p.get('text_template', ''),
-                    intro_variants=intro_variants or [],
-                    outro_variants=outro_variants or [],
+                    intro_variants=intro_variants,
+                    outro_variants=outro_variants,
                     sponsor=p.get('sponsor'),
                     scope=p.get('scope', 'podcast'),
                     podcast_id=p.get('podcast_id'),
@@ -861,6 +871,11 @@ class TextPatternMatcher:
                     category=p.get('sponsor_segment_category') or p.get('category'),
                     created_by=p.get('created_by'),
                 ))
+            if unreadable:
+                logger.warning(
+                    f"Skipped {len(unreadable)} pattern(s) whose intro/outro variants are not a "
+                    f"JSON list (ids {unreadable}): they do not match, and a global one blocks a "
+                    f"new promotion of its sponsor until it is deleted")
 
             # Build TF-IDF vectors for pattern templates
             if self._patterns:
@@ -1315,7 +1330,7 @@ class TextPatternMatcher:
                         if end_time is None:
                             # No stored duration to estimate from: keep to the matched text.
                             span_estimated = self._text_only_span(
-                                pattern.id, start_time, intro_text_end, best_pos, intro_end_pos,
+                                pattern, start_time, intro_text_end, best_pos, intro_end_pos,
                                 segment_map, segments)
                             if span_estimated is None:
                                 continue
@@ -1364,7 +1379,7 @@ class TextPatternMatcher:
                         if start_time is None:
                             # No stored duration to estimate from: keep to the matched text.
                             span_estimated = self._text_only_span(
-                                pattern.id, outro_text_start, end_time, best_pos, best_pos + len(matched),
+                                pattern, outro_text_start, end_time, best_pos, best_pos + len(matched),
                                 segment_map, segments)
                             if span_estimated is None:
                                 continue
@@ -1532,14 +1547,16 @@ class TextPatternMatcher:
             search_start, search_to_pos, self._phrase_start_time, anchor_at_start=False
         )
 
-    def _text_only_span(self, pattern_id, start, end, start_char, end_char, segment_map, segments):
+    def _text_only_span(self, pattern, start, end, start_char, end_char, segment_map, segments):
         """Whether matched text's own timing, as a whole span, must stay estimated; None to drop it.
 
         It is dropped (and logged) unless every segment the text touches has word times (else
         the times are whole segment edges, mostly not the phrase), the span is positive and no
         longer than a phrase runs (MAX_PHRASE_SPAN_S, which a phrase split by a transcript gap
         exceeds), and it is not the transcript-end fallback of _char_pos_to_time. A pause of
-        PHRASE_PAUSE_S or more between its words keeps it estimated.
+        PHRASE_PAUSE_S or more between its words keeps it estimated, and so does a learned
+        global pattern's phrase: automatic promotion stores no duration when its source has
+        none the template can take, and such a row's lone phrase is held, never cut.
         """
         aligned = []
         if not segments or end <= start:
@@ -1553,9 +1570,11 @@ class TextPatternMatcher:
                        if seg_start < end_char and start_char < seg_end]
             reason = None if all(aligned) else 'its text has no word times'
         if reason:
-            logger.info(f"Dropped a phrase-only match of pattern {pattern_id} at {start:.1f}s "
+            logger.info(f"Dropped a phrase-only match of pattern {pattern.id} at {start:.1f}s "
                         f"(no stored duration): {reason}")
             return None
+        if pattern.scope == 'global' and not pattern.is_defined:
+            return True
         words = [{'start': word_start, 'end': word_end} for words in aligned
                  for _cs, _ce, word_start, word_end in words
                  if word_start >= start - 0.01 and word_end <= end + 0.01]

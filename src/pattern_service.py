@@ -13,8 +13,8 @@ from config import (
     SPONSOR_GLOBAL_THRESHOLD
 )
 from pattern_cleanup import auto_review_can_run
-from text_pattern_matcher import TextPatternMatcher
-from pattern_variants import merge_variants
+from text_pattern_matcher import TextPatternMatcher, max_read_length
+from pattern_variants import merge_variants, variants_for_pattern
 from utils.pattern_merge import is_own, merge_refusal
 from utils.constants import (
     canonical_sponsor,
@@ -717,6 +717,19 @@ class PatternService:
                 key=lambda p: p.get('confirmation_count', 0)
             )
 
+            # Template, phrases and duration all come from the one source read. A
+            # lone intro or outro match spans the duration, or with none just the
+            # phrase's word-timed words; either way it is held for review.
+            # The duration also bounds how far apart two phrases may be cut, so an
+            # average that long ads stretched past what the template can take does
+            # not travel to every feed. Stored as one sample (duration_samples = 1),
+            # so the first measured overlap moves it halfway.
+            intro_variants, outro_variants = variants_for_pattern(best_pattern)
+            template = best_pattern.get('text_template') or ''
+            source_duration = best_pattern.get('avg_duration')
+            duration = (source_duration if source_duration
+                        and 0 < source_duration <= max_read_length(None, template) else None)
+
             # Create new global pattern
             sponsor_id = get_or_create_known_sponsor(self.db, sponsor)
             global_id = self.db.create_ad_pattern(
@@ -724,8 +737,9 @@ class PatternService:
                 category=categories.pop(),
                 text_template=best_pattern.get('text_template'),
                 sponsor_id=sponsor_id,
-                intro_variants=best_pattern.get('intro_variants', []),
-                outro_variants=best_pattern.get('outro_variants', []),
+                intro_variants=intro_variants,
+                outro_variants=outro_variants,
+                duration=duration,
                 source_language=best_pattern.get('source_language'),
             )
 
