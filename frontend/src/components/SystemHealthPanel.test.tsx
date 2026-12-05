@@ -552,7 +552,7 @@ describe('SystemHealthPanel: pattern server', () => {
     const toggle = screen.getByRole('button', { name: 'Podping details' });
     expect(toggle.getAttribute('aria-controls')).toBe('podping-node-details');
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
-    expect(toggle.className).toContain('min-w-[7rem] flex-1 min-h-[44px] flex items-center gap-2 text-sm text-left');
+    expect(toggle.className).toContain('min-w-[7rem] flex-1 text-left');
     expect(toggle.textContent).toMatch(/^Podping /);
   });
 

@@ -79,9 +79,12 @@ export function rollupHealth(status: SystemStatus): Health {
   return 'healthy';
 }
 
+// One box for plain rows and disclosure toggles, so every row lines up.
+const ROW = 'flex items-start gap-2 text-sm py-1.5 pointer-coarse:py-3 pointer-coarse:min-h-11';
+
 function Row({ tone, label, detail }: { tone: Health | 'neutral'; label: string; detail?: string }) {
   return (
-    <div className="flex items-start gap-2 text-sm">
+    <div className={ROW}>
       <span className={`mt-1.5 w-2 h-2 rounded-full shrink-0 ${DOT[tone]}`} aria-hidden="true" />
       <div className="min-w-0">
         <span className="text-foreground">{label}</span>
@@ -112,7 +115,7 @@ function TranscriberRow({ t }: { t: NonNullable<SystemStatus['transcriber']> }) 
   );
 }
 
-const DETAIL_BOX = 'min-w-0 ml-4 mt-2 space-y-2 border-l border-border pl-3';
+const DETAIL_BOX = 'min-w-0 ml-4 mt-1 mb-2 space-y-2 border-l border-border pl-3';
 
 // A health row that opens a detail box; `actions` sit beside the toggle.
 function Disclosure({ id, label, dot, name, detail, actions, children }: {
@@ -126,19 +129,19 @@ function Disclosure({ id, label, dot, name, detail, actions, children }: {
       aria-expanded={open}
       aria-controls={id}
       aria-label={label}
-      className={`min-w-[7rem] flex-1 min-h-[44px] flex items-center gap-2 text-sm text-left ${focusRing}`}
+      className={`min-w-[7rem] flex-1 text-left ${ROW} ${focusRing}`}
     >
       <span className={`mt-1.5 w-2 h-2 rounded-full shrink-0 ${dot}`} aria-hidden="true" />
-      <span className="min-w-0 flex-1">
+      <span className="min-w-0">
         <span className="text-foreground">{name}</span>
         <span className="text-muted-foreground"> {detail}</span>
       </span>
-      <ChevronCaret expanded={open} className="w-4 h-4 shrink-0" />
+      <ChevronCaret expanded={open} className="w-4 h-4 mt-0.5 shrink-0" />
     </button>
   );
   return (
     <div>
-      {actions ? <div className="flex flex-wrap items-center gap-2">{toggle}{actions}</div> : toggle}
+      {actions ? <div className="flex flex-wrap items-start gap-2">{toggle}{actions}</div> : toggle}
       {open && <div id={id} className={DETAIL_BOX}>{children}</div>}
     </div>
   );
@@ -346,7 +349,7 @@ function SystemHealthPanel({ status, sectionVisible }: { status: SystemStatus; s
         <ChevronCaret expanded={open} />
       </button>
       {open && (
-        <div className="px-3 pb-3 pt-1 space-y-2 border-t border-border">
+        <div className="px-3 pb-3 pt-1 border-t border-border">
           {status.transcriber && <TranscriberRow t={status.transcriber} />}
           {status.podping && <PodpingRow p={status.podping} />}
           {status.feedRefresh && <FeedRefreshRow f={status.feedRefresh} />}

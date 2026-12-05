@@ -74,7 +74,7 @@ function FeedProblems() {
 
   const items = problems.data?.problems ?? [];
   return (
-    <section aria-labelledby="feed-problems-heading" className="space-y-2">
+    <section aria-labelledby="feed-problems-heading" className="pt-2 space-y-2">
       <h3 id="feed-problems-heading" className="flex items-center gap-2 text-sm font-medium text-foreground">
         Feed problems
         {items.length > 0 && <span className={`${countPill} ${tint.warning}`}>{items.length}</span>}
