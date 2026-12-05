@@ -209,6 +209,54 @@ describe('PatternExportDialog untrusted markup', () => {
 
   afterEach(() => { forced.recheck = null; });
 
+  const mixedPreview = {
+    ...readyPreview,
+    ready: [3, 4, 5], ready_count: 3, warning_count: 1, rejected_count: 1, pattern_count: 4,
+    warnings: [{ id: 5, sponsor: 'Warny', warnings: [{ code: 'w1', message: 'Short text' }] }],
+    rejected: [{ id: 6, sponsor: 'Bad', reasons: ['Too short'] }],
+    tiers: [3, 4, 5].map((id) => ({ id, allowed: ['all'], narrowest: 'all' })),
+  };
+
+  async function openMixedReadiness() {
+    mockPreview.mockResolvedValue(mixedPreview);
+    mockStartSync.mockResolvedValue({ started: true });
+    mockConsent.value = 'contribute';
+    render(<PatternExportDialog open patterns={[pattern, { ...pattern, id: 4 }, { ...pattern, id: 5 }, { ...pattern, id: 6 }]} onClose={vi.fn()} />);
+    await userEvent.click(screen.getByRole('radio', { name: /Check readiness/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Check readiness' }));
+    await screen.findByText('Ready (2)');
+  }
+
+  it('checks both ready groups by default, outside the summaries, with none for Rejected', async () => {
+    await openMixedReadiness();
+    const clean = screen.getByRole('checkbox', { name: 'Include Ready (2)' }) as HTMLInputElement;
+    const warned = screen.getByRole('checkbox', { name: 'Include Ready with warnings (1)' }) as HTMLInputElement;
+    expect(clean.checked).toBe(true);
+    expect(warned.checked).toBe(true);
+    expect(clean.closest('summary')).toBeNull();
+    expect(warned.closest('summary')).toBeNull();
+    expect(screen.getAllByRole('checkbox')).toHaveLength(2);
+    expect(screen.queryByText(/go to review/)).toBeNull();
+  });
+
+  it('sends only the clean ids to the review when Ready with warnings is unticked', async () => {
+    await openMixedReadiness();
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Include Ready with warnings (1)' }));
+    expect(screen.getByText('2 of 3 ready patterns go to review.')).toBeDefined();
+    mockPreview.mockClear();
+    await userEvent.click(screen.getByRole('button', { name: 'Submit to AdSieve' }));
+    await vi.waitFor(() => expect(mockPreview).toHaveBeenCalled(), { timeout: 4000 });
+    expect(mockPreview.mock.calls[0][0]).toEqual([3, 4]);
+  });
+
+  it('disables Submit and says why when no group is checked', async () => {
+    await openMixedReadiness();
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Include Ready (2)' }));
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Include Ready with warnings (1)' }));
+    expect((screen.getByRole('button', { name: 'Submit to AdSieve' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText('Choose at least one group to submit.')).toBeDefined();
+  });
+
   it('closes during the catalog update, and the late finish changes nothing', async () => {
     const onClose = vi.fn();
     await startCatalogUpdate(onClose);

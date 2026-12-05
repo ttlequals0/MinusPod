@@ -14,6 +14,7 @@ release notes.
 
 - Chapter boundary detection defaults to an output budget of 4096 tokens instead of 1500, like detection. A reasoning model spends the budget on reasoning before it writes the boundaries, so long windows ran out: the answer came back empty and was retried without reasoning, or came back cut off and lost its last boundaries. A value set in Settings is kept.
 - A thumbs up on an episode loads the patterns its promotion checks read once per rating instead of once per confirmed ad, so rating one with several ads is faster.
+- The readiness check in the Export patterns dialog has a checkbox on the Ready and Ready with warnings groups, so you can send only one group to the AdSieve review. Both start checked, and the dialog shows how many patterns go to review when one is unticked.
 
 ### Fixed
 
