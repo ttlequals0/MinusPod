@@ -40,7 +40,10 @@ SERVER_CHANGED_KEY = 'community_server_changed'
 def server_origin(url: str) -> str:
     """scheme://host:port with the scheme's default port filled in, so https://x and https://x:443 match."""
     parts = urlsplit(url)
-    return f"{parts.scheme}://{parts.hostname}:{parts.port or {'http': 80, 'https': 443}.get(parts.scheme)}"
+    port = parts.port or {'http': 80, 'https': 443}.get(parts.scheme)
+    return f"{parts.scheme}://{parts.hostname or ''}" + (f":{port}" if port else '')
+
+
 CONSENT_NEITHER = 'neither'
 CONSENT_RECEIVE = 'receive'
 CONSENT_CONTRIBUTE = 'contribute'

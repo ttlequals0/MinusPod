@@ -70,6 +70,17 @@ def test_v1_unlimited_sentinel(cg):
     assert gpu.get_available_system_memory_gb() == HOST_GB
 
 
+def test_v1_limit_on_the_process_cgroup_path(cg):
+    (cg / 'self_cgroup').write_text('5:cpu,memory:/docker/abc\n')
+    leaf = cg / 'cgroup' / 'memory' / 'docker' / 'abc'
+    leaf.mkdir(parents=True)
+    (leaf / 'memory.limit_in_bytes').write_text(f'{2 * GIB}\n')
+    (leaf / 'memory.usage_in_bytes').write_text(f'{GIB}\n')
+    (cg / 'cgroup' / 'memory' / 'memory.limit_in_bytes').write_text('9223372036854771712\n')
+    (cg / 'cgroup' / 'memory' / 'memory.usage_in_bytes').write_text(f'{GIB}\n')
+    assert gpu.get_available_system_memory_gb() == pytest.approx(1.0)
+
+
 def test_no_cgroup_files(cg):
     assert gpu._cgroup_available_bytes() is None
     assert gpu.get_available_system_memory_gb() == HOST_GB

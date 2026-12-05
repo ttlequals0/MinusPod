@@ -280,16 +280,18 @@ def _call_within_deadline(call, timeout: float, deadline: float | None, on_aband
 
 
 def _send(session, owned: bool, stream: bool, timeout: float, deadline: float | None, call):
-    """Run the request; an owned session is closed here unless streaming, or by the worker when it was abandoned."""
-    worker_closes = False
+    """Run the request; an owned session is closed here unless a stream succeeded, or by the worker when it was abandoned."""
     try:
-        return _call_within_deadline(call, timeout, deadline, session.close if owned else None)
+        response = _call_within_deadline(call, timeout, deadline, session.close if owned else None)
     except _WorkerAbandoned:
-        worker_closes = True
         raise
-    finally:
-        if owned and not stream and not worker_closes:
+    except BaseException:
+        if owned:
             session.close()
+        raise
+    if owned and not stream:
+        session.close()
+    return response
 
 
 def safe_get(

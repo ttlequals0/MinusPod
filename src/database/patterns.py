@@ -1,6 +1,7 @@
 """Ad patterns and corrections mixin for MinusPod database."""
 import json
 import logging
+import threading
 
 from config import (
     CORRECTION_ORIGIN_AUTO_PASS2, CORRECTION_ORIGIN_USER, SEGMENT_CATEGORIES,
@@ -131,12 +132,16 @@ _COUNTER_COLUMNS = frozenset({
     'confirmation_count', 'false_positive_count', 'last_matched_at', 'avg_duration', 'duration_samples'})
 
 
+_GENERATION_LOCK = threading.Lock()
+
+
 class PatternMixin:
     """Ad pattern and correction management methods."""
 
     def bump_pattern_generation(self) -> None:
         """Mark a write that can change what the promotion checks read from ad_patterns or its sponsor join."""
-        self._pattern_generation += 1
+        with _GENERATION_LOCK:
+            self._pattern_generation += 1
 
     def community_matching_enabled(self) -> bool:
         """Whether synced patterns take part in matching (the kill switch)."""

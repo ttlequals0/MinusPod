@@ -168,7 +168,7 @@ def _unreachable_default_adsieve_url(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def _offline_ssrf_resolution(request, monkeypatch):
-    """URL validation resolves hosts; answer names with a fixed public address so no test needs real DNS."""
+    """URL validation resolves names to one fixed public address; a test that needs another answer patches socket.getaddrinfo."""
     if request.node.get_closest_marker('allow_network') is None:
         answer = [(socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, '', ('93.184.216.34', 0))]
 

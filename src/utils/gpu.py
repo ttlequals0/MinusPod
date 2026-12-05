@@ -49,29 +49,38 @@ def _headroom(limit: str | None, usage: str | None, stat_path: Path, key: str) -
     return max(0, int(limit) - (int(usage) - _stat_value(stat_path, key)))
 
 
-def _cgroup_available_bytes() -> int | None:
-    """Memory left under the container cgroup limit in bytes, None if unlimited or unreadable."""
-    rel = ''
-    for line in (_read_text(_PROC_SELF_CGROUP) or '').splitlines():
-        if line.startswith('0::'):
-            rel = line[3:]
-    here = _CGROUP_ROOT / rel.lstrip('/')
+def _min_headroom(leaf: Path, root: Path, limit_name: str, usage_name: str, stat_key: str) -> int | None:
+    """Smallest headroom from leaf up to root, None when no level sets a limit."""
     values = []
-    for d in (here, *here.parents):
-        left = _headroom(_read_text(d / 'memory.max'), _read_text(d / 'memory.current'),
-                         d / 'memory.stat', 'inactive_file')
+    for d in (leaf, *leaf.parents):
+        limit = _read_text(d / limit_name)
+        if limit and limit.isdigit() and int(limit) >= _CGROUP_V1_UNLIMITED:
+            limit = None
+        left = _headroom(limit, _read_text(d / usage_name), d / 'memory.stat', stat_key)
         if left is not None:
             values.append(left)
-        if d == _CGROUP_ROOT:
+        if d == root:
             break
-    if values:
-        return min(values)
+    return min(values) if values else None
 
+
+def _cgroup_available_bytes() -> int | None:
+    """Memory left under the container cgroup limit in bytes, None if unlimited or unreadable."""
+    v2_rel = v1_rel = ''
+    for line in (_read_text(_PROC_SELF_CGROUP) or '').splitlines():
+        _, _, rest = line.partition(':')
+        controllers, _, path = rest.partition(':')
+        if line.startswith('0::'):
+            v2_rel = path
+        elif 'memory' in controllers.split(','):
+            v1_rel = path
+    left = _min_headroom(_CGROUP_ROOT / v2_rel.lstrip('/'), _CGROUP_ROOT, 'memory.max', 'memory.current',
+                         'inactive_file')
+    if left is not None:
+        return left
     v1 = _CGROUP_ROOT / 'memory'
-    limit = _read_text(v1 / 'memory.limit_in_bytes')
-    if limit and limit.isdigit() and int(limit) >= _CGROUP_V1_UNLIMITED:
-        return None
-    return _headroom(limit, _read_text(v1 / 'memory.usage_in_bytes'), v1 / 'memory.stat', 'total_inactive_file')
+    return _min_headroom(v1 / v1_rel.lstrip('/'), v1, 'memory.limit_in_bytes', 'memory.usage_in_bytes',
+                         'total_inactive_file')
 
 
 def _host_available_memory_gb() -> float | None:
