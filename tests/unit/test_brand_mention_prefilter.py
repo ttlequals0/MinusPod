@@ -87,3 +87,9 @@ def test_fold_covers_every_char_ignorecase_equates_with_an_ascii_letter():
         for letter in 'abcdefghijklmnopqrstuvwxyz':
             if re.match('(?i:' + letter + ')', char):
                 assert char.translate(_ASCII_FOLD).lower() == letter, hex(cp)
+
+
+def test_unhashable_aliases_value_is_ignored():
+    text = 'Acme and more Acme'
+    plain = brand_mention_offsets(text, [{'name': 'Acme', 'aliases': None}])
+    assert brand_mention_offsets(text, [{'name': 'Acme', 'aliases': {'x': 1}}]) == plain == {'Acme': [0, 14]}

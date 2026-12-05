@@ -15,6 +15,8 @@ from utils.pattern_similarity import VARIANT_THRESHOLD, canonicalize_for_dedupe,
 
 logger = logging.getLogger('podcast.pattern_clusters')
 
+_SLOW_CALL_MS = 500
+
 # (sponsor_id, own) -> (signature, clusters). Per-process cache; a signature mismatch
 # always recomputes, so a stale worker can only recompute, never serve wrong
 # data.
@@ -131,10 +133,13 @@ def merge_suggestions(patterns: Sequence[dict]) -> list[dict]:
     for key in list(_CACHE):
         if key not in live:
             _CACHE.pop(key, None)
-    logger.info(
+    elapsed_ms = (time.monotonic() - started) * 1000
+    # INFO only when the call recomputed or was slow; fast cached calls stay at DEBUG.
+    level = logging.INFO if n_recomputed or elapsed_ms >= _SLOW_CALL_MS else logging.DEBUG
+    logger.log(
+        level,
         "merge suggestions: patterns=%d groups=%d cached=%d recomputed=%d "
         "largest_recomputed=%d pairs=%d elapsed_ms=%d",
-        len(patterns), n_groups, n_cached, n_recomputed, largest, pairs,
-        (time.monotonic() - started) * 1000,
+        len(patterns), n_groups, n_cached, n_recomputed, largest, pairs, elapsed_ms,
     )
     return out

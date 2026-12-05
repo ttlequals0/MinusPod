@@ -78,15 +78,19 @@ def test_cache_invalidates_on_text_change():
     assert len(out) == 1 and set(out[0]['pattern_ids']) == {1, 2}
 
 
-def test_logs_one_diagnostic_line_per_call(caplog):
+def test_diagnostic_line_is_info_only_when_recomputed_or_slow(caplog, monkeypatch):
     pats = [
         _p(1, 1, _READ_A, sponsor='Zorbo'), _p(2, 1, _READ_A2, sponsor='Zorbo'),
         _p(3, 2, _READ_A, sponsor='Quux'), _p(4, 2, _READ_FAR, sponsor='Quux'),
     ]
-    with caplog.at_level(logging.INFO, logger='podcast.pattern_clusters'):
+    with caplog.at_level(logging.DEBUG, logger='podcast.pattern_clusters'):
         merge_suggestions(pats)
         merge_suggestions(pats)
-    first, second = [r.getMessage() for r in caplog.records if r.name == 'podcast.pattern_clusters']
+        monkeypatch.setattr(pattern_clusters, '_SLOW_CALL_MS', -1)
+        merge_suggestions(pats)
+    records = [r for r in caplog.records if r.name == 'podcast.pattern_clusters']
+    assert [r.levelno for r in records] == [logging.INFO, logging.DEBUG, logging.INFO]
+    first, second = records[0].getMessage(), records[1].getMessage()
     f = {k: int(v) for k, v in re.findall(r'(\w+)=(\d+)', first)}
     s = {k: int(v) for k, v in re.findall(r'(\w+)=(\d+)', second)}
     assert f['patterns'] == 4 and f['groups'] == 2 and f['recomputed'] == 2 and f['largest_recomputed'] == 2

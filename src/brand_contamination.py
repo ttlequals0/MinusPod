@@ -42,7 +42,11 @@ def brand_mention_offsets(text: str, brands, compiled=None) -> dict[str, list[in
         if row is None:
             continue
         aliases = row.get('aliases')
-        terms, ascii_only = _match_terms(row['name'], tuple(str(a) for a in aliases if a) if isinstance(aliases, list) else aliases)
+        if isinstance(aliases, list):
+            aliases = tuple(str(a) for a in aliases if a)
+        elif not isinstance(aliases, (str, tuple)):
+            aliases = None
+        terms, ascii_only = _match_terms(row['name'], aliases)
         # A whole-word match contains the literal term, so skip brands whose ASCII terms are absent.
         if ascii_only:
             if folded is None:
@@ -50,9 +54,8 @@ def brand_mention_offsets(text: str, brands, compiled=None) -> dict[str, list[in
             if not any(term in folded for term in terms):
                 continue
         pattern = (compiled or {}).get(row['name']) or word_boundary_re(terms)
-        if pattern is None:
-            continue
-        patterns[row['name']] = pattern
+        if pattern is not None:
+            patterns[row['name']] = pattern
     return pattern_offsets(text, patterns)
 
 

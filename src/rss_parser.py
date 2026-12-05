@@ -359,6 +359,12 @@ def normalize_episode_type(raw) -> str | None:
     return value if value in _EPISODE_TYPES else None
 
 
+def episode_type_line(raw) -> str | None:
+    """The item <itunes:episodeType> line for a valid type, else None; the value is whitelisted so needs no escaping."""
+    episode_type = normalize_episode_type(raw)
+    return f'  <itunes:episodeType>{episode_type}</itunes:episodeType>' if episode_type else None
+
+
 def item_body_html(raw, *, slug, episode_id, cuts, notes, replacement_duration,
                    review_links) -> str:
     """Compose an item body with chapter notes, cut shifts and optional review links."""
@@ -1387,9 +1393,9 @@ class RSSParser:
                 if ep_num >= 0:
                     lines.append(f'  <itunes:episode>{ep_num}</itunes:episode>')
 
-            episode_type = normalize_episode_type(entry.get('itunes_episodetype'))
-            if episode_type:
-                lines.append(f'  <itunes:episodeType>{episode_type}</itunes:episodeType>')
+            type_line = episode_type_line(entry.get('itunes_episodetype'))
+            if type_line:
+                lines.append(type_line)
 
             # Episode artwork (itunes:image)
             artwork_url = None
@@ -1546,9 +1552,9 @@ class RSSParser:
             episode_number = 0
         if episode_number > 0:
             lines.append(f'  <itunes:episode>{episode_number}</itunes:episode>')
-        episode_type = normalize_episode_type(ep.get('episode_type'))
-        if episode_type:
-            lines.append(f'  <itunes:episodeType>{episode_type}</itunes:episodeType>')
+        type_line = episode_type_line(ep.get('episode_type'))
+        if type_line:
+            lines.append(type_line)
         self._append_podcasting2_tags(lines, slug, ep_id, storage, feed_auth_key,
                                       **self._flags_for(podcasting2_flags, ep_id))
         lines.append('</item>')

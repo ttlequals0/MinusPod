@@ -74,3 +74,31 @@ def test_stored_type_survives_a_refresh_that_omits_the_tag(temp_db):
 
 def test_migration_adds_episode_type_column(temp_db):
     assert_column_migrated(temp_db, 'episodes', 'episode_type')
+
+
+def _stored_type(db, episode_id):
+    return db.get_connection().execute(
+        "SELECT episode_type FROM episodes WHERE episode_id = ?", (episode_id,)).fetchone()['episode_type']
+
+
+def _relisted(db, first_type, new_type):
+    db.create_podcast('show', 'https://example.com/feed.xml', 'Show')
+    ep = RSSParser().extract_episodes(_feed(_item(1)))[0]
+    ep['published'] = '2026-01-02T03:04:05+00:00'
+    db.bulk_upsert_discovered_episodes('show', [{**ep, 'episode_type': first_type}])
+    db.upsert_episode('show', ep['id'], status='processed', processed_file='p.mp3')
+    db.bulk_upsert_discovered_episodes('show', [{**ep, 'id': 'new-guid', 'episode_type': new_type}])
+    return ep
+
+
+def test_guid_change_backfills_type_on_processed_episode(temp_db):
+    ep = _relisted(temp_db, None, 'bonus')
+    assert _stored_type(temp_db, ep['id']) == 'bonus'
+    extra = temp_db.get_processed_episodes_for_feed(temp_db.get_podcast_by_slug('show')['id'])
+    out = RSSParser(base_url='https://mp.example.com').modify_feed(_feed(_item(9)), 'show', extra_episodes=extra)
+    assert out.count('<itunes:episodeType>bonus</itunes:episodeType>') == 1
+
+
+def test_guid_change_keeps_a_stored_type(temp_db):
+    ep = _relisted(temp_db, 'trailer', 'bonus')
+    assert _stored_type(temp_db, ep['id']) == 'trailer'

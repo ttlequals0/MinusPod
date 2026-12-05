@@ -1742,7 +1742,7 @@ class EpisodeMixin:
             normalized.append(item)
 
         rows = self.get_connection().execute(
-            "SELECT episode_id, episode_number, status, title, published_at "
+            "SELECT episode_id, episode_number, episode_type, status, title, published_at "
             "FROM episodes WHERE podcast_id = ?", (podcast_id,)
         ).fetchall()
         existing_by_id = {row['episode_id']: dict(row) for row in rows}
@@ -1823,7 +1823,7 @@ class EpisodeMixin:
         for key in title_dates:
             title_date_map.pop(key, None)
         rows = conn.execute(
-            "SELECT episode_id, episode_number, status, title, published_at "  # noqa: S608
+            "SELECT episode_id, episode_number, episode_type, status, title, published_at "  # noqa: S608
             f"FROM episodes WHERE podcast_id = ? AND ({' OR '.join(clauses)})",
             params,
         ).fetchall()
@@ -1911,15 +1911,19 @@ class EpisodeMixin:
                             existing_by_id[ep['id']] = existing
                             title_date_map[(ep.get('title'), iso_published)] = ep['id']
                     current_id = existing['episode_id']
-                    # Backfill episode_number on existing row if missing
-                    if ep.get('episode_number') and not existing['episode_number']:
+                    # Backfill episode_number and episode_type on the existing row if missing
+                    new_number = ep.get('episode_number')
+                    new_type = ep.get('episode_type')
+                    if (new_number and not existing.get('episode_number')) or (
+                            new_type and not existing.get('episode_type')):
                         conn.execute(
-                            """UPDATE episodes SET episode_number = ?
-                               WHERE podcast_id = ? AND episode_id = ?
-                               AND episode_number IS NULL""",
-                            (ep.get('episode_number'), podcast_id, current_id)
+                            """UPDATE episodes SET episode_number = COALESCE(episode_number, ?),
+                                      episode_type = COALESCE(episode_type, ?)
+                               WHERE podcast_id = ? AND episode_id = ?""",
+                            (new_number or None, new_type or None, podcast_id, current_id)
                         )
-                        existing['episode_number'] = ep.get('episode_number')
+                        existing['episode_number'] = existing.get('episode_number') or new_number
+                        existing['episode_type'] = existing.get('episode_type') or new_type
                     # Episode already exists under a different GUID.
                     return 0, 0
 

@@ -17,10 +17,16 @@ export function invalidateCommunitySync(queryClient: QueryClient): void {
   queryClient.invalidateQueries({ queryKey: ['status'] });
 }
 
-// Drops the AdSieve hold from every cached status copy so each notice disappears without waiting for a refetch.
+// Clears only the hold fields on every cached status copy so notices disappear without a refetch and reachability stays.
+function withoutHold<T extends { patternServer?: { holdUntil: string | null; holdSince: string | null } | null }>(current: T | undefined): T | undefined {
+  if (!current?.patternServer) return current;
+  return { ...current, patternServer: { ...current.patternServer, holdUntil: null, holdSince: null } };
+}
+
 export function clearPatternHold(queryClient: QueryClient): void {
-  queryClient.setQueryData<SystemStatus>(['status'], (current) => current && { ...current, patternServer: null });
-  queryClient.setQueryData<ProcessingStatus>(['processing-status'], (current) => current && { ...current, patternServer: null });
+  queryClient.setQueryData<SystemStatus>(['status'], withoutHold);
+  queryClient.setQueryData<SystemStatus>(['status-probe'], withoutHold);
+  queryClient.setQueryData<ProcessingStatus>(['processing-status'], withoutHold);
 }
 
 export type CommunityConsent = 'neither' | 'receive' | 'contribute';

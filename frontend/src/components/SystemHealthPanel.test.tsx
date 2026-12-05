@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { render as rtlRender, screen, fireEvent, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SystemStatus } from '../api/types';
@@ -12,8 +12,13 @@ const requestPodpingCheck = vi.hoisted(() => vi.fn());
 const getSystemStatus = vi.hoisted(() => vi.fn());
 
 const getFeedProblems = vi.hoisted(() => vi.fn());
+const retryCommunityHold = vi.hoisted(() => vi.fn());
 
 vi.mock('../api/settings', () => ({ requestPodpingCheck, getSystemStatus }));
+vi.mock('../api/community', async (importActual) => ({
+  ...(await importActual<typeof import('../api/community')>()),
+  retryCommunityHold,
+}));
 vi.mock('../api/feeds', () => ({ getFeedProblems, refreshFeed: vi.fn() }));
 
 function render(ui: ReactElement, queryClient = new QueryClient()) {
@@ -607,5 +612,37 @@ describe('SystemHealthPanel: server check', () => {
     open();
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(getSystemStatus).not.toHaveBeenCalled();
+  });
+
+  it('drops the rate limit and Retry now after a successful retry but keeps reachability and last sync, with probe data', async () => {
+    const patternServer = (hold: string | null) => ({
+      mode: 'receive' as const, reachable: true, reachableDetail: null,
+      checkedAt: '2026-09-20T00:00:00Z', lastSuccessAt: '2026-09-19T00:00:00Z', lastChanged: 3,
+      holdUntil: hold, holdSince: hold, outboxCount: 0, contractCompatible: true, writesPaused: false,
+    });
+    const held = '2999-01-01T12:00:00Z';
+    getSystemStatus.mockResolvedValue(status({ patternServer: patternServer(held) }));
+    let retried = false;
+    retryCommunityHold.mockImplementation(async () => { retried = true; return { cleared: true, released: 1 }; });
+    function Harness() {
+      const { data } = useQuery({
+        queryKey: ['status'],
+        queryFn: async () => status({ patternServer: patternServer(retried ? null : held) }),
+        staleTime: Infinity,
+      });
+      return data ? <SystemHealthPanel sectionVisible status={data} /> : null;
+    }
+    const client = new QueryClient();
+    render(<Harness />, client);
+    fireEvent.click(await screen.findByRole('button', { name: /system health/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /adsieve details/i }));
+    await waitFor(() => expect(getSystemStatus).toHaveBeenCalledWith({ probe: true }));
+    await waitFor(() => expect(client.getQueryData(['status-probe'])).toBeDefined());
+    expect(screen.getByText(/Rate limited, votes and submissions resume/)).toBeDefined();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry now' }));
+    await waitFor(() => expect(screen.queryByText(/Rate limited, votes and submissions resume/)).toBeNull());
+    expect(screen.queryByRole('button', { name: 'Retry now' })).toBeNull();
+    expect(screen.getByText(/Reachable, checked/)).toBeDefined();
+    expect(screen.getByText(/Last sync/)).toBeDefined();
   });
 });

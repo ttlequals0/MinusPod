@@ -21,7 +21,7 @@ from database.episodes import NOT_AWAITING_APPROVAL
 from database.settings import feed_itunes_block_enabled
 from feed_build_support import active_feed_key, db, rss_parser, storage
 from lookup_cache import invalidate_episode_lookup_cache
-from rss_parser import ITUNES_BLOCK_LINE, RSS_RENDER_VERSION, content_encoded_line, effective_channel_text, item_body_html, normalize_episode_type
+from rss_parser import ITUNES_BLOCK_LINE, RSS_RENDER_VERSION, content_encoded_line, effective_channel_text, episode_type_line, item_body_html
 from utils.episode_paths import episode_public_url, published_episode_version
 from utils.feed_guid import compute_feed_guid
 from utils.json_fields import load_json_list
@@ -227,9 +227,9 @@ def _append_local_episode_item(lines: list, slug: str, ep: dict, base: str,
     if episode_number:
         lines.append(f'  <itunes:episode>{_safe_int_or_escaped(episode_number)}</itunes:episode>')
 
-    episode_type = normalize_episode_type(ep.get('episode_type'))
-    if episode_type:
-        lines.append(f'  <itunes:episodeType>{episode_type}</itunes:episodeType>')
+    type_line = episode_type_line(ep.get('episode_type'))
+    if type_line:
+        lines.append(type_line)
 
     # Existence-only check (no read, no LRU touch): reading the cached image
     # would bump its mtime on every render and corrupt LRU eviction order.
