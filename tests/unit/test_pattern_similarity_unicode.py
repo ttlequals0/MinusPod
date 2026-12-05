@@ -1,6 +1,3 @@
-import glob
-import json
-import os
 import re
 import unicodedata
 
@@ -22,9 +19,6 @@ from utils.pattern_similarity import (
     similarity,
 )
 
-SEED_DIR = os.path.join(os.path.dirname(__file__), '..', '..', 'patterns', 'community')
-
-
 def _old_canonicalize(text):
     if not text:
         return ''
@@ -39,21 +33,16 @@ def _old_canonicalize(text):
     return ' '.join(t for t in s.split(' ') if t and t not in drop)
 
 
-def _seed_texts():
-    texts = []
-    for path in sorted(glob.glob(os.path.join(SEED_DIR, '*.json'))):
-        with open(path, encoding='utf-8') as f:
-            d = json.load(f)
-        texts.append(d.get('text_template') or '')
-        texts.extend(d.get('intro_variants') or [])
-        texts.extend(d.get('outro_variants') or [])
-    return texts
+ENGLISH_SAMPLES = [
+    'This episode is brought to you by Acme. Go to acme.example.com and use code SHOW for 20% off.',
+    'Thanks to Acme for sponsoring today on Monday, March 3rd 2025. Visit example.com/offer today!',
+    "Don't forget: Acme's summer sale ends in 3 days, so hurry and save.",
+    'Support for this show comes from Acme, makers of the best widgets since 1999.',
+]
 
 
-def test_seed_patterns_unchanged_for_english():
-    texts = _seed_texts()
-    assert len(texts) >= 197
-    for t in texts:
+def test_english_samples_unchanged_by_the_unicode_canonicalizer():
+    for t in ENGLISH_SAMPLES:
         assert canonicalize_for_dedupe(t) == _old_canonicalize(t), t
         assert canonicalize_for_dedupe(t, 'en') == _old_canonicalize(t), t
 

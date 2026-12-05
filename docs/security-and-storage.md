@@ -89,7 +89,7 @@ Swap the User-Agent pattern for your app (`*Overcast*`, `*Castro*`, `*AntennaPod
 
 ### Cloudflare caching
 
-Cloudflare caches by file extension by default, and `.mp3` is on its default list. Feed XML is not cached by default, but a "Cache Everything" rule caches it. MinusPod sends `Cache-Control: private, no-cache` on feeds, chapters and transcripts, so Cloudflare does not store them. Episode audio is sent with `no-cache`, so Cloudflare may store a copy but checks with your server before each reuse. An Edge TTL override, or a rule that ignores cache-control, replaces the header and can serve a stale feed or old audio after a reprocess. Do not add one for the feed host. If a zone-wide rule of that kind already exists, add a Cache Rule that bypasses cache for the feed host (hostname equals `feed.example.com`, action Bypass cache).
+Cloudflare caches by file extension by default, and `.mp3` is on its default list. Feed XML is not cached by default, but a "Cache Everything" rule caches it. MinusPod sends `Cache-Control: private, no-cache` on feeds, chapters and transcripts, so Cloudflare does not store them. Feeds and the OPML export also send an `ETag` and answer a matching `If-None-Match` with 304, so a proxy must pass `If-None-Match` and `ETag` through unchanged. Episode audio is sent with `no-cache`, so Cloudflare may store a copy but checks with your server before each reuse. An Edge TTL override, or a rule that ignores cache-control, replaces the header and can serve a stale feed or old audio after a reprocess. Do not add one for the feed host. If a zone-wide rule of that kind already exists, add a Cache Rule that bypasses cache for the feed host (hostname equals `feed.example.com`, action Bypass cache).
 
 ### Backup destination
 
@@ -121,6 +121,10 @@ LLM completion traffic is the exception. The provider SDKs do their own HTTP,
 so a configured base URL is checked when you save it and on the calls MinusPod
 makes directly, but the SDK's own connections are not pinned. Point base URLs
 at hosts you control.
+
+### AdSieve traffic
+
+MinusPod sends to the AdSieve server only what [AdSieve (Beta)](adsieve.md#what-is-sent-and-what-is-never-sent) lists, and nothing before you choose. The server URL must be HTTPS, except for localhost and loopback addresses. Requests go through the same SSRF-checked path as other outbound fetches, with redirects refused, a 20 second request timeout and a 60 second limit on reading a body. A response is capped at 8 MiB for catalog pages and 1 MiB for everything else. The instance ID is stored encrypted like other secrets, so secret encryption must be set up for Receive and contribute. API tokens cannot read or set the instance ID or the server URL. An incoming pattern passes the character, length and sponsor-name rules, and its size is checked before any comparison runs, so a hostile server cannot make a sync spend time on oversized text.
 
 ### Rate limiting storage
 

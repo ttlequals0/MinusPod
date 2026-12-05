@@ -1,6 +1,4 @@
 """The ASCII fast path in the vendored shared rules gives the same answers as the per-character rules."""
-import glob
-import json
 import os
 import random
 import unicodedata
@@ -55,17 +53,6 @@ def _ref_validate_text(text, label='text'):
     return f'{label} contains {reason}' if reason else None
 
 
-def _bundled_texts():
-    texts = []
-    for path in glob.glob(os.path.join(REPO_ROOT, 'patterns', 'community', '*.json')):
-        with open(path, encoding='utf-8') as fh:
-            data = json.load(fh)
-        texts.append(data.get('text_template') or '')
-        texts.extend(data.get('intro_variants') or [])
-        texts.extend(data.get('outro_variants') or [])
-    return texts
-
-
 def _random_texts():
     rng = random.Random(7)
     alphabet = list('ab Z9.,!\t\n\r<>\x00\x07\x7f') + [
@@ -75,11 +62,7 @@ def _random_texts():
 
 
 def _all_texts():
-    return _bundled_texts() + list(HOSTILE_TEXTS.values()) + HOSTILE_NAMES + _random_texts()
-
-
-def test_bundled_patterns_are_found():
-    assert len(glob.glob(os.path.join(REPO_ROOT, 'patterns', 'community', '*.json'))) >= 197
+    return list(HOSTILE_TEXTS.values()) + HOSTILE_NAMES + _random_texts()
 
 
 def test_validate_text_matches_the_reference():

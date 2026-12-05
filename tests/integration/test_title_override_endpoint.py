@@ -2,9 +2,14 @@
 import os
 import sys
 
+import pytest
+
 from tests.integration.override_helpers import _csrf
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', 'src'))
+
+
+pytestmark = pytest.mark.usefixtures('no_feed_fetch')
 
 
 def test_set_get_and_clear_title_override(app_client, seeded_feed, _auth):

@@ -13,7 +13,7 @@ Match time is the median of the repeats (default 3). Load time and memory are si
 
 ## Synthetic catalog
 
-Built at run time from the 197 seed patterns in `patterns/community/` with a fixed random seed (default 1234). Nothing is written to a tracked file.
+Built at run time from the patterns in an AdSieve mirror `catalog.json` (`--catalog PATH`, required) with a fixed random seed (default 1234). Nothing is written to a tracked file.
 
 - 5 patterns per generated sponsor (`Acme-0001`, `Acme-0002`, ...), each derived from one random seed pattern. The seed's sponsor name and aliases are replaced in the text, intro variants and outro variants.
 - Sentence order in the text is shuffled per pattern; variant order is shuffled too. Text length stays close to the seeds (the report prints both distributions).
@@ -29,8 +29,8 @@ The catalog is written into a temporary SQLite database through the app's own sc
 From the repo root, with the project venv:
 
 ```
-.venv/bin/python benchmarks/patterns/run_benchmark.py
-.venv/bin/python benchmarks/patterns/run_benchmark.py --sizes 10000 --repeats 1
+.venv/bin/python benchmarks/patterns/run_benchmark.py --catalog /path/to/catalog.json
+.venv/bin/python benchmarks/patterns/run_benchmark.py --catalog /path/to/catalog.json --sizes 10000 --repeats 1
 ```
 
 Sizes you pass replace those entries in `results/results.json`; other sizes are kept. Output: `results/results.json`, `results/results.md`, and a `cProfile` of one match at the 10,000 size in `results/profile-10000.txt` (`--profile-size`).

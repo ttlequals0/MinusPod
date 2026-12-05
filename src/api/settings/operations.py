@@ -1,11 +1,12 @@
 """Operational settings routes: backup, retention, queue, rate limit hold, audio and more."""
 
-import json
 import logging
 import sqlite3
 from flask import request, send_file
 import replacement_audio
-from community_sync import DEFAULT_CRON as COMMUNITY_SYNC_DEFAULT_CRON, SYNC_RETIRED_CODE, SYNC_RETIRED_MESSAGE
+import community_consent
+import community_contract
+import community_status
 from api import (
     api, log_request, json_response, error_response,
     get_database, limiter, coded_error_response,
@@ -19,6 +20,8 @@ from config import (
 from api.pattern_cleanup import cleanup_settings_view
 from database.error_text import redact_error
 from database.settings import SETTINGS_REGISTRY
+from secrets_crypto import is_available as crypto_available
+from utils.secret_writes import SecretWriteRejected
 from offline_queue import (
     get_offline_queue_ttl_hours, is_offline_queue_enabled,
     TTL_HOURS_MIN, TTL_HOURS_MAX,
@@ -43,6 +46,7 @@ from db_backup_service import (
 )
 from utils.cron import is_valid_expression
 from utils.time import utc_now_iso
+from api.auth_state import current_auth
 from api.settings import common
 
 logger = logging.getLogger('podcast.api')
@@ -545,35 +549,67 @@ def _community_category_breakdown(db) -> dict[str, int]:
     return breakdown
 
 
-@api.route('/settings/community-sync', methods=['GET'])
-@log_request
-def get_community_sync_settings():
-    """Return the community-pattern sync settings."""
-    db = get_database()
-    return json_response({
-        'enabled': False,
-        'cron': db.get_setting('community_sync_cron') or COMMUNITY_SYNC_DEFAULT_CRON,
+def community_sync_view(db) -> dict:
+    """The AdSieve pattern server settings and last-sync state; the instance ID is never included."""
+    consent = community_consent.get_consent(db)
+    instance_id = db.get_secret(community_consent.INSTANCE_ID_KEY)
+    return {
+        'consent': consent,
+        'consentPromptMoved': community_consent.has_pattern_server_history(db),
+        'enabled': community_consent.is_receiving(db),
+        'serverUrl': community_consent.server_url(db),
+        'frequency': community_consent.sync_frequency(db),
+        'nextSyncAt': community_consent.next_sync_iso(db),
         'lastRun': db.get_setting('community_sync_last_run') or None,
+        'lastSuccessAt': db.get_setting('community_sync_last_success_at') or None,
+        'lastChanged': community_status.int_or_none(db.get_setting('community_sync_last_changed')),
         'lastError': redact_error(db.get_setting('community_sync_last_error')) or None,
-        'manifestVersion': db.get_setting('community_sync_manifest_version') or None,
         'lastSummary': db.get_setting('community_sync_last_summary') or None,
+        'cursor': community_status.int_or_none(db.get_setting('community_sync_cursor')) or 0,
         'categories': resolve_community_sync_categories(
             db.get_setting('community_sync_categories')),
         'categoryBreakdown': _community_category_breakdown(db),
         'communityPatternsMatchingEnabled': db.community_matching_enabled(),
         'communitySnapshotsKeep': db.community_snapshots_keep(),
-    })
+        'instanceIdSet': bool(instance_id),
+        'publicSubmitterId': community_consent.public_submitter_id(instance_id) if instance_id else None,
+        'cryptoReady': crypto_available(),
+        'serverContract': community_contract.stored_contract(db),
+        'writesPaused': community_contract.paused_view(db),
+    }
+
+
+@api.route('/settings/community-sync', methods=['GET'])
+@log_request
+def get_community_sync_settings():
+    """Return the AdSieve pattern server settings; the instance ID is never included."""
+    return json_response(community_sync_view(get_database()))
+
+
+@api.route('/settings/community-sync/instance-id', methods=['GET'])
+@limiter.limit("10/minute")
+@log_request
+def get_community_instance_id():
+    """Reveal the stored pattern server instance ID so it can be copied to another install."""
+    instance_id = get_database().get_secret(community_consent.INSTANCE_ID_KEY)
+    if not instance_id:
+        return error_response('not_configured', 404)
+    return json_response({'instanceId': instance_id})
 
 
 @api.route('/settings/community-sync', methods=['PUT'])
 @log_request
 def update_community_sync_settings():
-    """Update community-sync settings; every field is validated before any is written."""
-    from utils.cron import is_valid_expression
+    """Update AdSieve settings; every field is validated before any is written."""
     db = get_database()
     data = request.get_json() or {}
-    if data.get('enabled'):
-        return coded_error_response(SYNC_RETIRED_MESSAGE, 409, SYNC_RETIRED_CODE)
+    if current_auth().token_id is not None and {'serverUrl', 'instanceId'} & data.keys():
+        return coded_error_response('serverUrl and instanceId need a signed-in session; API tokens cannot set them',
+                                    403, 'session_only_field')
+    if 'enabled' in data:
+        return coded_error_response('Use consent to turn AdSieve sync on or off.', 400, 'use_consent')
+    if 'cron' in data:
+        return coded_error_response('The sync schedule is set by frequency.', 400, 'cron_retired')
     keep = None
     if 'communitySnapshotsKeep' in data:
         keep, err = SETTING_CONSTRAINTS['community_snapshots_keep'].payload_issue(
@@ -583,28 +619,54 @@ def update_community_sync_settings():
     if ('communityPatternsMatchingEnabled' in data
             and not isinstance(data['communityPatternsMatchingEnabled'], bool)):
         return error_response('communityPatternsMatchingEnabled must be true or false', 400)
-    cron = None
-    if 'cron' in data:
-        cron = (data['cron'] or '').strip()
-        if not is_valid_expression(cron):
-            return error_response(f'invalid cron expression: {cron}', 400)
+    consent = None
+    if 'consent' in data:
+        consent, err = SETTING_CONSTRAINTS['community_consent'].payload_issue('consent', data['consent'])
+        if err is not None:
+            return error_response(err, 400)
+    server_url = None
+    if 'serverUrl' in data:
+        server_url, err = SETTING_CONSTRAINTS['community_server_url'].payload_issue('serverUrl', data['serverUrl'])
+        if err is not None:
+            return error_response(err, 400)
+    frequency = None
+    if 'frequency' in data:
+        frequency, err = SETTING_CONSTRAINTS['community_sync_frequency'].payload_issue('frequency', data['frequency'])
+        if err is not None:
+            return error_response(err, 400)
+    pasted = None
+    if 'instanceId' in data:
+        pasted, err = SETTING_CONSTRAINTS['community_instance_id'].payload_issue('instanceId', data['instanceId'])
+        if err is not None:
+            return error_response(err, 400)
     categories = None
     if 'categories' in data:
         categories, err = common.validate_community_sync_categories(data['categories'])
         if err is not None:
             return error_response(err, 400)
-    # Every field is valid; write.
-    if 'enabled' in data:
-        db.set_setting('community_sync_enabled', 'false')
+    if not community_consent.can_store_instance_id(db, consent, pasted):
+        return error_response('provider_crypto_unavailable', 409)
+    # Every field is valid; write. The pasted ID goes first so contribute keeps it.
+    try:
+        if pasted is not None:
+            community_consent.store_instance_id(db, pasted)
+        if consent is not None:
+            community_consent.apply_consent(db, consent)
+    except SecretWriteRejected:
+        return error_response('provider_crypto_unavailable', 409)
+    if server_url is not None:
+        community_consent.save_server_url(db, server_url)
+    if frequency is not None:
+        db.set_setting('community_sync_frequency', frequency, is_default=False)
     if 'communityPatternsMatchingEnabled' in data:
         db.set_community_matching_enabled(data['communityPatternsMatchingEnabled'])
     if keep is not None:
         db.set_community_snapshots_keep(keep)
-    if cron is not None:
-        db.set_setting('community_sync_cron', cron)
     if categories is not None:
-        db.set_setting('community_sync_categories', json.dumps(categories), is_default=False)
+        community_consent.save_categories(db, categories)
         logger.info(f"Updated community sync categories: {categories}")
+    if consent is not None:
+        logger.info(f"Set AdSieve consent to {consent}")
     return get_community_sync_settings()
 
 

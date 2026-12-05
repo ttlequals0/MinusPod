@@ -1,0 +1,618 @@
+/** The review step: what will be sent, one confirm per pattern, the results and the cleanup pass. */
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { AdSieveReviewStep, submissionResultView } from './AdSieveReviewStep';
+import { AdSieveCleanupFirst } from './AdSieveCleanupFirst';
+import { useReviewRefresh } from '../hooks/useReviewRefresh';
+import { ApiError } from '../api/client';
+import type { AdPattern, BundlePreview, SubmissionBody } from '../api/patterns';
+import type { OutboxItem, SubmitOutcome } from '../api/community';
+import { setLlmEnabled } from '../test/llmEnabled';
+import { MARKUP, expectLiteralMarkup } from '../test/untrustedMarkup';
+import { submissionEntry } from '../test/submission';
+
+const mockSubmit = vi.fn();
+const mockOutbox = vi.fn();
+const mockRun = vi.fn();
+const mockStatus = vi.fn();
+const mockSuggestions = vi.fn();
+const mockApprove = vi.fn();
+const mockPreview = vi.fn();
+const mockSync = vi.fn();
+const poll = vi.hoisted(() => ({ ms: 20 }));
+const mockSystem = vi.fn();
+
+vi.mock('../api/patterns', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../api/patterns')>()),
+  previewExportBundle: (...args: unknown[]) => mockPreview(...args),
+}));
+
+vi.mock('../hooks/useLlmEnabled', async () => (await import('../test/llmEnabled')).llmEnabledMock);
+vi.mock('../api/community', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../api/community')>()),
+  get ADSIEVE_POLL_MS() { return poll.ms; },
+  submitCommunityPatterns: (...a: unknown[]) => mockSubmit(...a),
+  getCommunityOutbox: (...a: unknown[]) => mockOutbox(...a),
+  getCommunitySyncStatus: (...a: unknown[]) => mockSync(...a),
+  getTagVocabulary: async () => (await import('../test/tagVocabulary')).TAG_VOCAB,
+}));
+vi.mock('../api/settings', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../api/settings')>()),
+  getSystemStatus: (...a: unknown[]) => mockSystem(...a),
+}));
+vi.mock('../api/patternCleanup', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../api/patternCleanup')>()),
+  runPatternCleanup: (...a: unknown[]) => mockRun(...a),
+  getPatternCleanupStatus: (...a: unknown[]) => mockStatus(...a),
+  getPatternCleanupSuggestions: (...a: unknown[]) => mockSuggestions(...a),
+  approveCleanupSuggestion: (...a: unknown[]) => mockApprove(...a),
+}));
+
+const TEXT = 'This episode is brought to you by Acme. Go to acme.example slash show and use code SHOW.';
+const body = (over: Partial<SubmissionBody> = {}): SubmissionBody => ({
+  text_template: TEXT, sponsor: 'Acme', sponsor_tags: ['universal'], category: 'sponsor', source_language: 'en',
+  tier: 'all', ...over,
+});
+const preview = (over: Partial<BundlePreview> = {}): BundlePreview => ({
+  ready: [3], ready_count: 1, warning_count: 0, rejected_count: 0, pattern_count: 1, omitted_count: 0,
+  omitted_reasons: { disabled: 0, unused: 0, submitted: 0 },
+  warnings: [], rejected: [],
+  tiers: [{ id: 3, allowed: ['show', 'all'], narrowest: 'all' }],
+  submissions: [submissionEntry(3, 'all', body())],
+  dedupe: [{ id: 3, band: 'new', communityId: null, similarity: null }],
+  ...over,
+});
+const patterns = new Map<number, AdPattern>([[3, { id: 3, sponsor: 'Acme', source: 'local' } as AdPattern]]);
+
+interface Over { client?: QueryClient; error?: string | null; overrides?: Record<number, { sponsor?: string }>; preview?: BundlePreview; onTier?: () => void; onOverride?: () => void; onRecheck?: () => Promise<boolean> | void; onOpenPattern?: () => void }
+
+function renderStep(over: Over = {}) {
+  const client = over.client ?? new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+  clients.push(client);
+  return render(
+    <QueryClientProvider client={client}>
+      <AdSieveReviewStep
+        preview={over.preview ?? preview()} patterns={patterns} overrides={over.overrides ?? {}} refreshing={false}
+        error={over.error}
+        onOverride={over.onOverride ?? vi.fn()} onTier={over.onTier ?? vi.fn()} onRecheck={over.onRecheck ?? vi.fn()}
+        onBack={vi.fn()} onClose={vi.fn()} onOpenPattern={over.onOpenPattern}
+      />
+    </QueryClientProvider>,
+  );
+}
+
+const clients: QueryClient[] = [];
+
+// A failing or timed-out test must not leave fake timers or mounted trees behind.
+afterEach(() => {
+  poll.ms = 20;
+  vi.useRealTimers();
+  cleanup();
+  clients.splice(0).forEach((c) => c.clear());
+});
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  setLlmEnabled(false);
+  mockSync.mockResolvedValue({ consent: 'contribute', writesPaused: null });
+  mockSystem.mockResolvedValue({ patternServer: null });
+  mockSubmit.mockResolvedValue({ items: [{ id: 3, outboxId: 11, outcome: 'queued' }] });
+  mockOutbox.mockResolvedValue({ items: [{ id: 11, kind: 'submit', patternId: 3, status: 'done', result: { result: 'created' }, lastError: null, nextAttemptAt: null }] });
+});
+
+describe('AdSieveReviewStep', () => {
+  it('opens the editor with the sponsor, aliases and tags of the body and reports a toggled tag', async () => {
+    const onOverride = vi.fn();
+    renderStep({ preview: preview({ submissions: [submissionEntry(3, 'all', body({ sponsor_aliases: ['Acme Corp'] }))] }), onOverride });
+    await userEvent.click(screen.getByRole('button', { name: 'Edit sponsor and tags' }));
+    expect((screen.getByLabelText('Sponsor') as HTMLInputElement).value).toBe('Acme');
+    expect((screen.getByLabelText('Aliases') as HTMLInputElement).value).toBe('Acme Corp');
+    expect((await screen.findByRole('button', { name: 'universal' })).getAttribute('aria-pressed')).toBe('true');
+    await userEvent.click(screen.getByRole('button', { name: 'business' }));
+    expect(onOverride).toHaveBeenLastCalledWith(3, { sponsor_tags: ['universal', 'business'] });
+    await userEvent.click(screen.getByRole('button', { name: 'universal' }));
+    expect(onOverride).toHaveBeenLastCalledWith(3, { sponsor_tags: [] });
+  });
+
+  it('shows the text, sponsor, category, language and tier that will be sent', () => {
+    renderStep();
+    const card = screen.getByRole('region', { name: 'Pattern 3' });
+    expect(within(card).getByText(TEXT)).toBeDefined();
+    for (const value of ['Acme', 'Sponsor', 'Language', 'en', 'Tier', 'All']) {
+      expect(within(card).getAllByText(value).length).toBeGreaterThan(0);
+    }
+    expect(within(card).getByText('New to AdSieve')).toBeDefined();
+  });
+
+  it('shows variant text, duration, app version and the parent ID', () => {
+    const parent = '0b6e5c1a-7d34-4f1e-9a52-3c8d1e6f7a40';
+    renderStep({ preview: preview({ submissions: [submissionEntry(3, 'all', body({
+      intro_variants: [TEXT], outro_variants: [MARKUP], avg_duration: 30,
+      submitted_app_version: '2.104.1', variant_of: parent,
+    }))] }) });
+    expect(screen.getByText('Intro variants')).toBeDefined();
+    expect(screen.getByText('Outro variants')).toBeDefined();
+    for (const value of [MARKUP, '30 seconds', '2.104.1', parent]) expect(screen.getByText(value)).toBeDefined();
+    expectLiteralMarkup();
+  });
+
+  it('requires confirmation again when the reviewed body changes', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const view = renderStep({ client });
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Send this pattern to AdSieve' }));
+    view.rerender(
+      <QueryClientProvider client={client}>
+        <AdSieveReviewStep
+          preview={preview({ submissions: [submissionEntry(3, 'all', body({ text_template: MARKUP }))] })}
+          patterns={patterns} overrides={{}} refreshing={false}
+          onOverride={vi.fn()} onTier={vi.fn()} onRecheck={vi.fn()} onBack={vi.fn()} onClose={vi.fn()}
+        />
+      </QueryClientProvider>,
+    );
+    expect((screen.getByRole('checkbox', { name: 'Send this pattern to AdSieve' }) as HTMLInputElement).checked).toBe(false);
+    expect((screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByRole('status').textContent).toBe('This changed since you confirmed it. Check it again.');
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Send this pattern to AdSieve' }));
+    expect(screen.queryByText('This changed since you confirmed it. Check it again.')).toBeNull();
+  });
+
+  it('blocks sending after a failed preview refresh', () => {
+    renderStep({ error: 'Check failed' });
+    expect((screen.getByRole('checkbox', { name: 'Send this pattern to AdSieve' }) as HTMLInputElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('limits each send to the API batch size', async () => {
+    const ids = Array.from({ length: 51 }, (_, i) => i + 3);
+    renderStep({ preview: preview({
+      ready: ids, ready_count: ids.length,
+      submissions: ids.map((id) => submissionEntry(id, 'all', body())),
+    }) });
+    const boxes = screen.getAllByRole('checkbox', { name: 'Send this pattern to AdSieve' });
+    for (const box of boxes.slice(0, 50)) await userEvent.click(box);
+    expect((boxes[50] as HTMLInputElement).disabled).toBe(true);
+    await userEvent.click(screen.getByRole('button', { name: 'Send 50 patterns' }));
+    expect(mockSubmit.mock.calls[0][0]).toHaveLength(50);
+  });
+
+  it('explains a version pause and a rate limit and keeps Send off', async () => {
+    mockSync.mockResolvedValue({ consent: 'contribute', writesPaused: { reason: 'version', server: '2', pinned: '1' } });
+    mockSystem.mockResolvedValue({ patternServer: { holdUntil: '2999-01-01T12:00:00Z' } });
+    renderStep();
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Send this pattern to AdSieve' }));
+    expect(await screen.findByText(/Submitting and voting are paused/)).toBeDefined();
+    expect(await screen.findByText(/AdSieve is rate limiting this instance/)).toBeDefined();
+    expect((screen.getByRole('button', { name: 'Send 1 pattern' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('sends nothing until a pattern is confirmed', async () => {
+    const user = userEvent.setup();
+    renderStep();
+    const send = screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement;
+    expect(send.disabled).toBe(true);
+    await user.click(screen.getByRole('checkbox', { name: 'Send this pattern to AdSieve' }));
+    await user.click(screen.getByRole('button', { name: 'Send 1 pattern' }));
+    expect(mockSubmit).toHaveBeenCalledWith([{ id: 3, tier: 'all' }]);
+  });
+
+  it('sends a sponsor edit as an override', async () => {
+    const user = userEvent.setup();
+    renderStep({ overrides: { 3: { sponsor: 'Acme Inc' } } });
+    await user.click(screen.getByRole('checkbox', { name: 'Send this pattern to AdSieve' }));
+    await user.click(screen.getByRole('button', { name: 'Send 1 pattern' }));
+    expect(mockSubmit).toHaveBeenCalledWith([{ id: 3, tier: 'all', overrides: { sponsor: 'Acme Inc' } }]);
+  });
+
+  it('offers the allowed tiers and reports a change', async () => {
+    const onTier = vi.fn();
+    renderStep({ onTier });
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Share pattern 3 at' }), 'show');
+    expect(onTier).toHaveBeenCalledWith(3, 'show');
+  });
+
+  it('names the show to the server at show level', () => {
+    renderStep({ preview: preview({ submissions: [submissionEntry(3, 'show', body({ tier: 'show', show_guid: '3b6f0c1e-8a52-4d27-9c41-6e0b7a1d2f53' }))] }) });
+    expect(screen.getByText(/names the show to the server/)).toBeDefined();
+    expect(screen.getByText('Show ID').nextElementSibling?.textContent).toMatch(/^3b6f0c1e/);
+  });
+
+  it('labels an edited AdSieve pattern, fixes its tier and hides the sponsor edit', async () => {
+    const onOpenPattern = vi.fn();
+    renderStep({
+      onOpenPattern,
+      preview: preview({
+        tiers: [{ id: 3, allowed: ['all'], narrowest: 'all', variantOf: '0b6e5c1a-7d34-4f1e-9a52-3c8d1e6f7a40' }],
+        submissions: [submissionEntry(3, 'all', body({ variant_of: '0b6e5c1a-7d34-4f1e-9a52-3c8d1e6f7a40' }))],
+      }),
+    });
+    expect(screen.getByText(/Your edit of an AdSieve pattern, sent as a variant/)).toBeDefined();
+    expect(screen.getByText('Variant of the original')).toBeDefined();
+    expect(screen.queryByRole('combobox')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Edit sponsor/ })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'View the original' }));
+    expect(onOpenPattern).toHaveBeenCalled();
+  });
+
+  it('explains a duplicate and lists the warnings', () => {
+    renderStep({
+      preview: preview({
+        dedupe: [{ id: 3, band: 'duplicate', communityId: 'x', similarity: 0.97 }],
+        warnings: [{ id: 3, sponsor: 'Acme', warnings: [{ code: 'missing_tag', message: 'add a tag' }] }],
+      }),
+    });
+    expect(screen.getByText('Already in AdSieve, counts as an upvote')).toBeDefined();
+    expect(screen.getByText('add a tag')).toBeDefined();
+    expect(screen.getByText(/podcast genre .* or sponsor industry/)).toBeDefined();
+  });
+
+  it('shows the result per pattern once it arrives', async () => {
+    const user = userEvent.setup();
+    renderStep();
+    await user.click(screen.getByRole('checkbox', { name: 'Send this pattern to AdSieve' }));
+    await user.click(screen.getByRole('button', { name: 'Send 1 pattern' }));
+    expect(await screen.findByText('Published')).toBeDefined();
+    expect(mockOutbox).toHaveBeenCalledWith([11]);
+    expect(screen.queryByRole('checkbox')).toBeNull();
+  });
+
+  it('refreshes the pattern lists, counts and System health on submit and again when the last row settles', async () => {
+    mockOutbox.mockResolvedValueOnce({ items: [{ id: 11, kind: 'submit', patternId: 3, status: 'pending', result: null, lastError: null, nextAttemptAt: null }] });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+    const spy = vi.spyOn(client, 'invalidateQueries');
+    const user = userEvent.setup();
+    renderStep({ client });
+    await user.click(screen.getByRole('checkbox', { name: 'Send this pattern to AdSieve' }));
+    await user.click(screen.getByRole('button', { name: 'Send 1 pattern' }));
+    const count = (key: string) => spy.mock.calls.filter((c) => (c[0] as { queryKey?: unknown[] })?.queryKey?.[0] === key).length;
+    await waitFor(() => expect(count('patterns')).toBe(1));
+    for (const key of ['patternStats', 'status', 'communitySync', 'communitySyncStatus']) expect(count(key)).toBeGreaterThanOrEqual(1);
+    expect(await screen.findByText('Published')).toBeDefined();
+    await waitFor(() => expect(count('patterns')).toBe(2));
+    expect(count('status')).toBe(2);
+  });
+
+  it('stops polling and says so when the results cannot be read', async () => {
+    mockOutbox.mockRejectedValue(new Error('down'));
+    const user = userEvent.setup();
+    renderStep();
+    await user.click(screen.getByRole('checkbox', { name: 'Send this pattern to AdSieve' }));
+    await user.click(screen.getByRole('button', { name: 'Send 1 pattern' }));
+    expect((await screen.findByText('Could not check the results. They are still sent in the background.')).getAttribute('role')).toBe('alert');
+    const calls = mockOutbox.mock.calls.length;
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(mockOutbox.mock.calls.length).toBe(calls);
+    expect(calls).toBe(3);
+  });
+
+  it('says the rest are sent in the background when polling reaches its limit with rows still waiting', async () => {
+    mockOutbox.mockResolvedValue({ items: [{ id: 11, kind: 'submit', patternId: 3, status: 'pending', result: null, lastError: null, nextAttemptAt: null }] });
+    const user = userEvent.setup();
+    renderStep();
+    await user.click(screen.getByRole('checkbox', { name: 'Send this pattern to AdSieve' }));
+    await user.click(screen.getByRole('button', { name: 'Send 1 pattern' }));
+    expect(await screen.findByText('Still waiting. The rest are sent in the background, and System health shows how many wait.', {}, { timeout: 4000 })).toBeDefined();
+    expect(screen.queryByText(/Results appear here/)).toBeNull();
+    const calls = mockOutbox.mock.calls.length;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(mockOutbox.mock.calls.length).toBe(calls);
+  });
+
+  it('shows a failed re-check above the list', () => {
+    renderStep({ error: 'Check failed' });
+    expect(screen.getByRole('alert').textContent).toBe('Check failed');
+  });
+
+  it('shows a rejection with the server reasons', async () => {
+    mockOutbox.mockResolvedValue({ items: [{ id: 11, kind: 'submit', patternId: 3, status: 'failed', lastError: 'rejected',
+      result: { reasons: [{ code: 'text_length', message: 'The text is too short' }] }, nextAttemptAt: null }] });
+    const user = userEvent.setup();
+    renderStep();
+    await user.click(screen.getByRole('checkbox', { name: 'Send this pattern to AdSieve' }));
+    await user.click(screen.getByRole('button', { name: 'Send 1 pattern' }));
+    expect(await screen.findByText('Rejected')).toBeDefined();
+    expect(screen.getByText('The text is too short')).toBeDefined();
+  });
+
+  it('shows a failed send and keeps the confirmations', async () => {
+    mockSubmit.mockRejectedValue(new Error('Submitting needs Receive and contribute in Settings.'));
+    const user = userEvent.setup();
+    renderStep();
+    await user.click(screen.getByRole('checkbox', { name: 'Send this pattern to AdSieve' }));
+    await user.click(screen.getByRole('button', { name: 'Send 1 pattern' }));
+    expect((await screen.findByRole('alert')).textContent).toMatch(/needs Receive and contribute/);
+  });
+
+  it('shows pattern text and sponsor as literal text', () => {
+    renderStep({ preview: preview({ submissions: [submissionEntry(3, 'all', body({ text_template: `${TEXT} ${MARKUP}`, sponsor: `Acme ${MARKUP}` }))] }) });
+    expectLiteralMarkup();
+  });
+});
+
+describe('submissionResultView', () => {
+  const queued: SubmitOutcome = { id: 3, outboxId: 11, outcome: 'queued' };
+  const row = (over: Partial<OutboxItem>): OutboxItem => ({
+    id: 11, kind: 'submit', patternId: 3, status: 'done', result: null, lastError: null, nextAttemptAt: null, ...over,
+  });
+
+  it.each([
+    [{ status: 'done', result: { result: 'created' } }, 'Published'],
+    [{ status: 'done', result: { result: 'variant' } }, 'Variant published'],
+    [{ status: 'done', result: { result: 'duplicate' } }, 'Counted as an upvote'],
+    [{ status: 'done', result: { result: 'ok', rechecked: 'duplicate' } }, 'Counted as an upvote'],
+    [{ status: 'pending', lastError: 'rate_limited' }, 'Queued'],
+    [{ status: 'pending', lastError: 'unavailable' }, 'Queued'],
+    [{ status: 'failed', result: { reasons: [{ code: 'variant_link', message: 'gone' }] } }, 'Rejected'],
+  ] as const)('maps %j to %s', (item, label) => {
+    expect(submissionResultView(queued, row(item as Partial<OutboxItem>)).label).toBe(label);
+  });
+
+  it('says why a rate limit holds a pattern', () => {
+    expect(submissionResultView(queued, row({ status: 'pending', lastError: 'rate_limited' })).detail?.[0]).toMatch(/rate limiting/);
+  });
+
+  it('maps the immediate outcomes', () => {
+    expect(submissionResultView({ id: 3, outboxId: null, outcome: 'confirmed_existing' }, undefined).label).toBe('Counted as an upvote');
+    const refused = submissionResultView({ id: 3, outboxId: null, outcome: 'refused', reasons: ['Too close.'] }, undefined);
+    expect(refused.label).toBe('Not sent');
+    expect(refused.detail).toEqual(['Too close.']);
+  });
+});
+
+describe('cleanup first', () => {
+  beforeEach(() => {
+    setLlmEnabled(true);
+    mockRun.mockResolvedValue({ runId: 5 });
+    mockStatus.mockResolvedValue({ inProgress: false, lastSummary: { status: 'completed', error: null } });
+    mockSuggestions.mockResolvedValue([]);
+  });
+
+  it('is hidden without a chat provider', () => {
+    setLlmEnabled(false);
+    renderStep();
+    expect(screen.queryByRole('button', { name: 'Review with cleanup first' })).toBeNull();
+  });
+
+  it('starts a run for the shown ids, lists suggestions and checks again after a decision', async () => {
+    mockSuggestions.mockResolvedValue([{
+      id: 9, runId: 5, patternId: 3, kind: 'trim', status: 'pending', confidence: 0.9, reasons: ['Cut the lead-in'],
+      payload: { text: 'Trimmed text' }, before: { textTemplate: TEXT, sponsor: 'Acme' }, applied: null,
+      createdAt: '2026-12-01T00:00:00Z', reviewedAt: null,
+    }, {
+      id: 10, runId: 5, patternId: 99, kind: 'trim', status: 'pending', confidence: 0.9, reasons: [],
+      payload: { text: 'x' }, before: null, applied: null, createdAt: '2026-12-01T00:00:00Z', reviewedAt: null,
+    }]);
+    mockApprove.mockResolvedValue({});
+    const onRecheck = vi.fn();
+    const user = userEvent.setup();
+    renderStep({ onRecheck });
+    await user.click(screen.getByRole('button', { name: 'Review with cleanup first' }));
+    expect(mockRun).toHaveBeenCalledWith(false, [3]);
+    expect(await screen.findByTestId('cleanup-suggestion-9')).toBeDefined();
+    expect(screen.queryByTestId('cleanup-suggestion-10')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Approve' }));
+    await waitFor(() => expect(mockApprove).toHaveBeenCalledWith(9));
+    await user.click(screen.getByRole('button', { name: 'Check again with the new text' }));
+    expect(onRecheck).toHaveBeenCalled();
+  });
+
+  it('blocks submission until cleanup changes have been checked again', async () => {
+    renderStep();
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Send this pattern to AdSieve' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Review with cleanup first' }));
+    const again = await screen.findByRole('button', { name: 'Check again with the new text' });
+    expect((screen.getByRole('button', { name: 'Send 1 pattern' }) as HTMLButtonElement).disabled).toBe(true);
+    await userEvent.click(again);
+    expect((screen.getByRole('button', { name: 'Send 1 pattern' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('looks beyond the first page for suggestions on the selected patterns', async () => {
+    const suggestion = {
+      id: 9, runId: 5, patternId: 3, kind: 'trim', status: 'pending', confidence: 0.9,
+      reasons: ['Cut the lead-in'], payload: { text: 'Trimmed text' },
+      before: { textTemplate: TEXT, sponsor: 'Acme' }, applied: null,
+      createdAt: '2026-12-01T00:00:00Z', reviewedAt: null,
+    };
+    mockSuggestions.mockResolvedValueOnce(Array.from({ length: 200 }, (_, i) => ({
+      ...suggestion, id: 210 - i, patternId: 99,
+    }))).mockResolvedValueOnce([suggestion]);
+    renderStep();
+    await userEvent.click(screen.getByRole('button', { name: 'Review with cleanup first' }));
+    expect(await screen.findByTestId('cleanup-suggestion-9')).toBeDefined();
+    expect(mockSuggestions).toHaveBeenNthCalledWith(2, { status: 'pending', limit: 200, beforeId: 11 });
+  });
+
+  it('keeps Check again available when the re-check fails', async () => {
+    const onRecheck = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    const user = userEvent.setup();
+    renderStep({ onRecheck });
+    await user.click(screen.getByRole('button', { name: 'Review with cleanup first' }));
+    const again = await screen.findByRole('button', { name: 'Check again with the new text' });
+    await user.click(again);
+    await waitFor(() => expect(onRecheck).toHaveBeenCalledTimes(1));
+    await user.click(await screen.findByRole('button', { name: 'Check again with the new text' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Check again with the new text' })).toBeNull());
+    expect(screen.getByRole('button', { name: 'Review with cleanup first' })).toBeDefined();
+  });
+
+  it('reads a second run as running until its own status arrives', async () => {
+    const user = userEvent.setup();
+    renderStep();
+    await user.click(screen.getByRole('button', { name: 'Review with cleanup first' }));
+    await user.click(await screen.findByRole('button', { name: 'Check again with the new text' }));
+    let release: (value: unknown) => void = () => undefined;
+    mockStatus.mockReturnValueOnce(new Promise((resolve) => { release = resolve; }));
+    await user.click(screen.getByRole('button', { name: 'Review with cleanup first' }));
+    await waitFor(() => expect(mockRun).toHaveBeenCalledTimes(2));
+    expect(screen.getByText('Reviewing with your cleanup model')).toBeDefined();
+    expect(screen.queryByText('No changes suggested for these patterns.')).toBeNull();
+    release({ inProgress: false, lastSummary: { status: 'completed', error: null } });
+    expect(await screen.findByText('No changes suggested for these patterns.')).toBeDefined();
+  });
+
+  describe('lock release', () => {
+    const sendDisabled = () => (screen.getByRole('button', { name: /^Send/ }) as HTMLButtonElement).disabled;
+
+    it('frees the review step with a message when the run never finishes', async () => {
+      vi.useFakeTimers();
+      poll.ms = 30_000; // few poll ticks across the 10 minute run limit, so speed does not matter
+      mockStatus.mockResolvedValue({ inProgress: true, lastSummary: null });
+      renderStep();
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Send this pattern to AdSieve' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Review with cleanup first' }));
+      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+      expect(screen.getByText('Reviewing with your cleanup model')).toBeDefined();
+      expect(sendDisabled()).toBe(true);
+      await act(async () => { await vi.advanceTimersByTimeAsync(10 * 60 * 1000 + 100); });
+      expect(screen.getByRole('alert').textContent).toBe('Cleanup did not finish. You can send without it or try again.');
+      expect(sendDisabled()).toBe(false);
+      expect(screen.getByRole('button', { name: 'Review with cleanup first' })).toBeDefined();
+    });
+
+    it('counts failed polls one by one and a success resets the count', async () => {
+      vi.useFakeTimers();
+      const down = new Error('down');
+      const running = { inProgress: true, lastSummary: null };
+      mockStatus.mockRejectedValueOnce(down).mockRejectedValueOnce(down).mockResolvedValueOnce(running)
+        .mockRejectedValueOnce(down).mockRejectedValueOnce(down).mockRejectedValue(down);
+      renderStep({ client: new QueryClient({ defaultOptions: { queries: { retry: 1, retryDelay: 1 } } }) });
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Send this pattern to AdSieve' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Review with cleanup first' }));
+      const polls = async (n: number) => {
+        for (let i = 0; i < n; i += 1) await act(async () => { await vi.advanceTimersByTimeAsync(20); });
+      };
+      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+      expect(mockStatus).toHaveBeenCalledTimes(1);
+      await polls(1);
+      expect(mockStatus).toHaveBeenCalledTimes(2);
+      expect(sendDisabled()).toBe(true);
+      await polls(3);
+      expect(mockStatus).toHaveBeenCalledTimes(5);
+      expect(sendDisabled()).toBe(true);
+      await polls(1);
+      expect(screen.getByRole('alert').textContent)
+        .toBe('Could not check the cleanup run. You can send without it or try again.');
+      expect(mockStatus).toHaveBeenCalledTimes(6);
+      expect(sendDisabled()).toBe(false);
+    });
+
+    it('does not report a pending change after the panel unmounts mid poll', async () => {
+      let fail!: (e: Error) => void;
+      mockStatus.mockReturnValue(new Promise((_, reject) => { fail = reject; }));
+      const onPendingChange = vi.fn();
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const view = render(
+        <QueryClientProvider client={client}>
+          <AdSieveCleanupFirst ids={[3]} onDone={vi.fn()} onPendingChange={onPendingChange} disabled={false} />
+        </QueryClientProvider>,
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Review with cleanup first' }));
+      await waitFor(() => expect(mockStatus).toHaveBeenCalled());
+      view.unmount();
+      const calls = onPendingChange.mock.calls.length;
+      await act(async () => fail(new Error('down')));
+      expect(onPendingChange.mock.calls.length).toBe(calls);
+    });
+
+    it('frees the review step when the panel goes away mid run', async () => {
+      mockStatus.mockResolvedValue({ inProgress: true, lastSummary: null });
+      const onPendingChange = vi.fn();
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const view = render(
+        <QueryClientProvider client={client}>
+          <AdSieveCleanupFirst ids={[3]} onDone={vi.fn()} onPendingChange={onPendingChange} disabled={false} />
+        </QueryClientProvider>,
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Review with cleanup first' }));
+      await waitFor(() => expect(onPendingChange).toHaveBeenCalledWith(true));
+      view.unmount();
+      expect(onPendingChange).toHaveBeenLastCalledWith(false);
+    });
+  });
+
+  it('says so when nothing is suggested', async () => {
+    const user = userEvent.setup();
+    renderStep();
+    await user.click(screen.getByRole('button', { name: 'Review with cleanup first' }));
+    expect(await screen.findByText('No changes suggested for these patterns.')).toBeDefined();
+  });
+
+  it('says a run is still in progress and keeps sending available when the server refuses a second run', async () => {
+    mockRun.mockRejectedValue(new ApiError('cleanup_in_progress', 409));
+    const onPendingChange = vi.fn();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <AdSieveCleanupFirst ids={[3]} onDone={vi.fn()} onPendingChange={onPendingChange} disabled={false} />
+      </QueryClientProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Review with cleanup first' }));
+    expect((await screen.findByRole('alert')).textContent)
+      .toBe('A cleanup run is still in progress. Wait for it to finish or send without it.');
+    expect(onPendingChange).toHaveBeenLastCalledWith(false);
+    expect(mockStatus).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Review with cleanup first' })).toBeDefined();
+  });
+
+  it('shows why the run could not start', async () => {
+    mockRun.mockRejectedValue(new Error('Pattern cleanup is unavailable'));
+    const user = userEvent.setup();
+    renderStep();
+    await user.click(screen.getByRole('button', { name: 'Review with cleanup first' }));
+    expect((await screen.findByRole('alert')).textContent).toMatch(/unavailable/);
+  });
+});
+
+describe('review refresh ordering', () => {
+  it('ignores an older response while a newer edit waits for its check', async () => {
+    let finishFirst!: (value: BundlePreview) => void;
+    let finishSecond!: (value: BundlePreview) => void;
+    mockPreview.mockReturnValueOnce(new Promise<BundlePreview>((resolve) => { finishFirst = resolve; }));
+    mockPreview.mockReturnValueOnce(new Promise<BundlePreview>((resolve) => { finishSecond = resolve; }));
+    const onPreview = vi.fn();
+    const { result } = renderHook(() => useReviewRefresh({
+      ids: [3], overrides: {}, onOverrides: vi.fn(), onPreview, onError: vi.fn(),
+    }));
+    act(() => { void result.current.recheck(); });
+    act(() => result.current.chooseTier(3, 'show'));
+    await act(async () => finishFirst(preview()));
+    expect(onPreview).not.toHaveBeenCalled();
+    expect(result.current.refreshing).toBe(true);
+    await waitFor(() => expect(mockPreview).toHaveBeenCalledTimes(2));
+    const updated = preview({ submissions: [submissionEntry(3, 'show', body({ tier: 'show' }))] });
+    await act(async () => finishSecond(updated));
+    expect(onPreview).toHaveBeenCalledExactlyOnceWith(updated);
+    expect(result.current.refreshing).toBe(false);
+  });
+
+  it('reports applied, and superseded for a replaced check even when it fails', async () => {
+    let failFirst!: (reason: Error) => void;
+    mockPreview.mockReturnValueOnce(new Promise<BundlePreview>((_, reject) => { failFirst = reject; }));
+    mockPreview.mockResolvedValueOnce(preview());
+    const { result } = renderHook(() => useReviewRefresh({
+      ids: [3], overrides: {}, onOverrides: vi.fn(), onPreview: vi.fn(), onError: vi.fn(),
+    }));
+    let first!: Promise<string>;
+    act(() => { first = result.current.recheck(); });
+    let second = '';
+    await act(async () => { second = await result.current.recheck(); });
+    await act(async () => failFirst(new Error('late')));
+    expect(await first).toBe('superseded');
+    expect(second).toBe('applied');
+  });
+
+  it('ignores an in-flight check after leaving the review', async () => {
+    let finish!: (value: BundlePreview) => void;
+    mockPreview.mockReturnValueOnce(new Promise<BundlePreview>((resolve) => { finish = resolve; }));
+    const onPreview = vi.fn();
+    const { result } = renderHook(() => useReviewRefresh({
+      ids: [3], overrides: {}, onOverrides: vi.fn(), onPreview, onError: vi.fn(),
+    }));
+    act(() => { void result.current.recheck(); });
+    act(() => result.current.reset());
+    await act(async () => finish(preview()));
+    expect(onPreview).not.toHaveBeenCalled();
+    expect(result.current.refreshing).toBe(false);
+  });
+});

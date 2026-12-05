@@ -13,8 +13,9 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import lru_cache
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlsplit
 
+from utils.community_tags import CONSENTS, SYNC_FREQUENCIES
 from utils.gpu import cuda_available
 from utils.url import host_matches
 
@@ -2759,16 +2760,35 @@ QUEUE_ORDERS = ('queued', 'oldest_first', 'newest_first')
 SESSION_LIFETIME_HOURS_MIN, SESSION_LIFETIME_HOURS_MAX = 1, 8760
 SESSION_REMEMBER_DAYS_MIN, SESSION_REMEMBER_DAYS_MAX = 1, 365
 
+_LOOPBACK_HOSTS = frozenset({'localhost', '127.0.0.1', '::1'})
+
+
+def valid_server_url(value) -> bool:
+    """True for an https URL (http for loopback) with a host and no credentials, query, fragment or dot segments."""
+    if not isinstance(value, str) or not value or any(c in value for c in '?# \t\r\n'):
+        return False
+    try:
+        parts = urlsplit(value)
+        if parts.port == 0:  # above 65535 raises ValueError below
+            return False
+        scheme_ok = parts.scheme == 'https' or (parts.scheme == 'http' and parts.hostname in _LOOPBACK_HOSTS)
+        return (scheme_ok and bool(parts.hostname) and not parts.username
+                and parts.password is None and not {'.', '..'} & set(parts.path.split('/')))
+    except ValueError:
+        return False
+
 
 @dataclass(frozen=True)
 class SettingConstraint:
-    """Declared limits of one setting: kind is int, float, bool or choice."""
+    """Declared limits of one setting: kind is int, float, bool, choice, url or pattern."""
     kind: str
     min: float | None = None
     max: float | None = None
     step: float | None = None
     options: tuple[str, ...] = ()
     null_resets: bool = False  # a null payload value resets the setting
+    pattern: str = ''  # pattern kind: the whole lowercase value must match
+    hint: str = ''  # pattern kind: how the error message describes a valid value
 
     def stored_valid(self, value) -> bool:
         """True when a stored or env string satisfies the constraint."""
@@ -2776,6 +2796,10 @@ class SettingConstraint:
             return value in ('true', 'false')
         if self.kind == 'choice':
             return value in self.options
+        if self.kind == 'url':
+            return valid_server_url(value)
+        if self.kind == 'pattern':
+            return isinstance(value, str) and re.fullmatch(self.pattern, value) is not None
         try:
             n = int(value) if self.kind == 'int' else float(value)
         except (TypeError, ValueError):
@@ -2792,6 +2816,15 @@ class SettingConstraint:
             if raw not in self.options:
                 return None, f"{field} must be one of: {', '.join(self.options)}"
             return raw, None
+        if self.kind == 'url':
+            if not valid_server_url(raw):
+                return None, f'{field} must use HTTPS (HTTP only for loopback), without credentials, a query or a fragment'
+            return raw, None
+        if self.kind == 'pattern':
+            folded = raw.strip().lower() if isinstance(raw, str) else None
+            if folded is None or re.fullmatch(self.pattern, folded) is None:
+                return None, f'{field} must be {self.hint}'
+            return folded, None
         if self.kind == 'int':
             try:
                 if isinstance(raw, bool) or (isinstance(raw, float) and not raw.is_integer()):
@@ -2841,6 +2874,12 @@ SETTING_CONSTRAINTS = {
     'community_snapshots_keep': SettingConstraint(
         'int', COMMUNITY_SNAPSHOTS_KEEP_MIN, COMMUNITY_SNAPSHOTS_KEEP_MAX),
     'gpu_transcribe_max_concurrent': SettingConstraint('int', 1, 8),
+    'whisper_cpu_threads': SettingConstraint('int', 0, 64),
+    'community_consent': SettingConstraint('choice', options=CONSENTS),
+    'community_instance_id': SettingConstraint('pattern', pattern=r'[0-9a-f]{64}', hint='64 hexadecimal characters'),
+    'community_server_url': SettingConstraint('url'),
+    'community_sync_frequency': SettingConstraint('choice', options=SYNC_FREQUENCIES),
+    'community_sync_slot': SettingConstraint('int', 0, 10079),
     'tail_retranscribe_min_seconds': SettingConstraint('float', 0.0, 7200.0),
     'tail_retranscribe_max_seconds': SettingConstraint('float', 0.0, 7200.0),
     'whisper_device': SettingConstraint('choice', options=WHISPER_DEVICE_CHOICES),
@@ -2981,6 +3020,8 @@ ENV_BACKED_SETTINGS = (
     ('whisper_device', 'WHISPER_DEVICE', WHISPER_DEVICE_DEFAULT, lambda value: normalize_whisper_device(value) is not None),
     ('gpu_transcribe_max_concurrent', 'GPU_TRANSCRIBE_MAX_CONCURRENT', '1',
      lambda value: SETTING_CONSTRAINTS['gpu_transcribe_max_concurrent'].stored_valid(value)),
+    ('whisper_cpu_threads', 'WHISPER_CPU_THREADS', '0',
+     lambda value: SETTING_CONSTRAINTS['whisper_cpu_threads'].stored_valid(value)),
     ('transcribe_raw_api_chunks', 'MINUSPOD_RAW_API_CHUNKS', 'false', _validate_bool_string),
     (
         'ad_detection_parallel_windows',

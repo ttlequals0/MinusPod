@@ -6,14 +6,15 @@ import {
   type CleanupStatus, type SponsorCleanupKind, type SponsorCleanupSuggestion,
 } from '../../api/patternCleanup';
 import { ApiError, getErrorMessage } from '../../api/client';
-import { cardActionBtnMobileOnly as scopedCardActionBtn } from '../../components/rowActionStyles';
+import { suggestionActionBtn as actionBtn } from '../../components/rowActionStyles';
 import { btnPrimary, btnOutline } from '../../components/buttonStyles';
 import { focusRing } from '../../components/fieldStyles';
 import { badgeBase, tint } from '../../components/badgeStyles';
 import { DemoDisabled } from '../../components/DemoDisabled';
 import { formatDate, formatPercent, plural } from '../../utils/format';
-import { PAGE_SIZE, STATUS_BADGE, isStaleSuggestion } from './cleanupShared';
-import { SponsorRename } from './SponsorRename';
+import { PAGE_SIZE, isStaleSuggestion } from './cleanupShared';
+import { STATUS_BADGE } from '../../components/SuggestionCard';
+import { SponsorRename } from '../../components/SponsorRename';
 
 export const SPONSOR_KIND_OPTIONS: Array<{ value: SponsorCleanupKind; label: string }> = [
   { value: 'sponsor_rename', label: 'Rename sponsor' },
@@ -30,8 +31,6 @@ const KIND_BADGE: Record<SponsorCleanupKind, [string, string]> = {
   sponsor_merge: ['Merge sponsors', tint.purple],
   sponsor_not_sponsor: ['Not a sponsor', tint.warning],
 };
-
-export const actionBtn = `${scopedCardActionBtn} grow basis-0 sm:grow-0 sm:basis-auto disabled:opacity-50 transition-colors ${focusRing}`;
 
 type Action = 'approve' | 'reject' | 'undo';
 const SPONSOR_SUGGESTIONS_KEY = [...patternCleanupQueryKey, 'sponsor-suggestions'] as const;

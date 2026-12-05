@@ -38,12 +38,12 @@ def _outage_result(detected, seconds=200):
                        'nextRetryAt': retry_at.isoformat() if detected else None}}
 
 
-def _run_refresh_loop(monkeypatch, results, passes):
+def _run_refresh_loop(monkeypatch, results, passes, run_tick=lambda fn, name: None):
     """Run background_rss_refresh for `passes` iterations and return the waits."""
     event = _FakeEvent(passes)
     monkeypatch.setattr(background, 'shutdown_event', event)
     monkeypatch.setattr(background, 'run_cleanup', lambda: None)
-    monkeypatch.setattr(background, '_run_tick', lambda fn, name: None)
+    monkeypatch.setattr(background, '_run_tick', run_tick)
     db = MagicMock()
     db.get_setting.return_value = '15'
     db.get_setting_int.return_value = 15
@@ -60,6 +60,14 @@ def _run_refresh_loop(monkeypatch, results, passes):
     monkeypatch.setattr('pricing_fetcher.refresh_pricing_if_stale', lambda: None)
     background.background_rss_refresh()
     return event.waits, db
+
+
+def test_scheduler_ticks_the_outbox_through_the_module_attribute(monkeypatch):
+    ticks = {}
+    sentinel = lambda tick_db: None  # noqa: E731
+    monkeypatch.setattr('community_outbox.outbox_tick', sentinel)
+    _run_refresh_loop(monkeypatch, [_outage_result(False)], 1, run_tick=lambda fn, name: ticks.setdefault(name, fn))
+    assert ticks['community_outbox_tick'] is sentinel
 
 
 class TestSharedOutageBackoff:

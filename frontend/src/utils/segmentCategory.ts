@@ -34,6 +34,12 @@ export const SEGMENT_CATEGORY_DESCRIPTIONS: Record<SegmentCategory, string> = {
   recap: 'Previews and coming-up bumpers',
 };
 
+// Display label for a category; an unknown value shows as itself, an unset one as ''.
+export function segmentCategoryLabel(category?: string | null): string {
+  if (!category) return '';
+  return SEGMENT_CATEGORY_LABELS[category as SegmentCategory] ?? category;
+}
+
 // Sponsor, uncategorized and unknown categories all count as an ad.
 function isAdCategory(category?: string | null): boolean {
   return !category || category === 'sponsor' || !(category in SEGMENT_CATEGORY_LABELS);

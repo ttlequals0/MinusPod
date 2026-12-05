@@ -1073,3 +1073,16 @@ def test_is_configured_parakeet_failover_follows_availability(available):
 def test_parakeet_runtime_config_is_device_only():
     config = failover._local_runtime_config({}, {'WHISPER_DEVICE': 'cpu'}, 'parakeet')
     assert config == {'device': 'cpu'}
+
+
+@pytest.mark.parametrize('stored, expected', [('100', 64), ('-3', 0), ('6', 6), ('many', 0)])
+def test_probe_cpu_threads_match_the_runtime_read(stored, expected):
+    import config
+    settings = {'whisper_cpu_threads': stored}
+    probe = failover._local_runtime_config(settings, {'WHISPER_DEVICE': 'cpu'}, 'local')
+    assert probe['cpu_threads'] == config.get_env_backed_int('whisper_cpu_threads', settings=settings) == expected
+
+
+def test_probe_config_carries_no_threads_off_cpu(monkeypatch):
+    monkeypatch.setattr(failover, 'resolve_whisper_device', lambda: 'cuda')
+    assert failover._local_runtime_config({'whisper_cpu_threads': '6'}, {}, 'local')['cpu_threads'] == 0

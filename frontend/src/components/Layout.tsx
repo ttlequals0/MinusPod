@@ -7,6 +7,7 @@ import { useAuth } from '../context/AuthContext';
 import UpdateBanner from './UpdateBanner';
 import { DemoBanner } from './DemoBanner';
 import WhatsNewDialog from './WhatsNewDialog';
+import AdSieveConsentDialog from './AdSieveConsentDialog';
 import { useWhatsNew } from '../hooks/useWhatsNew';
 import BackToTop from './BackToTop';
 import QuickSearch, { useQuickSearchHotkey } from './QuickSearch';
@@ -248,6 +249,7 @@ function Layout() {
       {whatsNew.open && (
         <WhatsNewDialog current={whatsNew.current} sections={whatsNew.sections} onClose={whatsNew.close} />
       )}
+      <AdSieveConsentDialog enabled={isAuthenticated === true && !whatsNew.open} />
     </div>
   );
 }
