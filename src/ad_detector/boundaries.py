@@ -54,6 +54,7 @@ from config import (
     DEFAULT_SEGMENT_ACTION, normalize_segment_category, is_keep_like, is_known_ad,
     MIN_AD_DURATION_FOR_REMOVAL,
     PATTERN_TIGHTEN_MIN_EXCESS_SECONDS, PATTERN_TIGHTEN_MIN_CONFIDENCE,
+    SEGMENT_CATEGORIES,
 )
 
 logger = logging.getLogger('podcast.claude')
@@ -1590,6 +1591,11 @@ def merge_same_sponsor_ads(ads: list[dict], segments: list[dict], max_gap: float
             if gap_duration > max_gap:
                 break
 
+            # A shared sponsor does not make a pattern match part of a
+            # neighbour of another category (see _merge_detection_results).
+            if pattern_match_category_differs(current_ad, next_ad):
+                break
+
             # Find common sponsors
             common_sponsors = current_sponsors & next_sponsors
 
@@ -1737,6 +1743,11 @@ def merge_ads_across_short_content_gaps(
                 # Overlapping or touching; let deduplicate_window_ads handle these.
                 break
 
+            # A filler gap does not make a pattern match part of a neighbour
+            # of another category (see _merge_detection_results).
+            if pattern_match_category_differs(current_ad, next_ad):
+                break
+
             # Measure actual show-content duration in the gap.
             content_seconds = _content_duration_in_range(segments, gap_start, gap_end)
             if content_seconds >= min_content_seconds:
@@ -1833,6 +1844,21 @@ def effective_resolved_action(marker: dict,
         return None
     action = resolve_category_action(marker.get('category'), action_map)
     return _pattern_overridden_action(action, marker)
+
+
+def pattern_match_category_differs(a: dict, b: dict) -> bool:
+    """Whether one of two markers is a pattern match and the other names another category.
+
+    A pattern match is evidence for its own span and category. Folded into a
+    neighbour of another category it loses both, and its pattern_id, to
+    whichever member wins the merge. A marker naming no known category
+    conflicts with nothing.
+    """
+    a_category, b_category = a.get('category'), b.get('category')
+    return (a_category in SEGMENT_CATEGORIES and b_category in SEGMENT_CATEGORIES
+            and a_category != b_category
+            and (a.get('detection_stage') in PATTERN_MEMBER_STAGES
+                 or b.get('detection_stage') in PATTERN_MEMBER_STAGES))
 
 
 def _clip_estimated_keep(keep: dict, keep_action, other: dict, other_action) -> dict:

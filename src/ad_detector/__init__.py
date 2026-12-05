@@ -78,6 +78,7 @@ from config import (
     MAX_AD_DURATION_WINDOW,
     resolve_window_ad_cap,
     PATTERN_CORRECTION_OVERLAP_THRESHOLD,
+    PATTERN_SEAM_OVERLAP_SECONDS,
     ModelNotConfiguredError,
     AD_DETECTION_PARALLEL_WINDOWS_DEFAULT,
     AD_DETECTION_PARALLEL_WINDOWS_MIN,
@@ -153,6 +154,7 @@ from .boundaries import (
     deduplicate_window_ads,
     split_conflicting_action_span,
     effective_resolved_action,
+    pattern_match_category_differs,
     resolve_category_action,
 )
 from .prompts import (
@@ -3374,6 +3376,15 @@ class AdDetector:
                 last_corroborating_stage = (
                     None if last_stage_before_merge == 'text_pattern'
                     and last.get('span_estimated') else last_stage_before_merge)
+                # A pattern match next to a marker of another category is a
+                # different segment, not more of the same one: folded in, it
+                # would lose its category, stage and pattern_id to whichever
+                # member wins. Kept apart, it is cut on its own evidence. Only
+                # a seam overlap counts as touching; real overlap still merges.
+                if (pattern_match_category_differs(last, current)
+                        and current['start'] >= last['end'] - PATTERN_SEAM_OVERLAP_SECONDS):
+                    merged.append(_with_category_span(current.copy()))
+                    continue
                 # Adjacency is not corroboration (#541): a held differential
                 # only merges with a non-differential marker on true overlap.
                 if (bool(last.get(DIFFERENTIAL_FLAG)) != bool(current.get(DIFFERENTIAL_FLAG))
