@@ -1229,8 +1229,9 @@ def weak_detection_extends_pattern(a: dict, b: dict) -> bool:
 
     Weak is below PATTERN_TIGHTEN_MIN_CONFIDENCE; the other marker is a
     text-pattern or fingerprint marker. Only an overlap counts: validation never
-    merges overlapping markers, but it re-merges touching or close ones, so
-    keeping those apart here would only cost the pattern its stage.
+    merges overlapping markers, but it re-merges touching or close
+    same-category ones, so keeping those apart here would only cost the
+    pattern its stage.
 
     Folding the two would move the pattern's edge on weak evidence and cut the
     extension on the pattern's confidence.
