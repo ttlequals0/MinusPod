@@ -861,6 +861,23 @@ class _Candidate:
     match: FingerprintMatch
     alignment: _Alignment
     pat_len: int
+    # Seconds of the pattern's audio past its last point, added when the match reaches that point
+    tail_s: float = 0.0
+
+
+def _withheld_tail_s(pat_duration, pat_len, fps):
+    """Seconds a pattern's stored duration runs past its last point, at most the points fpcalc withholds.
+
+    fpcalc withholds about 21 points at the end of every clip, so a stored pattern's points stop that much
+    short of the span it was learned from. A pattern whose duration is its points' span has no tail.
+    """
+    try:
+        duration = float(pat_duration)
+    except (TypeError, ValueError):
+        return 0.0
+    if not np.isfinite(duration) or fps <= 0:
+        return 0.0
+    return min(max(duration - pat_len / fps, 0.0), FINGERPRINT_LOOKAHEAD_POINTS / fps)
 
 
 def _clipped_run(al, accepted):
@@ -879,8 +896,12 @@ def _episode_span(cand):
     return al.ep_base + al.span[0], al.ep_base + al.span[1]
 
 
-def _resolve_overlaps(candidates, fps, window, min_points):
-    """Best match per stretch of time; a lower-ranked overlapping match keeps a long enough remainder."""
+def _resolve_overlaps(candidates, fps, window, min_points, end_limit=None):
+    """Best match per stretch of time; a lower-ranked overlapping match keeps a long enough remainder.
+
+    A match that reaches its pattern's last point ends where the pattern's audio ended, never past the next
+    accepted match or end_limit (the episode's end).
+    """
     accepted, spans = [], []
     full = [(c.match.pattern_id, *_episode_span(c)) for c in candidates if not c.match.partial]
 
@@ -896,6 +917,7 @@ def _resolve_overlaps(candidates, fps, window, min_points):
     for cand in order:
         al, m = cand.alignment, cand.match
         lo, hi = _episode_span(cand)
+        reaches_end = al.pat_base + al.span[1] == cand.pat_len
         if any(lo < a_hi and hi > a_lo for a_lo, a_hi in spans):
             run = _clipped_run(al, spans)
             if run is None:
@@ -904,6 +926,7 @@ def _resolve_overlaps(candidates, fps, window, min_points):
             span = _tight_span(al, run, window)
             if span[1] - span[0] < min_points - 1e-9:
                 continue
+            reaches_end = al.pat_base + span[1] == cand.pat_len
             n_good, similarity = int(al.good[run[0]:run[1]].sum()), _similarity(al, run)
             lo, hi = al.ep_base + span[0], al.ep_base + span[1]
             m = FingerprintMatch(pattern_id=m.pattern_id, start=lo / fps, end=hi / fps,
@@ -912,15 +935,29 @@ def _resolve_overlaps(candidates, fps, window, min_points):
                                  contrast_margin=m.contrast_margin, clipped_remainder=True,
                                  candidate_span=m.candidate_span, origin_s=m.origin_s, partial=m.partial)
         spans.append((lo, hi))
-        accepted.append(m)
-    accepted.sort(key=lambda m: m.start)
-    return accepted
+        accepted.append((m, cand.tail_s if reaches_end else 0.0))
+    accepted.sort(key=lambda a: a[0].start)
+    out = []
+    for i, (m, tail_s) in enumerate(accepted):
+        if tail_s > 0:
+            limit = accepted[i + 1][0].start if i + 1 < len(accepted) else float('inf')
+            if end_limit is not None:
+                limit = min(limit, end_limit)
+            end = max(m.end, min(m.end + tail_s, limit))
+            if end != m.end:
+                m = replace(m, end=end)
+        out.append(m)
+    return out
 
 
 def _scan_fingerprints(ep_ints, ep_duration, patterns, *, strictness, min_coverage,
                        gap_tolerance_s, min_ad_length_s=DEFAULT_MIN_AD_LENGTH_S,
-                       should_continue=None):
-    """match_fingerprints plus the number of alignments measured."""
+                       should_continue=None, audio_duration=None):
+    """match_fingerprints plus the number of alignments measured.
+
+    audio_duration, when known, is where a match's withheld tail stops at the episode's end; the episode's
+    own fingerprint ends about 2.7 s earlier, since fpcalc withholds the file's last points too.
+    """
     if len(ep_ints) == 0 or ep_duration <= 0:
         return [], 0
     ep_arr = np.asarray(ep_ints, dtype=np.int64).astype(np.uint32)
@@ -930,7 +967,7 @@ def _scan_fingerprints(ep_ints, ep_duration, patterns, *, strictness, min_covera
     index = _build_offset_index(ep_arr)
     candidates = []
     measured = 0
-    for pattern_id, pat_ints, _pat_duration, sponsor, category in patterns:
+    for pattern_id, pat_ints, pat_duration, sponsor, category in patterns:
         if should_continue is not None and not should_continue():
             break
         pat_arr = np.asarray(pat_ints, dtype=np.int64).astype(np.uint32)
@@ -971,8 +1008,10 @@ def _scan_fingerprints(ep_ints, ep_duration, patterns, *, strictness, min_covera
                 confidence=similarity, sponsor=sponsor, category=category,
                 similarity=similarity, coverage=coverage, contrast_margin=margin,
                 candidate_span=(lo / fps, hi / fps), origin_s=(al.ep_base - al.pat_base) / fps,
-                partial=_under_coverage(n_good, len(pat_arr), min_coverage)), al, len(pat_arr)))
-    return _resolve_overlaps(candidates, fps, window, min_ad_length_s * fps), measured
+                partial=_under_coverage(n_good, len(pat_arr), min_coverage)), al, len(pat_arr),
+                _withheld_tail_s(pat_duration, len(pat_arr), fps)))
+    end_limit = audio_duration if audio_duration and audio_duration > 0 else ep_duration
+    return _resolve_overlaps(candidates, fps, window, min_ad_length_s * fps, end_limit), measured
 
 
 def match_fingerprints(ep_ints, ep_duration, patterns, *, strictness, min_coverage,
@@ -1003,7 +1042,8 @@ def find_episode_repeats(ep_ints, ep_duration, spans, blocked, *, strictness, ga
     for i, (lo, hi) in enumerate(spans):
         pat = ep_ints[int(round(lo * fps)):int(round(hi * fps))]
         if len(pat):
-            patterns.append((i, pat, hi - lo, None, None))
+            # A slice of the episode's own points withholds nothing, so its duration is its points' span
+            patterns.append((i, pat, len(pat) / fps, None, None))
     matches = match_fingerprints(
         ep_ints, ep_duration, patterns, strictness=strictness,
         min_coverage=min_coverage, gap_tolerance_s=gap_tolerance_s, min_ad_length_s=min_ad_length_s)
@@ -1095,7 +1135,7 @@ def _degraded_stretches(al, window):
 
 def explain_match(ep_ints, ep_duration, pattern, *, strictness, min_coverage, gap_tolerance_s):
     """Measurements of one pattern at its best alignment and the gate that decided it."""
-    _pattern_id, pat_ints, _pat_duration, _sponsor, _category = pattern
+    _pattern_id, pat_ints, pat_duration, _sponsor, _category = pattern
     ep_arr = np.asarray(ep_ints, dtype=np.int64).astype(np.uint32)
     pat_arr = np.asarray(pat_ints, dtype=np.int64).astype(np.uint32)
     fps = len(ep_arr) / ep_duration if len(ep_arr) and ep_duration > 0 else FINGERPRINT_NOMINAL_FPS
@@ -1138,8 +1178,12 @@ def explain_match(ep_ints, ep_duration, pattern, *, strictness, min_coverage, ga
     inf = al.informative[lo:hi]
     diffs = al.diff[lo:hi][inf]
     stretches, longest = _degraded_stretches(al, window)
+    # As in the scan with no other match after it: a span reaching the pattern's last point ends where the
+    # pattern's audio ended, here at most at the end of the episode's fingerprint
+    tail_s = _withheld_tail_s(pat_duration, len(pat_arr), fps) if al.pat_base + hi == len(pat_arr) else 0.0
+    end = (al.ep_base + hi) / fps
     out.update({
-        'start': (al.ep_base + lo) / fps, 'end': (al.ep_base + hi) / fps,
+        'start': (al.ep_base + lo) / fps, 'end': max(end, min(end + tail_s, ep_duration)),
         'similarity': similarity,
         'diff_p50': float(np.percentile(diffs, 50)), 'diff_p90': float(np.percentile(diffs, 90)),
         'good_share': float((diffs <= FINGERPRINT_GOOD_BITS).mean()),
@@ -1664,7 +1708,7 @@ class AudioFingerprinter:
                 pattern_platform=row.get('dai_platform'), platform=dai_platform)
         ]
 
-    def _match_decoded(self, raw_ints, fp_duration, decoded_known, timeout, cancel_event):
+    def _match_decoded(self, raw_ints, fp_duration, decoded_known, timeout, cancel_event, audio_duration=None):
         """Run the measured matcher, stopping on cancel or when the time budget is spent."""
         strictness, min_coverage, gap_tolerance_s = self._matching_settings()
         started = time.monotonic()
@@ -1681,7 +1725,7 @@ class AudioFingerprinter:
             raw_ints, fp_duration, decoded_known, strictness=strictness,
             min_coverage=min_coverage, gap_tolerance_s=gap_tolerance_s,
             min_ad_length_s=clamped_fingerprint_setting(self.db, 'fingerprint_min_ad_length_s'),
-            should_continue=should_continue)
+            should_continue=should_continue, audio_duration=audio_duration)
         for m in matches:
             logger.debug(
                 f"Fingerprint match: pattern={m.pattern_id} {m.start:.1f}s-{m.end:.1f}s "
@@ -1749,7 +1793,8 @@ class AudioFingerprinter:
                     f"({len(raw_ints)} ints, {len(decoded_known)} patterns)"
                 )
                 return self._match_decoded(
-                    raw_ints, fp_duration or total_duration, decoded_known, timeout, cancel_event)
+                    raw_ints, fp_duration or total_duration, decoded_known, timeout, cancel_event,
+                    audio_duration=total_duration)
             logger.warning(f"[{label}] Could not decode known fingerprints, skipping audio matching")
             return []
         logger.warning(f"[{label}] Full-file fingerprint failed, skipping audio matching")

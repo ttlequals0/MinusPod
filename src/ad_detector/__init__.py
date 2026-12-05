@@ -2892,6 +2892,7 @@ class AdDetector:
             entry['fingerprint_match_end'] = match.end
             entry['fingerprint_similarity'] = match.similarity
             entry['fingerprint_coverage'] = match.coverage
+            entry['fingerprint_partial'] = match.partial
         all_ads.append(entry)
         pattern_matched_regions.append({
             'start': match.start,
@@ -3461,7 +3462,8 @@ class AdDetector:
                 if stage_priority.get(current.get('detection_stage'), 2) < stage_priority.get(last.get('detection_stage'), 2):
                     last['detection_stage'] = current['detection_stage']
                     last['pattern_id'] = current.get('pattern_id')
-                    for key in ('fingerprint_match_start', 'fingerprint_match_end'):
+                    for key in ('fingerprint_match_start', 'fingerprint_match_end',
+                                'fingerprint_partial'):
                         if key in current:
                             last[key] = current[key]
                     # span_estimated travels with the stage: without it a later
