@@ -7,12 +7,14 @@ import copy
 import logging
 import math
 import re
+from typing import NamedTuple
 
 from utils.markers import (
     carve_fragment,
     clip_dai_core_spans,
     clip_merge_spans,
     estimated_text_bounds,
+    PATTERN_MEMBER_STAGES,
     EDGE_TOLERANCE,
     inherit_edge,
     invalidate_tail_provenance,
@@ -1073,21 +1075,13 @@ def tighten_pattern_regions(claude_ads: list[dict], pattern_matched_regions: lis
     and its marker.
     """
     for region in pattern_matched_regions:
-        marker = next((m for m in all_ads if region_matches_marker(region, m)),
-                      None)
+        marker = region_marker(region, all_ads)
         if marker and marker.get('span_estimated'):
-            text = estimated_text_bounds(marker)
-            if text is None:
+            guessed = guessed_marker_edge(marker)
+            if guessed is None:
                 continue
-            text_start, text_end = text
-            if text_end <= text_start:
-                continue
-            estimated_end = (text_start <= marker['start'] + 1.0
-                             and text_end < marker['end'] - 1.0)
-            estimated_start = (text_start > marker['start'] + 1.0
-                               and text_end >= marker['end'] - 1.0)
-            if not (estimated_start or estimated_end):
-                continue
+            text_start, text_end = estimated_text_bounds(marker)
+            estimated_end = guessed == 'end'
             anchors = [a for a in claude_ads
                        if (a.get('confidence') or 0) >= PATTERN_TIGHTEN_MIN_CONFIDENCE
                        and (action_map is None
@@ -1160,6 +1154,37 @@ def region_matches_marker(region: dict, marker: dict) -> bool:
             and abs(marker['end'] - region['end']) < 0.01)
 
 
+# Matched text this close to a span edge counts as matching that edge.
+ESTIMATED_EDGE_SLACK_SECONDS = 1.0
+
+
+def region_marker(region: dict, all_ads: list[dict]) -> dict | None:
+    """The pattern marker a region was minted with, if it is still present."""
+    return next((m for m in all_ads if region_matches_marker(region, m)), None)
+
+
+def guessed_marker_edge(marker: dict) -> str | None:
+    """Which edge of a duration-estimated pattern marker a stored average guessed.
+
+    An estimated span matched only its intro (the end is start + avg_duration)
+    or only its outro (the start is end - avg_duration). Returns 'end' or
+    'start', or None when the span is not estimated, its matched text claims no
+    audio inside it, or the text sits away from both edges (no side is known
+    to be the matched one).
+    """
+    text = estimated_text_bounds(marker)
+    if text is None:
+        return None
+    text_start, text_end = text
+    if text_end <= text_start:
+        return None
+    end_guessed = text_end < marker['end'] - ESTIMATED_EDGE_SLACK_SECONDS
+    start_guessed = text_start > marker['start'] + ESTIMATED_EDGE_SLACK_SECONDS
+    if end_guessed == start_guessed:
+        return None
+    return 'end' if end_guessed else 'start'
+
+
 def record_absorbed_detection(ad: dict, coverage_regions: list,
                               all_ads: list[dict]) -> None:
     """Record a covered LLM ad as a member of each pattern marker absorbing it."""
@@ -1168,8 +1193,7 @@ def record_absorbed_detection(ad: dict, coverage_regions: list,
     for region in coverage_regions:
         if not isinstance(region, dict):
             continue
-        marker = next((m for m in all_ads if region_matches_marker(region, m)),
-                      None)
+        marker = region_marker(region, all_ads)
         if (marker is None or marker['start'] >= ad['end']
                 or marker['end'] <= ad['start']):
             continue
@@ -1198,27 +1222,66 @@ def removal_coverage_regions(pattern_matched_regions: list, action_map) -> list:
     ]
 
 
-def estimated_region_edges(regions: list, all_ads: list[dict]) -> list[tuple[str, float]]:
-    """Region edges set from avg_duration, not matched text, as ('end'|'start', t)."""
-    edges = []
+def weak_detection_extends_pattern(a: dict, b: dict) -> bool:
+    """Whether one marker is a weak LLM detection overlapping the other and
+    reaching past its edge.
+
+    Weak is below PATTERN_TIGHTEN_MIN_CONFIDENCE; the other marker is a
+    text-pattern or fingerprint marker. Only an overlap counts: validation never
+    merges overlapping markers, but it re-merges touching or close ones, so
+    keeping those apart here would only cost the pattern its stage.
+
+    Folding the two would move the pattern's edge on weak evidence and cut the
+    extension on the pattern's confidence.
+    """
+    for pattern, llm in ((a, b), (b, a)):
+        if (pattern.get('detection_stage') in PATTERN_MEMBER_STAGES
+                and llm.get('detection_stage') == 'claude'
+                and (llm.get('confidence') or 0) < PATTERN_TIGHTEN_MIN_CONFIDENCE
+                and llm['start'] < pattern['end'] and llm['end'] > pattern['start']
+                and (llm['start'] < pattern['start'] - EDGE_TOLERANCE
+                     or llm['end'] > pattern['end'] + EDGE_TOLERANCE)):
+            return True
+    return False
+
+
+class GuessedEdges(NamedTuple):
+    """Guessed pattern edges as (time, confidence a detection needs to pass it)."""
+    ends: list[tuple[float, float]]
+    starts: list[tuple[float, float]]
+
+
+def estimated_region_edges(regions: list, all_ads: list[dict]) -> GuessedEdges:
+    """Edges of pattern regions that a stored average duration guessed.
+
+    Each edge comes with the confidence a detection needs for its audio past
+    that edge to be kept however short. A defined (user or community) pattern
+    is cut on its own confidence, so audio a detection measured past its
+    guessed edge is only kept at PATTERN_TIGHTEN_MIN_CONFIDENCE, the bar an LLM
+    bound needs to move a pattern edge. An auto pattern's marker is held unless
+    a member at the cut bar measured it, so validation already judges the
+    detection's own confidence.
+    """
+    edges = GuessedEdges([], [])
     for region in regions:
         if not isinstance(region, dict):
             continue
-        marker = next((m for m in all_ads if region_matches_marker(region, m)), None)
-        text = estimated_text_bounds(marker) if marker else None
-        if text is None:
+        marker = region_marker(region, all_ads)
+        guessed = guessed_marker_edge(marker) if marker else None
+        if guessed is None:
             continue
-        text_start, text_end = text
-        if text_end < region['end'] - 1.0:
-            edges.append(('end', region['end']))
-        if text_start > region['start'] + 1.0:
-            edges.append(('start', region['start']))
+        needed = (PATTERN_TIGHTEN_MIN_CONFIDENCE
+                  if region.get('pattern_defined') else 0.0)
+        if guessed == 'end':
+            edges.ends.append((region['end'], needed))
+        else:
+            edges.starts.append((region['start'], needed))
     return edges
 
 
 def get_uncovered_portions(ad: dict, covered_regions: list,
                            min_duration: float = None,
-                           estimated_edges: list[tuple[str, float]] | None = None) -> list[dict]:
+                           estimated_edges: GuessedEdges | None = None) -> list[dict]:
     """Find portions of an ad not covered by pattern-matched regions.
 
     Rather than binary "covered or not", returns the uncovered gaps (head,
@@ -1229,8 +1292,11 @@ def get_uncovered_portions(ad: dict, covered_regions: list,
         covered_regions: List of region dicts or (start, end) tuples
         min_duration: Minimum duration of an uncovered portion to keep
             (defaults to MIN_UNCOVERED_TAIL_DURATION)
-        estimated_edges: From ``estimated_region_edges``. A gap touching a
-            guessed edge is kept whatever its length: it is measured audio.
+        estimated_edges: Guessed region edges from ``estimated_region_edges``.
+            A gap that begins at a guessed end (or ends at a guessed start) is
+            kept whatever its length when the ad is confident enough for that
+            edge: the detection measured audio the pattern only assumed, so
+            dropping it would let the guess overrule the measurement.
 
     Returns:
         List of ad copies for the uncovered portions; empty if fully covered;
@@ -1290,12 +1356,14 @@ def get_uncovered_portions(ad: dict, covered_regions: list,
         uncovered.append((cursor, ad_end))
 
     # Filter by minimum duration, except a gap past a guessed edge
-    guessed_ends = [t for side, t in estimated_edges or () if side == 'end']
-    guessed_starts = [t for side, t in estimated_edges or () if side == 'start']
+    confidence = ad.get('confidence') or 0
+    guessed = estimated_edges or GuessedEdges([], [])
 
     def _past_guess(s, e):
-        return (any(abs(s - t) <= EDGE_TOLERANCE for t in guessed_ends)
-                or any(abs(e - t) <= EDGE_TOLERANCE for t in guessed_starts))
+        return (any(abs(s - t) <= EDGE_TOLERANCE and confidence >= needed
+                    for t, needed in guessed.ends)
+                or any(abs(e - t) <= EDGE_TOLERANCE and confidence >= needed
+                       for t, needed in guessed.starts))
 
     uncovered = [(s, e) for s, e in uncovered
                  if (e - s) >= min_duration or _past_guess(s, e)]
