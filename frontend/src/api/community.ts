@@ -1,5 +1,7 @@
 import type { QueryClient } from '@tanstack/react-query';
 import { apiRequest } from './client';
+import type { ProcessingStatus } from './status';
+import type { SystemStatus } from './types';
 
 export const COMMUNITY_SYNC_KEY = ['communitySync'] as const;
 export const COMMUNITY_SYNC_STATUS_KEY = ['communitySyncStatus'] as const;
@@ -13,6 +15,12 @@ export function invalidateCommunitySync(queryClient: QueryClient): void {
   queryClient.invalidateQueries({ queryKey: COMMUNITY_SYNC_KEY });
   queryClient.invalidateQueries({ queryKey: COMMUNITY_SYNC_STATUS_KEY });
   queryClient.invalidateQueries({ queryKey: ['status'] });
+}
+
+// Drops the AdSieve hold from every cached status copy so each notice disappears without waiting for a refetch.
+export function clearPatternHold(queryClient: QueryClient): void {
+  queryClient.setQueryData<SystemStatus>(['status'], (current) => current && { ...current, patternServer: null });
+  queryClient.setQueryData<ProcessingStatus>(['processing-status'], (current) => current && { ...current, patternServer: null });
 }
 
 export type CommunityConsent = 'neither' | 'receive' | 'contribute';

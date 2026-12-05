@@ -29,8 +29,10 @@ from cancel import ProcessingCancelled, ProcessingOwnershipLost
 from llm_route import client_for_route, live_route_params
 from run_context import route_for_phase
 from utils.llm_call import call_llm
+from utils.log_format import log_chunked
 
 logger = logging.getLogger(__name__)
+io_logger = logging.getLogger('podcast.llm_io')
 
 # Episodes shorter than this skip AI topic detection entirely.
 MIN_DURATION_FOR_AI = 900.0
@@ -504,7 +506,8 @@ class ChaptersGenerator:
                 return None
 
             result_text = response.content.strip()
-            logger.debug(f"LLM topic detection response ({len(result_text)} chars):\n{result_text}")
+            log_chunked(io_logger, logging.DEBUG,
+                        f"LLM topic detection response ({len(result_text)} chars)", result_text)
             chapters = []
 
             for line in result_text.split('\n'):

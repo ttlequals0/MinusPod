@@ -194,6 +194,28 @@ def _safe_join_under(base: Path, *parts: str) -> Path:
     return joined
 
 
+def _tree_stats(root) -> tuple[int, int]:
+    """Bytes and count of the files under root, symlinks to files included, symlinked dirs not entered."""
+    total_size = 0
+    file_count = 0
+    pending = [root]
+    while pending:
+        try:
+            with os.scandir(pending.pop()) as entries:
+                for entry in entries:
+                    try:
+                        if entry.is_dir(follow_symlinks=False):
+                            pending.append(entry.path)
+                        elif entry.is_file() and not is_peaks_housekeeping_name(entry.name):
+                            total_size += entry.stat().st_size
+                            file_count += 1
+                    except OSError:
+                        continue
+        except OSError:
+            continue
+    return total_size, file_count
+
+
 class Storage:
     """Storage manager using SQLite for metadata and filesystem for large files.
 
@@ -1647,10 +1669,9 @@ class Storage:
 
             for podcast_dir in self.podcasts_dir.iterdir():
                 if podcast_dir.is_dir():
-                    for f in podcast_dir.rglob('*'):
-                        if f.is_file() and not is_peaks_housekeeping_name(f.name):
-                            total_size += f.stat().st_size
-                            file_count += 1
+                    size, count = _tree_stats(podcast_dir)
+                    total_size += size
+                    file_count += count
 
             stats = {
                 'total_size_bytes': total_size,

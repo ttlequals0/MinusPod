@@ -3,6 +3,7 @@ import copy
 import json
 import logging
 import os
+import re
 import socket
 import sys
 import threading
@@ -14,6 +15,14 @@ _HOSTNAME = os.environ.get('HOSTNAME') or socket.gethostname()
 KEEP_URL_QUERY = 'keep_url_query'
 # Record attribute set once message, traceback and stack text are redacted in place.
 REDACTED_MARK = '_text_redacted'
+
+
+# Body bytes per record, JSON-escaped. Docker splits lines over 16384 bytes; the rest of the
+# line (timestamp, level, logger, context, header; under 1 KB) leaves over 4 KB of margin.
+CHUNK_BODY_BYTES = 12000
+# Worst JSON cost of one character: a non-BMP character escapes to two surrogate escapes (12 bytes).
+_MAX_CHAR_BYTES = 12
+_LINE_PARTS = re.compile(r'[^\n]*\n|[^\n]+')
 
 
 def keeps_url_query(record: logging.LogRecord) -> bool:
@@ -175,6 +184,43 @@ def install_exception_hooks() -> None:
     """Route uncaught exceptions through logging so the redaction filter sees their text."""
     threading.excepthook = _log_uncaught_thread
     sys.excepthook = _log_uncaught
+
+
+def _escaped_size(text: str) -> int:
+    # The JSON-escaped size bounds the text formatter too: it only doubles newlines.
+    return len(json.dumps(text)) - 2
+
+
+def _chunk_body(body: str) -> list[str]:
+    """Split body on line boundaries into parts that rejoin exactly; one long line is cut by chars."""
+    parts, current, size = [], [], 0
+    stride = CHUNK_BODY_BYTES // _MAX_CHAR_BYTES
+    for line in _LINE_PARTS.findall(body):
+        pieces = [line]
+        if _escaped_size(line) > CHUNK_BODY_BYTES:
+            pieces = [line[i:i + stride] for i in range(0, len(line), stride)]
+        for piece in pieces:
+            cost = _escaped_size(piece)
+            if current and size + cost > CHUNK_BODY_BYTES:
+                parts.append(''.join(current))
+                current, size = [], 0
+            current.append(piece)
+            size += cost
+    if current:
+        parts.append(''.join(current))
+    return parts
+
+
+def log_chunked(log: logging.Logger, level: int, header: str, body: str) -> None:
+    """Log header and body as one record, or as "(part i/n)" records that each stay under Docker's line limit."""
+    if not log.isEnabledFor(level):
+        return
+    parts = _chunk_body(body) if body else ['']
+    if len(parts) == 1:
+        log.log(level, f"{header}:\n{body}")
+        return
+    for i, part in enumerate(parts, 1):
+        log.log(level, f"{header} (part {i}/{len(parts)}):\n{part}")
 
 
 def make_formatter(log_format: str | None = None) -> logging.Formatter:

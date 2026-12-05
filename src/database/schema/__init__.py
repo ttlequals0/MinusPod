@@ -424,6 +424,8 @@ class SchemaMixin(DeferredUpgradeMixin):
             # for a play request, NULL for a person or an automatic rerun.
             ('reprocess_source', 'TEXT'),
             ('season_number', 'INTEGER'),
+            # Upstream itunes:episodeType (full, bonus, trailer), #1158
+            ('episode_type', 'TEXT'),
             ('p20_item_json', 'TEXT'),
             # Review decisions recorded but not yet cut into the audio. Set
             # when an audio-affecting correction lands, cleared when a recut

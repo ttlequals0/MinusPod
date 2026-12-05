@@ -1298,7 +1298,7 @@ class EpisodeMixin:
         conn = self.get_connection()
         cursor = conn.execute(
             f"""SELECT episode_id, title, description, published_at,
-                      new_duration, episode_number, original_url, rss_duration,
+                      new_duration, episode_number, episode_type, original_url, rss_duration,
                       processed_version, processed_size_bytes, content_encoded, itunes_summary
                FROM episodes
                WHERE podcast_id = ? AND status = 'processed'
@@ -1928,13 +1928,14 @@ class EpisodeMixin:
             conn.execute(
                 f"""INSERT INTO episodes
                    (podcast_id, episode_id, original_url, title, description,
-                    artwork_url, episode_number, published_at, rss_duration,
+                    artwork_url, episode_number, episode_type, published_at, rss_duration,
                     upstream_chapters_url, upstream_transcript_url,
                     upstream_transcript_type, tags, youtube_video_id, yt_metadata_at,
                     content_encoded, itunes_summary, status)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'discovered')
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'discovered')
                    ON CONFLICT(podcast_id, episode_id) DO UPDATE SET
                     episode_number = COALESCE(excluded.episode_number, episodes.episode_number),
+                    episode_type = COALESCE(excluded.episode_type, episodes.episode_type),
                     published_at = COALESCE(excluded.published_at, episodes.published_at),
                     rss_duration = COALESCE(excluded.rss_duration, episodes.rss_duration),
                     upstream_chapters_url = COALESCE(excluded.upstream_chapters_url, episodes.upstream_chapters_url),
@@ -1953,6 +1954,7 @@ class EpisodeMixin:
                         ELSE episodes.content_encoded END,
                     itunes_summary = CASE WHEN COALESCE(episodes.itunes_summary, '') = '' THEN excluded.itunes_summary ELSE episodes.itunes_summary END
                    WHERE episodes.episode_number IS NOT COALESCE(episodes.episode_number, excluded.episode_number)
+                      OR episodes.episode_type IS NOT COALESCE(excluded.episode_type, episodes.episode_type)
                       OR episodes.published_at IS NOT COALESCE(episodes.published_at, excluded.published_at)
                       OR episodes.rss_duration IS NOT COALESCE(episodes.rss_duration, excluded.rss_duration)
                       OR episodes.upstream_chapters_url IS NOT COALESCE(episodes.upstream_chapters_url, excluded.upstream_chapters_url)
@@ -1976,6 +1978,7 @@ class EpisodeMixin:
                     ep.get('description'),
                     ep.get('artwork_url'),
                     ep.get('episode_number'),
+                    ep.get('episode_type'),
                     iso_published,
                     ep.get('rss_duration'),
                     ep.get('upstream_chapters_url'),

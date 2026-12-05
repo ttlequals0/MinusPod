@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { invalidateCommunitySync, retryCommunityHold } from '../api/community';
+import { clearPatternHold, invalidateCommunitySync, retryCommunityHold } from '../api/community';
 import type { CommunitySyncStatus } from '../api/community';
 import { getErrorMessage } from '../api/client';
 import { getSystemStatus } from '../api/settings';
@@ -25,12 +25,16 @@ export function RetryHoldButton() {
   const qc = useQueryClient();
   const retry = useMutation({
     mutationFn: retryCommunityHold,
-    onSuccess: () => invalidateCommunitySync(qc),
+    // cleared false means no hold exists, so both outcomes drop it from the cache.
+    onSuccess: () => {
+      clearPatternHold(qc);
+      invalidateCommunitySync(qc);
+    },
   });
   return (
     <>
       <DemoDisabled>
-        <button type="button" onClick={() => retry.mutate()} disabled={retry.isPending}
+        <button type="button" onClick={() => retry.mutate()} disabled={retry.isPending || retry.isSuccess}
           className={`${btnBase} ${btnSecondary} shrink-0 text-xs`}>
           Retry now
         </button>

@@ -37,6 +37,7 @@ from utils.rate_limit import (
 )
 from utils.app_version import app_user_agent
 from utils.http import safe_url_for_log
+from utils.log_format import log_chunked
 from utils.safe_http import URLTrust, safe_get
 from utils.ttl_cache import TTLCache
 
@@ -214,12 +215,12 @@ def _log_content(label: str, content: str, max_length: int = 2000):
     if not io_logger.isEnabledFor(logging.DEBUG):
         return
     if len(content) <= max_length:
-        io_logger.debug(f"{label} ({len(content)} chars):\n{content}")
+        log_chunked(io_logger, logging.DEBUG, f"{label} ({len(content)} chars)", content)
     else:
         head_len = int(max_length * 0.8)
         tail_len = max_length - head_len
-        io_logger.debug(
-            f"{label} ({len(content)} chars, truncated):\n"
+        log_chunked(
+            io_logger, logging.DEBUG, f"{label} ({len(content)} chars, truncated)",
             f"{content[:head_len]}\n"
             f"... [{len(content) - max_length} chars omitted] ...\n"
             f"{content[-tail_len:]}"

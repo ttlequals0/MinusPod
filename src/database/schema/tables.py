@@ -261,6 +261,7 @@ TABLE_DDL['episodes'] = """CREATE TABLE IF NOT EXISTS episodes (
     chapters_regen_started_at TEXT,
     chapters_regen_error TEXT,
     season_number INTEGER,
+    episode_type TEXT,
     p20_item_json TEXT,
     tags TEXT NOT NULL DEFAULT '[]',
     deletion_requested_at TEXT,

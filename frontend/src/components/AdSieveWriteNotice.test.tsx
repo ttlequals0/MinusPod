@@ -37,6 +37,25 @@ describe('useAdSieveWriteBlock', () => {
   });
 });
 
+describe('Retry now on the shared notice', () => {
+  it('removes the notice at once, before the status refetch lands, and fires once', async () => {
+    const held = { patternServer: { holdUntil: '2999-01-01T12:00:00Z', holdSince: null } };
+    getSystemStatus.mockResolvedValueOnce(held).mockReturnValue(new Promise(() => {}));
+    retryCommunityHold.mockResolvedValue({ cleared: true, released: 1 });
+    const client = new QueryClient();
+    function Probe() {
+      const { notice } = useAdSieveWriteBlock(undefined);
+      return <>{notice}</>;
+    }
+    render(<Probe />, { wrapper: wrapperFor(client) });
+    const button = await screen.findByRole('button', { name: 'Retry now' });
+    await userEvent.dblClick(button);
+    expect(retryCommunityHold).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(/AdSieve is rate limiting/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Retry now' })).toBeNull();
+  });
+});
+
 describe('RetryHoldButton', () => {
   it('calls the API, stays disabled while pending and refreshes the status queries', async () => {
     let finish: (v: { cleared: boolean; released: number }) => void = () => {};
@@ -49,7 +68,8 @@ describe('RetryHoldButton', () => {
     expect(retryCommunityHold).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(button.disabled).toBe(true));
     finish({ cleared: true, released: 2 });
-    await waitFor(() => expect(button.disabled).toBe(false));
+    await waitFor(() => expect(invalidate).toHaveBeenCalled());
+    expect(button.disabled).toBe(true);
     const keys = invalidate.mock.calls.map((call) => (call[0] as { queryKey: unknown[] }).queryKey[0]);
     expect(keys).toEqual(expect.arrayContaining(['communitySync', 'communitySyncStatus', 'status']));
   });

@@ -348,7 +348,15 @@ def _best_upstream_transcript_tag(tags):
 
 
 _ENCLOSURE_PREFIX_RE = re.compile(r'<enclosure url="([^"]+)/episodes/')
-RSS_RENDER_VERSION = 5
+RSS_RENDER_VERSION = 6
+
+_EPISODE_TYPES = frozenset({'full', 'bonus', 'trailer'})
+
+
+def normalize_episode_type(raw) -> str | None:
+    """Lowercased itunes:episodeType when it is full, bonus or trailer, else None."""
+    value = str(raw or '').strip().lower()
+    return value if value in _EPISODE_TYPES else None
 
 
 def item_body_html(raw, *, slug, episode_id, cuts, notes, replacement_duration,
@@ -1379,6 +1387,10 @@ class RSSParser:
                 if ep_num >= 0:
                     lines.append(f'  <itunes:episode>{ep_num}</itunes:episode>')
 
+            episode_type = normalize_episode_type(entry.get('itunes_episodetype'))
+            if episode_type:
+                lines.append(f'  <itunes:episodeType>{episode_type}</itunes:episodeType>')
+
             # Episode artwork (itunes:image)
             artwork_url = None
             if hasattr(entry, 'image') and hasattr(entry.image, 'href'):
@@ -1534,6 +1546,9 @@ class RSSParser:
             episode_number = 0
         if episode_number > 0:
             lines.append(f'  <itunes:episode>{episode_number}</itunes:episode>')
+        episode_type = normalize_episode_type(ep.get('episode_type'))
+        if episode_type:
+            lines.append(f'  <itunes:episodeType>{episode_type}</itunes:episodeType>')
         self._append_podcasting2_tags(lines, slug, ep_id, storage, feed_auth_key,
                                       **self._flags_for(podcasting2_flags, ep_id))
         lines.append('</item>')
@@ -2003,6 +2018,8 @@ class RSSParser:
                     except (ValueError, TypeError):
                         pass
 
+                episode_type = normalize_episode_type(entry.get('itunes_episodetype'))
+
                 # Feed-declared duration (itunes:duration), for comparing
                 # against the downloaded copy's real length (#519).
                 rss_duration = self._parse_itunes_duration(
@@ -2055,6 +2072,7 @@ class RSSParser:
                     'itunes_summary': itunes_summary,
                     'artwork_url': artwork_url,
                     'episode_number': episode_number,
+                    'episode_type': episode_type,
                     'rss_duration': rss_duration,
                     'upstream_chapters_url': upstream_chapters_url,
                     'upstream_transcript_url': upstream_transcript_url,

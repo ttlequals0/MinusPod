@@ -6,10 +6,14 @@ recomputed only when the group's membership or text signature changes.
 """
 import hashlib
 import json
+import logging
+import time
 from collections.abc import Sequence
 
 from utils.pattern_merge import is_own
 from utils.pattern_similarity import VARIANT_THRESHOLD, canonicalize_for_dedupe, similarity
+
+logger = logging.getLogger('podcast.pattern_clusters')
 
 # (sponsor_id, own) -> (signature, clusters). Per-process cache; a signature mismatch
 # always recomputes, so a stale worker can only recompute, never serve wrong
@@ -92,6 +96,7 @@ def merge_suggestions(patterns: Sequence[dict]) -> list[dict]:
     """All merge suggestions across (sponsor, own-or-community) groups, cached per group signature.
     Patterns without a sponsor_id are never clustered (cross-sponsor folding is
     unsafe)."""
+    started = time.monotonic()
     groups: dict[object, list[dict]] = {}
     for p in patterns:
         sid = p.get('sponsor_id')
@@ -100,15 +105,21 @@ def merge_suggestions(patterns: Sequence[dict]) -> list[dict]:
         groups.setdefault((sid, is_own(p)), []).append(p)
 
     out: list[dict] = []
+    n_groups = n_cached = n_recomputed = largest = pairs = 0
     for key, group in groups.items():
         if len(group) < 2:
             _CACHE.pop(key, None)
             continue
+        n_groups += 1
         sig = _group_signature(group)
         cached = _CACHE.get(key)
         if cached and cached[0] == sig:
             clusters = cached[1]
+            n_cached += 1
         else:
+            n_recomputed += 1
+            largest = max(largest, len(group))
+            pairs += len(group) * (len(group) - 1) // 2
             clusters = _cluster_group(group)
             _CACHE[key] = (sig, clusters)
         out.extend(clusters)
@@ -120,4 +131,10 @@ def merge_suggestions(patterns: Sequence[dict]) -> list[dict]:
     for key in list(_CACHE):
         if key not in live:
             _CACHE.pop(key, None)
+    logger.info(
+        "merge suggestions: patterns=%d groups=%d cached=%d recomputed=%d "
+        "largest_recomputed=%d pairs=%d elapsed_ms=%d",
+        len(patterns), n_groups, n_cached, n_recomputed, largest, pairs,
+        (time.monotonic() - started) * 1000,
+    )
     return out
