@@ -453,8 +453,11 @@ def _validate_pieces(pieces, original: str, pattern: dict | None = None,
     return [item[2] for item in located]
 
 
-def validate_review(pattern: dict, raw: dict, sponsors=None) -> dict | None:
-    """Gate the model's answer; None means no suggestion. Stored text is always an exact original window."""
+def validate_review(pattern: dict, raw: dict, sponsors=None, *, trim_min_words: int = TRIM_MIN_WORDS,
+                    trim_min_fraction: float = TRIM_MIN_FRACTION) -> dict | None:
+    """Gate the model's answer; None means no suggestion. Stored text is always an exact original window.
+
+    A trim removing fewer than trim_min_words words and less than trim_min_fraction of the text becomes keep."""
     original = pattern.get('text_template') or ''
     pid = pattern.get('id')
     raw_confidence = raw.get('confidence')
@@ -510,7 +513,7 @@ def validate_review(pattern: dict, raw: dict, sponsors=None) -> dict | None:
             return verdict if contaminated else None
         total = len(original.split())
         removed = total - len(loc[2].split())
-        if removed < TRIM_MIN_WORDS and removed < total * TRIM_MIN_FRACTION:
+        if removed < trim_min_words and removed < total * trim_min_fraction:
             if sponsor is not None:
                 verdict.update(action='rename', sponsor=sponsor)
             return verdict
