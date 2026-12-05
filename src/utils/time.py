@@ -1,6 +1,6 @@
 """Shared timestamp parsing, formatting, and cut-adjustment helpers."""
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 ISO_FORMAT = '%Y-%m-%dT%H:%M:%SZ'
@@ -9,6 +9,11 @@ ISO_FORMAT = '%Y-%m-%dT%H:%M:%SZ'
 def utc_now_iso() -> str:
     """Return current UTC time as ISO 8601 string (e.g. '2026-03-15T12:00:00Z')."""
     return datetime.now(timezone.utc).strftime(ISO_FORMAT)
+
+
+def iso_after(delta: timedelta) -> str:
+    """ISO 8601 UTC string for now plus `delta`."""
+    return (datetime.now(timezone.utc) + delta).strftime(ISO_FORMAT)
 
 
 def is_valid_timezone(tz_name) -> bool:

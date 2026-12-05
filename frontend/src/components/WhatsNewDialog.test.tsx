@@ -32,6 +32,21 @@ describe('WhatsNewDialog', () => {
       .toBe('https://github.com/ttlequals0/MinusPod/releases');
   });
 
+  it('links documentation and absolute links and leaves unsafe ones as text', () => {
+    const body = '- See [How it works](docs/how-it-works.md#segment-categories) and [Site](https://example.com/x) '
+      + 'but [bad](javascript:alert(1)) and [odd](notes.md) (#5)';
+    render(<WhatsNewDialog current="1" sections={[{ version: '1', date: '', body }]} onClose={vi.fn()} />);
+    const docs = screen.getByRole('link', { name: 'How it works' });
+    expect(docs.getAttribute('href')).toBe('https://docs.minuspod.app/how-it-works/#segment-categories');
+    expect(docs.getAttribute('target')).toBe('_blank');
+    expect(docs.getAttribute('rel')).toBe('noopener noreferrer');
+    expect(screen.getByRole('link', { name: 'Site' }).getAttribute('href')).toBe('https://example.com/x');
+    expect(screen.queryByRole('link', { name: 'bad' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'odd' })).toBeNull();
+    expect(screen.getByText(/\[bad\]\(javascript:alert\(1\)\)/)).toBeTruthy();
+    expect(screen.getByRole('link', { name: '#5' })).toBeTruthy();
+  });
+
   it('calls onClose from Close', async () => {
     const onClose = vi.fn();
     render(<WhatsNewDialog current="2.101.17" sections={SECTIONS} onClose={onClose} />);

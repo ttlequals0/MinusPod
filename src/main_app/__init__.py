@@ -675,6 +675,7 @@ from main_app.background import (
 )
 from whisper_pool import set_background_role
 from podping_listener import podping_listener_loop
+import community_outbox
 import db_backup_service
 import stall_watchdog
 from status_service import reconcile_startup_state
@@ -743,6 +744,7 @@ def _startup():
         processing_queue.reconcile_dead_owners()
         reset_stuck_processing_episodes()
         reconcile_startup_state(db)
+        community_outbox.release_stranded(db)
 
     # Register signal handlers for graceful shutdown (every worker needs them).
     for shutdown_signal in (signal.SIGTERM, signal.SIGINT):

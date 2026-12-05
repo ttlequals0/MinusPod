@@ -5,7 +5,9 @@
 import re
 
 from config import SEGMENT_CATEGORIES
+from pattern_variants import dedupe_and_cap
 from sponsor_normalize import sanitize_sponsor_name
+from utils.constants import MAX_PATTERN_CHARS, VARIANT_CAP
 from utils.pattern_tiers import SHOW_ONLY_CATEGORIES, TIER_SHOW
 from utils.shared_rules import (  # noqa: F401
     MAX_ALIASES,
@@ -21,6 +23,10 @@ from utils.shared_rules import (  # noqa: F401
 )
 
 MAX_DURATION_SECONDS = 300
+MAX_RAW_VARIANTS = 500  # matches the server's raw maximum per side
+# Total characters per side of raw variants; bounds the scan of an over-cap list.
+MAX_VARIANT_SIDE_CHARS = 10 * MAX_PATTERN_CHARS
+_NFKC_SPREAD = 10  # raw sponsor text longer than this multiple of the name cap is refused before normalizing
 _TEXT_LIST_FIELDS = ('intro_variants', 'outro_variants')
 
 _COMMUNITY_ID_RE = re.compile(r'[A-Za-z0-9_-]{1,64}')
@@ -56,9 +62,56 @@ def _check_format(data, field, pattern, reasons, allow_none=True):
         reasons.append(f'{field} is not in the expected format')
 
 
+def _size_reasons(data):
+    """Cheap bounds on every received string, checked before any normalizing, deduping or character scan."""
+    reasons = []
+    template = data.get('text_template')
+    if isinstance(template, str) and len(template) > MAX_PATTERN_CHARS:
+        reasons.append(f'text_template is longer than {MAX_PATTERN_CHARS} characters')
+    for field in _TEXT_LIST_FIELDS:
+        values = data.get(field) or []
+        if not isinstance(values, list):
+            continue
+        if len(values) > MAX_RAW_VARIANTS:
+            reasons.append(f'more than {MAX_RAW_VARIANTS} {field}')
+            continue
+        if any(not isinstance(v, str) for v in values):
+            reasons.append(f'{field} entry is not a string')
+            continue
+        if any(len(v) > MAX_PATTERN_CHARS for v in values):
+            reasons.append(f'{field} entry is longer than {MAX_PATTERN_CHARS} characters')
+        elif sum(len(v) for v in values) > MAX_VARIANT_SIDE_CHARS:
+            reasons.append(f'{field} hold more than {MAX_VARIANT_SIDE_CHARS} characters in total')
+    sponsor_texts = [data.get('sponsor')]
+    aliases = data.get('sponsor_aliases') or []
+    if isinstance(aliases, list):
+        if len(aliases) > MAX_ALIASES:
+            reasons.append(f'more than {MAX_ALIASES} sponsor_aliases')
+        else:
+            sponsor_texts.extend(aliases)
+    if any(isinstance(t, str) and len(t) > MAX_SPONSOR_NAME_CHARS * _NFKC_SPREAD for t in sponsor_texts):
+        reasons.append(f'a sponsor name is longer than {MAX_SPONSOR_NAME_CHARS} characters')
+    return reasons
+
+
+def cap_received_variants(data):
+    """Copy of a received pattern with each side over VARIANT_CAP cut to its first distinct ones; one that fails the size bounds is returned as is."""
+    if _size_reasons(data):
+        return data  # validate_pattern refuses it; nothing is deduped first
+    capped = dict(data)
+    language = data.get('source_language') if valid_language(data.get('source_language')) else None
+    for field in _TEXT_LIST_FIELDS:
+        values = data.get(field)
+        if isinstance(values, list) and VARIANT_CAP < len(values) <= MAX_RAW_VARIANTS:
+            capped[field] = dedupe_and_cap(values, VARIANT_CAP, language)
+    return capped
+
+
 def validate_pattern(data):
     """Reasons a pattern received from another instance is refused (empty list = passes)."""
-    reasons = []
+    reasons = _size_reasons(data)
+    if reasons:
+        return reasons
     _check_format(data, 'community_id', _COMMUNITY_ID_RE, reasons, allow_none=False)
     _check_format(data, 'source_language', _LANGUAGE_RE, reasons)
     _check_format(data, 'submitted_app_version', _APP_VERSION_RE, reasons)
@@ -83,8 +136,6 @@ def validate_pattern(data):
     if not isinstance(aliases, list):
         reasons.append('sponsor_aliases is not a list')
     else:
-        if len(aliases) > MAX_ALIASES:
-            reasons.append(f'more than {MAX_ALIASES} sponsor_aliases')
         for alias in aliases:
             reason = validate_sponsor_name(alias, 'sponsor alias')
             if reason:

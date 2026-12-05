@@ -3,7 +3,7 @@ import { useUrlParams, useUrlSearch, useUrlSort } from '../hooks/useUrlParams';
 import QueryError from '../components/QueryError';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getSponsors, deleteSponsor } from '../api/sponsors';
-import { getTagVocabulary } from '../api/community';
+import { useTagVocabulary } from '../hooks/useTagVocabulary';
 import { Sponsor } from '../api/types';
 import SponsorEditModal from '../components/SponsorEditModal';
 import { ConfirmModal } from '../components/Modal';
@@ -45,7 +45,7 @@ export function SponsorsSection() {
     queryFn: () => getSponsors(showInactive),
   });
 
-  const { data: vocab } = useQuery({ queryKey: ['tagVocabulary'], queryFn: getTagVocabulary });
+  const { data: vocab } = useTagVocabulary();
 
   const del = useMutation({
     mutationFn: (id: number) => deleteSponsor(id),

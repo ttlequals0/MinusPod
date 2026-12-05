@@ -1,0 +1,15 @@
+{
+  "status": 429,
+  "headers": {
+    "Retry-After": "22800"
+  },
+  "body": {
+    "code": "rate_limited",
+    "message": "Daily votes cap reached.",
+    "kind": "votes",
+    "scope": "ip_hash",
+    "limit": 400,
+    "retry_at": "2026-12-01T00:00:00Z",
+    "retry_after": 22800
+  }
+}

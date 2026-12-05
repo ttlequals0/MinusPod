@@ -1336,3 +1336,10 @@ REPROCESS_SOURCE_DEGRADED = 'degraded'
 REPROCESS_SOURCE_POLICY = 'policy'
 # Sources the pipeline wrote for itself; a NULL source means a person.
 PIPELINE_REPROCESS_SOURCES = (REPROCESS_SOURCE_JIT, REPROCESS_SOURCE_DEGRADED)
+
+
+# Sanity cap on ad text length (~230s at 15 chars/sec); longer implies several ads.
+MAX_PATTERN_CHARS = 3500
+
+# Intro/outro variants kept per pattern.
+VARIANT_CAP = 5

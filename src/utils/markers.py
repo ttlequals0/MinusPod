@@ -1098,6 +1098,11 @@ def subtract_spans(pieces, spans):
     return pieces
 
 
+def overlaps_any_span(spans, start: float, end: float) -> bool:
+    """True when a {'start', 'end'} span overlaps [start, end]; touching an edge does not count."""
+    return any(span['start'] < end and span['end'] > start for span in spans or ())
+
+
 def mark_distinct_merge(target: dict, other: dict) -> None:
     """The one primitive every distinct-ad merge site calls: records the protected-member union
     and sets merged_distinct_ads together, so no site sets the flag without the bookkeeping.
