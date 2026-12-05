@@ -255,3 +255,21 @@ def test_a_confirm_does_not_bring_back_a_disabled_pattern(app_client, brands):
     assert response.get_json()['pattern_id'] is None
     again, = _own_patterns(brands)
     assert (again['id'], again['is_active']) == (pattern['id'], 0)
+
+
+def test_confirm_never_calls_the_model_with_review_at_birth_on(app_client, brands, monkeypatch):
+    """Review at birth is pipeline-only: a confirm learns as before, with no model call in the request."""
+    import pattern_cleanup
+
+    calls = []
+    monkeypatch.setattr(pattern_cleanup, 'call_llm', lambda **kwargs: calls.append(kwargs) or (None, None))
+    brands.set_setting('pattern_review_at_birth_enabled', 'true', is_default=False)
+    try:
+        _seed(brands, HOST_LED, [_marker(4.0, 34.0)])
+        response = _confirm(app_client, 4.0, 34.0)
+    finally:
+        brands.clear_setting('pattern_review_at_birth_enabled')
+    assert response.status_code == 200
+    pattern, = _own_patterns(brands)
+    assert pattern['text_template'].startswith('Acme Tools keeps')
+    assert calls == []

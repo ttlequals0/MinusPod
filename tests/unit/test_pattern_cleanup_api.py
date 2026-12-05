@@ -507,7 +507,7 @@ def reset_cleanup_settings():
     db = api.get_database()
     for key in ('pattern_cleanup_enabled', 'pattern_cleanup_cron', 'pattern_cleanup_batch_size',
                'pattern_cleanup_unused_days', 'pattern_cleanup_provider', 'pattern_cleanup_model',
-               'pattern_cleanup_schedule_anchor'):
+               'pattern_cleanup_schedule_anchor', 'pattern_review_at_birth_enabled'):
         db.clear_setting(key)
 
 
@@ -519,7 +519,23 @@ def test_put_settings_updates_and_echoes(app_client, podcast, reset_cleanup_sett
     assert r.status_code == 200
     body = r.get_json()
     assert body == {'enabled': True, 'cron': '0 5 * * 1', 'batchSize': 40, 'unusedDays': 120,
-                    'provider': 'secondary', 'model': 'claude-opus', 'modelMissing': False}
+                    'provider': 'secondary', 'model': 'claude-opus', 'modelMissing': False,
+                    'reviewAtBirth': False}
+
+
+def test_put_review_at_birth_is_saved_and_echoed(app_client, podcast, reset_cleanup_settings):
+    r = app_client.put('/api/v1/settings/pattern-cleanup', json={'reviewAtBirth': True})
+    assert r.status_code == 200
+    assert r.get_json()['reviewAtBirth'] is True
+    assert api.get_database().get_setting_bool('pattern_review_at_birth_enabled') is True
+    settings = app_client.get('/api/v1/settings').get_json()
+    assert settings['patternReviewAtBirthEnabled']['value'] is True
+
+
+def test_put_review_at_birth_must_be_a_boolean(app_client, podcast, reset_cleanup_settings):
+    r = app_client.put('/api/v1/settings/pattern-cleanup', json={'reviewAtBirth': 'yes'})
+    assert r.status_code == 400
+    assert api.get_database().get_setting_bool('pattern_review_at_birth_enabled') is False
 
 
 def test_put_blank_model_selects_inheritance_by_clearing_the_row(

@@ -39,6 +39,7 @@ function makeStatus(overrides: Partial<PatternCleanupStatus> = {}): PatternClean
     unusedDays: 90,
     provider: '',
     model: '',
+    reviewAtBirth: false,
     modelMissing: false,
     inProgress: false,
     lastRun: '2026-10-04T04:00:00Z',
@@ -125,10 +126,20 @@ describe('PatternCleanupSection', () => {
     await waitFor(() => expect(mockUpdate).toHaveBeenCalledTimes(1));
     expect(mockUpdate).toHaveBeenCalledWith({
       enabled: true, cron: '0 4 * * 0', batchSize: 50, unusedDays: 120,
-      provider: 'primary', model: 'big-model',
+      provider: 'primary', model: 'big-model', reviewAtBirth: false,
     });
     expect(await screen.findByText(/^saved$/i)).toBeDefined();
     expect(view.queryClient.getQueryState(['settings'])?.isInvalidated).toBe(true);
+  });
+
+  it('turning on review before learning is saved with the other settings', async () => {
+    const user = userEvent.setup();
+    renderSection();
+    const toggle = await screen.findByRole('switch', { name: /review new patterns before they are learned/i });
+    await user.click(toggle);
+    expect(screen.getByText(/save changes before starting a run/i)).toBeDefined();
+    await user.click(screen.getByRole('button', { name: /^save$/i }));
+    await waitFor(() => expect(mockUpdate).toHaveBeenCalledWith(expect.objectContaining({ reviewAtBirth: true })));
   });
 
   it('requires choosing an inherited or explicit model when cleanup model is missing', async () => {

@@ -34,6 +34,8 @@ def cleanup_settings_view(db) -> dict:
         'provider': db.get_setting('pattern_cleanup_provider') or '',
         'model': model or '',
         'modelMissing': model == '',
+        'reviewAtBirth': db.get_setting_bool(
+            'pattern_review_at_birth_enabled', registry_get_default('pattern_review_at_birth_enabled')),
     }
 
 

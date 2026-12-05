@@ -1,6 +1,8 @@
 """Tests for verification false negative recording in PatternService."""
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from pattern_service import PatternService
 
 
@@ -136,7 +138,24 @@ class TestRecordVerificationMissesAutoCreate:
             category=None,
             ad={"sponsor": "NewSponsor", "start": 100, "end": 160,
                 "confidence": 0.95, "reason": "NewSponsor ad"},
+            llm_review=True,
         )
+
+    def test_a_cancel_while_learning_is_not_swallowed(self):
+        """Learning may wait on review at birth's model call; a run cancelled meanwhile must stop."""
+        from cancel import ProcessingCancelled
+        svc = _make_service(patterns=[])
+        svc.db.get_known_sponsor_by_name.return_value = None
+        fake_matcher = MagicMock()
+        fake_matcher.create_patterns_from_ad.side_effect = ProcessingCancelled("stop")
+        svc._text_pattern_matcher = fake_matcher
+        with pytest.raises(ProcessingCancelled):
+            svc.record_verification_misses(
+                "slug", "ep1",
+                [{"sponsor": "NewSponsor", "start": 100, "end": 160, "confidence": 0.95,
+                  "reason": "NewSponsor ad"}],
+                segments=[{"start": 100, "end": 160, "text": "NewSponsor is great. Try NewSponsor today."}],
+            )
 
     def test_no_auto_create_when_segments_missing(self):
         svc = _make_service(patterns=[])

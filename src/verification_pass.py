@@ -9,6 +9,7 @@ import logging
 from copy import deepcopy
 
 from audio_processor import get_replacement_duration
+from cancel import ProcessingCancelled, ProcessingOwnershipLost
 from config import UNREVIEWABLE_GAP_SECONDS, resolve_audio_analysis_enabled
 from transcript_generator import TranscriptGenerator
 from utils.errors import ServiceUnavailableError, AudioExtractionError
@@ -204,6 +205,8 @@ class VerificationPass:
                 self.pattern_service.record_verification_misses(
                     slug, episode_id, original_ads, segments=original_segments
                 )
+            except (ProcessingCancelled, ProcessingOwnershipLost):
+                raise
             except Exception as e:
                 logger.warning(f"[{slug}:{episode_id}] Failed to record verification misses: {e}")
 

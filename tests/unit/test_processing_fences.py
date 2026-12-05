@@ -18,7 +18,7 @@ from llm_client import ProviderRateLimitedError
 from main_app import db
 import main_app.processing as processing
 from main_app.pipeline.failure import _handle_processing_failure
-from main_app.pipeline import common, signals, detect, review, cuts, verify, publish, admission
+from main_app.pipeline import common, signals, detect, review, cuts, verify, publish, admission, keep_rules
 from main_app.pipeline import finalize as finalize_stage
 from main_app.pipeline import recut
 from main_app.pipeline import transcribe as transcribe_stage
@@ -229,6 +229,26 @@ class TestOwnershipFenceBeforePathResolution:
         with ExitStack() as stack:
             mocks = _run_pipeline(stack, owner_check=_owner_check)
             mocks['audio_processor'].process_episode.side_effect = _cut
+            with pytest.raises(ProcessingOwnershipLost):
+                processing.process_episode(SLUG, EP, 'https://example.com/e.mp3')
+            mocks['storage'].get_episode_path.assert_not_called()
+
+    def test_ownership_lost_while_learning_does_not_publish(self):
+        """Learning can wait on model calls (review at birth), so the fence is checked
+        again after it, before the output path is resolved."""
+        state = {'learned': False}
+
+        def _owner_check(slug, episode_id):
+            if state['learned']:
+                raise ProcessingOwnershipLost('reclaimed while learning')
+
+        def _learn(*args, **kwargs):
+            state['learned'] = True
+            return 0
+
+        with ExitStack() as stack:
+            mocks = _run_pipeline(stack, owner_check=_owner_check)
+            stack.enter_context(patch.object(keep_rules, '_learn_from_applied_cut_ads', side_effect=_learn))
             with pytest.raises(ProcessingOwnershipLost):
                 processing.process_episode(SLUG, EP, 'https://example.com/e.mp3')
             mocks['storage'].get_episode_path.assert_not_called()

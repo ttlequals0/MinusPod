@@ -179,6 +179,8 @@ class RunContext:
         self.route_snapshot = None
         self.whisper_failover_used = False
         self.reviewer_skip_logged = False
+        # Set by review at birth after a failed call; the run's later candidates are declined without calling.
+        self.birth_review_failure = None
         self._llm_failover_used = set()
         self._failover_usage_lock = threading.Lock()
         self._failover_account_id = None

@@ -767,6 +767,7 @@ def test_phase_less_cleanup_and_timezone_settings_restore_with_schedule_anchor(
         'pattern_cleanup_unused_days': 120,
         'pattern_cleanup_provider': 'b',
         'pattern_cleanup_model': ' imported-model ',
+        'pattern_review_at_birth_enabled': True,
         'notification_timezone': 'Europe/London',
     }
     assert not set(values) & config_transfer._setting_payload(values).keys()
@@ -788,6 +789,7 @@ def test_phase_less_cleanup_and_timezone_settings_restore_with_schedule_anchor(
     assert db.get_setting('pattern_cleanup_unused_days') == '120'
     assert db.get_setting('pattern_cleanup_provider') == 'secondary'
     assert db.get_setting('pattern_cleanup_model') == 'imported-model'
+    assert db.get_setting_bool('pattern_review_at_birth_enabled') is True
     assert db.get_setting('notification_timezone') == 'Europe/London'
     anchor = db.get_setting('pattern_cleanup_schedule_anchor')
     assert anchor != old_anchor
@@ -884,6 +886,7 @@ def test_export_import_restores_effective_nonregistry_defaults(temp_db, monkeypa
     ('pattern_cleanup_unused_days', 1, 'unused_days is out of range'),
     ('pattern_cleanup_provider', 'invalid', 'provider is invalid'),
     ('pattern_cleanup_model', 'x' * 201, '200 characters or fewer'),
+    ('pattern_review_at_birth_enabled', 'yes', 'must be boolean'),
     ('notification_timezone', None, 'cannot be null'),
 ])
 def test_phase_less_settings_are_validated_before_preview(temp_db, key, value, message):

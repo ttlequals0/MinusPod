@@ -172,6 +172,8 @@ The distinction also governs merges: when a defined pattern's match overlaps an 
 
 To keep the same text from being learned twice, learning a near-identical match updates the existing pattern instead of inserting a duplicate.
 
+With [review at birth](pattern-cleanup.md#review-at-birth) turned on (off by default), each pattern processing is about to learn is first read by the Pattern Cleanup model. Only the read it keeps, trims or splits off is learned, and a rejected or failed review learns nothing from that ad.
+
 **User Corrections:**
 In the ad editor, you can confirm, reject, or adjust detected ads:
 - **Confirm** - Creates/updates patterns in the database, incrementing confirmation count

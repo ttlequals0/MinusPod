@@ -1231,6 +1231,8 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
             keep_rules._learn_from_applied_cut_ads(
                 slug, episode_id, ads_to_remove, all_ads_with_validation,
                 applied_cuts, episode_duration, segments, audio_path)
+            # Again after learning: review at birth can wait on model calls.
+            common._require_publication_owner(slug, episode_id)
             final_path = storage.get_episode_path(slug, episode_id, version=new_version)
             shutil.move(processed_path, final_path)
 
