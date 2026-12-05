@@ -21,7 +21,7 @@ from ad_detector import AdDetector
 from config import normalize_segment_category  # noqa: E402
 from audio_fingerprinter import AudioFingerprinter, FingerprintMatch  # noqa: E402
 from community_export import build_export_payload  # noqa: E402
-from community_sync import apply_manifest  # noqa: E402
+from tests.community_apply import apply_catalog  # noqa: E402
 from main_app import app  # noqa: E402
 from pattern_service import PatternService  # noqa: E402
 from sponsor_normalize import get_or_create_known_sponsor  # noqa: E402
@@ -284,10 +284,10 @@ class TestCommunitySyncCategory:
         pattern = temp_db.get_ad_pattern_by_id(pattern_id)
         assert pattern['category'] == 'self_promo'
 
-    def test_apply_manifest_import_without_category_leaves_it_unset(self, temp_db):
+    def test_apply_catalog_import_without_category_leaves_it_unset(self, temp_db):
         """End-to-end through the actual community_sync manifest applier;
         format/version keys are untouched by the category addition."""
-        summary = apply_manifest(temp_db, {
+        summary = apply_catalog(temp_db, {
             'manifest_version': 1,
             'patterns': [{
                 'community_id': 'cid-manifest',

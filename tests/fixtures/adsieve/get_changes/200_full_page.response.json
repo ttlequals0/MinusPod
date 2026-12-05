@@ -1,0 +1,74 @@
+{
+  "status": 200,
+  "body": {
+    "changes": [
+      {
+        "seq": 411,
+        "op": "upsert",
+        "community_id": "0b6e5c1a-7d34-4f1e-9a52-3c8d1e6f7a40",
+        "pattern": {
+          "community_id": "0b6e5c1a-7d34-4f1e-9a52-3c8d1e6f7a40",
+          "text_template": "This episode is brought to you by Acme. Acme makes office supplies simple: order online, get free delivery in two days, and save twenty percent on your first order. Go to acme.example slash show and use code SHOW at checkout. That is acme.example slash show.",
+          "intro_variants": [
+            "This episode is brought to you by Acme. Acme makes"
+          ],
+          "outro_variants": [
+            "SHOW at checkout. That is acme.example slash show."
+          ],
+          "avg_duration": 38.5,
+          "category": "sponsor",
+          "sponsor": "Acme",
+          "sponsor_aliases": [
+            "acme.example"
+          ],
+          "sponsor_tags": [
+            "business"
+          ],
+          "source_language": "en",
+          "tier": "all",
+          "network_id": null,
+          "ad_platform_id": null,
+          "variant_of": null,
+          "created_at": "2026-10-02T14:20:11Z",
+          "last_confirmed_at": "2026-11-20T08:00:00Z",
+          "upvotes": 4
+        }
+      },
+      {
+        "seq": 412,
+        "op": "upsert",
+        "community_id": "4a91d2f6-0c58-4b7e-8e13-6f2a9c5d1b07",
+        "pattern": {
+          "community_id": "4a91d2f6-0c58-4b7e-8e13-6f2a9c5d1b07",
+          "text_template": "Este episodio es patrocinado por Example Co. Con Example Co puedes organizar tu oficina sin complicaciones: pedidos en l\u00ednea, env\u00edo gratis y atenci\u00f3n al cliente en espa\u00f1ol. Visita example.com barra programa y usa el c\u00f3digo PROGRAMA para obtener un descuento.",
+          "intro_variants": [
+            "Este episodio es patrocinado por Example Co. Con E"
+          ],
+          "outro_variants": [
+            " usa el c\u00f3digo PROGRAMA para obtener un descuento."
+          ],
+          "avg_duration": 38.5,
+          "category": "sponsor",
+          "sponsor": "Example Co",
+          "sponsor_aliases": [],
+          "sponsor_tags": [
+            "business",
+            "universal"
+          ],
+          "source_language": "es",
+          "tier": "all",
+          "network_id": null,
+          "ad_platform_id": null,
+          "variant_of": null,
+          "created_at": "2026-10-02T14:20:11Z",
+          "last_confirmed_at": "2026-11-20T08:00:00Z",
+          "upvotes": 4
+        }
+      }
+    ],
+    "next": 412,
+    "has_more": false,
+    "vocabulary_version": 1,
+    "ad_scopes_version": 7
+  }
+}

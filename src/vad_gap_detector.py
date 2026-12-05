@@ -27,7 +27,7 @@ from roll_detector import (
 )
 from utils.text import get_transcript_text_for_range, transcript_gaps
 from ad_detector.cue_boundary_snap import is_confident_show_cue
-from utils.markers import EDGE_TOLERANCE, subtract_spans
+from utils.markers import EDGE_TOLERANCE, overlaps_any_span, subtract_spans
 from config import (
     AUDIO_CUE_TYPE_SHOW_INTRO, AUDIO_CUE_TYPE_SHOW_OUTRO, CUE_CUT_CATEGORY,
     HOLD_REASON_LARGE_VAD_GAP, MAX_ADJACENT_AUTO_EXTENSION_SECONDS, VAD_GAP_CONFIDENCE,
@@ -227,6 +227,7 @@ def detect_vad_gaps(
     show_cues: dict[str, list[tuple[float, float]]] | None = None,
     label: str = '',
     confident_cues: list[tuple[float, float]] | None = None,
+    kept_spans: list[dict] | None = None,
 ) -> list[dict]:
     """Return new ad markers (possibly empty) for suspicious untranscribed audio spans.
 
@@ -240,16 +241,28 @@ def detect_vad_gaps(
     `show_cue_spans`); the part of a head/tail gap they cover gets the intro/outro category.
     label: "slug:episode_id", prefixed to every log line. confident_cues: spans from `confident_show_cue_spans`;
     mid gaps keep them out of an extended or new ad (head and tail gaps keep using show_cues as before).
+    kept_spans: markers the feed keeps. Every gate runs on the whole gap as without them; then a head or
+    tail gap or a signoff/resume mid gap that a kept span overlaps emits no marker, and an adjacency
+    extension stops at the first kept span (the ad is still charged the whole piece against the
+    adjacency cap, so a clip or decline frees none of it). The held marker for an oversized adjacent gap stays whole:
+    it never cuts on its own, and the render clips an approved cut at kept audio.
     """
     if not segments:
         return []
     tag = f"[{label}] " if label else ''
 
+    def covers_kept(start, end, what):
+        if not overlaps_any_span(kept_spans, start, end):
+            return False
+        logger.info(f"{tag}VAD {what} {start:.1f}s-{end:.1f}s overlaps kept audio; no marker")
+        return True
+
     new_markers: list[dict] = []
 
     # Head gap
     head_end = segments[0].get('start', 0.0)
-    if head_end >= start_min_seconds and not _region_covered(0.0, head_end, existing_ads):
+    if (head_end >= start_min_seconds and not _region_covered(0.0, head_end, existing_ads)
+            and not covers_kept(0.0, head_end, 'head gap')):
         new_markers.extend(_edge_gap_markers(
             0.0, head_end, AUDIO_CUE_TYPE_SHOW_INTRO, show_cues, start_min_seconds, tag))
 
@@ -322,6 +335,29 @@ def detect_vad_gaps(
                     f"holding separately"
                 )
                 continue
+            # The gate above saw the whole piece; the audio the ad gains, including any
+            # slot between its edge and the gap, stops at the first kept span. The ad is
+            # still charged the whole piece, so a clip or decline frees no cap for its next gap.
+            grown = (old_end, proposed_end) if side == 'before' else (proposed_start, old_start)
+            if overlaps_any_span(kept_spans, *grown):
+                free = _uncovered_pieces(*grown, [(k['start'], k['end']) for k in kept_spans])
+                if side == 'before':
+                    reach = next((hi for lo, hi in free if lo <= old_end + EDGE_TOLERANCE), None)
+                else:
+                    reach = next((lo for lo, hi in reversed(free)
+                                  if hi >= old_start - EDGE_TOLERANCE), None)
+                if reach is None:
+                    if not has_break_context:
+                        adjacent['vad_gap_adjacency_extension_seconds'] = (
+                            cumulative_auto_extension)
+                    logger.info(
+                        f"{tag}VAD mid gap {gap_start:.1f}-{gap_end:.1f}s: kept audio "
+                        f"{'after' if side == 'before' else 'before'} the ad; not extending it")
+                    continue
+                if side == 'before':
+                    proposed_end = reach
+                else:
+                    proposed_start = reach
             adjacent['start'] = proposed_start
             adjacent['end'] = proposed_end
             adjacent['vad_gap_extended'] = True
@@ -340,7 +376,8 @@ def detect_vad_gaps(
         # Require BOTH signoff before the gap AND resume after it. Either alone
         # produces false positives on conversational shows where filler phrases
         # like "thanks for tuning in" or "welcome back" appear in normal speech.
-        if _ends_with_signoff(before_text) and _starts_with_resume(after_text):
+        if (_ends_with_signoff(before_text) and _starts_with_resume(after_text)
+                and not covers_kept(gap_start, gap_end, 'mid gap')):
             # A show cue inside the gap is not cut; each remaining piece must still be a mid-sized gap.
             for lo, hi in _uncovered_pieces(gap_start, gap_end, confident_cues or []):
                 if hi - lo < mid_min_seconds:
@@ -352,7 +389,9 @@ def detect_vad_gaps(
     if episode_duration > 0:
         tail_start = segments[-1].get('end', 0.0)
         tail_span = episode_duration - tail_start
-        if tail_span >= tail_min_seconds and not _region_covered(tail_start, episode_duration, existing_ads):
+        if (tail_span >= tail_min_seconds
+                and not _region_covered(tail_start, episode_duration, existing_ads)
+                and not covers_kept(tail_start, episode_duration, 'tail gap')):
             new_markers.extend(_edge_gap_markers(
                 tail_start, episode_duration, AUDIO_CUE_TYPE_SHOW_OUTRO, show_cues, tail_min_seconds, tag))
 

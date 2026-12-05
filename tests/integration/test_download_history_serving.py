@@ -11,6 +11,7 @@ bootstrap('download_history_serving_test_', secret_key='download-history-secret'
 import database
 from main_app import app, db as app_db
 import main_app.routes as routes_mod
+from main_app.feeds import invalidate_feed_cache
 from utils.constants import EpisodeStatus
 
 SLUG = 'example-podcast'
@@ -40,6 +41,7 @@ def client():
 def audio(tmp_path):
     if not app_db.get_podcast_by_slug(SLUG):
         app_db.create_podcast(SLUG, 'https://example.com/feed.xml', 'Example Podcast')
+    invalidate_feed_cache()
     app_db.upsert_episode(SLUG, EPISODE, original_url='https://example.com/e.mp3',
                           title='Episode One', status=EpisodeStatus.PROCESSED.value)
     path = tmp_path / 'cut.mp3'
@@ -49,6 +51,7 @@ def audio(tmp_path):
     with app_db.transaction(immediate=True) as conn:
         conn.execute('DELETE FROM episode_downloads')
     app_db.delete_podcast(SLUG)
+    invalidate_feed_cache()
 
 
 def _downloads():

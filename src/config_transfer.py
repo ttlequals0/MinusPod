@@ -12,9 +12,9 @@ from email.utils import parseaddr
 from functools import partial
 from urllib.parse import urlsplit
 
+import community_consent
 import email_service
 import webhook_service
-from community_sync import DEFAULT_CRON as COMMUNITY_SYNC_DEFAULT_CRON
 from config import (
     FETCHED_RETENTION_GRACE_DAYS_MAX, FETCHED_RETENTION_GRACE_DAYS_MIN,
     RSS_REFRESH_MINUTES_MAX, RSS_REFRESH_MINUTES_MIN,
@@ -63,6 +63,12 @@ EXCLUDED_SETTINGS = frozenset({
     'pattern_cleanup_schedule_anchor', 'provider_budget_fx_fetched_at',
     'provider_budget_fx_source_date', 'provider_budget_fx_rate',
     'provider_crypto_salt', 'provider_config_revision', 'config_transfer_revision',
+    # pattern server consent, identity and sync state belong to this instance
+    'community_consent', 'community_instance_id', 'community_sync_cursor', 'community_sync_slot',
+    'community_sync_full_pending', 'community_sync_last_success_at', 'community_sync_last_changed',
+    'community_sync_retry_at', 'community_ad_scopes_version', 'community_sync_languages',
+    'community_server_reachable', 'community_server_checked_at', 'community_server_contract', 'community_server_contract_checked_at',
+    'community_server_hold_until', 'community_server_hold_since', 'community_server_changed',
     # model fields to restore after none are tied to this instance's accounts
     'llm_pre_none_identity',
     # yt-dlp runtime status is instance state, not configuration
@@ -73,7 +79,7 @@ EXCLUDED_SETTINGS = frozenset({
 })
 EXTRA_SETTINGS = frozenset({
     'model_pricing_overrides', 'retention_days', 'original_retention_days',
-    'podcast_search_provider', 'community_sync_enabled', 'community_sync_cron',
+    'podcast_search_provider', 'community_sync_enabled',
     'community_patterns_matching_enabled',
     'update_check_enabled', 'update_channel',
     'update_patterns_from_reviewer_adjustments', 'min_trim_threshold',
@@ -262,8 +268,6 @@ def _setting_raw_value(db, key, raw_settings=None):
         return False
     if key == 'community_patterns_matching_enabled':
         return db.get_setting_bool(key, default=True)
-    if key == 'community_sync_cron':
-        return db.get_setting(key) or COMMUNITY_SYNC_DEFAULT_CRON
     if key == 'db_backup_enabled':
         return db.get_setting_bool(key, default=False)
     if key == 'db_backup_cron':
@@ -696,7 +700,7 @@ def _validate_setting_value(key, value):
     if key == 'feed_auth_key' and (not isinstance(value, str)
                                    or not re.fullmatch(r'[0-9a-f]{64}', value)):
         raise ConfigTransferError('feed_auth_key has an invalid format')
-    if key in ('db_backup_cron', 'community_sync_cron'):
+    if key == 'db_backup_cron':
         if not isinstance(value, str) or not is_valid_expression(value):
             raise ConfigTransferError(f'{key} is not a valid cron expression')
     if key == 'db_backup_dest' and not isinstance(value, str):
@@ -1455,6 +1459,8 @@ def apply_config(db, document, scope, selected_feeds, preview_token):
                             common.after_commit(
                                 partial(clear_holds_for_provider_change, db, 'Provider credentials restored',
                                         [primary_credentials[key]]), bucket='holds')
+                    elif key == 'community_server_url':
+                        community_consent.save_server_url(db, None if value == registry_default(key) else value)
                     elif key == 'pattern_cleanup_provider' and value == '':
                         db.clear_setting(key)
                     elif value is None:

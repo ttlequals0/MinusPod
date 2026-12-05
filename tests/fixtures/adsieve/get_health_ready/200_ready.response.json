@@ -1,0 +1,10 @@
+{
+  "status": 200,
+  "body": {
+    "status": "ready",
+    "database": "connected",
+    "environment": "production",
+    "version": "0.2.0",
+    "contract_version": "0.15.2"
+  }
+}

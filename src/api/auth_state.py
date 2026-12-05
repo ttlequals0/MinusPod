@@ -30,7 +30,7 @@ AUTH_HOOK_EXEMPT_ENDPOINTS = frozenset({'api.health_live', 'api.health_check'})
 SESSION_ONLY_ENDPOINTS = frozenset({
     'api.list_api_tokens', 'api.create_api_token', 'api.revoke_api_token', 'api.revoke_all_api_tokens',
     'api.auth_set_password', 'api.auth_logout',
-    'api.rotate_master_passphrase', 'api.get_sb_user_id',
+    'api.rotate_master_passphrase', 'api.get_sb_user_id', 'api.get_community_instance_id',
     'api.preview_runtime_config_import', 'api.apply_runtime_config_import',
     'api.update_db_backup_settings',
 })

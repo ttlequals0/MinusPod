@@ -19,6 +19,7 @@ from api import (
 )
 from api.auth_state import current_auth
 from api.failover import probes_view, targets_view
+import community_status
 import transcriber
 from changelog import load_sections, version_key
 import config
@@ -172,6 +173,8 @@ def get_system_status():
 
     retention_days = int(db.get_setting('retention_days') or '30')
     plaintext_secrets = count_plaintext_secrets(db)
+    if request.args.get('probe') == '1':
+        community_status.refresh_reachable(db)
 
     return json_response({
         'status': 'running',
@@ -228,6 +231,7 @@ def get_system_status():
         # when transcription runs on a remote API.
         'transcriber': transcriber.remote.get_transcriber_health(),
         'failover': {'targets': targets_view(), 'probes': probes_view()},
+        'patternServer': community_status.status_block(db),
     })
 
 

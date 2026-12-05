@@ -41,6 +41,7 @@ from config import (
     resolve_segment_category_actions_map,
     valid_ad_chapter_title_format,
 )
+import community_consent
 from artwork_watermark import BADGE_POSITIONS
 from audio_processor import NORMALIZE_PRESETS
 from database.settings import (
@@ -1168,7 +1169,7 @@ def _apply_community_sync_categories(db, data):
         categories, err = common.validate_community_sync_categories(data['communitySyncCategories'])
         if err is not None:
             return error_response(err, 400)
-        db.set_setting('community_sync_categories', json.dumps(categories), is_default=False)
+        community_consent.save_categories(db, categories)
         logger.info(f"Updated community sync categories: {categories}")
     return None
 

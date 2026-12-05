@@ -120,3 +120,28 @@ def test_whisper_device_change_marks_models_for_reload(app_client, monkeypatch):
     monkeypatch.setattr(provider_phases, '_mark_whisper_for_reload', lambda: marked.append(1))
     assert _put_tail(app_client, hdr, whisperDevice='cpu').status_code == 200
     assert marked == [1]
+
+
+@pytest.mark.parametrize('value', [-1, 65, 'many', 2.5, None])
+def test_whisper_cpu_threads_rejects_bad_values(app_client, value):
+    hdr = _csrf(app_client)
+    resp = _put_tail(app_client, hdr, whisperCpuThreads=value)
+    assert resp.status_code == 400 and resp.get_json()['error'].startswith('whisperCpuThreads must be')
+
+
+def test_whisper_cpu_threads_roundtrip_applies_and_reloads(app_client, monkeypatch):
+    from api.settings import provider_phases
+    hdr = _csrf(app_client)
+    body = app_client.get('/api/v1/settings').get_json()
+    assert body['whisperCpuThreads']['value'] == 0 and body['whisperCpuThreads']['isDefault'] is True
+    marked = []
+    monkeypatch.setattr(provider_phases, '_mark_whisper_for_reload', lambda: marked.append(1))
+    assert _put_tail(app_client, hdr, whisperCpuThreads=6).status_code == 200
+    assert marked == [1]
+    monkeypatch.setattr(settings_core, 'resolve_whisper_device', lambda: 'cpu')
+    body = app_client.get('/api/v1/settings').get_json()
+    assert body['whisperCpuThreads']['value'] == 6
+    assert body['whisperCpuThreadsApplies'] is True
+    monkeypatch.setattr(settings_core, 'resolve_whisper_device', lambda: 'cuda')
+    assert app_client.get('/api/v1/settings').get_json()['whisperCpuThreadsApplies'] is False
+    assert _put_tail(app_client, hdr, whisperCpuThreads=0).status_code == 200

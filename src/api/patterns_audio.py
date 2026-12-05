@@ -14,7 +14,7 @@ from api import (
     api, log_request, json_response, error_response, coded_error_response,
     get_database, get_storage, retry_after_response,
 )
-from api import preview_cache
+from utils import preview_cache
 from api.patterns import PATTERN_ROUTE, fingerprint_response_fields
 from pattern_audio import (
     candidate_spans, creating_episode_source, first_retained_source, resolve_retained_original,
