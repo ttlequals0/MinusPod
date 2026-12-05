@@ -10,7 +10,7 @@ import re
 from brand_contamination import brand_mention_offsets
 from config import MIN_AD_DURATION
 from sponsor_service import SponsorService
-from text_pattern_matcher import AD_TRANSITION_PHRASES, find_transition_offsets
+from text_pattern_matcher import AD_TRANSITION_PHRASES, find_transition_offsets, word_in_span
 from utils.markers import DAI_CORE_SPANS, MERGED_MEMBER_SPANS, finite_number
 
 # A host opening a new read: "(Hey,) this is <Name> from ..." or a sponsor credit phrase other than
@@ -25,6 +25,8 @@ DAI_SNAP_S = 5.0
 SEGMENT_SNAP_S = 3.0
 # A measured cut this close to a segment boundary is one the transcript confirms.
 CUT_AGREES_S = 0.5
+# Merge members and measured DAI cuts: a reviewed learned piece may never cross one.
+HARD_DIVIDER_SOURCES = frozenset({'member', 'cut'})
 
 
 def _join(spans: list[dict]) -> str:
@@ -111,12 +113,15 @@ def _segment_snapper(segments, start: float, end: float):
 def build_split_candidates(spans: list[dict], start: float, end: float,
                            members: list[dict] = None, brands=None,
                            cuts: list[float] = None, compiled=None,
-                           segments: list[dict] = None) -> list[dict]:
+                           segments: list[dict] = None, with_source: bool = False) -> list[dict]:
     """Proposed divider times inside (start, end), earliest first.
 
     A candidate is dropped if it leaves a piece shorter than MIN_AD_DURATION, so the editor never opens
     invalid. [] when no source proposes one. `segments` are the Whisper segments behind word-level
-    `spans`; dividers move onto their boundaries.
+    `spans`; dividers move onto their boundaries. with_source adds each candidate's 'source':
+    'transition', 'handoff', 'brand', or one of HARD_DIVIDER_SOURCES, which are recorded rather than read
+    from the transcript. A hard candidate also has 'hard_time', its own time; a candidate that absorbs a
+    nearby hard one keeps its time and takes the hard one's source and 'hard_time'.
     """
     text = _join(spans) if spans else ''
     inside, near, holder = _segment_snapper(segments, start, end)
@@ -126,15 +131,15 @@ def build_split_candidates(spans: list[dict], start: float, end: float,
         snapped = near(time, tol) if time is not None and segments else None
         return snapped if snapped is not None else time
 
-    proposals: list[tuple[float | None, str]] = []
+    proposals: list[tuple[float | None, str, str]] = []
     if text:
         proposals += [(on_boundary(_time_at_offset(spans, offset)),
-                       _phrase_at_offset(text, offset))
+                       _phrase_at_offset(text, offset), 'transition')
                       for offset in find_transition_offsets(text)]
     # A segment opening with a host handoff starts a new read.
     handoffs = [seg.get('start', 0.0) for seg in inside
                 if start < seg.get('start', 0.0) < end and HANDOFF_RE.match(seg.get('text') or '')]
-    proposals += [(time, 'handoff') for time in handoffs]
+    proposals += [(time, 'handoff', 'handoff') for time in handoffs]
     if text:
         for offset, name, previous in _brand_handoffs(text, brands, compiled):
             time = _time_at_offset(spans, offset)
@@ -147,13 +152,13 @@ def build_split_candidates(spans: list[dict], start: float, end: float,
                               if seg.get('start', 0.0) <= prior < seg.get('end', 0.0)), prior)
                 time = next((seg.get('start', 0.0) for seg in inside
                              if after - 0.01 <= seg.get('start', 0.0) <= time), time)
-            proposals.append((on_boundary(time), name))
+            proposals.append((on_boundary(time), name, 'brand'))
     # A member's start is where the ad before it ended, so only the members
     # after the first name an interior boundary; one nested in an earlier member names none.
     reach = None
     for member in sorted(members or [], key=lambda m: m['start']):
         if reach is not None and member['end'] > reach:
-            proposals.append((member['start'], member.get('sponsor') or 'merged ad'))
+            proposals.append((member['start'], member.get('sponsor') or 'merged ad', 'member'))
         reach = member['end'] if reach is None else max(reach, member['end'])
     mention_times = [sorted(t for t in (_time_at_offset(spans, o) for o in offsets) if t is not None)
                      for offsets in brand_mention_offsets(text, brands, compiled).values()
@@ -169,18 +174,23 @@ def build_split_candidates(spans: list[dict], start: float, end: float,
             if snapped is None and holder(cut) is not None:
                 continue
             cut = snapped if snapped is not None else cut
-        proposals.append((cut, 'measured cut'))
+        proposals.append((cut, 'measured cut', 'cut'))
 
     out: list[dict] = []
-    for time, phrase in sorted((p for p in proposals if p[0] is not None),
-                               key=lambda p: p[0]):
+    for time, phrase, source in sorted((p for p in proposals if p[0] is not None),
+                                       key=lambda p: p[0]):
         # A divider at the very start of the block marks the block's own
         # opening, not a boundary between two ads inside it.
         if time - start < MIN_AD_DURATION or end - time < MIN_AD_DURATION:
             continue
-        if any(abs(time - c['time']) < MIN_AD_DURATION for c in out):
+        hard = with_source and source in HARD_DIVIDER_SOURCES
+        absorbing = next((c for c in out if abs(time - c['time']) < MIN_AD_DURATION), None)
+        if absorbing is not None:
+            if hard and 'hard_time' not in absorbing:
+                absorbing.update(source=source, hard_time=time)
             continue
-        out.append({'time': time, 'phrase': phrase})
+        out.append({'time': time, 'phrase': phrase, **({'source': source} if with_source else {}),
+                    **({'hard_time': time} if hard else {})})
     return out
 
 
@@ -198,10 +208,10 @@ def build_split_pieces(spans: list[dict], start: float, end: float,
     pieces: list[dict] = []
     for i in range(len(bounds) - 1):
         piece_start, piece_end = bounds[i], bounds[i + 1]
-        # Positive-measure overlap: a span that only touches a boundary
-        # belongs to its neighbour, not both pieces.
+        # A span that only touches a boundary belongs to its neighbour, not both pieces.
         in_piece = [span for span in spans
-                    if span['end'] > piece_start and span['start'] < piece_end]
+                    if word_in_span(span['start'], span['end'], piece_start, piece_end,
+                                    closed_end=i == len(bounds) - 2)]
         text = ' '.join(span['text'] for span in in_piece)
         lo = in_piece[0]['offset'] if in_piece else 0
         hi = (in_piece[-1]['offset'] + len(in_piece[-1]['text'])) if in_piece else 0

@@ -83,6 +83,7 @@ function PatternCleanupSection({
     unusedDays: draft.unusedDays ?? data?.unusedDays ?? 90,
     provider: draft.provider ?? (data?.provider || SAME_AS_DETECTION),
     model: modelSelection === SAME_AS_DETECTION ? '' : modelSelection,
+    reviewAtBirth: draft.reviewAtBirth ?? data?.reviewAtBirth ?? false,
   };
   const cleanupSlot = settings.provider === SLOT_SECONDARY
     ? (secondaryProvider ? SLOT_SECONDARY : SLOT_PRIMARY)
@@ -99,6 +100,7 @@ function PatternCleanupSection({
   const previousCleanupIdentity = useRef<string | null>(null);
   const hasUnsavedChanges = !!data && (
     settings.enabled !== data.enabled
+    || settings.reviewAtBirth !== (data.reviewAtBirth ?? false)
     || settings.cron !== data.cron
     || settings.batchSize !== data.batchSize
     || settings.unusedDays !== data.unusedDays
@@ -200,6 +202,23 @@ function PatternCleanupSection({
               Suggestions wait on the Patterns page until you approve or reject them, and an
               approved change can be undone.
               {!cleanupUsesSystemOne && <> Run now works with scheduling off.</>}
+            </p>
+          </div>
+
+          <div>
+            <label className="flex items-center gap-3 cursor-pointer">
+              <ToggleSwitch
+                checked={settings.reviewAtBirth}
+                onChange={(v) => update({ reviewAtBirth: v })}
+                disabled={!settings.reviewAtBirth && cleanupUsesSystemOne}
+                ariaLabel="Review new patterns before they are learned"
+              />
+              <span className="text-sm font-medium text-foreground">Review new patterns before they are learned</span>
+            </label>
+            <p className="mt-2 text-sm text-muted-foreground">
+              Each pattern that processing would learn is first reviewed with the cleanup provider,
+              model and prompt. Only the read the review keeps, trims or splits off is learned; a
+              rejected or failed review learns nothing from that ad.
             </p>
           </div>
 

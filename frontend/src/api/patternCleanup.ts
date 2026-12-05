@@ -18,6 +18,8 @@ export interface PatternCleanupSettings {
   provider: string;
   // '' inherits the detection model.
   model: string;
+  // Review each learned pattern candidate with this route and prompt before it is stored.
+  reviewAtBirth: boolean;
 }
 
 export interface PatternCleanupStatus extends PatternCleanupSettings {

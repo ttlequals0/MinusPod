@@ -17,6 +17,7 @@ Experimental. Off by default. Nothing it suggests changes a pattern until you ap
 - [Sponsor names](#sponsor-names)
 - [Approve, reject, undo](#approve-reject-undo)
 - [Force recheck](#force-recheck)
+- [Review at birth](#review-at-birth)
 - [Statistics](#statistics)
 - [API](#api)
 - [Settings reference](#settings-reference)
@@ -176,6 +177,27 @@ the remaining batches. Progress survives a server restart. Clicking Force
 again starts another sweep from the beginning. The confirmation dialog warns
 that pending suggestions will be replaced.
 
+## Review at birth
+
+Settings > Detection > Pattern cleanup also has **Review new patterns before they are learned** (`pattern_review_at_birth_enabled`, off by default). With it on, processing sends each pattern it is about to learn through the same review first, with the cleanup provider, model and prompt, before the pattern exists. A System One cleanup route, or the LLM provider set to None, counts as off, and learning then behaves as it does without the setting.
+
+What the review answers decides what is learned, with no approval step:
+
+| Review answer | Learned |
+|---|---|
+| Keep, optionally correcting the sponsor | The candidate as it is, under the recorded sponsor |
+| Trim | The kept text, with its duration taken from the word times of the kept words. Any trim counts; the 5-word floor above does not apply here |
+| Split | Each piece as its own pattern, over its own words |
+| Contaminated, whatever the action; an answer that is not JSON or fails the validation gate above; or a failed or rate-limited call | Nothing from that candidate |
+
+A candidate is reviewed only after it passes the usual learning checks (sponsor name, duration, length, transition phrases, other brands, brand mentions) as it is, so a candidate those checks decline is not learned in part either: the review learns a subset of what learning without it would. Every piece then passes the same checks again, and the near-duplicate check.
+
+A kept or trimmed candidate keeps the recorded sponsor; a sponsor name from the review is used only for a split-off piece, when it is read more often in that piece than the recorded sponsor and is not a strict prefix of a known sponsor or an unknown short single word, the checks the recorded sponsor passed. A category from the review is never applied, since the category decides whether a feed cuts or keeps the pattern's matches. A pattern stored without the review's sponsor or category keeps the detector's values, and a later cleanup run offers the correction for approval.
+
+A failed review never falls back to learning the unreviewed text. Each review is one request, with no retries, re-sends or failover, and a timeout of at most 60 seconds (lower when the provider's timeout is lower). That includes the retry with less reasoning that other calls get when a reasoning model spends the whole output budget (4096 tokens) before answering: here that counts as a failed call. A review answer normally uses a few hundred tokens; the largest seen in testing used about a quarter of the budget. After one failed call or one answer that is not JSON, the rest of that episode's candidates are not reviewed (and not learned). A rate-limited call holds the provider's queue, as chapter generation does, when the Rate-Limit Hold is on. A trimmed or split-off piece that crosses a recorded merge or measured ad-insertion boundary, or whose edge falls inside a segment with no word times, is not learned.
+
+Only learning during processing (detections and verification catches) is reviewed. Confirm and adjust in the ad editor learn as before, with no model call in the request. A pattern learned as the review answered it is marked as reviewed, so a cleanup run does not send it to the model again until its text, sponsor or category changes. The calls appear in usage as `pattern_review_at_birth` and count toward the episode, not toward cleanup runs. See the [design spec](specs/2026-12-03-pattern-review-at-birth-design.md).
+
 ## Statistics
 
 The Stats page's Pattern Cleanup section separates run totals, pattern checks, suggestions, action kinds, and request usage. `GET /api/v1/stats/cleanup` accepts the shared Stats filters: `from`, `to`, `podcastSlug`, `provider`, and `model`. Date ranges include whole UTC days.
@@ -199,7 +221,7 @@ All routes are under `/api/v1`, and every `POST`/`PUT` needs the `X-CSRF-Token` 
 | Route | Purpose |
 |---|---|
 | `GET /patterns/cleanup` | Settings plus live state: `inProgress`, `lastRun` (start of the newest run), `lastSummary` and `lastError` (newest finished run), pending counts by kind, and `sponsorPending` for sponsor-name suggestions |
-| `PUT /settings/pattern-cleanup` | Update the six settings |
+| `PUT /settings/pattern-cleanup` | Update the settings below |
 | `POST /patterns/cleanup/run` | Start a run (`{"force": true}` to force, or `{"patternIds": [...]}`, 1 to 50 ids, to review exactly those patterns); 202 with `{"runId"}`, 400 `not_edited` for an unedited AdSieve pattern, 409 if one is already running, rate limited to 6/hour |
 | `GET /patterns/cleanup/runs` | Recent runs, newest first |
 | `GET /patterns/cleanup/suggestions` | List suggestions, filterable by `status` and `kind`; paginate with `limit` (1-200, default 50) and `before_id` (smallest id already loaded); `offset` remains supported |
@@ -257,6 +279,7 @@ All settings are under `PUT /api/v1/settings/pattern-cleanup`; database only, no
 | `unusedDays` | int, 7-3650 | `90` |
 | `provider` | `primary`, `secondary`, or `same_as_detection`; `a`/`b` aliases accepted; blank or null inherits detection's slot | unset |
 | `model` | string, up to 200 characters; blank or null inherits the detection model | unset |
+| `reviewAtBirth` | bool; review each learned pattern candidate before it is stored ([Review at birth](#review-at-birth)) | `false` |
 
 The system prompt the model receives is editable under Settings > Detection > Prompts ("Pattern Cleanup Prompt") like the other pipeline prompts, with its own reset-to-default control.
 

@@ -5,7 +5,7 @@ import pytest
 
 from api import get_storage
 from tests.integration.fingerprint_helpers import (  # noqa: E402
-    EPISODE, SLUG, post_correction, seed_two_sponsor_transcript,
+    EPISODE, SLUG, post_correction, seed_two_sponsor_reads,
 )
 from tests.integration.openapi_conformance import assert_response_conforms
 from tests.fingerprint_match_helpers import get_fingerprint_matches
@@ -154,6 +154,21 @@ def test_rejected_flag_survives_the_resave_that_follows(app_client, fp_feed, fp_
 CORRECTIONS = '/episodes/{slug}/{episode_id}/corrections'
 
 
+@pytest.fixture
+def beta_corp(fp_feed):
+    """Beta Corp registered, so the second read is learned under its name; removed afterwards."""
+    existed = fp_feed.get_known_sponsor_by_name('Beta Corp') is not None
+    if not existed:
+        fp_feed.create_known_sponsor('Beta Corp')
+    yield
+    # The patterns go first: they reference the sponsor row.
+    fp_feed.delete_podcast(SLUG)
+    if not existed:
+        conn = fp_feed.get_connection()
+        conn.execute("DELETE FROM known_sponsors WHERE name = 'Beta Corp'")
+        conn.commit()
+
+
 def _split_confirm(app_client, start=10.0, end=70.0):
     return post_correction(app_client, {
         'type': 'confirm', 'original_ad': {'start': start, 'end': end, 'sponsor': 'Acme'}})
@@ -174,8 +189,8 @@ def _own_spans(db, response):
 
 
 def test_confirm_of_a_split_span_fingerprints_each_pattern_over_its_own_span(
-        app_client, fp_feed, fp_original, stub_fingerprinting):
-    seed_two_sponsor_transcript(fp_feed)
+        app_client, fp_feed, fp_original, stub_fingerprinting, beta_corp):
+    seed_two_sponsor_reads(fp_feed)
     response = _split_confirm(app_client)
     body, spans = _own_spans(fp_feed, response)
     assert response.status_code == 200 and body['fingerprintStored'] is True
@@ -194,8 +209,8 @@ def test_confirm_that_creates_no_pattern_omits_the_fingerprint_fields(
 
 
 def test_adjust_of_a_split_span_fingerprints_each_pattern_over_its_own_span(
-        app_client, fp_feed, fp_original, stub_fingerprinting):
-    seed_two_sponsor_transcript(fp_feed)
+        app_client, fp_feed, fp_original, stub_fingerprinting, beta_corp):
+    seed_two_sponsor_reads(fp_feed)
     response = _split_adjust(app_client)
     body, spans = _own_spans(fp_feed, response)
     assert body['fingerprintStored'] is True
@@ -213,8 +228,8 @@ def _split_pair(db, first_response):
 
 
 def test_adjust_forces_only_the_marker_pattern_of_a_split(
-        app_client, fp_feed, fp_original, stub_fingerprinting):
-    seed_two_sponsor_transcript(fp_feed)
+        app_client, fp_feed, fp_original, stub_fingerprinting, beta_corp):
+    seed_two_sponsor_reads(fp_feed)
     acme, beta = _split_pair(fp_feed, _split_adjust(app_client))
     before = fp_feed.get_audio_fingerprint(beta)
     stub_fingerprinting.clear()
@@ -225,8 +240,8 @@ def test_adjust_forces_only_the_marker_pattern_of_a_split(
 
 
 def test_adjust_leaves_the_deleted_audio_of_another_split_pattern_alone(
-        app_client, fp_feed, fp_original, stub_fingerprinting):
-    seed_two_sponsor_transcript(fp_feed)
+        app_client, fp_feed, fp_original, stub_fingerprinting, beta_corp):
+    seed_two_sponsor_reads(fp_feed)
     acme, beta = _split_pair(fp_feed, _split_adjust(app_client))
     fp_feed.delete_audio_fingerprint(beta)
     fp_feed.set_pattern_audio_removed(beta, True)

@@ -1,4 +1,4 @@
-"""The review modal's sponsor reaches pattern creation on confirm and adjust (#804)."""
+"""The review modal's sponsor reaches pattern learning on confirm and adjust (#804)."""
 import json
 from unittest.mock import MagicMock, patch
 
@@ -8,6 +8,7 @@ from tests.app_bootstrap import bootstrap
 
 _test_data_dir = bootstrap('modal_sponsor_test_')
 from main_app import app
+from pattern_service import PatternService
 
 SLUG = 'modal-sponsor-podcast'
 EPISODE_ID = 'abc123def804'
@@ -34,18 +35,28 @@ def client():
         yield c
 
 
+def _segments(text, start=0.0, end=30.0):
+    """One whole whisper segment over the span (a segment inside the span needs no word times)."""
+    return [{'start': start, 'end': end, 'text': text}]
+
+
 def _mock_db(transcript):
     db = MagicMock()
     db.get_transcript_for_timestamps.return_value = transcript
+    db.get_original_segments.return_value = _segments(transcript.split('] ', 1)[1])
     db.get_podcast_by_slug.return_value = {'id': 99, 'slug': SLUG}
     db.get_podcast_row.return_value = {'id': 99, 'slug': SLUG}
-    db.find_pattern_by_text.return_value = None
     db.get_known_sponsor_by_name.return_value = None
     db.get_ad_patterns.return_value = []
     db.get_setting_float.side_effect = lambda key, default=None: default
     db.get_setting_bool.side_effect = lambda key, default=None: default
     db.create_ad_pattern.return_value = 5678
     return db
+
+
+def _vouched(learn):
+    """Whether learning ran with the sponsor vouched for by the reviewer."""
+    return learn.called and learn.call_args.kwargs['sponsor_from_reviewer']
 
 
 def _confirm_with_modal_sponsor(client, db, start, end, modal_sponsor):
@@ -79,24 +90,27 @@ def _adjust_with_modal_sponsor(client, db, orig_start, orig_end,
         )
 
 
-def test_confirm_with_modal_sponsor_reaches_resolve(client):
-    """Modal sponsor is forwarded to the pattern resolution path on confirm."""
+def test_confirm_with_modal_sponsor_reaches_learning(client):
+    """Modal sponsor is forwarded to pattern learning on confirm."""
     db = _mock_db(CLEAN_AD_MODAL_SPONSOR)
-    with patch('api.patterns._resolve_or_create_pattern_from_text') as mock_resolve:
-        mock_resolve.return_value = (5678, [5678])
+    with patch('pattern_service.TextPatternMatcher') as matcher:
+        learn = matcher.return_value.create_patterns_from_ad
+        learn.return_value = [{'id': 5678, 'start': 0.0, 'end': 30.0}]
         resp = _confirm_with_modal_sponsor(
             client, db, 0.0, 30.0, 'Designer Shoe Warehouse')
     assert resp.status_code == 200
-    mock_resolve.assert_called_once()
-    _, kwargs = mock_resolve.call_args
-    assert kwargs.get('sponsor_override') == 'Designer Shoe Warehouse'
+    learn.assert_called_once()
+    _, kwargs = learn.call_args
+    assert kwargs['sponsor'] == 'Designer Shoe Warehouse'
+    assert kwargs['sponsor_from_reviewer'] is True
 
 
 def test_confirm_without_modal_sponsor_passes_none_override(client):
     """When no modal sponsor is given, sponsor_override is None (fallback runs)."""
     db = _mock_db(CLEAN_AD_MODAL_SPONSOR)
-    with patch('api.patterns._resolve_or_create_pattern_from_text') as mock_resolve:
-        mock_resolve.return_value = (None, [])
+    with patch('pattern_service.TextPatternMatcher') as matcher:
+        learn = matcher.return_value.create_patterns_from_ad
+        learn.return_value = []
         payload = {
             'type': 'confirm',
             'original_ad': {'start': 0.0, 'end': 30.0},
@@ -107,41 +121,39 @@ def test_confirm_without_modal_sponsor_passes_none_override(client):
                 data=json.dumps(payload), content_type='application/json',
             )
     assert resp.status_code == 200
-    mock_resolve.assert_called_once()
-    _, kwargs = mock_resolve.call_args
-    assert kwargs.get('sponsor_override') is None
+    assert not _vouched(learn)
 
 
-def test_adjust_with_modal_sponsor_reaches_resolve(client):
-    """Modal sponsor is forwarded to the pattern resolution path on adjust."""
+def test_adjust_with_modal_sponsor_reaches_learning(client):
+    """Modal sponsor is forwarded to pattern learning on adjust."""
     db = _mock_db(CLEAN_AD_MODAL_SPONSOR)
-    with patch('api.patterns._resolve_or_create_pattern_from_text') as mock_resolve:
-        mock_resolve.return_value = (5678, [5678])
+    with patch('pattern_service.TextPatternMatcher') as matcher:
+        learn = matcher.return_value.create_patterns_from_ad
+        learn.return_value = [{'id': 5678, 'start': 0.0, 'end': 30.0}]
         resp = _adjust_with_modal_sponsor(
             client, db, 0.0, 35.0, 0.0, 30.0, 'Designer Shoe Warehouse')
     assert resp.status_code == 200
-    mock_resolve.assert_called_once()
-    _, kwargs = mock_resolve.call_args
-    assert kwargs.get('sponsor_override') == 'Designer Shoe Warehouse'
+    learn.assert_called_once()
+    _, kwargs = learn.call_args
+    assert kwargs['sponsor'] == 'Designer Shoe Warehouse'
+    assert kwargs['sponsor_from_reviewer'] is True
 
 
 def test_adjust_empty_modal_sponsor_passes_none_override(client):
     """An empty sponsor string from the modal is normalised to None."""
     db = _mock_db(AD_TEXT_NO_SPONSOR)
-    with patch('api.patterns._resolve_or_create_pattern_from_text') as mock_resolve:
-        mock_resolve.return_value = (None, [])
+    with patch('pattern_service.TextPatternMatcher') as matcher:
+        learn = matcher.return_value.create_patterns_from_ad
+        learn.return_value = []
         resp = _adjust_with_modal_sponsor(
             client, db, 0.0, 35.0, 0.0, 30.0, '')
     assert resp.status_code == 200
-    mock_resolve.assert_called_once()
-    _, kwargs = mock_resolve.call_args
-    assert kwargs.get('sponsor_override') is None
+    assert not _vouched(learn)
 
 
-def test_confirm_modal_sponsor_used_as_override_in_resolve(temp_db):
+def test_confirm_modal_sponsor_used_as_override_in_learning(temp_db):
     """sponsor_override wins over the reason and text extraction."""
-    from api.patterns import _resolve_or_create_pattern_from_text
-    from pattern_service import PatternService
+    from api.patterns import _learn_new_patterns
 
     slug = 'modal-resolve-test'
     episode_id = 'deadbeef0001'
@@ -151,8 +163,6 @@ def test_confirm_modal_sponsor_used_as_override_in_resolve(temp_db):
         original_url='https://example.com/ep.mp3',
         title='Test Episode', original_duration=3600.0,
     )
-    svc = PatternService(temp_db)
-
     # Ad text mentions the brand twice so it passes the brand-placement gate.
     ad_text = (
         "Designer Shoe Warehouse has the best selection of shoes available "
@@ -160,23 +170,23 @@ def test_confirm_modal_sponsor_used_as_override_in_resolve(temp_db):
         "first order from Designer Shoe Warehouse today and every day this week."
     )
 
+    temp_db.save_original_segments(slug, episode_id, _segments(ad_text))
+
     # Extraction from the reason alone would name a different sponsor.
-    primary_id, _ = _resolve_or_create_pattern_from_text(
-        temp_db, svc, slug, episode_id, ad_text,
+    piece, = _learn_new_patterns(
+        temp_db, PatternService(temp_db), slug, episode_id, 0.0, 30.0,
         {'start': 0.0, 'end': 30.0, 'reason': 'Sponsored by Globex.'},
         label='confirmed',
         sponsor_override='Designer Shoe Warehouse',
     )
 
-    assert primary_id is not None
-    pattern = temp_db.get_ad_pattern_by_id(primary_id)
+    pattern = temp_db.get_ad_pattern_by_id(piece['id'])
     assert pattern['sponsor'] == 'Designer Shoe Warehouse'
 
 
 def test_sponsor_override_beats_original_ad_sponsor(temp_db):
     """sponsor_override wins over the stale sponsor name on the original_ad row."""
-    from api.patterns import _resolve_or_create_pattern_from_text
-    from pattern_service import PatternService
+    from api.patterns import _learn_new_patterns
 
     slug = 'modal-override-test'
     episode_id = 'deadbeef0002'
@@ -186,31 +196,29 @@ def test_sponsor_override_beats_original_ad_sponsor(temp_db):
         original_url='https://example.com/ep.mp3',
         title='Test Episode', original_duration=3600.0,
     )
-    svc = PatternService(temp_db)
-
     ad_text = (
         "Designer Shoe Warehouse has the best shoes you can find online. "
         "Head to dsw dot com slash podcast for twenty percent off your "
         "first order from Designer Shoe Warehouse today and every single day."
     )
 
-    primary_id, _ = _resolve_or_create_pattern_from_text(
-        temp_db, svc, slug, episode_id, ad_text,
+    temp_db.save_original_segments(slug, episode_id, _segments(ad_text))
+
+    piece, = _learn_new_patterns(
+        temp_db, PatternService(temp_db), slug, episode_id, 0.0, 30.0,
         # original_ad has a wrong/stale sponsor: the override must win.
         {'start': 0.0, 'end': 30.0, 'sponsor': 'OldSponsorName'},
         label='confirmed',
         sponsor_override='Designer Shoe Warehouse',
     )
 
-    assert primary_id is not None
-    pattern = temp_db.get_ad_pattern_by_id(primary_id)
+    pattern = temp_db.get_ad_pattern_by_id(piece['id'])
     assert pattern['sponsor'] == 'Designer Shoe Warehouse'
 
 
 def test_without_the_override_no_pattern_is_created(temp_db):
     """Text extraction finds no sponsor here, so only the modal sponsor creates a pattern."""
-    from api.patterns import _resolve_or_create_pattern_from_text
-    from pattern_service import PatternService
+    from api.patterns import _learn_new_patterns
 
     slug = 'modal-regression-test'
     temp_db.create_podcast(slug, 'https://example.com/feed.xml', 'Modal Regression Test')
@@ -224,10 +232,11 @@ def test_without_the_override_no_pattern_is_created(temp_db):
         temp_db.upsert_episode(
             slug=slug, episode_id=episode_id, original_url='https://example.com/ep.mp3',
             title='Test Episode', original_duration=3600.0)
-        primary_id, _ = _resolve_or_create_pattern_from_text(
-            temp_db, PatternService(temp_db), slug, episode_id, ad_text,
+        temp_db.save_original_segments(slug, episode_id, _segments(ad_text))
+        pieces = _learn_new_patterns(
+            temp_db, PatternService(temp_db), slug, episode_id, 0.0, 30.0,
             {'start': 0.0, 'end': 30.0}, label='confirmed', sponsor_override=override)
-        assert (primary_id is not None) is created
+        assert bool(pieces) is created
 
 
 _NON_STRING_PAYLOADS = {
@@ -244,19 +253,20 @@ def test_non_string_sponsor_is_rejected_on_every_path(client, kind, sponsor):
     db = _mock_db(CLEAN_AD_MODAL_SPONSOR)
     payload = dict(_NON_STRING_PAYLOADS[kind], sponsor=sponsor)
     with patch('api.patterns.get_database', return_value=db), \
-         patch('api.patterns._resolve_or_create_pattern_from_text') as mock_resolve:
+         patch('pattern_service.TextPatternMatcher') as matcher:
         resp = client.post(
             f'/api/v1/episodes/{SLUG}/{EPISODE_ID}/corrections',
             data=json.dumps(payload), content_type='application/json')
     assert resp.status_code == 400
-    mock_resolve.assert_not_called()
+    matcher.return_value.create_patterns_from_ad.assert_not_called()
     db.create_ad_pattern.assert_not_called()
 
 
 def test_whitespace_only_modal_sponsor_is_none(client):
     db = _mock_db(CLEAN_AD_MODAL_SPONSOR)
-    with patch('api.patterns._resolve_or_create_pattern_from_text') as mock_resolve:
-        mock_resolve.return_value = (None, [])
+    with patch('pattern_service.TextPatternMatcher') as matcher:
+        learn = matcher.return_value.create_patterns_from_ad
+        learn.return_value = []
         resp = _confirm_with_modal_sponsor(client, db, 0.0, 30.0, '   ')
     assert resp.status_code == 200
-    assert mock_resolve.call_args.kwargs['sponsor_override'] is None
+    assert not _vouched(learn)

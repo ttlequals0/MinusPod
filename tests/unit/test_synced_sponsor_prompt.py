@@ -1,5 +1,6 @@
 """Sponsors created only by a community sync stay out of the LLM prompts until the operator acts on them."""
 import os
+import re
 import sys
 from unittest.mock import MagicMock
 
@@ -229,11 +230,19 @@ def test_origin_column_upgrades_and_existing_sponsors_stay_in_prompt(db):
     assert all(s['origin'] is None for s in db.get_known_sponsors(active_only=False))
 
 
-def _resolve(db, text, sponsor_override=None, label='confirmed'):
-    from api.patterns import _resolve_or_create_pattern_from_text
+def _learn(db, text, sponsor_override=None, label='confirmed'):
+    """Confirm or adjust over `text`, stored as one whole whisper segment per sentence over 60 s."""
+    from api.patterns import _learn_new_patterns
     db.create_podcast('show-a', 'https://example.com/a.xml', 'show-a')
-    return _resolve_or_create_pattern_from_text(
-        db, MagicMock(), 'show-a', 'a1b2c3d4e5f6', text, {'start': 0, 'end': 30, 'sponsor': 'Acme'},
+    db.upsert_episode(slug='show-a', episode_id='a1b2c3d4e5f6', original_url='https://example.com/e.mp3',
+                      title='E', original_duration=3600.0)
+    sentences = re.split(r'(?<=[.!?]) ', text)
+    step = 60.0 / len(sentences)
+    db.save_original_segments('show-a', 'a1b2c3d4e5f6', [
+        {'start': i * step, 'end': (i + 1) * step, 'text': sentence}
+        for i, sentence in enumerate(sentences)])
+    return _learn_new_patterns(
+        db, PatternService(db), 'show-a', 'a1b2c3d4e5f6', 0.0, 60.0, {'start': 0.0, 'end': 60.0, 'sponsor': 'Acme'},
         label=label, sponsor_override=sponsor_override)
 
 
@@ -241,8 +250,7 @@ def _resolve(db, text, sponsor_override=None, label='confirmed'):
 @pytest.mark.parametrize('label', ['confirmed', 'adjusted'])
 def test_operator_named_sponsor_on_confirm_or_adjust_makes_it_local(db, text, label):
     _synced_sponsor(db, 'Acme')
-    pid, _ = _resolve(db, text, sponsor_override='Acme', label=label)
-    assert pid is not None
+    assert _learn(db, text, sponsor_override='Acme', label=label)
     assert _origin(db, 'Acme') is None
     assert 'Acme' in _prompt_names(db)
 
@@ -251,7 +259,7 @@ def test_operator_named_sponsor_on_confirm_or_adjust_makes_it_local(db, text, la
 def test_confirm_or_adjust_without_a_named_sponsor_keeps_it_synced(db, text):
     _synced_sponsor(db, 'Acme')
     _synced_sponsor(db, 'Widgetco')
-    _resolve(db, text)
+    _learn(db, text)
     assert _origin(db, 'Acme') == 'sync'
     assert _origin(db, 'Widgetco') == 'sync'
 

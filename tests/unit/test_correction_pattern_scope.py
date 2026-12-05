@@ -9,6 +9,7 @@ from unittest.mock import patch, MagicMock
 import pytest
 
 from tests.app_bootstrap import bootstrap
+from tests.segment_helpers import timed_segment
 
 _test_data_dir = bootstrap('corr_test_')
 from main_app import app
@@ -37,8 +38,9 @@ def _mock_db():
     of submit_correction, and records the create_ad_pattern call."""
     db = MagicMock()
     db.get_transcript_for_timestamps.return_value = TRANSCRIPT_TEXT
+    db.get_original_segments.return_value = [timed_segment((TRANSCRIPT_TEXT.split('] ', 1)[1], 0.0, 60.0))]
+    db.get_episode.return_value = {}
     db.get_podcast_row.return_value = {'id': NUMERIC_PODCAST_ID, 'slug': SLUG}
-    db.find_pattern_by_text.return_value = None
     # Real rows, not MagicMocks: pattern creation reads the sponsor row's
     # name/aliases as strings and scans existing patterns for near-duplicates.
     db.get_known_sponsor_by_name.return_value = None
@@ -109,7 +111,7 @@ def test_adjust_correction_supersedes_false_positive(client):
 
 
 def test_confirm_correction_dedup_lookup_uses_slug(client):
-    """The deduplication query (find_pattern_by_text) is also a podcast_id
+    """The near-duplicate lookup (get_ad_patterns) is also a podcast_id
     consumer; it has to use the slug too or it'll fail to find existing
     patterns and create duplicates."""
     db = _mock_db()
@@ -119,7 +121,6 @@ def test_confirm_correction_dedup_lookup_uses_slug(client):
             data=json.dumps(_correction_payload('confirm')),
             content_type='application/json',
         )
-    db.find_pattern_by_text.assert_called_once()
-    # Second positional arg of find_pattern_by_text is podcast_id
-    args, _ = db.find_pattern_by_text.call_args
-    assert args[1] == SLUG
+    lookups = [c.kwargs for c in db.get_ad_patterns.call_args_list if c.kwargs.get('own_only')]
+    # A confirm's dedupe also sees disabled rows, so it declines rather than re-adding one.
+    assert lookups == [{'podcast_id': SLUG, 'own_only': True, 'active_only': False}]

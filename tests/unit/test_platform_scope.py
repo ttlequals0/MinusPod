@@ -137,14 +137,15 @@ def test_retired_platform_still_scopes_existing_patterns(temp_db, platform_patte
 
 
 def test_learning_never_chooses_platform_scope(temp_db):
-    from api.patterns import _resolve_or_create_pattern_from_text
+    from api.patterns import _learn_new_patterns
     temp_db.create_podcast('show', 'https://example.com/feed.xml', 'Show')
     temp_db.update_podcast('show', dai_platform='megaphone')
     temp_db.upsert_episode(slug='show', episode_id='ep1', original_url='https://example.com/e.mp3',
                            title='E', original_duration=3600.0)
-    _, ids = _resolve_or_create_pattern_from_text(
-        temp_db, PatternService(temp_db), 'show', 'ep1', AD_COPY,
-        {'sponsor': 'Acme', 'start': 0.0, 'end': 60.0}, label='confirmed')
+    temp_db.save_original_segments('show', 'ep1', [{'start': 0.0, 'end': 60.0, 'text': AD_COPY}])
+    ids = [piece['id'] for piece in _learn_new_patterns(
+        temp_db, PatternService(temp_db), 'show', 'ep1', 0.0, 60.0,
+        {'sponsor': 'Acme', 'start': 0.0, 'end': 60.0}, label='confirmed')]
     assert ids
     assert {temp_db.get_ad_pattern_by_id(i)['scope'] for i in ids} == {'podcast'}
     assert temp_db.get_connection().execute(

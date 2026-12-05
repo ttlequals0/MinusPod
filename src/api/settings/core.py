@@ -719,6 +719,9 @@ def _build_settings_payload():
             'pattern_cleanup_unused_days', _int_setting('pattern_cleanup_unused_days')),
         'patternCleanupProvider': _sv('pattern_cleanup_provider'),
         'patternCleanupModel': _sv('pattern_cleanup_model'),
+        'patternReviewAtBirthEnabled': _sv(
+            'pattern_review_at_birth_enabled',
+            coerce_bool_setting(_str_setting('pattern_review_at_birth_enabled'))),
         'minCutConfidence': _sv('min_cut_confidence', min_cut_confidence),
         'llmProvider': _sv('llm_provider', llm_provider),
         'llmEnabled': not llm_disabled(llm_provider),

@@ -1,5 +1,6 @@
 """Constants and helpers for the correction and fingerprint integration tests."""
 from tests.app_bootstrap import bootstrap
+from tests.segment_helpers import timed_segment
 
 bootstrap('fingerprint_correction_test_', reset_storage=True)
 
@@ -58,3 +59,11 @@ def seed_other_episode(db, lines, retained=True):
 def seed_two_sponsor_transcript(db, first=(10.0, 40.0), second=(40.0, 70.0)):
     """Store a transcript whose two timed lines are the two sponsor reads."""
     seed_timed_transcript(db, [(*first, FIRST_READ), (*second, SECOND_TEMPLATE)])
+
+
+def seed_two_sponsor_reads(db):
+    """Two sponsor reads as transcript lines and word-timed whisper segments; each read names its
+    brand twice, as pattern learning requires."""
+    lines = [(10.0, 40.0, FIRST_READ), (40.0, 70.0, SECOND_TEMPLATE + ' Beta Corp is ready when you are.')]
+    seed_timed_transcript(db, lines)
+    db.save_original_segments(SLUG, EPISODE, [timed_segment((text, a, b)) for a, b, text in lines])
