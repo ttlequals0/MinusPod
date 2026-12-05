@@ -12,6 +12,7 @@ release notes.
 
 ### Fixed
 
+- An audio fingerprint match now ends where the learned span ended. It used to end about 2.7 seconds early, because the stored fingerprint stops short of the end of its audio, so the last seconds of a matched ad, intro or outro were left in the episode.
 - An intro, outro or recap you marked yourself is no longer sent to the ad reviewer when its audio fingerprint matches (not a partial match). The reviewer only judges whether a span is an ad, so it rejected such an intro, which held it for review, or trimmed into it. Partial matches, matches of learned or community patterns, ad categories and markers merged with an ad are still reviewed.
 
 ## [2.104.3] - 2026-12-04
