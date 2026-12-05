@@ -8,6 +8,17 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
+## [2.104.4] - 2026-12-04
+
+### Fixed
+
+- Transcription chunk sizing now respects a container memory limit. Inside a limited container MinusPod read the host's free memory, which can be several times what the container may use, and risked an out-of-memory kill. It now uses whichever is smaller: the host's available memory or what is left under the cgroup limit (v1 and v2). It logs once when the limit is the lower one. (#1148)
+- System health rows on the Settings page are evenly spaced and the status dots line up with the text. The expand arrow sits right after the row text on both the Podping and AdSieve rows. Before, those two rows were taller than the others and the Podping arrow sat at the far right beside Check now.
+
+### Security
+
+- Updated `filelock` to 4.3.0, which fixes 30 published advisories (5 medium, 25 low).
+
 ## [2.104.3] - 2026-12-04
 
 ### Added
