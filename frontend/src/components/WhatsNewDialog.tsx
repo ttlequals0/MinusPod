@@ -1,26 +1,38 @@
 import { Fragment, type ReactNode } from 'react';
 import type { ChangelogSection } from '../api/types';
+import { ResponsiveLabel } from './ResponsiveLabel';
 import { Modal, dialogFooterBtn } from './Modal';
 import { btnSecondary } from './buttonStyles';
 import { tableLink } from './tableStyles';
 import LoadingSpinner from './LoadingSpinner';
+import { MARKDOWN_LINK_RE, parseChangelogLink } from '../utils/changelogLinks';
 
 const REPO_URL = 'https://github.com/ttlequals0/MinusPod';
 const INLINE_RE = /(`[^`]+`|\*\*[^*]+\*\*|#\d+)/g;
 const footerLink = `${tableLink} inline-flex items-center pointer-coarse:min-h-11 text-sm`;
 
 function renderInline(text: string): ReactNode[] {
+  return text.split(MARKDOWN_LINK_RE).map((chunk, k) => {
+    const link = parseChangelogLink(chunk);
+    if (link) {
+      return <a key={k} href={link.href} target="_blank" rel="noopener noreferrer" className={tableLink}>{link.label}</a>;
+    }
+    return <Fragment key={k}>{renderPlain(chunk, k)}</Fragment>;
+  });
+}
+
+function renderPlain(text: string, group: number): ReactNode[] {
   return text.split(INLINE_RE).map((part, i) => {
     if (part.startsWith('`') && part.endsWith('`') && part.length > 1) {
-      return <code key={i} className="rounded bg-muted px-1 py-0.5 text-[0.85em] break-words">{part.slice(1, -1)}</code>;
+      return <code key={`${group}-${i}`} className="rounded bg-muted px-1 py-0.5 text-[0.85em] break-words">{part.slice(1, -1)}</code>;
     }
     if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
-      return <strong key={i} className="font-semibold text-foreground">{part.slice(2, -2)}</strong>;
+      return <strong key={`${group}-${i}`} className="font-semibold text-foreground">{part.slice(2, -2)}</strong>;
     }
     if (/^#\d+$/.test(part)) {
-      return <a key={i} href={`${REPO_URL}/pull/${part.slice(1)}`} target="_blank" rel="noopener noreferrer" className={tableLink}>{part}</a>;
+      return <a key={`${group}-${i}`} href={`${REPO_URL}/pull/${part.slice(1)}`} target="_blank" rel="noopener noreferrer" className={tableLink}>{part}</a>;
     }
-    return <Fragment key={i}>{part}</Fragment>;
+    return <Fragment key={`${group}-${i}`}>{part}</Fragment>;
   });
 }
 
@@ -73,13 +85,16 @@ function WhatsNewDialog({ current, sections, isError = false, onClose }: WhatsNe
         <h2 id="whats-new-title" className="text-lg font-semibold">What's new in {current}</h2>
       )}
       footer={(
-        <div className="flex w-full flex-wrap items-center justify-between gap-x-4 gap-y-2">
-          <div className="flex flex-wrap items-center gap-x-4">
-            <a href={REPO_URL} target="_blank" rel="noopener noreferrer" className={footerLink}>MinusPod on GitHub</a>
+        // One line: the repository link shortens to GitHub where its full label would crowd Close.
+        <>
+          <div className="mr-auto flex min-w-0 items-center gap-x-4">
+            <a href={REPO_URL} target="_blank" rel="noopener noreferrer" aria-label="MinusPod on GitHub" className={footerLink}>
+              <ResponsiveLabel full="MinusPod on GitHub" short="GitHub" at="github" />
+            </a>
             <a href={`${REPO_URL}/releases`} target="_blank" rel="noopener noreferrer" className={footerLink}>Release notes</a>
           </div>
           <button type="button" onClick={onClose} className={`${dialogFooterBtn} ${btnSecondary}`}>Close</button>
-        </div>
+        </>
       )}
     >
       <div className="space-y-6 p-4">

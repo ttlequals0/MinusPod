@@ -861,7 +861,8 @@ def test_export_import_restores_effective_nonregistry_defaults(temp_db, monkeypa
     assert db.get_setting('retention_days') == '30'
     assert db.get_setting('original_retention_days') == '30'
     assert db.get_setting('community_sync_enabled') == 'false'
-    assert db.get_setting('community_sync_cron') == source['community_sync_cron']
+    assert 'community_sync_cron' not in source
+    assert db.get_setting('community_sync_cron') == '0 1 * * *'
     assert db.get_setting('db_backup_enabled') == 'false'
     assert db.get_setting('db_backup_cron') == source['db_backup_cron']
     assert db.get_setting('db_backup_dest') == ''

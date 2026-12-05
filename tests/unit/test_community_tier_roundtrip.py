@@ -1,5 +1,4 @@
 """The sharing tier travels in the export payload and maps back to a local scope on import."""
-import glob
 import json
 import os
 import sys
@@ -9,7 +8,7 @@ import pytest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', 'src'))
 
 from community_export import check_readiness  # noqa: E402
-from community_sync import apply_manifest  # noqa: E402
+from tests.community_apply import apply_catalog  # noqa: E402
 from database import Database  # noqa: E402
 from pattern_service import PatternService  # noqa: E402
 from community_import_scope import PatternSkipped  # noqa: E402
@@ -18,7 +17,6 @@ GUID = 'aaaaaaaa-1111-4222-8333-444444444444'
 OTHER_GUID = 'bbbbbbbb-1111-4222-8333-444444444444'
 TEXT = ('This episode is brought to you by Zorbix. Go to zorbix.com and use code SHOW '
         'to start your free trial today. Zorbix makes everything easier.')
-COMMUNITY_DIR = os.path.join(os.path.dirname(__file__), '..', '..', 'patterns', 'community')
 
 
 def _fresh_db(path):
@@ -331,13 +329,13 @@ def test_sync_deactivates_then_reactivates_a_narrowed_row_and_counts_it(db):
     wide = {'manifest_version': 1, 'patterns': [_manifest_entry('c-1')]}
     narrow = {'manifest_version': 1, 'patterns': [
         {'community_id': 'c-1', 'version': 2, 'data': {**_data('show', GUID), 'community_id': 'c-1', 'version': 2}}]}
-    apply_manifest(db, wide)
-    summary = apply_manifest(db, narrow)
+    apply_catalog(db, wide)
+    summary = apply_catalog(db, narrow)
     assert summary['skipped'] == 1 and summary['deactivated'] == 1
     assert summary['skipped_reasons'] == {'show_not_on_instance': 1}
     assert db.find_pattern_by_community_id('c-1')['disabled_reason'] == 'tier_unplaceable'
     _feed(db, 'daily-tech', source_guid=GUID, source_guid_status='declared')
-    summary = apply_manifest(db, narrow)
+    summary = apply_catalog(db, narrow)
     assert summary['updated'] == 1 and summary['deactivated'] == 0
     row = db.find_pattern_by_community_id('c-1')
     assert row['is_active'] == 1 and row['podcast_id'] == 'daily-tech'
@@ -346,7 +344,7 @@ def test_sync_deactivates_then_reactivates_a_narrowed_row_and_counts_it(db):
 def _thin_sync(db, payload, content_hash):
     manifest = {'manifest_version': 2, 'patterns': [
         {'community_id': 'c-1', 'content_hash': content_hash, 'path': 'c-1.json', 'version': 1}]}
-    return apply_manifest(db, manifest, lambda path: dict(payload))
+    return apply_catalog(db, manifest, lambda path: dict(payload))
 
 
 def test_thin_sync_reactivates_a_narrowed_row_once_the_show_exists_with_the_same_manifest(db):
@@ -429,7 +427,7 @@ def test_sync_counts_skips_with_reasons_and_keeps_going(db):
         _manifest_entry('c-odd', tier='galaxy'),
         _manifest_entry('c-bad-net', tier='network', tier_id='nope'),
     ]}
-    summary = apply_manifest(db, manifest)
+    summary = apply_catalog(db, manifest)
     assert summary['inserted'] == 2 and summary['errors'] == 0 and summary['deleted'] == 0
     assert summary['skipped'] == 4
     assert summary['skipped_reasons'] == {'show_not_on_instance': 2, 'unknown_tier': 1, 'network_not_on_instance': 1}
@@ -437,22 +435,22 @@ def test_sync_counts_skips_with_reasons_and_keeps_going(db):
 
 def test_a_skipped_pattern_arrives_on_a_later_sync_once_the_show_exists(db):
     manifest = {'manifest_version': 1, 'patterns': [_manifest_entry('c-show', tier='show', tier_id=GUID)]}
-    assert apply_manifest(db, manifest)['skipped'] == 1
+    assert apply_catalog(db, manifest)['skipped'] == 1
     assert db.find_pattern_by_community_id('c-show') is None
     _feed(db, 'daily-tech', source_guid=GUID, source_guid_status='declared')
-    summary = apply_manifest(db, manifest)
+    summary = apply_catalog(db, manifest)
     assert summary['inserted'] == 1 and summary['skipped'] == 0
     assert db.find_pattern_by_community_id('c-show')['podcast_id'] == 'daily-tech'
 
 
 def test_a_skipped_pattern_arrives_once_the_network_row_appears(db):
     manifest = {'manifest_version': 1, 'patterns': [_manifest_entry('c-net', tier='network', tier_id='new_net')]}
-    assert apply_manifest(db, manifest)['skipped'] == 1
+    assert apply_catalog(db, manifest)['skipped'] == 1
     conn = db.get_connection()
     conn.execute("INSERT INTO ad_scope_networks (id, name, signatures, position, source) "
                  "VALUES ('new_net', 'New Net', '[]', 99, 'server')")
     conn.commit()
-    assert apply_manifest(db, manifest)['inserted'] == 1
+    assert apply_catalog(db, manifest)['inserted'] == 1
 
 
 def test_thin_index_skip_does_not_store_the_hash(db):
@@ -464,32 +462,27 @@ def test_thin_index_skip_does_not_store_the_hash(db):
 
     manifest = {'manifest_version': 2, 'patterns': [
         {'community_id': 'c-show', 'content_hash': '3' * 64, 'path': 'c-show.json', 'version': 1}]}
-    assert apply_manifest(db, manifest, fake_fetch)['skipped'] == 1
+    assert apply_catalog(db, manifest, fake_fetch)['skipped'] == 1
     _feed(db, 'daily-tech', source_guid=GUID, source_guid_status='declared')
-    assert apply_manifest(db, manifest, fake_fetch)['inserted'] == 1
+    assert apply_catalog(db, manifest, fake_fetch)['inserted'] == 1
     assert fetched == ['c-show.json', 'c-show.json']
-    assert apply_manifest(db, manifest, fake_fetch)['skipped'] == 1 and len(fetched) == 2
+    assert apply_catalog(db, manifest, fake_fetch)['skipped'] == 1 and len(fetched) == 2
 
 
 def test_skipped_pattern_is_not_deleted_by_reconcile(db):
     manifest = {'manifest_version': 1, 'patterns': [
         _manifest_entry('c-ok'), _manifest_entry('c-show', tier='show', tier_id=GUID)]}
-    apply_manifest(db, manifest)
-    assert apply_manifest(db, manifest)['deleted'] == 0
+    apply_catalog(db, manifest)
+    assert apply_catalog(db, manifest)['deleted'] == 0
 
 
-# --- bundled index parity ---
+# --- untiered import ---
 
-def test_bundled_patterns_import_as_global_rows_with_no_scope_ids(db):
-    files = sorted(glob.glob(os.path.join(COMMUNITY_DIR, '*-*.json')))
-    assert len(files) >= 197
-    service = PatternService(db)
-    for path in files:
-        with open(path) as fh:
-            data = json.load(fh)
-        assert 'tier' not in data
-        pid = service.import_community_pattern(data)
-        row = db.get_ad_pattern_by_id(pid)
-        assert (row['scope'], row['podcast_id'], row['network_id'], row['dai_platform']) == ('global', None, None, None)
-        assert row['source'] == 'community' and row['community_id'] == data['community_id']
-        assert row['text_template'] == data['text_template']
+def test_a_pattern_without_a_tier_imports_as_a_global_row_with_no_scope_ids(db):
+    data = {'community_id': 'a1b2c3d4-0000-4000-8000-000000000002', 'version': 1, 'sponsor': 'Zorbix',
+            'text_template': TEXT, 'submitted_at': '2026-01-01T00:00:00Z'}
+    pid = PatternService(db).import_community_pattern(data)
+    row = db.get_ad_pattern_by_id(pid)
+    assert (row['scope'], row['podcast_id'], row['network_id'], row['dai_platform']) == ('global', None, None, None)
+    assert row['source'] == 'community' and row['community_id'] == data['community_id']
+    assert row['text_template'] == data['text_template']

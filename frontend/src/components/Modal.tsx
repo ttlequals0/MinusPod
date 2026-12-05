@@ -176,7 +176,7 @@ export function Modal({
               </div>
             )}
             <div className="min-h-0 flex-1 overflow-y-auto">{children}</div>
-            {footer !== undefined && <div className="shrink-0 flex flex-wrap items-center justify-end gap-2 p-4 border-t border-border">{footer}</div>}
+            {footer !== undefined && <div className="@container shrink-0 flex flex-wrap items-center justify-end gap-2 p-4 border-t border-border">{footer}</div>}
           </>
         ) : children}
       </div>
@@ -207,7 +207,7 @@ export function ConfirmModal({
         <h2 id={titleId} className="text-lg font-semibold text-foreground">{title}</h2>
       )}
       footer={(
-        <>
+        <div className="flex w-full justify-end gap-2 max-sm:[&>*]:flex-auto">
           <button
             onClick={onCancel}
             disabled={pending}
@@ -222,7 +222,7 @@ export function ConfirmModal({
           >
             {pending ? busyLabel : confirmLabel}
           </button>
-        </>
+        </div>
       )}
     >
       <div className="p-4 space-y-3 text-sm text-foreground">{children}</div>

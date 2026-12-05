@@ -2,6 +2,7 @@
 import json
 import logging
 import math
+import time
 from datetime import datetime, timedelta, timezone
 from itertools import combinations
 
@@ -12,7 +13,7 @@ from config import (
     SNIPPET_EXCLUDED_HOLD_REASONS, SNIPPET_EXCLUDED_SQL, SNIPPET_EXCLUDED_SQL_PARAMS,
     SNIPPET_EXCLUDED_STAGE_REASONS,
 )
-from api import preview_cache
+from utils import preview_cache
 from database.ad_scope import PlatformScopeNotReady, UnknownPlatform, validate_platform_scope
 from database.fingerprint_cleanup import delete_pattern_dependents
 from database.fingerprint_matches import fingerprint_member_pattern_ids
@@ -24,15 +25,22 @@ from utils.correction_guard import MIN_CORRECTION_SPAN_S
 from utils.time import utc_now_iso, utc_now, parse_iso_datetime
 from utils.community_tags import PATTERN_SOURCE_COMMUNITY, PATTERN_SOURCE_LOCAL
 from utils.constants import EpisodeStatus
+from utils.int_ids import coerce_int_ids
 from utils.json_fields import decode_json_list
 from community_text_rules import validate_name_chars, validate_sponsor_text, validate_text_fields
+import community_consent
+from community_export import check_readiness
+from community_submit import body_from_payload
+from community_votes import VoteError, cast_vote, downvote_offer, upvote_confirmed_match
 from pattern_cleanup import unused_days_setting
 from sponsor_normalize import find_known_sponsor, get_or_create_known_sponsor
 from pattern_service import PatternService, compute_pattern_trust
 from pattern_variants import derive_intro_outro, merge_variants
 from pattern_clusters import merge_suggestions
 from split_planning import build_split_pieces
+from utils.pattern_edit import edit_state
 from utils.pattern_merge import is_own, merge_refusal, source_of
+from utils.pattern_tiers import TIER_NAMES
 from utils.pattern_scope import PATTERN_SCOPES, network_for_network_scope
 from utils.pattern_similarity import VARIANT_THRESHOLD, canonicalize_for_dedupe, similarity
 from utils.text import (
@@ -58,6 +66,7 @@ logger = logging.getLogger('podcast.api')
 NO_AUDIO_SUMMARY = {'state': 'none', 'available': False, 'matchCount': 0, 'meanSimilarity': None}
 # 64-bit bound keeps an oversized id a 404 instead of an SQLite overflow.
 PATTERN_ROUTE = '/patterns/<int(max=9223372036854775807):pattern_id>'
+SLOW_CONFIRM_S = 1.0
 
 
 # ========== Pattern & Correction Endpoints ==========
@@ -97,6 +106,7 @@ def list_patterns():
         pattern['is_active'] = bool(pattern.get('is_active'))
         pattern['trust'] = compute_pattern_trust(pattern, now)
         pattern['can_split'] = can_split_pattern(pattern)
+        pattern['adsieveEditState'] = edit_state(pattern)
 
     return json_response({'patterns': patterns})
 
@@ -362,6 +372,14 @@ def split_pattern(pattern_id):
     })
 
 
+def _pattern_view(db, pattern: dict) -> dict:
+    """A stored pattern row as the single-pattern routes return it."""
+    pattern['is_active'] = bool(pattern.get('is_active'))
+    pattern['audio'] = db.get_audio_summaries([pattern['id']]).get(pattern['id'], NO_AUDIO_SUMMARY)
+    pattern['adsieveEditState'] = edit_state(pattern)
+    return pattern
+
+
 @api.route(PATTERN_ROUTE, methods=['GET'])
 @log_request
 def get_pattern(pattern_id):
@@ -373,9 +391,7 @@ def get_pattern(pattern_id):
     if not pattern:
         return error_response('Pattern not found', 404)
 
-    pattern['is_active'] = bool(pattern.get('is_active'))
-    pattern['audio'] = db.get_audio_summaries([pattern_id]).get(pattern_id, NO_AUDIO_SUMMARY)
-    return json_response(pattern)
+    return json_response(_pattern_view(db, pattern))
 
 
 def _upgrade_incomplete_response():
@@ -1360,9 +1376,12 @@ def _handle_confirm_correction(
 
     pattern_ids = [pattern_id] if pattern_id else []
     resolved_text = None
+    t_start = time.monotonic()
+    match_s = resolve_s = 0.0
     if pattern_id:
         _mark_named_sponsor_local(db, sponsor_override)
         pattern_service.record_pattern_match(pattern_id, episode_id)
+        match_s = time.monotonic() - t_start
         if has_trim:
             # A human-approved trim is at least as strong a signal as a
             # reviewer adjustment; narrow the pattern the same way.
@@ -1372,6 +1391,7 @@ def _handle_confirm_correction(
                 original_start, original_end, adjusted_start, adjusted_end,
             )
     else:
+        t_resolve_start = time.monotonic()
         transcript = transcript or db.get_transcript_for_timestamps(slug, episode_id)
         if transcript:
             ad_text = extract_transcript_segment(transcript, eff_start, eff_end)
@@ -1384,9 +1404,22 @@ def _handle_confirm_correction(
                     category=_reviewed_marker_category(
                         db, slug, episode_id, original_start, original_end),
                 )
+        resolve_s = time.monotonic() - t_resolve_start
 
+    t_store_start = time.monotonic()
     outcomes = store_patterns_audio(
         db, slug, episode_id, pattern_ids, eff_start, eff_end, text=resolved_text)
+    t_end = time.monotonic()
+    store_s = t_end - t_store_start
+    total_s = t_end - t_start
+    level = logging.INFO if total_s > SLOW_CONFIRM_S else logging.DEBUG
+    if logger.isEnabledFor(level):
+        other_s = total_s - match_s - resolve_s - store_s
+        logger.log(
+            level,
+            f"[{slug}:{episode_id}] Confirm correction: record_match={match_s * 1000:.0f}ms "
+            f"resolve_pattern={resolve_s * 1000:.0f}ms store_audio={store_s * 1000:.0f}ms "
+            f"other={other_s * 1000:.0f}ms total={total_s * 1000:.0f}ms")
 
     podcast_id = (podcast or db.get_podcast_row(slug))['id']
     deleted = db.delete_conflicting_corrections(podcast_id, episode_id, 'confirm', original_start, original_end)
@@ -1412,8 +1445,17 @@ def _handle_confirm_correction(
         new_start=adjusted_start, new_end=adjusted_end,
     )
 
+    _upvote_confirmed_pattern(db, original_ad.get('pattern_id'))
     return json_response({'message': 'Correction recorded', 'pattern_id': pattern_id,
                           **fingerprint_response_fields(outcomes)})
+
+
+def _upvote_confirmed_pattern(db, pattern_id):
+    """Upvote the AdSieve pattern a recorded confirm matched. Never fails the confirm."""
+    try:
+        upvote_confirmed_match(db, pattern_id)
+    except Exception as exc:  # noqa: BLE001 - a vote must never fail the correction
+        logger.warning('AdSieve vote after a confirm failed: %s', type(exc).__name__)
 
 
 def _handle_reject_correction(db, slug, episode_id, original_ad, addressing_mode=None):
@@ -1835,6 +1877,18 @@ def _with_marker_state(db, slug, episode_id, response, spans):
     return json_response(body, response.status_code)
 
 
+def _with_downvote_offer(db, original_ad, response):
+    """Offer a downvote on a false positive of an AdSieve pattern. Never fails the correction."""
+    try:
+        offer = downvote_offer(db, original_ad.get('pattern_id'))
+        body = response.get_json(silent=True)
+        if offer is not None and isinstance(body, dict):
+            return json_response({**body, 'adsieveVoteOffer': offer}, response.status_code)
+    except Exception as exc:  # noqa: BLE001 - a vote must never fail the correction
+        logger.warning('AdSieve vote offer after a correction failed: %s', type(exc).__name__)
+    return response
+
+
 @api.route('/episodes/<slug>/<episode_id>/corrections', methods=['POST'])
 @log_request
 def submit_correction(slug, episode_id):
@@ -1925,6 +1979,8 @@ def submit_correction(slug, episode_id):
     # its chapters. The apply decides which of the two an episode needs.
     if getattr(response, 'status_code', 500) < 400:
         db.mark_episode_pending_recut(slug, episode_id)
+        if correction_type == 'reject':
+            response = _with_downvote_offer(db, original_ad, response)
         if correction_type in ('confirm', 'reject', 'adjust', 'recategorize'):
             spans = [(original_start, original_end)]
             try:
@@ -2467,19 +2523,6 @@ def bulk_disable_patterns():
     return json_response({'disabled': disabled, 'ids': ids})
 
 
-def _coerce_int_ids(raw) -> list:
-    """Coerce request body `ids` to a list of ints. Drops bad entries."""
-    if not isinstance(raw, list):
-        return []
-    out = []
-    for v in raw:
-        try:
-            out.append(int(v))
-        except (TypeError, ValueError):
-            continue
-    return list(dict.fromkeys(out))
-
-
 _ALLOWED_OVERRIDE_FIELDS = ('sponsor', 'sponsor_aliases', 'sponsor_tags')
 
 
@@ -2518,40 +2561,87 @@ def _coerce_overrides(raw):
     return out
 
 
+def _coerce_tier_choices(raw):
+    """Validate the optional `tiers` body field: pattern id -> sharing tier name."""
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        raise ValueError('tiers must be a JSON object keyed by pattern id')
+    out = {}
+    for key, value in raw.items():
+        try:
+            pid = int(key)
+        except (TypeError, ValueError):
+            continue
+        if value in TIER_NAMES:
+            out[pid] = value
+    return out
+
+
+def _review_entries(ready_ids, ready):
+    """What the review step shows for each ready pattern: the exact body and its dedupe band."""
+    submissions, bands = [], []
+    for pid, payload in zip(ready_ids, ready, strict=True):
+        body = body_from_payload(payload)
+        submissions.append({'id': pid, 'tier': body['tier'], 'body': body, 'base': payload['base']})
+        bands.append({'id': pid, **payload['dedupe_band']})
+    return submissions, bands
+
+
 @api.route('/patterns/preview-export', methods=['POST'])
 @log_request
 def preview_export_to_community():
-    """Dry-run: which pattern ids would pass quality gates. Body ``{ids, overrides?}``.
-
-    A pattern with warnings is also in ``ready``; disabled and unused ones are only counted in ``omitted_count``.
-    """
-    from community_export import check_readiness
+    """Dry-run which pattern ids pass the quality gates; warned ones stay in ``ready``, skipped ones only in ``omitted_count``."""
     body = request.get_json(silent=True) or {}
-    ids = _coerce_int_ids(body.get('ids'))
+    ids = coerce_int_ids(body.get('ids'))
     if not ids:
         return error_response('ids required (non-empty list of integers)', 400)
     try:
         overrides = _coerce_overrides(body.get('overrides'))
     except ValueError as e:
         return error_response(str(e), 400)
+    try:
+        tier_choices = _coerce_tier_choices(body.get('tiers'))
+    except ValueError as e:
+        return error_response(str(e), 400)
     db = get_database()
+    contributing = community_consent.is_contributing(db)
     ready, rejected, warnings, omitted, tiers = check_readiness(
-        ids, db, overrides=overrides, unused_days=unused_days_setting(db))
+        ids, db, overrides=overrides, unused_days=unused_days_setting(db), tier_choices=tier_choices,
+        band=contributing)
     left_out_ids = {r['id'] for r in rejected} | {o['id'] for o in omitted}
     ready_ids = [i for i in ids if i not in left_out_ids]
+    submissions, dedupe_bands = _review_entries(ready_ids, ready) if contributing else ([], [])
     return json_response({
         'ready': ready_ids,
+        'submissions': submissions,
+        'dedupe': dedupe_bands,
         'warnings': warnings,
         'tiers': tiers,
         'rejected': rejected,
         'omitted_count': len(omitted),
         'omitted_reasons': {
-            reason: sum(1 for o in omitted if o['reason'] == reason) for reason in ('disabled', 'unused')},
+            reason: sum(1 for o in omitted if o['reason'] == reason) for reason in ('disabled', 'unused', 'submitted')},
         'ready_count': len(ready_ids),
         'warning_count': len(warnings),
         'rejected_count': len(rejected),
         'pattern_count': len(ready),
     })
+
+
+@api.route(PATTERN_ROUTE + '/vote', methods=['POST'])
+@log_request
+def vote_on_pattern(pattern_id: int):
+    """Vote up, down (with a reason) or undo on an AdSieve pattern; the write goes through the outbox."""
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return error_response('JSON body required', 400)
+    db = get_database()
+    try:
+        pattern = cast_vote(db, pattern_id, data.get('vote'), data.get('reason'))
+    except VoteError as exc:
+        return coded_error_response(exc.message, exc.status, exc.code)
+    return json_response(_pattern_view(db, pattern))
 
 
 @api.route(PATTERN_ROUTE + '/protect', methods=['POST'])

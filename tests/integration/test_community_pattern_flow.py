@@ -7,7 +7,7 @@ import pytest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', 'src'))
 
 from database import Database  # noqa: E402
-from community_sync import apply_manifest  # noqa: E402
+from tests.community_apply import apply_catalog  # noqa: E402
 from text_pattern_matcher import TextPatternMatcher  # noqa: E402
 
 
@@ -53,7 +53,7 @@ def _manifest(community_id='sq-1', version=1):
 
 def test_full_sync_to_match_cycle(db):
     # 1. Apply the manifest -> 1 community pattern inserted, source='community'.
-    summary = apply_manifest(db, _manifest())
+    summary = apply_catalog(db, _manifest())
     assert summary['inserted'] == 1
 
     rows = db.get_patterns_by_source('community', active_only=True)
@@ -72,14 +72,14 @@ def test_full_sync_to_match_cycle(db):
 
 
 def test_resync_skips_protected_pattern(db):
-    apply_manifest(db, _manifest(version=1))
+    apply_catalog(db, _manifest(version=1))
     pid = db.get_patterns_by_source('community', active_only=False)[0]['id']
 
     # User edits / protects the row (the API endpoint sets this; we set it directly).
     db.set_pattern_protected(pid, True)
 
     # Higher-version manifest -> should NOT update the protected row.
-    summary = apply_manifest(db, _manifest(version=2))
+    summary = apply_catalog(db, _manifest(version=2))
     row = db.get_ad_pattern_by_id(pid)
     assert row['version'] == 1
     assert summary['updated'] == 0
