@@ -14,6 +14,9 @@ from database.podcasts import RECENTS_SLUG, recents_cutoff  # noqa: E402
 from recents_feed import build_recents_feed_xml, rebuild_recents_feed  # noqa: E402
 
 
+pytestmark = pytest.mark.usefixtures('no_feed_fetch')
+
+
 def _seed():
     mf.db.create_podcast('alpha', 'https://example.com/alpha.xml', 'Alpha Show')
     mf.db.create_podcast('beta', 'local://beta', 'Beta Archive', feed_type='local')

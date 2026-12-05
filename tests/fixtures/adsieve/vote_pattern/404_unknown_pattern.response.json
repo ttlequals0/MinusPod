@@ -1,0 +1,7 @@
+{
+  "status": 404,
+  "body": {
+    "code": "not_found",
+    "message": "No such pattern."
+  }
+}

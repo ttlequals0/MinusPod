@@ -28,7 +28,8 @@ _EMPTIED = (
     'search_index_changes', 'search_index', 'text_patterns',
     '_orphaned_audio_fingerprints', 'episode_feed_details', 'episode_snap_stats',
     'episode_detection_markers',
-    'audio_fingerprint_matches', 'deferred_upgrade_steps', 'community_pattern_snapshots',
+    'audio_fingerprint_matches', 'deferred_upgrade_steps', 'community_pattern_snapshots', 'community_outbox',
+    'pattern_cut_log', 'community_activity',
 )
 
 # Dropped before export; startup recreates them.
@@ -138,6 +139,7 @@ PODCAST_REF: dict[str, tuple[str, str]] = {
     'pattern_cleanup_deleted_actions': ('podcast_slug', 'slug'),
     'addressing_log': ('podcast_slug', 'slug'),
     'audio_fingerprint_matches': ('podcast_slug', 'slug'),
+    'pattern_cut_log': ('podcast_slug', 'slug'),
 }
 
 # Table -> (podcast column, episode column, podcast key kind) for rows keyed by
@@ -285,6 +287,13 @@ DEMO_SETTINGS_ALLOW: frozenset[str] = frozenset(
 # dropped on purpose (provider/model/failover wiring, spend and rate limits,
 # per-operator identifiers, runtime state). The demo uses registry defaults.
 DEMO_SETTINGS_EXCLUDE: frozenset[str] = frozenset({
+    # Pattern server consent, schedule and sync state
+    'community_server_url', 'community_sync_frequency', 'community_sync_slot', 'community_consent',
+    'community_instance_id',
+    'community_sync_cursor', 'community_sync_full_pending', 'community_sync_last_success_at',
+    'community_sync_last_changed', 'community_sync_retry_at', 'community_ad_scopes_version',
+    'community_sync_languages', 'community_server_reachable', 'community_server_checked_at',
+    'community_server_contract', 'community_server_contract_checked_at', 'community_server_hold_until', 'community_server_hold_since', 'community_server_changed',
     # Models and failover wiring
     'claude_model', 'verification_model', 'chapters_model', 'detection_provider',
     'verification_provider', 'chapters_provider', 'secondary_provider_enabled',
@@ -322,7 +331,7 @@ DEMO_SETTINGS_EXCLUDE: frozenset[str] = frozenset({
     # Transcription and Whisper backend wiring
     'whisper_api_timeout_seconds', 'local_model_idle_unload_seconds', 'transcribe_concurrent_chunks', 'parakeet_cpu_workers',
     'tail_retranscribe_min_seconds', 'tail_retranscribe_max_seconds',
-    'gpu_transcribe_max_concurrent', 'whisper_device',
+    'gpu_transcribe_max_concurrent', 'whisper_device', 'whisper_cpu_threads',
     'whisper_pool_enabled', 'whisper_pool_max_requests',
     'whisper_pool_max_episodes', 'whisper_backend', 'whisper_api_model',
     'whisper_compute_type',

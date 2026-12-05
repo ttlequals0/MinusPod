@@ -1,0 +1,8 @@
+{
+  "status": 200,
+  "body": {
+    "community_id": "0b6e5c1a-7d34-4f1e-9a52-3c8d1e6f7a40",
+    "vote": "down",
+    "withdrawn": true
+  }
+}

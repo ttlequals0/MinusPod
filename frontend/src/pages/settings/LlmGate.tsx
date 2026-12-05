@@ -1,13 +1,12 @@
 import type { ReactNode } from 'react';
-import { ApiError } from '../../api/client';
+import { ApiError, getApiErrorCode } from '../../api/client';
 import { DisabledGroupContext } from '../../components/DisabledGroup';
 
 export const LLM_DISABLED_REASON = 'LLM provider is set to None.';
 
 // A stale page can still send a model-only request; the server answers 409 with this code.
 export function isLlmDisabledError(e: unknown): boolean {
-  return e instanceof ApiError && e.status === 409
-    && (e.body as { code?: string } | undefined)?.code === 'llm_disabled';
+  return e instanceof ApiError && e.status === 409 && getApiErrorCode(e) === 'llm_disabled';
 }
 
 export const NONE_SAVED_NOTE = `${LLM_DISABLED_REASON} No model calls are made. Ads are found by text patterns, audio fingerprints, audio cues and cross-fetch comparison. Text and audio matching need saved patterns. Mark ads to add them.`;

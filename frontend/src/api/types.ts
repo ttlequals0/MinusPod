@@ -1034,6 +1034,8 @@ export interface Settings {
   transcribeMaxChunkSeconds: SettingValueNumber;
   transcribeConcurrentChunks: SettingValueNumber;
   parakeetCpuWorkers: SettingValueRange;
+  whisperCpuThreads: SettingValueRange;
+  whisperCpuThreadsApplies: boolean;
   gpuTranscribeMaxConcurrent: SettingValueRange;
   gpuTranscribeMaxConcurrentApplies: boolean;
   tailRetranscribeMinSeconds: SettingValueRange;
@@ -1270,6 +1272,7 @@ export interface Settings {
     transcribeMaxChunkSeconds: number;
     transcribeConcurrentChunks: number;
     parakeetCpuWorkers: number;
+    whisperCpuThreads: number;
     gpuTranscribeMaxConcurrent: number;
     tailRetranscribeMinSeconds: number;
     tailRetranscribeMaxSeconds: number;
@@ -1425,6 +1428,7 @@ export interface UpdateSettingsPayload {
   transcribeMaxChunkSeconds?: number;
   transcribeConcurrentChunks?: number;
   parakeetCpuWorkers?: number;
+  whisperCpuThreads?: number;
   gpuTranscribeMaxConcurrent?: number;
   tailRetranscribeMinSeconds?: number;
   tailRetranscribeMaxSeconds?: number;
@@ -1649,6 +1653,21 @@ export interface PodpingCheck {
   totalNodes?: number | null;
 }
 
+// AdSieve pattern server state; null while consent is unset or neither.
+interface PatternServerStatus {
+  mode: 'receive' | 'contribute';
+  reachable: boolean | null;
+  reachableDetail?: string | null;
+  checkedAt: string | null;
+  lastSuccessAt: string | null;
+  lastChanged: number | null;
+  holdUntil: string | null;
+  holdSince: string | null;
+  outboxCount: number;
+  contractCompatible: boolean | null;
+  writesPaused: boolean;
+}
+
 export interface SystemStatus {
   status: string;
   version: string;
@@ -1676,6 +1695,7 @@ export interface SystemStatus {
     totalOutputTokens: number;
     totalLlmCost: number;
   };
+  patternServer?: PatternServerStatus | null;
   transcriber?: {
     available: boolean;
     backend: 'local' | 'openai-api' | 'parakeet';

@@ -1,0 +1,97 @@
+import { test, expect, type Page, type Route } from '@playwright/test';
+import { setTextScale } from './fixtures/text-scale';
+import { shoot } from './fixtures/shots';
+import { expectSingleRow } from './fixtures/single-row';
+import { sharedStub, syncStatus } from './fixtures/stubs';
+
+const local = (id: number) => ({
+  id, scope: 'global', network_id: null, podcast_id: null, podcast_name: null, dai_platform: null,
+  text_template: 'This episode is brought to you by Acme. Visit example.com/show for twenty percent off.',
+  intro_variants: '[]', outro_variants: '[]', sponsor: 'Acme', confirmation_count: 5, false_positive_count: 0,
+  last_matched_at: '2026-10-01T00:00:00Z', created_at: '2026-09-01T00:00:00Z', created_from_episode_id: null,
+  is_active: true, can_split: false, disabled_at: null, disabled_reason: null, created_by: 'user', source: 'local',
+  community_id: null, version: 1, category: 'sponsor', trust: 'active', community_vote: null, adsieveEditState: 'own', protected_from_sync: 0,
+});
+
+async function mockApi(page: Page, consent: string | null, count = 2) {
+  await page.route('**/api/v1/**', async (route: Route) => {
+    const p = new URL(route.request().url()).pathname.replace(/^.*\/api\/v1/, '');
+    let body: unknown = {};
+    if (p === '/settings/community-sync' || p === '/community-patterns/sync-status') body = syncStatus(consent);
+    else if (p === '/patterns') body = { patterns: [local(1), local(2)].slice(0, count) };
+    else if (p === '/patterns/preview-export') {
+      body = { ready: [1, 2], ready_count: 2, warning_count: 0, rejected_count: 0, pattern_count: 2, omitted_count: 0,
+        omitted_reasons: { disabled: 0, unused: 0, submitted: 0 }, warnings: [], rejected: [],
+        tiers: [1, 2].map((id) => ({ id, allowed: ['show'], narrowest: 'show' })), submissions: [], dedupe: [] };
+    } else body = sharedStub(p, 2) ?? body;
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+  });
+}
+
+const CASES: { width: number; scale: number }[] = [
+  { width: 320, scale: 100 }, { width: 390, scale: 100 }, { width: 712, scale: 125 }, { width: 768, scale: 100 },
+  { width: 1280, scale: 100 }, { width: 1440, scale: 100 },
+];
+
+for (const { width, scale } of CASES) {
+  test.describe(`Share to AdSieve at ${width} px, text ${scale}%`, () => {
+    test.use({ viewport: { width, height: 900 }, hasTouch: width < 1280 });
+
+    test('the header actions fit, targets are 44 px on touch and the dialogs open', async ({ page }, info) => {
+      test.skip(info.project.name !== 'desktop-1440', 'width is set by the describe, one project is enough');
+      await setTextScale(page, scale);
+      await mockApi(page, 'contribute');
+      await page.goto('patterns');
+      const share = page.getByRole('button', { name: 'Share to AdSieve' });
+      await expect(share).toBeEnabled();
+      const row = [page.getByRole('button', { name: 'Import' }), page.getByRole('button', { name: 'Export' }), share];
+      const coarse = await page.evaluate(() => window.matchMedia('(pointer: coarse)').matches);
+      for (const b of row) {
+        const box = (await b.boundingBox())!;
+        expect(box.x).toBeGreaterThanOrEqual(0);
+        expect(box.x + box.width).toBeLessThanOrEqual(width + 0.5);
+        if (coarse) expect(box.height).toBeGreaterThanOrEqual(44);
+      }
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+      await shoot(page, `button/${width}-${scale}-header`);
+      await share.click();
+      const dialog = page.getByRole('dialog', { name: 'Export patterns' });
+      await expect(dialog.getByRole('button', { name: 'Submit to AdSieve' })).toBeVisible();
+      await expect(dialog.getByText('ready', { exact: false }).first()).toBeVisible();
+      await shoot(page, `button/${width}-${scale}-contributing`);
+    });
+
+    test('the count line is singular for one pattern', async ({ page }, info) => {
+      test.skip(info.project.name !== 'desktop-1440', 'width is set by the describe, one project is enough');
+      await setTextScale(page, scale);
+      await mockApi(page, 'contribute', 1);
+      await page.goto('patterns');
+      await expect(page.getByText('1 pattern', { exact: true })).toBeVisible();
+      const share = page.getByRole('button', { name: 'Share to AdSieve' });
+      await expect(share).toHaveText('Share');
+      await expectSingleRow([page.getByRole('button', { name: 'Import' }), page.getByRole('button', { name: 'Export' }), share], { label: 'header actions' });
+      await shoot(page, `${width}-${scale}-one-pattern`, 'header-v2');
+    });
+
+    // The not-chosen state is covered in vitest: with no choice the first-run prompt covers the page.
+    for (const [consent, name] of [['receive', 'receive']] as const) {
+      test(`explains the ${name} state`, async ({ page }, info) => {
+        test.skip(info.project.name !== 'desktop-1440', 'width is set by the describe, one project is enough');
+        await setTextScale(page, scale);
+        await mockApi(page, consent);
+        await page.goto('patterns');
+        await page.getByRole('button', { name: 'Share to AdSieve' }).click();
+        const dialog = page.getByRole('dialog', { name: 'Share to AdSieve' });
+        await expect(dialog).toBeVisible();
+        for (const b of [dialog.getByRole('button', { name: 'Cancel' }), dialog.getByRole('button', { name: 'Open AdSieve settings' })]) {
+          const box = (await b.boundingBox())!;
+          expect(box.x + box.width).toBeLessThanOrEqual(width + 0.5);
+          expect(box.x).toBeGreaterThanOrEqual(0);
+          if (width < 1280) expect(box.height).toBeGreaterThanOrEqual(44);
+        }
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+        await shoot(page, `button/${width}-${scale}-${name}`);
+      });
+    }
+  });
+}

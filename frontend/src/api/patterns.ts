@@ -5,7 +5,7 @@ import { apiUrl } from '../urlPrefix';
 import { mediaUrl } from '../utils/mediaUrl';
 
 // PatternSource mirrors the backend source values in src/utils/community_tags.py.
-export const PATTERN_SOURCE_COMMUNITY = 'community';
+const PATTERN_SOURCE_COMMUNITY = 'community';
 type PatternSource = 'local' | typeof PATTERN_SOURCE_COMMUNITY | 'imported';
 
 // Mirrors the scope discriminator on ad_patterns rows; PatternsPage filters and backend get_ad_patterns accept
@@ -26,6 +26,18 @@ export interface PatternAudioSummary {
   matchCount: number;
   meanSimilarity: number | null;
 }
+
+export const isAdSievePattern = (p: { source?: string }): boolean => p.source === PATTERN_SOURCE_COMMUNITY;
+
+// An AdSieve pattern the operator changed after it synced.
+export const isEditedAdSieve = (p: { source?: string; adsieveEditState?: string }): boolean =>
+  isAdSievePattern(p) && p.adsieveEditState === 'edited';
+
+type CommunityVote = 'up' | 'down';
+export const COMMUNITY_VOTE_REASONS = [
+  'false_positive', 'wrong_sponsor', 'not_an_ad', 'contaminated_text', 'other',
+] as const;
+export type CommunityVoteReason = typeof COMMUNITY_VOTE_REASONS[number];
 
 export interface AdPattern {
   id: number;
@@ -54,6 +66,16 @@ export interface AdPattern {
   version?: number;
   submitted_app_version?: string | null;
   protected_from_sync?: number;
+  // The operator's own vote on an AdSieve pattern, and why a downvote was cast.
+  community_vote?: CommunityVote | null;
+  community_vote_reason?: CommunityVoteReason | null;
+  // Why AdSieve dropped a pattern that stayed here because it is protected or edited.
+  community_removal_reason?: string | null;
+  // When this instance shared the pattern, and the id of the variant sent for an edited AdSieve pattern.
+  community_submitted_at?: string | null;
+  community_submit_result?: CommunitySubmitResult | null;
+  community_variant_id?: string | null;
+  adsieveEditState?: 'own' | 'not_synced' | 'unedited' | 'edited';
   // What kind of content this pattern matches (issue #565); a NULL/legacy
   // row normalizes to 'sponsor' server-side, so this is always present.
   category?: SegmentCategory;
@@ -213,7 +235,15 @@ export async function deletePattern(id: number): Promise<void> {
 
 // Response of POST .../corrections. `recut_pending` and `marker` are only
 // present on backends that report the marker's state after the write.
+// Sent by a reject on an AdSieve match when the operator may downvote it; nothing has been sent yet.
+export interface AdSieveVoteOffer {
+  patternId: number;
+  communityId: string;
+  sponsor: string | null;
+}
+
 export interface CorrectionResult {
+  adsieveVoteOffer?: AdSieveVoteOffer;
   message?: string;
   pattern_id?: number | null;
   recut_pending?: boolean;
@@ -370,6 +400,9 @@ export async function mergePatterns(args: {
   });
 }
 
+// What AdSieve answered to the last submission; confirmed_existing is a match counted as an upvote instead.
+type CommunitySubmitResult = 'created' | 'variant' | 'duplicate' | 'confirmed_existing' | 'rejected';
+
 export interface PatternOverride {
   sponsor?: string;
   sponsor_aliases?: string[];
@@ -382,6 +415,8 @@ interface BundlePreviewRejection {
   id: number;
   sponsor: string | null;
   reasons: string[];
+  // Only 'invalid' can be fixed by editing the sponsor or tags.
+  code: 'not_found' | 'adsieve_state' | 'local_feed' | 'tier' | 'variant' | 'invalid';
 }
 
 interface BundlePreviewWarning {
@@ -392,20 +427,65 @@ interface BundlePreviewWarning {
 
 export type ShareTier = 'all' | 'network' | 'ad_platform' | 'show';
 
+export const TIER_LABEL: Record<ShareTier, string> = {
+  all: 'All', network: 'Network', ad_platform: 'Ad platform', show: 'Show',
+};
+
 // Tiers a ready pattern may be shared at, widest last, and the narrowest that fits it.
 interface BundlePreviewTier {
   id: number;
   allowed: ShareTier[];
   narrowest: ShareTier;
+  // The AdSieve pattern an edited AdSieve pattern is a variant of.
+  variantOf?: string;
+}
+
+// The exact request body for one ready pattern; nothing else is sent.
+export interface SubmissionBody {
+  text_template: string;
+  intro_variants?: string[];
+  outro_variants?: string[];
+  avg_duration?: number | null;
+  category?: string;
+  sponsor?: string;
+  sponsor_aliases?: string[];
+  sponsor_tags?: string[];
+  source_language: string;
+  tier: ShareTier;
+  network_id?: string;
+  ad_platform_id?: string;
+  show_guid?: string;
+  variant_of?: string;
+  submitted_app_version?: string;
+}
+
+interface BundlePreviewSubmission {
+  id: number;
+  tier: ShareTier;
+  body: SubmissionBody;
+  // What the body carries with no override applied.
+  base: { sponsor: string; aliases: string[]; tags: string[] };
+}
+
+type DedupeBand = 'new' | 'variant' | 'duplicate';
+
+interface BundlePreviewDedupe {
+  id: number;
+  band: DedupeBand;
+  communityId: string | null;
+  similarity: number | null;
 }
 
 export interface BundlePreview {
   ready: number[];
   warnings: BundlePreviewWarning[];
   tiers: BundlePreviewTier[];
+  // Only with the consent Receive and contribute.
+  submissions: BundlePreviewSubmission[];
+  dedupe: BundlePreviewDedupe[];
   rejected: BundlePreviewRejection[];
   omitted_count: number;
-  omitted_reasons: { disabled: number; unused: number };
+  omitted_reasons: { disabled: number; unused: number; submitted: number };
   ready_count: number;
   warning_count: number;
   rejected_count: number;
@@ -415,15 +495,22 @@ export interface BundlePreview {
 export async function previewExportBundle(
   ids: number[],
   overrides?: PatternOverrides,
+  tiers?: Record<number, ShareTier>,
 ): Promise<BundlePreview> {
   return apiRequest<BundlePreview>('/patterns/preview-export', {
     method: 'POST',
-    body: overrides ? { ids, overrides } : { ids },
+    body: { ids, ...(overrides ? { overrides } : {}), ...(tiers ? { tiers } : {}) },
   });
 }
 
 export async function protectPattern(id: number): Promise<void> {
   await apiRequest(`/patterns/${id}/protect`, { method: 'POST' });
+}
+
+export async function voteOnPattern(
+  id: number, vote: CommunityVote | 'undo', reason?: CommunityVoteReason,
+): Promise<AdPattern> {
+  return apiRequest<AdPattern>(`/patterns/${id}/vote`, { method: 'POST', body: reason ? { vote, reason } : { vote } });
 }
 
 export async function unprotectPattern(id: number): Promise<void> {

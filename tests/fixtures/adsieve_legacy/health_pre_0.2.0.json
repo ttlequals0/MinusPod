@@ -1,0 +1,8 @@
+{
+  "note": "Hand written: the /health body of an AdSieve server older than 0.2.0, which has no version or contract_version.",
+  "status": 200,
+  "body": {
+    "status": "healthy",
+    "environment": "production"
+  }
+}

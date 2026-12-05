@@ -4,10 +4,15 @@ import sys
 import tempfile
 from unittest.mock import patch
 
+import pytest
+
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', 'src'))
 os.environ.setdefault('MINUSPOD_DATA_DIR', tempfile.mkdtemp(prefix='settings-flags-api-test-'))
 
 from api import get_database
+
+
+pytestmark = pytest.mark.usefixtures('no_feed_fetch')
 
 
 def _authed(client):

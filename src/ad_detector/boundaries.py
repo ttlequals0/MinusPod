@@ -1165,12 +1165,7 @@ def removal_coverage_regions(pattern_matched_regions: list, action_map) -> list:
 
 
 def estimated_region_edges(regions: list, all_ads: list[dict]) -> list[tuple[str, float]]:
-    """Edges of pattern regions that a stored average duration guessed.
-
-    A duration-estimated text-pattern span matched only its intro (or only its
-    outro); the other edge is start + avg_duration (or end - avg_duration).
-    Returns ('end', t) for a guessed end and ('start', t) for a guessed start.
-    """
+    """Region edges set from avg_duration, not matched text, as ('end'|'start', t)."""
     edges = []
     for region in regions:
         if not isinstance(region, dict):
@@ -1200,11 +1195,8 @@ def get_uncovered_portions(ad: dict, covered_regions: list,
         covered_regions: List of region dicts or (start, end) tuples
         min_duration: Minimum duration of an uncovered portion to keep
             (defaults to MIN_UNCOVERED_TAIL_DURATION)
-        estimated_edges: Guessed region edges from ``estimated_region_edges``.
-            A gap that begins at a guessed end (or ends at a guessed start) is
-            kept whatever its length: the detection measured audio the pattern
-            only assumed, so dropping it would let the guess overrule the
-            measurement.
+        estimated_edges: From ``estimated_region_edges``. A gap touching a
+            guessed edge is kept whatever its length: it is measured audio.
 
     Returns:
         List of ad copies for the uncovered portions; empty if fully covered;
@@ -1889,11 +1881,8 @@ def deduplicate_window_ads(all_ads: list[dict], merge_threshold: float = 5.0,
             window detections whose categories resolve to different actions are
             never fused before categories are normalized. None treats every
             category as the same action.
-        window_ids: Index of the window that reported each ad, parallel to
-            ``all_ads``. When given, two ads one window reported side by side
-            (touching or gapped, not overlapping) stay separate: the window
-            already judged them distinct, and the threshold exists to fuse one
-            ad seen by two windows. None fuses every pair within the threshold.
+        window_ids: Window index of each ad, parallel to ``all_ads``. Two
+            non-overlapping ads from one window stay separate. None fuses them.
 
     Returns:
         Deduplicated list with overlapping ads merged

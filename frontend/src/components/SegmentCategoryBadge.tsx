@@ -1,4 +1,4 @@
-import { SEGMENT_CATEGORY_LABELS, type SegmentCategory } from '../utils/segmentCategory';
+import { segmentCategoryLabel } from '../utils/segmentCategory';
 import { badgeBase, tint } from './badgeStyles';
 
 // Category pill shared by every marker listing on the episode page. Mirrors
@@ -18,10 +18,9 @@ export function SegmentCategoryBadge({ category }: { category?: string | null })
       </span>
     );
   }
-  const label = SEGMENT_CATEGORY_LABELS[category as SegmentCategory] ?? category;
   return (
     <span className={`${badgeBase} ${tint.purple}`}>
-      {label}
+      {segmentCategoryLabel(category)}
     </span>
   );
 }
