@@ -90,9 +90,9 @@ def test_orphan_from_a_background_thread_names_the_thread():
 
 @pytest.mark.parametrize('lookup', [socket.getaddrinfo, socket.gethostbyname, socket.gethostbyname_ex])
 def test_dns_lookup_of_a_public_name_is_blocked(request, lookup):
-    with pytest.raises(NetworkAccessError, match='example.com'):
-        lookup('example.com')
-    assert any('example.com' in h for h in request.node.network_hits)
+    with pytest.raises(NetworkAccessError, match='public-host'):
+        lookup('public-host.test')
+    assert any('public-host' in h for h in request.node.network_hits)
     request.node.network_hits.clear()
 
 
