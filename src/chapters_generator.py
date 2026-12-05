@@ -490,6 +490,7 @@ class ChaptersGenerator:
                 provider=live.provider,
                 credential_slot=live.credential_slot,
                 stage_tunable_prefix='chapter_boundary',
+                cut_off_answer_is_failure=True,
             )
             if response is None:
                 # A rate-limit hold is queue-wide state, not a degraded run.
@@ -920,6 +921,7 @@ class ChaptersGenerator:
                 provider=live.provider,
                 credential_slot=live.credential_slot,
                 stage_tunable_prefix='chapter_boundary',
+                cut_off_answer_is_failure=True,
             )
             if response is None:
                 if isinstance(last_error, ProviderRateLimitedError):

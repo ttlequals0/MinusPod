@@ -20,6 +20,7 @@ from llm_client import (
 )
 from llm_capabilities import (
     PASS_AD_DETECTION_1,
+    PASS_CHAPTER_GENERATION,
     classify_reasoning_rejection,
     clear_fallback,
     is_fallback_set,
@@ -692,3 +693,119 @@ def test_empty_completion_carries_usage_for_the_ledger(monkeypatch):
         llm_call._call_once(client, kwargs, 'test-model')
 
     assert excinfo.value.response.usage == {'input_tokens': 10, 'output_tokens': 4}
+
+
+def _cut_off_line_list(content):
+    """A line-list answer stopped at a 1500-token budget, mostly reasoning."""
+    return SimpleNamespace(
+        content=content, finish_reason='length',
+        usage={'input_tokens': 100, 'output_tokens': 1500,
+               'reasoning_tokens': 1478})
+
+
+def _call_line_list(client, **overrides):
+    """call_llm the way a chapter boundary call makes it."""
+    kwargs = dict(
+        llm_client=client, model='test-model', system_prompt='', prompt='user',
+        llm_timeout=1.0, max_retries=1, max_tokens=1500, slug='t',
+        episode_id='e', call_label='chapter topic detection',
+        phase_key='chapters', cut_off_answer_is_failure=True)
+    kwargs.update(overrides)
+    return llm_call.call_llm(**kwargs)
+
+
+def test_cut_off_answer_is_not_resent_when_reasoning_is_already_off(no_retry_wait):
+    """With reasoning already off, a resend is the same full-price request
+    with the same expected outcome; the partial answer stands."""
+    partial = _cut_off_line_list('05:30 Opening\n45:0')
+    client = _SequenceClient(partial, _cut_off_line_list('later answer'))
+
+    response, error = _call_line_list(client, reasoning_effort='none')
+
+    assert error is None
+    assert response is partial
+    assert client.calls == 1
+
+
+def test_cut_off_retry_never_switches_the_pass_to_its_defaults(
+        monkeypatch, no_retry_wait):
+    """A provider that rejects effort none must not move the whole chapter
+    pass to its 300-token defaults: the rejection keeps the first answer."""
+    episode_id = 'cut-off-rejection'
+    clear_fallback(episode_id, PASS_CHAPTER_GENERATION)
+    cut_off = SimpleNamespace(
+        choices=[SimpleNamespace(
+            message=SimpleNamespace(
+                content='05:30 Opening\n45:0', reasoning=None,
+                reasoning_content=None, reasoning_details=None),
+            finish_reason='length',
+        )],
+        usage=SimpleNamespace(
+            prompt_tokens=100, completion_tokens=1500,
+            completion_tokens_details=SimpleNamespace(reasoning_tokens=1478),
+        ),
+    )
+    answered = SimpleNamespace(
+        choices=[SimpleNamespace(
+            message=SimpleNamespace(
+                content='05:30 Opening', reasoning=None, reasoning_content=None),
+            finish_reason='stop',
+        )],
+        usage=SimpleNamespace(prompt_tokens=100, completion_tokens=5),
+    )
+    sdk = MagicMock()
+    sdk.chat.completions.create.side_effect = [
+        cut_off,
+        FakeProviderError('reasoning is required', status_code=400),
+        answered,
+    ]
+    client = OpenAICompatibleClient(api_key='test-key')
+    client._client = sdk
+    client._token_param_cache['test-model'] = 'max_tokens'
+    monkeypatch.setattr('llm_client.get_effective_provider',
+                        lambda: 'openai-compatible')
+
+    response, error = _call_line_list(
+        client, episode_id=episode_id, reasoning_effort='high',
+        pass_name=PASS_CHAPTER_GENERATION)
+
+    assert error is None
+    assert response.content == '05:30 Opening\n45:0'
+    assert sdk.chat.completions.create.call_count == 2
+    assert is_fallback_set(episode_id, PASS_CHAPTER_GENERATION) is False
+
+
+def _empty_after_reasoning():
+    return SimpleNamespace(
+        content='', finish_reason='length',
+        usage={'input_tokens': 100, 'output_tokens': 1500,
+               'reasoning_tokens': 1500})
+
+
+def test_cut_off_answer_from_the_reasoning_retry_is_kept(no_retry_wait):
+    """The empty answer spent the retry; a cut-off answer from it is still
+    an answer, not a lost window."""
+    partial = _cut_off_line_list('05:30 Opening\n45:0')
+    client = _SequenceClient(_empty_after_reasoning(), partial)
+
+    response, error = _call_line_list(client, reasoning_effort='high')
+
+    assert error is None
+    assert response is partial
+    assert client.calls == 2
+
+
+def test_cut_off_answer_after_the_retry_was_spent_is_kept(no_retry_wait):
+    """A later rung of the ladder that comes back cut off keeps its answer
+    once the single reasoning retry is gone."""
+    partial = _cut_off_line_list('05:30 Opening\n45:0')
+    client = _SequenceClient(
+        _empty_after_reasoning(),
+        FakeProviderError('503 unavailable', status_code=503),
+        partial)
+
+    response, error = _call_line_list(client, reasoning_effort='high')
+
+    assert error is None
+    assert response is partial
+    assert client.calls == 3
