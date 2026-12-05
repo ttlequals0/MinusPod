@@ -25,6 +25,9 @@ OTHER_KEY = 'f' * 64
 BASE = 'http://localhost:8000'
 
 
+pytestmark = pytest.mark.usefixtures('no_feed_fetch')
+
+
 def _png() -> bytes:
     buf = io.BytesIO()
     Image.new('RGB', (300, 300), (255, 255, 255)).save(buf, 'PNG')

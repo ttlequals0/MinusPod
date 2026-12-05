@@ -1,4 +1,0 @@
-pattern:
-  - changed-files:
-      - any-glob-to-any-file:
-          - 'patterns/community/**/*.json'

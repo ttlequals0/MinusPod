@@ -75,6 +75,16 @@ def _prefixed_ui_response(static_dir, name):
     return response.make_conditional(request)
 
 
+def _conditional_feed_response(body, mimetype):
+    """Build a private no-cache response whose ETag covers the exact bytes sent; a matching If-None-Match gets 304."""
+    data = body.encode('utf-8') if isinstance(body, str) else body
+    response = Response(data, mimetype=mimetype)
+    response.headers['Referrer-Policy'] = 'no-referrer'
+    response.headers['Cache-Control'] = 'private, no-cache'
+    response.set_etag(hashlib.sha256(data).hexdigest())
+    return response.make_conditional(request)
+
+
 feed_logger = logging.getLogger('podcast.feed')
 refresh_logger = logging.getLogger('podcast.refresh')
 
@@ -688,13 +698,9 @@ def register_routes(app):
 
         if cached_rss:
             feed_logger.info(f"[{slug}] Serving RSS feed")
-            response = Response(
+            return _conditional_feed_response(
                 _personalize_rss_for_subscriber(cached_rss),
-                mimetype='application/rss+xml',
-            )
-            response.headers['Referrer-Policy'] = 'no-referrer'
-            response.headers['Cache-Control'] = 'private, no-cache'
-            return response
+                'application/rss+xml')
         else:
             feed_logger.error(f"[{slug}] RSS feed not available")
             abort(503)
@@ -1049,9 +1055,7 @@ def register_routes(app):
         feed_logger.info(f"Served OPML via URL (mode={mode})")
         # mimetype (not content_type): Werkzeug appends charset=utf-8 for
         # text/*; passing the charset here too would double it.
-        response = Response(xml, mimetype='text/xml')
-        response.headers['Cache-Control'] = 'private, no-cache'
-        return response
+        return _conditional_feed_response(xml, 'text/xml')
 
     @app.route('/<slug>/cover-minuspod.jpg')
     @app.route('/<slug>/cover-minuspod-<token>.jpg')

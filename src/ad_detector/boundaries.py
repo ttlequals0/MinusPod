@@ -7,12 +7,14 @@ import copy
 import logging
 import math
 import re
+from typing import NamedTuple
 
 from utils.markers import (
     carve_fragment,
     clip_dai_core_spans,
     clip_merge_spans,
     estimated_text_bounds,
+    PATTERN_MEMBER_STAGES,
     EDGE_TOLERANCE,
     inherit_edge,
     invalidate_tail_provenance,
@@ -22,12 +24,13 @@ from utils.markers import (
     mark_distinct_merge,
     note_fold,
     note_merged_members,
+    overlaps_any_span,
     quote_edge_valid as _quote_edge_valid,
     recorded_member_spans,
     word_timed_edge_valid,
 )
 from utils.short_asks import floor_for, is_short_ask
-from utils.segments import join_word_segments, word_spans
+from utils.segments import join_word_segments, word_spans, words_spell_text
 from utils.text import get_transcript_text_for_range
 from utils.time import overlap_seconds, ranges_overlap
 from sponsor_context import domain_labels
@@ -47,9 +50,11 @@ from config import (
     AD_CONTENT_PHONE_PATTERNS, AD_COPY_PHRASES, AD_OFFER_PHRASES,
     MIN_KEYWORD_LENGTH, MIN_UNCOVERED_TAIL_DURATION,
     TERMINAL_SNAP_EOF_TOLERANCE_SECONDS,
+    AD_CATEGORIES,
     DEFAULT_SEGMENT_ACTION, normalize_segment_category, is_keep_like, is_known_ad,
     MIN_AD_DURATION_FOR_REMOVAL,
     PATTERN_TIGHTEN_MIN_EXCESS_SECONDS, PATTERN_TIGHTEN_MIN_CONFIDENCE,
+    SEGMENT_CATEGORIES,
 )
 
 logger = logging.getLogger('podcast.claude')
@@ -59,6 +64,10 @@ logger = logging.getLogger('podcast.claude')
 # If an ad starts within this many seconds of the episode start, snap it to 0:00
 # Pre-roll ads often have brief intro audio before detection kicks in
 EARLY_AD_SNAP_THRESHOLD = 30.0
+
+# An ad's own start/end quote this long, found in its reported span, keeps the
+# span in place when the sponsor keywords are missing there (ASR misspelling).
+MIN_POSITION_QUOTE_WORDS = 3
 
 
 def _edge_locked(ad: dict, edge: str) -> bool:
@@ -149,6 +158,11 @@ def estimated_pattern_replaced_by_precise_ad(marker, claude_ads, action_map):
     return len(matches) == 1
 
 
+def _quote_words(text) -> list[str]:
+    """Casefolded word tokens of a quote or transcript text, punctuation dropped."""
+    return re.findall(r'[^\W_]+', str(text or '').casefold())
+
+
 def align_ad_quote_bounds(ads: list[dict], segments: list[dict]) -> list[dict]:
     """Align exact ad-edge quotes to word times before detections merge."""
     memo = {}
@@ -161,8 +175,8 @@ def align_ad_quote_bounds(ads: list[dict], segments: list[dict]) -> list[dict]:
                 or end <= start):
             aligned.append(ad)
             continue
-        start_quote = re.findall(r'[^\W_]+', str(ad.get('start_text') or '').casefold())
-        end_quote = re.findall(r'[^\W_]+', str(ad.get('end_text') or '').casefold())
+        start_quote = _quote_words(ad.get('start_text'))
+        end_quote = _quote_words(ad.get('end_text'))
         if not (4 <= len(start_quote) <= 30 and 4 <= len(end_quote) <= 30):
             aligned.append(ad)
             continue
@@ -179,7 +193,7 @@ def align_ad_quote_bounds(ads: list[dict], segments: list[dict]) -> list[dict]:
                          for word in utterance['words'])
         tokens = []
         for index, word in enumerate(words):
-            parts = re.findall(r'[^\W_]+', word['word'].casefold())
+            parts = _quote_words(word['word'])
             tokens.extend((part, index, part_index, len(parts))
                           for part_index, part in enumerate(parts))
 
@@ -223,7 +237,8 @@ def align_ad_quote_bounds(ads: list[dict], segments: list[dict]) -> list[dict]:
     return aligned
 
 
-def refine_ad_boundaries(ads: list[dict], segments: list[dict]) -> list[dict]:
+def refine_ad_boundaries(ads: list[dict], segments: list[dict],
+                         barriers: list[dict] | None = None) -> list[dict]:
     """Refine ad boundaries using word timestamps and keyword detection.
 
     For each ad, look at the segment before/at the start for transition phrases,
@@ -233,6 +248,8 @@ def refine_ad_boundaries(ads: list[dict], segments: list[dict]) -> list[dict]:
     Args:
         ads: List of detected ad segments
         segments: List of transcript segments with word timestamps
+        barriers: Spans an edge must not grow across, such as markers whose
+            category the feed keeps
 
     Returns:
         List of ads with refined boundaries
@@ -391,8 +408,9 @@ def refine_ad_boundaries(ads: list[dict], segments: list[dict]) -> list[dict]:
                        find_phrase_in_words(search_words, AD_START_PHRASES, search_start=True))
         if start_match:
             new_start = start_match['start']
-            # Only adjust if it moves start earlier (not later)
-            if new_start < original_start:
+            # Only adjust if it moves start earlier (not later), and not across a barrier
+            if new_start < original_start and not overlaps_any_span(
+                    barriers, new_start, original_start):
                 refined['start'] = max(0, new_start)
                 refined['start_refined'] = True
                 refined['start_phrase'] = start_match['phrase']
@@ -444,8 +462,8 @@ def refine_ad_boundaries(ads: list[dict], segments: list[dict]) -> list[dict]:
         if end_match:
             # For end phrases, we want the time AFTER the phrase (when content resumes)
             new_end = end_match['end']
-            # Only adjust if it moves end later (not earlier)
-            if new_end > original_end:
+            # Only adjust if it moves end later (not earlier), and not across a barrier
+            if new_end > original_end and not overlaps_any_span(barriers, original_end, new_end):
                 # Get episode duration from last segment
                 max_duration = segments[-1]['end'] if segments else float('inf')
                 refined['end'] = min(new_end, max_duration)
@@ -461,7 +479,8 @@ def refine_ad_boundaries(ads: list[dict], segments: list[dict]) -> list[dict]:
     return refined_ads
 
 
-def snap_early_ads_to_zero(ads: list[dict], threshold: float = EARLY_AD_SNAP_THRESHOLD) -> list[dict]:
+def snap_early_ads_to_zero(ads: list[dict], threshold: float = EARLY_AD_SNAP_THRESHOLD,
+                           barriers: list[dict] | None = None) -> list[dict]:
     """Snap ads that start near the beginning of the episode to 0:00.
 
     Pre-roll ads often have a brief intro or music before the ad content is
@@ -471,6 +490,8 @@ def snap_early_ads_to_zero(ads: list[dict], threshold: float = EARLY_AD_SNAP_THR
     Args:
         ads: List of detected ad segments
         threshold: Maximum seconds from start to trigger snapping
+        barriers: Spans the snapped ad must not cover; an ad with one before
+            its start keeps its start
 
     Returns:
         List of ads with early ads snapped to 0:00
@@ -483,7 +504,8 @@ def snap_early_ads_to_zero(ads: list[dict], threshold: float = EARLY_AD_SNAP_THR
         ad_copy = ad.copy()
         if (ad_copy['start'] > 0 and ad_copy['start'] <= threshold
                 and not _quote_edge_valid(ad_copy, 'start')
-                and not word_timed_edge_valid(ad_copy, 'start')):
+                and not word_timed_edge_valid(ad_copy, 'start')
+                and not overlaps_any_span(barriers, 0.0, ad_copy['start'])):
             original_start = ad_copy['start']
             ad_copy['start'] = 0.0
             ad_copy['start_snapped'] = True
@@ -530,8 +552,7 @@ def _compute_timed_utterances(segment: dict) -> list[dict] | None:
     segment_text = segment.get('text')
     if not isinstance(segment_text, str):
         return None
-    if (re.findall(r'\w+', join_word_segments(timed).lower())
-            != re.findall(r'\w+', segment_text.lower())):
+    if not words_spell_text(timed, segment_text):
         return None
     utterances = []
     current = []
@@ -952,19 +973,39 @@ def _find_keyword_region(segments: list[dict], keywords: list[str],
     return {'start': best['start'], 'end': best['end']}
 
 
+def _quoted_at_position(ad: dict, reported_text: str) -> bool:
+    """Whether the ad's own start or end quote occurs in its reported span.
+
+    The LLM's anchor quote outranks a sponsor-name substring, which ASR can
+    misspell at the real read and which can recur in another ad.
+    """
+    text = f" {' '.join(_quote_words(reported_text))} "
+    for field in ('start_text', 'end_text'):
+        quote = _quote_words(ad.get(field))
+        if len(quote) >= MIN_POSITION_QUOTE_WORDS and f" {' '.join(quote)} " in text:
+            return True
+    return False
+
+
 def validate_ad_timestamps(ads: list[dict], segments: list[dict],
                            window_start: float, window_end: float) -> list[dict]:
     """Validate and correct ad timestamps against actual transcript content.
 
-    For each ad, checks whether its keywords (sponsor, brand names) appear at the
-    reported position; if not, searches the window for where they do and corrects
-    the timestamps.
+    For each ad, checks whether its keywords (sponsor, brand names) or its own
+    start/end quote appear at the reported position; if not, searches the window
+    for where the keywords do and corrects the timestamps. Show segments (intro,
+    outro, recap) are never moved: they name no sponsor, so their keywords are
+    words from the reason or end quote that can recur anywhere in the show.
     """
     if not ads:
         return []
 
     validated = []
     for ad in ads:
+        if normalize_segment_category(ad.get('category')) not in AD_CATEGORIES:
+            validated.append(ad)
+            continue
+
         keywords = _extract_ad_keywords(ad)
 
         # No extractable keywords: can't validate, pass through
@@ -979,7 +1020,7 @@ def validate_ad_timestamps(ads: list[dict], segments: list[dict],
 
         found_at_position = any(kw in reported_text for kw in keywords)
 
-        if found_at_position:
+        if found_at_position or _quoted_at_position(ad, reported_text):
             # Timestamps look correct
             validated.append(ad)
             continue
@@ -993,11 +1034,16 @@ def validate_ad_timestamps(ads: list[dict], segments: list[dict],
             validated.append(ad)
             continue
 
-        # Correct the timestamps
+        # Correct the timestamps. The end stops at the keyword region so a
+        # move never reaches past the speech that justified it. llm_* keep the
+        # model's own span, so a relocated ad reads as moved, not as reported.
         original_duration = ad['end'] - ad['start']
         corrected = ad.copy()
+        corrected.setdefault('llm_start', ad['start'])
+        corrected.setdefault('llm_end', ad['end'])
         corrected['start'] = region['start']
-        corrected['end'] = min(region['start'] + original_duration, window_end)
+        corrected['end'] = min(region['start'] + original_duration,
+                               region['end'], window_end)
         logger.info(
             f"Timestamp correction: ad '{ad.get('reason', '')[:50]}' "
             f"moved from {ad['start']:.1f}-{ad['end']:.1f}s "
@@ -1030,21 +1076,13 @@ def tighten_pattern_regions(claude_ads: list[dict], pattern_matched_regions: lis
     and its marker.
     """
     for region in pattern_matched_regions:
-        marker = next((m for m in all_ads if region_matches_marker(region, m)),
-                      None)
+        marker = region_marker(region, all_ads)
         if marker and marker.get('span_estimated'):
-            text = estimated_text_bounds(marker)
-            if text is None:
+            guessed = guessed_marker_edge(marker)
+            if guessed is None:
                 continue
-            text_start, text_end = text
-            if text_end <= text_start:
-                continue
-            estimated_end = (text_start <= marker['start'] + 1.0
-                             and text_end < marker['end'] - 1.0)
-            estimated_start = (text_start > marker['start'] + 1.0
-                               and text_end >= marker['end'] - 1.0)
-            if not (estimated_start or estimated_end):
-                continue
+            text_start, text_end = estimated_text_bounds(marker)
+            estimated_end = guessed == 'end'
             anchors = [a for a in claude_ads
                        if (a.get('confidence') or 0) >= PATTERN_TIGHTEN_MIN_CONFIDENCE
                        and (action_map is None
@@ -1117,6 +1155,37 @@ def region_matches_marker(region: dict, marker: dict) -> bool:
             and abs(marker['end'] - region['end']) < 0.01)
 
 
+# Matched text this close to a span edge counts as matching that edge.
+ESTIMATED_EDGE_SLACK_SECONDS = 1.0
+
+
+def region_marker(region: dict, all_ads: list[dict]) -> dict | None:
+    """The pattern marker a region was minted with, if it is still present."""
+    return next((m for m in all_ads if region_matches_marker(region, m)), None)
+
+
+def guessed_marker_edge(marker: dict) -> str | None:
+    """Which edge of a duration-estimated pattern marker a stored average guessed.
+
+    An estimated span matched only its intro (the end is start + avg_duration)
+    or only its outro (the start is end - avg_duration). Returns 'end' or
+    'start', or None when the span is not estimated, its matched text claims no
+    audio inside it, or the text sits away from both edges (no side is known
+    to be the matched one).
+    """
+    text = estimated_text_bounds(marker)
+    if text is None:
+        return None
+    text_start, text_end = text
+    if text_end <= text_start:
+        return None
+    end_guessed = text_end < marker['end'] - ESTIMATED_EDGE_SLACK_SECONDS
+    start_guessed = text_start > marker['start'] + ESTIMATED_EDGE_SLACK_SECONDS
+    if end_guessed == start_guessed:
+        return None
+    return 'end' if end_guessed else 'start'
+
+
 def record_absorbed_detection(ad: dict, coverage_regions: list,
                               all_ads: list[dict]) -> None:
     """Record a covered LLM ad as a member of each pattern marker absorbing it."""
@@ -1125,8 +1194,7 @@ def record_absorbed_detection(ad: dict, coverage_regions: list,
     for region in coverage_regions:
         if not isinstance(region, dict):
             continue
-        marker = next((m for m in all_ads if region_matches_marker(region, m)),
-                      None)
+        marker = region_marker(region, all_ads)
         if (marker is None or marker['start'] >= ad['end']
                 or marker['end'] <= ad['start']):
             continue
@@ -1155,32 +1223,66 @@ def removal_coverage_regions(pattern_matched_regions: list, action_map) -> list:
     ]
 
 
-def estimated_region_edges(regions: list, all_ads: list[dict]) -> list[tuple[str, float]]:
+def weak_detection_extends_pattern(a: dict, b: dict) -> bool:
+    """Whether one marker is a weak LLM detection overlapping the other and
+    reaching past its edge.
+
+    Weak is below PATTERN_TIGHTEN_MIN_CONFIDENCE; the other marker is a
+    text-pattern or fingerprint marker. Only an overlap counts: validation never
+    merges overlapping markers, but it re-merges touching or close ones, so
+    keeping those apart here would only cost the pattern its stage.
+
+    Folding the two would move the pattern's edge on weak evidence and cut the
+    extension on the pattern's confidence.
+    """
+    for pattern, llm in ((a, b), (b, a)):
+        if (pattern.get('detection_stage') in PATTERN_MEMBER_STAGES
+                and llm.get('detection_stage') == 'claude'
+                and (llm.get('confidence') or 0) < PATTERN_TIGHTEN_MIN_CONFIDENCE
+                and llm['start'] < pattern['end'] and llm['end'] > pattern['start']
+                and (llm['start'] < pattern['start'] - EDGE_TOLERANCE
+                     or llm['end'] > pattern['end'] + EDGE_TOLERANCE)):
+            return True
+    return False
+
+
+class GuessedEdges(NamedTuple):
+    """Guessed pattern edges as (time, confidence a detection needs to pass it)."""
+    ends: list[tuple[float, float]]
+    starts: list[tuple[float, float]]
+
+
+def estimated_region_edges(regions: list, all_ads: list[dict]) -> GuessedEdges:
     """Edges of pattern regions that a stored average duration guessed.
 
-    A duration-estimated text-pattern span matched only its intro (or only its
-    outro); the other edge is start + avg_duration (or end - avg_duration).
-    Returns ('end', t) for a guessed end and ('start', t) for a guessed start.
+    Each edge comes with the confidence a detection needs for its audio past
+    that edge to be kept however short. A defined (user or community) pattern
+    is cut on its own confidence, so audio a detection measured past its
+    guessed edge is only kept at PATTERN_TIGHTEN_MIN_CONFIDENCE, the bar an LLM
+    bound needs to move a pattern edge. An auto pattern's marker is held unless
+    a member at the cut bar measured it, so validation already judges the
+    detection's own confidence.
     """
-    edges = []
+    edges = GuessedEdges([], [])
     for region in regions:
         if not isinstance(region, dict):
             continue
-        marker = next((m for m in all_ads if region_matches_marker(region, m)), None)
-        text = estimated_text_bounds(marker) if marker else None
-        if text is None:
+        marker = region_marker(region, all_ads)
+        guessed = guessed_marker_edge(marker) if marker else None
+        if guessed is None:
             continue
-        text_start, text_end = text
-        if text_end < region['end'] - 1.0:
-            edges.append(('end', region['end']))
-        if text_start > region['start'] + 1.0:
-            edges.append(('start', region['start']))
+        needed = (PATTERN_TIGHTEN_MIN_CONFIDENCE
+                  if region.get('pattern_defined') else 0.0)
+        if guessed == 'end':
+            edges.ends.append((region['end'], needed))
+        else:
+            edges.starts.append((region['start'], needed))
     return edges
 
 
 def get_uncovered_portions(ad: dict, covered_regions: list,
                            min_duration: float = None,
-                           estimated_edges: list[tuple[str, float]] | None = None) -> list[dict]:
+                           estimated_edges: GuessedEdges | None = None) -> list[dict]:
     """Find portions of an ad not covered by pattern-matched regions.
 
     Rather than binary "covered or not", returns the uncovered gaps (head,
@@ -1193,9 +1295,9 @@ def get_uncovered_portions(ad: dict, covered_regions: list,
             (defaults to MIN_UNCOVERED_TAIL_DURATION)
         estimated_edges: Guessed region edges from ``estimated_region_edges``.
             A gap that begins at a guessed end (or ends at a guessed start) is
-            kept whatever its length: the detection measured audio the pattern
-            only assumed, so dropping it would let the guess overrule the
-            measurement.
+            kept whatever its length when the ad is confident enough for that
+            edge: the detection measured audio the pattern only assumed, so
+            dropping it would let the guess overrule the measurement.
 
     Returns:
         List of ad copies for the uncovered portions; empty if fully covered;
@@ -1255,12 +1357,14 @@ def get_uncovered_portions(ad: dict, covered_regions: list,
         uncovered.append((cursor, ad_end))
 
     # Filter by minimum duration, except a gap past a guessed edge
-    guessed_ends = [t for side, t in estimated_edges or () if side == 'end']
-    guessed_starts = [t for side, t in estimated_edges or () if side == 'start']
+    confidence = ad.get('confidence') or 0
+    guessed = estimated_edges or GuessedEdges([], [])
 
     def _past_guess(s, e):
-        return (any(abs(s - t) <= EDGE_TOLERANCE for t in guessed_ends)
-                or any(abs(e - t) <= EDGE_TOLERANCE for t in guessed_starts))
+        return (any(abs(s - t) <= EDGE_TOLERANCE and confidence >= needed
+                    for t, needed in guessed.ends)
+                or any(abs(e - t) <= EDGE_TOLERANCE and confidence >= needed
+                       for t, needed in guessed.starts))
 
     uncovered = [(s, e) for s, e in uncovered
                  if (e - s) >= min_duration or _past_guess(s, e)]
@@ -1379,9 +1483,27 @@ def _gap_ad_copy_seconds(segments: list[dict], gap_start: float, gap_end: float,
     return total
 
 
+def _gap_blocked(barriers, gap_start: float, gap_end: float,
+                 current_ad: dict, next_ad: dict) -> bool:
+    """Whether a barrier (kept audio, or a known marker for repeat twins) lies in the gap.
+
+    Callers check it last, where the pair would otherwise merge. The ads after the
+    barrier then start their own marker, but the 300 s merged-length limit keeps
+    counting from where the interrupted merge began, and the same-sponsor merge
+    keeps the interrupted merge's sponsors, so a declined merge frees no budget.
+    """
+    if gap_end <= gap_start or not overlaps_any_span(barriers, gap_start, gap_end):
+        return False
+    logger.info(
+        f"Not merging across a barrier: {current_ad['start']:.1f}s-{current_ad['end']:.1f}s + "
+        f"{next_ad['start']:.1f}s-{next_ad['end']:.1f}s")
+    return True
+
+
 def merge_same_sponsor_ads(ads: list[dict], segments: list[dict], max_gap: float = 300.0,
                            podcast_name: str = None,
-                           min_content_seconds: float = MIN_CONTENT_BETWEEN_ADS_SECONDS
+                           min_content_seconds: float = MIN_CONTENT_BETWEEN_ADS_SECONDS,
+                           barriers: list[dict] | None = None
                            ) -> list[dict]:
     """Merge ads that mention the same sponsor.
 
@@ -1392,6 +1514,7 @@ def merge_same_sponsor_ads(ads: list[dict], segments: list[dict], max_gap: float
     - A gap with real speech merges only when that speech still mentions the
       sponsor, meaning the read never stopped.
     - If gap > max_gap: never merge.
+    - A gap that a barrier overlaps never merges.
 
     A short gap alone is not enough: where a host name-drops a sponsor through
     the episode, it swallowed show content between mentions (two detections of
@@ -1406,6 +1529,8 @@ def merge_same_sponsor_ads(ads: list[dict], segments: list[dict], max_gap: float
         min_content_seconds: Speech in the gap at or above this leaves the ads
             separate unless the gap mentions the sponsor. <= 0 restores the
             old unconditional short-gap merge.
+        barriers: Spans the merged ad must not cover, such as markers whose
+            category the feed keeps.
 
     Returns:
         List of ads with same-sponsor segments merged
@@ -1431,6 +1556,8 @@ def merge_same_sponsor_ads(ads: list[dict], segments: list[dict], max_gap: float
     # Merge ads that share sponsors
     merged = []
     i = 0
+    # Start and sponsors of the merge a barrier interrupted; see _gap_blocked.
+    chain_start, chain_sponsors = None, set()
     while i < len(ads):
         current_ad = ads[i].copy()
         current_sponsors = ad_sponsors[i].copy()
@@ -1440,6 +1567,9 @@ def merge_same_sponsor_ads(ads: list[dict], segments: list[dict], max_gap: float
             merged.append(current_ad)
             i += 1
             continue
+        span_start = current_ad['start'] if chain_start is None else chain_start
+        current_sponsors |= chain_sponsors
+        chain_start, chain_sponsors = None, set()
         skipped_empty = []
 
         # Look ahead for ads to merge
@@ -1459,6 +1589,11 @@ def merge_same_sponsor_ads(ads: list[dict], segments: list[dict], max_gap: float
 
             # Skip if gap is too large
             if gap_duration > max_gap:
+                break
+
+            # A shared sponsor does not make a pattern match part of a
+            # neighbour of another category (see _merge_detection_results).
+            if pattern_match_category_differs(current_ad, next_ad):
                 break
 
             # Find common sponsors
@@ -1505,7 +1640,7 @@ def merge_same_sponsor_ads(ads: list[dict], segments: list[dict], max_gap: float
                 if should_merge:
                     # Safety check: don't merge if result would be too long
                     # MAX_MERGED_DURATION imported from config.py
-                    merged_duration = max(next_ad['end'], current_ad['end']) - current_ad['start']
+                    merged_duration = max(next_ad['end'], current_ad['end']) - span_start
                     if merged_duration > MAX_MERGED_DURATION:
                         logger.info(
                             f"Skipping merge: {current_ad['start']:.1f}s-{current_ad['end']:.1f}s + "
@@ -1513,6 +1648,9 @@ def merge_same_sponsor_ads(ads: list[dict], segments: list[dict], max_gap: float
                             f"(>{MAX_MERGED_DURATION:.0f}s max)"
                         )
                         break  # Don't merge, would create too-long ad
+                    if _gap_blocked(barriers, gap_start, gap_end, current_ad, next_ad):
+                        chain_start, chain_sponsors = span_start, current_sponsors
+                        break
 
                     logger.info(
                         f"Merging same-sponsor ads: {current_ad['start']:.1f}s-{current_ad['end']:.1f}s + "
@@ -1547,6 +1685,7 @@ def merge_ads_across_short_content_gaps(
     min_content_seconds: float = MIN_CONTENT_BETWEEN_ADS_SECONDS,
     max_merged_seconds: float = MAX_MERGED_DURATION,
     false_positive_corrections: list[dict] | None = None,
+    barriers: list[dict] | None = None,
 ) -> list[dict]:
     """Merge consecutive ads whose gap contains less than min_content_seconds of speech.
 
@@ -1565,6 +1704,8 @@ def merge_ads_across_short_content_gaps(
             dilutes the validator's per-ad overlap ratio, so any merge whose
             component ad or resulting span intersects an FP range is skipped
             (the validator decides those spans un-merged).
+        barriers: Spans the merged ad must not cover, such as markers whose
+            category the feed keeps; a gap one overlaps never merges.
 
     Returns:
         Sorted list of ads with filler-gap pairs collapsed.
@@ -1584,8 +1725,12 @@ def merge_ads_across_short_content_gaps(
 
     merged = []
     i = 0
+    # Start of the merge a barrier interrupted; see _gap_blocked.
+    chain_start = None
     while i < len(ads):
         current_ad = ads[i].copy()
+        span_start = current_ad['start'] if chain_start is None else chain_start
+        chain_start = None
 
         j = i + 1
         while j < len(ads):
@@ -1598,6 +1743,11 @@ def merge_ads_across_short_content_gaps(
                 # Overlapping or touching; let deduplicate_window_ads handle these.
                 break
 
+            # A filler gap does not make a pattern match part of a neighbour
+            # of another category (see _merge_detection_results).
+            if pattern_match_category_differs(current_ad, next_ad):
+                break
+
             # Measure actual show-content duration in the gap.
             content_seconds = _content_duration_in_range(segments, gap_start, gap_end)
             if content_seconds >= min_content_seconds:
@@ -1605,7 +1755,7 @@ def merge_ads_across_short_content_gaps(
                 break
 
             # Safety: skip if result would be too long.
-            merged_duration = next_ad['end'] - current_ad['start']
+            merged_duration = next_ad['end'] - span_start
             if merged_duration > max_merged_seconds:
                 logger.info(
                     f"Skipping filler-gap merge: {current_ad['start']:.1f}s-{current_ad['end']:.1f}s + "
@@ -1624,6 +1774,10 @@ def merge_ads_across_short_content_gaps(
                     f"Skipping filler-gap merge near FP correction: "
                     f"{current_ad['start']:.1f}s-{next_ad['end']:.1f}s"
                 )
+                break
+
+            if _gap_blocked(barriers, gap_start, gap_end, current_ad, next_ad):
+                chain_start = span_start
                 break
 
             logger.info(
@@ -1690,6 +1844,21 @@ def effective_resolved_action(marker: dict,
         return None
     action = resolve_category_action(marker.get('category'), action_map)
     return _pattern_overridden_action(action, marker)
+
+
+def pattern_match_category_differs(a: dict, b: dict) -> bool:
+    """Whether one of two markers is a pattern match and the other names another category.
+
+    A pattern match is evidence for its own span and category. Folded into a
+    neighbour of another category it loses both, and its pattern_id, to
+    whichever member wins the merge. A marker naming no known category
+    conflicts with nothing.
+    """
+    a_category, b_category = a.get('category'), b.get('category')
+    return (a_category in SEGMENT_CATEGORIES and b_category in SEGMENT_CATEGORIES
+            and a_category != b_category
+            and (a.get('detection_stage') in PATTERN_MEMBER_STAGES
+                 or b.get('detection_stage') in PATTERN_MEMBER_STAGES))
 
 
 def _clip_estimated_keep(keep: dict, keep_action, other: dict, other_action) -> dict:
@@ -1840,11 +2009,8 @@ def deduplicate_window_ads(all_ads: list[dict], merge_threshold: float = 5.0,
             window detections whose categories resolve to different actions are
             never fused before categories are normalized. None treats every
             category as the same action.
-        window_ids: Index of the window that reported each ad, parallel to
-            ``all_ads``. When given, two ads one window reported side by side
-            (touching or gapped, not overlapping) stay separate: the window
-            already judged them distinct, and the threshold exists to fuse one
-            ad seen by two windows. None fuses every pair within the threshold.
+        window_ids: Window index of each ad, parallel to ``all_ads``. Two
+            non-overlapping ads from one window stay separate. None fuses them.
 
     Returns:
         Deduplicated list with overlapping ads merged

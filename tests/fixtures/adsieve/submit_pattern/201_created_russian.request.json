@@ -1,0 +1,23 @@
+{
+  "headers": {
+    "X-Instance-ID": "3f9c1e7ab25d40c6988e1f0b7d6a2c4455aa19e3b0d7c8f2614e9a3d5b70c8e1"
+  },
+  "path_params": {},
+  "query": {},
+  "body": {
+    "text_template": "\u042d\u0442\u043e\u0442 \u0432\u044b\u043f\u0443\u0441\u043a \u043f\u043e\u0434\u0434\u0435\u0440\u0436\u0438\u0432\u0430\u0435\u0442 Acme. \u0421 Acme \u043e\u0444\u0438\u0441\u043d\u044b\u0435 \u0442\u043e\u0432\u0430\u0440\u044b \u0437\u0430\u043a\u0430\u0437\u044b\u0432\u0430\u0442\u044c \u043f\u0440\u043e\u0441\u0442\u043e: \u0431\u0435\u0441\u043f\u043b\u0430\u0442\u043d\u0430\u044f \u0434\u043e\u0441\u0442\u0430\u0432\u043a\u0430 \u0438 \u0441\u043a\u0438\u0434\u043a\u0430 \u043d\u0430 \u043f\u0435\u0440\u0432\u044b\u0439 \u0437\u0430\u043a\u0430\u0437. \u0417\u0430\u0439\u0434\u0438\u0442\u0435 \u043d\u0430 acme.example \u0438 \u0432\u0432\u0435\u0434\u0438\u0442\u0435 \u043f\u0440\u043e\u043c\u043e\u043a\u043e\u0434 SHOW.",
+    "intro_variants": [],
+    "outro_variants": [],
+    "avg_duration": 38.5,
+    "category": "sponsor",
+    "sponsor": "Acme",
+    "sponsor_aliases": [
+      "acme.example"
+    ],
+    "sponsor_tags": [
+      "business"
+    ],
+    "source_language": "ru",
+    "tier": "all"
+  }
+}

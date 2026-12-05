@@ -59,6 +59,7 @@ from config import (
     WHISPER_POOL_MAX_REQUESTS_RANGE, WHISPER_POOL_MAX_EPISODES_RANGE,
     PROCESSING_SCHEDULE_DAY_KEYS,
 )
+from utils.community_tags import DEFAULT_SERVER_URL
 from secrets_crypto import (
     CryptoUnavailableError, decrypt, encrypt, is_ciphertext,
     SECRET_SETTING_KEYS,
@@ -759,12 +760,31 @@ SETTINGS_REGISTRY: dict[str, SettingSpec] = {
     'community_snapshots_keep': SettingSpec(
         default=str(COMMUNITY_SNAPSHOTS_KEEP_MAX), seeded=True, resettable=False,
         constraint=SETTING_CONSTRAINTS['community_snapshots_keep']),
+    'community_server_url': SettingSpec(
+        default=DEFAULT_SERVER_URL, resettable=False,
+        constraint=SETTING_CONSTRAINTS['community_server_url']),
+    'community_sync_frequency': SettingSpec(
+        default='daily', seeded=True, resettable=False,
+        constraint=SETTING_CONSTRAINTS['community_sync_frequency']),
+    'community_sync_slot': SettingSpec(
+        resettable=False, constraint=SETTING_CONSTRAINTS['community_sync_slot']),
+    'community_consent': SettingSpec(
+        resettable=False, constraint=SETTING_CONSTRAINTS['community_consent']),
+    'community_sync_cursor': SettingSpec(default='0', resettable=False),
+    **{key: SettingSpec(resettable=False) for key in (
+        'community_sync_full_pending', 'community_sync_last_success_at', 'community_sync_last_changed',
+        'community_sync_retry_at', 'community_ad_scopes_version', 'community_sync_languages',
+        'community_server_reachable', 'community_server_checked_at', 'community_server_contract', 'community_server_contract_checked_at',
+        'community_server_hold_until', 'community_server_hold_since', 'community_server_changed')},
     'parakeet_cpu_workers': SettingSpec(
         default='1', seeded=True, in_ad_reset=True,
         payload_key='parakeetCpuWorkers', payload_kind='int',
         constraint=SETTING_CONSTRAINTS['parakeet_cpu_workers']),
 
     # Whisper pool (parallel processing against a remote backend)
+    'whisper_cpu_threads': SettingSpec(
+        env_backed=True, in_ad_reset=True, payload_key='whisperCpuThreads', payload_kind='int',
+        constraint=SETTING_CONSTRAINTS['whisper_cpu_threads']),
     'whisper_pool_enabled': SettingSpec(
         default='false', env='WHISPER_POOL_ENABLED', seeded=True, in_ad_reset=True,
         payload_key='whisperPoolEnabled', payload_kind='bool'),
@@ -1144,7 +1164,7 @@ SETTINGS_REGISTRY: dict[str, SettingSpec] = {
 # two provider-adjacent keys participate in the bulk ad-detection reset.
 for _key in sorted(SECRET_SETTING_KEYS):
     SETTINGS_REGISTRY[_key] = SettingSpec(
-        secret=True,
+        secret=True, constraint=SETTING_CONSTRAINTS.get(_key),
         in_ad_reset=_key in ('openrouter_api_key', 'whisper_api_key'))
 
 # Stage tunables: reset clears the row (DB > env > default at read time) and all

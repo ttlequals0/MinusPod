@@ -411,10 +411,12 @@ def derive_episode_results(cfg: BenchmarkConfig, episodes: list[Episode], *, pat
             continue
         records.sort(key=lambda r: r["window_index"])
         all_ads: list[dict] = []
+        window_ids: list[int] = []
         for r in records:
             for ad in r.get("parsed_ads") or []:
                 all_ads.append(ad)
-        deduped = parsing.deduplicate_window_ads(all_ads)
+                window_ids.append(r["window_index"])
+        deduped = parsing.deduplicate_window_ads(all_ads, window_ids=window_ids)
         append_jsonl(paths.episode_results_jsonl, {
             "schema_version": SCHEMA_VERSION,
             "model": model,

@@ -8,9 +8,14 @@ This file tracks the hosted demo and its tooling, which are separate from the se
 
 - The demo export allowlist carries the `youtube_ceiling_llm_fallback` setting, next to `youtube_llm_fallback`.
 - The demo answers the new pattern audio routes (`/patterns/{id}/audio` and `/patterns/{id}/audio/matches`) and `/stats/audio-matching`, so the Audio section, Recent matches and the Audio matching stats tiles render in the hosted demo. A route with no recorded fixture gets empty data. Audio playback is disabled in the demo.
+- The demo answers `/stats/adsieve` with the not-chosen state, so the Stats page AdSieve section renders its explanation.
 
 ### Changed
 
+- The snapshot export excludes the AdSieve consent, instance ID, server URL, sync schedule, cursor, language, reachability, contract and rate limit hold settings, so the demo starts with registry defaults and no AdSieve state.
+- The snapshot export empties the new `community_outbox` table, which holds queued AdSieve votes and submissions.
+- The demo status stub reports `patternServer: null`, so the demo shows no AdSieve row in System health and no rate limit message. The consent prompt never shows in the demo.
+- The coverage check allows `/community-patterns/outbox`, which the export dialog polls only after a submission. It also allows `/settings/community-sync/instance-id`, which Settings reads only when Show is pressed on an instance ID. The new write routes (`/community-patterns/sync`, `/community-patterns/submit`, `/community-patterns/all`, `/patterns/{id}/vote` and `PUT /settings/community-sync`) fall under the demo's refusal of every write, so none reaches the server.
 - The snapshot export forces `community_patterns_matching_enabled` to `true` and empties the new `community_pattern_snapshots` table.
 - The crawl only clicks disclosures that are visible. Hidden duplicates (the Stats usage table and its phone card list both render) each cost a click timeout, which pushed the fixture check past its 45 minute limit. Each route now has a 2 minute budget and the whole crawl 32 minutes, and the crawl logs the time of every route.
 - The crawl opens the ad review editor from the episode tab that shows it. Inactive episode tabs stay mounted but hidden, so the old first-match click timed out on a hidden button and failed the episode routes.

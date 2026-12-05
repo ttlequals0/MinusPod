@@ -133,10 +133,10 @@ export async function updatePatternCleanupSettings(
   return apiRequest<PatternCleanupSettings>('/settings/pattern-cleanup', { method: 'PUT', body });
 }
 
-export async function runPatternCleanup(force = false): Promise<{ runId: number }> {
+export async function runPatternCleanup(force = false, patternIds?: number[]): Promise<{ runId: number }> {
   return apiRequest<{ runId: number }>('/patterns/cleanup/run', {
     method: 'POST',
-    body: { force },
+    body: patternIds ? { force, patternIds } : { force },
     skipRetry: true,
   });
 }

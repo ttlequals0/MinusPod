@@ -1011,11 +1011,13 @@ paths:
             type: string
       responses:
         '200':
-          description: OPML document
+          description: OPML document, with an ETag
           content:
             text/xml:
               schema:
                 type: string
+        '304':
+          description: The If-None-Match value matches the current ETag; no body
         '401':
           description: Missing or invalid feed key
         '404':
@@ -3030,8 +3032,9 @@ paths:
         Stores a thumbs rating, "up" or "down". The legacy integers still work:
         5 means up and 1 to 4 mean down. Notes are trimmed, limited to 2000
         characters and kept only for down. An up rating confirms every cut ad
-        segment through the same path as a confirm correction, without changing
-        the audio or queuing a recut. An up also dismisses every held segment
+        segment through the same path as a confirm correction, including the
+        upvote on a matched AdSieve pattern when consent is contribute, without
+        changing the audio or queuing a recut. An up also dismisses every held segment
         without recording a correction. Send confirm_markers false to store the
         rating without either; omitted behaves as true. A down rating changes
         no markers. Any other rating value is a 400.
@@ -3875,6 +3878,19 @@ paths:
                   previousCategory:
                     type: string
                     description: Segment category before the change; returned by recategorize
+                  adsieveVoteOffer:
+                    type: object
+                    description: >-
+                      Returned by reject when the matched pattern came from AdSieve, consent
+                      is Receive and contribute and the pattern is not already downvoted. Nothing
+                      is sent; the client may offer POST /patterns/{pattern_id}/vote with down.
+                    properties:
+                      patternId:
+                        type: integer
+                      communityId:
+                        type: string
+                      sponsor:
+                        type: [string, 'null']
                   recut_pending:
                     type: boolean
                     description: >-
@@ -4467,6 +4483,126 @@ paths:
                     description: True while the one-time fill of match history from older episodes is still running, so the counts are not final.
         '400':
           $ref: '#/components/responses/LedgerDateBadRequest'
+
+  /stats/adsieve:
+    get:
+      tags:
+        - Stats
+      summary: AdSieve statistics for this instance
+      description: |
+        What patterns from AdSieve did here, computed from local records only. The call sends nothing.
+        `consent` is `neither`, `receive`, `contribute`, or null when no choice was made; `enabled` is true when the
+        instance receives patterns and `contributing` when it also sends. The pattern fields are zero unless
+        `enabled`, and the vote and contribution fields are zero unless `contributing`.
+        `adsCut`, `secondsSaved`, `patternMatchedAds` and `topSponsors` are lifetime totals from a log of cut
+        ads. Each ad is written once with the pattern's source and sponsor as they were at cut time, so a later
+        sync, downvote or removed pattern cannot change or erase it. Deleting an episode, its audio or a feed
+        removes the link to it and keeps the row, so the totals do not fall. An ad cut before `since` is not
+        counted. `upvotesSent`, `downvotesSent`, `downvoteReasons` and `contributed` come from a ledger with one
+        row per send the server accepted: they count sends over time, not the current votes, so changing an
+        upvote to a downvote adds a downvote and keeps the upvote. The ledger is kept when consent or the server
+        URL changes. It is seeded at `since` from the vote and result each pattern row held; a vote queued then is
+        counted when it sends. The remaining fields describe the patterns held now. `contributed.duplicate` counts
+        submissions counted as an upvote on an existing pattern. `upvotesSent` includes those upvotes.
+      operationId: getAdsieveStats
+      responses:
+        '200':
+          description: AdSieve statistics
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [consent, enabled, contributing, adsCut, secondsSaved, patternMatchedAds, topSponsors,
+                  patternsHeld, patternsByCategory, patternsMatched, patternsNeverMatched, upvotesSent,
+                  downvotesSent, downvoteReasons, contributed, protectedPatterns, editedPatterns,
+                  removedAfterKeeping, since]
+                properties:
+                  consent:
+                    type: [string, 'null']
+                    enum: [neither, receive, contribute, null]
+                  enabled:
+                    type: boolean
+                  contributing:
+                    type: boolean
+                  adsCut:
+                    type: integer
+                    description: Ads cut since `since` that an AdSieve pattern matched.
+                  secondsSaved:
+                    type: number
+                    description: Seconds of audio in those ads.
+                  patternMatchedAds:
+                    type: integer
+                    description: Ads cut since `since` that any pattern matched; the base of the AdSieve share.
+                  topSponsors:
+                    type: array
+                    description: Up to 5 sponsors with the most AdSieve-matched cut ads.
+                    items:
+                      type: object
+                      required: [sponsor, ads]
+                      properties:
+                        sponsor:
+                          type: string
+                        ads:
+                          type: integer
+                  patternsHeld:
+                    type: integer
+                    description: Patterns currently held from AdSieve.
+                  patternsByCategory:
+                    type: array
+                    items:
+                      type: object
+                      required: [category, patterns]
+                      properties:
+                        category:
+                          type: [string, 'null']
+                        patterns:
+                          type: integer
+                  patternsMatched:
+                    type: integer
+                    description: Held AdSieve patterns that matched here on or after `since`, the window the ad counts use.
+                  patternsNeverMatched:
+                    type: integer
+                    description: Held AdSieve patterns with no match here at any date, so a pattern that matched before `since` is not counted.
+                  upvotesSent:
+                    type: integer
+                    description: Upvotes the server accepted since `since`, one per send.
+                  downvotesSent:
+                    type: integer
+                    description: Downvotes the server accepted since `since`, one per send.
+                  downvoteReasons:
+                    type: array
+                    items:
+                      type: object
+                      required: [reason, votes]
+                      properties:
+                        reason:
+                          type: string
+                        votes:
+                          type: integer
+                  contributed:
+                    type: object
+                    required: [created, variant, duplicate, rejected]
+                    properties:
+                      created:
+                        type: integer
+                      variant:
+                        type: integer
+                      duplicate:
+                        type: integer
+                      rejected:
+                        type: integer
+                  protectedPatterns:
+                    type: integer
+                    description: AdSieve patterns protected from sync.
+                  editedPatterns:
+                    type: integer
+                    description: AdSieve patterns edited after their last sync.
+                  removedAfterKeeping:
+                    type: integer
+                    description: Protected or edited patterns that the server has since removed.
+                  since:
+                    type: [string, 'null']
+                    description: UTC time the cut log and the activity ledger started counting.
 
   /stats/episode-costs:
     get:
@@ -5467,7 +5603,7 @@ paths:
                         id:
                           type: integer
                         sponsor:
-                          type: string
+                          type: [string, 'null']
                         last_matched_at:
                           type: string
                         confirmation_count:
@@ -5495,7 +5631,7 @@ paths:
                         id:
                           type: integer
                         sponsor:
-                          type: string
+                          type: [string, 'null']
                         confirmation_count:
                           type: integer
                         false_positive_count:
@@ -5539,7 +5675,7 @@ paths:
                         id:
                           type: integer
                         sponsor:
-                          type: string
+                          type: [string, 'null']
                         podcast_id:
                           type: [string, 'null']
                         podcast_name:
@@ -5585,9 +5721,9 @@ paths:
                         id:
                           type: integer
                         sponsor:
-                          type: string
+                          type: [string, 'null']
                         podcast_id:
-                          type: string
+                          type: [string, 'null']
                         text_length:
                           type: integer
                         transition_count:
@@ -6094,7 +6230,12 @@ paths:
         decision records remain. Later normal runs continue the remaining
         batches. Calling force again restarts this process. A missing body
         means force=false. A supplied body must be a JSON object and force
-        must be a JSON boolean. Rate limited to 6/hour.
+        must be a JSON boolean. `patternIds` (1 to 50 integers) reviews
+        exactly those patterns instead of a batch, whatever their creator or
+        review history: your own patterns and AdSieve patterns you have edited.
+        An AdSieve pattern you have not edited is refused with `code`
+        `not_edited`, and an unknown id with `pattern_not_found`. Rate limited
+        to 6/hour.
       operationId: runPatternCleanup
       requestBody:
         required: false
@@ -6106,6 +6247,11 @@ paths:
                 force:
                   type: boolean
                   default: false
+                patternIds:
+                  type: array
+                  minItems: 1
+                  maxItems: 50
+                  items: { type: integer }
       responses:
         '202':
           description: Run started
@@ -8761,6 +8907,18 @@ paths:
                     progress. This is the configured value; the effective device is
                     the status endpoint's whisperDevice.
                   example: cpu
+                whisperCpuThreads:
+                  type: integer
+                  minimum: 0
+                  maximum: 64
+                  description: |
+                    Threads the local faster-whisper backend uses on the CPU
+                    (default 0, which keeps the engine default of 4;
+                    WHISPER_CPU_THREADS seeds it). Ignored on CUDA and by the
+                    Parakeet and remote backends. A change reloads the model on
+                    the next transcription, without a restart. Out-of-range or
+                    non-integer values return 400.
+                  example: 0
                 gpuTranscribeMaxConcurrent:
                   type: integer
                   minimum: 1
@@ -10084,6 +10242,16 @@ paths:
         configured transcription backend. None of them gates readiness;
         /health is the readiness probe.
       operationId: getSystemStatus
+      parameters:
+        - name: probe
+          in: query
+          description: >-
+            Set to 1 to let this read check the AdSieve server. Without it the read sends nothing. The System
+            health panel sends it while it is open. The check runs only when the last one is over 5 minutes old,
+            consent is Receive or Receive and contribute, and no rate-limit hold is active.
+          schema:
+            type: string
+            enum: ['1']
       responses:
         '200':
           description: System status
@@ -12646,14 +12814,27 @@ paths:
         `ragged_end` and `episode_specific`. Duplicate ids count once.
         Each ready pattern also appears in `tiers` with the sharing tiers it can use. A pattern
         with no usable tier is rejected, with a reason saying why (for example the show's feed is
-        private, so it cannot be shared at show level).
+        private, so it cannot be shared at show level). A pattern from a local feed
+        (its own feed, or the feed of the episode it was learned from) is rejected
+        with the reason "This pattern comes from a local feed, which is not shared."
+        when the instance has Receive and contribute. A file export check without that
+        consent is unaffected, and an already submitted pattern is left out as submitted.
         `ready_count` includes the patterns with warnings, so `ready_count`
         plus `rejected_count` plus `omitted_count` is the number of ids.
         Disabled patterns and patterns not matched within the
         `pattern_cleanup_unused_days` setting (a pattern that never matched
-        counts from its creation date) are left out: they are in neither
-        `ready` nor `rejected` and are counted in `omitted_count`. No file is
-        produced.
+        counts from its creation date) and patterns already submitted to
+        AdSieve are left out: they are in neither `ready` nor `rejected` and
+        are counted in `omitted_count`. No file is produced.
+
+        With the consent Receive and contribute each ready pattern also carries
+        its `submissions` entry, the exact request body that would be sent, and
+        a `dedupe` entry saying whether it is new, a variant of an AdSieve
+        pattern or already there. An AdSieve pattern the operator edited is
+        ready as a variant of its original (`variantOf` in its `tiers` entry);
+        an unchanged one, one whose original is not confirmed yet or was
+        removed, a sponsor or language change, and an edit too close to the
+        original (95 percent or more similar) are rejected with a reason.
       tags: [Patterns]
       requestBody:
         required: true
@@ -12683,6 +12864,14 @@ paths:
                       sponsor_tags:
                         type: array
                         items: { type: string }
+                tiers:
+                  type: object
+                  description: >-
+                    Optional sharing tier to build each pattern's body for, keyed by
+                    pattern id. A tier the pattern cannot use rejects it.
+                  additionalProperties:
+                    type: string
+                    enum: [show, network, ad_platform, all]
       responses:
         '200':
           description: Preview result
@@ -12710,6 +12899,49 @@ paths:
                                 type: string
                                 enum: [long_duration, new_sponsor, missing_tag, foreign_domain, ragged_start, ragged_end, episode_specific]
                               message: { type: string }
+                  submissions:
+                    type: array
+                    description: >-
+                      One entry per ready pattern, only with the consent Receive and
+                      contribute: the exact request body that would be sent.
+                    items:
+                      type: object
+                      properties:
+                        id: { type: integer }
+                        tier:
+                          type: string
+                          enum: [show, network, ad_platform, all]
+                        body: { type: object, additionalProperties: true }
+                        base:
+                          type: object
+                          description: >-
+                            The sponsor, aliases and tags the body would carry with no
+                            override applied, including tags added from the seed list. Equal
+                            to the body's own values when the request has no override for the
+                            pattern.
+                          required: [sponsor, aliases, tags]
+                          properties:
+                            sponsor: { type: string }
+                            aliases:
+                              type: array
+                              items: { type: string }
+                            tags:
+                              type: array
+                              items: { type: string }
+                  dedupe:
+                    type: array
+                    description: >-
+                      One entry per ready pattern, only with the consent Receive and
+                      contribute: how it compares with the AdSieve patterns on this instance.
+                    items:
+                      type: object
+                      properties:
+                        id: { type: integer }
+                        band:
+                          type: string
+                          enum: [new, variant, duplicate]
+                        communityId: {type: [string, 'null']}
+                        similarity: {type: [number, 'null']}
                   tiers:
                     type: array
                     description: >-
@@ -12719,6 +12951,9 @@ paths:
                       type: object
                       properties:
                         id: { type: integer }
+                        variantOf:
+                          type: string
+                          description: The AdSieve pattern an edited AdSieve pattern is a variant of.
                         allowed:
                           type: array
                           items:
@@ -12737,6 +12972,12 @@ paths:
                         reasons:
                           type: array
                           items: { type: string }
+                        code:
+                          type: string
+                          enum: [not_found, adsieve_state, local_feed, tier, variant, invalid]
+                          description: >-
+                            The kind of failure. Only `invalid` can be fixed by editing the sponsor
+                            or tags; `local_feed` means the pattern is never shared.
                   omitted_count:
                     type: integer
                     description: Patterns left out of the list, neither ready nor rejected.
@@ -12746,12 +12987,56 @@ paths:
                     properties:
                       disabled: { type: integer }
                       unused: { type: integer }
+                      submitted: { type: integer }
                   ready_count: { type: integer }
                   warning_count: { type: integer }
                   rejected_count: { type: integer }
                   pattern_count: { type: integer }
         '400':
           description: ids list missing or empty, or overrides is not an object keyed by pattern id
+
+  /patterns/{pattern_id}/vote:
+    post:
+      summary: Vote on an AdSieve pattern
+      operationId: votePattern
+      tags: [Patterns]
+      description: >-
+        Records the operator's vote on a pattern that came from AdSieve and queues
+        the write to the pattern server, so the call returns at once even when the
+        server is unreachable or rate limited. A downvote turns the pattern off on
+        this instance (disabled_reason community_downvoted) and keeps it off across
+        syncs; undo or an upvote turns it back on when that was the only reason it
+        was off. Needs the consent Receive and contribute.
+      parameters:
+        - $ref: '#/components/parameters/pattern_id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [vote]
+              properties:
+                vote:
+                  type: string
+                  enum: [up, down, undo]
+                reason:
+                  type: string
+                  enum: [false_positive, wrong_sponsor, not_an_ad, contaminated_text, other]
+                  description: Only with a downvote.
+      responses:
+        '200':
+          description: The updated pattern
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Pattern'
+        '400':
+          description: Unknown vote, or a reason that is not allowed (code invalid_vote or invalid_reason)
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The pattern is not an AdSieve pattern (code not_adsieve), or consent is not Receive and contribute (code consent_required)
 
   /patterns/{pattern_id}/protect:
     post:
@@ -13141,11 +13426,24 @@ paths:
             schema:
               type: object
               properties:
-                enabled:
-                  type: boolean
-                  deprecated: true
-                  description: Retired. true is refused with 409 and code sync_retired; false is accepted.
-                cron: { type: string }
+                consent:
+                  type: string
+                  enum: [neither, receive, contribute]
+                  description: >-
+                    The operator's choice. receive syncs AdSieve patterns; contribute also submits. Leaving
+                    contribute discards unsent submissions and votes but keeps the instance ID. Going from neither
+                    (or unanswered) to receive or contribute asks for a full sync. contribute creates an
+                    instance ID when none is stored; 409 provider_crypto_unavailable when secret encryption is unavailable.
+                serverUrl:
+                  type: string
+                  description: https URL of the pattern server (http only for localhost or a loopback address), without credentials, query or fragment. Changing it asks for a full sync, and moving to a different host discards unsent submissions and votes. Patterns the new server does not list are removed at the next sync, except ones you protected or edited. Session only, so an API token sending it gets 403.
+                frequency:
+                  type: string
+                  enum: [daily, weekly]
+                instanceId:
+                  type: string
+                  pattern: '^[0-9a-fA-F]{64}$'
+                  description: Paste an existing instance ID (stored lowercase). null is refused; there is no reset. Session only, so an API token sending it gets 403.
                 communityPatternsMatchingEnabled:
                   type: boolean
                   description: Kill switch for matching with AdSieve patterns (see the GET field). Must be a boolean.
@@ -13169,11 +13467,8 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/CommunitySyncSettings' }
         '400':
-          $ref: '#/components/responses/BadRequest'
-        '409':
           description: >-
-            Sync cannot be turned on: community pattern sync has ended.
-            The body carries code sync_retired.
+            A field is invalid. Sending enabled returns code use_consent and cron returns code cron_retired.
           content:
             application/json:
               schema:
@@ -13185,6 +13480,56 @@ paths:
                     type: integer
                   code:
                     type: string
+        '403':
+          description: >-
+            An API token sent serverUrl or instanceId (code session_only_field); only a signed-in session may set
+            them, and nothing in the body was written.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  status:
+                    type: integer
+                  code:
+                    type: string
+        '409':
+          description: Secret encryption is unavailable (error provider_crypto_unavailable); nothing was changed.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+
+  /settings/community-sync/instance-id:
+    get:
+      summary: Reveal the stored pattern server instance ID
+      description: >-
+        Returns the private instance ID so it can be copied to another install. 404 with error
+        "not_configured" when none is stored. Limited to 10 requests per minute. Session only: an API token gets 403.
+      tags: [Settings]
+      operationId: getCommunityInstanceId
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: The stored ID
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [instanceId]
+                properties:
+                  instanceId:
+                    type: string
+        '404':
+          description: No ID is stored (error "not_configured")
+        '429':
+          $ref: '#/components/responses/RateLimited'
 
   /settings/replacement-audio:
     get:
@@ -13369,15 +13714,41 @@ paths:
 
   /community-patterns/sync:
     post:
-      summary: Retired community pattern sync
-      description: Always returns 410. Syncing from the bundled community pattern set has ended; AdSieve sync comes in a later release.
-      deprecated: true
+      summary: Start an AdSieve sync
+      description: >-
+        Starts a sync on a background thread and returns at once. A delta sync runs from the stored cursor;
+        full forces a full resync. Limited to 6 requests per hour.
       tags: [CommunityPatterns]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                full:
+                  type: boolean
+                  default: false
+                  description: Page the whole catalog from the start and reconcile deletes.
       responses:
-        '410':
+        '202':
+          description: The sync started
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  started:
+                    type: boolean
+        '400':
+          description: full is not a boolean
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '409':
           description: >-
-            Community pattern sync has ended. AdSieve sync comes in a later release.
-            The body carries code sync_retired.
+            Consent is not receive or contribute (code consent_required), or a sync is already running
+            (code sync_in_progress).
           content:
             application/json:
               schema:
@@ -13389,17 +13760,149 @@ paths:
                     type: integer
                   code:
                     type: string
+        '429':
+          $ref: '#/components/responses/RateLimited'
 
   /community-patterns/sync-status:
     get:
       summary: Get AdSieve pattern settings and last sync status
+      description: The same object as GET /settings/community-sync plus running, true while a sync is in progress.
       tags: [CommunityPatterns]
       responses:
         '200':
           description: Status
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/CommunitySyncSettings' }
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/CommunitySyncSettings'
+                  - type: object
+                    properties:
+                      running:
+                        type: boolean
+
+  /community-patterns/submit:
+    post:
+      summary: Submit patterns to AdSieve
+      operationId: submitCommunityPatterns
+      description: |
+        Queues the chosen patterns for AdSieve and returns at once; a background sender delivers them
+        and records the result on each pattern. Needs the consent Receive and contribute (409
+        `consent_required` otherwise). Each item is checked again with the readiness check, so only a
+        ready pattern is queued, and its `tier` must be one the pattern may use. A pattern that matches
+        an AdSieve pattern 95 percent or more is not submitted: an upvote on the existing pattern is
+        queued instead (`confirmed_existing`). An edited AdSieve pattern is submitted as a variant of its
+        original. Patterns from AdSieve that were not edited are refused.
+      tags: [CommunityPatterns]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [items]
+              properties:
+                items:
+                  type: array
+                  minItems: 1
+                  maxItems: 50
+                  items:
+                    type: object
+                    required: [id, tier]
+                    properties:
+                      id: { type: integer }
+                      tier:
+                        type: string
+                        enum: [show, network, ad_platform, all]
+                      overrides:
+                        type: object
+                        description: Edits the readiness check accepts, as in `POST /patterns/preview-export`.
+                        properties:
+                          sponsor: { type: string }
+                          sponsor_aliases:
+                            type: array
+                            items: { type: string }
+                          sponsor_tags:
+                            type: array
+                            items: { type: string }
+      responses:
+        '202':
+          description: One outcome per item, in request order
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: integer }
+                        outboxId: { type: [integer, 'null'] }
+                        outcome:
+                          type: string
+                          enum: [queued, confirmed_existing, refused]
+                        reasons:
+                          type: array
+                          items: { type: string }
+        '400':
+          description: Malformed body, or items not a list of 1 to 50 objects with an integer id and a tier
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '409':
+          description: The consent is not Receive and contribute (`code` is `consent_required`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /community-patterns/outbox:
+    get:
+      summary: List queued and finished AdSieve writes
+      operationId: listCommunityOutbox
+      description: >-
+        Outbox rows by id, or the 50 newest. A submission shows `pending` while it waits (the
+        server is unreachable or a rate limit holds it), then `done` with the server's answer in
+        `result` (`created`, `variant` or `duplicate`) or `failed` with the reasons.
+      tags: [CommunityPatterns]
+      parameters:
+        - name: ids
+          in: query
+          required: false
+          description: Comma separated outbox ids, at most 50.
+          schema: { type: string }
+      responses:
+        '200':
+          description: Outbox rows, newest first
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: integer }
+                        kind:
+                          type: string
+                          enum: [submit, vote]
+                        patternId: { type: [integer, 'null'] }
+                        status:
+                          type: string
+                          enum: [pending, sending, done, failed]
+                        result:
+                          type: [object, 'null']
+                          additionalProperties: true
+                        lastError: { type: [string, 'null'] }
+                        nextAttemptAt: { type: [string, 'null'] }
+        '400':
+          description: ids is not a comma separated list of up to 50 integers
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
 
   /community-patterns/snapshots:
     get:
@@ -13470,9 +13973,10 @@ paths:
         Hard-deletes every row where ``source='community'`` (the AdSieve patterns). Ignores
         ``protected_from_sync``; the flag guards sync reconciliation,
         not an explicit operator purge. Local and imported patterns are
-        untouched. Sync has ended, so nothing repopulates from
-        the manifest. No snapshot is taken, and the saved snapshots are
-        deleted with the patterns.
+        untouched. No snapshot is taken, and the saved snapshots are
+        deleted with the patterns. When consent is receive or contribute the cursor
+        is reset and a full sync is requested, so the next sync downloads the current
+        AdSieve patterns again (comesBack is true); otherwise they do not return.
 
         Requires ``{"confirm": true}`` in the body as a fat-finger guard
         (matches the ``/patterns/bulk-delete`` convention).
@@ -13499,6 +14003,12 @@ paths:
                   deleted:
                     type: integer
                     example: 47
+                  comesBack:
+                    type: boolean
+                    description: True when receiving is on, so the next sync brings the patterns back.
+                  nextSyncAt:
+                    type: [string, 'null']
+                    description: When the next sync runs (UTC); null while receiving is off.
         '400':
           description: confirm flag missing or not true
 
@@ -15881,27 +16391,63 @@ components:
     CommunitySyncSettings:
       type: object
       properties:
+        consent:
+          type: [string, 'null']
+          enum: [neither, receive, contribute, null]
+          description: The operator's answer; null until answered. Nothing is sent to the server before an answer.
+        consentPromptMoved:
+          type: boolean
+          description: True when this instance already holds AdSieve patterns or has synced before.
         enabled:
           type: boolean
-          deprecated: true
-          description: Retired. Always false.
-        cron:    { type: string }
+          description: Read only. True when consent is receive or contribute.
+        serverUrl: { type: string }
+        frequency:
+          type: string
+          enum: [daily, weekly]
+        nextSyncAt:
+          type: [string, 'null']
+          description: Next sync (UTC). The scheduled slot, the retry time after a failure, or now while a full sync is pending. Null while sync is off.
         lastRun:
           type: [string, 'null']
-          deprecated: true
-          description: "No longer updated: community pattern sync has ended."
+        lastSuccessAt:
+          type: [string, 'null']
+        lastChanged:
+          type: [integer, 'null']
+          description: Patterns inserted, updated, deleted or disabled by the last sync.
         lastError:
           type: [string, 'null']
-          deprecated: true
-          description: "No longer updated: community pattern sync has ended."
-        manifestVersion:
-          type: [string, 'null']
-          deprecated: true
-          description: "No longer updated: community pattern sync has ended."
         lastSummary:
           type: [string, 'null']
-          deprecated: true
-          description: "No longer updated: community pattern sync has ended."
+        cursor:
+          type: integer
+          description: Position in the server change log; 0 means the next sync is a full sync.
+        instanceIdSet: { type: boolean }
+        publicSubmitterId:
+          type: [string, 'null']
+          description: SHA-256 of the instance ID, as the server sees it. The ID itself is never returned here.
+        cryptoReady:
+          type: boolean
+          description: Whether secret encryption is available, which contributing needs.
+        serverContract:
+          type: [string, 'null']
+          description: Contract version the server last reported.
+        writesPaused:
+          type: [object, 'null']
+          description: >-
+            Set while submissions and votes are paused because the server's API version is known and differs
+            from the one this MinusPod speaks. Queued items wait and nothing is dropped; patterns still sync.
+            Null when the versions match or the server's version is unknown.
+          properties:
+            reason:
+              type: string
+              enum: [contract_mismatch]
+            server:
+              type: string
+              description: Contract version the server reported.
+            pinned:
+              type: string
+              description: Contract version this MinusPod expects.
         categories:
           type: array
           items:
@@ -19962,6 +20508,18 @@ components:
           type: boolean
           readOnly: true
           description: True when a CUDA GPU is usable by the container, which is what whisperDevice cuda requires.
+        whisperCpuThreads:
+          type: object
+          description: Threads the local faster-whisper backend uses on the CPU (0 to 64, default 0 for the engine default of 4).
+          properties:
+            value:
+              type: integer
+            isDefault:
+              type: boolean
+        whisperCpuThreadsApplies:
+          type: boolean
+          readOnly: true
+          description: True only when the active transcription backend is local faster-whisper and the selected device is CPU; otherwise whisperCpuThreads has no effect. It does not reflect a load-time fall back from CUDA to CPU, where the configured count is still used.
         gpuTranscribeMaxConcurrent:
           type: object
           description: Local CUDA transcriptions allowed to decode at once (1 to 8, default 1).
@@ -21191,6 +21749,8 @@ components:
               format: float
             whisperDevice:
               type: string
+            whisperCpuThreads:
+              type: integer
             gpuTranscribeMaxConcurrent:
               type: integer
             tailRetranscribeMinSeconds:
@@ -21678,6 +22238,17 @@ components:
               additionalProperties:
                 $ref: '#/components/schemas/FailoverProbe'
               description: Keyed by probe name (llm-a, llm-b, llm-failover, transcriber, transcriber-failover).
+        patternServer:
+          oneOf:
+            - $ref: '#/components/schemas/PatternServerStatus'
+            - type: 'null'
+          description: >-
+            AdSieve pattern server state. Null while consent is unset or neither. Informational only,
+            never gates readiness and is not part of the overall health roll-up. Cached for 15 seconds. Only with
+            probe=1, and when the last check is older than 5 minutes, this read sends one GET /health/ready to the
+            server (at most once every 5 minutes per worker process) and records the result. The read waits at most
+            5 seconds for it; a slower check finishes in the background and shows on the next read. The request times
+            out after 4 seconds each for connecting, for the headers and for the body.
         security:
           type: object
           properties:
@@ -21685,6 +22256,49 @@ components:
               type: boolean
             plaintextSecretsCount:
               type: integer
+
+    PatternServerStatus:
+      type: object
+      properties:
+        mode:
+          type: string
+          enum: [receive, contribute]
+        reachable:
+          type: [boolean, 'null']
+          description: >-
+            Whether the last check found the server up; null before the first check. Only a ready answer to the
+            panel check (probe=1) or a sync or send the server completed marks it up. No answer or a server error
+            marks it down. A rejected or rate-limited answer leaves it unchanged.
+        reachableDetail:
+          type: [string, 'null']
+          description: >-
+            Fixed reason for a false reachable, chosen by MinusPod and never copied from the server: could not
+            connect, timed out, the server answered N, the server's database is not answering, unexpected health
+            response, the server reports it is not healthy, or the server address is not valid. Null otherwise.
+        checkedAt:
+          type: [string, 'null']
+          description: When the server was last checked, by a sync, a send, a probe=1 read, or the contract check when it finds the server not reachable.
+        lastSuccessAt:
+          type: [string, 'null']
+        lastChanged:
+          type: [integer, 'null']
+          description: Patterns inserted, updated, deleted or disabled by the last sync.
+        holdUntil:
+          type: [string, 'null']
+          description: When the pattern server rate limit resets, while one is active. It never pauses the queue.
+        holdSince:
+          type: [string, 'null']
+        outboxCount:
+          type: integer
+          description: Votes and submissions waiting to be sent.
+        contractCompatible:
+          type: [boolean, 'null']
+          description: >-
+            Whether the server's API version matches this MinusPod. Null while the version is unknown (not yet
+            checked, server unreachable, or a server older than 0.2.0).
+        writesPaused:
+          type: boolean
+          description: True while submissions and votes are paused by a contract mismatch; queued items wait.
 
     PodpingNodeCheck:
       type: object
@@ -21946,6 +22560,48 @@ components:
             or creation timestamp is also older than 365 days. unproven: no
             recent local match, but not stale; includes all local
             (non-community) patterns, which are never 'stale'.
+        community_vote:
+          type:
+            - string
+            - 'null'
+          enum: [up, down, null]
+          description: The operator's own vote on an AdSieve pattern; null when none.
+        community_vote_reason:
+          type:
+            - string
+            - 'null'
+          description: Why the pattern was downvoted; one of false_positive, wrong_sponsor, not_an_ad, contaminated_text, other.
+        community_vote_at:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        community_removal_reason:
+          type:
+            - string
+            - 'null'
+          description: Why AdSieve removed the pattern while a protected or edited copy stayed here; null otherwise.
+        community_submitted_at:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          description: When the operator shared this pattern with AdSieve.
+        community_submit_result:
+          type:
+            - string
+            - 'null'
+          enum: [created, variant, duplicate, confirmed_existing, rejected, null]
+          description: What AdSieve answered to the last submission, or confirmed_existing when a match was counted as an upvote instead; rejected leaves the pattern open to be sent again.
+        community_variant_id:
+          type:
+            - string
+            - 'null'
+          description: The AdSieve id of the variant the operator submitted for an edited AdSieve pattern.
+        adsieveEditState:
+          type: string
+          enum: [own, not_synced, unedited, edited]
+          description: Whether an AdSieve pattern was edited after its last sync; own for the operator's own patterns.
         audio_removed:
           type: integer
           enum: [0, 1]
@@ -22367,6 +23023,18 @@ components:
                 type: number
         hold:
           $ref: '#/components/schemas/QueueHold'
+        patternServer:
+          type: [object, 'null']
+          description: >-
+            Set while the AdSieve pattern server rate limit is active, otherwise null. It is separate from hold
+            and never pauses the queue.
+          properties:
+            holdUntil:
+              type: string
+              format: date-time
+            holdSince:
+              type: [string, 'null']
+              format: date-time
         lastUpdated:
           type: number
           description: Unix timestamp of the last status change

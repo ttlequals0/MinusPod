@@ -1,16 +1,16 @@
 import { useDraftClose } from '../hooks/useDraftClose';
 import { useId, useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { addSponsor, updateSponsor } from '../api/sponsors';
-import { getTagVocabulary, updateSponsorTags } from '../api/community';
+import { updateSponsorTags } from '../api/community';
 import { Sponsor } from '../api/types';
 import { getErrorMessage } from '../api/client';
 import { Modal } from './Modal';
 import Checkbox from './Checkbox';
 import { SEGMENT_CATEGORIES, SEGMENT_CATEGORY_LABELS, type SegmentCategory } from '../utils/segmentCategory';
 import SaveCancelFooter from './SaveCancelFooter';
-import { focusRing, inputBase, labelBase, selectBase } from './fieldStyles';
-import { badgeBase, tint } from './badgeStyles';
+import { inputBase, labelBase, selectBase } from './fieldStyles';
+import { TagPicker } from './TagPicker';
 
 interface Props {
   // null = create a new sponsor
@@ -31,11 +31,6 @@ function SponsorEditModal({ sponsor, onClose, onSaved }: Props) {
   const [tags, setTags] = useState<string[]>(sponsor?.tags ?? []);
   const [isActive, setIsActive] = useState(sponsor?.is_active ?? true);
   const [error, setError] = useState<string | null>(null);
-
-  const { data: vocab } = useQuery({
-    queryKey: ['tagVocabulary'],
-    queryFn: getTagVocabulary,
-  });
 
   const parseAliases = () =>
     aliasesText.split(',').map((a) => a.trim()).filter(Boolean);
@@ -158,26 +153,7 @@ function SponsorEditModal({ sponsor, onClose, onSaved }: Props) {
 
         <fieldset>
           <legend className={labelBase}>Tags</legend>
-          <div className="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto">
-            {(vocab?.all_tags ?? []).map((tag) => {
-              const on = tags.includes(tag);
-              return (
-                <button
-                  key={tag}
-                  type="button"
-                  onClick={() => toggleTag(tag)}
-                  aria-pressed={on}
-                  className={`${badgeBase} border transition-colors ${
-                    on
-                      ? `${tint.primary} border-primary/40`
-                      : `${tint.neutral} border-border hover:bg-accent`
-                  } ${focusRing}`}
-                >
-                  {tag}
-                </button>
-              );
-            })}
-          </div>
+          <TagPicker selected={tags} onToggle={toggleTag} className="max-h-60 overflow-y-auto" />
         </fieldset>
 
         {!isNew && (

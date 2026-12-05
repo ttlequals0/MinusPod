@@ -1,10 +1,13 @@
-import { useMemo, useState } from 'react';
-import type { AdPattern, BundlePreview, PatternOverride, PatternOverrides, ShareTier } from '../api/patterns';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { AdPattern, BundlePreview, PatternOverride, PatternOverrides } from '../api/patterns';
 import {
-  PATTERN_SOURCE_COMMUNITY,
-  previewExportBundle,
+  TIER_LABEL, isAdSievePattern, isEditedAdSieve, previewExportBundle,
 } from '../api/patterns';
+import { startCommunitySync } from '../api/community';
+import { useCommunitySyncStatus } from '../hooks/useCommunitySyncStatus';
+import { useReviewRefresh } from '../hooks/useReviewRefresh';
 import { PatternExportEditRow } from './PatternExportEditRow';
+import { AdSieveReviewStep } from './AdSieveReviewStep';
 import { getErrorMessage } from '../api/client';
 import { Modal, dialogFooterBtn } from './Modal';
 import CloseButton from './CloseButton';
@@ -19,12 +22,21 @@ interface Props {
   open: boolean;
   patterns: AdPattern[];
   onClose: () => void;
+  // Opens a pattern in its detail dialog, for the link to an original in the review step.
+  onOpenPattern?: (pattern: AdPattern) => void;
+  // The Patterns header Share button opens on Check readiness and runs it for the default selection.
+  initialDestination?: Destination;
+  checkOnOpen?: boolean;
 }
 
 type Destination = 'download' | 'community';
+type Phase = 'select' | 'updating' | 'review';
 
-function PatternExportDialogImpl({ patterns, onClose }: Omit<Props, 'open'>) {
-  const [destination, setDestination] = useState<Destination>('download');
+const SYNC_POLL_MS = 1000;
+const SYNC_WAIT_LIMIT_MS = 120 * SYNC_POLL_MS;
+
+function PatternExportDialogImpl({ patterns, onClose, onOpenPattern, initialDestination = 'download', checkOnOpen = false }: Omit<Props, 'open'>) {
+  const [destination, setDestination] = useState<Destination>(initialDestination);
   // Initial selection = every pattern in the current filter. The parent
   // remounts this component each open (see key= below), so useState
   // initializer runs fresh and stays in sync with the filter.
@@ -38,19 +50,36 @@ function PatternExportDialogImpl({ patterns, onClose }: Omit<Props, 'open'>) {
   const [error, setError] = useState<string | null>(null);
   const [patternOverrides, setPatternOverrides] = useState<PatternOverrides>({});
   const [expandedRowId, setExpandedRowId] = useState<number | null>(null);
+  const [phase, setPhase] = useState<Phase>('select');
+  // Set once the catalog sync was started; the status is polled until it reports finished.
+  const [syncWaitStart, setSyncWaitStart] = useState<number | null>(null);
+  const sync = useCommunitySyncStatus({ refetchInterval: syncWaitStart !== null ? SYNC_POLL_MS : false });
+  const contributing = sync.canContribute;
 
-  // AdSieve patterns came from the server, so they are not checked for sharing.
+  // Own patterns, and AdSieve patterns the operator edited: those go out as variants of their original.
   const visiblePatterns = useMemo(
     () => destination === 'community'
-      ? patterns.filter((p) => p.source !== PATTERN_SOURCE_COMMUNITY)
+      ? patterns.filter((p) => !isAdSievePattern(p) || isEditedAdSieve(p))
       : patterns,
     [patterns, destination],
   );
+  const hiddenAdSieve = destination === 'community' ? patterns.length - visiblePatterns.length : 0;
 
   const effectiveSelection = useMemo(() => {
     const visibleIds = new Set(visiblePatterns.map((p) => p.id));
     return new Set(Array.from(selected).filter((id) => visibleIds.has(id)));
   }, [selected, visiblePatterns]);
+
+  const selectedIds = useMemo(() => Array.from(effectiveSelection), [effectiveSelection]);
+  const closed = useRef(false);
+  const review = useReviewRefresh({
+    ids: selectedIds,
+    overrides: patternOverrides,
+    onOverrides: setPatternOverrides,
+    onPreview: (next) => { if (!closed.current) { setPreview(next); setError(null); } },
+    onError: setError,
+  });
+  const { alive } = review;
 
   const allSelected = useMemo(
     () => visiblePatterns.length > 0
@@ -80,8 +109,10 @@ function PatternExportDialogImpl({ patterns, onClose }: Omit<Props, 'open'>) {
     });
   }
 
+  // Closing during the catalog update stops the wait; a late finish must not change anything.
   function handleClose() {
-    if (busy) return;
+    closed.current = true;
+    setSyncWaitStart(null);
     onClose();
   }
 
@@ -93,6 +124,8 @@ function PatternExportDialogImpl({ patterns, onClose }: Omit<Props, 'open'>) {
     // resets the workflow surface, including any pending edits.
     setPatternOverrides({});
     setExpandedRowId(null);
+    setPhase('select');
+    review.reset();
   }
 
   function downloadSelected() {
@@ -134,6 +167,78 @@ function PatternExportDialogImpl({ patterns, onClose }: Omit<Props, 'open'>) {
     }
   }
 
+  const runPreviewRef = useRef(runPreview);
+  useEffect(() => { runPreviewRef.current = runPreview; });
+  const autoChecked = useRef(false);
+  useEffect(() => {
+    if (!checkOnOpen || autoChecked.current) return;
+    autoChecked.current = true;
+    void runPreviewRef.current();
+  }, [checkOnOpen]);
+
+  async function startSubmit() {
+    if (!preview || busy) return;
+    setBusy(true);
+    setError(null);
+    setPhase('updating');
+    try {
+      await startCommunitySync();
+    } catch {
+      // A sync already running is the one to wait for; any other failure shows up in the readiness check.
+    }
+    if (alive.current && !closed.current) setSyncWaitStart(Date.now());
+  }
+
+  // Runs once the catalog sync has finished, failed to report, or the wait ran out.
+  async function openReview() {
+    if (closed.current) return;
+    setSyncWaitStart(null);
+    try {
+      const result = await review.recheck();
+      if (result === 'applied' && alive.current && !closed.current) setPhase('review');
+    } catch (e) {
+      if (alive.current && !closed.current) {
+        setError(getErrorMessage(e, 'Could not prepare the review'));
+        setPhase('select');
+      }
+    } finally {
+      if (alive.current && !closed.current) setBusy(false);
+    }
+  }
+  const openReviewRef = useRef(openReview);
+  useEffect(() => { openReviewRef.current = openReview; });
+
+  useEffect(() => {
+    if (syncWaitStart === null) return;
+    const timer = setTimeout(() => { void openReviewRef.current(); }, SYNC_WAIT_LIMIT_MS);
+    return () => clearTimeout(timer);
+  }, [syncWaitStart]);
+
+  const syncDone = syncWaitStart !== null && (
+    (sync.dataUpdatedAt > syncWaitStart && !sync.data?.running) || sync.errorUpdatedAt > syncWaitStart
+  );
+  useEffect(() => {
+    if (syncDone) void openReviewRef.current();
+  }, [syncDone]);
+
+  function leaveReview() {
+    setPhase('select');
+    setPreview(null);
+    setError(null);
+    review.reset();
+  }
+
+  // Resolves false when the check failed or was replaced, so the review keeps its Check again button.
+  async function recheckReview(): Promise<boolean> {
+    setError(null);
+    try {
+      return (await review.recheck()) === 'applied';
+    } catch (e) {
+      if (alive.current) setError(getErrorMessage(e, 'Check failed'));
+      return false;
+    }
+  }
+
   const totalEligible = visiblePatterns.length;
 
   return (
@@ -153,49 +258,77 @@ function PatternExportDialogImpl({ patterns, onClose }: Omit<Props, 'open'>) {
         <CloseButton onClick={handleClose} label="Close dialog" />
       </div>
 
-      <div className="px-6 py-3 border-b border-border space-y-2 text-sm">
-        <label className="flex items-start gap-2 cursor-pointer pointer-coarse:min-h-11">
-          <input
-            type="radio"
-            name="export-destination"
-            checked={destination === 'download'}
-            onChange={() => changeDestination('download')}
-            className={`mt-0.5 accent-primary ${focusRing}`}
-          />
-          <span>
-            <span className="font-medium">Download as JSON</span>
-            <span className="block text-xs text-muted-foreground">
-              One bundle file you can import into another MinusPod instance.
+      {phase === 'select' && (
+        <div className="px-6 py-3 border-b border-border space-y-2 text-sm">
+          <label className="flex items-start gap-2 cursor-pointer pointer-coarse:min-h-11">
+            <input
+              type="radio"
+              name="export-destination"
+              checked={destination === 'download'}
+              onChange={() => changeDestination('download')}
+              className={`mt-0.5 accent-primary ${focusRing}`}
+            />
+            <span>
+              <span className="font-medium">Download as JSON</span>
+              <span className="block text-xs text-muted-foreground">
+                One bundle file you can import into another MinusPod instance.
+              </span>
             </span>
-          </span>
-        </label>
-        <label className="flex items-start gap-2 cursor-pointer pointer-coarse:min-h-11">
-          <input
-            type="radio"
-            name="export-destination"
-            checked={destination === 'community'}
-            onChange={() => changeDestination('community')}
-            className={`mt-0.5 accent-primary ${focusRing}`}
-          />
-          <span>
-            <span className="font-medium">Check readiness</span>
-            <span className="block text-xs text-muted-foreground">
-              See which patterns pass the quality gates for sharing. Nothing is exported or sent. AdSieve patterns are excluded.
+          </label>
+          <label className="flex items-start gap-2 cursor-pointer pointer-coarse:min-h-11">
+            <input
+              type="radio"
+              name="export-destination"
+              checked={destination === 'community'}
+              onChange={() => changeDestination('community')}
+              className={`mt-0.5 accent-primary ${focusRing}`}
+            />
+            <span>
+              <span className="font-medium">Check readiness</span>
+              <span className="block text-xs text-muted-foreground">
+                See which patterns pass the quality checks for sharing. Nothing is sent until you review and confirm.
+              </span>
             </span>
-          </span>
-        </label>
-      </div>
+          </label>
+        </div>
+      )}
 
-      {destination === 'community' && preview && (
+      {destination === 'community' && phase === 'updating' && (
+        <div className="px-6 py-10 text-sm text-center text-muted-foreground flex-1" role="status">
+          Updating the AdSieve catalog
+        </div>
+      )}
+
+      {destination === 'community' && phase === 'review' && preview && (
+        <AdSieveReviewStep
+          preview={preview}
+          patterns={new Map(patterns.map((p) => [p.id, p]))}
+          overrides={patternOverrides}
+          refreshing={review.refreshing}
+          error={error}
+          onOverride={review.editOverride}
+          onTier={review.chooseTier}
+          onRecheck={recheckReview}
+          onBack={leaveReview}
+          onClose={handleClose}
+          onOpenPattern={onOpenPattern}
+        />
+      )}
+
+      {destination === 'community' && phase === 'select' && preview && (
         <CommunityPreview
           preview={preview}
           sponsors={new Map(patterns.map((p) => [p.id, p.sponsor]))}
+          contributing={contributing}
+          busy={busy}
+          error={error}
+          onSubmit={startSubmit}
           onBack={() => setPreview(null)}
           onClose={handleClose}
         />
       )}
 
-      {(destination === 'download' || !preview) && (
+      {phase === 'select' && (destination === 'download' || !preview) && (
         <>
           <div className="px-6 py-2 border-b border-border flex items-center justify-between text-sm">
             <Checkbox
@@ -213,8 +346,13 @@ function PatternExportDialogImpl({ patterns, onClose }: Omit<Props, 'open'>) {
             {visiblePatterns.length === 0 && (
               <p className="text-sm text-muted-foreground text-center py-8">
                 {destination === 'community'
-                  ? 'Nothing to check. AdSieve patterns cannot be shared.'
+                  ? 'Nothing to check. Edit an AdSieve pattern to submit your version as a variant.'
                   : 'No patterns match the current filters.'}
+              </p>
+            )}
+            {hiddenAdSieve > 0 && (
+              <p className="text-xs text-muted-foreground px-2 pb-2">
+                Unchanged AdSieve patterns are left out; edit one to submit it as a variant.
               </p>
             )}
             <ul className="space-y-1">
@@ -233,7 +371,7 @@ function PatternExportDialogImpl({ patterns, onClose }: Omit<Props, 'open'>) {
                         <span className="font-mono text-xs text-muted-foreground">#{p.id}</span>
                         <span className="font-medium">{p.sponsor || '(unknown sponsor)'}</span>
                         <span className="text-xs text-muted-foreground">[{p.scope}]</span>
-                        {p.source === PATTERN_SOURCE_COMMUNITY && (
+                        {isAdSievePattern(p) && (
                           <span className="text-xs text-c-teal">AdSieve</span>
                         )}
                         {patternOverrides[p.id] && destination === 'community' && (
@@ -246,7 +384,7 @@ function PatternExportDialogImpl({ patterns, onClose }: Omit<Props, 'open'>) {
                         </div>
                       )}
                     </div>
-                    {destination === 'community' && (
+                    {destination === 'community' && !isAdSievePattern(p) && (
                       <button
                         type="button"
                         className={`shrink-0 ${btnBase} ${btnOutline}`}
@@ -260,8 +398,9 @@ function PatternExportDialogImpl({ patterns, onClose }: Omit<Props, 'open'>) {
                       </button>
                     )}
                   </label>
-                  {destination === 'community' && expandedRowId === p.id && (
+                  {destination === 'community' && expandedRowId === p.id && !isAdSievePattern(p) && (
                     <PatternExportEditRow
+                      className="sm:ml-6 mt-1 mb-2"
                       patternId={p.id}
                       baseSponsor={p.sponsor || ''}
                       baseAliases={[]}
@@ -284,7 +423,7 @@ function PatternExportDialogImpl({ patterns, onClose }: Omit<Props, 'open'>) {
             </ul>
           </div>
 
-          <div className="p-6 pt-3 border-t border-border space-y-3">
+          <div className="p-4 pt-3 sm:p-6 sm:pt-3 border-t border-border space-y-3">
             {destination === 'download' && (
               <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
                 <Checkbox
@@ -306,7 +445,7 @@ function PatternExportDialogImpl({ patterns, onClose }: Omit<Props, 'open'>) {
               <p className="text-sm text-destructive">{error}</p>
             )}
 
-            <div className="flex justify-end gap-2">
+            <div className="flex justify-end gap-2 max-sm:[&>*]:flex-auto">
               <button
                 type="button"
                 onClick={handleClose}
@@ -346,10 +485,6 @@ function PatternExportDialogImpl({ patterns, onClose }: Omit<Props, 'open'>) {
   );
 }
 
-const TIER_LABEL: Record<ShareTier, string> = {
-  all: 'All', network: 'Network', ad_platform: 'Ad platform', show: 'Show',
-};
-
 // Narrowest tier as a badge, then the wider ones the pattern could also use, on the row's one meta line.
 function TierLabel({ tier }: { tier: BundlePreview['tiers'][number] | undefined }) {
   if (!tier) return null;
@@ -367,10 +502,14 @@ function TierLabel({ tier }: { tier: BundlePreview['tiers'][number] | undefined 
 }
 
 function CommunityPreview({
-  preview, sponsors, onBack, onClose,
+  preview, sponsors, contributing, busy, error, onSubmit, onBack, onClose,
 }: {
   preview: BundlePreview;
   sponsors: Map<number, string | null>;
+  contributing: boolean;
+  busy: boolean;
+  error: string | null;
+  onSubmit: () => void;
   onBack: () => void;
   onClose: () => void;
 }) {
@@ -381,6 +520,7 @@ function CommunityPreview({
   const leftOut = [
     omitted_reasons.disabled > 0 && `${omitted_reasons.disabled} disabled`,
     omitted_reasons.unused > 0 && `${omitted_reasons.unused} not matched recently`,
+    omitted_reasons.submitted > 0 && `${omitted_reasons.submitted} already submitted`,
   ].filter(Boolean).join(', ');
   return (
     <>
@@ -460,27 +600,46 @@ function CommunityPreview({
           </details>
         )}
       </div>
-      <div className="p-6 pt-3 border-t border-border flex justify-end gap-2">
-        <button
-          type="button"
-          onClick={onBack}
-          className={`${dialogFooterBtn} ${btnOutline}`}
-        >
-          Back
-        </button>
-        <button
-          type="button"
-          onClick={onClose}
-          className={`${dialogFooterBtn} ${btnPrimary}`}
-        >
-          Close
-        </button>
+      <div className="p-4 pt-3 sm:p-6 sm:pt-3 border-t border-border space-y-3">
+        {ready_count > 0 && !contributing && (
+          <p className="text-xs text-muted-foreground">
+            To submit these to AdSieve, choose Receive and contribute in Settings.
+          </p>
+        )}
+        {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
+        <div className="flex justify-end gap-2 max-sm:[&>*]:flex-auto">
+          <button
+            type="button"
+            onClick={onBack}
+            className={`${dialogFooterBtn} ${btnOutline}`}
+          >
+            Back
+          </button>
+          {ready_count > 0 && contributing ? (
+            <>
+              <button type="button" onClick={onClose} className={`${dialogFooterBtn} ${btnOutline}`}>Close</button>
+              <DemoDisabled>
+                <button type="button" onClick={onSubmit} disabled={busy} className={`${dialogFooterBtn} ${btnPrimary}`}>
+                  Submit to AdSieve
+                </button>
+              </DemoDisabled>
+            </>
+          ) : (
+            <button
+              type="button"
+              onClick={onClose}
+              className={`${dialogFooterBtn} ${btnPrimary}`}
+            >
+              Close
+            </button>
+          )}
+        </div>
       </div>
     </>
   );
 }
 
-export function PatternExportDialog({ open, patterns, onClose }: Props) {
+export function PatternExportDialog({ open, patterns, onClose, onOpenPattern, initialDestination, checkOnOpen }: Props) {
   if (!open) return null;
-  return <PatternExportDialogImpl patterns={patterns} onClose={onClose} />;
+  return <PatternExportDialogImpl patterns={patterns} onClose={onClose} onOpenPattern={onOpenPattern} initialDestination={initialDestination} checkOnOpen={checkOnOpen} />;
 }

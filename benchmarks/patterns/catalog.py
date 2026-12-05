@@ -1,11 +1,9 @@
-"""Synthetic pattern catalog derived from the community seed patterns."""
+"""Synthetic pattern catalog derived from the patterns in an AdSieve mirror catalog.json."""
 import json
 import random
 import re
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[2]
-SEED_DIR = REPO / "patterns" / "community"
 PATTERNS_PER_SPONSOR = 5
 NETWORKS = 20
 PODCASTS = 50
@@ -18,13 +16,10 @@ NETWORK_SHARE = 0.05
 LANGUAGES = [("es", 0.03), ("fr", 0.02)]
 
 
-def load_seeds():
-    seeds = []
-    for path in sorted(SEED_DIR.glob("*.json")):
-        if path.name == "index.json":
-            continue
-        seeds.append(json.loads(path.read_text(encoding="utf-8")))
-    return seeds
+def load_seeds(catalog_path):
+    """Read the PublicPattern list from a mirror catalog.json."""
+    doc = json.loads(Path(catalog_path).read_text(encoding="utf-8"))
+    return doc["patterns"]
 
 
 def _rename(text, names, new_name):
@@ -40,10 +35,9 @@ def _reorder(text, rng):
     return " ".join(sentences)
 
 
-def build_catalog(size, seed=1234):
+def build_catalog(size, seeds, seed=1234):
     """Return (sponsors, patterns): sponsors are dicts with name and tags, patterns carry a sponsor name."""
     rng = random.Random(seed)
-    seeds = load_seeds()
     sponsors, patterns = [], []
     sponsor_count = -(-size // PATTERNS_PER_SPONSOR)
     for s in range(sponsor_count):
@@ -70,8 +64,8 @@ def build_catalog(size, seed=1234):
                     language = code
                     break
                 lang_roll -= share
-            intros = [_rename(v, old_names, name) for v in base["intro_variants"]]
-            outros = [_rename(v, old_names, name) for v in base["outro_variants"]]
+            intros = [_rename(v, old_names, name) for v in base.get("intro_variants", [])]
+            outros = [_rename(v, old_names, name) for v in base.get("outro_variants", [])]
             rng.shuffle(intros)
             rng.shuffle(outros)
             patterns.append({
@@ -109,11 +103,11 @@ def write_catalog(db, sponsors, patterns):
                 source_language=p["source_language"], category=p["category"])
 
 
-def mix_summary(patterns):
+def mix_summary(patterns, seeds):
     n = len(patterns)
     count = lambda pred: sum(1 for p in patterns if pred(p))  # noqa: E731
     lengths = sorted(len(p["text_template"]) for p in patterns)
-    seed_lengths = sorted(len(s["text_template"]) for s in load_seeds())
+    seed_lengths = sorted(len(s["text_template"]) for s in seeds)
     return {
         "patterns": n,
         "sponsors": len({p["sponsor"] for p in patterns}),

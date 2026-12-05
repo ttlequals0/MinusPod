@@ -226,10 +226,11 @@ class TestMergeGapSettingPlumbing:
         original = detect.merge_ads_across_short_content_gaps
 
         def spy(ads, segs, min_content_seconds, max_merged_seconds=300.0,
-                false_positive_corrections=None):
+                false_positive_corrections=None, barriers=None):
             captured['min_content_seconds'] = min_content_seconds
             return original(ads, segs, min_content_seconds, max_merged_seconds,
-                            false_positive_corrections=false_positive_corrections)
+                            false_positive_corrections=false_positive_corrections,
+                            barriers=barriers)
 
         with patch.object(detect, 'merge_ads_across_short_content_gaps', spy):
             detect._refine_boundaries(ads_in, segments, db=mock_db)
@@ -250,10 +251,11 @@ class TestMergeGapSettingPlumbing:
         original = detect.merge_ads_across_short_content_gaps
 
         def spy(ads, segs, min_content_seconds, max_merged_seconds=300.0,
-                false_positive_corrections=None):
+                false_positive_corrections=None, barriers=None):
             captured['min_content_seconds'] = min_content_seconds
             return original(ads, segs, min_content_seconds, max_merged_seconds,
-                            false_positive_corrections=false_positive_corrections)
+                            false_positive_corrections=false_positive_corrections,
+                            barriers=barriers)
 
         with patch.object(detect, 'merge_ads_across_short_content_gaps', spy):
             result = detect._refine_boundaries(ads_in, segments, db=mock_db)

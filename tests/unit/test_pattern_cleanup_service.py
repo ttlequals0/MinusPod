@@ -1255,7 +1255,7 @@ def test_tick_returns_promptly_while_run_works_in_background(temp_db):
     ran_on = []
     caller = threading.current_thread()
 
-    def slow_run(db, run_id, started_at, *, force, trigger, original_route=None):
+    def slow_run(db, run_id, started_at, *, force, trigger, original_route=None, pattern_ids=None):
         ran_on.append(threading.current_thread())
         entered.set()
         # An inline run must not wait here, so the assertion below fails at once.
