@@ -36,7 +36,6 @@ def _confirm_cut_markers(db, slug, episode_id) -> int:
     episode = db.get_episode(slug, episode_id) or {}
     podcast = db.get_podcast_row(slug)
     existing = db.get_confirmed_corrections(podcast['id'], episode_id)
-    transcript = db.get_transcript_for_timestamps(slug, episode_id)
     service = PatternService(db)
     confirmed = 0
     processed = 0
@@ -50,7 +49,7 @@ def _confirm_cut_markers(db, slug, episode_id) -> int:
                        'reason': marker.get('reason', '')}
         response = _handle_confirm_correction(
             db, service, slug, episode_id, original_ad, {}, addressing_mode=marker.get('addressing_mode'),
-            podcast=podcast, transcript=transcript)
+            podcast=podcast)
         if getattr(response, 'status_code', 500) < 400:
             confirmed += 1
         else:

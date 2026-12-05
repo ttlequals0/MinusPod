@@ -10,7 +10,7 @@ import re
 from brand_contamination import brand_mention_offsets
 from config import MIN_AD_DURATION
 from sponsor_service import SponsorService
-from text_pattern_matcher import AD_TRANSITION_PHRASES, find_transition_offsets
+from text_pattern_matcher import AD_TRANSITION_PHRASES, find_transition_offsets, word_in_span
 from utils.markers import DAI_CORE_SPANS, MERGED_MEMBER_SPANS, finite_number
 
 # A host opening a new read: "(Hey,) this is <Name> from ..." or a sponsor credit phrase other than
@@ -198,10 +198,10 @@ def build_split_pieces(spans: list[dict], start: float, end: float,
     pieces: list[dict] = []
     for i in range(len(bounds) - 1):
         piece_start, piece_end = bounds[i], bounds[i + 1]
-        # Positive-measure overlap: a span that only touches a boundary
-        # belongs to its neighbour, not both pieces.
+        # A span that only touches a boundary belongs to its neighbour, not both pieces.
         in_piece = [span for span in spans
-                    if span['end'] > piece_start and span['start'] < piece_end]
+                    if word_in_span(span['start'], span['end'], piece_start, piece_end,
+                                    closed_end=i == len(bounds) - 2)]
         text = ' '.join(span['text'] for span in in_piece)
         lo = in_piece[0]['offset'] if in_piece else 0
         hi = (in_piece[-1]['offset'] + len(in_piece[-1]['text'])) if in_piece else 0

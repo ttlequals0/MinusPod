@@ -38,12 +38,15 @@ def client():
         yield c
 
 
-def _mock_db(transcript):
+def _mock_db(transcript, span=(0.0, 60.0)):
+    """A db whose episode holds `transcript` as one whisper segment over `span`."""
     db = MagicMock()
     db.get_transcript_for_timestamps.return_value = transcript
+    db.get_original_segments.return_value = [
+        {'start': span[0], 'end': span[1], 'text': transcript.split('] ', 1)[1]}]
+    db.get_episode.return_value = {}
     db.get_podcast_by_slug.return_value = {'id': 42, 'slug': SLUG}
     db.get_podcast_row.return_value = {'id': 42, 'slug': SLUG}
-    db.find_pattern_by_text.return_value = None
     db.get_known_sponsor_by_name.return_value = None
     db.get_ad_patterns.return_value = []
     # Duration caps read real numbers; a bare MagicMock floats to 1.0.
@@ -75,14 +78,14 @@ def test_clean_confirm_still_creates_a_pattern(client):
 
 def test_confirm_past_the_duration_ceiling_creates_no_pattern(client):
     """176s is the span that produced the bad pattern in production."""
-    db = _mock_db(CONTENT_THEN_AD)
+    db = _mock_db(CONTENT_THEN_AD, (1191.5, 1367.9))
     assert _confirm(client, db, 1191.5, 1367.9).status_code == 200
     db.create_ad_pattern.assert_not_called()
 
 
 def test_the_correction_is_still_recorded_when_the_pattern_is_refused(client):
     """Refusing to generalize must not refuse the correction itself."""
-    db = _mock_db(CONTENT_THEN_AD)
+    db = _mock_db(CONTENT_THEN_AD, (1191.5, 1367.9))
     resp = _confirm(client, db, 1191.5, 1367.9)
     assert resp.status_code == 200
     db.create_pattern_correction.assert_called()

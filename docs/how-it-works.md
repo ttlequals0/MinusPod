@@ -175,12 +175,20 @@ To keep the same text from being learned twice, learning a near-identical match 
 **User Corrections:**
 In the ad editor, you can confirm, reject, or adjust detected ads:
 - **Confirm** - Creates/updates patterns in the database, incrementing confirmation count
-- **Adjust Boundaries** - Corrects start/end times for an ad; also creates patterns from adjusted boundaries (like confirm), so the learned pattern text matches the corrected range
+- **Adjust Boundaries** - Corrects start/end times for an ad; also creates patterns from adjusted boundaries (like confirm), so the learned pattern text and duration match the corrected range
 - **Mark as Not Ad** - Flags as false positive and stores the transcript text. Similar text is automatically excluded in future episodes of the same podcast using TF-IDF similarity matching (cross-episode false positive learning)
 
-Confirm, Adjust, and the manual "create" flow all check the marked text for
-multiple ad-transition phrases (e.g. two sponsors read back to back) and split
-it into one pattern per sponsor instead of a single contaminated pattern.
+Confirm and Adjust learn a new pattern the way automatic learning does: from the
+episode's word-timed transcript, clipped to the span word by word, split at the
+reviewed marker's merged reads, DAI cuts and brand handoffs, with every piece
+gated. A transcript without word times (YouTube captions, a whisper API that
+returns none) learns only a span that starts and ends on segment edges, and an
+episode without a stored transcript learns nothing; the correction is still
+recorded. A confirm whose text matches a disabled pattern (one you turned off,
+or one cleanup merged or split) does not bring it back as an active copy. The
+manual "create" flow checks the marked text for multiple ad-transition phrases
+(e.g. two sponsors read back to back) and splits it into one pattern per sponsor
+instead of a single contaminated pattern.
 
 **Pattern Management:**
 Access the Patterns page from the navigation bar to:
