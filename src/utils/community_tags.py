@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import csv
-import hashlib
 import json
 import os
 import re
@@ -16,38 +15,8 @@ UNIVERSAL_TAG = 'universal'
 # Upstream MinusPod repo identity, used by the update checker.
 GITHUB_REPO = 'ttlequals0/MinusPod'
 
-# MANIFEST_VERSION bumps when the manifest envelope changes; VOCABULARY_VERSION when tags are
-# added or removed. The manifest generator and sync job import these rather than keeping copies.
-# v2 (#400): thin index, entries carry content_hash + path instead of inline `data`.
-# Clients still read v1 inline manifests.
-MANIFEST_VERSION = 2
 VOCABULARY_VERSION = 1
-
-
-def content_hash_for_bytes(raw: bytes) -> str:
-    """Content hash of a published per-pattern file's exact raw bytes.
-    The manifest generator and sync client must both call this on the same bytes, or every
-    row reads as changed each sync. Never hash a re-serialized dict (key order/whitespace diverge)."""
-    return hashlib.sha256(raw).hexdigest()
-
-# Legacy bundle format read by the manifest generator.
-BUNDLE_FORMAT = 'minuspod-community-submission'
-
-
-def iter_bundle_patterns(raw):
-    """Yield each pattern dict inside a payload, regardless of shape.
-
-    A flat file yields ``raw`` itself; a bundle (``raw['format'] == BUNDLE_FORMAT``) yields each
-    entry in ``raw['patterns']``. Non-dict entries are skipped.
-    """
-    if not isinstance(raw, dict):
-        return
-    if raw.get('format') == BUNDLE_FORMAT:
-        for p in raw.get('patterns') or []:
-            if isinstance(p, dict):
-                yield p
-        return
-    yield raw
+ADSIEVE_BATCH_LIMIT = 50  # patterns per submission or selected cleanup run; the UI repeats it
 
 # ad_patterns.source values. Centralized so API/DB/UI agree on spelling.
 PATTERN_SOURCE_LOCAL = 'local'
@@ -57,6 +26,18 @@ PATTERN_SOURCE_IMPORTED = 'imported'
 # disabled_reason values a community sync writes itself.
 DISABLED_TIER_UNPLACEABLE = 'tier_unplaceable'
 DISABLED_CATEGORY_FILTERED = 'category_filtered'
+DISABLED_LANGUAGE_FILTERED = 'language_filtered'
+DISABLED_DOWNVOTED = 'community_downvoted'
+DISABLED_TAKEDOWN = 'community_takedown'
+
+# The public AdSieve server; operators can point an instance elsewhere in Settings.
+DEFAULT_SERVER_URL = 'https://adsieve.minuspod.app'
+CONSENT_NEITHER = 'neither'
+CONSENT_RECEIVE = 'receive'
+CONSENT_CONTRIBUTE = 'contribute'
+CONSENTS = (CONSENT_NEITHER, CONSENT_RECEIVE, CONSENT_CONTRIBUTE)
+SYNC_FREQUENCIES = ('daily', 'weekly')
+PINNED_CONTRACT_VERSION = '0.15.2'
 PATTERN_SOURCES: frozenset[str] = frozenset({
     PATTERN_SOURCE_LOCAL, PATTERN_SOURCE_COMMUNITY, PATTERN_SOURCE_IMPORTED,
 })

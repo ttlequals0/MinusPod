@@ -90,16 +90,16 @@ class TestGateBShortSponsor:
         detector.text_pattern_matcher.create_patterns_from_ad.assert_called_once()
 
     def test_misspelling_of_a_known_brand_is_known(self, detector):
-        assert detector._sponsor_blocked_by_gates("Woop", set(), frozenset()) is False
+        assert detector._sponsor_blocked_by_gates("Woop", set(), frozenset(), _segments(), (0.0, 60.0)) is False
 
     def test_known_short_brand_is_known_without_a_pattern(self, detector):
-        assert detector._sponsor_blocked_by_gates("Venmo", set(), frozenset()) is False
+        assert detector._sponsor_blocked_by_gates("Venmo", set(), frozenset(), _segments(), (0.0, 60.0)) is False
 
     def test_pattern_only_sponsor_is_known(self, detector):
-        assert detector._sponsor_blocked_by_gates("Foobr", {"foobr"}, frozenset()) is False
+        assert detector._sponsor_blocked_by_gates("Foobr", {"foobr"}, frozenset(), _segments(), (0.0, 60.0)) is False
 
     def test_unknown_short_word_stays_blocked(self, detector):
-        assert detector._sponsor_blocked_by_gates("Foobr", set(), frozenset()) is True
+        assert detector._sponsor_blocked_by_gates("Foobr", set(), frozenset(), _segments(), (0.0, 60.0)) is True
 
     def test_long_name_bypasses_gate_b_entirely(self, detector):
         detector.learn_from_detections(
@@ -120,6 +120,150 @@ class TestGateBShortSponsor:
         call = detector.text_pattern_matcher.create_patterns_from_ad.call_args
         assert call is not None
         assert call.kwargs["sponsor"] == "Xero"
+
+
+# Shortened Swedish reads whose short brand is not in the registry; each names
+# its own .se domain.
+_IKEA_READ = [
+    {"start": 0.0, "end": 8.0, "text": "Hallå där! Vi på Ikea vill berätta att flera av våra "
+                                       "favoritprodukter har fått ett nytt lägre pris."},
+    {"start": 8.0, "end": 16.0, "text": "Upptäck dem i ditt Ikea-varuhus eller på Ikea.se."},
+]
+_LENDO_READ = [
+    {"start": 0.0, "end": 10.0, "text": "Ett första steg mot en bättre relation till sin "
+                                        "plånbok kan vara att samla sina lån."},
+    {"start": 10.0, "end": 20.0, "text": "Samla dina lån till ett på Lendo.se, Sveriges "
+                                         "största jämförelsetjänst för lån."},
+]
+_PWC_READ = [
+    {"start": 0.0, "end": 10.0, "text": "Med PwCs experter, globala nätverk och ledande "
+                                        "tekniksamarbeten får du hjälp att skapa säkra lösningar."},
+    {"start": 10.0, "end": 20.0, "text": "Utforska ditt nästa steg på pwc.se."},
+]
+
+
+def _blocked(detector, sponsor, segments):
+    return detector._sponsor_blocked_by_gates(
+        sponsor, set(), frozenset(), segments, (0.0, segments[-1]["end"]))
+
+
+def _read(text):
+    return [{"start": 0.0, "end": 60.0, "text": text}]
+
+
+class TestGateBBrandEvidence:
+    """An unknown short word passes Gate B only when the read names the brand's own domain."""
+
+    @pytest.mark.parametrize("sponsor, segments", [
+        ("IKEA", _IKEA_READ), ("Lendo", _LENDO_READ), ("PwC", _PWC_READ)])
+    def test_a_read_naming_its_own_domain_passes(self, detector, sponsor, segments):
+        assert _blocked(detector, sponsor, segments) is False
+
+    @pytest.mark.parametrize("sponsor, segments", [
+        ("IKEA", _IKEA_READ), ("Lendo", _LENDO_READ), ("PwC", _PWC_READ)])
+    def test_the_read_goes_on_to_pattern_creation(self, detector, sponsor, segments):
+        detector.learn_from_detections(
+            [_ad(sponsor, end=segments[-1]["end"])], segments,
+            podcast_id="podA", episode_id="ep1")
+        detector.text_pattern_matcher.create_patterns_from_ad.assert_called_once()
+
+    def test_a_repeated_short_name_without_a_domain_stays_blocked(self, detector):
+        text = "Lendo hjälper dig. Lendo jämför lån. Lendo är gratis."
+        assert _blocked(detector, "Lendo", _read(text)) is True
+
+    def test_another_brands_domain_is_no_evidence(self, detector):
+        text = "Lendo hjälper dig att samla lån. Lendo jämför. Läs mer på klarna.se."
+        assert _blocked(detector, "Lendo", _read(text)) is True
+
+    @pytest.mark.parametrize("sponsor, domain", [
+        ("Hello", "hellofresh.com"), ("Daily", "dailyharvest.com"), ("Total", "totalwine.com"),
+        ("Music", "amazonmusic.com"), ("Radio", "iheartradio.com"), ("Video", "primevideo.com")])
+    def test_a_name_inside_a_longer_domain_stays_blocked(self, detector, sponsor, domain):
+        text = f"{sponsor} makes it easy. {sponsor} every week. Go to {domain} today."
+        assert _blocked(detector, sponsor, _read(text)) is True
+
+    @pytest.mark.parametrize("text", [
+        "Paid is simple. Paid every week. Go to getpaid.com today.",
+        "Paid is simple. Paid every week. Use code PAID at checkout.",
+    ])
+    def test_paid_stays_blocked_with_a_prefixed_domain_or_a_code(self, detector, text):
+        assert _blocked(detector, "Paid", _read(text)) is True
+
+    def test_a_promo_code_alone_does_not_open_the_gate(self, detector):
+        text = "Lendo hjälper dig. Lendo jämför lån. Use code LENDO at checkout."
+        assert _blocked(detector, "Lendo", _read(text)) is True
+
+    @pytest.mark.parametrize("sponsor", ["Show", "Promo", "Shop", "Info", "News", "Store"])
+    def test_junk_and_web_words_stay_blocked_with_their_own_domain(self, detector, sponsor):
+        word = sponsor.lower()
+        text = f"{sponsor} {word} {word}. Use code {word}. Visit {word}.com or {word}.se."
+        assert _blocked(detector, sponsor, _read(text)) is True
+
+    @pytest.mark.parametrize("sponsor, text", [
+        ("Music", "Music everywhere. Music on demand. Go to amazon-music.com today."),
+        ("Hello", "Hello neighbours. Hello again. Join us at hello.community today."),
+        ("Dream", "Dream big. Dream together. Sign up at dreamteams today."),
+        ("Kring", "Kring bilen. Kring vägen. Läs mer på bilförsäkring.se idag."),
+        ("Spoon", "Spoon up. Spoon in. Go to magic spoon dot com today."),
+    ])
+    def test_a_cut_or_spoken_host_is_not_the_brands_own_domain(self, detector, sponsor, text):
+        assert _blocked(detector, sponsor, _read(text)) is True
+
+    def test_an_ad_vocabulary_word_stays_blocked_with_its_own_domain(self, detector):
+        # Pitch is not a junk label to is_non_brand_name; NON_BRAND_WORDS stops it.
+        text = "Pitch perfect. Pitch every week. Go to pitch.com today."
+        assert _blocked(detector, "Pitch", _read(text)) is True
+
+    def test_surrounding_whitespace_does_not_bypass_the_screen(self, detector):
+        text = "Brand brand brand. Visit brand.com today."
+        assert _blocked(detector, "Brand ", _read(text)) is True
+
+    @pytest.mark.parametrize("sponsor", ["Show", "Paid"])
+    def test_repeated_label_words_without_a_domain_stay_blocked(self, detector, sponsor):
+        text = f"{sponsor}. {sponsor} by the team. {sponsor} again, {sponsor.lower()}."
+        detector.learn_from_detections(
+            [_ad(sponsor)], _read(text), podcast_id="podA", episode_id="ep1")
+        detector.text_pattern_matcher.create_patterns_from_ad.assert_not_called()
+
+
+class TestGateBEndToEnd:
+    """Real matcher, sponsor service and database: what Gate B lets through becomes a pattern."""
+
+    @pytest.fixture
+    def real_detector(self, temp_db):
+        from sponsor_service import SponsorService
+        from text_pattern_matcher import TextPatternMatcher
+        det = AdDetector(api_key="test-key")
+        det.db = temp_db
+        det.text_pattern_matcher = TextPatternMatcher(db=temp_db)
+        det.sponsor_service = SponsorService(temp_db)
+        det.audio_fingerprinter = None
+        return det
+
+    @staticmethod
+    def _stretch(segments, end=30.0):
+        # Pattern creation needs a span of at least its minimum duration.
+        out = [dict(seg) for seg in segments]
+        out[-1]["end"] = end
+        return out
+
+    @pytest.mark.parametrize("sponsor, segments", [("IKEA", _IKEA_READ), ("PwC", _PWC_READ)])
+    def test_a_short_brand_with_its_own_domain_is_learned(self, real_detector, temp_db,
+                                                          sponsor, segments):
+        segments = self._stretch(segments)
+        learned = real_detector.learn_from_detections(
+            [_ad(sponsor, end=segments[-1]["end"])], segments,
+            podcast_id="example-podcast", episode_id="a1b2c3d4e5f6")
+        assert learned == 1
+        assert temp_db.get_known_sponsor_by_name(sponsor) is not None
+
+    def test_a_name_inside_another_domain_mints_no_row(self, real_detector, temp_db):
+        segments = _read("Hello is the meal kit for busy weeks. Hello delivers fresh "
+                         "ingredients to your door every week. Go to hellofresh.com today.")
+        learned = real_detector.learn_from_detections(
+            [_ad("Hello")], segments, podcast_id="example-podcast", episode_id="a1b2c3d4e5f6")
+        assert learned == 0
+        assert temp_db.get_known_sponsor_by_name("Hello") is None
 
 
 def test_learning_skips_silent_remainder_cut_with_the_ad(detector):

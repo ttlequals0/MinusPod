@@ -3,9 +3,9 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   getFeedTags,
   setFeedUserTags,
-  getTagVocabulary,
   type FeedTagBreakdown,
 } from '../api/community';
+import { useTagVocabulary } from '../hooks/useTagVocabulary';
 import { TagChips } from './TagChips';
 import { Skeleton } from './Skeleton';
 import { Plus } from 'lucide-react';
@@ -29,15 +29,7 @@ export function FeedTagsEditor({ slug }: Props) {
     queryFn: () => getFeedTags(slug),
   });
 
-  const { data: vocab } = useQuery({
-    queryKey: ['tagVocabulary'],
-    queryFn: getTagVocabulary,
-    // Vocabulary ships with the app image; a runtime change would require a
-    // restart, which blows the React Query cache anyway. Infinity = one fetch
-    // per page load, no refresh-on-focus.
-    staleTime: Infinity,
-    gcTime: Infinity,
-  });
+  const { data: vocab } = useTagVocabulary();
 
   const save = useMutation({
     mutationFn: (userTags: string[]) => setFeedUserTags(slug, userTags),

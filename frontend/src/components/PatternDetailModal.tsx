@@ -3,7 +3,7 @@ import { Plus } from 'lucide-react';
 import { useDraftClose } from '../hooks/useDraftClose';
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AdPattern, updatePattern, deletePattern, splitPattern, describePatternAudioOutcome } from '../api/patterns';
+import { AdPattern, isAdSievePattern, updatePattern, deletePattern, splitPattern, describePatternAudioOutcome } from '../api/patterns';
 import { getSponsors, addSponsor } from '../api/sponsors';
 import { getErrorMessage } from '../api/client';
 import { ScopeBadge } from './ScopeBadge';
@@ -23,12 +23,17 @@ import StatTile from './StatTile';
 import { DemoDisabled } from './DemoDisabled';
 import PatternAudioSection from './PatternAudioSection';
 import PageTabs from './PageTabs';
+import { AdSieveSharePanel, canSharePattern } from './AdSieveSharePanel';
+import { useCommunitySyncStatus } from '../hooks/useCommunitySyncStatus';
+import AdSieveVoteButtons, { isVotable } from './AdSieveVoteButtons';
+import { AdSieveStateBadges } from './AdSieveStateBadges';
 
-type DialogTab = 'details' | 'audio';
-const DIALOG_TABS = [
+type DialogTab = 'details' | 'audio' | 'share';
+const BASE_TABS = [
   { value: 'details', label: 'Details' },
   { value: 'audio', label: 'Audio' },
 ] as const;
+const SHARE_TAB = { value: 'share', label: 'Share' } as const;
 
 // 44px icon buttons below sm, text buttons from sm
 
@@ -41,7 +46,11 @@ interface PatternDetailModalProps {
 function PatternDetailModal({ pattern, onClose, onSave }: PatternDetailModalProps) {
   const queryClient = useQueryClient();
   const [isEditing, setIsEditing] = useState(false);
-  const [tab, setTab] = useState<DialogTab>('details');
+  const [requestedTab, setTab] = useState<DialogTab>('details');
+  const { canContribute } = useCommunitySyncStatus();
+  const showShare = canContribute && canSharePattern(pattern);
+  const tab: DialogTab = requestedTab === 'share' && !showShare ? 'details' : requestedTab;
+  const dialogTabs = showShare ? [...BASE_TABS, SHARE_TAB] : BASE_TABS;
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [editedPattern, setEditedPattern] = useState({
     text_template: pattern.text_template || '',
@@ -135,6 +144,10 @@ function PatternDetailModal({ pattern, onClose, onSave }: PatternDetailModalProp
   const splitLabel = splitMutation.isPending ? 'Splitting...' : 'Split';
   const saveLabel = updateMutation.isPending ? 'Saving...' : 'Save';
 
+  const closeButton = (
+    <button onClick={requestClose} className={`${dialogFooterBtn} max-sm:w-full ${btnOutline}`}>Close</button>
+  );
+
   return (
     <Modal ariaLabel="Pattern details" onClose={requestClose} panelClassName="max-w-2xl w-full"
       header={(
@@ -148,11 +161,15 @@ function PatternDetailModal({ pattern, onClose, onSave }: PatternDetailModalProp
           </div>
           {/* -mb-[17px] lays the tab rule over the header rule below the 16px padding */}
           <div className="mt-3 -mb-[17px]">
-            <PageTabs id="pattern-dialog" label="Pattern sections" tabs={DIALOG_TABS} active={tab} onChange={setTab} flush />
+            <PageTabs id="pattern-dialog" label="Pattern sections" tabs={dialogTabs} active={tab} onChange={setTab} flush />
           </div>
         </div>
       )}
-      footer={(
+      footer={tab === 'share' ? (
+        <div className="flex w-full justify-end">
+          {closeButton}
+        </div>
+      ) : (
         <div className={`flex flex-nowrap items-start justify-between gap-2 w-full ${showDeleteConfirm ? 'max-sm:grid max-sm:grid-cols-2 max-sm:gap-2' : dialogFooterGrid}`}>
           <div className="flex flex-nowrap items-start gap-1 sm:gap-2 max-sm:contents">
             {pattern.is_active && (
@@ -227,12 +244,7 @@ function PatternDetailModal({ pattern, onClose, onSave }: PatternDetailModalProp
               </>
             ) : (
               <>
-                <button
-                  onClick={requestClose}
-                  className={`${dialogFooterBtn} max-sm:w-full ${btnOutline}`}
-                >
-                  Close
-                </button>
+                {closeButton}
                 <button
                   onClick={() => { setTab('details'); setIsEditing(true); }}
                   className={`${dialogFooterBtn} max-sm:w-full ${btnPrimary}`}
@@ -253,6 +265,28 @@ function PatternDetailModal({ pattern, onClose, onSave }: PatternDetailModalProp
           <StatTile label="False positives" value={pattern.false_positive_count} tone="destructive" />
           <StatTile label="Status" value={pattern.is_active ? 'Active' : 'Inactive'} />
         </div>
+
+        {isAdSievePattern(pattern) && pattern.community_id && (
+          <p className="text-xs text-muted-foreground">
+            AdSieve ID: <span className="break-all">{pattern.community_id}</span>
+            {pattern.protected_from_sync && <> <span className="whitespace-nowrap">(protected from sync)</span></>}
+          </p>
+        )}
+
+        {isVotable(pattern) && (
+          <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+            <div className="min-w-0 space-y-1">
+              <p className="text-sm font-medium text-foreground">Your vote on AdSieve</p>
+              <p className="text-xs text-muted-foreground">
+                {pattern.community_vote === 'up' ? 'You upvoted this pattern.'
+                  : pattern.community_vote === 'down' ? 'You downvoted this pattern, so it stays off here.'
+                    : 'You have not voted on this pattern.'}
+              </p>
+              <div className="flex flex-wrap items-center gap-1"><AdSieveStateBadges pattern={pattern} /></div>
+            </div>
+            <AdSieveVoteButtons pattern={pattern} variant="dialog" />
+          </div>
+        )}
 
         {/* Editable Fields */}
         {isEditing ? (
@@ -456,6 +490,13 @@ function PatternDetailModal({ pattern, onClose, onSave }: PatternDetailModalProp
         hidden={tab !== 'audio'} className={`p-4 space-y-4 ${focusRing}`}>
         <PatternAudioSection pattern={pattern} active={tab === 'audio'} />
       </div>
+
+      {showShare && (
+        <div role="tabpanel" id="pattern-dialog-panel-share" aria-labelledby="pattern-dialog-tab-share" tabIndex={0}
+          hidden={tab !== 'share'} className={`p-4 space-y-4 ${focusRing}`}>
+          <AdSieveSharePanel pattern={pattern} active={tab === 'share'} unsaved={dirty} />
+        </div>
+      )}
 
       {splitMutation.data && describePatternAudioOutcome(splitMutation.data) && (
         <div className="px-4 pb-4">

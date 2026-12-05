@@ -56,7 +56,7 @@ from utils.prompt import (
     format_sponsor_block, render_prompt, apply_override, seed_sponsors_enabled,
     format_detection_notes_block, scrub_description, strip_comments_from_prompt
 )
-from utils.text import most_mentioned, truncate, word_boundary_re
+from utils.text import extract_text_from_segments, most_mentioned, truncate, word_boundary_re
 from utils.short_asks import stamp_short_ask
 from utils.time import overlap_ratio, ranges_overlap
 
@@ -103,13 +103,14 @@ from ad_detector.cue_pair_ads import synthesize_ads_from_cue_pairs
 from ad_detector.keep_content import CONTENT_SYSTEM_PROMPT, invert_content_to_ads
 from llm_capabilities import PASS_AD_DETECTION_1, PASS_AD_DETECTION_2
 from sponsor_service import (
-    SponsorService, is_known_single_word_sponsor, prompt_sponsor_name, registry_name_set)
+    SponsorService, has_own_domain, is_known_single_word_sponsor, prompt_sponsor_name,
+    registry_name_set)
 from text_pattern_matcher import is_defined_pattern
 from transcriber.segments import drop_loop_cues, find_loop_runs
 from text_recurrence import format_recurrence_hint
 from utils.constants import (
     INVALID_SPONSOR_VALUES,
-    canonical_sponsor, is_brand_token,
+    canonical_sponsor, is_brand_token, is_non_brand_token,
     LEARNING_MIN_CONFIDENCE, LEARNING_MIN_CONFIDENCE_LONG,
     LEARNING_LONG_DURATION_THRESHOLD, LEARNING_MIN_PATTERN_DURATION,
     mentions_advertising,
@@ -145,6 +146,7 @@ from .boundaries import (
     get_uncovered_portions,
     record_absorbed_detection,
     region_matches_marker,
+    weak_detection_extends_pattern,
     removal_coverage_regions,
     tighten_pattern_regions,
     merge_same_sponsor_ads,
@@ -221,6 +223,13 @@ __all__ = [
 ]
 
 logger = logging.getLogger('podcast.claude')
+
+
+def _evidenced_short_brand(sponsor: str, text: str) -> bool:
+    """Whether the read writes sponsor's own domain ("ikea.se" for IKEA) and sponsor
+    is not a word that is never a brand (is_non_brand_token)."""
+    return not is_non_brand_token(sponsor) and has_own_domain(sponsor.strip(), text)
+
 
 def _interior_text(segments: list[dict], lo: float, hi: float) -> str:
     """Words centred strictly inside (lo, hi), plus untimed segments lying wholly inside it."""
@@ -3083,11 +3092,14 @@ class AdDetector:
         return canonical_sponsor(sponsor)
 
     def _sponsor_blocked_by_gates(
-        self, sponsor: str, active_pattern_sponsors: set, registry_names: set
+        self, sponsor: str, active_pattern_sponsors: set, registry_names: set,
+        segments: list[dict], bounds: tuple[float, float],
     ) -> bool:
         """Apply Gate A (prefix-of-known) and Gate B (unknown short single word).
 
-        Returns True if the sponsor should be rejected."""
+        Gate B lets an unknown short word through only when the transcript in
+        bounds writes the brand's own domain (has_own_domain). Returns True if the sponsor
+        should be rejected."""
         # Gate A: reject sponsors that are strict prefixes of known sponsors
         if self.sponsor_service:
             sponsor_lower = sponsor.lower()
@@ -3102,7 +3114,8 @@ class AdDetector:
         # "Known" is defined once in is_known_single_word_sponsor.
         words = sponsor.strip().split()
         if len(words) == 1 and len(sponsor.strip()) < 6:
-            if not is_known_single_word_sponsor(sponsor, registry_names, active_pattern_sponsors):
+            if not (is_known_single_word_sponsor(sponsor, registry_names, active_pattern_sponsors)
+                    or _evidenced_short_brand(sponsor, extract_text_from_segments(segments, *bounds))):
                 logger.info(f"Skipping pattern for unknown short sponsor: '{sponsor}'")
                 return True
 
@@ -3212,7 +3225,8 @@ class AdDetector:
             if not sponsor:
                 continue
 
-            if self._sponsor_blocked_by_gates(sponsor, active_pattern_sponsors, registry_names):
+            if self._sponsor_blocked_by_gates(sponsor, active_pattern_sponsors, registry_names,
+                                              segments, learning_bounds(candidate)):
                 continue
 
             if candidate.get('_member_of'):
@@ -3377,6 +3391,12 @@ class AdDetector:
                         and current['start'] >= last['end']):
                     merged.append(_with_category_span(current.copy()))
                     continue
+                # A pattern edge yields only to a confident LLM bound: folded in,
+                # a weaker detection reaching past it would be cut on the
+                # pattern's confidence. Kept apart, validation judges its own.
+                if weak_detection_extends_pattern(last, current):
+                    merged.append(_with_category_span(current.copy()))
+                    continue
                 # A held transcript gap folds only into a detection that releases it.
                 td_last = bool(last.get(TRANSCRIPT_DIFF_FLAG))
                 release_transcript = td_last != bool(current.get(TRANSCRIPT_DIFF_FLAG))
@@ -3403,8 +3423,14 @@ class AdDetector:
                     # A gap only corroborates: the detection's edges win.
                     inherit_edge(last, current, 'start')
                     inherit_edge(last, current, 'end')
-                elif current['end'] > last['end'] and not release_transcript:
-                    inherit_edge(last, current, 'end')
+                    end_moved = True
+                else:
+                    end_moved = current['end'] > last['end'] and not release_transcript
+                    if end_moved:
+                        inherit_edge(last, current, 'end')
+                # The closing words travel with the end they describe.
+                if end_moved and current.get('end_text'):
+                    last['end_text'] = current['end_text']
                 invalidate_quote_alignment(last)
                 invalidate_word_timed_edges(last)
 
@@ -3552,6 +3578,10 @@ class AdDetector:
                 for j in range(i + 1, len(result)):
                     b = result[j]
                     if b.get('held_for_review'):
+                        continue
+                    # Same rule as the main sweep: a weak detection reaching past
+                    # a pattern marker is judged on its own confidence.
+                    if weak_detection_extends_pattern(a, b):
                         continue
                     a_dur = a['end'] - a['start']
                     b_dur = b['end'] - b['start']

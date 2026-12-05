@@ -473,7 +473,18 @@ TABLE_DDL['ad_patterns'] = """CREATE TABLE IF NOT EXISTS ad_patterns (
     cleanup_reviewed_at TEXT,
     cleanup_reviewed_hash TEXT,
     cleanup_stats_reviewed TEXT,
-    audio_removed INTEGER NOT NULL DEFAULT 0
+    audio_removed INTEGER NOT NULL DEFAULT 0,
+    community_vote TEXT,
+    community_vote_reason TEXT,
+    community_vote_at TEXT,
+    community_removal_reason TEXT,
+    community_submitted_at TEXT,
+    community_submit_result TEXT,
+    community_synced_hash TEXT,
+    community_synced_sponsor TEXT,
+    community_synced_language TEXT,
+    community_synced_text TEXT,
+    community_variant_id TEXT
 )"""
 
 TABLE_DDL['pattern_corrections'] = """CREATE TABLE IF NOT EXISTS pattern_corrections (
@@ -994,6 +1005,54 @@ TABLE_DDL['community_pattern_snapshots'] = """CREATE TABLE IF NOT EXISTS communi
     dependents_z BLOB
 )"""
 
+# Submissions and votes waiting for the pattern server; body is the exact JSON to send and never holds the instance ID.
+TABLE_DDL['community_outbox'] = """CREATE TABLE IF NOT EXISTS community_outbox (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind TEXT NOT NULL CHECK (kind IN ('submit', 'vote')),
+    pattern_id INTEGER,
+    community_id TEXT,
+    body TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'sending', 'done', 'failed')),
+    attempts INTEGER NOT NULL DEFAULT 0,
+    next_attempt_at TEXT,
+    last_error TEXT,
+    result TEXT,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+    updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+)"""
+COMMUNITY_OUTBOX_INDEX_SQL = (
+    "CREATE INDEX IF NOT EXISTS idx_community_outbox_due ON community_outbox(status, next_attempt_at)")
+
+# Cut ads a pattern matched, written once with the source at cut time; slug and episode are NULL after a delete.
+TABLE_DDL['pattern_cut_log'] = """CREATE TABLE IF NOT EXISTS pattern_cut_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    podcast_slug TEXT,
+    episode_id TEXT,
+    start_s REAL NOT NULL,
+    end_s REAL NOT NULL,
+    duration_s REAL NOT NULL,
+    source TEXT NOT NULL,
+    pattern_id INTEGER,
+    community_id TEXT,
+    sponsor TEXT,
+    category TEXT,
+    recorded_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+)"""
+PATTERN_CUT_LOG_INDEX_SQL = (
+    "CREATE INDEX IF NOT EXISTS idx_pattern_cut_log_episode ON pattern_cut_log(podcast_slug, episode_id)",
+)
+
+# One row per vote sent or contribution outcome; outlives the outbox and the pattern.
+TABLE_DDL['community_activity'] = """CREATE TABLE IF NOT EXISTS community_activity (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind TEXT NOT NULL,
+    detail TEXT,
+    recorded_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+)"""
+COMMUNITY_ACTIVITY_INDEX_SQL = (
+    "CREATE INDEX IF NOT EXISTS idx_community_activity_kind ON community_activity(kind)",
+)
+
 TABLE_DDL['ad_scope_networks'] = """CREATE TABLE IF NOT EXISTS ad_scope_networks (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
@@ -1226,6 +1285,8 @@ CREATE INDEX IF NOT EXISTS idx_episodes_episode_id ON episodes(episode_id);
 CREATE INDEX IF NOT EXISTS idx_episodes_podcast_episode ON episodes(podcast_id, episode_id);
 CREATE INDEX IF NOT EXISTS idx_episodes_status ON episodes(status);
 CREATE INDEX IF NOT EXISTS idx_episodes_created_at ON episodes(created_at);
+-- Covers the feeds list counts, so they read the index and not every episode row
+CREATE INDEX IF NOT EXISTS idx_episodes_feed_counts ON episodes(podcast_id, status, created_at, approval_pending_at);
 CREATE INDEX IF NOT EXISTS idx_episodes_sb_next_check ON episodes(sb_next_check_at) WHERE sb_next_check_at IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_episodes_sb_waiting ON episodes(sb_state) WHERE sb_state IN ('waiting','probing');
 CREATE INDEX IF NOT EXISTS idx_episodes_approval_pending ON episodes(approval_pending_at) WHERE approval_pending_at IS NOT NULL;
@@ -1345,4 +1406,10 @@ CREATE INDEX IF NOT EXISTS idx_addressing_log_podcast ON addressing_log(podcast_
 """ + TABLE_DDL['ad_scope_networks'] + """;
 """ + TABLE_DDL['ad_scope_platforms'] + """;
 """ + TABLE_DDL['community_pattern_snapshots'] + """;
+""" + TABLE_DDL['community_outbox'] + """;
+""" + COMMUNITY_OUTBOX_INDEX_SQL + """;
+""" + TABLE_DDL['pattern_cut_log'] + """;
+""" + ";\n".join(PATTERN_CUT_LOG_INDEX_SQL) + """;
+""" + TABLE_DDL['community_activity'] + """;
+""" + ";\n".join(COMMUNITY_ACTIVITY_INDEX_SQL) + """;
 """

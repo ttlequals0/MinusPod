@@ -926,6 +926,7 @@ def _commit_entry(slug: str, entry: dict, db, storage,
         if existing is not None and existing_id == episode_id:
             storage.delete_processed_file(slug, episode_id, keep_original=True)
             storage.remove_episode_artwork(slug, episode_id)
+            db.detach_pattern_cuts(db.get_connection(), slug, [episode_id])
             db.clear_episode_details(slug, episode_id, commit=commit)
             db.batch_reset_episodes_to_discovered(
                 slug, [episode_id], commit=commit)
@@ -938,6 +939,7 @@ def _commit_entry(slug: str, entry: dict, db, storage,
                 (podcast['id'], existing_id),
             )
             delete_matches_for_episode(conn, slug, existing_id)
+            db.detach_pattern_cuts(conn, slug, [existing_id])
             conn.execute("DELETE FROM episodes WHERE id = ?", (existing['id'],))
         db.upsert_episode(
             slug, episode_id,

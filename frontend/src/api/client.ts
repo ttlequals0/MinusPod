@@ -150,6 +150,13 @@ export class ApiError extends Error {
   }
 }
 
+// The machine-readable code an error response carries, or undefined.
+export function getApiErrorCode(error: unknown): string | undefined {
+  if (!(error instanceof ApiError)) return undefined;
+  const code = (error.body as { code?: unknown } | null | undefined)?.code;
+  return typeof code === 'string' ? code : undefined;
+}
+
 // Reads a jobState off any response body (success or error), ignoring values
 // the client does not know.
 export function jobStateOf(body: unknown): JobState | undefined {
