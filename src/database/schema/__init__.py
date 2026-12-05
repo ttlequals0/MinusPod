@@ -2640,6 +2640,8 @@ class SchemaMixin(DeferredUpgradeMixin):
         for name in ('superseded_at', 'pattern_scope', 'podcast_slug'):
             self._add_column_if_missing(conn, 'pattern_cleanup_suggestions', name,
                                         'TEXT', cleanup_suggestion_cols)
+        snapshot_cols = self._get_table_columns(conn, 'community_pattern_snapshots')
+        self._add_column_if_missing(conn, 'community_pattern_snapshots', 'server_origin', 'TEXT', snapshot_cols)
         cleanup_accounting_gate = 'pattern_cleanup_accounting_v1'
         if not conn.execute('SELECT 1 FROM schema_migrations WHERE name = ?',
                             (cleanup_accounting_gate,)).fetchone():

@@ -13931,6 +13931,9 @@ paths:
                         cursor:
                           type: [string, 'null']
                           description: Manifest version in effect when the snapshot was taken
+                        serverOrigin:
+                          type: [string, 'null']
+                          description: scheme://host:port of the AdSieve server the rows came from. Null means saved before origins were recorded; it restores unless a server change is waiting for its first full sync. An empty string means saved while such a change was waiting; it never restores. Any other value restores only when it matches the configured server.
 
   /community-patterns/snapshots/{snapshot_id}/restore:
     post:
@@ -13962,6 +13965,11 @@ paths:
                   skippedProtected: { type: integer, description: Protected rows left as they are }
         '404':
           description: No such snapshot
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '409':
+          description: The snapshot cannot be restored on this server, see serverOrigin (code snapshot_server_mismatch). Nothing is changed.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
