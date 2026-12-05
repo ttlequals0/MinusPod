@@ -60,7 +60,7 @@ def test_original_recovery_decodes_after_standby_success_without_persisting_evid
     assert result['local_outcome']['model'] == 'original-model'
     assert result['local_outcome']['outcome'] == 'success'
     loader.assert_called_once_with(load_config={
-        'model': 'original-model', 'device': 'cpu', 'compute_type': 'int8'})
+        'model': 'original-model', 'device': 'cpu', 'compute_type': 'int8', 'cpu_threads': 0})
     assert json.loads(temp_db.get_setting(transcriber.local.LOCAL_OUTCOME_SETTING)) == previous
 
 
@@ -195,7 +195,7 @@ def test_normal_load_replaces_stale_captured_device_or_compute(monkeypatch, chan
     monkeypatch.setattr(transcriber.local.ctranslate2, 'get_cuda_device_count', lambda: 0)
     getattr(singleton, entrypoint)()
     unload_mock.assert_called_once()
-    assert singleton._load_config == {**old, **changed}
+    assert singleton._load_config == {**old, **changed, 'cpu_threads': 0}
     assert constructor.call_args.kwargs['compute_type'] == changed['compute_type']
 
 

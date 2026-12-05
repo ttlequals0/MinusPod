@@ -8,7 +8,7 @@ Import offers three scopes: global settings and feeds, global settings only, or 
 
 The preview becomes stale if a destination setting in the import or selected feed configuration changes, or another import completes. Create a new preview before applying.
 
-The file format is versioned independently of the MinusPod application version. Unknown setting names are shown in preview and skipped. Newer unsupported file formats are rejected. Missing settings leave the destination unchanged. Null clears credentials or resets a supported nullable override; it is invalid for other non-nullable settings. Nullable overrides are:
+The file format is versioned independently of the MinusPod application version. Unknown setting names are shown in preview and skipped. This includes the retired `community_sync_cron`. The AdSieve choice, instance ID, server state and schedule slot belong to the instance and are not exported. Newer unsupported file formats are rejected. Missing settings leave the destination unchanged. Null clears credentials or resets a supported nullable override; it is invalid for other non-nullable settings. Nullable overrides are:
 
 - `verification_model`, `chapters_model`, `secondary_provider`, and `failover_llm_provider`
 - `llm_timeout_seconds`, `llm_max_retries`, `secondary_llm_timeout_seconds`, `secondary_llm_max_retries`, `failover_llm_timeout_seconds`, `failover_llm_max_retries`, and `failover_whisper_max_attempts`

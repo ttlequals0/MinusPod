@@ -1,5 +1,6 @@
 import logging
 import math
+import re
 
 from typing import TypedDict, NotRequired, TypeGuard, Any
 from collections.abc import Sequence
@@ -49,6 +50,11 @@ def word_spans(word_segments: Sequence[WordSegmentLike],
 def join_word_segments(word_segments: Sequence[WordSegmentLike]) -> str:
     """Join word segments into one utterance."""
     return word_spans(word_segments)[0]
+
+def words_spell_text(word_segments: Sequence[WordSegmentLike], text: str) -> bool:
+    """True when the words, joined, carry the same word tokens as `text` (case-insensitive)."""
+    return (re.findall(r'\w+', join_word_segments(word_segments).lower())
+            == re.findall(r'\w+', text.lower()))
 
 def is_text_segment(obj: Any) -> TypeGuard[TextSegmentLike]:
     """Check that an object is shaped like a `TextSegment`."""

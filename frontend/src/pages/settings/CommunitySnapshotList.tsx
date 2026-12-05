@@ -7,6 +7,7 @@ import { labelBase, selectBase } from '../../components/fieldStyles';
 import { subHeading } from '../../components/pageStyles';
 import { getErrorMessage } from '../../api/client';
 import {
+  COMMUNITY_SYNC_KEY,
   getCommunitySnapshots,
   getCommunitySyncSettings,
   restoreCommunitySnapshot,
@@ -18,7 +19,7 @@ import { formatDateTime, plural } from '../../utils/format';
 function CommunitySnapshotList() {
   const qc = useQueryClient();
   const { data } = useQuery({ queryKey: ['communitySnapshots'], queryFn: getCommunitySnapshots });
-  const { data: settings } = useQuery({ queryKey: ['communitySync'], queryFn: getCommunitySyncSettings });
+  const { data: settings } = useQuery({ queryKey: COMMUNITY_SYNC_KEY, queryFn: getCommunitySyncSettings });
   const keepId = useId();
   const [target, setTarget] = useState<CommunitySnapshot | null>(null);
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
@@ -31,8 +32,8 @@ function CommunitySnapshotList() {
         text: `Restored ${plural(r.restored, 'pattern')}. Re-added ${r.reinserted}, removed ${r.removed}, skipped ${r.skippedProtected} protected.`,
       });
       setTarget(null);
-      for (const key of ['patterns', 'patternStats', 'communitySync', 'communitySnapshots']) {
-        qc.invalidateQueries({ queryKey: [key] });
+      for (const queryKey of [['patterns'], ['patternStats'], COMMUNITY_SYNC_KEY, ['communitySnapshots']]) {
+        qc.invalidateQueries({ queryKey });
       }
     },
     onError: (e: unknown) => {
@@ -44,7 +45,7 @@ function CommunitySnapshotList() {
   const setKeep = useMutation({
     mutationFn: (value: number) => updateCommunitySyncSettings({ communitySnapshotsKeep: value }),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['communitySync'] });
+      qc.invalidateQueries({ queryKey: COMMUNITY_SYNC_KEY });
       qc.invalidateQueries({ queryKey: ['communitySnapshots'] });
     },
   });
@@ -78,7 +79,7 @@ function CommunitySnapshotList() {
       {snapshots.length === 0 && <p className="text-sm text-muted-foreground">No copies yet.</p>}
       <ul className="space-y-2">
         {snapshots.map((snap) => (
-          <li key={snap.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border px-3 py-2">
+          <li key={snap.id} className="flex items-center justify-between gap-2 rounded-lg border border-border px-3 py-2">
             <div className="text-sm min-w-0">
               <div className="font-medium text-foreground">{formatDateTime(snap.takenAt)}</div>
               <div className="text-muted-foreground">
@@ -89,7 +90,7 @@ function CommunitySnapshotList() {
               <button
                 type="button"
                 onClick={() => { setResult(null); setTarget(snap); }}
-                className={`${btnBase} ${btnSecondary}`}
+                className={`${btnBase} ${btnSecondary} shrink-0`}
                 aria-label={`Restore the snapshot from ${formatDateTime(snap.takenAt)}`}
               >
                 Restore

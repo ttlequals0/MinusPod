@@ -26,6 +26,7 @@ export interface NumberLimits {
 }
 
 export interface TranscriptionLimits {
+  whisperCpuThreads: NumberLimits;
   gpuTranscribeMaxConcurrent: NumberLimits;
   parakeetCpuWorkers: NumberLimits;
   tailRetranscribeMinSeconds: NumberLimits;
@@ -91,6 +92,9 @@ interface TranscriptionSectionProps {
   onTranscribeMaxChunkSecondsChange: (value: number) => void;
   transcribeConcurrentChunks: number;
   onTranscribeConcurrentChunksChange: (value: number) => void;
+  whisperCpuThreads: number;
+  onWhisperCpuThreadsChange: (value: number) => void;
+  whisperCpuThreadsApplies: boolean;
   gpuTranscribeMaxConcurrent: number;
   onGpuTranscribeMaxConcurrentChange: (value: number) => void;
   gpuTranscribeMaxConcurrentApplies: boolean;
@@ -161,6 +165,9 @@ function TranscriptionSection({
   onTranscribeMaxChunkSecondsChange,
   transcribeConcurrentChunks,
   onTranscribeConcurrentChunksChange,
+  whisperCpuThreads,
+  onWhisperCpuThreadsChange,
+  whisperCpuThreadsApplies,
   gpuTranscribeMaxConcurrent,
   onGpuTranscribeMaxConcurrentChange,
   gpuTranscribeMaxConcurrentApplies,
@@ -311,6 +318,22 @@ function TranscriptionSection({
             </select>
             <p id="whisperComputeType-help" className="mt-1 text-sm text-muted-foreground">
               Older GPUs (Pascal, Maxwell) cannot run float16. On init failure the server retries int8_float16, then int8, then float32 automatically. See the README &quot;GPU Compute Type&quot; section for a per-GPU table.
+            </p>
+          </div>
+        )}
+
+        {whisperBackend === WHISPER_BACKENDS.LOCAL && whisperCpuThreadsApplies && (
+          <div className="pt-2 border-t border-border">
+            <NumberRow
+              id="whisperCpuThreads"
+              label="CPU threads"
+              value={whisperCpuThreads}
+              limits={limits.whisperCpuThreads}
+              onCommit={onWhisperCpuThreadsChange}
+              helpId="whisperCpuThreads-help"
+            />
+            <p id="whisperCpuThreads-help" className="mt-1 text-sm text-muted-foreground">
+              Threads for local transcription on the CPU. 0 uses the default of 4. More threads can be faster on a machine with more cores, and slower when those cores are busy.
             </p>
           </div>
         )}

@@ -26,6 +26,9 @@ MARKERS = [
 ]
 
 
+pytestmark = pytest.mark.usefixtures('no_feed_fetch')
+
+
 @pytest.fixture(scope='module')
 def seeded_rows():
     from api import get_database
@@ -101,6 +104,7 @@ GET_ROUTES = [
     ('/stats/llm', ''),
     ('/stats/cleanup', ''),
     ('/stats/audio-matching', 'from=2026-11-01&to=2026-11-30'),
+    ('/stats/adsieve', ''),
     ('/stats/episode-costs', ''),
     ('/stats/spend/attempts', 'slug={slug}&episodeId={episode_id}'),
     ('/stats/episode-costs/runs', 'slug={slug}&episodeId={episode_id}'),
@@ -163,6 +167,8 @@ GET_ROUTES = [
     ('/podping/nodes', ''),
     ('/community-patterns/sync-status', ''),
     ('/community-patterns/snapshots', ''),
+    ('/community-patterns/outbox', ''),
+    ('/community-patterns/outbox', 'ids=1'),
     ('/cue-detections/aggregate', ''),
     ('/patterns', ''),
     ('/patterns/{pattern_id}', ''),
@@ -205,6 +211,7 @@ UNCOVERED = {
     '/settings/providers/{slot}/affected-runs': 'needs an argument the seed cannot provide',
     '/system/updates': 'network call',
     '/settings/provider-budget/currencies': 'network call',
+    '/settings/community-sync/instance-id': 'needs a stored secret and secret encryption; covered in test_community_sync_settings_routes',
     '/settings/youtube/sb-user-id': 'needs a stored secret and secret encryption; covered in test_youtube_settings_api',
     '/settings/provider-budget/rate/{currency}': 'network call',
     '/system/config-backup': 'binary or streaming body',
@@ -292,7 +299,8 @@ MUTATIONS = [
                                      'text_template': 'Conformance merge row, brought to you by Acme today.'}]}),
 ]
 
-ECHO_EXCLUDED = {}
+# GET carries read-only fields (enabled, nextSyncAt) that PUT refuses; its PUT is covered in test_community_sync_settings_routes.
+ECHO_EXCLUDED = {'/settings/community-sync'}
 
 ECHO_PUTS = [p for p in _spec_paths_with_json_200('get', '/settings')
              if p not in ECHO_EXCLUDED and p in _spec_paths_with_json_200('put', '/settings')]
@@ -306,14 +314,42 @@ def test_mutation_response_matches_spec(seeded, method, template, body):
 
 
 def test_replace_import_response_matches_spec(seeded):
+    from api import get_database
+    from utils.pattern_merge import is_own
     client, headers = seeded
+    db = get_database()
+    own = sum(1 for p in db.get_ad_patterns(active_only=False) if is_own(p))
     exported = client.get('/api/v1/patterns/export?include_disabled=true', headers=headers).get_json()['patterns']
-    rows = exported + [{'scope': 'global', 'sponsor': 'Acme',
-                        'text_template': 'Conformance replace row, brought to you by Acme today.'}]
+    new_text = 'Conformance replace row, brought to you by Acme today.'
+    rows = exported + [{'scope': 'global', 'sponsor': 'Acme', 'text_template': new_text}]
     response = client.post('/api/v1/patterns/import', json={'mode': 'replace', 'patterns': rows}, headers=headers)
     assert_response_conforms('post', '/patterns/import', response)
     body = response.get_json()
-    assert body['kept'] == len(exported) and body['imported'] == 1 and body['deleted'] == 0
+    # Rows other tests left behind need not round-trip (shared keys collapse, synced rows come back local),
+    # so only the new row is certain to be imported and every own row is either kept or deleted.
+    assert body['imported'] >= 1 and body['kept'] + body['deleted'] == own
+    assert any(p['text_template'] == new_text for p in db.get_ad_patterns(active_only=False))
+
+
+def test_pattern_stats_with_sponsorless_patterns_matches_spec(seeded):
+    from api import get_database
+    client, headers = seeded
+    db = get_database()
+    stale = db.create_ad_pattern(scope='global', text_template='Show level stale read with no sponsor named ' * 3)
+    noisy = db.create_ad_pattern(scope='global', text_template='Show level noisy read with no sponsor named ' * 3)
+    conn = db.get_connection()
+    conn.execute("UPDATE ad_patterns SET last_matched_at = '2020-01-01T00:00:00Z' WHERE id = ?", (stale,))
+    conn.execute('UPDATE ad_patterns SET false_positive_count = 3, confirmation_count = 1 WHERE id = ?', (noisy,))
+    conn.commit()
+    try:
+        response = client.get('/api/v1/patterns/stats', headers=headers)
+        assert_response_conforms('get', '/patterns/stats', response)
+        body = response.get_json()
+        assert any(p['id'] == stale and p['sponsor'] is None for p in body['stale_patterns'])
+        assert any(p['id'] == noisy and p['sponsor'] is None for p in body['high_false_positive_patterns'])
+    finally:
+        db.delete_ad_pattern(stale)
+        db.delete_ad_pattern(noisy)
 
 
 def test_delete_pattern_audio_matches_spec(seeded):

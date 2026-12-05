@@ -8,10 +8,12 @@ import time
 from datetime import datetime, timedelta, timezone
 from typing import Literal
 
+import community_outbox
 import failover
 import geo_lookup
 import run_context
 import run_log
+from community_sync_engine import community_sync_tick
 from config import (
     resolve_download_history_retention_days,
     DEFER_SERVICE_LLM, DEFER_SERVICE_WHISPER,
@@ -378,8 +380,10 @@ def background_rss_refresh():
             _run_tick(db_backup_tick, 'db_backup_tick')
             _run_tick(pattern_cleanup_tick, 'pattern_cleanup_tick')
             _run_tick(update_check_tick, 'update_check_tick')
-        # Both self-throttle, so they run every pass.
+        # These self-throttle, so they run every pass.
         _run_tick(sponsorblock_tick, 'youtube_sponsorblock_tick')
+        _run_tick(community_sync_tick, 'community_sync_tick')
+        _run_tick(community_outbox.outbox_tick, 'community_outbox_tick')
         _run_tick(metadata_backfill_tick, 'youtube_metadata_backfill_tick')
         _run_tick(ytdlp_update_tick, 'youtube_ytdlp_update_tick')
         # Guard point for issue #566: a tick that swallowed a write failure

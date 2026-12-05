@@ -289,6 +289,8 @@ When LLM detections are trimmed against pattern-matched regions, only remove-res
 
 A kept or marked marker is saved with `was_cut = false` and skips the parts of the pipeline that assume something is being cut: it bypasses validator hold rules and reviewer boundary checks (there is nothing to hold or adjust), is dropped from any pass-2 verification finding that overlaps it rather than being re-flagged as a miss, and is excluded from the "Detections Not Cut" count, since choosing to keep a segment is not a miss. Kept and marked markers never create corrections or cross-episode false-positive text, so they cannot poison pattern learning with a "not an ad" signal, but they still feed the pattern learner as detections and carry their category onto the learned pattern, so future matches on the same text keep improving regardless of the action applied to them.
 
+Kept markers are also barriers for the cuts around them. Edge refinement, the snap to 0:00 and the boundary extensions do not grow a cut into a kept marker, and the filler-gap, same-sponsor and validator merges do not join two cuts across one. A heuristic pre- or post-roll, or a VAD head, tail or signoff gap marker, whose span overlaps a kept marker is not created, and a VAD gap extension stops at it. So an ad between two kept segments stays its own marker and is cut only if it qualifies on its own.
+
 Changing an action map does not retroactively touch already-processed episodes. The **Re-render episodes with current segment actions** button (see [Configuration > Segment categories](configuration.md#segment-categories)) uses the same recut path as a single-episode recut, which also re-resolves actions.
 
 ### Cross-Fetch Differential

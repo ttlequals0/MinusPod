@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { getChangelog } from '../../api/settings';
 import type { SystemStatus } from '../../api/types';
-import CollapsibleSection from '../../components/CollapsibleSection';
+import CollapsibleSection, { useCollapsibleOpen, useSectionVisible } from '../../components/CollapsibleSection';
 import LoadingSpinner from '../../components/LoadingSpinner';
 import { formatUptime, formatStorage } from './settingsUtils';
 import UpdateStatusPanel from './UpdateStatusPanel';
@@ -18,6 +18,8 @@ interface SystemStatusSectionProps {
   onWhatsNewOnUpgradeChange: (enabled: boolean) => void;
 }
 
+const STORAGE_KEY = 'settings-section-system-status';
+
 function SystemStatusSection({
   status,
   statusLoading,
@@ -25,13 +27,15 @@ function SystemStatusSection({
   onWhatsNewOnUpgradeChange,
 }: SystemStatusSectionProps) {
   const [showWhatsNew, setShowWhatsNew] = useState(false);
+  const [open, setOpen] = useCollapsibleOpen(STORAGE_KEY, true);
+  const visible = useSectionVisible(STORAGE_KEY, open);
   const changelog = useQuery({
     queryKey: ['changelog', 'recent'],
     queryFn: () => getChangelog({ limit: 10 }),
     enabled: showWhatsNew,
   });
   return (
-    <CollapsibleSection title="System status" defaultOpen storageKey="settings-section-system-status">
+    <CollapsibleSection title="System status" defaultOpen storageKey={STORAGE_KEY} onToggle={setOpen}>
       {statusLoading ? (
         <LoadingSpinner size="sm" />
       ) : status ? (
@@ -80,7 +84,7 @@ function SystemStatusSection({
           onClose={() => setShowWhatsNew(false)}
         />
       )}
-      {status && <SystemHealthPanel status={status} />}
+      {status && <SystemHealthPanel status={status} sectionVisible={visible} />}
       <UpdateStatusPanel />
     </CollapsibleSection>
   );

@@ -26,9 +26,9 @@ from utils.pattern_scope import network_for_network_scope, pattern_passes_scope
 from utils.platform_hosts import enclosure_urls, platform_for_urls
 from utils.time import parse_iso_utc
 from community_import_scope import (
-    DISABLED_TIER_UNPLACEABLE, PatternSkipped, ScopeLookups, disable_for_sync, reenable_fields, resolve_import_scope,
+    DISABLED_TIER_UNPLACEABLE, PatternRejected, PatternSkipped, ScopeLookups, disable_for_sync, reenable_fields, resolve_import_scope,
 )
-from community_text_rules import validate_pattern
+from community_text_rules import cap_received_variants, validate_pattern
 from sponsor_normalize import get_or_create_known_sponsor
 from brand_matchers import (
     find_foreign_sponsors,
@@ -90,6 +90,12 @@ def _splice_suffix(text: str, suffix: str) -> tuple[str, bool]:
     if not stripped.lower().endswith(suffix.lower()):
         return text, False
     return stripped[:-len(suffix)].rstrip(), True
+
+
+def _side_count(data, field):
+    values = data.get(field)
+    return len(values) if isinstance(values, list) else 0
+
 
 class PatternService:
     """Manages the pattern hierarchy and promotion.
@@ -975,7 +981,7 @@ class PatternService:
         The tier's network_id, ad_platform_id or show_guid picks its scope; legacy tier_id is also accepted.
         `recheck` skips the unchanged-content gate so a row a sync turned off can be placed again;
         `lookups` lets a batch share one read of the network, platform and show lists.
-        Returns the pattern id; raises ValueError on missing required fields and
+        Returns the pattern id; raises PatternRejected (a ValueError) on missing required fields and
         PatternSkipped when this instance has no network, platform or show for the tier.
         """
         if not self.db:
@@ -984,13 +990,18 @@ class PatternService:
         required = ('community_id', 'text_template')
         missing = [k for k in required if not data.get(k)]
         if missing:
-            raise ValueError(f"import_community_pattern: missing fields {missing}")
+            raise PatternRejected(f"import_community_pattern: missing fields {missing}")
 
+        sides = {f: _side_count(data, f) for f in ('intro_variants', 'outro_variants')}
+        data = cap_received_variants(data)
         rejections = validate_pattern(data)
         if rejections:
-            raise ValueError(f"import_community_pattern: rejected: {'; '.join(rejections)}")
+            raise PatternRejected(f"import_community_pattern: rejected: {'; '.join(rejections)}")
 
         community_id = data['community_id']
+        kept = {f: _side_count(data, f) for f in sides}
+        if kept != sides:
+            logger.info(f"import_community_pattern: community_id={community_id} variants capped {sides} -> {kept}")
         version = int(data.get('version') or 1)
         content_hash = data.get('content_hash')
 
@@ -1023,7 +1034,7 @@ class PatternService:
         sponsor_name = data.get('sponsor')
         sponsor_id = get_or_create_known_sponsor(self.db, sponsor_name, origin='sync') if sponsor_name else None
         if sponsor_name and sponsor_id is None:
-            raise ValueError("import_community_pattern: rejected: sponsor name is not usable")
+            raise PatternRejected("import_community_pattern: rejected: sponsor name is not usable")
 
         if existing:
             update_kwargs = dict(

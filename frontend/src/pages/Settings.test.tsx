@@ -10,7 +10,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import Settings, { systemStatusRefetchInterval } from './Settings';
 import type { Settings as SettingsShape, SettingValue, SystemStatus } from '../api/types';
 import { makeFailoverTarget } from '../test/failover';
-import { updateSettings } from '../api/settings';
+import { getSystemStatus, updateSettings } from '../api/settings';
 
 // The Reset button that belongs to one prompt textarea, found by its label
 // rather than by position, so reordering settings sections cannot break it.
@@ -214,6 +214,15 @@ beforeEach(() => {
   localStorage.setItem('settings-section-prompts', 'true');
   localStorage.setItem('settings-section-ad-reviewer', 'true');
   vi.clearAllMocks();
+});
+
+describe('Settings: system status poll', () => {
+  it('never asks the server to check AdSieve', async () => {
+    mockGetSettings.mockResolvedValue(makeSettings());
+    renderSettings();
+    await waitFor(() => expect(getSystemStatus).toHaveBeenCalled());
+    expect(vi.mocked(getSystemStatus).mock.calls.every((call) => call.length === 0)).toBe(true);
+  });
 });
 
 describe('Settings: per-prompt reset', () => {

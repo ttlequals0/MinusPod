@@ -179,7 +179,23 @@ def test_kept_tail_blocks_trailing_ad_extension():
     assert len(kept_proc) == len(kept_orig) == 1
     assert kept_proc[0]['end'] == 140.0
     assert kept_orig[0]['marker'] == 'removable'
-    assert '_pass2_keep_barrier' not in kept_tail[0]
+
+
+def test_kept_range_between_candidates_blocks_their_merge():
+    """The kept ranges reach the validator as kept_spans; a 3 s gap holding one does not merge."""
+    processed = [
+        {'start': 100.0, 'end': 130.0, 'confidence': 0.9, 'category': 'sponsor'},
+        {'start': 133.0, 'end': 160.0, 'confidence': 0.9, 'category': 'sponsor'},
+    ]
+    original = [{'start': 1100.0, 'end': 1130.0}, {'start': 1133.0, 'end': 1160.0}]
+
+    merged, _ = _run([dict(a) for a in processed], [dict(a) for a in original])
+    assert [(a['start'], a['end']) for a in merged] == [(100.0, 160.0)]
+
+    kept = [{'start': 130.5, 'end': 132.5, 'category': 'self_promo', 'action_applied': 'keep'}]
+    apart, _ = _run([dict(a) for a in processed], [dict(a) for a in original],
+                    keep_barriers_processed=kept)
+    assert [(a['start'], a['end']) for a in apart] == [(100.0, 130.0), (133.0, 160.0)]
 
 
 def test_recut_carries_kept_tail_to_applied_cut_computation():

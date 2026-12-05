@@ -7,6 +7,7 @@ TIER_ALL = 'all'
 TIER_NETWORK = 'network'
 TIER_AD_PLATFORM = 'ad_platform'
 TIER_SHOW = 'show'
+TIER_NAMES = (TIER_SHOW, TIER_NETWORK, TIER_AD_PLATFORM, TIER_ALL)
 TIER_ID_FIELDS = {TIER_NETWORK: 'network_id', TIER_AD_PLATFORM: 'ad_platform_id', TIER_SHOW: 'show_guid'}
 
 

@@ -33,6 +33,12 @@ test('emptyDefault answers audio matching stats with zeros', () => {
   });
 });
 
+test('emptyDefault answers AdSieve stats as not chosen', () => {
+  const answer = emptyDefault('/stats/adsieve');
+  expect(answer.status).toBe(200);
+  expect(answer.body).toMatchObject({ consent: null, enabled: false, adsCut: 0, topSponsors: [] });
+});
+
 test('resolveFixture never substitutes a recording with different filters', async () => {
   __setIndexForTests({ '/settings': 'a.json', '/stats/llm?from=2026-01-01&to=2026-01-31': 'b.json', '/stats/llm?from=2026-01-01': 'c.json' });
   __setLoaderForTests(async (file) => ({ status: 200, body: { file } }));
