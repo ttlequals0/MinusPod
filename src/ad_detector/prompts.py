@@ -820,7 +820,7 @@ You will be provided a transcript excerpt and a list of segments contained withi
 - cross_promo: a produced segment promoting a different show, inserted by the platform or network
 - self_promo: a produced or inserted segment where the show promotes its own other content (another show, Patreon, merch, mailing list)
 - interaction: a produced or inserted segment asking listeners to subscribe, rate, review, or follow the show
-- intro: the show's opening theme music and/or host introduction
+- intro: the show's produced opening theme, jingle or billboard (not the hosts' spoken welcome)
 - outro: the show's closing credits, sign-off, or theme music
 - recap: a produced "coming up" preview, headline bumper, or "listen to this next" segment
 

@@ -164,7 +164,7 @@ SEED_SNAPSHOT = {
     'transition_threshold_db': '3.5',
     'verification_miss_autocut_min_confidence': '0',
     'verification_miss_hold_min_confidence': '0.60',
-    'verification_prompt': ('sha256', 'fd2d0c90e63226bc5f43ad148611c06d1dec441e55569e98f5a531ac08e1ed4d'),
+    'verification_prompt': ('sha256', '5769703ba6a265037affeb6dc4a34e656dae57e82771ea4cd98b36c8aea1d5a2'),
     'volume_threshold_db': '3.0',
     'vtt_transcripts_enabled': 'true',
     'whisper_language': 'en',

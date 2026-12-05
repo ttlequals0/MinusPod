@@ -29,7 +29,7 @@ export const SEGMENT_CATEGORY_DESCRIPTIONS: Record<SegmentCategory, string> = {
   cross_promo: 'Promos for other shows and the network',
   self_promo: "The show's own Patreon, merch, and subscribe asks",
   interaction: 'Follow, rate, and review reminders',
-  intro: 'Opening theme and welcome',
+  intro: 'Opening theme or jingle',
   outro: 'Closing credits and sign-off',
   recap: 'Previews and coming-up bumpers',
 };
