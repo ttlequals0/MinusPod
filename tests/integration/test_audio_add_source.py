@@ -514,6 +514,16 @@ def test_span_far_from_the_known_ad_length_is_not_offered(app_client, fp_feed, f
     assert _detail(app_client, pid)['addSource'] is None
 
 
+def test_span_under_half_the_known_ad_length_is_not_offered(app_client, fp_feed, fp_original):
+    # The 51 s read is too short a source for a pattern whose ads average 150 s.
+    pid = _text_pattern(fp_feed)
+    fp_feed.get_connection().execute("UPDATE ad_patterns SET avg_duration = 150 WHERE id = ?", (pid,))
+    fp_feed.get_connection().commit()
+    start, end = _transcript(fp_feed, SLUG, EPISODE)
+    assert end - start == 51.0
+    assert _detail(app_client, pid)['addSource'] is None
+
+
 def test_marker_source_wins_over_the_transcript(app_client, fp_feed, fp_original):
     pid = _pattern(fp_feed, text_template=AD_TEXT)
     _transcript(fp_feed, SLUG, EPISODE)

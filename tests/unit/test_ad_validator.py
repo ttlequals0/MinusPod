@@ -2867,7 +2867,7 @@ def _unplaced_content_match(**extra):
     return {'start': 78.4, 'end': 122.6, 'confidence': 0.9,
             'reason': 'Acme (pattern #7, content match)', 'sponsor': 'Acme',
             'detection_stage': 'text_pattern', 'pattern_id': 7, 'pattern_defined': True,
-            'pattern_edge_unplaced': True, **extra}
+            'pattern_edge_unplaced': True, 'has_unplaced_pattern_member': True, **extra}
 
 
 def test_unplaced_pattern_edge_is_held_even_for_a_defined_pattern():
@@ -2877,7 +2877,7 @@ def test_unplaced_pattern_edge_is_held_even_for_a_defined_pattern():
     assert held['hold_reason'] == HOLD_REASON_ESTIMATED_PATTERN
 
     placed = AdValidator(3600.0, [], splice_veto_enabled=False).validate(
-        [_unplaced_content_match(pattern_edge_unplaced=False)])
+        [_unplaced_content_match(pattern_edge_unplaced=False, has_unplaced_pattern_member=False)])
     assert placed.ads[0]['validation']['decision'] == Decision.ACCEPT.value
 
 

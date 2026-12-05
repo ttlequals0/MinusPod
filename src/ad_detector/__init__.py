@@ -38,6 +38,7 @@ from utils.llm_call import (
 from utils.markers import (
     DAI_CORE_SPANS,
     DAI_PROBE_SPANS,
+    HAS_UNPLACED_PATTERN_MEMBER,
     PATTERN_EDGE_UNPLACED,
     TRANSCRIPT_SPAN,
     carve_fragment,
@@ -677,9 +678,9 @@ def _advisory_pattern_span(ad: dict) -> bool:
 
 
 def _corroborating_spans(ads: list[dict]) -> list[tuple[float, float]]:
-    """Spans of markers that corroborate a differential region; an unplaced pattern
+    """Spans of markers that corroborate a differential region; an advisory pattern
     span does not, or the differing audio beside a read would be cut with it."""
-    return [(a['start'], a['end']) for a in ads if not a.get(PATTERN_EDGE_UNPLACED)]
+    return [(a['start'], a['end']) for a in ads if not _advisory_pattern_span(a)]
 
 
 def _corroborating_stages(ad: dict) -> set:
@@ -2882,6 +2883,7 @@ class AdDetector:
         # validator holds it like an auto pattern's estimate, defined patterns included.
         if getattr(match, 'edge_unplaced', False):
             entry[PATTERN_EDGE_UNPLACED] = True
+            entry[HAS_UNPLACED_PATTERN_MEMBER] = True
         if detection_stage == 'fingerprint':
             entry['fingerprint_match_start'] = match.start
             entry['fingerprint_match_end'] = match.end
@@ -3482,9 +3484,11 @@ class AdDetector:
                                 'fingerprint_partial'):
                         if key in current:
                             last[key] = current[key]
-                    # span_estimated travels with the stage: without it a later
-                    # fold reads the promoted stage as grounded, not advisory.
+                    # span_estimated and an unplaced edge travel with the stage: without
+                    # them a later fold reads the promoted stage as grounded, not advisory.
                     last['span_estimated'] = current.get('span_estimated', False)
+                    if current.get(PATTERN_EDGE_UNPLACED):
+                        last[PATTERN_EDGE_UNPLACED] = True
                     for key in ('text_start', 'text_end'):
                         if key in current:
                             last[key] = current[key]

@@ -83,7 +83,7 @@ def cap_synced_patterns(patterns: list[dict], keep_id: int | None = None) -> lis
 WORD_EDGE_TOLERANCE_S = 0.5
 
 
-def _align_segment_words(segment):
+def align_segment_words(segment):
     """Return (char_start, char_end, start, end) per word, or None if words do not align to the text.
 
     Zero-length words are valid; the first and last may sit up to WORD_EDGE_TOLERANCE_S outside the segment and are clamped."""
@@ -193,7 +193,7 @@ def _segments_for_pattern_learning(segments, start, end, log_decline=False, unti
                 clipped.append(segment)
                 kept_whole.append(f"{seg_start:.1f}-{seg_end:.1f}s")
             continue
-        aligned = _align_segment_words(segment)
+        aligned = align_segment_words(segment)
         if aligned is None:
             reason = ('has words that do not align to its text' if segment.get('words')
                       else 'has no word timestamps')
@@ -487,15 +487,40 @@ ALIGN_PAD_S = 20.0
 # A placed span may differ from the pattern's known ad length by this factor either way
 KNOWN_LENGTH_FACTOR = 2
 
+# Slowest steady pace of a read, in words per second (the 5th percentile of labelled ad
+# segments in the seed corpus is just under 2, the median 2.8): how long a read of a template takes.
+MIN_READ_WORDS_PER_SECOND = 2.0
+
+# Templates whose tokens average more characters than this are written without spaces
+# (Chinese, Japanese, Thai), so their words cannot be counted.
+MAX_CHARS_PER_WORD = 20
+
+
+def max_read_length(avg_duration: float | None, template: str = '') -> float:
+    """Longest span a read of this pattern can take, never above MAX_MATCH_DURATION.
+
+    Twice its learned length, and its template spoken slowly with the same headroom, whichever
+    is shorter. The template bounds a learned length that long LLM ads have stretched, but not
+    below that length: a template can be shorter than its read (part untranscribed, music).
+    """
+    limit = MAX_MATCH_DURATION
+    # NULL or a non-positive average means no length has been learned
+    learned = avg_duration if avg_duration and avg_duration > 0 else 0.0
+    if learned:
+        limit = min(limit, learned * KNOWN_LENGTH_FACTOR)
+    words = len(template.split())
+    if words and len(template) / words <= MAX_CHARS_PER_WORD:
+        limit = min(limit, max(words / MIN_READ_WORDS_PER_SECOND * KNOWN_LENGTH_FACTOR, learned))
+    return limit
+
 
 def plausible_ad_length(start: float, end: float, avg_duration: float | None) -> bool:
     """Whether start-end is a plausible ad length for a pattern with this average duration."""
     length = end - start
-    if length < MIN_AD_DURATION or length > MAX_MATCH_DURATION:
+    if length < MIN_AD_DURATION or length > max_read_length(avg_duration):
         return False
-    # NULL or a non-positive average means no length has been learned
-    return not avg_duration or avg_duration <= 0 or (
-        avg_duration / KNOWN_LENGTH_FACTOR <= length <= avg_duration * KNOWN_LENGTH_FACTOR)
+    return not avg_duration or avg_duration <= 0 or length >= avg_duration / KNOWN_LENGTH_FACTOR
+
 
 # Proportional TF-IDF window sizing
 WINDOW_SIZES = [500, 1000, 1500, 2500]
@@ -1557,7 +1582,7 @@ class TextPatternMatcher:
         cache = self.__dict__.setdefault('_aligned_cache', {})
         key = id(seg)
         if key not in cache:
-            cache[key] = _align_segment_words(seg)
+            cache[key] = align_segment_words(seg)
         return cache[key]
 
     def _word_time(self, seg, offset, want_end):
@@ -1892,12 +1917,14 @@ class TextPatternMatcher:
                         f"{new_start:.1f}-{new_end:.1f}s via intro/outro phrase"
                     )
                 # Two phrase hits prove two edges of a read, not that the audio between them is
-                # one read: an intro and an outro minutes apart pair across show talk.
+                # one read: an intro and an outro minutes apart pair across show talk. Only too
+                # long counts; a short span between the phrases still holds both edges of it.
                 if (not (start_unplaced or end_unplaced or match.span_estimated)
-                        and not plausible_ad_length(new_start, new_end, pattern.avg_duration)):
+                        and new_end - new_start > max_read_length(
+                            pattern.avg_duration, pattern.text_template)):
                     logger.info(
                         f"Text match {new_start:.1f}-{new_end:.1f}s (pattern {match.pattern_id}): "
-                        f"{new_end - new_start:.0f}s between its phrases is not a plausible read"
+                        f"{new_end - new_start:.0f}s between its phrases is longer than its read"
                     )
                     start_unplaced = end_unplaced = True
                 elif start_unplaced or end_unplaced:
@@ -1913,8 +1940,9 @@ class TextPatternMatcher:
                     start_unplaced=start_unplaced, end_unplaced=end_unplaced))
 
         except Exception as e:
+            # Nothing checked the edges or the length between the phrases: hold every match.
             logger.error(f"Boundary refinement failed: {e}")
-            return matches
+            return [replace(m, start_unplaced=True, end_unplaced=True) for m in matches]
 
         return refined
 

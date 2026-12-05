@@ -55,6 +55,7 @@ from utils.markers import (
     carry_transcript_span,
     mark_distinct_merge,
     measured_member_spans,
+    HAS_UNPLACED_PATTERN_MEMBER,
     PATTERN_EDGE_UNPLACED,
     merge_runs,
     note_fold,
@@ -72,7 +73,7 @@ from utils.markers import (
 )
 from differential_fetcher import differential_region_overlapping, identical_coverage
 from brand_matchers import brand_match_candidates
-from text_pattern_matcher import AD_TRANSITION_PHRASES, bounded_segment_texts
+from text_pattern_matcher import AD_TRANSITION_PHRASES, align_segment_words, bounded_segment_texts
 from transcriber.segments import LOOP_MIN_COVERAGE, drop_loop_cues, find_loop_runs, loop_coverage, loop_cues
 from sponsor_context import (BARE_LINK_RE, BRAND_LINK_RE, COMMERCIAL_CONTEXT_RE, CTA_LINK_RE,
                              SPONSOR_FRAMING_RE, SPONSOR_IS_SPONSOR_RE, SPONSOR_MIN_MENTIONS,
@@ -1680,10 +1681,11 @@ class AdValidator:
     @staticmethod
     def _has_unmeasured_pattern_edge(ad: dict) -> bool:
         """Whether a pattern edge in this ad's span is unmeasured: an auto pattern's duration
-        guess, or a content match's window edge no phrase placed (any pattern's)."""
+        guess, or a content match's window edge no phrase placed (any pattern's). The detector
+        sets has_unplaced_pattern_member with every own-span pattern_edge_unplaced."""
         return bool(ad.get('has_estimated_pattern_member')
                     or (ad.get('span_estimated') and not ad.get('pattern_defined'))
-                    or ad.get(PATTERN_EDGE_UNPLACED))
+                    or ad.get(HAS_UNPLACED_PATTERN_MEMBER))
 
     @classmethod
     def _evidence_gate_triggered(cls, ad: dict) -> bool:
@@ -1747,6 +1749,23 @@ class AdValidator:
         """Whether kept audio or a confident show intro/outro cue overlaps [start, end]."""
         return overlaps_any_span(self.kept_spans, start, end) or show_cue_overlapping(
             self._audio_cue_signals(), start, end, snap_min_confidence(self.cue_snap_settings))
+
+    def _pattern_member_unmeasured(self, member: dict) -> bool:
+        """Whether a split must not treat this pattern member's span as measured. An unplaced
+        member shows the read is there, not how far it reaches. An estimate's text counts only
+        where word times bound it; otherwise it is the whole segment around the phrase."""
+        if member.get(PATTERN_EDGE_UNPLACED):
+            return True
+        return bool(member.get('span_estimated')) and self._segment_granular(
+            member['start'], member['end'])
+
+    def _segment_granular(self, start: float, end: float) -> bool:
+        """Whether a segment with text under start-end has no words the matcher can align, so
+        a phrase in it is placed at the segment's edges."""
+        return any(
+            (seg.get('text') or '').strip() and (span := timed_span(seg))
+            and span[0] < end and span[1] > start and align_segment_words(seg) is None
+            for seg in self.segments)
 
     def _measured_cover(self, spans: list[tuple[float, float]],
                         anchors: list[tuple[float, float]], start: float,
@@ -1865,8 +1884,8 @@ class AdValidator:
                     or '_orig_twin' in ad):
                 out.append(ad)
                 continue
-            # An unplaced pattern member shows the read is there, not how far it reaches.
-            measured = measured_member_spans(ad, self.min_cut_confidence, include_unplaced=False)
+            measured = measured_member_spans(ad, self.min_cut_confidence,
+                                             skip=self._pattern_member_unmeasured)
             spans = [(a, b) for a, b, _ in measured]
             anchors = [(a, b) for a, b, anchor in measured if anchor]
             lo, hi = self._measured_cover(spans, anchors, ad['start'], ad['end'])
@@ -1919,6 +1938,7 @@ class AdValidator:
                 cut['cue_snap'] = {**(cut.get('cue_snap') or {}), **split_snaps}
             cut.pop('has_estimated_pattern_member', None)
             cut.pop('span_estimated', None)
+            cut.pop(HAS_UNPLACED_PATTERN_MEMBER, None)
             cut.pop(PATTERN_EDGE_UNPLACED, None)
             out.append(cut)
         out.sort(key=lambda a: a['start'])

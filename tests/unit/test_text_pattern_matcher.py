@@ -15,14 +15,16 @@ from rapidfuzz import fuzz
 
 from text_pattern_matcher import (
     _split_sentences, _extract_intro_phrase, _extract_outro_phrase,
-    TextPatternMatcher, AdPattern, TextMatch, MAX_MATCH_DURATION,
+    TextPatternMatcher, AdPattern, TextMatch, MAX_MATCH_DURATION, max_read_length,
     MIN_TEXT_LENGTH, FUZZY_DISCRIMINATIVE_LENGTH, required_fuzzy_score,
 )
 from utils.pattern_catalog import pattern_catalog_scope
 from ad_detector import _unpack_region, get_uncovered_portions, AdDetector
 from ad_detector.boundaries import snap_terminal_ad_to_splice
+from ad_validator import AdValidator
 from config import (
     TFIDF_MATCH_THRESHOLD, FUZZY_MATCH_THRESHOLD,
+    HOLD_REASON_ESTIMATED_PATTERN,
 )
 
 
@@ -1272,50 +1274,55 @@ class TestRefineBoundariesWholeSpan:
         assert matcher._fuzzy_find_all(text, "completely different phrase about gardening tools", 90) == []
 
 
+ACME_SHOW = [
+    "Welcome back, today we dig into a long running network mystery from the nineties.",
+    "The researcher explained how the old routers were quietly repurposed overseas.",
+    "Later the story shifts to a courtroom where the defense questioned every log.",
+    "Nobody expected the witness to remember the exact hour of the outage that night.",
+    "The prosecutor then played a recording that nobody in the room had heard before.",
+    "It turned out the tapes had been sitting in a basement archive for twenty years.",
+]
+ACME_READ = (
+    "This episode is brought to you by Acme Mattress, the mattress built for deep sleep. "
+    "Acme Mattress uses cooling foam layers and a hundred night trial so you can rest easy. "
+    "Right now listeners get thirty percent off any Acme Mattress order this month. "
+    "Go to acme mattress dot com slash podcast and use promo code podcast at checkout today."
+)
+
+
+def acme_read_segments(read_segments, seg_len, words=False):
+    """Show content from 400s in seg_len segments, the read split over read_segments from 600s on."""
+    segments = []
+    read_words = ACME_READ.split()
+    read_start = None
+    t = 400.0
+    while t < 800.0:
+        if t >= 600.0 and read_start is None:
+            read_start = t
+        k = int(round((t - read_start) / seg_len)) if read_start is not None else -1
+        if 0 <= k < read_segments:
+            n = len(read_words)
+            text = " ".join(read_words[k * n // read_segments:(k + 1) * n // read_segments])
+        else:
+            text = f"{ACME_SHOW[len(segments) % len(ACME_SHOW)]} Part {len(segments)}."
+        segments.append({'start': t, 'end': t + seg_len, 'text': text})
+        t += seg_len
+    if words:
+        for seg in segments:
+            tokens = seg['text'].split()
+            step = (seg['end'] - seg['start']) / len(tokens)
+            seg['words'] = [{'word': ' ' + token, 'start': seg['start'] + i * step,
+                             'end': seg['start'] + (i + 0.9) * step}
+                            for i, token in enumerate(tokens)]
+    return segments
+
+
 class TestContentMatchRefinesInsideFewSegments:
     """A content match is the window hull; phrase refinement must narrow it to a read that
     sits inside a few segments, whose phrase segment the trim does not drop."""
 
-    SHOW = [
-        "Welcome back, today we dig into a long running network mystery from the nineties.",
-        "The researcher explained how the old routers were quietly repurposed overseas.",
-        "Later the story shifts to a courtroom where the defense questioned every log.",
-        "Nobody expected the witness to remember the exact hour of the outage that night.",
-        "The prosecutor then played a recording that nobody in the room had heard before.",
-        "It turned out the tapes had been sitting in a basement archive for twenty years.",
-    ]
-    READ = (
-        "This episode is brought to you by Acme Mattress, the mattress built for deep sleep. "
-        "Acme Mattress uses cooling foam layers and a hundred night trial so you can rest easy. "
-        "Right now listeners get thirty percent off any Acme Mattress order this month. "
-        "Go to acme mattress dot com slash podcast and use promo code podcast at checkout today."
-    )
-
-    def _segments(self, read_segments, seg_len, words=False):
-        """Show content from 400s in seg_len segments, the read split over read_segments from 600s on."""
-        segments = []
-        read_words = self.READ.split()
-        read_start = None
-        t = 400.0
-        while t < 800.0:
-            if t >= 600.0 and read_start is None:
-                read_start = t
-            k = int(round((t - read_start) / seg_len)) if read_start is not None else -1
-            if 0 <= k < read_segments:
-                n = len(read_words)
-                text = " ".join(read_words[k * n // read_segments:(k + 1) * n // read_segments])
-            else:
-                text = f"{self.SHOW[len(segments) % len(self.SHOW)]} Part {len(segments)}."
-            segments.append({'start': t, 'end': t + seg_len, 'text': text})
-            t += seg_len
-        if words:
-            for seg in segments:
-                tokens = seg['text'].split()
-                step = (seg['end'] - seg['start']) / len(tokens)
-                seg['words'] = [{'word': ' ' + token, 'start': seg['start'] + i * step,
-                                 'end': seg['start'] + (i + 0.9) * step}
-                                for i, token in enumerate(tokens)]
-        return segments
+    READ = ACME_READ
+    _segments = staticmethod(acme_read_segments)
 
     def _matches(self, temp_db, segments):
         sponsor_id = temp_db.create_known_sponsor('Acme Mattress')
@@ -1344,18 +1351,38 @@ class TestContentMatchRefinesInsideFewSegments:
         assert self._spans(out) == [(603.0, 624.0, False)]
 
 
+class TestMaxReadLength:
+    """How long a read of a pattern can take, from its learned length and its template."""
+
+    WORDS_20 = ' '.join(['word'] * 20)
+
+    def test_template_bounds_a_pattern_without_a_learned_length(self):
+        assert max_read_length(None, self.WORDS_20) == 20.0
+        assert max_read_length(None, '') == MAX_MATCH_DURATION
+
+    def test_template_shorter_than_the_learned_length_does_not_bound_below_it(self):
+        # A template learned from a read that was partly untranscribed or ran over music.
+        assert max_read_length(60.0, self.WORDS_20) == 60.0
+        assert max_read_length(5.0, self.WORDS_20) == 10.0
+
+    @pytest.mark.parametrize('avg_duration, limit', [(None, MAX_MATCH_DURATION), (40.0, 80.0)])
+    def test_template_written_without_spaces_has_no_word_count(self, avg_duration, limit):
+        template = '本节目由我们的赞助商为您带来，现在下单即可享受八折优惠。' * 4
+        assert max_read_length(avg_duration, template) == limit
+
+
 class TestUnplacedContentEdges:
     """A content match edge no intro or outro phrase placed is where the window hull put it,
     which can run past the read into show talk; the match says which edges those are."""
 
-    READ = TestContentMatchRefinesInsideFewSegments.READ
+    READ = ACME_READ
     # Absent from the episode; the outro still names the sponsor and an offer, so an auto
     # pattern keeps content matching.
     ABSENT_INTRO = "Today's show comes to you courtesy of our partners over at Acme Mattress"
     ABSENT_OUTRO = "Acme Mattress members always get free shipping, use code sleep"
 
     def _matches(self, temp_db, intros, outros):
-        segments = TestContentMatchRefinesInsideFewSegments()._segments(4, 10.0)
+        segments = acme_read_segments(4, 10.0)
         sponsor_id = temp_db.create_known_sponsor('Acme Mattress')
         temp_db.create_ad_pattern(
             scope='podcast', podcast_id='feed', sponsor_id=sponsor_id, text_template=self.READ,
@@ -1390,12 +1417,10 @@ class TestUnplacedContentEdges:
         assert not out[0].edge_unplaced
 
     def test_defined_owner_of_a_merged_match_keeps_its_unplaced_edges_held(self, temp_db):
-        from ad_validator import AdValidator
-        from config import HOLD_REASON_ESTIMATED_PATTERN
-        segments = TestContentMatchRefinesInsideFewSegments()._segments(4, 10.0)
+        segments = acme_read_segments(4, 10.0)
         sponsor_id = temp_db.create_known_sponsor('Acme Mattress')
         # Each pattern holds one half of the read, so windows over each half pick a different one.
-        halves = TestContentMatchRefinesInsideFewSegments.READ.split('. ')
+        halves = ACME_READ.split('. ')
         defined_id = temp_db.create_ad_pattern(
             scope='global', sponsor_id=sponsor_id, text_template='. '.join(halves[:2]) + '.',
             created_by='user', intro_variants=[self.ABSENT_INTRO],
@@ -1417,27 +1442,49 @@ class TestUnplacedContentEdges:
         assert held['pattern_defined'] is True
         assert held['hold_reason'] == HOLD_REASON_ESTIMATED_PATTERN
 
-    @pytest.mark.parametrize('gap, edges', [
-        (20.0, (False, False, False)),
+    @pytest.mark.parametrize('duration, gap, edges', [
+        (40.0, 20.0, (False, False, False)),
         # Show talk between the phrases: the pair spans 160 s or 260 s of a 40 s read.
-        (140.0, (True, True, False)),
-        (240.0, (True, True, False)),
+        (40.0, 140.0, (True, True, False)),
+        (40.0, 240.0, (True, True, False)),
+        # Shorter than the average is still the read: both phrases are in it.
+        (150.0, 20.0, (False, False, False)),
+        # The 60-word template, spoken slowly, bounds the read, with or without a learned
+        # length. Below an average stretched by long LLM ads it lifts only to that average,
+        # not to twice it.
+        (None, 20.0, (False, False, False)),
+        (None, 140.0, (True, True, False)),
+        (100.0, 60.0, (False, False, False)),
+        (100.0, 100.0, (True, True, False)),
     ])
     def test_phrase_pair_too_far_apart_for_the_read_leaves_both_edges_unplaced(
-            self, temp_db, gap, edges):
+            self, temp_db, duration, gap, edges):
+        out = self._phrase_pair_matches(temp_db, duration, gap)
+        assert [(m.start, m.end) for m in out] == [(600.0, 620.0 + gap)]
+        assert self._edges(out) == [edges]
+
+    @pytest.mark.parametrize('gap', [20.0, 140.0, 250.0])
+    def test_failed_refinement_leaves_both_edges_unplaced(self, temp_db, monkeypatch, gap):
+        # Without refinement nothing checked the edges or the length between the phrases.
+        def fail(*_args, **_kwargs):
+            raise RuntimeError('refinement failed')
+        monkeypatch.setattr(TextPatternMatcher, '_refine_edge', fail)
+        out = self._phrase_pair_matches(temp_db, 40.0, gap)
+        assert out and all(m.start_unplaced and m.end_unplaced for m in out)
+
+    def _phrase_pair_matches(self, temp_db, duration, gap):
+        """Matches of the read's intro line at 600 s and its outro line gap seconds later."""
         intro, outro = _extract_intro_phrase(self.READ), _extract_outro_phrase(self.READ)
         segments = []
         for n, t in enumerate(range(400, 1100, 10)):
             text = (intro if t == 600 else outro if t == 610 + gap
-                    else f"{TestContentMatchRefinesInsideFewSegments.SHOW[n % 6]} Part {n}.")
+                    else f"{ACME_SHOW[n % len(ACME_SHOW)]} Part {n}.")
             segments.append({'start': float(t), 'end': t + 10.0, 'text': text})
         sponsor_id = temp_db.create_known_sponsor('Acme Mattress')
         temp_db.create_ad_pattern(
             scope='podcast', podcast_id='feed', sponsor_id=sponsor_id, text_template=self.READ,
-            intro_variants=[intro], outro_variants=[outro], duration=40.0)
-        out = TextPatternMatcher(db=temp_db).find_matches(segments, podcast_id='feed')
-        assert [(m.start, m.end) for m in out] == [(600.0, 620.0 + gap)]
-        assert self._edges(out) == [edges]
+            intro_variants=[intro], outro_variants=[outro], duration=duration)
+        return TextPatternMatcher(db=temp_db).find_matches(segments, podcast_id='feed')
 
     @staticmethod
     def _merge(*matches):
