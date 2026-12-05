@@ -13,6 +13,7 @@ release notes.
 ### Changed
 
 - Chapter boundary detection defaults to an output budget of 4096 tokens instead of 1500, like detection. A reasoning model spends the budget on reasoning before it writes the boundaries, so long windows ran out: the answer came back empty and was retried without reasoning, or came back cut off and lost its last boundaries. A value set in Settings is kept.
+- A thumbs up on an episode loads the patterns its promotion checks read once per rating instead of once per confirmed ad, so rating one with several ads is faster.
 
 ### Fixed
 
@@ -31,6 +32,9 @@ release notes.
 - Zero-length words stacked on the boundary between two transcript segments now stay with the segment whose text they belong to. A leading word of the next segment no longer ends up at the end of the previous one. Trailing words of the earlier segment are not pulled into the next. This applies when the earlier segment's words make up its text; if they never do, the words stay where they were placed before.
 - Learning used to skip a short brand the registry does not know yet, such as IKEA or PwC. It now learns one when the read writes a domain whose whole label is the brand (ikea.se, www.pwc.se). A spoken domain ("ikea dot com") or a promo code does not open the gate. Neither does a name that is only part of a domain's label (hellofresh.com, amazon-music.com), or a junk or generic web word (Show, Shop). A host transcribed with a space ("Magic Spoon.com") still counts for its last word. `.se` domains now count as brand evidence.
 - A reasoning model can leave a chapter boundary or show-notes answer cut off at its output budget, with reasoning taking most of the budget. That answer is now retried once with reasoning off, as an empty answer already was. This applies where the provider reports reasoning tokens (OpenRouter and OpenAI-compatible endpoints). The cut-off answer is kept when reasoning is already off or the retry fails, and a retry the provider rejects does not switch the chapter pass to its fallback defaults. Before, the partial list was read as complete and the window lost its last boundaries.
+- Restoring an AdSieve sync-history snapshot is refused when it came from a different AdSieve server than the one configured. It is also refused when it was saved while a server change was waiting for its first full sync. Before, the restore brought the old server's patterns back under the new server. A snapshot saved before this release still restores unless a server change is waiting. The snapshot list (`GET /api/v1/community-patterns/snapshots`) carries `serverOrigin`, and a refused restore answers 409 with code `snapshot_server_mismatch`.
+- Requests to AdSieve and the fetch of a feed's own transcript now stop at their time limit when the server sends its response headers slowly or not at all. Before, the limit covered only the response body.
+- An AdSieve server address with or without its default port (`https://example.com` and `https://example.com:443`) counts as the same server, so re-entering it no longer starts a full resync.
 
 ### Removed
 
