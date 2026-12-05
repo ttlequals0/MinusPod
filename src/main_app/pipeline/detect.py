@@ -427,17 +427,20 @@ def _refine_boundaries(all_ads, segments, db=None, false_positive_corrections=No
     ``false_positive_corrections`` reach the filler-gap merge so it never
     collapses a span the user rejected (merging would dilute the validator's
     overlap ratio). ``podcast_name`` keeps the host's own site out of harvested
-    sponsor tokens. ``keep_ads`` (partitioned out of ``all_ads`` upstream) still
-    act as extension barriers: a cut must not grow into a kept span.
+    sponsor tokens. ``keep_ads`` (partitioned out of ``all_ads`` upstream) are
+    barriers for the edge refinement, the content extension, the early snap to
+    0:00 and both merges: no step here grows a marker into or across one. The
+    repeat-twin search passes every known marker here, so twins neither grow into
+    nor merge across any of them.
     """
     if all_ads and segments:
-        all_ads = refine_ad_boundaries(all_ads, segments)
+        all_ads = refine_ad_boundaries(all_ads, segments, barriers=keep_ads)
     if all_ads and segments:
         all_ads = extend_ad_boundaries_by_content(all_ads, segments,
                                                   podcast_name=podcast_name,
                                                   barriers=all_ads + list(keep_ads or []))
     if all_ads:
-        all_ads = snap_early_ads_to_zero(all_ads)
+        all_ads = snap_early_ads_to_zero(all_ads, barriers=keep_ads)
     min_content = common._setting_float(db, 'min_content_between_ads_seconds',
                                  MIN_CONTENT_BETWEEN_ADS_SECONDS,
                                  allow_zero=True) if db else MIN_CONTENT_BETWEEN_ADS_SECONDS
@@ -446,29 +449,38 @@ def _refine_boundaries(all_ads, segments, db=None, false_positive_corrections=No
         # decides how much speech makes a gap real show content.
         all_ads = merge_same_sponsor_ads(all_ads, segments,
                                          podcast_name=podcast_name,
-                                         min_content_seconds=min_content)
+                                         min_content_seconds=min_content,
+                                         barriers=keep_ads)
     if all_ads:
         all_ads = merge_ads_across_short_content_gaps(
             all_ads, segments or [],
             min_content_seconds=min_content,
             false_positive_corrections=false_positive_corrections,
+            barriers=keep_ads,
         )
     return _clamp_short_asks(all_ads, segments) if all_ads else all_ads
 
 
 def _apply_heuristic_rolls(slug, episode_id, all_ads, segments, podcast_name,
-                            episode_duration, skip_patterns, db, audio_analysis=None):
-    """Append heuristic pre/post-roll and VAD-gap ads to ``all_ads`` in place."""
+                            episode_duration, skip_patterns, db, audio_analysis=None,
+                            keep_ads=None):
+    """Append heuristic pre/post-roll and VAD-gap ads to ``all_ads`` in place.
+
+    A roll or VAD gap marker that would cover ``keep_ads`` is not emitted, and a VAD
+    adjacency extension stops at them; only the held review marker for an oversized
+    adjacent gap may still span one (see ``detect_vad_gaps``).
+    """
     if not segments:
         return
     from roll_detector import detect_preroll, detect_postroll
     preroll_ad = detect_preroll(segments, all_ads, podcast_name=podcast_name,
-                                skip_patterns=skip_patterns)
+                                skip_patterns=skip_patterns, kept_spans=keep_ads)
     if preroll_ad:
         all_ads.append(preroll_ad)
         audio_logger.info(f"[{slug}:{episode_id}] Heuristic pre-roll: 0.0s-{preroll_ad['end']:.1f}s")
 
-    postroll_ad = detect_postroll(segments, all_ads, episode_duration=episode_duration, skip_patterns=skip_patterns)
+    postroll_ad = detect_postroll(segments, all_ads, episode_duration=episode_duration,
+                                  skip_patterns=skip_patterns, kept_spans=keep_ads)
     if postroll_ad:
         all_ads.append(postroll_ad)
         audio_logger.info(f"[{slug}:{episode_id}] Heuristic post-roll: {postroll_ad['start']:.1f}s-{postroll_ad['end']:.1f}s")
@@ -484,6 +496,7 @@ def _apply_heuristic_rolls(slug, episode_id, all_ads, segments, podcast_name,
             show_cues=show_cue_spans(audio_analysis),
             label=f"{slug}:{episode_id}",
             confident_cues=confident_show_cue_spans(audio_analysis),
+            kept_spans=keep_ads,
         )
         if vad_gap_ads:
             all_ads.extend(vad_gap_ads)
@@ -595,7 +608,8 @@ def _build_validator(episode_duration, segments, episode_description, *,
                      confirmed_corrections=None, positional_prior=None,
                      splice_veto=True, podcast_id=None, podcast_name=None,
                      cue_only_safety=None, cue_unproven_template_ids=None,
-                     transcript_spans=None, loop_runs=None, hold_for_review):
+                     transcript_spans=None, loop_runs=None, kept_spans=None,
+                     hold_for_review):
     """Single construction point for AdValidator; owns the splice-veto settings reads.
 
     - pass 1 passes positional_prior (original-timeline zones);
@@ -603,6 +617,8 @@ def _build_validator(episode_duration, segments, episode_description, *,
       corroborate a splice) and omits positional_prior/confirmed_corrections
       (processed-audio coordinates);
     - recut passes everything except positional_prior.
+    ``kept_spans`` are spans no merge or extension may cover: the keep-partitioned markers, and in
+    pass 2 every hard-protected range.
     """
     from ad_validator import AdValidator
     max_ad_duration = resolve_max_ad_duration(db, podcast_id)
@@ -638,6 +654,7 @@ def _build_validator(episode_duration, segments, episode_description, *,
         podcast_name=podcast_name,
         transcript_spans=transcript_spans,
         loop_runs=loop_runs,
+        kept_spans=kept_spans,
         cue_snap_settings=cue_snap_settings,
         opening_excluded=resolve_ad_detection_exclude_start_seconds(db, podcast_id) > 0,
         hold_for_review=hold_for_review,
@@ -798,8 +815,8 @@ def _refine_and_validate(slug, episode_id, all_ads, segments, audio_path,
                           loop_runs=None, chapter_markers=None, hold_for_review=None):
     """Pipeline stage: refine ad boundaries, detect rolls, validate, gate by confidence.
 
-    ``keep_ads`` are keep-partitioned markers, passed so boundary extension
-    treats them as barriers though they left ``all_ads``.
+    ``keep_ads`` are keep-partitioned markers, passed so boundary extension,
+    the merges and the heuristic rolls treat them as barriers though they left ``all_ads``.
     ``cue_only_safety``/``cue_unproven_template_ids`` pass to the validator (None
     outside cue_only runs). ``apply_heuristic_rolls`` is False under cue_only,
     where cuts must come only from cue and pattern-DB evidence; it also skips the
@@ -824,7 +841,7 @@ def _refine_and_validate(slug, episode_id, all_ads, segments, audio_path,
         # cue_only cuts only from cue and pattern evidence.
         _apply_heuristic_rolls(slug, episode_id, all_ads, segments, podcast_name,
                                 episode_duration, skip_patterns, db,
-                                audio_analysis=audio_analysis)
+                                audio_analysis=audio_analysis, keep_ads=keep_ads)
 
     # A description chapter cut is appended after refinement so no merge or snap step touches it.
     # Matched publisher chapters replace the description rule's markers.
@@ -854,6 +871,7 @@ def _refine_and_validate(slug, episode_id, all_ads, segments, audio_path,
         cue_unproven_template_ids=cue_unproven_template_ids,
         transcript_spans=transcript_spans,
         loop_runs=loop_runs,
+        kept_spans=keep_ads,
         hold_for_review=(resolve_hold_for_review(db, slug)
                          if hold_for_review is None else hold_for_review),
     )

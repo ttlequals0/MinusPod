@@ -28,6 +28,7 @@ from reprocess_modes import (
     REPROCESS_MODE_NEEDS_TRANSCRIPT, batch_clear_episodes_for_mode, clear_episode_for_mode, reset_episode_for_reprocess,
 )
 from utils.constants import EpisodeStatus
+from utils.markers import overlaps_any_span
 from utils.text import parse_transcript_segments
 from utils.time import epoch_to_iso, utc_now_iso
 from api.episodes import common
@@ -53,11 +54,6 @@ def _check_recut_preconditions(db, slug, episode_id, episode):
     return None
 
 
-def _overlaps_any(marker, spans) -> bool:
-    return any(s['start'] < marker['end'] and s['end'] > marker['start']
-               for s in spans or ())
-
-
 def _marker_wants_cut(marker, action, false_positives, confirmed) -> bool:
     """Whether the recorded decisions ask for this marker to leave the audio.
 
@@ -66,11 +62,11 @@ def _marker_wants_cut(marker, action, false_positives, confirmed) -> bool:
     """
     if is_keep_like(action):
         return False
-    if _overlaps_any(marker, false_positives):
+    if overlaps_any_span(false_positives, marker['start'], marker['end']):
         return False
     # An approved hold stays held until a recut applies it, so the marker
     # alone does not say it is wanted.
-    if marker.get('approved') or _overlaps_any(marker, confirmed):
+    if marker.get('approved') or overlaps_any_span(confirmed, marker['start'], marker['end']):
         return True
     if is_pending_review(marker):
         return False
