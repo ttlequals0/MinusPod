@@ -171,13 +171,6 @@ if _stored_backfill_version != _BACKFILL_VERSION:
         audio_logger.warning(f"History backfill failed: {e}")
 
     try:
-        patterns_created = db.backfill_patterns_from_corrections()
-        if patterns_created > 0:
-            audio_logger.info(f"Created {patterns_created} patterns from existing corrections")
-    except Exception as e:
-        audio_logger.warning(f"Pattern backfill failed: {e}")
-
-    try:
         deduped = db.deduplicate_patterns()
         if deduped > 0:
             audio_logger.info(f"Removed {deduped} duplicate patterns")

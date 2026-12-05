@@ -1,14 +1,12 @@
 """Shared database seeding and legacy-schema helpers for migration tests."""
 
 
-def _seed(temp_db, slug='origin-test', episode_id='a1b2c3d4e5f6', transcript=None):
+def _seed(temp_db, slug='origin-test', episode_id='a1b2c3d4e5f6'):
     """Create a podcast and one episode; returns (podcast_id, episode_id)."""
     temp_db.create_podcast(slug, 'https://example.com/feed.xml', 'Test Podcast')
     temp_db.upsert_episode(slug=slug, episode_id=episode_id,
                            original_url='https://example.com/ep.mp3',
                            title='Test Episode', original_duration=3600.0)
-    if transcript:
-        temp_db.save_episode_details(slug, episode_id, transcript_text=transcript)
     return temp_db.get_podcast_by_slug(slug)['id'], episode_id
 
 
