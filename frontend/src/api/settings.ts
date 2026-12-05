@@ -165,8 +165,8 @@ export async function refreshModels(
   });
 }
 
-export async function getSystemStatus(): Promise<SystemStatus> {
-  return apiRequest<SystemStatus>('/system/status');
+export async function getSystemStatus(options: { probe?: boolean } = {}): Promise<SystemStatus> {
+  return apiRequest<SystemStatus>(options.probe ? '/system/status?probe=1' : '/system/status');
 }
 
 export async function getHealth(): Promise<HealthResponse> {

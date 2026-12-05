@@ -12,6 +12,7 @@ from api import (
     api, log_request, json_response,
     get_database, get_status_service,
 )
+import community_status
 from api.failover import targets_view as failover_targets_view
 from config import DEFER_SERVICE_LLM, DEFER_SERVICE_SPONSORBLOCK, DEFER_SERVICE_WHISPER
 from offline_queue import get_probe_state
@@ -148,6 +149,7 @@ def status_payload(status=None) -> dict:
         + len(queued_keys - set(owned))
     )
     payload['hold'] = hold_block()
+    payload['patternServer'] = community_status.hold_summary(db)
     payload['processingPaused'] = is_processing_paused(db)
     payload['processingSchedule'] = schedule_state(db)
     # This worker may not be the leader, so nothing else refreshes its pool.

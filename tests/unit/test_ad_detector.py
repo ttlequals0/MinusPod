@@ -3,6 +3,8 @@ import sys
 import os
 from unittest.mock import MagicMock
 
+import pytest
+
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', 'src'))
 
 from ad_detector import (
@@ -525,6 +527,78 @@ class TestValidateAdTimestamps:
         assert len(result) == 1
         # Lands on the real 'Capital One' read, not the 'one'-heavy editorial.
         assert result[0]['start'] == 400
+
+    def _misheard_sponsor_segments(self):
+        # ASR wrote the sponsor wrong at the real read (1000-1020); its exact
+        # name only appears inside another ad and the speech after it.
+        return self._make_segments([
+            (474, 480, 'spela på Stryktipset hos Svenska Spel'),
+            (480, 492, 'och nu tillbaka till matchen i kväll'),
+            (1000, 1010, 'Det här avsnittet presenteras av Svenska Spetsport'),
+            (1010, 1020, 'spela på ett lag idag 18 år åldersgräns gäller'),
+        ])
+
+    def _misheard_ad(self, **quotes):
+        return {'start': 1000, 'end': 1020, 'confidence': 0.9,
+                'sponsor': 'Svenska Spel', 'reason': 'betting ad', **quotes}
+
+    def test_start_quote_at_reported_position_blocks_relocation(self):
+        """The ad's own opening quote at its position outranks a misheard sponsor."""
+        ads = [self._misheard_ad(start_text='Det här avsnittet presenteras av')]
+        result = validate_ad_timestamps(ads, self._misheard_sponsor_segments(), 420, 1020)
+        assert (result[0]['start'], result[0]['end']) == (1000, 1020)
+
+    def test_end_quote_at_reported_position_blocks_relocation(self):
+        """A matching three-word end quote alone is enough to keep the position."""
+        ads = [self._misheard_ad(start_text='something the model made up',
+                                 end_text='år, åldersgräns gäller!')]
+        result = validate_ad_timestamps(ads, self._misheard_sponsor_segments(), 420, 1020)
+        assert (result[0]['start'], result[0]['end']) == (1000, 1020)
+
+    def test_short_quote_does_not_block_relocation(self):
+        """A quote under three words is too weak to vouch for the position."""
+        ads = [self._misheard_ad(end_text='åldersgräns gäller')]
+        result = validate_ad_timestamps(ads, self._misheard_sponsor_segments(), 420, 1020)
+        assert result[0]['start'] == 474
+
+    def test_relocated_end_capped_at_keyword_region(self):
+        """A moved ad never runs past the speech that justified the move."""
+        ads = [self._misheard_ad()]
+        result = validate_ad_timestamps(ads, self._misheard_sponsor_segments(), 420, 1020)
+        assert (result[0]['start'], result[0]['end']) == (474, 480)
+
+    def test_relocated_ad_keeps_model_bounds_as_llm_span(self):
+        """llm_start/llm_end record where the model put the ad, not where it moved."""
+        ads = [self._misheard_ad()]
+        result = validate_ad_timestamps(ads, self._misheard_sponsor_segments(), 420, 1020)
+        assert (result[0]['llm_start'], result[0]['llm_end']) == (1000, 1020)
+        assert 'llm_start' not in ads[0]
+
+    @pytest.mark.parametrize('category', ['intro', 'outro', 'recap'])
+    def test_show_segment_not_relocated_on_reason_words(self, category):
+        """A show segment names no sponsor, so a brand in its reason cannot move it."""
+        segments = self._make_segments([
+            (4.8, 17.1, 'i dag om marknaderna och en stor affär'),
+            (191.5, 196.2, 'Acme säljs till en ny ägare enligt uppgifter'),
+            (196.2, 203.8, 'köparen betalar mer än väntat'),
+        ])
+        ads = [{'start': 4.8, 'end': 17.1, 'confidence': 0.9, 'category': category,
+                'reason': 'Opening bumper previewing the Acme sale',
+                'end_text': 'stor affär'}]
+        result = validate_ad_timestamps(ads, segments, 0, 600)
+        assert (result[0]['start'], result[0]['end']) == (4.8, 17.1)
+        assert 'llm_start' not in result[0]
+
+    def test_ad_category_still_relocated_on_reason_words(self):
+        """The guard is for show segments only; a sponsor read still moves."""
+        segments = self._make_segments([
+            (4.8, 17.1, 'i dag om marknaderna och en stor affär'),
+            (191.5, 196.2, 'Acme säljs till en ny ägare enligt uppgifter'),
+        ])
+        ads = [{'start': 4.8, 'end': 17.1, 'confidence': 0.9, 'category': 'sponsor',
+                'reason': 'Acme sponsor read', 'end_text': 'stor affär'}]
+        result = validate_ad_timestamps(ads, segments, 0, 600)
+        assert result[0]['start'] == 191.5
 
 
 class TestGetUncoveredPortions:

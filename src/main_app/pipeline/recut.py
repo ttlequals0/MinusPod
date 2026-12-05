@@ -229,6 +229,7 @@ def _build_recut_ad_list(slug, episode_id, segments, episode_duration,
         podcast_name=episode.get('podcast_title'),
         transcript_spans=(stored_transcript_diff.get('spans')
                           if stored_transcript_diff.get('status') == 'ok' else None),
+        kept_spans=keep_ads,
         hold_for_review=(resolve_hold_for_review(db, podcast_row or slug)
                          if hold_for_review is None else hold_for_review),
     )

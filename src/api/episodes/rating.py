@@ -1,6 +1,7 @@
 """Episode thumbs rating; a thumbs up confirms every cut ad segment and dismisses held ones."""
 
 import logging
+import time
 
 from flask import request
 
@@ -38,9 +39,12 @@ def _confirm_cut_markers(db, slug, episode_id) -> int:
     transcript = db.get_transcript_for_timestamps(slug, episode_id)
     service = PatternService(db)
     confirmed = 0
+    processed = 0
+    started = time.monotonic()
     for marker in parse_ad_markers(episode.get('ad_markers_json')) or []:
         if not _needs_confirm(marker, existing):
             continue
+        processed += 1
         original_ad = {'start': float(marker['start']), 'end': float(marker['end']),
                        'pattern_id': marker.get('pattern_id'), 'sponsor': marker.get('sponsor'),
                        'reason': marker.get('reason', '')}
@@ -52,6 +56,9 @@ def _confirm_cut_markers(db, slug, episode_id) -> int:
         else:
             logger.warning(f"[{slug}:{episode_id}] Rating confirm skipped {marker['start']}-{marker['end']}: "
                            f"{response.status_code}")
+    if processed and logger.isEnabledFor(logging.INFO):
+        logger.info(f"[{slug}:{episode_id}] Rating confirm: {processed} markers attempted, {confirmed} confirmed "
+                    f"in {time.monotonic() - started:.2f}s")
     return confirmed
 
 

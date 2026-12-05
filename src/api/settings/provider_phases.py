@@ -802,6 +802,9 @@ def _apply_whisper_fields(db, data):
         # The value is persisted and validated with the constrained settings; only the reload is here.
         common.after_commit(_mark_whisper_for_reload)
 
+    if 'whisperCpuThreads' in data:
+        common.after_commit(_mark_whisper_for_reload)
+
     if 'skipFlacCompression' in data:
         enabled = coerce_bool_setting(data['skipFlacCompression'])
         db.set_setting('skip_flac_compression', 'true' if enabled else 'false', is_default=False)

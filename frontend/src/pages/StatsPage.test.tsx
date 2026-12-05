@@ -23,6 +23,8 @@ const {
   mockGetSystemOneStats,
   mockGetLlmStats,
   mockGetAudioMatchingStats,
+  mockGetAdSieveStats,
+  ADSIEVE_STATS,
   mockGetSettings,
 } = vi.hoisted(() => {
   const dashboard: DashboardStats = {
@@ -127,7 +129,17 @@ const {
       { provider: 'openrouter', model: 'llama-3' },
     ],
   };
+  const adsieveStats = {
+    consent: 'contribute', enabled: true, contributing: true, adsCut: 12, secondsSaved: 1500.5, patternMatchedAds: 40,
+    topSponsors: [{ sponsor: 'Acme', ads: 7 }, { sponsor: 'Globex', ads: 5 }],
+    patternsHeld: 120, patternsByCategory: [{ category: 'sponsor', patterns: 90 }, { category: 'intro', patterns: 30 }],
+    patternsMatched: 45, patternsNeverMatched: 60, upvotesSent: 9, downvotesSent: 2,
+    downvoteReasons: [{ reason: 'not_an_ad', votes: 2 }], contributed: { created: 3, variant: 1, duplicate: 2, rejected: 1 },
+    protectedPatterns: 4, editedPatterns: 2, removedAfterKeeping: 1, since: '2026-12-01T00:00:00Z',
+  };
   return {
+    ADSIEVE_STATS: adsieveStats,
+    mockGetAdSieveStats: vi.fn().mockResolvedValue(adsieveStats),
     DASHBOARD: dashboard,
     REVIEWER_STATS: reviewerStats,
     FEED: feed,
@@ -176,6 +188,7 @@ vi.mock('../api/stats', () => ({
   getSystemOneStats: (...args: unknown[]) => mockGetSystemOneStats(...args),
   getLlmStats: (...args: unknown[]) => mockGetLlmStats(...args),
   getAudioMatchingStats: (...args: unknown[]) => mockGetAudioMatchingStats(...args),
+  getAdSieveStats: (...args: unknown[]) => mockGetAdSieveStats(...args),
 }));
 vi.mock('../api/cueDetections', () => ({
   getCueAggregateStats: vi.fn().mockResolvedValue({
@@ -1170,5 +1183,96 @@ describe('StatsPage audio matching section', () => {
     renderPage();
     const link = await screen.findByRole('link', { name: 'Audio matching' });
     expect(link.getAttribute('href')).toBe('#stats-audio-matching');
+  });
+});
+
+describe('StatsPage AdSieve section', () => {
+  beforeEach(() => {
+    mockGetAdSieveStats.mockReset();
+    mockGetAdSieveStats.mockResolvedValue(ADSIEVE_STATS);
+  });
+
+  async function section() {
+    return within(await waitFor(() => {
+      const el = document.getElementById('stats-adsieve');
+      expect(el).not.toBeNull();
+      return el!;
+    }));
+  }
+
+  it('leads with what AdSieve did and shows every contributing group', async () => {
+    renderPage();
+    const s = await section();
+    expect(s.getByRole('heading', { level: 2, name: 'AdSieve (Beta)' })).toBeTruthy();
+    const heads = (await s.findAllByRole('heading', { level: 3 })).map((h) => h.textContent);
+    expect(heads).toEqual(['What AdSieve did for you', 'Top sponsors matched', 'Patterns from AdSieve', 'Votes you sent',
+      'Patterns you contributed', 'Patterns you changed']);
+    const tile = (label: string | RegExp) => s.getByText(label).parentElement!.textContent;
+    expect(tile('Ads cut by AdSieve patterns')).toContain('12 ads');
+    expect(tile('Time saved')).toContain('25m 1s');
+    expect(tile('Share of pattern matches')).toContain('30%');
+    expect(tile('Share of pattern matches')).toContain('12 of 40 ads cut by a pattern');
+    expect(tile('Patterns synced')).toContain('120 patterns');
+    expect(tile(/^Matched since /)).toContain('45 patterns');
+    expect(tile('Never matched')).toContain('60 patterns');
+    expect(tile('Upvotes sent')).toContain('9 votes');
+    expect(tile('Counted as an upvote')).toContain('2 patterns');
+    expect(tile('Removed by the server since')).toContain('1 pattern');
+    expect(s.getByRole('list', { name: 'Top sponsors matched by AdSieve patterns' }).textContent).toContain('Acme7 ads');
+    expect(s.getByRole('list', { name: 'Patterns synced by category' }).textContent).toContain('Sponsor90 patterns');
+    expect(s.getByRole('list', { name: 'Downvote reasons' }).textContent).toContain('Not an ad2 votes');
+    expect(s.getByText(/Ads are counted from/)).toBeTruthy();
+    expect(s.getByText(/Matches are counted from .*, like the ads above. Never matched means no match on record at any date/)).toBeTruthy();
+  });
+
+  it('hides votes and contributions when only receiving and says contributing is off', async () => {
+    mockGetAdSieveStats.mockResolvedValue({ ...ADSIEVE_STATS, consent: 'receive', contributing: false });
+    renderPage();
+    const s = await section();
+    expect(await s.findByText(/Contributing is off/)).toBeTruthy();
+    expect(s.queryByText('Upvotes sent')).toBeNull();
+    expect(s.queryByText('Published')).toBeNull();
+    expect(s.getByText('Patterns synced')).toBeTruthy();
+  });
+
+  it.each([[null, 'You have not chosen whether to use AdSieve yet'], ['neither', 'AdSieve is off on this instance']])(
+    'explains the %s state with a link to Settings', async (consent, sentence) => {
+      mockGetAdSieveStats.mockResolvedValue({ ...ADSIEVE_STATS, consent, enabled: false, contributing: false });
+      renderPage();
+      const s = await section();
+      expect(await s.findByText(new RegExp(sentence))).toBeTruthy();
+      expect(s.getByRole('link', { name: 'Open AdSieve settings' }).getAttribute('href')).toBe('/settings#adsieve');
+      expect(s.queryByText('Ads cut by AdSieve patterns')).toBeNull();
+    });
+
+  it('shows empty states and a dash for the share when nothing was cut', async () => {
+    mockGetAdSieveStats.mockResolvedValue({
+      ...ADSIEVE_STATS, adsCut: 0, secondsSaved: 0, patternMatchedAds: 0, topSponsors: [], patternsByCategory: [], downvoteReasons: [],
+    });
+    renderPage();
+    const s = await section();
+    expect(await s.findByText('No AdSieve pattern has cut an ad yet.')).toBeTruthy();
+    expect(s.getByText('Share of pattern matches').parentElement!.textContent).toContain('-');
+  });
+
+  it('shows a loading status and then an error with a retry instead of zeros', async () => {
+    mockGetAdSieveStats.mockReturnValue(new Promise(() => {}));
+    const { unmount } = renderPage();
+    expect((await section()).getByRole('status', { name: 'Loading AdSieve stats' })).toBeTruthy();
+    unmount();
+    mockGetAdSieveStats.mockReset();
+    mockGetAdSieveStats.mockRejectedValueOnce(new Error('boom'));
+    renderPage();
+    const s = await section();
+    expect(await s.findByText('Could not load AdSieve stats: boom.')).toBeTruthy();
+    expect(s.queryByText('Ads cut by AdSieve patterns')).toBeNull();
+    mockGetAdSieveStats.mockResolvedValue(ADSIEVE_STATS);
+    await userEvent.click(s.getByRole('button', { name: 'Retry AdSieve stats' }));
+    expect(await s.findByText('12 ads')).toBeTruthy();
+  });
+
+  it('adds AdSieve to the section links', async () => {
+    renderPage();
+    expect((await screen.findByRole('link', { name: 'AdSieve' })).getAttribute('href')).toBe('#stats-adsieve');
   });
 });

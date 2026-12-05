@@ -696,16 +696,22 @@ def is_non_brand_name(name: str) -> bool:
     return any(stem in _SINGLE_WORD_NON_BRAND for stem in stems)
 
 
+def is_non_brand_token(token) -> bool:
+    """Whether a token is never a brand whatever its length: empty, a generic web word,
+    ad vocabulary, a junk label or a hosting platform."""
+    key = str(token or '').strip().lower()
+    return (not key or key in GENERIC_WEB_WORDS or key in NON_BRAND_WORDS
+            or is_non_brand_name(key) or is_hosting_platform_name(key))
+
+
 def is_brand_token(token) -> bool:
     """Whether a domain- or URL-derived token can stand as a brand name.
     Harvested tokens reach boundary extension and description confirmation as
     advertisers, where a generic web word matches ordinary speech and moves a cut."""
     key = str(token or '').strip().lower()
-    if not key or key in GENERIC_WEB_WORDS or key in NON_BRAND_WORDS:
+    if is_non_brand_token(key):
         return False
-    if len(key) < MIN_BRAND_TOKEN_CHARS and key not in KNOWN_SHORT_BRANDS:
-        return False
-    return not (is_non_brand_name(key) or is_hosting_platform_name(key))
+    return len(key) >= MIN_BRAND_TOKEN_CHARS or key in KNOWN_SHORT_BRANDS
 
 # Words the model uses to describe an ad's shape or evidence, plus quoted pronouns
 # ("We'll be right back"). Sponsor labeler only; kept out of NON_BRAND_WORDS, which also
@@ -767,8 +773,10 @@ def mentions_advertising(text) -> bool:
                for i, w in enumerate(words))
 
 
-# TLDs recognized in spoken "X dot com" transcript prose.
-DOMAIN_TLDS = frozenset({'com', 'org', 'net', 'io', 'co'})
+# TLDs recognized in written ("acme.com") and spoken ("acme dot com") domains
+# in transcript prose. 'se' is there for the written form: the transcriber
+# writes a Swedish read's "punkt se" as ".se" ("Lendo.se").
+DOMAIN_TLDS = frozenset({'com', 'org', 'net', 'io', 'co', 'se'})
 
 # TLDs a sponsor URL in an ad reason is written with. Wider than the spoken
 # set: a written URL carries TLDs a host would not say aloud.
@@ -1337,3 +1345,10 @@ REPROCESS_SOURCE_DEGRADED = 'degraded'
 REPROCESS_SOURCE_POLICY = 'policy'
 # Sources the pipeline wrote for itself; a NULL source means a person.
 PIPELINE_REPROCESS_SOURCES = (REPROCESS_SOURCE_JIT, REPROCESS_SOURCE_DEGRADED)
+
+
+# Sanity cap on ad text length (~230s at 15 chars/sec); longer implies several ads.
+MAX_PATTERN_CHARS = 3500
+
+# Intro/outro variants kept per pattern.
+VARIANT_CAP = 5

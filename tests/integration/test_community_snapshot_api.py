@@ -1,6 +1,15 @@
 """GET /community-patterns/snapshots and POST .../restore."""
-from community_sync import apply_manifest
+import pytest
+
+from api import get_database
+from tests.community_apply import apply_catalog
 from tests.integration.fingerprint_helpers import csrf
+
+
+@pytest.fixture(autouse=True)
+def _no_community_rows_left_behind(app_client):
+    yield
+    get_database().delete_all_community_patterns()
 
 
 def _manifest(*cids, version=1):
@@ -13,8 +22,8 @@ def _manifest(*cids, version=1):
 def test_list_then_restore(app_client, fp_feed):
     db = fp_feed
     db.delete_all_community_patterns()
-    apply_manifest(db, _manifest('c-1', 'c-2', 'c-3', 'c-4'))
-    apply_manifest(db, _manifest('c-1', 'c-2', version=2))
+    apply_catalog(db, _manifest('c-1', 'c-2', 'c-3', 'c-4'))
+    apply_catalog(db, _manifest('c-1', 'c-2', version=2))
     listing = app_client.get('/api/v1/community-patterns/snapshots').get_json()['snapshots']
     assert set(listing[0]) == {'id', 'takenAt', 'patternCount', 'cursor'}
     assert listing[0]['patternCount'] == 4
@@ -63,7 +72,7 @@ def test_lowering_keep_from_three_to_one_leaves_the_newest_copy(app_client, fp_f
     db = fp_feed
     db.delete_all_community_patterns()
     for n in range(4):
-        apply_manifest(db, _manifest('c-1', 'c-2', version=n + 1))
+        apply_catalog(db, _manifest('c-1', 'c-2', version=n + 1))
     before = app_client.get('/api/v1/community-patterns/snapshots').get_json()['snapshots']
     assert len(before) == 3
     r = app_client.put('/api/v1/settings/community-sync', json={'communitySnapshotsKeep': 1}, headers=csrf(app_client))

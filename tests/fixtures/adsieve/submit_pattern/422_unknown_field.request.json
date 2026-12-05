@@ -1,0 +1,28 @@
+{
+  "headers": {
+    "X-Instance-ID": "3f9c1e7ab25d40c6988e1f0b7d6a2c4455aa19e3b0d7c8f2614e9a3d5b70c8e1"
+  },
+  "path_params": {},
+  "query": {},
+  "body": {
+    "text_template": "This episode is brought to you by Acme. Acme makes office supplies simple: order online, get free delivery in two days, and save twenty percent on your first order. Go to acme.example slash show and use code SHOW at checkout. That is acme.example slash show.",
+    "intro_variants": [
+      "This episode is brought to you by Acme. Acme makes"
+    ],
+    "outro_variants": [
+      "SHOW at checkout. That is acme.example slash show."
+    ],
+    "avg_duration": 38.5,
+    "category": "sponsor",
+    "sponsor": "Acme",
+    "sponsor_aliases": [
+      "acme.example"
+    ],
+    "sponsor_tags": [
+      "business"
+    ],
+    "source_language": "en",
+    "tier": "all",
+    "community_id": "0b6e5c1a-7d34-4f1e-9a52-3c8d1e6f7a40"
+  }
+}

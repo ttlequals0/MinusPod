@@ -39,7 +39,13 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 **Addressing mode** - How the LLM names an ad's position: `timestamps` (it invents start and end times) or `segment_ids` (it names numbered transcript lines that MinusPod maps to exact times). The Ad addressing mode setting is experimental and `random` draws one per run. Each LLM-detected marker records the mode it was detected under (`addressing_mode`) and the model's raw bounds (`llm_start`, `llm_end`), and the stats API compares reviewer verdicts, correction rates and snap distance per mode. [Configuration > Ad Addressing Mode](configuration.md#ad-addressing-mode)
 
-**AdSieve (Beta)** - Shared ad patterns, called AdSieve patterns. The old community set is deprecated and no longer synced; AdSieve sync comes in a later release. [Configuration > AdSieve (Beta)](configuration.md#adsieve-beta)
+**Ads cut by AdSieve patterns (AdSieve)** - The Stats tile counting ads that an AdSieve pattern matched and that were cut. Each cut is logged once with the pattern's source as it was then, so a later sync or removal does not change the count. [AdSieve (Beta) > Statistics](adsieve.md#statistics)
+
+**AdSieve (Beta)** - Shared ad patterns, called AdSieve patterns. Your instance can receive them, vote on them and submit its own. The old bundled community set is gone. [AdSieve (Beta)](adsieve.md), [Configuration > AdSieve (Beta)](configuration.md#adsieve-beta)
+
+**AdSieve ID (AdSieve)** - The ID the server gives an AdSieve pattern, shown in the pattern detail dialog of an AdSieve pattern. The server calls it the community ID. [AdSieve (Beta) > What it is](adsieve.md#what-it-is)
+
+**AdSieve pattern** - A pattern that came from the AdSieve server, as opposed to one you made or imported. It shows the AdSieve source chip, can be voted on and can be protected from sync. [AdSieve (Beta) > What it is](adsieve.md#what-it-is)
 
 **API token** - A long-lived `Authorization: Bearer mp_...` credential for scripts, created under Settings > Data and security > Security. It needs no CSRF header and has less authority than a session. [API & Webhooks > API tokens](api-and-webhooks.md#api-tokens)
 
@@ -63,6 +69,8 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 **Chapter regeneration** - Refreshing an episode's chapters on demand. Each attempt gets its own processing-history entry and usage record, plus an episode log when log storage is enabled. [How It Works > Chapter Generation](how-it-works.md#chapter-generation)
 
+**Check readiness (AdSieve)** - The check that decides whether a pattern may be shared, run by the header Share button, Export and the Share tab. It returns Ready, Ready with warnings or Not ready with the reasons, and the tiers the pattern can use. [AdSieve (Beta) > Submitting your own patterns](adsieve.md#submitting-your-own-patterns), [Configuration > What the readiness check looks at](configuration.md#what-the-readiness-check-looks-at)
+
 **Cleanup** - The Patterns page tab for approving, rejecting, and undoing suggested edits to learned patterns. These decisions change the pattern library, not audio already published. [Pattern Cleanup](pattern-cleanup.md#approve-reject-undo)
 
 **Confidence** - The detector's certainty (0-100%) that a flagged region is an ad. Only detections at or above the cut threshold are removed; the rest stay in the audio for review. [Configuration > Ad Detection Settings](configuration.md#ad-detection-settings)
@@ -76,6 +84,8 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 **Correction** - Your verdict on a detection: "Confirm" or "Not ad". Corrections train future detection for that feed and can trigger a recut. [Web Interface > Ad Review tab](web-interface.md#ad-review-tab)
 
 **Corroboration** - Independent evidence from another detection stage, an overlapping marker, or a matched audio cue that backs an otherwise-uncertain detection, letting it cut instead of hold. Used by the cross-fetch differential stage to decide which candidates cut and which hold. [How It Works > Cross-Fetch Differential](how-it-works.md#cross-fetch-differential)
+
+**Counted as an upvote (AdSieve)** - A submission result, and a Stats tile, for a pattern that AdSieve already had. Your copy counted as an upvote on the existing pattern instead of creating a new one. The server calls this result duplicate. [AdSieve (Beta) > Submitting your own patterns](adsieve.md#submitting-your-own-patterns)
 
 **Coverage (audio fingerprint)** - The share of a stored fingerprint that was found in an episode, counting only points that carry information (silence and constant tones do not count). A match needs at least the minimum coverage setting. [Configuration > Audio fingerprinting](configuration.md#audio-fingerprinting)
 
@@ -95,11 +105,19 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 **Defined pattern** - A user-created or AdSieve ad pattern. Its match always cuts the matched segment, overriding whatever action the segment's category resolves to. An auto-learned pattern is not defined and still respects segment actions. [How It Works > Pattern Learning](how-it-works.md#pattern-learning)
 
+**Delta sync (AdSieve)** - A sync that fetches only the changes since the saved position and saves progress as pages are applied. The server calls the catalog position a change sequence. [AdSieve (Beta) > Receiving patterns](adsieve.md#receiving-patterns)
+
 **Deno** - The JavaScript runtime yt-dlp needs to solve YouTube's player challenges. Both images install a pinned, checksum-verified copy. [YouTube Feeds > Troubleshooting](youtube-feeds.md#troubleshooting)
 
 **Detections Not Cut** - The episode page section listing regions the detector flagged but left in the audio: rejected by validation, below the confidence threshold, or vetoed by the reviewer. [How It Works > Post-Detection Validation](how-it-works.md#post-detection-validation)
 
 **Deferred** - An episode parked because the LLM or transcription endpoint was unreachable. It retries automatically when the endpoint comes back instead of burning through its retry budget. [Configuration > Offline Queue](configuration.md#offline-queue)
+
+**Downvote (AdSieve)** - The vote on an AdSieve pattern that turns it off on this instance, keeps it off across syncs and asks for a reason. Pressing the active downvote undoes it. Needs Receive and contribute. [AdSieve (Beta) > Voting](adsieve.md#voting)
+
+**Downvote reason (AdSieve)** - The reason a downvote asks for: It flags content that is not an ad, Wrong sponsor, Not an ad, The text has other content mixed in, or Something else. The Stats page counts them. [AdSieve (Beta) > Voting](adsieve.md#voting)
+
+**Duplicate (AdSieve)** - A pattern whose text is 95 percent or more like one AdSieve already has. Sharing it counts as an upvote instead of a submission. [AdSieve (Beta) > Submitting your own patterns](adsieve.md#submitting-your-own-patterns)
 
 **Duration filter** - A per-feed minimum or maximum RSS duration that skips automatic and just-in-time processing outside the range. Unknown durations remain eligible; manual reprocessing overrides the filter. [Configuration > Episode duration filters](configuration.md#episode-duration-filters)
 
@@ -116,6 +134,8 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 **Dry-run import plan** - The preview a bulk archive-import scan returns before anything is written: every file matched to an episode, every rejected file with a reason, and the publish date each episode would get. Committing re-checks the same files and refuses if anything changed underneath the plan. [Local Feeds > Scan, then commit](local-feeds.md#scan-then-commit)
 
 ## E
+
+**Edited badge (AdSieve)** - The badge on an AdSieve pattern you changed. An edited pattern keeps your text through syncs, and an AdSieve pattern can be shared only after you edit it, as a variant of the original. [AdSieve (Beta) > On the Patterns page](adsieve.md#on-the-patterns-page)
 
 **Enclosure length** - The audio file size in bytes declared in an RSS item. MinusPod uses the processed file size after cutting and the publisher's declared size for unprocessed audio. [Podcasting 2.0 > Regenerated for the processed audio](podcasting-2.0.md#regenerated-for-the-processed-audio)
 
@@ -139,6 +159,8 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 **First pass (Pass 1)** - The main detection run over the freshly transcribed episode: patterns, cross-fetch, and the LLM reading the transcript in windows. [How It Works](how-it-works.md#how-it-works)
 
+**Full sync (AdSieve)** - A sync that reads the whole catalog and removes patterns the server no longer lists. The first sync, a category, language or server URL change, Remove all and a stale position each cause one. It skips removals that would delete more than half of your unprotected AdSieve patterns. [AdSieve (Beta) > Receiving patterns](adsieve.md#receiving-patterns)
+
 ## G
 
 **Geo lookup** - An off-by-default option that sends public client IPs from download history to the ipwho.is service over HTTPS to show a city, region and country. Private and shared-address-space IPs are never sent. [Download History > Privacy](download-history.md#privacy)
@@ -161,6 +183,8 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 ## J
 
+**Instance ID (AdSieve)** - The random private ID an instance uses to vote and submit to AdSieve. It is stored encrypted, shown on demand to a signed-in session, and the server keeps only a hash of it. [AdSieve (Beta) > The instance ID](adsieve.md#the-instance-id)
+
 **JIT blocked user agent** - An entry in Settings > Data and security > Security > Agents that skip processing. A client whose User-Agent matches is redirected to the original audio when it asks for an episode MinusPod has not processed yet, instead of starting a run. Download history's Block action adds `^` plus the client's first product token. [Configuration > Blocked user agents](configuration.md#blocked-user-agents-for-just-in-time-processing)
 
 ## K
@@ -173,13 +197,15 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 **LLM window cap** - The longest single ad the LLM may report within one detection window; a longer one is discarded. The global Longest single LLM detection setting defaults to 7 minutes (60 to 900 s), and a feed's max ad duration cap or reject override raises it for that feed. Also called the longest single LLM detection. [Configuration > Longest single LLM detection](configuration.md#longest-single-llm-detection)
 
-**Local feed** - A podcast feed MinusPod builds and serves from your own audio files, with no upstream RSS feed behind it. Episodes still run through the same ad-removal pipeline; MinusPod is the publisher rather than a proxy. [Local Feeds](local-feeds.md)
+**Local feed** - A podcast feed MinusPod builds and serves from your own audio files, with no upstream RSS feed behind it. Episodes still run through the same ad-removal pipeline; MinusPod is the publisher rather than a proxy. Patterns from a local feed are not shared with AdSieve. [Local Feeds](local-feeds.md)
 
 **Long-form playlist** - The channel uploads list without Shorts that a YouTube channel feed reads by default. Turn on Shorts for the feed to read the full list. [YouTube Feeds > Shorts and duration filters](youtube-feeds.md#shorts-and-duration-filters)
 
 **Low ad yield** - The amber episode badge shown when a run removed far less ad time than the feed's recent average and also under 35 percent of the low end of its recent episodes. A feed that mixes long and short ad loads therefore does not flag its ordinary short episodes. Usually a lightly filled DAI download, occasionally a missed ad worth a look. [Web Interface > Processing stats](web-interface.md#processing-stats)
 
 ## M
+
+**Matched here (AdSieve)** - The Stats count of synced AdSieve patterns that have matched on this instance since the date the Stats counts start. Its tile is labeled Matched since and that date. [AdSieve (Beta) > Statistics](adsieve.md#statistics)
 
 **MP3 stream copy** - An opt-in cut path that preserves source-coded MP3 audio outside splice transitions and falls back to re-encoding when the cut is incompatible or fails validation. [Configuration > Output audio](configuration.md#output-audio)
 
@@ -191,7 +217,15 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 ## N
 
+**Neither (AdSieve)** - The consent choice that keeps this instance from contacting AdSieve. Patterns already on it keep working. Closing the first-run prompt counts as Neither. [AdSieve (Beta) > Your choice](adsieve.md#your-choice)
+
+**Never matched (AdSieve)** - The Stats count of synced AdSieve patterns that have no match on record on this instance at any date. [AdSieve (Beta) > Statistics](adsieve.md#statistics)
+
 **Normalization** - A rule that maps sponsor name variants ("acme.com slash pod", "Acme Co") onto one sponsor so patterns and history stay tidy. [Web Interface > Sponsors and Normalizations](web-interface.md#sponsors-and-normalizations)
+
+**Not ready (AdSieve)** - The Check readiness result for a pattern that cannot be shared, with the reasons listed. The Share tab then shows no Share button. The server calls a refusal rejected. [AdSieve (Beta) > Submitting your own patterns](adsieve.md#submitting-your-own-patterns)
+
+**Not used (AdSieve)** - The label on an AdSieve pattern while Use AdSieve patterns to find ads is off. The pattern stays listed but is left out of matching, unless you protected it from sync. [Configuration > AdSieve (Beta)](configuration.md#adsieve-beta)
 
 ## O
 
@@ -204,6 +238,10 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 **Outbound Requests** - The settings section holding the two User-Agent strings MinusPod sends: one for audio, artwork, and chapters, one for RSS. Editable so a host that starts refusing ours can be worked around without a new release. [Configuration > Outbound Requests](configuration.md#outbound-requests)
 
 ## P
+
+**Patterns synced (AdSieve)** - The Stats count of AdSieve patterns held now, with a breakdown by category. [AdSieve (Beta) > Statistics](adsieve.md#statistics)
+
+**Patterns you contributed (AdSieve)** - The Stats group that splits your submissions into Published, Sent as a variant, Counted as an upvote and Rejected. Shown only with Receive and contribute. [AdSieve (Beta) > Statistics](adsieve.md#statistics)
 
 **Probe window** - The SponsorBlock lookups made right after a YouTube video is discovered: a set number of attempts at a set interval, after the processing delay. [YouTube Feeds > How processing works](youtube-feeds.md#how-processing-works)
 
@@ -235,7 +273,11 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 **Processing stats** - The per-run table at the bottom of the episode page: what each run downloaded, detected, cut, held, and verified, plus elapsed stage and FFmpeg timing when available. [Web Interface > Processing stats](web-interface.md#processing-stats)
 
+**Protect from sync** - A per-pattern switch that keeps an AdSieve pattern as it is: a sync cannot change or delete it. A protected pattern keeps matching when the matching switch is off. [AdSieve (Beta) > Your own patterns are protected](adsieve.md#your-own-patterns-are-protected)
+
 **Provider A / Provider B** - The two LLM provider slots a pipeline stage can be routed to. The API also accepts the older `primary`/`secondary` slot values and `secondary*` settings keys. [LLM Providers > Per-Stage Providers](llm-providers.md#per-stage-providers)
+
+**Published (AdSieve)** - The submission result for a pattern that is now in AdSieve. The server calls it created. [AdSieve (Beta) > Submitting your own patterns](adsieve.md#submitting-your-own-patterns)
 
 ## Q
 
@@ -244,6 +286,22 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 **Queue priority** - A per-feed High/Normal/Low processing-order preference, with automatic boosts for episodes published in the last 48 hours and for manual reprocesses. [Configuration > Queue priority](configuration.md#queue-priority)
 
 ## R
+
+**Rate limit hold (AdSieve)** - The pause that holds every queued vote and submission until the time the server gives, after the AdSieve server rate limits this instance. Syncs continue, and the status bar message can be dismissed without ending the hold. Not the LLM Rate-limit hold. [AdSieve (Beta) > The send queue and the rate limit](adsieve.md#the-send-queue-and-the-rate-limit)
+
+**Ready (AdSieve)** - The Check readiness result for a pattern that can be shared as it is. Ready with warnings means it can be shared and lists points, such as short text, worth a look first. [AdSieve (Beta) > Submitting your own patterns](adsieve.md#submitting-your-own-patterns)
+
+**Receive and contribute (AdSieve)** - The consent choice that downloads AdSieve patterns and also votes and submits your own. It makes an instance ID, which needs secret encryption. [AdSieve (Beta) > Your choice](adsieve.md#your-choice)
+
+**Receive patterns (AdSieve)** - The consent choice that only downloads AdSieve patterns, with no instance ID. Show lookups send a short hash prefix of the show guid. [AdSieve (Beta) > Your choice](adsieve.md#your-choice)
+
+**Rejected (AdSieve)** - A submission result, and a Stats tile, for a pattern AdSieve refused, with the reasons shown. The Rejected by AdSieve badge stays on the pattern, and you can fix and share it again. [AdSieve (Beta) > Submitting your own patterns](adsieve.md#submitting-your-own-patterns)
+
+**Remove all AdSieve patterns (AdSieve)** - The Settings action that deletes every AdSieve pattern, protected ones included, and the sync history. While receiving is on they download again at the next sync, which is a full sync. [AdSieve (Beta) > Safety](adsieve.md#safety)
+
+**Removed by AdSieve badge (AdSieve)** - The badge on a protected or edited AdSieve pattern that the server has since removed, such as Removed: downvotes or Removed: takedown. The pattern stays with its text, and a takedown turns it off. [AdSieve (Beta) > Removals and takedowns](adsieve.md#removals-and-takedowns)
+
+**Removed by the server since (AdSieve)** - The Stats count of AdSieve patterns you kept by protecting or editing them that the server has since removed. [AdSieve (Beta) > Statistics](adsieve.md#statistics)
 
 **Replacement sound** - The clip inserted for Remove actions, enabled by default. Turning it off omits the clip on both copy and re-encode paths; Beep actions still use the replacement clip. [Configuration > Output audio](configuration.md#output-audio)
 
@@ -273,21 +331,47 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 **Seed sponsors** - Four toggles, one per LLM pass (detection, verification, reviewer, resurrect), that control whether that pass is handed the known-sponsor list. All on by default; turning one off lets that pass judge each candidate without a prior nudge from sponsors seen before. [Configuration > Seed sponsors](configuration.md#seed-sponsors)
 
+**Send queue (AdSieve)** - The persistent queue that holds votes and submissions until a background sender delivers them. It retries failures, holds everything during a server rate limit, and is rechecked against consent and the server before each send. [AdSieve (Beta) > The send queue](adsieve.md#the-send-queue-and-the-rate-limit)
+
+**Sent as a variant (AdSieve)** - The Stats tile for submissions that were close to an existing AdSieve pattern and were added as a variant of it. [AdSieve (Beta) > Statistics](adsieve.md#statistics)
+
+**Server URL (AdSieve)** - The address of the AdSieve server, set in Settings. It must use HTTPS except for localhost, and changing it asks you to confirm and downloads the patterns again. [AdSieve (Beta) > The server URL](adsieve.md#the-server-url)
+
+**Share (AdSieve)** - The button with the AdSieve icon and the word Share, named Share to AdSieve. In the Patterns header it opens the bulk flow and checks the patterns in the current list. On the Share tab it sends that one pattern. Nothing is sent until you confirm in the review step or press it on the Share tab. [AdSieve (Beta) > The Share button](adsieve.md#the-share-button)
+
+**Share of pattern matches (AdSieve)** - The Stats percentage of pattern-matched ads that an AdSieve pattern matched, out of ads cut by any pattern. [AdSieve (Beta) > Statistics](adsieve.md#statistics)
+
+**Share tab (AdSieve)** - The tab in a pattern's editor that checks that one pattern, shows exactly what would be sent and the tier, and has the Share button. It appears with Receive and contribute for your own patterns and AdSieve patterns you edited. [AdSieve (Beta) > Submitting your own patterns](adsieve.md#submitting-your-own-patterns)
+
+**Show lookup (AdSieve)** - A request for the show-tier patterns of one subscribed show, sent as a 4-character hash prefix of the show guid at each sync and when a show is added. The server calls it a hash prefix. [AdSieve (Beta) > Receiving patterns](adsieve.md#receiving-patterns)
+
 **Sidecar file** - An optional file next to an archive-import audio file, sharing its exact basename: a `.txt` description, a `.jpg`/`.jpeg`/`.png` cover, or a `.json` file overriding title, description, publish date, season, and episode. A JSON sidecar overrides everything else, including the filename's sNNeNN token. [Local Feeds > JSON sidecar](local-feeds.md#json-sidecar)
 
 **Segment category** - What kind of content a detected marker spans: sponsor, cross-promo, self-promo, interaction, intro, outro, or recap. Each category resolves to an action (remove, beep, keep, or mark). [How It Works > Segment Categories](how-it-works.md#segment-categories)
+
+**Sharing tier (AdSieve)** - How widely a shared pattern reaches: show, network, ad platform or all. The readiness check names the tiers a pattern can use and the narrowest that fits, and the review step preselects the narrowest. [AdSieve (Beta) > Sharing tiers](adsieve.md#sharing-tiers)
 
 **Short ask** - A 2 to 40 second host ask (subscribe, rate, the host's own promotion) or sponsor thank-you that the model flags when Detect short host asks and sponsor thanks is on. It keeps its segment category and follows that category's action. [Configuration > Segment categories](configuration.md#segment-categories)
 
 **Silence snap** - Nudging a cut boundary to the nearest silence so the edit lands between words instead of inside one. [Audio Cues > Silence snap](audio-cues.md#silence-snap)
 
+**Skipped pattern (AdSieve)** - A pattern the server sent that this MinusPod cannot accept. It is counted and not retried until the server changes it or a MinusPod update changes the rules that refused it. [AdSieve (Beta) > Receiving patterns](adsieve.md#receiving-patterns)
+
 **Sliding windows** - Long transcripts are fed to the LLM in overlapping chunks so nothing is missed at chunk edges; the Windows column in Processing stats counts these. [How It Works > Sliding Window Processing](how-it-works.md#sliding-window-processing)
+
+**Source chip (AdSieve)** - The chip on every pattern that names where it came from: Local for one you made, Imported for one you imported, AdSieve for one from the server. The Source filter uses the same three. [AdSieve (Beta) > On the Patterns page](adsieve.md#on-the-patterns-page)
 
 **Splice check** - The rule that holds a long cut for review unless the audio shows an edit point near its edges. Feeds whose ads are never joined into the audio can turn it off on their own settings page. [Configuration > Splice check](configuration.md#splice-check)
 
 **Splice evidence** - A mark in the audio where something was joined: a transition pair, an ad-break cue, a sharp volume step, or a detected splice event. Server-inserted and edited-in ads leave these; an ad spoken straight through in a single take does not. [How It Works > Held for Review](how-it-works.md#held-for-review)
 
 **sNNeNN naming token** - The `s01e01`-style prefix a local feed's archive-import files must start with to be matched: case-insensitive, zero-padded to at least 2 digits for both season and episode. Mints the episode's id and is what sidecar files are matched against. [Local Feeds > Naming scheme](local-feeds.md#naming-scheme)
+
+**Submitted badge (AdSieve)** - The badge on a pattern you shared, Submitted or Submitted as a variant. A submitted pattern has no Share button, and the Share tab shows its state and when it was sent. [AdSieve (Beta) > On the Patterns page](adsieve.md#on-the-patterns-page)
+
+**Sync (AdSieve)** - The background download of AdSieve patterns, daily by default or weekly, at a random time chosen once for each instance. Sync now starts one at once, limited to 6 an hour. A failed sync retries after one hour, then at growing delays. [AdSieve (Beta) > Receiving patterns](adsieve.md#receiving-patterns)
+
+**Sync history (AdSieve)** - The saved copies of your AdSieve patterns that MinusPod takes before a sync changes them, listed in Settings with a Restore button. [Configuration > AdSieve (Beta)](configuration.md#adsieve-beta)
 
 **Sponsor** - The advertiser behind a detection. Sponsors accumulate history per feed, which gets fed back into detection as a hint. [Web Interface > Sponsors and Normalizations](web-interface.md#sponsors-and-normalizations)
 
@@ -307,11 +391,17 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 ## T
 
+**Tag (AdSieve)** - A label from a fixed list that names the podcast genre or sponsor industry a sponsor fits. The readiness check warns when a sponsor has none. Pick tags from the list on the Sponsors tab to save them on the sponsor, or in the Share tab or the bulk review step to change one submission only. [AdSieve (Beta) > Tags](adsieve.md#tags)
+
 **Text pattern** - A learned chunk of ad transcript matched against new episodes by similarity. Deterministic: if the same ad copy appears, it hits. [How It Works > Pattern Learning](how-it-works.md#pattern-learning)
 
 **Text recurrence hint** - An optional signal that flags transcript spans repeating near-verbatim across a show's last two or more episodes (intros, credits, boilerplate) and passes them to pass 1 detection as a hint. Off by default, and never enough by itself to cut anything. [Configuration > Text recurrence hints](configuration.md#text-recurrence-hints)
 
+**Time saved (AdSieve)** - The Stats total length of the ads cut by AdSieve patterns. [AdSieve (Beta) > Statistics](adsieve.md#statistics)
+
 **Title blacklist** - A per-feed list of case-insensitive glob patterns (e.g. `Bonus Episode *`) that skip processing for matching episode titles. A per-feed choice serves a skipped episode unmodified or hides it from the feed. Manual reprocess overrides it. [Configuration > Title blacklist](configuration.md#title-blacklist)
+
+**Top sponsors matched (AdSieve)** - The Stats list of the five sponsors AdSieve patterns matched most, from the log of cut ads. [AdSieve (Beta) > Statistics](adsieve.md#statistics)
 
 **Transcription fallback** - A YouTube setting that lets the configured transcription backend run for videos with no captions. Off by default: such videos are cut from SponsorBlock marks only, or wait for marks. A global setting plus a per-feed override. [YouTube Feeds > Transcripts and chapters](youtube-feeds.md#transcripts-and-chapters)
 
@@ -323,11 +413,19 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 ## U
 
+**Upvote (AdSieve)** - The vote that says an AdSieve pattern works. Confirming an ad match that came from an AdSieve pattern sends one, and so does a thumbs up on an episode that confirms it. A duplicate submission counts as one. Needs Receive and contribute. [AdSieve (Beta) > Voting](adsieve.md#voting)
+
+**Upvotes sent (AdSieve)** - The Stats count of upvotes the server accepted. Each send counts once, so changing an upvote to a downvote adds a downvote and keeps the upvote. Downvotes sent works the same way. [AdSieve (Beta) > Statistics](adsieve.md#statistics)
+
+**Use AdSieve patterns to find ads (AdSieve)** - The Settings switch for matching. Off keeps AdSieve patterns out of text matching, audio matching and the known-sponsor hint, and labels them Not used. It takes effect on the next episode. [Configuration > AdSieve (Beta)](configuration.md#adsieve-beta)
+
 **User-Agent** - The string MinusPod sends to identify itself on an outbound request; there are two, because hosts disagree about what they will answer. [Configuration > Outbound Requests](configuration.md#outbound-requests)
 
 ## V
 
 **Validation** - The rule-based gate every detection passes before cutting: duration limits, confidence, overlap with your corrections, cue evidence, splice checks. [How It Works > Post-Detection Validation](how-it-works.md#post-detection-validation)
+
+**Variant (AdSieve)** - A pattern close to an existing AdSieve pattern, 75 percent or more alike, that is sent as a variant of it instead of a new pattern. An edited AdSieve pattern also goes as a variant of its original. [AdSieve (Beta) > Submitting your own patterns](adsieve.md#submitting-your-own-patterns)
 
 **Verification conflict** - A second-pass finding that lands on a span the first pass deliberately kept. Your segment-action map wins, so the audio is left alone, but the finding holds for review under hold reason `verification_kept_conflict` rather than being discarded. [How It Works > Verification Pass](how-it-works.md#verification-pass)
 
@@ -335,11 +433,15 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 **Verification pass (Pass 2)** - After cutting, MinusPod re-transcribes the output audio and runs detection again to catch anything the first pass missed. "Clean" means the second scan found nothing left. [How It Works > Verification Pass](how-it-works.md#verification-pass)
 
+**Version pause (AdSieve)** - The pause on submitting and voting when the server reports an API version, its contract version, that this MinusPod does not expect. Patterns still sync, queued items wait, and they send once the versions match. [AdSieve (Beta) > The send queue and the rate limit](adsieve.md#the-send-queue-and-the-rate-limit)
+
 ## W
 
 **Watch window** - The days after a YouTube video is published during which MinusPod keeps checking SponsorBlock, queues the episode when marks appear, and recuts it when the marks change. The watch ceiling ends it. [YouTube Feeds > How processing works](youtube-feeds.md#how-processing-works)
 
 **Waveform Ad Editor** - The visual editor for a single detection: waveform, transcript context, and draggable boundaries, with the original audio for reference. [Web Interface > Waveform Ad Editor](web-interface.md#waveform-ad-editor)
+
+**What to sync (AdSieve)** - The Settings choice of segment categories to keep. A change applies at the next sync, which is a full one. Unchecked categories are turned off, not deleted. [Configuration > AdSieve (Beta)](configuration.md#adsieve-beta)
 
 **Whisper (faster-whisper)** - The default local transcription backend (`WHISPER_BACKEND=local`). `WHISPER_MODEL` and `WHISPER_COMPUTE_TYPE` apply to it only. [Transcription > Whisper (faster-whisper)](transcription.md#whisper-faster-whisper)
 

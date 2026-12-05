@@ -336,7 +336,12 @@ class PatternMixin:
                        'avg_duration', 'duration_samples', 'created_by',
                        'source', 'community_id', 'version', 'submitted_app_version',
                        'protected_from_sync', 'source_language', 'content_hash',
-                       'category', 'community_last_confirmed_at'):
+                       'category', 'community_last_confirmed_at',
+                       'community_vote', 'community_vote_reason', 'community_vote_at',
+                       'community_removal_reason', 'community_submitted_at', 'community_submit_result',
+                       'community_synced_hash', 'community_synced_sponsor', 'community_synced_language',
+                       'community_synced_text',
+                       'community_variant_id'):
                 fields.append(f"{key} = ?")
                 values.append(normalize_network_id(value) if key == 'network_id' else value)
             elif key in ('intro_variants', 'outro_variants'):
@@ -397,6 +402,15 @@ class PatternMixin:
         )
         row = cursor.fetchone()
         return _row_with_category(dict(row)) if row else None
+
+    def list_dedupe_candidates(self, sponsor_folded: str, language: str) -> list[dict]:
+        """Live AdSieve rows with the server's sponsor and language; text is the server's version when known."""
+        rows = self.get_connection().execute(
+            "SELECT community_id, COALESCE(community_synced_text, text_template) AS text FROM ad_patterns "
+            "WHERE source = 'community' AND community_id IS NOT NULL AND community_removal_reason IS NULL "
+            "AND LOWER(COALESCE(community_synced_sponsor, '')) = ? AND LOWER(COALESCE(community_synced_language, '')) = ?",
+            (sponsor_folded, language))
+        return [dict(r) for r in rows]
 
     def get_patterns_by_source(self, source: str, active_only: bool = True) -> list[dict]:
         """List ad patterns filtered by source ('local'|'community'|'imported')."""

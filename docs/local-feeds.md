@@ -239,6 +239,8 @@ Value-for-value splits and `liveItem` are not supported for local feeds. MinusPo
 
 Local feeds have no upstream RSS, so refresh returns 400, "Local feed has no upstream to refresh". Podping, cross-fetch differential, and title or duration episode filters do not apply. The rest of the processing pipeline (detection mode, cue templates, chapters mode, segment actions, queue priority, retention overrides) works exactly as it does on a subscribed feed.
 
+Patterns learned from a local feed's episodes are not offered for sharing with AdSieve. Exporting them to a file still works. The readiness preview on an instance that has not chosen Receive and contribute does not flag them, because that instance cannot share at all. See [AdSieve (Beta) > Submitting your own patterns](adsieve.md#submitting-your-own-patterns).
+
 ## Retention, backups, and originals
 
 The pre-cut original audio is the *only* copy of a local episode; there's no upstream to re-download it from. Local feeds are fully exempt from retention and cleanup: neither the scheduled sweep (global or per-feed window, and the keep-original-audio setting) nor the operator-triggered "Clear all processed audio" action (`POST /api/v1/system/cleanup`) ever deletes a local feed's original or processed audio, regardless of the retention window.

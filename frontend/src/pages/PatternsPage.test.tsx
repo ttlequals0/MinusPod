@@ -8,6 +8,8 @@ import { MARKUP, MARKUP_LONG, expectLiteralMarkup } from '../test/untrustedMarku
 
 const mockGetPatterns = vi.fn().mockResolvedValue([]);
 const mockGetPattern = vi.fn();
+const mockPreview = vi.fn();
+const mockVote = vi.fn();
 const mockGetDetections = vi.fn().mockResolvedValue({
   detections: [], total: 0, page: 1, totalPages: 1, limit: 20,
   counts: {
@@ -24,6 +26,8 @@ vi.mock('../api/patterns', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../api/patterns')>()),
   getPatterns: (...a: unknown[]) => mockGetPatterns(...a),
   getPattern: (...a: unknown[]) => mockGetPattern(...a),
+  voteOnPattern: (...a: unknown[]) => mockVote(...a),
+  previewExportBundle: (...a: unknown[]) => mockPreview(...a),
   getPatternStats: vi.fn().mockResolvedValue({
     total: 0, active: 0, inactive: 0,
     by_scope: { global: 0, network: 0, platform: 4, podcast: 0 },
@@ -66,7 +70,8 @@ vi.mock('../api/patternCleanup', async (importOriginal) => ({
 }));
 
 function LocationProbe() {
-  return <div data-testid="loc">{useLocation().search}</div>;
+  const location = useLocation();
+  return <div data-testid="loc" data-path={`${location.pathname}${location.hash}`}>{location.search}</div>;
 }
 
 function renderPage(initialEntry = '/patterns') {
@@ -115,6 +120,42 @@ describe('PatternsPage ?id= deep link', () => {
   });
 });
 
+describe('PatternsPage detail dialog after a vote', () => {
+  afterEach(() => {
+    mockGetPatterns.mockReset().mockResolvedValue([]);
+    mockGetPattern.mockReset();
+    mockVote.mockReset();
+    mockSyncStatus.mockReset().mockResolvedValue({
+      enabled: false, cron: '', lastRun: null, lastError: null, manifestVersion: null, lastSummary: null,
+    });
+  });
+
+  it('keeps showing the downvote, the off status and the undo state once the list drops the row', async () => {
+    const listed = {
+      ...basePattern, id: 7, sponsor: 'Acme', source: 'community', community_id: 'a1b2c3d4-0000-4000-8000-000000000001',
+      community_vote: null,
+    };
+    const voted = { ...listed, community_vote: 'down', is_active: false, disabled_reason: 'downvoted' };
+    let downvoted = false;
+    mockGetPatterns.mockImplementation(async () => (downvoted ? [] : [listed]));
+    mockGetPattern.mockImplementation(async () => voted);
+    mockVote.mockImplementation(async () => { downvoted = true; return voted; });
+    mockSyncStatus.mockResolvedValue({ consent: 'contribute', communityPatternsMatchingEnabled: true });
+    const user = userEvent.setup();
+    renderPage();
+    await user.click((await screen.findAllByRole('button', { name: /View pattern 7:/ }))[0]);
+    const dialog = await screen.findByRole('dialog');
+    await waitFor(() => expect((within(dialog).getByRole('button', { name: 'Downvote' }) as HTMLButtonElement).disabled).toBe(false));
+    await user.click(within(dialog).getByRole('button', { name: 'Downvote' }));
+    const confirm = (await screen.findAllByRole('dialog')).slice(-1)[0];
+    await user.click(within(confirm).getByRole('button', { name: 'Downvote' }));
+    await waitFor(() => expect(mockVote).toHaveBeenCalledWith(7, 'down', 'false_positive'));
+    await waitFor(() => expect(within(dialog).getByText('Inactive')).toBeDefined());
+    expect(within(dialog).getByText('You downvoted this pattern, so it stays off here.')).toBeDefined();
+    expect(within(dialog).getByRole('button', { name: 'Downvote' }).getAttribute('aria-pressed')).toBe('true');
+  });
+});
+
 describe('PatternsPage tabs', () => {
   it('has Sponsors as the last tab and renders it in the matching panel', async () => {
     renderPage('/patterns?tab=sponsors&q=acme');
@@ -136,6 +177,13 @@ describe('PatternsPage tabs', () => {
     const box = await screen.findByPlaceholderText(/search/i);
     expect((box as HTMLInputElement).value).toBe('');
   });
+
+  it.each([[[], '0 patterns'], [[{ ...basePattern, id: 1 }], '1 pattern'], [[{ ...basePattern, id: 1 }, { ...basePattern, id: 2 }], '2 patterns']])(
+    'counts %j as %s', async (rows, text) => {
+      mockGetPatterns.mockResolvedValueOnce(rows);
+      renderPage();
+      expect(await screen.findByText(text, { exact: true })).toBeDefined();
+    });
 
   it('shows the patterns tab by default', async () => {
     renderPage();
@@ -194,6 +242,21 @@ describe('PatternsPage tabs', () => {
       const card = (await screen.findAllByRole('button', { name: new RegExp(`View pattern ${id}:`) }))[0].parentElement as HTMLElement;
       expect(card.className).toContain('row-span-9');
       expect(card.children).toHaveLength(9);
+    }
+  });
+
+  it('shows each pattern source as a chip in the card header row', async () => {
+    const base = { ...basePattern, sponsor: 'Acme' };
+    mockGetPatterns.mockResolvedValueOnce([
+      { ...base, id: 11 },
+      { ...base, id: 12, source: 'imported' },
+      { ...base, id: 13, source: 'community', community_id: 'abc12345', version: 2 },
+    ]);
+    renderPage();
+    for (const [id, text] of [[11, 'Local'], [12, 'Imported'], [13, 'AdSieve']] as const) {
+      const card = (await screen.findAllByRole('button', { name: new RegExp(`View pattern ${id}:`) }))[0].parentElement as HTMLElement;
+      const chip = within(card.children[0] as HTMLElement).getByText(text);
+      expect(chip.closest('button')).toBeNull();
     }
   });
 
@@ -284,6 +347,59 @@ describe('PatternsPage header', () => {
     renderPage();
     await screen.findByRole('button', { name: 'Import' });
     expect(screen.queryByRole('button', { name: /Synced/ })).toBeNull();
+  });
+});
+
+describe('PatternsPage Share to AdSieve button', () => {
+  it('sits beside Import and Export and runs Check readiness when contributing', async () => {
+    mockSyncStatus.mockResolvedValue({ consent: 'contribute', communityPatternsMatchingEnabled: true });
+    mockGetPatterns.mockResolvedValueOnce([{ ...basePattern, id: 3, sponsor: 'Acme' }]);
+    mockPreview.mockResolvedValue({
+      ready: [3], warnings: [], rejected: [], tiers: [{ id: 3, allowed: ['show'], narrowest: 'show' }], ready_count: 1, warning_count: 0,
+      rejected_count: 0, omitted_count: 0, omitted_reasons: { disabled: 0, unused: 0, submitted: 0 }, pattern_count: 1, submissions: [], dedupe: [],
+    });
+    renderPage();
+    const buttons = (await screen.findAllByRole('button', { name: /^(Import|Export|Share to AdSieve)$/ })).map((b) => b.getAttribute('aria-label') ?? b.textContent);
+    expect(buttons).toEqual(['Import', 'Export', 'Share to AdSieve']);
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Share to AdSieve' }) as HTMLButtonElement).disabled).toBe(false));
+    await userEvent.click(screen.getByRole('button', { name: 'Share to AdSieve' }));
+    expect(await screen.findByRole('button', { name: 'Submit to AdSieve' })).toBeDefined();
+    expect(mockPreview).toHaveBeenCalledWith([3], undefined);
+    expect(screen.queryByText('Share to AdSieve')).toBeNull();
+  });
+
+  it.each([
+    ['receive', 'Your instance is set to receive only.'],
+    [null, 'Your instance has not chosen whether to use AdSieve yet.'],
+    ['neither', 'AdSieve is off on this instance.'],
+  ])('explains the %s state and offers the AdSieve settings', async (consent, sentence) => {
+    mockSyncStatus.mockResolvedValue({ consent, communityPatternsMatchingEnabled: true });
+    mockGetPatterns.mockResolvedValueOnce([]);
+    renderPage();
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Share to AdSieve' }) as HTMLButtonElement).disabled).toBe(false));
+    await userEvent.click(screen.getByRole('button', { name: 'Share to AdSieve' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Share to AdSieve' });
+    expect(within(dialog).getByText('Sharing sends patterns you choose to the AdSieve server so other MinusPod instances can use them.')).toBeDefined();
+    expect(within(dialog).getByText(sentence)).toBeDefined();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog', { name: 'Share to AdSieve' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Share to AdSieve' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Open AdSieve settings' }));
+    expect(screen.getByTestId('loc').getAttribute('data-path')).toBe('/settings#adsieve');
+  });
+
+  it('is disabled while the AdSieve settings load and when they cannot be read', async () => {
+    mockSyncStatus.mockReturnValueOnce(new Promise(() => {}));
+    mockGetPatterns.mockResolvedValueOnce([]);
+    const { unmount } = renderPage();
+    const pending = await screen.findByRole('button', { name: 'Share to AdSieve' });
+    expect((pending as HTMLButtonElement).disabled).toBe(true);
+    unmount();
+    mockSyncStatus.mockRejectedValueOnce(new Error('boom'));
+    mockGetPatterns.mockResolvedValueOnce([]);
+    renderPage();
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Share to AdSieve' }) as HTMLButtonElement).title).toBe('Could not check AdSieve settings.'));
+    expect((screen.getByRole('button', { name: 'Share to AdSieve' }) as HTMLButtonElement).disabled).toBe(true);
   });
 });
 
@@ -429,7 +545,7 @@ describe('PatternsPage audio column', () => {
     const table = await screen.findByRole('table');
     await within(table).findByText('91% match');
     const rows = within(table).getAllByRole('row').slice(1);
-    const cell = (row: number) => within(rows[row]).getAllByRole('cell')[4].textContent;
+    const cell = (row: number) => within(rows[row]).getAllByRole('cell')[5].textContent;
     expect(cell(0)).toBe('91% match');
     expect(cell(1)).toBe('Audio off');
     expect(cell(2)).toBe('No source audio');
@@ -444,10 +560,11 @@ describe('PatternsPage audio column', () => {
     renderPage();
     const table = await screen.findByRole('table');
     await within(table).findAllByText('Sponsor 1');
-    expect(within(table).getAllByRole('columnheader')).toHaveLength(11);
+    expect(within(table).getAllByRole('columnheader')).toHaveLength(12);
     expect(within(table).getByRole('columnheader', { name: 'Created' })).toBeDefined();
-    expect(within(table).getAllByRole('row')[1].querySelectorAll('td')).toHaveLength(11);
-    expect(table.querySelectorAll('col')).toHaveLength(11);
+    expect(within(table).getAllByRole('columnheader')[2].textContent).toBe('Source');
+    expect(within(table).getAllByRole('row')[1].querySelectorAll('td')).toHaveLength(12);
+    expect(table.querySelectorAll('col')).toHaveLength(12);
   });
 
   it('keeps full header names for shortened labels and shows dates as Mon/DD/YY with the full time in the title', async () => {
@@ -470,7 +587,7 @@ describe('PatternsPage audio column', () => {
     const table = await screen.findByRole('table');
     await within(table).findAllByText('Sponsor 1');
     const cols = [...table.querySelectorAll('col')];
-    expect(cols[2].className).toBe('');
+    expect(cols[3].className).toBe('');
     expect(cols.filter((c) => c.className === '')).toHaveLength(1);
   });
 
@@ -478,7 +595,7 @@ describe('PatternsPage audio column', () => {
     mockGetPatterns.mockResolvedValue([]);
     renderPage();
     const table = await screen.findByRole('table');
-    expect((await within(table).findByText('No patterns yet.')).getAttribute('colspan')).toBe('11');
+    expect((await within(table).findByText('No patterns yet.')).getAttribute('colspan')).toBe('12');
   });
 
   it('sorts the card layout by Created through the Sort by control', async () => {
@@ -504,8 +621,8 @@ describe('PatternsPage audio column', () => {
     const table = await screen.findByRole('table');
     await within(table).findAllByText('Sponsor 1');
     const rows = within(table).getAllByRole('row').slice(1);
-    expect(within(rows[0]).getAllByRole('cell')[4].textContent).toBe('No matches');
-    expect(within(rows[1]).getAllByRole('cell')[4].textContent).toBe('No audio');
+    expect(within(rows[0]).getAllByRole('cell')[5].textContent).toBe('No matches');
+    expect(within(rows[1]).getAllByRole('cell')[5].textContent).toBe('No audio');
   });
 
   it('shows the audio state on the phone card', async () => {

@@ -51,6 +51,10 @@ Parakeet is the recommended local backend: a smaller model (0.6B parameters agai
 
 The default local backend. It runs faster-whisper on CTranslate2, with the model set by `WHISPER_MODEL` (default `small` on GPU, `tiny` in the CPU image). `WHISPER_MODEL` and `WHISPER_COMPUTE_TYPE` apply to this backend only.
 
+### CPU threads
+
+**CPU threads** in Settings > Transcription sets how many threads faster-whisper uses on the CPU, from 0 to 64. `WHISPER_CPU_THREADS` seeds it. The default is 0, which keeps the engine default of 4. More threads can be faster on a machine with more cores, and slower when those cores are busy. It has no effect while the selected device is CUDA, or on Parakeet or a remote backend. If a CUDA load falls back to the CPU, the count applies to that load. Changing it reloads the model on the next transcription and does not interrupt one already running.
+
 ### GPU compute type
 
 faster-whisper runs on CTranslate2, which only supports certain compute types per GPU generation. MinusPod exposes `WHISPER_COMPUTE_TYPE` as an env var and as a dropdown in Settings > Transcription. The default `auto` picks `float16` on CUDA and `int8` on CPU. If `float16` fails at model init (common on Pascal GTX 10xx and Maxwell GTX 9xx, which cannot do fp16 math in CTranslate2), the server retries `int8_float16`, then `int8`, then `float32` and logs the final active type. Any other explicit choice that fails is raised instead of silently masked.

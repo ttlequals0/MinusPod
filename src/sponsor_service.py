@@ -55,7 +55,8 @@ _DOMAIN_RE = re.compile(
 _URL_BRAND_RE = re.compile(
     r'(?:https?://)?(?:www\.)?([a-z0-9]{1,63})(?:teams|\.com|\.tv|\.io|\.co|\.org)')
 _DOTCOM_RE = re.compile(r'([a-z]{1,63})\s*(?:dot\s*com|\.com)')
-# Written or spoken domain on any spoken TLD; the lookahead keeps "co-founder" out.
+# Written ("acme.com") or spoken ("acme dot com") domain on a DOMAIN_TLDS ending;
+# the lookahead keeps "co-founder" out.
 _ANY_TLD_DOMAIN_RE = re.compile(
     r'([a-z0-9-]{1,63})(?:\s*\.|\s+dot\s+)(?:%s)(?![\w-])' % '|'.join(sorted(DOMAIN_TLDS)))
 _PROMO_CODE_RE = re.compile(
@@ -155,6 +156,37 @@ def has_brand_evidence(name: str, text: str, aliases=()) -> bool:
                for key in keys
                for labels, strip_digits in ((domains, False), (codes, True))
                for label in labels)
+
+
+# Characters that may start a host in prose: a URL scheme, "www.", an e-mail
+# address, brackets or quotes. Anything else before a label (a letter, a
+# combining mark, a dash, an underscore) means the pattern began mid-word.
+_HOST_START_CHARS = './@:("\''
+
+
+def has_own_domain(name: str, text: str) -> bool:
+    """Whether text writes a domain whose whole label is name: "ikea.se", "www.ikea.se" or
+    "info@pwc.se" for IKEA or PwC, on a DOMAIN_TLDS ending.
+
+    Stricter than has_brand_evidence: written domains only (not "x dot com"), no promo
+    codes, no filler prefixes, no containment, and the label must start the host (after
+    whitespace or one of _HOST_START_CHARS), so "bilförsäkring.se" and "amazon-music.com"
+    do not count. Limit: a host the transcriber writes with a space ("Magic Spoon.com")
+    is read as its last word, so "Spoon" would pass; lowercased text cannot tell that
+    apart from "på Ikea.se".
+    """
+    keys = _name_variants(name, ()) if name else set()
+    if not keys or not text:
+        return False
+    lowered = text.lower()
+
+    def starts_host(m):
+        prev = lowered[:m.start(1)][-1:]
+        return not prev or prev.isspace() or prev in _HOST_START_CHARS
+
+    return any(squash_brand(m.group(1)) in keys
+               for m in _ANY_TLD_DOMAIN_RE.finditer(lowered)
+               if '.' in lowered[m.end(1):m.end()] and starts_host(m))
 
 
 def _is_subsequence(a: str, b: str) -> bool:

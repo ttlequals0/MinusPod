@@ -438,6 +438,7 @@ function Settings() {
   const [transcribeChunkOverlapSeconds, setTranscribeChunkOverlapSeconds] = useState(30);
   const [parakeetCpuWorkers, setParakeetCpuWorkers] = useState(1);
   const [gpuTranscribeMaxConcurrent, setGpuTranscribeMaxConcurrent] = useState(1);
+  const [whisperCpuThreads, setWhisperCpuThreads] = useState(0);
   const [tailRetranscribeMinSeconds, setTailRetranscribeMinSeconds] = useState(10);
   const [tailRetranscribeMaxSeconds, setTailRetranscribeMaxSeconds] = useState(600);
   const [whisperApiTimeoutSeconds, setWhisperApiTimeoutSeconds] = useState(600);
@@ -762,6 +763,8 @@ function Settings() {
   const transcriptionLimits = {
     gpuTranscribeMaxConcurrent: transcriptionLimit(
       settings?.gpuTranscribeMaxConcurrent, settings?.defaults?.gpuTranscribeMaxConcurrent, { min: 1, max: 8, fallback: 1 }),
+    whisperCpuThreads: transcriptionLimit(
+      settings?.whisperCpuThreads, settings?.defaults?.whisperCpuThreads, { min: 0, max: 64, fallback: 0 }),
     parakeetCpuWorkers: transcriptionLimit(
       settings?.parakeetCpuWorkers, settings?.defaults?.parakeetCpuWorkers, { min: 1, max: 16, fallback: 1 }),
     tailRetranscribeMinSeconds: transcriptionLimit(
@@ -813,7 +816,7 @@ function Settings() {
 
   const { data: status, isLoading: statusLoading } = useQuery({
     queryKey: ['status'],
-    queryFn: getSystemStatus,
+    queryFn: () => getSystemStatus(),
     refetchInterval: (query) => systemStatusRefetchInterval(
       query.state.data as SystemStatus | undefined,
     ),
@@ -1005,6 +1008,7 @@ function Settings() {
     { key: 'transcribeMaxChunkSeconds', kind: 'val', useDefault: true, literal: 600, value: transcribeMaxChunkSeconds, set: setTranscribeMaxChunkSeconds },
     { key: 'transcribeConcurrentChunks', kind: 'val', useDefault: true, literal: 4, value: transcribeConcurrentChunks, set: setTranscribeConcurrentChunks },
     { key: 'gpuTranscribeMaxConcurrent', kind: 'val', useDefault: true, literal: 1, value: gpuTranscribeMaxConcurrent, set: setGpuTranscribeMaxConcurrent },
+    { key: 'whisperCpuThreads', kind: 'val', useDefault: true, literal: 0, value: whisperCpuThreads, set: setWhisperCpuThreads },
     { key: 'tailRetranscribeMinSeconds', kind: 'val', useDefault: true, literal: 10, value: tailRetranscribeMinSeconds, set: setTailRetranscribeMinSeconds },
     { key: 'tailRetranscribeMaxSeconds', kind: 'val', useDefault: true, literal: 600, value: tailRetranscribeMaxSeconds, set: setTailRetranscribeMaxSeconds },
     { key: 'parakeetCpuWorkers', kind: 'val', useDefault: true, literal: 1, value: parakeetCpuWorkers, set: setParakeetCpuWorkers },
@@ -1790,6 +1794,9 @@ function Settings() {
         onTranscribeConcurrentChunksChange={setTranscribeConcurrentChunks}
         skipSecondPass={settings?.skipSecondPass?.value ?? settings?.defaults?.skipSecondPass ?? false}
         onSkipSecondPassChange={(v) => tunableMutation.mutate({ skipSecondPass: v })}
+        whisperCpuThreads={whisperCpuThreads}
+        onWhisperCpuThreadsChange={setWhisperCpuThreads}
+        whisperCpuThreadsApplies={settings?.whisperCpuThreadsApplies ?? false}
         gpuTranscribeMaxConcurrent={gpuTranscribeMaxConcurrent}
         onGpuTranscribeMaxConcurrentChange={setGpuTranscribeMaxConcurrent}
         gpuTranscribeMaxConcurrentApplies={settings?.gpuTranscribeMaxConcurrentApplies ?? false}

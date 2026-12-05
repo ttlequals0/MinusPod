@@ -21,6 +21,7 @@ import SplitMarkerModal from '../../components/SplitMarkerModal';
 import { DetectionRows } from './DetectionRows';
 import { DETECTION_REVIEWERS, DETECTION_SORTS, DetectionFilterBar } from './DetectionFilterBar';
 import { useDetectionCorrections } from './useDetectionCorrections';
+import AdSieveDownvoteOffer from '../../components/AdSieveDownvoteOffer';
 import { PendingRecutsBar } from './PendingRecutsBar';
 import { adReviewProps, splitTarget } from './detectionModalProps';
 
@@ -89,7 +90,7 @@ export default function DetectedAdsTab() {
   const closeModal = () => setEditing(null);
 
   const {
-    dismiss, recategorize, adjust, triggerRecut, busy, actionError,
+    dismiss, recategorize, adjust, triggerRecut, busy, actionError, voteOffer,
   } = useDetectionCorrections({
     stopAudition: audition.stop,
     onSettled: () => setEditing(null),
@@ -155,6 +156,7 @@ export default function DetectedAdsTab() {
       {actionError && (
         <div className="text-destructive text-sm mb-3">{actionError}</div>
       )}
+      {voteOffer.offer && <AdSieveDownvoteOffer offer={voteOffer.offer} onDone={voteOffer.clear} />}
       {notice && (
         <div className="text-success text-sm mb-3" role="status">{notice}</div>
       )}
