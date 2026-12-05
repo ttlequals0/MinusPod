@@ -76,6 +76,7 @@ def test_status_without_probe_sends_nothing_even_when_stale(app_client, db, heal
     assert health_calls == [] and block['reachable'] is True
 
 
+@pytest.mark.real_background('adsieve_probe')
 def test_status_with_probe_checks_a_stale_server_once(app_client, db, health_calls):
     _stale(db)
     resp = app_client.get('/api/v1/system/status?probe=1')

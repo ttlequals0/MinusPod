@@ -86,3 +86,34 @@ def test_orphan_from_a_background_thread_names_the_thread():
     thread.join()
     network_guard._current = saved
     assert len(errors) == 1 and 'late-sender' in network_guard._orphans.pop()
+
+
+@pytest.mark.parametrize('lookup', [socket.getaddrinfo, socket.gethostbyname, socket.gethostbyname_ex])
+def test_dns_lookup_of_a_public_name_is_blocked(request, lookup):
+    with pytest.raises(NetworkAccessError, match='example.com'):
+        lookup('example.com')
+    assert any('example.com' in h for h in request.node.network_hits)
+    request.node.network_hits.clear()
+
+
+def test_loopback_and_literal_lookups_still_resolve():
+    assert socket.getaddrinfo('localhost', 80)
+    assert socket.getaddrinfo('127.0.0.1', 80)
+    assert socket.getaddrinfo('192.0.2.1', 80)
+    assert socket.gethostbyname('127.0.0.1') == '127.0.0.1'
+
+
+def test_dns_lookup_with_no_running_test_is_blocked_and_recorded():
+    saved, network_guard._current = network_guard._current, None
+    try:
+        with pytest.raises(NetworkAccessError, match='no running test'):
+            socket.getaddrinfo('example.com', 80)
+    finally:
+        network_guard._current = saved
+    assert 'getaddrinfo(example.com)' in network_guard._orphans.pop()
+
+
+@pytest.mark.allow_network
+def test_allow_network_marker_lets_a_lookup_reach_the_resolver():
+    guarded = network_guard._guarded_lookup(lambda *a, **k: [('real',)], 'getaddrinfo')
+    assert guarded('example.com', 80) == [('real',)]

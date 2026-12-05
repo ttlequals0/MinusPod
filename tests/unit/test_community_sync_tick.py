@@ -13,6 +13,8 @@ from database import Database
 from tests.unit.test_community_sync_engine import page
 from tests.unit.test_community_sync_shows import GUID, ShowsClient, digest, feed
 
+pytestmark = pytest.mark.real_background('adsieve_sync')
+
 NOW = datetime(2026, 12, 3, 12, 0, 0, tzinfo=timezone.utc)
 
 
