@@ -652,7 +652,7 @@ def _timestamped_with_gaps(lines: list[dict], gaps, lo: float, hi: float,
 
 def _hold_inward_edges(start: float, end: float, start_limits, end_limits,
                        barriers) -> tuple[float, float]:
-    """Keep each edge from moving inward past its limits, stopping at a hard barrier before one.
+    """Keep each edge from moving inward past its limits, stopping at a barrier before one.
 
     Limits are (span edge, floor) pairs: the span edge triggers and filters barriers, the edge lands on floor.
     """
@@ -690,7 +690,7 @@ def _non_ad_spans(audio_analysis) -> list[tuple[float, float]]:
 
 
 def _untranscribed_limits(index: TranscriptIndex, original_start: float,
-                          original_end: float, ad: dict, audio_analysis=None) -> tuple[list, list]:
+                          original_end: float, ad: dict, non_ad=()) -> tuple[list, list]:
     """Edge limits from wordless stretches: interior gaps from UNREVIEWABLE_GAP_SECONDS, any length
     when the gap touches a measured edge or lies before the first or after the last speech unit.
     Only the part of a gap not covered by non-ad evidence holds an edge; slivers within EDGE_TOLERANCE are covered."""
@@ -701,7 +701,6 @@ def _untranscribed_limits(index: TranscriptIndex, original_start: float,
     if any(lo < original_end and hi > original_start for lo, hi in units):
         candidates += [((original_start, units[0][0]), EDGE_TOLERANCE),
                        ((index.end.max_his[-1], original_end), EDGE_TOLERANCE)]
-    non_ad = _non_ad_spans(audio_analysis)
     inside = []
     for (lo, hi), min_len in candidates:
         lo, hi = max(lo, original_start), min(hi, original_end)
@@ -711,6 +710,16 @@ def _untranscribed_limits(index: TranscriptIndex, original_start: float,
             inside += [(a, b) for a, b in subtract_spans([(lo, hi)], non_ad)
                        if b - a > EDGE_TOLERANCE]
     return [(lo, lo) for lo, _hi in inside], [(hi, hi) for _lo, hi in inside]
+
+
+def _hold_barriers(barriers, ad: dict, non_ad) -> list:
+    """Barriers for the reviewer's no-cross holds: hard barriers plus confident show cues, so no hold
+    moves an edge back across one. A marker with a measured DAI core gets none of the show cues: its
+    core floor decides the edges after the holds, and a show cue barrier could change which floor
+    applies and leave the cut wider."""
+    if dai_core_spans(ad):
+        return list(barriers)
+    return [*barriers, *({'start': lo, 'end': hi} for lo, hi in non_ad)]
 
 
 def _silence_limits(ad: dict, original_start: float,
@@ -764,11 +773,13 @@ def _hold_inward_limits(ad: dict, start: float, end: float, original_start: floa
                         original_end: float, index: TranscriptIndex,
                         barriers, audio_analysis=None) -> tuple[float, float]:
     """Apply the transcript-gap, boundary-cue and absorbed-silence no-cross rules in one call."""
-    limits = (_untranscribed_limits(index, original_start, original_end, ad, audio_analysis),
+    non_ad = _non_ad_spans(audio_analysis)
+    limits = (_untranscribed_limits(index, original_start, original_end, ad, non_ad),
               _cue_snap_limits(ad, original_start, original_end, audio_analysis),
               _silence_limits(ad, original_start, original_end))
     return _hold_inward_edges(start, end, [lim for st, _ in limits for lim in st],
-                              [lim for _, en in limits for lim in en], barriers)
+                              [lim for _, en in limits for lim in en],
+                              _hold_barriers(barriers, ad, non_ad))
 
 
 def _floor_source(floor: float, proposed: float, core_edge: float) -> str:
@@ -1994,14 +2005,14 @@ class AdReviewer:
             clamped_start, clamped_end = floor_start, floor_end
 
         # No edge moves inward across untranscribed audio or past a labelled boundary cue it
-        # was snapped to; it stops at a hard barrier before either.
-        barriers = hard_barriers or []
+        # was snapped to; it stops at a hard barrier or a show cue before either.
+        non_ad = _non_ad_spans(audio_analysis)
+        barriers = _hold_barriers(hard_barriers or [], ad, non_ad)
         index = transcript_units or TranscriptIndex(segments)
         proposed = (clamped_start, clamped_end)
         clamped_start, clamped_end = _hold_inward_edges(
             clamped_start, clamped_end,
-            *_untranscribed_limits(index, original_start, original_end, ad, audio_analysis),
-            barriers)
+            *_untranscribed_limits(index, original_start, original_end, ad, non_ad), barriers)
         gap_start, gap_end = clamped_start, clamped_end
         clamped_start, clamped_end = _hold_inward_edges(
             clamped_start, clamped_end,
@@ -2078,7 +2089,7 @@ class AdReviewer:
                 clamped_end = min(clamped_end, max(barrier['start'], original_end))
 
         # Absorbed silence stays with the cut: no edge moves inward across an edge-touching span,
-        # but the floor stops at a hard barrier between the proposal and the span edge.
+        # but the floor stops at a hard barrier or show cue between the proposal and the span edge.
         clamped_start, clamped_end = _hold_inward_edges(
             clamped_start, clamped_end,
             *_silence_limits(ad, original_start, original_end), barriers)
