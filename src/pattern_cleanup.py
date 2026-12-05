@@ -35,7 +35,7 @@ from pattern_audio import (
     unresolved_audio_outcomes,
 )
 from cleanup_shared import (
-    MAX_REASONS, MAX_TOKENS, MIN_CONFIDENCE, PHASE,
+    MAX_REASONS, MAX_TOKENS, MIN_CONFIDENCE, PHASE, auto_apply_in_effect,
     PatternCleanupCallError, SuggestionNotFoundError, SuggestionStaleError, SuggestionStateError,
     clamped_int as _clamped_int, next_invalid_marker, norm_name as _norm, short as _short,
 )
@@ -90,6 +90,13 @@ _STATS_INPUT_FIELDS = (
 MAX_CONSECUTIVE_CALL_ERRORS = 3
 # A running row older than this is treated as dead rather than probed via the lock.
 RUNNING_ROW_MAX_AGE = timedelta(hours=6)
+NEW_PATTERNS_TRIGGER = 'new_patterns'
+# A new-patterns pass that ended on a call error or rate limit is not retried sooner than this.
+NEW_PATTERNS_BACKOFF = timedelta(minutes=10)
+# Longest a new-patterns model call may run, so one in flight when an episode starts ends soon.
+NEW_PATTERNS_CALL_TIMEOUT = 60.0
+# Any removed word counts as a trim; a zero-word change stays a keep.
+_ANY_WORD_TRIM = {'trim_min_words': 1, 'trim_min_fraction': 1.0}
 
 REVIEW_SCHEMA = {
     "type": "object",
@@ -551,8 +558,10 @@ def _user_prompt(pattern: dict, context: str | None) -> str:
 
 
 def review_pattern(pattern: dict, context: str | None, *, live: LiveRoute,
-                   system_prompt: str | None = None, sponsors=None) -> dict | None:
-    """One LLM review of a pattern, validated; None when the answer is unusable."""
+                   system_prompt: str | None = None, sponsors=None, auto: bool = False) -> dict | None:
+    """One LLM review of a pattern, validated; None when the answer is unusable.
+
+    auto: a queued new pattern's review. One isolated dispatch with a capped timeout, and any removed word counts as a trim."""
     if system_prompt is None:
         system_prompt = _system_prompt(Database())
     response, error = call_llm(
@@ -560,7 +569,7 @@ def review_pattern(pattern: dict, context: str | None, *, live: LiveRoute,
         model=live.model,
         system_prompt=system_prompt,
         prompt=_user_prompt(pattern, context),
-        llm_timeout=live.timeout,
+        llm_timeout=min(live.timeout, NEW_PATTERNS_CALL_TIMEOUT) if auto else live.timeout,
         max_retries=live.max_retries,
         max_tokens=MAX_TOKENS,
         slug=pattern.get('podcast_id') if pattern.get('scope') == 'podcast' else None,
@@ -573,6 +582,7 @@ def review_pattern(pattern: dict, context: str | None, *, live: LiveRoute,
         response_format=schema_format_for(
             live.model, 'pattern_cleanup', REVIEW_SCHEMA,
             'Cleanup verdict for one learned ad pattern.', provider=live.provider),
+        isolated=auto,
     )
     if response is None:
         if isinstance(error, ProviderRateLimitedError):
@@ -582,7 +592,7 @@ def review_pattern(pattern: dict, context: str | None, *, live: LiveRoute,
     if not isinstance(parsed, dict):
         logger.warning("pattern_cleanup: pattern %s review was not a JSON object", pattern.get('id'))
         return None
-    return validate_review(pattern, parsed, sponsors)
+    return validate_review(pattern, parsed, sponsors, **(_ANY_WORD_TRIM if auto else {}))
 
 
 def review_sponsor(db, sponsor: dict, *, live: LiveRoute, claimed: set) -> dict | None:
@@ -974,12 +984,12 @@ def _sweep_one_pattern(db, run_id: int, scanned: dict, unused_days: int,
 
 def _process_pattern(db, run_id: int, pattern: dict, unused_days: int, live: LiveRoute,
                      system_prompt: str, sponsors=None,
-                     segments_cache: dict | None = None) -> tuple[set[str], bool]:
-    """Return stored kinds and whether the review became stale."""
+                     segments_cache: dict | None = None, auto: bool = False) -> tuple[set[str], bool]:
+    """Return stored kinds and whether the review became stale. auto: a queued new pattern's pass."""
     context = source_context(db, pattern, segments_cache)
     with run_context.cleanup_review(run_id, pattern['id']):
         verdict = review_pattern(pattern, context, live=live, system_prompt=system_prompt,
-                                 sponsors=sponsors)
+                                 sponsors=sponsors, auto=auto)
     with db.transaction(immediate=True) as conn:
         current = _pattern_on(conn, pattern['id'])
         if current is None:
@@ -1006,7 +1016,10 @@ def _process_pattern(db, run_id: int, pattern: dict, unused_days: int, live: Liv
             db.upsert_cleanup_suggestion(run_id, current['id'], s['kind'], s['confidence'],
                                          s['reasons'], s['payload'], before, conn=conn)
         if verdict is None:
-            _record_invalid(db, current, conn)
+            if auto:
+                db.spend_cleanup_auto_attempt(current['id'], conn=conn)
+            else:
+                _record_invalid(db, current, conn)
         else:
             db.stamp_pattern_cleanup_reviewed(
                 current['id'], review_hash(
@@ -1180,11 +1193,91 @@ def _guarded_review(db, run_id: int, counts: dict, streak: dict, label: str, ite
     return result
 
 
+def _auto_applicable(suggestion: dict) -> bool:
+    """A split, or a trim that changes the text alone; anything else waits for a person."""
+    payload = suggestion.get('payload') or {}
+    return suggestion['kind'] == 'split' or (
+        suggestion['kind'] == 'trim' and not payload.get('sponsor') and not payload.get('category'))
+
+
+def _auto_apply_new(db, pattern: dict) -> tuple[int, int]:
+    """Settle a reviewed queued pattern: apply its stored verdict when that is the only pending suggestion.
+
+    Returns (applied, still pending). apply_suggestion drops every other pending suggestion on the
+    pattern, so one that would be dropped keeps the verdict for a person. When an episode is processing the
+    apply is deferred and the pattern stays queued; the next pass applies the stored verdict without a call."""
+    current = _pattern_on(db.get_connection(), pattern['id'])
+    if current is None or not _reviewed_as_is(current):
+        return 0, 0
+    pending = _pending_pattern_suggestions(db.get_connection(), pattern['id'])
+    target = pending[0] if len(pending) == 1 else None
+    if (target is not None and _auto_applicable(target)
+            and db.get_cleanup_run_trigger(target.get('run_id')) == NEW_PATTERNS_TRIGGER):
+        if _busy_slots() > 0:
+            logger.debug("pattern_cleanup: auto-apply of pattern %s deferred, an episode is processing",
+                         pattern['id'])
+            return 0, len(pending)
+        applied = _apply_stored_verdict(db, target, pattern)
+        db.dequeue_cleanup_auto([pattern['id']])
+        return applied, 0 if applied else len(_pending_pattern_suggestions(db.get_connection(), pattern['id']))
+    db.dequeue_cleanup_auto([pattern['id']])
+    return 0, len(pending)
+
+
+def _apply_stored_verdict(db, target: dict, pattern: dict) -> int:
+    try:
+        apply_suggestion(db, target['id'], auto=True)
+    except Exception as e:
+        logger.warning("pattern_cleanup: auto-apply of suggestion %s on pattern %s failed: %s",
+                       target['id'], pattern['id'], e)
+        db.clear_leaked_transaction(logger, 'pattern cleanup')
+        return 0
+    applied = (db.get_cleanup_suggestion(target['id']) or {}).get('applied') or {}
+    if target['kind'] == 'split':
+        change = f"child patterns {applied.get('new_pattern_ids')}"
+    else:
+        removed = (len((pattern.get('text_template') or '').split())
+                   - len((applied.get('text') or '').split()))
+        change = f"{removed} words removed"
+    logger.info("pattern_cleanup: auto-applied %s on pattern %s: %s", target['kind'], pattern['id'], change)
+    return 1
+
+
+def _reviewed_as_is(pattern: dict) -> bool:
+    """Whether the model already reviewed this exact text, sponsor and category."""
+    return pattern.get('cleanup_reviewed_hash') == review_hash(
+        pattern.get('text_template'), pattern.get('sponsor'), pattern.get('category'))
+
+
+def _spend_attempt_after_error(db, pattern: dict, error: Exception) -> None:
+    """A queued pattern whose processing raised after the call loses an answer, so a bug cannot retry forever."""
+    logger.warning("pattern_cleanup: pattern %s processing failed, spending a queued attempt: %s",
+                   pattern['id'], error)
+    db.clear_leaked_transaction(logger, 'pattern cleanup')
+    try:
+        db.spend_cleanup_auto_attempt(pattern['id'])
+    except Exception as e:
+        logger.warning("pattern_cleanup: pattern %s attempt not spent: %s", pattern['id'], e)
+        db.clear_leaked_transaction(logger, 'pattern cleanup')
+
+
+def _new_patterns_may_continue(db) -> bool:
+    """Whether a new-patterns pass should review its next pattern: still in effect and no episode processing."""
+    if not auto_apply_in_effect(db):
+        return False
+    if _busy_slots() > 0:
+        logger.debug("pattern_cleanup: new-patterns pass stopped, an episode is processing")
+        return False
+    return True
+
+
 def _execute_run(db, run_id: int, started_at: str, *, force: bool, trigger: str, original_route=None,
                  pattern_ids: list[int] | None = None) -> dict:
     """Body of a run; the caller holds the lock and created the run row. With `pattern_ids` it reviews only those."""
     start = time.monotonic()
     counts = {'reviewed': 0, 'suggested': 0, 'skipped': 0, 'errors': 0}
+    auto = trigger == NEW_PATTERNS_TRIGGER
+    auto_applied = auto_pending = 0
     suggestion_keys = set()
     original_live = None
     status, error = 'completed', None
@@ -1224,26 +1317,54 @@ def _execute_run(db, run_id: int, started_at: str, *, force: bool, trigger: str,
         candidates = (db.get_cleanup_selection_rows(pattern_ids) if pattern_ids is not None
                       else select_candidates(db, force=force, batch_size=batch_size - len(due)))
         for pattern in candidates:
+            if auto and not _new_patterns_may_continue(db):
+                break
+            if auto and _reviewed_as_is(pattern):
+                applied_now, pending_now = _auto_apply_new(db, pattern)
+                auto_applied += applied_now
+                auto_pending += pending_now
+                continue
             live = _live_route(original_route)
             db.record_cleanup_check(run_id, pattern, model_status='running')
+
+            def on_failure():
+                db.record_cleanup_check(run_id, pattern, model_status='failed')
+                # A new pattern stays queued with its answers intact; the pass retries it later.
+                if not auto:
+                    _record_failure(db, pattern)
+
+            def process():
+                try:
+                    return _process_pattern(
+                        db, run_id, pattern, unused_days, live, system_prompt,
+                        sponsors=sponsors, segments_cache=segments_cache, auto=auto)
+                except (PatternCleanupCallError, ProviderRateLimitedError, LLMDisabledError):
+                    raise
+                except Exception as e:
+                    if auto:
+                        _spend_attempt_after_error(db, pattern, e)
+                    raise
+
             outcome = _guarded_review(
-                db, run_id, counts, streak, 'pattern', pattern['id'],
-                lambda: _process_pattern(
-                    db, run_id, pattern, unused_days, live, system_prompt,
-                    sponsors=sponsors, segments_cache=segments_cache),
+                db, run_id, counts, streak, 'pattern', pattern['id'], process,
                 on_disabled=lambda: db.record_cleanup_check(run_id, pattern, model_status='stale'),
                 on_rate_limited=lambda: db.record_cleanup_check(run_id, pattern, model_status='failed'),
-                on_failure=lambda: (db.record_cleanup_check(run_id, pattern, model_status='failed'),
-                                    _record_failure(db, pattern)))
+                on_failure=on_failure)
             if outcome is _STOP:
                 break
             if outcome is _FAILED:
+                if auto:
+                    break
                 continue
             stored, skipped = outcome
             db.record_cleanup_check(run_id, pattern, model_status='stale' if skipped else 'completed')
             counts['reviewed'] += 1
             suggestion_keys.update((pattern['id'], kind) for kind in stored)
             counts['skipped'] += int(skipped)
+            if auto and not skipped:
+                applied_now, pending_now = _auto_apply_new(db, pattern)
+                auto_applied += applied_now
+                auto_pending += pending_now
     except LLMDisabledError:
         logger.debug("pattern_cleanup: run %s stopped, the LLM provider is none", run_id)
         db.clear_leaked_transaction(logger, 'pattern cleanup')
@@ -1263,6 +1384,10 @@ def _execute_run(db, run_id: int, started_at: str, *, force: bool, trigger: str,
     }
     _finish(db, run_id, summary, original_live)
     logger.info("pattern_cleanup: run %s %s: %s", run_id, summary['status'], counts)
+    if auto:
+        logger.info("pattern_cleanup: new-patterns pass %s: reviewed %s, applied %s, left pending %s, still queued %s",
+                    run_id, counts['reviewed'], auto_applied, auto_pending,
+                    len(db.get_queued_cleanup_patterns()))
     return summary
 
 
@@ -1336,6 +1461,43 @@ def pattern_cleanup_tick(db) -> int | None:
     run_id = start_cleanup_run(db, trigger='schedule')
     if run_id is None:
         logger.info("pattern_cleanup: skipped, another run is in progress")
+    return run_id
+
+
+def _new_patterns_backed_off(db) -> bool:
+    """Whether the last new-patterns pass ended on an error or rate limit less than the backoff ago."""
+    last = db.get_latest_cleanup_run_for_trigger(NEW_PATTERNS_TRIGGER)
+    if last is None or not (last['status'] == 'failed' or last.get('error_count')):
+        return False
+    started = parse_iso_utc(last['started_at'])
+    return started is not None and utc_now() - started < NEW_PATTERNS_BACKOFF
+
+
+def new_pattern_cleanup_tick(db) -> int | None:
+    """Start a pass over queued new patterns when fixing them is in effect and no episode is processing."""
+    if not auto_apply_in_effect(db):
+        if db.has_queued_cleanup_patterns():
+            db.clear_cleanup_auto_queue()
+        return None
+    if llm_disabled():
+        return None
+    try:
+        ensure_cleanup_supported(db)
+    except UnsupportedCleanupRouteError:
+        return None
+    if _busy_slots() > 0:
+        return None
+    queued = db.get_queued_cleanup_patterns()
+    stale = [row['id'] for row in queued if not row['is_active'] or not is_reviewable(row)]
+    if stale:
+        db.dequeue_cleanup_auto(stale)
+    ready = [row['id'] for row in queued if row['id'] not in set(stale)]
+    if not ready or _new_patterns_backed_off(db):
+        return None
+    batch_size = _clamped_int(db, 'pattern_cleanup_batch_size', BATCH_SIZE_RANGE)
+    run_id = start_cleanup_run(db, trigger=NEW_PATTERNS_TRIGGER, pattern_ids=ready[:batch_size])
+    if run_id is None:
+        logger.debug("pattern_cleanup: new-patterns pass waits, another run is in progress")
     return run_id
 
 
@@ -1522,8 +1684,10 @@ def _is_stale(pattern: dict | None, suggestion: dict, fields: tuple[str, ...],
             or not _matches_snapshot(pattern, suggestion['before'] or {}, fields))
 
 
-def _apply_in_transaction(db, conn, suggestion: dict, pattern: dict) -> dict:
+def _apply_in_transaction(db, conn, suggestion: dict, pattern: dict, auto: bool = False) -> dict:
     applied = _apply_kind(db, conn, suggestion['kind'], pattern, suggestion['payload'] or {})
+    if auto:
+        applied['auto'] = True
     applied['after'] = _snapshot_fields(
         _pattern_on(conn, pattern['id']), _suggestion_after_fields(suggestion))
     applied['applied_at'] = utc_now_iso()
@@ -1535,8 +1699,10 @@ def _apply_in_transaction(db, conn, suggestion: dict, pattern: dict) -> dict:
     return applied
 
 
-def apply_suggestion(db, suggestion_id: int) -> dict:
-    """Approve: apply the change in one transaction. A stale suggestion is cleared and refused."""
+def apply_suggestion(db, suggestion_id: int, *, auto: bool = False) -> dict:
+    """Approve: apply the change in one transaction. A stale suggestion is cleared and refused.
+
+    auto marks the stored result as applied by the new-patterns pass rather than a person."""
     with db.transaction(immediate=True) as conn:
         suggestion = _load(db, conn, suggestion_id, 'pending')
         pattern = _pattern_on(conn, suggestion['pattern_id'])
@@ -1545,7 +1711,7 @@ def apply_suggestion(db, suggestion_id: int) -> dict:
         if stale:
             db.supersede_cleanup_suggestion(suggestion_id, conn=conn)
         else:
-            applied = _apply_in_transaction(db, conn, suggestion, pattern)
+            applied = _apply_in_transaction(db, conn, suggestion, pattern, auto)
     # Raised after the block so the supersede commits.
     if applied is None:
         raise SuggestionStaleError()

@@ -876,6 +876,7 @@ class PatternService:
                     episode_id=episode_id,
                     category=ad.get('category'),
                     ad=ad,
+                    queue_cleanup=True,
                 )
                 if pattern_ids:
                     logger.info(

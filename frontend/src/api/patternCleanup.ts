@@ -14,6 +14,8 @@ export interface PatternCleanupSettings {
   cron: string;
   batchSize: number;
   unusedDays: number;
+  // Review newly learned patterns in the background and apply a plain trim or split.
+  autoApplyNew: boolean;
   // Slot string as the AI Models card sends it; '' inherits detection.
   provider: string;
   // '' inherits the detection model.
@@ -105,7 +107,8 @@ export interface PatternCleanupSuggestion extends FingerprintOutcome {
   reasons: string[];
   payload: TrimPayload | SplitPayload | RenamePayload | RetirePayload | FlagPayload | CategoryPayload | UnnamedSponsorPayload;
   before: CleanupBefore | null;
-  applied: Record<string, unknown> | null;
+  // auto is true when the background pass applied it; absent when a person approved.
+  applied: (Record<string, unknown> & { auto?: boolean }) | null;
   createdAt: string;
   reviewedAt: string | null;
   // Present on the list endpoint only.

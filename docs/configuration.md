@@ -12,6 +12,7 @@
 - [When a settings change takes effect](#when-a-settings-change-takes-effect)
 - [Output audio](#output-audio)
 - [Experiments](#experiments)
+- [Pattern Cleanup](#pattern-cleanup)
 - [Reprocessing](#reprocessing)
 - [AdSieve (Beta)](#adsieve-beta)
 - [Splice check](#splice-check)
@@ -696,15 +697,17 @@ Audio cue detection snaps ad cuts to a show's recurring chime or stinger, and is
 off by default. Setup, cue types, the find-audio-cues scan, and every tuning
 control are documented in [Audio Cue Detection](audio-cues.md).
 
-### Pattern Cleanup
+## Pattern Cleanup
 
 Pattern Cleanup runs an LLM review of your learned ad patterns on a schedule,
 suggesting trims, splits, sponsor renames, and retirements for patterns that
-carry extra show content or have stopped matching. Off by default, and
+carry extra show content or have stopped matching. Off by default. Unless the automatic option below is on,
 nothing it suggests changes a pattern until you approve it on the Patterns
 page. Choose its provider, model, UTC cron schedule, model-review batch size,
 and unused-days threshold under Settings > Detection > Pattern cleanup. Run now also works
-with scheduling off. Statistics checks can flag new false positives without
+with scheduling off. The optional switch Fix new patterns automatically reviews each new pattern
+after the episode that taught it and applies a split or a text-only trim without approval. See
+[Fix new patterns automatically](pattern-cleanup.md#fix-new-patterns-automatically). Statistics checks can flag new false positives without
 repeating model reviews. Full documentation, including force recheck,
 approve/reject/undo, and the API: [Pattern Cleanup](pattern-cleanup.md).
 
@@ -729,12 +732,12 @@ The first time the app loads it asks you to choose Receive patterns, Receive and
 - **Consent** - Receive patterns downloads AdSieve patterns. Receive and contribute also lets the instance vote and submit your own patterns, and it makes an instance ID. Neither stops new requests and keeps the patterns you have. A request already in progress may finish.
 - **Server URL** - the AdSieve server. The default is the public server. It must be HTTPS, except for localhost and loopback addresses. Changing it downloads the patterns again, and changing the host discards votes and submissions that have not been sent. API tokens cannot change it.
 - **Sync** - Daily (the default) or Weekly, at a random time chosen once for this instance. **Sync now** starts a sync at once and is limited to 6 an hour. A failed sync is retried after one hour at the earliest, with delays that grow up to the sync interval; see [AdSieve (Beta)](adsieve.md#receiving-patterns).
-- **Health check** - While the System health panel is open and the last check is more than 5 minutes old, the AdSieve row sends one request to the server's `/health/ready`, at most once every 5 minutes per worker process. That route also queries the server's database. The status read waits at most 5 seconds for it; a slower check finishes in the background and shows on the next read. The request times out after 4 seconds each for connecting, for the headers and for the body. The hourly contract check never marks the server reachable. It sends nothing while the panel is closed, before you choose Receive patterns or Receive and contribute, or during a rate limit.
+- **Health check** - While the System health panel is open and the last check is more than 5 minutes old, the AdSieve row sends one request to the server's `/health/ready`, at most once every 5 minutes per worker process. That route also queries the server's database. The status read waits at most 5 seconds for it; a slower check finishes in the background and shows on the next read. The request has one 4 second limit covering connecting, the headers and the body. The hourly contract check never marks the server reachable. It sends nothing while the panel is closed, before you choose Receive patterns or Receive and contribute, or during a rate limit.
 - **What to sync** - category changes take effect at the next sync. Unchecked categories are turned off without deleting their patterns. Checking them again restores them.
 - **Instance ID** - shown on demand, copied to another instance, or replaced by pasting one. Only a signed-in session can read or set it.
 - **Per-pattern protection** - pin any AdSieve pattern with **Protect from sync** to prevent updates or deletion by a sync. Splitting an AdSieve pattern keeps the pieces as AdSieve patterns and protects them, and the original, from sync.
 - **Use AdSieve patterns to find ads** - a switch in the AdSieve (Beta) section. Off keeps AdSieve patterns out of text matching, audio matching and the known-sponsor hint. They stay on this instance and stay listed on the Patterns page with a "Not used" label. It takes effect on the next episode. An AdSieve pattern you protected from sync is your own copy and keeps matching.
-- **Sync history** - before a change to AdSieve patterns, MinusPod saves a copy of them. Under Sync history the newest copies are listed, each with a Restore button. **Copies to keep** sets how many are kept (1 to 3, default 3); lowering it deletes the extra oldest copies at once.
+- **Sync history** - before a change to AdSieve patterns, MinusPod saves a copy of them. Under Sync history the newest copies are listed, each with a Restore button. A copy from a different AdSieve server than the one configured now is refused on restore. **Copies to keep** sets how many are kept (1 to 3, default 3); lowering it deletes the extra oldest copies at once.
 - **Remove all at once** - "Remove all AdSieve patterns" in Settings wipes every AdSieve pattern (including any you marked Protect from sync). It also deletes the saved sync history, so a restore cannot bring them back. While receiving is on, the patterns download again at the next sync.
 
 ### Settings and environment variables

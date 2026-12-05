@@ -713,6 +713,9 @@ def _build_settings_payload():
         'chaptersProvider': _sv('chapters_provider', chapters_provider),
         'patternCleanupEnabled': _sv(
             'pattern_cleanup_enabled', coerce_bool_setting(_str_setting('pattern_cleanup_enabled'))),
+        'patternCleanupAutoApplyNew': _sv(
+            'pattern_cleanup_auto_apply_new',
+            coerce_bool_setting(_str_setting('pattern_cleanup_auto_apply_new'))),
         'patternCleanupCron': _sv('pattern_cleanup_cron', _str_setting('pattern_cleanup_cron')),
         'patternCleanupBatchSize': _sv(
             'pattern_cleanup_batch_size', _int_setting('pattern_cleanup_batch_size')),

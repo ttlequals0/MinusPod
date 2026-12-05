@@ -199,7 +199,7 @@ export default function CleanupTab() {
             <>
               No suggestions yet. Run cleanup from{' '}
               <Link to="/settings#pattern-cleanup-section" className={`text-primary hover:underline ${focusRing}`}>
-                {'Settings > Experiments'}
+                {'Settings > Pattern cleanup'}
               </Link>
               .
             </>

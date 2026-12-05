@@ -466,7 +466,7 @@ Transcript:
 {transcript}"""
 
 
-# Pattern cleanup system prompt (Experiments > Pattern cleanup). The user
+# Pattern cleanup system prompt (Settings > Detection > Pattern cleanup). The user
 # message carries pattern text, sponsor, category, and optional transcript context.
 DEFAULT_PATTERN_CLEANUP_PROMPT = """You review one learned podcast segment pattern. Its text may include unrelated words before or after the intended segment.
 

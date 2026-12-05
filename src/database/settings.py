@@ -388,9 +388,11 @@ SETTINGS_REGISTRY: dict[str, SettingSpec] = {
         default='', seeded=True, payload_key='failoverLlmVerificationModel'),
     'failover_llm_chapters_model': SettingSpec(
         default='', seeded=True, payload_key='failoverLlmChaptersModel'),
-    # Pattern cleanup (Experiments): DB-only. Blank provider/model inherit detection.
+    # Pattern cleanup: DB-only. Blank provider/model inherit detection.
     'pattern_cleanup_enabled': SettingSpec(
         default='false', payload_key='patternCleanupEnabled', payload_kind='bool'),
+    'pattern_cleanup_auto_apply_new': SettingSpec(
+        default='false', payload_key='patternCleanupAutoApplyNew', payload_kind='bool'),
     'pattern_cleanup_cron': SettingSpec(
         default='0 4 * * 0', payload_key='patternCleanupCron'),
     'pattern_cleanup_batch_size': SettingSpec(

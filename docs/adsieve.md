@@ -226,6 +226,11 @@ exceptions:
   patterns. It keeps the newest three by default. Settings lists the copies
   under Sync history with a Restore button. See
   [Configuration](configuration.md#adsieve-beta).
+- A copy saved from a different AdSieve server than the one configured now, or
+  saved while a server change was waiting for its first full sync, cannot be
+  restored, because that would bring the old server's patterns back under the
+  new server. A copy saved before this
+  check existed restores unless a server change is waiting.
 - Remove all AdSieve patterns deletes every AdSieve pattern, protected ones
   included, and the saved sync history. While receiving is on, the patterns
   download again at the next sync.
@@ -262,12 +267,13 @@ outage the stored state stays "not reachable" until the next successful sync or
 send, or until the panel is opened, which checks again.
 The status read waits at most 5 seconds for the check. A slower check finishes
 in the background, records its result, and the next status read shows it. The
-request itself has a 4 second connect timeout, a 4 second wait for the
-headers and a 4 second limit on the body. One last read can block for up to 4
-more seconds after the body limit passes, and a DNS lookup has no timeout of its
-own. So a hung check can run for about 16 seconds plus the lookup, and no new
-check starts until it ends. A sync uses a 20 second timeout, so a slow server can read
-as timed out in this panel check and as reachable after a sync.
+request has one 4 second limit that covers connecting, the wait for the
+headers and the body, so a server that sends its headers a few bytes at a time
+cannot hold the check open. A body that arrives in drips can overshoot the limit
+by one more 4 second wait, and a DNS lookup has no timeout of its own. No new
+check starts until it ends. A sync request waits up to 20 seconds on each socket
+operation and up to 60 seconds in all, so a slow server can read as timed out in
+this panel check and as reachable after a sync.
 
 The panel check is strict. The row reads reachable only when the server answers
 200 with status "ready", or when a sync or send completes with a 2xx answer.
@@ -427,7 +433,10 @@ tab and Send in the bulk review step.
 The steps of the bulk flow:
 
 1. The readiness check lists patterns as ready, ready with warnings or rejected. See
-   [Configuration](configuration.md#what-the-readiness-check-looks-at).
+   [Configuration](configuration.md#what-the-readiness-check-looks-at). The Ready
+   and Ready with warnings groups each have a checkbox, both checked at first.
+   Untick one to leave that group out of the review. The dialog shows how many
+   ready patterns go to review, and Submit needs at least one group.
 2. Submit to AdSieve tries to update the catalog, checks again, then opens the review.
    If the sync fails, the check uses the catalog already on this instance.
 3. Review the cleaned text, variants and other fields, the duplicate comparison,
@@ -437,7 +446,12 @@ The steps of the bulk flow:
    It needs an LLM provider; System One is unsupported. Approve or reject suggestions, then check again before sending.
    See [Pattern Cleanup](pattern-cleanup.md).
 5. Confirm each pattern, then press Send, up to 50 patterns at a time.
-   Changed fields need confirmation again. Nothing is sent to AdSieve until you press Send.
+   Changed fields need confirmation again. A bar above the pattern cards helps
+   with a long list: Filter by tier narrows the list, Select all selects every
+   listed pattern up to the limit of 50 per send, Clear selection empties the
+   selection, and Share all at sets one tier on every listed pattern that allows
+   it. A pattern whose tier a bulk change altered has to be selected again,
+   the same as one edited by hand. Nothing is sent to AdSieve until you press Send.
 
 Results appear on each pattern as they arrive:
 
@@ -483,13 +497,19 @@ catalog. The scheduled sync, Sync now and the first sync still look up shows.
   vote and submission until the time the server gives. The status bar shows an
   AdSieve rate limit message. Dismissing it hides only the message and the hold
   stays. Syncs continue during a hold.
+- Retry now, beside that message in the status bar, Settings, System health and
+  the export review step, ends the hold early and sends what is waiting. It
+  needs Receive and contribute. If AdSieve still limits the instance, its next
+  answer starts the hold again. When the retry succeeds the message and the
+  button disappear at once, and the rest of the AdSieve row in System health
+  stays visible.
 - Finished and failed rows are deleted after 30 days.
 - If the server reports an API version this MinusPod does not expect,
   submitting and voting pause and Settings says why. While the major version
   is 0, a different minor version pauses and a different patch does not. From
   1.0 on, a different major version pauses. Patterns still sync.
   MinusPod reads the server's `/health` at sync time and before a send, at most
-  once an hour. Queued items wait untouched and send again once the versions
+  once an hour. This MinusPod expects API version 0.16.0. Queued items wait untouched and send again once the versions
   match. A server that reports no version, or cannot be reached, never causes a pause.
 
 ## Your own patterns are protected
@@ -524,6 +544,13 @@ platform tier. A pattern with no usable tier is rejected with the reason.
 The app starts with its built-in scope lists and refreshes the network and ad
 platform lists from the server during a sync. Retired scopes remain valid for incoming patterns but
 are not offered for new submissions.
+
+Sponsor tags, podcast tags and the tag vocabulary no longer exist. A received
+pattern applies wherever its tier allows, and a tag mismatch no longer excludes
+it. Tags stored earlier stay in the database, unused. After the upgrade to
+contract 0.16.0, an AdSieve pattern you have not edited is applied again once,
+the next time the server sends it, which resets a category, sponsor or scope
+you changed on it. Text edits and disabled patterns are kept.
 
 ## The server
 

@@ -6,7 +6,6 @@ import { Link } from 'react-router';
 import CollapsibleSection, { useCollapsibleOpen, useSectionVisible } from '../../components/CollapsibleSection';
 import { SkeletonRows } from '../../components/Skeleton';
 import ToggleSwitch from '../../components/ToggleSwitch';
-import ExperimentalBadge from '../../components/ExperimentalBadge';
 import NumberInput from '../../components/NumberInput';
 import { ConfirmModal } from '../../components/Modal';
 import { ApiError, getErrorMessage } from '../../api/client';
@@ -25,7 +24,7 @@ import ModelSelect from './ModelSelect';
 import StageProviderSelect, { inheritedSlotOptions } from './StageProviderSelect';
 import { isSystemOneRoute } from './systemoneWarnings';
 import { btnBase, btnLg, btnPrimary, btnSecondary } from '../../components/buttonStyles';
-import { focusRing, labelBase } from '../../components/fieldStyles';
+import { focusRing, labelBase, underToggle } from '../../components/fieldStyles';
 import { DemoDisabled } from '../../components/DemoDisabled';
 import { LLM_DISABLED_REASON, LlmGate, isLlmDisabledError } from './LlmGate';
 import { useLlmEnabled } from '../../hooks/useLlmEnabled';
@@ -58,7 +57,7 @@ function PatternCleanupSection({
 }: PatternCleanupSectionProps) {
   const llmEnabled = useLlmEnabled();
   const qc = useQueryClient();
-  // Fetch only while the card is on screen; it sits in the collapsed Experiments group.
+  // Fetch only while the card is on screen; the card is collapsed by default.
   const [open, setOpen] = useCollapsibleOpen(STORAGE_KEY);
   const visible = useSectionVisible(STORAGE_KEY, open);
   const { data, isError, refetch } = useQuery({
@@ -81,6 +80,7 @@ function PatternCleanupSection({
     cron: draft.cron ?? data?.cron ?? '0 4 * * 0',
     batchSize: draft.batchSize ?? data?.batchSize ?? 25,
     unusedDays: draft.unusedDays ?? data?.unusedDays ?? 90,
+    autoApplyNew: draft.autoApplyNew ?? data?.autoApplyNew ?? false,
     provider: draft.provider ?? (data?.provider || SAME_AS_DETECTION),
     model: modelSelection === SAME_AS_DETECTION ? '' : modelSelection,
   };
@@ -102,9 +102,11 @@ function PatternCleanupSection({
     || settings.cron !== data.cron
     || settings.batchSize !== data.batchSize
     || settings.unusedDays !== data.unusedDays
+    || settings.autoApplyNew !== data.autoApplyNew
     || settings.provider !== (data.provider || SAME_AS_DETECTION)
     || modelSelection !== (data.modelMissing ? '' : data.model || SAME_AS_DETECTION)
   );
+  const autoApplyLocked = !settings.enabled || (!settings.autoApplyNew && cleanupUsesSystemOne);
   const update = (patch: Partial<PatternCleanupSettings>) => setDraft((d) => ({ ...d, ...patch }));
   useUnsavedChanges(hasUnsavedChanges && llmEnabled);
 
@@ -163,7 +165,7 @@ function PatternCleanupSection({
   return (
     <CollapsibleSection
       title="Pattern cleanup"
-      subtitle="Reviews learned patterns with an LLM and suggests trims, splits, renames and retirements for you to approve. Off by default."
+      subtitle="Reviews learned patterns with an LLM and suggests trims, splits, renames and retirements for you to approve. New patterns can be trimmed or split automatically. Off by default."
       storageKey={STORAGE_KEY}
       anchorId="pattern-cleanup-section"
       onToggle={setOpen}
@@ -193,13 +195,31 @@ function PatternCleanupSection({
                 ariaLabel="Enable scheduled pattern cleanup"
               />
               <span className="text-sm font-medium text-foreground">Enable scheduled cleanup</span>
-              <ExperimentalBadge title="Experimental: suggestions change nothing until you approve them" />
             </label>
-            <p className="mt-2 text-sm text-muted-foreground">
+            <p className={`${underToggle} mt-2 text-sm text-muted-foreground`}>
               Only learned patterns are reviewed; AdSieve and manual patterns are left alone.
               Suggestions wait on the Patterns page until you approve or reject them, and an
               approved change can be undone.
               {!cleanupUsesSystemOne && <> Run now works with scheduling off.</>}
+            </p>
+          </div>
+
+          <div className={underToggle}>
+            <label className={`flex items-center gap-3 ${autoApplyLocked ? 'cursor-not-allowed' : 'cursor-pointer'}`}>
+              <ToggleSwitch
+                checked={settings.autoApplyNew}
+                onChange={(v) => update({ autoApplyNew: v })}
+                disabled={autoApplyLocked}
+                ariaLabel="Fix new patterns automatically"
+              />
+              <span className={`text-sm font-medium text-foreground ${!settings.enabled ? 'opacity-50' : ''}`}>
+                Fix new patterns automatically
+              </span>
+            </label>
+            <p className={`${underToggle} mt-2 text-sm text-muted-foreground ${!settings.enabled ? 'opacity-50' : ''}`}>
+              Patterns learned while an episode is processed are checked in the background
+              afterwards. A trim or split is applied without asking and can be undone on the
+              Cleanup tab. It never delays an episode. Works only while scheduled cleanup is on.
             </p>
           </div>
 

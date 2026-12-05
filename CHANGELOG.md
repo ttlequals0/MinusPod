@@ -16,6 +16,7 @@ release notes.
 
 ### Added
 
+- Pattern Cleanup has a new switch, Fix new patterns automatically, in its settings. It is off by default and needs Enable scheduled cleanup on. New patterns learned from an episode are reviewed in the background, and a trim or split is applied without asking. Sponsor or category changes and other suggestions still wait for approval. Undo on the Cleanup tab. Episodes never wait for it. Thanks to @rasmusbe (#1155).
 - The `itunes:episodeType` value (`full`, `bonus` or `trailer`) from the source feed is kept in the served feed, including for episodes that have dropped out of the source feed (issue #1158).
 
 ### Changed
@@ -23,6 +24,7 @@ release notes.
 - The export readiness check is several times faster for an instance with many patterns and sponsors. On a test database with 1500 patterns and 250 sponsors it went from about 13.3 s to 1.7 s.
 - The storage figure on System status is computed about three times faster on a large library. On a test tree with 25,000 files it went from about 180 ms to 60 ms.
 - With `LOG_LEVEL=DEBUG`, full prompts and model responses are logged on the `podcast.llm_io` logger in parts of up to 12 KB, so a log collector no longer receives a line cut in two. One info line per slow or recomputed merge suggestions call reports cache use and timing.
+- Pattern Cleanup is no longer marked experimental, and its settings moved from Experiments to Detection and patterns.
 
 ### Removed
 

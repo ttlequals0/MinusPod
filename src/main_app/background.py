@@ -354,7 +354,7 @@ def background_rss_refresh():
     from main_app.feeds import refresh_due_feeds
     from pricing_fetcher import refresh_pricing_if_stale
     from db_backup_service import db_backup_tick
-    from pattern_cleanup import pattern_cleanup_tick
+    from pattern_cleanup import new_pattern_cleanup_tick, pattern_cleanup_tick
     from update_checker import update_check_tick
     from youtube.metadata import backfill_tick as metadata_backfill_tick
     from youtube.watch import sponsorblock_tick
@@ -382,6 +382,7 @@ def background_rss_refresh():
             _run_tick(update_check_tick, 'update_check_tick')
         # These self-throttle, so they run every pass.
         _run_tick(sponsorblock_tick, 'youtube_sponsorblock_tick')
+        _run_tick(new_pattern_cleanup_tick, 'new_pattern_cleanup_tick')
         _run_tick(community_sync_tick, 'community_sync_tick')
         _run_tick(community_outbox.outbox_tick, 'community_outbox_tick')
         _run_tick(metadata_backfill_tick, 'youtube_metadata_backfill_tick')

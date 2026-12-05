@@ -327,15 +327,18 @@ describe('Settings: Ad reviewer placement', () => {
 });
 
 describe('Settings: Pattern cleanup placement', () => {
-  it('renders the Pattern cleanup card under Experiments, before Output', async () => {
+  it('renders the Pattern cleanup card under Detection and patterns, before Experiments', async () => {
     mockGetSettings.mockResolvedValue(makeSettings());
     renderSettings();
 
     const card = await screen.findByTestId('pattern-cleanup-section');
+    const group = screen.getByRole('heading', { name: 'Detection and patterns' });
+    const seedSponsors = screen.getByRole('heading', { name: 'Seed sponsors' });
     const experiments = screen.getByRole('heading', { name: 'Experiments' });
-    const output = screen.getByRole('heading', { name: 'Output' });
-    expect(Boolean(experiments.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
-    expect(Boolean(card.compareDocumentPosition(output) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+    const follows = (a: HTMLElement, b: HTMLElement) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(follows(group, card)).toBe(true);
+    expect(follows(seedSponsors, card)).toBe(true);
+    expect(follows(card, experiments)).toBe(true);
   });
 });
 

@@ -92,8 +92,9 @@ EXTRA_SETTINGS = frozenset({
 PORTABLE_SETTINGS = frozenset(SETTINGS_REGISTRY) | EXTRA_SETTINGS
 PORTABLE_SETTINGS -= EXCLUDED_SETTINGS
 PATTERN_CLEANUP_SETTINGS = frozenset({
-    'pattern_cleanup_enabled', 'pattern_cleanup_cron', 'pattern_cleanup_batch_size',
-    'pattern_cleanup_unused_days', 'pattern_cleanup_provider', 'pattern_cleanup_model',
+    'pattern_cleanup_enabled', 'pattern_cleanup_auto_apply_new', 'pattern_cleanup_cron',
+    'pattern_cleanup_batch_size', 'pattern_cleanup_unused_days', 'pattern_cleanup_provider',
+    'pattern_cleanup_model',
 })
 RAW_TRANSFER_SETTINGS = PATTERN_CLEANUP_SETTINGS | {'notification_timezone'}
 NULLABLE_OPTIONAL_SETTINGS = frozenset({
@@ -573,9 +574,9 @@ def _validate_document(document):
 
 
 def _validate_pattern_cleanup_settings(settings):
-    if 'pattern_cleanup_enabled' in settings and not isinstance(
-            settings['pattern_cleanup_enabled'], bool):
-        raise ConfigTransferError('pattern_cleanup_enabled must be a boolean')
+    for key in ('pattern_cleanup_enabled', 'pattern_cleanup_auto_apply_new'):
+        if key in settings and not isinstance(settings[key], bool):
+            raise ConfigTransferError(f'{key} must be a boolean')
     if 'pattern_cleanup_cron' in settings:
         cron = settings['pattern_cleanup_cron']
         if not isinstance(cron, str) or not is_valid_expression(cron.strip()):

@@ -100,6 +100,25 @@ beforeEach(() => {
   mockBulk.mockResolvedValue([]);
 });
 
+describe('Applied automatically badge', () => {
+  it('shows only for applied.auto === true and keeps Undo', async () => {
+    mockList.mockResolvedValue([
+      suggestion(1, 'trim', { text: KEPT }, { status: 'approved', applied: { auto: true } }),
+      suggestion(2, 'trim', { text: KEPT }, { status: 'approved', applied: { text: KEPT } }),
+      suggestion(3, 'trim', { text: KEPT }, { status: 'approved', applied: null }),
+    ]);
+    const user = userEvent.setup();
+    renderTab();
+    await user.selectOptions(await screen.findByLabelText('Status'), 'approved');
+    await screen.findByTestId('cleanup-suggestion-1');
+    expect(within(card(1)).getByText('Applied automatically')).toBeDefined();
+    expect(within(card(1)).getByRole('button', { name: 'Undo' })).toBeDefined();
+    expect(within(card(2)).queryByText('Applied automatically')).toBeNull();
+    expect(within(card(3)).queryByText('Applied automatically')).toBeNull();
+    expect(within(card(2)).getByRole('button', { name: 'Undo' })).toBeDefined();
+  });
+});
+
 describe('splitTrim', () => {
   it('locates the kept copy inside the original', () => {
     expect(splitTrim(ORIGINAL, KEPT)).toEqual({
@@ -462,7 +481,7 @@ describe('CleanupTab', () => {
     mockList.mockResolvedValue([]);
     renderTab();
     expect(await screen.findByText(/No suggestions yet\./)).toBeDefined();
-    const link = screen.getByRole('link', { name: 'Settings > Experiments' });
+    const link = screen.getByRole('link', { name: 'Settings > Pattern cleanup' });
     expect(link.getAttribute('href')).toBe('/settings#pattern-cleanup-section');
   });
 });
@@ -473,6 +492,6 @@ describe('CleanupTab under LLM provider None', () => {
     mockList.mockResolvedValue([]);
     renderTab();
     expect(await screen.findByText('No suggestions yet. Pattern cleanup is unavailable. LLM provider is set to None.')).toBeDefined();
-    expect(screen.queryByRole('link', { name: 'Settings > Experiments' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Settings > Pattern cleanup' })).toBeNull();
   });
 });

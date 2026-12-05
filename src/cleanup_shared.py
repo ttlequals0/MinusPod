@@ -11,6 +11,18 @@ INVALID_PREFIX = 'invalid:'
 MAX_TOKENS = 4096
 MAX_REASONS = 5
 MAX_REASON_CHARS = 200
+ENABLED_SETTING = 'pattern_cleanup_enabled'
+AUTO_APPLY_SETTING = 'pattern_cleanup_auto_apply_new'
+
+
+def auto_apply_in_effect(db) -> bool:
+    """Whether fixing new patterns automatically is on: the scheduled-cleanup switch and its own switch."""
+    return (db.get_setting_bool(ENABLED_SETTING, default=False)
+            and db.get_setting_bool(AUTO_APPLY_SETTING, default=False))
+
+
+# Answers a newly learned pattern may waste on unusable reviews before it is left to normal cleanup.
+AUTO_CLEANUP_ATTEMPTS = 3
 
 
 class PatternCleanupCallError(Exception):

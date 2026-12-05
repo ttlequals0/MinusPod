@@ -4,7 +4,7 @@
 
 ---
 
-Experimental. Off by default. Nothing it suggests changes a pattern until you approve it.
+Off by default. Nothing it suggests changes a pattern until you approve it.
 
 ## Contents
 
@@ -12,6 +12,7 @@ Experimental. Off by default. Nothing it suggests changes a pattern until you ap
 - [Scope: learned patterns only](#scope-learned-patterns-only)
 - [Review a chosen set](#review-a-chosen-set)
 - [Schedule and model choice](#schedule-and-model-choice)
+- [Fix new patterns automatically](#fix-new-patterns-automatically)
 - [How suggestions are produced](#how-suggestions-are-produced)
 - [Suggestion kinds](#suggestion-kinds)
 - [Sponsor names](#sponsor-names)
@@ -33,7 +34,7 @@ Review suggestions in the Cleanup tab on the Patterns page. An approved change k
 
 ## Scope: learned patterns only
 
-Pattern Cleanup only reviews patterns where `created_by = 'auto'` and `source = 'local'` and the pattern is active, meaning patterns MinusPod itself learned from your episodes. Scheduled and Run now runs never touch AdSieve patterns or manually created patterns. A run on a chosen set is the one exception, described next.
+Pattern Cleanup only reviews patterns where `created_by = 'auto'` and `source` is not `community` (local or imported) and the pattern is active, meaning patterns MinusPod itself learned from your episodes. Scheduled and Run now runs never touch AdSieve patterns or manually created patterns. A run on a chosen set is the one exception, described next.
 
 ### Review a chosen set
 
@@ -62,6 +63,22 @@ next review. The failover provider uses its detection model for cleanup.
 Run-history `model`, `provider`, and `credentialSlot` describe the configured
 route captured at the start. Individual request usage records show the
 provider actually called, including failover retries.
+
+## Fix new patterns automatically
+
+Off by default. The **Fix new patterns automatically** switch in the Pattern cleanup settings (`autoApplyNew`) reviews each text pattern after the episode that learned it and applies a trim or split without waiting for you. It takes effect only while **Enable scheduled cleanup** is also on, and it uses the same provider, model and prompt. Turning either switch off keeps the saved value of the other and stops new patterns from being queued.
+
+- **What is queued**: a text pattern newly inserted while an episode is processed, from detection or from a verification miss, while both switches are on. A pattern that reuses an existing near-duplicate, one made from a correction or by hand, and an AdSieve pattern are not queued. Episode processing only marks the new row; it never calls the model or waits. Turning either switch off empties the queue within about a minute, and turning it back on does not requeue earlier patterns.
+- **When the pass runs**: in the background, only while no episode is processing, oldest pattern first, at most **Patterns per run** patterns per pass. If an episode starts mid-pass, the pass stops after the pattern in hand and the rest stay queued. It needs a supported chat provider and model, and does nothing while the LLM provider is `none`.
+- **Applied automatically**: a split, and a trim that changes the text alone. A trim counts at any size here, so removing a single word qualifies. A normal run still ignores a trim under 5 words and 10%.
+- **Left for you to approve**: a trim that also corrects the sponsor or category, a rename, a category change, retire and flag suggestions, a contaminated verdict, and any verdict on a pattern that has another pending suggestion, because approving one suggestion drops the others on that pattern.
+- **Undo**: an automatic change goes through the same code as an approval, so it appears under Approved in the cleanup history, its stored result has `applied.auto` set to `true`, and Undo restores the pattern as usual. A suggestion you approve yourself has no `auto` key.
+- **Audio**: a trim rebuilds the pattern's audio fingerprint from the retained original episode, and turns the fingerprint off when no original is retained, exactly as a manual approval does. A split carries the audio to its pieces.
+- **Failures**: when the model call fails or the provider rate limits, the pass stops and the pattern stays queued; the next pass starts at least 10 minutes after the failed one began. An answer that cannot be used counts against three answers per pattern, after which the pattern leaves the queue and normal cleanup reviews it later. A suggestion that can no longer be applied (the pattern changed, for example) is logged and left as it is.
+- **Priority**: an episode never waits on the pass. The pass holds no lock or write transaction that episodes use while a model call or audio rebuild runs, and it sends one request per pattern with no retries and no switch to a standby provider. A failed or rate-limited call neither pauses the queue nor changes which provider the next episode uses. The requests still count toward any manual request cap. A model call already running when an episode starts ends within 60 seconds, and a timeout counts as a failed call. An audio rebuild already running is not interrupted. A trim or split that was ready to apply at that moment is applied on the next pass without another model call.
+- **Running episodes**: an episode already being processed keeps the patterns it loaded; the next one uses the changed patterns.
+
+Runs of this kind show `new_patterns` as their trigger in the run history.
 
 ## How suggestions are produced
 
@@ -199,7 +216,7 @@ All routes are under `/api/v1`, and every `POST`/`PUT` needs the `X-CSRF-Token` 
 | Route | Purpose |
 |---|---|
 | `GET /patterns/cleanup` | Settings plus live state: `inProgress`, `lastRun` (start of the newest run), `lastSummary` and `lastError` (newest finished run), pending counts by kind, and `sponsorPending` for sponsor-name suggestions |
-| `PUT /settings/pattern-cleanup` | Update the six settings |
+| `PUT /settings/pattern-cleanup` | Update the seven settings |
 | `POST /patterns/cleanup/run` | Start a run (`{"force": true}` to force, or `{"patternIds": [...]}`, 1 to 50 ids, to review exactly those patterns); 202 with `{"runId"}`, 400 `not_edited` for an unedited AdSieve pattern, 409 if one is already running, rate limited to 6/hour |
 | `GET /patterns/cleanup/runs` | Recent runs, newest first |
 | `GET /patterns/cleanup/suggestions` | List suggestions, filterable by `status` and `kind`; paginate with `limit` (1-200, default 50) and `before_id` (smallest id already loaded); `offset` remains supported |
@@ -235,7 +252,7 @@ See [`openapi.yaml`](../openapi.yaml) for the full request and response schemas 
 
 Run requests may omit the body. If supplied, the body must be a JSON object
 and `force` must be a boolean. Settings updates require a non-empty object;
-`enabled` must be a boolean, `cron` a string, and numeric settings integers.
+`enabled` and `autoApplyNew` must be booleans, `cron` a string, and numeric settings integers.
 Malformed requests return HTTP 400 before starting work or saving any fields.
 Stale approvals, rejections, and unsafe undo operations return HTTP 409.
 
@@ -252,6 +269,7 @@ All settings are under `PUT /api/v1/settings/pattern-cleanup`; database only, no
 | Payload key | Kind / range | Default |
 |---|---|---|
 | `enabled` | bool | `false` |
+| `autoApplyNew` | bool; review new patterns in the background and apply a trim or split automatically; takes effect only while `enabled` is on | `false` |
 | `cron` | 5-field cron expression, UTC | `0 4 * * 0` |
 | `batchSize` | int, 1-200 | `25` |
 | `unusedDays` | int, 7-3650 | `90` |

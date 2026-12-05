@@ -17,6 +17,7 @@ from config import (
     SEGMENT_CATEGORIES, MIN_AD_DURATION,
 )
 from brand_contamination import brand_mention_offsets, contaminating_brands
+from cleanup_shared import AUTO_CLEANUP_ATTEMPTS, auto_apply_in_effect
 from brand_matchers import (
     count_brand_occurrences, brand_match_candidates,
     declared_sponsor_names_lower, first_brand_occurrence, get_sponsor_row_or_stub)
@@ -1796,6 +1797,7 @@ class TextPatternMatcher:
         ad: dict = None,
         sponsor_from_reviewer: bool = False,
         keep_disabled_off: bool = False,
+        queue_cleanup: bool = False,
     ) -> list[dict]:
         """Learn from a detected span, splitting it when it holds several ads.
 
@@ -1808,9 +1810,11 @@ class TextPatternMatcher:
         sponsor_from_reviewer: a person typed `sponsor`, which vouches for a piece of that
         sponsor only; a piece of another brand still needs brand evidence.
         keep_disabled_off: passed on to create_pattern_from_ad for every piece.
+        queue_cleanup: queue each newly inserted pattern for automatic cleanup when it is in effect.
         """
         if not self.db:
             return []
+        queue_cleanup = queue_cleanup and auto_apply_in_effect(self.db)
 
         # Local import: split_planning imports this module for its phrase list.
         from split_planning import HANDOFF_RE, build_split_candidates, build_split_pieces
@@ -1826,7 +1830,8 @@ class TextPatternMatcher:
                 scope=scope, podcast_id=podcast_id, network_id=network_id,
                 episode_id=episode_id, category=piece_category,
                 from_split=from_split, ad_text=piece_text, brand_rows=rows,
-                sponsor_from_reviewer=vouched, keep_disabled_off=keep_disabled_off)
+                sponsor_from_reviewer=vouched, keep_disabled_off=keep_disabled_off,
+                queue_cleanup=queue_cleanup)
             return ([{'id': pattern_id, 'start': piece_start, 'end': piece_end}]
                     if pattern_id else [])
 
@@ -1967,6 +1972,7 @@ class TextPatternMatcher:
         brand_rows: list[dict] = None,
         sponsor_from_reviewer: bool = False,
         keep_disabled_off: bool = False,
+        queue_cleanup: bool = False,
     ) -> int | None:
         """Create an ad pattern from a detected ad segment; returns its ID, or None if rejected.
 
@@ -1980,6 +1986,7 @@ class TextPatternMatcher:
             keep_disabled_off: The dedupe also sees disabled own patterns, and a near-duplicate
                 of one declines rather than inserting an active copy of a disabled
                 pattern. Review corrections set it; the pipeline does not.
+            queue_cleanup: Mark a newly inserted row for automatic cleanup; the caller has checked the setting.
         """
         if not self.db:
             return None
@@ -2171,6 +2178,7 @@ class TextPatternMatcher:
                 duration=duration,
                 source_language=get_pattern_language(self.db, slug=podcast_id),
                 category=category if category in SEGMENT_CATEGORIES else None,
+                cleanup_auto_attempts=AUTO_CLEANUP_ATTEMPTS if queue_cleanup else None,
             )
 
             logger.info(f"Created text pattern {pattern_id} for sponsor: {sponsor}")

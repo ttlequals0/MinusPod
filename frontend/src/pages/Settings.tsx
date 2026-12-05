@@ -1958,6 +1958,17 @@ function Settings() {
         onResetPatternCleanupPrompt={() => resetPromptMutation.mutate('pattern_cleanup')}
       />
 
+      <PatternCleanupSection
+        primaryProvider={llmProvider}
+        primaryBaseUrl={llmProvider === LLM_PROVIDERS.SYSTEMONE_COMPATIBLE ? systemoneBaseUrl : openaiBaseUrl}
+        secondaryProvider={secondaryProviderEnabled && secondaryProvider ? secondaryProvider : ''}
+        secondaryBaseUrl={secondaryProviderBaseUrl}
+        detectionModel={selectedModel}
+        secondaryEnabled={secondaryProviderEnabled}
+        detectionSlot={detectionSlot}
+        providerIdentityHasUnsavedChanges={providerIdentityHasUnsavedChanges}
+      />
+
       <CommunityPatternsSection />
 
       <SettingsGroupHeader title="Experiments" />
@@ -1972,17 +1983,6 @@ function Settings() {
       <PositionalPriorSection
         enabled={positionalPriorEnabled}
         onChange={setPositionalPriorEnabled}
-      />
-
-      <PatternCleanupSection
-        primaryProvider={llmProvider}
-        primaryBaseUrl={llmProvider === LLM_PROVIDERS.SYSTEMONE_COMPATIBLE ? systemoneBaseUrl : openaiBaseUrl}
-        secondaryProvider={secondaryProviderEnabled && secondaryProvider ? secondaryProvider : ''}
-        secondaryBaseUrl={secondaryProviderBaseUrl}
-        detectionModel={selectedModel}
-        secondaryEnabled={secondaryProviderEnabled}
-        detectionSlot={detectionSlot}
-        providerIdentityHasUnsavedChanges={providerIdentityHasUnsavedChanges}
       />
       </SettingsCategoryPanel>
 

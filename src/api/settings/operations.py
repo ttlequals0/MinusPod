@@ -770,7 +770,7 @@ def update_db_backup_settings():
     return get_db_backup_settings()
 
 
-# ========== Pattern cleanup (Experiments) settings ==========
+# ========== Pattern cleanup settings ==========
 
 @api.route('/settings/pattern-cleanup', methods=['PUT'])
 @log_request
@@ -791,6 +791,10 @@ def update_pattern_cleanup_settings():
         if enabling and not was_enabled:
             # Turning the schedule on waits for the next cron slot, even after a stale run.
             staged['pattern_cleanup_schedule_anchor'] = utc_now_iso()
+    if 'autoApplyNew' in data:
+        if not isinstance(data['autoApplyNew'], bool):
+            return error_response('autoApplyNew must be a boolean', 400)
+        staged['pattern_cleanup_auto_apply_new'] = 'true' if data['autoApplyNew'] else 'false'
     if 'cron' in data:
         if not isinstance(data['cron'], str):
             return error_response('cron must be a string', 400)

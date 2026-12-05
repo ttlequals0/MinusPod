@@ -199,6 +199,9 @@ export function SuggestionCard({ s, selected, onSelect, onAction, busy }: {
                 {s.reviewedAt ? ` ${formatDate(s.reviewedAt)}` : ''}
               </span>
             )}
+            {s.applied?.auto === true && (
+              <span className={`${badgeBase} ${tint.neutral}`}>Applied automatically</span>
+            )}
           </div>
           <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
             <span className="font-mono">#{s.patternId}</span>

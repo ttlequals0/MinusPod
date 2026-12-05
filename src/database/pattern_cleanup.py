@@ -342,6 +342,60 @@ class PatternCleanupMixin:
         by_id = {row['id']: dict(row) for row in cursor.fetchall()}
         return [by_id[i] for i in pattern_ids if i in by_id]
 
+    def get_queued_cleanup_patterns(self) -> list[dict]:
+        """Patterns queued for automatic cleanup (any state), oldest first, in the candidate row shape."""
+        cursor = self.get_connection().execute(
+            f"""SELECT {_ROW_COLUMNS}
+                {_ROW_FROM}
+                WHERE ap.cleanup_auto_attempts > 0
+                ORDER BY ap.id""")  # noqa: S608
+        return [dict(row) for row in cursor.fetchall()]
+
+    def dequeue_cleanup_auto(self, pattern_ids: list[int], conn=None) -> None:
+        """Take patterns out of the automatic cleanup queue."""
+        if not pattern_ids:
+            return
+        target = conn or self.get_connection()
+        marks = ', '.join('?' * len(pattern_ids))
+        target.execute(
+            f"UPDATE ad_patterns SET cleanup_auto_attempts = NULL WHERE id IN ({marks})",  # noqa: S608
+            list(pattern_ids))
+        if conn is None:
+            target.commit()
+
+    def has_queued_cleanup_patterns(self) -> bool:
+        return self.get_connection().execute(
+            "SELECT 1 FROM ad_patterns WHERE cleanup_auto_attempts IS NOT NULL LIMIT 1").fetchone() is not None
+
+    def clear_cleanup_auto_queue(self, conn=None) -> None:
+        """Empty the automatic cleanup queue."""
+        target = conn or self.get_connection()
+        target.execute(
+            "UPDATE ad_patterns SET cleanup_auto_attempts = NULL WHERE cleanup_auto_attempts IS NOT NULL")
+        if conn is None:
+            target.commit()
+
+    def spend_cleanup_auto_attempt(self, pattern_id: int, conn=None) -> None:
+        """Use up one queued answer; the pattern leaves the queue at zero."""
+        target = conn or self.get_connection()
+        target.execute(
+            "UPDATE ad_patterns SET cleanup_auto_attempts = "
+            "CASE WHEN cleanup_auto_attempts > 1 THEN cleanup_auto_attempts - 1 END "
+            "WHERE id = ? AND cleanup_auto_attempts > 0", (pattern_id,))
+        if conn is None:
+            target.commit()
+
+    def get_cleanup_run_trigger(self, run_id: int | None) -> str | None:
+        row = self.get_connection().execute(
+            "SELECT trigger FROM pattern_cleanup_runs WHERE id = ?", (run_id,)).fetchone()
+        return row['trigger'] if row else None
+
+    def get_latest_cleanup_run_for_trigger(self, trigger: str) -> dict | None:
+        row = self.get_connection().execute(
+            "SELECT * FROM pattern_cleanup_runs WHERE trigger = ? ORDER BY id DESC LIMIT 1",
+            (trigger,)).fetchone()
+        return dict(row) if row else None
+
     def record_cleanup_check(self, run_id, pattern, *, stats_checked=False,
                              model_status=None):
         if run_id is None:

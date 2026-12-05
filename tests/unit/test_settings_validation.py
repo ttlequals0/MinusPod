@@ -306,6 +306,7 @@ class TestPatternCleanupPromptSettings:
         data = json.loads(client.get('/api/v1/settings').data)
         assert data['patternCleanupPrompt']['value'] == database.DEFAULT_PATTERN_CLEANUP_PROMPT
         assert data['patternCleanupEnabled']['value'] is False
+        assert data['patternCleanupAutoApplyNew']['value'] is False
         assert data['patternCleanupBatchSize']['value'] == 25
 
         response = client.put('/api/v1/settings/ad-detection',

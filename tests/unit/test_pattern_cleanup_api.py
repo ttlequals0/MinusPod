@@ -70,6 +70,7 @@ def podcast(app_client):
 def test_status_shape_with_defaults(app_client, podcast):
     body = app_client.get('/api/v1/patterns/cleanup').get_json()
     assert body['enabled'] is False
+    assert body['autoApplyNew'] is False
     assert body['cron'] == '0 4 * * 0'
     assert body['batchSize'] == 25
     assert body['unusedDays'] == 90
@@ -344,6 +345,76 @@ def test_retire_and_flag_payloads_are_camelcase(app_client, podcast):
         assert not any('_' in key for key in payload)
 
 
+def test_auto_applied_suggestion_reports_auto_and_a_manual_approve_does_not(app_client, podcast):
+    auto = _pattern(podcast, text='The Daily Tech Show is brought to you by Acme.')
+    manual = _pattern(podcast, text='Another read from Acme with more words in it.')
+    auto_id = _suggest(podcast, auto, kind='trim', payload={'text': 'brought to you by Acme.'})
+    manual_id = _suggest(podcast, manual, kind='trim', payload={'text': 'read from Acme'})
+    pattern_cleanup.apply_suggestion(podcast, auto_id, auto=True)
+    assert app_client.post(
+        f'/api/v1/patterns/cleanup/suggestions/{manual_id}/approve').status_code == 200
+
+    items = app_client.get('/api/v1/patterns/cleanup/suggestions?status=approved').get_json()
+    applied = {item['id']: item['applied'] for item in items['suggestions']}
+    assert applied[auto_id]['auto'] is True
+    assert 'auto' not in applied[manual_id]
+
+
+def test_put_settings_auto_apply_new_alone(app_client, podcast, reset_cleanup_settings):
+    r = app_client.put('/api/v1/settings/pattern-cleanup', json={'autoApplyNew': True})
+    assert r.status_code == 200 and r.get_json()['autoApplyNew'] is True
+    assert app_client.get('/api/v1/patterns/cleanup').get_json()['autoApplyNew'] is True
+    generic = app_client.get('/api/v1/settings').get_json()
+    assert generic['patternCleanupAutoApplyNew']['value'] is True
+    r = app_client.put('/api/v1/settings/pattern-cleanup', json={'autoApplyNew': False})
+    assert r.get_json()['autoApplyNew'] is False
+
+
+def test_switching_auto_apply_off_clears_the_queue_and_on_does_not_requeue(
+        app_client, podcast, reset_cleanup_settings):
+    first = _pattern(podcast)
+    second = _pattern(podcast, text='Another read from Acme with more words in it.')
+    conn = podcast.get_connection()
+    conn.execute("UPDATE ad_patterns SET cleanup_auto_attempts = 3 WHERE id IN (?, ?)",
+                 (first['id'], second['id']))
+    conn.commit()
+    app_client.put('/api/v1/settings/pattern-cleanup', json={'enabled': True, 'autoApplyNew': True})
+    assert len(podcast.get_queued_cleanup_patterns()) == 2
+    assert app_client.put('/api/v1/settings/pattern-cleanup',
+                          json={'autoApplyNew': False}).status_code == 200
+    _tick_clears(podcast)
+    app_client.put('/api/v1/settings/pattern-cleanup', json={'autoApplyNew': True})
+    assert podcast.get_queued_cleanup_patterns() == []
+
+
+def _tick_clears(db):
+    with patch.object(pattern_cleanup, '_busy_slots', return_value=0), \
+            patch.object(pattern_cleanup, 'start_cleanup_run') as start:
+        assert pattern_cleanup.new_pattern_cleanup_tick(db) is None
+    start.assert_not_called()
+    assert db.get_queued_cleanup_patterns() == []
+
+
+def test_switching_the_schedule_off_clears_the_queue_and_keeps_the_stored_value(
+        app_client, podcast, reset_cleanup_settings):
+    p = _pattern(podcast)
+    app_client.put('/api/v1/settings/pattern-cleanup', json={'enabled': True, 'autoApplyNew': True})
+    conn = podcast.get_connection()
+    conn.execute("UPDATE ad_patterns SET cleanup_auto_attempts = 3 WHERE id = ?", (p['id'],))
+    conn.commit()
+    body = app_client.put('/api/v1/settings/pattern-cleanup', json={'enabled': False}).get_json()
+    assert body['enabled'] is False and body['autoApplyNew'] is True
+    _tick_clears(podcast)
+    body = app_client.put('/api/v1/settings/pattern-cleanup', json={'enabled': True}).get_json()
+    assert body['autoApplyNew'] is True
+    assert podcast.get_queued_cleanup_patterns() == []
+
+
+def test_auto_apply_is_accepted_while_the_schedule_is_off(app_client, podcast, reset_cleanup_settings):
+    r = app_client.put('/api/v1/settings/pattern-cleanup', json={'autoApplyNew': True})
+    assert r.status_code == 200 and r.get_json()['enabled'] is False and r.get_json()['autoApplyNew'] is True
+
+
 # Approve / reject / undo
 
 def test_approve_returns_updated_suggestion(app_client, podcast):
@@ -505,7 +576,8 @@ def test_bulk_requires_csrf(app_client, csrf_required):
 def reset_cleanup_settings():
     yield
     db = api.get_database()
-    for key in ('pattern_cleanup_enabled', 'pattern_cleanup_cron', 'pattern_cleanup_batch_size',
+    for key in ('pattern_cleanup_enabled', 'pattern_cleanup_auto_apply_new', 'pattern_cleanup_cron',
+                'pattern_cleanup_batch_size',
                'pattern_cleanup_unused_days', 'pattern_cleanup_provider', 'pattern_cleanup_model',
                'pattern_cleanup_schedule_anchor'):
         db.clear_setting(key)
@@ -513,13 +585,14 @@ def reset_cleanup_settings():
 
 def test_put_settings_updates_and_echoes(app_client, podcast, reset_cleanup_settings):
     r = app_client.put('/api/v1/settings/pattern-cleanup', json={
-        'enabled': True, 'cron': '0 5 * * 1', 'batchSize': 40, 'unusedDays': 120,
-        'provider': 'secondary', 'model': 'claude-opus',
+        'enabled': True, 'autoApplyNew': True, 'cron': '0 5 * * 1', 'batchSize': 40,
+        'unusedDays': 120, 'provider': 'secondary', 'model': 'claude-opus',
     })
     assert r.status_code == 200
     body = r.get_json()
-    assert body == {'enabled': True, 'cron': '0 5 * * 1', 'batchSize': 40, 'unusedDays': 120,
-                    'provider': 'secondary', 'model': 'claude-opus', 'modelMissing': False}
+    assert body == {'enabled': True, 'autoApplyNew': True, 'cron': '0 5 * * 1', 'batchSize': 40,
+                    'unusedDays': 120, 'provider': 'secondary', 'model': 'claude-opus',
+                    'modelMissing': False}
 
 
 def test_put_blank_model_selects_inheritance_by_clearing_the_row(
@@ -562,6 +635,7 @@ def test_put_settings_requires_json_object(app_client, podcast, reset_cleanup_se
 @pytest.mark.parametrize('field,value', [
     ('enabled', 'false'), ('enabled', 'true'), ('enabled', 0), ('enabled', 1),
     ('enabled', None), ('enabled', []), ('enabled', {}),
+    ('autoApplyNew', 'true'), ('autoApplyNew', 1), ('autoApplyNew', None),
     ('cron', None), ('cron', 1), ('cron', True), ('cron', []), ('cron', {}),
 ])
 def test_put_settings_invalid_types_do_not_save_partial_changes(

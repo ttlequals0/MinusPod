@@ -261,7 +261,8 @@ def test_env_only_native_primary_cannot_enable_global_or_import_chat_only_stages
     temp_db.set_setting('pattern_cleanup_model', 'configured-model', is_default=False)
     temp_db.set_setting('chapters_enabled', 'false', is_default=False)
     temp_db.set_setting('pattern_cleanup_enabled', 'false', is_default=False)
-    for payload in [{'chaptersEnabled': True, 'chaptersMode': 'auto'}, {'patternCleanupEnabled': True}]:
+    for payload in [{'chaptersEnabled': True, 'chaptersMode': 'auto'}, {'patternCleanupEnabled': True},
+                    {'patternCleanupAutoApplyNew': True}]:
         issue = systemone_phases._validate_systemone_phase_enables(temp_db, payload)
         assert issue and 'unsupported' in issue[0]
     document = config_transfer.export_config(temp_db, '2.98.7')

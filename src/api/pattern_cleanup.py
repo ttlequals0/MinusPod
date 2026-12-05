@@ -26,6 +26,8 @@ def cleanup_settings_view(db) -> dict:
     return {
         'enabled': db.get_setting_bool(
             'pattern_cleanup_enabled', registry_get_default('pattern_cleanup_enabled')),
+        'autoApplyNew': db.get_setting_bool(
+            'pattern_cleanup_auto_apply_new', registry_get_default('pattern_cleanup_auto_apply_new')),
         'cron': db.get_setting('pattern_cleanup_cron') or registry_default('pattern_cleanup_cron'),
         'batchSize': db.get_setting_int(
             'pattern_cleanup_batch_size', registry_get_default('pattern_cleanup_batch_size')),

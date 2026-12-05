@@ -50,13 +50,15 @@ def _validate_systemone_phase_enables(db, data, prospective_feed_modes=None):
         'chaptersEnabled': 'chapters_enabled',
         'chaptersMode': 'chapters_mode',
         'patternCleanupEnabled': 'pattern_cleanup_enabled',
+        'patternCleanupAutoApplyNew': 'pattern_cleanup_auto_apply_new',
     }
     for payload_key, db_key in field_map.items():
         if payload_key not in data:
             continue
         value = data[payload_key]
         if payload_key in ('secondaryProviderEnabled', 'failoverLlmEnabled',
-                           'chaptersEnabled', 'patternCleanupEnabled'):
+                           'chaptersEnabled', 'patternCleanupEnabled',
+                           'patternCleanupAutoApplyNew'):
             value = 'true' if value else 'false'
         projected[db_key] = value
 
@@ -100,7 +102,8 @@ def _validate_systemone_phase_enables(db, data, prospective_feed_modes=None):
             return (f"chapters is unsupported for effective provider {provider_key!r} and "
                     f"model {model!r}; choose a supported chat provider and model", 400)
 
-    if coerce_bool_setting(projected.get('pattern_cleanup_enabled')):
+    if (coerce_bool_setting(projected.get('pattern_cleanup_enabled'))
+            or coerce_bool_setting(projected.get('pattern_cleanup_auto_apply_new'))):
         slot = resolved_stage_slot(view, 'pattern_cleanup')
         provider_key = (projected.get('secondary_provider') if slot == SLOT_SECONDARY
                         else projected.get('llm_provider'))

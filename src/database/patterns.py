@@ -305,7 +305,8 @@ class PatternMixin:
                           source_language: str = None,
                           content_hash: str = None,
                           category: str = None,
-                          community_last_confirmed_at: str = None) -> int:
+                          community_last_confirmed_at: str = None,
+                          cleanup_auto_attempts: int = None) -> int:
         """Insert an ad pattern on the caller's connection without committing, so a multi-statement
         caller (e.g. replace-mode import) owns the transaction. Returns pattern ID.
 
@@ -319,15 +320,17 @@ class PatternMixin:
                 intro_variants, outro_variants, created_from_episode_id,
                 avg_duration, duration_samples, created_by,
                 source, community_id, version, submitted_app_version, protected_from_sync,
-                source_language, content_hash, category, community_last_confirmed_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                source_language, content_hash, category, community_last_confirmed_at,
+                cleanup_auto_attempts)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (scope, text_template, sponsor_id, podcast_id, network_id, dai_platform,
              json.dumps(intro_variants or []), json.dumps(outro_variants or []),
              created_from_episode_id,
              duration, 1 if duration is not None else 0,
              created_by,
              source, community_id, version, submitted_app_version, protected_from_sync,
-             source_language, content_hash, category, community_last_confirmed_at)
+             source_language, content_hash, category, community_last_confirmed_at,
+             cleanup_auto_attempts)
         )
         self.bump_pattern_generation()
         return cursor.lastrowid

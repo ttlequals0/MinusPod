@@ -531,3 +531,26 @@ def test_unsaved_failover_state_skips_standby(no_sleep, caplog):
     assert trigger.call_args.kwargs['raise_on_error'] is True
     standby.create_message.assert_not_called()
     assert 'standby skipped: state not saved' in caplog.text
+
+
+def test_isolated_call_dispatches_once_and_never_triggers_failover(no_sleep):
+    primary = MagicMock(); primary.create_message.side_effect = _outage()
+    with patch.object(failover, 'is_configured', return_value=True), \
+            patch.object(failover, 'trigger', return_value=True) as trig, \
+            patch.object(llm_call, '_ledger_call_once',
+                         side_effect=lambda c, kw, m, **k: c.create_message(**kw)):
+        response, err = _call(primary, max_retries=3, isolated=True)
+    assert response is None and err is not None
+    assert primary.create_message.call_count == 1
+    trig.assert_not_called()
+
+
+def test_isolated_call_skips_the_rate_limit_streak(no_sleep):
+    primary = MagicMock(); primary.create_message.return_value = {'content': 'ok'}
+    with patch.object(llm_call, '_end_rate_limit_streak') as end, \
+            patch.object(llm_call, '_ledger_call_once',
+                         side_effect=lambda c, kw, m, **k: c.create_message(**kw)):
+        _call(primary, isolated=True)
+        end.assert_not_called()
+        _call(primary)
+        end.assert_called_once()

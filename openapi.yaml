@@ -6203,8 +6203,8 @@ paths:
         - Patterns
       summary: Get pattern cleanup status and settings
       description: >-
-        Scheduled LLM review of learned ad patterns (Experiments). Combines
-        the six configurable settings with live state: whether a run
+        Scheduled LLM review of learned ad patterns. Combines
+        the configurable settings with live state: whether a run
         currently holds the lock, the last run's timestamp/error/summary,
         and the pending suggestion counts by kind.
       operationId: getPatternCleanupStatus
@@ -13529,7 +13529,7 @@ paths:
 
   /settings/pattern-cleanup:
     put:
-      summary: Update pattern cleanup (Experiments) settings
+      summary: Update pattern cleanup settings
       tags: [Settings]
       operationId: updatePatternCleanupSettings
       requestBody:
@@ -13541,6 +13541,11 @@ paths:
               properties:
                 enabled:
                   type: boolean
+                autoApplyNew:
+                  type: boolean
+                  description: >-
+                    Review each newly learned pattern after the episode that learned it and apply a
+                    trim or split automatically while no episode is processing. Takes effect only while `enabled` is on.
                 cron:
                   type: string
                   description: Valid 5-field cron expression in UTC.
@@ -16466,6 +16471,11 @@ components:
       properties:
         enabled:
           type: boolean
+        autoApplyNew:
+          type: boolean
+          description: >-
+            Whether newly learned patterns are queued for a background review that applies a
+            text-only trim or a split automatically. Off by default; takes effect only while `enabled` is on, and the saved value is kept when `enabled` is off.
         cron:
           type: string
           description: Five-field cron expression in UTC.
@@ -16596,7 +16606,7 @@ components:
           type: boolean
         trigger:
           type: string
-          enum: [schedule, manual]
+          enum: [schedule, manual, new_patterns]
         model:
           type: [string, 'null']
           description: Configured cleanup model captured at run start, before failover overrides.
@@ -16701,6 +16711,9 @@ components:
             Saved approval result, including the post-approval state used
             to refuse undo after later edits. Older approvals may lack snapshots.
           properties:
+            auto:
+              type: boolean
+              description: True when the new-patterns background pass applied this suggestion rather than a person. Absent on manual approvals.
             newPatternIds:
               type: array
               items: { type: integer }
@@ -19756,7 +19769,15 @@ components:
               type: boolean
         patternCleanupEnabled:
           type: object
-          description: Whether the scheduled pattern cleanup review runs (Experiments).
+          description: Whether the scheduled pattern cleanup review runs.
+          properties:
+            value:
+              type: boolean
+            isDefault:
+              type: boolean
+        patternCleanupAutoApplyNew:
+          type: object
+          description: Whether newly learned patterns are reviewed in the background and a trim or split applied automatically.
           properties:
             value:
               type: boolean
