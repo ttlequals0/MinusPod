@@ -811,13 +811,14 @@ def _insert_manual_marker(episode, start, end, sponsor_name, reason,
 def _segments_with_durations(segments, start, end, timed):
     """The segments with the seconds each covers: its own span in the timed transcript (`timed`,
     timed_words over start-end), else a text-length share of what the found segments leave of
-    the span. Measured first and text ratio second, as _fit_duration does; never more than the span."""
+    the span. Measured first and text ratio second, as _fit_duration does; never more than the span.
+    With nothing left, an unfound segment gets no duration: a phrase-only match learns it later."""
     own = (own_template_spans([seg['text'] for seg in segments], start, end, timed)
            if timed else [None] * len(segments))
     left = max(0.0, end - start - sum(span[1] - span[0] for span in own if span))
     unfound = ' '.join(seg['text'] for seg, span in zip(segments, own, strict=True) if not span)
     return [dict(seg, duration=(span[1] - span[0]) if span
-                 else text_share_duration(left, seg['text'], unfound))
+                 else text_share_duration(left or None, seg['text'], unfound))
             for seg, span in zip(segments, own, strict=True)]
 
 

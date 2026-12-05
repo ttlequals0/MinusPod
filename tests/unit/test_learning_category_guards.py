@@ -500,7 +500,7 @@ class TestPatternMatchCategoryInheritance:
             id=1, text_template='x',
             intro_variants=['this is a sponsor read for spanshoe today'],
             outro_variants=[], sponsor='SpanShoe', scope='global',
-            category='cross_promo',
+            category='cross_promo', avg_duration=30.0,
         )
         text = ('this is a sponsor read for spanshoe today and more '
                 'content follows right after this point')

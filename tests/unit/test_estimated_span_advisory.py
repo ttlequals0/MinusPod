@@ -243,7 +243,7 @@ class TestOutroAnchoredSpanEstimation:
         return AdPattern(
             id=600, text_template='outro', intro_variants=[],
             outro_variants=['thanks for listening to the show'],
-            sponsor='ShowOutro', scope='global',
+            sponsor='ShowOutro', scope='global', avg_duration=60.0,
         )
 
     def test_outro_without_paired_intro_is_estimated(self):

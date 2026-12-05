@@ -9,6 +9,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', 'src'))
 
 from unittest.mock import MagicMock
 
+import pytest
 from rapidfuzz import fuzz
 
 from text_pattern_matcher import (
@@ -20,7 +21,7 @@ from utils.pattern_catalog import pattern_catalog_scope
 from ad_detector import _unpack_region, get_uncovered_portions, AdDetector
 from ad_detector.boundaries import snap_terminal_ad_to_splice
 from config import (
-    DEFAULT_AD_DURATION_ESTIMATE, TFIDF_MATCH_THRESHOLD, FUZZY_MATCH_THRESHOLD,
+    TFIDF_MATCH_THRESHOLD, FUZZY_MATCH_THRESHOLD,
 )
 
 
@@ -288,13 +289,14 @@ class TestEstimateDuration:
         )
         assert matcher._estimate_end_from_duration(pattern, 100.0) == 145.0
 
-    def test_end_from_duration_none_uses_default(self):
+    def test_end_from_duration_none_declines(self):
+        """No stored duration means no estimate, not a fixed default length."""
         matcher = self._make_matcher()
         pattern = AdPattern(
             id=1, text_template="test", intro_variants=[], outro_variants=[],
             sponsor="test", scope="podcast", avg_duration=None,
         )
-        assert matcher._estimate_end_from_duration(pattern, 100.0) == 100.0 + DEFAULT_AD_DURATION_ESTIMATE
+        assert matcher._estimate_end_from_duration(pattern, 100.0) is None
 
     def test_end_from_duration_zero_uses_zero(self):
         """avg_duration=0.0 should use 0 (not fall back to default)."""
@@ -313,13 +315,13 @@ class TestEstimateDuration:
         )
         assert matcher._estimate_start_from_duration(pattern, 100.0) == 70.0
 
-    def test_start_from_duration_none_uses_default(self):
+    def test_start_from_duration_none_declines(self):
         matcher = self._make_matcher()
         pattern = AdPattern(
             id=1, text_template="test", intro_variants=[], outro_variants=[],
             sponsor="test", scope="podcast", avg_duration=None,
         )
-        assert matcher._estimate_start_from_duration(pattern, 100.0) == max(0, 100.0 - DEFAULT_AD_DURATION_ESTIMATE)
+        assert matcher._estimate_start_from_duration(pattern, 100.0) is None
 
     def test_start_from_duration_clamps_to_zero(self):
         matcher = self._make_matcher()
@@ -748,12 +750,13 @@ def test_variants_shorter_than_the_floor_are_skipped():
     verbatim-common variant matched anywhere it appeared. Local extraction
     already floors well above this; community variants arrive verbatim."""
     matcher = TextPatternMatcher(db=None)
+    # A stored length, so a match does not need word times to stand.
     short = AdPattern(id=1, text_template='x', intro_variants=['and we are back'],
-                      outro_variants=[], sponsor='Acme', scope='global')
+                      outro_variants=[], sponsor='Acme', scope='global', avg_duration=30.0)
     long_enough = AdPattern(
         id=2, text_template='x',
         intro_variants=['this episode is brought to you by acme today'],
-        outro_variants=[], sponsor='Acme', scope='global')
+        outro_variants=[], sponsor='Acme', scope='global', avg_duration=30.0)
     text = ('and we are back with more of the show, and this episode is '
             'brought to you by acme today with a discount code for you')
     segments = [{'start': 0.0, 'end': 20.0, 'text': text}]
@@ -1599,3 +1602,130 @@ def test_text_share_duration_ignores_a_bool():
     from text_pattern_matcher import text_share_duration
     assert text_share_duration(True, 'a', 'ab') is None
     assert text_share_duration(10.0, 'a', 'ab') == 5.0
+
+
+def _worded(start, end, text):
+    """A segment whose words are spread evenly over start-end."""
+    tokens = text.split()
+    step = (end - start) / len(tokens)
+    return {'start': start, 'end': end, 'text': text,
+            'words': [{'word': w, 'start': start + k * step, 'end': start + (k + 1) * step}
+                      for k, w in enumerate(tokens)]}
+
+
+class TestPhraseMatchWithoutDuration:
+    """An intro-only or outro-only match on a pattern with no stored duration keeps to the
+    word-timed matched text instead of guessing a fixed ad length."""
+    INTRO = 'this episode is brought to you by acme widgets today'
+    OUTRO = 'visit acme widgets dot example and use code save'
+
+    TALK = 'and now back to the interview ' * 20
+
+    def _matches(self, segments, avg_duration, intro=True, created_by='user'):
+        full_text, segment_map = TextPatternMatcher._concat_segments(segments)
+        pattern = AdPattern(
+            id=7, text_template='x', sponsor='Acme', scope='podcast',
+            intro_variants=[self.INTRO] if intro else [],
+            outro_variants=[] if intro else [self.OUTRO],
+            avg_duration=avg_duration, created_by=created_by)
+        return _make_bare_matcher()._find_phrase_matches(full_text, segments, segment_map, [pattern])
+
+    def _match(self, text, avg_duration, intro=True):
+        if intro:
+            segments = [_worded(100.0, 103.0, text), _worded(103.0, 300.0, self.TALK)]
+        else:
+            segments = [_worded(0.0, 197.0, self.TALK), _worded(197.0, 200.0, text)]
+        matches = self._matches(segments, avg_duration, intro)
+        assert len(matches) == 1
+        return matches[0]
+
+    def test_intro_only_without_duration_ends_at_the_matched_text(self):
+        match = self._match(self.INTRO, None)
+        assert (match.start, match.end, match.span_estimated) == (100.0, 103.0, False)
+        assert match.length_anchor == 'start'
+
+    def test_outro_only_without_duration_starts_at_the_matched_text(self):
+        match = self._match(self.OUTRO, None, intro=False)
+        assert (match.start, match.end, match.span_estimated) == (197.0, 200.0, False)
+        assert match.length_anchor == 'end'
+
+    def test_intro_only_with_duration_still_estimates_from_its_start(self):
+        match = self._match(self.INTRO, 30.0)
+        assert (match.start, match.end, match.span_estimated) == (100.0, 130.0, True)
+        assert match.length_anchor == 'start'
+
+    def test_outro_only_with_duration_still_estimates_up_to_its_end(self):
+        match = self._match(self.OUTRO, 30.0, intro=False)
+        assert (match.start, match.end, match.span_estimated) == (170.0, 200.0, True)
+        assert match.length_anchor == 'end'
+
+    def test_zero_length_intro_segment_without_duration_is_dropped(self):
+        """Text with no timing of its own maps to the transcript end; with no duration to bound
+        it, that would run the match over the show talk after the read."""
+        segments = [{'start': 100.0, 'end': 100.0, 'text': self.INTRO},
+                    {'start': 110.0, 'end': 300.0, 'text': self.TALK}]
+        assert self._matches(segments, None) == []
+
+    def test_zero_length_intro_segment_with_duration_keeps_its_estimate(self):
+        segments = [{'start': 100.0, 'end': 100.0, 'text': self.INTRO},
+                    {'start': 110.0, 'end': 300.0, 'text': self.TALK}]
+        [match] = self._matches(segments, 30.0)
+        assert (match.start, match.end, match.span_estimated) == (100.0, 130.0, True)
+
+    def test_zero_length_outro_segment_without_duration_is_dropped(self):
+        segments = [{'start': 0.0, 'end': 190.0, 'text': self.TALK},
+                    {'start': 190.0, 'end': 190.0, 'text': self.OUTRO},
+                    {'start': 200.0, 'end': 400.0, 'text': self.TALK}]
+        assert self._matches(segments, None, intro=False) == []
+
+    def test_phrase_across_a_long_gap_is_dropped(self):
+        """Word-timed, but split by 150 s of untranscribed audio: no phrase runs that long."""
+        words = self.INTRO.split()
+        segments = [_worded(100.0, 102.0, ' '.join(words[:5])),
+                    _worded(252.0, 255.0, ' '.join(words[5:])),
+                    _worded(255.0, 400.0, self.TALK)]
+        assert self._matches(segments, None) == []
+
+    @pytest.mark.parametrize('seconds', [120.0, 28.0])
+    @pytest.mark.parametrize('created_by', ['user', 'auto'])
+    def test_phrase_without_word_times_is_dropped(self, seconds, created_by):
+        """Without word times the span is the whole segment holding the phrase, mostly not the
+        phrase; base marked its 90 s guess estimated (held for an auto pattern)."""
+        segments = [{'start': 100.0, 'end': 100.0 + seconds, 'text': self.INTRO},
+                    {'start': 100.0 + seconds, 'end': 400.0, 'text': self.TALK}]
+        assert self._matches(segments, None, created_by=created_by) == []
+
+    @pytest.mark.parametrize('gap_s', [25.0, 2.5])
+    def test_phrase_with_a_pause_inside_is_kept_estimated(self, gap_s):
+        """Word-timed, but with a pause between its words: the pause may be anything, so the
+        span stays estimated (held for an auto pattern, as base's 90 s guess was)."""
+        words = self.INTRO.split()
+        segments = [_worded(100.0, 102.0, ' '.join(words[:5])),
+                    _worded(102.0 + gap_s, 104.0 + gap_s, ' '.join(words[5:])),
+                    _worded(104.0 + gap_s, 400.0, self.TALK)]
+        [match] = self._matches(segments, None, created_by='auto')
+        assert (match.start, match.end, match.span_estimated) == (100.0, 104.0 + gap_s, True)
+        assert match.length_anchor == 'start'
+
+    def test_phrase_with_short_pauses_is_not_estimated(self):
+        words = self.INTRO.split()
+        segments = [_worded(100.0, 102.0, ' '.join(words[:5])),
+                    _worded(103.0, 105.0, ' '.join(words[5:])),
+                    _worded(105.0, 400.0, self.TALK)]
+        [match] = self._matches(segments, None, created_by='auto')
+        assert (match.start, match.end, match.span_estimated) == (100.0, 105.0, False)
+
+    def test_a_dropped_match_is_logged(self, caplog):
+        segments = [{'start': 100.0, 'end': 128.0, 'text': self.INTRO},
+                    {'start': 128.0, 'end': 400.0, 'text': self.TALK}]
+        with caplog.at_level('INFO'):
+            assert self._matches(segments, None) == []
+        assert any('pattern 7' in r.getMessage() and 'word times' in r.getMessage()
+                   for r in caplog.records)
+
+    def test_phrase_crossing_two_segments_without_word_times_is_dropped(self):
+        words = self.INTRO.split()
+        segments = [{'start': 100.0, 'end': 128.0, 'text': ' '.join(words[:5])},
+                    {'start': 128.0, 'end': 156.0, 'text': ' '.join(words[5:])},
+                    {'start': 156.0, 'end': 400.0, 'text': self.TALK}]
+        assert self._matches(segments, None) == []

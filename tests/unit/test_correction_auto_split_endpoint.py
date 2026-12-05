@@ -184,6 +184,19 @@ def test_an_unfound_piece_shares_only_what_the_measured_pieces_leave(client, tem
     assert _durations(temp_db) == {'Acme': (10.0, 1), 'Widgetco': (10.0, 1), 'Spanso': (70.0, 1)}
 
 
+def test_an_unfound_piece_with_nothing_left_stores_no_length(client, temp_db):
+    """The measured reads fill the span, so the unfound one gets no length (and learns one
+    from the model) rather than 0 s."""
+    _seed(temp_db)
+    temp_db.save_episode_details(SLUG, EPISODE_ID, transcript_text='\n'.join([
+        f"[00:00:00.000 --> 00:00:45.000] {READS[0]}",
+        f"[00:00:45.000 --> 00:01:30.000] {READS[2]}",
+    ]))
+    _post(client, temp_db, {'type': 'create', 'start': 0.0, 'end': 90.0, 'sponsor': 'Acme',
+                            'text_template': THREE_SPONSOR_TEXT})
+    assert _durations(temp_db) == {'Acme': (45.0, 1), 'Widgetco': (None, 0), 'Spanso': (45.0, 1)}
+
+
 def test_create_reads_the_transcript_once(client, temp_db):
     _seed(temp_db)
     temp_db.save_episode_details(SLUG, EPISODE_ID, transcript_text=TIMED_TRANSCRIPT)
