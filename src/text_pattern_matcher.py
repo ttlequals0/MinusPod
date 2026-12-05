@@ -29,6 +29,7 @@ from sponsor_service import (
 from utils.constants import (
     MAX_PATTERN_CHARS,
     canonical_sponsor,
+    canonical_sponsor_key,
     INVALID_SPONSOR_VALUES,
     squash_brand,
     LEARNING_BRAND_ONSET_FRACTION,
@@ -74,8 +75,19 @@ def cap_synced_patterns(patterns: list[dict], keep_id: int | None = None) -> lis
     return [p for p in patterns if id(p) not in dropped] if dropped else patterns
 
 
+# Whisper backends often place a segment's first word before the segment start and its last word after
+# the segment end; interior words practically never do. This tolerance covers the bulk of that overshoot
+# (measured p95 0.30-0.40 s); a rarer, larger overshoot (seen up to about 1 s) still declines the segment.
+WORD_EDGE_TOLERANCE_S = 0.5
+
+
 def _align_segment_words(segment):
-    """Return (char_start, char_end, start, end) per word, or None if words do not align to the text."""
+    """Return (char_start, char_end, start, end) per word, or None if words do not align to the text.
+
+    Zero-length words are valid (whisper emits them for short tokens). The first word may start and
+    the last word may end up to WORD_EDGE_TOLERANCE_S outside the segment; the returned times are
+    clamped to the segment, so every consumer sees words inside it.
+    """
     words = segment.get('words')
     source = segment.get('text') or ''
     if not isinstance(words, list) or not words or not source:
@@ -83,9 +95,10 @@ def _align_segment_words(segment):
     seg_start = segment.get('start', 0)
     seg_end = segment.get('end', 0)
     cursor = 0
-    previous_end = seg_start
+    previous_end = -math.inf
     aligned = []
-    for word in words:
+    last_index = len(words) - 1
+    for index, word in enumerate(words):
         if not isinstance(word, dict):
             return None
         word_start = word.get('start')
@@ -95,15 +108,20 @@ def _align_segment_words(segment):
                 or not isinstance(word_end, (int, float))
                 or not isinstance(token, str) or not token.strip()
                 or not all(map(math.isfinite, (word_start, word_end)))
-                or word_start < seg_start - 0.01
-                or word_end > seg_end + 0.01
-                or word_start < previous_end - 0.01
-                or word_end <= word_start):
+                or word_end < word_start):
+            return None
+        start_slack = WORD_EDGE_TOLERANCE_S if index == 0 else 0.01
+        end_slack = WORD_EDGE_TOLERANCE_S if index == last_index else 0.01
+        if (word_start < seg_start - start_slack
+                or word_end > seg_end + end_slack
+                or word_start < previous_end - 0.01):
             return None
         match = re.compile(re.escape(token.strip()), re.IGNORECASE).search(source, cursor)
         if not match or re.search(r'\w', source[cursor:match.start()]):
             return None
-        aligned.append((match.start(), match.end(), word_start, word_end))
+        aligned.append((match.start(), match.end(),
+                        max(seg_start, min(word_start, seg_end)),
+                        max(seg_start, min(word_end, seg_end))))
         cursor = match.end()
         previous_end = word_end
     if re.search(r'\w', source[cursor:]):
@@ -145,8 +163,26 @@ def _tighten_window(phrase: str, text: str, start: int, end: int) -> tuple[int, 
     return start, end
 
 
-def _segments_for_pattern_learning(segments, start, end):
-    """Use timed words where available and decline ambiguous boundary text."""
+def word_in_span(word_start, word_end, lo, hi, closed_end=True):
+    """Whether a word or unit belongs to [lo, hi].
+
+    One with length must overlap the span; one that only touches an edge belongs to its
+    neighbour. A zero-length one belongs where its time falls, start edge included; on the end
+    edge only when closed_end. Time alone cannot tell whether a zero-length word on a divider
+    between two adjacent pieces opens the later read or closes the earlier one, so as a tie-break
+    (closed_end=False for every piece but the last) it goes to the later piece, never both.
+    """
+    if word_end > word_start:
+        return word_end > lo and word_start < hi
+    return lo <= word_start < hi or (closed_end and word_start == hi)
+
+
+def _segments_for_pattern_learning(segments, start, end, log_decline=False):
+    """Use timed words where available and decline ambiguous boundary text.
+
+    Returns None when a segment's words cannot be used; log_decline reports that at INFO as a
+    declined learning span, otherwise it is logged at DEBUG.
+    """
     clipped = []
     for segment in segments:
         seg_start = segment.get('start', 0)
@@ -159,11 +195,18 @@ def _segments_for_pattern_learning(segments, start, end):
             continue
         aligned = _align_segment_words(segment)
         if aligned is None:
+            reason = ('has words that do not align to its text' if segment.get('words')
+                      else 'has no word timestamps')
+            detail = f"{start:.1f}-{end:.1f}s: segment {seg_start:.1f}-{seg_end:.1f}s {reason}"
+            if log_decline:
+                logger.info(f"Not learning from {detail}")
+            else:
+                logger.debug(f"Cannot clip {detail}")
             return None
         source = segment['text']
         for index, (char_start, _ce, word_start, word_end) in enumerate(aligned):
             if (word_start < start - 0.01 or word_end > end + 0.01
-                    or word_end <= start or word_start >= end):
+                    or not word_in_span(word_start, word_end, start, end)):
                 continue
             char_end = aligned[index + 1][0] if index + 1 < len(aligned) else len(source)
             clipped.append({
@@ -211,14 +254,17 @@ def _drop_paused_tail(sentences, segment_bounds, lo, sponsor_re):
 
 
 def trim_piece_to_read(units, segment_bounds, lo, hi, sponsor_re, other_brand_res, handoff_re,
-                       trim_lead: bool, min_s: float = 0.0) -> tuple[float, float, str] | None:
+                       trim_lead: bool, min_s: float = 0.0,
+                       closed_end: bool = True) -> tuple[float, float, str] | None:
     """A learned piece narrowed to its sponsor's own copy, or None when it never names the sponsor.
 
     trim_lead drops the previous read's tail (the segment fragment the piece starts
     inside, or leading segments set off by a pause); a handoff or another brand after
     the last sponsor sentence ends the piece. A trim leaving under min_s is skipped.
+    closed_end is False for a split piece followed by another (see word_in_span).
     """
-    sentences = untrimmed = _sentences([u for u in units if u['end'] > lo and u['start'] < hi])
+    sentences = untrimmed = _sentences([u for u in units
+                                        if word_in_span(u['start'], u['end'], lo, hi, closed_end)])
     # Only a piece starting inside a segment carries the previous read's tail.
     straddled = next((seg_end for seg_start, seg_end in segment_bounds
                       if seg_start < lo - 0.01 < seg_end), None)
@@ -1338,6 +1384,7 @@ class TextPatternMatcher:
         """
         start_time = 0.0
         end_time = 0.0
+        found_end = False
 
         # A fuzzy alignment one character off can start or end on a segment
         # separator; move that edge to the segment that holds its words.
@@ -1355,17 +1402,23 @@ class TextPatternMatcher:
             # Start time: find segment containing start_char
             if seg_start <= start_char < seg_end:
                 word_time = self._word_time(seg, start_char - seg_start, False)
-                start_time = seg['start'] if word_time is None else word_time
+                # A start word on the segment end (a collapsed last word or run) gives no usable
+                # start: it would equal the next segment's start, so keep the segment edge.
+                start_time = (seg['start'] if word_time is None or word_time >= seg['end']
+                              else word_time)
 
             # End time: find segment containing end_char
             # Use < for consistency with start_char boundary handling
             if seg_start <= end_char < seg_end or end_char == seg_end and seg_idx == len(segments) - 1:
                 word_time = self._word_time(seg, end_char - 1 - seg_start, True) if end_char > seg_start else None
-                end_time = seg['end'] if word_time is None else word_time
+                # Words sharing one timestamp give no extent; keep the segment edge rather than
+                # let the fallback below send the end to the end of the transcript.
+                end_time = seg['end'] if word_time is None or word_time <= start_time else word_time
+                found_end = True
                 break
 
-        # Fallback if not found
-        if end_time <= start_time and segments:
+        # Fallback when no segment held end_char
+        if segments and (not found_end or end_time < start_time):
             end_time = segments[-1]['end']
 
         return start_time, end_time
@@ -1741,6 +1794,8 @@ class TextPatternMatcher:
         episode_id: str = None,
         category: str = None,
         ad: dict = None,
+        sponsor_from_reviewer: bool = False,
+        keep_disabled_off: bool = False,
     ) -> list[dict]:
         """Learn from a detected span, splitting it when it holds several ads.
 
@@ -1749,6 +1804,10 @@ class TextPatternMatcher:
         source marker, its merge members and measured DAI cuts. Each piece goes through
         create_pattern_from_ad (all gates run). Returns one {'id', 'start', 'end'} per
         pattern so callers can key an audio fingerprint to its piece.
+
+        sponsor_from_reviewer: a person typed `sponsor`, which vouches for a piece of that
+        sponsor only; a piece of another brand still needs brand evidence.
+        keep_disabled_off: passed on to create_pattern_from_ad for every piece.
         """
         if not self.db:
             return []
@@ -1756,17 +1815,22 @@ class TextPatternMatcher:
         # Local import: split_planning imports this module for its phrase list.
         from split_planning import HANDOFF_RE, build_split_candidates, build_split_pieces
 
+        reviewer_sponsor = canonical_sponsor_key(sponsor)
+
         def create(piece_start, piece_end, piece_sponsor,
                    from_split=False, piece_text=None, piece_category=category):
+            vouched = (sponsor_from_reviewer and bool(reviewer_sponsor)
+                       and canonical_sponsor_key(piece_sponsor) == reviewer_sponsor)
             pattern_id = self.create_pattern_from_ad(
                 learning_segments, piece_start, piece_end, sponsor=piece_sponsor,
                 scope=scope, podcast_id=podcast_id, network_id=network_id,
                 episode_id=episode_id, category=piece_category,
-                from_split=from_split, ad_text=piece_text, brand_rows=rows)
+                from_split=from_split, ad_text=piece_text, brand_rows=rows,
+                sponsor_from_reviewer=vouched, keep_disabled_off=keep_disabled_off)
             return ([{'id': pattern_id, 'start': piece_start, 'end': piece_end}]
                     if pattern_id else [])
 
-        learning_segments = _segments_for_pattern_learning(segments, start, end)
+        learning_segments = _segments_for_pattern_learning(segments, start, end, log_decline=True)
         if learning_segments is None:
             return []
         segment_bounds = [(seg.get('start', 0.0), seg.get('end', 0.0)) for seg in segments
@@ -1774,7 +1838,7 @@ class TextPatternMatcher:
         cut_down = bool((ad or {}).get('_cut_down'))
         patterns = self.brand_patterns()
 
-        def trimmed(piece_start, piece_end, piece_sponsor, trim_lead, others):
+        def trimmed(piece_start, piece_end, piece_sponsor, trim_lead, others, closed_end=True):
             """The piece cut to its sponsor's copy, logged when it moves; None if never named."""
             sponsor_re = (patterns.get(canonical_sponsor(piece_sponsor))
                           or word_boundary_re([piece_sponsor]))
@@ -1784,7 +1848,8 @@ class TextPatternMatcher:
                          if name != canonical_sponsor(piece_sponsor) and name in patterns]
             result = trim_piece_to_read(learning_segments, segment_bounds, piece_start, piece_end,
                                         sponsor_re, other_res, HANDOFF_RE, trim_lead,
-                                        min_s=self._pattern_duration_bounds()[0])
+                                        min_s=self._pattern_duration_bounds()[0],
+                                        closed_end=closed_end)
             if result is None:
                 logger.info(f"Learned piece {piece_start:.1f}-{piece_end:.1f}s never names "
                             f"{piece_sponsor}; not learned")
@@ -1875,7 +1940,8 @@ class TextPatternMatcher:
                 key=lambda pair: pair[0], default=(0.0, None))
             piece_category = cover['category'] if overlap > 0 else category
             bounds = trimmed(piece['start'], piece['end'], piece_sponsor,
-                             index > 0 or cut_down, repeated)
+                             index > 0 or cut_down, repeated,
+                             closed_end=index == len(pieces) - 1)
             if bounds is None:
                 continue
             created.extend(
@@ -1900,6 +1966,7 @@ class TextPatternMatcher:
         ad_text: str = None,
         brand_rows: list[dict] = None,
         sponsor_from_reviewer: bool = False,
+        keep_disabled_off: bool = False,
     ) -> int | None:
         """Create an ad pattern from a detected ad segment; returns its ID, or None if rejected.
 
@@ -1910,6 +1977,9 @@ class TextPatternMatcher:
                 None stores NULL (read back as 'sponsor').
             brand_rows: Registry brand rows already resolved by the caller; None looks them up.
             sponsor_from_reviewer: A person typed the sponsor; skips the brand evidence gate only.
+            keep_disabled_off: The dedupe also sees disabled own patterns, and a near-duplicate
+                of one declines rather than inserting an active copy of a disabled
+                pattern. Review corrections set it; the pipeline does not.
         """
         if not self.db:
             return None
@@ -1964,7 +2034,8 @@ class TextPatternMatcher:
         # overlap and this extractor includes a segment that merely touches the
         # boundary, so re-extracting would pull in the next piece's opening line.
         if ad_text is None:
-            learning_segments = _segments_for_pattern_learning(segments, start, end)
+            learning_segments = _segments_for_pattern_learning(segments, start, end,
+                                                               log_decline=True)
             if learning_segments is None:
                 return None
             ad_text = self._get_text_around_time(learning_segments, start, end)
@@ -2048,10 +2119,14 @@ class TextPatternMatcher:
         try:
             # Own rows only (local and imported): a learned pattern never credits or reuses a community row.
             existing_patterns = (
-                self.db.get_ad_patterns(podcast_id=podcast_id, own_only=True) if podcast_id else []
+                self.db.get_ad_patterns(podcast_id=podcast_id, own_only=True,
+                                        active_only=not keep_disabled_off)
+                if podcast_id else []
             )
         except Exception:
             existing_patterns = []
+        # An active near-duplicate is reused before a disabled one declines.
+        existing_patterns = sorted(existing_patterns, key=lambda row: not row.get('is_active', 1))
         for existing_pattern in existing_patterns:
             existing_text = existing_pattern.get('text_template') or ''
             if not existing_text:
@@ -2059,6 +2134,14 @@ class TextPatternMatcher:
             lang = existing_pattern.get('source_language')
             sim = similarity(canonicalize_for_dedupe(ad_text, lang), canonicalize_for_dedupe(existing_text, lang))
             if sim >= LEARNING_DEDUPE_SIMILARITY_THRESHOLD:
+                if not existing_pattern.get('is_active', 1):
+                    reason = existing_pattern.get('disabled_reason')
+                    logger.info(
+                        f"Near-duplicate of disabled pattern #{existing_pattern['id']} "
+                        f"(sim {sim:.2f}{f', disabled: {reason}' if reason else ''}); "
+                        f"not learning it again"
+                    )
+                    return None
                 logger.info(
                     f"Near-duplicate of pattern #{existing_pattern['id']} "
                     f"(sim {sim:.2f}); updating stats instead of inserting"

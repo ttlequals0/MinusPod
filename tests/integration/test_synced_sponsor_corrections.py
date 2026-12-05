@@ -4,11 +4,14 @@ import pytest
 from api.patterns import _create_patterns_from_segments
 from sponsor_normalize import get_or_create_known_sponsor
 from tests.integration.fingerprint_helpers import (
-    FIRST_READ, SECOND_TEMPLATE, post_correction, seed_two_sponsor_transcript,
+    EPISODE, FIRST_READ, SECOND_TEMPLATE, SLUG, post_correction, seed_timed_transcript,
+    seed_two_sponsor_transcript,
 )
+from tests.segment_helpers import timed_segment
 
 SYNCED = 'Syncedco'
 SYNCED_TEXT = 'Visit syncedco dot com today for a free trial, the easiest way to file your taxes online.'
+SYNCED_READ = 'Syncedco keeps every receipt you have in one tidy place all year. ' + SYNCED_TEXT
 
 
 @pytest.fixture
@@ -20,6 +23,19 @@ def synced(fp_feed):
         conn.execute(f'DELETE FROM {table} WHERE sponsor_id = ?', (sid,))  # noqa: S608
     conn.execute('DELETE FROM known_sponsors WHERE id = ?', (sid,))
     conn.commit()
+
+
+def _seed_synced_read(db):
+    """A Syncedco read at 10-40 s as transcript text and a word-timed whisper segment."""
+    seed_timed_transcript(db, [(10.0, 40.0, SYNCED_READ)])
+    db.save_original_segments(SLUG, EPISODE, [timed_segment((SYNCED_READ, 10.0, 40.0))])
+
+
+def _learned_synced_patterns(db):
+    sid = db.get_known_sponsor_by_name(SYNCED)['id']
+    return db.get_connection().execute(
+        'SELECT id FROM ad_patterns WHERE sponsor_id = ? AND created_from_episode_id = ?',
+        (sid, EPISODE)).fetchall()
 
 
 def _origin(db, name=SYNCED):
@@ -53,7 +69,7 @@ def test_no_named_sponsor_on_an_existing_pattern_stays_synced(app_client, synced
 
 @pytest.mark.parametrize('kind', ['confirm', 'adjust'])
 def test_named_sponsor_on_text_makes_it_local(app_client, synced, kind):
-    seed_two_sponsor_transcript(synced)
+    _seed_synced_read(synced)
     body = {'type': kind, 'original_ad': {'start': 10.0, 'end': 40.0}, 'sponsor': SYNCED}
     if kind == 'adjust':
         body.update(adjusted_start=10.0, adjusted_end=40.0)
@@ -63,11 +79,14 @@ def test_named_sponsor_on_text_makes_it_local(app_client, synced, kind):
 
 @pytest.mark.parametrize('kind', ['confirm', 'adjust'])
 def test_text_correction_without_a_name_keeps_a_synced_sponsor(app_client, synced, kind):
-    seed_two_sponsor_transcript(synced)
-    body = {'type': kind, 'original_ad': {'start': 10.0, 'end': 40.0}}
+    _seed_synced_read(synced)
+    # The detector's sponsor on the marker, not one the reviewer typed.
+    body = {'type': kind, 'original_ad': {'start': 10.0, 'end': 40.0, 'sponsor': SYNCED}}
     if kind == 'adjust':
         body.update(adjusted_start=10.0, adjusted_end=40.0)
     assert post_correction(app_client, body).status_code == 200
+    # Learning ran (a Syncedco pattern exists) and still left the row synced.
+    assert _learned_synced_patterns(synced)
     assert _origin(synced) == 'sync'
 
 

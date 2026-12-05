@@ -1,4 +1,5 @@
 """Pattern routes: /patterns/* endpoints and corrections."""
+import copy
 import json
 import logging
 import math
@@ -19,12 +20,12 @@ from database.fingerprint_cleanup import delete_pattern_dependents
 from database.fingerprint_matches import fingerprint_member_pattern_ids
 from database.podcasts import MAX_NETWORK_ID_CHARS
 from utils.markers import (
-    clip_merge_spans, find_marker_in_list, held_review_window, parse_ad_markers,
-    restore_merge_spans, spans_match, stash_merge_spans)
+    clip_merge_spans, find_marker_in_list, held_review_window, learning_bounds, parse_ad_markers,
+    recorded_member_spans, restore_merge_spans, spans_match, stash_merge_spans)
 from utils.correction_guard import MIN_CORRECTION_SPAN_S
 from utils.time import utc_now_iso, utc_now, parse_iso_datetime
 from utils.community_tags import PATTERN_SOURCE_COMMUNITY, PATTERN_SOURCE_LOCAL
-from utils.constants import EpisodeStatus
+from utils.constants import EpisodeStatus, canonical_sponsor_key
 from utils.int_ids import coerce_int_ids
 from utils.json_fields import decode_json_list
 from community_text_rules import validate_name_chars, validate_sponsor_text, validate_text_fields
@@ -48,10 +49,12 @@ from utils.text import (
     parse_transcript_segments,
 )
 from pattern_audio import (
-    carry_audio_to_children, rebuild_audio_source, store_patterns_audio, unresolved_audio_outcomes,
+    EpisodeAudio, carry_audio_to_children, rebuild_audio_source, store_pattern_audio,
+    store_patterns_audio, unresolved_audio_outcomes,
 )
 from text_pattern_matcher import (
-    split_template_text, can_split_pattern, MAX_PATTERN_CHARS, TextPatternMatcher,
+    bounded_segment_texts, split_template_text, can_split_pattern, MAX_PATTERN_CHARS,
+    TextPatternMatcher,
 )
 
 from flask import request
@@ -807,7 +810,7 @@ def _create_patterns_from_segments(
     """Create (or dedupe-reuse) one ad_pattern per split_template_text segment.
 
     Shared by the manual-correction paths that guard against multi-sponsor text (#563):
-    _submit_correction_create and _resolve_or_create_pattern_from_text. The segment whose
+    _submit_correction_create and _submit_correction_split. The segment whose
     text contains `primary_sponsor` (case-insensitive) is primary, reusing
     `primary_sponsor_id` if the caller resolved it; others use their own guessed sponsor.
     Segments over MAX_PATTERN_CHARS are skipped with a warning; segments matching an
@@ -1191,89 +1194,102 @@ def _mark_named_sponsor_local(db, sponsor_override):
         db.mark_sponsor_local(sponsor_id)
 
 
-def _resolve_or_create_pattern_from_text(
-    db, pattern_service, slug, episode_id, ad_text, original_ad, *, label,
-    sponsor_override=None, category=None,
+def _learn_new_patterns(
+    db, pattern_service, slug, episode_id, start, end, original_ad, *, label, sponsor_override=None,
 ):
-    """Shared dedup + create-or-link path for confirm and adjust when no pattern_id is given.
+    """Learn new patterns from the reviewed span [start, end] the way the pipeline does.
 
-    Returns (primary_id, all_ids): primary_id is None if no sponsor was identifiable (creation
-    skipped), else the pattern to link the correction to; all_ids is every pattern touched.
-    ad_text goes through split_template_text: multiple segments each get a pattern (deduped
-    and capped like the auto path) and the sponsor-matched segment (else the first created)
-    is primary. A single segment goes through create_pattern_from_ad's guards (duration, char
-    cap, transition count, brand placement); skipping them let a confirmed span that opened
-    with show content become a pattern keyed on that content.
+    The pipeline's TextPatternMatcher.create_patterns_from_ad gets the episode's stored
+    original segments, so edge segments are clipped to the span by word, the span is split
+    on the reviewed marker's merge members, DAI cuts and brand handoffs, each piece is
+    trimmed to its read and gated, and each learned duration is its own piece's. The
+    reviewed marker (merge records clipped to the span) is the pipeline's `ad` argument,
+    and its category keeps a confirmed interaction or self-promo from becoming a sponsor
+    pattern (#565). A sponsor typed in the review modal vouches for pieces of that sponsor.
 
-    `label` ('confirmed' or 'adjusted') is for log messages. `category` is the reviewed
-    marker's segment category (#565), so a confirmed interaction or self-promo is not learned
-    as a sponsor pattern.
+    No exact-text link to an existing pattern runs first: create_pattern_from_ad reuses a
+    near-identical active own pattern once the span has passed the gates, and declines one
+    that matches a disabled own pattern (turned off by hand, or merged or split by cleanup).
+    Nothing is learned from whole-segment transcript text: an episode without stored
+    segments (legacy, or past retention) learns nothing, and segments without word times
+    (captions, a whisper API that returns none) learn only a span that starts and ends on
+    segment edges.
+
+    Returns one {'id', 'start', 'end'} per learned pattern, each id once, in span order except
+    that the piece whose sponsor is the confirmed sponsor comes first (else the first piece):
+    callers link the correction to the first entry.
     """
-    podcast = db.get_podcast_row(slug)
-    podcast_id_str = slug if podcast else None
-
     _mark_named_sponsor_local(db, sponsor_override)
-
-    existing_pattern = db.find_pattern_by_text(ad_text, podcast_id_str)
-    if existing_pattern:
-        pid = existing_pattern['id']
-        pattern_service.record_pattern_match(pid, episode_id)
-        if label == 'confirmed':
-            logger.info(f"Linked to existing pattern {pid} for confirmed ad in {slug}/{episode_id}")
-        else:
-            logger.info(f"Linked adjustment to existing pattern {pid}")
-        return pid, [pid]
+    segments = db.get_original_segments(slug, episode_id)
+    if not segments:
+        logger.info(
+            f"Not learning a pattern from {label} ad {start:.1f}-{end:.1f} in "
+            f"{slug}/{episode_id}: the episode has no stored transcript segments"
+        )
+        return []
+    marker = _reviewed_marker(db, slug, episode_id, original_ad['start'], original_ad['end'])
 
     sponsor = sponsor_override or original_ad.get('sponsor')
     if not sponsor and label == 'confirmed':
-        reason = original_ad.get('reason', '')
-        sponsor = extract_sponsor_from_text(reason)
+        sponsor = extract_sponsor_from_text(original_ad.get('reason', ''))
     if not sponsor:
-        sponsor = extract_sponsor_from_text(ad_text)
-
+        sponsor = extract_sponsor_from_text(' '.join(bounded_segment_texts(segments, start, end)))
     if not sponsor:
         logger.info(
             f"Skipped pattern creation (no sponsor detected) for {label} ad in {slug}/{episode_id}"
         )
-        return None, []
+        return []
 
-    segments = split_template_text(ad_text)
-
-    if len(segments) == 1:
-        # Gated like the auto-learning path. Confirming a span that runs past the ad still
-        # records the correction, but must not mint a pattern whose template opens on show
-        # content and drags the overshoot onto future episodes. ad_text avoids a transcript refetch.
-        new_pattern_id = TextPatternMatcher(db=db).create_pattern_from_ad(
-            segments=[],
-            start=float(original_ad.get('start') or 0),
-            end=float(original_ad.get('end') or 0),
-            sponsor=sponsor,
-            scope='podcast',
-            podcast_id=podcast_id_str,
-            episode_id=episode_id,
-            category=category,
-            ad_text=ad_text,
-            sponsor_from_reviewer=bool(sponsor_override),
+    ad = copy.deepcopy(marker) if marker else {}
+    if marker:
+        members_before = len(recorded_member_spans(marker))
+        clip_merge_spans(ad, start, end)
+        # The clip left one read of several: nothing to divide from. A marker that never
+        # recorded two reads (a coalesced or legacy merge) keeps its flag, as in the pipeline.
+        if len(recorded_member_spans(ad)) < 2 <= members_before:
+            ad.pop('merged_distinct_ads', None)
+    ad['start'], ad['end'] = start, end
+    learn_start, learn_end = learning_bounds(ad)
+    try:
+        pieces = pattern_service.text_pattern_matcher().create_patterns_from_ad(
+            segments, learn_start, learn_end, sponsor=sponsor, scope='podcast',
+            podcast_id=slug, episode_id=episode_id, category=_marker_category(marker),
+            ad=ad, sponsor_from_reviewer=bool(sponsor_override), keep_disabled_off=True,
         )
-        if not new_pattern_id:
-            logger.info(
-                f"No pattern created for {label} ad in {slug}/{episode_id} "
-                f"({original_ad.get('start')}-{original_ad.get('end')}): "
-                f"the span did not pass the learning gates (reason in the log line above)"
-            )
-            return None, []
+    except Exception as e:
+        logger.warning(f"Pattern learning failed for {label} ad in {slug}/{episode_id}: {e}")
+        pieces = []
+
+    unique, seen = [], set()
+    for piece in pieces:
+        if piece['id'] not in seen:
+            seen.add(piece['id'])
+            unique.append(piece)
+    if not unique:
         logger.info(
-            f"Created new pattern {new_pattern_id} (sponsor: {sponsor}) from {label} ad in {slug}/{episode_id}"
+            f"No pattern created for {label} ad in {slug}/{episode_id} "
+            f"({learn_start:.1f}-{learn_end:.1f}): pattern learning declined the span (reason above)"
         )
-        return new_pattern_id, [new_pattern_id]
-
-    return _create_patterns_from_segments(
-        db, segments, scope='podcast', podcast_id_str=podcast_id_str,
-        network_id=None, episode_id=episode_id, primary_sponsor=sponsor,
-        category=category, pattern_service=pattern_service,
-        log_context=f"{label} ad in {slug}/{episode_id}",
-        sponsor_from_reviewer=bool(sponsor_override),
+        return []
+    logger.info(
+        f"Learned pattern(s) {', '.join(str(p['id']) for p in unique)} (sponsor: {sponsor}) "
+        f"from the words of {label} ad {learn_start:.1f}-{learn_end:.1f} in {slug}/{episode_id}"
     )
+    # Canonical names, as create_patterns_from_ad compares them for sponsor_from_reviewer.
+    wanted = canonical_sponsor_key(sponsor)
+    patterns = db.get_ad_patterns_by_ids([piece['id'] for piece in unique]) if len(unique) > 1 else {}
+    primary = next((piece for piece in unique
+                    if canonical_sponsor_key((patterns.get(piece['id']) or {}).get('sponsor')) == wanted),
+                   unique[0])
+    return [primary, *(piece for piece in unique if piece is not primary)]
+
+
+def _store_pieces_audio(db, slug, episode_id, pieces, force_id=None):
+    """Fingerprint each pattern over its own piece, as the pipeline does; force only force_id."""
+    episode_audio = EpisodeAudio(db, slug, episode_id)
+    return [(piece['id'], store_pattern_audio(
+        db, slug, episode_id, piece['id'], piece['start'], piece['end'],
+        force=piece['id'] == force_id, episode_audio=episode_audio)) for piece in pieces]
 
 
 def _held_window_for(db, slug, episode_id, episode, markers, marker, widen_s, cap, podcast=None):
@@ -1305,9 +1321,9 @@ def _validate_span_bounds(episode, adjusted_start, adjusted_end):
 
 def _handle_confirm_correction(
     db, pattern_service, slug, episode_id, original_ad, data, addressing_mode=None,
-    podcast=None, transcript=None,
+    podcast=None,
 ):
-    """Handle correction_type='confirm'. podcast and transcript may be passed by a caller
+    """Handle correction_type='confirm'. podcast and pattern_service may be shared by a caller
     confirming many spans.
 
     Optional adjusted_start/adjusted_end approve a trimmed span (e.g. the reviewer's proposed
@@ -1373,41 +1389,30 @@ def _handle_confirm_correction(
         + (f", trimmed to {eff_start}-{eff_end}" if has_trim else "")
     )
 
-    pattern_ids = [pattern_id] if pattern_id else []
-    resolved_text = None
     t_start = time.monotonic()
     match_s = resolve_s = 0.0
     if pattern_id:
+        pieces = [{'id': pattern_id, 'start': eff_start, 'end': eff_end}]
         _mark_named_sponsor_local(db, sponsor_override)
         pattern_service.record_pattern_match(pattern_id, episode_id)
         match_s = time.monotonic() - t_start
         if has_trim:
             # A human-approved trim is at least as strong a signal as a
             # reviewer adjustment; narrow the pattern the same way.
-            transcript = transcript or db.get_transcript_for_timestamps(slug, episode_id)
             _maybe_rewrite_pattern_from_adjustment(
-                db, pattern_service, pattern_id, transcript,
+                db, pattern_service, pattern_id, db.get_transcript_for_timestamps(slug, episode_id),
                 original_start, original_end, adjusted_start, adjusted_end,
             )
     else:
         t_resolve_start = time.monotonic()
-        transcript = transcript or db.get_transcript_for_timestamps(slug, episode_id)
-        if transcript:
-            ad_text = extract_transcript_segment(transcript, eff_start, eff_end)
-            if ad_text and len(ad_text) >= 50:
-                resolved_text = ad_text
-                pattern_id, pattern_ids = _resolve_or_create_pattern_from_text(
-                    db, pattern_service, slug, episode_id, ad_text,
-                    original_ad, label='confirmed',
-                    sponsor_override=sponsor_override,
-                    category=_reviewed_marker_category(
-                        db, slug, episode_id, original_start, original_end),
-                )
+        pieces = _learn_new_patterns(
+            db, pattern_service, slug, episode_id, eff_start, eff_end, original_ad,
+            label='confirmed', sponsor_override=sponsor_override)
+        pattern_id = pieces[0]['id'] if pieces else None
         resolve_s = time.monotonic() - t_resolve_start
 
     t_store_start = time.monotonic()
-    outcomes = store_patterns_audio(
-        db, slug, episode_id, pattern_ids, eff_start, eff_end, text=resolved_text)
+    outcomes = _store_pieces_audio(db, slug, episode_id, pieces)
     t_end = time.monotonic()
     store_s = t_end - t_store_start
     total_s = t_end - t_start
@@ -1546,11 +1551,14 @@ def _load_markers(db, slug, episode_id):
     return _load_episode_markers(db, slug, episode_id)[1]
 
 
-def _reviewed_marker_category(db, slug, episode_id, start, end):
-    """Segment category of the marker a confirm or adjust was made on, or
-    None when no stored marker matches (None stores NULL, read as sponsor)."""
+def _reviewed_marker(db, slug, episode_id, start, end):
+    """The stored marker a confirm or adjust was made on, or None."""
     markers = _load_markers(db, slug, episode_id)
-    marker = find_marker_in_list(markers, start, end) if markers else None
+    return find_marker_in_list(markers, start, end) if markers else None
+
+
+def _marker_category(marker):
+    """The marker's segment category, or None (stores NULL, read as sponsor)."""
     category = (marker or {}).get('category')
     return category if category in SEGMENT_CATEGORIES else None
 
@@ -1792,9 +1800,8 @@ def _handle_adjust_correction(db, pattern_service, slug, episode_id, original_ad
     if transcript:
         adjusted_text = extract_transcript_segment(transcript, adjusted_start, adjusted_end)
 
-    pattern_ids = [pattern_id] if pattern_id else []
-    resolved_text = None
     if pattern_id:
+        pieces = [{'id': pattern_id, 'start': adjusted_start, 'end': adjusted_end}]
         _mark_named_sponsor_local(db, sponsor_override)
         pattern_service.record_pattern_match(pattern_id, episode_id)
         logger.info(f"Recorded adjustment as confirmation for pattern {pattern_id}")
@@ -1803,19 +1810,13 @@ def _handle_adjust_correction(db, pattern_service, slug, episode_id, original_ad
             db, pattern_service, pattern_id, transcript,
             original_start, original_end, adjusted_start, adjusted_end,
         )
-    elif adjusted_text and len(adjusted_text) >= 50:
-        resolved_text = adjusted_text
-        pattern_id, pattern_ids = _resolve_or_create_pattern_from_text(
-            db, pattern_service, slug, episode_id, adjusted_text,
-            original_ad, label='adjusted',
-            sponsor_override=sponsor_override,
-            category=_reviewed_marker_category(
-                db, slug, episode_id, original_start, original_end),
-        )
+    else:
+        pieces = _learn_new_patterns(
+            db, pattern_service, slug, episode_id, adjusted_start, adjusted_end, original_ad,
+            label='adjusted', sponsor_override=sponsor_override)
+        pattern_id = pieces[0]['id'] if pieces else None
 
-    outcomes = store_patterns_audio(
-        db, slug, episode_id, pattern_ids, adjusted_start, adjusted_end,
-        force_id=pattern_id, text=resolved_text)
+    outcomes = _store_pieces_audio(db, slug, episode_id, pieces, force_id=pattern_id)
     for stored_id, result in outcomes:
         if result.stored:
             db.set_pattern_audio_removed(stored_id, False)

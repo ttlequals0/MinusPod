@@ -510,6 +510,12 @@ def canonical_sponsor(sponsor):
         return sponsor
     return SPONSOR_ALIASES.get(sponsor.strip().lower(), sponsor)
 
+
+def canonical_sponsor_key(sponsor) -> str:
+    """Case-folded canonical name, for comparing two sponsor labels; '' when there is none."""
+    canonical = canonical_sponsor(sponsor)
+    return canonical.strip().lower() if isinstance(canonical, str) else ''
+
 # Keywords to match against any JSON key for fuzzy sponsor field detection.
 SPONSOR_PATTERN_KEYWORDS = [
     'sponsor', 'brand', 'advertiser', 'company', 'product', 'ad_name', 'note'

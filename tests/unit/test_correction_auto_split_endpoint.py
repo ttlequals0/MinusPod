@@ -1,8 +1,9 @@
 """Auto-split guard (issue #563) through the real /corrections endpoint: confirm and adjust without
-pattern_id on text with three ad-transition phrases give three patterns, the correction linked to
-the sponsor-matched primary."""
+pattern_id over three back-to-back reads give three patterns, split the way pipeline learning
+splits them, the correction linked to the confirmed sponsor's piece (else the first)."""
 import json
 import os
+import re
 import tempfile
 from unittest.mock import patch
 
@@ -26,6 +27,10 @@ THREE_SPONSOR_TEXT = (
 )
 
 TRANSCRIPT = f"[00:00:00.000 --> 00:01:30.000] {THREE_SPONSOR_TEXT}"
+# One whole whisper segment per sentence over the 90 s span.
+_SENTENCES = re.split(r'(?<=[.!?]) ', THREE_SPONSOR_TEXT)
+SEGMENTS = [{'start': i * 90.0 / len(_SENTENCES), 'end': (i + 1) * 90.0 / len(_SENTENCES), 'text': text}
+            for i, text in enumerate(_SENTENCES)]
 
 
 @pytest.fixture
@@ -43,6 +48,7 @@ def _seed(temp_db):
         title='Test Episode', original_duration=3600.0,
     )
     temp_db.save_episode_details(SLUG, EPISODE_ID, transcript_text=TRANSCRIPT)
+    temp_db.save_original_segments(SLUG, EPISODE_ID, SEGMENTS)
 
 
 def _patterns_for_episode(temp_db):
@@ -50,37 +56,53 @@ def _patterns_for_episode(temp_db):
     rows = conn.execute(
         "SELECT ap.id, ks.name as sponsor FROM ad_patterns ap "
         "LEFT JOIN known_sponsors ks ON ap.sponsor_id = ks.id "
-        "WHERE ap.created_from_episode_id = ?",
+        "WHERE ap.created_from_episode_id = ? ORDER BY ap.id",
         (EPISODE_ID,),
     ).fetchall()
     return {r['sponsor']: r['id'] for r in rows}
 
 
-def test_confirm_with_no_pattern_id_splits_into_three(client, temp_db):
-    _seed(temp_db)
+def _confirm(client, temp_db, sponsor):
     with patch('api.patterns.get_database', return_value=temp_db):
         resp = client.post(
             f'/api/v1/episodes/{SLUG}/{EPISODE_ID}/corrections',
             data=json.dumps({
                 'type': 'confirm',
                 'original_ad': {
-                    'start': 0.0, 'end': 90.0, 'sponsor': 'Widgetco',
+                    'start': 0.0, 'end': 90.0, 'sponsor': sponsor,
                 },
             }),
             content_type='application/json',
         )
     assert resp.status_code == 200, resp.data
-    body = resp.get_json()
+    return resp.get_json()
 
-    by_sponsor = _patterns_for_episode(temp_db)
-    assert set(by_sponsor) == {'Acme', 'Widgetco', 'Spanso'}
-    assert body['pattern_id'] == by_sponsor['Widgetco']
 
-    row = temp_db.get_connection().execute(
+def _correction_pattern_id(temp_db):
+    return temp_db.get_connection().execute(
         "SELECT pattern_id FROM pattern_corrections WHERE episode_id = ?",
         (EPISODE_ID,),
-    ).fetchone()
-    assert row['pattern_id'] == by_sponsor['Widgetco']
+    ).fetchone()['pattern_id']
+
+
+def test_confirm_with_no_pattern_id_splits_into_three(client, temp_db):
+    _seed(temp_db)
+    body = _confirm(client, temp_db, 'Widgetco')
+
+    by_sponsor = _patterns_for_episode(temp_db)
+    assert list(by_sponsor) == ['Acme', 'Widgetco', 'Spanso']
+    assert body['pattern_id'] == by_sponsor['Widgetco']
+    assert _correction_pattern_id(temp_db) == by_sponsor['Widgetco']
+
+
+def test_confirm_whose_sponsor_names_no_piece_links_the_first(client, temp_db):
+    _seed(temp_db)
+    body = _confirm(client, temp_db, 'Globex')
+
+    by_sponsor = _patterns_for_episode(temp_db)
+    assert list(by_sponsor) == ['Acme', 'Widgetco', 'Spanso']
+    assert body['pattern_id'] == by_sponsor['Acme']
+    assert _correction_pattern_id(temp_db) == by_sponsor['Acme']
 
 
 def test_adjust_with_no_pattern_id_splits_into_three(client, temp_db):
@@ -99,5 +121,5 @@ def test_adjust_with_no_pattern_id_splits_into_three(client, temp_db):
     body = resp.get_json()
 
     by_sponsor = _patterns_for_episode(temp_db)
-    assert set(by_sponsor) == {'Acme', 'Widgetco', 'Spanso'}
+    assert list(by_sponsor) == ['Acme', 'Widgetco', 'Spanso']
     assert body['pattern_id'] == by_sponsor['Acme']

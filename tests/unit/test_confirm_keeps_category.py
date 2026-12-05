@@ -8,9 +8,11 @@ from tests.app_bootstrap import bootstrap
 
 _test_data_dir = bootstrap('confirm_category_test_')
 from main_app import app
+from pattern_service import PatternService
 
 SLUG = 'confirm-category-podcast'
 EPISODE_ID = 'abc123def565'
+SPONSOR = 'Designer Shoe Warehouse'
 
 AD_TEXT = (
     "[00:00:00.000 --> 00:00:30.000] Designer Shoe Warehouse has the best "
@@ -29,6 +31,8 @@ def client():
 def _mock_db(markers):
     db = MagicMock()
     db.get_transcript_for_timestamps.return_value = AD_TEXT
+    db.get_original_segments.return_value = [
+        {'start': 0.0, 'end': 30.0, 'text': AD_TEXT.split('] ', 1)[1]}]
     db.get_podcast_by_slug.return_value = {'id': 99, 'slug': SLUG}
     db.get_podcast_row.return_value = {'id': 99, 'slug': SLUG}
     db.get_episode.return_value = {'ad_markers_json': json.dumps(markers)}
@@ -57,39 +61,41 @@ def test_confirm_passes_marker_category(client, category, expected):
     if category is not None:
         marker['category'] = category
     db = _mock_db([marker])
-    with patch('api.patterns._resolve_or_create_pattern_from_text') as mock_resolve:
-        mock_resolve.return_value = (None, [])
-        resp = _post(client, db, {'type': 'confirm', 'original_ad': {'start': 0.0, 'end': 30.0}})
+    with patch('pattern_service.TextPatternMatcher') as matcher:
+        learn = matcher.return_value.create_patterns_from_ad
+        learn.return_value = []
+        resp = _post(client, db, {'type': 'confirm', 'original_ad': {'start': 0.0, 'end': 30.0, 'sponsor': SPONSOR}})
     assert resp.status_code == 200
-    mock_resolve.assert_called_once()
-    assert mock_resolve.call_args.kwargs.get('category') == expected
+    learn.assert_called_once()
+    assert learn.call_args.kwargs['category'] == expected
 
 
 def test_confirm_without_a_matching_marker_passes_none(client):
     db = _mock_db([{'start': 500.0, 'end': 560.0, 'category': 'interaction'}])
-    with patch('api.patterns._resolve_or_create_pattern_from_text') as mock_resolve:
-        mock_resolve.return_value = (None, [])
-        resp = _post(client, db, {'type': 'confirm', 'original_ad': {'start': 0.0, 'end': 30.0}})
+    with patch('pattern_service.TextPatternMatcher') as matcher:
+        learn = matcher.return_value.create_patterns_from_ad
+        learn.return_value = []
+        resp = _post(client, db, {'type': 'confirm', 'original_ad': {'start': 0.0, 'end': 30.0, 'sponsor': SPONSOR}})
     assert resp.status_code == 200
-    assert mock_resolve.call_args.kwargs.get('category') is None
+    assert learn.call_args.kwargs['category'] is None
 
 
 def test_adjust_passes_marker_category(client):
     db = _mock_db([{'start': 0.0, 'end': 35.0, 'category': 'interaction'}])
-    with patch('api.patterns._resolve_or_create_pattern_from_text') as mock_resolve:
-        mock_resolve.return_value = (None, [])
+    with patch('pattern_service.TextPatternMatcher') as matcher:
+        learn = matcher.return_value.create_patterns_from_ad
+        learn.return_value = []
         resp = _post(client, db, {
-            'type': 'adjust', 'original_ad': {'start': 0.0, 'end': 35.0},
+            'type': 'adjust', 'original_ad': {'start': 0.0, 'end': 35.0, 'sponsor': SPONSOR},
             'adjusted_start': 0.0, 'adjusted_end': 30.0,
         })
     assert resp.status_code == 200
-    assert mock_resolve.call_args.kwargs.get('category') == 'interaction'
+    assert learn.call_args.kwargs['category'] == 'interaction'
 
 
 def test_confirmed_pattern_stores_the_category(temp_db):
     """End to end through pattern creation: the stored pattern reads back the category."""
-    from api.patterns import _resolve_or_create_pattern_from_text
-    from pattern_service import PatternService
+    from api.patterns import _learn_new_patterns
 
     slug = 'confirm-category-store'
     episode_id = 'deadbeef0565'
@@ -103,10 +109,11 @@ def test_confirmed_pattern_stores_the_category(temp_db):
         "online. Head to dsw dot com slash podcast for twenty percent off your "
         "first order from Designer Shoe Warehouse today and every day this week."
     )
-    primary_id, _ = _resolve_or_create_pattern_from_text(
-        temp_db, PatternService(temp_db), slug, episode_id, ad_text,
-        {'start': 0.0, 'end': 30.0}, label='confirmed',
-        sponsor_override='Designer Shoe Warehouse', category='self_promo',
+    temp_db.save_original_segments(slug, episode_id, [{'start': 0.0, 'end': 30.0, 'text': ad_text}])
+    temp_db.save_episode_details(slug, episode_id, ad_markers=[
+        {'start': 0.0, 'end': 30.0, 'sponsor': SPONSOR, 'category': 'self_promo'}])
+    piece, = _learn_new_patterns(
+        temp_db, PatternService(temp_db), slug, episode_id, 0.0, 30.0,
+        {'start': 0.0, 'end': 30.0}, label='confirmed', sponsor_override=SPONSOR,
     )
-    assert primary_id is not None
-    assert temp_db.get_ad_pattern_by_id(primary_id)['category'] == 'self_promo'
+    assert temp_db.get_ad_pattern_by_id(piece['id'])['category'] == 'self_promo'
