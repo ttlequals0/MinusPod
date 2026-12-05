@@ -148,6 +148,8 @@ class SponsorMixin:
         )
         self._mark_sponsor_local(conn, sponsor_id)
         conn.commit()
+        if 'name' in kwargs:
+            self.bump_pattern_generation()
         return True
 
     def get_sponsors_by_tag(self, tag: str, active_only: bool = True) -> list[dict]:
@@ -182,6 +184,7 @@ class SponsorMixin:
             cursor = conn.execute(
                 "DELETE FROM known_sponsors WHERE id = ?", (sponsor_id,)
             )
+        self.bump_pattern_generation()
         return cursor.rowcount > 0, unlinked
 
     # The two stats helpers below query ad_patterns but live here because they

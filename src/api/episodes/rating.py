@@ -41,21 +41,22 @@ def _confirm_cut_markers(db, slug, episode_id) -> int:
     confirmed = 0
     processed = 0
     started = time.monotonic()
-    for marker in parse_ad_markers(episode.get('ad_markers_json')) or []:
-        if not _needs_confirm(marker, existing):
-            continue
-        processed += 1
-        original_ad = {'start': float(marker['start']), 'end': float(marker['end']),
-                       'pattern_id': marker.get('pattern_id'), 'sponsor': marker.get('sponsor'),
-                       'reason': marker.get('reason', '')}
-        response = _handle_confirm_correction(
-            db, service, slug, episode_id, original_ad, {}, addressing_mode=marker.get('addressing_mode'),
-            podcast=podcast, transcript=transcript)
-        if getattr(response, 'status_code', 500) < 400:
-            confirmed += 1
-        else:
-            logger.warning(f"[{slug}:{episode_id}] Rating confirm skipped {marker['start']}-{marker['end']}: "
-                           f"{response.status_code}")
+    with service.pattern_snapshot():
+        for marker in parse_ad_markers(episode.get('ad_markers_json')) or []:
+            if not _needs_confirm(marker, existing):
+                continue
+            processed += 1
+            original_ad = {'start': float(marker['start']), 'end': float(marker['end']),
+                           'pattern_id': marker.get('pattern_id'), 'sponsor': marker.get('sponsor'),
+                           'reason': marker.get('reason', '')}
+            response = _handle_confirm_correction(
+                db, service, slug, episode_id, original_ad, {}, addressing_mode=marker.get('addressing_mode'),
+                podcast=podcast, transcript=transcript)
+            if getattr(response, 'status_code', 500) < 400:
+                confirmed += 1
+            else:
+                logger.warning(f"[{slug}:{episode_id}] Rating confirm skipped {marker['start']}-{marker['end']}: "
+                               f"{response.status_code}")
     if processed and logger.isEnabledFor(logging.INFO):
         logger.info(f"[{slug}:{episode_id}] Rating confirm: {processed} markers attempted, {confirmed} confirmed "
                     f"in {time.monotonic() - started:.2f}s")

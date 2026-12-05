@@ -520,6 +520,7 @@ class Database(SchemaMixin, PodcastMixin, EpisodeMixin, SettingsMixin,
         self.data_dir.mkdir(parents=True, exist_ok=True)
         self.db_path = self.data_dir / "podcast.db"
         self._local = threading.local()
+        self._pattern_generation = 0
         self._initialized = True
 
         # Initialize schema

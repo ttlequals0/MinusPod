@@ -126,8 +126,17 @@ def _pattern_scope_sql(pattern: dict) -> tuple[str, list]:
     return "", []
 
 
+# Columns a rating changes for every ad; the promotion checks read none of them (confirmation_count is read fresh).
+_COUNTER_COLUMNS = frozenset({
+    'confirmation_count', 'false_positive_count', 'last_matched_at', 'avg_duration', 'duration_samples'})
+
+
 class PatternMixin:
     """Ad pattern and correction management methods."""
+
+    def bump_pattern_generation(self) -> None:
+        """Mark a write that can change what the promotion checks read from ad_patterns or its sponsor join."""
+        self._pattern_generation += 1
 
     def community_matching_enabled(self) -> bool:
         """Whether synced patterns take part in matching (the kill switch)."""
@@ -316,6 +325,7 @@ class PatternMixin:
              source, community_id, version, submitted_app_version, protected_from_sync,
              source_language, content_hash, category, community_last_confirmed_at)
         )
+        self.bump_pattern_generation()
         return cursor.lastrowid
 
     def create_ad_pattern(self, *args, **kwargs) -> int:
@@ -372,6 +382,8 @@ class PatternMixin:
             f"UPDATE ad_patterns SET {', '.join(fields)} WHERE id = ?",  # noqa: S608
             values
         )
+        if not kwargs.keys() <= _COUNTER_COLUMNS:
+            self.bump_pattern_generation()
         return True
 
     def update_community_pattern(self, pattern_id: int, **kwargs) -> bool:
@@ -383,6 +395,7 @@ class PatternMixin:
         values.append(pattern_id)
         with self.transaction() as conn:
             self._before_community_write(conn)
+            self.bump_pattern_generation()
             return conn.execute(
                 f"UPDATE ad_patterns SET {', '.join(fields)} WHERE id = ? AND source = 'community'",  # noqa: S608
                 values).rowcount > 0
@@ -442,6 +455,7 @@ class PatternMixin:
             f"DELETE FROM ad_patterns WHERE id IN ({','.join('?' * len(ids))})",  # noqa: S608
             ids,
         )
+        self.bump_pattern_generation()
         return cursor.rowcount
 
     def bulk_delete_patterns(self, ids: list[int]) -> int:
@@ -465,6 +479,7 @@ class PatternMixin:
             ids,
         )
         conn.commit()
+        self.bump_pattern_generation()
         return cursor.rowcount
 
     def get_pattern_catalog_version(self) -> int | None:
@@ -520,6 +535,7 @@ class PatternMixin:
         cursor = conn.execute(
             "DELETE FROM ad_patterns WHERE id = ?", (pattern_id,)
         )
+        self.bump_pattern_generation()
         return cursor.rowcount > 0
 
     def delete_ad_pattern(self, pattern_id: int) -> bool:
@@ -533,6 +549,7 @@ class PatternMixin:
         invalidate_pattern_catalog_scope()
         with self.transaction() as conn:
             self._before_community_write(conn)
+            self.bump_pattern_generation()
             delete_pattern_dependents_in(
                 conn, "(SELECT id FROM ad_patterns WHERE id = ? AND source = 'community')", (pattern_id,))
             return conn.execute(
@@ -554,6 +571,7 @@ class PatternMixin:
             )
             conn.execute("DELETE FROM community_pattern_snapshots")
             conn.commit()
+        self.bump_pattern_generation()
         return cursor.rowcount
 
     # ========== Pattern Corrections Methods ==========

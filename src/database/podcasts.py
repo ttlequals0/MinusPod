@@ -765,6 +765,7 @@ class PodcastMixin:
         conn.execute(
             "DELETE FROM ad_patterns WHERE scope = 'podcast' AND podcast_id = ?",
             (slug,))
+        self.bump_pattern_generation()
 
         conn.execute(
             "UPDATE ad_patterns SET podcast_id = NULL WHERE podcast_id = ?",
