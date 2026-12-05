@@ -350,3 +350,13 @@ def test_add_pattern_match_records_similarity_and_coverage():
     assert all_ads[0]['fingerprint_coverage'] == 0.9
     assert all_ads[0]['fingerprint_match_start'] == 10.0
     assert all_ads[0]['fingerprint_match_end'] == 40.0
+
+
+def test_add_pattern_match_records_whether_the_match_is_partial():
+    detector = AdDetector(api_key='test-key')
+    for partial in (False, True):
+        all_ads, regions = [], []
+        match = FingerprintMatch(pattern_id=3, start=10.0, end=40.0, confidence=0.8, sponsor=None,
+                                 category=None, similarity=0.8, coverage=0.4, partial=partial)
+        detector._add_pattern_match(match, 'fingerprint', 'fingerprint', all_ads, regions, 'ep1')
+        assert all_ads[0]['fingerprint_partial'] is partial
