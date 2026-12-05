@@ -8,6 +8,12 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
+## [Unreleased]
+
+### Fixed
+
+- An intro, outro or recap you marked yourself is no longer sent to the ad reviewer when its audio fingerprint matches (not a partial match). The reviewer only judges whether a span is an ad, so it rejected such an intro, which held it for review, or trimmed into it. Partial matches, matches of learned or community patterns, ad categories and markers merged with an ad are still reviewed.
+
 ## [2.104.3] - 2026-12-04
 
 ### Added
