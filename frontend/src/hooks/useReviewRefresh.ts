@@ -72,7 +72,12 @@ export function useReviewRefresh({ ids, overrides, onOverrides, onPreview, onErr
   }
 
   function chooseTier(id: number, tier: ShareTier) {
-    const next = { ...tiers, [id]: tier };
+    chooseTiers([id], tier);
+  }
+
+  function chooseTiers(ids: number[], tier: ShareTier) {
+    const next = { ...tiers };
+    for (const id of ids) next[id] = tier;
     setTiers(next);
     scheduleRefresh(overrides, next);
   }
@@ -91,5 +96,5 @@ export function useReviewRefresh({ ids, overrides, onOverrides, onPreview, onErr
     setRefreshing(false);
   }
 
-  return { tiers, refreshing, alive, recheck, chooseTier, editOverride, reset };
+  return { tiers, refreshing, alive, recheck, chooseTier, chooseTiers, editOverride, reset };
 }

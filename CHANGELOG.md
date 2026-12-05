@@ -8,6 +8,11 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
+## [2.104.5] - 2026-12-05
+
+### Changed
+- The AdSieve review step in the Export patterns dialog has a bulk bar above the pattern cards. It filters the list by tier, selects every listed pattern up to the limit of 50 per send, clears the selection, and sets one tier on every listed pattern that allows it. A pattern changed by a bulk tier change has to be selected again before it is sent, the same as one edited by hand.
+
 ## [2.104.4] - 2026-12-04
 
 ### Changed

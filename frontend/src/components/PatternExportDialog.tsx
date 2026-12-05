@@ -328,6 +328,7 @@ function PatternExportDialogImpl({ patterns, onClose, onOpenPattern, initialDest
           error={error}
           onOverride={review.editOverride}
           onTier={review.chooseTier}
+          onTiers={review.chooseTiers}
           onRecheck={recheckReview}
           onBack={leaveReview}
           onClose={handleClose}
