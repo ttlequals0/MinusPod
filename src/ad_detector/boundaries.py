@@ -28,7 +28,7 @@ from utils.markers import (
     word_timed_edge_valid,
 )
 from utils.short_asks import floor_for, is_short_ask
-from utils.segments import join_word_segments, word_spans
+from utils.segments import join_word_segments, word_spans, words_spell_text
 from utils.text import get_transcript_text_for_range
 from utils.time import overlap_seconds, ranges_overlap
 from sponsor_context import domain_labels
@@ -539,8 +539,7 @@ def _compute_timed_utterances(segment: dict) -> list[dict] | None:
     segment_text = segment.get('text')
     if not isinstance(segment_text, str):
         return None
-    if (re.findall(r'\w+', join_word_segments(timed).lower())
-            != re.findall(r'\w+', segment_text.lower())):
+    if not words_spell_text(timed, segment_text):
         return None
     utterances = []
     current = []

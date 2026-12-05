@@ -7,6 +7,7 @@ import os
 import re
 import subprocess
 import utils.audio
+from utils.segments import words_spell_text
 from utils.errors import AudioExtractionTimeout
 from utils.gpu import get_available_memory_gb
 from utils.http import safe_url_for_log
@@ -219,27 +220,31 @@ def _ffmpeg_error_tail(stderr, limit: int = 500) -> str:
 def _attach_top_level_words(segments, words) -> None:
     """Fold an OpenAI verbose_json top-level `words` array into segments.
 
-    Servers return words top-level, not nested; each goes to the segment nearest its midpoint."""
+    Servers return words top-level, not nested; each goes to the segment nearest its midpoint.
+    A zero-length word on a boundary shared by two segments is ambiguous: whisper stacks both
+    the last words of the earlier segment and the first word of the next on the boundary.
+    Words are taken in time order, and such a word stays in the earlier segment until that
+    segment's words spell its text; after that it goes to the segment it starts in."""
     if not segments or not words:
         return
     if any(seg.get('words') for seg in segments):
         return
-    for w in words:
+    # A server may return the array unsorted; the tie rule needs time order.
+    for w in sorted(words, key=lambda x: (x.get('start') or 0, x.get('end') or 0)):
         start, end = w.get('start'), w.get('end')
         if start is None or end is None:
             continue
         mid = (start + end) / 2
-        target = next(
-            (s for s in segments if s['start'] <= mid <= s['end']), None)
+        covering = [s for s in segments if s['start'] <= mid <= s['end']]
+        target = covering[0] if covering else None
+        if len(covering) > 1 and words_spell_text(target.get('words') or [], target.get('text') or ''):
+            target = next(
+                (s for s in covering if s['start'] <= start < s['end']), target)
         if target is None:
             target = min(segments, key=lambda s: min(
                 abs(s['start'] - mid), abs(s['end'] - mid)))
         target.setdefault('words', []).append(
-            {'word': w.get('word', ''), 'start': start, 'end': end})
-    # A server may return the array unsorted; refinement scans words in order.
-    for s in segments:
-        if s.get('words'):
-            s['words'].sort(key=lambda x: x['start'])
+            {'word': w.get('word') if isinstance(w.get('word'), str) else '', 'start': start, 'end': end})
 
 
 def _warn_if_word_timestamps_missing(segments, whisper_settings) -> None:
