@@ -57,6 +57,7 @@ from utils.markers import (
     measured_member_spans,
     merge_runs,
     note_fold,
+    overlaps_any_span,
     precise_edge,
     recorded_member_spans,
     SPEECH_SLOP_S,
@@ -84,7 +85,7 @@ from utils.constants import (AUDIO_ECHO_RE, is_brand_token, is_non_brand_name,
 from utils.short_asks import floor_for
 from utils.text import extract_text_from_segments, word_boundary_re
 from utils.time import overlap_ratio
-from ad_detector.boundaries import effective_resolved_action
+from ad_detector.boundaries import effective_resolved_action, pattern_match_category_differs
 from ad_detector.cue_boundary_snap import show_cue_overlapping, snap_min_confidence, snap_split_edge
 from audio_analysis.base import AudioSegmentSignal
 
@@ -390,6 +391,7 @@ class AdValidator:
                  podcast_name: str = None,
                  transcript_spans: list[dict] = None,
                  loop_runs: list[tuple[float, float, int]] = None,
+                 kept_spans: list[dict] = None,
                  cue_snap_settings: dict | None = None,
                  opening_excluded: bool = False,
                  hold_for_review: bool = True):
@@ -408,6 +410,9 @@ class AdValidator:
         above which an ad needs a confirmed sponsor (per feed); max_ad_duration_confirmed the length above which even
         that does not help. transcript_spans are upstream transcript gaps (original timeline). loop_runs are the
         Whisper repetition runs of segments when the caller already computed them; found here when None.
+        kept_spans are spans that must stay in the audio: the markers the feed keeps (partitioned out before
+        validation) and, in pass 2, every hard-protected range (kept markers, user trims, false-positive corrections
+        and reviewer rejects). No merge or edge extension may cover one.
         cue_snap_settings are the feed's cue snap knobs (snap_split_edge keywords); with them, an edge an
         estimated-span split creates snaps onto a removed break cue the way detection snaps the others.
         opening_excluded is True when the feed excludes its opening from ad detection; the leading rule then stays off.
@@ -439,6 +444,7 @@ class AdValidator:
         self.differential_corr_max = differential_corr_max
         self.sponsor_service = sponsor_service
         self.transcript_spans = transcript_spans or []
+        self.kept_spans = kept_spans or []
         self.cue_snap_settings = cue_snap_settings
         # A per-feed override or a pair stored before the API cross-check
         # existed can invert the two; confirming a sponsor must never lower
@@ -1732,12 +1738,12 @@ class AdValidator:
         return (gap < MERGE_GAP_THRESHOLD or (
             gap < MAX_SILENT_GAP
             and not self._has_speech_in_range(left_end, right_start))
-        ) and not self._show_cue_overlaps(left_end, right_start)
+        ) and not self._must_stay_audio(left_end, right_start)
 
-    def _show_cue_overlaps(self, start: float, end: float) -> bool:
-        """Whether a confident show intro/outro cue overlaps [start, end]."""
-        return show_cue_overlapping(self._audio_cue_signals(), start, end,
-                                    snap_min_confidence(self.cue_snap_settings))
+    def _must_stay_audio(self, start: float, end: float) -> bool:
+        """Whether kept audio or a confident show intro/outro cue overlaps [start, end]."""
+        return overlaps_any_span(self.kept_spans, start, end) or show_cue_overlapping(
+            self._audio_cue_signals(), start, end, snap_min_confidence(self.cue_snap_settings))
 
     def _measured_cover(self, spans: list[tuple[float, float]],
                         anchors: list[tuple[float, float]], start: float,
@@ -2095,7 +2101,7 @@ class AdValidator:
         # Only extend if gap is positive and within threshold, and nobody speaks in it: the rule
         # covers inserted post-roll tails, not a closing line after the last ad.
         if (0 < gap_to_end <= max_gap and not self._speech_starts_after(last_ad['end'])
-                and not self._show_cue_overlaps(last_ad['end'], self.episode_duration)):
+                and not self._must_stay_audio(last_ad['end'], self.episode_duration)):
             original_end = last_ad['end']
             last_ad['end'] = self.episode_duration
             # Read by _validate_ad: a pass-2 approval ending here keeps the extension.
@@ -2123,7 +2129,7 @@ class AdValidator:
                 or first_ad.get('vad_gap_requires_review')):
             return ads
         if (0 < first_ad['start'] <= max_gap and not self._speech_starts_before(first_ad['start'])
-                and not self._show_cue_overlaps(0.0, first_ad['start'])):
+                and not self._must_stay_audio(0.0, first_ad['start'])):
             original_start = first_ad['start']
             first_ad['start'] = 0.0
             # Read by _validate_ad: a pass-2 approval starting here keeps the extension.
@@ -2229,6 +2235,12 @@ class AdValidator:
                 if a_last != a_cur:
                     merged.append(current.copy())
                     continue
+
+            # A pattern match keeps its own category and evidence next to a
+            # marker of another category (see _merge_detection_results).
+            if pattern_match_category_differs(last, current):
+                merged.append(current.copy())
+                continue
 
             # Recut path: never fold a previously-cut ad or a reviewer reject
             # into a marker without the same stamp; the fold would decide both

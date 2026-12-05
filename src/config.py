@@ -610,6 +610,9 @@ SPONSOR_GLOBAL_THRESHOLD = 3       # Podcasts with same sponsor for global promo
 PATTERN_CORRECTION_OVERLAP_THRESHOLD = 0.5  # 50% overlap triggers duration correction
 PATTERN_TIGHTEN_MIN_EXCESS_SECONDS = 15.0  # Pattern span overshoot before LLM bounds win
 PATTERN_TIGHTEN_MIN_CONFIDENCE = 0.9       # LLM confidence needed to tighten a pattern span
+# Overlap a pattern match may share with a neighbour of another category and still count as touching it:
+# the fingerprint matcher places an alignment to within one second, and LLM edges are coarser still.
+PATTERN_SEAM_OVERLAP_SECONDS = 1.0
 # Minimum fraction of a span a user correction must cover to match it. Single source for the validator's
 # force-accept checks and the auto-approve idempotency check in processing.py: a correction that would not
 # force-accept a span at recut must never suppress filing a new confirm for it (stale confirms from a previous
@@ -2283,9 +2286,10 @@ STAGE_TUNABLE_DEFAULTS = {
     'reviewer_reasoning_level': None,
     # chapter generation: boundary detection
     'chapter_boundary_temperature': 0.1,
-    # 1500, not 300: at chapter_max_boundaries lines of "MM:SS Title" the old
-    # cap truncated the response. It never bound at the previous hard limit of 6.
-    'chapter_boundary_max_tokens': 1500,
+    # 4096 like detection: a reasoning model spends the budget on reasoning
+    # before the "MM:SS Title" lines, and 1500 ran out on long windows, leaving
+    # the answer empty (a retry without reasoning) or cut off (lost boundaries).
+    'chapter_boundary_max_tokens': 4096,
     'chapter_boundary_reasoning_budget': None,
     'chapter_boundary_reasoning_level': None,
     # chapter generation: title generation

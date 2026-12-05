@@ -239,22 +239,149 @@ def _assert_clear_of(ads, spans):
                 _spans([ad]), _spans([s]))
 
 
-def test_part_before_a_corroborated_hold_is_cut():
+def test_part_before_a_corroborated_hold_is_held_not_cut():
     # Production shape: 20.38 s of a pass-2 finding before a corroborated no-splice hold.
     hold = _hold(2124.95, 2198.87)
     run = _run_pass2([hold], [(2104.57, 2198.87, 0.98)])
 
     assert hold['pass2_corroborated'] is True
     assert hold['pass2_corroborated_span'] == {'start': 2124.95, 'end': 2198.87}
-    assert _spans(run.output[1]) == [(2104.57, 2124.95)]
-    assert run.output[1][0]['was_cut'] is True
-    assert (2104.57, 2124.95) in [(round(s['start'], 2), round(s['end'], 2))
-                                  for s in run.rendered['requested']]
-    assert (2124.95, 2198.87) in _spans(run.rendered['cut_barriers'])
+    # The finding's label describes the held audio, so its lead-in waits for a human.
+    assert run.output[1] == []
+    [fragment] = run.output[3]
+    assert _spans([fragment]) == [(2104.57, 2124.95)]
+    assert fragment['was_cut'] is False
+    assert fragment['hold_reason'] == 'verification_miss'
+    assert run.rendered == {}
     # The fragment was validated on its own, after the parent.
     assert [v['orig'] for v in run.validated] == [[(2104.57, 2198.87)], [(2104.57, 2124.95)]]
-    assert run.reviewer['ui'] == [(2104.57, 2124.95)]
     assert is_pending_review(hold)
+
+
+def test_fragment_past_a_corroborated_hold_edge_is_held_not_cut():
+    # Production shape: a sponsor read held for its boundaries, and a pass-2 sponsor
+    # finding that covers it and runs on over the listener review request after it.
+    hold = _hold(2800.2, 2825.2, 'reviewer_boundary_conflict')
+    run = _run_pass2([hold], [(2800.2, 2835.1, 0.95)])
+
+    assert hold['pass2_corroborated'] is True
+    assert hold['pass2_corroborated_span'] == {'start': 2800.2, 'end': 2825.2}
+    assert run.output[1] == []
+    assert run.rendered == {}
+    [fragment] = run.output[3]
+    assert _spans([fragment]) == [(2825.2, 2835.1)]
+    assert fragment['held_for_review'] is True
+    assert fragment['hold_reason'] == 'verification_miss'
+    assert fragment['detection_stage'] == 'verification_miss'
+    assert 'pass2_corroborated' not in fragment
+
+
+@pytest.mark.parametrize('reason,finding,fragment', [
+    # The production shape with the read in the back of the hold: no corroboration.
+    ('reviewer_boundary_conflict', (1060.0, 1110.0), (1100.0, 1110.0)),
+    (NO_SPLICE, (1060.0, 1110.0), (1100.0, 1110.0)),
+    (INCONCLUSIVE, (1000.0, 1130.0), (1100.0, 1130.0)),
+    ('max_duration', (1000.0, 1130.0), (1100.0, 1130.0)),
+])
+def test_fragment_of_a_finding_mostly_inside_its_hold_is_held(reason, finding, fragment):
+    run = _run_pass2([_hold(1000.0, 1100.0, reason)], [(*finding, 0.95)])
+    assert run.output[1] == []
+    assert _spans(run.output[3]) == [fragment]
+    assert run.output[3][0]['hold_reason'] == 'verification_miss'
+
+
+def test_tail_past_an_estimated_pattern_hold_is_held():
+    # The estimated end is a guess, but the tail still carries the held read's label.
+    hold = _hold(1000.0, 1090.0, 'estimated_pattern_bounds')
+    run = _run_pass2([hold], [(1000.0, 1100.0, 0.95)])
+    assert hold['pass2_corroborated'] is True
+    assert run.output[1] == []
+    assert _spans(run.output[3]) == [(1090.0, 1100.0)]
+
+
+def test_a_finding_below_every_cut_floor_is_not_stamped():
+    collected = []
+    _gate([_pair(1000.0, 1130.0, 0.3)], [_hold(1000.0, 1100.0)], hold_overlaps=collected)
+    [(proc, orig)] = collected
+    assert '_label_from_hold' not in proc and '_label_from_hold' not in orig
+
+
+def test_a_finding_that_could_auto_cut_as_a_miss_is_stamped():
+    collected = []
+    _gate([_pair(1000.0, 1130.0, 0.7)], [_hold(1000.0, 1100.0)], hold_overlaps=collected,
+          verification_miss_autocut_min_confidence=0.6)
+    [(proc, orig)] = collected
+    assert proc['_label_from_hold'] is True and orig['_label_from_hold'] is True
+
+
+def test_fragment_boosted_past_the_cut_floor_its_parent_missed_is_held():
+    # The parent stays under the cut floor, but its tail is revalidated in the post-roll
+    # zone and gains enough to be cut, with a label judged on the held audio.
+    hold = _hold(2600.0, 2850.0)
+    segments = [{'start': 2590.0, 'end': 2880.0,
+                 'text': 'Acme sponsor read, visit acme.com. Leave us a review.'}]
+
+    def validate(ads):
+        return AdValidator(episode_duration=3000.0, segments=segments,
+                           min_cut_confidence=0.8).validate(ads).ads
+
+    proc, orig = _pair(2600.0, 2870.0, 0.72)
+    [validated] = validate([proc])
+    assert validated['validation']['adjusted_confidence'] < 0.8
+    collected = []
+    _gate([(validated, orig)], [hold], hold_overlaps=collected)
+    [frag_proc], [frag_orig] = _split(collected, [hold])
+    [frag_validated] = validate([frag_proc])
+    cut, ui, held, _n, _c = _gate([(frag_validated, frag_orig)], [])
+    assert cut == [] and ui == []
+    assert _spans(held) == [(2850.0, 2870.0)]
+
+
+def test_the_gate_stamp_never_reaches_a_fragment():
+    hold = _hold(1000.0, 1100.0)
+    collected = []
+    _gate([_pair(1000.0, 1130.0), _pair(800.0, 1050.0)], [hold], hold_overlaps=collected)
+    assert [orig.get('_label_from_hold') for _proc, orig in collected] == [True, None]
+    proc, orig = _split(collected, [hold])
+    assert sorted(_spans(orig)) == [(800.0, 1000.0), (1100.0, 1130.0)]
+    for fragment in (*proc, *orig):
+        assert '_label_from_hold' not in fragment
+    run = _run_pass2([_hold(1000.0, 1100.0)], [(1000.0, 1130.0, 0.95), (800.0, 1050.0, 0.95)])
+    for marker in (*run.output[1], *run.output[3]):
+        assert '_label_from_hold' not in marker
+
+
+def test_held_fragment_inside_a_cut_sibling_fragment_is_dropped():
+    # A lies mostly inside the hold and runs 10 s past it; B, mostly outside, is cut over that tail.
+    run = _run_pass2([_hold(1000.0, 1100.0)], [(1000.0, 1110.0, 0.95), (1090.0, 1300.0, 0.95)])
+    assert _spans(run.output[1]) == [(1100.0, 1300.0)]
+    assert run.output[3] == []
+
+
+def test_validation_keeps_the_fragment_of_a_finding_mostly_inside_its_hold_held():
+    hold = _hold(2800.2, 2825.2, 'reviewer_boundary_conflict')
+    collected = []
+    _gate([_pair(2800.2, 2835.1, 0.95)], [hold], hold_overlaps=collected)
+    [proc], [orig] = _split(collected, [hold])
+    segments = [{'start': 2790.0, 'end': 2840.0,
+                 'text': 'Acme sponsor read, visit acme.com. Leave us a review.'}]
+    validator = AdValidator(episode_duration=3000.0, segments=segments, min_cut_confidence=0.8)
+    [validated] = validator.validate([proc]).ads
+    assert validated['validation']['decision'] == Decision.REVIEW.value
+    cut, ui, held, _n, _c = _gate([(validated, orig)], [])
+    assert cut == [] and ui == []
+    assert _spans(held) == [(2825.2, 2835.1)]
+    assert held[0]['hold_reason'] == 'verification_miss'
+
+
+def test_fragment_of_a_finding_mostly_outside_its_hold_is_still_cut():
+    # Two thirds of the finding lie outside the hold, so its label is about that audio.
+    hold = _hold(1000.0, 1100.0)
+    run = _run_pass2([hold], [(900.0, 1200.0, 0.95)])
+
+    assert 'pass2_corroborated' not in hold
+    assert sorted(_spans(run.output[1])) == [(900.0, 1000.0), (1100.0, 1200.0)]
+    assert run.output[3] == []
 
 
 def test_corroborated_hold_confirm_is_not_extended_by_the_fragment(monkeypatch):
@@ -324,15 +451,19 @@ def test_fragment_never_crosses_a_user_trim():
     trim = {'start': 1120.0, 'end': 1140.0}
     hold = _hold(1000.0, 1100.0)
     run = _run_pass2([hold], [(1050.0, 1200.0, 0.95)], trims=[trim])
-    assert sorted(_spans(run.output[1])) == [(1100.0, 1120.0), (1140.0, 1200.0)]
-    _assert_clear_of(run.output[1], [trim, hold])
+    assert _spans(run.output[1]) == [(1140.0, 1200.0)]
+    # The trim carves 1050-1120 off first; the hold decision sees that piece, which
+    # lies mostly inside the hold, so its part outside is held rather than cut.
+    assert _spans(run.output[3]) == [(1100.0, 1120.0)]
+    _assert_clear_of([*run.output[1], *run.output[3]], [trim, hold])
 
 
 def test_fragment_across_a_pass1_cut_maps_back_to_original_time():
     cuts = [{'start': 200.0, 'end': 300.0}]
     hold = _hold(1000.0, 1100.0)
-    run = _run_pass2([hold], [(900.0, 1100.0, 0.95)], cuts=cuts)
-    assert _spans(run.output[1]) == [(900.0, 1000.0)]
+    # The finding lies mostly outside the hold, so its part outside is cut.
+    run = _run_pass2([hold], [(850.0, 1100.0, 0.95)], cuts=cuts)
+    assert _spans(run.output[1]) == [(850.0, 1000.0)]
 
 
 def test_fragment_validation_sees_the_hold_as_a_barrier():

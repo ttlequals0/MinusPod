@@ -109,6 +109,11 @@ class ReasoningExhaustedError(EmptyCompletionError):
     """The response budget was exhausted by reasoning before an answer."""
 
 
+class AnswerCutOffError(ReasoningExhaustedError):
+    """An answer cut off at the budget after reasoning took most of it. Unlike
+    an empty answer, the partial one in .response is still usable."""
+
+
 class OutputTruncatedError(Exception):
     """The output budget ran out with no reasoning to blame: the answer itself
     was cut off. Terminal, not retryable, since the same budget and prompt
@@ -144,8 +149,21 @@ def _output_budget_spent(response, max_tokens) -> bool:
             and output_tokens >= max_tokens)
 
 
-def _call_once(llm_client, llm_kwargs, model, blank_json_is_failure=False):
-    """One LLM call; raise EmptyCompletionError if it comes back content-less."""
+def _mostly_reasoning(response) -> bool:
+    """True when reported usage shows reasoning took most of the output."""
+    usage = getattr(response, 'usage', None)
+    if not isinstance(usage, dict):
+        return False
+    reasoning, output = usage.get('reasoning_tokens'), usage.get('output_tokens')
+    return (isinstance(reasoning, (int, float)) and isinstance(output, (int, float))
+            and reasoning * 2 > output)
+
+
+def _call_once(llm_client, llm_kwargs, model, *, blank_json_is_failure=False,
+               cut_off_answer_is_failure=False):
+    """One LLM call. Raise EmptyCompletionError (or a subclass) when it comes
+    back without an answer, and for a budget-spent answer the caller opted
+    to reject: blank JSON, or one cut off after mostly reasoning."""
     response = llm_client.messages_create(**llm_kwargs)
     budget_spent = _output_budget_spent(response, llm_kwargs.get('max_tokens'))
     if _completion_is_empty(response):
@@ -174,6 +192,14 @@ def _call_once(llm_client, llm_kwargs, model, blank_json_is_failure=False):
             )
         raise OutputTruncatedError(
             f"{model} spent its output budget without producing an answer",
+            response=response,
+        )
+    # A line-per-item answer cut off after reasoning took most of the budget is
+    # missing its tail. Callers that would read it as complete opt in; window
+    # calls keep a partial JSON answer instead.
+    if cut_off_answer_is_failure and budget_spent and _mostly_reasoning(response):
+        raise AnswerCutOffError(
+            f"{model} spent most of its output budget on reasoning and its answer was cut off",
             response=response,
         )
     return response
@@ -213,8 +239,8 @@ def _reserved_tokens(llm_kwargs) -> int:
 
 def _ledger_call_once(llm_client, llm_kwargs, model, *, phase_key, invoking_pass,
                       provider_key, credential_slot, slug, episode_id, call_label,
-                      blank_json_is_failure=False, original_slot=None,
-                      route_phase=None, max_retries=None):
+                      blank_json_is_failure=False, cut_off_answer_is_failure=False,
+                      original_slot=None, route_phase=None, max_retries=None):
     """One ledger-tracked adapter dispatch.
 
     Creates the attempt row before the network call and finalizes it after, so every dispatch
@@ -256,7 +282,9 @@ def _ledger_call_once(llm_client, llm_kwargs, model, *, phase_key, invoking_pass
     run_context.begin_dispatch(attempt_id)
     started = time.monotonic()
     try:
-        response = _call_once(llm_client, llm_kwargs, model, blank_json_is_failure)
+        response = _call_once(llm_client, llm_kwargs, model,
+                              blank_json_is_failure=blank_json_is_failure,
+                              cut_off_answer_is_failure=cut_off_answer_is_failure)
     except ProcessingCancelled:
         db.finalize_llm_attempt(
             attempt_id, state='cancelled',
@@ -411,26 +439,28 @@ def _finalize_attempt(db, attempt_id, state, response, ctx, *,
 
 def _apply_reasoning_fallback(
     llm_kwargs, *, slug, episode_id, call_label, model=None, provider=None,
-) -> None:
-    """Reduce reasoning before the retry an exhausted budget earns."""
+) -> bool:
+    """Reduce reasoning before the retry an exhausted budget earns; False when
+    it was already as low as it goes and the retry would resend the same request."""
     if (provider == 'anthropic'
             and anthropic_model_requires_adaptive_thinking(model)):
         current = llm_kwargs.get('reasoning_effort')
         if current in ('low', 'none'):
-            return
+            return False
         llm_kwargs['reasoning_effort'] = 'low'
         logger.warning(
             f"[{slug}:{episode_id}] {call_label} reasoning exhausted the output budget; "
             "retrying with low adaptive effort"
         )
-        return
+        return True
     if llm_kwargs.get('reasoning_effort') in ('', 'none'):
-        return
+        return False
     llm_kwargs['reasoning_effort'] = 'none'
     logger.warning(
         f"[{slug}:{episode_id}] {call_label} reasoning exhausted the output budget; "
         "retrying with reasoning disabled"
     )
+    return True
 
 
 def _is_manual_cap_error(error) -> bool:
@@ -856,13 +886,15 @@ def call_llm(
     provider: str | None = None,
     credential_slot: str = 'primary',
     blank_json_is_failure: bool = False,
+    cut_off_answer_is_failure: bool = False,
     is_window: bool = False,
     route_phase: str | None = None,
     stage_tunable_prefix: str | None = None,
 ) -> tuple[object | None, Exception | None]:
     """Return (response, last_error) after account-scoped retries and eligible standby dispatch.
     route_phase selects standby model; phase_key labels usage; is_window logs coverage loss.
-    blank_json_is_failure rejects truncated empty JSON; provider/credential_slot scope the account."""
+    blank_json_is_failure rejects truncated empty JSON; cut_off_answer_is_failure rejects an answer
+    cut off after mostly reasoning; provider/credential_slot scope the account."""
     provider_key = provider or get_effective_provider()
     effective_phase = route_phase or (phase_key if phase_key in PHASES else None)
     supported_phases = systemone_supported_phases(provider_key, model)
@@ -903,32 +935,62 @@ def call_llm(
             earns wherever in the ladder it lands. A ReasoningExhaustedError out of
             here has already spent that retry and is terminal for the window."""
             nonlocal reasoning_retried
+            partial = None
             call = dict(
                 phase_key=phase_key, invoking_pass=invoking_pass,
                 provider_key=provider_key, credential_slot=credential_slot,
                 slug=slug, episode_id=episode_id, call_label=call_label,
-                blank_json_is_failure=blank_json_is_failure, original_slot=original_slot,
+                blank_json_is_failure=blank_json_is_failure,
+                cut_off_answer_is_failure=cut_off_answer_is_failure, original_slot=original_slot,
                 route_phase=route_phase, max_retries=max_retries)
             try:
                 return _ledger_call_once(client, llm_kwargs, model, **call)
-            except ReasoningExhaustedError:
+            except ReasoningExhaustedError as e:
                 if per_request_dispatch:
                     raise
                 if reasoning_retried:
+                    if isinstance(e, AnswerCutOffError):
+                        # The retry is spent; a cut-off answer still beats none.
+                        return e.response
                     logger.warning(
                         f"[{slug}:{episode_id}] {call_label} exhausted its output "
                         f"budget again; giving up"
                     )
                     raise
                 reasoning_retried = True
-                _apply_reasoning_fallback(
+                lowered = _apply_reasoning_fallback(
                     llm_kwargs, slug=slug, episode_id=episode_id,
                     call_label=call_label, model=model, provider=provider_key)
+                partial = e.response if isinstance(e, AnswerCutOffError) else None
             held = _manual_rate_limit_error(provider_key, credential_slot, slug,
                                             episode_id, phase=phase_key)
-            if held is not None:
-                raise held
-            return _ledger_call_once(client, llm_kwargs, model, **call)
+            if partial is None:
+                if held is not None:
+                    raise held
+                # Without the opt-in, a cut-off answer to the retry is returned.
+                return _ledger_call_once(client, llm_kwargs, model,
+                                         **{**call, 'cut_off_answer_is_failure': False})
+            # A partial answer is in hand: any answer the retry returns replaces
+            # it, and a retry that fails or cannot help keeps it.
+            if held is not None or not lowered:
+                return partial
+            try:
+                # Without pass_name a provider that rejects the lowered effort
+                # raises instead of moving the whole pass to its defaults, and
+                # without the opt-in a second cut-off answer is returned.
+                return _ledger_call_once(
+                    client, {**llm_kwargs, 'pass_name': None}, model,
+                    **{**call, 'cut_off_answer_is_failure': False})
+            except Exception as retry_error:
+                from cancel import ProcessingCancelled, ProcessingOwnershipLost
+                if isinstance(retry_error, (ProcessingCancelled, ProcessingOwnershipLost,
+                                            ProviderAccountChangedError)):
+                    raise
+                logger.warning(
+                    f"[{slug}:{episode_id}] {call_label} retry failed ({retry_error}); "
+                    "keeping the cut-off answer"
+                )
+                return partial
 
         for attempt in range(1 if per_request_dispatch else max_retries + 1):
             # Manual rate-limit backstop (#747): re-checked before every dispatch,
