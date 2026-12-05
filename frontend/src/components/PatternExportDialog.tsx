@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { AdPattern, BundlePreview, PatternOverride, PatternOverrides } from '../api/patterns';
 import {
   TIER_LABEL, isAdSievePattern, isEditedAdSieve, previewExportBundle,
@@ -32,6 +32,17 @@ interface Props {
 type Destination = 'download' | 'community';
 type Phase = 'select' | 'updating' | 'review';
 
+type ReadyGroups = { clean: boolean; warned: boolean };
+
+// Ready ids split by whether the check attached a warning.
+function readyGroupIds(preview: BundlePreview) {
+  const warnedSet = new Set(preview.warnings.map((w) => w.id));
+  return {
+    clean: preview.ready.filter((id) => !warnedSet.has(id)),
+    warned: preview.ready.filter((id) => warnedSet.has(id)),
+  };
+}
+
 const SYNC_POLL_MS = 1000;
 const SYNC_WAIT_LIMIT_MS = 120 * SYNC_POLL_MS;
 
@@ -51,6 +62,9 @@ function PatternExportDialogImpl({ patterns, onClose, onOpenPattern, initialDest
   const [patternOverrides, setPatternOverrides] = useState<PatternOverrides>({});
   const [expandedRowId, setExpandedRowId] = useState<number | null>(null);
   const [phase, setPhase] = useState<Phase>('select');
+  const [include, setInclude] = useState<ReadyGroups>({ clean: true, warned: true });
+  // Ids chosen on the readiness result; the review keeps them whatever group they land in after its re-check.
+  const [reviewIds, setReviewIds] = useState<number[] | null>(null);
   // Set once the catalog sync was started; the status is polled until it reports finished.
   const [syncWaitStart, setSyncWaitStart] = useState<number | null>(null);
   const sync = useCommunitySyncStatus({ refetchInterval: syncWaitStart !== null ? SYNC_POLL_MS : false });
@@ -73,7 +87,7 @@ function PatternExportDialogImpl({ patterns, onClose, onOpenPattern, initialDest
   const selectedIds = useMemo(() => Array.from(effectiveSelection), [effectiveSelection]);
   const closed = useRef(false);
   const review = useReviewRefresh({
-    ids: selectedIds,
+    ids: reviewIds ?? selectedIds,
     overrides: patternOverrides,
     onOverrides: setPatternOverrides,
     onPreview: (next) => { if (!closed.current) { setPreview(next); setError(null); } },
@@ -125,6 +139,7 @@ function PatternExportDialogImpl({ patterns, onClose, onOpenPattern, initialDest
     setPatternOverrides({});
     setExpandedRowId(null);
     setPhase('select');
+    setReviewIds(null);
     review.reset();
   }
 
@@ -178,6 +193,10 @@ function PatternExportDialogImpl({ patterns, onClose, onOpenPattern, initialDest
 
   async function startSubmit() {
     if (!preview || busy) return;
+    const groups = readyGroupIds(preview);
+    const ids = [...(include.clean ? groups.clean : []), ...(include.warned ? groups.warned : [])];
+    if (ids.length === 0) return;
+    setReviewIds(ids);
     setBusy(true);
     setError(null);
     setPhase('updating');
@@ -225,6 +244,7 @@ function PatternExportDialogImpl({ patterns, onClose, onOpenPattern, initialDest
     setPhase('select');
     setPreview(null);
     setError(null);
+    setReviewIds(null);
     review.reset();
   }
 
@@ -308,6 +328,7 @@ function PatternExportDialogImpl({ patterns, onClose, onOpenPattern, initialDest
           error={error}
           onOverride={review.editOverride}
           onTier={review.chooseTier}
+          onTiers={review.chooseTiers}
           onRecheck={recheckReview}
           onBack={leaveReview}
           onClose={handleClose}
@@ -320,6 +341,8 @@ function PatternExportDialogImpl({ patterns, onClose, onOpenPattern, initialDest
           preview={preview}
           sponsors={new Map(patterns.map((p) => [p.id, p.sponsor]))}
           contributing={contributing}
+          include={include}
+          onInclude={(group, value) => setInclude((prev) => ({ ...prev, [group]: value }))}
           busy={busy}
           error={error}
           onSubmit={startSubmit}
@@ -501,12 +524,41 @@ function TierLabel({ tier }: { tier: BundlePreview['tiers'][number] | undefined 
   );
 }
 
+// A readiness group. The include checkbox sits beside the disclosure, never inside its summary;
+// a group that cannot be submitted keeps the slot as a hidden spacer so every header lines up.
+function PreviewGroup({ label, include, children }: {
+  label: string; include: { checked: boolean; onChange: (value: boolean) => void } | 'spacer' | null; children: ReactNode;
+}) {
+  return (
+    <div className="flex items-start gap-1">
+      {include === 'spacer' ? (
+        <span aria-hidden="true" className="invisible flex shrink-0">
+          <Checkbox checked={false} onChange={() => {}} disabled className="h-5" />
+        </span>
+      ) : include && (
+        <Checkbox
+          checked={include.checked}
+          onChange={include.onChange}
+          ariaLabel={`Include ${label}`}
+          className="h-5 shrink-0"
+        />
+      )}
+      <details open className="text-sm min-w-0 flex-1">
+        <summary className={`cursor-pointer font-medium mb-2 ${focusRing}`}>{label}</summary>
+        <ul className="space-y-2 pl-3">{children}</ul>
+      </details>
+    </div>
+  );
+}
+
 function CommunityPreview({
-  preview, sponsors, contributing, busy, error, onSubmit, onBack, onClose,
+  preview, sponsors, contributing, include, onInclude, busy, error, onSubmit, onBack, onClose,
 }: {
   preview: BundlePreview;
   sponsors: Map<number, string | null>;
   contributing: boolean;
+  include: ReadyGroups;
+  onInclude: (group: keyof ReadyGroups, value: boolean) => void;
   busy: boolean;
   error: string | null;
   onSubmit: () => void;
@@ -515,8 +567,9 @@ function CommunityPreview({
 }) {
   const { ready_count, warning_count, rejected_count, rejected, warnings, omitted_count, omitted_reasons } = preview;
   const tierById = new Map((preview.tiers ?? []).map((t) => [t.id, t]));
-  const warned = new Set(warnings.map((w) => w.id));
-  const clean = preview.ready.filter((id) => !warned.has(id));
+  const { clean, warned } = readyGroupIds(preview);
+  const readyTotal = clean.length + warned.length;
+  const chosen = (include.clean ? clean.length : 0) + (include.warned ? warned.length : 0);
   const leftOut = [
     omitted_reasons.disabled > 0 && `${omitted_reasons.disabled} disabled`,
     omitted_reasons.unused > 0 && `${omitted_reasons.unused} not matched recently`,
@@ -541,63 +594,51 @@ function CommunityPreview({
           </p>
         )}
         {clean.length > 0 && (
-          <details open className="text-sm">
-            <summary className={`cursor-pointer font-medium mb-2 ${focusRing}`}>
-              Ready ({clean.length})
-            </summary>
-            <ul className="space-y-2 pl-3">
-              {clean.map((id) => (
-                <li key={id} className="border-l-2 border-success pl-2">
-                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                    <span className="font-mono text-xs text-muted-foreground">#{id}</span>
-                    <span className="font-medium min-w-0 break-words">{sponsors.get(id) || '(unknown sponsor)'}</span>
-                    <TierLabel tier={tierById.get(id)} />
-                  </div>
-                </li>
-              ))}
-            </ul>
-          </details>
+          <PreviewGroup label={`Ready (${clean.length})`} include={{ checked: include.clean, onChange: (v) => onInclude('clean', v) }}>
+            {clean.map((id) => (
+              <li key={id} className="border-l-2 border-success pl-2">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <span className="font-mono text-xs text-muted-foreground">#{id}</span>
+                  <span className="font-medium min-w-0 break-words">{sponsors.get(id) || '(unknown sponsor)'}</span>
+                  <TierLabel tier={tierById.get(id)} />
+                </div>
+              </li>
+            ))}
+          </PreviewGroup>
         )}
         {warnings.length > 0 && (
-          <details open className="text-sm">
-            <summary className={`cursor-pointer font-medium mb-2 ${focusRing}`}>
-              Ready with warnings ({warnings.length})
-            </summary>
-            <ul className="space-y-2 pl-3">
-              {warnings.map((w) => (
-                <li key={w.id} className="border-l-2 border-warning pl-2">
-                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                    <span className="font-mono text-xs text-muted-foreground">#{w.id}</span>
-                    <span className="font-medium">{w.sponsor || '(unknown sponsor)'}</span>
-                    <TierLabel tier={tierById.get(w.id)} />
-                  </div>
-                  <ul className="text-xs text-muted-foreground list-disc pl-5">
-                    {w.warnings.map((item) => <li key={item.code}>{item.message}</li>)}
-                  </ul>
-                </li>
-              ))}
-            </ul>
-          </details>
+          <PreviewGroup
+            label={`Ready with warnings (${warnings.length})`}
+            include={{ checked: include.warned, onChange: (v) => onInclude('warned', v) }}
+          >
+            {warnings.map((w) => (
+              <li key={w.id} className="border-l-2 border-warning pl-2">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <span className="font-mono text-xs text-muted-foreground">#{w.id}</span>
+                  <span className="font-medium">{w.sponsor || '(unknown sponsor)'}</span>
+                  <TierLabel tier={tierById.get(w.id)} />
+                </div>
+                <ul className="text-xs text-muted-foreground list-disc pl-5">
+                  {w.warnings.map((item) => <li key={item.code}>{item.message}</li>)}
+                </ul>
+              </li>
+            ))}
+          </PreviewGroup>
         )}
         {rejected.length > 0 && (
-          <details open className="text-sm">
-            <summary className={`cursor-pointer font-medium mb-2 ${focusRing}`}>
-              Rejected patterns ({rejected.length})
-            </summary>
-            <ul className="space-y-2 pl-3">
-              {rejected.map((r) => (
-                <li key={r.id} className="border-l-2 border-destructive pl-2">
-                  <div className="flex items-center gap-2">
-                    <span className="font-mono text-xs text-muted-foreground">#{r.id}</span>
-                    <span className="font-medium">{r.sponsor || '(unknown sponsor)'}</span>
-                  </div>
-                  <ul className="text-xs text-muted-foreground list-disc pl-5">
-                    {r.reasons.map((reason, i) => <li key={i}>{reason}</li>)}
-                  </ul>
-                </li>
-              ))}
-            </ul>
-          </details>
+          <PreviewGroup label={`Rejected patterns (${rejected.length})`} include={readyTotal > 0 ? 'spacer' : null}>
+            {rejected.map((r) => (
+              <li key={r.id} className="border-l-2 border-destructive pl-2">
+                <div className="flex items-center gap-2">
+                  <span className="font-mono text-xs text-muted-foreground">#{r.id}</span>
+                  <span className="font-medium">{r.sponsor || '(unknown sponsor)'}</span>
+                </div>
+                <ul className="text-xs text-muted-foreground list-disc pl-5">
+                  {r.reasons.map((reason, i) => <li key={i}>{reason}</li>)}
+                </ul>
+              </li>
+            ))}
+          </PreviewGroup>
         )}
       </div>
       <div className="p-4 pt-3 sm:p-6 sm:pt-3 border-t border-border space-y-3">
@@ -605,6 +646,12 @@ function CommunityPreview({
           <p className="text-xs text-muted-foreground">
             To submit these to AdSieve, choose Receive and contribute in Settings.
           </p>
+        )}
+        {ready_count > 0 && contributing && chosen === 0 && (
+          <p className="text-xs text-muted-foreground">Choose at least one group to submit.</p>
+        )}
+        {ready_count > 0 && contributing && chosen > 0 && chosen < readyTotal && (
+          <p className="text-xs text-muted-foreground">{chosen} of {readyTotal} ready patterns go to review.</p>
         )}
         {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
         <div className="flex justify-end gap-2 max-sm:[&>*]:flex-auto">
@@ -619,7 +666,7 @@ function CommunityPreview({
             <>
               <button type="button" onClick={onClose} className={`${dialogFooterBtn} ${btnOutline}`}>Close</button>
               <DemoDisabled>
-                <button type="button" onClick={onSubmit} disabled={busy} className={`${dialogFooterBtn} ${btnPrimary}`}>
+                <button type="button" onClick={onSubmit} disabled={busy || chosen === 0} className={`${dialogFooterBtn} ${btnPrimary}`}>
                   Submit to AdSieve
                 </button>
               </DemoDisabled>

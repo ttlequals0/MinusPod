@@ -1002,7 +1002,8 @@ TABLE_DDL['community_pattern_snapshots'] = """CREATE TABLE IF NOT EXISTS communi
     cursor TEXT,
     pattern_count INTEGER NOT NULL,
     rows_z BLOB NOT NULL,
-    dependents_z BLOB
+    dependents_z BLOB,
+    server_origin TEXT
 )"""
 
 # Submissions and votes waiting for the pattern server; body is the exact JSON to send and never holds the instance ID.

@@ -96,7 +96,7 @@ class HangingVotes:
         return community_client.Result('error', None, None, None, 'late')
 
 
-@pytest.mark.real_outbox_tick
+@pytest.mark.real_background('outbox_tick')
 def test_the_outbox_tick_returns_in_under_half_a_second_while_the_client_blocks(db, monkeypatch):
     monkeypatch.setenv('MINUSPOD_MASTER_PASSPHRASE', 'test-pass-never-blocks')
     secrets_crypto.reset_cache()

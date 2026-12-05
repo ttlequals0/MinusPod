@@ -4,13 +4,13 @@ import json
 import secrets
 from datetime import datetime, timedelta
 from typing import NamedTuple
-from urllib.parse import urlsplit
 
 from config import SETTING_CONSTRAINTS, resolve_community_sync_categories
 from database.settings import registry_default
 from secrets_crypto import is_available as crypto_available
 from utils.community_tags import (
-    CONSENT_CONTRIBUTE, CONSENT_NEITHER, CONSENT_RECEIVE, CONSENTS, PATTERN_SOURCE_COMMUNITY, SYNC_FREQUENCIES,
+    CONSENT_CONTRIBUTE, CONSENT_NEITHER, CONSENT_RECEIVE, CONSENTS, PATTERN_SOURCE_COMMUNITY, SERVER_CHANGED_KEY,
+    SERVER_URL_KEY, SYNC_FREQUENCIES, server_origin,
 )
 from utils.secret_writes import set_or_clear_secret
 from utils.time import ISO_FORMAT, parse_iso_utc, utc_now
@@ -19,12 +19,10 @@ CONSENT_KEY = 'community_consent'
 INSTANCE_ID_KEY = 'community_instance_id'
 CURSOR_KEY = 'community_sync_cursor'
 FULL_PENDING_KEY = 'community_sync_full_pending'
-SERVER_CHANGED_KEY = 'community_server_changed'
 SLOT_KEY = 'community_sync_slot'
 RETRY_AT_KEY = 'community_sync_retry_at'
 LAST_SUCCESS_KEY = 'community_sync_last_success_at'
 FREQUENCY_KEY = 'community_sync_frequency'
-SERVER_URL_KEY = 'community_server_url'
 CONTRACT_KEY = 'community_server_contract'
 CONTRACT_CHECKED_KEY = 'community_server_contract_checked_at'
 REACHABLE_KEY = 'community_server_reachable'
@@ -80,9 +78,8 @@ def has_pattern_server_history(db) -> bool:
 
 
 def same_server(a: str, b: str) -> bool:
-    """True when both URLs share scheme, host and port."""
-    left, right = urlsplit(a), urlsplit(b)
-    return (left.scheme, left.hostname, left.port) == (right.scheme, right.hostname, right.port)
+    """True when both URLs share scheme, host and effective port."""
+    return server_origin(a) == server_origin(b)
 
 
 def request_full_sync(db) -> None:

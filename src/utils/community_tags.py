@@ -6,6 +6,7 @@ import json
 import os
 import re
 from functools import lru_cache
+from urllib.parse import urlsplit
 
 
 _SEED_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'seed_data')
@@ -32,6 +33,17 @@ DISABLED_TAKEDOWN = 'community_takedown'
 
 # The public AdSieve server; operators can point an instance elsewhere in Settings.
 DEFAULT_SERVER_URL = 'https://adsieve.minuspod.app'
+SERVER_URL_KEY = 'community_server_url'
+SERVER_CHANGED_KEY = 'community_server_changed'
+
+
+def server_origin(url: str) -> str:
+    """scheme://host:port with the scheme's default port filled in, so https://x and https://x:443 match."""
+    parts = urlsplit(url)
+    port = parts.port or {'http': 80, 'https': 443}.get(parts.scheme)
+    return f"{parts.scheme}://{parts.hostname or ''}" + (f":{port}" if port else '')
+
+
 CONSENT_NEITHER = 'neither'
 CONSENT_RECEIVE = 'receive'
 CONSENT_CONTRIBUTE = 'contribute'

@@ -25,7 +25,7 @@ def test_list_then_restore(app_client, fp_feed):
     apply_catalog(db, _manifest('c-1', 'c-2', 'c-3', 'c-4'))
     apply_catalog(db, _manifest('c-1', 'c-2', version=2))
     listing = app_client.get('/api/v1/community-patterns/snapshots').get_json()['snapshots']
-    assert set(listing[0]) == {'id', 'takenAt', 'patternCount', 'cursor'}
+    assert set(listing[0]) == {'id', 'takenAt', 'patternCount', 'cursor', 'serverOrigin'}
     assert listing[0]['patternCount'] == 4
     r = app_client.post(f"/api/v1/community-patterns/snapshots/{listing[0]['id']}/restore", headers=csrf(app_client))
     assert r.status_code == 200
@@ -90,3 +90,18 @@ def test_combined_body_with_one_invalid_field_changes_nothing(app_client):
                 'cron': '0 3 * * *', **bad}
         assert app_client.put(url, json=body, headers=csrf(app_client)).status_code == 400
         assert app_client.get(url).get_json() == before
+
+
+def test_restore_from_another_server_is_409(app_client, fp_feed):
+    import community_consent
+    db = fp_feed
+    db.delete_all_community_patterns()
+    apply_catalog(db, _manifest('c-1', 'c-2'))
+    apply_catalog(db, _manifest('c-1', version=2))
+    snap_id = app_client.get('/api/v1/community-patterns/snapshots').get_json()['snapshots'][0]['id']
+    try:
+        community_consent.save_server_url(db, 'https://other-server.example.com')
+        r = app_client.post(f'/api/v1/community-patterns/snapshots/{snap_id}/restore', headers=csrf(app_client))
+        assert r.status_code == 409 and r.get_json()['code'] == 'snapshot_server_mismatch'
+    finally:
+        community_consent.save_server_url(db, None)

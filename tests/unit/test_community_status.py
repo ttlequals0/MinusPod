@@ -15,6 +15,8 @@ from database import Database
 from tests.unit.adsieve_fixtures import NOT_READY, READY
 from utils.time import iso_after, utc_now_iso
 
+pytestmark = pytest.mark.real_background('adsieve_probe')
+
 FUTURE = '2099-01-01T00:00:00Z'
 
 

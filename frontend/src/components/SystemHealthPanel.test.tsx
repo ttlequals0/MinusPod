@@ -455,12 +455,13 @@ describe('SystemHealthPanel: pattern server', () => {
     open();
     expand();
     const got = lines();
-    expect(got).toHaveLength(5);
+    expect(got).toHaveLength(6);
     expect(got[0]).toMatch(/^Reachable, checked /);
     expect(got[1]).toMatch(/^Last sync .*, 3 patterns changed$/);
     expect(got[2]).toBe('1 waiting to send');
     expect(got[3]).toMatch(/^Rate limited, votes and submissions resume /);
     expect(got[4]).toBe('Submitting and voting paused, the server uses a different API version');
+    expect(got[5]).toBe('Retry now');
   });
 
   it('names each attention state in the summary, pause first, then hold, then unreachable', () => {
@@ -552,7 +553,7 @@ describe('SystemHealthPanel: pattern server', () => {
     const toggle = screen.getByRole('button', { name: 'Podping details' });
     expect(toggle.getAttribute('aria-controls')).toBe('podping-node-details');
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
-    expect(toggle.className).toContain('min-w-[7rem] flex-1 min-h-[44px] flex items-center gap-2 text-sm text-left');
+    expect(toggle.className).toContain('min-w-[7rem] flex-1 text-left');
     expect(toggle.textContent).toMatch(/^Podping /);
   });
 

@@ -8,6 +8,57 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
+## [2.104.6] - 2026-12-05
+
+### Added
+- Retry now for the AdSieve rate limit. When AdSieve answers that this instance has reached its daily limit, MinusPod holds every vote and submission until the time AdSieve gave. A Retry now button beside that message, in the status bar, Settings, System health and the export review step, ends the hold and sends what is waiting. If AdSieve still limits the instance, the hold comes back. The route is `POST /api/v1/community-patterns/hold/retry`.
+
+### Fixed
+- A server that keeps a connection open by sending its response headers a few bytes at a time could leave one background thread waiting per request. After 8 such requests are still waiting, new requests with a time limit fail at once instead of adding more.
+- The count of patterns that go to review from the export readiness check now uses the same list that is sent.
+
+## [2.104.5] - 2026-12-05
+
+### Changed
+- The AdSieve review step in the Export patterns dialog has a bulk bar above the pattern cards. It filters the list by tier, selects every listed pattern up to the limit of 50 per send, clears the selection, and sets one tier on every listed pattern that allows it. A pattern changed by a bulk tier change has to be selected again before it is sent, the same as one edited by hand.
+
+## [2.104.4] - 2026-12-04
+
+### Changed
+
+- Chapter boundary detection defaults to an output budget of 4096 tokens instead of 1500, like detection. A reasoning model spends the budget on reasoning before it writes the boundaries, so long windows ran out: the answer came back empty and was retried without reasoning, or came back cut off and lost its last boundaries. A value set in Settings is kept.
+- A thumbs up on an episode loads the patterns its promotion checks read once per rating instead of once per confirmed ad, so rating one with several ads is faster.
+- The readiness check in the Export patterns dialog has a checkbox on the Ready and Ready with warnings groups, so you can send only one group to the AdSieve review. Both start checked, and the dialog shows how many patterns go to review when one is unticked.
+
+### Fixed
+
+- Transcription chunk sizing now respects a container memory limit. Inside a limited container MinusPod read the host's free memory, which can be several times what the container may use, and risked an out-of-memory kill. It now uses whichever is smaller: the host's available memory or what is left under the cgroup limit (v1 and v2). It logs once when the limit is the lower one. (#1148)
+- System health rows on the Settings page are evenly spaced and the status dots line up with the text. The expand arrow sits right after the row text on both the Podping and AdSieve rows. Before, those two rows were taller than the others and the Podping arrow sat at the far right beside Check now.
+- Ads on either side of a kept marker, such as an outro with the keep action, are no longer merged into one marker over it. Edge refinement, the snap to 0:00, both refinement merges and the validator's gap merge and leading and trailing extensions stop at kept markers. A VAD gap extension stops at the first one while still counting the whole gap against its 60 s limit. An ad between two kept markers now stays its own marker and is cut only if it qualifies on its own; a short one that used to ride along with its neighbours can now stay in the audio. Two ads that were held together as one marker over a feed's length cap are now judged, and can be cut, separately. A merge declined at a kept marker still counts against the 300 s merged-ad limit, so the ads after it cannot merge over speech that stayed in the audio before.
+- A heuristic pre- or post-roll, or a VAD head, tail or signoff gap marker, is no longer created over a kept marker. The detector decides on the whole region as before and then declines; it never proposes a smaller piece instead.
+- The reviewer's no-cross holds no longer pull a trim back across a confident show intro or outro cue: a held start stops after the cue and a held end before it. This covers the untranscribed-audio hold (a trim that crosses or ends inside a wordless stretch), the boundary-cue hold and the absorbed-silence hold. In return, a removable ad-break cue or absorbed silence stays in the audio when a show cue lies between it and the reviewer's edge. A hold that crosses no show cue, and any marker with a measured DAI core, are unchanged.
+- An ad is no longer moved away from its reported position when its own start or end quote is there and only the sponsor name was misheard by the transcriber. An ad that is moved stops no later than the last speech that names the sponsor and keeps the model's original position as its `llm_start`/`llm_end`.
+- Intro, outro and recap markers are no longer moved by timestamp validation. They name no sponsor, so the words taken from their reason or end quote could move them onto show content.
+- The detection merge no longer folds a weak LLM detection into a text-pattern or fingerprint marker it overlaps. This applies to a detection below 0.9 confidence that the marker covers for half its length or less and that reaches past the marker's edge. Validation judges it on its own confidence instead of the pattern's. A remainder under 15 s that such a detection measured past a user or community pattern's estimated edge is dropped as it was before #1136. The part past the edge of a detection the pattern covers more of still joins the marker when it is 15 s or longer. So does a detection that only touches the marker or sits within 5 s of it. The detection merge also carries the closing words of the member that moves a marker's end.
+- A fingerprint or text-pattern match next to an ad of another category (for example a show's intro montage right after a dynamically inserted pre-roll) keeps its own marker. The detection merge, the filler-gap and same-sponsor merges and the validator's close-ad merge used to fold it into its neighbour. There it could lose its category, stage, pattern id and match span, and a review of the merged span could hold the whole remainder. A match overlapping its neighbour by more than a second still merges. Each piece is now judged and cut on its own evidence, the same cut it gets without the other piece. A hold the merged span drew only from its combined length (such as a feed's maximum ad duration) no longer applies.
+- When a pass-2 finding lies mostly inside a pass-1 hold, its parts outside the hold are now held for review instead of cut. Its category and sponsor describe the held audio. A keep action for what the outside part really is, such as a listener review request after a sponsor read, could never apply. This includes the tail past an estimated pattern hold's guessed end.
+- With show segments on, the detection prompt defined intro as the opening theme "and/or host introduction". The model labelled the hosts' spoken welcome and opening chat as intro, and a feed that removes intros cut it. Intro is now the produced opening (theme music, jingle or billboard) in the detection, verification and category repair prompts. A new rule says a host welcome is content, and the category description in the UI reads "Opening theme or jingle".
+- Chunked transcription no longer keeps a sentence twice where two chunks meet. Each chunk's edge segment is cut off mid-sentence, and both copies survived the merge whenever the next chunk's version ran past the previous chunk's end. The merge now cuts at a segment boundary both chunks agree on inside the span they both transcribed. It keeps the previous chunk's segments before that boundary and the next chunk's after it. A boundary is not used where the next chunk is missing speech that the previous chunk has after it. Without a usable boundary, every segment of the previous chunk is kept plus the next chunk's segments that end after them, so a sentence can still appear twice there.
+- Zero-length words stacked on the boundary between two transcript segments now stay with the segment whose text they belong to. A leading word of the next segment no longer ends up at the end of the previous one. Trailing words of the earlier segment are not pulled into the next. This applies when the earlier segment's words make up its text; if they never do, the words stay where they were placed before.
+- Learning used to skip a short brand the registry does not know yet, such as IKEA or PwC. It now learns one when the read writes a domain whose whole label is the brand (ikea.se, www.pwc.se). A spoken domain ("ikea dot com") or a promo code does not open the gate. Neither does a name that is only part of a domain's label (hellofresh.com, amazon-music.com), or a junk or generic web word (Show, Shop). A host transcribed with a space ("Magic Spoon.com") still counts for its last word. `.se` domains now count as brand evidence.
+- A reasoning model can leave a chapter boundary or show-notes answer cut off at its output budget, with reasoning taking most of the budget. That answer is now retried once with reasoning off, as an empty answer already was. This applies where the provider reports reasoning tokens (OpenRouter and OpenAI-compatible endpoints). The cut-off answer is kept when reasoning is already off or the retry fails, and a retry the provider rejects does not switch the chapter pass to its fallback defaults. Before, the partial list was read as complete and the window lost its last boundaries.
+- Restoring an AdSieve sync-history snapshot is refused when it came from a different AdSieve server than the one configured. It is also refused when it was saved while a server change was waiting for its first full sync. Before, the restore brought the old server's patterns back under the new server. A snapshot saved before this release still restores unless a server change is waiting. The snapshot list (`GET /api/v1/community-patterns/snapshots`) carries `serverOrigin`, and a refused restore answers 409 with code `snapshot_server_mismatch`.
+- Requests to AdSieve and the fetch of a feed's own transcript now stop at their time limit when the server sends its response headers slowly or not at all. Before, the limit covered only the response body.
+- An AdSieve server address with or without its default port (`https://example.com` and `https://example.com:443`) counts as the same server, so re-entering it no longer starts a full resync.
+
+### Removed
+
+- The startup backfill that created patterns from user confirmations with no pattern. It wrote patterns directly, skipping the learning checks, and read ad text from the processed transcript using bounds from the original audio. It stored the feed's numeric id, so its own duplicate check never found an existing pattern. It ran once, on the first start after its version marker changed (last in 2.76.1), so an install already on 2.76.1 or later never runs it again; an install upgrading from an older version no longer gets these patterns. A confirmation with no pattern is a normal state, since learning can decline a confirmation, and nothing turns it into a pattern after the fact.
+
+### Security
+
+- Updated `filelock` to 4.3.0, which fixes 30 published advisories (5 medium, 25 low).
+
 ## [2.104.3] - 2026-12-04
 
 ### Added

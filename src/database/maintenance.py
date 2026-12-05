@@ -387,6 +387,7 @@ class MaintenanceMixin:
                         final_sponsor_id = p['sponsor_id']
                         break
 
+            self.bump_pattern_generation()
             # Update the kept pattern with merged stats
             conn.execute(
                 '''UPDATE ad_patterns
@@ -474,6 +475,7 @@ class MaintenanceMixin:
                 'UPDATE ad_patterns SET sponsor_id = ? WHERE id = ?',
                 (sponsor_id, pattern['id'])
             )
+            self.bump_pattern_generation()
             updated_count += 1
             logger.info(f"Extracted sponsor '{sponsor}' for pattern {pattern['id']}")
 

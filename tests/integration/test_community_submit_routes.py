@@ -286,3 +286,43 @@ def test_the_instance_id_never_appears_in_a_response(app_client, own, contributi
 @pytest.mark.parametrize('ids', ['x', '1,x', ',', ','.join(str(i) for i in range(51))])
 def test_outbox_ids_validated(app_client, db, ids):
     assert app_client.get(f'{OUTBOX}?ids={ids}').status_code == 400
+
+
+RETRY = '/api/v1/community-patterns/hold/retry'
+FUTURE = '2099-01-01T00:00:00Z'
+
+
+def test_hold_retry_without_a_hold_changes_nothing(app_client, contributing):
+    response = app_client.post(RETRY, headers=csrf(app_client))
+    assert response.status_code == 200 and response.get_json() == {'cleared': False, 'released': 0}
+    assert_response_conforms('post', '/community-patterns/hold/retry', response, 200)
+    assert not contributing.ticks
+
+
+def test_hold_retry_clears_the_hold_and_releases_deferred_rows(app_client, contributing):
+    limited = contributing.enqueue_outbox('vote', json.dumps({'vote': 'up'}), community_id=NEW_ID)
+    contributing.finish_outbox(limited, 'pending', error='rate_limited', next_attempt_at=FUTURE)
+    community_hold.record_hold(contributing, FUTURE)
+    response = app_client.post(RETRY, headers=csrf(app_client))
+    assert response.status_code == 200 and response.get_json() == {'cleared': True, 'released': 1}
+    assert_response_conforms('post', '/community-patterns/hold/retry', response, 200)
+    assert community_hold.active_hold(contributing) == (None, None)
+    assert contributing.list_outbox(ids=[limited])[0]['next_attempt_at'] is None
+    assert contributing.ticks
+
+
+def test_hold_retry_comes_back_when_the_server_still_limits(app_client, contributing):
+    contributing.enqueue_outbox('vote', json.dumps({'vote': 'up'}), community_id=NEW_ID)
+    community_hold.record_hold(contributing, FUTURE)
+    app_client.post(RETRY, headers=csrf(app_client))
+    client = FakeClient(Result('rate_limited', 429, {'code': 'rate_limited'}, FUTURE, 'rate_limited'))
+    assert community_outbox.drain(contributing, client=client)['deferred'] == 1
+    assert community_hold.active_hold(contributing)[0] == FUTURE
+
+
+def test_hold_retry_needs_contribute_consent(app_client, db):
+    db.set_setting('community_consent', 'receive', is_default=False)
+    community_hold.record_hold(db, FUTURE)
+    response = app_client.post(RETRY, headers=csrf(app_client))
+    assert response.status_code == 409 and response.get_json()['code'] == 'consent_required'
+    assert community_hold.active_hold(db)[0] == FUTURE
