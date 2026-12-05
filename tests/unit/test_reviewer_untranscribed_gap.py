@@ -236,7 +236,7 @@ def test_gap_notes_tolerate_a_line_without_an_end():
 
 from types import SimpleNamespace
 
-from audio_analysis.base import AudioSegmentSignal
+from audio_analysis.base import AudioAnalysisResult, AudioSegmentSignal
 
 INTRO_SEGMENTS = [
     _worded(0.0, 37.7, 'welcome to the show everybody it is great to be here.'),
@@ -337,3 +337,201 @@ def test_show_intro_before_a_differential_ad_stays_out_of_the_cut_end_to_end(cap
             segments=segments, audio_analysis=_analysis([cue]))
     assert got[0] >= 54.8
     assert not [r for r in caplog.records if 'stopped at' in r.getMessage() or 'mismatch' in r.getMessage()]
+
+
+# ---------- A show cue inside a wordless gap stays out of the cut ----------
+
+# Sign-off ends 181.69 s, the show outro jingle plays 182.81-188.31 s, an ad-break cue
+# 189.94-191.90 s, then the sponsor read. The 10.4 s gap once pulled a reviewer start of 189.9
+# back to 181.69, cutting the jingle.
+OUTRO_GAP_SEGMENTS = [
+    _worded(150.0, 181.69, 'thats all for this morning, see you tomorrow.'),
+    _worded(192.11, 212.40, 'This episode is brought to you by Acme, try Acme free today.'),
+    _worded(213.0, 231.0, 'And now the weather for the rest of the morning.'),
+]
+
+
+def _outro_gap_clamp(cues, proposal=(189.9, 212.4)):
+    marker = dict(_marker(), start=177.7, end=212.4)
+    return _reviewer()._clamp_proposed_bounds(
+        marker, *proposal, 177.7, 212.4, 60, 'show', 'ep1',
+        segments=OUTRO_GAP_SEGMENTS, audio_analysis=_analysis(cues))
+
+
+AD_BREAK_CUE = _cue(189.94, 191.90, cue_type='ad_break_boundary', role='boundary')
+
+
+def test_reviewer_start_is_not_pulled_back_across_a_show_outro_in_the_gap():
+    cues = [_cue(182.81, 188.31, cue_type='show_outro', confidence=0.986), AD_BREAK_CUE]
+    assert _outro_gap_clamp(cues) == (188.31, 212.4)
+
+
+def test_gap_without_a_show_cue_still_holds_the_start():
+    assert _outro_gap_clamp([AD_BREAK_CUE]) == (181.69, 212.4)
+
+
+def test_show_cue_below_the_confidence_floor_still_holds_the_start():
+    cues = [_cue(182.81, 188.31, cue_type='show_outro', confidence=0.5), AD_BREAK_CUE]
+    assert _outro_gap_clamp(cues) == (181.69, 212.4)
+
+
+def test_reviewer_end_is_not_pushed_out_across_a_show_intro_in_the_gap():
+    segments = [_worded(100.0, 150.0, 'This episode is brought to you by Acme, try Acme free today.'),
+                _worded(170.0, 230.0, 'Welcome back to the show everybody.')]
+    marker = dict(_marker(), start=100.0, end=200.0)
+    got = _reviewer()._clamp_proposed_bounds(
+        marker, 100.0, 150.0, 100.0, 200.0, 60, 'show', 'ep1',
+        segments=segments, audio_analysis=_analysis([_cue(160.0, 165.0)]))
+    assert got == (100.0, 160.0)
+
+
+def test_show_outro_in_the_gap_stays_out_of_the_final_cut(monkeypatch):
+    reviewer = _reviewer()
+    monkeypatch.setattr(review, '_build_reviewer', lambda db, detector: reviewer)
+    body = '[{"start": 189.9, "end": 212.4, "is_ad": true, "confidence": 0.94}]'
+    monkeypatch.setattr('ad_reviewer.call_llm_for_window',
+                        lambda **kwargs: (_LLMResp(body), None))
+    cues = [_cue(182.81, 188.31, cue_type='show_outro', confidence=0.986), AD_BREAK_CUE]
+    run = _run_pipeline([dict(_marker(), start=177.7, end=212.4)], {'sponsor': 'remove'},
+                        segments=OUTRO_GAP_SEGMENTS, real_refine_reviewer=True,
+                        audio_analysis_result=AudioAnalysisResult(signals=cues), duration=232.0)
+    assert run['result'] is True
+    cuts = run['local_ap'].process_episode.call_args.args[1]
+    assert [(c['start'], c['end']) for c in cuts] == [(188.31, 212.4)]
+
+
+OUTRO = _cue(182.81, 188.31, cue_type='show_outro', confidence=0.986)
+
+
+@pytest.mark.parametrize('proposal_start, expected_start', [
+    # The hold before the cue crosses no show audio, so it still stops the start.
+    (182.0, 181.69),
+    # Inside the cue: nothing to hold.
+    (185.0, 185.0),
+    # Past the cue, or across the whole stretch: the start stops at the cue's end.
+    (189.9, 188.31),
+    (195.0, 188.31),
+])
+def test_held_start_stops_at_the_show_cue_it_would_cross(proposal_start, expected_start):
+    assert _outro_gap_clamp([OUTRO, AD_BREAK_CUE], (proposal_start, 212.4)) == (expected_start, 212.4)
+
+
+def test_hold_from_an_earlier_gap_stops_at_a_show_cue_in_a_later_gap():
+    segments = [_worded(120.0, 160.0, 'show talk before the break comes right here.'),
+                _worded(170.0, 181.69, 'thats all for this morning, see you tomorrow.'),
+                *OUTRO_GAP_SEGMENTS[1:]]
+    marker = dict(_marker(), start=155.0, end=212.4)
+    got = _reviewer()._clamp_proposed_bounds(
+        marker, 189.9, 212.4, 155.0, 212.4, 60, 'show', 'ep1',
+        segments=segments, audio_analysis=_analysis([OUTRO]))
+    assert got == (188.31, 212.4)
+
+
+def test_show_cue_reaching_past_the_gap_end_releases_the_start():
+    assert _outro_gap_clamp([_cue(182.0, 192.08, cue_type='show_outro')]) == (189.9, 212.4)
+
+
+@pytest.mark.parametrize('proposal_end, expected_end', [
+    # Past a cue that only grazes the gap's near edge: the far hold still applies.
+    (990.0, 1000.0),
+    # An end inside the cue stays there: holding it out would cut the cue.
+    (982.0, 982.0),
+])
+def test_show_cue_grazing_the_near_edge(proposal_end, expected_end):
+    marker = dict(_marker(), start=900.0, end=1000.0)
+    got = _reviewer()._clamp_proposed_bounds(
+        marker, 900.0, proposal_end, 900.0, 1000.0, 60, 'show', 'ep1',
+        segments=OUTRO_SEGMENTS, audio_analysis=_analysis([_cue(981.0, 982.06, cue_type='show_outro')]))
+    assert got == (900.0, expected_end)
+
+
+TWO_CUE_SEGMENTS = [_worded(0.0, 100.0, 'show talk before the break comes right here.'),
+                    _worded(140.0, 300.0, 'This episode is brought to you by Acme, try Acme free today.')]
+
+
+@pytest.mark.parametrize('proposal_start, expected_start', [
+    # Between the two cues the hold stops at the first cue's end.
+    (120.0, 110.0),
+    # Past both cues it stops at the last cue's end.
+    (139.0, 130.0),
+])
+def test_gap_with_two_show_cues(proposal_start, expected_start):
+    marker = dict(_marker(), start=90.0, end=300.0)
+    got = _reviewer()._clamp_proposed_bounds(
+        marker, proposal_start, 300.0, 90.0, 300.0, 60, 'show', 'ep1',
+        segments=TWO_CUE_SEGMENTS,
+        audio_analysis=_analysis([_cue(105.0, 110.0, cue_type='show_outro'),
+                                  _cue(125.0, 130.0, cue_type='show_intro')]))
+    assert got == (expected_start, 300.0)
+
+
+def test_recovered_hold_bounds_stop_at_the_show_cue():
+    index = TranscriptIndex(OUTRO_GAP_SEGMENTS)
+    marker = dict(_marker(), start=177.7, end=212.4)
+    assert ad_reviewer._hold_inward_limits(
+        marker, 189.9, 212.4, 177.7, 212.4, index, [], _analysis([OUTRO])) == (188.31, 212.4)
+
+
+def test_show_cue_inside_a_dai_core_is_left_to_the_core_floor():
+    # The core floor decides this edge; a cue barrier would flip its transcript support and widen the cut.
+    marker = _dai_marker(start=170.0, end=212.4, dai_core_spans=[{'start': 170.0, 'end': 212.4}],
+                         transcript_span={'start': 181.69, 'end': 212.4, 'offset_confirmed': True})
+    got = _reviewer()._clamp_proposed_bounds(
+        marker, 189.9, 212.4, 170.0, 212.4, 60, 'show', 'ep1',
+        segments=OUTRO_GAP_SEGMENTS, audio_analysis=_analysis([OUTRO]))
+    assert got == (181.69, 212.4)
+
+
+def test_absorbed_silence_hold_stops_at_the_show_cue():
+    # The absorbed silence stays in the audio: holding it in the cut would cut the show cue too.
+    marker = dict(_marker(), start=177.7, end=212.4,
+                  silent_absorbed_spans=[{'start': 177.7, 'end': 181.0}])
+    got = _reviewer()._clamp_proposed_bounds(
+        marker, 189.9, 212.4, 177.7, 212.4, 60, 'show', 'ep1',
+        segments=OUTRO_GAP_SEGMENTS, audio_analysis=_analysis([OUTRO]))
+    assert got == (188.31, 212.4)
+
+
+def test_recovered_hold_with_absorbed_silence_stops_at_the_show_cue():
+    marker = dict(_marker(), start=177.7, end=212.4,
+                  silent_absorbed_spans=[{'start': 177.7, 'end': 181.0}])
+    assert ad_reviewer._hold_inward_limits(
+        marker, 189.9, 212.4, 177.7, 212.4, TranscriptIndex(OUTRO_GAP_SEGMENTS), [],
+        _analysis([OUTRO])) == (188.31, 212.4)
+
+
+BREAK_SEGMENTS = [_worded(90.0, 300.0, 'This episode is brought to you by Acme, try Acme free today.')]
+
+
+@pytest.mark.parametrize('proposal, cues, expected', [
+    # A removable break-start cue holds the start, but not back across a show cue after it.
+    ((150.0, 300.0), [_cue(110.0, 112.0, cue_type='ad_break_start', role='start'), _cue(120.0, 125.0)],
+     (125.0, 300.0)),
+    # A show cue in front of the break cue is no barrier: the start still goes to the break cue.
+    ((150.0, 300.0), [_cue(110.0, 112.0, cue_type='ad_break_start', role='start'), _cue(105.0, 108.0)],
+     (109.95, 300.0)),
+    # End side: a break-end cue behind a show cue does not pull the end across it.
+    ((100.0, 250.0), [_cue(288.0, 290.0, cue_type='ad_break_end', role='end'),
+                      _cue(270.0, 275.0, cue_type='show_outro')],
+     (100.0, 270.0)),
+])
+def test_boundary_cue_hold_stops_at_a_show_cue(proposal, cues, expected):
+    marker = dict(_marker(), start=100.0, end=300.0)
+    got = _reviewer()._clamp_proposed_bounds(
+        marker, *proposal, 100.0, 300.0, 60, 'show', 'ep1',
+        segments=BREAK_SEGMENTS, audio_analysis=_analysis(cues))
+    assert got == expected
+
+
+def test_show_cue_on_a_dai_marker_is_left_to_the_core_floor():
+    # The core lies before the cue; a barrier would still flip the core floor and widen the cut.
+    words = [{'word': f'w{i}', 'start': 100.0 + 2 * i, 'end': 102.0 + 2 * i} for i in range(25)]
+    segments = [_worded(60.0, 98.0, 'show talk before the break comes right here.'),
+                {'start': 100.0, 'end': 150.0, 'text': ' '.join(w['word'] for w in words), 'words': words},
+                _worded(170.0, 200.0, 'This episode is brought to you by Acme, try Acme free today.')]
+    marker = _dai_marker(start=99.0, end=176.0, dai_core_spans=[{'start': 101.0, 'end': 150.0}],
+                         **{DAI_PROBE_SPANS: [{'start': 105.0, 'end': 109.0}]})
+    got = _reviewer()._clamp_proposed_bounds(
+        marker, 170.0, 176.0, 99.0, 176.0, 120, 'show', 'ep1',
+        segments=segments, audio_analysis=_analysis([_cue(162.0, 170.0, cue_type='show_outro')]))
+    assert got == (102.0, 176.0)

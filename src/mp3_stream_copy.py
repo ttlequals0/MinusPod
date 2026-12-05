@@ -16,6 +16,7 @@ from config import FFMPEG_LONG_TIMEOUT, FFPROBE_TIMEOUT
 from utils.audio import get_audio_duration
 from utils import subprocess_registry
 from utils.ffmpeg_run import SAFE_MEDIA_INPUT_ARGS
+from utils.markers import overlaps_any_span
 from utils.subprocess_registry import tracked_run
 
 logger = logging.getLogger(__name__)
@@ -585,7 +586,7 @@ def copy_mp3(source_path, output_path, cuts, barriers=(), replacement_path=None,
                 raise CopyUnavailable('Short kept MP3 span')
             start = boundaries[lo] / stream.rate
             end = (stream.decoded_samples if hi == count else boundaries[hi]) / stream.rate
-            if any(b['start'] < end and b['end'] > start for b in barriers):
+            if overlaps_any_span(barriers, start, end):
                 raise CopyUnavailable('Snapped MP3 cut crosses protected audio')
             snapped.append(dict(cut, start=start, end=end, replacement_duration=0.0))
             intervals.append((lo + first, hi + first))
@@ -599,7 +600,7 @@ def copy_mp3(source_path, output_path, cuts, barriers=(), replacement_path=None,
                 raise CopyUnavailable('Insufficient final retained audio')
             trailing = stream.decoded_samples - boundaries[previous]
             tail_end = stream.decoded_samples / stream.rate
-            if any(b['start'] < tail_end and b['end'] > snapped[-1]['start'] for b in barriers):
+            if overlaps_any_span(barriers, snapped[-1]['start'], tail_end):
                 raise CopyUnavailable('Snapped MP3 cut crosses protected audio')
             lo_f, _hi_f = intervals[-1]
             intervals[-1] = (lo_f, len(stream.frames))

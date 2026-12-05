@@ -175,19 +175,22 @@ def _profile_text(stats, transcript):
 
 
 def run_size(size, args):
-    _, patterns = catalog.build_catalog(size, seed=args.seed)
-    summary = catalog.mix_summary(patterns)
+    seeds = catalog.load_seeds(args.catalog)
+    _, patterns = catalog.build_catalog(size, seeds, seed=args.seed)
+    summary = catalog.mix_summary(patterns, seeds)
     with tempfile.TemporaryDirectory(prefix="patbench-") as tmp:
         build_start = time.perf_counter()
         # The app's database is a singleton, so build it in a throwaway process state.
         build = subprocess.run(
             [sys.executable, str(HERE / "run_benchmark.py"), "--build", tmp, "--size", str(size),
-             "--seed", str(args.seed)], capture_output=True, text=True)
+             "--seed", str(args.seed), "--catalog", str(args.catalog)],
+            capture_output=True, text=True)
         if build.returncode:
             raise RuntimeError(build.stderr[-2000:])
         out = Path(tmp) / "result.json"
         cmd = [sys.executable, str(HERE / "run_benchmark.py"), "--child", "--data-dir", tmp,
                "--size", str(size), "--out", str(out), "--repeats", str(args.repeats),
+               "--catalog", str(args.catalog),
                "--transcripts", *args.transcripts]
         if args.profile_size == size:
             cmd += ["--profile", str(args.out_dir / f"profile-{size}.txt")]
@@ -209,7 +212,7 @@ def run_size(size, args):
 
 def build_db(args):
     db = Database(data_dir=args.build)
-    sponsors, patterns = catalog.build_catalog(args.size, seed=args.seed)
+    sponsors, patterns = catalog.build_catalog(args.size, catalog.load_seeds(args.catalog), seed=args.seed)
     catalog.write_catalog(db, sponsors, patterns)
 
 
@@ -268,6 +271,8 @@ def render_markdown(report):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--catalog", type=Path, required=True,
+                    help="AdSieve mirror catalog.json to derive the synthetic catalog from")
     ap.add_argument("--sizes", type=int, nargs="+", default=[1000, 10000, 50000])
     ap.add_argument("--transcripts", nargs="+", default=DEFAULT_TRANSCRIPTS)
     ap.add_argument("--repeats", type=int, default=3)

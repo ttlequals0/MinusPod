@@ -42,6 +42,7 @@ const IDLE_STATUS = {
   processingPaused: false,
   processingSchedule: { enabled: false, open: true, nextChangeAt: null },
   failover: { active: [], targets: {} },
+  patternServer: null,
 };
 
 export const handlers: RequestHandler[] = [

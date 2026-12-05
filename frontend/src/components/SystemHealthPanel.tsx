@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useEffect, useState, type ReactNode } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { PodpingCheck, SystemStatus } from '../api/types';
-import { requestPodpingCheck } from '../api/settings';
-import { formatDateTime } from '../utils/format';
+import { getSystemStatus, requestPodpingCheck } from '../api/settings';
+import { formatDateTime, plural } from '../utils/format';
 import ChevronCaret from './ChevronCaret';
 import { FAILOVER_TARGETS, FAILOVER_TARGET_LABELS, type FailoverTargetName } from '../api/failover';
 import { btnBase, btnSecondary, touchTarget } from './buttonStyles';
@@ -112,9 +112,40 @@ function TranscriberRow({ t }: { t: NonNullable<SystemStatus['transcriber']> }) 
   );
 }
 
+const DETAIL_BOX = 'min-w-0 ml-4 mt-2 space-y-2 border-l border-border pl-3';
+
+// A health row that opens a detail box; `actions` sit beside the toggle.
+function Disclosure({ id, label, dot, name, detail, actions, children }: {
+  id: string; label: string; dot: string; name: string; detail: string; actions?: ReactNode; children: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const toggle = (
+    <button
+      type="button"
+      onClick={() => setOpen((v) => !v)}
+      aria-expanded={open}
+      aria-controls={id}
+      aria-label={label}
+      className={`min-w-[7rem] flex-1 min-h-[44px] flex items-center gap-2 text-sm text-left ${focusRing}`}
+    >
+      <span className={`mt-1.5 w-2 h-2 rounded-full shrink-0 ${dot}`} aria-hidden="true" />
+      <span className="min-w-0 flex-1">
+        <span className="text-foreground">{name}</span>
+        <span className="text-muted-foreground"> {detail}</span>
+      </span>
+      <ChevronCaret expanded={open} className="w-4 h-4 shrink-0" />
+    </button>
+  );
+  return (
+    <div>
+      {actions ? <div className="flex flex-wrap items-center gap-2">{toggle}{actions}</div> : toggle}
+      {open && <div id={id} className={DETAIL_BOX}>{children}</div>}
+    </div>
+  );
+}
+
 function PodpingRow({ p }: { p: NonNullable<SystemStatus['podping']> }) {
   const queryClient = useQueryClient();
-  const [open, setOpen] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const [submitting, setSubmitting] = useState(false);
   const [requestError, setRequestError] = useState<string | null>(null);
@@ -164,23 +195,13 @@ function PodpingRow({ p }: { p: NonNullable<SystemStatus['podping']> }) {
   }
   if (p.listenerEnabled && p.allNodesDown) detail += '; RSS polling remains independent';
   return (
-    <div>
-      <div className="flex items-center gap-2">
-        <button
-          type="button"
-          onClick={() => setOpen((value) => !value)}
-          aria-expanded={open}
-          aria-controls="podping-node-details"
-          aria-label="Podping details"
-          className={`min-w-0 flex-1 min-h-[44px] flex items-center gap-2 text-sm text-left ${focusRing}`}
-        >
-          <span className={`mt-1.5 w-2 h-2 rounded-full shrink-0 ${DOT[tone]}`} aria-hidden="true" />
-          <span className="min-w-0 flex-1">
-            <span className="text-foreground">Podping</span>
-            <span className="text-muted-foreground"> {detail}</span>
-          </span>
-          <ChevronCaret expanded={open} className="w-4 h-4 shrink-0" />
-        </button>
+    <Disclosure
+      id="podping-node-details"
+      label="Podping details"
+      dot={DOT[tone]}
+      name="Podping"
+      detail={detail}
+      actions={(
         <button
           type="button"
           disabled={isChecking}
@@ -205,33 +226,30 @@ function PodpingRow({ p }: { p: NonNullable<SystemStatus['podping']> }) {
             {isChecking ? 'Checking...' : 'Check now'}
           </span>
         </button>
-      </div>
-      {open && (
-        <div id="podping-node-details" className="min-w-0 ml-4 mt-2 space-y-2 border-l border-border pl-3">
-          {p.nodes.map((node) => {
-            const state = nodeState(node);
-            return (
-              <div key={node.node} className="min-w-0 max-w-full flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
-                <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${DOT[state.tone]}`} aria-hidden="true" />
-                <span className="font-medium text-foreground break-all">{node.node}</span>
-                {node.active && <span className={`${badgeBase} ${tint.primary}`}>Active</span>}
-                <span className={`${badgeBase} ${state.tone === 'healthy' ? tint.success : state.tone === 'warning' ? tint.warning : 'bg-muted text-muted-foreground'}`}>
-                  {state.label}
-                </span>
-                {node.lastSuccessAt && (
-                  <span className="text-muted-foreground">Last seen {formatDateTime(node.lastSuccessAt)}</span>
-                )}
-              </div>
-            );
-          })}
-          {(requestError || check?.status === 'error') && (
-            <div role="alert" className="text-xs text-destructive">
-              {requestError || check?.message || 'Could not run check.'}
-            </div>
-          )}
+      )}
+    >
+      {p.nodes.map((node) => {
+        const state = nodeState(node);
+        return (
+          <div key={node.node} className="min-w-0 max-w-full flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+            <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${DOT[state.tone]}`} aria-hidden="true" />
+            <span className="font-medium text-foreground break-all">{node.node}</span>
+            {node.active && <span className={`${badgeBase} ${tint.primary}`}>Active</span>}
+            <span className={`${badgeBase} ${state.tone === 'healthy' ? tint.success : state.tone === 'warning' ? tint.warning : 'bg-muted text-muted-foreground'}`}>
+              {state.label}
+            </span>
+            {node.lastSuccessAt && (
+              <span className="text-muted-foreground">Last seen {formatDateTime(node.lastSuccessAt)}</span>
+            )}
+          </div>
+        );
+      })}
+      {(requestError || check?.status === 'error') && (
+        <div role="alert" className="text-xs text-destructive">
+          {requestError || check?.message || 'Could not run check.'}
         </div>
       )}
-    </div>
+    </Disclosure>
   );
 }
 
@@ -255,10 +273,55 @@ function FailoverRow({ status }: { status: SystemStatus }) {
   return <Row tone={active.length > 0 ? 'warning' : 'healthy'} label="Failover" detail={detail} />;
 }
 
-function SystemHealthPanel({ status }: { status: SystemStatus }) {
+// Not part of rollupHealth: a pattern server outage never degrades the instance.
+function PatternServerRow({ p }: { p: NonNullable<SystemStatus['patternServer']> }) {
+  const mode = p.mode === 'contribute' ? 'receiving and contributing' : 'receiving';
+  const paused = p.contractCompatible === false;
+  const attention = paused ? 'sending paused' : p.holdUntil ? 'rate limited' : p.reachable === false ? 'not reachable' : null;
+  const lines: string[] = [];
+  if (p.reachable !== null && p.reachable !== undefined) {
+    const when = p.checkedAt ? `, checked ${formatDateTime(p.checkedAt)}` : '';
+    const why = !p.reachable && p.reachableDetail ? `: ${p.reachableDetail}` : '';
+    lines.push(`${p.reachable ? 'Reachable' : 'Not reachable'}${when}${why}`);
+  } else {
+    lines.push('Not checked yet');
+  }
+  if (p.lastSuccessAt) {
+    lines.push(`Last sync ${formatDateTime(p.lastSuccessAt)}${p.lastChanged != null ? `, ${plural(p.lastChanged, 'pattern')} changed` : ''}`);
+  }
+  if (p.mode === 'contribute' && p.outboxCount > 0) lines.push(`${p.outboxCount} waiting to send`);
+  if (p.holdUntil) lines.push(`Rate limited, votes and submissions resume ${formatDateTime(p.holdUntil)}`);
+  if (paused) lines.push('Submitting and voting paused, the server uses a different API version');
+  const tone = p.reachable === false || p.holdUntil || paused ? 'warning' : p.reachable ? 'healthy' : 'neutral';
+  return (
+    <Disclosure
+      id="adsieve-details"
+      label="AdSieve details"
+      dot={DOT[tone]}
+      name="AdSieve"
+      detail={attention ? `${mode}; ${attention}` : mode}
+    >
+      {lines.map((line) => (
+        <div key={line} className="text-xs text-muted-foreground break-words">{line}</div>
+      ))}
+    </Disclosure>
+  );
+}
+
+const PROBE_REFETCH_MS = 60_000;
+
+// sectionVisible: the host section is expanded. Only an open panel asks the server to check AdSieve.
+function SystemHealthPanel({ status, sectionVisible }: { status: SystemStatus; sectionVisible: boolean }) {
   const [open, setOpen] = useState(false);
   const problemCount = useFeedProblems().data?.count ?? 0;
-  if (!status.transcriber && !status.podping && !status.feedRefresh && !status.failover) return null;
+  const probe = useQuery({
+    queryKey: ['status-probe'],
+    queryFn: () => getSystemStatus({ probe: true }),
+    enabled: open && sectionVisible && !!status.patternServer,
+    refetchInterval: PROBE_REFETCH_MS,
+  });
+  const patternServer = (open && sectionVisible ? probe.data?.patternServer : null) ?? status.patternServer;
+  if (!status.transcriber && !status.podping && !status.feedRefresh && !status.failover && !status.patternServer) return null;
   const overall = rollupHealth(status);
   return (
     <div className={`${subCard} mt-4`}>
@@ -288,6 +351,7 @@ function SystemHealthPanel({ status }: { status: SystemStatus }) {
           {status.podping && <PodpingRow p={status.podping} />}
           {status.feedRefresh && <FeedRefreshRow f={status.feedRefresh} />}
           {status.failover && <FailoverRow status={status} />}
+          {patternServer && <PatternServerRow p={patternServer} />}
           <FeedProblems />
         </div>
       )}

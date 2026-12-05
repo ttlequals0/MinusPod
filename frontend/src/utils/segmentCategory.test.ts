@@ -1,5 +1,21 @@
 import { describe, expect, it } from 'vitest';
-import { confirmLabel, rejectLabel, resolveCategoryAction } from './segmentCategory';
+import { confirmLabel, rejectLabel, resolveCategoryAction, segmentCategoryLabel } from './segmentCategory';
+
+describe('segmentCategoryLabel', () => {
+  it('returns the display label for a known category', () => {
+    expect(segmentCategoryLabel('cross_promo')).toBe('Cross-promo');
+  });
+
+  it('falls back to the raw value for an unknown category', () => {
+    expect(segmentCategoryLabel('something_new')).toBe('something_new');
+  });
+
+  it('returns an empty string when unset', () => {
+    expect(segmentCategoryLabel(undefined)).toBe('');
+    expect(segmentCategoryLabel(null)).toBe('');
+    expect(segmentCategoryLabel('')).toBe('');
+  });
+});
 
 describe('confirmLabel', () => {
   it('calls a sponsor or uncategorized marker an ad', () => {

@@ -1,0 +1,9 @@
+{
+  "status": 200,
+  "body": {
+    "result": "duplicate",
+    "community_id": "0b6e5c1a-7d34-4f1e-9a52-3c8d1e6f7a40",
+    "canonical_hash": "a1c903623d661830370c63cc0197bae69c47d2422409f937ac49d097dfa50d73",
+    "dropped_variants": []
+  }
+}

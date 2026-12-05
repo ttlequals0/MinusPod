@@ -12,6 +12,9 @@ _test_data_dir = tempfile.mkdtemp(prefix='podcast_slug_test_')
 os.environ.setdefault('DATA_DIR', _test_data_dir)
 
 
+pytestmark = pytest.mark.usefixtures('no_feed_fetch')
+
+
 class _FakeParsedFeed:
     def __init__(self, title: str):
         self.feed = {'title': title}

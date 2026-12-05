@@ -11,14 +11,19 @@ from typing import NamedTuple
 from brand_contamination import contaminating_brands
 from brand_matchers import BrandScan, brand_scan, normalize_aliases
 from config import SEGMENT_CATEGORIES
+from database.podcasts import is_local_feed
+from community_submit import SUBMITTED_RESULTS, BAND_DUPLICATE, band_of, dedupe_edited
 from community_text_rules import MAX_ALIASES, MAX_DURATION_SECONDS, clean, valid_language, validate_sponsor_name
 from pattern_usage import is_unused
 from sponsor_service import foreign_domain_labels
 from utils.constants import canonical_sponsor, names_the_show
 from utils.language import get_pattern_language
 from utils.json_fields import decode_json_list
+from utils.pattern_edit import edit_state
 from utils.pattern_merge import is_own
-from utils.pattern_tiers import TIER_ALL, TIER_ID_FIELDS, feed_facts, pattern_tiers, tier_id
+from utils.pattern_tiers import (
+    SCOPE_TO_TIER, TIER_ALL, TIER_ID_FIELDS, TierResult, feed_facts, pattern_tiers, tier_id,
+)
 from utils.shared_rules import names_in_text
 from utils.community_tags import (
     CANONICAL_MONTHS,
@@ -354,6 +359,22 @@ def build_export_payload(
     return payload
 
 
+def _base_values(pattern, sponsors, payload, override, build_kwargs) -> dict:
+    """Sponsor, aliases and tags the payload carries with no override, the starting point for the editor."""
+    if override:
+        try:
+            payload = build_export_payload(pattern, sponsors, **build_kwargs)
+        except ExportError:
+            # Runs when the stored values fail a gate that the override cleared; start from them unprocessed.
+            subject = _resolve_subject(pattern, sponsors, None)
+            return {'sponsor': subject.name or '', 'aliases': list(subject.aliases), 'tags': []}
+    return {
+        'sponsor': payload.get('sponsor') or '',
+        'aliases': list(payload.get('sponsor_aliases') or []),
+        'tags': list(payload.get('sponsor_tags') or []),
+    }
+
+
 def _use_seed_spelling(payload: dict, seed_name: str) -> None:
     """Ship the seed list's spelling and keep the original as an alias so the name still appears in the text; left alone when the alias list is full."""
     original = payload['sponsor']
@@ -449,7 +470,7 @@ class Readiness(NamedTuple):
     """Outcome of a readiness check.
 
     ready: the cleaned payload of each ready pattern.
-    rejected: `{id, sponsor, reasons:[str]}` for patterns that failed pre-flight.
+    rejected: `{id, sponsor, reasons:[str], code}` for patterns that failed pre-flight; `code` names the kind of failure.
     warnings: `{id, sponsor, warnings:[{code, message}]}` for ready patterns with non-blocking findings.
     omitted: `{id, reason}` ('disabled' or 'unused') for patterns left out of the list, not rejected.
     tiers: `{id, allowed:[tier], narrowest}` for each ready pattern; a pattern with no allowed tier is rejected.
@@ -477,17 +498,83 @@ def _feed_facts_for(db, patterns: list[dict], rows: dict):
     return facts, network_ids, platform_ids, slugs
 
 
+REASON_UNEDITED = 'Unchanged AdSieve pattern. Edit it to submit your version as a variant.'
+REASON_NOT_SYNCED = "AdSieve has not confirmed this pattern's original yet. Run a sync first."
+REASON_ORIGINAL_REMOVED = 'Its original was removed from AdSieve, so it cannot be a variant.'
+REASON_VARIANT_KEEPS_SPONSOR = "A variant keeps the original's sponsor and language."
+REASON_TOO_CLOSE = 'Too close to the AdSieve original to be a variant.'
+REASON_LOCAL_FEED = 'This pattern comes from a local feed, which is not shared.'
+REASON_TIER_NOT_ALLOWED = 'That sharing tier is not allowed for this pattern.'
+# Stable `code` of a rejection; only `invalid` can be fixed by editing the sponsor or tags.
+REJECT_NOT_FOUND = 'not_found'
+REJECT_ADSIEVE_STATE = 'adsieve_state'
+REJECT_LOCAL_FEED = 'local_feed'
+REJECT_TIER = 'tier'
+REJECT_INVALID = 'invalid'
+REJECT_VARIANT = 'variant'
+REASON_OMITTED_DEFAULT = 'Left out.'
+REASON_OMITTED = {
+    'submitted': 'Already submitted.',
+    'disabled': 'Turned off, so it is left out.',
+    'unused': 'Not matched lately, so it is left out.',
+}
+
+
+def _adsieve_refusal(pattern: dict) -> str | None:
+    """Why an AdSieve row cannot be submitted at all, else None for an edited row that can."""
+    state = edit_state(pattern)
+    if state == 'not_synced':
+        return REASON_NOT_SYNCED
+    if state == 'unedited':
+        return REASON_UNEDITED
+    if pattern.get('community_removal_reason'):
+        return REASON_ORIGINAL_REMOVED
+    return None
+
+
+def _already_submitted(pattern: dict) -> bool:
+    return pattern.get('community_submit_result') in SUBMITTED_RESULTS
+
+
+def _own_tier_only(pattern: dict, tier: TierResult) -> TierResult:
+    """An edited AdSieve row may only go out at the level of its own scope."""
+    own = SCOPE_TO_TIER.get(pattern.get('scope'), TIER_ALL)
+    if own in tier.allowed:
+        return TierResult((own,), own, {})
+    return TierResult((), None, {own: tier.blocked.get(own) or REASON_TIER_NOT_ALLOWED})
+
+
+def _variant_mismatch(pattern: dict, payload: dict) -> bool:
+    """True when the sponsor or language no longer equals the server's, which the variant link requires."""
+    same_sponsor = (payload.get('sponsor') or '').casefold() == (pattern.get('community_synced_sponsor') or '').casefold()
+    language = (payload.get('source_language') or '').split('-')[0].lower()
+    return not (same_sponsor and language == (pattern.get('community_synced_language') or '').lower())
+
+
+def _variant_refusal(pattern: dict, payload: dict) -> str | None:
+    """Why an edited AdSieve row cannot go out as a variant of its original, else None."""
+    if _variant_mismatch(pattern, payload):
+        return REASON_VARIANT_KEEPS_SPONSOR
+    if dedupe_edited(pattern, payload)['band'] == BAND_DUPLICATE:
+        return REASON_TOO_CLOSE
+    return None
+
+
 def check_readiness(
     pattern_ids: list[int],
     db,
     overrides: dict[int, dict] | None = None,
     *,
     unused_days: int,
+    tier_choices: dict[int, str] | None = None,
+    band: bool = False,
 ) -> Readiness:
     """Run the export checks on each id.
 
     `overrides` maps pattern id -> partial field dict forwarded to build_export_payload (e.g. a corrected
     sponsor name). `unused_days` is the Pattern Cleanup window for leaving out long-unused patterns.
+    `tier_choices` maps pattern id -> the sharing tier to build the payload for; a tier the pattern cannot use rejects it.
+    `band` adds the AdSieve dedupe band to each ready payload as `dedupe_band`.
     """
     sponsors = db.get_known_sponsors(active_only=False)
     scan = brand_scan(sponsors)
@@ -500,48 +587,72 @@ def check_readiness(
     tiers: list[dict] = []
     languages: dict = {}
     podcast_rows: dict = {}
+    candidates: dict = {}
     facts, network_ids, platform_ids, slugs = _feed_facts_for(db, list(patterns_by_id.values()), podcast_rows)
+
+    def reject(pid: int, pattern: dict | None, reasons: list[str], code: str) -> None:
+        sponsor = _sponsor_name_for(pattern, sponsors) if pattern else None
+        rejected.append({'id': pid, 'sponsor': sponsor, 'reasons': list(reasons), 'code': code})
+
     for pid in pattern_ids:
         pattern = patterns_by_id.get(pid)
         if not pattern:
-            rejected.append({'id': pid, 'sponsor': None, 'reasons': ['pattern not found']})
+            reject(pid, None, ['pattern not found'], REJECT_NOT_FOUND)
             continue
-        if not is_own(pattern):
-            rejected.append({
-                'id': pid,
-                'sponsor': _sponsor_name_for(pattern, sponsors),
-                'reasons': ['AdSieve patterns cannot be submitted'],
-            })
-            continue
+        adsieve = not is_own(pattern)
+        if adsieve:
+            refusal = _adsieve_refusal(pattern)
+            if refusal:
+                reject(pid, pattern, [refusal], REJECT_ADSIEVE_STATE)
+                continue
         if not pattern.get('is_active', 1):
             omitted.append({'id': pid, 'reason': 'disabled'})
             continue
         if is_unused(pattern, unused_days):
             omitted.append({'id': pid, 'reason': 'unused'})
             continue
+        if _already_submitted(pattern) or (adsieve and pattern.get('community_variant_id')):
+            omitted.append({'id': pid, 'reason': 'submitted'})
+            continue
+        if band and is_local_feed(_podcast_row(db, slugs[pid], podcast_rows)):
+            reject(pid, pattern, [REASON_LOCAL_FEED], REJECT_LOCAL_FEED)
+            continue
         if not (pattern.get('source_language') or '').strip():
             # Copy so the stored row stays untouched; the language goes into the payload only.
             pattern = {**pattern, 'source_language': _learned_language(db, slugs[pid], languages)}
         tier = pattern_tiers(pattern, facts.get(pid), network_ids, platform_ids)
+        if adsieve:
+            tier = _own_tier_only(pattern, tier)
+        chosen = (tier_choices or {}).get(pid)
+        if chosen and tier.allowed and chosen not in tier.allowed:
+            reject(pid, pattern, [REASON_TIER_NOT_ALLOWED], REJECT_TIER)
+            continue
+        chosen = chosen or tier.narrowest
         try:
             override = (overrides or {}).get(pid)
-            payload = build_export_payload(
-                pattern, sponsors, override=override, scan=scan,
-                own_names=_own_show_names(db, slugs[pid], show_names, podcast_rows),
-                tier=tier.narrowest or TIER_ALL, shared_id=tier_id(tier.narrowest, pattern, facts.get(pid)))
+            build_kwargs = {
+                'scan': scan, 'tier': chosen or TIER_ALL,
+                'own_names': _own_show_names(db, slugs[pid], show_names, podcast_rows),
+                'shared_id': tier_id(chosen, pattern, facts.get(pid))}
+            payload = build_export_payload(pattern, sponsors, override=override, **build_kwargs)
         except ExportError as e:
-            rejected.append({
-                'id': pid,
-                'sponsor': _sponsor_name_for(pattern, sponsors),
-                'reasons': list(e.reasons),
-            })
+            reject(pid, pattern, e.reasons, REJECT_INVALID)
             continue
         if not tier.allowed:
-            rejected.append({'id': pid, 'sponsor': _sponsor_name_for(pattern, sponsors),
-                             'reasons': list(tier.blocked.values())})
+            reject(pid, pattern, list(tier.blocked.values()), REJECT_TIER)
             continue
+        entry = {'id': pid, 'allowed': list(tier.allowed), 'narrowest': tier.narrowest}
+        if adsieve:
+            refusal = _variant_refusal(pattern, payload)
+            if refusal:
+                reject(pid, pattern, [refusal], REJECT_VARIANT)
+                continue
+            payload['variant_of'] = entry['variantOf'] = pattern['community_id']
+        if band:
+            payload['dedupe_band'] = band_of(db, payload, candidates)
+            payload['base'] = _base_values(pattern, sponsors, payload, override, build_kwargs)
         ready.append(payload)
-        tiers.append({'id': pid, 'allowed': list(tier.allowed), 'narrowest': tier.narrowest})
+        tiers.append(entry)
         found = _readiness_warnings(pattern, payload)
         if found:
             warnings.append({'id': pid, 'sponsor': _sponsor_name_for(pattern, sponsors), 'warnings': found})

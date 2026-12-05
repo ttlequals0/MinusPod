@@ -19,7 +19,7 @@ import transcriber
 from config import (
     FAILOVER_API_TARGET_NAMES, HTTP_TIMEOUT_PROBE, WHISPER_BACKEND_API, WHISPER_BACKEND_LOCAL,
     PARAKEET_MODEL_NAME, WHISPER_BACKEND_PARAKEET, WHISPER_LOCAL_BACKENDS,
-    DEFAULT_OPENAI_BASE_URL, coerce_bool_setting, resolve_whisper_device,
+    DEFAULT_OPENAI_BASE_URL, coerce_bool_setting, get_env_backed_int, resolve_whisper_device,
     PROVIDER_TYPESAFE, PROVIDER_SYSTEMONE_COMPATIBLE, TYPESAFE_SYSTEMONE_URL,
 )
 from utils.http import redact_exc, redact_log_text
@@ -300,15 +300,16 @@ _PROBE_CONFIG = {
     ),
     'whisper:active': (
         ('whisper_backend', 'whisper_api_base_url', 'whisper_api_key',
-         'whisper_model', 'whisper_compute_type', 'whisper_device'),
+         'whisper_model', 'whisper_compute_type', 'whisper_device', 'whisper_cpu_threads'),
         ('WHISPER_BACKEND', 'WHISPER_API_BASE_URL', 'WHISPER_API_KEY',
-         'WHISPER_MODEL', 'WHISPER_DEVICE', 'WHISPER_COMPUTE_TYPE'),
+         'WHISPER_MODEL', 'WHISPER_DEVICE', 'WHISPER_COMPUTE_TYPE', 'WHISPER_CPU_THREADS'),
     ),
     'whisper:failover': (
         ('failover_whisper_enabled', 'failover_whisper_backend',
          'failover_whisper_api_base_url', 'failover_whisper_api_key',
-         'failover_whisper_model', 'whisper_model', 'whisper_compute_type', 'whisper_device'),
-        ('WHISPER_MODEL', 'WHISPER_DEVICE', 'WHISPER_COMPUTE_TYPE'),
+         'failover_whisper_model', 'whisper_model', 'whisper_compute_type', 'whisper_device',
+         'whisper_cpu_threads'),
+        ('WHISPER_MODEL', 'WHISPER_DEVICE', 'WHISPER_COMPUTE_TYPE', 'WHISPER_CPU_THREADS'),
     ),
 }
 _PROBE_REQUEST_PREFIX = 'failover_probe_requested:'
@@ -556,6 +557,7 @@ def _local_runtime_config(settings: dict, environment: dict, backend: str) -> di
         'device': device,
         'compute_type': transcriber.settings.canonical_compute_type(
             settings.get('whisper_compute_type') or environment.get('WHISPER_COMPUTE_TYPE')),
+        'cpu_threads': get_env_backed_int('whisper_cpu_threads', settings=settings) if device == 'cpu' else 0,
     }
 
 

@@ -15,11 +15,9 @@ from ad_detector.cue_pair_ads import (
     SKIP_COVERED,
 )
 from ad_detector.cue_telemetry import cue_key as _diag_key
+from utils.markers import overlaps_any_span
 
 logger = logging.getLogger('podcast.claude.cue_cut')
-
-def _overlaps_existing_ad(ads: list[dict], start: float, end: float) -> bool:
-    return any(a['start'] < end and a['end'] > start for a in ads)
 
 
 def synthesize_ads_from_cue_matches(
@@ -46,7 +44,7 @@ def synthesize_ads_from_cue_matches(
         if c.confidence < min_confidence:
             skip_diagnostics[key] = SKIP_BELOW_CONFIDENCE
             continue
-        if _overlaps_existing_ad(new_ads, float(c.start), float(c.end)):
+        if overlaps_any_span(new_ads, float(c.start), float(c.end)):
             skip_diagnostics[key] = SKIP_COVERED
             continue
         cue_type = details.get('cue_type', AUDIO_CUE_TYPE_DEFAULT)

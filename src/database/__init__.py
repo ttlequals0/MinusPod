@@ -29,7 +29,9 @@ from database.downloads import DownloadHistoryMixin
 from database.provider_admission import ProviderAdmissionMixin
 from database.upload_reservations import UploadReservationMixin
 from database.failover_events import FailoverEventsMixin
+from database.community_outbox import CommunityOutboxMixin
 from database.community_snapshots import CommunitySnapshotMixin
+from database.community_stats import CommunityStatsMixin
 from database.patterns import SYNC_GUARD_DROP_SQL, SYNC_GUARD_SQL
 from database.pattern_cleanup import PatternCleanupMixin
 from database.sponsor_cleanup import SponsorCleanupMixin
@@ -272,7 +274,7 @@ Each ad segment: {"start": FLOAT_SECONDS, "end": FLOAT_SECONDS, "confidence": FL
 - cross_promo: a produced segment promoting a different show
 - self_promo: the show promoting its own other content (another show, Patreon, merch, mailing list)
 - interaction: asking listeners to subscribe, rate, review, or follow the show
-- intro: the show's own opening billboard or theme
+- intro: the show's own opening billboard or theme (not the hosts' spoken welcome)
 - outro: the show's own sign-off, credits, or closing theme
 - recap: a summary of earlier content in the same episode
 An orphaned fragment left by a cut takes the category of the ad it belonged to.
@@ -491,7 +493,8 @@ class Database(SchemaMixin, PodcastMixin, EpisodeMixin, SettingsMixin,
                CueDetectionMixin, QueueMixin, SearchMixin, AuthLockoutMixin, PodpingHostMixin,
                FeedSubscriberMixin, ApiTokenMixin, ProviderAdmissionMixin,
                UploadReservationMixin, FailoverEventsMixin, PatternCleanupMixin, SponsorCleanupMixin,
-               DownloadHistoryMixin, YouTubeMixin, AdScopeMixin, CommunitySnapshotMixin):
+               DownloadHistoryMixin, YouTubeMixin, AdScopeMixin, CommunitySnapshotMixin,
+               CommunityOutboxMixin, CommunityStatsMixin):
     """SQLite database manager with thread-safe connections."""
 
     _instance = None

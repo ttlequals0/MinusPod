@@ -11,7 +11,8 @@ from audio_processor import get_replacement_duration
 from ad_validator import user_trimmed_keep_ranges
 from utils.markers import (EDGE_TOLERANCE, auto_confirm_releases, covering_confirm,
                            dai_core_spans, finite_number, fold_marker_pair, foldable_twin,
-                           locked_gap_bridgeable, merge_runs, reviewer_edge_locked,
+                           locked_gap_bridgeable, merge_runs, overlaps_any_span,
+                           reviewer_edge_locked,
                            reviewer_reject_stands, speech_units)
 
 from utils.time import (
@@ -287,7 +288,7 @@ def _snap_pass2_cuts_to_cues(processed_cuts, original_cuts, audio_analysis_resul
             if (new_value > value) if edge == 'start' else (new_value < value):
                 continue
             lo, hi = sorted((value, new_value))
-            if any(cut['start'] < hi and cut['end'] > lo for cut in blockers):
+            if overlaps_any_span(blockers, lo, hi):
                 continue
             # Show intro/outro music is content: an edge never moves across it.
             if show_cue_overlapping(cues, lo, hi, snap_min_confidence(snap_settings)):
@@ -352,7 +353,7 @@ def _validate_verification_ads(slug, episode_id, verification_ads_processed,
     the validator, mapped onto the processed timeline, so merges and extensions stop at the music.
 
     ``keep_barriers_processed`` holds hard protected ranges on the processed
-    timeline. Validator-only copies stay in the ordered span list so a removable
+    timeline. They reach the validator as ``kept_spans``, so a removable
     candidate cannot be merged or extended through them.
 
     ``ledger`` records rejected candidates, those merged into a sibling and
@@ -395,6 +396,7 @@ def _validate_verification_ads(slug, episode_id, verification_ads_processed,
         splice_veto=False,
         podcast_id=podcast_id,
         podcast_name=podcast_name,
+        kept_spans=keep_barriers_processed,
         hold_for_review=(resolve_hold_for_review(db, slug)
                          if hold_for_review is None else hold_for_review),
     )
@@ -406,16 +408,8 @@ def _validate_verification_ads(slug, episode_id, verification_ads_processed,
     for proc, orig in zip(verification_ads_processed, verification_ads_original, strict=True):
         proc['_orig_twin'] = orig
 
-    validation_input = list(verification_ads_processed)
-    for marker in keep_barriers_processed or []:
-        barrier = marker.copy()
-        barrier['_pass2_keep_barrier'] = True
-        # Also prevent a merge when validation is called without an action map.
-        barrier['held_for_review'] = True
-        validation_input.append(barrier)
-
     v_validation = v_validator.validate(
-        validation_input, audio_analysis=_show_cues_in_processed_time(
+        list(verification_ads_processed), audio_analysis=_show_cues_in_processed_time(
             audio_analysis_result, ts_map, beep),
         actions_map=segment_actions)
 
@@ -427,8 +421,6 @@ def _validate_verification_ads(slug, episode_id, verification_ads_processed,
     kept_processed, kept_original = [], []
     seen = set()
     for ad in v_validation.ads:
-        if ad.pop('_pass2_keep_barrier', False):
-            continue
         # Strip the pairing key from every validator output (rejected ones
         # included) so it can never leak into serialized payloads.
         orig = ad.pop('_orig_twin', None)
@@ -696,11 +688,6 @@ def _crosspass_cut_plan(pass1_cuts, pass1_markers, pass2_original_cuts,
             for right in candidates[index + 1:]):
         return None
 
-    def crosses_protected(start, end):
-        return any(
-            protected['start'] < end and protected['end'] > start
-            for protected in protected_ranges or [])
-
     def locked_at(cut, edge):
         return reviewer_edge_locked(cut, edge) or any(
             (locked := finite_number(marker.get(f'reviewer_locked_{edge}'))) is not None
@@ -731,7 +718,7 @@ def _crosspass_cut_plan(pass1_cuts, pass1_markers, pass2_original_cuts,
                 original_segments, current['end'], candidate['start']) < min_content)
         if (same_action and combines_passes and eligible
                 and end - start <= MAX_MERGED_DURATION
-                and not crosses_protected(start, end)):
+                and not overlaps_any_span(protected_ranges, start, end)):
             # Render cuts, not markers: the plan only feeds the audio rerender, never a reviewer clamp.
             current['end'] = max(current['end'], candidate['end'])
             current['_crosspass_sources'].update(candidate['_crosspass_sources'])

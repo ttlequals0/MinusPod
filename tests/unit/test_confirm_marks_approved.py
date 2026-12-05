@@ -1,6 +1,7 @@
 """Approving a held marker sets approved=True server-side (issue #509); it stays pending until a recut,
 and tolerance matching (like the reject path) keeps the apply-bar count stable across reloads and float drift."""
 import json
+import logging
 import os
 import tempfile
 from unittest.mock import MagicMock
@@ -62,6 +63,14 @@ def test_confirm_marks_matching_held_marker_approved(temp_db):
     assert approved[0]['held_for_review'] is True
     assert approved[0]['was_cut'] is False
     assert count == 2, "approval does not resolve the marker; count unchanged"
+
+
+def test_confirm_timing_log_names_the_remainder(temp_db, caplog):
+    slug, eid = _seed(temp_db, [_held(100.0, 200.0)])
+    with caplog.at_level(logging.DEBUG, logger='podcast.api'):
+        _confirm(temp_db, slug, eid, 100.0, 200.0)
+    line = next(r.getMessage() for r in caplog.records if 'Confirm correction:' in r.getMessage())
+    assert 'store_audio=' in line and 'other=' in line and 'total=' in line
 
 
 def test_confirm_matches_with_tolerance(temp_db):

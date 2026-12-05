@@ -171,13 +171,6 @@ if _stored_backfill_version != _BACKFILL_VERSION:
         audio_logger.warning(f"History backfill failed: {e}")
 
     try:
-        patterns_created = db.backfill_patterns_from_corrections()
-        if patterns_created > 0:
-            audio_logger.info(f"Created {patterns_created} patterns from existing corrections")
-    except Exception as e:
-        audio_logger.warning(f"Pattern backfill failed: {e}")
-
-    try:
         deduped = db.deduplicate_patterns()
         if deduped > 0:
             audio_logger.info(f"Removed {deduped} duplicate patterns")
@@ -682,6 +675,7 @@ from main_app.background import (
 )
 from whisper_pool import set_background_role
 from podping_listener import podping_listener_loop
+import community_outbox
 import db_backup_service
 import stall_watchdog
 from status_service import reconcile_startup_state
@@ -750,6 +744,7 @@ def _startup():
         processing_queue.reconcile_dead_owners()
         reset_stuck_processing_episodes()
         reconcile_startup_state(db)
+        community_outbox.release_stranded(db)
 
     # Register signal handlers for graceful shutdown (every worker needs them).
     for shutdown_signal in (signal.SIGTERM, signal.SIGINT):

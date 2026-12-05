@@ -29,10 +29,16 @@ export const SEGMENT_CATEGORY_DESCRIPTIONS: Record<SegmentCategory, string> = {
   cross_promo: 'Promos for other shows and the network',
   self_promo: "The show's own Patreon, merch, and subscribe asks",
   interaction: 'Follow, rate, and review reminders',
-  intro: 'Opening theme and welcome',
+  intro: 'Opening theme or jingle',
   outro: 'Closing credits and sign-off',
   recap: 'Previews and coming-up bumpers',
 };
+
+// Display label for a category; an unknown value shows as itself, an unset one as ''.
+export function segmentCategoryLabel(category?: string | null): string {
+  if (!category) return '';
+  return SEGMENT_CATEGORY_LABELS[category as SegmentCategory] ?? category;
+}
 
 // Sponsor, uncategorized and unknown categories all count as an ad.
 function isAdCategory(category?: string | null): boolean {

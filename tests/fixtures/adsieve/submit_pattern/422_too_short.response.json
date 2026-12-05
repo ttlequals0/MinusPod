@@ -1,0 +1,14 @@
+{
+  "status": 422,
+  "body": {
+    "code": "rejected",
+    "message": "Request refused.",
+    "reasons": [
+      {
+        "code": "text_length",
+        "field": "text_template",
+        "message": "String should have at least 50 characters"
+      }
+    ]
+  }
+}

@@ -149,3 +149,31 @@ export async function getAudioMatchingStats(
   const qs = buildQueryString({ from: params.from, to: params.to, podcastSlug: params.podcastSlug });
   return apiRequest<AudioMatchingStats>(`/stats/audio-matching${qs}`);
 }
+
+export interface AdSieveStats {
+  consent: 'neither' | 'receive' | 'contribute' | null;
+  enabled: boolean;
+  contributing: boolean;
+  adsCut: number;
+  secondsSaved: number;
+  // Ads cut that any pattern matched; the base of the AdSieve share.
+  patternMatchedAds: number;
+  topSponsors: { sponsor: string; ads: number }[];
+  patternsHeld: number;
+  patternsByCategory: { category: string | null; patterns: number }[];
+  patternsMatched: number;
+  patternsNeverMatched: number;
+  upvotesSent: number;
+  downvotesSent: number;
+  downvoteReasons: { reason: string; votes: number }[];
+  contributed: { created: number; variant: number; duplicate: number; rejected: number };
+  protectedPatterns: number;
+  editedPatterns: number;
+  removedAfterKeeping: number;
+  // When the cut log and the vote ledger started counting.
+  since: string | null;
+}
+
+export async function getAdSieveStats(): Promise<AdSieveStats> {
+  return apiRequest<AdSieveStats>('/stats/adsieve');
+}
