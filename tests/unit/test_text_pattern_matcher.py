@@ -1241,6 +1241,25 @@ class TestRefineBoundariesWholeSpan:
                               "network mystery.")
         assert out.start == 180.0
 
+    def _residual_pattern(self):
+        return AdPattern(id=1, text_template="x", intro_variants=[], outro_variants=[],
+                         sponsor="DeleteMe", scope="podcast")
+
+    def test_residual_excludes_the_segment_at_the_trim_point(self):
+        segments = [{'start': 0.0, 'end': 10.0, 'text': "Back to the story about the routers."},
+                    {'start': 10.0, 'end': 20.0, 'text': self.AD_LINE}]
+        assert self._fitted(self._matcher())._residuals_match(
+            self._residual_pattern(), segments, [(0.0, 10.0), (10.0, 20.0)]) == [False, True]
+
+    def test_residual_keeps_only_the_words_on_the_dropped_side_of_a_word_time(self):
+        text = "Back to the story about routers. " + self.AD_LINE
+        tokens = text.split()
+        segment = {'start': 0.0, 'end': float(len(tokens)), 'text': text,
+                   'words': [{'word': ' ' + token, 'start': float(i), 'end': i + 0.9}
+                             for i, token in enumerate(tokens)]}
+        assert self._fitted(self._matcher())._residuals_match(
+            self._residual_pattern(), [segment], [(0.0, 6.0)]) == [False]
+
     def test_fuzzy_find_all_returns_every_alignment_in_order(self):
         text = (f"{self.OUTRO.lower()} some unrelated filler about network routers "
                 f"and courtrooms here {self.OUTRO.lower()} the end")
@@ -1250,6 +1269,78 @@ class TestRefineBoundariesWholeSpan:
         assert hits[0][1] <= hits[1][0]
         assert text[hits[1][0]:hits[1][1]].startswith("go to joindeleteme")
         assert matcher._fuzzy_find_all(text, "completely different phrase about gardening tools", 90) == []
+
+
+class TestContentMatchRefinesInsideFewSegments:
+    """A content match is the window hull; phrase refinement must narrow it to a read that
+    sits inside a few segments, whose phrase segment the trim does not drop."""
+
+    SHOW = [
+        "Welcome back, today we dig into a long running network mystery from the nineties.",
+        "The researcher explained how the old routers were quietly repurposed overseas.",
+        "Later the story shifts to a courtroom where the defense questioned every log.",
+        "Nobody expected the witness to remember the exact hour of the outage that night.",
+        "The prosecutor then played a recording that nobody in the room had heard before.",
+        "It turned out the tapes had been sitting in a basement archive for twenty years.",
+    ]
+    READ = (
+        "This episode is brought to you by Acme Mattress, the mattress built for deep sleep. "
+        "Acme Mattress uses cooling foam layers and a hundred night trial so you can rest easy. "
+        "Right now listeners get thirty percent off any Acme Mattress order this month. "
+        "Go to acme mattress dot com slash podcast and use promo code podcast at checkout today."
+    )
+
+    def _segments(self, read_segments, seg_len, words=False):
+        """Show content from 400s in seg_len segments, the read split over read_segments from 600s on."""
+        segments = []
+        read_words = self.READ.split()
+        read_start = None
+        t = 400.0
+        while t < 800.0:
+            if t >= 600.0 and read_start is None:
+                read_start = t
+            k = int(round((t - read_start) / seg_len)) if read_start is not None else -1
+            if 0 <= k < read_segments:
+                n = len(read_words)
+                text = " ".join(read_words[k * n // read_segments:(k + 1) * n // read_segments])
+            else:
+                text = f"{self.SHOW[len(segments) % len(self.SHOW)]} Part {len(segments)}."
+            segments.append({'start': t, 'end': t + seg_len, 'text': text})
+            t += seg_len
+        if words:
+            for seg in segments:
+                tokens = seg['text'].split()
+                step = (seg['end'] - seg['start']) / len(tokens)
+                seg['words'] = [{'word': ' ' + token, 'start': seg['start'] + i * step,
+                                 'end': seg['start'] + (i + 0.9) * step}
+                                for i, token in enumerate(tokens)]
+        return segments
+
+    def _matches(self, temp_db, segments):
+        sponsor_id = temp_db.create_known_sponsor('Acme Mattress')
+        temp_db.create_ad_pattern(
+            scope='global', sponsor_id=sponsor_id, text_template=self.READ,
+            intro_variants=[_extract_intro_phrase(self.READ)],
+            outro_variants=[_extract_outro_phrase(self.READ)],
+            duration=20.0)
+        return TextPatternMatcher(db=temp_db).find_matches(segments)
+
+    @staticmethod
+    def _spans(matches):
+        return [(round(m.start, 1), round(m.end, 1), m.span_estimated) for m in matches]
+
+    def test_read_inside_two_segments_refines_to_its_phrases(self, temp_db):
+        out = self._matches(temp_db, self._segments(2, 10.0))
+        assert self._spans(out) == [(600.0, 620.0, False)]
+
+    def test_word_timed_read_inside_two_segments_refines_to_its_phrases(self, temp_db):
+        out = self._matches(temp_db, self._segments(2, 10.0, words=True))
+        assert self._spans(out) == [(600.0, 620.0, False)]
+
+    def test_read_inside_three_segments_refines_the_start_edge(self, temp_db):
+        # The end already refined here; the start kept the window (582s).
+        out = self._matches(temp_db, self._segments(3, 7.0))
+        assert self._spans(out) == [(603.0, 624.0, False)]
 
 
 class TestCharPosToTimeWordLevel:

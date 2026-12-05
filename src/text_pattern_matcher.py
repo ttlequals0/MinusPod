@@ -1782,8 +1782,12 @@ class TextPatternMatcher:
         return pick(outer) if outer else None
 
     def _residuals_match(self, pattern, segments, spans) -> list[bool]:
-        """Per (lo_t, hi_t) span, True when its transcript text still scores at or above the pattern threshold."""
-        texts = [self._get_text_around_time(segments, lo, hi) if hi > lo else ''
+        """Per (lo_t, hi_t) span, True when the text a trim drops still scores at or above the pattern threshold.
+
+        Exclusive bounds with word times at a partial edge: a segment that only touches the
+        trim point is not dropped, so its share of the read must not veto the trim.
+        """
+        texts = [' '.join(bounded_segment_texts(segments, lo, hi)) if hi > lo else ''
                  for lo, hi in spans]
         live = [i for i, text in enumerate(texts) if text.strip()]
         result = [False] * len(spans)  # empty residual: nothing left to match, accept the trim

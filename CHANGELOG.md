@@ -17,6 +17,7 @@ release notes.
 ### Fixed
 
 - Patterns made from several pieces now store how long each piece runs: an ad added by hand whose text holds several sponsor reads, a split on the review screen, and a split from the Patterns page or Pattern Cleanup. An added ad's piece takes its own time in the transcript where it can be found; pieces that cannot be found share the rest of the marked span by text length. A pattern split gives each new pattern its share of the old pattern's length; a Pattern Cleanup split still uses a new pattern's own audio span where it stored one. Before, these patterns had no length, so a match on only their opening or closing words was given 90 seconds. For an ad added by hand, a review split or a split of such a pattern, that guess was cut without review and could run well past a short read.
+- A text-pattern content match is narrowed to its intro and outro phrases when the read sits inside a few transcript segments, or inside part of one long word-timed segment. The check that refuses a trim when the dropped text still looks like the ad counted the segment holding the phrase as dropped, so half the read vetoed the trim and the whole matching window, show talk around the read included, was cut. The dropped text now ends at the trim point, using word times inside a segment.
 
 ## [2.104.7] - 2026-12-05
 
