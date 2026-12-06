@@ -12,7 +12,7 @@ import json
 from rapidfuzz import fuzz
 
 from config import (
-    DEFAULT_AD_DURATION_ESTIMATE, LONG_AD_WARN,
+    LONG_AD_WARN,
     TFIDF_MATCH_THRESHOLD as TFIDF_THRESHOLD,
     FUZZY_MATCH_THRESHOLD as FUZZY_THRESHOLD,
     SEGMENT_CATEGORIES, MIN_AD_DURATION,
@@ -21,7 +21,9 @@ from brand_contamination import brand_mention_offsets, contaminating_brands
 from brand_matchers import (
     count_brand_occurrences, brand_match_candidates,
     declared_sponsor_names_lower, first_brand_occurrence, get_sponsor_row_or_stub)
-from utils.text import extract_text_from_segments, timed_spans_from_segments, word_boundary_re
+from utils.text import (
+    extract_text_from_segments, timed_spans_from_segments, transcript_gaps, word_boundary_re,
+)
 from sponsor_normalize import get_or_create_known_sponsor, segment_category_for
 from sponsor_context import COMMERCIAL_CONTEXT_RE, domain_labels
 from sponsor_service import (
@@ -472,6 +474,13 @@ def required_fuzzy_score(phrase_len: int) -> float:
 # over-cut. Reuses LONG_AD_WARN (longest reasonable single read).
 MAX_MATCH_DURATION = LONG_AD_WARN
 
+# Longest an intro or outro phrase can run when it alone is a match's span (a pattern
+# with no stored duration): about one transcript segment.
+MAX_PHRASE_SPAN_S = 30.0
+# A pause between such a phrase's words at least this long keeps its span estimated:
+# the pause may hold anything, so it is held for review like a guessed edge.
+PHRASE_PAUSE_S = 2.0
+
 # Seconds around a content match searched for the template's opening and closing phrases
 ALIGN_PAD_S = 20.0
 
@@ -609,6 +618,17 @@ def split_template_text(text: str) -> list[dict]:
     return segments
 
 
+def text_share_duration(duration, part: str, whole: str) -> float | None:
+    """The share of `duration` that `part` takes of `whole` by text length.
+
+    For a piece of a span whose inner timing is unknown. None without a
+    duration or text to share it by.
+    """
+    if isinstance(duration, bool) or not isinstance(duration, (int, float)) or not whole:
+        return None
+    return duration * len(part) / len(whole)
+
+
 def can_split_pattern(pattern: dict) -> bool:
     """Whether the pattern has at least two usable text pieces."""
     return bool(pattern.get('is_active')) and len(
@@ -637,6 +657,9 @@ class TextMatch:
     # True when an edge came from duration estimation, not matched text
     # (see _estimate_start/end_from_duration); makes the span advisory.
     span_estimated: bool = False
+    # 'start' (intro) or 'end' (outro) when only that edge is grounded in matched
+    # text, estimated or not: the one edge the ad's length runs from.
+    length_anchor: str | None = None
     # Real matched-text time bounds, for capping label reach when
     # span_estimated is True. None when not applicable.
     text_start: float | None = None
@@ -1233,9 +1256,20 @@ class TextPatternMatcher:
                         scanned_end = self._scan_for_outro(
                             full_text_lower, segment_map, segments, pattern, intro_end_pos
                         )
-                        span_estimated = scanned_end is None
-                        end_time = (self._estimate_end_from_duration(pattern, start_time)
-                                    if span_estimated else scanned_end)
+                        # Only the intro is grounded: the ad's length runs from its start.
+                        end_time, span_estimated = scanned_end, False
+                        length_anchor = 'start' if scanned_end is None else None
+                        if end_time is None:
+                            end_time = self._estimate_end_from_duration(pattern, start_time)
+                            span_estimated = end_time is not None
+                        if end_time is None:
+                            # No stored duration to estimate from: keep to the matched text.
+                            span_estimated = self._text_only_span(
+                                pattern.id, start_time, intro_text_end, best_pos, intro_end_pos,
+                                segment_map, segments)
+                            if span_estimated is None:
+                                continue
+                            end_time = intro_text_end
 
                         matches.append(TextMatch(
                             pattern_id=pattern.id,
@@ -1250,6 +1284,7 @@ class TextPatternMatcher:
                             span_estimated=span_estimated,
                             text_start=start_time,
                             text_end=intro_text_end if span_estimated else end_time,
+                            length_anchor=length_anchor,
                         ))
 
                 # Check outro phrases
@@ -1270,9 +1305,20 @@ class TextPatternMatcher:
                         scanned_start = self._scan_for_intro(
                             full_text_lower, segment_map, segments, pattern, outro_start_pos
                         )
-                        span_estimated = scanned_start is None
-                        start_time = (self._estimate_start_from_duration(pattern, end_time)
-                                      if span_estimated else scanned_start)
+                        # Only the outro is grounded: the ad's length runs up to its end.
+                        start_time, span_estimated = scanned_start, False
+                        length_anchor = 'end' if scanned_start is None else None
+                        if start_time is None:
+                            start_time = self._estimate_start_from_duration(pattern, end_time)
+                            span_estimated = start_time is not None
+                        if start_time is None:
+                            # No stored duration to estimate from: keep to the matched text.
+                            span_estimated = self._text_only_span(
+                                pattern.id, outro_text_start, end_time, best_pos, best_pos + len(matched),
+                                segment_map, segments)
+                            if span_estimated is None:
+                                continue
+                            start_time = outro_text_start
 
                         matches.append(TextMatch(
                             pattern_id=pattern.id,
@@ -1287,6 +1333,7 @@ class TextPatternMatcher:
                             span_estimated=span_estimated,
                             text_start=outro_text_start if span_estimated else start_time,
                             text_end=end_time,
+                            length_anchor=length_anchor,
                         ))
 
         except Exception as e:
@@ -1435,23 +1482,62 @@ class TextPatternMatcher:
             search_start, search_to_pos, self._phrase_start_time, anchor_at_start=False
         )
 
+    def _text_only_span(self, pattern_id, start, end, start_char, end_char, segment_map, segments):
+        """Whether matched text's own timing, as a whole span, must stay estimated; None to drop it.
+
+        It is dropped (and logged) unless every segment the text touches has word times (else
+        the times are whole segment edges, mostly not the phrase), the span is positive and no
+        longer than a phrase runs (MAX_PHRASE_SPAN_S, which a phrase split by a transcript gap
+        exceeds), and it is not the transcript-end fallback of _char_pos_to_time. A pause of
+        PHRASE_PAUSE_S or more between its words keeps it estimated.
+        """
+        aligned = []
+        if not segments or end <= start:
+            reason = 'its text has no positive timing'
+        elif end > start + MAX_PHRASE_SPAN_S:
+            reason = f'its text runs {end - start:.0f}s, longer than a phrase'
+        elif end_char <= segment_map[-1][0] and end >= segments[-1]['end']:
+            reason = 'its text timing fell back to the transcript end'
+        else:
+            aligned = [self._aligned_words(segments[idx]) for seg_start, seg_end, idx in segment_map
+                       if seg_start < end_char and start_char < seg_end]
+            reason = None if all(aligned) else 'its text has no word times'
+        if reason:
+            logger.info(f"Dropped a phrase-only match of pattern {pattern_id} at {start:.1f}s "
+                        f"(no stored duration): {reason}")
+            return None
+        words = [{'start': word_start, 'end': word_end} for words in aligned
+                 for _cs, _ce, word_start, word_end in words
+                 if word_start >= start - 0.01 and word_end <= end + 0.01]
+        return bool(transcript_gaps(words, PHRASE_PAUSE_S))
+
     def _estimate_end_from_duration(self, pattern, start_time):
-        """Estimate ad end time from pattern's average duration."""
-        duration = pattern.avg_duration if pattern.avg_duration is not None else DEFAULT_AD_DURATION_ESTIMATE
-        return start_time + duration
+        """Ad end from the pattern's average duration; None when it has none.
+
+        A fixed default length would reach past a short read, so a pattern
+        that never stored a duration gets no estimate.
+        """
+        if pattern.avg_duration is None:
+            return None
+        return start_time + pattern.avg_duration
 
     def _estimate_start_from_duration(self, pattern, end_time):
-        """Estimate ad start time from pattern's average duration."""
-        duration = pattern.avg_duration if pattern.avg_duration is not None else DEFAULT_AD_DURATION_ESTIMATE
-        return max(0, end_time - duration)
+        """Ad start from the pattern's average duration; None when it has none."""
+        if pattern.avg_duration is None:
+            return None
+        return max(0, end_time - pattern.avg_duration)
 
-    def _word_time(self, seg, offset, want_end):
-        """Word time for a segment offset using the per-run alignment cache."""
+    def _aligned_words(self, seg):
+        """The segment's word alignment from the per-run cache; None when it has none."""
         cache = self.__dict__.setdefault('_aligned_cache', {})
         key = id(seg)
         if key not in cache:
             cache[key] = _align_segment_words(seg)
-        aligned = cache[key]
+        return cache[key]
+
+    def _word_time(self, seg, offset, want_end):
+        """Word time for a segment offset using the per-run alignment cache."""
+        aligned = self._aligned_words(seg)
         return _word_time(aligned, offset, want_end) if aligned else None
 
     def _char_pos_to_time(
@@ -1547,6 +1633,10 @@ class TextPatternMatcher:
                     category=best.category if best.defined else (current.category or match.category),
                     absorbed_ids=current.absorbed_ids + match.absorbed_ids + [loser.pattern_id],
                     span_estimated=current.span_estimated or match.span_estimated,
+                    # Two matches grounded by the same edge keep it (the merged edge is the
+                    # earlier intro start or the later outro end); otherwise no single edge.
+                    length_anchor=(current.length_anchor
+                                   if current.length_anchor == match.length_anchor else None),
                     text_start=min(text_starts) if text_starts else None,
                     text_end=max(text_ends) if text_ends else None,
                 )
@@ -2342,6 +2432,8 @@ class TextPatternMatcher:
                     new_id = self.db._create_ad_pattern_conn(
                         conn,
                         scope=current['scope'],
+                        duration=text_share_duration(
+                            current['avg_duration'], piece['text_template'], text),
                         podcast_id=current['podcast_id'],
                         network_id=current['network_id'],
                         dai_platform=current['dai_platform'],

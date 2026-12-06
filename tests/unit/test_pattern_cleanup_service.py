@@ -1369,6 +1369,17 @@ def test_split_applies_and_undoes_piece_categories(temp_db):
     assert all(temp_db.get_ad_pattern_by_id(child['id'])['is_active'] == 0 for child in children)
 
 
+def test_split_children_share_the_parent_duration_by_text_length(temp_db):
+    text = AD + ' ' + AD2
+    p = _pattern(temp_db, text=text, avg_duration=50.0, duration_samples=4)
+    sid = _suggest(temp_db, p, 'split', {'pieces': [
+        {'text': AD, 'sponsor': 'Acme'}, {'text': AD2, 'sponsor': 'Widgetco'}]})
+    applied = apply_suggestion(temp_db, sid)['applied']
+    children = [temp_db.get_ad_pattern_by_id(pid) for pid in applied['new_pattern_ids']]
+    assert [c['avg_duration'] for c in children] == [
+        pytest.approx(50.0 * len(AD) / len(text)), pytest.approx(50.0 * len(AD2) / len(text))]
+
+
 def test_category_decision_reject_and_force_recheck(temp_db):
     p = _pattern(temp_db, category='sponsor')
     sid = _suggest(temp_db, p, 'category', {'category': 'cross_promo'})
