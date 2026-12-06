@@ -20,7 +20,7 @@ import { btnBase, btnOutline, btnPrimary } from './buttonStyles';
 import { useAdSieveWriteBlock } from './AdSieveWriteNotice';
 import { useCommunitySyncStatus } from '../hooks/useCommunitySyncStatus';
 import { focusRing, selectBase } from './fieldStyles';
-import { plural } from '../utils/format';
+import { formatDateTime, plural } from '../utils/format';
 import { usePlatformNames } from '../hooks/usePlatformNames';
 import { segmentCategoryLabel } from '../utils/segmentCategory';
 
@@ -119,15 +119,20 @@ export function AdSieveReviewStep({
 }: Props) {
   const queryClient = useQueryClient();
   const sync = useCommunitySyncStatus();
-  const { blocked, notice } = useAdSieveWriteBlock(sync.data);
+  const { blocked, rateLimited, notice } = useAdSieveWriteBlock(sync.data);
   const [confirmed, setConfirmed] = useState<Map<number, string>>(() => new Map());
   const [cleanupPending, setCleanupPending] = useState(false);
   const [editing, setEditing] = useState<number | null>(null);
   const [outcomes, setOutcomes] = useState<Map<number, SubmitOutcome> | null>(null);
+  const [held, setHeld] = useState<{ count: number; until: string } | null>(null);
   const [scopeFilter, setScopeFilter] = useState<ShareTier | ''>('');
   const [bulkTier, setBulkTier] = useState<ShareTier | ''>('');
   // A null preview ties the note to no check (the Apply note outlives its own re-check).
   const [bulkNote, setBulkNote] = useState<{ text: string; preview: BundlePreview | null } | null>(null);
+  // Selected rows whose tier a bulk Apply changed: re-confirmed against the re-checked body once it arrives.
+  const [reselect, setReselect] = useState<Map<number, ShareTier>>(() => new Map());
+  const [seenPreview, setSeenPreview] = useState(preview);
+  const bulkTierRef = useRef<HTMLSelectElement>(null);
   const [pollStop, setPollStop] = useState<'error' | 'limit' | null>(null);
   const polls = useRef(0);
   const failures = useRef(0);
@@ -166,6 +171,7 @@ export function AdSieveReviewStep({
     }))),
     onSuccess: (res) => {
       setOutcomes(new Map(res.items.map((o) => [o.id, o])));
+      setHeld(res.held ?? null);
       invalidatePatternLists(queryClient);
       invalidateCommunitySync(queryClient);
     },
@@ -215,10 +221,32 @@ export function AdSieveReviewStep({
     setSeenError(error);
     if (error) setBulkNote(null);
   }
+  if (seenPreview !== preview) {
+    setSeenPreview(preview);
+    if (reselect.size) {
+      setReselect(new Map());
+      setConfirmed((prev) => {
+        const next = new Map(prev);
+        for (const [id, tier] of reselect) {
+          const b = bodies.get(id);
+          if (b && b.tier === tier) next.set(id, b.signature);
+        }
+        return next;
+      });
+    }
+  }
   const noteText = bulkNote && (bulkNote.preview === null || bulkNote.preview === preview) ? bulkNote.text : '';
+
+  const dropReselect = (dropIds: number[]) => setReselect((prev) => {
+    if (!dropIds.some((id) => prev.has(id))) return prev;
+    const next = new Map(prev);
+    for (const id of dropIds) next.delete(id);
+    return next;
+  });
 
   const toggle = (id: number, on: boolean) => {
     setBulkNote(null);
+    dropReselect([id]);
     setConfirmed((prev) => {
       const next = new Map(prev);
       if (on) next.set(id, bodies.get(id)!.signature); else next.delete(id);
@@ -239,6 +267,7 @@ export function AdSieveReviewStep({
   };
 
   const clearSelection = () => {
+    dropReselect(activeFilter ? shown : ids);
     setConfirmed((prev) => {
       if (!activeFilter) return new Map();
       const next = new Map(prev);
@@ -256,17 +285,18 @@ export function AdSieveReviewStep({
       if (bodies.get(id)!.tier === effectiveBulkTier) continue;
       if (canSetTier(id, effectiveBulkTier)) targets.push(id); else skipped += 1;
     }
-    const dropped = targets.filter((id) => liveSet.has(id)).length;
+    const kept = targets.filter((id) => liveSet.has(id));
+    if (kept.length) setReselect((prev) => new Map([...prev, ...kept.map((id): [number, ShareTier] => [id, effectiveBulkTier as ShareTier])]));
     if (targets.length) onTiers(targets, effectiveBulkTier);
     setBulkNote({
       text: [
         targets.length ? `Changed ${plural(targets.length, 'pattern')}.` : 'No pattern needed a change.',
         skipped ? `${skipped} cannot use that tier.` : '',
-        dropped ? `${plural(dropped, 'selected pattern')} changed and ${dropped === 1 ? 'needs' : 'need'} selecting again.` : '',
       ].filter(Boolean).join(' '),
       preview: null,
     });
     setBulkTier('');
+    bulkTierRef.current?.focus();
   };
   const addable = addIds.length;
   const scopeName = activeFilter ? ` ${TIER_LABEL[activeFilter]}` : '';
@@ -280,19 +310,22 @@ export function AdSieveReviewStep({
   const bulkSelect = `${selectBase} w-auto min-w-0 min-h-7! h-7 py-0! px-2 text-xs pointer-coarse:min-h-11! pointer-coarse:h-11`;
 
   const done = outcomes !== null;
+  // Queued behind a hold that is still running; Retry now or the hold ending turns this back into the normal sent text.
+  const queuedCount = done && rateLimited && held ? held.count : 0;
   return (
     <>
       <div className="px-6 py-3 border-b border-border text-sm space-y-1">
         <p>
           {done
-            ? (pollStop === 'limit' ? POLL_LIMIT_TEXT
+            ? (queuedCount > 0 ? `${plural(queuedCount, 'pattern')} waiting in the send queue. They go out after ${formatDateTime(held!.until)}.`
+              : pollStop === 'limit' ? POLL_LIMIT_TEXT
               : pollStop === 'error' ? 'Sent to AdSieve.' : 'Sent to AdSieve. Results appear here as they arrive.')
             : 'Review the pattern fields below. Votes and submissions also carry your instance ID. Confirm each pattern you want to submit.'}
         </p>
         {!done && ids.length > ADSIEVE_BATCH_LIMIT && (
           <p>Send up to {ADSIEVE_BATCH_LIMIT} patterns at a time.</p>
         )}
-        {!done && notice}
+        {(!done || queuedCount > 0) && notice}
         {pollStop === 'error' && <p className="text-sm text-destructive" role="alert">{POLL_ERROR_TEXT}</p>}
         {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
         {refreshing && <p className="text-xs text-muted-foreground" role="status">Checking again</p>}
@@ -325,7 +358,7 @@ export function AdSieveReviewStep({
               <span aria-hidden="true" className="hidden max-sm:block basis-full h-0 max-sm:order-4" />
               {bulkTiers.length > 0 && (
                 <>
-                  <select className={`${bulkSelect} max-w-[11rem] max-sm:max-w-none max-sm:flex-1 max-sm:order-5`} value={effectiveBulkTier} disabled={tierLocked}
+                  <select ref={bulkTierRef} className={`${bulkSelect} max-w-[11rem] max-sm:max-w-none max-sm:flex-1 max-sm:order-5`} value={effectiveBulkTier} disabled={tierLocked}
                     aria-label={`Share all${scopeName} at`} onChange={(e) => setBulkTier(e.target.value as ShareTier | '')}>
                     <option value="">Share all at...</option>
                     {bulkTiers.map((t) => <option key={t} value={t}>{TIER_LABEL[t]}</option>)}

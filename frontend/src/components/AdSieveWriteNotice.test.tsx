@@ -27,12 +27,14 @@ describe('useAdSieveWriteBlock', () => {
     expect(getSystemStatus.mock.calls.every((call) => call.length === 0)).toBe(true);
   });
 
-  it('shows the rate limit with a Retry now button and blocks sending', async () => {
+  it('shows the rate limit with a Retry now button and does not block sending', async () => {
     getSystemStatus.mockResolvedValue({ patternServer: { holdUntil: '2999-01-01T12:00:00Z', holdSince: null } });
     const { result } = renderHook(() => useAdSieveWriteBlock(undefined), { wrapper: wrapperFor(new QueryClient()) });
-    await waitFor(() => expect(result.current.blocked).toBe(true));
+    await waitFor(() => expect(result.current.rateLimited).toBe(true));
+    expect(result.current.blocked).toBe(false);
     render(<QueryClientProvider client={new QueryClient()}>{result.current.notice}</QueryClientProvider>);
     expect(screen.getByText(/AdSieve is rate limiting this instance until/)).toBeDefined();
+    expect(screen.getByText(/Patterns sent now wait in the send queue until the limit resets\./)).toBeDefined();
     expect(screen.getByRole('button', { name: 'Retry now' })).toBeDefined();
   });
 });

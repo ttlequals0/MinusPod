@@ -1,9 +1,4 @@
-"""A fingerprint match ends where its pattern's audio ended, not at the pattern's last point.
-
-fpcalc withholds about 21.8 points at the end of every clip, so a stored pattern's points stop about 2.7 s
-short of the duration stored with them. A match that reaches the pattern's last point is extended by that
-withheld tail, never past the next accepted match or the episode end.
-"""
+"""A fingerprint match ends where its pattern's audio ended (fpcalc withholds about 2.7 s), never past the next match or episode end."""
 import random
 
 import pytest

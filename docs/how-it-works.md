@@ -186,10 +186,12 @@ In the ad editor, you can confirm, reject, or adjust detected ads:
 Confirm and Adjust learn a new pattern the way automatic learning does: from the
 episode's word-timed transcript, clipped to the span word by word, split at the
 reviewed marker's merged reads, DAI cuts and brand handoffs, with every piece
-gated. A transcript without word times (YouTube captions, a whisper API that
-returns none) learns only a span that starts and ends on segment edges, and an
-episode without a stored transcript learns nothing; the correction is still
-recorded. A confirm whose text matches a disabled pattern (one you turned off,
+gated. An edge segment without word times (YouTube captions, a whisper API that
+returns none) is learned whole, at its own bounds. An episode without stored
+segments learns from its timestamped transcript text as one pattern, through the
+gates that need no timing; text holding several ads is declined because it
+cannot be split without timing. An episode without a stored transcript learns
+nothing; the correction is still recorded. A confirm whose text matches a disabled pattern (one you turned off,
 or one cleanup merged or split) does not bring it back as an active copy. The
 manual "create" flow checks the marked text for multiple ad-transition phrases
 (e.g. two sponsors read back to back) and splits it into one pattern per sponsor

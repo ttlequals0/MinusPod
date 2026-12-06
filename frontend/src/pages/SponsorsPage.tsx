@@ -139,28 +139,26 @@ export function SponsorsSection() {
         { value: 'created_at', label: 'Created' }, { value: 'last_matched_at', label: 'Last matched' },
       ]} />
       {/* Card layout: the 7-column table needs about 1100 CSS px with touch-sized controls */}
-      <div className={`xl:hidden ${cardGrid} mb-4`}>
+      {/* Row gap lives on the cards: a subgrid row gap would also pad their empty rows */}
+      <div className={`xl:hidden ${cardGrid} gap-y-0 mb-1`}>
         {paginated?.map((s) => (
-          <div key={s.id} className={rowCard}>
-            <div className="flex items-start justify-between gap-2 mb-2">
-              <div className="text-sm font-medium text-foreground">{s.name}</div>
+          // Subgrid: neighbors share row heights, so each line sits at the same height across a row. Every card renders exactly 5 direct children; keep row-span-5 equal to that count.
+          <div key={s.id} className={`${rowCard} mb-3 row-span-5 grid min-w-0 grid-cols-[minmax(0,1fr)] grid-rows-subgrid`}>
+            <div className="flex items-start justify-between gap-2">
+              <div className="text-sm font-medium text-foreground min-w-0 flex-1 break-words">{s.name}</div>
               <ActiveBadge active={s.is_active} />
             </div>
-            {s.aliases.length > 0 && (
-              <div className="text-xs text-muted-foreground mb-1 truncate">{s.aliases.join(', ')}</div>
-            )}
-            {(s.category || s.segment_category) && (
-              <div className="flex flex-wrap items-center gap-2 mb-2">
-                {s.category && <span className="text-xs text-muted-foreground">{s.category}</span>}
-                {s.segment_category && <SegmentCategoryBadge category={s.segment_category} />}
-              </div>
-            )}
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground mb-3">
+            <div className="mt-2 text-xs text-muted-foreground break-words">{s.aliases.join(', ') || '-'}</div>
+            <div className="mt-1 flex min-h-5 items-center gap-2 min-w-0">
+              <span className="text-xs text-muted-foreground min-w-0 flex-1 break-words">{s.category || '-'}</span>
+              {s.segment_category && <SegmentCategoryBadge category={s.segment_category} />}
+            </div>
+            <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
               <span>{s.pattern_count} patterns</span>
               <span>created {formatDate(s.created_at)}</span>
               <span>matched {formatDate(s.last_matched_at)}</span>
             </div>
-            <div className="flex gap-2">
+            <div className="mt-3 flex items-end gap-2">
               <button onClick={() => setEditing(s)} className={`${btnBase} ${btnOutline}`}>Edit</button>
               <DemoDisabled>
                 <button onClick={() => setDeleteTarget(s)} className={`${btnBase} ${btnDestructiveOutline}`}>Delete</button>
@@ -169,7 +167,7 @@ export function SponsorsSection() {
           </div>
         ))}
         {paginated?.length === 0 && (
-          <div className={`${rowCard} min-[600px]:col-span-2 p-8 text-center text-muted-foreground`}>No sponsors yet.</div>
+          <div className={`${rowCard} mb-3 min-[600px]:col-span-2 p-8 text-center text-muted-foreground`}>No sponsors yet.</div>
         )}
       </div>
 
@@ -201,13 +199,13 @@ export function SponsorsSection() {
               {paginated?.map((s) => (
                 <tr key={s.id} className={tableRow}>
                   <td className={`${td} overflow-hidden`}>
-                    <div className="flex items-center gap-2">
-                      <span className="text-sm font-medium text-foreground truncate">{s.name}</span>
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="text-sm font-medium text-foreground min-w-0 flex-1 break-words">{s.name}</span>
                       {!s.is_active && <ActiveBadge active={false} />}
                     </div>
                   </td>
                   <td className={`${td} overflow-hidden`}>
-                    <div className="text-xs text-muted-foreground truncate">{s.aliases.join(', ') || '-'}</div>
+                    <div className="text-xs text-muted-foreground break-words">{s.aliases.join(', ') || '-'}</div>
                   </td>
                   <td className={`${td} overflow-hidden`}>
                     <div className="flex items-center gap-2 min-w-0">

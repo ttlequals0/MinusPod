@@ -28,6 +28,7 @@ STUBS = {
     'geo_lookup': {'geo_lookup.run_geo_lookup': _noop},
     'outbox_tick': {'community_outbox.outbox_tick': _noop},
     'primary_reprobe': {'api.settings.provider_phases._reprobe_primary': _noop},
+    'rating_fingerprints': {'api.episodes.rating._fingerprint_job': _noop},
     'pricing_refresh': {'api.settings.provider_phases.force_refresh_pricing': _noop},
 }
 # Light modules the app imports later in a test; stub them even if not yet loaded.

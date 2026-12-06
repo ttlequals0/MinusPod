@@ -22,7 +22,27 @@ export interface PatternCleanupSettings {
   model: string;
 }
 
+// Most patterns one cleanup selection may hold; the server runs more than 50 as consecutive batches.
+export const PATTERN_CLEANUP_SELECTION_LIMIT = 1000;
+
+// Progress of a selection of more than 50 patterns; null in the status for smaller ones.
+export interface PatternCleanupSelection {
+  state: 'running' | 'finished' | 'stopped';
+  reason: 'run_failed' | 'lock_timeout' | 'llm_disabled' | 'interrupted' | 'error' | null;
+  error: string | null;
+  totalPatterns: number;
+  patternsDone: number;
+  totalBatches: number;
+  batchesDone: number;
+  currentBatch: number | null;
+  currentRunId: number | null;
+  runIds: number[];
+  startedAt: string;
+  finishedAt: string | null;
+}
+
 export interface PatternCleanupStatus extends PatternCleanupSettings {
+  selection?: PatternCleanupSelection | null;
   modelMissing: boolean;
   inProgress: boolean;
   // Start of the newest run, including one still running.
@@ -136,8 +156,8 @@ export async function updatePatternCleanupSettings(
   return apiRequest<PatternCleanupSettings>('/settings/pattern-cleanup', { method: 'PUT', body });
 }
 
-export async function runPatternCleanup(force = false, patternIds?: number[]): Promise<{ runId: number }> {
-  return apiRequest<{ runId: number }>('/patterns/cleanup/run', {
+export async function runPatternCleanup(force = false, patternIds?: number[]): Promise<{ runId: number; batches?: number }> {
+  return apiRequest<{ runId: number; batches?: number }>('/patterns/cleanup/run', {
     method: 'POST',
     body: patternIds ? { force, patternIds } : { force },
     skipRetry: true,

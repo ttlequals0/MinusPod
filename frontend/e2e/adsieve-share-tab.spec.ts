@@ -125,7 +125,8 @@ for (const { width, scale } of CASES) {
           const cleanup = dialog.getByRole('button', { name: /cleanup first/i });
           await expect(cleanup).toBeVisible();
           await expectSingleRow([cleanup, send], { container: panel, label: 'Share tab actions' });
-          if (scenario === 'paused' || scenario === 'rate-limit') await expect(send).toBeDisabled();
+          // A version pause blocks Share; a rate limit only queues it.
+          if (scenario === 'paused') await expect(send).toBeDisabled();
           else await expect(send).toBeEnabled();
           if (width < 1280) expect((await send.boundingBox())!.height).toBeGreaterThanOrEqual(44);
         }

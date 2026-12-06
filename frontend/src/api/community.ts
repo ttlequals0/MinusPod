@@ -167,8 +167,14 @@ export interface SubmitOutcome {
   reasons?: string[];
 }
 
-export async function submitCommunityPatterns(items: SubmitItem[]): Promise<{ items: SubmitOutcome[] }> {
-  return apiRequest<{ items: SubmitOutcome[] }>('/community-patterns/submit', {
+// During an AdSieve rate limit hold, `held` says how many submissions wait in the send queue and until when.
+export interface SubmitResponse {
+  items: SubmitOutcome[];
+  held?: { count: number; until: string } | null;
+}
+
+export async function submitCommunityPatterns(items: SubmitItem[]): Promise<SubmitResponse> {
+  return apiRequest<SubmitResponse>('/community-patterns/submit', {
     method: 'POST', body: { items }, skipRetry: true,
   });
 }

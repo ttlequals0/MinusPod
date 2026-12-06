@@ -3037,7 +3037,9 @@ paths:
         changing the audio or queuing a recut. An up also dismisses every held segment
         without recording a correction. Send confirm_markers false to store the
         rating without either; omitted behaves as true. A down rating changes
-        no markers. Any other rating value is a 400.
+        no markers. Any other rating value is a 400. The response returns once
+        the corrections are recorded; audio fingerprints for the confirmed ads
+        are built afterwards in one background job and are not reported in it.
       operationId: putEpisodeRating
       parameters:
         - $ref: '#/components/parameters/slug'
@@ -6229,12 +6231,17 @@ paths:
         decision records remain. Later normal runs continue the remaining
         batches. Calling force again restarts this process. A missing body
         means force=false. A supplied body must be a JSON object and force
-        must be a JSON boolean. `patternIds` (1 to 50 integers) reviews
+        must be a JSON boolean. `patternIds` (1 to 1000 integers) reviews
         exactly those patterns instead of a batch, whatever their creator or
         review history: your own patterns and AdSieve patterns you have edited.
         An AdSieve pattern you have not edited is refused with `code`
-        `not_edited`, and an unknown id with `pattern_not_found`. Rate limited
-        to 6/hour.
+        `not_edited`, and an unknown id with `pattern_not_found`; every id is
+        checked before anything starts. Up to 50 ids run as one run. More are
+        processed by one background worker as consecutive runs of at most 50, each its own
+        run row with trigger `manual`, and the response carries `batches`. A batch that
+        ends failed stops the rest. Progress is the `selection` block of
+        `GET /patterns/cleanup`. These runs do not pause for episodes. The whole
+        selection is one request and one charge of the rate limit (6/hour).
       operationId: runPatternCleanup
       requestBody:
         required: false
@@ -6249,7 +6256,7 @@ paths:
                 patternIds:
                   type: array
                   minItems: 1
-                  maxItems: 50
+                  maxItems: 1000
                   items: { type: integer }
       responses:
         '202':
@@ -6261,13 +6268,17 @@ paths:
                 properties:
                   runId:
                     type: integer
+                    description: The run, or the first batch's run for a selection of more than 50.
+                  batches:
+                    type: integer
+                    description: Present only for a selection of more than 50 ids; the number of runs it takes.
         '400':
           description: Malformed JSON, non-object request body, or non-boolean force
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
         '409':
-          description: 'A cleanup run is already in progress (error: cleanup_in_progress), or the LLM provider is set to none (`code` is `llm_disabled`)'
+          description: 'A cleanup run or a selection is already in progress (error: cleanup_in_progress), or the LLM provider is set to none (`code` is `llm_disabled`)'
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -6284,6 +6295,12 @@ paths:
         - name: limit
           in: query
           schema: { type: integer, default: 20, minimum: 1, maximum: 100 }
+        - name: trigger
+          in: query
+          description: >-
+            Only runs started this way. Without it the list holds scheduled and manual runs and leaves out
+            the runs of the new-patterns pass.
+          schema: { type: string, enum: [schedule, manual, new_patterns] }
       responses:
         '200':
           description: Recent runs, newest first
@@ -6296,6 +6313,11 @@ paths:
                     type: array
                     items:
                       $ref: '#/components/schemas/PatternCleanupRun'
+        '400':
+          description: Unknown trigger value
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
 
   /patterns/cleanup/suggestions:
     get:
@@ -13659,7 +13681,9 @@ paths:
         ready pattern is queued, and its `tier` must be one the pattern may use. A pattern that matches
         an AdSieve pattern 95 percent or more is not submitted: an upvote on the existing pattern is
         queued instead (`confirmed_existing`). An edited AdSieve pattern is submitted as a variant of its
-        original. Patterns from AdSieve that were not edited are refused.
+        original. Patterns from AdSieve that were not edited are refused. While an AdSieve rate-limit hold is
+        active the items are still accepted: they wait in the outbox until the hold ends (or Retry now
+        clears it) and nothing is sent meanwhile; `held` reports it.
       tags: [CommunityPatterns]
       requestBody:
         required: true
@@ -13697,6 +13721,14 @@ paths:
               schema:
                 type: object
                 properties:
+                  held:
+                    description: Null when no hold is active. During a hold, how many submissions were queued behind it and when it ends.
+                    oneOf:
+                      - type: object
+                        properties:
+                          count: { type: integer }
+                          until: { type: string, format: date-time }
+                      - type: 'null'
                   items:
                     type: array
                     items:
@@ -16498,6 +16530,38 @@ components:
           maxLength: 200
           description: Blank inherits the detection model.
 
+    PatternCleanupSelection:
+      type: object
+      properties:
+        state:
+          type: string
+          enum: [running, finished, stopped]
+        reason:
+          type: [string, 'null']
+          enum: [run_failed, lock_timeout, llm_disabled, interrupted, error, null]
+          description: >-
+            Why a stopped selection stopped: a batch ended failed (`error` has its message),
+            another run kept the lock for 30 minutes between batches, the LLM provider became none,
+            the process restarted or died mid-selection (the remaining batches are not resumed), or an
+            unexpected error.
+        error: { type: [string, 'null'] }
+        totalPatterns: { type: integer }
+        patternsDone:
+          type: integer
+          description: Patterns reviewed so far, including the ones of the batch that is running.
+        totalBatches: { type: integer }
+        batchesDone: { type: integer }
+        currentBatch:
+          type: [integer, 'null']
+          description: 1-based number of the batch started last.
+        currentRunId: { type: [integer, 'null'] }
+        runIds:
+          type: array
+          items: { type: integer }
+          description: The run of every batch started so far, in order.
+        startedAt: { type: string }
+        finishedAt: { type: [string, 'null'] }
+
     PatternCleanupStatus:
       allOf:
         - $ref: '#/components/schemas/PatternCleanupSettings'
@@ -16508,15 +16572,20 @@ components:
               description: True when cleanup has an explicitly cleared model and needs a selection before a run. If false and model is blank, cleanup inherits from detection.
             inProgress:
               type: boolean
-              description: Whether another run currently holds the cleanup lock.
+              description: Whether a run holds the cleanup lock or a selection is being processed, between its batches too.
+            selection:
+              description: Progress of the latest selection of more than 50 patterns, or null when there never was one. Not part of lastRun or lastSummary.
+              oneOf:
+                - $ref: '#/components/schemas/PatternCleanupSelection'
+                - type: 'null'
             lastRun:
               type: [string, 'null']
               description: >-
-                ISO 8601 UTC start of the newest run row, including one still
+                ISO 8601 UTC start of the newest scheduled or manual run row, including one still
                 running. Enabling the schedule does not change it.
             lastError:
               type: [string, 'null']
-              description: Error of the newest finished run, if it failed.
+              description: Error of the newest finished scheduled or manual run, if it failed.
             lastSummary:
               anyOf:
                 - $ref: '#/components/schemas/PatternCleanupRun'

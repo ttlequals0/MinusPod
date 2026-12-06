@@ -216,12 +216,12 @@ describe('AdSieveSharePanel', () => {
     expect((screen.getByRole('button', { name: 'Share to AdSieve' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it('shows the rate limit and disables Send', async () => {
+  it('shows the rate limit and keeps Send enabled, since sends queue', async () => {
     mockStatus.mockResolvedValue({ patternServer: { holdUntil: '2999-01-01T00:00:00Z', holdSince: null } });
     renderPanel();
     expect(await screen.findByText(/AdSieve is rate limiting this instance until/)).toBeDefined();
     await screen.findByText('Ready');
-    expect((screen.getByRole('button', { name: 'Share to AdSieve' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Share to AdSieve' }) as HTMLButtonElement).disabled).toBe(false);
   });
 
   it('shows the Submitted state and when it was sent, with no check and no Send', async () => {

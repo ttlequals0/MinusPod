@@ -5,6 +5,7 @@ can be identified across episodes. Particularly effective for DAI ads inserted a
 """
 import hashlib
 import logging
+import math
 import os
 import subprocess
 import tempfile
@@ -866,11 +867,7 @@ class _Candidate:
 
 
 def _withheld_tail_s(pat_duration, pat_len, fps):
-    """Seconds a pattern's stored duration runs past its last point, at most the points fpcalc withholds.
-
-    fpcalc withholds about 21 points at the end of every clip, so a stored pattern's points stop that much
-    short of the span it was learned from. A pattern whose duration is its points' span has no tail.
-    """
+    """Seconds a stored duration runs past the pattern's last point, capped at the ~21 points fpcalc withholds."""
     try:
         duration = float(pat_duration)
     except (TypeError, ValueError):
@@ -899,9 +896,7 @@ def _episode_span(cand):
 def _resolve_overlaps(candidates, fps, window, min_points, end_limit=None):
     """Best match per stretch of time; a lower-ranked overlapping match keeps a long enough remainder.
 
-    A match that reaches its pattern's last point ends where the pattern's audio ended, never past the next
-    accepted match or end_limit (the episode's end).
-    """
+    A match reaching its pattern's last point ends where its audio ended, capped by the next match or end_limit."""
     accepted, spans = [], []
     full = [(c.match.pattern_id, *_episode_span(c)) for c in candidates if not c.match.partial]
 
@@ -953,11 +948,7 @@ def _resolve_overlaps(candidates, fps, window, min_points, end_limit=None):
 def _scan_fingerprints(ep_ints, ep_duration, patterns, *, strictness, min_coverage,
                        gap_tolerance_s, min_ad_length_s=DEFAULT_MIN_AD_LENGTH_S,
                        should_continue=None, audio_duration=None):
-    """match_fingerprints plus the number of alignments measured.
-
-    audio_duration, when known, is where a match's withheld tail stops at the episode's end; the episode's
-    own fingerprint ends about 2.7 s earlier, since fpcalc withholds the file's last points too.
-    """
+    """match_fingerprints plus the number of alignments measured; audio_duration caps a match's tail at the episode end."""
     if len(ep_ints) == 0 or ep_duration <= 0:
         return [], 0
     ep_arr = np.asarray(ep_ints, dtype=np.int64).astype(np.uint32)
@@ -1178,8 +1169,7 @@ def explain_match(ep_ints, ep_duration, pattern, *, strictness, min_coverage, ga
     inf = al.informative[lo:hi]
     diffs = al.diff[lo:hi][inf]
     stretches, longest = _degraded_stretches(al, window)
-    # As in the scan with no other match after it: a span reaching the pattern's last point ends where the
-    # pattern's audio ended, here at most at the end of the episode's fingerprint
+    # As in the scan with no later match: a span reaching the pattern's last point ends where its audio ended
     tail_s = _withheld_tail_s(pat_duration, len(pat_arr), fps) if al.pat_base + hi == len(pat_arr) else 0.0
     end = (al.ep_base + hi) / fps
     out.update({
@@ -1199,6 +1189,16 @@ def explain_match(ep_ints, ep_duration, pattern, *, strictness, min_coverage, ga
         'partial': gate is None and _under_coverage(n_good, len(pat_arr), min_coverage),
     })
     return out
+
+
+def _finite_seconds(value, name, *, allow_zero=False):
+    """value as a finite float of seconds (>= 0, or > 0 unless allow_zero); ValueError otherwise."""
+    if isinstance(value, bool):
+        raise ValueError(f"{name} must be a number of seconds")
+    seconds = float(value)
+    if not math.isfinite(seconds) or seconds < 0 or (seconds == 0 and not allow_zero):
+        raise ValueError(f"{name} must be a finite number of seconds")
+    return seconds
 
 
 class AudioFingerprinter:
@@ -1374,9 +1374,12 @@ class AudioFingerprinter:
     def _extract_wav_segment(self, audio_path, tmp_path, start, duration):
         """Decode [start, start+duration) (duration None = to EOF) to mono
         16 kHz WAV at tmp_path for fpcalc."""
-        cmd = ['ffmpeg', *SAFE_MEDIA_INPUT_ARGS, '-y', '-i', audio_path, '-ss', str(start)]
+        start = _finite_seconds(start, 'start', allow_zero=True)
         if duration is not None:
-            cmd.extend(['-t', str(duration)])
+            duration = _finite_seconds(duration, 'duration')
+        cmd = ['ffmpeg', *SAFE_MEDIA_INPUT_ARGS, '-y', '-i', audio_path, '-ss', repr(start)]
+        if duration is not None:
+            cmd.extend(['-t', repr(duration)])
         cmd.extend(['-ac', '1', '-ar', '16000', '-f', 'wav', tmp_path])
         tracked_run(cmd, capture_output=True, timeout=FFMPEG_SHORT_TIMEOUT, check=True)
 

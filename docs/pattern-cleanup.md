@@ -38,7 +38,9 @@ Pattern Cleanup only reviews patterns where `created_by = 'auto'` and `source` i
 
 ### Review a chosen set
 
-The AdSieve review step can send a chosen set of patterns to cleanup first (Review with cleanup first). A run started with `patternIds` reviews exactly those patterns. It skips the statistics checks and the sponsor review. It also ignores the review stamp, so an unchanged pattern is reviewed again. It accepts your own patterns and AdSieve patterns you have edited. An unedited AdSieve pattern is refused with `not_edited`. You approve, reject and undo these suggestions the same way as any other, and approving one changes only your edited copy. See [AdSieve (Beta)](adsieve.md#submitting-your-own-patterns).
+The AdSieve review step can send a chosen set of patterns to cleanup first (Review with cleanup first). A run started with `patternIds` reviews exactly those patterns, up to 1000 in one request. It skips the statistics checks and the sponsor review. It also ignores the review stamp, so an unchanged pattern is reviewed again. It accepts your own patterns and AdSieve patterns you have edited. An unedited AdSieve pattern is refused with `not_edited`. You approve, reject and undo these suggestions the same way as any other, and approving one changes only your edited copy. See [AdSieve (Beta)](adsieve.md#submitting-your-own-patterns).
+
+Up to 50 patterns run as one run. More are cleaned by one background worker in consecutive runs of 50, each a separate `manual` run in the history, and the request is one use of the 6 per hour limit. The worker waits up to 30 minutes between batches for a scheduled run or a new-patterns pass to release the lock, and stops with the reason `lock_timeout` after that. A batch that ends failed (three failed calls in a row, or a rate limit) stops the rest, and what was cleaned stays. `GET /patterns/cleanup` reports it in the `selection` block: state, batches and patterns done out of the total, the current run and the stop reason. If the server restarts mid-selection the remaining batches are not resumed and the block reports it stopped with the reason `interrupted`. These are runs you start yourself, so like Run now they do not pause for episodes.
 
 ## Schedule and model choice
 
@@ -59,7 +61,7 @@ A run starts in a background thread and the API call returns once it is queued. 
 
 Cleanup follows the selected provider's failover state between model calls.
 Cancelling failover or recovering the original provider takes effect on the
-next review. The failover provider uses its detection model for cleanup.
+next review. The failover provider uses its detection model for cleanup. A failed cleanup call is never retried on the failover provider and never switches ad detection to it.
 Run-history `model`, `provider`, and `credentialSlot` describe the configured
 route captured at the start. Individual request usage records show the
 provider actually called, including failover retries.
@@ -74,11 +76,11 @@ Off by default. The **Fix new patterns automatically** switch in the Pattern cle
 - **Left for you to approve**: a trim that also corrects the sponsor or category, a rename, a category change, retire and flag suggestions, a contaminated verdict, and any verdict on a pattern that has another pending suggestion, because approving one suggestion drops the others on that pattern.
 - **Undo**: an automatic change goes through the same code as an approval, so it appears under Approved in the cleanup history, its stored result has `applied.auto` set to `true`, and Undo restores the pattern as usual. A suggestion you approve yourself has no `auto` key.
 - **Audio**: a trim rebuilds the pattern's audio fingerprint from the retained original episode, and turns the fingerprint off when no original is retained, exactly as a manual approval does. A split carries the audio to its pieces.
-- **Failures**: when the model call fails or the provider rate limits, the pass stops and the pattern stays queued; the next pass starts at least 10 minutes after the failed one began. An answer that cannot be used counts against three answers per pattern, after which the pattern leaves the queue and normal cleanup reviews it later. A suggestion that can no longer be applied (the pattern changed, for example) is logged and left as it is.
+- **Failures**: when the model call fails or the provider rate limits, the pass stops and the pattern stays queued; the next pass starts at least 10 minutes after the failed one began. An answer that cannot be used, or a failure after the model answered, counts as a failed review, as in any run. After three in a row the pattern leaves the queue and is parked until you force a recheck. A suggestion that can no longer be applied (the pattern changed, for example) is logged and left as it is.
 - **Priority**: an episode never waits on the pass. The pass holds no lock or write transaction that episodes use while a model call or audio rebuild runs, and it sends one request per pattern with no retries and no switch to a standby provider. A failed or rate-limited call neither pauses the queue nor changes which provider the next episode uses. The requests still count toward any manual request cap. A model call already running when an episode starts ends within 60 seconds, and a timeout counts as a failed call. An audio rebuild already running is not interrupted. A trim or split that was ready to apply at that moment is applied on the next pass without another model call.
 - **Running episodes**: an episode already being processed keeps the patterns it loaded; the next one uses the changed patterns.
 
-Runs of this kind show `new_patterns` as their trigger in the run history.
+These passes are recorded as runs with the trigger `new_patterns`. They stay out of the run list, `lastRun`, `lastSummary` and the weekly schedule; `GET /patterns/cleanup/runs?trigger=new_patterns` lists them.
 
 ## How suggestions are produced
 
@@ -215,10 +217,10 @@ All routes are under `/api/v1`, and every `POST`/`PUT` needs the `X-CSRF-Token` 
 
 | Route | Purpose |
 |---|---|
-| `GET /patterns/cleanup` | Settings plus live state: `inProgress`, `lastRun` (start of the newest run), `lastSummary` and `lastError` (newest finished run), pending counts by kind, and `sponsorPending` for sponsor-name suggestions |
+| `GET /patterns/cleanup` | Settings plus live state: `inProgress`, `lastRun` (start of the newest scheduled or manual run), `lastSummary` and `lastError` (newest finished run), pending counts by kind, and `sponsorPending` for sponsor-name suggestions |
 | `PUT /settings/pattern-cleanup` | Update the seven settings |
-| `POST /patterns/cleanup/run` | Start a run (`{"force": true}` to force, or `{"patternIds": [...]}`, 1 to 50 ids, to review exactly those patterns); 202 with `{"runId"}`, 400 `not_edited` for an unedited AdSieve pattern, 409 if one is already running, rate limited to 6/hour |
-| `GET /patterns/cleanup/runs` | Recent runs, newest first |
+| `POST /patterns/cleanup/run` | Start a run (`{"force": true}` to force, or `{"patternIds": [...]}`, 1 to 1000 ids, to review exactly those patterns, in runs of 50 above that size); 202 with `{"runId"}` (plus `batches` above 50 ids), 400 `not_edited` for an unedited AdSieve pattern, 409 if one is already running, rate limited to 6/hour |
+| `GET /patterns/cleanup/runs` | Recent scheduled and manual runs, newest first; `?trigger=new_patterns` lists the new-patterns passes instead |
 | `GET /patterns/cleanup/suggestions` | List suggestions, filterable by `status` and `kind`; paginate with `limit` (1-200, default 50) and `before_id` (smallest id already loaded); `offset` remains supported |
 | `POST /patterns/cleanup/suggestions/{id}/approve` | Approve one suggestion |
 | `POST /patterns/cleanup/suggestions/{id}/reject` | Reject one suggestion |

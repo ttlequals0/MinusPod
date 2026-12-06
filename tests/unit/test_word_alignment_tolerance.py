@@ -105,13 +105,16 @@ def test_declined_learning_logs_the_span(temp_db, caplog):
     assert '10.0-11.0s' in caplog.text
 
 
-def test_declined_learning_without_word_timestamps_names_that_cause(temp_db, caplog):
-    matcher = TextPatternMatcher(db=temp_db)
+def test_wordless_edge_segment_is_learned_whole_with_one_info_line(temp_db, caplog):
     segments = [{'start': 0.0, 'end': 20.0, 'text': 'Visit Acme today for a deal'},
                 {'start': 20.0, 'end': 40.0, 'text': 'and use code podcast at checkout'}]
     with caplog.at_level('INFO'):
-        assert matcher.create_patterns_from_ad(segments, 0.0, 35.0, sponsor='Acme') == []
-    assert 'Not learning from 0.0-35.0s' in caplog.text
+        units = _segments_for_pattern_learning(segments, 0.0, 35.0, log_decline=True,
+                                               untimed_whole=True)
+        assert _segments_for_pattern_learning(segments, 0.0, 35.0, log_decline=True) is None
+    assert units == segments
+    assert caplog.text.count('from segment-level text') == 1
+    assert 'segment(s) 20.0-40.0s' in caplog.text
     assert 'has no word timestamps' in caplog.text
 
 

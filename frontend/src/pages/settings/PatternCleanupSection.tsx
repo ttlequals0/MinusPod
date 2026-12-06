@@ -106,7 +106,8 @@ function PatternCleanupSection({
     || settings.provider !== (data.provider || SAME_AS_DETECTION)
     || modelSelection !== (data.modelMissing ? '' : data.model || SAME_AS_DETECTION)
   );
-  const autoApplyLocked = !settings.enabled || (!settings.autoApplyNew && cleanupUsesSystemOne);
+  const autoApplyDim = settings.enabled ? '' : 'opacity-50';
+  const autoApplyLocked = !settings.enabled || (cleanupUsesSystemOne && !settings.autoApplyNew);
   const update = (patch: Partial<PatternCleanupSettings>) => setDraft((d) => ({ ...d, ...patch }));
   useUnsavedChanges(hasUnsavedChanges && llmEnabled);
 
@@ -212,11 +213,11 @@ function PatternCleanupSection({
                 disabled={autoApplyLocked}
                 ariaLabel="Fix new patterns automatically"
               />
-              <span className={`text-sm font-medium text-foreground ${!settings.enabled ? 'opacity-50' : ''}`}>
+              <span className={`text-sm font-medium text-foreground ${autoApplyDim}`}>
                 Fix new patterns automatically
               </span>
             </label>
-            <p className={`${underToggle} mt-2 text-sm text-muted-foreground ${!settings.enabled ? 'opacity-50' : ''}`}>
+            <p className={`${underToggle} mt-2 text-sm text-muted-foreground ${autoApplyDim}`}>
               Patterns learned while an episode is processed are checked in the background
               afterwards. A trim or split is applied without asking and can be undone on the
               Cleanup tab. It never delays an episode. Works only while scheduled cleanup is on.

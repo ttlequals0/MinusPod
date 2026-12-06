@@ -199,7 +199,7 @@ export function SuggestionCard({ s, selected, onSelect, onAction, busy }: {
                 {s.reviewedAt ? ` ${formatDate(s.reviewedAt)}` : ''}
               </span>
             )}
-            {s.applied?.auto === true && (
+            {s.applied?.auto && (
               <span className={`${badgeBase} ${tint.neutral}`}>Applied automatically</span>
             )}
           </div>

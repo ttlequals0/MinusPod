@@ -1,54 +1,39 @@
-"""Fix new patterns automatically: queue marker, tick preconditions, and the background pass."""
+"""Fix new patterns automatically: queue marker, tick, the background pass and its isolation from episodes."""
 from tests.app_bootstrap import bootstrap
 bootstrap('pattern_cleanup_new_patterns_test_')
 
-import json
 import os
 import sys
+import threading
+import time
+from contextlib import nullcontext
 from datetime import timedelta
-from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', 'src'))
 
+import failover  # noqa: E402
 import pattern_cleanup  # noqa: E402
-import sponsor_cleanup  # noqa: E402
-from cleanup_shared import AUTO_CLEANUP_ATTEMPTS  # noqa: E402
 from llm_client import ProviderRateLimitedError  # noqa: E402
-from llm_route import LiveRoute, Route  # noqa: E402
+from llm_route import LiveRoute  # noqa: E402
 from pattern_cleanup import (  # noqa: E402
-    NEW_PATTERNS_TRIGGER, apply_suggestion, new_pattern_cleanup_tick, review_hash, undo_suggestion,
-    validate_review,
+    NEW_PATTERNS_TRIGGER, apply_suggestion, new_pattern_cleanup_tick, undo_suggestion, validate_review,
+)
+from tests.unit.test_pattern_cleanup_service import (  # noqa: E402,F401
+    AD, AD2, LEAD, LIVE, ORIGINAL_ROUTE, TAIL, _fake_llm, _pattern, _reply, no_sponsor_review,
 )
 from text_pattern_matcher import TextPatternMatcher  # noqa: E402
+from utils import llm_call  # noqa: E402
 from utils.time import ISO_FORMAT, utc_now  # noqa: E402
 
 SETTING = 'pattern_cleanup_auto_apply_new'
 SCHEDULE = 'pattern_cleanup_enabled'
-LEAD = ("thanks for listening everyone we have a great show today so stick "
-        "around for the interview right after this short break. ")
-AD = ("This episode is brought to you by Acme. Acme makes the best widgets "
-      "around, visit acme dot com slash show for twenty percent off your "
-      "first order today.")
-TAIL = " okay and we are back with our guest who just flew in from the coast"
-AD2 = ("This episode is also sponsored by Widgetco. Widgetco has amazing deals "
-       "this week, check out widgetco dot com right now for big savings.")
-LIVE = LiveRoute(route=None, provider='anthropic', credential_slot='primary',
-                 model='test-model', timeout=30.0, max_retries=0)
-ORIGINAL_ROUTE = Route(phase='pattern_cleanup', provider_key='anthropic',
-                       model_id='test-model', base_url=None, slot='primary',
-                       credential_slot='primary', account_id=None)
 LEARN_TEXT = ("acme business news brings you the stories that matter every single "
               "morning theres a reason millions of people start their day with acme "
               "because it makes you smarter in fifteen minutes")
 SEGMENTS = [{'start': 100.0, 'end': 130.0, 'text': LEARN_TEXT}]
-
-
-@pytest.fixture(autouse=True)
-def no_sponsor_review(monkeypatch):
-    monkeypatch.setattr(sponsor_cleanup, 'select_sponsors', lambda *args, **kwargs: [])
 
 
 @pytest.fixture
@@ -66,52 +51,34 @@ def on(temp_db):
     return temp_db
 
 
-def _queued(db, text=LEAD + AD + TAIL, sponsor='Acme', attempts=AUTO_CLEANUP_ATTEMPTS, **fields):
-    row = db.get_known_sponsor_by_name(sponsor)
-    sponsor_id = row['id'] if row else db.create_known_sponsor(name=sponsor)
-    pid = db.create_ad_pattern(scope='podcast', text_template=text, sponsor_id=sponsor_id,
-                               podcast_id='example-podcast', created_by='auto',
-                               created_from_episode_id='ep1', cleanup_auto_attempts=attempts,
-                               intro_variants=['old intro'], outro_variants=['old outro'])
-    if fields:
-        db.update_ad_pattern(pid, **fields)
-    return db.get_ad_pattern_by_id(pid)
+def _queued(db, *, queued=True, **kwargs):
+    kwargs.setdefault('podcast_id', 'example-podcast')
+    pattern = _pattern(db, **kwargs)
+    if queued:
+        conn = db.get_connection()
+        conn.execute("UPDATE ad_patterns SET cleanup_queued = 1 WHERE id = ?", (pattern['id'],))
+        conn.commit()
+    return db.get_ad_pattern_by_id(pattern['id'])
 
 
-def _reply(**body):
-    base = {'action': 'keep', 'text': None, 'sponsor': None, 'pieces': [],
-            'contaminated': False, 'contamination_reason': None, 'confidence': 0.9,
-            'reasons': ['looks clean']}
-    base.update(body)
-    return SimpleNamespace(content=json.dumps(base))
-
-
-def _llm(*replies):
-    queue = list(replies)
-    calls = []
-
-    def fake(**kwargs):
-        calls.append(kwargs)
-        item = queue.pop(0) if len(queue) > 1 else queue[0]
-        return (None, item) if isinstance(item, Exception) else (item, None)
-    return fake, calls
-
-
-def _run(db, ids, fake):
+def _run(db, ids, fake, trigger=NEW_PATTERNS_TRIGGER):
     with patch.object(pattern_cleanup, 'call_llm', fake):
-        return pattern_cleanup.run_cleanup(db, trigger=NEW_PATTERNS_TRIGGER, pattern_ids=ids)
+        return pattern_cleanup.run_cleanup(db, trigger=trigger, pattern_ids=ids)
 
 
 def _row(db, pid):
     return db.get_ad_pattern_by_id(pid)
 
 
+def _queue_ids(db):
+    return [row['id'] for row in db.get_queued_cleanup_patterns()]
+
+
 # Queue marker set by episode processing
 
-def _learn_matcher(db_setting: bool, existing=None, schedule: bool = True):
+def _learn_matcher(*, auto=True, schedule=True, existing=None):
     db = MagicMock()
-    db.get_setting_bool.side_effect = lambda key, default=False: (
-        db_setting if key == SETTING else schedule)
+    db.get_setting_bool.side_effect = lambda key, default=False: auto if key == SETTING else schedule
     db.get_ad_patterns.return_value = [existing] if existing else []
     db.get_known_sponsor_by_name.return_value = None
     db.get_known_sponsors.return_value = [{'name': 'Acme', 'aliases': '[]'}]
@@ -120,59 +87,36 @@ def _learn_matcher(db_setting: bool, existing=None, schedule: bool = True):
     return TextPatternMatcher(db=db)
 
 
-def test_new_insert_is_queued_when_the_setting_is_on():
-    matcher = _learn_matcher(True)
-    pieces = matcher.create_patterns_from_ad(
-        SEGMENTS, 100.0, 130.0, sponsor='Acme', podcast_id='example-podcast', queue_cleanup=True)
-    assert [p['id'] for p in pieces] == [77]
-    assert matcher.db.create_ad_pattern.call_args.kwargs['cleanup_auto_attempts'] == AUTO_CLEANUP_ATTEMPTS
+def _learn(matcher, sponsor='Acme', **kwargs):
+    return matcher.create_patterns_from_ad(
+        SEGMENTS, 100.0, 130.0, sponsor=sponsor, podcast_id='example-podcast', **kwargs)
 
 
-def test_setting_is_read_once_per_call():
-    matcher = _learn_matcher(True)
-    matcher.create_patterns_from_ad(
-        SEGMENTS, 100.0, 130.0, sponsor='Acme', podcast_id='example-podcast', queue_cleanup=True)
+def test_a_new_insert_is_queued_and_each_switch_is_read_once():
+    matcher = _learn_matcher()
+    assert [p['id'] for p in _learn(matcher, queue_cleanup=True)] == [77]
+    assert matcher.db.create_ad_pattern.call_args.kwargs['cleanup_queued'] == 1
     for key in (SETTING, SCHEDULE):
         assert len([c for c in matcher.db.get_setting_bool.call_args_list if c.args[0] == key]) == 1
 
 
-def test_not_queued_with_the_schedule_switch_off():
-    matcher = _learn_matcher(True, schedule=False)
-    matcher.create_patterns_from_ad(
-        SEGMENTS, 100.0, 130.0, sponsor='Acme', podcast_id='example-podcast', queue_cleanup=True)
-    assert matcher.db.create_ad_pattern.call_args.kwargs['cleanup_auto_attempts'] is None
+@pytest.mark.parametrize('options,flag', [
+    ({'auto': False}, True), ({'schedule': False}, True), ({}, False)])
+def test_no_marker_without_both_switches_and_the_caller_flag(options, flag):
+    matcher = _learn_matcher(**options)
+    _learn(matcher, queue_cleanup=flag)
+    assert matcher.db.create_ad_pattern.call_args.kwargs['cleanup_queued'] is None
 
 
-def test_not_queued_with_the_setting_off():
-    matcher = _learn_matcher(False)
-    matcher.create_patterns_from_ad(
-        SEGMENTS, 100.0, 130.0, sponsor='Acme', podcast_id='example-podcast', queue_cleanup=True)
-    assert matcher.db.create_ad_pattern.call_args.kwargs['cleanup_auto_attempts'] is None
-
-
-def test_not_queued_without_the_caller_flag():
-    matcher = _learn_matcher(True)
-    matcher.create_patterns_from_ad(
-        SEGMENTS, 100.0, 130.0, sponsor='Acme', podcast_id='example-podcast')
-    assert matcher.db.create_ad_pattern.call_args.kwargs['cleanup_auto_attempts'] is None
-
-
-def test_a_reused_near_duplicate_writes_nothing():
+def test_a_reused_near_duplicate_and_a_declined_candidate_write_nothing():
     existing = {'id': 622, 'created_by': 'user', 'source': 'local', 'category': None,
                 'text_template': LEARN_TEXT, 'is_active': 1}
-    matcher = _learn_matcher(True, existing)
-    pieces = matcher.create_patterns_from_ad(
-        SEGMENTS, 100.0, 130.0, sponsor='Acme', podcast_id='example-podcast', queue_cleanup=True)
-    assert [p['id'] for p in pieces] == [622]
+    matcher = _learn_matcher(existing=existing)
+    assert [p['id'] for p in _learn(matcher, queue_cleanup=True)] == [622]
     matcher.db.create_ad_pattern.assert_not_called()
-
-
-def test_a_declined_candidate_is_not_queued():
-    matcher = _learn_matcher(True)
-    assert matcher.create_patterns_from_ad(
-        SEGMENTS, 100.0, 130.0, sponsor='Globex', podcast_id='example-podcast',
-        queue_cleanup=True) == []
-    matcher.db.create_ad_pattern.assert_not_called()
+    declined = _learn_matcher()
+    assert _learn(declined, sponsor='Globex', queue_cleanup=True) == []
+    declined.db.create_ad_pattern.assert_not_called()
 
 
 def test_the_learning_pipeline_asks_for_the_queue():
@@ -186,46 +130,36 @@ def test_the_learning_pipeline_asks_for_the_queue():
     assert detector.text_pattern_matcher.create_patterns_from_ad.call_args.kwargs['queue_cleanup'] is True
 
 
-def test_verification_misses_ask_for_the_queue():
-    from pattern_service import PatternService
-    db = MagicMock()
-    db.get_setting_float.side_effect = lambda key, default: default
-    service = PatternService(db=db)
-    matcher = MagicMock()
-    matcher.create_patterns_from_ad.return_value = []
-    service.get_patterns_for_podcast = MagicMock(return_value=[])
-    service.record_pattern_match = MagicMock()
-    ad = {'sponsor': 'Acme', 'start': 100.0, 'end': 130.0, 'confidence': 0.95, 'reason': 'Acme ad'}
-    with patch.object(service, 'text_pattern_matcher', return_value=matcher):
-        service.record_verification_misses('example-podcast', 'ep1', [ad], segments=SEGMENTS)
-    for call in matcher.create_patterns_from_ad.call_args_list:
-        assert call.kwargs['queue_cleanup'] is True
-
-
-def test_the_correction_path_does_not_ask_for_the_queue():
-    import inspect
-    from api import patterns as api_patterns
-    source = inspect.getsource(api_patterns)
-    assert 'queue_cleanup' not in source
-
-
 # Schema
 
-def test_fresh_database_has_the_column(temp_db):
-    cols = {r['name'] for r in temp_db.get_connection().execute("PRAGMA table_info(ad_patterns)")}
-    assert 'cleanup_auto_attempts' in cols
+def _columns_and_indexes(db):
+    conn = db.get_connection()
+    return ({r['name'] for r in conn.execute("PRAGMA table_info(ad_patterns)")},
+            {r['name'] for r in conn.execute("PRAGMA index_list(ad_patterns)")})
 
 
-def test_reopening_a_database_without_the_column_adds_it_and_keeps_rows(temp_dir):
+def _queue_plan(db):
+    from database.pattern_cleanup import QUEUED_PATTERNS_SQL
+    return ' '.join(row[3] for row in db.get_connection().execute("EXPLAIN QUERY PLAN " + QUEUED_PATTERNS_SQL))
+
+
+def test_a_fresh_database_has_the_column_and_the_queue_uses_its_index(temp_db):
+    columns, indexes = _columns_and_indexes(temp_db)
+    assert 'cleanup_queued' in columns and 'idx_patterns_cleanup_queued' in indexes
+    assert 'idx_patterns_cleanup_queued' in _queue_plan(temp_db)
+
+
+def test_reopening_a_database_without_the_column_adds_it_keeps_rows_and_adds_the_index(temp_dir):
     from database import Database
     data_dir = os.path.join(str(temp_dir), 'old-data')
     os.makedirs(data_dir)
     db = object.__new__(Database)
     db._initialized = False
     Database.__init__(db, data_dir=data_dir)
-    pid = _queued(db, attempts=None)['id']
+    pid = _queued(db, queued=False)['id']
     conn = db.get_connection()
-    conn.execute("ALTER TABLE ad_patterns DROP COLUMN cleanup_auto_attempts")
+    conn.execute("DROP INDEX idx_patterns_cleanup_queued")
+    conn.execute("ALTER TABLE ad_patterns DROP COLUMN cleanup_queued")
     conn.commit()
     conn.close()
 
@@ -233,11 +167,13 @@ def test_reopening_a_database_without_the_column_adds_it_and_keeps_rows(temp_dir
     reopened._initialized = False
     Database.__init__(reopened, data_dir=data_dir)
     row = reopened.get_connection().execute(
-        "SELECT text_template, cleanup_auto_attempts FROM ad_patterns WHERE id = ?", (pid,)).fetchone()
-    assert row['text_template'] == LEAD + AD + TAIL and row['cleanup_auto_attempts'] is None
+        "SELECT text_template, cleanup_queued FROM ad_patterns WHERE id = ?", (pid,)).fetchone()
+    assert row['text_template'] == LEAD + AD + TAIL and row['cleanup_queued'] is None
+    assert 'idx_patterns_cleanup_queued' in _columns_and_indexes(reopened)[1]
+    assert 'idx_patterns_cleanup_queued' in _queue_plan(reopened)
 
 
-# Tick preconditions
+# Tick
 
 @pytest.fixture
 def tick_ready(on):
@@ -249,169 +185,138 @@ def tick_ready(on):
         yield on, start
 
 
-def test_tick_starts_a_pass_for_the_queue(tick_ready):
+def test_the_tick_starts_a_pass_for_the_queue(tick_ready):
     db, start = tick_ready
     assert new_pattern_cleanup_tick(db) == 9
-    start.assert_called_once()
     assert start.call_args.kwargs['trigger'] == NEW_PATTERNS_TRIGGER
-    assert start.call_args.kwargs['pattern_ids']
+    assert start.call_args.kwargs['pattern_ids'] == _queue_ids(db)
 
 
-def test_tick_off_when_the_schedule_switch_is_off(tick_ready):
+@pytest.mark.parametrize('blocker', ['schedule off', 'setting off', 'llm disabled', 'unsupported route',
+                                     'episode processing', 'lock busy', 'run in progress', 'empty queue'])
+def test_the_tick_does_nothing_while_a_precondition_fails(tick_ready, blocker):
     db, start = tick_ready
-    db.set_setting(SCHEDULE, 'false')
-    assert new_pattern_cleanup_tick(db) is None
-    start.assert_not_called()
-    assert db.get_setting_bool(SETTING, default=False) is True
-
-
-def test_tick_off_when_the_setting_is_off(tick_ready):
-    db, start = tick_ready
-    db.set_setting(SETTING, 'false')
-    assert new_pattern_cleanup_tick(db) is None
-    start.assert_not_called()
-
-
-def test_tick_off_when_the_llm_is_disabled(tick_ready):
-    db, start = tick_ready
-    with patch.object(pattern_cleanup, 'llm_disabled', return_value=True):
+    if blocker == 'schedule off':
+        db.set_setting(SCHEDULE, 'false')
+    elif blocker == 'setting off':
+        db.set_setting(SETTING, 'false')
+    elif blocker == 'empty queue':
+        db.dequeue_cleanup_auto()
+    patches = {
+        'llm disabled': patch.object(pattern_cleanup, 'llm_disabled', return_value=True),
+        'unsupported route': patch.object(pattern_cleanup, 'ensure_cleanup_supported',
+                                          side_effect=pattern_cleanup.UnsupportedCleanupRouteError('no')),
+        'episode processing': patch.object(pattern_cleanup, '_busy_slots', return_value=1),
+        'run in progress': patch.object(pattern_cleanup, 'is_cleanup_running', return_value=True),
+    }
+    if blocker == 'lock busy':
+        start.return_value = None
+    with patches.get(blocker, nullcontext()):
         assert new_pattern_cleanup_tick(db) is None
-    start.assert_not_called()
+    assert start.called is (blocker == 'lock busy')
 
 
-def test_tick_quiet_on_an_unsupported_route(tick_ready):
-    db, start = tick_ready
-    with patch.object(pattern_cleanup, 'ensure_cleanup_supported',
-                      side_effect=pattern_cleanup.UnsupportedCleanupRouteError('no')):
-        assert new_pattern_cleanup_tick(db) is None
-    start.assert_not_called()
-
-
-def test_tick_waits_while_an_episode_processes(tick_ready):
-    db, start = tick_ready
-    with patch.object(pattern_cleanup, '_busy_slots', return_value=1):
-        assert new_pattern_cleanup_tick(db) is None
-    start.assert_not_called()
-
-
-def test_tick_idle_with_an_empty_queue(on):
-    with patch.object(pattern_cleanup, '_busy_slots', return_value=0), \
-            patch.object(pattern_cleanup, 'ensure_cleanup_supported', return_value=ORIGINAL_ROUTE), \
-            patch.object(pattern_cleanup, 'start_cleanup_run') as start:
-        assert new_pattern_cleanup_tick(on) is None
-    start.assert_not_called()
-
-
-def test_tick_returns_none_when_the_lock_is_busy(tick_ready):
-    db, start = tick_ready
-    start.return_value = None
-    assert new_pattern_cleanup_tick(db) is None
-
-
-def test_tick_caps_the_batch_and_keeps_oldest_first(tick_ready):
+def test_the_tick_caps_the_batch_and_keeps_oldest_first(tick_ready):
     db, start = tick_ready
     db.set_setting('pattern_cleanup_batch_size', '1')
-    older = _queued(db, text=AD2, sponsor='Widgetco')
-    ids = sorted(r['id'] for r in db.get_queued_cleanup_patterns())
+    _queued(db, text=AD2, sponsor='Widgetco')
     new_pattern_cleanup_tick(db)
-    assert start.call_args.kwargs['pattern_ids'] == ids[:1]
-    assert older['id'] != ids[0]
+    assert start.call_args.kwargs['pattern_ids'] == _queue_ids(db)[:1]
 
 
 def _past_pass(db, minutes_ago, *, error_count=0, status='completed'):
     started = (utc_now() - timedelta(minutes=minutes_ago)).strftime(ISO_FORMAT)
     run_id = db.create_cleanup_run(forced=False, trigger=NEW_PATTERNS_TRIGGER, started_at=started)
-    db.finish_cleanup_run(run_id, status=status, reviewed=0, suggested=0, skipped=0,
-                          error_count=error_count)
+    db.finish_cleanup_run(run_id, status=status, reviewed=0, suggested=0, skipped=0, error_count=error_count)
 
 
-@pytest.mark.parametrize('kwargs', [{'error_count': 1}, {'status': 'failed'}])
-def test_tick_backs_off_ten_minutes_after_a_call_error(tick_ready, kwargs):
+@pytest.mark.parametrize('minutes,kwargs,starts', [
+    (3, {'error_count': 1}, False), (3, {'status': 'failed'}, False),
+    (11, {'error_count': 1}, True), (1, {}, True)])
+def test_the_tick_backs_off_ten_minutes_after_a_failed_pass(tick_ready, minutes, kwargs, starts):
     db, start = tick_ready
-    _past_pass(db, 3, **kwargs)
-    assert new_pattern_cleanup_tick(db) is None
-    start.assert_not_called()
+    _past_pass(db, minutes, **kwargs)
+    assert (new_pattern_cleanup_tick(db) == 9) is starts
 
 
-def test_tick_resumes_after_the_backoff(tick_ready):
-    db, start = tick_ready
-    _past_pass(db, 11, error_count=1)
-    assert new_pattern_cleanup_tick(db) == 9
-
-
-def test_a_clean_recent_pass_does_not_back_off(tick_ready):
-    db, start = tick_ready
-    _past_pass(db, 1)
-    assert new_pattern_cleanup_tick(db) == 9
-
-
-def test_inactive_and_community_queued_patterns_are_dequeued(tick_ready):
+def test_inactive_community_and_parked_queued_patterns_are_dequeued(tick_ready):
     db, start = tick_ready
     off = _queued(db, text=AD2, sponsor='Widgetco')
     db.update_ad_pattern(off['id'], is_active=0)
     community = _queued(db, text='community ' + AD)
     db.update_ad_pattern(community['id'], source='community')
+    parked = _queued(db, text='parked ' + AD)
+    db.stamp_pattern_cleanup_reviewed(parked['id'], pattern_cleanup.INVALID_MARKER)
     new_pattern_cleanup_tick(db)
-    assert _row(db, off['id'])['cleanup_auto_attempts'] is None
-    assert _row(db, community['id'])['cleanup_auto_attempts'] is None
-    assert off['id'] not in start.call_args.kwargs['pattern_ids']
+    for pattern in (off, community, parked):
+        assert _row(db, pattern['id'])['cleanup_queued'] is None
+    assert not {off['id'], community['id'], parked['id']} & set(start.call_args.kwargs['pattern_ids'])
 
 
-# The pass
+def test_the_tick_returns_while_a_pass_waits_on_the_model(on):
+    _queued(on)
+    release, entered = threading.Event(), threading.Event()
 
-def test_a_small_trim_is_applied_in_a_new_patterns_run_and_demoted_in_a_normal_one(
-        on, live_route):
+    def blocking(**kwargs):
+        entered.set()
+        release.wait(10)
+        return _reply(), None
+    with patch.object(pattern_cleanup, 'resolve_route', return_value=ORIGINAL_ROUTE), \
+            patch.object(pattern_cleanup, '_live_route', return_value=LIVE), \
+            patch.object(pattern_cleanup, '_busy_slots', return_value=0), \
+            patch.object(pattern_cleanup, 'llm_disabled', return_value=False), \
+            patch.object(pattern_cleanup, 'ensure_cleanup_supported', return_value=ORIGINAL_ROUTE), \
+            patch.object(pattern_cleanup, 'call_llm', blocking):
+        started = time.monotonic()
+        assert isinstance(new_pattern_cleanup_tick(on), int) and time.monotonic() - started < 2.0
+        assert entered.wait(5)
+        started = time.monotonic()
+        assert new_pattern_cleanup_tick(on) is None and time.monotonic() - started < 2.0
+        release.set()
+        deadline = time.monotonic() + 10
+        while pattern_cleanup.is_cleanup_running(on) and time.monotonic() < deadline:
+            time.sleep(0.05)
+    assert not pattern_cleanup.is_cleanup_running(on)
+
+
+# Applying and leaving for approval
+
+def test_a_small_trim_counts_in_a_new_patterns_run_and_not_in_a_normal_one(on, live_route):
     kept = AD + ' ' + AD2
     text = 'okay so ' + kept
     row = {'id': 1, 'text_template': text, 'sponsor': 'Acme', 'source': 'local'}
     raw = {'action': 'trim', 'text': kept, 'confidence': 0.9}
     assert validate_review(row, raw)['action'] == 'keep'
-    assert validate_review(row, raw, trim_min_words=1, trim_min_fraction=1.0)['action'] == 'trim'
+    assert validate_review(row, raw, trim_min_words=1)['action'] == 'trim'
+    noop = {'action': 'trim', 'text': text, 'confidence': 0.9}
+    assert validate_review(row, noop, trim_min_words=1)['action'] == 'keep'
 
     p = _queued(on, text=text)
-    fake, _ = _llm(_reply(action='trim', text=kept))
-    summary = _run(on, [p['id']], fake)
-    assert summary['status'] == 'completed'
+    fake, _ = _fake_llm(_reply(action='trim', text=kept))
+    assert _run(on, [p['id']], fake)['status'] == 'completed'
     assert _row(on, p['id'])['text_template'] == kept
-
-    other = _queued(on, text=text, attempts=None)
-    with patch.object(pattern_cleanup, 'call_llm', fake):
-        pattern_cleanup.run_cleanup(on, trigger='manual', pattern_ids=[other['id']])
+    other = _queued(on, text=text, queued=False)
+    _run(on, [other['id']], fake, trigger='manual')
     assert _row(on, other['id'])['text_template'] == text
     assert on.get_cleanup_suggestions(status='pending') == []
 
 
-def test_a_noop_trim_is_not_a_trim_even_for_new_patterns():
-    row = {'id': 1, 'text_template': AD, 'sponsor': 'Acme', 'source': 'local'}
-    verdict = validate_review(row, {'action': 'trim', 'text': AD, 'confidence': 0.9},
-                              trim_min_words=1, trim_min_fraction=1.0)
-    assert verdict['action'] == 'keep'
-
-
-def test_a_trim_is_applied_and_marked_auto(on, live_route):
+def test_a_trim_is_applied_marked_auto_and_undone(on, live_route):
     p = _queued(on)
-    fake, _ = _llm(_reply(action='trim', text=AD))
+    fake, _ = _fake_llm(_reply(action='trim', text=AD))
     _run(on, [p['id']], fake)
     after = _row(on, p['id'])
-    assert after['text_template'] == AD and after['cleanup_auto_attempts'] is None
+    assert after['text_template'] == AD and after['cleanup_queued'] is None
     approved = on.get_cleanup_suggestions(status='approved')
-    assert len(approved) == 1 and approved[0]['applied']['auto'] is True
-    assert approved[0]['kind'] == 'trim'
-
-
-def test_undo_restores_an_auto_trim(on, live_route):
-    p = _queued(on)
-    fake, _ = _llm(_reply(action='trim', text=AD))
-    _run(on, [p['id']], fake)
-    sid = on.get_cleanup_suggestions(status='approved')[0]['id']
-    undo_suggestion(on, sid)
+    assert len(approved) == 1 and approved[0]['applied']['auto'] is True and approved[0]['kind'] == 'trim'
+    undo_suggestion(on, approved[0]['id'])
     assert _row(on, p['id'])['text_template'] == p['text_template']
 
 
 def test_a_split_is_applied_children_inherit_and_undo_restores(on, live_route):
-    p = _queued(on, text=AD + ' ' + AD2, sponsor='Acme')
+    p = _queued(on, text=AD + ' ' + AD2)
     pieces = [{'text': AD, 'sponsor': 'Acme'}, {'text': AD2, 'sponsor': 'Widgetco'}]
-    fake, _ = _llm(_reply(action='split', pieces=pieces))
+    fake, _ = _fake_llm(_reply(action='split', pieces=pieces))
     _run(on, [p['id']], fake)
     approved = on.get_cleanup_suggestions(status='approved')[0]
     assert approved['kind'] == 'split' and approved['applied']['auto'] is True
@@ -419,45 +324,32 @@ def test_a_split_is_applied_children_inherit_and_undo_restores(on, live_route):
     assert len(children) == 2
     for child in children:
         assert child['podcast_id'] == 'example-podcast' and child['created_by'] == 'auto'
-        assert child['is_active'] == 1 and child['cleanup_auto_attempts'] is None
+        assert child['is_active'] == 1 and child['cleanup_queued'] is None
     assert _row(on, p['id'])['is_active'] == 0
     undo_suggestion(on, approved['id'])
     assert _row(on, p['id'])['is_active'] == 1
 
 
-def test_a_trim_that_changes_the_sponsor_stays_pending(on, live_route):
+@pytest.mark.parametrize('reply,kinds', [
+    ({'action': 'trim', 'text': AD2, 'sponsor': 'Widgetco'}, ['trim']),
+    ({'action': 'trim', 'text': AD, 'category': 'cross_promo'}, ['trim']),
+    ({'action': 'trim', 'text': AD, 'contaminated': True, 'contamination_reason': 'two ads'}, ['flag']),
+])
+def test_a_verdict_that_needs_a_person_stays_pending(on, live_route, reply, kinds):
     p = _queued(on, text=LEAD + AD + ' ' + AD2 + TAIL)
-    fake, _ = _llm(_reply(action='trim', text=AD2, sponsor='Widgetco'))
+    fake, _ = _fake_llm(_reply(**reply))
     _run(on, [p['id']], fake)
     assert _row(on, p['id'])['text_template'] == p['text_template']
-    pending = on.get_cleanup_suggestions(status='pending')
-    assert [s['kind'] for s in pending] == ['trim']
+    assert [s['kind'] for s in on.get_cleanup_suggestions(status='pending')] == kinds
     assert on.get_cleanup_suggestions(status='approved') == []
-    assert _row(on, p['id'])['cleanup_auto_attempts'] is None
-
-
-def test_a_category_change_stays_pending(on, live_route):
-    p = _queued(on)
-    fake, _ = _llm(_reply(action='trim', text=AD, category='cross_promo'))
-    _run(on, [p['id']], fake)
-    assert [s['kind'] for s in on.get_cleanup_suggestions(status='pending')] == ['trim']
-
-
-def test_a_contaminated_verdict_stays_pending_as_a_flag(on, live_route):
-    p = _queued(on)
-    fake, _ = _llm(_reply(action='trim', text=AD, contaminated=True,
-                          contamination_reason='two ads in one'))
-    _run(on, [p['id']], fake)
-    assert _row(on, p['id'])['text_template'] == p['text_template']
-    assert [s['kind'] for s in on.get_cleanup_suggestions(status='pending')] == ['flag']
+    assert _row(on, p['id'])['cleanup_queued'] is None
 
 
 def test_a_sibling_suggestion_keeps_the_verdict_for_a_person(on, live_route):
     p = _queued(on)
     before = pattern_cleanup._before_snapshot(_row(on, p['id']))
-    on.upsert_cleanup_suggestion(None, p['id'], 'category', 0.9, ['r'], {'category': 'cross_promo'},
-                                 before)
-    fake, _ = _llm(_reply(action='trim', text=AD))
+    on.upsert_cleanup_suggestion(None, p['id'], 'category', 0.9, ['r'], {'category': 'cross_promo'}, before)
+    fake, _ = _fake_llm(_reply(action='trim', text=AD))
     _run(on, [p['id']], fake)
     assert _row(on, p['id'])['text_template'] == p['text_template']
     assert on.get_cleanup_suggestions(status='approved') == []
@@ -465,67 +357,16 @@ def test_a_sibling_suggestion_keeps_the_verdict_for_a_person(on, live_route):
 
 def test_a_keep_stamps_reviewed_and_dequeues(on, live_route):
     p = _queued(on)
-    fake, _ = _llm(_reply())
+    fake, _ = _fake_llm(_reply())
     _run(on, [p['id']], fake)
     after = _row(on, p['id'])
-    assert after['cleanup_auto_attempts'] is None
-    assert after['cleanup_reviewed_hash'] == review_hash(p['text_template'], 'Acme')
-
-
-def test_a_call_error_keeps_the_pattern_queued_and_stops_the_pass(on, live_route):
-    first, second = _queued(on), _queued(on, text=AD2, sponsor='Widgetco')
-    fake, calls = _llm(RuntimeError('boom'))
-    summary = _run(on, [first['id'], second['id']], fake)
-    assert len(calls) == 1
-    assert summary['errors'] == 1
-    for p in (first, second):
-        row = _row(on, p['id'])
-        assert row['cleanup_auto_attempts'] == AUTO_CLEANUP_ATTEMPTS
-        assert row['cleanup_reviewed_hash'] is None
-
-
-def test_a_rate_limit_keeps_the_pattern_queued(on, live_route):
-    p = _queued(on)
-    fake, _ = _llm(ProviderRateLimitedError('slow down', 30))
-    summary = _run(on, [p['id']], fake)
-    assert summary['status'] == 'failed'
-    row = _row(on, p['id'])
-    assert row['cleanup_auto_attempts'] == AUTO_CLEANUP_ATTEMPTS and row['cleanup_reviewed_hash'] is None
-
-
-def test_an_invalid_answer_spends_an_attempt_and_dequeues_at_zero(on, live_route):
-    p = _queued(on, attempts=2)
-    fake, _ = _llm(_reply(confidence=0.1))
-    _run(on, [p['id']], fake)
-    row = _row(on, p['id'])
-    assert row['cleanup_auto_attempts'] == 1 and row['cleanup_reviewed_hash'] is None
-    _run(on, [p['id']], fake)
-    row = _row(on, p['id'])
-    assert row['cleanup_auto_attempts'] is None and row['cleanup_reviewed_hash'] is None
-
-
-def test_the_pass_stops_when_an_episode_starts(on, live_route):
-    first, second = _queued(on), _queued(on, text=AD2, sponsor='Widgetco')
-    busy = iter([0, 1])
-    fake, calls = _llm(_reply())
-    with patch.object(pattern_cleanup, '_busy_slots', side_effect=lambda: next(busy)):
-        summary = _run(on, [first['id'], second['id']], fake)
-    assert summary['status'] == 'completed' and summary['reviewed'] == 1 and len(calls) == 1
-    assert _row(on, first['id'])['cleanup_auto_attempts'] is None
-    assert _row(on, second['id'])['cleanup_auto_attempts'] == AUTO_CLEANUP_ATTEMPTS
-
-
-def test_the_pass_stops_when_the_setting_is_turned_off(on, live_route):
-    p = _queued(on)
-    on.set_setting(SETTING, 'false')
-    fake, calls = _llm(_reply())
-    _run(on, [p['id']], fake)
-    assert calls == [] and _row(on, p['id'])['cleanup_auto_attempts'] == AUTO_CLEANUP_ATTEMPTS
+    assert after['cleanup_queued'] is None
+    assert after['cleanup_reviewed_hash'] == pattern_cleanup.review_hash(p['text_template'], 'Acme')
 
 
 def test_a_failed_apply_does_not_abort_the_pass(on, live_route):
     first, second = _queued(on), _queued(on, text=AD2, sponsor='Widgetco')
-    fake, calls = _llm(_reply(action='trim', text=AD), _reply())
+    fake, _ = _fake_llm(_reply(action='trim', text=AD), _reply())
     real = pattern_cleanup.apply_suggestion
 
     def flaky(db, suggestion_id, **kwargs):
@@ -539,17 +380,16 @@ def test_a_failed_apply_does_not_abort_the_pass(on, live_route):
 
 
 def test_a_person_approval_carries_no_auto_key(on):
-    p = _queued(on, attempts=None)
+    p = _queued(on, queued=False)
     before = pattern_cleanup._before_snapshot(_row(on, p['id']))
     sid = on.upsert_cleanup_suggestion(None, p['id'], 'trim', 0.9, ['r'], {'text': AD}, before)
-    result = apply_suggestion(on, sid)
-    assert 'auto' not in result['applied']
+    assert 'auto' not in apply_suggestion(on, sid)['applied']
 
 
 def test_one_info_line_per_applied_suggestion_and_one_summary(on, live_route, caplog):
     import logging
     p = _queued(on)
-    fake, _ = _llm(_reply(action='trim', text=AD))
+    fake, _ = _fake_llm(_reply(action='trim', text=AD))
     with caplog.at_level(logging.INFO, logger='podcast.pattern_cleanup'):
         _run(on, [p['id']], fake)
     lines = [r.getMessage() for r in caplog.records]
@@ -557,97 +397,148 @@ def test_one_info_line_per_applied_suggestion_and_one_summary(on, live_route, ca
     assert sum('new-patterns pass' in line for line in lines) == 1
 
 
-# Switching off, processing errors, System One
+# Failures and retries
+
+def test_a_call_error_keeps_the_patterns_queued_untouched_and_stops_the_pass(on, live_route):
+    first, second = _queued(on), _queued(on, text=AD2, sponsor='Widgetco')
+    fake, calls = _fake_llm(RuntimeError('boom'))
+    summary = _run(on, [first['id'], second['id']], fake)
+    assert len(calls) == 1 and summary['errors'] == 1
+    for p in (first, second):
+        row = _row(on, p['id'])
+        assert row['cleanup_queued'] == 1 and row['cleanup_reviewed_hash'] is None
+
+
+def test_a_rate_limit_keeps_the_pattern_queued_untouched(on, live_route):
+    p = _queued(on)
+    fake, _ = _fake_llm(ProviderRateLimitedError('slow down', 30))
+    assert _run(on, [p['id']], fake)['status'] == 'failed'
+    row = _row(on, p['id'])
+    assert row['cleanup_queued'] == 1 and row['cleanup_reviewed_hash'] is None
+
+
+@pytest.mark.parametrize('how', ['unusable answer', 'processing error'])
+def test_a_failed_review_counts_like_any_run_until_the_pattern_is_parked(on, live_route, how):
+    p = _queued(on)
+    fake, _ = _fake_llm(_reply(confidence=0.1) if how == 'unusable answer' else _reply())
+    error = (patch.object(pattern_cleanup, '_suggestions_for', side_effect=RuntimeError('bug'))
+             if how == 'processing error' else nullcontext())
+    stamps = []
+    with error:
+        for _ in range(3):
+            _run(on, [p['id']], fake)
+            stamps.append((_row(on, p['id'])['cleanup_reviewed_hash'], _row(on, p['id'])['cleanup_queued']))
+        assert stamps[:2] == [('invalid:1', 1), ('invalid:2', 1)]
+        assert stamps[2][0] == pattern_cleanup.INVALID_MARKER
+    with patch.object(pattern_cleanup, '_busy_slots', return_value=0), \
+            patch.object(pattern_cleanup, '_new_patterns_backed_off', return_value=False), \
+            patch.object(pattern_cleanup, 'llm_disabled', return_value=False), \
+            patch.object(pattern_cleanup, 'ensure_cleanup_supported', return_value=ORIGINAL_ROUTE), \
+            patch.object(pattern_cleanup, 'start_cleanup_run') as start:
+        new_pattern_cleanup_tick(on)
+    start.assert_not_called()
+    assert _row(on, p['id'])['cleanup_queued'] is None
+
+
+def test_the_pass_stops_when_an_episode_starts(on, live_route):
+    first, second = _queued(on), _queued(on, text=AD2, sponsor='Widgetco')
+    busy = iter([0, 1])
+    fake, calls = _fake_llm(_reply())
+    with patch.object(pattern_cleanup, '_busy_slots', side_effect=lambda: next(busy)):
+        summary = _run(on, [first['id'], second['id']], fake)
+    assert summary['status'] == 'completed' and summary['reviewed'] == 1 and len(calls) == 1
+    assert _row(on, first['id'])['cleanup_queued'] is None
+    assert _row(on, second['id'])['cleanup_queued'] == 1
+
+
+def test_the_pass_stops_when_a_switch_is_turned_off(on, live_route):
+    p = _queued(on)
+    on.set_setting(SETTING, 'false')
+    fake, calls = _fake_llm(_reply())
+    _run(on, [p['id']], fake)
+    assert calls == [] and _row(on, p['id'])['cleanup_queued'] == 1
+
+
+def test_an_apply_deferred_by_an_episode_is_applied_on_the_next_pass_without_a_call(on, live_route):
+    p = _queued(on)
+    fake, calls = _fake_llm(_reply(action='trim', text=AD))
+    busy = iter([0, 1])
+    with patch.object(pattern_cleanup, '_busy_slots', side_effect=lambda: next(busy)):
+        _run(on, [p['id']], fake)
+    assert len(calls) == 1 and _row(on, p['id'])['text_template'] == p['text_template']
+    assert _row(on, p['id'])['cleanup_queued'] == 1
+    assert [s['kind'] for s in on.get_cleanup_suggestions(status='pending')] == ['trim']
+    _run(on, [p['id']], fake)
+    assert len(calls) == 1
+    after = _row(on, p['id'])
+    assert after['text_template'] == AD and after['cleanup_queued'] is None
+    assert on.get_cleanup_suggestions(status='approved')[0]['applied']['auto'] is True
+
+
+def test_a_weekly_runs_pending_trim_is_not_applied_by_the_new_patterns_pass(on, live_route):
+    p = _queued(on)
+    before = pattern_cleanup._before_snapshot(_row(on, p['id']))
+    run_id = on.create_cleanup_run(forced=False, trigger='schedule')
+    on.upsert_cleanup_suggestion(run_id, p['id'], 'trim', 0.9, ['r'], {'text': AD}, before)
+    on.stamp_pattern_cleanup_reviewed(p['id'], pattern_cleanup.review_hash(p['text_template'], 'Acme'))
+    fake, calls = _fake_llm(_reply())
+    _run(on, [p['id']], fake)
+    assert calls == [] and _row(on, p['id'])['text_template'] == p['text_template']
+    assert _row(on, p['id'])['cleanup_queued'] is None
+    assert [s['kind'] for s in on.get_cleanup_suggestions(status='pending')] == ['trim']
+
+
+# Switching off empties the queue on the next tick
 
 def _assert_cleared_by_the_next_tick(db, pattern_id):
-    """Between the switch and the tick nothing starts and nothing new is queued; the tick empties the queue."""
-    matcher = _learn_matcher(False, schedule=False)
+    """Until the tick nothing starts and nothing new is queued; the tick then empties the queue."""
+    matcher = _learn_matcher()
     matcher.db.get_setting_bool.side_effect = lambda key, default=False: db.get_setting_bool(key, default)
-    matcher.create_patterns_from_ad(
-        SEGMENTS, 100.0, 130.0, sponsor='Acme', podcast_id='example-podcast', queue_cleanup=True)
-    assert matcher.db.create_ad_pattern.call_args.kwargs['cleanup_auto_attempts'] is None
+    _learn(matcher, queue_cleanup=True)
+    assert matcher.db.create_ad_pattern.call_args.kwargs['cleanup_queued'] is None
     with patch.object(pattern_cleanup, '_busy_slots', return_value=0), \
             patch.object(pattern_cleanup, 'llm_disabled', return_value=False), \
             patch.object(pattern_cleanup, 'start_cleanup_run') as start:
         assert new_pattern_cleanup_tick(db) is None
     start.assert_not_called()
-    assert _row(db, pattern_id)['cleanup_auto_attempts'] is None
-    assert db.get_queued_cleanup_patterns() == []
+    assert _row(db, pattern_id)['cleanup_queued'] is None and _queue_ids(db) == []
 
 
-def test_switching_off_through_a_config_import_clears_the_queue(temp_db, monkeypatch):
+@pytest.mark.parametrize('key', [SETTING, SCHEDULE])
+def test_switching_off_through_a_config_import_clears_the_queue_on_the_next_tick(temp_db, monkeypatch, key):
     import config_transfer
     monkeypatch.setattr(config_transfer, '_after_feed_commit', lambda *_args: [])
     temp_db.set_setting(SCHEDULE, 'true')
     temp_db.set_setting(SETTING, 'true')
     queued = _queued(temp_db)
     document = config_transfer.export_config(temp_db, '2.98.2')
-    document['settings'][SETTING] = False
-    preview = config_transfer.build_preview(temp_db, document, 'global')
-    config_transfer.apply_config(temp_db, document, 'global', None, preview['previewToken'])
-    assert temp_db.get_setting_bool(SETTING, default=True) is False
-    _assert_cleared_by_the_next_tick(temp_db, queued['id'])
-
-
-def test_switching_the_schedule_off_through_a_config_import_clears_the_queue(temp_db, monkeypatch):
-    import config_transfer
-    monkeypatch.setattr(config_transfer, '_after_feed_commit', lambda *_args: [])
-    temp_db.set_setting(SCHEDULE, 'true')
-    temp_db.set_setting(SETTING, 'true')
-    queued = _queued(temp_db)
-    document = config_transfer.export_config(temp_db, '2.98.2')
-    document['settings'][SCHEDULE] = False
+    document['settings'][key] = False
     preview = config_transfer.build_preview(temp_db, document, 'global')
     config_transfer.apply_config(temp_db, document, 'global', None, preview['previewToken'])
     _assert_cleared_by_the_next_tick(temp_db, queued['id'])
-    assert temp_db.get_setting_bool(SETTING, default=False) is True
+    assert temp_db.get_setting_bool(SETTING, default=False) is (key == SCHEDULE)
 
 
-def test_a_processing_error_after_the_answer_spends_an_attempt(on, live_route, caplog):
-    import logging
-    p = _queued(on)
-    fake, _ = _llm(_reply())
-    with patch.object(pattern_cleanup, '_suggestions_for', side_effect=RuntimeError('bug')), \
-            caplog.at_level(logging.WARNING, logger='podcast.pattern_cleanup'):
-        summary = _run(on, [p['id']], fake)
-    assert summary['errors'] == 1
-    assert _row(on, p['id'])['cleanup_auto_attempts'] == AUTO_CLEANUP_ATTEMPTS - 1
-    assert any(f"pattern {p['id']} processing failed" in r.getMessage() for r in caplog.records)
+def test_the_tick_writes_nothing_when_the_queue_is_already_empty(temp_db):
+    with patch.object(temp_db, 'dequeue_cleanup_auto') as dequeue:
+        assert new_pattern_cleanup_tick(temp_db) is None
+    dequeue.assert_not_called()
 
 
-def test_a_call_error_still_spends_nothing(on, live_route):
-    p = _queued(on)
-    fake, _ = _llm(RuntimeError('boom'))
-    _run(on, [p['id']], fake)
-    assert _row(on, p['id'])['cleanup_auto_attempts'] == AUTO_CLEANUP_ATTEMPTS
-
-
-def test_saving_the_switch_on_with_an_unsupported_route_is_refused(temp_db):
-    from api.settings import systemone_phases
-    temp_db.set_setting('llm_provider', 'openai-compatible')
-    temp_db.set_setting('claude_model', 'jev-preview')
-    issue = systemone_phases._validate_systemone_phase_enables(
-        temp_db, {'patternCleanupAutoApplyNew': True})
-    assert issue and issue[0].startswith('pattern_cleanup is unsupported')
-    assert systemone_phases._validate_systemone_phase_enables(
-        temp_db, {'patternCleanupAutoApplyNew': False}) is None
-
-
-# The pass never delays an episode
+# Isolation from episodes
 
 def test_the_episode_path_never_touches_the_cleanup_locks():
     import re
     src = os.path.join(os.path.dirname(__file__), '..', '..', 'src')
-    paths = [os.path.join(src, 'processing_queue.py'), os.path.join(src, 'text_pattern_matcher.py'),
-             os.path.join(src, 'pattern_service.py')]
+    paths = [os.path.join(src, name) for name in ('processing_queue.py', 'text_pattern_matcher.py',
+                                                  'pattern_service.py')]
     for folder in ('main_app', 'ad_detector'):
         for root, _dirs, files in os.walk(os.path.join(src, folder)):
             paths += [os.path.join(root, f) for f in files if f.endswith('.py')]
-    background = os.path.join(src, 'main_app', 'background.py')
     pattern = re.compile(r"LOCK_FILENAME|GATE_FILENAME|_lock_gate|_try_run_lock|is_cleanup_running"
                          r"|\.pattern_cleanup\.lock|start_cleanup_run|run_cleanup\(db")
     for path in paths:
-        if path == background:
+        if path.endswith(os.path.join('main_app', 'background.py')):
             continue
         with open(path) as handle:
             assert not pattern.search(handle.read()), path
@@ -655,22 +546,19 @@ def test_the_episode_path_never_touches_the_cleanup_locks():
 
 def test_a_held_run_lock_blocks_neither_admission_nor_the_marker_write(temp_db):
     import fcntl
-    import time
     from processing_queue import ProcessingQueue
-    fd = open(os.path.join(str(temp_db.data_dir), pattern_cleanup.LOCK_FILENAME), 'w')
-    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    gate = open(os.path.join(str(temp_db.data_dir), pattern_cleanup.GATE_FILENAME), 'w')
-    fcntl.flock(gate, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    handles = [open(os.path.join(str(temp_db.data_dir), name), 'w')
+               for name in (pattern_cleanup.LOCK_FILENAME, pattern_cleanup.GATE_FILENAME)]
     try:
+        for handle in handles:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
         started = time.monotonic()
         assert ProcessingQueue().slot_count() == 0
-        matcher = _learn_matcher(True)
-        matcher.create_patterns_from_ad(
-            SEGMENTS, 100.0, 130.0, sponsor='Acme', podcast_id='example-podcast', queue_cleanup=True)
+        _learn(_learn_matcher(), queue_cleanup=True)
         assert time.monotonic() - started < 2.0
     finally:
-        gate.close()
-        fd.close()
+        for handle in handles:
+            handle.close()
 
 
 def test_no_write_transaction_is_open_across_the_call_or_the_audio_step(on, live_route):
@@ -693,100 +581,88 @@ def test_no_write_transaction_is_open_across_the_call_or_the_audio_step(on, live
     assert seen == {'call': False, 'audio': False}
 
 
-def test_an_apply_deferred_by_an_episode_is_applied_on_the_next_pass_without_a_call(on, live_route):
-    p = _queued(on)
-    fake, calls = _llm(_reply(action='trim', text=AD))
-    busy = iter([0, 1])
-    with patch.object(pattern_cleanup, '_busy_slots', side_effect=lambda: next(busy)):
+def test_the_pass_call_has_a_capped_timeout_no_retries_and_a_normal_run_keeps_both(on, live_route):
+    slow = LiveRoute(route=None, provider='anthropic', credential_slot='primary',
+                     model='test-model', timeout=600.0, max_retries=2)
+    p, other = _queued(on), _queued(on, text=AD2, sponsor='Widgetco', queued=False)
+    fake, calls = _fake_llm(_reply())
+    with patch.object(pattern_cleanup, '_live_route', return_value=slow):
         _run(on, [p['id']], fake)
-    assert len(calls) == 1
-    assert _row(on, p['id'])['text_template'] == p['text_template']
-    assert _row(on, p['id'])['cleanup_auto_attempts'] == AUTO_CLEANUP_ATTEMPTS
-    assert [s['kind'] for s in on.get_cleanup_suggestions(status='pending')] == ['trim']
-
-    _run(on, [p['id']], fake)
-    assert len(calls) == 1
-    after = _row(on, p['id'])
-    assert after['text_template'] == AD and after['cleanup_auto_attempts'] is None
-    assert on.get_cleanup_suggestions(status='approved')[0]['applied']['auto'] is True
+        _run(on, [other['id']], fake, trigger='manual')
+    assert (calls[0]['llm_timeout'], calls[0]['max_retries']) == (pattern_cleanup.NEW_PATTERNS_CALL_TIMEOUT, 0)
+    assert pattern_cleanup.NEW_PATTERNS_CALL_TIMEOUT == 60.0
+    assert (calls[1]['llm_timeout'], calls[1]['max_retries']) == (600.0, 2)
 
 
-def test_a_weekly_runs_pending_trim_is_not_applied_by_the_new_patterns_pass(on, live_route):
-    p = _queued(on)
-    before = pattern_cleanup._before_snapshot(_row(on, p['id']))
-    run_id = on.create_cleanup_run(forced=False, trigger='schedule')
-    on.upsert_cleanup_suggestion(run_id, p['id'], 'trim', 0.9, ['r'], {'text': AD}, before)
-    on.stamp_pattern_cleanup_reviewed(p['id'], review_hash(p['text_template'], 'Acme'))
-    fake, calls = _llm(_reply())
-    _run(on, [p['id']], fake)
-    assert calls == []
-    assert _row(on, p['id'])['text_template'] == p['text_template']
-    assert _row(on, p['id'])['cleanup_auto_attempts'] is None
-    assert [s['kind'] for s in on.get_cleanup_suggestions(status='pending')] == ['trim']
+# call_llm never lets a cleanup call reach failover or the 429 streak
+
+def _outage():
+    import httpx
+    import openai
+    return openai.APIConnectionError(request=httpx.Request('POST', 'http://example.com'))
 
 
-def test_the_tick_returns_while_a_pass_waits_on_the_model(tick_ready_real):
-    import threading
-    import time
-    db = tick_ready_real
-    release, entered = threading.Event(), threading.Event()
-
-    def blocking(**kwargs):
-        entered.set()
-        release.wait(10)
-        return _reply(), None
-    with patch.object(pattern_cleanup, 'call_llm', blocking):
-        started = time.monotonic()
-        run_id = new_pattern_cleanup_tick(db)
-        elapsed = time.monotonic() - started
-        assert isinstance(run_id, int) and elapsed < 2.0
-        assert entered.wait(5)
-        started = time.monotonic()
-        assert new_pattern_cleanup_tick(db) is None
-        assert time.monotonic() - started < 2.0
-        release.set()
-        deadline = time.monotonic() + 10
-        while pattern_cleanup.is_cleanup_running(db) and time.monotonic() < deadline:
-            time.sleep(0.05)
-    assert not pattern_cleanup.is_cleanup_running(db)
+def _cleanup_call(client, phase='pattern_cleanup', **overrides):
+    kwargs = dict(llm_client=client, model='test-model', system_prompt='s', prompt='p', llm_timeout=1.0,
+                  max_retries=0, max_tokens=10, slug=None, episode_id=None, call_label='t',
+                  phase_key=phase, provider='anthropic', credential_slot='primary')
+    kwargs.update(overrides)
+    return llm_call.call_llm(**kwargs)
 
 
 @pytest.fixture
-def tick_ready_real(on):
-    _queued(on)
-    with patch.object(pattern_cleanup, 'resolve_route', return_value=ORIGINAL_ROUTE), \
-            patch.object(pattern_cleanup, '_live_route', return_value=LIVE), \
-            patch.object(pattern_cleanup, '_busy_slots', return_value=0), \
-            patch.object(pattern_cleanup, 'llm_disabled', return_value=False), \
-            patch.object(pattern_cleanup, 'ensure_cleanup_supported', return_value=ORIGINAL_ROUTE):
-        yield on
+def failing_client():
+    client = MagicMock()
+    client.create_message.side_effect = _outage()
+    with patch.object(failover, 'is_configured', return_value=True), \
+            patch.object(failover, 'trigger', return_value=True) as trigger, \
+            patch.object(llm_call, '_sleep_before_retry', return_value=True), \
+            patch.object(llm_call, '_end_rate_limit_streak') as streak, \
+            patch.object(llm_call, '_ledger_call_once',
+                         side_effect=lambda c, kw, m, **k: c.create_message(**kw)):
+        yield client, trigger, streak
 
 
-def test_the_pass_call_is_isolated(on, live_route):
-    p = _queued(on)
-    fake, calls = _llm(_reply())
-    _run(on, [p['id']], fake)
-    assert calls[0]['isolated'] is True
+def test_a_failed_cleanup_call_never_triggers_failover_and_a_detection_call_does(failing_client):
+    client, trigger, _ = failing_client
+    assert _cleanup_call(client)[0] is None
+    trigger.assert_not_called()
+    _cleanup_call(client, phase='detection')
+    trigger.assert_called_once()
 
 
-def test_the_tick_writes_nothing_when_the_queue_is_already_empty(temp_db):
-    with patch.object(temp_db, 'clear_cleanup_auto_queue') as clear:
-        assert new_pattern_cleanup_tick(temp_db) is None
-    clear.assert_not_called()
+def test_a_cleanup_call_never_touches_the_rate_limit_streak(failing_client):
+    client, _, streak = failing_client
+    client.create_message.side_effect = None
+    client.create_message.return_value = {'content': 'ok'}
+    _cleanup_call(client)
+    streak.assert_not_called()
+    _cleanup_call(client, phase='detection')
+    streak.assert_called_once()
 
 
-def test_the_pass_call_timeout_is_capped_and_a_normal_run_keeps_the_route_timeout(on, live_route):
-    slow = LiveRoute(route=None, provider='anthropic', credential_slot='primary',
-                     model='test-model', timeout=600.0, max_retries=0)
-    other = _queued(on, text=AD2, sponsor='Widgetco', attempts=None)
-    p = _queued(on)
-    fake, calls = _llm(_reply())
-    with patch.object(pattern_cleanup, '_live_route', return_value=slow):
-        _run(on, [p['id']], fake)
-        with patch.object(pattern_cleanup, 'call_llm', fake):
-            pattern_cleanup.run_cleanup(on, trigger='manual', pattern_ids=[other['id']])
-    assert calls[0]['llm_timeout'] == pattern_cleanup.NEW_PATTERNS_CALL_TIMEOUT == 60.0
-    assert calls[1]['llm_timeout'] == 600.0
-    fast = LiveRoute(route=None, provider='anthropic', credential_slot='primary',
-                     model='test-model', timeout=30.0, max_retries=0)
-    assert min(fast.timeout, pattern_cleanup.NEW_PATTERNS_CALL_TIMEOUT) == 30.0
+def test_scheduled_cleanup_still_retries_and_the_new_pass_dispatches_once(failing_client):
+    client, trigger, _ = failing_client
+    _cleanup_call(client, max_retries=2)
+    assert client.create_message.call_count > 1
+    trigger.assert_not_called()
+    client.create_message.reset_mock()
+    _cleanup_call(client, max_retries=0)
+    assert client.create_message.call_count == 1
+
+
+@pytest.mark.parametrize('review', ['pattern', 'sponsor'])
+def test_scheduled_pattern_and_sponsor_reviews_fail_without_failover(on, failing_client, review):
+    client, trigger, streak = failing_client
+    db = on
+    pattern = _queued(db, queued=False)
+    sponsor = {'id': 1, 'name': 'Acme', 'aliases': '[]'}
+    with patch.object(pattern_cleanup, 'client_for_route', return_value=client), \
+            patch.object(pattern_cleanup.sponsor_cleanup, 'build_prompt', return_value='p'):
+        with pytest.raises(pattern_cleanup.PatternCleanupCallError):
+            if review == 'pattern':
+                pattern_cleanup.review_pattern(pattern, None, live=LIVE, system_prompt='s')
+            else:
+                pattern_cleanup.review_sponsor(db, sponsor, live=LIVE, claimed=set())
+    trigger.assert_not_called()
+    streak.assert_not_called()

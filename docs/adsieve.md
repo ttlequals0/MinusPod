@@ -442,8 +442,8 @@ The steps of the bulk flow:
 3. Review the cleaned text, variants and other fields, the duplicate comparison,
    and the sharing tier. The narrowest tier is preselected. You can edit the sponsor for this
    submission only.
-4. Review with cleanup first asks your Pattern Cleanup model to review up to 50 selected patterns.
-   It needs an LLM provider; System One is unsupported. Approve or reject suggestions, then check again before sending.
+4. Review with cleanup first asks your Pattern Cleanup model to review the selected patterns, up to 1000,
+   in consecutive runs of 50 with a progress line. It needs an LLM provider; System One is unsupported. Approve or reject suggestions, then check again before sending.
    See [Pattern Cleanup](pattern-cleanup.md).
 5. Confirm each pattern, then press Send, up to 50 patterns at a time.
    Changed fields need confirmation again. A bar above the pattern cards helps
@@ -497,6 +497,11 @@ catalog. The scheduled sync, Sync now and the first sync still look up shows.
   vote and submission until the time the server gives. The status bar shows an
   AdSieve rate limit message. Dismissing it hides only the message and the hold
   stays. Syncs continue during a hold.
+- Send still works during a hold. The submissions are checked as usual, accepted and kept in the
+  send queue, and nothing goes to AdSieve until the hold ends or Retry now ends it. Then they are
+  sent in the order they were queued. Pressing Send twice for the same pattern keeps one queued
+  submission, and an upvote you give during a hold waits the same way. If AdSieve limits the
+  instance again after the hold, the rest wait for the next hold.
 - Retry now, beside that message in the status bar, Settings, System health and
   the export review step, ends the hold early and sends what is waiting. It
   needs Receive and contribute. If AdSieve still limits the instance, its next

@@ -46,7 +46,7 @@ export function RetryHoldButton() {
   );
 }
 
-// A version pause or an active AdSieve rate limit; `blocked` is true while either holds sending back.
+// A version pause blocks sending; an active rate limit only delays it, since sends wait in the queue until the limit resets.
 export function useAdSieveWriteBlock(sync: Pick<CommunitySyncStatus, 'writesPaused'> | undefined) {
   const { data: system } = useQuery({ queryKey: ['status'], queryFn: () => getSystemStatus() });
   const holdUntil = system?.patternServer?.holdUntil ?? null;
@@ -57,11 +57,11 @@ export function useAdSieveWriteBlock(sync: Pick<CommunitySyncStatus, 'writesPaus
       {paused && <WritesPausedNotice paused={paused} />}
       {rateLimited && (
         <div role="status" className="flex flex-wrap items-center gap-2 text-sm text-warning">
-          <p>AdSieve is rate limiting this instance until {formatDateTime(holdUntil)}. Patterns are sent after that.</p>
+          <p>AdSieve is rate limiting this instance until {formatDateTime(holdUntil)}. Patterns sent now wait in the send queue until the limit resets.</p>
           <RetryHoldButton />
         </div>
       )}
     </>
   );
-  return { blocked: !!paused || rateLimited, notice };
+  return { blocked: !!paused, rateLimited, holdUntil, notice };
 }

@@ -326,3 +326,106 @@ def test_hold_retry_needs_contribute_consent(app_client, db):
     response = app_client.post(RETRY, headers=csrf(app_client))
     assert response.status_code == 409 and response.get_json()['code'] == 'consent_required'
     assert community_hold.active_hold(db)[0] == FUTURE
+
+
+# Send during a rate limit hold
+
+def _hold_in_the_past(db):
+    db.set_setting(community_hold.HOLD_UNTIL_KEY, '2000-01-01T00:00:00Z', is_default=False)
+
+
+def test_a_send_during_a_hold_is_held_in_the_outbox_and_reported_as_held(app_client, own, contributing):
+    community_hold.record_hold(contributing, FUTURE)
+    body = submit(app_client, item(own)).get_json()
+    assert body['held'] == {'count': 1, 'until': FUTURE}
+    assert body['items'][0]['outcome'] == 'queued'
+    assert_response_conforms('post', '/community-patterns/submit', submit(app_client, item(own)), 202)
+    row, = _submit_rows(contributing)
+    assert (row['status'], row['last_error'], row['next_attempt_at']) == ('pending', 'rate_limited', FUTURE)
+
+
+def test_a_send_without_a_hold_reports_no_held_block_and_a_plain_row(app_client, own, contributing):
+    body = submit(app_client, item(own)).get_json()
+    assert body['held'] is None
+    row, = _submit_rows(contributing)
+    assert (row['last_error'], row['next_attempt_at']) == (None, None)
+
+
+def test_pressing_send_twice_during_a_hold_keeps_one_row(app_client, own, contributing):
+    community_hold.record_hold(contributing, FUTURE)
+    submit(app_client, item(own))
+    second = submit(app_client, item(own)).get_json()
+    assert len(_submit_rows(contributing)) == 1 and second['held']['count'] == 1
+
+
+def test_guards_still_apply_during_a_hold(app_client, db, contributing):
+    community_hold.record_hold(contributing, FUTURE)
+    refused = submit(app_client, item(987654)).get_json()
+    assert refused['items'][0]['outcome'] == 'refused' and refused['held'] == {'count': 0, 'until': FUTURE}
+    assert contributing.list_outbox() == []
+    db.set_setting('community_consent', 'receive', is_default=False)
+    response = submit(app_client, item(1))
+    assert response.status_code == 409 and response.get_json()['code'] == 'consent_required'
+
+
+def test_nothing_is_sent_during_the_hold_and_the_queue_drains_in_order_when_it_ends(app_client, contributing):
+    first, second = own_row(contributing), own_row(contributing, text=OTHER)
+    try:
+        community_hold.record_hold(contributing, FUTURE)
+        submit(app_client, item(first), item(second))
+        client = FakeClient()
+        community_outbox.drain(contributing, client=client)
+        assert [c for c in client.calls if c[0] == 'submit'] == []
+        _hold_in_the_past(contributing)
+        contributing.get_connection().execute(
+            "UPDATE community_outbox SET next_attempt_at = '2000-01-01T00:00:00Z'")
+        contributing.get_connection().commit()
+        client = FakeClient(Result('created', 201, {'result': 'created', 'community_id': NEW_ID}),
+                            Result('created', 201, {'result': 'created', 'community_id': NEW_ID}))
+        assert community_outbox.drain(contributing, client=client)['sent'] == 2
+        sent = [c[4]['text_template'] for c in client.calls if c[0] == 'submit']
+        assert sent == [contributing.get_ad_pattern_by_id(first)['text_template'],
+                        contributing.get_ad_pattern_by_id(second)['text_template']]
+    finally:
+        contributing.delete_ad_pattern(first)
+        contributing.delete_ad_pattern(second)
+
+
+def test_retry_now_releases_what_was_queued_during_the_hold(app_client, own, contributing):
+    community_hold.record_hold(contributing, FUTURE)
+    submit(app_client, item(own))
+    response = app_client.post(RETRY, headers=csrf(app_client))
+    assert response.get_json() == {'cleared': True, 'released': 1}
+    row, = _submit_rows(contributing)
+    assert row['next_attempt_at'] is None and contributing.ticks
+
+
+def test_a_server_limit_after_the_hold_defers_the_rest_through_the_existing_hold(app_client, contributing):
+    first, second = own_row(contributing), own_row(contributing, text=OTHER)
+    try:
+        community_hold.record_hold(contributing, FUTURE)
+        submit(app_client, item(first), item(second))
+        app_client.post(RETRY, headers=csrf(app_client))
+        client = FakeClient(Result('created', 201, {'result': 'created', 'community_id': NEW_ID}),
+                            Result('rate_limited', 429, {'code': 'rate_limited'}, FUTURE, 'rate_limited'))
+        summary = community_outbox.drain(contributing, client=client)
+        assert (summary['sent'], summary['deferred']) == (1, 1)
+        assert community_hold.active_hold(contributing)[0] == FUTURE
+        waiting, = [r for r in _submit_rows(contributing) if r['status'] == 'pending']
+        assert (waiting['last_error'], waiting['next_attempt_at']) == ('rate_limited', FUTURE)
+    finally:
+        contributing.delete_ad_pattern(first)
+        contributing.delete_ad_pattern(second)
+
+
+def test_a_vote_during_a_hold_is_held_like_a_submission(app_client, contributing):
+    from tests.unit.community_submit_support import adsieve_row
+    pid = adsieve_row(contributing)
+    try:
+        community_hold.record_hold(contributing, FUTURE)
+        from community_votes import cast_vote
+        cast_vote(contributing, pid, 'up')
+        row, = [r for r in contributing.list_outbox() if r['kind'] == 'vote']
+        assert (row['status'], row['last_error'], row['next_attempt_at']) == ('pending', 'rate_limited', FUTURE)
+    finally:
+        contributing.delete_ad_pattern(pid)

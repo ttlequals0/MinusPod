@@ -11,18 +11,16 @@ INVALID_PREFIX = 'invalid:'
 MAX_TOKENS = 4096
 MAX_REASONS = 5
 MAX_REASON_CHARS = 200
-ENABLED_SETTING = 'pattern_cleanup_enabled'
-AUTO_APPLY_SETTING = 'pattern_cleanup_auto_apply_new'
+NEW_PATTERNS_TRIGGER = 'new_patterns'
+# Runs that review the whole library, None being a run from before the trigger was recorded; the
+# new-patterns pass is kept out of their history and schedule.
+SCHEDULED_TRIGGERS = ('schedule', 'manual', None)
 
 
 def auto_apply_in_effect(db) -> bool:
-    """Whether fixing new patterns automatically is on: the scheduled-cleanup switch and its own switch."""
-    return (db.get_setting_bool(ENABLED_SETTING, default=False)
-            and db.get_setting_bool(AUTO_APPLY_SETTING, default=False))
-
-
-# Answers a newly learned pattern may waste on unusable reviews before it is left to normal cleanup.
-AUTO_CLEANUP_ATTEMPTS = 3
+    """Whether fixing new patterns automatically is on: scheduled cleanup and its own switch."""
+    return (db.get_setting_bool('pattern_cleanup_enabled', default=False)
+            and db.get_setting_bool('pattern_cleanup_auto_apply_new', default=False))
 
 
 class PatternCleanupCallError(Exception):

@@ -2,7 +2,7 @@
 import pytest
 
 from tests.integration.fingerprint_helpers import (  # noqa: E402
-    EPISODE, SLUG, post_correction, seed_timed_transcript,
+    EPISODE, SLUG, csrf, post_correction, seed_timed_transcript,
 )
 from tests.segment_helpers import timed_segment
 from text_pattern_matcher import TextPatternMatcher
@@ -89,6 +89,19 @@ def _confirm(app_client, start, end, **extra):
         **extra})
 
 
+def test_a_confirm_never_queues_its_pattern_for_automatic_cleanup(app_client, brands):
+    brands.set_setting('pattern_cleanup_enabled', 'true')
+    brands.set_setting('pattern_cleanup_auto_apply_new', 'true')
+    try:
+        _seed(brands, HOST_LED, [_marker(4.0, 34.0)])
+        assert _confirm(app_client, 4.0, 34.0).status_code == 200
+        pattern, = _own_patterns(brands)
+        assert pattern['cleanup_queued'] is None
+    finally:
+        brands.clear_setting('pattern_cleanup_enabled')
+        brands.clear_setting('pattern_cleanup_auto_apply_new')
+
+
 def test_confirm_learns_the_intro_from_the_first_ad_word(app_client, brands):
     _seed(brands, HOST_LED, [_marker(4.0, 34.0)])
     response = _confirm(app_client, 4.0, 34.0)
@@ -150,22 +163,74 @@ def test_two_merged_reads_learn_like_the_pipeline_with_a_fingerprint_each(
     assert spans == [(piece['start'], piece['end']) for piece in expected]
 
 
-@pytest.mark.parametrize('kind', ['confirm', 'adjust'])
-def test_without_original_segments_nothing_is_learned_but_the_correction_is_recorded(
-        app_client, brands, kind):
-    _seed(brands, HOST_LED, [_marker(4.0, 34.0)], with_segments=False)
+def _no_segments_body(kind):
     body = {'type': kind, 'original_ad': {'start': 4.0, 'end': 34.0, 'sponsor': 'Acme Tools'}}
     if kind == 'adjust':
-        body.update(adjusted_start=4.0, adjusted_end=33.0)
+        body.update(adjusted_start=4.0, adjusted_end=34.0)
+    return body
+
+
+@pytest.mark.parametrize('kind', ['confirm', 'adjust'])
+def test_without_original_segments_the_transcript_text_is_learned(app_client, brands, kind, caplog):
+    caplog.set_level('INFO')
+    _seed(brands, FRAMED, [_marker(4.0, 34.0)], with_segments=False)
+    response = post_correction(app_client, _no_segments_body(kind))
+    assert response.status_code == 200
+    pattern, = _own_patterns(brands)
+    assert response.get_json()['pattern_id'] == pattern['id']
+    assert pattern['text_template'] == AD
+    assert pattern['avg_duration'] == pytest.approx(30.0)
+    assert 'so the stored transcript text is read for' in caplog.text
+
+
+def test_thumbs_up_without_original_segments_learns_the_transcript_text(app_client, brands):
+    _seed(brands, FRAMED, [_marker(4.0, 34.0)], with_segments=False)
+    response = app_client.put(f'/api/v1/feeds/{SLUG}/episodes/{EPISODE}/rating',
+                              json={'rating': 'up'}, headers=csrf(app_client))
+    assert response.status_code == 200
+    pattern, = _own_patterns(brands)
+    assert pattern['text_template'] == AD
+
+
+def test_without_segments_a_disabled_near_duplicate_is_not_reactivated(app_client, brands):
+    _seed(brands, FRAMED, [_marker(4.0, 34.0)], with_segments=False)
+    assert post_correction(app_client, _no_segments_body('confirm')).status_code == 200
+    pattern, = _own_patterns(brands)
+    brands.update_ad_pattern(pattern['id'], is_active=0)
+    assert post_correction(app_client, _no_segments_body('confirm')).status_code == 200
+    assert len(_own_patterns(brands)) == 1
+
+
+@pytest.mark.parametrize('kind', ['confirm', 'adjust'])
+def test_without_segments_or_transcript_nothing_is_learned_but_the_correction_is_recorded(
+        app_client, brands, kind, caplog):
+    caplog.set_level('INFO')
+    _seed(brands, HOST_LED, [_marker(4.0, 34.0)], with_segments=False)
+    conn = brands.get_connection()
+    conn.execute("UPDATE episode_details SET original_transcript_text = NULL, transcript_text = NULL")
+    conn.commit()
+    body = _no_segments_body(kind)
     response = post_correction(app_client, body)
     assert response.status_code == 200
     assert response.get_json()['pattern_id'] is None
     assert _own_patterns(brands) == []
+    assert 'has no stored transcript' in caplog.text
     row = brands.get_connection().execute(
         "SELECT correction_type, pattern_id FROM pattern_corrections WHERE episode_id = ?",
         (EPISODE,)).fetchone()
     assert (row['correction_type'], row['pattern_id']) == (
         'confirm' if kind == 'confirm' else 'boundary_adjustment', None)
+
+
+def test_an_untimestamped_transcript_is_declined_with_a_log(app_client, brands, caplog):
+    caplog.set_level('INFO')
+    _seed(brands, HOST_LED, [_marker(4.0, 34.0)], with_segments=False)
+    conn = brands.get_connection()
+    conn.execute("UPDATE episode_details SET original_transcript_text = ?", (AD,))
+    conn.commit()
+    assert post_correction(app_client, _no_segments_body('confirm')).status_code == 200
+    assert _own_patterns(brands) == []
+    assert 'no timestamped text in the span' in caplog.text
 
 
 def _socks(app_client, db, **extra):
@@ -199,18 +264,66 @@ def _wordless(segments):
     return [{key: value for key, value in seg.items() if key != 'words'} for seg in segments]
 
 
-@pytest.mark.parametrize('start, end, learned', [(4.0, 34.0, True), (4.2, 33.8, False)])
-def test_wordless_segments_learn_only_a_span_on_segment_edges(app_client, brands, start, end, learned):
-    """Captions or a whisper API without word times: an edge segment cannot be clipped by word."""
+@pytest.mark.parametrize('start, end', [(4.0, 34.0), (4.2, 33.8)])
+def test_wordless_segments_learn_from_segment_text(app_client, brands, start, end, caplog):
+    """Captions or a whisper API without word times: an edge segment is learned whole."""
+    caplog.set_level('INFO')
     _seed(brands, _wordless(FRAMED), [_marker(4.0, 34.0)])
     body = {'type': 'confirm', 'original_ad': {'start': 4.0, 'end': 34.0, 'sponsor': 'Acme Tools'}}
     if (start, end) != (4.0, 34.0):
         body.update(adjusted_start=start, adjusted_end=end)
     assert post_correction(app_client, body).status_code == 200
-    patterns = _own_patterns(brands)
-    assert bool(patterns) is learned
-    if learned:
-        assert patterns[0]['text_template'] == AD
+    pattern, = _own_patterns(brands)
+    assert pattern['text_template'] == AD
+    assert (start != 4.0) == ('from segment-level text' in caplog.text)
+
+
+def test_adjust_on_wordless_segments_learns_from_segment_text(app_client, brands):
+    _seed(brands, _wordless(FRAMED), [_marker(0.0, 40.0)])
+    response = post_correction(app_client, {
+        'type': 'adjust', 'original_ad': {'start': 0.0, 'end': 40.0, 'sponsor': 'Acme Tools'},
+        'adjusted_start': 4.2, 'adjusted_end': 33.8})
+    assert response.status_code == 200
+    pattern, = _own_patterns(brands)
+    assert response.get_json()['pattern_id'] == pattern['id']
+    assert pattern['text_template'] == AD
+
+
+def test_thumbs_up_on_wordless_segments_learns_from_segment_text(app_client, brands):
+    _seed(brands, _wordless(FRAMED), [_marker(4.0, 34.0)])
+    response = app_client.put(f'/api/v1/feeds/{SLUG}/episodes/{EPISODE}/rating',
+                              json={'rating': 'up'}, headers=csrf(app_client))
+    assert response.status_code == 200
+    assert response.get_json()['confirmedMarkers'] == 1
+    pattern, = _own_patterns(brands)
+    assert pattern['text_template'] == AD
+
+
+def test_learn_from_detections_learns_from_wordless_segments(brands):
+    from ad_detector import AdDetector
+    detector = AdDetector(api_key='test-key')
+    detector.db = brands
+    detector.text_pattern_matcher = TextPatternMatcher(db=brands)
+    ad = {'sponsor': 'Acme Tools', 'start': 4.2, 'end': 33.8, 'was_cut': True,
+          'detection_stage': 'claude', 'confidence': 0.95}
+    detector.learn_from_detections([ad], _wordless(FRAMED), podcast_id=SLUG, episode_id=EPISODE)
+    pattern, = _own_patterns(brands)
+    assert pattern['text_template'] == AD
+
+
+def test_a_span_mixing_timed_and_wordless_segments_clips_only_the_timed_edge(app_client, brands):
+    """The timed edge is clipped by word; the wordless edge segment is kept whole."""
+    first, last = AD.rsplit(' Visit', 1)
+    segments = [
+        timed_segment((HOST_BEFORE, 0.0, 4.0), (first, 4.0, 24.0)),
+        {'start': 24.0, 'end': 40.0, 'text': f'Visit{last} {HOST_AFTER}'},
+    ]
+    _seed(brands, segments, [_marker(4.0, 34.0)])
+    assert _confirm(app_client, 4.0, 34.0).status_code == 200
+    pattern, = _own_patterns(brands)
+    assert HOST_BEFORE not in pattern['text_template']
+    assert pattern['text_template'].startswith('Acme Tools keeps')
+    assert HOST_AFTER in pattern['text_template']
 
 
 def test_adjusting_a_merged_marker_to_one_read_learns_that_read(app_client, brands):

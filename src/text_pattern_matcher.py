@@ -17,7 +17,7 @@ from config import (
     SEGMENT_CATEGORIES, MIN_AD_DURATION,
 )
 from brand_contamination import brand_mention_offsets, contaminating_brands
-from cleanup_shared import AUTO_CLEANUP_ATTEMPTS, auto_apply_in_effect
+from cleanup_shared import auto_apply_in_effect
 from brand_matchers import (
     count_brand_occurrences, brand_match_candidates,
     declared_sponsor_names_lower, first_brand_occurrence, get_sponsor_row_or_stub)
@@ -76,19 +76,15 @@ def cap_synced_patterns(patterns: list[dict], keep_id: int | None = None) -> lis
     return [p for p in patterns if id(p) not in dropped] if dropped else patterns
 
 
-# Whisper backends often place a segment's first word before the segment start and its last word after
-# the segment end; interior words practically never do. This tolerance covers the bulk of that overshoot
-# (measured p95 0.30-0.40 s); a rarer, larger overshoot (seen up to about 1 s) still declines the segment.
+# Whisper often places a segment's first word before its start and last word after its end (p95 0.30-0.40 s);
+# a rarer overshoot of up to about 1 s still declines the segment.
 WORD_EDGE_TOLERANCE_S = 0.5
 
 
 def _align_segment_words(segment):
     """Return (char_start, char_end, start, end) per word, or None if words do not align to the text.
 
-    Zero-length words are valid (whisper emits them for short tokens). The first word may start and
-    the last word may end up to WORD_EDGE_TOLERANCE_S outside the segment; the returned times are
-    clamped to the segment, so every consumer sees words inside it.
-    """
+    Zero-length words are valid; the first and last may sit up to WORD_EDGE_TOLERANCE_S outside the segment and are clamped."""
     words = segment.get('words')
     source = segment.get('text') or ''
     if not isinstance(words, list) or not words or not source:
@@ -165,26 +161,22 @@ def _tighten_window(phrase: str, text: str, start: int, end: int) -> tuple[int, 
 
 
 def word_in_span(word_start, word_end, lo, hi, closed_end=True):
-    """Whether a word or unit belongs to [lo, hi].
+    """Whether a word or unit belongs to [lo, hi]: it must overlap the span, and one only touching an edge is its neighbour's.
 
-    One with length must overlap the span; one that only touches an edge belongs to its
-    neighbour. A zero-length one belongs where its time falls, start edge included; on the end
-    edge only when closed_end. Time alone cannot tell whether a zero-length word on a divider
-    between two adjacent pieces opens the later read or closes the earlier one, so as a tie-break
-    (closed_end=False for every piece but the last) it goes to the later piece, never both.
-    """
+    A zero-length one belongs where its time falls; on the end edge only when closed_end, so a word on a divider
+    goes to the later piece, never both."""
     if word_end > word_start:
         return word_end > lo and word_start < hi
     return lo <= word_start < hi or (closed_end and word_start == hi)
 
 
-def _segments_for_pattern_learning(segments, start, end, log_decline=False):
+def _segments_for_pattern_learning(segments, start, end, log_decline=False, untimed_whole=False):
     """Use timed words where available and decline ambiguous boundary text.
 
-    Returns None when a segment's words cannot be used; log_decline reports that at INFO as a
-    declined learning span, otherwise it is logged at DEBUG.
-    """
+    Returns None when a segment's words cannot be used (log_decline: INFO, else DEBUG). untimed_whole keeps an
+    edge segment without word times whole instead of declining it."""
     clipped = []
+    untimed_edges = []
     for segment in segments:
         seg_start = segment.get('start', 0)
         seg_end = segment.get('end', 0)
@@ -193,6 +185,10 @@ def _segments_for_pattern_learning(segments, start, end, log_decline=False):
         partial = seg_start < start or seg_end > end
         if not segment.get('words') and not partial:
             clipped.append(segment)
+            continue
+        if not segment.get('words') and untimed_whole:
+            clipped.append(segment)
+            untimed_edges.append(f"{seg_start:.1f}-{seg_end:.1f}s")
             continue
         aligned = _align_segment_words(segment)
         if aligned is None:
@@ -215,6 +211,9 @@ def _segments_for_pattern_learning(segments, start, end, log_decline=False):
                 'end': min(end, word_end),
                 'text': source[char_start:char_end].strip(),
             })
+    if untimed_edges and log_decline:
+        logger.info(f"Learning {start:.1f}-{end:.1f}s from segment-level text: no word timestamps "
+                    f"for segment(s) {', '.join(untimed_edges)}")
     return clipped
 
 
@@ -292,8 +291,11 @@ def trim_piece_to_read(units, segment_bounds, lo, hi, sponsor_re, other_brand_re
             ' '.join(x['text'] for x in sentences))
 
 
-def bounded_segment_texts(segments, start, end) -> list[str]:
-    """Text of each segment overlapping [start, end]; an edge segment keeps only its in-span words."""
+def bounded_segment_texts(segments, start, end, untimed_whole=False) -> list[str]:
+    """Text of each segment overlapping [start, end]; an edge segment keeps only its in-span words.
+
+    untimed_whole keeps an edge segment without word times whole instead of dropping it.
+    """
     texts = []
     for seg in segments:
         seg_start, seg_end = seg.get('start', 0), seg.get('end', 0)
@@ -302,7 +304,7 @@ def bounded_segment_texts(segments, start, end) -> list[str]:
         if seg_start >= start and seg_end <= end:
             texts.append(seg.get('text', ''))
         else:
-            clipped = _segments_for_pattern_learning([seg], start, end)
+            clipped = _segments_for_pattern_learning([seg], start, end, untimed_whole=untimed_whole)
             texts.append(' '.join(word['text'] for word in clipped) if clipped else '')
     return texts
 
@@ -1403,8 +1405,7 @@ class TextPatternMatcher:
             # Start time: find segment containing start_char
             if seg_start <= start_char < seg_end:
                 word_time = self._word_time(seg, start_char - seg_start, False)
-                # A start word on the segment end (a collapsed last word or run) gives no usable
-                # start: it would equal the next segment's start, so keep the segment edge.
+                # A start word on the segment end would equal the next segment's start: keep the segment edge.
                 start_time = (seg['start'] if word_time is None or word_time >= seg['end']
                               else word_time)
 
@@ -1412,8 +1413,7 @@ class TextPatternMatcher:
             # Use < for consistency with start_char boundary handling
             if seg_start <= end_char < seg_end or end_char == seg_end and seg_idx == len(segments) - 1:
                 word_time = self._word_time(seg, end_char - 1 - seg_start, True) if end_char > seg_start else None
-                # Words sharing one timestamp give no extent; keep the segment edge rather than
-                # let the fallback below send the end to the end of the transcript.
+                # Words sharing one timestamp give no extent; keep the segment edge, not the transcript end.
                 end_time = seg['end'] if word_time is None or word_time <= start_time else word_time
                 found_end = True
                 break
@@ -1807,8 +1807,7 @@ class TextPatternMatcher:
         create_pattern_from_ad (all gates run). Returns one {'id', 'start', 'end'} per
         pattern so callers can key an audio fingerprint to its piece.
 
-        sponsor_from_reviewer: a person typed `sponsor`, which vouches for a piece of that
-        sponsor only; a piece of another brand still needs brand evidence.
+        sponsor_from_reviewer: a person typed `sponsor`; it vouches only for pieces of that sponsor.
         keep_disabled_off: passed on to create_pattern_from_ad for every piece.
         queue_cleanup: queue each newly inserted pattern for automatic cleanup when it is in effect.
         """
@@ -1835,7 +1834,8 @@ class TextPatternMatcher:
             return ([{'id': pattern_id, 'start': piece_start, 'end': piece_end}]
                     if pattern_id else [])
 
-        learning_segments = _segments_for_pattern_learning(segments, start, end, log_decline=True)
+        learning_segments = _segments_for_pattern_learning(
+            segments, start, end, log_decline=True, untimed_whole=True)
         if learning_segments is None:
             return []
         segment_bounds = [(seg.get('start', 0.0), seg.get('end', 0.0)) for seg in segments
@@ -1983,9 +1983,8 @@ class TextPatternMatcher:
                 None stores NULL (read back as 'sponsor').
             brand_rows: Registry brand rows already resolved by the caller; None looks them up.
             sponsor_from_reviewer: A person typed the sponsor; skips the brand evidence gate only.
-            keep_disabled_off: The dedupe also sees disabled own patterns, and a near-duplicate
-                of one declines rather than inserting an active copy of a disabled
-                pattern. Review corrections set it; the pipeline does not.
+            keep_disabled_off: A near-duplicate of a disabled own pattern declines instead of adding an
+                active copy. Review corrections set it; the pipeline does not.
             queue_cleanup: Mark a newly inserted row for automatic cleanup; the caller has checked the setting.
         """
         if not self.db:
@@ -2178,7 +2177,7 @@ class TextPatternMatcher:
                 duration=duration,
                 source_language=get_pattern_language(self.db, slug=podcast_id),
                 category=category if category in SEGMENT_CATEGORIES else None,
-                cleanup_auto_attempts=AUTO_CLEANUP_ATTEMPTS if queue_cleanup else None,
+                cleanup_queued=1 if queue_cleanup else None,
             )
 
             logger.info(f"Created text pattern {pattern_id} for sponsor: {sponsor}")

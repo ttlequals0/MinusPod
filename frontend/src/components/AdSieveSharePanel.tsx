@@ -53,7 +53,7 @@ interface Props {
 export function AdSieveSharePanel({ pattern, active, unsaved }: Props) {
   const queryClient = useQueryClient();
   const sync = useCommunitySyncStatus();
-  const { blocked, notice } = useAdSieveWriteBlock(sync.data);
+  const { blocked, rateLimited, notice } = useAdSieveWriteBlock(sync.data);
   const [seen, setSeen] = useState(false);
   const [tier, setTier] = useState<ShareTier | null>(null);
   const [cleanupPending, setCleanupPending] = useState(false);
@@ -155,6 +155,9 @@ export function AdSieveSharePanel({ pattern, active, unsaved }: Props) {
           </div>
           {result?.detail && (
             <ul className="text-xs text-muted-foreground list-disc pl-5">{result.detail.map((d, i) => <li key={i}>{d}</li>)}</ul>
+          )}
+          {rateLimited && send.data?.held && send.data.held.count > 0 && (
+            <p className="text-xs text-muted-foreground">Waiting in the send queue. It goes out after {formatDateTime(send.data.held.until)}.</p>
           )}
           {alreadySent && pattern.community_submitted_at && !result && (
             <p className="text-xs text-muted-foreground">Sent {formatDateTime(pattern.community_submitted_at)}.</p>

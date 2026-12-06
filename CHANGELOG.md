@@ -16,7 +16,7 @@ release notes.
 
 ### Added
 
-- Pattern Cleanup has a new switch, Fix new patterns automatically, in its settings. It is off by default and needs Enable scheduled cleanup on. New patterns learned from an episode are reviewed in the background, and a trim or split is applied without asking. Sponsor or category changes and other suggestions still wait for approval. Undo on the Cleanup tab. Episodes never wait for it. Thanks to @rasmusbe (#1155).
+- Pattern Cleanup has a new switch, Fix new patterns automatically, in its settings. It is off by default and needs Enable scheduled cleanup on. New patterns learned from an episode are reviewed in the background, and a split or a text-only trim is applied without asking. Sponsor or category changes and other suggestions still wait for approval. An applied change can be undone on the Cleanup tab. Episodes never wait for it. Thanks to @rasmusbe (#1155).
 - The `itunes:episodeType` value (`full`, `bonus` or `trailer`) from the source feed is kept in the served feed, including for episodes that have dropped out of the source feed (issue #1158).
 
 ### Changed
@@ -25,6 +25,10 @@ release notes.
 - The storage figure on System status is computed about three times faster on a large library. On a test tree with 25,000 files it went from about 180 ms to 60 ms.
 - With `LOG_LEVEL=DEBUG`, full prompts and model responses are logged on the `podcast.llm_io` logger in parts of up to 12 KB, so a log collector no longer receives a line cut in two. One info line per slow or recomputed merge suggestions call reports cache use and timing.
 - Pattern Cleanup is no longer marked experimental, and its settings moved from Experiments to Detection and patterns.
+- A thumbs up on an episode now returns at once. Audio fingerprints for the ads it confirms are built in the background, so they appear shortly after the rating is saved.
+- Review with cleanup first, and pattern cleanup on a selection, now work for up to 1000 patterns. They are cleaned in consecutive runs of 50, with progress shown, and a failed run stops the rest.
+- Send works during an AdSieve rate limit hold. The submissions wait in the send queue and go out in order when the hold ends or Retry now ends it.
+- On the export review step, patterns stay selected after a bulk tier change.
 
 ### Removed
 
@@ -34,11 +38,14 @@ release notes.
 ### Fixed
 
 - After Retry now succeeds, the rate limit message and button disappear at once in the status bar, Settings, System health and the export dialog. The rest of the AdSieve row in System health stays visible.
-- On the Sponsors tab, Add sponsor keeps its natural width on wide screens, a long category wraps and is no longer cut off, and category chips line up at the same edge.
+- On the Sponsors tab, Add sponsor keeps its natural width on wide screens, long names, aliases and categories wrap and are no longer cut off, and category chips line up at the same edge. Sponsor cards on narrower screens all have the same lines in the same order, with `-` where a sponsor has no aliases or category. Cards in a row match and their buttons line up.
 - An audio fingerprint match now ends where the learned span ended. It used to end about 2.7 seconds early, because the stored fingerprint stops short of the end of its audio, so the last seconds of a matched ad, intro or outro were left in the episode.
 - An intro, outro or recap you marked yourself is no longer sent to the ad reviewer when its audio fingerprint matches (not a partial match). The reviewer only judges whether a span is an ad, so it rejected such an intro, which held it for review, or trimmed into it. Partial matches, matches of learned or community patterns, ad categories and markers merged with an ad are still reviewed.
 - Word timestamps with identical start and end, or a first or last word up to 0.5 s outside its segment, no longer make a segment's words unusable. Pattern learning declined every cut ad span touching such a segment, silently; it now declines far fewer, and a declined span logs at INFO which span and segment and whether the segment has no word timestamps or words that do not match its text. The same alignment times text-pattern matches and clips span-edge text for sponsor checks, so a match edge in such a segment now sits on a word instead of the segment edge (on the benchmark corpus the two matches that change both shrink), and span-edge segments contribute their in-span words to the sponsor evidence instead of nothing. A zero-length word on a span edge is kept in learned text, including merge-member and split pieces.
-- Confirming or adjusting a reviewed ad with no pattern learns from the episode's word-timed transcript, like automatic learning. The learned text no longer opens with the host's last words from a shared segment, the learned duration is the confirmed or adjusted span rather than the detected one, a span holding two sponsors' reads is split at its merge members or brand handoff, and each learned pattern gets its own audio fingerprint. Nothing is learned from whole-segment transcript text any more: a transcript without word times (YouTube captions, a whisper API that returns none, older episodes) learns only when the span starts and ends on segment edges, an episode without stored segments learns nothing, and a confirm whose text matches a disabled pattern no longer adds an active copy of it. The correction is still recorded.
+- Confirming or adjusting a reviewed ad with no pattern learns from the episode's word-timed transcript, like automatic learning. The learned text no longer opens with the host's last words from a shared segment, the learned duration is the confirmed or adjusted span rather than the detected one, a span holding two sponsors' reads is split at its merge members or brand handoff, and each learned pattern gets its own audio fingerprint. On a transcript without word timestamps (YouTube captions, a whisper API that returns none, older episodes), a segment at the edge of the span is learned whole, at its own bounds, when confirming, adjusting, rating up or learning automatically. Segments with word timestamps are still clipped by word. A span is declined when a segment's words do not match its text or a split falls inside a segment without word times, and an episode without stored segments learns from its timestamped transcript text unless that text holds several ads. A confirm whose text matches a disabled pattern no longer adds an active copy of it. The correction is still recorded.
+- A failed pattern lookup while deciding whether to skip the ad reviewer is logged as a warning, and the marker goes to the reviewer.
+- A correction whose ad start or end is not a finite number is refused with 400.
+- A failed Pattern Cleanup model call is no longer retried on the standby provider, so it cannot switch ad detection to it, and it no longer counts toward a rate limit pause of the processing queue.
 
 ## [2.104.6] - 2026-12-05
 

@@ -46,7 +46,13 @@ def submit_community_patterns():
     db = get_database()
     if not community_consent.is_contributing(db):
         return _consent_required()
-    return json_response({'items': community_submit_queue.queue_items(db, items)}, 202)
+    hold_until = community_hold.active_hold(db)[0]
+    outcomes = community_submit_queue.queue_items(db, items, hold_until=hold_until)
+    held = None
+    if hold_until:
+        held = {'count': sum(o['outcome'] == community_submit_queue.OUTCOME_QUEUED for o in outcomes),
+                'until': hold_until}
+    return json_response({'items': outcomes, 'held': held}, 202)
 
 
 @api.route('/community-patterns/hold/retry', methods=['POST'])
