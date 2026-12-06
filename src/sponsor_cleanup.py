@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import math
 import time
 from functools import lru_cache
@@ -21,6 +22,8 @@ from utils.community_tags import sponsor_seed
 from utils.pattern_catalog import invalidate_pattern_catalog_scope
 from utils.sql import chunked
 from utils.time import utc_now_iso
+
+logger = logging.getLogger('podcast.pattern_cleanup')
 
 KIND_RENAME = 'sponsor_rename'
 KIND_MERGE = 'sponsor_merge'
@@ -213,13 +216,19 @@ def _check_merge(db, subject: dict, raw: dict, claimed: set) -> dict | None:
             'touches': {subject['id'], target['id']}}
 
 
+def _refuse(sponsor: dict, reason: str, level: int = logging.WARNING) -> None:
+    logger.log(level, "pattern_cleanup: sponsor %s review rejected: %s", sponsor['id'], reason)
+
+
 def validate_review(db, sponsor: dict, raw, claimed: set | None = None) -> dict | None:
     """Gate the model's answer: None is unusable, a verdict with no kind is keep; `claimed` stops chained merges."""
     if not isinstance(raw, dict):
-        return None
+        return _refuse(sponsor, 'the answer is not an object')
     confidence = _confidence(raw.get('confidence'))
-    if confidence is None or confidence < MIN_CONFIDENCE:
-        return None
+    if confidence is None:
+        return _refuse(sponsor, 'confidence is missing or not a number from 0 to 1')
+    if confidence < MIN_CONFIDENCE:
+        return _refuse(sponsor, f'confidence {confidence:.2f} is below the minimum {MIN_CONFIDENCE}', logging.INFO)
     action = raw.get('action')
     action = action.strip().lower() if isinstance(action, str) else ''
     raw_reasons = raw.get('reasons') if isinstance(raw.get('reasons'), list) else []
@@ -228,10 +237,12 @@ def validate_review(db, sponsor: dict, raw, claimed: set | None = None) -> dict 
     if action == 'keep':
         return verdict
     claimed = set() if claimed is None else claimed
-    if action not in _ACTION_KIND or is_protected(sponsor) or not sponsor.get('is_active'):
-        return None
+    if action not in _ACTION_KIND:
+        return _refuse(sponsor, f'unknown action {action!r}')
+    if is_protected(sponsor) or not sponsor.get('is_active'):
+        return _refuse(sponsor, 'the sponsor is protected or inactive')
     if sponsor['id'] in claimed:
-        return None
+        return _refuse(sponsor, 'the sponsor is already claimed by another proposal in this run')
     if action == 'rename':
         found = _check_rename(db, sponsor, raw)
     elif action == 'merge':
@@ -239,7 +250,7 @@ def validate_review(db, sponsor: dict, raw, claimed: set | None = None) -> dict 
     else:
         found = {'payload': {}, 'touches': {sponsor['id']}}
     if found is None:
-        return None
+        return _refuse(sponsor, f'the {action} check failed')
     claimed.update(found['touches'])
     verdict.update(kind=_ACTION_KIND[action], payload=found['payload'])
     return verdict

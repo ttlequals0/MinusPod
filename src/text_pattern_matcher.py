@@ -45,7 +45,7 @@ from utils.constants import (
 )
 from utils.pattern_scope import pattern_passes_scope
 from utils.language import get_pattern_language
-from utils.markers import labels_compatible, member_label
+from utils.markers import labels_compatible, member_label, positive_duration
 from utils.pattern_catalog import scoped_catalog
 from utils.pattern_merge import split_origin
 from utils.pattern_similarity import similarity, canonicalize_for_dedupe
@@ -82,6 +82,14 @@ def cap_synced_patterns(patterns: list[dict], keep_id: int | None = None) -> lis
 # Whisper often places a segment's first word before its start and last word after its end (p95 0.30-0.40 s);
 # a rarer overshoot of up to about 1 s still declines the segment.
 WORD_EDGE_TOLERANCE_S = 0.5
+
+
+def cached_segment_words(segment, cache: dict):
+    """align_segment_words(segment) memoised in `cache` by segment identity."""
+    key = id(segment)
+    if key not in cache:
+        cache[key] = align_segment_words(segment)
+    return cache[key]
 
 
 def align_segment_words(segment):
@@ -475,11 +483,9 @@ def required_fuzzy_score(phrase_len: int) -> float:
 # over-cut. Reuses LONG_AD_WARN (longest reasonable single read).
 MAX_MATCH_DURATION = LONG_AD_WARN
 
-# Longest an intro or outro phrase can run when it alone is a match's span (a pattern
-# with no stored duration): about one transcript segment.
+# Longest a lone intro or outro phrase can run as a match's span (no stored duration).
 MAX_PHRASE_SPAN_S = 30.0
-# A pause between such a phrase's words at least this long keeps its span estimated:
-# the pause may hold anything, so it is held for review like a guessed edge.
+# A pause this long inside such a phrase keeps its span estimated, so it is held.
 PHRASE_PAUSE_S = 2.0
 
 # Seconds around a content match searched for the template's opening and closing phrases
@@ -488,12 +494,10 @@ ALIGN_PAD_S = 20.0
 # A placed span may differ from the pattern's known ad length by this factor either way
 KNOWN_LENGTH_FACTOR = 2
 
-# Slowest steady pace of a read, in words per second (the 5th percentile of labelled ad
-# segments in the seed corpus is just under 2, the median 2.8): how long a read of a template takes.
+# Slowest steady read pace in words per second (5th percentile of labelled seed ads is just under 2).
 MIN_READ_WORDS_PER_SECOND = 2.0
 
-# Templates whose tokens average more characters than this are written without spaces
-# (Chinese, Japanese, Thai), so their words cannot be counted.
+# Templates averaging more characters per token are written without spaces, so words cannot be counted.
 MAX_CHARS_PER_WORD = 20
 
 
@@ -507,12 +511,7 @@ def _stored_variants(raw) -> list[str] | None:
 
 
 def max_read_length(avg_duration: float | None, template: str = '') -> float:
-    """Longest span a read of this pattern can take, never above MAX_MATCH_DURATION.
-
-    Twice its learned length, and its template spoken slowly with the same headroom, whichever
-    is shorter. The template bounds a learned length that long LLM ads have stretched, but not
-    below that length: a template can be shorter than its read (part untranscribed, music).
-    """
+    """Longest span a read can take, capped at MAX_MATCH_DURATION: the shorter of the learned and template limits."""
     limit = MAX_MATCH_DURATION
     # NULL or a non-positive average means no length has been learned
     learned = avg_duration if avg_duration and avg_duration > 0 else 0.0
@@ -667,11 +666,7 @@ def split_template_text(text: str) -> list[dict]:
 
 
 def text_share_duration(duration, part: str, whole: str) -> float | None:
-    """The share of `duration` that `part` takes of `whole` by text length.
-
-    For a piece of a span whose inner timing is unknown. None without a
-    duration or text to share it by.
-    """
+    """The share of `duration` that `part` takes of `whole` by text length; None without both."""
     if isinstance(duration, bool) or not isinstance(duration, (int, float)) or not whole:
         return None
     return duration * len(part) / len(whole)
@@ -705,8 +700,7 @@ class TextMatch:
     # True when an edge came from duration estimation, not matched text
     # (see _estimate_start/end_from_duration); makes the span advisory.
     span_estimated: bool = False
-    # 'start' (intro) or 'end' (outro) when only that edge is grounded in matched
-    # text, estimated or not: the one edge the ad's length runs from.
+    # 'start' (intro) or 'end' (outro): the only edge grounded in matched text.
     length_anchor: str | None = None
     # Real matched-text time bounds, for capping label reach when
     # span_estimated is True. None when not applicable.
@@ -715,10 +709,7 @@ class TextMatch:
     # Content-match end before outro refinement pulled the end in, so an
     # end cue inside the matched text can still bound the ad (#838).
     content_end: float | None = None
-    # True when that edge is still a TF-IDF window's, not placed by an intro or
-    # outro phrase: the hull of matching windows can run past the read. Unlike
-    # span_estimated, the matched text is the read itself, so the match still
-    # counts as evidence that an ad is there; only its extent is unmeasured.
+    # Edge is still a TF-IDF window's, not placed by a phrase; the match is evidence, its extent is not.
     start_unplaced: bool = False
     end_unplaced: bool = False
 
@@ -745,6 +736,9 @@ class AdPattern:
     source_language: str | None = None  # ISO 639-1 code of the transcript the pattern was learned from (#252)
     category: str | None = None  # Segment category (#565); None on a legacy/unmigrated row
     created_by: str | None = None  # 'user', 'auto', 'community'; feeds is_defined_pattern
+
+    def __post_init__(self):
+        self.avg_duration = positive_duration(self.avg_duration)
 
     @property
     def is_defined(self) -> bool:
@@ -847,8 +841,7 @@ class TextPatternMatcher:
             for p in patterns:
                 intro_variants = _stored_variants(p.get('intro_variants'))
                 outro_variants = _stored_variants(p.get('outro_variants'))
-                # Rows written by global promotion before this fix hold their variants JSON-encoded
-                # twice, so they decode to a string; such rows stay out of matching.
+                # Variants that are not a JSON list stay out of matching (see the warning below).
                 if intro_variants is None or outro_variants is None:
                     unreadable.append(p['id'])
                     continue
@@ -875,7 +868,7 @@ class TextPatternMatcher:
                 logger.warning(
                     f"Skipped {len(unreadable)} pattern(s) whose intro/outro variants are not a "
                     f"JSON list (ids {unreadable}): they do not match, and a global one blocks a "
-                    f"new promotion of its sponsor until it is deleted")
+                    f"new promotion of its sponsor until it is fixed or deleted")
 
             # Build TF-IDF vectors for pattern templates
             if self._patterns:
@@ -1548,15 +1541,10 @@ class TextPatternMatcher:
         )
 
     def _text_only_span(self, pattern, start, end, start_char, end_char, segment_map, segments):
-        """Whether matched text's own timing, as a whole span, must stay estimated; None to drop it.
+        """Whether a phrase-only span stays estimated; None (logged) to drop it.
 
-        It is dropped (and logged) unless every segment the text touches has word times (else
-        the times are whole segment edges, mostly not the phrase), the span is positive and no
-        longer than a phrase runs (MAX_PHRASE_SPAN_S, which a phrase split by a transcript gap
-        exceeds), and it is not the transcript-end fallback of _char_pos_to_time. A pause of
-        PHRASE_PAUSE_S or more between its words keeps it estimated, and so does a learned
-        global pattern's phrase: automatic promotion stores no duration when its source has
-        none the template can take, and such a row's lone phrase is held, never cut.
+        Dropped unless every touched segment has word times, the span is positive, within MAX_PHRASE_SPAN_S
+        and not the transcript-end fallback. A PHRASE_PAUSE_S pause or a global pattern keeps it held, not cut.
         """
         aligned = []
         if not segments or end <= start:
@@ -1581,28 +1569,20 @@ class TextPatternMatcher:
         return bool(transcript_gaps(words, PHRASE_PAUSE_S))
 
     def _estimate_end_from_duration(self, pattern, start_time):
-        """Ad end from the pattern's average duration; None when it has none.
-
-        A fixed default length would reach past a short read, so a pattern
-        that never stored a duration gets no estimate.
-        """
+        """Ad end from the pattern's average duration; None when none is learned (NULL or non-positive)."""
         if pattern.avg_duration is None:
             return None
         return start_time + pattern.avg_duration
 
     def _estimate_start_from_duration(self, pattern, end_time):
-        """Ad start from the pattern's average duration; None when it has none."""
+        """Ad start from the pattern's average duration; None when none is learned."""
         if pattern.avg_duration is None:
             return None
         return max(0, end_time - pattern.avg_duration)
 
     def _aligned_words(self, seg):
-        """The segment's word alignment from the per-run cache; None when it has none."""
-        cache = self.__dict__.setdefault('_aligned_cache', {})
-        key = id(seg)
-        if key not in cache:
-            cache[key] = align_segment_words(seg)
-        return cache[key]
+        """The segment's word alignment from the per-run cache (tests build matchers without __init__)."""
+        return cached_segment_words(seg, self.__dict__.setdefault('_aligned_cache', {}))
 
     def _word_time(self, seg, offset, want_end):
         """Word time for a segment offset using the per-run alignment cache."""
@@ -1860,10 +1840,9 @@ class TextPatternMatcher:
         return pick(outer) if outer else None
 
     def _residuals_match(self, pattern, segments, spans) -> list[bool]:
-        """Per (lo_t, hi_t) span, True when the text a trim drops still scores at or above the pattern threshold.
+        """Per (lo_t, hi_t) span, True when the text a trim drops still scores at or above the threshold.
 
-        Exclusive bounds with word times at a partial edge: a segment that only touches the
-        trim point is not dropped, so its share of the read must not veto the trim.
+        Bounds are exclusive: a segment that only touches the trim point is not dropped.
         """
         texts = [' '.join(bounded_segment_texts(segments, lo, hi)) if hi > lo else ''
                  for lo, hi in spans]
@@ -1935,9 +1914,7 @@ class TextPatternMatcher:
                         f"Refined text match {match.start:.1f}-{match.end:.1f}s -> "
                         f"{new_start:.1f}-{new_end:.1f}s via intro/outro phrase"
                     )
-                # Two phrase hits prove two edges of a read, not that the audio between them is
-                # one read: an intro and an outro minutes apart pair across show talk. Only too
-                # long counts; a short span between the phrases still holds both edges of it.
+                # Phrases minutes apart can pair across show talk, so a span too long for the read is unplaced.
                 if (not (start_unplaced or end_unplaced or match.span_estimated)
                         and new_end - new_start > max_read_length(
                             pattern.avg_duration, pattern.text_template)):

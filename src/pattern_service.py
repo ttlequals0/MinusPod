@@ -717,13 +717,8 @@ class PatternService:
                 key=lambda p: p.get('confirmation_count', 0)
             )
 
-            # Template, phrases and duration all come from the one source read. A
-            # lone intro or outro match spans the duration, or with none just the
-            # phrase's word-timed words; either way it is held for review.
-            # The duration also bounds how far apart two phrases may be cut, so an
-            # average that long ads stretched past what the template can take does
-            # not travel to every feed. Stored as one sample (duration_samples = 1),
-            # so the first measured overlap moves it halfway.
+            # Template, phrases and duration come from one source read; a duration beyond what the
+            # template can hold is dropped, and a kept one is stored as one sample (duration_samples = 1).
             intro_variants, outro_variants = variants_for_pattern(best_pattern)
             template = best_pattern.get('text_template') or ''
             source_duration = best_pattern.get('avg_duration')

@@ -2049,3 +2049,108 @@ class TestChapterPromptCapAdoption:
         temp_db._adopt_capped_chapter_prompt(conn)
 
         assert self._stored(temp_db) == (_CHAPTER_PROMPT_THROUGH_2_103_3, 0)
+
+
+class TestPatternDurationNonPositive:
+    """A non-positive stored average is no learned length; a non-positive observation is ignored."""
+
+    @staticmethod
+    def _fields(db, pattern_id):
+        return db.get_connection().execute(
+            "SELECT avg_duration, duration_samples FROM ad_patterns WHERE id = ?",
+            (pattern_id,)).fetchone()
+
+    @staticmethod
+    def _store(db, pattern_id, avg, samples):
+        conn = db.get_connection()
+        conn.execute("UPDATE ad_patterns SET avg_duration = ?, duration_samples = ? WHERE id = ?",
+                     (avg, samples, pattern_id))
+        conn.commit()
+
+    @pytest.mark.parametrize('value', [0, 0.0, -12.0, float('nan'), float('inf'), None, True, 'x'])
+    def test_create_cannot_store_a_non_positive_average(self, temp_db, value):
+        pattern_id = temp_db.create_ad_pattern(scope='global', duration=value)
+        row = self._fields(temp_db, pattern_id)
+        assert (row['avg_duration'], row['duration_samples']) == (None, 0)
+
+    @pytest.mark.parametrize('value', [0.0, -12.0, float('nan'), float('inf'), None])
+    def test_update_cannot_store_a_non_positive_average(self, temp_db, value):
+        pattern_id = temp_db.create_ad_pattern(scope='global', duration=30.0)
+        temp_db.update_ad_pattern(pattern_id, avg_duration=value, duration_samples=1)
+        row = self._fields(temp_db, pattern_id)
+        assert (row['avg_duration'], row['duration_samples']) == (None, 0)
+
+    def test_update_stores_a_positive_average_and_its_samples(self, temp_db):
+        pattern_id = temp_db.create_ad_pattern(scope='global')
+        temp_db.update_ad_pattern(pattern_id, avg_duration=42.0, duration_samples=1)
+        row = self._fields(temp_db, pattern_id)
+        assert (row['avg_duration'], row['duration_samples']) == (42.0, 1)
+
+    def test_community_update_cannot_store_a_non_positive_average(self, temp_db):
+        pattern_id = temp_db.create_ad_pattern(scope='global', source='community', duration=30.0)
+        temp_db.update_community_pattern(pattern_id, avg_duration=-1.0)
+        row = self._fields(temp_db, pattern_id)
+        assert (row['avg_duration'], row['duration_samples']) == (None, 0)
+
+    def test_positive_average_keeps_the_running_average(self, temp_db):
+        pattern_id = temp_db.create_ad_pattern(scope='global')
+        self._store(temp_db, pattern_id, 60.0, 3)
+        temp_db.update_pattern_duration(pattern_id, 100.0)
+        row = self._fields(temp_db, pattern_id)
+        assert (row['avg_duration'], row['duration_samples']) == (70.0, 4)
+
+    @pytest.mark.parametrize('observed', [0.0, -5.0, None, float('nan')])
+    def test_non_positive_observation_is_ignored(self, temp_db, observed):
+        pattern_id = temp_db.create_ad_pattern(scope='global')
+        self._store(temp_db, pattern_id, 60.0, 2)
+        assert temp_db.update_pattern_duration(pattern_id, observed) is False
+        row = self._fields(temp_db, pattern_id)
+        assert (row['avg_duration'], row['duration_samples']) == (60.0, 2)
+
+
+class TestClearNonPositivePatternDurations:
+    GATE = 'clear_non_positive_pattern_durations'
+
+    @staticmethod
+    def _raw(db, avg, samples):
+        pattern_id = db.create_ad_pattern(scope='global')
+        conn = db.get_connection()
+        conn.execute("UPDATE ad_patterns SET avg_duration = ?, duration_samples = ? WHERE id = ?",
+                     (avg, samples, pattern_id))
+        conn.commit()
+        return pattern_id
+
+    @staticmethod
+    def _state(db):
+        return {r['id']: (r['avg_duration'], r['duration_samples']) for r in db.get_connection().execute(
+            "SELECT id, avg_duration, duration_samples FROM ad_patterns")}
+
+    def _run(self, db):
+        conn = db.get_connection()
+        conn.execute("DELETE FROM schema_migrations WHERE name = ?", (self.GATE,))
+        conn.commit()
+        db._run_clear_non_positive_pattern_durations(conn)
+
+    def test_only_non_positive_averages_are_cleared_and_the_second_run_is_a_no_op(self, temp_db, caplog):
+        zero = self._raw(temp_db, 0.0, 3)
+        negative = self._raw(temp_db, -4.0, 2)
+        infinite = self._raw(temp_db, float('inf'), 1)
+        null = self._raw(temp_db, None, 0)
+        null_with_samples = self._raw(temp_db, None, 3)
+        positive = self._raw(temp_db, 25.0, 5)
+        with caplog.at_level('INFO', logger='database'):
+            self._run(temp_db)
+        state = self._state(temp_db)
+        assert [state[i] for i in (zero, negative, infinite, null, null_with_samples)] == [(None, 0)] * 5
+        assert state[positive] == (25.0, 5)
+        assert f'ids [{zero}, {negative}, {infinite}, {null_with_samples}]' in caplog.text
+        late = self._raw(temp_db, -1.0, 1)
+        temp_db._run_clear_non_positive_pattern_durations(temp_db.get_connection())
+        assert self._state(temp_db)[late] == (-1.0, 1)
+
+
+@pytest.mark.parametrize('avg, kept', [(0.0, False), (-3.0, False), (float('inf'), False), (None, False), (20.0, True)])
+def test_snapshot_reinsert_clears_a_bad_average_with_its_samples(avg, kept):
+    from database.community_snapshots import _without_bad_duration
+    row = {'id': 1, 'avg_duration': avg, 'duration_samples': 4}
+    assert _without_bad_duration(row) == (row if kept else {'id': 1, 'avg_duration': None, 'duration_samples': 0})

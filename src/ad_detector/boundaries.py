@@ -1230,8 +1230,7 @@ def weak_detection_extends_pattern(a: dict, b: dict) -> bool:
     Weak is below PATTERN_TIGHTEN_MIN_CONFIDENCE; the other marker is a
     text-pattern or fingerprint marker. Only an overlap counts: validation never
     merges overlapping markers, but it re-merges touching or close
-    same-category ones, so keeping those apart here would only cost the
-    pattern its stage.
+    same-category ones, so keeping those apart would only cost the pattern its stage.
 
     Folding the two would move the pattern's edge on weak evidence and cut the
     extension on the pattern's confidence.
@@ -1260,9 +1259,8 @@ def estimated_region_edges(regions: list, all_ads: list[dict]) -> GuessedEdges:
     that edge to be kept however short. A pattern marker with a guessed edge
     is held unless a member at the cut bar measured it, so validation judges
     the detection's own confidence. A defined (user or community) pattern
-    still asks PATTERN_TIGHTEN_MIN_CONFIDENCE, the bar an LLM bound needs to
-    move a pattern edge: below it, a short tail past the guess stays dropped,
-    as it was while such a guess was cut on the pattern's confidence.
+    still asks PATTERN_TIGHTEN_MIN_CONFIDENCE, so a short tail past the guess
+    below that bar stays dropped.
     """
     edges = GuessedEdges([], [])
     for region in regions:

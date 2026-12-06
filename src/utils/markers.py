@@ -59,6 +59,12 @@ def finite_number(value) -> float | None:
     return number if math.isfinite(number) else None
 
 
+def positive_duration(value) -> float | None:
+    """Value as a positive finite float, or None."""
+    number = finite_number(value)
+    return number if number is not None and number > 0 else None
+
+
 def timed_span(unit: dict) -> tuple[float, float] | None:
     """(start, end) of a timed word or segment, or None unless both edges are finite and ordered."""
     lo, hi = finite_number(unit.get('start')), finite_number(unit.get('end'))
@@ -635,11 +641,9 @@ COARSE_MEMBER_STAGES = frozenset({
 })
 
 MERGED_MEMBER_SPANS = 'merged_member_spans'
-# This marker's or member's own text-pattern span has an edge no phrase placed: it proves
-# an ad is there, not where it ends. Like span_estimated it describes the span itself.
+# The marker's or member's own text-pattern span has an edge no phrase placed.
 PATTERN_EDGE_UNPLACED = 'pattern_edge_unplaced'
-# Some member folded into this marker had an unplaced edge; survives every merge, like
-# has_estimated_pattern_member.
+# Some folded member had an unplaced edge; survives every merge.
 HAS_UNPLACED_PATTERN_MEMBER = 'has_unplaced_pattern_member'
 # Stages whose member spans name the pattern that produced them.
 PATTERN_MEMBER_STAGES = frozenset({'fingerprint', 'text_pattern'})

@@ -10,6 +10,7 @@ from utils.community_tags import (
     DEFAULT_SERVER_URL, DISABLED_CATEGORY_FILTERED, DISABLED_LANGUAGE_FILTERED, DISABLED_TIER_UNPLACEABLE,
     PATTERN_SOURCE_COMMUNITY, SERVER_CHANGED_KEY, SERVER_URL_KEY, server_origin,
 )
+from utils.markers import positive_duration
 from utils.pattern_catalog import invalidate_pattern_catalog_scope
 from utils.sql import chunked
 from utils.time import utc_now_iso
@@ -31,6 +32,13 @@ OPERATOR_COLUMNS = (
 # The sync also writes the enabled group through disable_for_sync / reenable_for_sync with these reasons.
 SYNC_DISABLE_REASONS = (DISABLED_CATEGORY_FILTERED, DISABLED_TIER_UNPLACEABLE, DISABLED_LANGUAGE_FILTERED)
 ENABLED_GROUP = ('is_active', 'disabled_at', 'disabled_reason')
+
+
+def _without_bad_duration(row: dict) -> dict:
+    """Copy of an old row whose zero, negative or infinite avg_duration is cleared along with its samples."""
+    if 'avg_duration' not in row or positive_duration(row['avg_duration']) is not None:
+        return dict(row)
+    return {**row, 'avg_duration': None, 'duration_samples': 0}
 
 
 class SnapshotServerMismatch(Exception):
@@ -248,7 +256,7 @@ class CommunitySnapshotMixin:
     @staticmethod
     def _reinsert_community_row(conn, old: dict, counts: dict, sponsor_ids: set) -> int:
         """Insert a row the sync deleted, under its old id when free, else a new one; returns the id."""
-        row = dict(old)
+        row = _without_bad_duration(old)
         row['source'] = PATTERN_SOURCE_COMMUNITY
         counts['reinserted'] += 1
         if conn.execute("SELECT 1 FROM ad_patterns WHERE id = ?", (row['id'],)).fetchone():

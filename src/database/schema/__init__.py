@@ -18,6 +18,21 @@ logger = logging.getLogger(__name__)
 # Rows read per page by the duplicate-marker collapse, so a large library does
 # not land in memory at once inside the startup schema lock.
 _COLLAPSE_BATCH_ROWS = 500
+# Bump to rerun the variant re-encode repair on every database.
+_VARIANT_REENCODE_REVISION = '2'
+
+
+def _unwrap_encoded_list(raw):
+    """JSON text of the list buried under extra string encodings, or None when raw is not such a value."""
+    value, wrapped = raw, False
+    while isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except ValueError:
+            return None
+        wrapped = isinstance(value, str) or wrapped
+    return json.dumps(value) if wrapped and isinstance(value, list) else None
+
 
 _OLD_FINGERPRINT_SENTENCE = (
     "fingerprint spans are projected lengths, so prefer the transcript's precise edges.")
@@ -2788,6 +2803,8 @@ class SchemaMixin(DeferredUpgradeMixin):
 
         self._run_trim_pattern_network_ids(conn)
 
+        self._run_clear_non_positive_pattern_durations(conn)
+
         self._register_deferred_upgrade_steps(conn, fresh=getattr(self, '_fresh_schema', False))
 
         self._run_fingerprint_matches_drop_vanished_episodes(conn)
@@ -3040,6 +3057,26 @@ class SchemaMixin(DeferredUpgradeMixin):
         except Exception as e:
             conn.rollback()
             logger.error(f"Pattern network id trim failed, retrying on the next start: {e}")
+
+    def _run_clear_non_positive_pattern_durations(self, conn,
+                                                  gate='clear_non_positive_pattern_durations'):
+        """One-shot: a zero, negative or infinite avg_duration, or samples with no average, reset to NULL and 0; never raises."""
+        try:
+            if _migration_done(conn, gate):
+                return
+            # 9e999 is +Infinity in SQLite; NaN is already stored as NULL.
+            where = "avg_duration <= 0 OR avg_duration = 9e999 OR (avg_duration IS NULL AND duration_samples > 0)"
+            ids = [r['id'] for r in conn.execute(
+                f"SELECT id FROM ad_patterns WHERE {where}").fetchall()]  # noqa: S608
+            conn.execute(
+                f"UPDATE ad_patterns SET avg_duration = NULL, duration_samples = 0 WHERE {where}")  # noqa: S608
+            conn.execute("INSERT OR IGNORE INTO schema_migrations (name) VALUES (?)", (gate,))
+            conn.commit()
+            if ids:
+                logger.info(f"Cleared a non-positive avg_duration on {len(ids)} ad_patterns rows (first ids {ids[:20]})")
+        except Exception as e:
+            conn.rollback()
+            logger.error(f"Pattern duration clear failed, retrying on the next start: {e}")
 
     def _run_sponsorblock_terminal_clear_next_check(self, conn):
         """One-shot: terminal SponsorBlock rows left armed by older builds stop being polled."""
@@ -4173,56 +4210,42 @@ class SchemaMixin(DeferredUpgradeMixin):
         if repaired:
             logger.info(f"Normalized scope=global on {repaired} community pattern rows")
 
-    def _repair_double_encoded_variants(self, conn):
-        """Re-encode ad_patterns.intro_variants / outro_variants values that json.loads to a string, not a list.
-
-        Stamps `variant_reencode_revision` so it runs once per database."""
-        import json
-        cursor = conn.execute(
-            "SELECT value FROM settings WHERE key = 'variant_reencode_revision'"
-        )
-        row = cursor.fetchone()
-        if row and row['value'] == '1':
-            return
-
-        repaired = 0
-        rows = conn.execute(
-            "SELECT id, intro_variants, outro_variants FROM ad_patterns"
-        ).fetchall()
-        for r in rows:
+    def _reencode_double_encoded_variants(self, conn) -> list[int]:
+        """Rewrite string-wrapped intro/outro_variants to plain JSON lists; returns the ids changed."""
+        repaired = []
+        for r in conn.execute(
+                "SELECT id, intro_variants, outro_variants FROM ad_patterns").fetchall():
             updates = {}
             for col in ('intro_variants', 'outro_variants'):
-                raw = r[col]
-                if not raw:
-                    continue
-                try:
-                    parsed = json.loads(raw)
-                except (TypeError, ValueError):
-                    continue
-                if not isinstance(parsed, str):
-                    continue  # already a list, nothing to do
-                try:
-                    inner = json.loads(parsed)
-                except (TypeError, ValueError):
-                    continue
-                if not isinstance(inner, list):
-                    continue
-                updates[col] = json.dumps(inner)
+                fixed = _unwrap_encoded_list(r[col])
+                if fixed is not None:
+                    updates[col] = fixed
             if updates:
-                fields = ', '.join(f'{k} = ?' for k in updates)
                 conn.execute(
-                    f"UPDATE ad_patterns SET {fields} WHERE id = ?",  # noqa: S608
-                    list(updates.values()) + [r['id']],
-                )
-                repaired += 1
+                    f"UPDATE ad_patterns SET {', '.join(f'{k} = ?' for k in updates)} "  # noqa: S608
+                    "WHERE id = ?", [*updates.values(), r['id']])
+                repaired.append(r['id'])
+        return repaired
+
+    def _repair_double_encoded_variants(self, conn):
+        """Unwrap string-encoded intro/outro_variants; reruns when `variant_reencode_revision` is not current."""
+        row = conn.execute(
+            "SELECT value FROM settings WHERE key = 'variant_reencode_revision'"
+        ).fetchone()
+        if row and row['value'] == _VARIANT_REENCODE_REVISION:
+            return
+
+        repaired = self._reencode_double_encoded_variants(conn)
 
         conn.execute(
             "INSERT OR REPLACE INTO settings (key, value, updated_at) "
-            "VALUES ('variant_reencode_revision', '1', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))"
+            "VALUES ('variant_reencode_revision', ?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))",
+            (_VARIANT_REENCODE_REVISION,)
         )
         conn.commit()
         if repaired:
-            logger.info(f"Re-encoded intro/outro_variants on {repaired} ad_patterns rows")
+            logger.info(f"Re-encoded intro/outro_variants on {len(repaired)} "
+                        f"ad_patterns rows (first ids {repaired[:20]})")
 
     def _reseed_known_sponsors(self, conn):
         """One-shot v2.4.0 seed of known_sponsors from `src/seed_data/validator_known_sponsors.csv`.

@@ -495,3 +495,57 @@ def test_confirmed_split_pieces_stay_inside_the_span_with_a_wordless_edge_segmen
     assert len(pieces) == 2
     assert all(4.0 <= piece['start'] < piece['end'] <= 44.0 for piece in pieces)
     assert pieces[-1]['end'] == 44.0
+
+
+DEAD_PATTERN_ID = 987654
+
+
+def _correction_pattern_ids(db):
+    rows = db.get_connection().execute(
+        "SELECT pattern_id FROM pattern_corrections WHERE episode_id = ?", (EPISODE,)).fetchall()
+    return [row['pattern_id'] for row in rows]
+
+
+def _assert_dead_id_dropped(brands, response, caplog):
+    assert response.status_code == 200
+    assert DEAD_PATTERN_ID not in _correction_pattern_ids(brands)
+    assert f'pattern {DEAD_PATTERN_ID} no longer exists' in caplog.text
+    assert 'FOREIGN KEY' not in caplog.text
+
+
+# (type, segments, marker bounds, extra body, whether the span is learned as a new pattern)
+DELETED_PATTERN_CASES = [
+    pytest.param('confirm', HOST_LED, (4.0, 34.0), {}, True, id='confirm'),
+    pytest.param('adjust', FRAMED, (0.0, 40.0), {'adjusted_start': 4.0, 'adjusted_end': 34.0}, True, id='adjust'),
+    pytest.param('reject', HOST_LED, (4.0, 34.0), {}, False, id='reject'),
+]
+
+
+@pytest.mark.parametrize('kind, segments, bounds, extra, learns', DELETED_PATTERN_CASES)
+def test_correction_of_a_deleted_pattern_marker_drops_the_dead_id(
+        app_client, brands, fp_original, stub_fingerprinting, caplog, kind, segments, bounds, extra, learns):
+    caplog.set_level('INFO')
+    start, end = bounds
+    _seed(brands, segments, [_marker(start, end, pattern_id=DEAD_PATTERN_ID)])
+    response = post_correction(app_client, {
+        'type': kind,
+        'original_ad': {'start': start, 'end': end, 'sponsor': 'Acme Tools', 'pattern_id': DEAD_PATTERN_ID},
+        **extra})
+    _assert_dead_id_dropped(brands, response, caplog)
+    assert len(_correction_pattern_ids(brands)) == 1
+    if learns:
+        pattern, = _own_patterns(brands)
+        assert response.get_json()['pattern_id'] == pattern['id']
+        assert brands.get_audio_fingerprint(pattern['id']) is not None
+    else:
+        assert _correction_pattern_ids(brands) == [None]
+        assert not _own_patterns(brands)
+
+
+def test_thumbs_up_on_a_deleted_pattern_marker_learns_from_the_span(app_client, brands, caplog):
+    caplog.set_level('INFO')
+    _seed(brands, HOST_LED, [_marker(4.0, 34.0, pattern_id=DEAD_PATTERN_ID)])
+    response = app_client.put(f'/api/v1/feeds/{SLUG}/episodes/{EPISODE}/rating',
+                              json={'rating': 'up'}, headers=csrf(app_client))
+    _assert_dead_id_dropped(brands, response, caplog)
+    assert _own_patterns(brands)

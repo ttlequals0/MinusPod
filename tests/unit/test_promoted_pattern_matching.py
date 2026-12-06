@@ -285,3 +285,15 @@ def test_non_string_phrases_are_dropped_on_load(temp_db):
     conn.commit()
     matches = _matches(temp_db, INTRO_ONLY)
     assert _spans(matches) == [('intro', 600.0, 660.0, False, False, True)]
+
+
+@pytest.mark.parametrize('stored', [0.0, -30.0])
+def test_non_positive_stored_duration_takes_the_no_duration_path(temp_db, stored):
+    promoted = _promote(temp_db, duration=None)
+    conn = temp_db.get_connection()
+    cases = (INTRO_ONLY, OUTRO_ONLY, LONE_INTRO_TIMED, LONE_OUTRO_TIMED)
+    expected = [_spans(_matches(temp_db, segments)) for segments in cases]
+    conn.execute("UPDATE ad_patterns SET avg_duration = ? WHERE id = ?", (stored, promoted['id']))
+    conn.commit()
+    assert [_spans(_matches(temp_db, segments)) for segments in cases] == expected
+    assert expected[0] == [] and expected[2] != []

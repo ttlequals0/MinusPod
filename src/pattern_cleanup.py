@@ -634,10 +634,7 @@ def review_sponsor(db, sponsor: dict, *, live: LiveRoute, claimed: set) -> dict 
     if not isinstance(parsed, dict):
         logger.warning("pattern_cleanup: sponsor %s review was not a JSON object", sponsor['id'])
         return None
-    verdict = sponsor_cleanup.validate_review(db, sponsor, parsed, claimed)
-    if verdict is None:
-        logger.warning("pattern_cleanup: sponsor %s review failed validation", sponsor['id'])
-    return verdict
+    return sponsor_cleanup.validate_review(db, sponsor, parsed, claimed)
 
 
 # Run
@@ -2008,10 +2005,7 @@ def _fit_child_durations(db, outcomes: list) -> None:
 
 
 def _share_child_durations(db, pattern: dict, child_ids: list, pieces: list[dict]) -> None:
-    """Give each split child still without a duration its text-length share of the parent's duration.
-
-    Runs after _fit_child_durations: measured first and text ratio second, as _fit_duration does.
-    """
+    """Give each split child without a duration its text-length share of the parent's; runs after _fit_child_durations."""
     whole = pattern.get('text_template') or ''
     for pid, piece in zip(child_ids, pieces, strict=True):
         share = text_share_duration(pattern.get('avg_duration'), piece['text'], whole)

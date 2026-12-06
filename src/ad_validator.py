@@ -73,7 +73,7 @@ from utils.markers import (
 )
 from differential_fetcher import differential_region_overlapping, identical_coverage
 from brand_matchers import brand_match_candidates
-from text_pattern_matcher import AD_TRANSITION_PHRASES, align_segment_words, bounded_segment_texts
+from text_pattern_matcher import AD_TRANSITION_PHRASES, bounded_segment_texts, cached_segment_words
 from transcriber.segments import LOOP_MIN_COVERAGE, drop_loop_cues, find_loop_runs, loop_coverage, loop_cues
 from sponsor_context import (BARE_LINK_RE, BRAND_LINK_RE, COMMERCIAL_CONTEXT_RE, CTA_LINK_RE,
                              SPONSOR_FRAMING_RE, SPONSOR_IS_SPONSOR_RE, SPONSOR_MIN_MENTIONS,
@@ -421,6 +421,7 @@ class AdValidator:
         hold_for_review is the resolved setting; off, a confident LLM over-length ad is cut, not held.
         """
         self.hold_for_review = hold_for_review
+        self._alignment_cache = {}  # id(segment) -> alignment; reset each validate run
         self.opening_excluded = opening_excluded
         self.podcast_name = podcast_name
         self._show_key = squash_brand(podcast_name or '')
@@ -753,6 +754,7 @@ class AdValidator:
         """
         self._audio_analysis = audio_analysis
         self._audio_cue_cache = None
+        self._alignment_cache = {}
         # Rebuilt per run so a registry edit between runs is seen.
         self._variant_index = None
 
@@ -1680,9 +1682,7 @@ class AdValidator:
 
     @staticmethod
     def _has_unmeasured_pattern_edge(ad: dict) -> bool:
-        """Whether a pattern edge in this ad's span is unmeasured: a duration guess, or a
-        content match's window edge no phrase placed, whoever wrote the pattern. The detector
-        sets has_unplaced_pattern_member with every own-span pattern_edge_unplaced."""
+        """Whether a pattern edge in this ad's span is a duration guess or an unplaced window edge."""
         return bool(ad.get('has_estimated_pattern_member') or ad.get('span_estimated')
                     or ad.get(HAS_UNPLACED_PATTERN_MEMBER))
 
@@ -1750,20 +1750,18 @@ class AdValidator:
             self._audio_cue_signals(), start, end, snap_min_confidence(self.cue_snap_settings))
 
     def _pattern_member_unmeasured(self, member: dict) -> bool:
-        """Whether a split must not treat this pattern member's span as measured. An unplaced
-        member shows the read is there, not how far it reaches. An estimate's text counts only
-        where word times bound it; otherwise it is the whole segment around the phrase."""
+        """Whether a split must not treat this member's span as measured (unplaced or estimated on coarse text)."""
         if member.get(PATTERN_EDGE_UNPLACED):
             return True
         return bool(member.get('span_estimated')) and self._segment_granular(
             member['start'], member['end'])
 
     def _segment_granular(self, start: float, end: float) -> bool:
-        """Whether a segment with text under start-end has no words the matcher can align, so
-        a phrase in it is placed at the segment's edges."""
+        """Whether a text segment under start-end has no alignable words, so a phrase in it sits at its edges."""
         return any(
             (seg.get('text') or '').strip() and (span := timed_span(seg))
-            and span[0] < end and span[1] > start and align_segment_words(seg) is None
+            and span[0] < end and span[1] > start
+            and cached_segment_words(seg, self._alignment_cache) is None
             for seg in self.segments)
 
     def _measured_cover(self, spans: list[tuple[float, float]],

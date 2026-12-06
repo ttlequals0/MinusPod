@@ -809,10 +809,7 @@ def _insert_manual_marker(episode, start, end, sponsor_name, reason,
 
 
 def _segments_with_durations(segments, start, end, timed):
-    """The segments with the seconds each covers: its own span in the timed transcript (`timed`,
-    timed_words over start-end), else a text-length share of what the found segments leave of
-    the span. Measured first and text ratio second, as _fit_duration does; never more than the span.
-    With nothing left, an unfound segment gets no duration: a phrase-only match learns it later."""
+    """The segments with a duration each: their measured span in `timed`, else a text-length share of the rest of start-end."""
     own = (own_template_spans([seg['text'] for seg in segments], start, end, timed)
            if timed else [None] * len(segments))
     left = max(0.0, end - start - sum(span[1] - span[0] for span in own if span))
@@ -1383,6 +1380,15 @@ def _validate_span_bounds(episode, adjusted_start, adjusted_end):
     return None
 
 
+def drop_deleted_pattern_id(db, original_ad, slug, episode_id):
+    """Clear original_ad's pattern id when that pattern is gone, so the marker is handled as one with no pattern."""
+    pattern_id = original_ad.get('pattern_id')
+    if pattern_id and db.get_ad_pattern_by_id(pattern_id) is None:
+        logger.info(f"Marker's pattern {pattern_id} no longer exists in {slug}/{episode_id}; "
+                    f"the correction treats the marker as having no pattern")
+        original_ad['pattern_id'] = None
+
+
 def _handle_confirm_correction(
     db, pattern_service, slug, episode_id, original_ad, data, addressing_mode=None,
     podcast=None, deferred_audio=None,
@@ -1394,7 +1400,7 @@ def _handle_confirm_correction(
     """
     original_start = original_ad.get('start')
     original_end = original_ad.get('end')
-    pattern_id = original_ad.get('pattern_id')
+    marker_pattern_id = original_ad.get('pattern_id')
     sponsor_override, sponsor_error = _modal_sponsor(data)
     if sponsor_error:
         return sponsor_error
@@ -1447,22 +1453,23 @@ def _handle_confirm_correction(
 
     logger.info(
         f"CORRECTION: type=confirm, episode={slug}/{episode_id}, "
-        f"pattern_id={pattern_id}, start={original_start}, end={original_end}"
+        f"pattern_id={marker_pattern_id}, start={original_start}, end={original_end}"
         + (f", trimmed to {eff_start}-{eff_end}" if has_trim else "")
     )
 
     t_start = time.monotonic()
     match_s = resolve_s = 0.0
-    if pattern_id:
-        pieces = [{'id': pattern_id, 'start': eff_start, 'end': eff_end}]
+    pattern_id = marker_pattern_id
+    if marker_pattern_id:
+        pieces = [{'id': marker_pattern_id, 'start': eff_start, 'end': eff_end}]
         _mark_named_sponsor_local(db, sponsor_override)
-        pattern_service.record_pattern_match(pattern_id, episode_id)
+        pattern_service.record_pattern_match(marker_pattern_id, episode_id)
         match_s = time.monotonic() - t_start
         if has_trim:
             # A human-approved trim is at least as strong a signal as a
             # reviewer adjustment; narrow the pattern the same way.
             _maybe_rewrite_pattern_from_adjustment(
-                db, pattern_service, pattern_id, db.get_transcript_for_timestamps(slug, episode_id),
+                db, pattern_service, marker_pattern_id, db.get_transcript_for_timestamps(slug, episode_id),
                 original_start, original_end, adjusted_start, adjusted_end,
             )
     else:
@@ -1515,7 +1522,7 @@ def _handle_confirm_correction(
         new_start=adjusted_start, new_end=adjusted_end,
     )
 
-    _upvote_confirmed_pattern(db, original_ad.get('pattern_id'))
+    _upvote_confirmed_pattern(db, marker_pattern_id)
     return json_response({'message': 'Correction recorded', 'pattern_id': pattern_id,
                           **fingerprint_response_fields(outcomes)})
 
@@ -2015,6 +2022,7 @@ def submit_correction(slug, episode_id):
             409
         )
 
+    drop_deleted_pattern_id(db, original_ad, slug, episode_id)
     mode = (target_marker or {}).get('addressing_mode')
     if correction_type == 'confirm':
         response = _handle_confirm_correction(

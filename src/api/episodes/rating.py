@@ -8,7 +8,7 @@ from flask import request
 
 from api import api, log_request, json_response, error_response, get_database
 from api.episodes.common import rating_json
-from api.patterns import _dismiss_held_markers, _handle_confirm_correction
+from api.patterns import _dismiss_held_markers, _handle_confirm_correction, drop_deleted_pattern_id
 from config import (
     AD_CATEGORIES, is_keep_like, is_pending_review, normalize_segment_category,
 )
@@ -92,6 +92,7 @@ def _confirm_cut_markers(db, slug, episode_id) -> int:
             original_ad = {'start': float(marker['start']), 'end': float(marker['end']),
                            'pattern_id': marker.get('pattern_id'), 'sponsor': marker.get('sponsor'),
                            'reason': marker.get('reason', '')}
+            drop_deleted_pattern_id(db, original_ad, slug, episode_id)
             response = _handle_confirm_correction(
                 db, service, slug, episode_id, original_ad, {}, addressing_mode=marker.get('addressing_mode'),
                 podcast=podcast, deferred_audio=deferred_audio)

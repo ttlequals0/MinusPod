@@ -671,15 +671,13 @@ def _set_hold(marker: dict, flag: str, held: bool) -> None:
 
 
 def _advisory_pattern_span(ad: dict) -> bool:
-    """A text_pattern span that recognized an ad but did not measure this audio: a guessed
-    (estimated) edge, or a window edge no phrase placed. It corroborates nothing."""
+    """A text_pattern span with a guessed or unplaced edge: it recognized an ad but corroborates nothing."""
     return ad.get('detection_stage') == 'text_pattern' and bool(
         ad.get('span_estimated') or ad.get(PATTERN_EDGE_UNPLACED))
 
 
 def _corroborating_spans(ads: list[dict]) -> list[tuple[float, float]]:
-    """Spans of markers that corroborate a differential region; an advisory pattern
-    span does not, or the differing audio beside a read would be cut with it."""
+    """Spans of markers that corroborate a differential region, leaving out advisory pattern spans."""
     return [(a['start'], a['end']) for a in ads if not _advisory_pattern_span(a)]
 
 
@@ -2876,8 +2874,7 @@ class AdDetector:
             'text_end': getattr(match, 'text_end', None),
             'content_end': getattr(match, 'content_end', None),
         }
-        # A duration guess or a window edge no phrase placed is unmeasured whoever wrote
-        # the pattern: the validator holds it, defined patterns included.
+        # Unmeasured whoever wrote the pattern, defined ones included: the validator holds it.
         if detection_stage == 'text_pattern' and span_estimated:
             entry['has_estimated_pattern_member'] = True
         if getattr(match, 'edge_unplaced', False):
@@ -2898,8 +2895,7 @@ class AdDetector:
             # keep-resolving match never shadows a remove-resolving detection.
             'category': match.category,
             'pattern_defined': getattr(match, 'defined', False),
-            # The edge a single-edge region's length runs from, and its matched text
-            # (see _learn_pattern_durations).
+            # Inputs to _learn_pattern_durations.
             'length_anchor': getattr(match, 'length_anchor', None),
             'text_start': getattr(match, 'text_start', None),
             'text_end': getattr(match, 'text_end', None),
@@ -2922,12 +2918,10 @@ class AdDetector:
         return False
 
     def _learn_pattern_durations(self, claude_ads, pattern_matched_regions):
-        """Duration feedback: update each pattern's avg_duration from Claude's more accurate boundaries.
+        """Update each pattern's avg_duration from Claude's boundaries.
 
-        A region grounded only by a matched intro (outro) learns the length from its start to
-        the ad's end (from the ad's start to its end), never more than the ad and never less
-        than its matched text: the ad may be a whole block the read closes (opens), and the
-        block's length would make the next single-edge match cut it all.
+        A single-edge region learns its length from its grounded edge, not the whole block the
+        read opens or closes, but never less than its matched text.
         """
         if not self.pattern_service:
             return
@@ -3386,9 +3380,7 @@ class AdDetector:
                 last_stage_before_merge = last.get('detection_stage')
                 last_sponsor_before_merge = last.get('sponsor')
                 last_confidence_before_merge = last.get('confidence', 0)
-                # An advisory text_pattern span recognized the ad but a boundary
-                # is a guess or a window's, so it contributes no stage toward
-                # corroboration.
+                # An advisory text_pattern span contributes no stage toward corroboration.
                 last_corroborating_stage = (
                     None if _advisory_pattern_span(last) else last_stage_before_merge)
                 # A pattern match next to a marker of another category is a
@@ -3483,8 +3475,7 @@ class AdDetector:
                                 'fingerprint_partial'):
                         if key in current:
                             last[key] = current[key]
-                    # span_estimated and an unplaced edge travel with the stage: without
-                    # them a later fold reads the promoted stage as grounded, not advisory.
+                    # These travel with the stage, or a later fold reads it as grounded.
                     last['span_estimated'] = current.get('span_estimated', False)
                     if current.get(PATTERN_EDGE_UNPLACED):
                         last[PATTERN_EDGE_UNPLACED] = True

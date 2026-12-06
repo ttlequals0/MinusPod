@@ -232,6 +232,26 @@ def test_hostile_model_output_is_refused(temp_db, raw):
     assert refused(sponsor_cleanup.validate_review(temp_db, sponsor(temp_db, sid), raw))
 
 
+def test_low_confidence_is_logged_at_info_with_the_reason(temp_db, caplog):
+    sid, _ = add_sponsor(temp_db, 'Akme Core')
+    caplog.set_level(logging.INFO, logger='podcast.pattern_cleanup')
+    assert _valid(temp_db, sid, confidence=0.1, action='rename', name='Acme Core') is None
+    record, = [r for r in caplog.records if 'review rejected' in r.getMessage()]
+    assert record.levelno == logging.INFO
+    assert 'below the minimum' in record.getMessage()
+
+
+def test_refused_answers_are_logged_at_warning_with_the_reason(temp_db, caplog):
+    sid, _ = add_sponsor(temp_db, 'Akme Core')
+    caplog.set_level(logging.INFO, logger='podcast.pattern_cleanup')
+    assert _valid(temp_db, sid, action='explode') is None
+    assert _valid(temp_db, sid, action='merge', into='Nobody Known') is None
+    messages = [(r.levelno, r.getMessage()) for r in caplog.records if 'review rejected' in r.getMessage()]
+    assert [level for level, _ in messages] == [logging.WARNING, logging.WARNING]
+    assert "unknown action 'explode'" in messages[0][1]
+    assert 'the merge check failed' in messages[1][1]
+
+
 def test_rename_colliding_with_an_active_sponsor_is_refused_not_turned_into_a_merge(temp_db):
     sid, _ = add_sponsor(temp_db, 'Akme Core')
     add_sponsor(temp_db, "Acme Core's")
