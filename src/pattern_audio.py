@@ -118,7 +118,7 @@ def _find_text(joined, template, after, fuzzy):
     return after + alignment.dest_start, after + alignment.dest_end
 
 
-def _timed_words(db, slug, episode_id, start, end):
+def timed_words(db, slug, episode_id, start, end):
     """(spans, words, joined text, word offsets) of the transcript between start and end."""
     spans = extract_timed_spans_in_range(db.get_transcript_for_timestamps(slug, episode_id) or '', start, end)
     words = [_norm(span['text']) for span in spans]
@@ -134,20 +134,33 @@ def _covered_segments(words, offsets, lo, hi):
     return [i for i, w in enumerate(words) if offsets[i] + len(w) > lo and offsets[i] < hi]
 
 
-def own_pattern_spans(db, slug, episode_id, pattern_ids, start, end, text, *, locate=False, spans=None):
-    """Each pattern's own (start, end) inside the marked span, None where it cannot be derived; spans are placed ones."""
+def own_pattern_spans(db, slug, episode_id, pattern_ids, start, end, text, *, locate=False, spans=None, timed=None):
+    """Each pattern's own (start, end) inside the marked span, None where it cannot be derived; spans are placed ones.
+
+    timed is timed_words over the same span, when the caller already has it.
+    """
     if spans is not None:
         return {pid: spans.get(pid) for pid in pattern_ids}
     # locate: the templates were cut from the span by something other than split_template_text
     if not locate and (len(pattern_ids) < 2 or not text or len(split_template_text(text)) < 2):
         return {pid: (start, end) for pid in pattern_ids}
-    spans, words, joined, offsets = _timed_words(db, slug, episode_id, start, end)
+    unique = list(dict.fromkeys(pattern_ids))
+    patterns = db.get_ad_patterns_by_ids(unique)
+    templates = [(patterns.get(pid) or {}).get('text_template') for pid in unique]
+    timed = timed or timed_words(db, slug, episode_id, start, end)
+    return dict(zip(unique, own_template_spans(templates, start, end, timed, locate=locate), strict=True))
+
+
+def own_template_spans(templates, start, end, timed, *, locate=False):
+    """Each template's own (start, end) inside the marked span, in order; None where it cannot be derived.
+
+    timed is timed_words over start-end.
+    """
+    spans, words, joined, offsets = timed
     found = {}
-    patterns = db.get_ad_patterns_by_ids(pattern_ids)
     after = 0
-    for pid in pattern_ids:
-        pattern = patterns.get(pid) or {}
-        template = _norm(pattern.get('text_template'))
+    for i, raw in enumerate(templates):
+        template = _norm(raw)
         # split children come in text order, so a repeat inside an earlier child is not theirs
         fuzzy = locate and len(template) >= FUZZY_LOCATE_MIN_CHARS
         where = _find_text(joined, template, after if locate else 0, fuzzy) if template else None
@@ -158,12 +171,12 @@ def own_pattern_spans(db, slug, episode_id, pattern_ids, start, end, text, *, lo
             after = hi
         covered = _covered_segments(words, offsets, lo, hi)
         if covered:
-            found[pid] = (lo, hi, covered[0], covered[-1])
-    own = dict.fromkeys(pattern_ids)
+            found[i] = (lo, hi, covered[0], covered[-1])
+    own = [None] * len(templates)
     previous_last, previous_end = None, start
-    for pid, (lo, hi, first, last) in sorted(found.items(), key=lambda item: item[1][:2]):
+    for i, (lo, hi, first, last) in sorted(found.items(), key=lambda item: item[1][:2]):
         if lo <= 0 and hi >= len(joined):
-            own[pid] = (start, end)
+            own[i] = (start, end)
         else:
             shared = previous_last == first
             # no usable timing on a shared segment: the first pattern keeps it whole, the next starts after it
@@ -174,22 +187,23 @@ def own_pattern_spans(db, slug, episode_id, pattern_ids, start, end, text, *, lo
             finish = spans[last]['end'] if hi >= offsets[last] + len(words[last]) else _edge_time(
                 spans, words, offsets, last, hi, spans[last]['end'])
             begin, finish = max(start, begin), min(end, finish)
-            own[pid] = (begin, finish) if finish > begin else None
-        if own[pid] and own[pid][0] < previous_end:
+            own[i] = (begin, finish) if finish > begin else None
+        if own[i] and own[i][0] < previous_end:
             # overlapping templates: the earlier pattern keeps the shared time
-            own[pid] = (previous_end, own[pid][1]) if own[pid][1] > previous_end else None
-        if own[pid]:
-            previous_end = own[pid][1]
+            own[i] = (previous_end, own[i][1]) if own[i][1] > previous_end else None
+        if own[i]:
+            previous_end = own[i][1]
         previous_last = last
     return own
 
 
 def store_patterns_audio(db, slug, episode_id, pattern_ids, start, end, *, force_id=None, text=None, locate=False,
-                         spans=None):
+                         spans=None, timed=None):
     """Fingerprint each pattern over its own span, forcing only force_id; returns [(pattern_id, result)]."""
     # text is what the patterns were cut from; a pattern of a split text with no derivable range stores nothing.
     try:
-        own = own_pattern_spans(db, slug, episode_id, pattern_ids, start, end, text, locate=locate, spans=spans)
+        own = own_pattern_spans(db, slug, episode_id, pattern_ids, start, end, text, locate=locate, spans=spans,
+                                timed=timed)
     except Exception as e:
         logger.warning(f"Could not derive the pattern spans of {slug}/{episode_id}: {e}")
         own = dict.fromkeys(pattern_ids)
@@ -220,7 +234,7 @@ def locate_template_span(db, slug, episode_id, template, timed=None):
     template = _norm(template)
     if not template:
         return None
-    spans, words, joined, offsets = timed or _timed_words(db, slug, episode_id, 0, math.inf)
+    spans, words, joined, offsets = timed or timed_words(db, slug, episode_id, 0, math.inf)
     where = _find_text(joined, template, 0, False)
     covered = _covered_segments(words, offsets, *where) if where else []
     if not covered:
@@ -250,7 +264,7 @@ def _creating_source(created, span):
 
 def _located_source(db, created, text):
     if 'timed' not in created:
-        created['timed'] = _timed_words(db, created['slug'], created['episode_id'], 0, math.inf)
+        created['timed'] = timed_words(db, created['slug'], created['episode_id'], 0, math.inf)
     return _creating_source(created, locate_template_span(
         db, created['slug'], created['episode_id'], text, timed=created['timed']))
 

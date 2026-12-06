@@ -130,7 +130,7 @@ def _anchors(marker):
     return [(a, b) for a, b, anchor in measured_member_spans(marker, 0.8) if anchor]
 
 
-def test_anchors_exclude_dai_core_and_auto_estimates():
+def test_anchors_exclude_dai_core_and_estimates():
     marker = _estimated_tail_marker()
     marker['dai_core_spans'] = [{'start': 150.0, 'end': 170.0}]
     assert _anchors(marker) == [(0.0, 60.0)]
@@ -139,7 +139,8 @@ def test_anchors_exclude_dai_core_and_auto_estimates():
     note_merged_members(defined, _ad(30.0, 90.0, 'text_pattern',
                                      span_estimated=True, pattern_defined=True,
                                      text_start=30.0, text_end=50.0))
-    assert _anchors(defined) == [(30.0, 50.0)]
+    # A user or community pattern's estimate is a guess too; its text is no anchor.
+    assert _anchors(defined) == []
 
 
 def test_estimate_without_text_bounds_contributes_nothing():

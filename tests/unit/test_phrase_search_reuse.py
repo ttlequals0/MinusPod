@@ -12,8 +12,10 @@ INTRO = 'this episode is brought to you by acme and its brand new service today'
 
 
 def _pattern(pattern_id, intro=INTRO, outro=None):
+    # A stored length, so a phrase match does not need word times to stand.
     return AdPattern(id=pattern_id, text_template='x', intro_variants=[intro],
-                     outro_variants=[outro] if outro else [], sponsor='Acme', scope='global')
+                     outro_variants=[outro] if outro else [], sponsor='Acme', scope='global',
+                     avg_duration=30.0)
 
 
 def _phrase_matches(matcher, text, patterns):

@@ -159,6 +159,15 @@ class TestSplitting:
         assert len(body['patternIds']) >= 1
         assert len(set(body['patternIds'])) == len(body['patternIds'])
 
+    def test_each_piece_pattern_stores_its_own_duration(self, app_client, merged):
+        _split(app_client, merged, [130.0, 160.0],
+               pieces=[{'sponsor': 'Acme'}, {'sponsor': 'Beta Corp'}, {'sponsor': 'Gamma Industries'}])
+        db = merged['db']
+        for m in _markers(merged):
+            pattern = db.get_ad_pattern_by_id(m['pattern_id'])
+            assert pattern['avg_duration'] == pytest.approx(m['end'] - m['start'])
+            assert pattern['duration_samples'] == 1
+
     def test_supplied_sponsor_overrides_the_guess(self, app_client, merged):
         _split(app_client, merged, [130.0],
                pieces=[{'sponsor': 'Acme'}, {'sponsor': 'Beta Corp'}])

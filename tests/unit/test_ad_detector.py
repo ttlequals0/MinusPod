@@ -18,7 +18,6 @@ from ad_detector import (
     validate_ad_timestamps,
     get_uncovered_portions,
     removal_coverage_regions,
-    PATTERN_CORRECTION_OVERLAP_THRESHOLD,
 )
 
 
@@ -709,24 +708,7 @@ class TestClaudeFeedbackDedup:
             {'start': 110.0, 'end': 190.0, 'pattern_id': 42},
         ]
 
-        # Execute just the duration feedback loop
-        updated_patterns = set()
-        for ad in claude_ads:
-            for region in pattern_matched_regions:
-                pid = region.get('pattern_id')
-                if not pid or pid in updated_patterns:
-                    continue
-                overlap = AdDetector._compute_overlap(
-                    ad['start'], ad['end'],
-                    region['start'], region['end']
-                )
-                if overlap >= PATTERN_CORRECTION_OVERLAP_THRESHOLD:
-                    observed_duration = ad['end'] - ad['start']
-                    if detector.pattern_service:
-                        detector.pattern_service.update_duration(
-                            pid, observed_duration
-                        )
-                        updated_patterns.add(pid)
+        detector._learn_pattern_durations(claude_ads, pattern_matched_regions)
 
         # Should be called exactly once despite two overlapping Claude ads
         mock_pattern_service.update_duration.assert_called_once_with(42, 60.0)
@@ -748,25 +730,140 @@ class TestClaudeFeedbackDedup:
             {'start': 305.0, 'end': 355.0, 'pattern_id': 20},
         ]
 
-        updated_patterns = set()
-        for ad in claude_ads:
-            for region in pattern_matched_regions:
-                pid = region.get('pattern_id')
-                if not pid or pid in updated_patterns:
-                    continue
-                overlap = AdDetector._compute_overlap(
-                    ad['start'], ad['end'],
-                    region['start'], region['end']
-                )
-                if overlap >= PATTERN_CORRECTION_OVERLAP_THRESHOLD:
-                    observed_duration = ad['end'] - ad['start']
-                    if detector.pattern_service:
-                        detector.pattern_service.update_duration(
-                            pid, observed_duration
-                        )
-                        updated_patterns.add(pid)
+        detector._learn_pattern_durations(claude_ads, pattern_matched_regions)
 
         assert mock_pattern_service.update_duration.call_count == 2
+
+
+class TestTextOnlyRegionLearnsFromItsEdge:
+    """A region that is only a matched intro or outro learns the length beyond that edge, not
+    the whole model ad, so a block that ends with the read does not teach the block's length."""
+
+    def _learned(self, region, ad):
+        from ad_detector import AdDetector
+        detector = AdDetector.__new__(AdDetector)
+        detector.pattern_service = MagicMock()
+        detector._learn_pattern_durations([ad], [region])
+        return detector.pattern_service.update_duration.call_args_list
+
+    def test_intro_region_learns_from_its_start(self):
+        region = {'start': 500.0, 'end': 503.0, 'pattern_id': 7, 'length_anchor': 'start',
+                  'text_start': 500.0, 'text_end': 503.0}
+        calls = self._learned(region, {'start': 400.0, 'end': 520.0})
+        assert [c.args for c in calls] == [(7, 20.0)]
+
+    def test_outro_region_learns_up_to_its_end(self):
+        region = {'start': 597.0, 'end': 600.0, 'pattern_id': 7, 'length_anchor': 'end',
+                  'text_start': 597.0, 'text_end': 600.0}
+        calls = self._learned(region, {'start': 580.0, 'end': 700.0})
+        assert [c.args for c in calls] == [(7, 20.0)]
+
+    def test_region_without_an_anchor_learns_the_whole_ad(self):
+        region = {'start': 500.0, 'end': 530.0, 'pattern_id': 7}
+        calls = self._learned(region, {'start': 495.0, 'end': 535.0})
+        assert [c.args for c in calls] == [(7, 40.0)]
+
+    def test_an_ad_ending_inside_the_phrase_learns_the_phrase_length(self):
+        region = {'start': 500.0, 'end': 503.0, 'pattern_id': 7, 'length_anchor': 'start',
+                  'text_start': 500.0, 'text_end': 503.0}
+        calls = self._learned(region, {'start': 400.0, 'end': 501.6})
+        assert [c.args for c in calls] == [(7, 3.0)]
+
+    def test_intro_region_never_learns_more_than_the_ad(self):
+        """A model ad starting after the matched intro: the length is the ad's, not the ad plus the offset."""
+        region = {'start': 500.0, 'end': 590.0, 'pattern_id': 7, 'length_anchor': 'start',
+                  'text_start': 500.0, 'text_end': 503.0}
+        calls = self._learned(region, {'start': 540.0, 'end': 700.0})
+        assert [c.args for c in calls] == [(7, 160.0)]
+
+    def test_outro_region_never_learns_more_than_the_ad(self):
+        region = {'start': 410.0, 'end': 500.0, 'pattern_id': 7, 'length_anchor': 'end',
+                  'text_start': 497.0, 'text_end': 500.0}
+        calls = self._learned(region, {'start': 300.0, 'end': 460.0})
+        assert [c.args for c in calls] == [(7, 160.0)]
+
+    @staticmethod
+    def _worded_read(intro):
+        talk = 'and now back to the interview ' * 20
+        return [{'start': 0.0, 'end': 500.0, 'text': talk},
+                {'start': 500.0, 'end': 503.0, 'text': intro,
+                 'words': [{'word': w, 'start': 500.0 + k * 0.3, 'end': 500.3 + k * 0.3}
+                           for k, w in enumerate(intro.split())]},
+                {'start': 503.0, 'end': 900.0, 'text': talk}]
+
+    @pytest.mark.parametrize('avg_duration', [None, 20.0])
+    def test_two_intro_variants_merged_still_learn_from_the_edge(self, avg_duration):
+        """Two intro variants hitting the same words merge into one match; it keeps the anchor,
+        or the block the read closes ([350, 520]) teaches 170 s."""
+        from ad_detector import AdDetector
+        from text_pattern_matcher import AdPattern, TextPatternMatcher
+        intro = 'this episode is brought to you by acme widgets today'
+        segments = self._worded_read(intro)
+        full_text, segment_map = TextPatternMatcher._concat_segments(segments)
+        matcher = TextPatternMatcher.__new__(TextPatternMatcher)
+        pattern = AdPattern(id=7, text_template='x', sponsor='Acme', scope='podcast',
+                            intro_variants=[intro, 'this episode is brought to you by acme widgets'],
+                            outro_variants=[], avg_duration=avg_duration, created_by='user')
+        found = matcher._find_phrase_matches(full_text, segments, segment_map, [pattern])
+        assert len(found) == 2
+        [match] = matcher._merge_matches(found)
+        assert match.length_anchor == 'start'
+        detector = AdDetector.__new__(AdDetector)
+        detector.pattern_service = MagicMock()
+        regions = []
+        detector._add_pattern_match(match, 'text_pattern', 'intro', [], regions, 'ep1')
+        detector._learn_pattern_durations([{'start': 350.0, 'end': 520.0}], regions)
+        assert [c.args for c in detector.pattern_service.update_duration.call_args_list] == [(7, 20.0)]
+
+    def test_intro_and_outro_merged_have_no_anchor(self):
+        from text_pattern_matcher import TextMatch, TextPatternMatcher
+        matcher = TextPatternMatcher.__new__(TextPatternMatcher)
+        [merged] = matcher._merge_matches([
+            TextMatch(pattern_id=7, start=500.0, end=503.0, confidence=0.9, sponsor='Acme',
+                      match_type='intro', length_anchor='start'),
+            TextMatch(pattern_id=7, start=505.0, end=508.0, confidence=0.9, sponsor='Acme',
+                      match_type='outro', length_anchor='end')])
+        assert merged.length_anchor is None
+
+    def test_second_sample_still_learns_from_the_edge(self):
+        """Once a pattern has a length, its intro-only match is an estimate; it must still learn
+        from the intro, or the second block the read closes teaches the block's length."""
+        from ad_detector import AdDetector
+        from text_pattern_matcher import AdPattern, TextPatternMatcher
+        intro = 'this episode is brought to you by acme widgets today'
+        talk = 'and now back to the interview ' * 20
+        segments = [{'start': 0.0, 'end': 500.0, 'text': talk},
+                    {'start': 500.0, 'end': 503.0, 'text': intro,
+                     'words': [{'word': w, 'start': 500.0 + k * 0.3, 'end': 500.3 + k * 0.3}
+                               for k, w in enumerate(intro.split())]},
+                    {'start': 503.0, 'end': 900.0, 'text': talk}]
+        full_text, segment_map = TextPatternMatcher._concat_segments(segments)
+        matcher = TextPatternMatcher.__new__(TextPatternMatcher)
+        detector = AdDetector.__new__(AdDetector)
+        detector.pattern_service = MagicMock()
+        learned = []
+        for avg_duration in (None, 20.0):
+            pattern = AdPattern(id=7, text_template='x', sponsor='Acme', scope='podcast',
+                                intro_variants=[intro], outro_variants=[],
+                                avg_duration=avg_duration, created_by='user')
+            [match] = matcher._find_phrase_matches(full_text, segments, segment_map, [pattern])
+            regions = []
+            detector._add_pattern_match(match, 'text_pattern', 'intro', [], regions, 'ep1')
+            detector.pattern_service.update_duration.reset_mock()
+            detector._learn_pattern_durations([{'start': 300.0, 'end': 520.0}], regions)
+            learned += [c.args for c in detector.pattern_service.update_duration.call_args_list]
+        assert learned == [(7, 20.0), (7, 20.0)]
+
+    def test_add_pattern_match_carries_the_anchor(self):
+        from ad_detector import AdDetector
+        from text_pattern_matcher import TextMatch
+        detector = AdDetector.__new__(AdDetector)
+        detector.pattern_service = None
+        regions = []
+        match = TextMatch(pattern_id=7, start=500.0, end=503.0, confidence=0.9,
+                          match_type='intro', length_anchor='start')
+        detector._add_pattern_match(match, 'text_pattern', 'intro', [], regions, 'ep1')
+        assert regions[0]['length_anchor'] == 'start'
 
 
 class TestDeduplicateWindowMergeFlag:
