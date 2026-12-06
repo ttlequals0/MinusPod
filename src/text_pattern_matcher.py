@@ -5,6 +5,7 @@ import logging
 import math
 import re
 import threading
+import time
 from dataclasses import dataclass, field, replace
 import json
 
@@ -17,7 +18,6 @@ from config import (
     SEGMENT_CATEGORIES, MIN_AD_DURATION,
 )
 from brand_contamination import brand_mention_offsets, contaminating_brands
-from cleanup_shared import auto_apply_in_effect
 from brand_matchers import (
     count_brand_occurrences, brand_match_candidates,
     declared_sponsor_names_lower, first_brand_occurrence, get_sponsor_row_or_stub)
@@ -170,13 +170,13 @@ def word_in_span(word_start, word_end, lo, hi, closed_end=True):
     return lo <= word_start < hi or (closed_end and word_start == hi)
 
 
-def _segments_for_pattern_learning(segments, start, end, log_decline=False, untimed_whole=False):
+def _segments_for_pattern_learning(segments, start, end, log_decline=False, untimed_edges='decline'):
     """Use timed words where available and decline ambiguous boundary text.
 
-    Returns None when a segment's words cannot be used (log_decline: INFO, else DEBUG). untimed_whole keeps an
-    edge segment without word times whole instead of declining it."""
+    Returns None when a segment's words cannot be used (log_decline: INFO, else DEBUG). untimed_edges is what an
+    edge segment without word times does: 'decline' the span, keep it 'whole', or 'drop' it."""
     clipped = []
-    untimed_edges = []
+    kept_whole = []
     for segment in segments:
         seg_start = segment.get('start', 0)
         seg_end = segment.get('end', 0)
@@ -186,9 +186,10 @@ def _segments_for_pattern_learning(segments, start, end, log_decline=False, unti
         if not segment.get('words') and not partial:
             clipped.append(segment)
             continue
-        if not segment.get('words') and untimed_whole:
-            clipped.append(segment)
-            untimed_edges.append(f"{seg_start:.1f}-{seg_end:.1f}s")
+        if not segment.get('words') and untimed_edges != 'decline':
+            if untimed_edges == 'whole':
+                clipped.append(segment)
+                kept_whole.append(f"{seg_start:.1f}-{seg_end:.1f}s")
             continue
         aligned = _align_segment_words(segment)
         if aligned is None:
@@ -211,10 +212,28 @@ def _segments_for_pattern_learning(segments, start, end, log_decline=False, unti
                 'end': min(end, word_end),
                 'text': source[char_start:char_end].strip(),
             })
-    if untimed_edges and log_decline:
+    if kept_whole and log_decline:
         logger.info(f"Learning {start:.1f}-{end:.1f}s from segment-level text: no word timestamps "
-                    f"for segment(s) {', '.join(untimed_edges)}")
+                    f"for segment(s) {', '.join(kept_whole)}")
     return clipped
+
+
+def edge_read_labels(members, start, end):
+    """(labeled members, intro label, outro label, bundled): bundled when the reads at the span's two ends name different things."""
+    labeled = [m for m in members if member_label(m) != (None, None)]
+    intro_label = outro_label = (None, None)
+    if labeled:
+        intro_label = member_label(next((m for m in labeled if m['start'] <= start + 1.0), labeled[0]))
+        outro_label = member_label(next((m for m in reversed(labeled) if m['end'] >= end - 1.0), labeled[-1]))
+    # A differing label only counts when both reads name it.
+    return labeled, intro_label, outro_label, bool(labeled) and not labels_compatible(intro_label, outro_label)
+
+
+def _dropped_untimed_edges(segments, start, end) -> tuple[bool, bool]:
+    """Whether an overlapping segment without word times sticks out past the span's start, and past its end."""
+    edges = [seg for seg in segments if not seg.get('words')
+             and seg.get('end', 0) > start and seg.get('start', 0) < end]
+    return (any(seg.get('start', 0) < start for seg in edges), any(seg.get('end', 0) > end for seg in edges))
 
 
 # Leading sentences of the previous read shorter than this are dropped from a learned piece.
@@ -331,11 +350,33 @@ def _piece_times(offsets, text, start, end) -> tuple[float, float] | None:
     return first[0]['start'], last[0]['end']
 
 
-def bounded_segment_texts(segments, start, end, untimed_whole=False) -> list[str]:
-    """Text of each segment overlapping [start, end]; an edge segment keeps only its in-span words.
+def word_timed_spans(segments, start, end, parent_text, texts) -> list[tuple[float, float]] | None:
+    """(start, end) of each text, a slice of parent_text, from the words it starts and ends on in the word-timed
+    segments over [start, end]; None unless every text is placed, no edge splits a word and the slices do not overlap."""
+    units = _segments_for_pattern_learning(segments, start, end, untimed_edges='whole') if segments else None
+    offsets = _unit_offsets(units, parent_text) if units else None
+    if offsets is None:
+        return None
+    placed = []
+    for text in texts:
+        if not text or parent_text.count(text) != 1:
+            return None
+        lo = parent_text.find(text)
+        times = _piece_times(offsets, parent_text, lo, lo + len(text))
+        if times is None:
+            return None
+        times = (max(start, times[0]), min(end, times[1]))
+        if times[1] <= times[0]:
+            return None
+        placed.append((lo, times))
+    ordered = sorted(placed)
+    if any(nxt[1][0] < prev[1][1] - 0.01 for prev, nxt in zip(ordered, ordered[1:], strict=False)):
+        return None
+    return [times for _lo, times in placed]
 
-    untimed_whole keeps an edge segment without word times whole instead of dropping it.
-    """
+
+def bounded_segment_texts(segments, start, end, untimed_edges='decline') -> list[str]:
+    """Text of each segment overlapping [start, end]; an edge keeps its in-span words, untimed_edges as above."""
     texts = []
     for seg in segments:
         seg_start, seg_end = seg.get('start', 0), seg.get('end', 0)
@@ -344,7 +385,7 @@ def bounded_segment_texts(segments, start, end, untimed_whole=False) -> list[str
         if seg_start >= start and seg_end <= end:
             texts.append(seg.get('text', ''))
         else:
-            clipped = _segments_for_pattern_learning([seg], start, end, untimed_whole=untimed_whole)
+            clipped = _segments_for_pattern_learning([seg], start, end, untimed_edges=untimed_edges)
             texts.append(' '.join(word['text'] for word in clipped) if clipped else '')
     return texts
 
@@ -1838,6 +1879,7 @@ class TextPatternMatcher:
         sponsor_from_reviewer: bool = False,
         keep_disabled_off: bool = False,
         queue_cleanup: bool = False,
+        user_confirmed: bool = False,
     ) -> list[dict]:
         """Learn from a detected span, splitting it when it holds several ads.
 
@@ -1849,14 +1891,15 @@ class TextPatternMatcher:
 
         sponsor_from_reviewer: a person typed `sponsor`; it vouches only for pieces of that sponsor.
         keep_disabled_off: passed on to create_pattern_from_ad for every piece.
-        queue_cleanup: queue each newly inserted pattern for automatic cleanup when it is in effect.
+        queue_cleanup: queue each newly inserted pattern for its automatic cleanup review; the caller checked it can run.
+        user_confirmed: a person confirmed the span. An edge segment without word times is then learned whole, with
+            times kept inside the span; otherwise it is dropped and the times follow the segments kept.
         """
         if not self.db:
             return []
-        queue_cleanup = queue_cleanup and auto_apply_in_effect(self.db)
 
         # Local import: split_planning imports this module for its phrase list.
-        from split_planning import HANDOFF_RE, build_split_candidates, build_split_pieces
+        from split_planning import HANDOFF_RE, build_split_candidates, build_split_pieces, hard_divider_times
 
         reviewer_sponsor = canonical_sponsor_key(sponsor)
 
@@ -1864,20 +1907,31 @@ class TextPatternMatcher:
                    from_split=False, piece_text=None, piece_category=category):
             vouched = (sponsor_from_reviewer and bool(reviewer_sponsor)
                        and canonical_sponsor_key(piece_sponsor) == reviewer_sponsor)
+            piece_start, piece_end = max(piece_start, start), min(piece_end, end)
             pattern_id = self.create_pattern_from_ad(
                 learning_segments, piece_start, piece_end, sponsor=piece_sponsor,
                 scope=scope, podcast_id=podcast_id, network_id=network_id,
                 episode_id=episode_id, category=piece_category,
                 from_split=from_split, ad_text=piece_text, brand_rows=rows,
                 sponsor_from_reviewer=vouched, keep_disabled_off=keep_disabled_off,
-                queue_cleanup=queue_cleanup)
+                cleanup_dividers=[t for t in dividers if piece_start < t < piece_end] if queue_cleanup else None)
             return ([{'id': pattern_id, 'start': piece_start, 'end': piece_end}]
                     if pattern_id else [])
 
         learning_segments = _segments_for_pattern_learning(
-            segments, start, end, log_decline=True, untimed_whole=True)
+            segments, start, end, log_decline=True, untimed_edges='whole' if user_confirmed else 'drop')
         if learning_segments is None:
             return []
+        if not user_confirmed:
+            lead_dropped, trail_dropped = _dropped_untimed_edges(segments, start, end)
+            kept = [seg for seg in learning_segments if (seg.get('text') or '').strip()]
+            if (lead_dropped or trail_dropped) and not kept:
+                logger.info(f"Not learning from {start:.1f}-{end:.1f}s: no segment lies inside the span")
+                return []
+            if lead_dropped:
+                start = max(start, kept[0].get('start', start))
+            if trail_dropped:
+                end = min(end, kept[-1].get('end', end))
         segment_bounds = [(seg.get('start', 0.0), seg.get('end', 0.0)) for seg in segments
                           if seg.get('end', 0.0) > start and seg.get('start', 0.0) < end]
         cut_down = bool((ad or {}).get('_cut_down'))
@@ -1908,17 +1962,10 @@ class TextPatternMatcher:
         # matches against the same list.
         rows = self._brand_rows()
         members, cuts, brands = self.split_sources(ad or {}, sponsor, rows)
+        dividers = hard_divider_times(members, cuts, start, end) if queue_cleanup else []
         member_sponsors = {member_label(m)[0] for m in members} - {None}
         merged_distinct = bool((ad or {}).get('merged_distinct_ads'))
-        labeled = [m for m in members if member_label(m) != (None, None)]
-        intro_label = outro_label = (None, None)
-        if labeled:
-            intro_label = member_label(
-                next((m for m in labeled if m['start'] <= start + 1.0), labeled[0]))
-            outro_label = member_label(
-                next((m for m in reversed(labeled) if m['end'] >= end - 1.0), labeled[-1]))
-        # A differing label only counts when both reads name it.
-        bundled = bool(labeled) and not labels_compatible(intro_label, outro_label)
+        labeled, intro_label, outro_label, bundled = edge_read_labels(members, start, end)
         contaminated = (len(member_sponsors) > 1 or bundled
                         or bool(self._contaminating_brands(ad_text, sponsor, rows)))
         # Brands another read in this span repeats: a sentence naming one is that read's copy.
@@ -1996,6 +2043,15 @@ class TextPatternMatcher:
                        piece_category=piece_category))
         return created
 
+    def single_read_refusal(self, ad: dict, sponsor: str, start: float, end: float) -> str | None:
+        """Why a marker (merged distinct ads, or end reads naming different sponsors) cannot be one read without timing."""
+        members, _cuts, _brands = self.split_sources(ad or {}, sponsor, self._brand_rows())
+        if (ad or {}).get('merged_distinct_ads'):
+            return 'merged ads have no reliable divider'
+        if edge_read_labels(members, start, end)[3]:
+            return 'intro and outro come from different reads and cannot be divided without timing'
+        return None
+
     def create_pattern_from_ad(
         self,
         segments: list[dict],
@@ -2012,7 +2068,7 @@ class TextPatternMatcher:
         brand_rows: list[dict] = None,
         sponsor_from_reviewer: bool = False,
         keep_disabled_off: bool = False,
-        queue_cleanup: bool = False,
+        cleanup_dividers: list[float] | None = None,
     ) -> int | None:
         """Create an ad pattern from a detected ad segment; returns its ID, or None if rejected.
 
@@ -2025,7 +2081,8 @@ class TextPatternMatcher:
             sponsor_from_reviewer: A person typed the sponsor; skips the brand evidence gate only.
             keep_disabled_off: A near-duplicate of a disabled own pattern declines instead of adding an
                 active copy. Review corrections set it; the pipeline does not.
-            queue_cleanup: Mark a newly inserted row for automatic cleanup; the caller has checked the setting.
+            cleanup_dividers: Queue a newly inserted row for its automatic cleanup review, storing these merge-member
+                and DAI times (possibly none) for it; None leaves the row unqueued.
         """
         if not self.db:
             return None
@@ -2217,7 +2274,8 @@ class TextPatternMatcher:
                 duration=duration,
                 source_language=get_pattern_language(self.db, slug=podcast_id),
                 category=category if category in SEGMENT_CATEGORIES else None,
-                cleanup_queued=1 if queue_cleanup else None,
+                cleanup_queued=None if cleanup_dividers is None else int(time.time()),
+                cleanup_hard_times=None if cleanup_dividers is None else json.dumps(cleanup_dividers),
             )
 
             logger.info(f"Created text pattern {pattern_id} for sponsor: {sponsor}")

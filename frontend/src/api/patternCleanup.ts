@@ -1,5 +1,5 @@
 import { apiRequest } from './client';
-import type { FingerprintOutcome, PatternScope } from './patterns';
+import { describePatternAudioOutcome, type FingerprintOutcome, type PatternScope } from './patterns';
 import type { SegmentCategory } from '../utils/segmentCategory';
 
 export const patternCleanupQueryKey = ['patternCleanup'] as const;
@@ -22,7 +22,7 @@ export interface PatternCleanupSettings {
   model: string;
 }
 
-// Most patterns one cleanup selection may hold; the server runs more than 50 as consecutive batches.
+// Most patterns one cleanup selection may hold.
 export const PATTERN_CLEANUP_SELECTION_LIMIT = 1000;
 
 // Progress of a selection of more than 50 patterns; null in the status for smaller ones.
@@ -128,7 +128,7 @@ export interface PatternCleanupSuggestion extends FingerprintOutcome {
   payload: TrimPayload | SplitPayload | RenamePayload | RetirePayload | FlagPayload | CategoryPayload | UnnamedSponsorPayload;
   before: CleanupBefore | null;
   // auto is true when the background pass applied it; absent when a person approved.
-  applied: (Record<string, unknown> & { auto?: boolean }) | null;
+  applied: (Record<string, unknown> & { auto?: boolean; audioDisabled?: boolean }) | null;
   createdAt: string;
   reviewedAt: string | null;
   // Present on the list endpoint only.
@@ -225,6 +225,15 @@ export const rejectSponsorCleanupSuggestion = (id: number) =>
   suggestionAction<SponsorCleanupSuggestion>(SPONSOR_SUGGESTIONS_PATH, id, 'reject');
 export const undoSponsorCleanupSuggestion = (id: number) =>
   suggestionAction<SponsorCleanupSuggestion>(SPONSOR_SUGGESTIONS_PATH, id, 'undo');
+
+// Audio note for a decision; the fingerprint-off sentence only follows an approval, not a reject or undo.
+export function describeCleanupAudio(result: PatternCleanupSuggestion): string | null {
+  const base = describePatternAudioOutcome(result);
+  if (result.status !== 'approved' || !result.applied?.audioDisabled) return base;
+  return [base, AUDIO_OFF_TEXT].filter(Boolean).join(' ');
+}
+
+export const AUDIO_OFF_TEXT = 'The old audio fingerprint is turned off, so the pattern still matches by its text. Undo turns it back on.';
 
 export const approveCleanupSuggestion = (id: number) =>
   suggestionAction<PatternCleanupSuggestion>(PATTERN_SUGGESTIONS_PATH, id, 'approve');

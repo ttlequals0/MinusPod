@@ -458,6 +458,11 @@ def is_pending_review(marker) -> bool:
     return bool(marker.get('held_for_review')) and not marker.get('was_cut', True)
 
 
+def is_queued(pattern) -> bool:
+    """A learned pattern waiting for its automatic cleanup review, so it takes no part in matching or sharing."""
+    return bool(pattern and pattern.get('cleanup_queued'))
+
+
 def refreshed_keep_like_action(marker, actions: dict[str, str] | None) -> str | None:
     """Re-resolve keep-like actions from feed config; preserve held or unmapped actions and never cut."""
     action = marker.get('action_applied')

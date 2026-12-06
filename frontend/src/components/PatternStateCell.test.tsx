@@ -32,6 +32,21 @@ describe('patternStateItems for the mobile card', () => {
   });
 });
 
+describe('Waiting for review badge', () => {
+  it('shows for a queued pattern first, in the table and card order, with its help text', () => {
+    const queued = { ...base, cleanup_queued: true, created_by: 'user' } as const;
+    expect(patternStateItems(queued, false).map((i) => i.key)).toEqual(['queued', 'manual']);
+    expect(patternStateItems(queued, false, CARD_STATE_ORDER).map((i) => i.key)).toEqual(['queued', 'manual']);
+    render(<>{patternStateItems(queued, false)[0].node}</>);
+    const badge = screen.getByText('Waiting for review');
+    expect(badge.closest('[title]')?.getAttribute('title')).toBe('Not used for matching until Pattern Cleanup has reviewed it.');
+  });
+
+  it('is absent when the pattern is not queued', () => {
+    expect(patternStateItems({ ...base, cleanup_queued: false }, false).map((i) => i.key)).not.toContain('queued');
+  });
+});
+
 describe('PatternStateCell', () => {
   it('renders no state badge or control when there is none', () => {
     render(<PatternStateCell pattern={base} switchedOff={false} />);

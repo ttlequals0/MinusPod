@@ -127,6 +127,18 @@ describe('PatternExportDialog untrusted markup', () => {
     expect(line).toBe('3 ready (1 with warnings), 1 rejected, 2 left out: 1 disabled, 1 not matched recently.');
   });
 
+  it('counts patterns that wait for their automatic review among those left out', async () => {
+    mockPreview.mockResolvedValue({
+      ready: [3], ready_count: 1, warning_count: 0, rejected_count: 0, pattern_count: 3,
+      omitted_count: 2, omitted_reasons: { disabled: 0, unused: 0, submitted: 0, queued: 2 },
+      warnings: [], rejected: [],
+    });
+    render(<PatternExportDialog open patterns={[pattern]} onClose={() => {}} />);
+    await userEvent.click(screen.getByRole('radio', { name: /Check readiness/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Check readiness' }));
+    expect((await screen.findByText(/left out/)).textContent).toBe('1 ready, 0 rejected, 2 left out: 2 waiting for automatic review.');
+  });
+
   it('shows the narrowest sharing tier and the wider ones on each ready row', async () => {
     mockPreview.mockResolvedValue({
       ready: [3, 5], ready_count: 2, warning_count: 0, rejected_count: 1, pattern_count: 3,

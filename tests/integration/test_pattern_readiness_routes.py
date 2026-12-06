@@ -65,7 +65,7 @@ def test_preview_leaves_out_a_disabled_pattern_and_counts_it(app_client, ready_p
     body = _preview(app_client, [ready_pattern]).get_json()
     assert body['ready'] == [] and body['rejected'] == []
     assert body['omitted_count'] == 1
-    assert body['omitted_reasons'] == {'disabled': 1, 'unused': 0, 'submitted': 0}
+    assert body['omitted_reasons'] == {'disabled': 1, 'unused': 0, 'submitted': 0, 'queued': 0}
     assert body['ready_count'] == 0 and body['rejected_count'] == 0
 
 
@@ -75,12 +75,12 @@ def test_preview_leaves_out_an_unused_pattern(app_client, ready_pattern):
     conn.execute("UPDATE ad_patterns SET created_at = '2020-01-01T00:00:00Z' WHERE id = ?", (ready_pattern,))
     conn.commit()
     body = _preview(app_client, [ready_pattern]).get_json()
-    assert body['ready'] == [] and body['omitted_reasons'] == {'disabled': 0, 'unused': 1, 'submitted': 0}
+    assert body['ready'] == [] and body['omitted_reasons'] == {'disabled': 0, 'unused': 1, 'submitted': 0, 'queued': 0}
 
 
 def test_preview_reports_no_omissions_for_a_ready_pattern(app_client, ready_pattern):
     body = _preview(app_client, [ready_pattern]).get_json()
-    assert body['omitted_count'] == 0 and body['omitted_reasons'] == {'disabled': 0, 'unused': 0, 'submitted': 0}
+    assert body['omitted_count'] == 0 and body['omitted_reasons'] == {'disabled': 0, 'unused': 0, 'submitted': 0, 'queued': 0}
 
 
 def test_preview_has_no_warnings_for_a_ready_seed_sponsor_pattern(app_client):

@@ -9,7 +9,7 @@ from itertools import combinations
 
 from config import (
     DEFAULT_SEGMENT_CATEGORY, MIN_AD_DURATION, SEGMENT_CATEGORIES, SEGMENT_CATEGORY_LABELS,
-    count_pending_review, is_keep_like, is_pending_review, resolve_max_ad_duration_confirmed,
+    count_pending_review, is_keep_like, is_pending_review, is_queued, resolve_max_ad_duration_confirmed,
     resolve_held_widen_seconds, resolve_max_boundary_shift,
     SNIPPET_EXCLUDED_HOLD_REASONS, SNIPPET_EXCLUDED_SQL, SNIPPET_EXCLUDED_SQL_PARAMS,
     SNIPPET_EXCLUDED_STAGE_REASONS,
@@ -105,7 +105,7 @@ def list_patterns():
         pattern['audio'] = audio.get(pattern['id'], NO_AUDIO_SUMMARY)
         # Matcher-only join columns; the list response does not carry them.
         pattern.pop('sponsor_active', None)
-        pattern['is_active'] = bool(pattern.get('is_active'))
+        _normalise_flags(pattern)
         pattern['trust'] = compute_pattern_trust(pattern, now)
         pattern['can_split'] = can_split_pattern(pattern)
         pattern['adsieveEditState'] = edit_state(pattern)
@@ -374,9 +374,15 @@ def split_pattern(pattern_id):
     })
 
 
+def _normalise_flags(pattern: dict) -> None:
+    """The stored 0/1 and epoch columns as the booleans the API returns."""
+    pattern['is_active'] = bool(pattern.get('is_active'))
+    pattern['cleanup_queued'] = is_queued(pattern)
+
+
 def _pattern_view(db, pattern: dict) -> dict:
     """A stored pattern row as the single-pattern routes return it."""
-    pattern['is_active'] = bool(pattern.get('is_active'))
+    _normalise_flags(pattern)
     pattern['audio'] = db.get_audio_summaries([pattern['id']]).get(pattern['id'], NO_AUDIO_SUMMARY)
     pattern['adsieveEditState'] = edit_state(pattern)
     return pattern
@@ -1212,11 +1218,13 @@ def _transcript_text_for_span(db, slug, episode_id, start, end, label):
 
 
 def _learn_from_transcript_text(
-    pattern_service, slug, episode_id, start, end, text, sponsor, label, *, category, sponsor_from_reviewer,
+    pattern_service, slug, episode_id, start, end, text, sponsor, label, *, category, sponsor_from_reviewer, ad,
 ):
-    """Learn one pattern from transcript text when no segments are stored.
-
-    Gates that need segment or word timing are skipped, so text holding several ads is declined, not split."""
+    """Learn one pattern from transcript text when no segments are stored; several ads are declined, not split."""
+    refusal = pattern_service.text_pattern_matcher().single_read_refusal(ad, sponsor, start, end)
+    if refusal:
+        logger.info(f"Not learning a pattern from {label} ad {start:.1f}-{end:.1f} in {slug}/{episode_id}: {refusal}")
+        return []
     if len(split_template_text(text)) > 1:
         logger.info(f"Not learning a pattern from {label} ad {start:.1f}-{end:.1f} in {slug}/{episode_id}: "
                     f"the text holds several ads and cannot be split without segment timing")
@@ -1260,17 +1268,12 @@ def _learn_new_patterns(
     if not sponsor:
         sponsor = extract_sponsor_from_text(
             span_text if span_text is not None
-            else ' '.join(bounded_segment_texts(segments, start, end, untimed_whole=True)))
+            else ' '.join(bounded_segment_texts(segments, start, end, untimed_edges='whole')))
     if not sponsor:
         logger.info(
             f"Skipped pattern creation (no sponsor detected) for {label} ad in {slug}/{episode_id}"
         )
         return []
-
-    if span_text is not None:
-        return _learn_from_transcript_text(
-            pattern_service, slug, episode_id, start, end, span_text, sponsor, label,
-            category=_marker_category(marker), sponsor_from_reviewer=bool(sponsor_override))
 
     ad = copy.deepcopy(marker) if marker else {}
     if marker:
@@ -1280,12 +1283,19 @@ def _learn_new_patterns(
         if len(recorded_member_spans(ad)) < 2 <= members_before:
             ad.pop('merged_distinct_ads', None)
     ad['start'], ad['end'] = start, end
+
+    if span_text is not None:
+        return _learn_from_transcript_text(
+            pattern_service, slug, episode_id, start, end, span_text, sponsor, label,
+            category=_marker_category(marker), sponsor_from_reviewer=bool(sponsor_override), ad=ad)
+
     learn_start, learn_end = learning_bounds(ad)
     try:
         pieces = pattern_service.text_pattern_matcher().create_patterns_from_ad(
             segments, learn_start, learn_end, sponsor=sponsor, scope='podcast',
             podcast_id=slug, episode_id=episode_id, category=_marker_category(marker),
             ad=ad, sponsor_from_reviewer=bool(sponsor_override), keep_disabled_off=True,
+            user_confirmed=True,
         )
     except Exception as e:
         logger.warning(f"Pattern learning failed for {label} ad in {slug}/{episode_id}: {e}")
@@ -2646,8 +2656,8 @@ def preview_export_to_community():
         'tiers': tiers,
         'rejected': rejected,
         'omitted_count': len(omitted),
-        'omitted_reasons': {
-            reason: sum(1 for o in omitted if o['reason'] == reason) for reason in ('disabled', 'unused', 'submitted')},
+        'omitted_reasons': {reason: sum(1 for o in omitted if o['reason'] == reason)
+                            for reason in ('disabled', 'unused', 'submitted', 'queued')},
         'ready_count': len(ready_ids),
         'warning_count': len(warnings),
         'rejected_count': len(rejected),

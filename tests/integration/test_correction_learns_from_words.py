@@ -299,7 +299,8 @@ def test_thumbs_up_on_wordless_segments_learns_from_segment_text(app_client, bra
     assert pattern['text_template'] == AD
 
 
-def test_learn_from_detections_learns_from_wordless_segments(brands):
+def test_learn_from_detections_drops_a_wordless_edge_segment(brands):
+    """Automatic learning never learns a segment that sticks out of the span: here it is the only one."""
     from ad_detector import AdDetector
     detector = AdDetector(api_key='test-key')
     detector.db = brands
@@ -307,8 +308,93 @@ def test_learn_from_detections_learns_from_wordless_segments(brands):
     ad = {'sponsor': 'Acme Tools', 'start': 4.2, 'end': 33.8, 'was_cut': True,
           'detection_stage': 'claude', 'confidence': 0.95}
     detector.learn_from_detections([ad], _wordless(FRAMED), podcast_id=SLUG, episode_id=EPISODE)
+    assert _own_patterns(brands) == []
+
+
+FIRST_READ, REST_OF_READ = AD.split(' Every', 1)
+REST_OF_READ = 'Every' + REST_OF_READ
+# Segments without word times: the first starts before the ad (host words), the second lies inside it.
+EDGE_FIRST = {'start': 0.0, 'end': 14.0, 'text': f'{HOST_BEFORE} {FIRST_READ}'}
+EDGE_SECOND = {'start': 14.0, 'end': 34.0, 'text': REST_OF_READ}
+
+
+def _learn_automatically(brands, segments, start=4.0, end=34.0):
+    return TextPatternMatcher(db=brands).create_patterns_from_ad(
+        segments, start, end, sponsor='Acme Tools', podcast_id=SLUG, episode_id=EPISODE)
+
+
+def test_automatic_learning_drops_a_wordless_first_segment_and_starts_at_the_first_kept_one(brands):
+    pieces = _learn_automatically(brands, [EDGE_FIRST, EDGE_SECOND])
     pattern, = _own_patterns(brands)
-    assert pattern['text_template'] == AD
+    assert pattern['text_template'] == REST_OF_READ and HOST_BEFORE not in pattern['text_template']
+    assert [(p['start'], p['end']) for p in pieces] == [(14.0, 34.0)]
+    assert pattern['avg_duration'] == pytest.approx(20.0)
+
+
+def test_automatic_learning_drops_a_wordless_last_segment_and_ends_at_the_last_kept_one(brands):
+    tail = {'start': 24.0, 'end': 44.0, 'text': f'{FIRST_READ} {HOST_AFTER}'}
+    head = {'start': 4.0, 'end': 24.0, 'text': REST_OF_READ}
+    pieces = _learn_automatically(brands, [head, tail], 4.0, 34.0)
+    assert [(p['start'], p['end']) for p in pieces] == [(4.0, 24.0)]
+    assert HOST_AFTER not in _own_patterns(brands)[0]['text_template']
+
+
+def test_automatic_learning_with_only_wordless_edge_segments_learns_nothing(brands):
+    assert _learn_automatically(brands, [{'start': 0.0, 'end': 40.0, 'text': f'{HOST_BEFORE} {AD} {HOST_AFTER}'}]) == []
+    assert _own_patterns(brands) == []
+
+
+def test_automatic_learning_on_word_timed_segments_keeps_its_span(brands):
+    pieces = _learn_automatically(brands, HOST_LED, 4.0, 34.0)
+    assert [(p['start'], p['end']) for p in pieces] == [(4.0, 34.0)]
+    assert _own_patterns(brands)[0]['text_template'] == AD
+
+
+def _captured_spans(monkeypatch):
+    spans = []
+    import api.patterns as patterns_api
+
+    def capture(db, slug, episode_id, pattern_id, start, end, **kwargs):
+        spans.append((start, end))
+        from audio_fingerprinter import FingerprintStoreResult
+        return FingerprintStoreResult(False, 'fingerprint_failed')
+    monkeypatch.setattr(patterns_api, 'store_pattern_audio', capture)
+    return spans
+
+
+def _assert_learned_whole_within(brands, spans, start, end):
+    pattern, = _own_patterns(brands)
+    assert pattern['text_template'] == f'{HOST_BEFORE} {AD}'
+    assert pattern['avg_duration'] == pytest.approx(end - start)
+    assert spans == [(start, end)]
+
+
+def test_a_confirm_learns_the_wordless_edge_text_but_keeps_the_confirmed_times(app_client, brands, monkeypatch):
+    spans = _captured_spans(monkeypatch)
+    _seed(brands, [EDGE_FIRST, EDGE_SECOND], [_marker(4.0, 34.0)])
+    assert _confirm(app_client, 4.0, 34.0).status_code == 200
+    _assert_learned_whole_within(brands, spans, 4.0, 34.0)
+
+
+def test_an_adjust_learns_the_wordless_edge_text_but_keeps_the_adjusted_times(app_client, brands, monkeypatch):
+    spans = _captured_spans(monkeypatch)
+    _seed(brands, [EDGE_FIRST, EDGE_SECOND], [_marker(0.0, 40.0)])
+    response = post_correction(app_client, {
+        'type': 'adjust', 'original_ad': {'start': 0.0, 'end': 40.0, 'sponsor': 'Acme Tools'},
+        'adjusted_start': 4.0, 'adjusted_end': 34.0})
+    assert response.status_code == 200
+    _assert_learned_whole_within(brands, spans, 4.0, 34.0)
+
+
+def test_a_thumbs_up_learns_the_wordless_edge_text_but_keeps_the_marker_times(app_client, brands, monkeypatch):
+    import api.episodes.rating as rating
+    jobs = []
+    monkeypatch.setattr(rating, '_start_fingerprint_job', lambda slug, episode_id, pieces: jobs.extend(pieces))
+    _seed(brands, [EDGE_FIRST, EDGE_SECOND], [_marker(4.0, 34.0)])
+    response = app_client.put(f'/api/v1/feeds/{SLUG}/episodes/{EPISODE}/rating',
+                              json={'rating': 'up'}, headers=csrf(app_client))
+    assert response.status_code == 200
+    _assert_learned_whole_within(brands, [(j['start'], j['end']) for j in jobs], 4.0, 34.0)
 
 
 def test_a_span_mixing_timed_and_wordless_segments_clips_only_the_timed_edge(app_client, brands):
@@ -368,3 +454,44 @@ def test_a_confirm_does_not_bring_back_a_disabled_pattern(app_client, brands):
     assert response.get_json()['pattern_id'] is None
     again, = _own_patterns(brands)
     assert (again['id'], again['is_active']) == (pattern['id'], 0)
+
+
+def test_without_segments_a_marker_of_merged_distinct_ads_is_not_learned_as_one_read(app_client, brands, caplog):
+    caplog.set_level('INFO')
+    _seed(brands, FRAMED, [_marker(4.0, 34.0, merged_distinct_ads=True, merged_member_spans=[
+        {'start': 4.0, 'end': 19.0, 'sponsor': 'Acme Tools'},
+        {'start': 19.0, 'end': 34.0, 'sponsor': 'Acme Tools'}])], with_segments=False)
+    assert post_correction(app_client, _no_segments_body('confirm')).status_code == 200
+    assert _own_patterns(brands) == []
+    assert 'merged ads have no reliable divider' in caplog.text
+
+
+def test_without_segments_a_marker_bundling_two_reads_is_not_learned_as_one_read(app_client, brands, caplog):
+    caplog.set_level('INFO')
+    _seed(brands, FRAMED, [_marker(4.0, 34.0, merged_member_spans=[
+        {'start': 4.0, 'end': 19.0, 'sponsor': 'Acme Tools', 'category': 'sponsor'},
+        {'start': 19.0, 'end': 34.0, 'sponsor': 'Beta Corp', 'category': 'sponsor'}])], with_segments=False)
+    assert post_correction(app_client, _no_segments_body('confirm')).status_code == 200
+    assert _own_patterns(brands) == []
+    assert 'cannot be divided without timing' in caplog.text
+
+
+def test_without_segments_a_plain_marker_is_still_learned_as_one_read(app_client, brands):
+    _seed(brands, FRAMED, [_marker(4.0, 34.0)], with_segments=False)
+    assert post_correction(app_client, _no_segments_body('confirm')).status_code == 200
+    assert len(_own_patterns(brands)) == 1
+
+
+def test_confirmed_split_pieces_stay_inside_the_span_with_a_wordless_edge_segment(brands):
+    first = {'start': 0.0, 'end': 14.0, 'text': f'{HOST_BEFORE} {AD[:80]}'}
+    middle = {'start': 14.0, 'end': 24.0, 'text': AD[80:]}
+    last = {'start': 24.0, 'end': 54.0, 'text': f'{SECOND_AD} {HOST_AFTER}'}
+    marker = {'start': 4.0, 'end': 44.0, 'sponsor': 'Acme Tools', 'merged_distinct_ads': True,
+              'merged_member_spans': [{'start': 4.0, 'end': 24.0, 'sponsor': 'Acme Tools'},
+                                      {'start': 24.0, 'end': 44.0, 'sponsor': 'Beta Corp'}]}
+    pieces = TextPatternMatcher(db=brands).create_patterns_from_ad(
+        [first, middle, last], 4.0, 44.0, sponsor='Acme Tools', podcast_id=SLUG, episode_id=EPISODE,
+        ad=marker, user_confirmed=True)
+    assert len(pieces) == 2
+    assert all(4.0 <= piece['start'] < piece['end'] <= 44.0 for piece in pieces)
+    assert pieces[-1]['end'] == 44.0

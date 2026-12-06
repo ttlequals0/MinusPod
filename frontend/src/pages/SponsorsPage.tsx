@@ -142,8 +142,8 @@ export function SponsorsSection() {
       {/* Row gap lives on the cards: a subgrid row gap would also pad their empty rows */}
       <div className={`xl:hidden ${cardGrid} gap-y-0 mb-1`}>
         {paginated?.map((s) => (
-          // Subgrid: neighbors share row heights, so each line sits at the same height across a row. Every card renders exactly 5 direct children; keep row-span-5 equal to that count.
-          <div key={s.id} className={`${rowCard} mb-3 row-span-5 grid min-w-0 grid-cols-[minmax(0,1fr)] grid-rows-subgrid`}>
+          // Subgrid: lines align across a row. Every card renders 5 direct children; keep row-span-5 equal.
+          <div key={s.id} data-testid="sponsor-card" className={`${rowCard} mb-3 row-span-5 grid min-w-0 grid-cols-[minmax(0,1fr)] grid-rows-subgrid`}>
             <div className="flex items-start justify-between gap-2">
               <div className="text-sm font-medium text-foreground min-w-0 flex-1 break-words">{s.name}</div>
               <ActiveBadge active={s.is_active} />

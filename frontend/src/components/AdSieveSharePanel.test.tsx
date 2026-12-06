@@ -201,6 +201,14 @@ describe('AdSieveSharePanel', () => {
     expect(await screen.findByText('This pattern is turned off, so it cannot be shared.')).toBeDefined();
   });
 
+  it('explains a pattern that waits for its automatic review', async () => {
+    mockPreview.mockResolvedValue(readyPreview({
+      ready: [], submissions: [], tiers: [], dedupe: [], omitted_count: 1, omitted_reasons: { disabled: 0, unused: 0, submitted: 0, queued: 1 },
+    }));
+    renderPanel();
+    expect(await screen.findByText('This pattern is waiting for its automatic review, so it cannot be shared.')).toBeDefined();
+  });
+
   it('asks to save first and disables Send while edits are unsaved', async () => {
     renderPanel({ unsaved: true });
     expect(await screen.findByText('Save your changes before sharing.')).toBeDefined();

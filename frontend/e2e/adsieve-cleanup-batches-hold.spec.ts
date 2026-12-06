@@ -1,4 +1,5 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
+import { expectNoHorizontalScroll } from './fixtures/no-scroll';
 import { shoot } from './fixtures/shots';
 import { sharedStub } from './fixtures/stubs';
 
@@ -83,9 +84,6 @@ async function openReview(page: Page) {
   return dialog;
 }
 
-const noOverflow = (page: Page) =>
-  page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
-
 for (const width of WIDTHS) {
   for (const scheme of ['light', 'dark'] as const) {
     test.describe(`cleanup batches and hold ${width} ${scheme}`, () => {
@@ -102,7 +100,7 @@ for (const width of WIDTHS) {
         const dialog = await openReview(page);
         const line = dialog.getByText('Batch 2 of 5, 73 of 240 patterns');
         await expect(line).toBeVisible({ timeout: 20_000 });
-        expect(await noOverflow(page)).toBe(true);
+        await expectNoHorizontalScroll(page);
         await line.scrollIntoViewIfNeeded();
         await shot(page, 'cleanup-progress');
       });
@@ -113,7 +111,7 @@ for (const width of WIDTHS) {
         await dialog.getByRole('button', { name: /^(Review with cleanup first|Cleanup first)$/ }).click();
         const alert = dialog.getByText('Cleanup stopped. Another cleanup run was in the way. What was cleaned before is kept.');
         await expect(alert).toBeVisible({ timeout: 20_000 });
-        expect(await noOverflow(page)).toBe(true);
+        await expectNoHorizontalScroll(page);
         await alert.scrollIntoViewIfNeeded();
         await shot(page, 'cleanup-stopped');
       });
@@ -141,7 +139,7 @@ for (const width of WIDTHS) {
         await expect(dialog.getByText(/^2 patterns waiting in the send queue\. They go out after /)).toBeVisible({ timeout: 20_000 });
         await expect(retry).toBeVisible();
         await expect(dialog.getByText('The text is too short to share.')).toBeVisible();
-        expect(await noOverflow(page)).toBe(true);
+        await expectNoHorizontalScroll(page);
         await shot(page, 'queued-result');
       });
     });

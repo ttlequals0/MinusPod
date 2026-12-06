@@ -475,6 +475,7 @@ TABLE_DDL['ad_patterns'] = """CREATE TABLE IF NOT EXISTS ad_patterns (
     cleanup_reviewed_hash TEXT,
     cleanup_stats_reviewed TEXT,
     cleanup_queued INTEGER,
+    cleanup_hard_times TEXT,
     audio_removed INTEGER NOT NULL DEFAULT 0,
     community_vote TEXT,
     community_vote_reason TEXT,

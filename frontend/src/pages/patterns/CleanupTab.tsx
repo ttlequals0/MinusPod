@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router';
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
-  approveCleanupSuggestion, bulkCleanupSuggestions, getPatternCleanupSuggestions,
+  approveCleanupSuggestion, bulkCleanupSuggestions, describeCleanupAudio, getPatternCleanupSuggestions,
   patternCleanupQueryKey, rejectCleanupSuggestion, undoCleanupSuggestion,
   type CleanupKind, type CleanupStatus, type SponsorCleanupKind,
 } from '../../api/patternCleanup';
@@ -99,7 +99,7 @@ export default function CleanupTab() {
     mutationFn: ({ id, action }: { id: number; action: keyof typeof ACTIONS }) => ACTIONS[action](id),
     onMutate: () => { setMessage(null); setAudioNotice(null); },
     onSuccess: (result) => {
-      setAudioNotice(describePatternAudioOutcome(result));
+      setAudioNotice(describeCleanupAudio(result));
       refresh();
     },
     onError: (err, { action }) => {

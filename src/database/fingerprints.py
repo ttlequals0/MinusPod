@@ -54,14 +54,16 @@ class FingerprintMixin:
         conn.commit()
         return cursor.lastrowid
 
-    def set_fingerprint_enabled(self, pattern_id: int, enabled: bool) -> bool:
-        """Turn audio matching on or off for a pattern. False if it has no fingerprint."""
-        conn = self.get_connection()
+    def set_fingerprint_enabled(self, pattern_id: int, enabled: bool, conn=None) -> bool:
+        """Turn audio matching on or off for a pattern. False if it has no fingerprint; conn joins its transaction."""
+        own = conn is None
+        conn = conn or self.get_connection()
         cursor = conn.execute(
             "UPDATE audio_fingerprints SET enabled = ? WHERE pattern_id = ?",
             (int(enabled), pattern_id)
         )
-        conn.commit()
+        if own:
+            conn.commit()
         return cursor.rowcount > 0
 
     def get_active_fingerprints_with_scope(self) -> list[dict]:

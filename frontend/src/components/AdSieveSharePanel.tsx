@@ -28,6 +28,7 @@ const OMITTED_TEXT = {
   disabled: 'This pattern is turned off, so it cannot be shared.',
   unused: 'This pattern has not matched lately, so it cannot be shared.',
   submitted: 'This pattern was already submitted.',
+  queued: 'This pattern is waiting for its automatic review, so it cannot be shared.',
 } as const;
 const POLL_LIMIT = 60;
 const OVERRIDE_RECHECK_MS = 400;
@@ -86,7 +87,7 @@ export function AdSieveSharePanel({ pattern, active, unsaved }: Props) {
   const warnings = preview?.warnings.find((w) => w.id === pattern.id)?.warnings ?? [];
   const ready = !!preview && preview.ready.includes(pattern.id) && !!submission;
   const omitted = preview ? (Object.keys(OMITTED_TEXT) as (keyof typeof OMITTED_TEXT)[])
-    .find((k) => preview.omitted_reasons[k] > 0) : undefined;
+    .find((k) => (preview.omitted_reasons[k] ?? 0) > 0) : undefined;
 
   const send = useMutation({
     mutationFn: () => submitCommunityPatterns([{ id: pattern.id, tier: submission!.tier, ...(applied ? { overrides: applied } : {}) }]),

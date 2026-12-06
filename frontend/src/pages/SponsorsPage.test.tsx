@@ -54,6 +54,27 @@ describe('SponsorsPage loading placeholder', () => {
   });
 });
 
+describe('SponsorsPage cards', () => {
+  it('renders every card with the same five lines, placeholders for missing aliases and category', async () => {
+    mockGetSponsors.mockResolvedValue([
+      { id: 1, name: 'Acme', aliases: ['Acme Co'], category: 'Software', segment_category: 'sponsor', common_ctas: [], is_active: true,
+        pattern_count: 2, last_matched_at: null, created_at: '2026-01-01T00:00:00Z' },
+      { id: 2, name: 'Widgetco', aliases: [], category: null, segment_category: null, common_ctas: [], is_active: false,
+        pattern_count: 0, last_matched_at: null, created_at: '2026-01-01T00:00:00Z' },
+    ]);
+    renderPage();
+    await screen.findAllByText('Widgetco');
+    const cards = screen.getAllByTestId('sponsor-card');
+    expect(cards).toHaveLength(2);
+    for (const card of cards) {
+      expect(card.className).toContain('row-span-5');
+      expect(card.children).toHaveLength(5);
+    }
+    expect(cards[1].children[1].textContent).toBe('-');
+    expect(cards[1].children[2].textContent).toBe('-');
+  });
+});
+
 describe('SponsorsPage list state in the URL', () => {
   const sponsor = (n: number): Sponsor => ({
     id: n, name: `Sponsor ${String(n).padStart(2, '0')}`, aliases: [], category: null,

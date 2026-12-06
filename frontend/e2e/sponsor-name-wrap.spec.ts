@@ -1,29 +1,16 @@
-import { test, expect, type Page, type Route } from '@playwright/test';
+import { test, expect } from '@playwright/test';
+import { expectNoHorizontalScroll } from './fixtures/no-scroll';
 import { shoot } from './fixtures/shots';
-import { sharedStub } from './fixtures/stubs';
+import { sponsorRow, mockSponsors } from './fixtures/stubs';
 
 const WIDTHS = [320, 390, 768, 1440];
 const LONG_WORDS = 'Acme Holdings International Trading Company of Example Products and Services Limited';
 const LONG_TOKEN = 'AcmeHoldingsInternationalTradingCompanyExample';
-const sponsor = (id: number, name: string, aliases: string[], category: string | null) => ({
-  id, name, aliases, category, segment_category: 'sponsor', common_ctas: [], is_active: id !== 2, pattern_count: 3,
-  last_matched_at: '2026-10-01T00:00:00Z', created_at: '2026-09-01T00:00:00Z',
-});
 const SPONSORS = [
-  sponsor(1, LONG_WORDS.slice(0, 70).trim(), ['Acme Holdings Intl Trading Co', 'AcmeHoldingsInternationalTradingCompanyAlias'], 'Consumer goods'),
-  sponsor(2, LONG_TOKEN, [LONG_TOKEN + 'Alias'], 'Software'),
-  sponsor(3, 'Widgetco', ['Widget Co'], 'Software'),
+  sponsorRow(1, LONG_WORDS.slice(0, 70).trim(), ['Acme Holdings Intl Trading Co', 'AcmeHoldingsInternationalTradingCompanyAlias'], 'Consumer goods'),
+  sponsorRow(2, LONG_TOKEN, [LONG_TOKEN + 'Alias'], 'Software', false),
+  sponsorRow(3, 'Widgetco', ['Widget Co'], 'Software'),
 ];
-
-async function mockApi(page: Page) {
-  await page.route('**/api/v1/**', async (route: Route) => {
-    const p = new URL(route.request().url()).pathname.replace(/^.*\/api\/v1/, '');
-    let body: unknown;
-    if (p === '/sponsors') body = { sponsors: SPONSORS };
-    body ??= sharedStub(p) ?? {};
-    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
-  });
-}
 
 for (const width of WIDTHS) {
   for (const scheme of ['light', 'dark'] as const) {
@@ -35,7 +22,7 @@ for (const width of WIDTHS) {
       });
 
       test('long names and aliases wrap inside their column or card', async ({ page }) => {
-        await mockApi(page);
+        await mockSponsors(page, SPONSORS);
         await page.goto('patterns?tab=sponsors');
         const table = width >= 1280;
         await expect(page.getByText(LONG_TOKEN, { exact: true }).locator('visible=true').first()).toBeVisible({ timeout: 20_000 });
@@ -50,7 +37,7 @@ for (const width of WIDTHS) {
           expect(c.over, `${c.text} overflows`).toBeLessThanOrEqual(0);
           expect(c.parentOver, `${c.text} parent overflows`).toBeLessThanOrEqual(0);
         }
-        expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+        await expectNoHorizontalScroll(page);
         await shoot(page, `sponsors-${width}-${scheme}`, 'sponsor-name-wrap');
       });
     });

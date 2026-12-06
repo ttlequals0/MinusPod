@@ -46,7 +46,7 @@ export function RetryHoldButton() {
   );
 }
 
-// A version pause blocks sending; an active rate limit only delays it, since sends wait in the queue until the limit resets.
+// A version pause blocks sending; a rate limit only delays it.
 export function useAdSieveWriteBlock(sync: Pick<CommunitySyncStatus, 'writesPaused'> | undefined) {
   const { data: system } = useQuery({ queryKey: ['status'], queryFn: () => getSystemStatus() });
   const holdUntil = system?.patternServer?.holdUntil ?? null;

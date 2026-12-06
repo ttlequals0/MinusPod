@@ -110,7 +110,7 @@ def test_wordless_edge_segment_is_learned_whole_with_one_info_line(temp_db, capl
                 {'start': 20.0, 'end': 40.0, 'text': 'and use code podcast at checkout'}]
     with caplog.at_level('INFO'):
         units = _segments_for_pattern_learning(segments, 0.0, 35.0, log_decline=True,
-                                               untimed_whole=True)
+                                               untimed_edges='whole')
         assert _segments_for_pattern_learning(segments, 0.0, 35.0, log_decline=True) is None
     assert units == segments
     assert caplog.text.count('from segment-level text') == 1

@@ -23,7 +23,7 @@ from audio_fingerprinter import (
     clamped_fingerprint_setting, decode_fingerprint_ints, fingerprint_is_matchable,
 )
 from brand_matchers import normalize_aliases
-from config import FFMPEG_SHORT_TIMEOUT, MIN_AD_DURATION
+from config import FFMPEG_SHORT_TIMEOUT, MIN_AD_DURATION, is_queued
 from database.podcasts import effective_dai_platform
 from storage import PathContainmentError
 from text_pattern_matcher import MAX_MATCH_DURATION
@@ -142,7 +142,7 @@ def _transcript_candidates(db, pattern):
 
 def _transcript_source(db, storage, pattern):
     """The first span of the pattern's own text in a retained in-scope transcript, newest first, or None."""
-    if not pattern.get('is_active') or not pattern.get('text_template'):
+    if not pattern.get('is_active') or not pattern.get('text_template') or is_queued(pattern):
         return None
     # Imported here because main_app imports the API; this matcher is not the detection pipeline's
     from main_app import pattern_service
@@ -188,6 +188,8 @@ def _add_source(db, storage, pattern_id):
     then a transcript search of retained in-scope episodes. An expired marker source is the last resort.
     """
     pattern = db.get_ad_pattern_by_id(pattern_id)
+    if pattern is None:
+        return None
     origin_id = pattern.get('created_from_episode_id')
     if not origin_id:
         origins = []
@@ -216,10 +218,12 @@ def _add_source(db, storage, pattern_id):
 
 def build_audio_detail(db, storage, pattern_id):
     """The audio detail object of a pattern that exists."""
+    pattern = db.get_ad_pattern_by_id(pattern_id)
     fingerprint = db.get_audio_fingerprint(pattern_id)
     summary = db.get_audio_match_summary(pattern_id)
     detail = {
         'state': 'none', 'available': False, 'matchable': True, 'length': None, 'createdAt': None,
+        'waitingForReview': is_queued(pattern),
         'builtFrom': None, 'source': None, 'editSource': None, 'addSource': None,
         'counts': {'matches': summary['match_count'], 'rejected': summary['rejected_count'],
                    'outOfScope': summary['out_of_scope_count']},
@@ -241,8 +245,7 @@ def build_audio_detail(db, storage, pattern_id):
                                'start': fingerprint['source_start'], 'end': fingerprint['source_end'],
                                'available': built_err is None}
     # The creating-episode fallback ignores in_scope_only and parses a transcript, so compute it once.
-    creating = functools.cache(lambda: creating_episode_source(
-        db, storage, db.get_ad_pattern_by_id(pattern_id)))
+    creating = functools.cache(lambda: creating_episode_source(db, storage, pattern) if pattern else None)
     source, _ = resolve_audio_source(db, storage, pattern_id, fingerprint=fingerprint, creating=creating)
     if source:
         detail['source'] = _span(source)

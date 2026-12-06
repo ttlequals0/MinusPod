@@ -129,7 +129,7 @@ export function AdSieveReviewStep({
   const [bulkTier, setBulkTier] = useState<ShareTier | ''>('');
   // A null preview ties the note to no check (the Apply note outlives its own re-check).
   const [bulkNote, setBulkNote] = useState<{ text: string; preview: BundlePreview | null } | null>(null);
-  // Selected rows whose tier a bulk Apply changed: re-confirmed against the re-checked body once it arrives.
+  // Rows a bulk Apply retiered, re-confirmed once the re-checked body arrives.
   const [reselect, setReselect] = useState<Map<number, ShareTier>>(() => new Map());
   const [seenPreview, setSeenPreview] = useState(preview);
   const bulkTierRef = useRef<HTMLSelectElement>(null);
@@ -310,14 +310,14 @@ export function AdSieveReviewStep({
   const bulkSelect = `${selectBase} w-auto min-w-0 min-h-7! h-7 py-0! px-2 text-xs pointer-coarse:min-h-11! pointer-coarse:h-11`;
 
   const done = outcomes !== null;
-  // Queued behind a hold that is still running; Retry now or the hold ending turns this back into the normal sent text.
+  // Queued behind a hold that is still active.
   const queuedCount = done && rateLimited && held ? held.count : 0;
   return (
     <>
       <div className="px-6 py-3 border-b border-border text-sm space-y-1">
         <p>
           {done
-            ? (queuedCount > 0 ? `${plural(queuedCount, 'pattern')} waiting in the send queue. They go out after ${formatDateTime(held!.until)}.`
+            ? (queuedCount > 0 ? `${plural(queuedCount, 'pattern')} waiting in the send queue. ${queuedCount === 1 ? 'It goes' : 'They go'} out after ${formatDateTime(held!.until)}.`
               : pollStop === 'limit' ? POLL_LIMIT_TEXT
               : pollStop === 'error' ? 'Sent to AdSieve.' : 'Sent to AdSieve. Results appear here as they arrive.')
             : 'Review the pattern fields below. Votes and submissions also carry your instance ID. Confirm each pattern you want to submit.'}

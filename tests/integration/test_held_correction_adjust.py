@@ -1,4 +1,7 @@
 """adjust and confirm-trim on held markers: approval, server-side validation, recut."""
+from tests.app_bootstrap import bootstrap
+bootstrap('held_correction_adjust_test_')
+
 import json
 
 import pytest

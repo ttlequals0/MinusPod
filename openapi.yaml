@@ -12996,6 +12996,7 @@ paths:
                       disabled: { type: integer }
                       unused: { type: integer }
                       submitted: { type: integer }
+                      queued: { type: integer, description: Waiting for the automatic cleanup review. }
                   ready_count: { type: integer }
                   warning_count: { type: integer }
                   rejected_count: { type: integer }
@@ -16544,7 +16545,9 @@ components:
             another run kept the lock for 30 minutes between batches, the LLM provider became none,
             the process restarted or died mid-selection (the remaining batches are not resumed), or an
             unexpected error.
-        error: { type: [string, 'null'] }
+        error:
+          type: [string, 'null']
+          description: Message of the failed batch or unexpected error, with credentials and URL secrets redacted.
         totalPatterns: { type: integer }
         patternsDone:
           type: integer
@@ -16810,7 +16813,7 @@ components:
               description: Average duration in seconds the trim wrote. Absent when the trim left the duration unchanged.
             audioDisabled:
               type: boolean
-              description: True when this trim found no retained source and switched the pattern's old fingerprint off (reason `audio_turned_off`). Undo switches it back on only while it is still off and unchanged. Absent otherwise.
+              description: True while this trim's switch-off of the pattern's old fingerprint stands. The trim turns it off with the text change so it never matches the removed text. A successful rebuild turns the new fingerprint on and sets this false. With no retained source (reason `audio_turned_off`) or a failed rebuild (the failure reason stays reported) it stays true. Undo switches the fingerprint back on only while it is still off and unchanged, and then sets this false. Absent for a trim with no fingerprint on.
             audioDisabledDigest:
               type: string
               description: SHA-256 of the fingerprint that was switched off, used by undo to tell it is unchanged.
@@ -22582,6 +22585,9 @@ components:
             - string
             - 'null'
           description: The AdSieve id of the variant the operator submitted for an edited AdSieve pattern.
+        cleanup_queued:
+          type: boolean
+          description: True while the pattern waits for its automatic cleanup review (Fix new patterns automatically). It takes no part in matching or promotion and is not offered for sharing until the review has run.
         adsieveEditState:
           type: string
           enum: [own, not_synced, unedited, edited]
@@ -22694,6 +22700,9 @@ components:
             False when the stored fingerprint cannot be matched under the current
             minimum coverage setting, for example after the setting was raised.
             True when the pattern has no fingerprint.
+        waitingForReview:
+          type: boolean
+          description: True while the pattern waits for its automatic cleanup review. It does not match yet, so the transcript search behind addSource is skipped and addSource can be null for that reason.
         length:
           type:
             - number

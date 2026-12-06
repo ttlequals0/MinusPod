@@ -1,4 +1,5 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
+import { expectNoHorizontalScroll } from './fixtures/no-scroll';
 import { shoot } from './fixtures/shots';
 import { sharedStub } from './fixtures/stubs';
 
@@ -85,7 +86,7 @@ for (const width of WIDTHS) {
         for (const box of await dialog.getByRole('checkbox', { name: 'Send this pattern to AdSieve' }).all()) await expect(box).toBeChecked();
         await expect(bar.getByRole('combobox', { name: 'Share all at' })).toBeFocused();
         await bar.scrollIntoViewIfNeeded();
-        expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+        await expectNoHorizontalScroll(page);
         await shoot(page, `review-after-apply-${width}-${scheme}`, 'bulk-keep-selection');
         if (coarse) {
           for (const c of [bar.getByRole('button', { name: 'Apply' }), bar.getByRole('button', { name: 'Clear selection' })]) {

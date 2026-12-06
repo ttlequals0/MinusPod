@@ -1,4 +1,5 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
+import { expectNoHorizontalScroll } from './fixtures/no-scroll';
 import { settingsFixture } from './fixtures/settings-page';
 import { SHOTS, shoot } from './fixtures/shots';
 import { sharedStub } from './fixtures/stubs';
@@ -92,7 +93,7 @@ for (const width of WIDTHS) {
             const childHelp = (await page.getByText(/^Patterns learned while an episode/).boundingBox())!;
             expect(childHelp.x).toBeGreaterThan(parentHelp.x);
           }
-          expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+          await expectNoHorizontalScroll(page);
           console.log(`toggle ${width} ${scheme} ${st.name}`, JSON.stringify(b), 'coarse', await page.evaluate(() => matchMedia('(pointer: coarse)').matches));
           await page.evaluate(() => window.scrollBy(0, -80));
           await shoot(page, `settings-${st.name}-${width}-${scheme}`, 'auto-apply');
@@ -133,7 +134,7 @@ for (const width of WIDTHS) {
         expect(bb.x + bb.width).toBeLessThanOrEqual(cb.x + cb.width);
         expect(ub.x + ub.width).toBeLessThanOrEqual(cb.x + cb.width);
         if (phone) expect(ub.height).toBeGreaterThanOrEqual(44);
-        expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+        await expectNoHorizontalScroll(page);
         console.log(`badge ${width} ${scheme}`, JSON.stringify({ badge: await box(badges.first()), undo: await box(card.getByRole('button', { name: 'Undo' })) }));
         await card.scrollIntoViewIfNeeded();
         await shoot(page, `history-${width}-${scheme}`, 'auto-apply');

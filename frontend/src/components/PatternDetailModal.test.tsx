@@ -561,6 +561,16 @@ describe('Add audio to pattern from the source episode', () => {
     await userEvent.click(button);
     expect(mockGetEpisode).not.toHaveBeenCalled();
   });
+
+  it('says the pattern waits for its automatic review instead of reporting a missing source', async () => {
+    mockGetPatternAudio.mockResolvedValue({ ...NO_AUDIO, addSource: null, waitingForReview: true });
+    renderAudioModal(makePattern());
+    const button = await screen.findByRole('button', { name: 'Add audio to pattern' }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    const reason = screen.getByText('Waiting for its automatic review. Add audio after Pattern Cleanup has reviewed this pattern.');
+    expect(button.getAttribute('aria-describedby')).toBe(reason.id);
+    expect(screen.queryByText(/No source audio is available/)).toBeNull();
+  });
 });
 
 describe('Edit edges', () => {

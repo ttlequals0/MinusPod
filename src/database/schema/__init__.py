@@ -2523,6 +2523,8 @@ class SchemaMixin(DeferredUpgradeMixin):
             self._add_column_if_missing(conn, 'ad_patterns', 'cleanup_stats_reviewed', 'TEXT', ap_cols)
             # 1 while a newly learned pattern waits for automatic cleanup, else NULL.
             self._add_column_if_missing(conn, 'ad_patterns', 'cleanup_queued', 'INTEGER', ap_cols)
+            # Merge-member and measured DAI times inside a queued pattern's span (JSON list), for its review.
+            self._add_column_if_missing(conn, 'ad_patterns', 'cleanup_hard_times', 'TEXT', ap_cols)
             conn.execute("CREATE INDEX IF NOT EXISTS idx_patterns_cleanup_queued "
                          "ON ad_patterns(cleanup_queued) WHERE cleanup_queued IS NOT NULL")
             run_cols = self._get_table_columns(conn, 'pattern_cleanup_runs')

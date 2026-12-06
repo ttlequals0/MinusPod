@@ -90,6 +90,16 @@ def marker_split_sources(marker: dict) -> tuple[list[dict], list[float]]:
     return members, sorted(cores)[1:]
 
 
+def hard_divider_times(members: list[dict], cuts: list[float], start: float, end: float) -> list[float]:
+    """Merge member starts after the first and measured cut times strictly inside (start, end)."""
+    times, reach = [], None
+    for member in sorted(members or [], key=lambda m: m['start']):
+        if reach is not None and member['end'] > reach:
+            times.append(member['start'])
+        reach = member['end'] if reach is None else max(reach, member['end'])
+    return sorted(t for t in [*times, *(cuts or [])] if start < t < end)
+
+
 def _segment_snapper(segments, start: float, end: float):
     """Helpers mapping a time onto the Whisper segment boundaries inside (start, end)."""
     inside = sorted((seg for seg in segments or []

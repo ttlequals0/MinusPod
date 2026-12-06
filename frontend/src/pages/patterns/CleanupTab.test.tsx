@@ -17,7 +17,8 @@ const mockReject = vi.fn();
 const mockUndo = vi.fn();
 const mockBulk = vi.fn();
 
-vi.mock('../../api/patternCleanup', () => ({
+vi.mock('../../api/patternCleanup', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../api/patternCleanup')>()),
   patternCleanupQueryKey: ['patternCleanup'],
   getPatternCleanupSuggestions: (...a: unknown[]) => mockList(...a),
   approveCleanupSuggestion: (...a: unknown[]) => mockApprove(...a),
@@ -350,6 +351,46 @@ describe('CleanupTab', () => {
     await user.click(within(card(2)).getByRole('button', { name: 'Reject' }));
     await waitFor(() => expect(mockReject).toHaveBeenCalledWith(2));
     expect(screen.queryByRole('status')).toBeNull();
+  });
+
+  it('says the old fingerprint is off when a failed rebuild left it switched off, and keeps saying so on the card', async () => {
+    const approved = {
+      ...ALL_KINDS[0], id: 1, status: 'approved', fingerprintStored: false, fingerprintSkippedReason: 'fingerprint_failed',
+      applied: { audioDisabled: true },
+    };
+    mockApprove.mockResolvedValueOnce(approved);
+    mockList.mockResolvedValue([ALL_KINDS[0], ALL_KINDS[1]]);
+    renderTab();
+    const user = userEvent.setup();
+    await screen.findByTestId('cleanup-suggestion-1');
+    await user.click(within(card(1)).getByRole('button', { name: 'Approve' }));
+    expect((await screen.findByRole('status')).textContent).toBe(
+      "The pattern's audio was not updated. The old audio fingerprint is turned off, so the pattern still matches by its text. Undo turns it back on.",
+    );
+  });
+
+  it('shows on an approved card that its old fingerprint is off, with Undo still there', async () => {
+    mockList.mockResolvedValue([{ ...ALL_KINDS[0], id: 1, status: 'approved', applied: { audioDisabled: true } }]);
+    renderTab();
+    await userEvent.selectOptions(await screen.findByLabelText('Status'), 'approved');
+    const c = await screen.findByTestId('cleanup-suggestion-1');
+    expect(within(c).getByText('The old audio fingerprint is turned off, so the pattern still matches by its text. Undo turns it back on.')).toBeDefined();
+    expect(within(c).getByRole('button', { name: 'Undo' })).toBeDefined();
+  });
+
+  it('does not repeat the fingerprint-off sentence after Undo', async () => {
+    mockList.mockResolvedValue([{ ...ALL_KINDS[0], id: 1, status: 'approved', applied: { audioDisabled: true } }]);
+    mockUndo.mockResolvedValueOnce({
+      ...ALL_KINDS[0], id: 1, status: 'undone', fingerprintStored: false, fingerprintSkippedReason: 'fingerprint_failed',
+      applied: { audioDisabled: true },
+    });
+    renderTab();
+    const user = userEvent.setup();
+    await user.selectOptions(await screen.findByLabelText('Status'), 'approved');
+    await user.click(within(await screen.findByTestId('cleanup-suggestion-1')).getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(mockUndo).toHaveBeenCalledWith(1));
+    // The toast is the status region; the approved card's own line is not part of it.
+    expect(screen.getByRole('status').textContent).not.toContain('The old audio fingerprint');
   });
 
   it('tells the operator when an approval turned the pattern audio off', async () => {

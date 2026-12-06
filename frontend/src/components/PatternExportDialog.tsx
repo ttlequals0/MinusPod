@@ -573,6 +573,7 @@ function CommunityPreview({
     omitted_reasons.disabled > 0 && `${omitted_reasons.disabled} disabled`,
     omitted_reasons.unused > 0 && `${omitted_reasons.unused} not matched recently`,
     omitted_reasons.submitted > 0 && `${omitted_reasons.submitted} already submitted`,
+    (omitted_reasons.queued ?? 0) > 0 && `${omitted_reasons.queued} waiting for automatic review`,
   ].filter(Boolean).join(', ');
   return (
     <>

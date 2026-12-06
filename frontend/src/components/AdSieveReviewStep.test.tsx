@@ -197,7 +197,7 @@ describe('AdSieveReviewStep', () => {
     }) });
     for (const box of screen.getAllByRole('checkbox', { name: 'Send this pattern to AdSieve' })) await userEvent.click(box);
     await userEvent.click(screen.getByRole('button', { name: 'Send 2 patterns' }));
-    expect(await screen.findByText(/^1 pattern waiting in the send queue\. They go out after /)).toBeDefined();
+    expect(await screen.findByText(/^1 pattern waiting in the send queue\. It goes out after /)).toBeDefined();
     expect(screen.queryByText('Sent to AdSieve. Results appear here as they arrive.')).toBeNull();
     expect(screen.getByRole('button', { name: 'Retry now' })).toBeDefined();
     expect(screen.getByText('Too short.')).toBeDefined();

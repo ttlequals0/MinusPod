@@ -9,7 +9,7 @@ from typing import NamedTuple
 
 from brand_contamination import contaminating_brands
 from brand_matchers import BrandScan, brand_scan, normalize_aliases
-from config import SEGMENT_CATEGORIES
+from config import SEGMENT_CATEGORIES, is_queued
 from database.podcasts import is_local_feed
 from community_submit import SUBMITTED_RESULTS, BAND_DUPLICATE, band_of, dedupe_edited
 from community_text_rules import MAX_ALIASES, MAX_DURATION_SECONDS, clean, valid_language, validate_sponsor_name
@@ -432,7 +432,7 @@ class Readiness(NamedTuple):
     ready: the cleaned payload of each ready pattern.
     rejected: `{id, sponsor, reasons:[str], code}` for patterns that failed pre-flight; `code` names the kind of failure.
     warnings: `{id, sponsor, warnings:[{code, message}]}` for ready patterns with non-blocking findings.
-    omitted: `{id, reason}` ('disabled' or 'unused') for patterns left out of the list, not rejected.
+    omitted: `{id, reason}` ('disabled', 'queued' or 'unused') for patterns left out of the list, not rejected.
     tiers: `{id, allowed:[tier], narrowest}` for each ready pattern; a pattern with no allowed tier is rejected.
     """
     ready: list[dict]
@@ -477,6 +477,7 @@ REASON_OMITTED = {
     'submitted': 'Already submitted.',
     'disabled': 'Turned off, so it is left out.',
     'unused': 'Not matched lately, so it is left out.',
+    'queued': 'Waiting for its automatic cleanup review, so it is left out.',
 }
 
 
@@ -567,6 +568,9 @@ def check_readiness(
                 continue
         if not pattern.get('is_active', 1):
             omitted.append({'id': pid, 'reason': 'disabled'})
+            continue
+        if is_queued(pattern):
+            omitted.append({'id': pid, 'reason': 'queued'})
             continue
         if is_unused(pattern, unused_days):
             omitted.append({'id': pid, 'reason': 'unused'})

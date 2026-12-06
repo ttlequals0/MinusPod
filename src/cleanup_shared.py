@@ -15,6 +15,8 @@ NEW_PATTERNS_TRIGGER = 'new_patterns'
 # Runs that review the whole library, None being a run from before the trigger was recorded; the
 # new-patterns pass is kept out of their history and schedule.
 SCHEDULED_TRIGGERS = ('schedule', 'manual', None)
+# A new pattern waits this long for its automatic review, then matches unreviewed.
+NEW_PATTERN_MAX_WAIT_S = 24 * 3600
 
 
 def auto_apply_in_effect(db) -> bool:

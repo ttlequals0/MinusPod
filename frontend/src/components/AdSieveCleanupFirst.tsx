@@ -51,7 +51,7 @@ export function AdSieveCleanupFirst({ ids, onDone, onPendingChange, disabled, tr
   // When the current run was started; null before one is.
   const [startedAt, setStartedAt] = useState<number | null>(null);
   const started = startedAt !== null;
-  // The first run of this selection; the status route only reports the latest selection, which may be an older one.
+  // First run of this selection, to tell it from an older one in the status.
   const [runId, setRunId] = useState<number | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
@@ -135,12 +135,12 @@ export function AdSieveCleanupFirst({ ids, onDone, onPendingChange, disabled, tr
   });
   const sel = status?.selection && runId !== null && status.selection.runIds.includes(runId) ? status.selection : null;
   const finished = started && dataUpdatedAt >= startedAt && (status?.inProgress === false || (!!sel && sel.state !== 'running'));
-  // A stopped selection keeps the suggestions of its completed batches; a single failed run has none to show.
+  // A stopped selection keeps its completed batches' suggestions.
   const failed = finished && !sel && status?.lastSummary?.status === 'failed';
   const stopped = finished && sel?.state === 'stopped' ? sel : null;
   const progress = sel?.state === 'running' && sel.currentBatch !== null ? sel : null;
 
-  // The limit restarts whenever a batch finishes, so a long selection is not cut off while it makes progress.
+  // The limit restarts on each finished batch.
   const patternsDone = sel?.patternsDone;
   useEffect(() => {
     if (!started || finished) return;

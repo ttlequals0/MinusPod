@@ -4,6 +4,7 @@ import json
 from database.error_text import redact_error
 from pattern_cleanup_hash import INVALID_MARKER, review_hash
 from utils.community_tags import own_source_sql
+from utils.pattern_catalog import invalidate_pattern_catalog_scope
 from utils.time import utc_now_iso
 
 # Learned patterns are the only ones the cleanup reviews.
@@ -17,7 +18,7 @@ _ROW_FROM = """FROM ad_patterns ap
                 LEFT JOIN podcasts pc ON pc.slug = ap.podcast_id"""
 
 # No ORDER BY: it makes SQLite scan the table instead of the partial index on cleanup_queued.
-QUEUED_PATTERNS_SQL = ("SELECT id, is_active, source, cleanup_reviewed_hash FROM ad_patterns "
+QUEUED_PATTERNS_SQL = ("SELECT id, is_active, source, cleanup_reviewed_hash, cleanup_queued FROM ad_patterns "
                        "WHERE cleanup_queued IS NOT NULL")
 _JSON_FIELDS = ('reasons', 'payload', 'before', 'applied')
 _PATTERN_SUMMARY_FIELDS = (
@@ -381,16 +382,23 @@ class PatternCleanupMixin:
             "WHERE run_id = ? AND status = 'pending' AND superseded_at IS NULL", (run_id,)).fetchone()[0]
 
     def dequeue_cleanup_auto(self, pattern_ids: list[int] | None = None, conn=None) -> None:
-        """Take patterns out of the automatic cleanup queue; no ids means every queued pattern."""
+        """Take patterns out of the automatic cleanup queue, so they match again; no ids means every queued one."""
         target = conn or self.get_connection()
         ids = list(pattern_ids or [])
+        changed = 0
         if pattern_ids is None:
-            target.execute("UPDATE ad_patterns SET cleanup_queued = NULL WHERE cleanup_queued IS NOT NULL")
+            changed = target.execute(
+                "UPDATE ad_patterns SET cleanup_queued = NULL WHERE cleanup_queued IS NOT NULL").rowcount
         elif ids:
             marks = ', '.join('?' * len(ids))
-            target.execute(f"UPDATE ad_patterns SET cleanup_queued = NULL WHERE id IN ({marks})", ids)  # noqa: S608
+            changed = target.execute(
+                f"UPDATE ad_patterns SET cleanup_queued = NULL WHERE cleanup_queued IS NOT NULL AND id IN ({marks})",  # noqa: S608
+                ids).rowcount
         if conn is None:
             target.commit()
+        if changed:
+            invalidate_pattern_catalog_scope()
+            self.bump_pattern_generation()
 
     def record_cleanup_check(self, run_id, pattern, *, stats_checked=False,
                              model_status=None):

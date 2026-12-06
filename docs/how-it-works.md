@@ -187,7 +187,9 @@ Confirm and Adjust learn a new pattern the way automatic learning does: from the
 episode's word-timed transcript, clipped to the span word by word, split at the
 reviewed marker's merged reads, DAI cuts and brand handoffs, with every piece
 gated. An edge segment without word times (YouTube captions, a whisper API that
-returns none) is learned whole, at its own bounds. An episode without stored
+returns none) is learned whole, but the pattern's times, duration and fingerprint
+stay inside the span you confirmed. Automatic learning drops such a segment, and
+the pattern's times follow the segments it keeps. An episode without stored
 segments learns from its timestamped transcript text as one pattern, through the
 gates that need no timing; text holding several ads is declined because it
 cannot be split without timing. An episode without a stored transcript learns

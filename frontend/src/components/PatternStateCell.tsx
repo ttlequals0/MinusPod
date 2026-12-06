@@ -10,11 +10,20 @@ import { btnOutline } from './buttonStyles';
 import { tableActionBtn } from './rowActionStyles';
 
 type CellPattern = Pick<AdPattern, 'scope' | 'network_id' | 'podcast_name' | 'category' | 'created_by' | 'trust'
-  | 'source' | 'community_removal_reason' | 'community_submit_result' | 'community_variant_id' | 'adsieveEditState'>
+  | 'source' | 'cleanup_queued' | 'community_removal_reason' | 'community_submit_result' | 'community_variant_id' | 'adsieveEditState'>
   & { dai_platform?: string | null };
 
 // The mobile card lists its badges in this order instead of the table's priority order.
-export const CARD_STATE_ORDER: readonly StateKey[] = ['manual', 'stale', 'unproven', 'not_used', 'removed', 'edited', 'submitted', 'rejected'];
+export const CARD_STATE_ORDER: readonly StateKey[] = ['queued', 'manual', 'stale', 'unproven', 'not_used', 'removed', 'edited', 'submitted', 'rejected'];
+
+const QUEUED_TITLE = 'Not used for matching until Pattern Cleanup has reviewed it.';
+
+// Neutral, not warning: nothing is wrong, the review just has not run yet.
+export function CleanupQueuedBadge() {
+  return <Badge tone="neutral" title={QUEUED_TITLE}>Waiting for review</Badge>;
+}
+
+const queuedItem = (): StateItem => ({ key: 'queued', label: 'Waiting for review', node: <CleanupQueuedBadge /> });
 
 const notUsedItem = (): StateItem => ({ key: 'not_used', label: 'Not used', node: (
   <Badge tone="warning" title={'"Use AdSieve patterns to find ads" is off'}>Not used</Badge>
@@ -28,6 +37,7 @@ export function patternStateItems(pattern: CellPattern, switchedOff: boolean, or
   for (const item of adSieveStateItems(pattern)) byKey.set(item.key, item);
   if (switchedOff) byKey.set('not_used', notUsedItem());
   if (pattern.created_by === 'user') byKey.set('manual', manualItem());
+  if (pattern.cleanup_queued) byKey.set('queued', queuedItem());
   const trust = isAdSievePattern(pattern) ? trustBadgeItem(pattern.trust) : null;
   if (trust) byKey.set(trust.key, trust);
   return order.flatMap((key) => byKey.get(key) ?? []);

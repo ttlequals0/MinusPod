@@ -34,7 +34,7 @@ export function hasAdSieveStateBadges(p: BadgePattern): boolean {
 }
 
 // First match wins when the Patterns table cell shows one state badge; the rest sit behind its +N control.
-export const STATE_PRIORITY = ['removed', 'rejected', 'not_used', 'edited', 'submitted', 'manual', 'stale', 'unproven'] as const;
+export const STATE_PRIORITY = ['queued', 'removed', 'rejected', 'not_used', 'edited', 'submitted', 'manual', 'stale', 'unproven'] as const;
 export type StateKey = typeof STATE_PRIORITY[number];
 export interface StateItem { key: StateKey; label: string; node: ReactNode }
 

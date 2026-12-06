@@ -57,6 +57,8 @@ export interface AdPattern {
   created_at: string;
   created_from_episode_id: string | null;
   is_active: boolean;
+  // True while a newly learned pattern waits for its automatic cleanup review; it takes no part in matching.
+  cleanup_queued?: boolean;
   can_split: boolean;
   disabled_at: string | null;
   disabled_reason: string | null;
@@ -483,7 +485,7 @@ export interface BundlePreview {
   dedupe: BundlePreviewDedupe[];
   rejected: BundlePreviewRejection[];
   omitted_count: number;
-  omitted_reasons: { disabled: number; unused: number; submitted: number };
+  omitted_reasons: { disabled: number; unused: number; submitted: number; queued?: number };
   ready_count: number;
   warning_count: number;
   rejected_count: number;
@@ -552,6 +554,8 @@ export interface AudioDetail {
   matchable?: boolean;
   // The span a fingerprint could be built from when the pattern has none; null when unknown.
   addSource?: (AudioSpan & { available: boolean }) | null;
+  // True while the pattern waits for its automatic cleanup review; addSource can be null for that reason.
+  waitingForReview?: boolean;
 }
 
 export interface AudioMatch {

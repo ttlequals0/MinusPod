@@ -50,6 +50,20 @@ def pytest_collection_finish(session):
 
 
 @pytest.fixture
+def stub_fingerprinting(monkeypatch):
+    """fpcalc found, generation stubbed: no audio is decoded."""
+    from audio_fingerprinter import AudioFingerprint, AudioFingerprinter
+    calls = []
+
+    def generate(self, audio_path, start=0, duration=None):
+        calls.append((audio_path, start, duration))
+        return AudioFingerprint(fingerprint=f'AQAA{start}', duration=duration)
+    monkeypatch.setattr(AudioFingerprinter, '_find_fpcalc', lambda self: '/usr/bin/fpcalc')
+    monkeypatch.setattr(AudioFingerprinter, 'generate_fingerprint', generate)
+    return calls
+
+
+@pytest.fixture
 def held_widen_sixty(monkeypatch):
     """held_widen_seconds reads 60 on every Database."""
     real = Database.get_setting
