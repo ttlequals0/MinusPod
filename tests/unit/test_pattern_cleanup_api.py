@@ -24,6 +24,15 @@ from llm_client import clear_settings_cache  # noqa: E402
 from utils.time import ISO_FORMAT, utc_now  # noqa: E402
 
 
+@pytest.fixture(autouse=True)
+def empty_cleanup_history(app_client):
+    """The app database outlives each test and other modules write runs to it; start without any."""
+    conn = api.get_database().get_connection()
+    for table in ('pattern_cleanup_suggestions', 'pattern_cleanup_checks', 'pattern_cleanup_runs'):
+        conn.execute(f"DELETE FROM {table}")  # noqa: S608
+    conn.commit()
+
+
 @pytest.fixture
 def hdr(app_client):
     return authenticate_test_client(app_client)
