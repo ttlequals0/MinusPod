@@ -3506,7 +3506,9 @@ class SchemaMixin(DeferredUpgradeMixin):
             fixed += 1
             episodes.add((r['podcast_id'], r['episode_id']))
         now = utc_now_iso()
-        # Same stamp rule as mark_episode_pending_recut; keyed by podcast_id here.
+        # mark_episode_pending_recut's stamp rule without its chapters-claim bump (this
+        # startup migration runs while no chapters-only rebuild is running); keyed by
+        # podcast_id here.
         for podcast_id, episode_id in episodes:
             conn.execute(
                 "UPDATE episodes SET pending_recut_at = CASE WHEN status = 'processing' THEN ? "

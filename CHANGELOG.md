@@ -10,6 +10,10 @@ release notes.
 
 ## [2.104.8] - 2026-12-06
 
+### Added
+
+- The export review step has a filter for warning type next to the tier filter. It lists each warning that occurs with its count, plus No warnings, and the two filters combine. Select all, the bulk tier change and the batches of 50 work on the filtered list.
+
 ### Changed
 
 - A pattern with no stored length no longer assumes a 90 second ad when only its opening or closing words match. The match now covers those words alone, and only when the transcript has word times for them and they run 30 seconds or less. Otherwise there is no match, and the log says why. A pause of 2 seconds or more between the words keeps the match an estimate, which is held for review. On a lone phrase, a global pattern that MinusPod learned by itself is always held, and a feed-level learned pattern is cut on its matched words when they have no such pause. A lone phrase usually runs under the 7 second minimum ad length, so it is rarely cut alone, and the model's own detection still sees the ad.
@@ -30,6 +34,9 @@ release notes.
 - A pattern can no longer store an average duration of zero or less, and existing ones are cleared once at startup. Such a pattern counts as having no learned length, so it no longer produces a zero-length estimated match.
 - Apply pending recuts no longer drops an adjusted boundary on an ad that was already cut. The check that chooses between rebuilding chapters and recutting now replays boundary adjustments before it compares cuts. Before, the episode was treated as chapters-only, its pending mark was cleared, and the adjusted bounds never reached the audio.
 - A review decision that changes neither the cuts nor the ad chapters, such as rejecting a held marker that was never cut, no longer marks the episode for recut. The correction response then reports `recut_pending: false`.
+- Apply pending recuts no longer clears an episode's pending mark when writing the ad chapters failed. The episode stays marked for recut and the episode page shows the error.
+- A review decision recorded while a chapters-only rebuild runs, or a run started meanwhile, keeps the episode marked for recut. When the episode turns out to need a recut after all, the episode page says why nothing was rebuilt.
+- A chapters-only rebuild now shows as a chapter regeneration on the episode page and no longer overlaps one on the same episode. While it runs, Regenerate chapters and a recut that would only rebuild the chapters are refused, and it replaces an earlier Regenerate chapters error.
 
 ## [2.104.7] - 2026-12-05
 
