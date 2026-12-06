@@ -28,6 +28,8 @@ release notes.
 - A pattern whose stored phrases are not a valid JSON list no longer stops text-pattern matching for every feed. Only that pattern is skipped, and a warning lists the skipped ids. A skipped global pattern still blocks a new promotion of its sponsor until it is fixed or deleted.
 - Confirming or adjusting an ad whose pattern has since been deleted now learns a new pattern from the confirmed span, as it does for an ad with no pattern. Before, the confirm kept the deleted pattern's id, taught nothing, and logged a `FOREIGN KEY constraint failed` error when it tried to store the audio fingerprint. A thumbs up on an episode goes through the same path. A rejection of such an ad is recorded without the deleted id, and the API no longer returns a deleted pattern's id on a marker.
 - A pattern can no longer store an average duration of zero or less, and existing ones are cleared once at startup. Such a pattern counts as having no learned length, so it no longer produces a zero-length estimated match.
+- Apply pending recuts no longer drops an adjusted boundary on an ad that was already cut. The check that chooses between rebuilding chapters and recutting now replays boundary adjustments before it compares cuts. Before, the episode was treated as chapters-only, its pending mark was cleared, and the adjusted bounds never reached the audio.
+- A review decision that changes neither the cuts nor the ad chapters, such as rejecting a held marker that was never cut, no longer marks the episode for recut. The correction response then reports `recut_pending: false`.
 
 ## [2.104.7] - 2026-12-05
 

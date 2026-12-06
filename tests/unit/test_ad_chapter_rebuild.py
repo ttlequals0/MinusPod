@@ -273,3 +273,30 @@ def test_confirm_stamps_the_episode_too(client, seeded, rebuilds):
     assert r.status_code == 200
     assert len(seeded.get_episodes_pending_recut()) == 1
     assert rebuilds == []
+
+
+def test_would_change_check_never_probes_the_audio_file(monkeypatch):
+    stored = {'version': '1.2.0', 'chapters': [
+        {'startTime': 900, 'title': '[mp:sponsor?]', 'kind': 'ad', 'category': 'sponsor', 'held': True}]}
+    _wire(monkeypatch, stored)
+    probed = []
+    monkeypatch.setattr(publish, 'get_audio_duration',
+                        lambda p: probed.append(p) or 3600.0)
+    markers = [{'start': 900.0, 'end': 960.0, 'action_applied': 'remove',
+                'held_for_review': False, 'was_cut': False, 'category': 'sponsor'}]
+    # new_duration is unset on the row, so the duration would have to be probed.
+    assert publish.ad_chapters_would_change('example-podcast', 'a1b2c3d4e5f6', markers) is True
+    assert probed == []
+
+
+def test_rebuild_still_probes_when_the_duration_is_unknown(monkeypatch):
+    stored = {'version': '1.2.0', 'chapters': [
+        {'startTime': 900, 'title': '[mp:sponsor?]', 'kind': 'ad', 'category': 'sponsor', 'held': True}]}
+    _wire(monkeypatch, stored)
+    probed = []
+    monkeypatch.setattr(publish, 'get_audio_duration',
+                        lambda p: probed.append(p) or 3600.0)
+    markers = [{'start': 900.0, 'end': 960.0, 'action_applied': 'remove',
+                'held_for_review': False, 'was_cut': False, 'category': 'sponsor'}]
+    assert publish.rebuild_ad_chapters('example-podcast', 'a1b2c3d4e5f6', markers) is True
+    assert len(probed) == 1
