@@ -42,6 +42,8 @@ export interface PatternCleanupSelection {
 }
 
 export interface PatternCleanupStatus extends PatternCleanupSettings {
+  // The run holding the cleanup lock and the patterns it has reviewed so far; null when none does.
+  run?: { id: number; patternsDone: number } | null;
   selection?: PatternCleanupSelection | null;
   modelMissing: boolean;
   inProgress: boolean;

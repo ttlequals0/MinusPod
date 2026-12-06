@@ -966,9 +966,7 @@ def _recut_handled_by_own_run(row) -> bool:
         or (row['status'] == EpisodeStatus.PENDING.value and row['has_queue_row']))
 
 
-# Recorded as the claim's chaptersRegenError when the re-check under the claim finds that the
-# episode needs a recut after all (the cuts would change, or the check could not tell): the
-# episode page then shows why nothing was rebuilt.
+# Shown as chaptersRegenError when the re-check under the claim finds the episode needs a recut.
 NEEDS_RECUT_MESSAGE = 'The episode needs a recut; it stays marked for one'
 
 
@@ -986,23 +984,10 @@ def _chapters_only_rebuild_applies(db, slug, episode_id, episode, markers=None) 
 
 
 def _rebuild_chapters_and_clear(db, slug, episode_id, claim=None) -> bool:
-    """Rebuild one chapters-only episode's ad chapters under its chapters claim, then clear its stamp.
+    """Rebuild one chapters-only episode's ad chapters under a chapters claim, then clear its stamp; True when rebuilt.
 
-    claim is a chapters claim (claim_chapters_regen) the caller already holds; without one it is
-    taken here, and an episode it is refused for (processing, or its chapters already being
-    rebuilt) is left stamped. The claim shows as chaptersRegenerating while this runs and is
-    released at the end, carrying a failure as chaptersRegenError.
-
-    The episode is re-read under the claim and _chapters_only_rebuild_applies asked again, so a
-    decision or a run started since the caller asked is not dropped: when the cuts would now
-    change, or the check cannot tell, the stamp stays for a recut (and NEEDS_RECUT_MESSAGE is
-    recorded), and when the episode is no longer processed it stays for the run. A run can
-    start while the rebuild remuxes, so the clear itself requires the claim and the processed
-    status (clear_episode_pending_recut's chapters_claim). A decision recorded while the claim
-    is held moves the stamp past the one read here (mark_episode_pending_recut), so the clear,
-    limited to that stamp, leaves it. A failed rebuild keeps the stamp. Returns whether the
-    chapters were rebuilt.
-    """
+    The episode is re-read and re-checked under the claim, and the clear needs the claim, the
+    processed status and the stamp read here, so a decision or run started meanwhile keeps the stamp."""
     from main_app.pipeline import publish
     if claim is None:
         claim = db.claim_chapters_regen(slug, episode_id)

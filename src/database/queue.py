@@ -870,12 +870,8 @@ class QueueMixin:
         Idempotent, first-write-wins, so several edits still recut once. Mid-run the
         stamp is bumped to now instead, so the run's completion (which clears only
         stamps older than its start) cannot swallow a decision its cuts never saw.
-        While a chapters claim is held (a chapters-only rebuild clears only the stamp
-        it read under the claim) the stamp moves strictly past the stored one, even
-        within the same second, for the same reason. The claim is shared with AI
-        chapter regeneration, which clears no stamp, so a decision during one also
-        moves the stamp; the cost is at most a stamp that a later run's completion
-        leaves behind, so the next apply finds nothing to change.
+        While a chapters claim is held the stamp moves strictly past the stored one,
+        so a chapters-only rebuild, which clears only the stamp it read, leaves it.
         """
         now = utc_now_iso()
         conn = self.get_connection()

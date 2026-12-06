@@ -7,6 +7,7 @@ from audio_processor import get_replacement_duration
 from config import (
     CORRECTION_MATCH_MIN_COVERAGE,
     is_known_ad,
+    HOLD_REASON_DIFFERENTIAL_UNCORROBORATED,
     HOLD_REASON_ESTIMATED_PATTERN,
     HOLD_REASON_VERIFICATION_KEPT_CONFLICT,
     HOLD_REASON_VERIFICATION_MISS,
@@ -22,7 +23,7 @@ from config import (
 )
 from database.settings import registry_get_default
 from utils.markers import (
-    COVERAGE_GAP_TOLERANCE, EDGE_TOLERANCE, carve_fragment, measured_member_spans, merge_runs,
+    COVERAGE_GAP_TOLERANCE, EDGE_TOLERANCE, carve_fragment, dai_core_spans, measured_member_spans, merge_runs,
     TimedWords, subtract_spans,
 )
 from utils.time import (
@@ -203,6 +204,18 @@ def _corroborated_span(hold, orig_ad):
         'start': max(lo, orig_ad['start']),
         'end': min(hi, orig_ad['end']),
     }
+
+
+def _stamped_span(hold, orig_ad):
+    """_corroborated_span, widened over each measured block of a differential hold that it touches."""
+    span = _corroborated_span(hold, orig_ad)
+    if hold.get('hold_reason') == HOLD_REASON_DIFFERENTIAL_UNCORROBORATED:
+        # Pass 2 must not trim a block the cross-fetch comparison measured, nor cut an unmeasured gap it did not cover.
+        for lo, hi in dai_core_spans(hold):
+            lo, hi = max(lo, hold['start']), min(hi, hold['end'])
+            if overlap_seconds(lo, hi, span['start'], span['end']) > 0:
+                span = {'start': min(span['start'], lo), 'end': max(span['end'], hi)}
+    return span
 
 
 class WordEdges:
@@ -686,7 +699,7 @@ def _gate_verification_ads_by_confidence(verification_ads_processed,
                     # inside the hold (or the reviewer's proposed span when that agreed).
                     # The auto-approve confirm is trimmed to it, so hold padding the
                     # detection excluded is never cut on its authority.
-                    hold['pass2_corroborated_span'] = _corroborated_span(
+                    hold['pass2_corroborated_span'] = _stamped_span(
                         hold, orig_ad)
                     flags = hold.setdefault('validation', {}).setdefault('flags', [])
                     flags.append('INFO: Pass-2 independently re-detected this span as an ad')

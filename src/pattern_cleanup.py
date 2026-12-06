@@ -1084,21 +1084,25 @@ def _try_run_lock(db, name: str = LOCK_FILENAME):
     return fd
 
 
-def is_cleanup_running(db) -> bool:
-    """Cheap by default: the run table alone answers the common idle case;
-    the lock is only flocked to confirm a running row that still looks live."""
+def running_cleanup_run(db) -> dict | None:
+    """The live running run row, or None. Cheap by default: the run table alone answers the common
+    idle case; the lock is only flocked to confirm a running row that still looks live."""
     runs = db.get_cleanup_runs(limit=1)
     if not runs or runs[0]['status'] != 'running':
-        return False
+        return None
     started = parse_iso_utc(runs[0]['started_at'])
     if started is not None and utc_now() - started > RUNNING_ROW_MAX_AGE:
-        return False
+        return None
     with _lock_gate(db):
         fd = _try_run_lock(db)
         if fd is None:
-            return True
+            return runs[0]
         fd.close()
-        return False
+        return None
+
+
+def is_cleanup_running(db) -> bool:
+    return running_cleanup_run(db) is not None
 
 
 def ensure_cleanup_supported(db, original_route=None):

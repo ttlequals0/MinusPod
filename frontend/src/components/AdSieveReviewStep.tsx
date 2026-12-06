@@ -20,10 +20,11 @@ import { btnBase, btnOutline, btnPrimary } from './buttonStyles';
 import { useAdSieveWriteBlock } from './AdSieveWriteNotice';
 import { useCommunitySyncStatus } from '../hooks/useCommunitySyncStatus';
 import { focusRing, selectBase } from './fieldStyles';
-import { formatDateTime, plural } from '../utils/format';
+import { formatDateTime, plural, sentenceCase } from '../utils/format';
 import { usePlatformNames } from '../hooks/usePlatformNames';
 import { segmentCategoryLabel } from '../utils/segmentCategory';
 
+const NO_WARNINGS = '@none';
 const POLL_LIMIT = 60;
 const POLL_FAILURE_LIMIT = 3;
 const POLL_ERROR_TEXT = 'Could not check the results. They are still sent in the background.';
@@ -126,6 +127,7 @@ export function AdSieveReviewStep({
   const [outcomes, setOutcomes] = useState<Map<number, SubmitOutcome> | null>(null);
   const [held, setHeld] = useState<{ count: number; until: string } | null>(null);
   const [scopeFilter, setScopeFilter] = useState<ShareTier | ''>('');
+  const [warnFilter, setWarnFilter] = useState('');
   const [bulkTier, setBulkTier] = useState<ShareTier | ''>('');
   // A null preview ties the note to no check (the Apply note outlives its own re-check).
   const [bulkNote, setBulkNote] = useState<{ text: string; preview: BundlePreview | null } | null>(null);
@@ -148,14 +150,40 @@ export function AdSieveReviewStep({
   const live = useMemo(() => ids.filter((id) => confirmed.get(id) === bodies.get(id)!.signature), [ids, confirmed, bodies]);
   const liveSet = useMemo(() => new Set(live), [live]);
 
-  const tierCounts = new Map<ShareTier, number>();
-  for (const id of ids) {
-    const tier = bodies.get(id)!.tier;
-    tierCounts.set(tier, (tierCounts.get(tier) ?? 0) + 1);
-  }
-  // A filter whose tier no longer has patterns falls back to all.
-  const activeFilter = scopeFilter && tierCounts.has(scopeFilter) ? scopeFilter : '';
-  const shown = activeFilter ? ids.filter((id) => bodies.get(id)!.tier === activeFilter) : ids;
+  // Each filter's counts follow the other filter's selection, so a count always matches the rows it would show.
+  const {
+    warnMessages, tierCounts, warnCounts, warnOptions, warnedCount, warnScoped, activeFilter, activeWarning, filtered, shown,
+  } = useMemo(() => {
+    const messages = new Map<string, string>();
+    for (const id of ids) for (const w of warned.get(id) ?? []) if (!messages.has(w.code)) messages.set(w.code, w.message);
+    const keysOf = (id: number) => (warned.get(id)?.length ? warned.get(id)!.map((w) => w.code) : [NO_WARNINGS]);
+    const tierPresent = new Set(ids.map((id) => bodies.get(id)!.tier));
+    const anyWarned = ids.some((id) => warned.get(id)?.length);
+    // A filter whose tier or warning no longer occurs falls back to all.
+    const tier: ShareTier | '' = scopeFilter && tierPresent.has(scopeFilter) ? scopeFilter : '';
+    const warning = warnFilter === NO_WARNINGS ? (anyWarned && ids.some((id) => !warned.get(id)?.length) ? warnFilter : '')
+      : warnFilter && messages.has(warnFilter) ? warnFilter : '';
+    const matchesWarning = (id: number) => !warning || keysOf(id).includes(warning);
+    const matchesTier = (id: number) => !tier || bodies.get(id)!.tier === tier;
+    const warnScoped = ids.filter(matchesWarning);
+    const tierScoped = ids.filter(matchesTier);
+    const tCounts = new Map<ShareTier, number>();
+    for (const id of warnScoped) tCounts.set(bodies.get(id)!.tier, (tCounts.get(bodies.get(id)!.tier) ?? 0) + 1);
+    const wCounts = new Map<string, number>();
+    for (const id of tierScoped) for (const key of keysOf(id)) wCounts.set(key, (wCounts.get(key) ?? 0) + 1);
+    return {
+      warnMessages: messages,
+      tierCounts: tCounts,
+      warnCounts: wCounts,
+      warnOptions: [...messages].filter(([code]) => wCounts.has(code) || code === warning),
+      warnedCount: tierScoped.length - (wCounts.get(NO_WARNINGS) ?? 0),
+      warnScoped,
+      activeFilter: tier,
+      activeWarning: warning,
+      filtered: !!tier || !!warning,
+      shown: warnScoped.filter(matchesTier),
+    };
+  }, [ids, bodies, warned, scopeFilter, warnFilter]);
   const canSetTier = (id: number, t: ShareTier) => {
     const info = tierInfo.get(id);
     return !!info && !info.variantOf && info.allowed.length >= 2 && info.allowed.includes(t);
@@ -267,9 +295,9 @@ export function AdSieveReviewStep({
   };
 
   const clearSelection = () => {
-    dropReselect(activeFilter ? shown : ids);
+    dropReselect(filtered ? shown : ids);
     setConfirmed((prev) => {
-      if (!activeFilter) return new Map();
+      if (!filtered) return new Map();
       const next = new Map(prev);
       for (const id of shown) next.delete(id);
       return next;
@@ -299,15 +327,18 @@ export function AdSieveReviewStep({
     bulkTierRef.current?.focus();
   };
   const addable = addIds.length;
-  const scopeName = activeFilter ? ` ${TIER_LABEL[activeFilter]}` : '';
+  const warnScope = activeWarning === NO_WARNINGS ? ' without warnings'
+    : activeWarning ? ` with warning "${warnMessages.get(activeWarning)}"` : '';
+  const scopeName = (activeFilter ? ` ${TIER_LABEL[activeFilter]}` : '') + warnScope;
   const capped = room > 0 && addable > room;
-  // The filter already names the tier, so the visible labels stay short; the accessible names carry it.
+  // The filters already name the scope, so the visible labels stay short; the accessible names carry it.
   const selectLabel = capped ? `Select first ${room}` : `Select all${scopeName}`;
   const selectionLocked = refreshing || cleanupPending || send.isPending || !!error;
   const tierLocked = send.isPending || cleanupPending;
   const bulkBtn = `${btnBase} ${btnOutline} text-xs px-2.5 py-1`;
   // Same height as the bar's buttons, so the row reads as one strip.
   const bulkSelect = `${selectBase} w-auto min-w-0 min-h-7! h-7 py-0! px-2 text-xs pointer-coarse:min-h-11! pointer-coarse:h-11`;
+  const bulkSelectFlex = 'max-sm:max-w-none max-sm:flex-1';
 
   const done = outcomes !== null;
   // Queued behind a hold that is still active.
@@ -339,13 +370,25 @@ export function AdSieveReviewStep({
         {!done && ids.length >= 2 && (
           <div className="sm:sticky sm:-top-3 z-10 rounded-lg border border-border bg-card px-3 py-2 space-y-1" role="group" aria-label="Bulk actions">
             <div className="flex flex-wrap items-center gap-1.5" data-chip-set>
-              <select className={`${bulkSelect} max-w-[11rem] max-sm:max-w-none max-sm:flex-1 max-sm:min-w-[9.5rem]`} value={activeFilter} aria-label="Filter by tier"
+              <select className={`${bulkSelect} max-w-[11rem] ${bulkSelectFlex} max-sm:min-w-[9.5rem]`} value={activeFilter} aria-label="Filter by tier"
                 onChange={(e) => { setScopeFilter(e.target.value as ShareTier | ''); setBulkNote(null); }}>
-                <option value="">All tiers ({ids.length})</option>
-                {(Object.keys(TIER_LABEL) as ShareTier[]).filter((t) => tierCounts.has(t)).map((t) => (
-                  <option key={t} value={t}>{TIER_LABEL[t]} ({tierCounts.get(t)})</option>
+                <option value="">All tiers ({warnScoped.length})</option>
+                {(Object.keys(TIER_LABEL) as ShareTier[]).filter((t) => tierCounts.has(t) || t === activeFilter).map((t) => (
+                  <option key={t} value={t}>{TIER_LABEL[t]} ({tierCounts.get(t) ?? 0})</option>
                 ))}
               </select>
+              {warnMessages.size > 0 && (
+                <select className={`${bulkSelect} max-w-[21rem] pointer-coarse:max-w-[27rem] ${bulkSelectFlex} max-sm:min-w-[12rem]`} value={activeWarning} aria-label="Filter by warning"
+                  onChange={(e) => { setWarnFilter(e.target.value); setBulkNote(null); }}>
+                  <option value="">All warnings ({warnedCount})</option>
+                  {warnOptions.map(([code, message]) => (
+                    <option key={code} value={code}>{sentenceCase(message)} ({warnCounts.get(code) ?? 0})</option>
+                  ))}
+                  {(warnCounts.has(NO_WARNINGS) || activeWarning === NO_WARNINGS) && (
+                    <option value={NO_WARNINGS}>No warnings ({warnCounts.get(NO_WARNINGS) ?? 0})</option>
+                  )}
+                </select>
+              )}
               <span aria-hidden="true" className="hidden max-sm:block basis-full h-0 max-sm:order-2" />
               <button type="button" className={`${bulkBtn} max-sm:order-3 max-sm:flex-1`} onClick={selectShown}
                 aria-label={selectLabel} disabled={selectionLocked || room <= 0 || addable === 0}>
@@ -358,7 +401,7 @@ export function AdSieveReviewStep({
               <span aria-hidden="true" className="hidden max-sm:block basis-full h-0 max-sm:order-4" />
               {bulkTiers.length > 0 && (
                 <>
-                  <select ref={bulkTierRef} className={`${bulkSelect} max-w-[11rem] max-sm:max-w-none max-sm:flex-1 max-sm:order-5`} value={effectiveBulkTier} disabled={tierLocked}
+                  <select ref={bulkTierRef} className={`${bulkSelect} max-w-[11rem] ${bulkSelectFlex} max-sm:order-5`} value={effectiveBulkTier} disabled={tierLocked}
                     aria-label={`Share all${scopeName} at`} onChange={(e) => setBulkTier(e.target.value as ShareTier | '')}>
                     <option value="">Share all at...</option>
                     {bulkTiers.map((t) => <option key={t} value={t}>{TIER_LABEL[t]}</option>)}
@@ -376,6 +419,9 @@ export function AdSieveReviewStep({
             )}
             {noteText && <p className="text-xs text-muted-foreground" role="status">{noteText}</p>}
           </div>
+        )}
+        {ids.length > 0 && shown.length === 0 && (
+          <p className="text-sm text-muted-foreground text-center py-8">No pattern matches these filters.</p>
         )}
         {shown.map((id) => {
           const entry = bodies.get(id)!;
