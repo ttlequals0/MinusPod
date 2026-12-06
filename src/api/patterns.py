@@ -1928,12 +1928,7 @@ def _handle_adjust_correction(db, pattern_service, slug, episode_id, original_ad
 
 
 def _decision_needs_recut(db, slug, episode_id) -> bool:
-    """Whether a review decision just recorded can change the audio or the ad chapters.
-
-    False only when the episode is processed, not already stamped, cutting its current markers
-    reproduces the applied cuts and the ad chapters would stay as they are. Any doubt answers
-    True: stamp, as every decision used to.
-    """
+    """Whether the decision just recorded can change the cuts or the ad chapters; any doubt answers True."""
     try:
         # Local imports: api/episodes imports this package, and publish pulls in the pipeline.
         from api.episodes import common

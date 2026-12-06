@@ -129,8 +129,7 @@ def _apply_needs_chapters_only(db, slug, episode_id, episode, markers) -> bool:
         _load_stored_dai_differential(slug, episode_id))
     false_positives = db.get_false_positive_corrections(episode['podcast_id'], episode_id)
     # An adjust leaves a cut marker's stored bounds alone until a recut replays it, so
-    # replay it on copies here too, or a widened cut would read as unchanged.
-    # Any doubt (a replay that raises on malformed bounds) answers False: a real recut.
+    # replay it on copies here too. A replay that raises answers False: a real recut.
     try:
         markers = copy.deepcopy(markers)
         _apply_boundary_adjustments(slug, episode_id, markers, episode=episode,

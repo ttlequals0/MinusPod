@@ -387,14 +387,9 @@ def _episode_embed_lock(key):
 
 
 def _plan_ad_chapter_rebuild(slug, episode_id, markers, episode=None, *, probe=True):
-    """The pure part of an ad-chapter rebuild: no embedding, no writes.
+    """What an ad-chapter rebuild would write, or None when the stored chapters already match or cannot be judged.
 
-    Returns None when the stored chapters already match (or cannot be judged),
-    else a dict with what the write needs: episode, chapters_json, merged, path,
-    exists, duration. With probe=False the duration is never read from the file:
-    when it would have to be, the plan answers "changed" (a dict with duration None)
-    rather than run ffprobe.
-    """
+    With probe=False a duration that only ffprobe could give answers "changed" (merged and duration None)."""
     if episode is None:
         episode = db.get_episode(slug, episode_id)
     if not episode or episode.get('status') != EpisodeStatus.PROCESSED.value:
@@ -444,12 +439,9 @@ def _plan_ad_chapter_rebuild(slug, episode_id, markers, episode=None, *, probe=T
 
 
 def ad_chapters_would_change(slug, episode_id, markers, episode=None) -> bool:
-    """True when rebuilding the ad chapters from `markers` would change them.
+    """True when rebuilding the ad chapters from `markers` would change them; read-only, no ffprobe.
 
-    Never embeds or writes, and never probes the audio file: a check that would need
-    the duration from ffprobe answers True. Fails safe: an episode that is not
-    processed, or any error, answers True so a caller errs toward stamping a recut.
-    """
+    An unprocessed episode, an error, or a duration only ffprobe could give answers True."""
     try:
         if episode is None:
             episode = db.get_episode(slug, episode_id)

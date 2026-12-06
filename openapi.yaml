@@ -3897,9 +3897,10 @@ paths:
                   recut_pending:
                     type: boolean
                     description: >-
-                      Always true when present. Returned by confirm, reject, adjust and
-                      recategorize when the span matches a stored marker: the decision is
-                      saved and takes effect in the audio at the next recut.
+                      True when the decision changes the cuts or the ad chapters: the episode
+                      is marked for recut and the change reaches the audio at the next recut.
+                      False when it changes neither. Returned by confirm, reject, adjust and
+                      recategorize when the span matches a stored marker.
                   marker:
                     type: object
                     description: >-
