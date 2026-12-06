@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider, useLocation } from 'react-router';
 import { sponsorsRedirectLoader, SetupGate } from './App';
 import { AuthProvider } from './context/AuthContext';
@@ -49,6 +49,23 @@ describe('SetupGate', () => {
     resolve({ passwordSet: false, authenticated: false, setupRequired: true, setupAccess: 'none' });
     expect(await screen.findByText('first run screen')).toBeTruthy();
     expect(screen.queryByText('app pages')).toBeNull();
+  });
+
+  it('renders the pages after a grace period when the status call is slow, then swaps to setup if it resolves', async () => {
+    vi.useFakeTimers();
+    try {
+      let resolve!: (s: AuthStatus) => void;
+      statusCall = () => new Promise<AuthStatus>((r) => { resolve = r; });
+      renderGate();
+      expect(screen.queryByText('app pages')).toBeNull();
+      await act(async () => { await vi.advanceTimersByTimeAsync(2100); });
+      expect(screen.getByText('app pages')).toBeTruthy();
+      await act(async () => { resolve({ passwordSet: false, authenticated: false, setupRequired: true, setupAccess: 'none' }); });
+      expect(screen.getByText('first run screen')).toBeTruthy();
+      expect(screen.queryByText('app pages')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('renders the pages once status says no setup is needed', async () => {

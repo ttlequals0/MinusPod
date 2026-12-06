@@ -152,7 +152,7 @@ export function AdSieveReviewStep({
 
   // Each filter's counts follow the other filter's selection, so a count always matches the rows it would show.
   const {
-    warnMessages, tierCounts, warnCounts, warnOptions, warnedCount, warnScoped, activeFilter, activeWarning, filtered, shown,
+    warnMessages, tierCounts, warnCounts, warnOptions, warnTotal, warnScoped, activeFilter, activeWarning, filtered, shown,
   } = useMemo(() => {
     const messages = new Map<string, string>();
     for (const id of ids) for (const w of warned.get(id) ?? []) if (!messages.has(w.code)) messages.set(w.code, w.message);
@@ -176,7 +176,7 @@ export function AdSieveReviewStep({
       tierCounts: tCounts,
       warnCounts: wCounts,
       warnOptions: [...messages].filter(([code]) => wCounts.has(code) || code === warning),
-      warnedCount: tierScoped.length - (wCounts.get(NO_WARNINGS) ?? 0),
+      warnTotal: tierScoped.length,
       warnScoped,
       activeFilter: tier,
       activeWarning: warning,
@@ -380,7 +380,7 @@ export function AdSieveReviewStep({
               {warnMessages.size > 0 && (
                 <select className={`${bulkSelect} max-w-[21rem] pointer-coarse:max-w-[27rem] ${bulkSelectFlex} max-sm:min-w-[12rem]`} value={activeWarning} aria-label="Filter by warning"
                   onChange={(e) => { setWarnFilter(e.target.value); setBulkNote(null); }}>
-                  <option value="">All warnings ({warnedCount})</option>
+                  <option value="">All warnings ({warnTotal})</option>
                   {warnOptions.map(([code, message]) => (
                     <option key={code} value={code}>{sentenceCase(message)} ({warnCounts.get(code) ?? 0})</option>
                   ))}

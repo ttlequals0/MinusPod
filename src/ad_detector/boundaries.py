@@ -1868,18 +1868,7 @@ def _full_fingerprint_match(marker: dict) -> bool:
 
 
 def fingerprint_match_crosses_neighbour_tail(last: dict, current: dict) -> bool:
-    """Whether a full fingerprint match and a neighbour of another category share only a tail.
-
-    current (sorted after last) starts inside last and runs past its end, so
-    the overlap is the end of last and the start of current. It counts as a
-    tail, the edge of one segment reaching into the next (a break jingle that
-    opens the intro, say), only while it is at most
-    PATTERN_TAIL_OVERLAP_MAX_SECONDS long and at most
-    PATTERN_TAIL_OVERLAP_MAX_RATIO of the shorter span. Anything longer, or one
-    span inside the other, describes the same audio and still folds. Text
-    pattern and partial fingerprint matches do not measure their edges closely
-    enough for this and always fold.
-    """
+    """Whether a full fingerprint match and a neighbour of another category overlap only by a short tail."""
     if not (pattern_match_category_differs(last, current)
             and (_full_fingerprint_match(last) or _full_fingerprint_match(current))
             and last['start'] <= current['start'] < last['end'] < current['end']):

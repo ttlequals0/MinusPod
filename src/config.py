@@ -618,10 +618,8 @@ PATTERN_TIGHTEN_MIN_CONFIDENCE = 0.9       # LLM confidence needed to tighten a 
 # Overlap a pattern match may share with a neighbour of another category and still count as touching it:
 # the fingerprint matcher places an alignment to within one second, and LLM edges are coarser still.
 PATTERN_SEAM_OVERLAP_SECONDS = 1.0
-# A full fingerprint match that starts inside a neighbour of another category and runs past its end still has
-# its own marker while the overlap is only the neighbour's tail: at most PATTERN_TAIL_OVERLAP_MAX_SECONDS and at
-# most PATTERN_TAIL_OVERLAP_MAX_RATIO of the shorter span (a break jingle that opens the intro, say). A longer
-# overlap describes the same audio and folds as before.
+# Overlap a full fingerprint match may share with the tail of a neighbour of another category and keep its own
+# marker: both limits apply, the ratio against the shorter span. A longer overlap is the same audio and folds.
 PATTERN_TAIL_OVERLAP_MAX_SECONDS = 5.0
 PATTERN_TAIL_OVERLAP_MAX_RATIO = 0.2
 # Minimum fraction of a span a user correction must cover to match it. Single source for the validator's

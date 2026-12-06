@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
 import { createBrowserRouter, Outlet, Navigate, redirect, useBlocker, type RouteObject } from 'react-router';
 import { captureDialogTrigger, ConfirmModal } from './components/Modal';
 import { hasUnsavedChanges, useAnyUnsavedChanges } from './hooks/useUnsavedChanges';
@@ -51,10 +51,17 @@ function RouteFallback() {
 }
 
 // A new install answers every API call with 503 until a password is set, so show setup instead of the errors.
-// A failed status call leaves isLoading false with setupRequired unset, so the app still renders.
+// The status call retries with backoff, so after STATUS_GRACE_MS the pages render and setup still replaces them if it resolves.
+const STATUS_GRACE_MS = 2000;
+
 export function SetupGate({ children }: { children: ReactNode }) {
   const { isLoading, setupRequired } = useAuth();
-  if (isLoading) return <RouteFallback />;
+  const [graceOver, setGraceOver] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setGraceOver(true), STATUS_GRACE_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  if (isLoading && !graceOver) return <RouteFallback />;
   if (setupRequired) return <Suspense fallback={<RouteFallback />}><FirstRunSetup /></Suspense>;
   return <>{children}</>;
 }

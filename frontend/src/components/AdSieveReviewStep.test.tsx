@@ -981,7 +981,7 @@ describe('AdSieveReviewStep bulk bar', () => {
     it('lists the codes that occur with their messages and counts', () => {
       renderStep({ preview: flagged() });
       expect(labels(warnSelect())).toEqual([
-        'All warnings (3)', 'New sponsor, check the spelling (2)', 'Long, check for more than one ad (2)', 'No warnings (1)',
+        'All warnings (4)', 'New sponsor, check the spelling (2)', 'Long, check for more than one ad (2)', 'No warnings (1)',
       ]);
     });
 
@@ -1000,7 +1000,7 @@ describe('AdSieveReviewStep bulk bar', () => {
       await userEvent.selectOptions(tierSelect(), 'show');
       expect(cards()).toEqual(['Pattern 3']);
       expect(labels(warnSelect())).toEqual([
-        'All warnings (1)', 'Long, check for more than one ad (1)', 'No warnings (1)',
+        'All warnings (2)', 'Long, check for more than one ad (1)', 'No warnings (1)',
       ]);
       expect(screen.getByRole('button', { name: 'Select all Show with warning "long, check for more than one ad"' })).toBeDefined();
     });

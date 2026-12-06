@@ -14,12 +14,16 @@ release notes.
 
 - The export review step has a filter for warning type next to the tier filter. It lists each warning that occurs with its count, plus No warnings, and the two filters combine. Select all, the bulk tier change and the batches of 50 work on the filtered list.
 - `GET /api/v1/patterns/cleanup` reports the run that is in progress as `run`, with its `id` and `patternsDone`, so a single cleanup run shows how far it is.
+- A new install that needs an application password now opens on a setup screen. It asks for the new password, and for the setup token when the browser is on another machine. When the server has no setup token, it explains how to set one and links the installation guide. Before, the pages showed unrelated loading errors and the first password could only be set from another machine with curl.
+- Settings > Security has the same setup token field when the first password is set from another machine.
+- `GET /api/v1/auth/status` reports `setupRequired`, and `setupAccess` while no password is set: `none`, `token` or `unavailable`.
 
 ### Changed
 
 - A pattern with no stored length no longer assumes a 90 second ad when only its opening or closing words match. The match now covers those words alone, and only when the transcript has word times for them and they run 30 seconds or less. Otherwise there is no match, and the log says why. A pause of 2 seconds or more between the words keeps the match an estimate, which is held for review. On a lone phrase, a global pattern that MinusPod learned by itself is always held. A feed-level learned pattern is cut on its matched words when they have no such pause. A lone phrase usually runs under the 7 second minimum ad length, so it is rarely cut alone, and the model's own detection still sees the ad.
 - Sometimes the model finds an ad over a match that only its opening or closing words placed. The pattern then learns the length from those words to the far end of the ad. It is never longer than the ad and never shorter than the words. Before, it learned the length of the whole ad, which may be a block of several reads.
 - On the seed corpus, show talk covered by pattern matches drops from 434 to 307 seconds and labelled ad time from 1633 to 1289 seconds.
+- A wrong setup token on `PUT /api/v1/auth/password` now counts toward a lockout. Five wrong tokens from a public address block further tries for 15 minutes. Before, wrong tokens were not limited.
 - A rejected Pattern Cleanup sponsor review now logs its reason. An answer below the minimum confidence logs at info level, and a malformed or refused answer stays a warning.
 
 ### Fixed
@@ -40,7 +44,7 @@ release notes.
 - A chapters-only rebuild now shows as a chapter regeneration on the episode page and no longer overlaps one on the same episode. While it runs, Regenerate chapters and a recut that would only rebuild the chapters are refused, and it replaces an earlier Regenerate chapters error.
 - Review with cleanup first no longer reports a running cleanup as failed after 10 minutes in a background tab. The browser stops the status checks while a tab is hidden, and the dialog's time limit kept counting. The dialog now gives up only when the run's progress has not moved across 10 minutes of status checks, and it keeps checking in a hidden tab. It also shows progress for a run of 50 or fewer patterns. After it gives up, pressing the button again picks up its own run if that is still going.
 - When the verification pass finds an ad covering most of a held cross-fetch differential, the whole measured block it touches is cut. Before, only the part inside the verification ad was cut. An ad found a few seconds into a dynamically inserted pre-roll left the block's first seconds in the audio as a not-cut detection.
-- A full fingerprint match of another category keeps its own marker when it only crosses the tail of the marker before it. The overlap may be at most 5 seconds and at most a fifth of the shorter span. Before, more than one second of overlap folded the two into one marker. An intro whose first 1.7 s is the break jingle at the end of a pre-roll took the pre-roll's category and lost its pattern, and the reviewer's trim then left the intro in the audio. Partial fingerprints, text-pattern matches and larger overlaps fold as before.
+- A full fingerprint match of another category keeps its own marker when it only crosses the tail of the marker before it. The overlap may be at most 5 seconds and at most a fifth of the shorter span. Before, more than one second of overlap folded the two into one marker. An intro whose first 1.7 s is the break jingle at the end of a pre-roll took the pre-roll's category and lost its pattern. The reviewer's trim then left the intro in the audio. Partial fingerprints, text-pattern matches and larger overlaps fold as before.
 
 ## [2.104.7] - 2026-12-05
 

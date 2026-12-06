@@ -171,6 +171,7 @@ static/
 !tests/unit/test_secrets_crypto.py
 !tests/unit/test_secrets_migration.py
 *password*
+!frontend/src/utils/passwordRules.ts
 cookies.txt
 
 # Personal data

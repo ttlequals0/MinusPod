@@ -57,6 +57,11 @@ async function assertContract(page: Page, scope = 'body') {
   }
 }
 
+// Fonts loaded and two frames painted, so a capture never lands on a half-rastered tile after a resize or scroll.
+const settle = (page: Page) => page.evaluate(
+  () => document.fonts.ready.then(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())))),
+);
+
 const openSecurity = async (page: Page) => {
   await page.goto('settings#api-tokens');
   await expect(page.getByText('No password set - app is publicly accessible')).toBeVisible();
@@ -195,6 +200,12 @@ test.describe('screenshots', () => {
           if (where === 'settings') {
             const section = page.locator('#api-tokens');
             await (access === 'unavailable' ? section.getByRole('link', { name: 'Installation guide' }) : section.getByRole('button', { name: 'Set password' })).scrollIntoViewIfNeeded();
+          }
+          await settle(page);
+          if (access !== 'unavailable') {
+            const submit = page.getByRole('button', { name: 'Set password' });
+            await expect(submit).toHaveText('Set password');
+            await expect(submit).toHaveCSS('border-radius', '4px');
           }
           await shoot(page, `${name}-${theme}-${width}`);
         }

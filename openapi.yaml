@@ -115,8 +115,10 @@ paths:
                     enum: [none, token, unavailable, null]
                     description: |
                       What this caller needs to set the first password with `PUT /auth/password`. Null once a password is set.
-                      `none` means nothing (a direct loopback caller, or no required auth and no setup token), `token` means the `X-MinusPod-Setup-Token` header (the server has `MINUSPOD_SETUP_TOKEN` set),
-                      and `unavailable` means a remote caller on a server with no setup token, so setup from this machine is impossible until the operator sets one and restarts.
+                      `none` means nothing is needed: a direct loopback caller, or no required auth and no setup token.
+                      `token` means the `X-MinusPod-Setup-Token` header, because the server has `MINUSPOD_SETUP_TOKEN` set.
+                      `unavailable` means a remote caller on a server with no setup token. Setup from that machine
+                      is impossible until the operator sets one and restarts.
 
   /auth/login:
     post:
@@ -224,7 +226,7 @@ paths:
         - Initial setup is allowed from loopback. When required auth is on,
           remote setup needs the configured value in X-MinusPod-Setup-Token.
           Setting MINUSPOD_SETUP_TOKEN applies the same check when required auth is off.
-          A rejected token never reaches the rate limit; instead five wrong
+          A rejected token does not count toward the rate limit. Five wrong
           tokens from a public IP address lock that address out for 15 minutes
           (429 with Retry-After).
         - An existing password requires currentPassword instead of CSRF.
