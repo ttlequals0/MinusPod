@@ -52,9 +52,12 @@ def _legacy_skip_reason(match, n_start, n_end, episode, false_positive_spans, al
 
 
 def _apply_boundary_adjustments(slug, episode_id, all_ads, episode=None,
-                                false_positive_spans=()):
+                                false_positive_spans=(), quiet=False):
     """Override ad bounds with boundary_adjustment corrections; newest wins, a newer same-span confirm settles
-    the marker, unmatched rows are skipped. With `episode`, legacy rows under 1 s or outside a held window are skipped."""
+    the marker, unmatched rows are skipped. With `episode`, legacy rows under 1 s or outside a held window are skipped.
+    `quiet` demotes the "Recut:" log lines to DEBUG, for read-only replays where no recut runs."""
+    log_info = audio_logger.debug if quiet else audio_logger.info
+    log_warning = audio_logger.debug if quiet else audio_logger.warning
     podcast = db.get_podcast_row(slug)
     corrections = db.get_episode_corrections(podcast['id'], episode_id) if podcast else []
     widen_s = resolve_held_widen_seconds(db)
@@ -84,7 +87,7 @@ def _apply_boundary_adjustments(slug, episode_id, all_ads, episode=None,
                       and overlap_seconds(o_start, o_end, ad['start'], ad['end']) > 0]
         candidates = [ad for ad in under_orig if id(ad) not in adjusted]
         if not candidates:
-            audio_logger.info(
+            log_info(
                 f"[{slug}:{episode_id}] Recut: boundary adjustment "
                 f"{o_start:.1f}s-{o_end:.1f}s has no matching ad; skipping"
             )
@@ -94,7 +97,7 @@ def _apply_boundary_adjustments(slug, episode_id, all_ads, episode=None,
             overlap_seconds(n_start, n_end, ad['start'], ad['end']),
             overlap_seconds(o_start, o_end, ad['start'], ad['end'])))
         if overlap_seconds(n_start, n_end, match['start'], match['end']) <= 0 and len(under_orig) > 1:
-            audio_logger.info(
+            log_info(
                 f"[{slug}:{episode_id}] Recut: boundary adjustment "
                 f"{o_start:.1f}s-{o_end:.1f}s spans several markers and matches none "
                 f"at {n_start:.1f}s-{n_end:.1f}s; skipping"
@@ -103,13 +106,13 @@ def _apply_boundary_adjustments(slug, episode_id, all_ads, episode=None,
         reason = _legacy_skip_reason(
             match, n_start, n_end, episode, false_positive_spans, all_ads, widen_s, cap)
         if reason:
-            audio_logger.warning(
+            log_warning(
                 f"[{slug}:{episode_id}] Recut: skipped legacy correction "
                 f"{n_start:.1f}-{n_end:.1f}: {reason}{id_suffix(c)}")
             continue
         adjusted.add(id(match))
         if spans_match(match['start'], match['end'], n_start, n_end, EDGE_TOLERANCE):
-            audio_logger.info(
+            log_info(
                 f"[{slug}:{episode_id}] Recut: boundary adjustment "
                 f"{o_start:.1f}s-{o_end:.1f}s already applied at {n_start:.1f}s-{n_end:.1f}s"
             )
@@ -121,7 +124,7 @@ def _apply_boundary_adjustments(slug, episode_id, all_ads, episode=None,
         clip_merge_spans(match, n_start, n_end)
         applied += 1
     if applied:
-        audio_logger.info(f"[{slug}:{episode_id}] Recut: applied {applied} boundary adjustment(s)")
+        log_info(f"[{slug}:{episode_id}] Recut: applied {applied} boundary adjustment(s)")
 
 
 def _split_recut_counts(total_cut, verification_count):

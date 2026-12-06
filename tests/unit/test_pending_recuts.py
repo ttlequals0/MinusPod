@@ -15,8 +15,10 @@ os.environ.setdefault('MINUSPOD_DATA_DIR', tempfile.mkdtemp(prefix='pending_recu
 os.environ.setdefault('SECRET_KEY', 'test-secret')
 
 from main_app import app
+from main_app import processing
 from main_app.pipeline import publish
-from api.episodes.runs import chapters_only_decisions
+from api.episodes import runs
+from api.episodes.runs import _apply_needs_chapters_only, chapters_only_decisions
 
 SLUG = 'pending-recut-test'
 EPISODE_ID = 'a1b2c3d4e5f6'
@@ -382,6 +384,87 @@ class TestChaptersOnlyApply:
         _correct(client, {'type': 'reject', 'original_ad': _original(HELD[0])})
         body = client.get('/api/v1/episodes/pending-recuts').get_json()
         assert body['episodes'][0]['recutReady'] is True
+
+
+WIDENED = {'type': 'adjust', 'original_ad': {'start': CUT_AD['start'], 'end': CUT_AD['end']},
+           'adjusted_start': 290.0, 'adjusted_end': 370.0}
+
+
+class TestBoundaryAdjustmentsCountAsCutChanges:
+    """An adjust leaves a cut marker's stored bounds alone until a recut replays it."""
+
+    @pytest.fixture(autouse=True)
+    def _pipeline_db(self, monkeypatch, reviewable):
+        # The boundary-adjustment replay reads the database through processing.
+        monkeypatch.setattr(processing, 'db', reviewable)
+
+    def test_widening_a_cut_ad_needs_a_recut(self, client, reviewable):
+        assert _correct(client, WIDENED).status_code == 200
+        row = reviewable.get_episode(SLUG, EPISODE_ID)
+        markers = runs.common._markers_from_row(row)
+        assert _apply_needs_chapters_only(reviewable, SLUG, EPISODE_ID, row, markers) is False
+
+    def test_an_already_applied_adjustment_stays_chapters_only(self, client, reviewable):
+        _correct(client, WIDENED)
+        # What a recut leaves behind: the marker and the cut carry the adjusted bounds.
+        reviewable.save_episode_details(
+            SLUG, EPISODE_ID,
+            ad_markers=[dict(CUT_AD, start=290.0, end=370.0)] + [dict(m) for m in HELD],
+            pending_review_count=len(HELD))
+        reviewable.save_applied_cuts(SLUG, EPISODE_ID, [{'start': 290.0, 'end': 370.0}])
+        row = reviewable.get_episode(SLUG, EPISODE_ID)
+        markers = runs.common._markers_from_row(row)
+        assert _apply_needs_chapters_only(reviewable, SLUG, EPISODE_ID, row, markers) is True
+
+    def test_apply_queues_a_real_recut_for_a_widened_cut(
+            self, client, reviewable, rebuilds, monkeypatch):
+        queued = []
+        monkeypatch.setattr(runs, '_check_recut_preconditions', lambda *a, **k: None)
+        monkeypatch.setattr(runs, '_queue_recut',
+                            lambda db, slug, episode_id, *a, **k: queued.append(episode_id))
+        assert _correct(client, WIDENED).status_code == 200
+        assert _pending(reviewable) == 1
+
+        body = client.post('/api/v1/episodes/pending-recuts/apply').get_json()
+
+        assert body == {'queued': 1, 'skipped': 0, 'chaptersRebuilding': 0}
+        assert queued == [EPISODE_ID]
+        assert rebuilds == []
+
+    def test_a_raising_replay_needs_a_recut_instead_of_a_500(
+            self, client, reviewable, rebuilds, monkeypatch, caplog):
+        from main_app.pipeline import recut
+        queued = []
+        monkeypatch.setattr(runs, '_check_recut_preconditions', lambda *a, **k: None)
+        monkeypatch.setattr(runs, '_queue_recut',
+                            lambda db, slug, episode_id, *a, **k: queued.append(episode_id))
+        assert _correct(client, WIDENED).status_code == 200
+        row = reviewable.get_episode(SLUG, EPISODE_ID)
+        markers = runs.common._markers_from_row(row)
+
+        def _boom(*a, **k):
+            raise TypeError('malformed bounds')
+        monkeypatch.setattr(recut, '_apply_boundary_adjustments', _boom)
+
+        with caplog.at_level('WARNING', logger='podcast.api'):
+            assert _apply_needs_chapters_only(
+                reviewable, SLUG, EPISODE_ID, row, markers) is False
+        assert sum('replay failed' in r.getMessage() for r in caplog.records) == 1
+
+        body = client.post('/api/v1/episodes/pending-recuts/apply').get_json()
+        assert body == {'queued': 1, 'skipped': 0, 'chaptersRebuilding': 0}
+        assert queued == [EPISODE_ID]
+
+    def test_the_check_replay_logs_no_recut_info_lines(
+            self, client, reviewable, caplog):
+        _correct(client, WIDENED)
+        row = reviewable.get_episode(SLUG, EPISODE_ID)
+        markers = runs.common._markers_from_row(row)
+        with caplog.at_level('DEBUG', logger='podcast.audio'):
+            _apply_needs_chapters_only(reviewable, SLUG, EPISODE_ID, row, markers)
+        recut_records = [r for r in caplog.records if 'Recut:' in r.getMessage()]
+        assert recut_records, 'the replay should still log at DEBUG'
+        assert all(r.levelname == 'DEBUG' for r in recut_records)
 
 
 class TestChaptersOnlyRunInTheBackground:
