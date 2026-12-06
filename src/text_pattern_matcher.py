@@ -609,6 +609,17 @@ def split_template_text(text: str) -> list[dict]:
     return segments
 
 
+def text_share_duration(duration, part: str, whole: str) -> float | None:
+    """The share of `duration` that `part` takes of `whole` by text length.
+
+    For a piece of a span whose inner timing is unknown. None without a
+    duration or text to share it by.
+    """
+    if isinstance(duration, bool) or not isinstance(duration, (int, float)) or not whole:
+        return None
+    return duration * len(part) / len(whole)
+
+
 def can_split_pattern(pattern: dict) -> bool:
     """Whether the pattern has at least two usable text pieces."""
     return bool(pattern.get('is_active')) and len(
@@ -2342,6 +2353,8 @@ class TextPatternMatcher:
                     new_id = self.db._create_ad_pattern_conn(
                         conn,
                         scope=current['scope'],
+                        duration=text_share_duration(
+                            current['avg_duration'], piece['text_template'], text),
                         podcast_id=current['podcast_id'],
                         network_id=current['network_id'],
                         dai_platform=current['dai_platform'],

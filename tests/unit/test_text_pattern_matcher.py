@@ -1593,3 +1593,9 @@ class TestPairedScanNearestOccurrence:
         matches = _make_bare_matcher()._find_phrase_matches(text, segs, segment_map, [pattern])
         intro_matches = [m for m in matches if m.match_type == "intro"]
         assert [(m.start, m.end, m.span_estimated) for m in intro_matches] == [(37.0, 66.0, False)]
+
+
+def test_text_share_duration_ignores_a_bool():
+    from text_pattern_matcher import text_share_duration
+    assert text_share_duration(True, 'a', 'ab') is None
+    assert text_share_duration(10.0, 'a', 'ab') == 5.0
