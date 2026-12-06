@@ -62,8 +62,7 @@ def test_public_show_intro_imports_without_creating_a_sponsor(catalog):
 ])
 def test_readiness_emits_the_server_submission_scope_field(fixture, field):
     incoming = _body(f'submit_pattern/{fixture}.request.json')
-    sponsor = {'id': 1, 'name': incoming['sponsor'], 'aliases': json.dumps(incoming['sponsor_aliases']),
-               'tags': json.dumps(incoming['sponsor_tags'])}
+    sponsor = {'id': 1, 'name': incoming['sponsor'], 'aliases': json.dumps(incoming['sponsor_aliases'])}
     outgoing = build_export_payload(
         {**incoming, 'sponsor_id': 1}, [sponsor], tier=incoming['tier'], shared_id=incoming[field])
     assert outgoing[field] == incoming[field]

@@ -115,10 +115,6 @@ function movedCount(s: SponsorCleanupSuggestion): number | null {
   return s.sponsor?.patternCount ?? null;
 }
 
-function tagList(value: unknown): string[] {
-  return Array.isArray(value) ? value.filter((t): t is string => typeof t === 'string') : [];
-}
-
 function Change({ s }: { s: SponsorCleanupSuggestion }) {
   if (s.status === 'rejected') {
     return <Consequence>Suggestion rejected. No changes were applied.</Consequence>;
@@ -140,7 +136,6 @@ function Change({ s }: { s: SponsorCleanupSuggestion }) {
   if (s.kind === 'sponsor_merge') {
     const into = s.payload.into ?? s.before?.target?.name ?? '(Unknown)';
     const moves = count == null ? 'its patterns' : plural(count, 'pattern');
-    const gained = tagList(pending ? s.payload.gainedTags : s.applied?.addedTags);
     return (
       <div className="space-y-2">
         <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">
@@ -154,9 +149,6 @@ function Change({ s }: { s: SponsorCleanupSuggestion }) {
             ? `Merges ${from} into ${into}. ${from} stays as an alias. Moves ${moves} to ${into}.`
             : `Moved ${moves} to ${into}. ${from} is retired and kept there as an alias.`}
         </Consequence>
-        {gained.length > 0 && (
-          <Consequence>{`${into} also gains the ${gained.length === 1 ? 'tag' : 'tags'}: ${gained.join(', ')}.`}</Consequence>
-        )}
       </div>
     );
   }

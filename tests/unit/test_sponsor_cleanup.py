@@ -8,6 +8,7 @@ import pytest
 
 import pattern_cleanup
 import sponsor_cleanup
+from api.pattern_cleanup import _sponsor_suggestion_view
 from cleanup_shared import MAX_REASONS, SuggestionNotFoundError, SuggestionStaleError, SuggestionStateError
 from community_export import check_readiness
 from community_text_rules import MAX_ALIASES
@@ -17,7 +18,6 @@ from sponsor_service import SponsorService
 from sponsor_normalize import find_known_sponsor, get_or_create_known_sponsor
 from text_pattern_matcher import TextPatternMatcher
 from utils.community_tags import sponsor_seed
-from utils.pattern_scope import pattern_passes_scope
 
 TEXT = ('This episode is brought to you by {name}. Visit {name} dot com slash show '
         'for twenty percent off your first order today.')
@@ -33,7 +33,11 @@ ORIGINAL_ROUTE = Route(phase='pattern_cleanup', provider_key='anthropic',
 
 
 def add_sponsor(db, name, aliases=(), tags=(), origin=None, patterns=1, text=None, **pattern_fields):
-    sid = db.create_known_sponsor(name=name, aliases=list(aliases), tags=list(tags), origin=origin)
+    sid = db.create_known_sponsor(name=name, aliases=list(aliases), origin=origin)
+    if tags:
+        conn = db.get_connection()
+        conn.execute('UPDATE known_sponsors SET tags = ? WHERE id = ?', (json.dumps(list(tags)), sid))
+        conn.commit()
     ids = [db.create_ad_pattern(
         scope='global', text_template=(text or TEXT.format(name=name)) + f' take {i}', sponsor_id=sid,
         created_by='auto', source='local', source_language='en', **pattern_fields) for i in range(patterns)]
@@ -394,7 +398,7 @@ def test_merge_approve_and_undo_restore_every_table_exactly(temp_db):
     assert {r['sponsor_id'] for r in conn.execute('SELECT sponsor_id FROM pattern_corrections')} == {winner}
     won = temp_db.get_known_sponsor_by_id(winner)
     assert json.loads(won['aliases']) == ['acme.com', 'Akme Holdings', 'akmeholdings.com']
-    assert json.loads(won['tags']) == ['tech', 'finance']
+    assert json.loads(won['tags']) == ['tech']
     lost = temp_db.get_known_sponsor_by_id(loser)
     assert lost['is_active'] == 0 and lost['name'] == 'Akme Holdings'
     assert json.loads(lost['aliases']) == ['akmeholdings.com']
@@ -526,56 +530,52 @@ def test_not_a_sponsor_undo_is_refused_when_the_row_was_reactivated(temp_db):
         sponsor_cleanup.undo_suggestion(temp_db, suggestion)
 
 
-def _community_passes(db, sid, feed_tags):
-    """Gate result of a community global pattern of this sponsor for a feed with these tags."""
-    tags = set(db.get_sponsor_tags_map().get(sid, []))
-    return pattern_passes_scope('global', None, None, 'community', tags, podcast_id='show', network_id=None,
-                                podcast_tag_set=set(feed_tags))
-
-
-def _fingerprint_tags(db, pattern_id):
-    db.create_audio_fingerprint(pattern_id, b'\x01\x02', 30.0)
-    rows = [r for r in db.get_active_fingerprints_with_scope() if r['pattern_id'] == pattern_id]
-    return set(rows[0]['sponsor_tags'])
-
-
-def test_not_a_sponsor_keeps_the_community_tag_gate_for_its_patterns(temp_db):
-    sid, _ = add_sponsor(temp_db, 'Security Hour', tags=['finance'])
-    pid = temp_db.create_ad_pattern(scope='global', text_template=TEXT.format(name='Security Hour') + ' community',
-                                    sponsor_id=sid, created_by='community', source='community', community_id='c-9',
-                                    source_language='en')
-    assert not _community_passes(temp_db, sid, ['tech'])
-    assert _community_passes(temp_db, sid, ['finance'])
-    suggestion = propose(temp_db, sid, action='not_sponsor')
+def test_merge_payload_and_applied_result_carry_no_tag_keys(temp_db):
+    winner, loser, *_ = _merge_fixture(temp_db)
+    suggestion = propose(temp_db, loser, action='merge', into='Acme Corp')
+    stored = temp_db.get_sponsor_cleanup_suggestion(suggestion)
+    assert 'gained_tags' not in stored['payload']
+    assert all('tags' not in snap for snap in stored['before'].values())
     sponsor_cleanup.apply_suggestion(temp_db, suggestion)
-    assert not _community_passes(temp_db, sid, ['tech'])
-    assert _community_passes(temp_db, sid, ['finance'])
-    assert _fingerprint_tags(temp_db, pid) == {'finance'}
-    sponsor_cleanup.undo_suggestion(temp_db, suggestion)
-    assert not _community_passes(temp_db, sid, ['tech'])
+    assert 'added_tags' not in temp_db.get_sponsor_cleanup_suggestion(suggestion)['applied']
 
 
-def test_merge_payload_names_the_tags_the_kept_sponsor_gains(temp_db):
+def test_merge_leaves_the_stored_tags_column_of_both_sponsors_untouched(temp_db):
     winner, loser, *_ = _merge_fixture(temp_db)
-    suggestion = temp_db.get_sponsor_cleanup_suggestion(propose(temp_db, loser, action='merge', into='Acme Corp'))
-    assert suggestion['payload']['gained_tags'] == ['finance']
-
-
-def test_merge_payload_gains_nothing_when_the_tag_sets_are_equal(temp_db):
-    add_sponsor(temp_db, 'Acme Corp', tags=['tech', 'finance'])
-    loser, _ = add_sponsor(temp_db, 'Akme Holdings', tags=['finance', 'tech'])
-    suggestion = temp_db.get_sponsor_cleanup_suggestion(propose(temp_db, loser, action='merge', into='Acme Corp'))
-    assert suggestion['payload']['gained_tags'] == []
-
-
-def test_merge_undo_restores_the_target_tags_byte_for_byte(temp_db):
-    winner, loser, *_ = _merge_fixture(temp_db)
-    raw = temp_db.get_known_sponsor_by_id(winner)['tags']
+    stored = lambda sid: temp_db.get_known_sponsor_by_id(sid)['tags']  # noqa: E731
+    raw = (stored(winner), stored(loser))
     suggestion = propose(temp_db, loser, action='merge', into='Acme Corp')
     sponsor_cleanup.apply_suggestion(temp_db, suggestion)
-    assert set(temp_db.get_sponsor_tags_map()[winner]) == {'tech', 'finance'}
+    assert (stored(winner), stored(loser)) == raw
     sponsor_cleanup.undo_suggestion(temp_db, suggestion)
-    assert temp_db.get_known_sponsor_by_id(winner)['tags'] == raw
+    assert (stored(winner), stored(loser)) == raw
+
+
+def test_an_old_stored_merge_suggestion_still_applies_undoes_and_lists_without_tag_keys(temp_db):
+    winner, loser, *_ = _merge_fixture(temp_db)
+    before = dump(temp_db)
+    suggestion = propose(temp_db, loser, action='merge', into='Acme Corp')
+    conn = temp_db.get_connection()
+    row = temp_db.get_sponsor_cleanup_suggestion(suggestion)
+    payload = {**row['payload'], 'gained_tags': ['finance']}
+    snapshots = {k: {**v, 'tags': json.loads(temp_db.get_known_sponsor_by_id(v['id'])['tags'])}
+                 for k, v in row['before'].items()}
+    conn.execute('UPDATE sponsor_cleanup_suggestions SET payload = ?, before = ? WHERE id = ?',
+                 (json.dumps(payload), json.dumps(snapshots), suggestion))
+    conn.commit()
+
+    sponsor_cleanup.apply_suggestion(temp_db, suggestion)
+    approved = temp_db.get_sponsor_cleanup_suggestion(suggestion)
+    old_applied = {**approved['applied'], 'added_tags': ['finance']}
+    conn.execute('UPDATE sponsor_cleanup_suggestions SET applied = ? WHERE id = ?', (json.dumps(old_applied), suggestion))
+    conn.commit()
+
+    listed = _sponsor_suggestion_view(temp_db.get_sponsor_cleanup_suggestion(suggestion))
+    assert 'gainedTags' not in listed['payload'] and 'addedTags' not in listed['applied']
+    assert all('tags' not in snap for snap in listed['before'].values())
+
+    sponsor_cleanup.undo_suggestion(temp_db, suggestion)
+    assert dump(temp_db) == before
 
 
 # --- reject and state ---

@@ -23,9 +23,11 @@ Layered defenses:
 
 from __future__ import annotations
 
+import contextvars
 import enum
 import logging
 import os
+import threading
 import time
 from typing import Protocol
 from urllib.parse import urlparse
@@ -56,6 +58,10 @@ class IncompleteResponseError(Exception):
 
 class ResponseDeadlineError(Exception):
     """Raised when a streamed body is still arriving at the caller's deadline."""
+
+
+class _WorkerAbandoned(ResponseDeadlineError):
+    """The deadline passed mid-request; the worker thread still holds the session and closes it."""
 
 
 class _ChunkedResponse(Protocol):
@@ -229,6 +235,80 @@ def new_revalidating_session(
     return _RevalidatingSession(trust, max_redirects)
 
 
+_DEADLINE_GRACE_S = 0.5
+# A server that drips headers keeps an abandoned worker alive; past this many, new deadline calls fail fast.
+_MAX_STALLED_WORKERS = 8
+_stalled_workers = 0
+_stalled_lock = threading.Lock()
+
+
+def _stalled(change: int) -> int:
+    global _stalled_workers
+    with _stalled_lock:
+        _stalled_workers += change
+        return _stalled_workers
+
+
+def _call_within_deadline(call, timeout: float, deadline: float | None, on_abandon=None):
+    """Run call(socket_timeout) under a time.monotonic() deadline; an abandoned worker closes a late response, then on_abandon()."""
+    if deadline is None:
+        return call(timeout)
+    if _stalled(0) >= _MAX_STALLED_WORKERS:
+        raise ResponseDeadlineError("too many earlier requests are still stalled past their deadline")
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise ResponseDeadlineError("deadline passed before the request started")
+    # The socket timeout cannot bound a server that drips headers; the grace lets the deadline error win the race.
+    effective = max(0.001, min(timeout, remaining + _DEADLINE_GRACE_S))
+    lock = threading.Lock()
+    finished = threading.Event()
+    box: dict = {}
+
+    def work():
+        try:
+            outcome = {'value': call(effective)}
+        except Exception as exc:  # noqa: BLE001 - re-raised in the caller
+            outcome = {'error': exc}
+        with lock:
+            if box.get('abandoned'):
+                _stalled(-1)
+                late = outcome.get('value')
+                if late is not None:
+                    late.close()
+                if on_abandon is not None:
+                    on_abandon()
+                return
+            box.update(outcome)
+        finished.set()
+
+    context = contextvars.copy_context()
+    threading.Thread(target=context.run, args=(work,), daemon=True).start()
+    if not finished.wait(remaining):
+        with lock:
+            if not box:
+                box['abandoned'] = True
+                _stalled(1)
+                raise _WorkerAbandoned("no response headers by the deadline")
+    if 'error' in box:
+        raise box['error']
+    return box['value']
+
+
+def _send(session, owned: bool, stream: bool, timeout: float, deadline: float | None, call):
+    """Run the request; an owned session is closed here unless a stream succeeded, or by the worker when it was abandoned."""
+    try:
+        response = _call_within_deadline(call, timeout, deadline, session.close if owned else None)
+    except _WorkerAbandoned:
+        raise
+    except BaseException:
+        if owned:
+            session.close()
+        raise
+    if owned and not stream:
+        session.close()
+    return response
+
+
 def safe_get(
     url: str,
     trust: URLTrust,
@@ -238,10 +318,13 @@ def safe_get(
     stream: bool = False,
     headers: dict | None = None,
     proxies: dict | None = None,
+    deadline: float | None = None,
 ) -> requests.Response:
     """GET ``url`` via a session that revalidates every redirect hop.
 
     ``proxies`` is an operator-supplied requests proxy mapping; the origin URL is still validated.
+    ``deadline`` (time.monotonic()) bounds connect and headers, raising ``ResponseDeadlineError``;
+    pass the same value to ``read_response_capped`` to cover the body.
 
     Raises ``SSRFError`` for disallowed URLs (initial or redirect targets)
     and ``requests.RequestException`` for network errors. Callers apply
@@ -250,20 +333,17 @@ def safe_get(
     # Pre-flight verdict only; PinnedHTTPAdapter re-validates at connect time.
     _validate_for_tier(url, trust)
     session = _RevalidatingSession(trust, max_redirects)
-    try:
-        return session.get(url, timeout=timeout, stream=stream, headers=headers, proxies=proxies)
-    finally:
-        if not stream:
-            session.close()
+    return _send(session, True, stream, timeout, deadline,
+                 lambda t: session.get(url, timeout=t, stream=stream, headers=headers, proxies=proxies))
 
 
 def get_feed_content_with_agents(url: str, agents: list[str], accept: str, *,
                                  timeout: float = HTTP_TIMEOUT_API,
                                  extra_headers: dict | None = None,
-                                 on_fallback_ok=None) -> requests.Response:
+                                 on_fallback_ok=None, deadline: float | None = None) -> requests.Response:
     """Streamed feed-content GET that tries each User-Agent in order, moving on after a 403.
 
-    on_fallback_ok is called when a later agent got a non-error response."""
+    on_fallback_ok is called when a later agent got a non-error response; ``deadline`` as in ``safe_get``."""
     if not agents:
         raise ValueError("no User-Agent to fetch with")
     for i, agent in enumerate(agents):
@@ -274,6 +354,7 @@ def get_feed_content_with_agents(url: str, agents: list[str], accept: str, *,
             timeout=timeout,
             stream=True,
             headers={**(extra_headers or {}), 'User-Agent': agent, 'Accept': accept},
+            deadline=deadline,
         )
         if response.status_code == 403 and i < len(agents) - 1:
             response.close()
@@ -335,28 +416,21 @@ def safe_post(
     headers: dict | None = None,
     stream: bool = False,
     session: requests.Session | None = None,
+    deadline: float | None = None,
 ) -> requests.Response:
     """POST ``url`` via a session that revalidates every redirect hop.
 
     Same per-hop trust-tier revalidation as ``safe_get``. Raises ``SSRFError``
     on rejected URLs. With ``stream=True`` the caller closes the response.
     A caller-supplied ``session`` (from new_revalidating_session) is reused and
-    never closed here.
+    never closed here. ``deadline`` as in ``safe_get``.
     """
     _validate_for_tier(url, trust)
     owned = session is None
+    if not owned and deadline is not None:
+        # An abandoned worker would keep using a session the caller goes on to reuse.
+        raise ValueError("deadline cannot be combined with a caller-supplied session")
     if owned:
         session = _RevalidatingSession(trust, max_redirects)
-    try:
-        return session.post(
-            url,
-            timeout=timeout,
-            data=data,
-            json=json,
-            files=files,
-            headers=headers,
-            stream=stream,
-        )
-    finally:
-        if owned and not stream:
-            session.close()
+    return _send(session, owned, stream, timeout, deadline, lambda t: session.post(
+        url, timeout=t, data=data, json=json, files=files, headers=headers, stream=stream))

@@ -27,20 +27,6 @@ def seeded_feed(app_client):
 
 
 @pytest.fixture
-def stub_fingerprinting(monkeypatch):
-    """fpcalc found, generation stubbed: no audio is decoded."""
-    from audio_fingerprinter import AudioFingerprint, AudioFingerprinter
-    calls = []
-
-    def generate(self, audio_path, start=0, duration=None):
-        calls.append((audio_path, start, duration))
-        return AudioFingerprint(fingerprint=f'AQAA{start}', duration=duration)
-    monkeypatch.setattr(AudioFingerprinter, '_find_fpcalc', lambda self: '/usr/bin/fpcalc')
-    monkeypatch.setattr(AudioFingerprinter, 'generate_fingerprint', generate)
-    return calls
-
-
-@pytest.fixture
 def fp_feed(app_client):
     """A feed with one processed episode; the database handle."""
     from api import get_database

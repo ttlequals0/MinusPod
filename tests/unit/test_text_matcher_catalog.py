@@ -30,7 +30,7 @@ def _segments():
 
 
 def test_unchanged_catalog_is_not_reread_until_another_worker_writes(temp_db, monkeypatch):
-    sponsor_id = temp_db.create_known_sponsor('Acme', tags=['science'])
+    sponsor_id = temp_db.create_known_sponsor('Acme')
     pattern_id = temp_db.create_ad_pattern(
         scope='global', source='community', sponsor_id=sponsor_id,
         text_template=AD_COPY, duration=30.0)
@@ -43,13 +43,13 @@ def test_unchanged_catalog_is_not_reread_until_another_worker_writes(temp_db, mo
 
     assert matcher.find_matches(_segments())
     temp_db.increment_pattern_match(pattern_id)
-    assert matcher.find_matches(_segments(), podcast_tags={'science'})
+    assert matcher.find_matches(_segments())
     assert reads == []
 
     with sqlite3.connect(temp_db.db_path) as other_worker:
-        other_worker.execute("UPDATE known_sponsors SET tags = '[\"finance\"]' WHERE id = ?",
+        other_worker.execute("UPDATE known_sponsors SET segment_category = 'cross_promo' WHERE id = ?",
                              (sponsor_id,))
-    assert matcher.find_matches(_segments(), podcast_tags={'science'}) == []
+    assert matcher.find_matches(_segments())
     assert reads == [1]
 
     with sqlite3.connect(temp_db.db_path) as other_worker:

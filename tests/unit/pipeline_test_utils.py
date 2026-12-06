@@ -37,7 +37,7 @@ def _run_pipeline(first_pass_ads, segment_actions, late_synthesized_ad=None,
     late_synthesized_ad is appended after the keep partition; held_categories are held instead of cut.
     """
     podcast_row = {'id': 1, 'slug': 'keep-feed', 'description': None,
-                   'tags': None, 'dai_platform': None,
+                   'dai_platform': None,
                    'passthrough_enabled': None, 'skip_ad_detection': None,
                    'detection_mode': None, 'hold_for_review': 1}
     segments = SEGMENTS if segments is None else segments

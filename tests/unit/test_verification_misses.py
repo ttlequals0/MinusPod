@@ -136,6 +136,7 @@ class TestRecordVerificationMissesAutoCreate:
             category=None,
             ad={"sponsor": "NewSponsor", "start": 100, "end": 160,
                 "confidence": 0.95, "reason": "NewSponsor ad"},
+            queue_cleanup=True,
         )
 
     def test_no_auto_create_when_segments_missing(self):

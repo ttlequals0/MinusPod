@@ -1,6 +1,7 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import { sharedStub, patternStats, sponsorRow } from './fixtures/stubs';
 
 test.skip(!process.env.MINUSPOD_DOC_SHOTS, 'doc screenshots run on demand');
 
@@ -124,6 +125,76 @@ for (const s of SHOTS) {
       await page.mouse.move(0, 0);
       await page.waitForTimeout(400);
       await page.screenshot({ path: path.join(OUT, `episode-detail-${s.name}.png`), fullPage: false });
+    });
+  });
+}
+
+// Neutral placeholder catalog for the Patterns and Sponsors shots.
+const SPONSOR_NAMES: Array<[string, string[], string | null]> = [
+  ['Acme', ['Acme Co', 'Acme Corp'], 'Software'], ['Example Co', [], null], ['Globex', ['Globex Corporation'], 'Finance'],
+  ['Initech', [], 'Software'], ['Umbrella Foods', ['Umbrella'], 'Food'], ['Widgetco', ['Widget Co'], 'Consumer goods'],
+  ['Hooli', [], null], ['Stark Supply', [], 'Consumer goods'], ['Wayne Telecom', ['Wayne'], 'Telecom'],
+];
+const PATTERN_SPONSORS = ['Acme', 'Globex', 'Initech', 'Widgetco', 'Umbrella Foods', 'Hooli', 'Example Co', 'Stark Supply'];
+const SHOW_NAMES = ['The Daily Tech Show', 'Example Podcast', 'The Daily Tech Show', 'Example Podcast'];
+const pattern = (i: number) => ({
+  id: 2340 - i, scope: i % 4 === 3 ? 'global' : 'podcast', network_id: null, podcast_id: i % 4 === 3 ? null : `p${i % 2}`,
+  podcast_name: i % 4 === 3 ? null : SHOW_NAMES[i % 4], dai_platform: null,
+  text_template: `This episode is brought to you by ${PATTERN_SPONSORS[i]}. Visit example.com slash show for twenty percent off.`,
+  intro_variants: '[]', outro_variants: '[]', sponsor: PATTERN_SPONSORS[i], confirmation_count: i % 3, false_positive_count: 0,
+  last_matched_at: i % 3 === 0 ? null : iso(-86_400_000 * (i + 1)), created_at: iso(-86_400_000 * (i + 2)), created_from_episode_id: null,
+  is_active: true, can_split: false, disabled_at: null, disabled_reason: null, created_by: 'auto', source: 'local', category: 'sponsor',
+  trust: 'trusted', cleanup_queued: false,
+  audio: i % 3 === 0 ? { state: 'none', available: false, matchCount: 0, meanSimilarity: null } : { state: 'active', available: true, matchCount: i, meanSimilarity: 0.95 },
+});
+
+async function mockCatalog(page: Page) {
+  await mockApi(page);
+  const patterns = PATTERN_SPONSORS.map((_, i) => pattern(i));
+  await page.route('**/api/v1/**', async (route: Route) => {
+    const p = new URL(route.request().url()).pathname.replace(/^.*\/api\/v1/, '');
+    let body: unknown;
+    if (p === '/sponsors') body = { sponsors: SPONSOR_NAMES.map(([n, a, c], i) => sponsorRow(i + 1, n, a, c)) };
+    else if (p === '/patterns') body = { patterns };
+    else if (p === '/patterns/stats') body = { ...patternStats(patterns.length), by_scope: { global: 2, podcast: 6 } };
+    else if (p === '/patterns/corrections/unresolved') body = { corrections: [], total: 0 };
+    else if (p === '/community-patterns/sync-status' || p === '/settings/community-sync') {
+      body = {
+        consent: 'contribute', consentPromptMoved: false, enabled: true, serverUrl: 'https://patterns.example.com', frequency: 'daily',
+        nextSyncAt: iso(86_400_000), lastRun: iso(-3_600_000), lastSuccessAt: iso(-3_600_000), lastChanged: 4, lastError: null,
+        lastSummary: null, cursor: 5, categories: ['sponsor'], categoryBreakdown: { sponsor: 3 }, instanceIdSet: true,
+        publicSubmitterId: 'ab'.repeat(32), cryptoReady: true, serverContract: null, writesPaused: null, running: false,
+        communityPatternsMatchingEnabled: true, communitySnapshotsKeep: 3,
+      };
+    } else body = sharedStub(p);
+    if (body === undefined) return route.fallback();
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+  });
+}
+
+for (const s of SHOTS) {
+  test.describe(`doc screenshot patterns and sponsors ${s.name}`, () => {
+    test.use({ viewport: { width: s.width, height: s.height }, hasTouch: s.mobile, isMobile: s.mobile, colorScheme: 'dark' });
+
+    test('patterns', async ({ page }) => {
+      await page.addInitScript(() => { localStorage.setItem('theme', 'dark'); localStorage.setItem('themeId', 'ayu'); });
+      await mockCatalog(page);
+      await page.goto('patterns');
+      await expect(page.getByText('Total', { exact: true }).locator('visible=true').first()).toBeVisible({ timeout: 15_000 });
+      if (!s.mobile) await expect(page.getByText('The Daily Tech Show').locator('visible=true').first()).toBeVisible();
+      await page.mouse.move(0, 0);
+      await page.waitForTimeout(400);
+      await page.screenshot({ path: path.join(OUT, `patterns-${s.name}.png`), fullPage: false });
+    });
+
+    test('sponsors', async ({ page }) => {
+      await page.addInitScript(() => { localStorage.setItem('theme', 'dark'); localStorage.setItem('themeId', 'ayu'); });
+      await mockCatalog(page);
+      await page.goto('patterns?tab=sponsors');
+      await expect(page.getByText('Widgetco', { exact: true }).locator('visible=true').first()).toBeVisible({ timeout: 15_000 });
+      await page.mouse.move(0, 0);
+      await page.waitForTimeout(400);
+      await page.screenshot({ path: path.join(OUT, `sponsors-${s.name}.png`), fullPage: false });
     });
   });
 }

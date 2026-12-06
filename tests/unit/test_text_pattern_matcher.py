@@ -933,22 +933,24 @@ def test_catalog_read_failure_skips_stale_patterns_then_recovers(temp_db, monkey
     assert matcher.find_matches(segments)
 
 
-def test_community_tag_edit_updates_matcher_across_connections(temp_db):
+def test_community_pattern_matches_whatever_tags_its_sponsor_stores(temp_db):
     transcript = ('This episode is sponsored by Acme. '
                   'Visit acme.com and use code PODCAST for a free trial.')
-    sponsor_id = temp_db.create_known_sponsor('Acme', tags=['science'])
+    sponsor_id = temp_db.create_known_sponsor('Acme')
+    with sqlite3.connect(temp_db.db_path) as other_worker:
+        other_worker.execute("UPDATE known_sponsors SET tags = '[\"gambling\"]' WHERE id = ?", (sponsor_id,))
     temp_db.create_ad_pattern(
         scope='global', source='community', sponsor_id=sponsor_id,
         text_template=transcript, intro_variants=[transcript], duration=30.0)
     matcher = TextPatternMatcher(db=temp_db)
     segments = [{'start': 0.0, 'end': 30.0, 'text': transcript}]
 
-    assert matcher.find_matches(segments, podcast_tags={'science'})
+    assert matcher.find_matches(segments, podcast_id='example-podcast')
     with sqlite3.connect(temp_db.db_path) as other_worker:
         other_worker.execute(
             "UPDATE known_sponsors SET tags = '[\"finance\"]' WHERE id = ?",
             (sponsor_id,))
-    assert matcher.find_matches(segments, podcast_tags={'science'}) == []
+    assert matcher.find_matches(segments, podcast_id='example-podcast')
 
 
 def test_catalog_refresh_waits_for_inflight_matching(temp_db, monkeypatch):

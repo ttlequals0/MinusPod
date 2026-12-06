@@ -16,8 +16,8 @@ SEGMENTS = [{'start': 0.0, 'end': 60.0, 'text': FILLER + AD_COPY + ' ' + FILLER}
 
 
 def gate(pattern_platform, platform, scope='platform'):
-    return pattern_passes_scope(scope, None, None, 'local', set(), podcast_id='p', network_id=None,
-                                podcast_tag_set=set(), pattern_platform=pattern_platform, platform=platform)
+    return pattern_passes_scope(scope, None, None, podcast_id='p', network_id=None,
+                                pattern_platform=pattern_platform, platform=platform)
 
 
 @pytest.mark.parametrize('pattern_platform, platform, expected', [
@@ -37,13 +37,12 @@ def test_platform_gate_fails_closed(pattern_platform, platform, expected):
 
 def test_platform_pattern_is_never_treated_as_global():
     assert gate(None, None) is False
-    assert pattern_passes_scope('global', None, None, 'local', set(), podcast_id='p',
-                                network_id=None, podcast_tag_set=set()) is True
+    assert pattern_passes_scope('global', None, None, podcast_id='p', network_id=None) is True
 
 
 def test_other_scopes_ignore_the_platform():
-    assert pattern_passes_scope('podcast', None, 'p', 'local', set(), podcast_id='p', network_id=None,
-                                podcast_tag_set=set(), pattern_platform='acast', platform='megaphone')
+    assert pattern_passes_scope('podcast', None, 'p', podcast_id='p', network_id=None,
+                                pattern_platform='acast', platform='megaphone')
 
 
 @pytest.fixture
@@ -76,7 +75,7 @@ def test_fingerprint_scope_filter(temp_db, platform_pattern, monkeypatch):
     ]
     fp = AudioFingerprinter(db=temp_db)
     monkeypatch.setattr(fp, '_load_fingerprints_from_db', lambda: rows)
-    ids = lambda platform: [r[0] for r in fp._in_scope_fingerprints('p', None, None, platform)]  # noqa: E731
+    ids = lambda platform: [r[0] for r in fp._in_scope_fingerprints('p', None, platform)]  # noqa: E731
     assert ids('megaphone') == [1, 3]
     assert ids('acast') == [3]
     assert ids(None) == [3]
@@ -102,12 +101,10 @@ def test_match_history_scope_uses_the_platform(temp_db, platform_pattern):
     pattern = temp_db._patterns_for_scope({platform_pattern})[platform_pattern]
     scope = temp_db._episode_scope('show')
     assert pattern_passes_scope(pattern['scope'], pattern['network_id'], pattern['podcast_id'],
-                                pattern['source'], pattern['sponsor_tags'],
                                 pattern_platform=pattern['dai_platform'], **scope) is False
     temp_db.update_podcast('show', dai_platform='megaphone')
     scope = temp_db._episode_scope('show')
     assert pattern_passes_scope(pattern['scope'], pattern['network_id'], pattern['podcast_id'],
-                                pattern['source'], pattern['sponsor_tags'],
                                 pattern_platform=pattern['dai_platform'], **scope) is True
 
 

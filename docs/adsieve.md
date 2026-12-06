@@ -45,7 +45,7 @@ pattern. See [On the Patterns page](#on-the-patterns-page).
 
 ## What is built
 
-This is the state of the app side. The server side is described under
+The server side is described under
 [The server](#the-server), and its own status is on the
 [AdSieve status page](https://github.com/ttlequals0/AdSieve/blob/main/docs/status.md).
 The versions are the MinusPod releases that first carried each part.
@@ -96,7 +96,7 @@ A sync request carries no instance ID and nothing that names your feeds.
 MinusPod does not follow redirects from the AdSieve server.
 
 A submission sends the pattern text, its intro and outro variants and its
-average duration. It also sends the sponsor with its aliases and tags, the
+average duration. It also sends the sponsor with its aliases, the
 language, the category, the MinusPod version, and the tier with its network ID,
 ad platform ID or show guid. A vote sends the vote and its reason. Submissions and votes carry the
 instance ID. The server stores only a hash of it.
@@ -226,6 +226,11 @@ exceptions:
   patterns. It keeps the newest three by default. Settings lists the copies
   under Sync history with a Restore button. See
   [Configuration](configuration.md#adsieve-beta).
+- A copy saved from a different AdSieve server than the one configured now, or
+  saved while a server change was waiting for its first full sync, cannot be
+  restored, because that would bring the old server's patterns back under the
+  new server. A copy saved before this
+  check existed restores unless a server change is waiting.
 - Remove all AdSieve patterns deletes every AdSieve pattern, protected ones
   included, and the saved sync history. While receiving is on, the patterns
   download again at the next sync.
@@ -257,17 +262,18 @@ open and the last check is more than 5 minutes old, MinusPod sends one small
 request to the server's `/health/ready` (at most once every 5 minutes per worker
 process) and shows the result. That route also queries the server's database.
 Closing the panel, or collapsing the System status section, stops the checks.
-With the System health panel closed nothing re-checks the server, so after an
+With the System health panel closed nothing re-checks the server. After an
 outage the stored state stays "not reachable" until the next successful sync or
 send, or until the panel is opened, which checks again.
 The status read waits at most 5 seconds for the check. A slower check finishes
 in the background, records its result, and the next status read shows it. The
-request itself has a 4 second connect timeout, a 4 second wait for the
-headers and a 4 second limit on the body. One last read can block for up to 4
-more seconds after the body limit passes, and a DNS lookup has no timeout of its
-own. So a hung check can run for about 16 seconds plus the lookup, and no new
-check starts until it ends. A sync uses a 20 second timeout, so a slow server can read
-as timed out in this panel check and as reachable after a sync.
+request has one 4 second limit covering connecting, the wait for the
+headers and the body. A server that sends its headers a few bytes at a time
+therefore cannot hold the check open. A body that arrives in drips can overshoot the limit
+by one more 4 second wait, and a DNS lookup has no timeout of its own. No new
+check starts until it ends. A sync request waits up to 20 seconds on each socket
+operation and up to 60 seconds in all. A slow server can therefore read as timed
+out in this panel check and as reachable after a sync.
 
 The panel check is strict. The row reads reachable only when the server answers
 200 with status "ready", or when a sync or send completes with a 2xx answer.
@@ -315,7 +321,10 @@ vote fail.
 - State badges sit beside the chip: Edited for an AdSieve pattern you changed,
   a removal badge when AdSieve removed a pattern that you protected or edited,
   Submitted or Submitted as a variant, and Rejected by AdSieve. Not used shows
-  while the matching switch is off.
+  while the matching switch is off. Waiting for review marks a pattern that
+  [Pattern Cleanup](pattern-cleanup.md#fix-new-patterns-automatically) has not
+  reviewed yet. Such a pattern is left out of matching and out of sharing until
+  its review has run.
 - An AdSieve pattern has upvote and downvote buttons and a Protect from sync
   button that turns into Unprotect. On a narrow card the Protect label
   shortens to Protect so the button and the votes stay on one line. Its
@@ -417,27 +426,9 @@ and the tab then shows the result. After a pattern is submitted the tab shows it
 state and when it was sent, with no Share button. Unsaved edits on the Details
 tab disable Share until you save.
 
-### Tags
-
-A tag names the podcast genre (such as `business` or `true_crime`) or the sponsor
-industry (such as `vpn` or `finance`) a sponsor fits. Receiving instances filter
-the All tier locally by tag and language. The tags come from a fixed list, and a
-tag outside it makes the readiness check reject the pattern. You pick tags from
-that list, shown as buttons in groups. The check
-warns "add a tag" when the sponsor has none. A show-level pattern names no
-sponsor, so it has no tags to add.
-
-You can set tags in three places:
-
-| Where | What it does |
-|---|---|
-| Sponsors tab on the Patterns page | Pick tags to save them on the sponsor. Every later submission for that sponsor carries them. |
-| Share tab, Edit sponsor and tags | Opens with the sponsor, aliases and tags that would be sent. Pick tags to change this submission only. The sponsor keeps its saved tags. |
-| Bulk review step, Edit sponsor and tags | Opens the same way. Applies to that pattern's submission only. The sponsor keeps its saved tags. |
-
-An edit in the Share tab or the bulk review step runs the readiness check again
-with your values, and Share or Send then sends them. Neither one changes the
-sponsor, so set the tags on the Sponsors tab when you want them kept.
+An edit of the sponsor or its aliases in the Share tab or the bulk review step
+runs the readiness check again with your values, and Share or Send then sends
+them. Neither one changes the saved sponsor.
 
 A version pause or a rate limit shows its notice and disables Share in the Share
 tab and Send in the bulk review step.
@@ -445,17 +436,26 @@ tab and Send in the bulk review step.
 The steps of the bulk flow:
 
 1. The readiness check lists patterns as ready, ready with warnings or rejected. See
-   [Configuration](configuration.md#what-the-readiness-check-looks-at).
+   [Configuration](configuration.md#what-the-readiness-check-looks-at). The Ready
+   and Ready with warnings groups each have a checkbox, both checked at first.
+   Untick one to leave that group out of the review. The dialog shows how many
+   ready patterns go to review, and Submit needs at least one group.
 2. Submit to AdSieve tries to update the catalog, checks again, then opens the review.
    If the sync fails, the check uses the catalog already on this instance.
 3. Review the cleaned text, variants and other fields, the duplicate comparison,
-   and the sharing tier. The narrowest tier is preselected. You can edit the sponsor and tags for this
-   submission only; see [Tags](#tags).
-4. Review with cleanup first asks your Pattern Cleanup model to review up to 50 selected patterns.
-   It needs an LLM provider; System One is unsupported. Approve or reject suggestions, then check again before sending.
+   and the sharing tier. The narrowest tier is preselected. You can edit the sponsor for this
+   submission only.
+4. Review with cleanup first asks your Pattern Cleanup model to review the selected patterns, up to 1000,
+   in consecutive runs of 50 with a progress line. It needs an LLM provider; System One is unsupported. Approve or reject suggestions, then check again before sending.
    See [Pattern Cleanup](pattern-cleanup.md).
 5. Confirm each pattern, then press Send, up to 50 patterns at a time.
-   Changed fields need confirmation again. Nothing is sent to AdSieve until you press Send.
+   Changed fields need confirmation again. A bar above the pattern cards helps
+   with a long list: Filter by tier narrows the list, Select all selects every
+   listed pattern up to the limit of 50 per send, Clear selection empties the
+   selection, and Share all at sets one tier on every listed pattern that allows
+   it. Patterns that were selected stay selected after a bulk tier change, and
+   their review shows the new tier. A pattern you edit by hand has to be
+   confirmed again. Nothing is sent to AdSieve until you press Send.
 
 Results appear on each pattern as they arrive:
 
@@ -501,13 +501,24 @@ catalog. The scheduled sync, Sync now and the first sync still look up shows.
   vote and submission until the time the server gives. The status bar shows an
   AdSieve rate limit message. Dismissing it hides only the message and the hold
   stays. Syncs continue during a hold.
+- Send still works during a hold. The submissions are checked as usual, accepted and kept in the
+  send queue. Nothing goes to AdSieve until the hold ends or Retry now ends it. Then they are
+  sent in the order they were queued. Pressing Send twice for the same pattern keeps one queued
+  submission, and an upvote you give during a hold waits the same way. If AdSieve limits the
+  instance again after the hold, the rest wait for the next hold.
+- Retry now, beside that message in the status bar, Settings, System health and
+  the export review step, ends the hold early and sends what is waiting. It
+  needs Receive and contribute. If AdSieve still limits the instance, its next
+  answer starts the hold again. When the retry succeeds the message and the
+  button disappear at once, and the rest of the AdSieve row in System health
+  stays visible.
 - Finished and failed rows are deleted after 30 days.
 - If the server reports an API version this MinusPod does not expect,
   submitting and voting pause and Settings says why. While the major version
   is 0, a different minor version pauses and a different patch does not. From
   1.0 on, a different major version pauses. Patterns still sync.
   MinusPod reads the server's `/health` at sync time and before a send, at most
-  once an hour. Queued items wait untouched and send again once the versions
+  once an hour. This MinusPod expects API version 0.16.0. Queued items wait untouched and send again once the versions
   match. A server that reports no version, or cannot be reached, never causes a pause.
 
 ## Your own patterns are protected
@@ -531,7 +542,7 @@ server is skipped, so it never makes a second copy.
 | Show | Intros, outros, recaps, self promo and host reads for one show | Instances with that show |
 | Network | Patterns for one publisher's shows | Feeds from that network |
 | Ad platform | Patterns for one ad-insertion service | Feeds on that platform |
-| All | Sponsor reads that air on any show | Every instance, filtered locally by tags and language |
+| All | Sponsor reads that air on any show | Every instance, filtered locally by language |
 
 The readiness check returns, for each ready pattern, the tiers it can use and
 the narrowest that fits. Intros, outros, recaps, interactions and self promos
@@ -543,12 +554,19 @@ The app starts with its built-in scope lists and refreshes the network and ad
 platform lists from the server during a sync. Retired scopes remain valid for incoming patterns but
 are not offered for new submissions.
 
+Sponsor tags, podcast tags and the tag vocabulary no longer exist. A received
+pattern applies wherever its tier allows, and a tag mismatch no longer excludes
+it. Tags stored earlier stay in the database, unused. After the upgrade to
+contract 0.16.0, an AdSieve pattern you have not edited is applied again once,
+the next time the server sends it, which resets a category, sponsor or scope
+you changed on it. Text edits and disabled patterns are kept.
+
 ## The server
 
 | Topic | What happens |
 |---|---|
 | Where it runs | On a hosted server. The address is the Server URL setting, so you can point an instance at a self-hosted copy. |
-| A submission | It must pass gates on shape, characters, length, language, category, tags, sponsor name, personal data and duplicates. A pattern that passes is published at once. There is no approval queue. A pattern that fails is rejected with reasons. |
+| A submission | It must pass gates on shape, characters, length, language, category, sponsor name, personal data and duplicates. A pattern that passes is published at once. There is no approval queue. A pattern that fails is rejected with reasons. |
 | Duplicates | Your instance compares first. An exact duplicate counts as an upvote instead of a new pattern, and a close one is sent as a variant of the original. Variants are never merged into a live pattern. |
 | Votes and strikes | Three counted downvotes remove a pattern. One instance counts once, and instances on one IP address count once. A submitter can withdraw their own pattern. An admin can restore a pattern and lock it against strikes. |
 | Retention | Removed patterns are kept so the same text is refused. A takedown deletes the text and keeps a hash. Hidden items from banned submitters are deleted after 90 days. Private backups expire after 30 days. |

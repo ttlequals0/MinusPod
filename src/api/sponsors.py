@@ -19,15 +19,10 @@ logger = logging.getLogger('podcast.api')
 @api.route('/sponsors', methods=['GET'])
 @log_request
 def list_sponsors():
-    """List all known sponsors. Optional ?tag=<tag> filter."""
+    """List all known sponsors."""
     service = get_sponsor_service()
     include_inactive = request.args.get('include_inactive', 'false').lower() == 'true'
-    tag = request.args.get('tag')
-
-    if tag:
-        sponsors = service.db.get_sponsors_by_tag(tag, active_only=not include_inactive)
-    else:
-        sponsors = service.db.get_known_sponsors(active_only=not include_inactive)
+    sponsors = service.db.get_known_sponsors(active_only=not include_inactive)
 
     # Parse JSON fields and attach pattern stats (one aggregate query for all)
     stats = service.db.get_sponsor_pattern_stats()
@@ -41,10 +36,11 @@ def list_sponsors():
 
 
 def _parse_sponsor_json(sponsor_data):
-    """Deserialize the JSON-encoded aliases/common_ctas/tags columns in place."""
+    """Deserialize the JSON-encoded aliases/common_ctas columns in place; the unused stored tags column is not served."""
+    sponsor_data.pop('tags', None)
     if 'is_active' in sponsor_data:
         sponsor_data['is_active'] = bool(sponsor_data['is_active'])
-    for field in ('aliases', 'common_ctas', 'tags'):
+    for field in ('aliases', 'common_ctas'):
         if isinstance(sponsor_data.get(field), str):
             try:
                 sponsor_data[field] = json.loads(sponsor_data[field])
@@ -58,30 +54,6 @@ def _attach_pattern_stats(sponsor_data, stats):
     sponsor_data['pattern_count'] = stats.get('pattern_count', 0)
     sponsor_data['last_matched_at'] = stats.get('last_matched_at')
     return sponsor_data
-
-
-@api.route('/sponsors/<int:sponsor_id>/tags', methods=['PUT'])
-@log_request
-def update_sponsor_tags(sponsor_id):
-    """Update a sponsor's tags.
-
-    Body: {tags: ['tag1', ...]}; each is validated against VALID_TAGS (includes 'universal')."""
-    from utils.community_tags import valid_tags
-    service = get_sponsor_service()
-    sponsor = service.db.get_known_sponsor_by_id(sponsor_id)
-    if not sponsor:
-        return error_response('Sponsor not found', 404)
-    data = request.get_json() or {}
-    tags = data.get('tags')
-    if not isinstance(tags, list):
-        return error_response('tags must be a list of strings', 400)
-    vt = valid_tags()
-    bad = [t for t in tags if t not in vt]
-    if bad:
-        return error_response(f'unknown tags: {", ".join(bad)}', 400)
-    service.db.update_known_sponsor(sponsor_id, tags=tags)
-    service.invalidate_cache()
-    return json_response({'sponsor_id': sponsor_id, 'tags': tags})
 
 
 @api.route('/sponsors', methods=['POST'])
@@ -153,6 +125,7 @@ def update_sponsor(sponsor_id):
     if isinstance(data.get('name'), str) and service.db.find_sponsor_name_conflict(data['name'], exclude_id=sponsor_id):
         return error_response(f"Sponsor '{data['name']}' already exists or is an alias of another sponsor", 409)
 
+    data.pop('tags', None)  # older clients still send it
     success = service.update_sponsor(sponsor_id, **data)
 
     if success:
@@ -302,5 +275,3 @@ def delete_normalization(norm_id):
         return json_response({'message': 'Normalization deleted'})
     return error_response('Normalization not found', 404)
 
-
-# Tag vocabulary moved to src/api/tags.py

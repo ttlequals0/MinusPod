@@ -172,6 +172,11 @@ The distinction also governs merges: when a defined pattern's match overlaps an 
 
 To keep the same text from being learned twice, learning a near-identical match updates the existing pattern instead of inserting a duplicate.
 
+With **Fix new patterns automatically** on in Pattern Cleanup, a pattern learned
+while an episode is processed is reviewed in the background afterwards, and a
+split or a text-only trim is applied without approval. See
+[Pattern Cleanup](pattern-cleanup.md#fix-new-patterns-automatically).
+
 **User Corrections:**
 In the ad editor, you can confirm, reject, or adjust detected ads:
 - **Confirm** - Creates/updates patterns in the database, incrementing confirmation count
@@ -181,10 +186,14 @@ In the ad editor, you can confirm, reject, or adjust detected ads:
 Confirm and Adjust learn a new pattern the way automatic learning does: from the
 episode's word-timed transcript, clipped to the span word by word, split at the
 reviewed marker's merged reads, DAI cuts and brand handoffs, with every piece
-gated. A transcript without word times (YouTube captions, a whisper API that
-returns none) learns only a span that starts and ends on segment edges, and an
-episode without a stored transcript learns nothing; the correction is still
-recorded. A confirm whose text matches a disabled pattern (one you turned off,
+gated. An edge segment without word times (YouTube captions, a whisper API that
+returns none) is learned whole, but the pattern's times, duration and fingerprint
+stay inside the span you confirmed. Automatic learning drops such a segment, and
+the pattern's times follow the segments it keeps. An episode without stored
+segments learns from its timestamped transcript text as one pattern, through the
+gates that need no timing; text holding several ads is declined because it
+cannot be split without timing. An episode without a stored transcript learns
+nothing; the correction is still recorded. A confirm whose text matches a disabled pattern (one you turned off,
 or one cleanup merged or split) does not bring it back as an active copy. The
 manual "create" flow checks the marked text for multiple ad-transition phrases
 (e.g. two sponsors read back to back) and splits it into one pattern per sponsor
@@ -218,7 +227,7 @@ An audio fingerprint is a Chromaprint signature of a known ad. It lives on a pat
 
 Storing is best effort. The pattern or correction is saved either way, and the response says whether audio was stored and, if not, why (no retained original, span shorter than the minimum ad length, too little distinctive audio to ever match, an existing fingerprint, or a failure). Once you delete a pattern's audio, the automatic rows above do not create it again. Adjust and Add audio to pattern do.
 
-**How a match is measured.** For each active fingerprint in scope, the matcher finds where it lines up with the episode and measures the whole run of agreeing audio. The match reports its measured start and end, similarity (how closely the audio agrees, 0 to 100%) and coverage (the share of the stored ad that was found). It counts only when similarity and coverage reach their settings and enough close agreement backs it. A run with at least 20 seconds of matching evidence also counts below the coverage setting, as a partial match, and only the matched part is cut. Plain or repetitive audio counts for less evidence than its length. Ads air in groups, so a stored fingerprint often holds two or three ads of one break, and another episode may air only one of them. Short shared openings, such as a tagline or a disclaimer, stay under 20 seconds and are still held to the coverage setting. Unrelated real audio can agree for a few seconds, so a very short or low-detail fingerprint that could not pass those checks is refused when it is stored rather than left unable to match. The marker then spans the measured edges, not the stored length.
+**How a match is measured.** For each active fingerprint in scope, the matcher finds where it lines up with the episode and measures the whole run of agreeing audio. The match reports its measured start and end, similarity (how closely the audio agrees, 0 to 100%) and coverage (the share of the stored ad that was found). It counts only when similarity and coverage reach their settings and enough close agreement backs it. A run with at least 20 seconds of matching evidence also counts below the coverage setting, as a partial match, and only the matched part is cut. Plain or repetitive audio counts for less evidence than its length. Ads air in groups, so a stored fingerprint often holds two or three ads of one break, and another episode may air only one of them. A match ends where the learned span ended. A full match of an active pattern you created for an intro, outro or recap skips the ad reviewer, which only judges whether a span is an ad. Partial matches, ad categories, learned or AdSieve patterns and markers merged with an ad are still reviewed. Short shared openings, such as a tagline or a disclaimer, stay under 20 seconds and are still held to the coverage setting. Unrelated real audio can agree for a few seconds, so a very short or low-detail fingerprint that could not pass those checks is refused when it is stored rather than left unable to match. The marker then spans the measured edges, not the stored length.
 
 **Scope.** Audio follows the pattern's scope exactly as text does: a podcast pattern matches only that podcast, a network pattern only podcasts on that network, and a global pattern everywhere. A network pattern uses the feed's network override when one is set. Matches an older version made outside a pattern's scope are flagged in its history, so you can widen the scope on purpose if you want them.
 

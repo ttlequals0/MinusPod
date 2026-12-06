@@ -119,8 +119,7 @@ def _review_failure_reason(error: Exception) -> str:
 
 
 def _skips_reviewer(ad, db=None) -> bool:
-    """Human-confirmed ads, cue_match markers (a measured cue, no spoken ad) and non-partial audio matches of
-    the user's own non-ad segments skip the LLM."""
+    """Human-confirmed ads, cue_match markers and full audio matches of the user's own non-ad segments skip the LLM."""
     return (bool((ad.get("validation") or {}).get("user_confirmed"))
             or ad.get("detection_stage") == CUE_MATCH_STAGE
             or _is_own_segment_match(ad, db))
@@ -146,13 +145,9 @@ def _pre_snap_edge(ad, edge):
 
 
 def _is_own_segment_match(ad, db) -> bool:
-    """A non-partial audio match of an active pattern the user created for a non-ad segment, such as an intro.
+    """A non-partial audio match of an active user-made pattern for a non-ad segment, such as an intro.
 
-    The reviewer only asks whether a span is an advertisement, so it rejects or trims the user's own intro.
-    An edge a template cue snap moved is judged where it was before the snap. A partial match (or a marker
-    that does not say), a marker that merged another ad or reaches past the match, an ad category, an
-    auto-learned or community pattern and an inactive pattern are still reviewed.
-    """
+    Edges a template cue snap moved are judged pre-snap; every other case is reviewed."""
     if (db is None or ad.get('detection_stage') != 'fingerprint'
             or ad.get('merged_distinct_ads')
             or ad.get('fingerprint_partial') is None or ad['fingerprint_partial']
@@ -167,7 +162,8 @@ def _is_own_segment_match(ad, db) -> bool:
         return False
     try:
         pattern = db.get_ad_pattern_by_id(pattern_id)
-    except Exception:
+    except Exception as e:
+        logger.warning(f"Pattern lookup failed for the {start:.1f}-{end:.1f}s marker, so it goes to the reviewer: {e}")
         return False
     return bool(pattern and pattern.get('is_active') and pattern.get('created_by') == 'user'
                 and normalize_segment_category(pattern.get('category')) not in AD_CATEGORIES)
@@ -1511,10 +1507,8 @@ class AdReviewer:
             max_workers=parallel_ads,
         )
         for verdict, updated_ad in accepted_results:
-            # Human corrections are the highest-confidence signal: omitted from the reviewer call, keeping
-            # validated bounds and cut decision. No ReviewVerdict is synthesized (ad_reviewer_log and totalReviews
-            # count actual LLM calls); validation.user_confirmed is the audit record for this bypass. Cue matches
-            # and full matches of the user's own non-ad patterns skip the same way (see _skips_reviewer).
+            # Skipped ads (see _skips_reviewer) keep their bounds and cut decision; no ReviewVerdict is made
+            # because ad_reviewer_log and totalReviews count LLM calls. validation.user_confirmed is the audit record.
             if verdict is None:
                 result.accepted_after_review.append(updated_ad)
                 continue

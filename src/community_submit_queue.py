@@ -37,16 +37,15 @@ def parse_items(raw) -> list[dict]:
 
 
 def _clean_overrides(overrides: dict | None) -> dict | None:
-    """Only the three fields the readiness check accepts, each of the right type."""
+    """Only the two fields the readiness check accepts, each of the right type; a legacy sponsor_tags key is dropped."""
     if not overrides:
         return None
     out = {}
     if isinstance(overrides.get('sponsor'), str):
         out['sponsor'] = overrides['sponsor']
-    for key in ('sponsor_aliases', 'sponsor_tags'):
-        value = overrides.get(key)
-        if isinstance(value, list) and all(isinstance(v, str) for v in value):
-            out[key] = value
+    aliases = overrides.get('sponsor_aliases')
+    if isinstance(aliases, list) and all(isinstance(v, str) for v in aliases):
+        out['sponsor_aliases'] = aliases
     return out
 
 
@@ -58,8 +57,8 @@ def _confirm_existing(db, pattern_id: int, community_id: str) -> None:
     record_confirmed_existing(db, pattern_id)
 
 
-def queue_items(db, items: list[dict]) -> list[dict]:
-    """Queue each item the readiness check passes and report one outcome per item, in order."""
+def queue_items(db, items: list[dict], hold_until: str | None = None) -> list[dict]:
+    """Queue each item the readiness check passes and report one outcome per item; hold_until holds queued rows."""
     tier_choices = {i['id']: i['tier'] for i in items}
     overrides = {i['id']: cleaned for i in items if (cleaned := _clean_overrides(i['overrides'])) is not None}
     result = check_readiness([i['id'] for i in items], db, overrides=overrides,
@@ -80,7 +79,8 @@ def queue_items(db, items: list[dict]) -> list[dict]:
             _confirm_existing(db, pid, verdict['communityId'])
             outcomes.append({'id': pid, 'outboxId': None, 'outcome': OUTCOME_CONFIRMED})
             continue
-        outbox_id = db.enqueue_outbox('submit', json.dumps(body_from_payload(payload)), pattern_id=pid)
+        outbox_id = db.enqueue_outbox('submit', json.dumps(body_from_payload(payload)), pattern_id=pid,
+                                      hold_until=hold_until)
         outcomes.append({'id': pid, 'outboxId': outbox_id, 'outcome': OUTCOME_QUEUED})
     if any(o['outcome'] in (OUTCOME_QUEUED, OUTCOME_CONFIRMED) for o in outcomes):
         community_outbox.outbox_tick(db)

@@ -1,5 +1,5 @@
 import { apiRequest } from './client';
-import type { FingerprintOutcome, PatternScope } from './patterns';
+import { describePatternAudioOutcome, type FingerprintOutcome, type PatternScope } from './patterns';
 import type { SegmentCategory } from '../utils/segmentCategory';
 
 export const patternCleanupQueryKey = ['patternCleanup'] as const;
@@ -14,13 +14,35 @@ export interface PatternCleanupSettings {
   cron: string;
   batchSize: number;
   unusedDays: number;
+  // Review newly learned patterns in the background and apply a plain trim or split.
+  autoApplyNew: boolean;
   // Slot string as the AI Models card sends it; '' inherits detection.
   provider: string;
   // '' inherits the detection model.
   model: string;
 }
 
+// Most patterns one cleanup selection may hold.
+export const PATTERN_CLEANUP_SELECTION_LIMIT = 1000;
+
+// Progress of a selection of more than 50 patterns; null in the status for smaller ones.
+export interface PatternCleanupSelection {
+  state: 'running' | 'finished' | 'stopped';
+  reason: 'run_failed' | 'lock_timeout' | 'llm_disabled' | 'interrupted' | 'error' | null;
+  error: string | null;
+  totalPatterns: number;
+  patternsDone: number;
+  totalBatches: number;
+  batchesDone: number;
+  currentBatch: number | null;
+  currentRunId: number | null;
+  runIds: number[];
+  startedAt: string;
+  finishedAt: string | null;
+}
+
 export interface PatternCleanupStatus extends PatternCleanupSettings {
+  selection?: PatternCleanupSelection | null;
   modelMissing: boolean;
   inProgress: boolean;
   // Start of the newest run, including one still running.
@@ -105,7 +127,8 @@ export interface PatternCleanupSuggestion extends FingerprintOutcome {
   reasons: string[];
   payload: TrimPayload | SplitPayload | RenamePayload | RetirePayload | FlagPayload | CategoryPayload | UnnamedSponsorPayload;
   before: CleanupBefore | null;
-  applied: Record<string, unknown> | null;
+  // auto is true when the background pass applied it; absent when a person approved.
+  applied: (Record<string, unknown> & { auto?: boolean; audioDisabled?: boolean }) | null;
   createdAt: string;
   reviewedAt: string | null;
   // Present on the list endpoint only.
@@ -133,8 +156,8 @@ export async function updatePatternCleanupSettings(
   return apiRequest<PatternCleanupSettings>('/settings/pattern-cleanup', { method: 'PUT', body });
 }
 
-export async function runPatternCleanup(force = false, patternIds?: number[]): Promise<{ runId: number }> {
-  return apiRequest<{ runId: number }>('/patterns/cleanup/run', {
+export async function runPatternCleanup(force = false, patternIds?: number[]): Promise<{ runId: number; batches?: number }> {
+  return apiRequest<{ runId: number; batches?: number }>('/patterns/cleanup/run', {
     method: 'POST',
     body: patternIds ? { force, patternIds } : { force },
     skipRetry: true,
@@ -169,7 +192,6 @@ export interface SponsorState {
   id: number;
   name: string;
   aliases: string[];
-  tags: string[];
   isActive: boolean;
   origin: string | null;
 }
@@ -182,8 +204,8 @@ export interface SponsorCleanupSuggestion {
   status: CleanupStatus;
   confidence: number | null;
   reasons: string[];
-  // sponsor_rename: the corrected name. sponsor_merge: the surviving sponsor and the tags it gains. sponsor_not_sponsor: empty.
-  payload: { name?: string; intoId?: number; into?: string; gainedTags?: string[] };
+  // sponsor_rename: the corrected name. sponsor_merge: the surviving sponsor. sponsor_not_sponsor: empty.
+  payload: { name?: string; intoId?: number; into?: string };
   before: { sponsor: SponsorState; target?: SponsorState } | null;
   applied: Record<string, unknown> | null;
   createdAt: string;
@@ -203,6 +225,15 @@ export const rejectSponsorCleanupSuggestion = (id: number) =>
   suggestionAction<SponsorCleanupSuggestion>(SPONSOR_SUGGESTIONS_PATH, id, 'reject');
 export const undoSponsorCleanupSuggestion = (id: number) =>
   suggestionAction<SponsorCleanupSuggestion>(SPONSOR_SUGGESTIONS_PATH, id, 'undo');
+
+// Audio note for a decision; the fingerprint-off sentence only follows an approval, not a reject or undo.
+export function describeCleanupAudio(result: PatternCleanupSuggestion): string | null {
+  const base = describePatternAudioOutcome(result);
+  if (result.status !== 'approved' || !result.applied?.audioDisabled) return base;
+  return [base, AUDIO_OFF_TEXT].filter(Boolean).join(' ');
+}
+
+export const AUDIO_OFF_TEXT = 'The old audio fingerprint is turned off, so the pattern still matches by its text. Undo turns it back on.';
 
 export const approveCleanupSuggestion = (id: number) =>
   suggestionAction<PatternCleanupSuggestion>(PATTERN_SUGGESTIONS_PATH, id, 'approve');

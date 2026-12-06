@@ -688,7 +688,7 @@ def _end_rate_limit_streak(provider, credential_slot):
 
 
 def _terminal_error(error, *, model, slug, episode_id, call_label, provider=None,
-                    credential_slot='primary', phase=None):
+                    credential_slot='primary', phase=None, isolated=False):
     """Return a terminal or normalized provider error, else None.
 
     ``provider`` is the call's resolved route provider (default: the global effective provider).
@@ -751,7 +751,7 @@ def _terminal_error(error, *, model, slug, episode_id, call_label, provider=None
                 f"holding queue {hold_after:.0f}s until provider reset"
             )
             return held
-        if hold_after is None:
+        if hold_after is None and not isolated:
             held = _streak_hold_error(provider, credential_slot, phase, slug, episode_id, call_label)
             if held is not None:
                 return held
@@ -892,11 +892,13 @@ def call_llm(
     stage_tunable_prefix: str | None = None,
 ) -> tuple[object | None, Exception | None]:
     """Return (response, last_error) after account-scoped retries and eligible standby dispatch.
+    Pattern cleanup calls never trigger failover or touch the 429 streak.
     route_phase selects standby model; phase_key labels usage; is_window logs coverage loss.
     blank_json_is_failure rejects truncated empty JSON; cut_off_answer_is_failure rejects an answer
     cut off after mostly reasoning; provider/credential_slot scope the account."""
     provider_key = provider or get_effective_provider()
     effective_phase = route_phase or (phase_key if phase_key in PHASES else None)
+    isolated = effective_phase == 'pattern_cleanup'
     supported_phases = systemone_supported_phases(provider_key, model)
     if supported_phases is not None and effective_phase is not None \
             and effective_phase not in supported_phases:
@@ -1002,7 +1004,8 @@ def call_llm(
                 return None, held
             try:
                 response = dispatch()
-                _end_rate_limit_streak(provider_key, credential_slot)
+                if not isolated:
+                    _end_rate_limit_streak(provider_key, credential_slot)
                 return response, None
             except Exception as e:
                 last_error = e
@@ -1015,7 +1018,7 @@ def call_llm(
                 terminal = _terminal_error(
                     e, model=model, slug=slug, episode_id=episode_id,
                     call_label=call_label, provider=provider_key,
-                    credential_slot=credential_slot, phase=phase_key)
+                    credential_slot=credential_slot, phase=phase_key, isolated=isolated)
                 if terminal is not None:
                     last_error = terminal
                     break
@@ -1048,7 +1051,7 @@ def call_llm(
         if (not per_request_dispatch and response is None and last_error is not None
                 and _is_retryable(last_error)
                 and not isinstance(last_error, ReasoningExhaustedError)
-                and not (max_retries == 0 and llm_retries_disabled(credential_slot))):
+                and not (max_retries == 0 and (isolated or llm_retries_disabled(credential_slot)))):
             # A CircuitBreakerOpen on the last fixed rung earns one more rung once
             # its cooldown clears, appended here rather than pre-planned: no other
             # error qualifies for it.
@@ -1080,7 +1083,8 @@ def call_llm(
                         break
                 try:
                     response = dispatch()
-                    _end_rate_limit_streak(provider_key, credential_slot)
+                    if not isolated:
+                        _end_rate_limit_streak(provider_key, credential_slot)
                     logger.info(
                         f"[{slug}:{episode_id}] {call_label} succeeded on retry {retry_num}"
                     )
@@ -1094,7 +1098,7 @@ def call_llm(
                     terminal = _terminal_error(
                         e, model=model, slug=slug, episode_id=episode_id,
                         call_label=call_label, provider=provider_key,
-                        credential_slot=credential_slot, phase=phase_key)
+                        credential_slot=credential_slot, phase=phase_key, isolated=isolated)
                     if terminal is not None:
                         last_error = terminal
                         break
@@ -1116,7 +1120,7 @@ def call_llm(
 
     phase = route_phase or (phase_key if phase_key in PHASES else None)
     target = failover.llm_target_for_slot(credential_slot)
-    if (last_error is not None and phase and target
+    if (not isolated and last_error is not None and phase and target
             and is_failover_trigger_error(last_error) and failover.is_configured(target)):
         try:
             response, last_error = _dispatch_on_failover(

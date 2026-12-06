@@ -14,13 +14,13 @@ import { dialogFooterBtn } from './Modal';
 import Checkbox from './Checkbox';
 import { Badge } from './Badge';
 import { DemoDisabled } from './DemoDisabled';
-import { ReadinessWarnings, SponsorTagsEditor, SponsorTagsToggle } from './SponsorTagsEditor';
+import { ReadinessWarnings, SponsorOverrideEditor, SponsorOverrideToggle } from './SponsorOverrideEditor';
 import { AdSieveCleanupFirst } from './AdSieveCleanupFirst';
-import { btnOutline, btnPrimary } from './buttonStyles';
+import { btnBase, btnOutline, btnPrimary } from './buttonStyles';
 import { useAdSieveWriteBlock } from './AdSieveWriteNotice';
 import { useCommunitySyncStatus } from '../hooks/useCommunitySyncStatus';
 import { focusRing, selectBase } from './fieldStyles';
-import { plural } from '../utils/format';
+import { formatDateTime, plural } from '../utils/format';
 import { usePlatformNames } from '../hooks/usePlatformNames';
 import { segmentCategoryLabel } from '../utils/segmentCategory';
 
@@ -80,7 +80,6 @@ export function SendList({ body }: { body: SubmissionBody }) {
   if (body.network_id) rows.push(['Network', body.network_id]);
   if (body.ad_platform_id) rows.push(['Ad platform', platformName(body.ad_platform_id)]);
   if (body.sponsor_aliases?.length) rows.push(['Aliases', body.sponsor_aliases.join(', ')]);
-  if (body.sponsor_tags?.length) rows.push(['Tags', body.sponsor_tags.join(', ')]);
   if (body.intro_variants?.length) rows.push(['Intro variants', body.intro_variants.join('\n')]);
   if (body.outro_variants?.length) rows.push(['Outro variants', body.outro_variants.join('\n')]);
   if (body.avg_duration != null) rows.push(['Average duration', `${body.avg_duration} seconds`]);
@@ -105,6 +104,7 @@ interface Props {
   refreshing: boolean;
   onOverride: (id: number, next: PatternOverride | undefined) => void;
   onTier: (id: number, tier: ShareTier) => void;
+  onTiers: (ids: number[], tier: ShareTier) => void;
   onRecheck: () => Promise<boolean> | void;
   // A failed check, shown above the list.
   error?: string | null;
@@ -115,15 +115,24 @@ interface Props {
 
 // The last step before anything leaves the instance: the exact body of each pattern, confirmed one by one.
 export function AdSieveReviewStep({
-  preview, patterns, overrides, refreshing, error, onOverride, onTier, onRecheck, onBack, onClose, onOpenPattern,
+  preview, patterns, overrides, refreshing, error, onOverride, onTier, onTiers, onRecheck, onBack, onClose, onOpenPattern,
 }: Props) {
   const queryClient = useQueryClient();
   const sync = useCommunitySyncStatus();
-  const { blocked, notice } = useAdSieveWriteBlock(sync.data);
+  const { blocked, rateLimited, notice } = useAdSieveWriteBlock(sync.data);
   const [confirmed, setConfirmed] = useState<Map<number, string>>(() => new Map());
   const [cleanupPending, setCleanupPending] = useState(false);
   const [editing, setEditing] = useState<number | null>(null);
   const [outcomes, setOutcomes] = useState<Map<number, SubmitOutcome> | null>(null);
+  const [held, setHeld] = useState<{ count: number; until: string } | null>(null);
+  const [scopeFilter, setScopeFilter] = useState<ShareTier | ''>('');
+  const [bulkTier, setBulkTier] = useState<ShareTier | ''>('');
+  // A null preview ties the note to no check (the Apply note outlives its own re-check).
+  const [bulkNote, setBulkNote] = useState<{ text: string; preview: BundlePreview | null } | null>(null);
+  // Rows a bulk Apply retiered, re-confirmed once the re-checked body arrives.
+  const [reselect, setReselect] = useState<Map<number, ShareTier>>(() => new Map());
+  const [seenPreview, setSeenPreview] = useState(preview);
+  const bulkTierRef = useRef<HTMLSelectElement>(null);
   const [pollStop, setPollStop] = useState<'error' | 'limit' | null>(null);
   const polls = useRef(0);
   const failures = useRef(0);
@@ -134,9 +143,27 @@ export function AdSieveReviewStep({
   const bands = useMemo(() => new Map(preview.dedupe.map((d) => [d.id, d])), [preview.dedupe]);
   const tierInfo = useMemo(() => new Map(preview.tiers.map((t) => [t.id, t])), [preview.tiers]);
   const warned = useMemo(() => new Map(preview.warnings.map((w) => [w.id, w.warnings])), [preview.warnings]);
-  const ids = preview.ready.filter((id) => bodies.has(id));
+  const ids = useMemo(() => preview.ready.filter((id) => bodies.has(id)), [preview.ready, bodies]);
   // Confirmation applies only to the body the user reviewed.
-  const live = ids.filter((id) => confirmed.get(id) === bodies.get(id)!.signature);
+  const live = useMemo(() => ids.filter((id) => confirmed.get(id) === bodies.get(id)!.signature), [ids, confirmed, bodies]);
+  const liveSet = useMemo(() => new Set(live), [live]);
+
+  const tierCounts = new Map<ShareTier, number>();
+  for (const id of ids) {
+    const tier = bodies.get(id)!.tier;
+    tierCounts.set(tier, (tierCounts.get(tier) ?? 0) + 1);
+  }
+  // A filter whose tier no longer has patterns falls back to all.
+  const activeFilter = scopeFilter && tierCounts.has(scopeFilter) ? scopeFilter : '';
+  const shown = activeFilter ? ids.filter((id) => bodies.get(id)!.tier === activeFilter) : ids;
+  const canSetTier = (id: number, t: ShareTier) => {
+    const info = tierInfo.get(id);
+    return !!info && !info.variantOf && info.allowed.length >= 2 && info.allowed.includes(t);
+  };
+  const bulkTiers = (Object.keys(TIER_LABEL) as ShareTier[]).filter((t) => shown.some((id) => canSetTier(id, t)));
+  const effectiveBulkTier = bulkTiers.includes(bulkTier as ShareTier) ? bulkTier : '';
+  const addIds = shown.filter((id) => !liveSet.has(id));
+  const room = ADSIEVE_BATCH_LIMIT - live.length;
 
   const send = useMutation({
     mutationFn: () => submitCommunityPatterns(live.map((id): SubmitItem => ({
@@ -144,6 +171,7 @@ export function AdSieveReviewStep({
     }))),
     onSuccess: (res) => {
       setOutcomes(new Map(res.items.map((o) => [o.id, o])));
+      setHeld(res.held ?? null);
       invalidatePatternLists(queryClient);
       invalidateCommunitySync(queryClient);
     },
@@ -187,26 +215,117 @@ export function AdSieveReviewStep({
     invalidateCommunitySync(queryClient);
   }, [settled, queryClient]);
 
-  const toggle = (id: number, on: boolean) => setConfirmed((prev) => {
+  // Select-all notes hide once the preview changes; the Apply note stays until the next filter, toggle, clear, action or error.
+  const [seenError, setSeenError] = useState(error);
+  if (seenError !== error) {
+    setSeenError(error);
+    if (error) setBulkNote(null);
+  }
+  if (seenPreview !== preview) {
+    setSeenPreview(preview);
+    if (reselect.size) {
+      setReselect(new Map());
+      setConfirmed((prev) => {
+        const next = new Map(prev);
+        for (const [id, tier] of reselect) {
+          const b = bodies.get(id);
+          if (b && b.tier === tier) next.set(id, b.signature);
+        }
+        return next;
+      });
+    }
+  }
+  const noteText = bulkNote && (bulkNote.preview === null || bulkNote.preview === preview) ? bulkNote.text : '';
+
+  const dropReselect = (dropIds: number[]) => setReselect((prev) => {
+    if (!dropIds.some((id) => prev.has(id))) return prev;
     const next = new Map(prev);
-    if (on) next.set(id, bodies.get(id)!.signature); else next.delete(id);
+    for (const id of dropIds) next.delete(id);
     return next;
   });
 
+  const toggle = (id: number, on: boolean) => {
+    setBulkNote(null);
+    dropReselect([id]);
+    setConfirmed((prev) => {
+      const next = new Map(prev);
+      if (on) next.set(id, bodies.get(id)!.signature); else next.delete(id);
+      return next;
+    });
+  };
+
+  const selectShown = () => {
+    setConfirmed((prev) => {
+      const next = new Map(prev);
+      for (const id of addIds.slice(0, Math.max(room, 0))) next.set(id, bodies.get(id)!.signature);
+      return next;
+    });
+    const added = Math.max(room, 0);
+    const lead = live.length === 0 ? `Selected the first ${ADSIEVE_BATCH_LIMIT}.`
+      : `Selected ${added} more, which reaches the limit of ${ADSIEVE_BATCH_LIMIT}.`;
+    setBulkNote(addIds.length > room ? { text: `${lead} Send them, then come back for the rest.`, preview } : null);
+  };
+
+  const clearSelection = () => {
+    dropReselect(activeFilter ? shown : ids);
+    setConfirmed((prev) => {
+      if (!activeFilter) return new Map();
+      const next = new Map(prev);
+      for (const id of shown) next.delete(id);
+      return next;
+    });
+    setBulkNote(null);
+  };
+
+  const applyBulkTier = () => {
+    if (!effectiveBulkTier) return;
+    const targets: number[] = [];
+    let skipped = 0;
+    for (const id of shown) {
+      if (bodies.get(id)!.tier === effectiveBulkTier) continue;
+      if (canSetTier(id, effectiveBulkTier)) targets.push(id); else skipped += 1;
+    }
+    const kept = targets.filter((id) => liveSet.has(id));
+    if (kept.length) setReselect((prev) => new Map([...prev, ...kept.map((id): [number, ShareTier] => [id, effectiveBulkTier as ShareTier])]));
+    if (targets.length) onTiers(targets, effectiveBulkTier);
+    setBulkNote({
+      text: [
+        targets.length ? `Changed ${plural(targets.length, 'pattern')}.` : 'No pattern needed a change.',
+        skipped ? `${skipped} cannot use that tier.` : '',
+      ].filter(Boolean).join(' '),
+      preview: null,
+    });
+    setBulkTier('');
+    bulkTierRef.current?.focus();
+  };
+  const addable = addIds.length;
+  const scopeName = activeFilter ? ` ${TIER_LABEL[activeFilter]}` : '';
+  const capped = room > 0 && addable > room;
+  // The filter already names the tier, so the visible labels stay short; the accessible names carry it.
+  const selectLabel = capped ? `Select first ${room}` : `Select all${scopeName}`;
+  const selectionLocked = refreshing || cleanupPending || send.isPending || !!error;
+  const tierLocked = send.isPending || cleanupPending;
+  const bulkBtn = `${btnBase} ${btnOutline} text-xs px-2.5 py-1`;
+  // Same height as the bar's buttons, so the row reads as one strip.
+  const bulkSelect = `${selectBase} w-auto min-w-0 min-h-7! h-7 py-0! px-2 text-xs pointer-coarse:min-h-11! pointer-coarse:h-11`;
+
   const done = outcomes !== null;
+  // Queued behind a hold that is still active.
+  const queuedCount = done && rateLimited && held ? held.count : 0;
   return (
     <>
       <div className="px-6 py-3 border-b border-border text-sm space-y-1">
         <p>
           {done
-            ? (pollStop === 'limit' ? POLL_LIMIT_TEXT
+            ? (queuedCount > 0 ? `${plural(queuedCount, 'pattern')} waiting in the send queue. ${queuedCount === 1 ? 'It goes' : 'They go'} out after ${formatDateTime(held!.until)}.`
+              : pollStop === 'limit' ? POLL_LIMIT_TEXT
               : pollStop === 'error' ? 'Sent to AdSieve.' : 'Sent to AdSieve. Results appear here as they arrive.')
             : 'Review the pattern fields below. Votes and submissions also carry your instance ID. Confirm each pattern you want to submit.'}
         </p>
         {!done && ids.length > ADSIEVE_BATCH_LIMIT && (
           <p>Send up to {ADSIEVE_BATCH_LIMIT} patterns at a time.</p>
         )}
-        {!done && notice}
+        {(!done || queuedCount > 0) && notice}
         {pollStop === 'error' && <p className="text-sm text-destructive" role="alert">{POLL_ERROR_TEXT}</p>}
         {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
         {refreshing && <p className="text-xs text-muted-foreground" role="status">Checking again</p>}
@@ -217,7 +336,48 @@ export function AdSieveReviewStep({
         {ids.length === 0 && (
           <p className="text-sm text-muted-foreground text-center py-8">No pattern is ready to send.</p>
         )}
-        {ids.map((id) => {
+        {!done && ids.length >= 2 && (
+          <div className="sm:sticky sm:-top-3 z-10 rounded-lg border border-border bg-card px-3 py-2 space-y-1" role="group" aria-label="Bulk actions">
+            <div className="flex flex-wrap items-center gap-1.5" data-chip-set>
+              <select className={`${bulkSelect} max-w-[11rem] max-sm:max-w-none max-sm:flex-1 max-sm:min-w-[9.5rem]`} value={activeFilter} aria-label="Filter by tier"
+                onChange={(e) => { setScopeFilter(e.target.value as ShareTier | ''); setBulkNote(null); }}>
+                <option value="">All tiers ({ids.length})</option>
+                {(Object.keys(TIER_LABEL) as ShareTier[]).filter((t) => tierCounts.has(t)).map((t) => (
+                  <option key={t} value={t}>{TIER_LABEL[t]} ({tierCounts.get(t)})</option>
+                ))}
+              </select>
+              <span aria-hidden="true" className="hidden max-sm:block basis-full h-0 max-sm:order-2" />
+              <button type="button" className={`${bulkBtn} max-sm:order-3 max-sm:flex-1`} onClick={selectShown}
+                aria-label={selectLabel} disabled={selectionLocked || room <= 0 || addable === 0}>
+                {capped ? selectLabel : 'Select all'}
+              </button>
+              <button type="button" className={`${bulkBtn} max-sm:order-3 max-sm:flex-1`} onClick={clearSelection}
+                aria-label={`Clear${scopeName} selection`} disabled={selectionLocked || !shown.some((id) => confirmed.has(id))}>
+                Clear selection
+              </button>
+              <span aria-hidden="true" className="hidden max-sm:block basis-full h-0 max-sm:order-4" />
+              {bulkTiers.length > 0 && (
+                <>
+                  <select ref={bulkTierRef} className={`${bulkSelect} max-w-[11rem] max-sm:max-w-none max-sm:flex-1 max-sm:order-5`} value={effectiveBulkTier} disabled={tierLocked}
+                    aria-label={`Share all${scopeName} at`} onChange={(e) => setBulkTier(e.target.value as ShareTier | '')}>
+                    <option value="">Share all at...</option>
+                    {bulkTiers.map((t) => <option key={t} value={t}>{TIER_LABEL[t]}</option>)}
+                  </select>
+                  <button type="button" className={`${bulkBtn} max-sm:order-5`} onClick={applyBulkTier} disabled={tierLocked || !effectiveBulkTier}>Apply</button>
+                </>
+              )}
+              <span className="ml-auto max-sm:order-1 text-xs text-muted-foreground whitespace-nowrap"
+                aria-label={`${live.length} of ${Math.min(ids.length, ADSIEVE_BATCH_LIMIT)} selected`}>
+                {live.length} of {Math.min(ids.length, ADSIEVE_BATCH_LIMIT)}
+              </span>
+            </div>
+            {effectiveBulkTier === 'show' && (
+              <p className="text-xs text-muted-foreground">Sharing at the show tier names the show to the server.</p>
+            )}
+            {noteText && <p className="text-xs text-muted-foreground" role="status">{noteText}</p>}
+          </div>
+        )}
+        {shown.map((id) => {
           const entry = bodies.get(id)!;
           const body = entry.body;
           const info = tierInfo.get(id);
@@ -278,23 +438,23 @@ export function AdSieveReviewStep({
                       <span className="text-xs text-muted-foreground">Sharing at the show tier names the show to the server.</span>
                     )}
                     {!variantOf && (
-                      <SponsorTagsToggle open={editing === id} disabled={send.isPending || cleanupPending}
+                      <SponsorOverrideToggle open={editing === id} disabled={send.isPending || cleanupPending}
                         onToggle={() => setEditing((prev) => (prev === id ? null : id))} />
                     )}
                   </div>
                   {editing === id && !variantOf && (
-                    <SponsorTagsEditor patternId={id} base={bodies.get(id)!.base} override={overrides[id]}
+                    <SponsorOverrideEditor patternId={id} base={bodies.get(id)!.base} override={overrides[id]}
                       disabled={send.isPending || cleanupPending} onChange={(next) => onOverride(id, next)} />
                   )}
-                  {confirmed.has(id) && !live.includes(id) && (
+                  {confirmed.has(id) && !liveSet.has(id) && (
                     <p className="text-xs text-warning" role="status">This changed since you confirmed it. Check it again.</p>
                   )}
                   <Checkbox
-                    checked={live.includes(id)}
+                    checked={liveSet.has(id)}
                     onChange={(on) => toggle(id, on)}
                     label="Send this pattern to AdSieve"
                     disabled={refreshing || cleanupPending || send.isPending || !!error
-                      || (!live.includes(id) && live.length >= ADSIEVE_BATCH_LIMIT)}
+                      || (!liveSet.has(id) && live.length >= ADSIEVE_BATCH_LIMIT)}
                   />
                 </>
               )}

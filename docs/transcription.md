@@ -253,7 +253,7 @@ On a weak CPU, the loudness filters and re-encode that prepare each chunk can ta
 
 ## Chunked transcription
 
-Episodes longer than one chunk are transcribed in pieces. Local faster-whisper sizes chunks from available GPU memory; the log line "Calculated chunk duration" shows the result. Parakeet starts with 1,800-second outer chunks and decodes each through its 30-second windows. Outer chunks overlap by 30 seconds. Remote API chunk sizes come from their separate settings.
+Episodes longer than one chunk are transcribed in pieces. Local faster-whisper sizes chunks from available GPU memory, or from available system memory on CPU. Inside a container with a memory limit (cgroup v1 or v2), system memory counts as the smaller of what the host reports and what is left under the limit, and the first time the limit is the lower one an info line says so. The log line "Calculated chunk duration" shows the result. Parakeet starts with 1,800-second outer chunks and decodes each through its 30-second windows. Outer chunks overlap by 30 seconds. Remote API chunk sizes come from their separate settings.
 
 Each chunk is cut from the source file by its own ffmpeg pass, which also
 applies loudness normalization and band-pass filtering in the same step. Those

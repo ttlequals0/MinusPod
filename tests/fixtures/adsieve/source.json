@@ -1,7 +1,7 @@
 {
   "repository": "https://github.com/ttlequals0/AdSieve",
-  "commit": "438faab9c9778f9b94824ae05437858e9f1b5d9f",
-  "contract_version": "0.15.2",
+  "commit": "c84ed7b778f5bf3c043f20c52db9a2498fb0eef8",
+  "contract_version": "0.16.0",
   "fixtures": [
     "get_ad_scopes/200_lists.request.json",
     "get_ad_scopes/200_lists.response.json",
@@ -61,6 +61,8 @@
     "submit_pattern/422_bad_language.response.json",
     "submit_pattern/422_gate_failures.request.json",
     "submit_pattern/422_gate_failures.response.json",
+    "submit_pattern/422_sponsor_tags_removed.request.json",
+    "submit_pattern/422_sponsor_tags_removed.response.json",
     "submit_pattern/422_too_short.request.json",
     "submit_pattern/422_too_short.response.json",
     "submit_pattern/422_unknown_field.request.json",

@@ -1,8 +1,4 @@
-"""A non-partial audio match of the user's own non-ad pattern (an intro they marked) skips the ad reviewer.
-
-The reviewer only asks whether a span is an advertisement, so it rejected or trimmed a show's intro montage
-that the user had marked as an intro and that matched their own fingerprint.
-"""
+"""A non-partial audio match of the user's own non-ad pattern (such as an intro) skips the ad reviewer."""
 from unittest.mock import MagicMock
 
 import pytest
@@ -190,3 +186,12 @@ def test_a_merge_that_promotes_the_stage_to_fingerprint_carries_the_partial_flag
     assert len(merged) == 1
     assert merged[0]['detection_stage'] == 'fingerprint'
     assert merged[0]['fingerprint_partial'] is False
+
+
+def test_a_failing_pattern_lookup_sends_the_marker_to_the_reviewer_and_warns(caplog):
+    broken = MagicMock()
+    broken.get_ad_pattern_by_id.side_effect = RuntimeError('database is locked')
+    with caplog.at_level('WARNING'):
+        assert not _skips_reviewer(_marker(7), broken)
+    warning, = [r for r in caplog.records if r.levelname == 'WARNING']
+    assert '0.0-44.0s' in warning.getMessage() and 'database is locked' in warning.getMessage()

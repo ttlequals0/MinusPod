@@ -1,6 +1,7 @@
 """Ad patterns and corrections mixin for MinusPod database."""
 import json
 import logging
+import threading
 
 from config import (
     CORRECTION_ORIGIN_AUTO_PASS2, CORRECTION_ORIGIN_USER, SEGMENT_CATEGORIES,
@@ -9,7 +10,6 @@ from config import (
 from database.fingerprint_cleanup import delete_pattern_dependents, delete_pattern_dependents_in
 from database.podcasts import effective_platform_sql, normalize_network_id
 from utils.community_tags import PATTERN_SOURCE_COMMUNITY, own_source_sql
-from utils.json_fields import load_json_list
 from utils.markers import normalize_sponsor_key, parse_ad_markers
 from utils.pattern_catalog import invalidate_pattern_catalog_scope
 
@@ -35,7 +35,7 @@ PATTERN_CATALOG_VERSION_SQL = (
     'CREATE TRIGGER pattern_catalog_patterns_update AFTER UPDATE OF '
     'id, scope, network_id, podcast_id, dai_platform, text_template, intro_variants, outro_variants, sponsor_id, '
     'created_at, is_active, avg_duration, created_by, source, source_language, category, '
-    'community_last_confirmed_at, protected_from_sync '
+    'community_last_confirmed_at, protected_from_sync, cleanup_queued '
     f'ON ad_patterns {_BUMP_CATALOG}',
     f'CREATE TRIGGER IF NOT EXISTS pattern_catalog_sponsors_insert AFTER INSERT ON known_sponsors {_BUMP_CATALOG}',
     f'CREATE TRIGGER IF NOT EXISTS pattern_catalog_sponsors_delete AFTER DELETE ON known_sponsors {_BUMP_CATALOG}',
@@ -126,8 +126,21 @@ def _pattern_scope_sql(pattern: dict) -> tuple[str, list]:
     return "", []
 
 
+# Columns a rating changes for every ad; the promotion checks read none of them (confirmation_count is read fresh).
+_COUNTER_COLUMNS = frozenset({
+    'confirmation_count', 'false_positive_count', 'last_matched_at', 'avg_duration', 'duration_samples'})
+
+
+_GENERATION_LOCK = threading.Lock()
+
+
 class PatternMixin:
     """Ad pattern and correction management methods."""
+
+    def bump_pattern_generation(self) -> None:
+        """Mark a write that can change what the promotion checks read from ad_patterns or its sponsor join."""
+        with _GENERATION_LOCK:
+            self._pattern_generation += 1
 
     def community_matching_enabled(self) -> bool:
         """Whether synced patterns take part in matching (the kill switch)."""
@@ -143,21 +156,24 @@ class PatternMixin:
             conn.execute('UPDATE pattern_catalog_version SET version = version + 1 WHERE id = 1')
 
     @staticmethod
-    def _matching_exclusion_sql(alias: str) -> str:
-        """AND clause dropping unprotected community rows while the switch is off (read in the same statement);
-        a protected row is the operator's copy."""
-        return (f" AND NOT ({alias}.source = '{PATTERN_SOURCE_COMMUNITY}' AND {alias}.protected_from_sync = 0 "  # noqa: S608
-                f"AND COALESCE((SELECT lower(trim(value, char(32, 9, 10, 11, 12, 13))) FROM settings "
-                f"WHERE key = '{COMMUNITY_MATCHING_SETTING}'), 'true') NOT IN {_SWITCH_ON_SQL})")
+    def _matching_exclusion_sql(alias: str, *, community: bool = True) -> str:
+        """AND clause dropping patterns waiting for their automatic review and, with `community`, unprotected
+        community rows while the switch is off (read in the same statement); a protected row is the operator's copy."""
+        sql = f" AND {alias}.cleanup_queued IS NULL"
+        if community:
+            sql += (f" AND NOT ({alias}.source = '{PATTERN_SOURCE_COMMUNITY}' AND {alias}.protected_from_sync = 0 "  # noqa: S608
+                    f"AND COALESCE((SELECT lower(trim(value, char(32, 9, 10, 11, 12, 13))) FROM settings "
+                    f"WHERE key = '{COMMUNITY_MATCHING_SETTING}'), 'true') NOT IN {_SWITCH_ON_SQL})")
+        return sql
 
     def get_ad_patterns(self, scope: str = None, podcast_id: str = None,
                         network_id: str = None, active_only: bool = True,
                         source: str = None, for_matching: bool = False,
-                        own_only: bool = False) -> list[dict]:
+                        own_only: bool = False, settled: bool = False) -> list[dict]:
         """Get ad patterns with optional filtering. Includes podcast_name when available.
 
-        for_matching drops the community rows the kill switch turned off; own_only keeps
-        only the operator's own rows (local and imported)."""
+        for_matching drops what must not match (queued for review, community rows the kill switch turned off);
+        settled drops only the queued ones, for promotion; own_only keeps the operator's own rows."""
         conn = self.get_connection()
 
         # Join with podcasts for podcast name + known_sponsors for sponsor name
@@ -165,7 +181,7 @@ class PatternMixin:
         query = """
             SELECT ap.*, ks.name AS sponsor, ks.origin AS sponsor_origin,
                    ks.segment_category AS sponsor_segment_category,
-                   ks.tags AS sponsor_tags, ks.is_active AS sponsor_active,
+                   ks.is_active AS sponsor_active,
                    p.title as podcast_name, p.slug as podcast_slug
             FROM ad_patterns ap
             LEFT JOIN podcasts p ON ap.podcast_id = p.slug
@@ -190,8 +206,8 @@ class PatternMixin:
             params.append(source)
         if own_only:
             query += f" AND {own_source_sql('ap')}"
-        if for_matching:
-            query += self._matching_exclusion_sql('ap')
+        if for_matching or settled:
+            query += self._matching_exclusion_sql('ap', community=for_matching)
 
         query += " ORDER BY ap.created_at DESC"
 
@@ -292,7 +308,9 @@ class PatternMixin:
                           source_language: str = None,
                           content_hash: str = None,
                           category: str = None,
-                          community_last_confirmed_at: str = None) -> int:
+                          community_last_confirmed_at: str = None,
+                          cleanup_queued: int = None,
+                          cleanup_hard_times: str = None) -> int:
         """Insert an ad pattern on the caller's connection without committing, so a multi-statement
         caller (e.g. replace-mode import) owns the transaction. Returns pattern ID.
 
@@ -306,16 +324,19 @@ class PatternMixin:
                 intro_variants, outro_variants, created_from_episode_id,
                 avg_duration, duration_samples, created_by,
                 source, community_id, version, submitted_app_version, protected_from_sync,
-                source_language, content_hash, category, community_last_confirmed_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                source_language, content_hash, category, community_last_confirmed_at,
+                cleanup_queued, cleanup_hard_times)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (scope, text_template, sponsor_id, podcast_id, network_id, dai_platform,
              json.dumps(intro_variants or []), json.dumps(outro_variants or []),
              created_from_episode_id,
              duration, 1 if duration is not None else 0,
              created_by,
              source, community_id, version, submitted_app_version, protected_from_sync,
-             source_language, content_hash, category, community_last_confirmed_at)
+             source_language, content_hash, category, community_last_confirmed_at,
+             cleanup_queued, cleanup_hard_times)
         )
+        self.bump_pattern_generation()
         return cursor.lastrowid
 
     def create_ad_pattern(self, *args, **kwargs) -> int:
@@ -372,6 +393,8 @@ class PatternMixin:
             f"UPDATE ad_patterns SET {', '.join(fields)} WHERE id = ?",  # noqa: S608
             values
         )
+        if not kwargs.keys() <= _COUNTER_COLUMNS:
+            self.bump_pattern_generation()
         return True
 
     def update_community_pattern(self, pattern_id: int, **kwargs) -> bool:
@@ -383,9 +406,12 @@ class PatternMixin:
         values.append(pattern_id)
         with self.transaction() as conn:
             self._before_community_write(conn)
-            return conn.execute(
+            changed = conn.execute(
                 f"UPDATE ad_patterns SET {', '.join(fields)} WHERE id = ? AND source = 'community'",  # noqa: S608
                 values).rowcount > 0
+        if changed:
+            self.bump_pattern_generation()
+        return changed
 
     def update_ad_pattern(self, pattern_id: int, **kwargs) -> bool:
         """Update an ad pattern in its own transaction."""
@@ -442,6 +468,7 @@ class PatternMixin:
             f"DELETE FROM ad_patterns WHERE id IN ({','.join('?' * len(ids))})",  # noqa: S608
             ids,
         )
+        self.bump_pattern_generation()
         return cursor.rowcount
 
     def bulk_delete_patterns(self, ids: list[int]) -> int:
@@ -465,6 +492,7 @@ class PatternMixin:
             ids,
         )
         conn.commit()
+        self.bump_pattern_generation()
         return cursor.rowcount
 
     def get_pattern_catalog_version(self) -> int | None:
@@ -475,15 +503,6 @@ class PatternMixin:
             return None
         row = conn.execute('SELECT version FROM pattern_catalog_version WHERE id = 1').fetchone()
         return row[0] if row else None
-
-    def get_sponsor_tags_map(self) -> dict[int, list[str]]:
-        """Return {sponsor_id: [tags]} for every sponsor, retired ones included so their patterns keep their gate."""
-        conn = self.get_connection()
-        cursor = conn.execute("SELECT id, tags FROM known_sponsors")
-        result: dict[int, list[str]] = {}
-        for row in cursor.fetchall():
-            result[row['id']] = load_json_list(row['tags'])
-        return result
 
     def increment_pattern_match(self, pattern_id: int):
         """Increment pattern confirmation count and update last_matched_at."""
@@ -520,6 +539,7 @@ class PatternMixin:
         cursor = conn.execute(
             "DELETE FROM ad_patterns WHERE id = ?", (pattern_id,)
         )
+        self.bump_pattern_generation()
         return cursor.rowcount > 0
 
     def delete_ad_pattern(self, pattern_id: int) -> bool:
@@ -533,6 +553,7 @@ class PatternMixin:
         invalidate_pattern_catalog_scope()
         with self.transaction() as conn:
             self._before_community_write(conn)
+            self.bump_pattern_generation()
             delete_pattern_dependents_in(
                 conn, "(SELECT id FROM ad_patterns WHERE id = ? AND source = 'community')", (pattern_id,))
             return conn.execute(
@@ -554,6 +575,7 @@ class PatternMixin:
             )
             conn.execute("DELETE FROM community_pattern_snapshots")
             conn.commit()
+        self.bump_pattern_generation()
         return cursor.rowcount
 
     # ========== Pattern Corrections Methods ==========

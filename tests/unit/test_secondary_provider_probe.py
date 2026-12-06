@@ -8,6 +8,8 @@ import llm_client
 from api.settings import common, provider_phases
 from tests.unit.thread_fakes import SyncThread
 
+pytestmark = pytest.mark.real_background('secondary_probe')
+
 
 def _settings(enabled, provider):
     values = {'secondary_provider_enabled': enabled, 'secondary_provider': provider}
@@ -78,7 +80,7 @@ class TestSlotClientEndpoint(unittest.TestCase):
 
 class TestReprobeHooks(unittest.TestCase):
 
-    @pytest.mark.real_reprobe
+    @pytest.mark.real_background('primary_reprobe')
     def test_primary_reprobe_verifies_off_thread(self):
         client = MagicMock()
         with patch('api.settings.provider_phases.get_llm_client', return_value=client), \

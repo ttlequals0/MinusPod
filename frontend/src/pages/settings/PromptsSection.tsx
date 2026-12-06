@@ -128,7 +128,7 @@ function PromptsSection({
           label="Pattern cleanup prompt"
           value={patternCleanupPrompt}
           onChange={onPatternCleanupPromptChange}
-          helpText="Instructions for reviewing learned patterns in Experiments > Pattern cleanup"
+          helpText="Instructions for reviewing learned patterns in the Pattern cleanup card"
           onReset={onResetPatternCleanupPrompt}
           isDefault={patternCleanupPromptIsDefault}
         />

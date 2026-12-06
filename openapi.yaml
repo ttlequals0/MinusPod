@@ -3037,7 +3037,9 @@ paths:
         changing the audio or queuing a recut. An up also dismisses every held segment
         without recording a correction. Send confirm_markers false to store the
         rating without either; omitted behaves as true. A down rating changes
-        no markers. Any other rating value is a 400.
+        no markers. Any other rating value is a 400. The response returns once
+        the corrections are recorded; audio fingerprints for the confirmed ads
+        are built afterwards in one background job and are not reported in it.
       operationId: putEpisodeRating
       parameters:
         - $ref: '#/components/parameters/slug'
@@ -3783,8 +3785,9 @@ paths:
           (like confirm), ensuring accurate pattern text is learned from the corrected segment.
           When heldWidenSeconds is above 0, on a held-for-review marker it also moves the marker to the
           adjusted bounds and approves it, like a trimmed confirm; the audio is still uncut until a recut.
-          adjusted_start/adjusted_end must be numbers, at least 1s apart (end after start),
+          adjusted_start/adjusted_end must be finite numbers, at least 1s apart (end after start),
           start >= 0 and end <= the episode duration, otherwise 400 and nothing is recorded.
+          The start and end of original_ad must also be finite numbers, otherwise 400.
           A trimmed confirm follows the same rules plus its own envelope around the reviewed span.
           The pattern's audio fingerprint is rebuilt from the adjusted span of the retained
           original, even if its audio was deleted earlier, and the deleted marker is cleared
@@ -4429,8 +4432,7 @@ paths:
         With `podcastSlug`, the row counts cover that feed's rows and the two
         pattern counts cover the patterns whose scope applies to that feed,
         by the same scope rule both matchers use (global, the feed's own
-        podcast scope, its effective network, its detected ad platform, and
-        tag eligibility).
+        podcast scope, its effective network and its detected ad platform).
         An unknown `podcastSlug` answers 200 with every count 0.
 
         Dates work as on the other ledger Stats routes. `from` is the start of
@@ -6204,8 +6206,8 @@ paths:
         - Patterns
       summary: Get pattern cleanup status and settings
       description: >-
-        Scheduled LLM review of learned ad patterns (Experiments). Combines
-        the six configurable settings with live state: whether a run
+        Scheduled LLM review of learned ad patterns. Combines
+        the configurable settings with live state: whether a run
         currently holds the lock, the last run's timestamp/error/summary,
         and the pending suggestion counts by kind.
       operationId: getPatternCleanupStatus
@@ -6230,12 +6232,17 @@ paths:
         decision records remain. Later normal runs continue the remaining
         batches. Calling force again restarts this process. A missing body
         means force=false. A supplied body must be a JSON object and force
-        must be a JSON boolean. `patternIds` (1 to 50 integers) reviews
+        must be a JSON boolean. `patternIds` (1 to 1000 integers) reviews
         exactly those patterns instead of a batch, whatever their creator or
         review history: your own patterns and AdSieve patterns you have edited.
         An AdSieve pattern you have not edited is refused with `code`
-        `not_edited`, and an unknown id with `pattern_not_found`. Rate limited
-        to 6/hour.
+        `not_edited`, and an unknown id with `pattern_not_found`; every id is
+        checked before anything starts. Up to 50 ids run as one run. More are
+        processed by one background worker as consecutive runs of at most 50, each its own
+        run row with trigger `manual`, and the response carries `batches`. A batch that
+        ends failed stops the rest. Progress is the `selection` block of
+        `GET /patterns/cleanup`. These runs do not pause for episodes. The whole
+        selection is one request and one charge of the rate limit (6/hour).
       operationId: runPatternCleanup
       requestBody:
         required: false
@@ -6250,7 +6257,7 @@ paths:
                 patternIds:
                   type: array
                   minItems: 1
-                  maxItems: 50
+                  maxItems: 1000
                   items: { type: integer }
       responses:
         '202':
@@ -6262,13 +6269,17 @@ paths:
                 properties:
                   runId:
                     type: integer
+                    description: The run, or the first batch's run for a selection of more than 50.
+                  batches:
+                    type: integer
+                    description: Present only for a selection of more than 50 ids; the number of runs it takes.
         '400':
           description: Malformed JSON, non-object request body, or non-boolean force
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
         '409':
-          description: 'A cleanup run is already in progress (error: cleanup_in_progress), or the LLM provider is set to none (`code` is `llm_disabled`)'
+          description: 'A cleanup run or a selection is already in progress (error: cleanup_in_progress), or the LLM provider is set to none (`code` is `llm_disabled`)'
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -6285,6 +6296,12 @@ paths:
         - name: limit
           in: query
           schema: { type: integer, default: 20, minimum: 1, maximum: 100 }
+        - name: trigger
+          in: query
+          description: >-
+            Only runs started this way. Without it the list holds scheduled and manual runs and leaves out
+            the runs of the new-patterns pass.
+          schema: { type: string, enum: [schedule, manual, new_patterns] }
       responses:
         '200':
           description: Recent runs, newest first
@@ -6297,6 +6314,11 @@ paths:
                     type: array
                     items:
                       $ref: '#/components/schemas/PatternCleanupRun'
+        '400':
+          description: Unknown trigger value
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
 
   /patterns/cleanup/suggestions:
     get:
@@ -6518,7 +6540,7 @@ paths:
       description: >-
         Applies the change in one transaction after checking it again against the current sponsor rows.
         A rename gives the sponsor its new name and keeps the old name as an alias. A merge moves the
-        sponsor's patterns, corrections, aliases and tags to the target row, adds its name as an alias
+        sponsor's patterns, corrections and aliases to the target row, adds its name as an alias
         there and retires the row. Not a sponsor retires the row and leaves its patterns in place.
       operationId: approveSponsorCleanupSuggestion
       parameters:
@@ -7243,11 +7265,6 @@ paths:
                     - 'null'
                   enum: [sponsor, cross_promo, self_promo, interaction, intro, outro, recap, null]
                   description: Segment category applied to every read naming this sponsor; null clears it
-                tags:
-                  type: array
-                  items:
-                    type: string
-                  description: Community tags for grouping and filtering
                 common_ctas:
                   type: array
                   items:
@@ -12810,7 +12827,7 @@ paths:
         warnings is ready: it is in `ready` and also listed in `warnings`.
         Each warning has a stable snake_case `code` and a `message`. A
         pattern carries each code at most once. The codes are `long_duration`,
-        `new_sponsor`, `missing_tag`, `foreign_domain`, `ragged_start`,
+        `new_sponsor`, `foreign_domain`, `ragged_start`,
         `ragged_end` and `episode_specific`. Duplicate ids count once.
         Each ready pattern also appears in `tiers` with the sharing tiers it can use. A pattern
         with no usable tier is rejected, with a reason saying why (for example the show's feed is
@@ -12852,16 +12869,12 @@ paths:
                   type: object
                   description: >-
                     Optional per-pattern edits to check, keyed by pattern id.
-                    Each value may carry `sponsor`, `sponsor_aliases` and
-                    `sponsor_tags`.
+                    Each value may carry `sponsor` and `sponsor_aliases`.
                   additionalProperties:
                     type: object
                     properties:
                       sponsor: { type: string }
                       sponsor_aliases:
-                        type: array
-                        items: { type: string }
-                      sponsor_tags:
                         type: array
                         items: { type: string }
                 tiers:
@@ -12897,7 +12910,7 @@ paths:
                             properties:
                               code:
                                 type: string
-                                enum: [long_duration, new_sponsor, missing_tag, foreign_domain, ragged_start, ragged_end, episode_specific]
+                                enum: [long_duration, new_sponsor, foreign_domain, ragged_start, ragged_end, episode_specific]
                               message: { type: string }
                   submissions:
                     type: array
@@ -12915,17 +12928,13 @@ paths:
                         base:
                           type: object
                           description: >-
-                            The sponsor, aliases and tags the body would carry with no
-                            override applied, including tags added from the seed list. Equal
-                            to the body's own values when the request has no override for the
-                            pattern.
-                          required: [sponsor, aliases, tags]
+                            The sponsor and aliases the body would carry with no override
+                            applied. Equal to the body's own values when the request has no
+                            override for the pattern.
+                          required: [sponsor, aliases]
                           properties:
                             sponsor: { type: string }
                             aliases:
-                              type: array
-                              items: { type: string }
-                            tags:
                               type: array
                               items: { type: string }
                   dedupe:
@@ -12976,8 +12985,8 @@ paths:
                           type: string
                           enum: [not_found, adsieve_state, local_feed, tier, variant, invalid]
                           description: >-
-                            The kind of failure. Only `invalid` can be fixed by editing the sponsor
-                            or tags; `local_feed` means the pattern is never shared.
+                            The kind of failure. Only `invalid` can be fixed by editing the sponsor;
+                            `local_feed` means the pattern is never shared.
                   omitted_count:
                     type: integer
                     description: Patterns left out of the list, neither ready nor rejected.
@@ -12988,6 +12997,7 @@ paths:
                       disabled: { type: integer }
                       unused: { type: integer }
                       submitted: { type: integer }
+                      queued: { type: integer, description: Waiting for the automatic cleanup review. }
                   ready_count: { type: integer }
                   warning_count: { type: integer }
                   rejected_count: { type: integer }
@@ -13063,47 +13073,6 @@ paths:
       responses:
         '200':
           description: Updated protection state
-
-  /tags/vocabulary:
-    get:
-      summary: Get the canonical AdSieve pattern tag vocabulary
-      tags: [Patterns]
-      description: >
-        Returns the fixed tag vocabulary used by the pattern and sponsor tag
-        pickers: the full tag list plus the podcast-genre, sponsor-industry, and
-        special-tag groupings. The vocabulary ships with the app image and only
-        changes when vocabulary_version is bumped.
-      responses:
-        '200':
-          description: Tag vocabulary
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  vocabulary_version: { type: integer }
-                  all_tags: { type: array, items: { type: string } }
-                  podcast_genres:
-                    type: array
-                    items:
-                      type: object
-                      properties:
-                        tag:         { type: string }
-                        description: { type: string }
-                  sponsor_industries:
-                    type: array
-                    items:
-                      type: object
-                      properties:
-                        tag:         { type: string }
-                        description: { type: string }
-                  special_tags:
-                    type: array
-                    items:
-                      type: object
-                      properties:
-                        tag:         { type: string }
-                        description: { type: string }
 
   /podping/nodes:
     get:
@@ -13236,63 +13205,6 @@ paths:
                           enum: [healthy, http_error, invalid_response, unreachable, null]
                           description: Latest RPC outcome; null before the first check.
 
-  /feeds/{slug}/tags:
-    get:
-      summary: Get a feed's tag breakdown (rss / episode / user / effective)
-      tags: [Feeds]
-      parameters:
-        - in: path
-          name: slug
-          required: true
-          schema: { type: string }
-      responses:
-        '200':
-          description: Tag breakdown
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  effective: { type: array, items: { type: string } }
-                  rss:       { type: array, items: { type: string } }
-                  episode:   { type: array, items: { type: string } }
-                  user:      { type: array, items: { type: string } }
-        '404':
-          description: Feed not found
-    put:
-      summary: Update a feed's user-added tags
-      tags: [Feeds]
-      parameters:
-        - in: path
-          name: slug
-          required: true
-          schema: { type: string }
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [user_tags]
-              properties:
-                user_tags:
-                  type: array
-                  items: { type: string }
-      responses:
-        '200':
-          description: Updated tag breakdown
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  effective: { type: array, items: { type: string } }
-                  rss:       { type: array, items: { type: string } }
-                  episode:   { type: array, items: { type: string } }
-                  user:      { type: array, items: { type: string } }
-        '400':
-          description: Unknown or invalid tag(s)
-
   /feeds/{slug}/rerender-segments:
     post:
       summary: Re-cut every processed episode of a feed against the current segment-category action maps
@@ -13323,32 +13235,6 @@ paths:
           description: Feed not found
         '429':
           $ref: '#/components/responses/RateLimited'
-
-  /sponsors/{sponsor_id}/tags:
-    put:
-      summary: Update a sponsor's tags
-      tags: [Sponsors]
-      parameters:
-        - in: path
-          name: sponsor_id
-          required: true
-          schema: { type: integer }
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [tags]
-              properties:
-                tags:
-                  type: array
-                  items: { type: string }
-      responses:
-        '200':
-          description: Updated sponsor tags
-        '404':
-          description: Sponsor not found
 
   /settings/reviewer:
     get:
@@ -13667,7 +13553,7 @@ paths:
 
   /settings/pattern-cleanup:
     put:
-      summary: Update pattern cleanup (Experiments) settings
+      summary: Update pattern cleanup settings
       tags: [Settings]
       operationId: updatePatternCleanupSettings
       requestBody:
@@ -13679,6 +13565,11 @@ paths:
               properties:
                 enabled:
                   type: boolean
+                autoApplyNew:
+                  type: boolean
+                  description: >-
+                    Review each newly learned pattern after the episode that learned it and apply a
+                    trim or split automatically while no episode is processing. Takes effect only while `enabled` is on.
                 cron:
                   type: string
                   description: Valid 5-field cron expression in UTC.
@@ -13792,7 +13683,9 @@ paths:
         ready pattern is queued, and its `tier` must be one the pattern may use. A pattern that matches
         an AdSieve pattern 95 percent or more is not submitted: an upvote on the existing pattern is
         queued instead (`confirmed_existing`). An edited AdSieve pattern is submitted as a variant of its
-        original. Patterns from AdSieve that were not edited are refused.
+        original. Patterns from AdSieve that were not edited are refused. While an AdSieve rate-limit hold is
+        active the items are still accepted: they wait in the outbox until the hold ends (or Retry now
+        clears it) and nothing is sent meanwhile; `held` reports it.
       tags: [CommunityPatterns]
       requestBody:
         required: true
@@ -13822,9 +13715,6 @@ paths:
                           sponsor_aliases:
                             type: array
                             items: { type: string }
-                          sponsor_tags:
-                            type: array
-                            items: { type: string }
       responses:
         '202':
           description: One outcome per item, in request order
@@ -13833,6 +13723,14 @@ paths:
               schema:
                 type: object
                 properties:
+                  held:
+                    description: Null when no hold is active. During a hold, how many submissions were queued behind it and when it ends.
+                    oneOf:
+                      - type: object
+                        properties:
+                          count: { type: integer }
+                          until: { type: string, format: date-time }
+                      - type: 'null'
                   items:
                     type: array
                     items:
@@ -13851,6 +13749,33 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+        '409':
+          description: The consent is not Receive and contribute (`code` is `consent_required`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /community-patterns/hold/retry:
+    post:
+      summary: End the AdSieve rate limit hold early
+      operationId: retryCommunityHold
+      description: >-
+        Clears the hold a 429 from AdSieve recorded, releases the writes it deferred and
+        starts the background sender. Returns at once. If AdSieve still limits this instance, its
+        next 429 records the hold again. Needs the consent Receive and contribute (409
+        `consent_required` otherwise). With no active hold nothing changes and `cleared` is false.
+      tags: [CommunityPatterns]
+      responses:
+        '200':
+          description: Whether a hold was cleared and how many deferred writes were released
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [cleared, released]
+                properties:
+                  cleared: { type: boolean }
+                  released: { type: integer }
         '409':
           description: The consent is not Receive and contribute (`code` is `consent_required`)
           content:
@@ -13931,6 +13856,9 @@ paths:
                         cursor:
                           type: [string, 'null']
                           description: Manifest version in effect when the snapshot was taken
+                        serverOrigin:
+                          type: [string, 'null']
+                          description: scheme://host:port of the AdSieve server the rows came from. Null means saved before origins were recorded; it restores unless a server change is waiting for its first full sync. An empty string means saved while such a change was waiting; it never restores. Any other value restores only when it matches the configured server.
 
   /community-patterns/snapshots/{snapshot_id}/restore:
     post:
@@ -13962,6 +13890,11 @@ paths:
                   skippedProtected: { type: integer, description: Protected rows left as they are }
         '404':
           description: No such snapshot
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '409':
+          description: The snapshot cannot be restored on this server, see serverOrigin (code snapshot_server_mismatch). Nothing is changed.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -16572,6 +16505,11 @@ components:
       properties:
         enabled:
           type: boolean
+        autoApplyNew:
+          type: boolean
+          description: >-
+            Whether newly learned patterns are queued for a background review that applies a
+            text-only trim or a split automatically. Off by default; takes effect only while `enabled` is on, and the saved value is kept when `enabled` is off.
         cron:
           type: string
           description: Five-field cron expression in UTC.
@@ -16594,6 +16532,40 @@ components:
           maxLength: 200
           description: Blank inherits the detection model.
 
+    PatternCleanupSelection:
+      type: object
+      properties:
+        state:
+          type: string
+          enum: [running, finished, stopped]
+        reason:
+          type: [string, 'null']
+          enum: [run_failed, lock_timeout, llm_disabled, interrupted, error, null]
+          description: >-
+            Why a stopped selection stopped: a batch ended failed (`error` has its message),
+            another run kept the lock for 30 minutes between batches, the LLM provider became none,
+            the process restarted or died mid-selection (the remaining batches are not resumed), or an
+            unexpected error.
+        error:
+          type: [string, 'null']
+          description: Message of the failed batch or unexpected error, with credentials and URL secrets redacted.
+        totalPatterns: { type: integer }
+        patternsDone:
+          type: integer
+          description: Patterns reviewed so far, including the ones of the batch that is running.
+        totalBatches: { type: integer }
+        batchesDone: { type: integer }
+        currentBatch:
+          type: [integer, 'null']
+          description: 1-based number of the batch started last.
+        currentRunId: { type: [integer, 'null'] }
+        runIds:
+          type: array
+          items: { type: integer }
+          description: The run of every batch started so far, in order.
+        startedAt: { type: string }
+        finishedAt: { type: [string, 'null'] }
+
     PatternCleanupStatus:
       allOf:
         - $ref: '#/components/schemas/PatternCleanupSettings'
@@ -16604,15 +16576,20 @@ components:
               description: True when cleanup has an explicitly cleared model and needs a selection before a run. If false and model is blank, cleanup inherits from detection.
             inProgress:
               type: boolean
-              description: Whether another run currently holds the cleanup lock.
+              description: Whether a run holds the cleanup lock or a selection is being processed, between its batches too.
+            selection:
+              description: Progress of the latest selection of more than 50 patterns, or null when there never was one. Not part of lastRun or lastSummary.
+              oneOf:
+                - $ref: '#/components/schemas/PatternCleanupSelection'
+                - type: 'null'
             lastRun:
               type: [string, 'null']
               description: >-
-                ISO 8601 UTC start of the newest run row, including one still
+                ISO 8601 UTC start of the newest scheduled or manual run row, including one still
                 running. Enabling the schedule does not change it.
             lastError:
               type: [string, 'null']
-              description: Error of the newest finished run, if it failed.
+              description: Error of the newest finished scheduled or manual run, if it failed.
             lastSummary:
               anyOf:
                 - $ref: '#/components/schemas/PatternCleanupRun'
@@ -16664,14 +16641,14 @@ components:
             type: string
         payload:
           type: object
-          description: 'sponsor_rename {name}, the corrected name; sponsor_merge {intoId, into, gainedTags}, the surviving sponsor and the tags it gains from the merged row; sponsor_not_sponsor {}.'
+          description: 'sponsor_rename {name}, the corrected name; sponsor_merge {intoId, into}, the surviving sponsor; sponsor_not_sponsor {}.'
         before:
           type: [object, 'null']
-          description: Snapshot of the sponsor (and for a merge, the target) at review time, with id, name, aliases, tags, isActive and origin.
+          description: Snapshot of the sponsor (and for a merge, the target) at review time, with id, name, aliases, isActive and origin.
         applied:
           type: [object, 'null']
           description: >-
-            Saved approval result used by undo: added aliases and tags, moved pattern and correction ids,
+            Saved approval result used by undo: added aliases, moved pattern and correction ids,
             the sponsor state after the approval and its previous review stamp.
         createdAt:
           type: string
@@ -16702,7 +16679,7 @@ components:
           type: boolean
         trigger:
           type: string
-          enum: [schedule, manual]
+          enum: [schedule, manual, new_patterns]
         model:
           type: [string, 'null']
           description: Configured cleanup model captured at run start, before failover overrides.
@@ -16807,6 +16784,9 @@ components:
             Saved approval result, including the post-approval state used
             to refuse undo after later edits. Older approvals may lack snapshots.
           properties:
+            auto:
+              type: boolean
+              description: True when the new-patterns background pass applied this suggestion rather than a person. Absent on manual approvals.
             newPatternIds:
               type: array
               items: { type: integer }
@@ -16834,7 +16814,7 @@ components:
               description: Average duration in seconds the trim wrote. Absent when the trim left the duration unchanged.
             audioDisabled:
               type: boolean
-              description: True when this trim found no retained source and switched the pattern's old fingerprint off (reason `audio_turned_off`). Undo switches it back on only while it is still off and unchanged. Absent otherwise.
+              description: True while this trim's switch-off of the pattern's old fingerprint stands. The trim turns it off with the text change so it never matches the removed text. A successful rebuild turns the new fingerprint on and sets this false. With no retained source (reason `audio_turned_off`) or a failed rebuild (the failure reason stays reported) it stays true. Undo switches the fingerprint back on only while it is still off and unchanged, and then sets this false. Absent for a trim with no fingerprint on.
             audioDisabledDigest:
               type: string
               description: SHA-256 of the fingerprint that was switched off, used by undo to tell it is unchanged.
@@ -19862,7 +19842,15 @@ components:
               type: boolean
         patternCleanupEnabled:
           type: object
-          description: Whether the scheduled pattern cleanup review runs (Experiments).
+          description: Whether the scheduled pattern cleanup review runs.
+          properties:
+            value:
+              type: boolean
+            isDefault:
+              type: boolean
+        patternCleanupAutoApplyNew:
+          type: object
+          description: Whether newly learned patterns are reviewed in the background and a trim or split applied automatically.
           properties:
             value:
               type: boolean
@@ -22598,6 +22586,9 @@ components:
             - string
             - 'null'
           description: The AdSieve id of the variant the operator submitted for an edited AdSieve pattern.
+        cleanup_queued:
+          type: boolean
+          description: True while the pattern waits for its automatic cleanup review (Fix new patterns automatically). It takes no part in matching or promotion and is not offered for sharing until the review has run.
         adsieveEditState:
           type: string
           enum: [own, not_synced, unedited, edited]
@@ -22710,6 +22701,9 @@ components:
             False when the stored fingerprint cannot be matched under the current
             minimum coverage setting, for example after the setting was raised.
             True when the pattern has no fingerprint.
+        waitingForReview:
+          type: boolean
+          description: True while the pattern waits for its automatic cleanup review. It does not match yet, so the transcript search behind addSource is skipped and addSource can be null for that reason.
         length:
           type:
             - number
@@ -23290,11 +23284,6 @@ components:
           items:
             type: string
           description: Common calls to action associated with this sponsor
-        tags:
-          type: array
-          items:
-            type: string
-          description: Community tags applied to this sponsor
         is_active:
           type: boolean
           description: Whether the sponsor is active

@@ -17,6 +17,8 @@ from webhook_service import (
 )
 from tests.unit.thread_fakes import SyncThread
 
+pytestmark = pytest.mark.real_background('feed_refresh')
+
 
 @pytest.fixture(autouse=True)
 def _reset_alert_dedup():

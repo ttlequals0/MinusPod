@@ -122,7 +122,7 @@ def _run_pipeline(stack, *, transcribe=None, owner_check=None, required=[]):
     """Drive process_episode through a stubbed standard run and return the
     mocks the assertions need. Mirrors test_provider_budget_reconcile's harness.
     """
-    podcast_row = {'id': 1, 'slug': SLUG, 'description': None, 'tags': None,
+    podcast_row = {'id': 1, 'slug': SLUG, 'description': None,
                    'dai_platform': None, 'passthrough_enabled': None,
                    'skip_ad_detection': None, 'skip_second_pass': None}
     p = lambda *a, **k: stack.enter_context(patch.object(*a, **k))

@@ -113,6 +113,7 @@ def _send(method: str, base_url: str, path: str, *, query: dict | None = None, i
     response = None
     if not valid_server_url(base_url):
         return Result('refused', None, None, None, 'invalid server URL')
+    deadline = time.monotonic() + deadline_s
     try:
         url = base_url.rstrip('/') + path + (f'?{urlencode(query)}' if query else '')
         headers = {'User-Agent': app_user_agent(), 'Accept': 'application/json'}
@@ -120,12 +121,12 @@ def _send(method: str, base_url: str, path: str, *, query: dict | None = None, i
             headers[INSTANCE_HEADER] = instance_id
         if method == 'GET':
             response = safe_get(url, URLTrust.OPERATOR_CONFIGURED, timeout=timeout, stream=True, headers=headers,
-                                max_redirects=0)
+                                max_redirects=0, deadline=deadline)
         else:
             response = safe_post(url, URLTrust.OPERATOR_CONFIGURED, timeout=TIMEOUT_S, stream=True,
-                                 json=payload, headers=headers, max_redirects=0)
+                                 json=payload, headers=headers, max_redirects=0, deadline=deadline)
         http_status = response.status_code
-        body = _decode(read_response_capped(response, max_bytes, deadline=time.monotonic() + deadline_s))
+        body = _decode(read_response_capped(response, max_bytes, deadline=deadline))
         result = _map(http_status, body, response.headers, shape_ok, secrets)
     except Exception as exc:  # noqa: BLE001 - the contract is never to raise
         result = Result('error', None, None, None, _clean(f'request failed: {type(exc).__name__}', secrets))

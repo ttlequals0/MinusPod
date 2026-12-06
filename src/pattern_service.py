@@ -1,15 +1,18 @@
 """Pattern service: scope hierarchy (podcast, network, global), match-based
 promotion, and RSS network/DAI platform detection."""
+import contextlib
 import logging
 import json
 from datetime import datetime, timedelta
 
 from config import (
+    is_queued,
     PODCAST_TO_NETWORK_THRESHOLD,
     NETWORK_TO_GLOBAL_THRESHOLD,
     PROMOTION_SIMILARITY_THRESHOLD,
     SPONSOR_GLOBAL_THRESHOLD
 )
+from pattern_cleanup import auto_review_can_run
 from text_pattern_matcher import TextPatternMatcher
 from pattern_variants import merge_variants
 from utils.pattern_merge import is_own, merge_refusal
@@ -106,6 +109,31 @@ class PatternService:
 
     def __init__(self, db=None):
         self.db = db
+        self._snapshot = None
+
+    @contextlib.contextmanager
+    def pattern_snapshot(self):
+        """Share loads of the promotion-check pattern lists across the calls inside the block."""
+        self._snapshot = {}
+        try:
+            yield
+        finally:
+            self._snapshot = None
+
+    def _promotion_patterns(self, **filters) -> list[dict]:
+        """get_ad_patterns(**filters), reused inside pattern_snapshot until a pattern write bumps the db generation."""
+        if self._snapshot is None:
+            return self.db.get_ad_patterns(**filters)
+        generation = self.db._pattern_generation  # one int read, atomic without the writer's lock
+        key = tuple(sorted(filters.items()))
+        cached = self._snapshot.get(key)
+        if cached is None or cached[0] != generation:
+            cached = self._snapshot[key] = (generation, self.db.get_ad_patterns(**filters))
+        return cached[1]
+
+    def _settled_patterns(self, **filters) -> list[dict]:
+        """The promotion read: patterns not waiting for their automatic cleanup review."""
+        return self._promotion_patterns(settled=True, **filters)
 
     def _ad_scope_signatures(self, kind: str) -> list[tuple[str, list[str]]]:
         """Active (id, signatures) rows of the network or platform table, in match order."""
@@ -198,8 +226,8 @@ class PatternService:
         if dai_platform:
             platform_patterns = [
                 p for p in self.db.get_ad_patterns(scope='platform', active_only=True, for_matching=True)
-                if pattern_passes_scope('platform', None, None, None, set(), podcast_id=podcast_id,
-                                        network_id=network_id, podcast_tag_set=set(),
+                if pattern_passes_scope('platform', None, None, podcast_id=podcast_id,
+                                        network_id=network_id,
                                         pattern_platform=p.get('dai_platform'), platform=dai_platform)
             ]
             for p in platform_patterns:
@@ -227,7 +255,7 @@ class PatternService:
             return None
 
         pattern = self.db.get_ad_pattern_by_id(pattern_id)
-        if not pattern or not pattern.get('is_active'):
+        if not pattern or not pattern.get('is_active') or is_queued(pattern):
             return None
 
         current_scope = pattern.get('scope')
@@ -290,7 +318,7 @@ class PatternService:
             logger.info(f"Promoted pattern {pattern_id} to {new_scope} scope")
 
             # Consolidate similar patterns at the new scope level
-            scope_patterns = self.db.get_ad_patterns(scope=new_scope, network_id=network_id)
+            scope_patterns = self._settled_patterns(scope=new_scope, network_id=network_id)
             template = pattern.get('text_template', '')
             similar_ids = [pattern_id]
             for p in scope_patterns:
@@ -452,7 +480,7 @@ class PatternService:
             return 0
 
         # Get all podcast-scoped patterns in the network
-        all_patterns = self.db.get_ad_patterns(scope='podcast', network_id=network_id)
+        all_patterns = self._settled_patterns(scope='podcast', network_id=network_id)
 
         # Count unique podcasts with similar patterns
         similar_podcasts = set()
@@ -474,7 +502,7 @@ class PatternService:
             return 0
 
         # Get all network-scoped patterns
-        all_patterns = self.db.get_ad_patterns(scope='network')
+        all_patterns = self._promotion_patterns(scope='network')
 
         # Count unique networks with similar patterns
         similar_networks = set()
@@ -620,12 +648,12 @@ class PatternService:
 
         return result
 
-    def _promotable_sponsor_patterns(self, sponsor: str) -> list[dict]:
+    def _promotable_sponsor_patterns(self, sponsor: str, patterns: list[dict] | None = None) -> list[dict]:
         """Podcast-scoped patterns of sponsor whose own text names it, by name or alias."""
         row = get_sponsor_row_or_stub(self.db, sponsor)
         sponsor_lower = sponsor.lower()
         return [
-            pattern for pattern in self.db.get_ad_patterns(scope='podcast')
+            pattern for pattern in (self._settled_patterns(scope='podcast') if patterns is None else patterns)
             if (pattern.get('sponsor') or '').lower() == sponsor_lower
             and count_brand_occurrences(pattern.get('text_template') or '', row) >= 1]
 
@@ -661,7 +689,7 @@ class PatternService:
 
         try:
             # Include disabled globals so an operator-disabled pattern is not recreated
-            global_patterns = self.db.get_ad_patterns(scope='global', active_only=False)
+            global_patterns = self._promotion_patterns(scope='global', active_only=False)
             sponsor_lower = sponsor.lower()
 
             for pattern in global_patterns:
@@ -670,7 +698,9 @@ class PatternService:
                     logger.debug(f"Sponsor '{sponsor}' already has global patterns")
                     return 0
 
-            patterns_to_promote = self._promotable_sponsor_patterns(sponsor)
+            # Read straight from the db: counter-only writes do not bump the generation but change confirmation_count.
+            patterns_to_promote = self._promotable_sponsor_patterns(
+                sponsor, self._settled_patterns(scope='podcast'))
 
             if not patterns_to_promote:
                 return 0
@@ -746,6 +776,7 @@ class PatternService:
         # Load patterns once for all missed ads (avoid N+1 queries)
         patterns = self.get_patterns_for_podcast(slug, dai_platform=self.db.get_effective_dai_platform(slug))
         matcher = self.text_pattern_matcher() if segments else None
+        queue_cleanup = None
 
         # Read at call time (not cached) so settings changes apply on the
         # next run without a restart.
@@ -843,6 +874,8 @@ class PatternService:
                         )
                         continue
 
+                if queue_cleanup is None:
+                    queue_cleanup = auto_review_can_run(self.db)
                 pattern_ids = matcher.create_patterns_from_ad(
                     segments=segments,
                     start=ad.get('start', 0),
@@ -853,6 +886,7 @@ class PatternService:
                     episode_id=episode_id,
                     category=ad.get('category'),
                     ad=ad,
+                    queue_cleanup=queue_cleanup,
                 )
                 if pattern_ids:
                     logger.info(

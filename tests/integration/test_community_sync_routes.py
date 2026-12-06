@@ -52,6 +52,7 @@ def blocked_sync(monkeypatch):
             thread.join(timeout=10)
 
 
+@pytest.mark.real_background('adsieve_sync')
 def test_sync_now_202_then_409_while_running(app_client, db, blocked_sync):
     gate, calls = blocked_sync
     db.set_setting('community_consent', 'receive', is_default=False)

@@ -445,7 +445,7 @@ class TestRunEnd:
         from unittest.mock import patch
         from main_app.pipeline import common, cuts, detect, finalize, publish, review, signals, transcribe, verify
 
-        podcast_row = {'id': 1, 'slug': 'example-podcast', 'description': None, 'tags': None,
+        podcast_row = {'id': 1, 'slug': 'example-podcast', 'description': None,
                        'dai_platform': None, 'passthrough_enabled': None, 'skip_ad_detection': None,
                        'hold_for_review': int(hold_for_review)}
         with ExitStack() as stack:

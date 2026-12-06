@@ -224,6 +224,12 @@ class TestProbeTranscriptionEndpoint:
 
 
 class TestEndpoint:
+    @pytest.fixture(autouse=True)
+    def _no_health_probe(self, monkeypatch):
+        """An ok probe result triggers a second, health probe of the base URL."""
+        monkeypatch.setattr('api.providers.transcriber.remote.probe_whisper_health',
+                            lambda **kwargs: {'available': True})
+
     def _post(self, client, body=None):
         return client.post(BASE, data=json.dumps(body if body is not None else {}),
                            content_type='application/json')

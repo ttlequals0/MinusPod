@@ -5,9 +5,16 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, act, cleanup } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import GlobalStatusBar from './GlobalStatusBar';
 import { makeFailoverTarget } from '../test/failover';
+
+const retryCommunityHold = vi.hoisted(() => vi.fn());
+vi.mock('../api/community', async (importActual) => ({
+  ...(await importActual<typeof import('../api/community')>()),
+  retryCommunityHold,
+}));
 
 class FakeEventSource {
   static instances: FakeEventSource[] = [];
@@ -561,6 +568,8 @@ describe('GlobalStatusBar stage line', () => {
 });
 
 describe('GlobalStatusBar pattern server hold', () => {
+  beforeEach(() => retryCommunityHold.mockReset());
+
   const hold = (since: string) => ({
     holdUntil: new Date(Date.now() + 30 * 60 * 1000).toISOString(),
     holdSince: since,
@@ -596,6 +605,16 @@ describe('GlobalStatusBar pattern server hold', () => {
     }));
     expect(screen.getByText(/^Paused until \d{1,2}:\d{2}/)).toBeDefined();
     expect(screen.getByText(/^AdSieve rate limit/)).toBeDefined();
+  });
+
+  it('drops the notice and Retry now as soon as the retry succeeds, and fires once', async () => {
+    retryCommunityHold.mockResolvedValue({ cleared: true, released: 1 });
+    await renderBar(makeStatus({ patternServer: hold('2026-12-01T10:00:00Z') }));
+    const button = screen.getByRole('button', { name: 'Retry now' });
+    await userEvent.dblClick(button);
+    expect(retryCommunityHold).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(/AdSieve rate limit/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Retry now' })).toBeNull();
   });
 
   it('hides after Dismiss and shows again for a new hold', async () => {

@@ -211,11 +211,11 @@ class TestCompiledMatchersAreReused:
         # Each brand is named twice: a single mention is a passing one, not a read to hand off from.
         vtt = _vtt(
             (0.0, 40.0, 'Acme is the one we use every single day here. Acme again.'),
-            (40.0, 90.0, 'Their rival ships it faster. The rival charges half the price.'),
+            (40.0, 90.0, 'Their rival, Beta Corp, ships it faster. The rival charges half the price.'),
         )
         spans = _spans(vtt, 0.0, 90.0)
-        # Deliberately matches a word the brand name does not: the candidate
-        # can only come from the supplied pattern.
+        # Matches a word the brand name does not (the name appears once, below the two-mention bar):
+        # the candidate can only come from the supplied pattern.
         compiled = {'Beta Corp': re.compile(r'rival', re.IGNORECASE)}
 
         found = build_split_candidates(spans, 0.0, 90.0,

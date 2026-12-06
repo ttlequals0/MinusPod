@@ -2,6 +2,9 @@
 import hashlib
 import json
 import re
+import time
+from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
@@ -271,3 +274,53 @@ def test_400_bodies_carry_status(app_client, method, url, body):
     assert response.status_code == 400
     assert response.get_json()['status'] == 400
     assert 'SECRET' not in response.get_data(as_text=True)
+
+
+def _run_selection_with(db, execute):
+    """Run a two-batch selection whose batches go through `execute`; returns the finished state."""
+    import pattern_cleanup
+    from tests.unit.test_pattern_cleanup_service import ORIGINAL_ROUTE
+    with patch.object(pattern_cleanup, '_execute_run', execute), \
+            patch.object(pattern_cleanup, 'ensure_cleanup_supported', return_value=ORIGINAL_ROUTE), \
+            patch.object(pattern_cleanup, 'resolve_route', return_value=ORIGINAL_ROUTE):
+        assert pattern_cleanup.start_selection_run(db, list(range(1, 61))) is not None
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            view = pattern_cleanup.selection_view(db)
+            if view['state'] != 'running':
+                return view
+            time.sleep(0.02)
+    raise AssertionError(pattern_cleanup.selection_view(db))
+
+
+def _failed_batch(db, run_id, started_at, **kwargs):
+    db.finish_cleanup_run(run_id, status='failed', reviewed=0, suggested=0, skipped=0, error=RAW)
+    return {'status': 'failed', 'reviewed': 0, 'error': RAW}
+
+
+def _crashing_batch(db, run_id, started_at, **kwargs):
+    raise RuntimeError(RAW)
+
+
+@pytest.mark.parametrize('execute,reason', [(_failed_batch, 'run_failed'), (_crashing_batch, 'error')],
+                         ids=['failed batch', 'unexpected exception'])
+def test_a_selection_error_is_redacted_in_the_status_and_in_the_state_file(app_client, fp_feed, execute, reason):
+    import pattern_cleanup
+    state = _run_selection_with(fp_feed, execute)
+    assert state['reason'] == reason and isinstance(state['error'], str)
+    response = app_client.get('/api/v1/patterns/cleanup')
+    body = response.get_data(as_text=True)
+    assert response.get_json()['selection']['error'] and re.search(r'<redacted>@cdn\.example\.com/a\.mp3', body)
+    on_disk = (Path(fp_feed.data_dir) / pattern_cleanup.SELECTION_STATE_FILENAME).read_text()
+    for leak in LEAKS:
+        assert leak not in body and leak not in on_disk
+
+
+def test_the_selection_view_redacts_an_error_already_on_disk(fp_feed):
+    import pattern_cleanup
+    path = Path(fp_feed.data_dir) / pattern_cleanup.SELECTION_STATE_FILENAME
+    path.write_text(json.dumps({'state': 'stopped', 'reason': 'run_failed', 'error': RAW, 'totalPatterns': 60,
+                                'patternsDone': 0, 'totalBatches': 2, 'batchesDone': 1, 'currentBatch': 1,
+                                'currentRunId': 1, 'runIds': [1], 'startedAt': 'x', 'finishedAt': 'y'}))
+    error = pattern_cleanup.selection_view(fp_feed)['error']
+    assert isinstance(error, str) and not any(leak in error for leak in LEAKS)

@@ -3,11 +3,9 @@ import { useUrlParams, useUrlSearch, useUrlSort } from '../hooks/useUrlParams';
 import QueryError from '../components/QueryError';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getSponsors, deleteSponsor } from '../api/sponsors';
-import { useTagVocabulary } from '../hooks/useTagVocabulary';
 import { Sponsor } from '../api/types';
 import SponsorEditModal from '../components/SponsorEditModal';
 import { ConfirmModal } from '../components/Modal';
-import { TagChips } from '../components/TagChips';
 import { SegmentCategoryBadge } from '../components/SegmentCategoryBadge';
 import { Skeleton, SkeletonRows } from '../components/Skeleton';
 import { Pagination } from '../components/Pagination';
@@ -20,19 +18,18 @@ import { Plus } from 'lucide-react';
 import { ActiveBadge } from '../components/ActiveBadge';
 import { btnBase, btnPrimary, btnOutline, btnDestructiveOutline } from '../components/buttonStyles';
 import { DemoDisabled } from '../components/DemoDisabled';
-import { focusRing, inputBase, selectBase, filterLabel, filterControl } from '../components/fieldStyles';
+import { focusRing, inputBase, filterLabel, filterControl } from '../components/fieldStyles';
 import { tableActionBtn } from '../components/rowActionStyles';
 
 type SortField = 'name' | 'category' | 'pattern_count' | 'created_at' | 'last_matched_at';
 const SORT_FIELDS: SortField[] = ['name', 'category', 'pattern_count', 'created_at', 'last_matched_at'];
 
 // Page, filters, search and sort live in the URL so Back and reload return to the same place.
-const SPONSOR_PARAM_DEFAULTS = { page: '1', tag: 'all', inactive: '' };
+const SPONSOR_PARAM_DEFAULTS = { page: '1', inactive: '' };
 
 export function SponsorsSection() {
   const queryClient = useQueryClient();
   const { read, readPage, write } = useUrlParams(SPONSOR_PARAM_DEFAULTS, { resetKey: 'page' });
-  const tagFilter = read('tag');
   const showInactive = read('inactive') === '1';
   const [searchInput, setSearchInput, search] = useUrlSearch();
   const { sortBy: sortField, sortDirection, onSort: handleSort } = useUrlSort(SORT_FIELDS, 'name', 'asc');
@@ -45,8 +42,6 @@ export function SponsorsSection() {
     queryFn: () => getSponsors(showInactive),
   });
 
-  const { data: vocab } = useTagVocabulary();
-
   const del = useMutation({
     mutationFn: (id: number) => deleteSponsor(id),
     onSuccess: () => {
@@ -56,7 +51,6 @@ export function SponsorsSection() {
   });
 
   const filtered = sponsors?.filter((s) => {
-    if (tagFilter !== 'all' && !s.tags.includes(tagFilter)) return false;
     if (search) {
       const q = search.toLowerCase();
       return s.name.toLowerCase().includes(q)
@@ -108,20 +102,8 @@ export function SponsorsSection() {
       {error && <div className="mb-6"><QueryError title="Sponsors could not be refreshed. Showing the last loaded list." onRetry={() => void refetch()} retrying={isFetching} /></div>}
       {/* Filters + add */}
       <div className="bg-card rounded-lg border border-border p-4 mb-6">
-        <div className="grid grid-cols-1 min-[375px]:grid-cols-2 lg:grid-cols-4 gap-4 items-end">
-          <div className="min-w-0">
-            <label htmlFor="sponsors-tag" className={filterLabel}>Tag</label>
-            <select
-              id="sponsors-tag"
-              value={tagFilter}
-              onChange={(e) => write({ tag: e.target.value })}
-              className={`${filterControl} ${selectBase}`}
-            >
-              <option value="all">All</option>
-              {(vocab?.all_tags ?? []).map((t) => <option key={t} value={t}>{t}</option>)}
-            </select>
-          </div>
-          <div className="min-w-0 order-first min-[375px]:col-span-2 lg:order-none lg:col-span-1">
+        <div className="grid grid-cols-1 min-[375px]:grid-cols-2 lg:grid-cols-3 gap-4 items-end">
+          <div className="min-w-0 min-[375px]:col-span-2 lg:col-span-1">
             <label htmlFor="sponsors-search" className={filterLabel}>Search</label>
             <input
               id="sponsors-search"
@@ -142,7 +124,7 @@ export function SponsorsSection() {
           <button
             type="button"
             onClick={() => setEditing(null)}
-            className={`${btnBase} ${btnPrimary} min-[375px]:col-span-2 lg:col-span-1`}
+            className={`${btnBase} ${btnPrimary} min-[375px]:col-span-2 lg:col-span-1 lg:justify-self-end`}
           >
             <Plus className="w-4 h-4" aria-hidden="true" />
             Add sponsor
@@ -156,30 +138,27 @@ export function SponsorsSection() {
         { value: 'name', label: 'Name' }, { value: 'category', label: 'Category' }, { value: 'pattern_count', label: 'Patterns' },
         { value: 'created_at', label: 'Created' }, { value: 'last_matched_at', label: 'Last matched' },
       ]} />
-      {/* Card layout: the 8-column table needs about 1100 CSS px with touch-sized controls */}
-      <div className={`xl:hidden ${cardGrid} mb-4`}>
+      {/* Card layout: the 7-column table needs about 1100 CSS px with touch-sized controls */}
+      {/* Row gap lives on the cards: a subgrid row gap would also pad their empty rows */}
+      <div className={`xl:hidden ${cardGrid} gap-y-0 mb-1`}>
         {paginated?.map((s) => (
-          <div key={s.id} className={rowCard}>
-            <div className="flex items-start justify-between gap-2 mb-2">
-              <div className="text-sm font-medium text-foreground">{s.name}</div>
+          // Subgrid: lines align across a row. Every card renders 5 direct children; keep row-span-5 equal.
+          <div key={s.id} data-testid="sponsor-card" className={`${rowCard} mb-3 row-span-5 grid min-w-0 grid-cols-[minmax(0,1fr)] grid-rows-subgrid`}>
+            <div className="flex items-start justify-between gap-2">
+              <div className="text-sm font-medium text-foreground min-w-0 flex-1 break-words">{s.name}</div>
               <ActiveBadge active={s.is_active} />
             </div>
-            {s.aliases.length > 0 && (
-              <div className="text-xs text-muted-foreground mb-1 truncate">{s.aliases.join(', ')}</div>
-            )}
-            {(s.category || s.segment_category) && (
-              <div className="flex flex-wrap items-center gap-2 mb-2">
-                {s.category && <span className="text-xs text-muted-foreground">{s.category}</span>}
-                {s.segment_category && <SegmentCategoryBadge category={s.segment_category} />}
-              </div>
-            )}
-            <TagChips tags={s.tags} className="mb-2" />
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground mb-3">
+            <div className="mt-2 text-xs text-muted-foreground break-words">{s.aliases.join(', ') || '-'}</div>
+            <div className="mt-1 flex min-h-5 items-center gap-2 min-w-0">
+              <span className="text-xs text-muted-foreground min-w-0 flex-1 break-words">{s.category || '-'}</span>
+              {s.segment_category && <SegmentCategoryBadge category={s.segment_category} />}
+            </div>
+            <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
               <span>{s.pattern_count} patterns</span>
               <span>created {formatDate(s.created_at)}</span>
               <span>matched {formatDate(s.last_matched_at)}</span>
             </div>
-            <div className="flex gap-2">
+            <div className="mt-3 flex items-end gap-2">
               <button onClick={() => setEditing(s)} className={`${btnBase} ${btnOutline}`}>Edit</button>
               <DemoDisabled>
                 <button onClick={() => setDeleteTarget(s)} className={`${btnBase} ${btnDestructiveOutline}`}>Delete</button>
@@ -188,7 +167,7 @@ export function SponsorsSection() {
           </div>
         ))}
         {paginated?.length === 0 && (
-          <div className={`${rowCard} min-[600px]:col-span-2 p-8 text-center text-muted-foreground`}>No sponsors yet.</div>
+          <div className={`${rowCard} mb-3 min-[600px]:col-span-2 p-8 text-center text-muted-foreground`}>No sponsors yet.</div>
         )}
       </div>
 
@@ -197,10 +176,9 @@ export function SponsorsSection() {
         <div className="overflow-x-auto">
           <table className="w-full table-fixed">
             <colgroup>
-              <col className="w-[16%]" />
-              <col className="w-[15%]" />
-              <col className="w-[11%]" />
-              <col className="w-[15%]" />
+              <col className="w-[20%]" />
+              <col className="w-[17%]" />
+              <col className="w-[20%]" />
               <col className="w-[9%]" />
               <col className="w-[10%]" />
               <col className="w-[10%]" />
@@ -211,7 +189,6 @@ export function SponsorsSection() {
                 <SortHeader field="name" label="Name" sortField={sortField} sortDirection={sortDirection} onSort={handleSort} />
                 <th className={th}>Aliases</th>
                 <SortHeader field="category" label="Category" sortField={sortField} sortDirection={sortDirection} onSort={handleSort} />
-                <th className={th}>Tags</th>
                 <SortHeader field="pattern_count" label="Patterns" className="px-2" sortField={sortField} sortDirection={sortDirection} onSort={handleSort} />
                 <SortHeader field="created_at" label="Created" sortField={sortField} sortDirection={sortDirection} onSort={handleSort} />
                 <SortHeader field="last_matched_at" label="Last matched" sortField={sortField} sortDirection={sortDirection} onSort={handleSort} />
@@ -222,21 +199,20 @@ export function SponsorsSection() {
               {paginated?.map((s) => (
                 <tr key={s.id} className={tableRow}>
                   <td className={`${td} overflow-hidden`}>
-                    <div className="flex items-center gap-2">
-                      <span className="text-sm font-medium text-foreground truncate">{s.name}</span>
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="text-sm font-medium text-foreground min-w-0 flex-1 break-words">{s.name}</span>
                       {!s.is_active && <ActiveBadge active={false} />}
                     </div>
                   </td>
                   <td className={`${td} overflow-hidden`}>
-                    <div className="text-xs text-muted-foreground truncate">{s.aliases.join(', ') || '-'}</div>
+                    <div className="text-xs text-muted-foreground break-words">{s.aliases.join(', ') || '-'}</div>
                   </td>
                   <td className={`${td} overflow-hidden`}>
                     <div className="flex items-center gap-2 min-w-0">
-                      <span className="text-sm text-muted-foreground truncate">{s.category || '-'}</span>
+                      <span className="text-sm text-muted-foreground min-w-0 flex-1 break-words">{s.category || '-'}</span>
                       {s.segment_category && <SegmentCategoryBadge category={s.segment_category} />}
                     </div>
                   </td>
-                  <td className={`${td} overflow-hidden`}><TagChips tags={s.tags} /></td>
                   <td className="px-2 py-3 whitespace-nowrap text-sm text-foreground">{s.pattern_count}</td>
                   <td className={`${tdMuted} whitespace-nowrap`}>{formatDate(s.created_at)}</td>
                   <td className={`${tdMuted} whitespace-nowrap`}>{formatDate(s.last_matched_at)}</td>
@@ -251,7 +227,7 @@ export function SponsorsSection() {
                 </tr>
               ))}
               {paginated?.length === 0 && (
-                <tr><td colSpan={8} className={tdEmpty}>No sponsors yet.</td></tr>
+                <tr><td colSpan={7} className={tdEmpty}>No sponsors yet.</td></tr>
               )}
             </tbody>
           </table>

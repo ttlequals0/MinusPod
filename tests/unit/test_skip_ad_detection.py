@@ -29,7 +29,7 @@ SEGMENTS = [{'start': 0.0, 'end': 5.0, 'text': 'hello'},
 
 def _run_pipeline(skip_ad_detection):
     podcast_row = {'id': 1, 'slug': 'skip-feed', 'description': None,
-                   'tags': None, 'dai_platform': None,
+                   'dai_platform': None,
                    'passthrough_enabled': None,
                    'skip_ad_detection': skip_ad_detection}
     with ExitStack() as stack:

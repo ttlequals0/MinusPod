@@ -1,6 +1,5 @@
 """Episode processing orchestrator: process_episode and the background start path."""
 
-import json
 import logging
 import os
 import shutil
@@ -758,17 +757,9 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
                 common._publish_status('update_job_stage', slug, episode_id,
                                 f"{current_pass}:{stage}", percent)
 
-            # Build the per-episode immutable context once. Podcast tags drive
-            # community-pattern eligibility; podcast_id is the integer DB PK used by
-            # the reviewer's episode_meta. Re-fetch the row: download and
-            # transcription take minutes and tag edits meanwhile must be visible.
+            # Build the per-episode immutable context once; podcast_id is the integer DB PK
+            # used by the reviewer's episode_meta.
             podcast_row_for_ctx = db.get_podcast_row(slug)
-            podcast_tags_for_ctx = None
-            if podcast_row_for_ctx and podcast_row_for_ctx.get('tags'):
-                try:
-                    podcast_tags_for_ctx = set(json.loads(podcast_row_for_ctx['tags']))
-                except Exception:
-                    podcast_tags_for_ctx = None
             ctx = EpisodeContext(
                 slug=slug,
                 episode_id=episode_id,
@@ -778,7 +769,6 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
                 podcast_description=podcast_description,
                 detection_notes=detection_notes,
                 episode_description=episode_description,
-                podcast_tags=podcast_tags_for_ctx,
             )
 
             # ffprobe duration of the original audio: the single timebase for

@@ -2,9 +2,10 @@ import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } fr
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   approveCleanupSuggestion, getPatternCleanupStatus, getPatternCleanupSuggestions, patternCleanupQueryKey,
-  rejectCleanupSuggestion, runPatternCleanup, type PatternCleanupSuggestion,
+  PATTERN_CLEANUP_SELECTION_LIMIT, rejectCleanupSuggestion, runPatternCleanup,
+  type PatternCleanupSelection, type PatternCleanupSuggestion,
 } from '../api/patternCleanup';
-import { ADSIEVE_BATCH_LIMIT, ADSIEVE_POLL_MS } from '../api/community';
+import { ADSIEVE_POLL_MS } from '../api/community';
 import { ApiError, getErrorMessage } from '../api/client';
 import { SuggestionCard } from './SuggestionCard';
 import { DemoDisabled } from './DemoDisabled';
@@ -20,8 +21,16 @@ const RUN_LIMIT_MS = 10 * 60 * 1000;
 const POLL_FAILURE_LIMIT = 3;
 const TIMEOUT_TEXT = 'Cleanup did not finish. You can send without it or try again.';
 const POLL_FAILED_TEXT = 'Could not check the cleanup run. You can send without it or try again.';
+const STOPPED_REASON: Record<NonNullable<PatternCleanupSelection['reason']>, string> = {
+  run_failed: 'A batch failed.',
+  lock_timeout: 'Another cleanup run was in the way.',
+  llm_disabled: 'The LLM provider was set to None.',
+  interrupted: 'The server restarted.',
+  error: 'An unexpected error stopped it.',
+};
 const BUSY_TEXT = 'A cleanup run is still in progress. Wait for it to finish or send without it.';
 const STATUS_KEY = [...patternCleanupQueryKey, 'selection-status'] as const;
+const ATTACH_KEY = [...patternCleanupQueryKey, 'selection-attach'] as const;
 const SUGGESTIONS_KEY = [...patternCleanupQueryKey, 'selection-suggestions'] as const;
 
 interface Props {
@@ -42,6 +51,8 @@ export function AdSieveCleanupFirst({ ids, onDone, onPendingChange, disabled, tr
   // When the current run was started; null before one is.
   const [startedAt, setStartedAt] = useState<number | null>(null);
   const started = startedAt !== null;
+  // First run of this selection, to tell it from an older one in the status.
+  const [runId, setRunId] = useState<number | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
   const failures = useRef(0);
@@ -63,7 +74,8 @@ export function AdSieveCleanupFirst({ ids, onDone, onPendingChange, disabled, tr
   const start = useMutation({
     mutationFn: () => runPatternCleanup(false, ids),
     onMutate: () => onPendingChange(true),
-    onSuccess: () => {
+    onSuccess: (res) => {
+      setRunId(res.runId);
       // A status or suggestion list from an earlier run must not read as this run's result.
       queryClient.removeQueries({ queryKey: STATUS_KEY });
       queryClient.removeQueries({ queryKey: SUGGESTIONS_KEY });
@@ -77,6 +89,28 @@ export function AdSieveCleanupFirst({ ids, onDone, onPendingChange, disabled, tr
       setNotice(err instanceof ApiError && err.status === 409 ? BUSY_TEXT : getErrorMessage(err, 'Could not start the cleanup review.'));
     },
   });
+
+  // A reload during a selection of more than 50 picks its progress up again.
+  const [probeHandled, setProbeHandled] = useState(false);
+  const [attached, setAttached] = useState(false);
+  const { data: probe } = useQuery({
+    queryKey: ATTACH_KEY,
+    queryFn: getPatternCleanupStatus,
+    enabled: llmEnabled && !started && !probeHandled,
+    retry: false,
+    staleTime: Infinity,
+    gcTime: 0,
+  });
+  if (probe && !probeHandled) {
+    setProbeHandled(true);
+    const running = probe.selection?.state === 'running' ? probe.selection : null;
+    if (running) {
+      setAttached(true);
+      setRunId(running.runIds[0] ?? null);
+      setStartedAt(Date.parse(running.startedAt) || 0);
+    }
+  }
+  useEffect(() => { if (attached) pendingChange.current(true); }, [attached]);
 
   const { data: status, dataUpdatedAt } = useQuery({
     queryKey: STATUS_KEY,
@@ -94,16 +128,25 @@ export function AdSieveCleanupFirst({ ids, onDone, onPendingChange, disabled, tr
     enabled: started,
     // The poll interval is the retry, so one failed poll counts once.
     retry: false,
-    refetchInterval: (query) => (query.state.data?.inProgress === false ? false : ADSIEVE_POLL_MS),
+    refetchInterval: (query) => {
+      const data = query.state.data;
+      return data?.inProgress === false || (data?.selection && data.selection.state !== 'running') ? false : ADSIEVE_POLL_MS;
+    },
   });
-  const finished = started && status?.inProgress === false && dataUpdatedAt >= startedAt;
-  const failed = finished && status?.lastSummary?.status === 'failed';
+  const sel = status?.selection && runId !== null && status.selection.runIds.includes(runId) ? status.selection : null;
+  const finished = started && dataUpdatedAt >= startedAt && (status?.inProgress === false || (!!sel && sel.state !== 'running'));
+  // A stopped selection keeps its completed batches' suggestions.
+  const failed = finished && !sel && status?.lastSummary?.status === 'failed';
+  const stopped = finished && sel?.state === 'stopped' ? sel : null;
+  const progress = sel?.state === 'running' && sel.currentBatch !== null ? sel : null;
 
+  // The limit restarts on each finished batch.
+  const patternsDone = sel?.patternsDone;
   useEffect(() => {
     if (!started || finished) return;
     const timer = setTimeout(() => giveUp(TIMEOUT_TEXT), RUN_LIMIT_MS);
     return () => clearTimeout(timer);
-  }, [started, finished, giveUp]);
+  }, [started, finished, giveUp, patternsDone]);
 
   const { data: mine = [], isFetching, error: suggestionsError } = useQuery({
     queryKey: [...SUGGESTIONS_KEY, ids.join(',')],
@@ -145,7 +188,7 @@ export function AdSieveCleanupFirst({ ids, onDone, onPendingChange, disabled, tr
           <DemoDisabled>
             <button type="button" className={`${btnBase} ${btnOutline} ${trailing ? ACTION_FILL : ''}`}
               aria-label={trailing && !start.isPending ? 'Review with cleanup first' : undefined}
-              disabled={disabled || ids.length === 0 || ids.length > ADSIEVE_BATCH_LIMIT || start.isPending}
+              disabled={disabled || ids.length === 0 || ids.length > PATTERN_CLEANUP_SELECTION_LIMIT || start.isPending}
               onClick={() => start.mutate()}>
               {start.isPending ? 'Starting...' : trailing ? (
                 <ResponsiveLabel full="Review with cleanup first" short="Cleanup first" at="review" />
@@ -157,8 +200,8 @@ export function AdSieveCleanupFirst({ ids, onDone, onPendingChange, disabled, tr
         <p className="text-xs text-muted-foreground">
           Your cleanup model reads these patterns and suggests trims. You approve each one before anything is sent.
         </p>
-        {ids.length > ADSIEVE_BATCH_LIMIT && (
-          <p className="text-xs text-muted-foreground">Go back and select up to {ADSIEVE_BATCH_LIMIT} patterns for cleanup.</p>
+        {ids.length > PATTERN_CLEANUP_SELECTION_LIMIT && (
+          <p className="text-xs text-muted-foreground">Cleanup reviews up to {PATTERN_CLEANUP_SELECTION_LIMIT} patterns. Go back and select fewer.</p>
         )}
         {notice && <p className="text-xs text-destructive" role="alert">{notice}</p>}
       </div>
@@ -166,11 +209,23 @@ export function AdSieveCleanupFirst({ ids, onDone, onPendingChange, disabled, tr
   }
   return (
     <div className="space-y-2" aria-live="polite">
-      {!finished && <p className="text-sm text-muted-foreground" role="status">Reviewing with your cleanup model</p>}
+      {!finished && (
+        <p className="text-sm text-muted-foreground" role="status">
+          {progress
+            ? `Batch ${progress.currentBatch} of ${progress.totalBatches}, ${progress.patternsDone} of ${progress.totalPatterns} patterns`
+            : 'Reviewing with your cleanup model'}
+        </p>
+      )}
+      {stopped && (
+        <p className="text-sm text-warning" role="alert">
+          Cleanup stopped. {stopped.reason === 'run_failed' && stopped.error ? stopped.error : STOPPED_REASON[stopped.reason ?? 'error']}
+          {' '}What was cleaned before is kept.
+        </p>
+      )}
       {failed && <p className="text-sm text-destructive" role="alert">{status?.lastSummary?.error ?? 'The cleanup review failed.'}</p>}
       {finished && isFetching && <p className="text-sm text-muted-foreground" role="status">Loading suggestions...</p>}
       {suggestionsError && <p className="text-sm text-destructive" role="alert">Could not load cleanup suggestions.</p>}
-      {finished && !failed && !isFetching && !suggestionsError && mine.length === 0 && (
+      {finished && !failed && !stopped && !isFetching && !suggestionsError && mine.length === 0 && (
         <p className="text-sm text-muted-foreground" role="status">No changes suggested for these patterns.</p>
       )}
       {mine.length > 0 && (

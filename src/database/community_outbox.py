@@ -16,7 +16,8 @@ class CommunityOutboxMixin:
     """Rows in community_outbox; bodies never hold the instance ID."""
 
     @staticmethod
-    def _enqueue_conn(conn, kind: str, body: str, pattern_id: int | None, community_id: str | None) -> int:
+    def _enqueue_conn(conn, kind: str, body: str, pattern_id: int | None, community_id: str | None,
+                      hold_until: str | None = None) -> int:
         if kind == 'vote' and community_id:
             conn.execute("DELETE FROM community_outbox WHERE kind = 'vote' AND status = 'pending' "
                          "AND community_id = ?", (community_id,))
@@ -27,22 +28,25 @@ class CommunityOutboxMixin:
                 return inflight['id']
             conn.execute("DELETE FROM community_outbox WHERE kind = 'submit' AND status = 'pending' "
                          "AND pattern_id = ?", (pattern_id,))
+        # Queued during a hold: the state a rate limit leaves, so Retry now and the hold's end release it.
         return conn.execute(
-            "INSERT INTO community_outbox (kind, pattern_id, community_id, body) VALUES (?, ?, ?, ?)",
-            (kind, pattern_id, community_id, body)).lastrowid
+            "INSERT INTO community_outbox (kind, pattern_id, community_id, body, last_error, next_attempt_at) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (kind, pattern_id, community_id, body, 'rate_limited' if hold_until else None, hold_until)).lastrowid
 
     def enqueue_outbox(self, kind: str, body: str, pattern_id: int | None = None,
-                       community_id: str | None = None) -> int:
-        """Queue a write; replaces a pending vote for the same pattern or a pending submit for the same local row; a submit already sending is kept."""
+                       community_id: str | None = None, hold_until: str | None = None) -> int:
+        """Queue a write, held until `hold_until` when given; replaces a pending vote for the same pattern or a pending submit for the same local row; a submit already sending is kept."""
         with self.transaction(immediate=True) as conn:
-            return self._enqueue_conn(conn, kind, body, pattern_id, community_id)
+            return self._enqueue_conn(conn, kind, body, pattern_id, community_id, hold_until)
 
-    def apply_vote(self, pattern_id: int, community_id: str, fields: dict, body: str) -> int:
+    def apply_vote(self, pattern_id: int, community_id: str, fields: dict, body: str,
+                   hold_until: str | None = None) -> int:
         """Store the vote's local effects and queue the write in one transaction."""
         invalidate_pattern_catalog_scope()
         with self.transaction(immediate=True) as conn:
             self._update_ad_pattern_conn(conn, pattern_id, **fields)
-            return self._enqueue_conn(conn, 'vote', body, pattern_id, community_id)
+            return self._enqueue_conn(conn, 'vote', body, pattern_id, community_id, hold_until)
 
     def claim_due_outbox(self, now_iso: str, limit: int) -> list[dict]:
         """Mark up to limit due pending rows as sending, counting the attempt, and return them oldest first."""
@@ -95,6 +99,13 @@ class CommunityOutboxMixin:
         with self.transaction() as conn:
             return conn.execute("UPDATE community_outbox SET status = 'pending', updated_at = ? "
                                 "WHERE status = 'sending'", (utc_now_iso(),)).rowcount
+
+    def release_rate_limited_outbox(self) -> int:
+        """Clear the retry time on pending rows a rate limit deferred; returns how many."""
+        with self.transaction() as conn:
+            return conn.execute("UPDATE community_outbox SET next_attempt_at = NULL, updated_at = ? "
+                                "WHERE status = 'pending' AND last_error = 'rate_limited' "
+                                "AND next_attempt_at IS NOT NULL", (utc_now_iso(),)).rowcount
 
     def discard_pending_outbox(self) -> int:
         """Delete every unsent row; returns how many."""

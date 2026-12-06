@@ -5,7 +5,7 @@
   "path_params": {},
   "query": {},
   "body": {
-    "text_template": "This episode is brought to you by Acme. Acme makes office supplies simple: order online, get free delivery in two days, and save twenty percent on your first order. Go to acme.example slash show and use code SHOW at checkout. That is acme.example slash show.",
+    "text_template": "This episode is brought to you by Acme. Acme makes office supplies simple: order online, get free delivery in two days, and save twenty percent on your first order. Go to acme.example slash show and use code SHOW at checkout. That is acme.example slash show. Mail me at someone@gmail.com today.",
     "intro_variants": [
       "This episode is brought to you by Acme. Acme makes"
     ],
@@ -18,7 +18,6 @@
     "sponsor_aliases": [
       "acme.example"
     ],
-    "sponsor_tags": [],
     "source_language": "en",
     "tier": "all"
   }

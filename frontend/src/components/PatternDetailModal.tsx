@@ -9,6 +9,7 @@ import { getErrorMessage } from '../api/client';
 import { ScopeBadge } from './ScopeBadge';
 import { usePlatformNames } from '../hooks/usePlatformNames';
 import { SegmentCategoryBadge } from './SegmentCategoryBadge';
+import { CleanupQueuedBadge } from './PatternStateCell';
 import { Modal, dialogFooterBtn, dialogFooterGrid } from './Modal';
 import Checkbox from './Checkbox';
 import {
@@ -158,6 +159,7 @@ function PatternDetailModal({ pattern, onClose, onSave }: PatternDetailModalProp
             </h2>
             <ScopeBadge pattern={pattern} />
             <SegmentCategoryBadge category={pattern.category} />
+            {pattern.cleanup_queued && <CleanupQueuedBadge />}
           </div>
           {/* -mb-[17px] lays the tab rule over the header rule below the 16px padding */}
           <div className="mt-3 -mb-[17px]">

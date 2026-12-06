@@ -134,8 +134,10 @@ def _covered_segments(words, offsets, lo, hi):
     return [i for i, w in enumerate(words) if offsets[i] + len(w) > lo and offsets[i] < hi]
 
 
-def own_pattern_spans(db, slug, episode_id, pattern_ids, start, end, text, *, locate=False):
-    """Each pattern's own (start, end) inside the marked span, None where it cannot be derived."""
+def own_pattern_spans(db, slug, episode_id, pattern_ids, start, end, text, *, locate=False, spans=None):
+    """Each pattern's own (start, end) inside the marked span, None where it cannot be derived; spans are placed ones."""
+    if spans is not None:
+        return {pid: spans.get(pid) for pid in pattern_ids}
     # locate: the templates were cut from the span by something other than split_template_text
     if not locate and (len(pattern_ids) < 2 or not text or len(split_template_text(text)) < 2):
         return {pid: (start, end) for pid in pattern_ids}
@@ -182,11 +184,12 @@ def own_pattern_spans(db, slug, episode_id, pattern_ids, start, end, text, *, lo
     return own
 
 
-def store_patterns_audio(db, slug, episode_id, pattern_ids, start, end, *, force_id=None, text=None, locate=False):
+def store_patterns_audio(db, slug, episode_id, pattern_ids, start, end, *, force_id=None, text=None, locate=False,
+                         spans=None):
     """Fingerprint each pattern over its own span, forcing only force_id; returns [(pattern_id, result)]."""
     # text is what the patterns were cut from; a pattern of a split text with no derivable range stores nothing.
     try:
-        own = own_pattern_spans(db, slug, episode_id, pattern_ids, start, end, text, locate=locate)
+        own = own_pattern_spans(db, slug, episode_id, pattern_ids, start, end, text, locate=locate, spans=spans)
     except Exception as e:
         logger.warning(f"Could not derive the pattern spans of {slug}/{episode_id}: {e}")
         own = dict.fromkeys(pattern_ids)
@@ -202,13 +205,14 @@ def store_patterns_audio(db, slug, episode_id, pattern_ids, start, end, *, force
     return outcomes
 
 
-def _usable_fingerprint_row(conn, pattern_id):
-    """The pattern's fingerprint row when it is on and its audio was not deleted, else None."""
+def _usable_fingerprint_row(conn, pattern_id, *, include_off=False):
+    """The pattern's fingerprint row when it is on (or include_off) and its audio was not deleted, else None."""
     return conn.execute(
         "SELECT ap.id, af.source_podcast_slug, af.source_episode_id, af.source_start, af.source_end, "
         "ap.podcast_id, ap.created_from_episode_id, ap.text_template "
         "FROM audio_fingerprints af JOIN ad_patterns ap ON ap.id = af.pattern_id "
-        "WHERE af.pattern_id = ? AND af.enabled = 1 AND ap.audio_removed = 0", (pattern_id,)).fetchone()
+        "WHERE af.pattern_id = ? AND (af.enabled = 1 OR ?) AND ap.audio_removed = 0",
+        (pattern_id, int(include_off))).fetchone()
 
 
 def locate_template_span(db, slug, episode_id, template, timed=None):
@@ -298,7 +302,7 @@ def turned_off_audio_outcomes(pattern_id):
     return [(pattern_id, FingerprintStoreResult(False, 'audio_turned_off'))]
 
 
-def carry_audio_to_children(db, source, child_ids):
+def carry_audio_to_children(db, source, child_ids, *, spans=None):
     """Fingerprint each still-active split child over its own span of the parent's source; best effort."""
     if not source:
         return []
@@ -308,25 +312,26 @@ def carry_audio_to_children(db, source, child_ids):
         if not child_ids:
             return []
         return store_patterns_audio(
-            db, source['slug'], source['episode_id'], child_ids, source['start'], source['end'], locate=True)
+            db, source['slug'], source['episode_id'], child_ids, source['start'], source['end'], locate=True,
+            spans=spans)
     except Exception as e:
         logger.warning(f"Could not carry audio to split patterns {child_ids}: {e}")
         return []
 
 
-def rebuild_pattern_audio(db, source, pattern_id, expected_text, *, locate=True):
-    """Force-replace a pattern's fingerprint from source if its audio is usable and its text is still expected_text."""
+def rebuild_pattern_audio(db, source, pattern_id, expected_text, *, locate=True, spans=None, include_off=False):
+    """Force-replace a pattern's fingerprint from source while its text is still expected_text; include_off allows a switched-off one."""
     if not source:
         return []
     try:
         pattern = db.get_ad_pattern_by_id(pattern_id)
         if (not pattern or pattern.get('text_template') != expected_text
-                or _usable_fingerprint_row(db.get_connection(), pattern_id) is None):
+                or _usable_fingerprint_row(db.get_connection(), pattern_id, include_off=include_off) is None):
             return []
         if locate:
             return store_patterns_audio(
                 db, source['slug'], source['episode_id'], [pattern_id], source['start'], source['end'],
-                force_id=pattern_id, locate=True)
+                force_id=pattern_id, locate=True, spans=spans)
         return [(pattern_id, store_pattern_audio(
             db, source['slug'], source['episode_id'], pattern_id, source['start'], source['end'], force=True))]
     except Exception as e:

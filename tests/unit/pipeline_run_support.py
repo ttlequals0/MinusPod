@@ -258,6 +258,6 @@ def _run_pipeline(podcast_row, cue_template_counts=None, cue_templates=None,
 
 def _row(pt=None, skip=None, mode=None):
     return {'id': 1, 'slug': 'mode-feed', 'description': None,
-            'tags': None, 'dai_platform': None,
+            'dai_platform': None,
             'passthrough_enabled': pt, 'skip_ad_detection': skip,
             'detection_mode': mode}

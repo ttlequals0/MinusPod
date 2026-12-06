@@ -331,6 +331,27 @@ def test_undo_turns_the_fingerprint_back_on(fp_feed, stub_fingerprinting):
     assert fp_feed.get_audio_fingerprint(pid)['enabled'] == 1
 
 
+def test_undo_clears_the_audio_disabled_record_when_it_turned_the_fingerprint_back_on(
+        app_client, fp_feed, stub_fingerprinting):
+    pid, sid, _ = _unretained_trim(fp_feed)
+    pattern_cleanup.undo_suggestion(fp_feed, sid)
+    applied = fp_feed.get_cleanup_suggestion(sid)['applied']
+    assert applied['audio_disabled'] is False and applied['audio_disabled_digest'] is None
+    body = app_client.get('/api/v1/patterns/cleanup/suggestions?status=undone').get_json()
+    assert next(item for item in body['suggestions'] if item['id'] == sid)['applied']['audioDisabled'] is False
+
+
+def test_undo_keeps_the_audio_disabled_record_when_the_fingerprint_changed(
+        app_client, fp_feed, stub_fingerprinting):
+    pid, sid, _ = _unretained_trim(fp_feed)
+    fp_feed.create_audio_fingerprint(pid, b'AQAAnew', 30.0)
+    pattern_cleanup.undo_suggestion(fp_feed, sid)
+    assert fp_feed.get_audio_fingerprint(pid)['enabled'] == 0
+    assert fp_feed.get_cleanup_suggestion(sid)['applied']['audio_disabled'] is True
+    body = app_client.get('/api/v1/patterns/cleanup/suggestions?status=undone').get_json()
+    assert next(item for item in body['suggestions'] if item['id'] == sid)['applied']['audioDisabled'] is True
+
+
 def test_undo_leaves_audio_that_was_turned_back_on_alone(fp_feed, stub_fingerprinting):
     pid, sid, _ = _unretained_trim(fp_feed)
     fp_feed.set_fingerprint_enabled(pid, True)
@@ -361,7 +382,7 @@ def test_trim_that_finds_a_source_leaves_the_fingerprint_on(fp_feed, fp_original
     pid = _legacy_pattern(fp_feed)
     sid, _ = _trim(fp_feed, pid)
     assert fp_feed.get_audio_fingerprint(pid)['enabled'] == 1
-    assert 'audio_disabled' not in fp_feed.get_cleanup_suggestion(sid)['applied']
+    assert not fp_feed.get_cleanup_suggestion(sid)['applied'].get('audio_disabled')
 
 
 def test_split_without_a_source_does_not_report_audio_turned_off(fp_feed, stub_fingerprinting):
@@ -402,16 +423,16 @@ def _crash_on(db, monkeypatch, name):
     monkeypatch.setattr(db, name, crash)
 
 
-def test_failed_audio_record_leaves_the_fingerprint_on_and_reports_not_retained(
+def test_failed_audio_record_still_leaves_the_fingerprint_off_and_reports_it(
         fp_feed, stub_fingerprinting, monkeypatch):
     seed_two_sponsor_transcript(fp_feed)
     pid = _legacy_pattern(fp_feed)
     _fail_merge(fp_feed, monkeypatch)
     _, result = _trim(fp_feed, pid)
     assert result['status'] == 'approved'
-    assert fp_feed.get_audio_fingerprint(pid)['enabled'] == 1
-    assert {o[1].skipped_reason for o in result['fingerprint_outcomes']} == {'original_not_retained'}
-    assert 'audio_disabled' not in result['applied']
+    assert fp_feed.get_audio_fingerprint(pid)['enabled'] == 0
+    assert {o[1].skipped_reason for o in result['fingerprint_outcomes']} == {'audio_turned_off'}
+    assert result['applied']['audio_disabled'] is True
 
 
 def test_failed_duration_record_leaves_the_duration_alone(
@@ -423,16 +444,30 @@ def test_failed_duration_record_leaves_the_duration_alone(
     assert result['status'] == 'approved' and _avg(fp_feed, pid) == 92.0
 
 
-def test_crash_after_the_audio_record_before_the_switch_off_is_undoable(
-        fp_feed, stub_fingerprinting, monkeypatch):
+def test_crash_in_the_switch_off_rolls_the_whole_trim_back(fp_feed, stub_fingerprinting, monkeypatch):
     seed_two_sponsor_transcript(fp_feed)
     pid = _legacy_pattern(fp_feed)
     sid = _suggest(fp_feed, pid, 'trim', {'text': SECOND_TEMPLATE})
+    before = fp_feed.get_ad_pattern_by_id(pid)['text_template']
     with monkeypatch.context() as m:
         _crash_on(fp_feed, m, 'set_fingerprint_enabled')
         with pytest.raises(_Crash):
             pattern_cleanup.apply_suggestion(fp_feed, sid)
+    assert fp_feed.get_cleanup_suggestion(sid)['status'] == 'pending'
+    assert fp_feed.get_ad_pattern_by_id(pid)['text_template'] == before
+    assert fp_feed.get_audio_fingerprint(pid)['enabled'] == 1
+
+
+def test_crash_after_the_commit_leaves_the_fingerprint_off_and_undoable(fp_feed, stub_fingerprinting, monkeypatch):
+    seed_two_sponsor_transcript(fp_feed)
+    pid = _legacy_pattern(fp_feed)
+    sid = _suggest(fp_feed, pid, 'trim', {'text': SECOND_TEMPLATE})
+    with monkeypatch.context() as m:
+        _crash_on(fp_feed, m, 'merge_cleanup_suggestion_applied')
+        with pytest.raises(_Crash):
+            pattern_cleanup.apply_suggestion(fp_feed, sid)
     assert fp_feed.get_cleanup_suggestion(sid)['applied']['audio_disabled'] is True
+    assert fp_feed.get_audio_fingerprint(pid)['enabled'] == 0
     assert pattern_cleanup.undo_suggestion(fp_feed, sid)['status'] == 'undone'
     row = fp_feed.get_audio_fingerprint(pid)
     assert row['enabled'] == 1 and row['fingerprint'] == OLD

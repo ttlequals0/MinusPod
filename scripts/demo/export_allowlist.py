@@ -172,7 +172,8 @@ _ALLOW_PROMPTS = (
 )
 
 _ALLOW_PATTERN_CLEANUP = (
-    'pattern_cleanup_prompt', 'pattern_cleanup_enabled', 'pattern_cleanup_cron',
+    'pattern_cleanup_prompt', 'pattern_cleanup_enabled', 'pattern_cleanup_auto_apply_new',
+    'pattern_cleanup_cron',
     'pattern_cleanup_batch_size', 'pattern_cleanup_unused_days',
     'pattern_cleanup_schedule_anchor',
 )

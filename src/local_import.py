@@ -740,11 +740,15 @@ def get_import_status(slug: str, storage=None) -> dict:
     if is_dangerous_slug(slug):
         return {'state': 'idle', 'processed': 0, 'total': 0, 'startedAt': None}
 
+    # The commit thread writes its final state before releasing the lock, so probing the lock first and reading the
+    # state after means a free lock never pairs with a stale 'running' read.
+    lock_held = _lock_is_held(storage, slug)
     job = _read_job_state(storage, slug)
     if job is None:
         return {'state': 'idle', 'processed': 0, 'total': 0, 'startedAt': None}
 
-    if job.get('state') == 'running' and not _lock_is_held(storage, slug):
+    if job.get('state') == 'running' and not lock_held:
+        logger.warning(f"[{slug}] import job is marked running but no worker holds its lock; reporting it interrupted")
         job = dict(job)
         job['state'] = 'error'
         job['report'] = {'committed': [], 'skipped': [], 'failed': [], 'queued': [],

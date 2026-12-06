@@ -1,6 +1,7 @@
 """Episode thumbs rating; a thumbs up confirms every cut ad segment and dismisses held ones."""
 
 import logging
+import threading
 import time
 
 from flask import request
@@ -11,6 +12,7 @@ from api.patterns import _dismiss_held_markers, _handle_confirm_correction
 from config import (
     AD_CATEGORIES, is_keep_like, is_pending_review, normalize_segment_category,
 )
+from pattern_audio import EpisodeAudio, store_pattern_audio
 from pattern_service import PatternService
 from utils.markers import parse_ad_markers, spans_match
 from utils.rating import parse_rating, stored_rating
@@ -31,30 +33,75 @@ def _needs_confirm(marker, existing) -> bool:
                 or any(spans_match(start, end, c.get('start'), c.get('end')) for c in existing))
 
 
+def _fingerprint_job(slug, episode_id, pieces):
+    """Fingerprint the confirmed ads' patterns in order, outside the request; logs and continues on a failure."""
+    started = time.monotonic()
+    stored = skipped = failed = 0
+    try:
+        db = get_database()
+        if not db.get_episode(slug, episode_id):
+            logger.info(f"[{slug}:{episode_id}] Rating fingerprints skipped: the episode no longer exists")
+            return
+        episode_audio = EpisodeAudio(db, slug, episode_id)
+        for piece in pieces:
+            try:
+                result = store_pattern_audio(db, slug, episode_id, piece['id'], piece['start'], piece['end'],
+                                             episode_audio=episode_audio)
+            except Exception:
+                failed += 1
+                logger.exception(f"[{slug}:{episode_id}] Rating fingerprint failed for pattern {piece['id']}")
+                continue
+            if result.stored:
+                stored += 1
+            elif result.skipped_reason == 'fingerprint_failed':
+                failed += 1
+            else:
+                skipped += 1
+    except Exception:
+        logger.exception(f"[{slug}:{episode_id}] Rating fingerprints stopped")
+    logger.info(f"[{slug}:{episode_id}] Rating fingerprints: {len(pieces)} patterns, {stored} stored, "
+                f"{skipped} skipped, {failed} failed in {time.monotonic() - started:.2f}s")
+
+
+def _start_fingerprint_job(slug, episode_id, pieces):
+    """One daemon thread for all of a rating's patterns; a thread that cannot start leaves them unfingerprinted."""
+    try:
+        threading.Thread(target=_fingerprint_job, args=(slug, episode_id, pieces),
+                         name=f'rating-fingerprints-{episode_id}', daemon=True).start()
+    except Exception:
+        logger.exception(f"[{slug}:{episode_id}] Could not start the rating fingerprint thread")
+
+
 def _confirm_cut_markers(db, slug, episode_id) -> int:
-    """Record a confirm correction for each cut ad marker not yet confirmed; returns how many."""
+    """Record a confirm correction for each cut ad marker not yet confirmed; returns how many.
+
+    The ads' audio fingerprints are built afterwards in one background job."""
     episode = db.get_episode(slug, episode_id) or {}
     podcast = db.get_podcast_row(slug)
     existing = db.get_confirmed_corrections(podcast['id'], episode_id)
     service = PatternService(db)
     confirmed = 0
     processed = 0
+    deferred_audio = []
     started = time.monotonic()
-    for marker in parse_ad_markers(episode.get('ad_markers_json')) or []:
-        if not _needs_confirm(marker, existing):
-            continue
-        processed += 1
-        original_ad = {'start': float(marker['start']), 'end': float(marker['end']),
-                       'pattern_id': marker.get('pattern_id'), 'sponsor': marker.get('sponsor'),
-                       'reason': marker.get('reason', '')}
-        response = _handle_confirm_correction(
-            db, service, slug, episode_id, original_ad, {}, addressing_mode=marker.get('addressing_mode'),
-            podcast=podcast)
-        if getattr(response, 'status_code', 500) < 400:
-            confirmed += 1
-        else:
-            logger.warning(f"[{slug}:{episode_id}] Rating confirm skipped {marker['start']}-{marker['end']}: "
-                           f"{response.status_code}")
+    with service.pattern_snapshot():
+        for marker in parse_ad_markers(episode.get('ad_markers_json')) or []:
+            if not _needs_confirm(marker, existing):
+                continue
+            processed += 1
+            original_ad = {'start': float(marker['start']), 'end': float(marker['end']),
+                           'pattern_id': marker.get('pattern_id'), 'sponsor': marker.get('sponsor'),
+                           'reason': marker.get('reason', '')}
+            response = _handle_confirm_correction(
+                db, service, slug, episode_id, original_ad, {}, addressing_mode=marker.get('addressing_mode'),
+                podcast=podcast, deferred_audio=deferred_audio)
+            if getattr(response, 'status_code', 500) < 400:
+                confirmed += 1
+            else:
+                logger.warning(f"[{slug}:{episode_id}] Rating confirm skipped {marker['start']}-{marker['end']}: "
+                               f"{response.status_code}")
+    if deferred_audio:
+        _start_fingerprint_job(slug, episode_id, list(deferred_audio))
     if processed and logger.isEnabledFor(logging.INFO):
         logger.info(f"[{slug}:{episode_id}] Rating confirm: {processed} markers attempted, {confirmed} confirmed "
                     f"in {time.monotonic() - started:.2f}s")

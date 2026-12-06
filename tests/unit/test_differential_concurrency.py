@@ -30,7 +30,7 @@ DIFF_RESULT = {'status': 'ok',
 
 def _run_pipeline(differential_fn, audio_analysis_fn):
     podcast_row = {'id': 1, 'slug': 'diff-feed', 'description': None,
-                   'tags': None, 'dai_platform': None,
+                   'dai_platform': None,
                    'passthrough_enabled': None, 'skip_ad_detection': None}
     with ExitStack() as stack:
         p = lambda *a, **k: stack.enter_context(patch.object(*a, **k))

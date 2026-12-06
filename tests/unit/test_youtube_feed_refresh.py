@@ -20,7 +20,7 @@ def _episode(video_id, published=None, title=None):
     return {'id': video_id[:12].ljust(12, '0'), 'video_id': video_id, 'url': f'https://www.youtube.com/watch?v={video_id}',
             'title': title or f'Video {video_id}', 'published': published or _recent(), 'description': '',
             'artwork_url': None, 'episode_number': None, 'rss_duration': 1800.0, 'upstream_chapters_url': None,
-            'upstream_transcript_url': None, 'upstream_transcript_type': None, 'tags': []}
+            'upstream_transcript_url': None, 'upstream_transcript_type': None}
 
 
 def _make_feed(slug, source_id='PL1', **extra):

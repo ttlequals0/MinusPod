@@ -42,6 +42,7 @@ from config import (
 from systemone.tuning import profile_payload
 from llm_route import review_route_is_systemone
 from api.podcast_search import resolve_search_provider, search_provider_ready
+from database.community_snapshots import SnapshotServerMismatch
 from database.settings import (
     SETTINGS_REGISTRY,
     registry_default, registry_get_default,
@@ -712,6 +713,9 @@ def _build_settings_payload():
         'chaptersProvider': _sv('chapters_provider', chapters_provider),
         'patternCleanupEnabled': _sv(
             'pattern_cleanup_enabled', coerce_bool_setting(_str_setting('pattern_cleanup_enabled'))),
+        'patternCleanupAutoApplyNew': _sv(
+            'pattern_cleanup_auto_apply_new',
+            coerce_bool_setting(_str_setting('pattern_cleanup_auto_apply_new'))),
         'patternCleanupCron': _sv('pattern_cleanup_cron', _str_setting('pattern_cleanup_cron')),
         'patternCleanupBatchSize': _sv(
             'pattern_cleanup_batch_size', _int_setting('pattern_cleanup_batch_size')),
@@ -1006,7 +1010,8 @@ def community_pattern_sync_status():
 def list_community_pattern_snapshots():
     """List the saved community-pattern snapshots, newest first."""
     return json_response({'snapshots': [
-        {'id': s['id'], 'takenAt': s['taken_at'], 'patternCount': s['pattern_count'], 'cursor': s['cursor']}
+        {'id': s['id'], 'takenAt': s['taken_at'], 'patternCount': s['pattern_count'], 'cursor': s['cursor'],
+         'serverOrigin': s['server_origin']}
         for s in get_database().list_community_snapshots()]})
 
 
@@ -1016,7 +1021,13 @@ def restore_community_pattern_snapshot(snapshot_id):
     """Roll the community patterns back to a snapshot; local patterns are never touched."""
     db = get_database()
     community_ids = [p['id'] for p in db.get_ad_patterns(active_only=False, source=PATTERN_SOURCE_COMMUNITY)]
-    counts = db.restore_community_snapshot(snapshot_id)
+    try:
+        counts = db.restore_community_snapshot(snapshot_id)
+    except SnapshotServerMismatch:
+        return coded_error_response(
+            'This snapshot is from a different AdSieve server than the one configured now, or was saved while a '
+            'server change was in progress. Restoring it would bring back the wrong rows.', 409,
+            'snapshot_server_mismatch')
     if counts is None:
         return error_response({'message': 'Snapshot not found'}, 404)
     preview_cache.drop_cached_slices(community_ids)

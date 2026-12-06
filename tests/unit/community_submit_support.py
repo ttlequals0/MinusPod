@@ -36,7 +36,7 @@ def close_db():
 
 def sponsor_id(db):
     row = db.get_known_sponsor_by_name('Acme')
-    return row['id'] if row else db.create_known_sponsor('Acme', tags=['universal'])
+    return row['id'] if row else db.create_known_sponsor('Acme')
 
 
 def own_row(db, text=TEXT, **kwargs):

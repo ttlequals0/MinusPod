@@ -240,8 +240,7 @@ def test_sync_rejects_hostile_with_logged_reason_and_continues(db, caplog):
 
 
 def _sponsor(name='Acme', aliases=None):
-    return {'id': 1, 'name': name, 'aliases': json.dumps(aliases or []),
-            'tags': json.dumps(['universal']), 'is_active': 1}
+    return {'id': 1, 'name': name, 'aliases': json.dumps(aliases or []), 'is_active': 1}
 
 
 def _pattern(text=GOOD_TEXT):

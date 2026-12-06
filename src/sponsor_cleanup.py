@@ -18,7 +18,6 @@ from pattern_cleanup_hash import INVALID_MARKER
 from sponsor_normalize import find_known_sponsor, sanitize_sponsor_name
 from sponsor_service import SEED_SPONSORS
 from utils.community_tags import sponsor_seed
-from utils.json_fields import decode_json_list
 from utils.pattern_catalog import invalidate_pattern_catalog_scope
 from utils.sql import chunked
 from utils.time import utc_now_iso
@@ -33,7 +32,7 @@ MAX_SAMPLES = 3
 SAMPLE_CHARS = 300
 MAX_NEAREST = 3
 NEAREST_MIN_SCORE = 80
-_STATE_FIELDS = ('id', 'name', 'aliases', 'tags', 'is_active', 'origin')
+_STATE_FIELDS = ('id', 'name', 'aliases', 'is_active', 'origin')
 
 SPONSOR_SYSTEM_PROMPT = """You review one sponsor name that a podcast ad detector learned from transcripts.
 Transcription errors are common, so a name can be a misspelling or mishearing of a real company.
@@ -95,12 +94,8 @@ def nearest_seed_names(name: str, limit: int = MAX_NEAREST) -> list[str]:
 
 # Sponsor views and selection
 
-def _tags(value) -> list[str]:
-    return [t for t in (decode_json_list(value) or []) if isinstance(t, str)]
-
-
 def _view(row: dict) -> dict:
-    return {**row, 'aliases': normalize_aliases(row.get('aliases')), 'tags': _tags(row.get('tags'))}
+    return {**row, 'aliases': normalize_aliases(row.get('aliases'))}
 
 
 def get_sponsor(db, sponsor_id: int, conn=None) -> dict | None:
@@ -190,11 +185,6 @@ def _merged_aliases(subject: dict, target: dict) -> tuple[list[str], list[str]] 
     return (merged, added) if len(merged) <= MAX_ALIASES else None
 
 
-def _gained_tags(subject: dict, target: dict) -> list[str]:
-    """Tags a merge adds to the kept sponsor."""
-    return list(dict.fromkeys(t for t in subject['tags'] if t not in target['tags']))
-
-
 def _check_rename(db, subject: dict, raw: dict) -> dict | None:
     name = raw.get('name')
     if not isinstance(name, str) or validate_sponsor_name(name) is not None:
@@ -219,8 +209,7 @@ def _check_merge(db, subject: dict, raw: dict, claimed: set) -> dict | None:
         return None
     if claimed & {subject['id'], target['id']} or _merged_aliases(subject, target) is None:
         return None
-    return {'payload': {'into_id': target['id'], 'into': target['name'],
-                        'gained_tags': _gained_tags(subject, target)},
+    return {'payload': {'into_id': target['id'], 'into': target['name']},
             'touches': {subject['id'], target['id']}}
 
 
@@ -284,7 +273,7 @@ def _load(db, conn, suggestion_id: int, required_status: str) -> dict:
     return suggestion
 
 
-_COMPARED = ('name', 'aliases', 'tags', 'is_active', 'origin')
+_COMPARED = ('name', 'aliases', 'is_active', 'origin')
 
 
 def _same(current: dict | None, snapshot: dict | None) -> bool:
@@ -331,17 +320,15 @@ def _apply_rename(conn, plan: dict, payload: dict) -> dict:
 def _apply_merge(conn, plan: dict, payload: dict) -> dict:
     subject, target = plan['subject'], plan['target']
     merged, added = _merged_aliases(subject, target)
-    tags = _gained_tags(subject, target)
     patterns = [r['id'] for r in conn.execute("SELECT id FROM ad_patterns WHERE sponsor_id = ? ORDER BY id", (subject['id'],))]
     corrections = [r['id'] for r in conn.execute(
         "SELECT id FROM pattern_corrections WHERE sponsor_id = ? ORDER BY id", (subject['id'],))]
     conn.execute("UPDATE ad_patterns SET sponsor_id = ? WHERE sponsor_id = ?", (target['id'], subject['id']))
     conn.execute("UPDATE pattern_corrections SET sponsor_id = ? WHERE sponsor_id = ?", (target['id'], subject['id']))
-    conn.execute("UPDATE known_sponsors SET aliases = ?, tags = ? WHERE id = ?",
-                 (json.dumps(merged), json.dumps([*target['tags'], *tags]), target['id']))
+    conn.execute("UPDATE known_sponsors SET aliases = ? WHERE id = ?", (json.dumps(merged), target['id']))
     conn.execute("UPDATE known_sponsors SET is_active = 0 WHERE id = ?", (subject['id'],))
     return {'moved_pattern_ids': patterns, 'moved_correction_ids': corrections,
-            'added_aliases': added, 'added_tags': tags, 'after_aliases': merged}
+            'added_aliases': added, 'after_aliases': merged}
 
 
 def _apply_not_sponsor(conn, plan: dict, payload: dict) -> dict:
@@ -468,12 +455,8 @@ def _undo_merge(db, conn, suggestion: dict, subject: dict) -> None:
         raise SuggestionStateError('the sponsors changed after this suggestion was applied')
     _set_sponsor(conn, 'ad_patterns', patterns, subject['id'])
     _set_sponsor(conn, 'pattern_corrections', corrections, subject['id'])
-    added_tags = applied.get('added_tags') or []
-    untouched = target['tags'] == [*before['target']['tags'], *added_tags]
-    tags = before['target']['tags'] if untouched else [t for t in target['tags'] if t not in added_tags]
-    conn.execute("UPDATE known_sponsors SET aliases = ?, tags = ? WHERE id = ?",
-                 (json.dumps(_restore_aliases(target['aliases'], applied, before['target']['aliases'])),
-                  json.dumps(tags), target_id))
+    conn.execute("UPDATE known_sponsors SET aliases = ? WHERE id = ?",
+                 (json.dumps(_restore_aliases(target['aliases'], applied, before['target']['aliases'])), target_id))
     conn.execute("UPDATE known_sponsors SET is_active = ? WHERE id = ?",
                  (before['sponsor']['is_active'], subject['id']))
 

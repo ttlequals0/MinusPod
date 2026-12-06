@@ -450,11 +450,6 @@ class EpisodeMixin:
                                'approval_pending_at', 'approved_at'):
                         fields.append(f"{key} = ?")
                         values.append(redact_error(value) if key in _ERROR_KEYS and isinstance(value, str) else value)
-                    elif key == 'tags':
-                        fields.append("tags = ?")
-                        values.append(
-                            json.dumps(value) if isinstance(value, list) else value
-                        )
 
                 if fields:
                     fields.append("updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')")
@@ -1298,7 +1293,7 @@ class EpisodeMixin:
         conn = self.get_connection()
         cursor = conn.execute(
             f"""SELECT episode_id, title, description, published_at,
-                      new_duration, episode_number, original_url, rss_duration,
+                      new_duration, episode_number, episode_type, original_url, rss_duration,
                       processed_version, processed_size_bytes, content_encoded, itunes_summary
                FROM episodes
                WHERE podcast_id = ? AND status = 'processed'
@@ -1738,11 +1733,10 @@ class EpisodeMixin:
         for episode in episodes:
             item = dict(episode)
             item['_iso_published'] = normalize_published_at(item.get('published', '')) or None
-            item['_tags_json'] = json.dumps(item.get('tags') or [])
             normalized.append(item)
 
         rows = self.get_connection().execute(
-            "SELECT episode_id, episode_number, status, title, published_at "
+            "SELECT episode_id, episode_number, episode_type, status, title, published_at "
             "FROM episodes WHERE podcast_id = ?", (podcast_id,)
         ).fetchall()
         existing_by_id = {row['episode_id']: dict(row) for row in rows}
@@ -1823,7 +1817,7 @@ class EpisodeMixin:
         for key in title_dates:
             title_date_map.pop(key, None)
         rows = conn.execute(
-            "SELECT episode_id, episode_number, status, title, published_at "  # noqa: S608
+            "SELECT episode_id, episode_number, episode_type, status, title, published_at "  # noqa: S608
             f"FROM episodes WHERE podcast_id = ? AND ({' OR '.join(clauses)})",
             params,
         ).fetchall()
@@ -1911,30 +1905,34 @@ class EpisodeMixin:
                             existing_by_id[ep['id']] = existing
                             title_date_map[(ep.get('title'), iso_published)] = ep['id']
                     current_id = existing['episode_id']
-                    # Backfill episode_number on existing row if missing
-                    if ep.get('episode_number') and not existing['episode_number']:
+                    # Backfill episode_number and episode_type on the existing row if missing
+                    new_number = ep.get('episode_number')
+                    new_type = ep.get('episode_type')
+                    if (new_number and not existing.get('episode_number')) or (
+                            new_type and not existing.get('episode_type')):
                         conn.execute(
-                            """UPDATE episodes SET episode_number = ?
-                               WHERE podcast_id = ? AND episode_id = ?
-                               AND episode_number IS NULL""",
-                            (ep.get('episode_number'), podcast_id, current_id)
+                            """UPDATE episodes SET episode_number = COALESCE(episode_number, ?),
+                                      episode_type = COALESCE(episode_type, ?)
+                               WHERE podcast_id = ? AND episode_id = ?""",
+                            (new_number or None, new_type or None, podcast_id, current_id)
                         )
-                        existing['episode_number'] = ep.get('episode_number')
+                        existing['episode_number'] = existing.get('episode_number') or new_number
+                        existing['episode_type'] = existing.get('episode_type') or new_type
                     # Episode already exists under a different GUID.
                     return 0, 0
 
-            tags_json = ep['_tags_json']
             current = existing_by_id.get(ep['id'])
             conn.execute(
                 f"""INSERT INTO episodes
                    (podcast_id, episode_id, original_url, title, description,
-                    artwork_url, episode_number, published_at, rss_duration,
+                    artwork_url, episode_number, episode_type, published_at, rss_duration,
                     upstream_chapters_url, upstream_transcript_url,
-                    upstream_transcript_type, tags, youtube_video_id, yt_metadata_at,
+                    upstream_transcript_type, youtube_video_id, yt_metadata_at,
                     content_encoded, itunes_summary, status)
                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'discovered')
                    ON CONFLICT(podcast_id, episode_id) DO UPDATE SET
                     episode_number = COALESCE(excluded.episode_number, episodes.episode_number),
+                    episode_type = COALESCE(excluded.episode_type, episodes.episode_type),
                     published_at = COALESCE(excluded.published_at, episodes.published_at),
                     rss_duration = COALESCE(excluded.rss_duration, episodes.rss_duration),
                     upstream_chapters_url = COALESCE(excluded.upstream_chapters_url, episodes.upstream_chapters_url),
@@ -1945,7 +1943,6 @@ class EpisodeMixin:
                     title = CASE WHEN COALESCE(episodes.title, '') = '' THEN excluded.title ELSE episodes.title END,
                     description = {_UPSERT_DESCRIPTION_SQL},
                     artwork_url = COALESCE(episodes.artwork_url, excluded.artwork_url),
-                    tags = CASE WHEN COALESCE(episodes.tags, '[]') = '[]' THEN excluded.tags ELSE episodes.tags END,
                     youtube_video_id = COALESCE(episodes.youtube_video_id, excluded.youtube_video_id),
                     content_encoded = CASE
                         WHEN COALESCE(episodes.content_encoded, '') = '' THEN excluded.content_encoded
@@ -1953,6 +1950,7 @@ class EpisodeMixin:
                         ELSE episodes.content_encoded END,
                     itunes_summary = CASE WHEN COALESCE(episodes.itunes_summary, '') = '' THEN excluded.itunes_summary ELSE episodes.itunes_summary END
                    WHERE episodes.episode_number IS NOT COALESCE(episodes.episode_number, excluded.episode_number)
+                      OR episodes.episode_type IS NOT COALESCE(excluded.episode_type, episodes.episode_type)
                       OR episodes.published_at IS NOT COALESCE(episodes.published_at, excluded.published_at)
                       OR episodes.rss_duration IS NOT COALESCE(episodes.rss_duration, excluded.rss_duration)
                       OR episodes.upstream_chapters_url IS NOT COALESCE(episodes.upstream_chapters_url, excluded.upstream_chapters_url)
@@ -1963,7 +1961,6 @@ class EpisodeMixin:
                       OR episodes.title IS NOT CASE WHEN COALESCE(episodes.title, '') = '' THEN excluded.title ELSE episodes.title END
                       OR episodes.description IS NOT {_UPSERT_DESCRIPTION_SQL}
                       OR episodes.artwork_url IS NOT COALESCE(episodes.artwork_url, excluded.artwork_url)
-                      OR episodes.tags IS NOT CASE WHEN COALESCE(episodes.tags, '[]') = '[]' THEN excluded.tags ELSE episodes.tags END
                       OR episodes.youtube_video_id IS NOT COALESCE(episodes.youtube_video_id, excluded.youtube_video_id)
                       OR (COALESCE(episodes.content_encoded, '') = '' AND excluded.content_encoded IS NOT NULL)
                       OR ({_UPSERT_CONTENT_HEALS})
@@ -1976,12 +1973,12 @@ class EpisodeMixin:
                     ep.get('description'),
                     ep.get('artwork_url'),
                     ep.get('episode_number'),
+                    ep.get('episode_type'),
                     iso_published,
                     ep.get('rss_duration'),
                     ep.get('upstream_chapters_url'),
                     ep.get('upstream_transcript_url'),
                     ep.get('upstream_transcript_type'),
-                    tags_json,
                     ep.get('video_id'),
                     stamp_now if stamp_now and ep.get('description') and iso_published
                     and not MIDNIGHT_ONLY.match(iso_published)

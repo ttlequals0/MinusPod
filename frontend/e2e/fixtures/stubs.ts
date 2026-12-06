@@ -1,3 +1,5 @@
+import type { Page, Route } from '@playwright/test';
+
 // API bodies the AdSieve specs stub the same way.
 
 export const patternStats = (total: number) => ({
@@ -28,3 +30,18 @@ export const syncStatus = (consent: string | null, over: Record<string, unknown>
   publicSubmitterId: 'ab'.repeat(32), cryptoReady: true, serverContract: null, writesPaused: null, running: false,
   communityPatternsMatchingEnabled: true, communitySnapshotsKeep: 3, ...over,
 });
+
+// One /sponsors row; a segment category chip shows only when the sponsor has a category.
+export const sponsorRow = (id: number, name: string, aliases: string[], category: string | null, active = true) => ({
+  id, name, aliases, category, segment_category: category ? 'sponsor' : null, common_ctas: [], is_active: active,
+  pattern_count: 3, last_matched_at: '2026-10-01T00:00:00Z', created_at: '2026-09-01T00:00:00Z',
+});
+
+// Serves `sponsors` on /sponsors and the shared stubs on every other route.
+export async function mockSponsors(page: Page, sponsors: unknown[]) {
+  await page.route('**/api/v1/**', async (route: Route) => {
+    const p = new URL(route.request().url()).pathname.replace(/^.*\/api\/v1/, '');
+    const body = p === '/sponsors' ? { sponsors } : (sharedStub(p) ?? {});
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+  });
+}

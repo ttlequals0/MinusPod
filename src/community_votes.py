@@ -2,6 +2,7 @@
 import json
 
 import community_consent
+import community_hold
 from utils.community_tags import DISABLED_DOWNVOTED
 from utils.pattern_merge import is_own
 from utils.time import utc_now_iso
@@ -68,7 +69,8 @@ def cast_vote(db, pattern_id: int, vote: str, reason: str | None = None) -> dict
 def _apply_vote(db, row: dict, vote: str, reason: str | None) -> dict:
     pattern_id = row['id']
     body = {'vote': vote} if reason is None else {'vote': vote, 'reason': reason}
-    db.apply_vote(pattern_id, row['community_id'], _local_fields(row, vote, reason), json.dumps(body))
+    db.apply_vote(pattern_id, row['community_id'], _local_fields(row, vote, reason), json.dumps(body),
+                  hold_until=community_hold.active_hold(db)[0])
     return db.get_ad_pattern_by_id(pattern_id)
 
 

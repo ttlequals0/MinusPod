@@ -72,26 +72,16 @@ def test_scope_query_row_shape(temp_db, pattern):
     temp_db.create_audio_fingerprint(pattern, b'AQAA', 12.0)
     row = temp_db.get_active_fingerprints_with_scope()[0]
     assert {'pattern_id', 'fingerprint', 'duration', 'sponsor', 'category', 'scope',
-            'network_id', 'podcast_id', 'source', 'sponsor_id', 'sponsor_tags'} <= set(row)
+            'network_id', 'podcast_id'} <= set(row)
+    assert not {'sponsor_tags'} & set(row)
     assert row['sponsor'] == 'Acme' and row['scope'] == 'podcast'
-    assert row['podcast_id'] == 'example-podcast' and row['sponsor_tags'] == []
+    assert row['podcast_id'] == 'example-podcast'
 
 
-def test_scope_query_parses_sponsor_tags(temp_db, pattern):
-    row = temp_db.get_ad_pattern_by_id(pattern)
-    conn = temp_db.get_connection()
-    conn.execute("UPDATE known_sponsors SET tags = ? WHERE id = ?",
-                 ('["dai", "network"]', row['sponsor_id']))
-    conn.commit()
-    temp_db.create_audio_fingerprint(pattern, b'AQAA', 12.0)
-    assert temp_db.get_active_fingerprints_with_scope()[0]['sponsor_tags'] == ['dai', 'network']
-
-
-def test_scope_query_without_sponsor_has_empty_tags(temp_db):
+def test_scope_query_without_sponsor_has_no_sponsor_name(temp_db):
     pid = temp_db.create_ad_pattern(scope='global', text_template='generic read ' * 12)
     temp_db.create_audio_fingerprint(pid, b'AQAA', 12.0)
-    row = temp_db.get_active_fingerprints_with_scope()[0]
-    assert row['sponsor_tags'] == [] and row['sponsor'] is None
+    assert temp_db.get_active_fingerprints_with_scope()[0]['sponsor'] is None
 
 
 def test_audio_removed_flag(temp_db, pattern):
@@ -100,15 +90,6 @@ def test_audio_removed_flag(temp_db, pattern):
     assert temp_db.get_ad_pattern_by_id(pattern)['audio_removed'] == 1
     temp_db.set_pattern_audio_removed(pattern, False)
     assert temp_db.get_ad_pattern_by_id(pattern)['audio_removed'] == 0
-
-
-@pytest.mark.parametrize('raw', ['null', '"tag"', '{"a": 1}', '5', 'not json'])
-def test_scope_query_sponsor_tags_is_always_a_list(temp_db, pattern, raw):
-    temp_db.create_audio_fingerprint(pattern, b'AQAA', 12.0)
-    conn = temp_db.get_connection()
-    conn.execute("UPDATE known_sponsors SET tags = ?", (raw,))
-    conn.commit()
-    assert temp_db.get_active_fingerprints_with_scope()[0]['sponsor_tags'] == []
 
 
 def test_audio_states_match_the_summaries_and_skip_missing_patterns(temp_db, pattern):

@@ -26,7 +26,7 @@ DURATION = 3000.0
 
 def _run(pattern='*Donation*', mode='to_next', description=DESCRIPTION, actions=None):
     podcast_row = {'id': 1, 'slug': 'example-podcast', 'description': None,
-                   'tags': None, 'dai_platform': None, 'passthrough_enabled': None,
+                   'dai_platform': None, 'passthrough_enabled': None,
                    'skip_ad_detection': 1, 'description_trim_pattern': pattern,
                    'description_trim_mode': mode}
     with ExitStack() as stack:

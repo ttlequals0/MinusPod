@@ -17,7 +17,6 @@ vi.mock('../api/community', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../api/community')>()),
   getCommunitySyncStatus: () => Promise.resolve({ consent: mockConsent.value, running: false }),
   startCommunitySync: (...a: unknown[]) => mockStartSync(...a),
-  getTagVocabulary: () => Promise.resolve({ all_tags: [] }),
   submitCommunityPatterns: () => Promise.resolve({ items: [] }),
   getCommunityOutbox: () => Promise.resolve({ items: [] }),
 }));
@@ -103,7 +102,7 @@ describe('PatternExportDialog untrusted markup', () => {
     mockPreview.mockResolvedValue({
       ready: [3], ready_count: 1, warning_count: 1, rejected_count: 1, pattern_count: 1,
       omitted_count: 0, omitted_reasons: { disabled: 0, unused: 0 },
-      warnings: [{ id: 3, sponsor: `Acme ${MARKUP}`, warnings: [{ code: 'missing_tag', message: `Warn ${MARKUP}` }] }],
+      warnings: [{ id: 3, sponsor: `Acme ${MARKUP}`, warnings: [{ code: 'other', message: `Warn ${MARKUP}` }] }],
       rejected: [{ id: 4, sponsor: `Beta ${MARKUP}`, reasons: [`Reason ${MARKUP}`] }],
     });
     render(<PatternExportDialog open patterns={[pattern]} onClose={() => {}} />);
@@ -117,7 +116,7 @@ describe('PatternExportDialog untrusted markup', () => {
     mockPreview.mockResolvedValue({
       ready: [3, 5, 6], ready_count: 3, warning_count: 1, rejected_count: 1, pattern_count: 3,
       omitted_count: 2, omitted_reasons: { disabled: 1, unused: 1 },
-      warnings: [{ id: 3, sponsor: 'Acme', warnings: [{ code: 'missing_tag', message: 'add a tag' }] }],
+      warnings: [{ id: 3, sponsor: 'Acme', warnings: [{ code: 'other', message: 'check the sponsor' }] }],
       rejected: [{ id: 4, sponsor: 'Beta', reasons: ['too short'] }],
     });
     render(<PatternExportDialog open patterns={[pattern]} onClose={() => {}} />);
@@ -126,6 +125,18 @@ describe('PatternExportDialog untrusted markup', () => {
     await screen.findByText(/Rejected patterns/);
     const line = screen.getByText(/left out/).textContent;
     expect(line).toBe('3 ready (1 with warnings), 1 rejected, 2 left out: 1 disabled, 1 not matched recently.');
+  });
+
+  it('counts patterns that wait for their automatic review among those left out', async () => {
+    mockPreview.mockResolvedValue({
+      ready: [3], ready_count: 1, warning_count: 0, rejected_count: 0, pattern_count: 3,
+      omitted_count: 2, omitted_reasons: { disabled: 0, unused: 0, submitted: 0, queued: 2 },
+      warnings: [], rejected: [],
+    });
+    render(<PatternExportDialog open patterns={[pattern]} onClose={() => {}} />);
+    await userEvent.click(screen.getByRole('radio', { name: /Check readiness/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Check readiness' }));
+    expect((await screen.findByText(/left out/)).textContent).toBe('1 ready, 0 rejected, 2 left out: 2 waiting for automatic review.');
   });
 
   it('shows the narrowest sharing tier and the wider ones on each ready row', async () => {
@@ -208,6 +219,54 @@ describe('PatternExportDialog untrusted markup', () => {
   }
 
   afterEach(() => { forced.recheck = null; });
+
+  const mixedPreview = {
+    ...readyPreview,
+    ready: [3, 4, 5], ready_count: 3, warning_count: 1, rejected_count: 1, pattern_count: 4,
+    warnings: [{ id: 5, sponsor: 'Warny', warnings: [{ code: 'w1', message: 'Short text' }] }],
+    rejected: [{ id: 6, sponsor: 'Bad', reasons: ['Too short'] }],
+    tiers: [3, 4, 5].map((id) => ({ id, allowed: ['all'], narrowest: 'all' })),
+  };
+
+  async function openMixedReadiness() {
+    mockPreview.mockResolvedValue(mixedPreview);
+    mockStartSync.mockResolvedValue({ started: true });
+    mockConsent.value = 'contribute';
+    render(<PatternExportDialog open patterns={[pattern, { ...pattern, id: 4 }, { ...pattern, id: 5 }, { ...pattern, id: 6 }]} onClose={vi.fn()} />);
+    await userEvent.click(screen.getByRole('radio', { name: /Check readiness/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Check readiness' }));
+    await screen.findByText('Ready (2)');
+  }
+
+  it('checks both ready groups by default, outside the summaries, with none for Rejected', async () => {
+    await openMixedReadiness();
+    const clean = screen.getByRole('checkbox', { name: 'Include Ready (2)' }) as HTMLInputElement;
+    const warned = screen.getByRole('checkbox', { name: 'Include Ready with warnings (1)' }) as HTMLInputElement;
+    expect(clean.checked).toBe(true);
+    expect(warned.checked).toBe(true);
+    expect(clean.closest('summary')).toBeNull();
+    expect(warned.closest('summary')).toBeNull();
+    expect(screen.getAllByRole('checkbox')).toHaveLength(2);
+    expect(screen.queryByText(/go to review/)).toBeNull();
+  });
+
+  it('sends only the clean ids to the review when Ready with warnings is unticked', async () => {
+    await openMixedReadiness();
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Include Ready with warnings (1)' }));
+    expect(screen.getByText('2 of 3 ready patterns go to review.')).toBeDefined();
+    mockPreview.mockClear();
+    await userEvent.click(screen.getByRole('button', { name: 'Submit to AdSieve' }));
+    await vi.waitFor(() => expect(mockPreview).toHaveBeenCalled(), { timeout: 4000 });
+    expect(mockPreview.mock.calls[0][0]).toEqual([3, 4]);
+  });
+
+  it('disables Submit and says why when no group is checked', async () => {
+    await openMixedReadiness();
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Include Ready (2)' }));
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Include Ready with warnings (1)' }));
+    expect((screen.getByRole('button', { name: 'Submit to AdSieve' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText('Choose at least one group to submit.')).toBeDefined();
+  });
 
   it('closes during the catalog update, and the late finish changes nothing', async () => {
     const onClose = vi.fn();

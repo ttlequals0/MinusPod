@@ -6,8 +6,11 @@ import hashlib
 import json
 import logging
 import math
+import os
 import re
+import tempfile
 import threading
+from functools import partial
 
 import run_context
 import time
@@ -20,6 +23,7 @@ from config import SEGMENT_CATEGORIES
 from rapidfuzz import fuzz
 
 from database import Database
+from database.error_text import redact_error
 from database.pattern_cleanup import CLEANUP_STATS_KINDS
 from database.settings import registry_default
 from llm_client import (
@@ -35,7 +39,8 @@ from pattern_audio import (
     unresolved_audio_outcomes,
 )
 from cleanup_shared import (
-    MAX_REASONS, MAX_TOKENS, MIN_CONFIDENCE, PHASE,
+    MAX_REASONS, MAX_TOKENS, MIN_CONFIDENCE, NEW_PATTERNS_TRIGGER, PHASE, SCHEDULED_TRIGGERS,
+    NEW_PATTERN_MAX_WAIT_S, auto_apply_in_effect,
     PatternCleanupCallError, SuggestionNotFoundError, SuggestionStaleError, SuggestionStateError,
     clamped_int as _clamped_int, next_invalid_marker, norm_name as _norm, short as _short,
 )
@@ -45,11 +50,14 @@ from pattern_variants import derive_intro_outro
 from processing_queue import ProcessingQueue
 import sponsor_cleanup
 from sponsor_normalize import get_or_create_known_sponsor, sanitize_sponsor_name
-from sponsor_service import SponsorService, has_brand_evidence, prompt_sponsor_name
-from text_pattern_matcher import MIN_TEXT_LENGTH
-from utils.constants import names_the_show, sanitize_sponsor_label
+from sponsor_service import (
+    SponsorService, has_brand_evidence, learning_sponsor_blocked, prompt_sponsor_name, registry_name_set,
+)
+from text_pattern_matcher import MIN_TEXT_LENGTH, word_timed_spans
+from utils.constants import canonical_sponsor_key, names_the_show, sanitize_sponsor_label
 from utils.cron import is_due, is_valid_expression
 from utils.json_fields import decode_json_list
+from utils.markers import usable_span
 from utils.llm_call import call_llm, schema_format_for
 from utils.llm_response import extract_json_object
 from utils.pattern_catalog import invalidate_pattern_catalog_scope
@@ -69,6 +77,14 @@ LOCK_FILENAME = '.pattern_cleanup.lock'
 # Held briefly around every lock attempt so a status probe never makes a real start fail.
 GATE_FILENAME = '.pattern_cleanup.gate.lock'
 BATCH_SIZE_RANGE = (1, 200)
+# A selection of patterns is cleaned in consecutive runs of this size, one request and one rate-limit charge.
+SELECTION_BATCH_SIZE = 50
+SELECTION_MAX_PATTERNS = 1000
+SELECTION_LOCK_FILENAME = '.pattern_cleanup.selection.lock'
+SELECTION_STATE_FILENAME = '.pattern_cleanup.selection.json'
+# Between batches a scheduled run or new-patterns pass may hold the run lock; the selection waits this long.
+SELECTION_LOCK_WAIT_SECONDS = 1800.0
+SELECTION_LOCK_POLL_SECONDS = 5.0
 CONTEXT_SECONDS = 45.0
 RELOCATE_MIN_SCORE = 80
 NEAR_SUBSTRING_MIN_SIMILARITY = 0.9
@@ -90,6 +106,10 @@ _STATS_INPUT_FIELDS = (
 MAX_CONSECUTIVE_CALL_ERRORS = 3
 # A running row older than this is treated as dead rather than probed via the lock.
 RUNNING_ROW_MAX_AGE = timedelta(hours=6)
+# A new-patterns pass that ended on a call error or rate limit is not retried sooner than this.
+NEW_PATTERNS_BACKOFF = timedelta(minutes=10)
+# Longest a new-patterns model call may run, so one in flight when an episode starts ends soon.
+NEW_PATTERNS_CALL_TIMEOUT = 60.0
 
 REVIEW_SCHEMA = {
     "type": "object",
@@ -230,6 +250,10 @@ def is_reviewable(pattern: dict) -> bool:
     return is_own(pattern) or edit_state(pattern) == 'edited'
 
 
+def row_review_hash(row: dict) -> str:
+    return review_hash(row.get('text_template'), row.get('sponsor'), row.get('category'))
+
+
 def select_candidates(db, *, force: bool, batch_size: int) -> list[dict]:
     """Return learned patterns due for review after any run-level force reset."""
     out = []
@@ -237,8 +261,7 @@ def select_candidates(db, *, force: bool, batch_size: int) -> list[dict]:
         if row.pop('has_pending_model', False) and not force:
             continue
         stamp = row.get('cleanup_reviewed_hash')
-        if stamp == INVALID_MARKER or stamp == review_hash(
-                row.get('text_template'), row.get('sponsor'), row.get('category')):
+        if stamp == INVALID_MARKER or stamp == row_review_hash(row):
             continue
         out.append(row)
         if len(out) >= batch_size:
@@ -453,8 +476,8 @@ def _validate_pieces(pieces, original: str, pattern: dict | None = None,
     return [item[2] for item in located]
 
 
-def validate_review(pattern: dict, raw: dict, sponsors=None) -> dict | None:
-    """Gate the model's answer; None means no suggestion. Stored text is always an exact original window."""
+def validate_review(pattern: dict, raw: dict, sponsors=None, *, trim_min_words: int = TRIM_MIN_WORDS) -> dict | None:
+    """Gate the model answer; None means no suggestion. A trim removing under trim_min_words words and 10% is a keep."""
     original = pattern.get('text_template') or ''
     pid = pattern.get('id')
     raw_confidence = raw.get('confidence')
@@ -510,7 +533,7 @@ def validate_review(pattern: dict, raw: dict, sponsors=None) -> dict | None:
             return verdict if contaminated else None
         total = len(original.split())
         removed = total - len(loc[2].split())
-        if removed < TRIM_MIN_WORDS and removed < total * TRIM_MIN_FRACTION:
+        if removed < trim_min_words and removed < total * TRIM_MIN_FRACTION:
             if sponsor is not None:
                 verdict.update(action='rename', sponsor=sponsor)
             return verdict
@@ -548,8 +571,8 @@ def _user_prompt(pattern: dict, context: str | None) -> str:
 
 
 def review_pattern(pattern: dict, context: str | None, *, live: LiveRoute,
-                   system_prompt: str | None = None, sponsors=None) -> dict | None:
-    """One LLM review of a pattern, validated; None when the answer is unusable."""
+                   system_prompt: str | None = None, sponsors=None, auto: bool = False) -> dict | None:
+    """One LLM review of a pattern, validated; None when the answer is unusable. auto: a queued new pattern's review."""
     if system_prompt is None:
         system_prompt = _system_prompt(Database())
     response, error = call_llm(
@@ -557,8 +580,8 @@ def review_pattern(pattern: dict, context: str | None, *, live: LiveRoute,
         model=live.model,
         system_prompt=system_prompt,
         prompt=_user_prompt(pattern, context),
-        llm_timeout=live.timeout,
-        max_retries=live.max_retries,
+        llm_timeout=min(live.timeout, NEW_PATTERNS_CALL_TIMEOUT) if auto else live.timeout,
+        max_retries=0 if auto else live.max_retries,
         max_tokens=MAX_TOKENS,
         slug=pattern.get('podcast_id') if pattern.get('scope') == 'podcast' else None,
         episode_id=None,
@@ -579,7 +602,7 @@ def review_pattern(pattern: dict, context: str | None, *, live: LiveRoute,
     if not isinstance(parsed, dict):
         logger.warning("pattern_cleanup: pattern %s review was not a JSON object", pattern.get('id'))
         return None
-    return validate_review(pattern, parsed, sponsors)
+    return validate_review(pattern, parsed, sponsors, trim_min_words=1 if auto else TRIM_MIN_WORDS)
 
 
 def review_sponsor(db, sponsor: dict, *, live: LiveRoute, claimed: set) -> dict | None:
@@ -821,7 +844,9 @@ def _sets_sponsor(suggestion: dict) -> bool:
 
 def _pending_pattern_suggestions(conn, pattern_id: int) -> list[dict]:
     rows = conn.execute(
-        "SELECT * FROM pattern_cleanup_suggestions WHERE pattern_id = ? AND status = 'pending' AND superseded_at IS NULL",
+        "SELECT s.*, r.trigger AS run_trigger FROM pattern_cleanup_suggestions s "
+        "LEFT JOIN pattern_cleanup_runs r ON r.id = s.run_id "
+        "WHERE s.pattern_id = ? AND s.status = 'pending' AND s.superseded_at IS NULL",
         (pattern_id,)).fetchall()
     return _decode_pending_rows(rows)
 
@@ -971,12 +996,12 @@ def _sweep_one_pattern(db, run_id: int, scanned: dict, unused_days: int,
 
 def _process_pattern(db, run_id: int, pattern: dict, unused_days: int, live: LiveRoute,
                      system_prompt: str, sponsors=None,
-                     segments_cache: dict | None = None) -> tuple[set[str], bool]:
-    """Return stored kinds and whether the review became stale."""
+                     segments_cache: dict | None = None, auto: bool = False) -> tuple[set[str], bool]:
+    """Return stored kinds and whether the review became stale. auto: a queued new pattern's pass."""
     context = source_context(db, pattern, segments_cache)
     with run_context.cleanup_review(run_id, pattern['id']):
         verdict = review_pattern(pattern, context, live=live, system_prompt=system_prompt,
-                                 sponsors=sponsors)
+                                 sponsors=sponsors, auto=auto)
     with db.transaction(immediate=True) as conn:
         current = _pattern_on(conn, pattern['id'])
         if current is None:
@@ -1005,10 +1030,7 @@ def _process_pattern(db, run_id: int, pattern: dict, unused_days: int, live: Liv
         if verdict is None:
             _record_invalid(db, current, conn)
         else:
-            db.stamp_pattern_cleanup_reviewed(
-                current['id'], review_hash(
-                    current.get('text_template'), current.get('sponsor'), current.get('category')),
-                conn=conn)
+            db.stamp_pattern_cleanup_reviewed(current['id'], row_review_hash(current), conn=conn)
     return {item['kind'] for item in suggestions}, False
 
 
@@ -1054,9 +1076,9 @@ def _lock_gate(db):
         yield
 
 
-def _try_run_lock(db):
-    """The run lock's fd when it was free, else None; call inside _lock_gate."""
-    fd = open(Path(db.data_dir) / LOCK_FILENAME, 'w')
+def _try_run_lock(db, name: str = LOCK_FILENAME):
+    """The named lock's fd when it was free, else None; call inside _lock_gate."""
+    fd = open(Path(db.data_dir) / name, 'w')
     try:
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
@@ -1098,6 +1120,17 @@ def ensure_cleanup_supported(db, original_route=None):
         raise UnsupportedCleanupRouteError(
             'Pattern cleanup requires a supported chat provider and model; System One does not support pattern cleanup')
     return original_route
+
+
+def auto_review_can_run(db) -> bool:
+    """Whether a queued pattern's automatic review can run: both switches on, an LLM provider set, a supported route."""
+    if not auto_apply_in_effect(db) or llm_disabled():
+        return False
+    try:
+        ensure_cleanup_supported(db)
+    except UnsupportedCleanupRouteError:
+        return False
+    return True
 
 
 def _begin_run(db, force: bool, trigger: str):
@@ -1167,7 +1200,7 @@ def _guarded_review(db, run_id: int, counts: dict, streak: dict, label: str, ite
         counts['errors'] += 1
         logger.warning("pattern_cleanup: %s %s review failed: %s", label, item_id, e)
         db.clear_leaked_transaction(logger, 'pattern cleanup')
-        on_failure()
+        on_failure(e)
         streak['call_errors'] = streak['call_errors'] + 1 if isinstance(e, PatternCleanupCallError) else 0
         if streak['call_errors'] >= MAX_CONSECUTIVE_CALL_ERRORS:
             raise PatternCleanupCallError(
@@ -1177,16 +1210,125 @@ def _guarded_review(db, run_id: int, counts: dict, streak: dict, label: str, ite
     return result
 
 
+def _auto_applicable(suggestion: dict) -> bool:
+    """A split or text-only trim stored by a new-patterns pass; a category or trim sponsor change waits for a person."""
+    payload = suggestion.get('payload') or {}
+    kind = suggestion['kind']
+    items = payload.get('pieces') or [] if kind == 'split' else [payload]
+    return (suggestion.get('run_trigger') == NEW_PATTERNS_TRIGGER and kind in ('split', 'trim')
+            and not any('category' in item or (kind == 'trim' and item.get('sponsor')) for item in items))
+
+
+def _sponsor_gate(db):
+    """A check, built once per pass, that a piece sponsor passes the learning gates (no own-domain exemption)."""
+    rows = SponsorService(db).get_sponsors()
+    names, active = registry_name_set(rows), db.get_active_pattern_sponsors()
+    return lambda sponsor: not learning_sponsor_blocked(sponsor, rows, names, active)
+
+
+def _placed_spans(db, source: dict, parent_text: str, texts: list[str]):
+    """(start, end) of each text from the source episode's word times, or None."""
+    segments = db.get_original_segments(source['slug'], source['episode_id'])
+    return word_timed_spans(segments, source['start'], source['end'], parent_text, texts)
+
+
+def _auto_refusal(db, pattern: dict, suggestion: dict, sponsor_ok) -> tuple[str | None, tuple | None]:
+    """(why an automatic apply must wait for a person or None, the (source, spans) it placed the pieces with)."""
+    payload = suggestion['payload'] or {}
+    pieces = payload.get('pieces') if suggestion['kind'] == 'split' else None
+    recorded = canonical_sponsor_key(pattern.get('sponsor'))
+    if pieces and not all(canonical_sponsor_key(p['sponsor']) == recorded or sponsor_ok(p['sponsor']) for p in pieces):
+        return 'a piece sponsor fails the learning gates', None
+    hard = decode_json_list(pattern.get('cleanup_hard_times'))
+    if hard is None or not all(isinstance(t, (int, float)) and not isinstance(t, bool) for t in hard):
+        return 'the dividers recorded when the pattern was learned are missing or unreadable', None
+    source, _wanted = rebuild_audio_source(
+        db, db.get_connection(), pattern['id'], prefer_text=pattern.get('text_template'))
+    if source is None:
+        return ('a recorded divider cannot be checked without the source episode' if hard else None), None
+    spans = _placed_spans(db, source, pattern['text_template'],
+                          [p['text'] for p in pieces] if pieces is not None else [payload['text']])
+    if spans is None:
+        return 'its edges cannot be placed from the source episode word times', None
+    if hard:
+        if (source['slug'], source['episode_id']) != (pattern.get('podcast_id'), pattern.get('created_from_episode_id')):
+            return 'the source episode is not the one the dividers were recorded in', None
+        if any(lo + 0.01 < t < hi - 0.01 for lo, hi in spans for t in hard):
+            return 'a piece crosses a recorded divider', None
+    return None, (source, spans)
+
+
+def _reviewed_as_is(pattern: dict) -> bool:
+    """Whether the model already reviewed this exact text, sponsor and category."""
+    return pattern.get('cleanup_reviewed_hash') == row_review_hash(pattern)
+
+
+def _apply_auto(db, pattern: dict, suggestion: dict, sponsor_ok) -> int:
+    """Apply a new pattern's verdict unless it must wait for a person; 1 when applied."""
+    try:
+        refusal, placed = _auto_refusal(db, pattern, suggestion, sponsor_ok)
+        if refusal:
+            logger.info("pattern_cleanup: pattern %s verdict left for a person: %s", pattern['id'], refusal)
+            return 0
+        result = apply_suggestion(db, suggestion['id'], auto=True, placed=placed)
+    except Exception as e:
+        logger.warning("pattern_cleanup: auto-apply of suggestion %s on pattern %s failed: %s",
+                       suggestion['id'], pattern['id'], e)
+        db.clear_leaked_transaction(logger, 'pattern cleanup')
+        return 0
+    children = (result.get('applied') or {}).get('new_pattern_ids')
+    logger.info("pattern_cleanup: auto-applied %s on pattern %s%s", suggestion['kind'], pattern['id'],
+                f", child patterns {children}" if children else "")
+    return 1
+
+
+def _settle_new_pattern(db, pattern: dict, sponsor_ok) -> int:
+    """Finish a queued pattern after its review; 1 when applied, and a deferred apply keeps it queued."""
+    current = _pattern_on(db.get_connection(), pattern['id'])
+    if current is None or not (_reviewed_as_is(current) or current.get('cleanup_reviewed_hash') == INVALID_MARKER):
+        return 0
+    pending = _pending_pattern_suggestions(db.get_connection(), pattern['id'])
+    applied = 0
+    if len(pending) == 1 and _auto_applicable(pending[0]):
+        if _busy_slots() > 0:
+            logger.debug("pattern_cleanup: auto-apply on pattern %s deferred, an episode is processing",
+                         pattern['id'])
+            return 0
+        applied = _apply_auto(db, current, pending[0], sponsor_ok)
+    db.dequeue_cleanup_auto([pattern['id']])
+    return applied
+
+
+def _on_pattern_failure(db, run_id: int, pattern: dict, auto: bool, error: Exception) -> None:
+    db.record_cleanup_check(run_id, pattern, model_status='failed')
+    # A failed call leaves a queued pattern untouched so the next pass retries it.
+    if not (auto and isinstance(error, PatternCleanupCallError)):
+        _record_failure(db, pattern)
+
+
+def _new_patterns_may_continue(db) -> bool:
+    """Whether a new-patterns pass should review its next pattern: still in effect and no episode processing."""
+    if not auto_apply_in_effect(db):
+        return False
+    if _busy_slots() > 0:
+        logger.debug("pattern_cleanup: new-patterns pass stopped, an episode is processing")
+        return False
+    return True
+
+
 def _execute_run(db, run_id: int, started_at: str, *, force: bool, trigger: str, original_route=None,
                  pattern_ids: list[int] | None = None) -> dict:
     """Body of a run; the caller holds the lock and created the run row. With `pattern_ids` it reviews only those."""
     start = time.monotonic()
     counts = {'reviewed': 0, 'suggested': 0, 'skipped': 0, 'errors': 0}
+    auto = trigger == NEW_PATTERNS_TRIGGER
+    auto_applied = 0
     suggestion_keys = set()
     original_live = None
     status, error = 'completed', None
     try:
         ensure_cleanup_supported(db, original_route)
+        sponsor_ok = _sponsor_gate(db) if auto else None
         if force:
             db.reset_cleanup_force_state()
         batch_size = _clamped_int(db, 'pattern_cleanup_batch_size', BATCH_SIZE_RANGE)
@@ -1209,7 +1351,7 @@ def _execute_run(db, run_id: int, started_at: str, *, force: bool, trigger: str,
             outcome = _guarded_review(
                 db, run_id, counts, streak, 'sponsor', sponsor['id'],
                 lambda: _process_sponsor(db, run_id, sponsor, live, claimed),
-                on_failure=lambda: _record_sponsor_failure(db, sponsor))
+                on_failure=lambda error: _record_sponsor_failure(db, sponsor))
             if outcome is _STOP:
                 break
             if outcome is _FAILED:
@@ -1220,27 +1362,37 @@ def _execute_run(db, run_id: int, started_at: str, *, force: bool, trigger: str,
             counts['skipped'] += int(skipped)
         candidates = (db.get_cleanup_selection_rows(pattern_ids) if pattern_ids is not None
                       else select_candidates(db, force=force, batch_size=batch_size - len(due)))
-        for pattern in candidates:
+        def run_pattern(pattern):
             live = _live_route(original_route)
             db.record_cleanup_check(run_id, pattern, model_status='running')
-            outcome = _guarded_review(
+            return _guarded_review(
                 db, run_id, counts, streak, 'pattern', pattern['id'],
-                lambda: _process_pattern(
-                    db, run_id, pattern, unused_days, live, system_prompt,
-                    sponsors=sponsors, segments_cache=segments_cache),
-                on_disabled=lambda: db.record_cleanup_check(run_id, pattern, model_status='stale'),
-                on_rate_limited=lambda: db.record_cleanup_check(run_id, pattern, model_status='failed'),
-                on_failure=lambda: (db.record_cleanup_check(run_id, pattern, model_status='failed'),
-                                    _record_failure(db, pattern)))
-            if outcome is _STOP:
+                partial(_process_pattern, db, run_id, pattern, unused_days, live, system_prompt,
+                        sponsors=sponsors, segments_cache=segments_cache, auto=auto),
+                on_disabled=partial(db.record_cleanup_check, run_id, pattern, model_status='stale'),
+                on_rate_limited=partial(db.record_cleanup_check, run_id, pattern, model_status='failed'),
+                on_failure=partial(_on_pattern_failure, db, run_id, pattern, auto))
+
+        for pattern in candidates:
+            if auto and not _new_patterns_may_continue(db):
                 break
-            if outcome is _FAILED:
-                continue
-            stored, skipped = outcome
-            db.record_cleanup_check(run_id, pattern, model_status='stale' if skipped else 'completed')
-            counts['reviewed'] += 1
-            suggestion_keys.update((pattern['id'], kind) for kind in stored)
-            counts['skipped'] += int(skipped)
+            if not (auto and _reviewed_as_is(pattern)):
+                outcome = run_pattern(pattern)
+                if outcome is _STOP:
+                    break
+                if outcome is _FAILED:
+                    if auto:
+                        break
+                    continue
+                stored, skipped = outcome
+                db.record_cleanup_check(run_id, pattern, model_status='stale' if skipped else 'completed')
+                counts['reviewed'] += 1
+                suggestion_keys.update((pattern['id'], kind) for kind in stored)
+                counts['skipped'] += int(skipped)
+                if skipped:
+                    continue
+            if auto:
+                auto_applied += _settle_new_pattern(db, pattern, sponsor_ok)
     except LLMDisabledError:
         logger.debug("pattern_cleanup: run %s stopped, the LLM provider is none", run_id)
         db.clear_leaked_transaction(logger, 'pattern cleanup')
@@ -1260,6 +1412,10 @@ def _execute_run(db, run_id: int, started_at: str, *, force: bool, trigger: str,
     }
     _finish(db, run_id, summary, original_live)
     logger.info("pattern_cleanup: run %s %s: %s", run_id, summary['status'], counts)
+    if auto:
+        logger.info("pattern_cleanup: new-patterns pass %s: reviewed %s, applied %s, left pending %s, still queued %s",
+                    run_id, counts['reviewed'], auto_applied, db.count_pending_run_suggestions(run_id),
+                    db.count_queued_cleanup_patterns())
     return summary
 
 
@@ -1303,13 +1459,159 @@ def start_cleanup_run(db, *, force: bool = False, trigger: str = 'schedule',
     return run_id
 
 
+def _selection_lock(db):
+    with _lock_gate(db):
+        return _try_run_lock(db, SELECTION_LOCK_FILENAME)
+
+
+def _write_selection(db, state: dict) -> None:
+    """Replace the state file atomically; each write has its own temp file so writers cannot collide."""
+    directory = Path(db.data_dir)
+    fd, tmp = tempfile.mkstemp(dir=directory, prefix=SELECTION_STATE_FILENAME + '.', suffix='.tmp')
+    try:
+        with os.fdopen(fd, 'w') as handle:
+            handle.write(json.dumps(state))
+        os.replace(tmp, directory / SELECTION_STATE_FILENAME)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
+
+
+def _read_selection(db) -> dict | None:
+    try:
+        return json.loads((Path(db.data_dir) / SELECTION_STATE_FILENAME).read_text())
+    except (OSError, ValueError):
+        return None
+
+
+def is_selection_running(db) -> bool:
+    """Whether a worker is processing a selection, between its batches too."""
+    fd = _selection_lock(db)
+    if fd is None:
+        return True
+    fd.close()
+    return False
+
+
+def selection_view(db) -> dict | None:
+    """Progress of the latest selection run, or None. A running state without a live worker is stopped."""
+    state = _selection_state(db)
+    if state is not None:
+        state['error'] = redact_error(state.get('error'))
+    return state
+
+
+def _selection_state(db) -> dict | None:
+    state = _read_selection(db)
+    if state is None or state.get('state') != 'running':
+        return state
+    fd = _selection_lock(db)
+    if fd is None:
+        if state['batchesDone'] < (state['currentBatch'] or 0):
+            state['patternsDone'] += db.count_cleanup_checks_done(state['currentRunId'])
+        return state
+    try:
+        # Under the lock no worker is writing, and a worker that just finished wrote its end state first.
+        state = _read_selection(db)
+        if state is not None and state.get('state') == 'running':
+            state.update(state='stopped', reason='interrupted', finishedAt=utc_now_iso())
+            try:
+                _write_selection(db, state)
+            except OSError as e:
+                logger.warning("pattern_cleanup: could not record the interrupted selection: %s", e)
+        return state
+    finally:
+        fd.close()
+
+
+def _begin_next_batch(db):
+    """The next batch's run lock and row, waiting for a run in between; None when the wait runs out."""
+    deadline = time.monotonic() + SELECTION_LOCK_WAIT_SECONDS
+    while True:
+        begun = _begin_run(db, False, 'manual')
+        if begun is not None or time.monotonic() >= deadline:
+            return begun
+        time.sleep(SELECTION_LOCK_POLL_SECONDS)
+
+
+def _run_selection(db, batches: list[list[int]], state: dict, begun, fd) -> None:
+    """Worker body: one run per batch in order, stopping at a failed batch; always releases the selection lock."""
+    try:
+        for index, batch in enumerate(batches):
+            if index:
+                if llm_disabled():
+                    state.update(state='stopped', reason='llm_disabled')
+                    break
+                begun = _begin_next_batch(db)
+                if begun is None:
+                    state.update(state='stopped', reason='lock_timeout')
+                    break
+            run_fd, run_id, started_at, original_route = begun
+            state.update(currentBatch=index + 1, currentRunId=run_id)
+            state['runIds'].append(run_id)
+            _write_selection(db, state)
+            try:
+                summary = _execute_run(db, run_id, started_at, force=False, trigger='manual',
+                                       original_route=original_route, pattern_ids=batch)
+            finally:
+                run_fd.close()
+            state.update(batchesDone=index + 1, patternsDone=state['patternsDone'] + summary['reviewed'])
+            if summary['status'] == 'failed':
+                state.update(state='stopped', reason='run_failed', error=redact_error(summary['error']))
+                break
+        else:
+            state['state'] = 'finished'
+    except Exception as e:
+        logger.exception("pattern_cleanup: selection stopped")
+        state.update(state='stopped', reason='error', error=redact_error(str(e) or type(e).__name__))
+    finally:
+        state['finishedAt'] = utc_now_iso()
+        try:
+            _write_selection(db, state)
+        finally:
+            fd.close()
+
+
+def start_selection_run(db, pattern_ids: list[int]) -> dict | None:
+    """Clean the patterns in consecutive runs on one background worker.
+
+    Returns the progress state, or None while a run or selection is in progress."""
+    fd = _selection_lock(db)
+    if fd is None:
+        return None
+    try:
+        begun = _begin_run(db, False, 'manual')
+    except Exception:
+        fd.close()
+        raise
+    if begun is None:
+        fd.close()
+        return None
+    batches = [pattern_ids[i:i + SELECTION_BATCH_SIZE] for i in range(0, len(pattern_ids), SELECTION_BATCH_SIZE)]
+    state = {'state': 'running', 'reason': None, 'error': None, 'totalPatterns': len(pattern_ids),
+             'patternsDone': 0, 'totalBatches': len(batches), 'batchesDone': 0, 'currentBatch': None,
+             'currentRunId': None, 'runIds': [], 'startedAt': utc_now_iso(), 'finishedAt': None}
+    shown = {**state, 'currentBatch': 1, 'currentRunId': begun[1], 'runIds': [begun[1]]}
+    try:
+        _write_selection(db, shown)
+        threading.Thread(target=_run_selection, args=(db, batches, state, begun, fd),
+                         name=f'pattern-cleanup-selection-{begun[1]}', daemon=True).start()
+    except Exception:
+        begun[0].close()
+        fd.close()
+        db.finish_cleanup_run(begun[1], status='failed', reviewed=0, suggested=0, skipped=0,
+                              error='could not start the selection thread')
+        raise
+    return shown
+
+
 def _busy_slots() -> int:
     return ProcessingQueue().slot_count()
 
 
 def _schedule_reference(db):
     """The later of the last run's start and the moment scheduling was last enabled."""
-    runs = db.get_cleanup_runs(limit=1)
+    runs = db.get_cleanup_runs(limit=1, triggers=SCHEDULED_TRIGGERS)
     points = [parse_iso_utc(runs[0]['started_at']) if runs else None,
               parse_iso_utc(db.get_setting('pattern_cleanup_schedule_anchor'))]
     points = [p for p in points if p is not None]
@@ -1333,6 +1635,44 @@ def pattern_cleanup_tick(db) -> int | None:
     run_id = start_cleanup_run(db, trigger='schedule')
     if run_id is None:
         logger.info("pattern_cleanup: skipped, another run is in progress")
+    return run_id
+
+
+def _new_patterns_backed_off(db) -> bool:
+    """Whether the last new-patterns pass ended on an error or rate limit less than the backoff ago."""
+    runs = db.get_cleanup_runs(limit=1, triggers=(NEW_PATTERNS_TRIGGER,))
+    if not runs or not (runs[0]['status'] == 'failed' or runs[0].get('error_count')):
+        return False
+    started = parse_iso_utc(runs[0]['started_at'])
+    return started is not None and utc_now() - started < NEW_PATTERNS_BACKOFF
+
+
+def new_pattern_cleanup_tick(db) -> int | None:
+    """Start a pass over the queue when its review can run and no episode is processing; release patterns it cannot
+    review or that waited over NEW_PATTERN_MAX_WAIT_S."""
+    queued = db.get_queued_cleanup_patterns()
+    if not queued:
+        return None
+    if not auto_review_can_run(db):
+        db.dequeue_cleanup_auto()
+        logger.info("pattern_cleanup: the automatic review cannot run, so queued new patterns were released")
+        return None
+    now = time.time()
+    expired = {row['id'] for row in queued if now - row['cleanup_queued'] > NEW_PATTERN_MAX_WAIT_S}
+    if expired:
+        logger.warning("pattern_cleanup: %s new patterns waited over %s hours for their review and were released "
+                       "unreviewed", len(expired), NEW_PATTERN_MAX_WAIT_S // 3600)
+    stale = expired | {row['id'] for row in queued
+                       if not row['is_active'] or not is_own(row) or row['cleanup_reviewed_hash'] == INVALID_MARKER}
+    if stale:
+        db.dequeue_cleanup_auto(list(stale))
+    ready = [row['id'] for row in queued if row['id'] not in stale]
+    if not ready or _busy_slots() > 0 or _new_patterns_backed_off(db) or is_cleanup_running(db):
+        return None
+    batch_size = _clamped_int(db, 'pattern_cleanup_batch_size', BATCH_SIZE_RANGE)
+    run_id = start_cleanup_run(db, trigger=NEW_PATTERNS_TRIGGER, pattern_ids=ready[:batch_size])
+    if run_id is None:
+        logger.debug("pattern_cleanup: new-patterns pass waits, another run is in progress")
     return run_id
 
 
@@ -1519,8 +1859,20 @@ def _is_stale(pattern: dict | None, suggestion: dict, fields: tuple[str, ...],
             or not _matches_snapshot(pattern, suggestion['before'] or {}, fields))
 
 
-def _apply_in_transaction(db, conn, suggestion: dict, pattern: dict) -> dict:
+def _switch_off_audio(db, conn, pattern_id: int, applied: dict) -> None:
+    """Turn the pattern's fingerprint off in the trim's transaction, since it still matches the cut text; a rebuild turns it on."""
+    row = conn.execute("SELECT fingerprint FROM audio_fingerprints WHERE pattern_id = ? AND enabled = 1",
+                       (pattern_id,)).fetchone()
+    if row and db.set_fingerprint_enabled(pattern_id, False, conn=conn):
+        applied.update(audio_disabled=True, audio_disabled_digest=hashlib.sha256(row['fingerprint']).hexdigest())
+
+
+def _apply_in_transaction(db, conn, suggestion: dict, pattern: dict, auto: bool = False) -> dict:
     applied = _apply_kind(db, conn, suggestion['kind'], pattern, suggestion['payload'] or {})
+    if applied.get('text') is not None:
+        _switch_off_audio(db, conn, pattern['id'], applied)
+    if auto:
+        applied['auto'] = True
     applied['after'] = _snapshot_fields(
         _pattern_on(conn, pattern['id']), _suggestion_after_fields(suggestion))
     applied['applied_at'] = utc_now_iso()
@@ -1532,8 +1884,10 @@ def _apply_in_transaction(db, conn, suggestion: dict, pattern: dict) -> dict:
     return applied
 
 
-def apply_suggestion(db, suggestion_id: int) -> dict:
-    """Approve: apply the change in one transaction. A stale suggestion is cleared and refused."""
+def apply_suggestion(db, suggestion_id: int, *, auto: bool = False, placed: tuple | None = None) -> dict:
+    """Approve: apply in one transaction; a stale suggestion is cleared and refused.
+
+    auto: the new-patterns pass. placed: its (source, spans), used when the source is still the one resolved here."""
     with db.transaction(immediate=True) as conn:
         suggestion = _load(db, conn, suggestion_id, 'pending')
         pattern = _pattern_on(conn, suggestion['pattern_id'])
@@ -1542,21 +1896,40 @@ def apply_suggestion(db, suggestion_id: int) -> dict:
         if stale:
             db.supersede_cleanup_suggestion(suggestion_id, conn=conn)
         else:
-            applied = _apply_in_transaction(db, conn, suggestion, pattern)
+            applied = _apply_in_transaction(db, conn, suggestion, pattern, auto)
     # Raised after the block so the supersede commits.
     if applied is None:
         raise SuggestionStaleError()
     invalidate_pattern_catalog_scope()
     # Decoding audio stays out of the write transaction.
     source = applied.get('audio_source')
+    spans = None
+    if source and applied.get('text') is not None:
+        texts, ids = [applied['text']], [pattern['id']]
+    elif source and applied.get('new_pattern_ids'):
+        texts, ids = [p['text'] for p in suggestion['payload']['pieces']], applied['new_pattern_ids']
+    else:
+        texts = ids = []
+    if texts:
+        try:
+            found = placed[1] if placed and placed[0] == source else _placed_spans(
+                db, source, pattern['text_template'], texts)
+        except Exception as e:
+            logger.warning(f"pattern_cleanup: could not place the pieces of pattern {pattern['id']}: {e}")
+            found = None
+        spans = dict(zip(ids, found, strict=True)) if found else None
     if applied.get('audio_unresolved'):
         outcomes = unresolved_audio_outcomes(pattern['id'])
-        if suggestion['kind'] != 'split' and _turn_off_stale_audio(db, suggestion_id, pattern['id'], applied):
+        if applied.get('audio_disabled'):
             outcomes = turned_off_audio_outcomes(pattern['id'])
     elif applied.get('new_pattern_ids'):
-        outcomes = carry_audio_to_children(db, source, applied['new_pattern_ids'])
+        outcomes = carry_audio_to_children(db, source, applied['new_pattern_ids'], spans=spans)
+        _fit_child_durations(db, outcomes)
     elif applied.get('text') is not None:
-        outcomes = rebuild_pattern_audio(db, source, pattern['id'], applied['text'])
+        outcomes = rebuild_pattern_audio(db, source, pattern['id'], applied['text'], spans=spans,
+                                         include_off=bool(applied.get('audio_disabled')))
+        if applied.get('audio_disabled') and any(r.stored for pid, r in outcomes if pid == pattern['id']):
+            _switch_on_rebuilt_audio(db, suggestion_id, pattern['id'], applied)
     else:
         outcomes = []
     if applied.get('text') is not None:
@@ -1583,44 +1956,53 @@ def _merge_applied(db, suggestion_id: int, extra: dict, what: str) -> bool:
         return False
 
 
-def _turn_off_stale_audio(db, suggestion_id: int, pattern_id: int, applied: dict) -> bool:
-    """Switch off a trim's fingerprint when no source is retained, since it still matches the cut text."""
+def _switch_on_rebuilt_audio(db, suggestion_id: int, pattern_id: int, applied: dict) -> None:
+    """Turn a rebuilt fingerprint on and clear the trim's record that it was off."""
     try:
-        before = db.get_audio_fingerprint(pattern_id)
-        if not before or not before['enabled']:
-            return False
-        switched = {'audio_disabled': True, 'audio_disabled_digest': _blob_digest(before)}
+        db.set_fingerprint_enabled(pattern_id, True)
     except Exception as e:
-        logger.warning(f"pattern_cleanup: could not record the audio switch of suggestion {suggestion_id}: {e}")
-        return False
-    # Record first: undo only re-enables a fingerprint that is still off with this digest.
-    if not _merge_applied(db, suggestion_id, switched, 'record the audio switch'):
-        return False
-    try:
-        if db.set_fingerprint_enabled(pattern_id, False):
-            applied.update(switched)
-            return True
-    except Exception as e:
-        logger.warning(f"pattern_cleanup: could not turn off the audio of pattern {pattern_id}: {e}")
+        logger.warning(f"pattern_cleanup: could not turn the rebuilt audio of pattern {pattern_id} on: {e}")
+        return
+    applied.update(audio_disabled=False, audio_disabled_digest=None)
     _merge_applied(db, suggestion_id, {'audio_disabled': False, 'audio_disabled_digest': None},
-                   'correct the stored record')
-    return False
+                   'clear the audio switch')
 
 
-def _restore_stale_audio(db, pattern_id: int, applied: dict) -> None:
-    """Switch the audio back on only if this trim turned it off and it is still off and unchanged."""
+def _restore_stale_audio(db, pattern_id: int, applied: dict) -> bool:
+    """Switch the audio back on only if this trim turned it off and it is still off and unchanged; True when done."""
     try:
         current = db.get_audio_fingerprint(pattern_id)
         if (current and not current['enabled']
                 and _blob_digest(current) == applied.get('audio_disabled_digest')):
-            db.set_fingerprint_enabled(pattern_id, True)
+            return bool(db.set_fingerprint_enabled(pattern_id, True))
     except Exception as e:
         logger.warning(f"pattern_cleanup: could not turn the audio of pattern {pattern_id} back on: {e}")
+    return False
 
 
 def _changes_audio(applied: dict) -> bool:
     """Whether the applied suggestion trimmed or split a pattern, so its audio was rebuilt or carried."""
     return bool(applied.get('new_pattern_ids')) or applied.get('text') is not None
+
+
+def _fingerprint_span(db, pattern_id: int) -> tuple[float, float] | None:
+    """The (start, end) a pattern's fingerprint was taken from, or None."""
+    fingerprint = db.get_audio_fingerprint(pattern_id, with_blob=False) or {}
+    start, end = fingerprint.get('source_start'), fingerprint.get('source_end')
+    return (start, end) if usable_span(start, end) else None
+
+
+def _fit_child_durations(db, outcomes: list) -> None:
+    """Give each split child with a fingerprint and no duration the duration of its own span."""
+    for pid, result in outcomes:
+        if not result.stored:
+            continue
+        try:
+            span = _fingerprint_span(db, pid)
+            if span and not (db.get_ad_pattern_by_id(pid) or {}).get('avg_duration'):
+                db.update_ad_pattern(pid, avg_duration=span[1] - span[0], duration_samples=1)
+        except Exception as e:
+            logger.warning(f"pattern_cleanup: could not fit the duration of pattern {pid}: {e}")
 
 
 def _fit_duration(db, suggestion_id: int, pattern: dict, applied: dict, outcomes: list) -> None:
@@ -1631,11 +2013,10 @@ def _fit_duration(db, suggestion_id: int, pattern: dict, applied: dict, outcomes
         return
     old_len = len(pattern.get('text_template') or '')
     new = previous * len(applied['text']) / old_len if old_len else None
-    if any(pid == pattern['id'] and result.stored for pid, result in outcomes):
-        fingerprint = db.get_audio_fingerprint(pattern['id'], with_blob=False) or {}
-        start, end = fingerprint.get('source_start'), fingerprint.get('source_end')
-        if start is not None and end is not None and end > start:
-            new = end - start
+    span = _fingerprint_span(db, pattern['id']) if any(
+        pid == pattern['id'] and result.stored for pid, result in outcomes) else None
+    if span:
+        new = span[1] - span[0]
     if new is None or not 0 < new < previous:
         return
     # Record first: undo restores the duration only while it still equals this value.
@@ -1793,8 +2174,9 @@ def undo_suggestion(db, suggestion_id: int) -> dict:
     if suggestion['kind'] != 'split' and applied.get('text') is not None:
         outcomes = _restore_trimmed_audio(
             db, pattern['id'], applied.get('audio_source'), before.get('text_template'))
-        if applied.get('audio_disabled'):
-            _restore_stale_audio(db, pattern['id'], applied)
+        if applied.get('audio_disabled') and _restore_stale_audio(db, pattern['id'], applied):
+            _merge_applied(db, suggestion_id, {'audio_disabled': False, 'audio_disabled_digest': None},
+                           'clear the audio switch')
     if _changes_audio(applied):
         _record_audio_outcomes(db, suggestion_id, suggestion['kind'], pattern['id'], False, outcomes, undo=True)
     result = db.get_cleanup_suggestion(suggestion_id)

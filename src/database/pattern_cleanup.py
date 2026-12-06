@@ -4,6 +4,7 @@ import json
 from database.error_text import redact_error
 from pattern_cleanup_hash import INVALID_MARKER, review_hash
 from utils.community_tags import own_source_sql
+from utils.pattern_catalog import invalidate_pattern_catalog_scope
 from utils.time import utc_now_iso
 
 # Learned patterns are the only ones the cleanup reviews.
@@ -16,6 +17,9 @@ _ROW_FROM = """FROM ad_patterns ap
                 LEFT JOIN known_sponsors ks ON ks.id = ap.sponsor_id
                 LEFT JOIN podcasts pc ON pc.slug = ap.podcast_id"""
 
+# No ORDER BY: it makes SQLite scan the table instead of the partial index on cleanup_queued.
+QUEUED_PATTERNS_SQL = ("SELECT id, is_active, source, cleanup_reviewed_hash, cleanup_queued FROM ad_patterns "
+                       "WHERE cleanup_queued IS NOT NULL")
 _JSON_FIELDS = ('reasons', 'payload', 'before', 'applied')
 _PATTERN_SUMMARY_FIELDS = (
     'scope', 'podcast_id', 'network_id', 'text_template', 'confirmation_count',
@@ -68,15 +72,30 @@ class PatternCleanupMixin:
              provider, credential_slot, run_id))
         conn.commit()
 
-    def get_cleanup_runs(self, limit: int = 20) -> list[dict]:
+    @staticmethod
+    def _trigger_filter(triggers: tuple[str | None, ...] | None) -> tuple[str, tuple]:
+        """An AND clause keeping runs started by `triggers`; None among them matches a run with no trigger."""
+        if not triggers:
+            return '', ()
+        named = tuple(t for t in triggers if t is not None)
+        clause = f"trigger IN ({', '.join('?' * len(named))})"
+        if None in triggers:
+            clause += " OR trigger IS NULL"
+        return f" AND ({clause})", named
+
+    def get_cleanup_runs(self, limit: int = 20, triggers: tuple[str | None, ...] | None = None) -> list[dict]:
+        """Recent runs, newest first; `triggers` keeps only runs started that way."""
+        clause, params = self._trigger_filter(triggers)
         cursor = self.get_connection().execute(
-            "SELECT * FROM pattern_cleanup_runs ORDER BY id DESC LIMIT ?", (int(limit),))
+            f"SELECT * FROM pattern_cleanup_runs WHERE 1 = 1{clause} ORDER BY id DESC LIMIT ?",  # noqa: S608
+            (*params, int(limit)))
         return [dict(row) for row in cursor.fetchall()]
 
-    def get_latest_finished_cleanup_run(self) -> dict | None:
+    def get_latest_finished_cleanup_run(self, triggers: tuple[str | None, ...] | None = None) -> dict | None:
+        clause, params = self._trigger_filter(triggers)
         row = self.get_connection().execute(
-            "SELECT * FROM pattern_cleanup_runs WHERE status != 'running' "
-            "ORDER BY id DESC LIMIT 1").fetchone()
+            f"SELECT * FROM pattern_cleanup_runs WHERE status != 'running'{clause} "  # noqa: S608
+            "ORDER BY id DESC LIMIT 1", params).fetchone()
         return dict(row) if row else None
 
     def upsert_cleanup_suggestion(self, run_id: int | None, pattern_id: int, kind: str,
@@ -341,6 +360,45 @@ class PatternCleanupMixin:
                 WHERE ap.id IN ({marks})""", pattern_ids)  # noqa: S608
         by_id = {row['id']: dict(row) for row in cursor.fetchall()}
         return [by_id[i] for i in pattern_ids if i in by_id]
+
+    def get_queued_cleanup_patterns(self) -> list[dict]:
+        """Patterns queued for automatic cleanup, oldest first: id, is_active, source and review stamp."""
+        rows = self.get_connection().execute(QUEUED_PATTERNS_SQL).fetchall()
+        return sorted((dict(row) for row in rows), key=lambda row: row['id'])
+
+    def count_queued_cleanup_patterns(self) -> int:
+        return self.get_connection().execute(
+            "SELECT COUNT(*) FROM ad_patterns WHERE cleanup_queued IS NOT NULL").fetchone()[0]
+
+    def count_cleanup_checks_done(self, run_id: int) -> int:
+        """Patterns of a run whose review has ended, in any outcome."""
+        return self.get_connection().execute(
+            "SELECT COUNT(*) FROM pattern_cleanup_checks WHERE run_id = ? AND model_status != 'running'",
+            (run_id,)).fetchone()[0]
+
+    def count_pending_run_suggestions(self, run_id: int) -> int:
+        return self.get_connection().execute(
+            "SELECT COUNT(*) FROM pattern_cleanup_suggestions "
+            "WHERE run_id = ? AND status = 'pending' AND superseded_at IS NULL", (run_id,)).fetchone()[0]
+
+    def dequeue_cleanup_auto(self, pattern_ids: list[int] | None = None, conn=None) -> None:
+        """Take patterns out of the automatic cleanup queue, so they match again; no ids means every queued one."""
+        target = conn or self.get_connection()
+        ids = list(pattern_ids or [])
+        changed = 0
+        if pattern_ids is None:
+            changed = target.execute(
+                "UPDATE ad_patterns SET cleanup_queued = NULL WHERE cleanup_queued IS NOT NULL").rowcount
+        elif ids:
+            marks = ', '.join('?' * len(ids))
+            changed = target.execute(
+                f"UPDATE ad_patterns SET cleanup_queued = NULL WHERE cleanup_queued IS NOT NULL AND id IN ({marks})",  # noqa: S608
+                ids).rowcount
+        if conn is None:
+            target.commit()
+        if changed:
+            invalidate_pattern_catalog_scope()
+            self.bump_pattern_generation()
 
     def record_cleanup_check(self, run_id, pattern, *, stats_checked=False,
                              model_status=None):

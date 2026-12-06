@@ -13,7 +13,7 @@ TEXT = (
 def ready_pattern(app_client):
     from api import get_database
     db = get_database()
-    sponsor_id = db.create_known_sponsor('Zorbix', tags=['universal'])
+    sponsor_id = db.create_known_sponsor('Zorbix')
     pid = db.create_ad_pattern(scope='global', text_template=TEXT, sponsor_id=sponsor_id,
                              source_language='en')
     db.update_ad_pattern(pid, confirmation_count=1)
@@ -65,7 +65,7 @@ def test_preview_leaves_out_a_disabled_pattern_and_counts_it(app_client, ready_p
     body = _preview(app_client, [ready_pattern]).get_json()
     assert body['ready'] == [] and body['rejected'] == []
     assert body['omitted_count'] == 1
-    assert body['omitted_reasons'] == {'disabled': 1, 'unused': 0, 'submitted': 0}
+    assert body['omitted_reasons'] == {'disabled': 1, 'unused': 0, 'submitted': 0, 'queued': 0}
     assert body['ready_count'] == 0 and body['rejected_count'] == 0
 
 
@@ -75,12 +75,12 @@ def test_preview_leaves_out_an_unused_pattern(app_client, ready_pattern):
     conn.execute("UPDATE ad_patterns SET created_at = '2020-01-01T00:00:00Z' WHERE id = ?", (ready_pattern,))
     conn.commit()
     body = _preview(app_client, [ready_pattern]).get_json()
-    assert body['ready'] == [] and body['omitted_reasons'] == {'disabled': 0, 'unused': 1, 'submitted': 0}
+    assert body['ready'] == [] and body['omitted_reasons'] == {'disabled': 0, 'unused': 1, 'submitted': 0, 'queued': 0}
 
 
 def test_preview_reports_no_omissions_for_a_ready_pattern(app_client, ready_pattern):
     body = _preview(app_client, [ready_pattern]).get_json()
-    assert body['omitted_count'] == 0 and body['omitted_reasons'] == {'disabled': 0, 'unused': 0, 'submitted': 0}
+    assert body['omitted_count'] == 0 and body['omitted_reasons'] == {'disabled': 0, 'unused': 0, 'submitted': 0, 'queued': 0}
 
 
 def test_preview_has_no_warnings_for_a_ready_seed_sponsor_pattern(app_client):
@@ -121,7 +121,7 @@ def _tier_pattern(db, sponsor_id, **kw):
 def test_preview_carries_allowed_tiers_and_the_narrowest_fit(app_client):
     from api import get_database
     db = get_database()
-    sponsor_id = db.create_known_sponsor('Zorbix', tags=['universal'])
+    sponsor_id = db.create_known_sponsor('Zorbix')
     _feed(db, 'tier-full', source_guid=GUID, source_guid_status='declared', network_id='npr', dai_platform='acast')
     _feed(db, 'tier-typed', source_guid=GUID, source_guid_status='derived', network_id='npr',
           network_id_override='My Net', dai_platform='acast')
@@ -173,10 +173,11 @@ def test_preview_carries_the_exact_body_and_dedupe_only_when_contributing(app_cl
     assert not {'id', 'sponsor_match', 'tier_limit', 'podcast_id'} & set(sent)
     assert body['dedupe'] == [{'id': ready_pattern, 'band': 'new', 'communityId': None, 'similarity': None}]
     entry = body['submissions'][0]
-    assert entry['base'] == {'sponsor': sent['sponsor'], 'aliases': sent['sponsor_aliases'], 'tags': sent['sponsor_tags']}
+    assert entry['base'] == {'sponsor': sent['sponsor'], 'aliases': sent['sponsor_aliases']}
+    assert 'sponsor_tags' not in sent
 
 
-def test_preview_base_ignores_an_override_and_keeps_seed_tags(app_client):
+def test_preview_base_ignores_an_override_and_tolerates_a_legacy_tags_key(app_client):
     from api import get_database
     db = get_database()
     text = TEXT.replace('Zorbix', 'Acorns').replace('zorbix', 'acorns')
@@ -194,9 +195,10 @@ def test_preview_base_ignores_an_override_and_keeps_seed_tags(app_client):
         db.set_setting('community_consent', 'neither', is_default=False)
         db.delete_ad_pattern(pid)
     base = plain['submissions'][0]['base']
-    assert base['sponsor'] == 'Acorns' and set(base['tags']) >= {'finance', 'universal'}
+    assert base == {'sponsor': 'Acorns', 'aliases': []}
     sent = edited['submissions'][0]
-    assert sent['body']['sponsor_tags'] == ['business'] and sent['body']['sponsor_aliases'] == ['Acorn']
+    assert 'sponsor_tags' not in sent['body'] and sent['body']['sponsor_aliases'] == ['Acorn']
+    assert not any(w['code'] == 'missing_tag' for item in plain['warnings'] for w in item['warnings'])
     assert sent['base'] == base
 
 

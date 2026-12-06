@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { Link } from 'react-router';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { storeLoginRedirect } from '../utils/loginRedirect';
 import { getStageLabel } from '../utils/processingStage';
 import { EPISODE_STATUS_COLORS } from '../utils/episodeStatus';
@@ -16,6 +16,7 @@ import { focusRing } from './fieldStyles';
 import { btnBase, btnSecondary } from './buttonStyles';
 import { useLocalStorageState } from '../hooks/useLocalStorageState';
 import { badgeBase, tint } from './badgeStyles';
+import { RetryHoldButton } from './AdSieveWriteNotice';
 
 interface ProcessingJob {
   slug: string;
@@ -240,7 +241,12 @@ function CountChip({ count, noun, className }: { count: number; noun: string; cl
 
 function GlobalStatusBar() {
   const barRef = useRef<HTMLDivElement>(null);
-  const [status, setStatus] = useState<StatusData | null>(null);
+  // Read from the cache the poll writes, so a retry that clears the hold there updates the bar at once.
+  const { data: status = null } = useQuery<StatusData>({
+    queryKey: ['processing-status'],
+    queryFn: () => apiRequest<StatusData>('/status'),
+    enabled: false,
+  });
   const [isExpanded, setIsExpanded] = useState(false);
   const [isConnected, setIsConnected] = useState(false);
   const [now, setNow] = useState(() => Date.now());
@@ -270,7 +276,6 @@ function GlobalStatusBar() {
     let failures = 0;
 
     const applyStatus = (data: StatusData) => {
-      setStatus(data);
       queryClient.setQueryData(['processing-status'], data);
       setNow(Date.now());
       setReceivedAt(Date.now());
@@ -375,6 +380,7 @@ function GlobalStatusBar() {
           <p className="min-w-0 flex-1 text-xs font-medium text-warning">
             AdSieve rate limit. {resumesText(patternHold.holdUntil)}
           </p>
+          <RetryHoldButton />
           <button
             type="button"
             onClick={() => setDismissedHold(patternHold.holdSince ?? patternHold.holdUntil ?? '')}

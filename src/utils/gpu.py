@@ -6,6 +6,7 @@ import gc
 import logging
 import os
 import threading
+from pathlib import Path
 
 try:
     import pynvml
@@ -18,10 +19,72 @@ _GIB = 1024 ** 3
 _nvml_ready = None  # None unknown, True initialised, False unavailable
 _gpu_logged = False
 _gpu_log_lock = threading.Lock()
+_CGROUP_ROOT = Path('/sys/fs/cgroup')
+_PROC_SELF_CGROUP = Path('/proc/self/cgroup')
+_CGROUP_V1_UNLIMITED = 2 ** 60
+_cgroup_cap_logged = False
 
 
-def get_available_system_memory_gb() -> float | None:
-    """Available system RAM in GB from /proc/meminfo or psutil, else None."""
+def _read_text(path: Path) -> str | None:
+    try:
+        return path.read_text().strip()
+    except OSError:
+        return None
+
+
+def _stat_value(path: Path, key: str) -> int:
+    """Value of `key` in a memory.stat file, 0 when absent or unreadable."""
+    for line in (_read_text(path) or '').splitlines():
+        parts = line.split()
+        if len(parts) == 2 and parts[0] == key and parts[1].isdigit():
+            return int(parts[1])
+    return 0
+
+
+def _headroom(limit: str | None, usage: str | None, stat_path: Path, key: str) -> int | None:
+    """Bytes left under a cgroup limit, None when a value is missing or the limit is not a number."""
+    if not (limit and usage and limit.isdigit() and usage.isdigit()):
+        return None
+    # Subtract reclaimable page cache, as docker stats does
+    return max(0, int(limit) - (int(usage) - _stat_value(stat_path, key)))
+
+
+def _min_headroom(leaf: Path, root: Path, limit_name: str, usage_name: str, stat_key: str) -> int | None:
+    """Smallest headroom from leaf up to root, None when no level sets a limit."""
+    values = []
+    for d in (leaf, *leaf.parents):
+        limit = _read_text(d / limit_name)
+        if limit and limit.isdigit() and int(limit) >= _CGROUP_V1_UNLIMITED:
+            limit = None
+        left = _headroom(limit, _read_text(d / usage_name), d / 'memory.stat', stat_key)
+        if left is not None:
+            values.append(left)
+        if d == root:
+            break
+    return min(values) if values else None
+
+
+def _cgroup_available_bytes() -> int | None:
+    """Memory left under the container cgroup limit in bytes, None if unlimited or unreadable."""
+    v2_rel = v1_rel = ''
+    for line in (_read_text(_PROC_SELF_CGROUP) or '').splitlines():
+        _, _, rest = line.partition(':')
+        controllers, _, path = rest.partition(':')
+        if line.startswith('0::'):
+            v2_rel = path
+        elif 'memory' in controllers.split(','):
+            v1_rel = path
+    left = _min_headroom(_CGROUP_ROOT / v2_rel.lstrip('/'), _CGROUP_ROOT, 'memory.max', 'memory.current',
+                         'inactive_file')
+    if left is not None:
+        return left
+    v1 = _CGROUP_ROOT / 'memory'
+    return _min_headroom(v1 / v1_rel.lstrip('/'), v1, 'memory.limit_in_bytes', 'memory.usage_in_bytes',
+                         'total_inactive_file')
+
+
+def _host_available_memory_gb() -> float | None:
+    """Host available RAM in GB from /proc/meminfo or psutil, else None."""
     # Try reading from /proc/meminfo (Linux)
     try:
         with open('/proc/meminfo', 'r') as f:
@@ -45,6 +108,22 @@ def get_available_system_memory_gb() -> float | None:
         logger.warning(f"Failed to get system memory via psutil: {e}")
 
     return None
+
+
+def get_available_system_memory_gb() -> float | None:
+    """Available RAM in GB: host MemAvailable capped by any container memory limit, else None."""
+    global _cgroup_cap_logged
+    host = _host_available_memory_gb()
+    cg_bytes = _cgroup_available_bytes()
+    if cg_bytes is None:
+        return host
+    cg = cg_bytes / _GIB
+    if host is None:
+        return cg
+    if cg < host and not _cgroup_cap_logged:
+        _cgroup_cap_logged = True
+        logger.info(f"Container memory limit caps available RAM at {cg:.2f}GB (host reports {host:.2f}GB)")
+    return min(cg, host)
 
 
 def _cuda_device0_bus_id():

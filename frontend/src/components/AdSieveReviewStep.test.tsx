@@ -36,7 +36,6 @@ vi.mock('../api/community', async (importOriginal) => ({
   submitCommunityPatterns: (...a: unknown[]) => mockSubmit(...a),
   getCommunityOutbox: (...a: unknown[]) => mockOutbox(...a),
   getCommunitySyncStatus: (...a: unknown[]) => mockSync(...a),
-  getTagVocabulary: async () => (await import('../test/tagVocabulary')).TAG_VOCAB,
 }));
 vi.mock('../api/settings', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../api/settings')>()),
@@ -52,7 +51,7 @@ vi.mock('../api/patternCleanup', async (importOriginal) => ({
 
 const TEXT = 'This episode is brought to you by Acme. Go to acme.example slash show and use code SHOW.';
 const body = (over: Partial<SubmissionBody> = {}): SubmissionBody => ({
-  text_template: TEXT, sponsor: 'Acme', sponsor_tags: ['universal'], category: 'sponsor', source_language: 'en',
+  text_template: TEXT, sponsor: 'Acme', category: 'sponsor', source_language: 'en',
   tier: 'all', ...over,
 });
 const preview = (over: Partial<BundlePreview> = {}): BundlePreview => ({
@@ -66,7 +65,7 @@ const preview = (over: Partial<BundlePreview> = {}): BundlePreview => ({
 });
 const patterns = new Map<number, AdPattern>([[3, { id: 3, sponsor: 'Acme', source: 'local' } as AdPattern]]);
 
-interface Over { client?: QueryClient; error?: string | null; overrides?: Record<number, { sponsor?: string }>; preview?: BundlePreview; onTier?: () => void; onOverride?: () => void; onRecheck?: () => Promise<boolean> | void; onOpenPattern?: () => void }
+interface Over { client?: QueryClient; error?: string | null; overrides?: Record<number, { sponsor?: string }>; preview?: BundlePreview; onTier?: () => void; onTiers?: () => void; onOverride?: () => void; onRecheck?: () => Promise<boolean> | void; onOpenPattern?: () => void }
 
 function renderStep(over: Over = {}) {
   const client = over.client ?? new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
@@ -76,7 +75,7 @@ function renderStep(over: Over = {}) {
       <AdSieveReviewStep
         preview={over.preview ?? preview()} patterns={patterns} overrides={over.overrides ?? {}} refreshing={false}
         error={over.error}
-        onOverride={over.onOverride ?? vi.fn()} onTier={over.onTier ?? vi.fn()} onRecheck={over.onRecheck ?? vi.fn()}
+        onOverride={over.onOverride ?? vi.fn()} onTier={over.onTier ?? vi.fn()} onTiers={over.onTiers ?? vi.fn()} onRecheck={over.onRecheck ?? vi.fn()}
         onBack={vi.fn()} onClose={vi.fn()} onOpenPattern={over.onOpenPattern}
       />
     </QueryClientProvider>,
@@ -103,17 +102,14 @@ beforeEach(() => {
 });
 
 describe('AdSieveReviewStep', () => {
-  it('opens the editor with the sponsor, aliases and tags of the body and reports a toggled tag', async () => {
+  it('opens the editor with the sponsor and aliases of the body and reports an edited sponsor', async () => {
     const onOverride = vi.fn();
     renderStep({ preview: preview({ submissions: [submissionEntry(3, 'all', body({ sponsor_aliases: ['Acme Corp'] }))] }), onOverride });
-    await userEvent.click(screen.getByRole('button', { name: 'Edit sponsor and tags' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Edit sponsor' }));
     expect((screen.getByLabelText('Sponsor') as HTMLInputElement).value).toBe('Acme');
     expect((screen.getByLabelText('Aliases') as HTMLInputElement).value).toBe('Acme Corp');
-    expect((await screen.findByRole('button', { name: 'universal' })).getAttribute('aria-pressed')).toBe('true');
-    await userEvent.click(screen.getByRole('button', { name: 'business' }));
-    expect(onOverride).toHaveBeenLastCalledWith(3, { sponsor_tags: ['universal', 'business'] });
-    await userEvent.click(screen.getByRole('button', { name: 'universal' }));
-    expect(onOverride).toHaveBeenLastCalledWith(3, { sponsor_tags: [] });
+    await userEvent.type(screen.getByLabelText('Sponsor'), 's');
+    expect(onOverride).toHaveBeenLastCalledWith(3, { sponsor: 'Acmes', sponsor_aliases: undefined });
   });
 
   it('shows the text, sponsor, category, language and tier that will be sent', () => {
@@ -147,7 +143,7 @@ describe('AdSieveReviewStep', () => {
         <AdSieveReviewStep
           preview={preview({ submissions: [submissionEntry(3, 'all', body({ text_template: MARKUP }))] })}
           patterns={patterns} overrides={{}} refreshing={false}
-          onOverride={vi.fn()} onTier={vi.fn()} onRecheck={vi.fn()} onBack={vi.fn()} onClose={vi.fn()}
+          onOverride={vi.fn()} onTier={vi.fn()} onTiers={vi.fn()} onRecheck={vi.fn()} onBack={vi.fn()} onClose={vi.fn()}
         />
       </QueryClientProvider>,
     );
@@ -175,6 +171,45 @@ describe('AdSieveReviewStep', () => {
     expect((boxes[50] as HTMLInputElement).disabled).toBe(true);
     await userEvent.click(screen.getByRole('button', { name: 'Send 50 patterns' }));
     expect(mockSubmit.mock.calls[0][0]).toHaveLength(50);
+  });
+
+  it('explains a rate limit and keeps Send on, since sends wait in the queue', async () => {
+    mockSystem.mockResolvedValue({ patternServer: { holdUntil: '2999-01-01T12:00:00Z' } });
+    renderStep();
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Send this pattern to AdSieve' }));
+    expect(await screen.findByText(/Patterns sent now wait in the send queue until the limit resets\./)).toBeDefined();
+    expect(screen.getByRole('button', { name: 'Retry now' })).toBeDefined();
+    expect((screen.getByRole('button', { name: 'Send 1 pattern' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('says how many sends are queued and when they go out, with Retry now still there', async () => {
+    mockSystem.mockResolvedValue({ patternServer: { holdUntil: '2999-01-01T12:00:00Z' } });
+    mockSubmit.mockResolvedValue({
+      items: [{ id: 3, outboxId: 11, outcome: 'queued' }, { id: 4, outboxId: null, outcome: 'refused', reasons: ['Too short.'] }],
+      held: { count: 1, until: '2999-01-01T12:00:00Z' },
+    });
+    mockOutbox.mockResolvedValue({ items: [{ id: 11, kind: 'submit', patternId: 3, status: 'pending', result: null, lastError: 'rate_limited', nextAttemptAt: '2999-01-01T12:00:00Z' }] });
+    renderStep({ preview: preview({
+      ready: [3, 4], ready_count: 2,
+      tiers: [{ id: 3, allowed: ['show', 'all'], narrowest: 'all' }, { id: 4, allowed: ['show', 'all'], narrowest: 'all' }],
+      submissions: [submissionEntry(3, 'all', body()), submissionEntry(4, 'all', body())],
+      dedupe: [{ id: 3, band: 'new', communityId: null, similarity: null }, { id: 4, band: 'new', communityId: null, similarity: null }],
+    }) });
+    for (const box of screen.getAllByRole('checkbox', { name: 'Send this pattern to AdSieve' })) await userEvent.click(box);
+    await userEvent.click(screen.getByRole('button', { name: 'Send 2 patterns' }));
+    expect(await screen.findByText(/^1 pattern waiting in the send queue\. It goes out after /)).toBeDefined();
+    expect(screen.queryByText('Sent to AdSieve. Results appear here as they arrive.')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Retry now' })).toBeDefined();
+    expect(screen.getByText('Too short.')).toBeDefined();
+  });
+
+  it('uses the normal sent text when no hold was active', async () => {
+    mockSubmit.mockResolvedValue({ items: [{ id: 3, outboxId: 11, outcome: 'queued' }], held: null });
+    renderStep();
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Send this pattern to AdSieve' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Send 1 pattern' }));
+    expect(await screen.findByText(/^Sent to AdSieve\./)).toBeDefined();
+    expect(screen.queryByText(/waiting in the send queue/)).toBeNull();
   });
 
   it('explains a version pause and a rate limit and keeps Send off', async () => {
@@ -239,12 +274,11 @@ describe('AdSieveReviewStep', () => {
     renderStep({
       preview: preview({
         dedupe: [{ id: 3, band: 'duplicate', communityId: 'x', similarity: 0.97 }],
-        warnings: [{ id: 3, sponsor: 'Acme', warnings: [{ code: 'missing_tag', message: 'add a tag' }] }],
+        warnings: [{ id: 3, sponsor: 'Acme', warnings: [{ code: 'other', message: 'check the sponsor' }] }],
       }),
     });
     expect(screen.getByText('Already in AdSieve, counts as an upvote')).toBeDefined();
-    expect(screen.getByText('add a tag')).toBeDefined();
-    expect(screen.getByText(/podcast genre .* or sponsor industry/)).toBeDefined();
+    expect(screen.getByText('check the sponsor')).toBeDefined();
   });
 
   it('shows the result per pattern once it arrives', async () => {
@@ -374,6 +408,90 @@ describe('cleanup first', () => {
     expect(screen.queryByRole('button', { name: 'Review with cleanup first' })).toBeNull();
   });
 
+  const manyIds = (n: number) => Array.from({ length: n }, (_, i) => i + 3);
+  const manyPreview = (n: number) => preview({
+    ready: manyIds(n), ready_count: n,
+    submissions: manyIds(n).map((id) => submissionEntry(id, 'all', body())),
+  });
+  const selection = (over: Record<string, unknown> = {}) => ({
+    state: 'running', reason: null, error: null, totalPatterns: 240, patternsDone: 73, totalBatches: 5, batchesDone: 1,
+    currentBatch: 2, currentRunId: 6, runIds: [5, 6], startedAt: '2026-12-01T00:00:00Z', finishedAt: null, ...over,
+  });
+  const startCleanup = () => userEvent.click(screen.getByRole('button', { name: 'Review with cleanup first' }));
+
+  it('starts cleanup for more than 50 patterns and says nothing about a 50 limit', async () => {
+    mockRun.mockResolvedValue({ runId: 5, batches: 2 });
+    renderStep({ preview: manyPreview(60) });
+    expect((screen.getByRole('button', { name: 'Review with cleanup first' }) as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.queryByText(/Go back and select up to/)).toBeNull();
+    await startCleanup();
+    expect(mockRun).toHaveBeenCalledWith(false, manyIds(60));
+  });
+
+  it('disables cleanup above 1000 patterns with a short reason', () => {
+    renderStep({ preview: manyPreview(1001) });
+    expect((screen.getByRole('button', { name: 'Review with cleanup first' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText('Cleanup reviews up to 1000 patterns. Go back and select fewer.')).toBeDefined();
+  });
+
+  it('shows batch progress while a selection runs and stops polling when it finishes', async () => {
+    mockRun.mockResolvedValue({ runId: 5, batches: 5 });
+    mockStatus.mockResolvedValue({ inProgress: true, selection: selection(), lastSummary: null });
+    renderStep({ preview: manyPreview(60) });
+    await startCleanup();
+    expect(await screen.findByText('Batch 2 of 5, 73 of 240 patterns')).toBeDefined();
+    mockStatus.mockResolvedValue({
+      inProgress: false, lastSummary: { status: 'completed', error: null },
+      selection: selection({ state: 'finished', patternsDone: 240, batchesDone: 5, currentBatch: 5 }),
+    });
+    expect(await screen.findByText('No changes suggested for these patterns.')).toBeDefined();
+    expect(screen.queryByText(/Batch \d of/)).toBeNull();
+  });
+
+  it.each([
+    ['run_failed', 'Provider returned an error.', 'Provider returned an error.'],
+    ['lock_timeout', null, 'Another cleanup run was in the way.'],
+    ['llm_disabled', null, 'The LLM provider was set to None.'],
+    ['interrupted', null, 'The server restarted.'],
+    ['error', null, 'An unexpected error stopped it.'],
+  ])('says why a stopped selection stopped (%s) and keeps the earlier suggestions', async (reason, error, text) => {
+    mockRun.mockResolvedValue({ runId: 5, batches: 5 });
+    mockStatus.mockResolvedValue({
+      inProgress: false, lastSummary: { status: 'failed', error: 'x' },
+      selection: selection({ state: 'stopped', reason, error, patternsDone: 100, batchesDone: 2 }),
+    });
+    mockSuggestions.mockResolvedValue([{
+      id: 9, runId: 5, patternId: 3, kind: 'trim', status: 'pending', confidence: 0.9, reasons: [],
+      payload: { text: 'Trimmed text' }, before: { textTemplate: TEXT, sponsor: 'Acme' }, applied: null,
+      createdAt: '2026-12-01T00:00:00Z', reviewedAt: null,
+    }]);
+    renderStep({ preview: manyPreview(60) });
+    await startCleanup();
+    expect((await screen.findByRole('alert')).textContent).toBe(`Cleanup stopped. ${text} What was cleaned before is kept.`);
+    expect(await screen.findByTestId('cleanup-suggestion-9')).toBeDefined();
+    expect(screen.queryByText('No changes suggested for these patterns.')).toBeNull();
+  });
+
+  it('picks a running selection up again after a reload', async () => {
+    mockStatus.mockResolvedValue({ inProgress: true, selection: selection(), lastSummary: null });
+    renderStep({ preview: manyPreview(60) });
+    expect(await screen.findByText('Batch 2 of 5, 73 of 240 patterns')).toBeDefined();
+    expect(mockRun).not.toHaveBeenCalled();
+    expect((screen.getByRole('button', { name: /^Send/ }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('ignores a stale stopped selection from an earlier run', async () => {
+    mockRun.mockResolvedValue({ runId: 50 });
+    mockStatus.mockResolvedValue({
+      inProgress: false, lastSummary: { status: 'completed', error: null },
+      selection: selection({ state: 'stopped', reason: 'interrupted', runIds: [5, 6] }),
+    });
+    renderStep();
+    await startCleanup();
+    expect(await screen.findByText('No changes suggested for these patterns.')).toBeDefined();
+    expect(screen.queryByText(/Cleanup stopped/)).toBeNull();
+  });
+
   it('starts a run for the shown ids, lists suggestions and checks again after a decision', async () => {
     mockSuggestions.mockResolvedValue([{
       id: 9, runId: 5, patternId: 3, kind: 'trim', status: 'pending', confidence: 0.9, reasons: ['Cut the lead-in'],
@@ -474,7 +592,9 @@ describe('cleanup first', () => {
       vi.useFakeTimers();
       const down = new Error('down');
       const running = { inProgress: true, lastSummary: null };
-      mockStatus.mockRejectedValueOnce(down).mockRejectedValueOnce(down).mockResolvedValueOnce(running)
+      // The first call is the mount probe for a selection that is already running.
+      mockStatus.mockResolvedValueOnce({ inProgress: false, selection: null })
+        .mockRejectedValueOnce(down).mockRejectedValueOnce(down).mockResolvedValueOnce(running)
         .mockRejectedValueOnce(down).mockRejectedValueOnce(down).mockRejectedValue(down);
       renderStep({ client: new QueryClient({ defaultOptions: { queries: { retry: 1, retryDelay: 1 } } }) });
       fireEvent.click(screen.getByRole('checkbox', { name: 'Send this pattern to AdSieve' }));
@@ -483,17 +603,17 @@ describe('cleanup first', () => {
         for (let i = 0; i < n; i += 1) await act(async () => { await vi.advanceTimersByTimeAsync(20); });
       };
       await act(async () => { await vi.advanceTimersByTimeAsync(0); });
-      expect(mockStatus).toHaveBeenCalledTimes(1);
-      await polls(1);
       expect(mockStatus).toHaveBeenCalledTimes(2);
+      await polls(1);
+      expect(mockStatus).toHaveBeenCalledTimes(3);
       expect(sendDisabled()).toBe(true);
       await polls(3);
-      expect(mockStatus).toHaveBeenCalledTimes(5);
+      expect(mockStatus).toHaveBeenCalledTimes(6);
       expect(sendDisabled()).toBe(true);
       await polls(1);
       expect(screen.getByRole('alert').textContent)
         .toBe('Could not check the cleanup run. You can send without it or try again.');
-      expect(mockStatus).toHaveBeenCalledTimes(6);
+      expect(mockStatus).toHaveBeenCalledTimes(7);
       expect(sendDisabled()).toBe(false);
     });
 
@@ -551,7 +671,8 @@ describe('cleanup first', () => {
     expect((await screen.findByRole('alert')).textContent)
       .toBe('A cleanup run is still in progress. Wait for it to finish or send without it.');
     expect(onPendingChange).toHaveBeenLastCalledWith(false);
-    expect(mockStatus).not.toHaveBeenCalled();
+    // Only the mount probe; the refused run is not polled.
+    expect(mockStatus).toHaveBeenCalledTimes(1);
     expect(screen.getByRole('button', { name: 'Review with cleanup first' })).toBeDefined();
   });
 
@@ -561,6 +682,213 @@ describe('cleanup first', () => {
     renderStep();
     await user.click(screen.getByRole('button', { name: 'Review with cleanup first' }));
     expect((await screen.findByRole('alert')).textContent).toMatch(/unavailable/);
+  });
+});
+
+describe('AdSieveReviewStep bulk bar', () => {
+  type Tier = 'all' | 'show' | 'network';
+  // id, current tier, allowed tiers
+  const mixed = (rows: Array<[number, Tier, Tier[]]>) => preview({
+    ready: rows.map((r) => r[0]), ready_count: rows.length,
+    tiers: rows.map(([id, , allowed]) => ({ id, allowed, narrowest: allowed[0] })),
+    submissions: rows.map(([id, tier]) => submissionEntry(id, tier, body({ tier }))),
+    dedupe: rows.map(([id]) => ({ id, band: 'new' as const, communityId: null, similarity: null })),
+  });
+  const rows: Array<[number, Tier, Tier[]]> = [
+    [1, 'all', ['show', 'all']], [2, 'all', ['all']], [3, 'show', ['show', 'all']], [4, 'show', ['show']],
+  ];
+  const cards = () => screen.queryAllByRole('region', { name: /^Pattern \d+$/ }).map((c) => c.getAttribute('aria-label'));
+  const checked = () => screen.getAllByRole('checkbox', { name: 'Send this pattern to AdSieve' }) as HTMLInputElement[];
+
+  it('is absent for a single pattern', () => {
+    renderStep();
+    expect(screen.queryByRole('group', { name: 'Bulk actions' })).toBeNull();
+  });
+
+  it('filters by current tier and keeps hidden confirmations', async () => {
+    renderStep({ preview: mixed(rows) });
+    await userEvent.click(checked()[0]);
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Filter by tier' }), 'show');
+    expect(cards()).toEqual(['Pattern 3', 'Pattern 4']);
+    expect(screen.getByRole('button', { name: 'Select all Show' })).toBeDefined();
+    expect(screen.getByRole('combobox', { name: 'Share all Show at' })).toBeDefined();
+    expect(screen.getByRole('button', { name: 'Send 1 pattern' })).toBeDefined();
+    expect(screen.getByLabelText('1 of 4 selected')).toBeDefined();
+  });
+
+  it('selects shown only up to the batch limit and says so, then clears', async () => {
+    const many = Array.from({ length: 52 }, (_, i): [number, Tier, Tier[]] => [i + 1, 'all', ['all']]);
+    renderStep({ preview: mixed(many) });
+    await userEvent.click(screen.getByRole('button', { name: 'Select first 50' }));
+    expect(screen.getByRole('button', { name: 'Send 50 patterns' })).toBeDefined();
+    expect(screen.getByLabelText('50 of 50 selected')).toBeDefined();
+    expect(screen.getByRole('status').textContent).toBe('Selected the first 50. Send them, then come back for the rest.');
+    expect((screen.getByRole('button', { name: 'Select all' }) as HTMLButtonElement).disabled).toBe(true);
+    await userEvent.click(screen.getByRole('button', { name: 'Clear selection' }));
+    expect(checked().some((box) => box.checked)).toBe(false);
+    expect((screen.getByRole('button', { name: 'Clear selection' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('hides the select-all note on a filter change and on a single toggle', async () => {
+    const many = [
+      ...Array.from({ length: 51 }, (_, i): [number, Tier, Tier[]] => [i + 1, 'all', ['all']]),
+      [52, 'show', ['show']] as [number, Tier, Tier[]],
+    ];
+    renderStep({ preview: mixed(many) });
+    const note = 'Selected the first 50. Send them, then come back for the rest.';
+    await userEvent.click(screen.getByRole('button', { name: 'Select first 50' }));
+    expect(screen.getByRole('status').textContent).toBe(note);
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Filter by tier' }), 'show');
+    expect(screen.queryByRole('status')).toBeNull();
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Filter by tier' }), '');
+    await userEvent.click(screen.getByRole('button', { name: 'Clear selection' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Select first 50' }));
+    expect(screen.getByRole('status').textContent).toBe(note);
+    await userEvent.click(checked()[0]);
+    expect(screen.queryByRole('status')).toBeNull();
+  });
+
+  it('words the select-all note by what was added when some were already selected', async () => {
+    const many = Array.from({ length: 60 }, (_, i): [number, Tier, Tier[]] => [i + 1, 'all', ['all']]);
+    renderStep({ preview: mixed(many) });
+    for (const box of checked().slice(0, 10)) await userEvent.click(box);
+    await userEvent.click(screen.getByRole('button', { name: 'Select first 40' }));
+    expect(screen.getByRole('status').textContent).toBe('Selected 40 more, which reaches the limit of 50. Send them, then come back for the rest.');
+  });
+
+  it('clears only the shown tier when a filter is active', async () => {
+    renderStep({ preview: mixed(rows) });
+    await userEvent.click(checked()[0]);
+    await userEvent.click(checked()[2]);
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Filter by tier' }), 'show');
+    await userEvent.click(screen.getByRole('button', { name: 'Clear Show selection' }));
+    expect(screen.getByLabelText('1 of 4 selected')).toBeDefined();
+    expect((screen.getByRole('button', { name: 'Clear Show selection' }) as HTMLButtonElement).disabled).toBe(true);
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Filter by tier' }), '');
+    await userEvent.click(screen.getByRole('button', { name: 'Clear selection' }));
+    expect(screen.getByLabelText('0 of 4 selected')).toBeDefined();
+  });
+
+  it('cannot apply a bulk tier that the new filter does not offer', async () => {
+    const onTiers = vi.fn();
+    renderStep({ preview: mixed([[1, 'all', ['all', 'show']], [2, 'show', ['show', 'network']]]), onTiers });
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Share all at' }), 'all');
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Filter by tier' }), 'show');
+    expect((screen.getByRole('combobox', { name: 'Share all Show at' }) as HTMLSelectElement).value).toBe('');
+    expect((screen.getByRole('button', { name: 'Apply' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(onTiers).not.toHaveBeenCalled();
+  });
+
+  it('applies a bulk tier once, to the ids that allow it and are not there yet, and reports the rest', async () => {
+    const onTiers = vi.fn();
+    renderStep({ preview: mixed(rows), onTiers });
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Share all at' }), 'show');
+    expect(within(screen.getByRole('group', { name: 'Bulk actions' })).getByText('Sharing at the show tier names the show to the server.')).toBeDefined();
+    await userEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    expect(onTiers).toHaveBeenCalledExactlyOnceWith([1], 'show');
+    expect(screen.getByRole('status').textContent).toBe('Changed 1 pattern. 1 cannot use that tier.');
+  });
+
+  function rerenderWith(view: ReturnType<typeof renderStep>, client: QueryClient, next: BundlePreview, onTiers = vi.fn()) {
+    view.rerender(
+      <QueryClientProvider client={client}>
+        <AdSieveReviewStep preview={next} patterns={patterns} overrides={{}} refreshing={false}
+          onOverride={vi.fn()} onTier={vi.fn()} onTiers={onTiers} onRecheck={vi.fn()} onBack={vi.fn()} onClose={vi.fn()} />
+      </QueryClientProvider>,
+    );
+  }
+  const withTier = (id: number, tier: Tier, source = rows) =>
+    mixed(source.map((r): [number, Tier, Tier[]] => (r[0] === id ? [id, tier, r[2]] : r)));
+
+  it('keeps a selected pattern selected after a bulk tier change re-checks its body', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const onTiers = vi.fn();
+    const view = renderStep({ client, preview: mixed(rows), onTiers });
+    await userEvent.click(checked()[0]);
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Share all at' }), 'show');
+    await userEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    expect(onTiers).toHaveBeenCalledExactlyOnceWith([1], 'show');
+    expect(screen.getByRole('status').textContent).toBe('Changed 1 pattern. 1 cannot use that tier.');
+    rerenderWith(view, client, withTier(1, 'show'), onTiers);
+    expect(checked()[0].checked).toBe(true);
+    expect(screen.getByLabelText('1 of 4 selected')).toBeDefined();
+    expect((screen.getByRole('button', { name: 'Send 1 pattern' }) as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.getByRole('group', { name: 'Bulk actions' })).toBeDefined();
+  });
+
+  it('moves focus to the tier select, not the page top, after Apply', async () => {
+    renderStep({ preview: mixed(rows), onTiers: vi.fn() });
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Share all at' }), 'show');
+    await userEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    expect(document.activeElement).toBe(screen.getByRole('combobox', { name: 'Share all at' }));
+  });
+
+  it('applies a second bulk tier to the same selection', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const two: Array<[number, Tier, Tier[]]> = [[1, 'all', ['show', 'all', 'network']], [2, 'all', ['show', 'all', 'network']]];
+    const onTiers = vi.fn();
+    const view = renderStep({ client, preview: mixed(two), onTiers });
+    await userEvent.click(screen.getByRole('button', { name: 'Select all' }));
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Share all at' }), 'show');
+    await userEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    expect(onTiers).toHaveBeenLastCalledWith([1, 2], 'show');
+    const afterFirst = mixed(two.map((r): [number, Tier, Tier[]] => [r[0], 'show', r[2]]));
+    rerenderWith(view, client, afterFirst, onTiers);
+    expect(screen.getByLabelText('2 of 2 selected')).toBeDefined();
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Share all at' }), 'network');
+    await userEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    expect(onTiers).toHaveBeenLastCalledWith([1, 2], 'network');
+    rerenderWith(view, client, mixed(two.map((r): [number, Tier, Tier[]] => [r[0], 'network', r[2]])), onTiers);
+    expect(screen.getByLabelText('2 of 2 selected')).toBeDefined();
+  });
+
+  it('keeps a selected row that the tier filter now hides, still counted', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const view = renderStep({ client, preview: mixed(rows), onTiers: vi.fn() });
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Filter by tier' }), 'all');
+    await userEvent.click(checked()[0]);
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Share all All at' }), 'show');
+    await userEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    rerenderWith(view, client, withTier(1, 'show'));
+    expect(cards()).toEqual(['Pattern 2']);
+    expect(screen.getByLabelText('1 of 4 selected')).toBeDefined();
+    expect(screen.getByRole('button', { name: 'Send 1 pattern' })).toBeDefined();
+  });
+
+  it('Clear selection still clears after an Apply, and a cleared row is not re-selected', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const view = renderStep({ client, preview: mixed(rows), onTiers: vi.fn() });
+    await userEvent.click(checked()[0]);
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Share all at' }), 'show');
+    await userEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Clear selection' }));
+    rerenderWith(view, client, withTier(1, 'show'));
+    expect(screen.getByLabelText('0 of 4 selected')).toBeDefined();
+    expect(checked().some((box) => box.checked)).toBe(false);
+  });
+
+  it('leaves the selection as it was when the re-check returns the body unchanged', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const view = renderStep({ client, preview: mixed(rows), onTiers: vi.fn() });
+    await userEvent.click(checked()[0]);
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Share all at' }), 'show');
+    await userEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    rerenderWith(view, client, mixed(rows.map((r): [number, Tier, Tier[]] => (r[0] === 1 ? [1, 'all', r[2]] : r))));
+    expect(screen.getByLabelText('1 of 4 selected')).toBeDefined();
+  });
+
+  it('falls back to all when the filtered tier empties', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const view = renderStep({ client, preview: mixed(rows) });
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Filter by tier' }), 'show');
+    view.rerender(
+      <QueryClientProvider client={client}>
+        <AdSieveReviewStep preview={mixed(rows.map((r): [number, Tier, Tier[]] => [r[0], 'all', r[2]]))} patterns={patterns}
+          overrides={{}} refreshing={false} onOverride={vi.fn()} onTier={vi.fn()} onTiers={vi.fn()} onRecheck={vi.fn()}
+          onBack={vi.fn()} onClose={vi.fn()} />
+      </QueryClientProvider>,
+    );
+    expect(cards()).toHaveLength(4);
   });
 });
 

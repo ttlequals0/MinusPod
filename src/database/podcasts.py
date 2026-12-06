@@ -570,9 +570,6 @@ class PodcastMixin:
                 fields.append(f"{key} = ?")
                 values.append(normalize_network_id(value) if key in ('network_id_override', 'dai_platform_override')
                               else redact_error(value, 500) if key == 'last_refresh_error' else value)
-            elif key in ('tags', 'user_tags'):
-                fields.append(f"{key} = ?")
-                values.append(json.dumps(value) if isinstance(value, list) else value)
 
         if not fields:
             return False
@@ -626,120 +623,6 @@ class PodcastMixin:
         conn.commit()
         return row[count_column]
 
-    def get_podcast_tags(self, slug: str) -> dict[str, list[str]]:
-        """Return the source breakdown of a podcast's tags.
-
-        Returns {'effective': [...], 'rss': [...], 'episode': [...], 'user': [...]}.
-        `rss` is derived as tags - user_tags - episode_tags.
-        """
-        conn = self.get_connection()
-        row = conn.execute(
-            "SELECT id, tags, user_tags FROM podcasts WHERE slug = ?", (slug,)
-        ).fetchone()
-        if not row:
-            return {'effective': [], 'rss': [], 'episode': [], 'user': []}
-        try:
-            effective = json.loads(row['tags'] or '[]') or []
-        except (ValueError, TypeError):
-            effective = []
-        try:
-            user = json.loads(row['user_tags'] or '[]') or []
-        except (ValueError, TypeError):
-            user = []
-        # episode-level tags: union across episodes of this podcast
-        episode_tags: set = set()
-        cur = conn.execute(
-            "SELECT tags FROM episodes WHERE podcast_id = ?", (row['id'],)
-        )
-        for ep in cur.fetchall():
-            try:
-                tags = json.loads(ep['tags'] or '[]') or []
-            except (ValueError, TypeError):
-                tags = []
-            if isinstance(tags, list):
-                episode_tags.update(tags)
-
-        user_set = set(user)
-        ep_set = set(episode_tags)
-        rss = [t for t in effective if t not in user_set and t not in ep_set]
-        return {
-            'effective': effective,
-            'rss': rss,
-            'episode': sorted(episode_tags),
-            'user': user,
-        }
-
-    def set_podcast_tags(self, slug: str, *, rss_tags: list[str] = None,
-                         user_tags: list[str] = None) -> bool:
-        """Recompute and persist podcasts.tags as union of provided + episode tags.
-
-        Pass `rss_tags` to update the RSS-derived layer or `user_tags` for the
-        user-mutable layer. `tags` is rewritten to the union of rss_tags, the
-        existing user_tags (or the override) and all episodes.tags for this podcast.
-
-        Fast pre-check: when `rss_tags` is already a subset of the current `tags`
-        and `user_tags` is unchanged, skip the episode aggregation. This is the
-        common feed-refresh case, which otherwise cost one SELECT plus a JSON
-        parse per episode every 15 minutes.
-        """
-        conn = self.get_connection()
-        row = conn.execute(
-            "SELECT id, tags, user_tags FROM podcasts WHERE slug = ?", (slug,)
-        ).fetchone()
-        if not row:
-            return False
-
-        try:
-            current_user = json.loads(row['user_tags'] or '[]') or []
-        except (ValueError, TypeError):
-            current_user = []
-        try:
-            current_all = set(json.loads(row['tags'] or '[]') or [])
-        except (ValueError, TypeError):
-            current_all = set()
-
-        # Fast path: RSS-only update already covered by the existing union, user layer
-        # untouched. Episode aggregation can only grow the union, so it cannot shrink.
-        if (
-            user_tags is None
-            and rss_tags is not None
-            and set(rss_tags).issubset(current_all)
-        ):
-            return True
-
-        effective_user = list(user_tags) if user_tags is not None else current_user
-
-        # Pull episode-level tags. Done as one SELECT + JSON parse per row;
-        # podcasts with hundreds of episodes pay this cost only when we
-        # actually need to recompute the denormalized union.
-        episode_tags: set = set()
-        cur = conn.execute(
-            "SELECT tags FROM episodes WHERE podcast_id = ?", (row['id'],)
-        )
-        for ep in cur.fetchall():
-            try:
-                tags = json.loads(ep['tags'] or '[]') or []
-            except (ValueError, TypeError):
-                tags = []
-            if isinstance(tags, list):
-                episode_tags.update(tags)
-
-        if rss_tags is not None:
-            effective_rss = set(rss_tags)
-        else:
-            effective_rss = current_all - set(current_user) - episode_tags
-
-        union = sorted(set(effective_user) | effective_rss | episode_tags)
-        if set(union) == current_all and effective_user == current_user:
-            return True
-        conn.execute(
-            "UPDATE podcasts SET tags = ?, user_tags = ?, "
-            "updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE slug = ?",
-            (json.dumps(union), json.dumps(effective_user), slug),
-        )
-        conn.commit()
-        return True
-
     def delete_podcast(self, slug: str, *, commit: bool = True) -> bool:
         """Delete podcast and all associated data.
 
@@ -765,6 +648,7 @@ class PodcastMixin:
         conn.execute(
             "DELETE FROM ad_patterns WHERE scope = 'podcast' AND podcast_id = ?",
             (slug,))
+        self.bump_pattern_generation()
 
         conn.execute(
             "UPDATE ad_patterns SET podcast_id = NULL WHERE podcast_id = ?",

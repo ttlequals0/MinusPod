@@ -37,6 +37,7 @@ function makeStatus(overrides: Partial<PatternCleanupStatus> = {}): PatternClean
     cron: '0 4 * * 0',
     batchSize: 25,
     unusedDays: 90,
+    autoApplyNew: false,
     provider: '',
     model: '',
     modelMissing: false,
@@ -98,7 +99,7 @@ describe('PatternCleanupSection', () => {
     expect((screen.getByLabelText(/cleanup provider/i) as HTMLSelectElement).value).toBe('same_as_detection');
     expect((screen.getByLabelText(/cleanup model/i) as HTMLSelectElement).value).toBe('same_as_detection');
     expect(screen.getByText('A higher quality model gives better trims and splits')).toBeDefined();
-    expect(screen.getByText('Experimental')).toBeDefined();
+    expect(screen.queryByText('Experimental')).toBeNull();
   });
 
   it('hides the schedule while disabled', async () => {
@@ -106,6 +107,55 @@ describe('PatternCleanupSection', () => {
     renderSection();
     await screen.findByLabelText(/patterns per run/i);
     expect(screen.queryByLabelText(/schedule \(cron\)/i)).toBeNull();
+  });
+
+  it('disables auto-apply while the schedule is off, keeping its stored value', async () => {
+    mockGet.mockResolvedValue(makeStatus({ enabled: false, autoApplyNew: true }));
+    renderSection();
+    const sw = await screen.findByRole('switch', { name: 'Fix new patterns automatically' });
+    expect(sw.getAttribute('aria-checked')).toBe('true');
+    expect(sw.getAttribute('aria-disabled')).toBe('true');
+    expect(screen.queryByLabelText(/schedule \(cron\)/i)).toBeNull();
+  });
+
+  it('follows the schedule switch in the draft and saves the stored value untouched', async () => {
+    const user = userEvent.setup();
+    mockGet.mockResolvedValue(makeStatus({ enabled: true, autoApplyNew: true }));
+    renderSection();
+    const sw = await screen.findByRole('switch', { name: 'Fix new patterns automatically' });
+    expect(sw.getAttribute('aria-disabled')).toBe('false');
+    await user.click(screen.getByRole('switch', { name: 'Enable scheduled pattern cleanup' }));
+    expect(sw.getAttribute('aria-disabled')).toBe('true');
+    expect(sw.getAttribute('aria-checked')).toBe('true');
+    await user.click(sw);
+    expect(sw.getAttribute('aria-checked')).toBe('true');
+    await user.click(screen.getByRole('switch', { name: 'Enable scheduled pattern cleanup' }));
+    expect(sw.getAttribute('aria-disabled')).toBe('false');
+    await user.click(screen.getByRole('switch', { name: 'Enable scheduled pattern cleanup' }));
+    await user.click(screen.getByRole('button', { name: /^save$/i }));
+    await waitFor(() => expect(mockUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({ enabled: false, autoApplyNew: true }),
+    ));
+  });
+
+  it('toggling auto-apply marks unsaved changes and saves autoApplyNew', async () => {
+    const user = userEvent.setup();
+    renderSection();
+    const sw = await screen.findByRole('switch', { name: 'Fix new patterns automatically' });
+    expect(sw.getAttribute('aria-checked')).toBe('false');
+    expect(hasUnsavedChanges()).toBe(false);
+    await user.click(sw);
+    expect(sw.getAttribute('aria-checked')).toBe('true');
+    expect(hasUnsavedChanges()).toBe(true);
+    await user.click(screen.getByRole('button', { name: /^save$/i }));
+    await waitFor(() => expect(mockUpdate).toHaveBeenCalledWith(expect.objectContaining({ autoApplyNew: true, enabled: true })));
+  });
+
+  it('disables turning auto-apply on for a System One route', async () => {
+    renderSection({ primaryProvider: 'typesafe', secondaryProvider: '', detectionSlot: 'primary' });
+    const sw = await screen.findByRole('switch', { name: 'Fix new patterns automatically' });
+    expect(screen.getByText(/System One does not support/i)).toBeDefined();
+    expect(sw.getAttribute('aria-disabled')).toBe('true');
   });
 
   it('save sends numbers and the slot string', async () => {
@@ -124,7 +174,7 @@ describe('PatternCleanupSection', () => {
 
     await waitFor(() => expect(mockUpdate).toHaveBeenCalledTimes(1));
     expect(mockUpdate).toHaveBeenCalledWith({
-      enabled: true, cron: '0 4 * * 0', batchSize: 50, unusedDays: 120,
+      enabled: true, cron: '0 4 * * 0', batchSize: 50, unusedDays: 120, autoApplyNew: false,
       provider: 'primary', model: 'big-model',
     });
     expect(await screen.findByText(/^saved$/i)).toBeDefined();

@@ -424,6 +424,8 @@ class SchemaMixin(DeferredUpgradeMixin):
             # for a play request, NULL for a person or an automatic rerun.
             ('reprocess_source', 'TEXT'),
             ('season_number', 'INTEGER'),
+            # Upstream itunes:episodeType (full, bonus, trailer), #1158
+            ('episode_type', 'TEXT'),
             ('p20_item_json', 'TEXT'),
             # Review decisions recorded but not yet cut into the audio. Set
             # when an audio-affecting correction lands, cleared when a recut
@@ -2519,6 +2521,12 @@ class SchemaMixin(DeferredUpgradeMixin):
             self._add_column_if_missing(conn, 'ad_patterns', 'cleanup_reviewed_at', 'TEXT', ap_cols)
             self._add_column_if_missing(conn, 'ad_patterns', 'cleanup_reviewed_hash', 'TEXT', ap_cols)
             self._add_column_if_missing(conn, 'ad_patterns', 'cleanup_stats_reviewed', 'TEXT', ap_cols)
+            # 1 while a newly learned pattern waits for automatic cleanup, else NULL.
+            self._add_column_if_missing(conn, 'ad_patterns', 'cleanup_queued', 'INTEGER', ap_cols)
+            # Merge-member and measured DAI times inside a queued pattern's span (JSON list), for its review.
+            self._add_column_if_missing(conn, 'ad_patterns', 'cleanup_hard_times', 'TEXT', ap_cols)
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_patterns_cleanup_queued "
+                         "ON ad_patterns(cleanup_queued) WHERE cleanup_queued IS NOT NULL")
             run_cols = self._get_table_columns(conn, 'pattern_cleanup_runs')
             self._add_column_if_missing(conn, 'pattern_cleanup_runs', 'error_count',
                                         'INTEGER NOT NULL DEFAULT 0', run_cols)
@@ -2640,6 +2648,8 @@ class SchemaMixin(DeferredUpgradeMixin):
         for name in ('superseded_at', 'pattern_scope', 'podcast_slug'):
             self._add_column_if_missing(conn, 'pattern_cleanup_suggestions', name,
                                         'TEXT', cleanup_suggestion_cols)
+        snapshot_cols = self._get_table_columns(conn, 'community_pattern_snapshots')
+        self._add_column_if_missing(conn, 'community_pattern_snapshots', 'server_origin', 'TEXT', snapshot_cols)
         cleanup_accounting_gate = 'pattern_cleanup_accounting_v1'
         if not conn.execute('SELECT 1 FROM schema_migrations WHERE name = ?',
                             (cleanup_accounting_gate,)).fetchone():
@@ -4253,20 +4263,19 @@ class SchemaMixin(DeferredUpgradeMixin):
         for row in seed:
             name = row['name']
             aliases_json = json.dumps(row['aliases'])
-            tags_json = json.dumps(row['tags'])
             existing_id = existing_by_lower.get(name.lower())
             if existing_id is not None:
                 conn.execute(
-                    "UPDATE known_sponsors SET aliases = ?, tags = ?, is_active = 1 "
+                    "UPDATE known_sponsors SET aliases = ?, is_active = 1 "
                     "WHERE id = ?",
-                    (aliases_json, tags_json, existing_id),
+                    (aliases_json, existing_id),
                 )
                 updated += 1
             else:
                 conn.execute(
-                    "INSERT INTO known_sponsors (name, aliases, tags, is_active) "
-                    "VALUES (?, ?, ?, 1)",
-                    (name, aliases_json, tags_json),
+                    "INSERT INTO known_sponsors (name, aliases, is_active) "
+                    "VALUES (?, ?, 1)",
+                    (name, aliases_json),
                 )
                 inserted += 1
 

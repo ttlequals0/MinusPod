@@ -29,16 +29,11 @@ vi.mock('../../api/settings', () => ({
   getAudioSettings: () => Promise.resolve({ keepOriginalAudio: true }),
 }));
 
-vi.mock('../../components/FeedTagsEditor', () => ({
-  FeedTagsEditor: () => null,
-}));
-
 const SLUG = 'test-feed';
 const NEW_GROUPS = [
   'Source and network',
   'Processing',
   'Episode filters',
-  'Tags',
   'Chapters',
   'Chapter trim',
   'Served feed and storage',
@@ -49,7 +44,6 @@ const GROUPS = [
   'Security',
   'Processing',
   'Episode filters',
-  'Tags',
   'Chapters',
   'Chapter trim',
   'Served feed and storage',
@@ -94,7 +88,6 @@ describe('FeedSettingsPanel search', () => {
       `feed-security-${SLUG}`,
       `feed-processing-${SLUG}`,
       `feed-filters-${SLUG}`,
-      `feed-title-tags-${SLUG}`,
       `feed-chapters-${SLUG}`,
       `feed-chapter-trim-${SLUG}`,
       `feed-output-${SLUG}`,

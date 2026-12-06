@@ -348,7 +348,21 @@ def _best_upstream_transcript_tag(tags):
 
 
 _ENCLOSURE_PREFIX_RE = re.compile(r'<enclosure url="([^"]+)/episodes/')
-RSS_RENDER_VERSION = 5
+RSS_RENDER_VERSION = 6
+
+_EPISODE_TYPES = frozenset({'full', 'bonus', 'trailer'})
+
+
+def normalize_episode_type(raw) -> str | None:
+    """Lowercased itunes:episodeType when it is full, bonus or trailer, else None."""
+    value = str(raw or '').strip().lower()
+    return value if value in _EPISODE_TYPES else None
+
+
+def episode_type_line(raw) -> str | None:
+    """The item <itunes:episodeType> line for a valid type, else None; the value is whitelisted so needs no escaping."""
+    episode_type = normalize_episode_type(raw)
+    return f'  <itunes:episodeType>{episode_type}</itunes:episodeType>' if episode_type else None
 
 
 def item_body_html(raw, *, slug, episode_id, cuts, notes, replacement_duration,
@@ -1105,14 +1119,6 @@ class RSSParser:
                 out.append(lab)
         return out
 
-    @staticmethod
-    def extract_episode_categories(entry) -> list[str]:
-        """Extract iTunes category strings from a single feedparser entry."""
-        if entry is None:
-            return []
-        tags = entry.get('tags', []) if hasattr(entry, 'get') else getattr(entry, 'tags', [])
-        return RSSParser._dedup_category_labels(tags)
-
     def generate_episode_id(self, episode_url: str, guid: str = None) -> str:
         """Generate consistent episode ID from GUID or URL.
 
@@ -1379,6 +1385,10 @@ class RSSParser:
                 if ep_num >= 0:
                     lines.append(f'  <itunes:episode>{ep_num}</itunes:episode>')
 
+            type_line = episode_type_line(entry.get('itunes_episodetype'))
+            if type_line:
+                lines.append(type_line)
+
             # Episode artwork (itunes:image)
             artwork_url = None
             if hasattr(entry, 'image') and hasattr(entry.image, 'href'):
@@ -1534,6 +1544,9 @@ class RSSParser:
             episode_number = 0
         if episode_number > 0:
             lines.append(f'  <itunes:episode>{episode_number}</itunes:episode>')
+        type_line = episode_type_line(ep.get('episode_type'))
+        if type_line:
+            lines.append(type_line)
         self._append_podcasting2_tags(lines, slug, ep_id, storage, feed_auth_key,
                                       **self._flags_for(podcasting2_flags, ep_id))
         lines.append('</item>')
@@ -2003,6 +2016,8 @@ class RSSParser:
                     except (ValueError, TypeError):
                         pass
 
+                episode_type = normalize_episode_type(entry.get('itunes_episodetype'))
+
                 # Feed-declared duration (itunes:duration), for comparing
                 # against the downloaded copy's real length (#519).
                 rss_duration = self._parse_itunes_duration(
@@ -2029,20 +2044,6 @@ class RSSParser:
                     if best:
                         upstream_transcript_url, upstream_transcript_type = best
 
-                # Map per-episode iTunes categories to vocabulary tags.
-                ep_tags: list[str] = []
-                try:
-                    from utils.community_tags import map_itunes_category
-                    raw_cats = self.extract_episode_categories(entry)
-                    seen = set()
-                    for cat in raw_cats:
-                        tag = map_itunes_category(cat)
-                        if tag and tag not in seen:
-                            seen.add(tag)
-                            ep_tags.append(tag)
-                except Exception as e:
-                    logger.warning(f"Episode iTunes category mapping failed: {e}")
-
                 description, itunes_summary = self._resolve_item_text(entry, raw_item)
                 content_encoded = self._resolve_item_content(entry, raw_item, description)
                 episodes.append({
@@ -2055,11 +2056,11 @@ class RSSParser:
                     'itunes_summary': itunes_summary,
                     'artwork_url': artwork_url,
                     'episode_number': episode_number,
+                    'episode_type': episode_type,
                     'rss_duration': rss_duration,
                     'upstream_chapters_url': upstream_chapters_url,
                     'upstream_transcript_url': upstream_transcript_url,
                     'upstream_transcript_type': upstream_transcript_type,
-                    'tags': ep_tags,
                 })
 
         # De-duplicate episodes (keep latest when multiple versions exist)

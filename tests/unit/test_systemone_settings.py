@@ -133,6 +133,15 @@ def test_enabled_cleanup_rejects_known_jev_model_through_compatible_provider(tem
     assert issue and issue[0].startswith('pattern_cleanup is unsupported')
 
 
+def test_a_stored_auto_apply_switch_alone_never_blocks_a_route_change(temp_db):
+    temp_db.set_setting('pattern_cleanup_auto_apply_new', 'true')
+    temp_db.set_setting('pattern_cleanup_enabled', 'false')
+    temp_db.set_setting('llm_provider', 'openai-compatible')
+    temp_db.set_setting('claude_model', 'jev-preview')
+    assert systemone_phases._validate_systemone_phase_enables(
+        temp_db, {'patternCleanupAutoApplyNew': True}) is None
+
+
 def test_failover_cannot_target_systemone_provider(temp_db):
     issue = systemone_phases._validate_systemone_phase_enables(temp_db, {
         'failoverLlmEnabled': True,

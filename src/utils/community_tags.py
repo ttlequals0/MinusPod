@@ -1,21 +1,18 @@
-"""Tag vocabulary, sponsor seed, iTunes-category map, PII constants for community patterns."""
+"""Contract pin, pattern source constants, sponsor seed and PII constants for community patterns."""
 from __future__ import annotations
 
 import csv
-import json
 import os
 import re
 from functools import lru_cache
+from urllib.parse import urlsplit
 
 
 _SEED_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'seed_data')
 
-UNIVERSAL_TAG = 'universal'
-
 # Upstream MinusPod repo identity, used by the update checker.
 GITHUB_REPO = 'ttlequals0/MinusPod'
 
-VOCABULARY_VERSION = 1
 ADSIEVE_BATCH_LIMIT = 50  # patterns per submission or selected cleanup run; the UI repeats it
 
 # ad_patterns.source values. Centralized so API/DB/UI agree on spelling.
@@ -32,12 +29,23 @@ DISABLED_TAKEDOWN = 'community_takedown'
 
 # The public AdSieve server; operators can point an instance elsewhere in Settings.
 DEFAULT_SERVER_URL = 'https://adsieve.minuspod.app'
+SERVER_URL_KEY = 'community_server_url'
+SERVER_CHANGED_KEY = 'community_server_changed'
+
+
+def server_origin(url: str) -> str:
+    """scheme://host:port with the scheme's default port filled in, so https://x and https://x:443 match."""
+    parts = urlsplit(url)
+    port = parts.port or {'http': 80, 'https': 443}.get(parts.scheme)
+    return f"{parts.scheme}://{parts.hostname or ''}" + (f":{port}" if port else '')
+
+
 CONSENT_NEITHER = 'neither'
 CONSENT_RECEIVE = 'receive'
 CONSENT_CONTRIBUTE = 'contribute'
 CONSENTS = (CONSENT_NEITHER, CONSENT_RECEIVE, CONSENT_CONTRIBUTE)
 SYNC_FREQUENCIES = ('daily', 'weekly')
-PINNED_CONTRACT_VERSION = '0.15.2'
+PINNED_CONTRACT_VERSION = '0.16.0'
 PATTERN_SOURCES: frozenset[str] = frozenset({
     PATTERN_SOURCE_LOCAL, PATTERN_SOURCE_COMMUNITY, PATTERN_SOURCE_IMPORTED,
 })
@@ -49,82 +57,15 @@ def own_source_sql(alias: str = '') -> str:
 
 
 @lru_cache(maxsize=1)
-def _vocabulary_tags() -> frozenset[str]:
-    """Tags from src/seed_data/tag_vocabulary.csv (no 'universal'; see VALID_TAGS)."""
-    path = os.path.join(_SEED_DIR, 'tag_vocabulary.csv')
-    tags = set()
-    with open(path, 'r', encoding='utf-8') as fh:
-        reader = csv.DictReader(fh)
-        for row in reader:
-            tag = (row.get('tag') or '').strip()
-            if tag:
-                tags.add(tag)
-    return frozenset(tags)
-
-
-@lru_cache(maxsize=1)
-def valid_tags() -> frozenset[str]:
-    """All accepted tags: vocabulary CSV plus the special 'universal' opt-in."""
-    return frozenset(_vocabulary_tags() | {UNIVERSAL_TAG})
-
-
-@lru_cache(maxsize=1)
-def vocabulary_payload() -> dict[str, object]:
-    """Categorized vocabulary view for patterns/vocabulary.json and /api/v1/tags/vocabulary.
-    Cached: the source CSV ships with the image and never changes at runtime.
-    """
-    path = os.path.join(_SEED_DIR, 'tag_vocabulary.csv')
-    genres: list[dict[str, str]] = []
-    industries: list[dict[str, str]] = []
-    with open(path, 'r', encoding='utf-8') as fh:
-        reader = csv.DictReader(fh)
-        for row in reader:
-            entry = {'tag': row['tag'], 'description': row['description']}
-            if row['category'] == 'podcast_genre':
-                genres.append(entry)
-            elif row['category'] == 'sponsor_industry':
-                industries.append(entry)
-    return {
-        'vocabulary_version': VOCABULARY_VERSION,
-        'all_tags': sorted(valid_tags()),
-        'podcast_genres': genres,
-        'sponsor_industries': industries,
-        'special_tags': [{
-            'tag': UNIVERSAL_TAG,
-            'description': 'Sponsor advertises broadly across all podcast genres.',
-        }],
-    }
-
-
-@lru_cache(maxsize=1)
-def itunes_category_map() -> dict[str, str]:
-    """iTunes category string -> vocabulary tag (case-insensitive lookup via .lower()).
-
-    The file keys are canonical iTunes labels (e.g. 'Health & Fitness'); this returns a lowercased view.
-    """
-    path = os.path.join(_SEED_DIR, 'itunes_category_map.json')
-    with open(path, 'r', encoding='utf-8') as fh:
-        raw = json.load(fh)
-    return {k.lower(): v for k, v in raw.items() if not k.startswith('_')}
-
-
-def map_itunes_category(category: str) -> str | None:
-    """Look up a single iTunes category string and return the vocab tag, or None."""
-    if not category:
-        return None
-    return itunes_category_map().get(category.strip().lower())
-
-
-@lru_cache(maxsize=1)
 def sponsor_seed() -> list[dict[str, object]]:
-    """List of {name, aliases: List[str], tags: List[str]} read from
+    """List of {name, aliases: List[str]} read from
     `src/seed_data/validator_known_sponsors.csv`.
 
     The DB seed (see `_reseed_known_sponsors`) is gated by `sponsor_seed_revision`, so CSV edits no longer reach existing
-    instances. This list sets the spelling and tags a readiness check ships, flags absent sponsors as new, and is the
+    instances. This list sets the spelling a readiness check ships, flags absent sponsors as new, and is the
     prompt allowlist for synced sponsor names.
 
-    Names and tags are verbatim; aliases and tags are pipe-delimited in the CSV.
+    Names are verbatim; aliases are pipe-delimited in the CSV.
     """
     path = os.path.join(_SEED_DIR, 'validator_known_sponsors.csv')
     rows: list[dict[str, object]] = []
@@ -135,10 +76,8 @@ def sponsor_seed() -> list[dict[str, object]]:
             if not name:
                 continue
             aliases_raw = (row.get('aliases') or '').strip()
-            tags_raw = (row.get('tags') or '').strip()
             aliases = [a.strip() for a in aliases_raw.split('|') if a.strip()] if aliases_raw else []
-            tags = [t.strip() for t in tags_raw.split('|') if t.strip()] if tags_raw else []
-            rows.append({'name': name, 'aliases': aliases, 'tags': tags})
+            rows.append({'name': name, 'aliases': aliases})
     return rows
 
 

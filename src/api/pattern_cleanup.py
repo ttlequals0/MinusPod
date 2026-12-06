@@ -7,8 +7,8 @@ import pattern_cleanup
 import sponsor_cleanup
 from api import api, limiter, log_request, json_response, error_response, coded_error_response, get_database
 from api.patterns import fingerprint_response_fields
+from cleanup_shared import NEW_PATTERNS_TRIGGER, SCHEDULED_TRIGGERS
 from llm_client import require_llm
-from utils.community_tags import ADSIEVE_BATCH_LIMIT
 from utils.int_ids import coerce_int_ids
 from database.error_text import redact_error
 from database.settings import registry_default, registry_get_default
@@ -26,6 +26,8 @@ def cleanup_settings_view(db) -> dict:
     return {
         'enabled': db.get_setting_bool(
             'pattern_cleanup_enabled', registry_get_default('pattern_cleanup_enabled')),
+        'autoApplyNew': db.get_setting_bool(
+            'pattern_cleanup_auto_apply_new', registry_get_default('pattern_cleanup_auto_apply_new')),
         'cron': db.get_setting('pattern_cleanup_cron') or registry_default('pattern_cleanup_cron'),
         'batchSize': db.get_setting_int(
             'pattern_cleanup_batch_size', registry_get_default('pattern_cleanup_batch_size')),
@@ -92,8 +94,25 @@ def _suggestion_view(s: dict) -> dict:
     return view
 
 
+# Keys older stored suggestions still carry from when a merge also moved tags.
+_RETIRED_PAYLOAD_KEYS = {'payload': 'gained_tags', 'applied': 'added_tags'}
+
+
+def _without_retired_tag_keys(s: dict) -> dict:
+    """A copy of the suggestion with the tag keys of old stored rows left out."""
+    out = {**s}
+    for section, key in _RETIRED_PAYLOAD_KEYS.items():
+        if isinstance(s.get(section), dict):
+            out[section] = {k: v for k, v in s[section].items() if k != key}
+    before = s.get('before')
+    if isinstance(before, dict):
+        out['before'] = {k: ({a: b for a, b in v.items() if a != 'tags'} if isinstance(v, dict) else v)
+                         for k, v in before.items()}
+    return out
+
+
 def _sponsor_suggestion_view(s: dict) -> dict:
-    view = _common_view(s, 'sponsorId', 'sponsor_id')
+    view = _common_view(_without_retired_tag_keys(s), 'sponsorId', 'sponsor_id')
     if 'sponsor' in s:
         view['sponsor'] = {'id': s['sponsor']['id'], 'name': s['sponsor']['name'],
                            'isActive': bool(s['sponsor']['is_active']),
@@ -124,11 +143,12 @@ def _run_view(r: dict) -> dict:
 @log_request
 def get_pattern_cleanup_status():
     db = get_database()
-    latest = db.get_cleanup_runs(limit=1)
-    finished = db.get_latest_finished_cleanup_run()
+    latest = db.get_cleanup_runs(limit=1, triggers=SCHEDULED_TRIGGERS)
+    finished = db.get_latest_finished_cleanup_run(triggers=SCHEDULED_TRIGGERS)
     view = cleanup_settings_view(db)
     view.update({
-        'inProgress': pattern_cleanup.is_cleanup_running(db),
+        'inProgress': pattern_cleanup.is_cleanup_running(db) or pattern_cleanup.is_selection_running(db),
+        'selection': pattern_cleanup.selection_view(db),
         'lastRun': latest[0]['started_at'] if latest else None,
         'lastError': redact_error((finished or {}).get('error')) or None,
         'lastSummary': _run_view(finished) if finished else None,
@@ -163,8 +183,9 @@ def run_pattern_cleanup():
     pattern_ids = data.get('patternIds')
     if pattern_ids is not None:
         unique = coerce_int_ids(pattern_ids, strict=True)
-        if unique is None or not 1 <= len(unique) <= ADSIEVE_BATCH_LIMIT:
-            return error_response(f'patternIds must be a list of 1 to {ADSIEVE_BATCH_LIMIT} integers', 400)
+        if unique is None or not 1 <= len(unique) <= pattern_cleanup.SELECTION_MAX_PATTERNS:
+            return error_response(
+                f'patternIds must be a list of 1 to {pattern_cleanup.SELECTION_MAX_PATTERNS} integers', 400)
         pattern_ids = unique
     require_llm('Pattern cleanup is unavailable while the LLM provider is set to None')
     db = get_database()
@@ -172,22 +193,32 @@ def run_pattern_cleanup():
         refusal = _selection_refusal(db, pattern_ids)
         if refusal is not None:
             return refusal
+    if pattern_cleanup.is_selection_running(db):
+        return error_response('cleanup_in_progress', 409)
     try:
-        run_id = pattern_cleanup.start_cleanup_run(
-            db, force=force, trigger='manual', **({} if pattern_ids is None else {'pattern_ids': pattern_ids}))
+        if pattern_ids is not None and len(pattern_ids) > pattern_cleanup.SELECTION_BATCH_SIZE:
+            started = pattern_cleanup.start_selection_run(db, pattern_ids)
+            run_id = started and started['runIds'][0]
+        else:
+            started = None
+            run_id = pattern_cleanup.start_cleanup_run(
+                db, force=force, trigger='manual', **({} if pattern_ids is None else {'pattern_ids': pattern_ids}))
     except pattern_cleanup.UnsupportedCleanupRouteError as error:
         return error_response(str(error), 400)
     if run_id is None:
         return error_response('cleanup_in_progress', 409)
-    return json_response({'runId': run_id}, 202)
+    return json_response({'runId': run_id, **({'batches': started['totalBatches']} if started else {})}, 202)
 
 
 @api.route('/patterns/cleanup/runs', methods=['GET'])
 @log_request
 def list_cleanup_runs():
     limit = max(1, min(100, request.args.get('limit', default=20, type=int) or 20))
-    db = get_database()
-    return json_response({'runs': [_run_view(r) for r in db.get_cleanup_runs(limit=limit)]})
+    trigger = request.args.get('trigger')
+    if trigger is not None and trigger not in (*SCHEDULED_TRIGGERS, NEW_PATTERNS_TRIGGER):
+        return error_response('trigger must be schedule, manual or new_patterns', 400)
+    runs = get_database().get_cleanup_runs(limit=limit, triggers=(trigger,) if trigger else SCHEDULED_TRIGGERS)
+    return json_response({'runs': [_run_view(r) for r in runs]})
 
 
 @api.route('/patterns/cleanup/suggestions', methods=['GET'])

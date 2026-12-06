@@ -11,6 +11,18 @@ INVALID_PREFIX = 'invalid:'
 MAX_TOKENS = 4096
 MAX_REASONS = 5
 MAX_REASON_CHARS = 200
+NEW_PATTERNS_TRIGGER = 'new_patterns'
+# Runs that review the whole library, None being a run from before the trigger was recorded; the
+# new-patterns pass is kept out of their history and schedule.
+SCHEDULED_TRIGGERS = ('schedule', 'manual', None)
+# A new pattern waits this long for its automatic review, then matches unreviewed.
+NEW_PATTERN_MAX_WAIT_S = 24 * 3600
+
+
+def auto_apply_in_effect(db) -> bool:
+    """Whether fixing new patterns automatically is on: scheduled cleanup and its own switch."""
+    return (db.get_setting_bool('pattern_cleanup_enabled', default=False)
+            and db.get_setting_bool('pattern_cleanup_auto_apply_new', default=False))
 
 
 class PatternCleanupCallError(Exception):

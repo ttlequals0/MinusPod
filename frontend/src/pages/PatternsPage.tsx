@@ -23,7 +23,6 @@ import { ActionRow, ACTION_GROW } from '../components/ActionRow';
 import { ResponsiveLabel } from '../components/ResponsiveLabel';
 import { PatternSourceBadge } from '../components/PatternSourceBadge';
 import AdSieveVoteButtons from '../components/AdSieveVoteButtons';
-import { hasAdSieveStateBadges } from '../components/AdSieveStateBadges';
 import { SegmentCategoryBadge } from '../components/SegmentCategoryBadge';
 import { AdSieveShareInfoModal, SHARE_LABEL, shareButtonTitle } from '../components/AdSieveShareInfoModal';
 import { ShareButtonContent } from '../components/AdSieveIcon';
@@ -94,9 +93,6 @@ function ShortDate({ value }: { value: string | null }) {
   return <span title={value ? formatDateTime(value) : undefined}>{formatDateShort(value)}</span>;
 }
 
-// The card's second badge row holds Manual, the trust badge and the switched-off badge.
-const hasExtraBadges = (p: AdPattern) => p.created_by === 'user' || isAdSievePattern(p)
-  || hasAdSieveStateBadges(p);
 // An unprotected AdSieve pattern is left out of matching while the kill switch is off.
 const isSwitchedOff = (p: AdPattern, matchingOff: boolean) =>
   matchingOff && isAdSievePattern(p) && !p.protected_from_sync;
@@ -519,6 +515,7 @@ function PatternsPage() {
           // Subgrid: neighbors share row heights. Every card renders exactly 9 direct children; keep row-span-9 equal to that count (test-enforced)
           <div
             key={pattern.id}
+            data-testid="pattern-card"
             className={`${rowCard} mb-3 row-span-9 grid min-w-0 cursor-pointer grid-cols-[minmax(0,1fr)] grid-rows-subgrid hover:bg-accent/50 transition-colors`}
             onClick={() => setSelectedPattern(pattern)}
           >
@@ -530,7 +527,8 @@ function PatternsPage() {
               <SegmentCategoryBadge category={pattern.category} />
               <ActiveBadge active={pattern.is_active} />
             </div>
-            <div className={`flex min-w-0 flex-wrap items-center gap-2 ${hasExtraBadges(pattern) ? 'pt-2' : ''}`}>
+            {/* Always rendered, 28 px reserved, so cards with and without a state badge are equally tall; several badges wrap and grow it */}
+            <div className="flex min-h-7 min-w-0 flex-wrap items-center gap-2 pt-2">
               {patternStateItems(pattern, isSwitchedOff(pattern, matchingOff), CARD_STATE_ORDER)
                 .map((item) => <Fragment key={item.key}>{item.node}</Fragment>)}
             </div>
@@ -559,7 +557,8 @@ function PatternsPage() {
                 False positives: {pattern.false_positive_count}
               </span>
             </div>
-            <div className="mt-1 flex flex-wrap gap-x-4 text-xs text-muted-foreground">
+            {/* One date per line below 360 px, so a missing date does not change the card height there */}
+            <div className="mt-1 flex flex-col text-xs text-muted-foreground min-[360px]:flex-row min-[360px]:flex-wrap min-[360px]:gap-x-4">
               <span className="whitespace-nowrap">Created: <ShortDate value={pattern.created_at} /></span>
               <span className="whitespace-nowrap">Last matched: <ShortDate value={pattern.last_matched_at} /></span>
             </div>

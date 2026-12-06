@@ -28,7 +28,7 @@ function fakeFetch(hits, feeds = [{ slug: 'a', feedUrl: 'http://h/f?key=secret' 
       return json(200, { episodes: Array.from({ length: off === 0 ? 500 : 2 }, (_, i) => ({ id: `e${off + i}` })), total: 502 });
     }
     if (path.endsWith('/episodes')) return json(200, { episodes: [{ id: 'r1' }] });
-    if (path === '/feeds/a/tags') return new Response(null, { status: 204 });
+    if (path === '/feeds/a/ad-distribution') return new Response(null, { status: 204 });
     if (path === '/feeds/a/episodes/e0') return json(404, { error: 'gone' });
     if (path === '/changelog') return json(200, { sections: [] });
     if (path === '/detections' || path === '/history/downloads') return json(200, { [path === '/detections' ? 'detections' : 'downloads']: [] });
@@ -67,7 +67,7 @@ test('dumper pages, concatenates episodes, scrubs keys and records every status'
   assert.equal(read(EP('all', 0)).body.episodes.length, 502);
   assert.equal(read(EP('filtered', 0)).body.episodes.length, 501);
   assert.equal(index[EP('all', 500)], undefined);
-  assert.deepEqual(read('/feeds/a/tags'), { status: 204 });
+  assert.deepEqual(read('/feeds/a/ad-distribution'), { status: 204 });
   assert.deepEqual(read('/feeds/a/episodes/e0'), { status: 404, body: { error: 'gone' } });
   assert.ok(index['/stats/spend/attempts?episodeId=e501&slug=a']);
   assert.ok(index['/stats/reviewer?episode_id=e501&podcast_slug=a']);

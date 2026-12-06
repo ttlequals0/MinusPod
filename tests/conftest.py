@@ -17,8 +17,9 @@ from llm_client import clear_settings_cache
 from storage import Storage
 from tests.model_guard import _no_real_model_loads  # noqa: F401  (autouse fixture)
 from tests import network_guard
+from tests.background_stubs import _no_background_thread_work  # noqa: F401  (autouse fixture)
 from tests.network_guard import (  # noqa: F401  (autouse fixtures and session hooks)
-    _no_real_network, _unreachable_default_adsieve_url,
+    _no_real_network, _offline_ssrf_resolution, _unreachable_default_adsieve_url,
     pytest_sessionfinish, pytest_terminal_summary, pytest_testnodedown,
 )
 
@@ -30,8 +31,8 @@ _pytest_excepthooks = None
 @pytest.hookimpl(trylast=True)
 def pytest_configure(config):
     config.addinivalue_line('markers', 'allow_network: the test may open sockets to non-loopback hosts')
-    config.addinivalue_line('markers', 'real_reprobe: the test runs the real provider_phases._reprobe_primary')
-    config.addinivalue_line('markers', 'real_outbox_tick: the test runs the real community_outbox.outbox_tick')
+    config.addinivalue_line(
+        'markers', 'real_background(*names): keep the named thread work real (see tests/background_stubs.py); no names keeps all')
     network_guard.install()
     # After pytest's own threading.excepthook is in place, before collection imports the app.
     global _pytest_excepthooks
@@ -46,6 +47,20 @@ def _restore_excepthooks():
 def pytest_collection_finish(session):
     # Importing main_app routes uncaught exceptions to logging, which hides a thread failure from pytest.
     _restore_excepthooks()
+
+
+@pytest.fixture
+def stub_fingerprinting(monkeypatch):
+    """fpcalc found, generation stubbed: no audio is decoded."""
+    from audio_fingerprinter import AudioFingerprint, AudioFingerprinter
+    calls = []
+
+    def generate(self, audio_path, start=0, duration=None):
+        calls.append((audio_path, start, duration))
+        return AudioFingerprint(fingerprint=f'AQAA{start}', duration=duration)
+    monkeypatch.setattr(AudioFingerprinter, '_find_fpcalc', lambda self: '/usr/bin/fpcalc')
+    monkeypatch.setattr(AudioFingerprinter, 'generate_fingerprint', generate)
+    return calls
 
 
 @pytest.fixture
@@ -86,27 +101,6 @@ def _no_leaked_threads():
             leaked.append(f"{thread.name} (daemon={thread.daemon})")
     if leaked:
         pytest.fail(f"test left threads running: {', '.join(leaked)}", pytrace=False)
-
-
-@pytest.fixture(autouse=True)
-def _no_real_outbox_tick(request, monkeypatch):
-    """queue_items ticks the outbox with the real AdSieve client; only marked tests run the real tick."""
-    if request.node.get_closest_marker('real_outbox_tick') is None:
-        import community_outbox
-        monkeypatch.setattr(community_outbox, 'outbox_tick', lambda db, *args, **kwargs: None)
-
-
-@pytest.fixture(autouse=True)
-def _no_primary_reprobe_thread(request, monkeypatch):
-    """A provider change starts a real endpoint probe thread that can outlive a test and reach a real host."""
-    if request.node.get_closest_marker('real_reprobe') is None:
-        monkeypatch.setattr('api.settings.provider_phases._reprobe_primary', lambda: None)
-
-
-@pytest.fixture(autouse=True)
-def _no_pricing_refresh_thread(monkeypatch):
-    """Provider changes start a real pricing fetch thread that can outlive a test."""
-    monkeypatch.setattr('api.settings.provider_phases.force_refresh_pricing', lambda: None)
 
 
 @pytest.fixture(autouse=True)

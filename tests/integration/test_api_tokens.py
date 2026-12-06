@@ -15,6 +15,7 @@ from api import limiter
 from api.auth_state import SESSION_ONLY_ENDPOINTS
 from database.auth_lockout import LOCKOUT_THRESHOLD
 from main_app import app
+from main_app.feeds import invalidate_feed_cache
 from utils.http import redact_log_text
 
 PW = 'correct-password-123456'
@@ -395,11 +396,13 @@ def test_a_token_can_export_configuration(token_client, token):
     assert token_client.get('/api/v1/system/config-backup', headers=_bearer(token)).status_code == 200
 
 
-def test_public_routes_need_no_auth(token_client, db):
+def test_public_routes_need_no_auth(token_client, db, monkeypatch):
     assert token_client.get('/api/v1/health').status_code in (200, 503)
     assert token_client.get('/api/v1/health/live').status_code == 200
     assert token_client.get('/api/v1/auth/status').get_json()['authenticated'] is False
+    monkeypatch.setattr('main_app.feeds.rss_parser.fetch_feed_conditional', lambda *a, **k: (None, None, None))
     db.create_podcast('token-public-feed', 'https://example.com/feed.xml', title='Show')
+    invalidate_feed_cache()
     try:
         assert token_client.get('/token-public-feed').status_code not in (401, 403)
         assert token_client.get('/api/v1/feeds/token-public-feed/artwork').status_code != 401

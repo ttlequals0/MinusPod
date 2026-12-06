@@ -2,10 +2,12 @@
 import pytest
 
 from community_import_scope import DISABLED_CATEGORY_FILTERED, DISABLED_TIER_UNPLACEABLE
+import community_consent
 import config_transfer
 from tests.community_apply import apply_catalog
 from config import COMMUNITY_SNAPSHOTS_KEEP_MAX
 from database import Database
+from database.community_snapshots import SnapshotServerMismatch
 
 
 @pytest.fixture
@@ -385,3 +387,77 @@ def test_purge_with_no_prior_snapshot_leaves_none(db):
                          community_id='c-9')
     db.delete_all_community_patterns()
     assert db.list_community_snapshots() == []
+
+
+OTHER_SERVER = 'https://other-server.example.com'
+
+
+def test_snapshot_records_the_server_it_was_taken_under(db):
+    apply_catalog(db, _manifest('c-1'))
+    assert db.list_community_snapshots()[0]['server_origin'] == 'https://adsieve.minuspod.app:443'
+    community_consent.save_server_url(db, OTHER_SERVER)
+    db.clear_setting(community_consent.SERVER_CHANGED_KEY)
+    apply_catalog(db, _manifest('c-1', version=2, text='changed'))
+    assert db.list_community_snapshots()[0]['server_origin'] == 'https://other-server.example.com:443'
+
+
+def test_restore_refuses_a_snapshot_from_another_server(db):
+    _seed_two_syncs(db)
+    snap = db.list_community_snapshots()[0]
+    community_consent.save_server_url(db, OTHER_SERVER)
+    db.set_setting('community_sync_cursor', '77', is_default=False)
+    with pytest.raises(SnapshotServerMismatch):
+        db.restore_community_snapshot(snap['id'])
+    assert db.get_setting('community_sync_cursor') == '77'
+    assert all('server rewrite' in r['text_template'] for r in db.get_patterns_by_source('community', False))
+    assert set(_ids(db)) == {'c-1', 'c-2'}
+
+
+def test_restore_allows_a_url_change_on_the_same_server(db):
+    _seed_two_syncs(db)
+    snap = db.list_community_snapshots()[0]
+    community_consent.save_server_url(db, 'https://adsieve.minuspod.app/other/path')
+    assert db.restore_community_snapshot(snap['id']) is not None
+
+
+def _clear_origin(db, snapshot_id):
+    db.get_connection().execute('UPDATE community_pattern_snapshots SET server_origin = NULL WHERE id = ?',
+                                (snapshot_id,))
+    db.get_connection().commit()
+
+
+def test_snapshot_from_before_origins_were_recorded_restores(db):
+    _seed_two_syncs(db)
+    snap = db.list_community_snapshots()[0]
+    _clear_origin(db, snap['id'])
+    assert db.restore_community_snapshot(snap['id']) is not None
+
+
+def test_snapshot_without_an_origin_is_refused_while_a_switch_is_pending(db):
+    _seed_two_syncs(db)
+    snap = db.list_community_snapshots()[0]
+    _clear_origin(db, snap['id'])
+    community_consent.save_server_url(db, OTHER_SERVER)
+    with pytest.raises(SnapshotServerMismatch):
+        db.restore_community_snapshot(snap['id'])
+
+
+def test_snapshot_taken_while_a_server_switch_is_pending_never_restores(db):
+    apply_catalog(db, _manifest('c-1'))
+    community_consent.save_server_url(db, OTHER_SERVER)
+    apply_catalog(db, _manifest('c-1', version=2, text='new server'))
+    snap = db.list_community_snapshots()[0]
+    assert snap['server_origin'] == ''
+    db.clear_setting(community_consent.SERVER_CHANGED_KEY)
+    with pytest.raises(SnapshotServerMismatch):
+        db.restore_community_snapshot(snap['id'])
+
+
+def test_server_origin_column_is_added_to_an_existing_table_without_losing_rows(db):
+    apply_catalog(db, _manifest('c-1'))
+    conn = db.get_connection()
+    conn.execute('ALTER TABLE community_pattern_snapshots DROP COLUMN server_origin')
+    conn.commit()
+    db._run_schema_migrations()
+    row = conn.execute('SELECT pattern_count, server_origin FROM community_pattern_snapshots').fetchone()
+    assert row['pattern_count'] == 0 and row['server_origin'] is None

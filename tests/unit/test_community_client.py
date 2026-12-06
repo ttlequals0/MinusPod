@@ -412,3 +412,29 @@ def test_health_probe_cuts_a_slow_body_off_at_the_short_timeout(monkeypatch):
     monkeypatch.setattr(community_client, 'read_response_capped', capped)
     result = community_client.get_health(BASE, timeout=4)
     assert result.status == 'error' and seen['left'] <= 4
+
+
+def test_send_deadline_covers_a_header_stall():
+    import socket
+    import threading
+
+    srv = socket.socket()
+    srv.bind(('127.0.0.1', 0))
+    srv.listen(1)
+    stop = threading.Event()
+
+    def serve():
+        conn, _ = srv.accept()
+        stop.wait(5)
+        conn.close()
+
+    threading.Thread(target=serve, daemon=True).start()
+    start = time.monotonic()
+    try:
+        result = community_client._send('GET', f'http://127.0.0.1:{srv.getsockname()[1]}', '/v1/changes',
+                                        timeout=5, deadline_s=0.4)
+        assert result.status == 'error'
+        assert time.monotonic() - start < 2.0
+    finally:
+        stop.set()
+        srv.close()

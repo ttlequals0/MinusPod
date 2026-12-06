@@ -12,7 +12,7 @@ import catalog  # noqa: E402
 def _write_mirror(path):
     patterns = [{
         "community_id": f"a1b2c3d4-0000-4000-8000-{i:012d}", "sponsor": f"Sponsor{i}", "sponsor_aliases": [],
-        "sponsor_tags": ["technology"], "category": "sponsor", "avg_duration": 45.0,
+        "category": "sponsor", "avg_duration": 45.0,
         "text_template": (f"This episode is brought to you by Sponsor{i}. Go to sponsor{i}.example.com. "
                           f"Use code SHOW for 20 percent off. Sponsor{i} makes everything easier."),
         "intro_variants": [f"This episode is brought to you by Sponsor{i}."],

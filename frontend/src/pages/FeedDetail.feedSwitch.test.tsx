@@ -19,7 +19,6 @@ vi.mock('./feeds/PodcastAdDistributionPanel', () => ({ default: () => null }));
 vi.mock('./feeds/CueTemplatesPanel', () => ({ default: () => null }));
 vi.mock('./patterns/PendingRecutsBar', () => ({ PendingRecutsBar: () => null }));
 vi.mock('../components/Artwork', () => ({ default: ({ alt }: { alt: string }) => <img alt={alt} /> }));
-vi.mock('../components/FeedTagsEditor', () => ({ FeedTagsEditor: () => null }));
 
 const FEEDS: Record<string, Feed> = {
   'feed-a': { slug: 'feed-a', title: 'Feed A', sourceUrl: 'https://example.com/a.xml', feedUrl: 'https://example.com/a', episodeCount: 0 },

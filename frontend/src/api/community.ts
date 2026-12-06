@@ -1,5 +1,7 @@
 import type { QueryClient } from '@tanstack/react-query';
 import { apiRequest } from './client';
+import type { ProcessingStatus } from './status';
+import type { SystemStatus } from './types';
 
 export const COMMUNITY_SYNC_KEY = ['communitySync'] as const;
 export const COMMUNITY_SYNC_STATUS_KEY = ['communitySyncStatus'] as const;
@@ -13,6 +15,18 @@ export function invalidateCommunitySync(queryClient: QueryClient): void {
   queryClient.invalidateQueries({ queryKey: COMMUNITY_SYNC_KEY });
   queryClient.invalidateQueries({ queryKey: COMMUNITY_SYNC_STATUS_KEY });
   queryClient.invalidateQueries({ queryKey: ['status'] });
+}
+
+// Clears only the hold fields on every cached status copy so notices disappear without a refetch and reachability stays.
+function withoutHold<T extends { patternServer?: { holdUntil: string | null; holdSince: string | null } | null }>(current: T | undefined): T | undefined {
+  if (!current?.patternServer) return current;
+  return { ...current, patternServer: { ...current.patternServer, holdUntil: null, holdSince: null } };
+}
+
+export function clearPatternHold(queryClient: QueryClient): void {
+  queryClient.setQueryData<SystemStatus>(['status'], withoutHold);
+  queryClient.setQueryData<SystemStatus>(['status-probe'], withoutHold);
+  queryClient.setQueryData<ProcessingStatus>(['processing-status'], withoutHold);
 }
 
 export type CommunityConsent = 'neither' | 'receive' | 'contribute';
@@ -81,6 +95,10 @@ export async function startCommunitySync(full = false): Promise<{ started: boole
   return apiRequest<{ started: boolean }>('/community-patterns/sync', { method: 'POST', body: { full } });
 }
 
+export async function retryCommunityHold(): Promise<{ cleared: boolean; released: number }> {
+  return apiRequest<{ cleared: boolean; released: number }>('/community-patterns/hold/retry', { method: 'POST' });
+}
+
 interface CommunityPurgeResult {
   deleted: number;
   // True when receiving is on, so the next sync downloads the patterns again.
@@ -136,52 +154,10 @@ export async function updateReviewerSettings(args: Partial<ReviewerSettings>): P
   });
 }
 
-export interface FeedTagBreakdown {
-  effective: string[];
-  rss: string[];
-  episode: string[];
-  user: string[];
-}
-
-export async function getFeedTags(slug: string): Promise<FeedTagBreakdown> {
-  return apiRequest<FeedTagBreakdown>(`/feeds/${encodeURIComponent(slug)}/tags`);
-}
-
-export async function setFeedUserTags(slug: string, userTags: string[]): Promise<FeedTagBreakdown> {
-  return apiRequest<FeedTagBreakdown>(`/feeds/${encodeURIComponent(slug)}/tags`, {
-    method: 'PUT',
-    body: { user_tags: userTags },
-  });
-}
-
-export async function updateSponsorTags(sponsorId: number, tags: string[]): Promise<{ sponsor_id: number; tags: string[] }> {
-  return apiRequest(`/sponsors/${sponsorId}/tags`, {
-    method: 'PUT',
-    body: { tags },
-  });
-}
-
-interface TagVocabularyEntry {
-  tag: string;
-  description: string;
-}
-
-interface TagVocabulary {
-  vocabulary_version: number;
-  all_tags: string[];
-  podcast_genres: TagVocabularyEntry[];
-  sponsor_industries: TagVocabularyEntry[];
-  special_tags: TagVocabularyEntry[];
-}
-
-export async function getTagVocabulary(): Promise<TagVocabulary> {
-  return apiRequest<TagVocabulary>('/tags/vocabulary');
-}
-
 export interface SubmitItem {
   id: number;
   tier: 'all' | 'network' | 'ad_platform' | 'show';
-  overrides?: { sponsor?: string; sponsor_aliases?: string[]; sponsor_tags?: string[] };
+  overrides?: { sponsor?: string; sponsor_aliases?: string[] };
 }
 
 export interface SubmitOutcome {
@@ -191,8 +167,14 @@ export interface SubmitOutcome {
   reasons?: string[];
 }
 
-export async function submitCommunityPatterns(items: SubmitItem[]): Promise<{ items: SubmitOutcome[] }> {
-  return apiRequest<{ items: SubmitOutcome[] }>('/community-patterns/submit', {
+// During an AdSieve rate limit hold, `held` says how many submissions wait in the send queue and until when.
+export interface SubmitResponse {
+  items: SubmitOutcome[];
+  held?: { count: number; until: string } | null;
+}
+
+export async function submitCommunityPatterns(items: SubmitItem[]): Promise<SubmitResponse> {
+  return apiRequest<SubmitResponse>('/community-patterns/submit', {
     method: 'POST', body: { items }, skipRetry: true,
   });
 }

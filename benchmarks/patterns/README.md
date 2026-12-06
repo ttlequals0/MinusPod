@@ -7,7 +7,7 @@ Measures `TextPatternMatcher` at catalog scale: 1,000, 10,000 and 50,000 pattern
 | Matcher load | s | `_ensure_initialized`, split into database fetch and vectorizer fit plus bucket vectors |
 | Match time per episode | s | `find_matches`, split into catalog refresh, TF-IDF window scoring, fuzzy phrase search and the rest |
 | Memory | MiB | `VmHWM` (peak resident) of a fresh child process per size, plus RSS before and after load |
-| Surviving patterns | count | patterns left after scope and tag filtering, then after language filtering |
+| Surviving patterns | count | patterns left after scope filtering, then after language filtering |
 
 Match time is the median of the repeats (default 3). Load time and memory are single measurements per size, so treat small differences in them as noise.
 
@@ -18,9 +18,8 @@ Built at run time from the patterns in an AdSieve mirror `catalog.json` (`--cata
 - 5 patterns per generated sponsor (`Acme-0001`, `Acme-0002`, ...), each derived from one random seed pattern. The seed's sponsor name and aliases are replaced in the text, intro variants and outro variants.
 - Sentence order in the text is shuffled per pattern; variant order is shuffled too. Text length stays close to the seeds (the report prints both distributions).
 - Each pattern has as many intro and outro variants as the seed it copies, so the variant counts match the seeds.
-- Sponsor tags come from the seed pattern they were derived from.
 - Scope mix: 90% global community patterns, 5% network-scoped local patterns, 5% podcast-scoped local patterns. About 5% carry a source language (3% `es`, 2% `fr`).
-- Target feed for filtering: podcast `example-podcast-0`, network `example-network-0`, tags `business` and `technology`, language `en`.
+- Target feed for filtering: podcast `example-podcast-0`, network `example-network-0`, language `en`.
 
 The catalog is written into a temporary SQLite database through the app's own schema code and insert helper, and the real matcher reads it back. Transcripts are `segments.json` files from `benchmarks/llm/data/corpus` (default: three episodes of about 16,000, 69,000 and 215,000 characters). Loop cues are dropped from the segments before matching, as the pipeline does; that changes nothing on the three default transcripts.
 

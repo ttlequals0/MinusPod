@@ -1,4 +1,7 @@
 """adjust and confirm-trim on held markers: approval, server-side validation, recut."""
+from tests.app_bootstrap import bootstrap
+bootstrap('held_correction_adjust_test_')
+
 import json
 
 import pytest
@@ -276,3 +279,12 @@ def test_reject_dropping_a_trimmed_confirm_restores_original_bounds(app_client):
         assert 'reviewer_original_start' not in other
     finally:
         db.delete_podcast(SLUG)
+
+
+@pytest.mark.parametrize('bad', ['nan', 'inf', '-inf', float('nan'), 'abc', '-i x', 'file:/x'])
+@pytest.mark.parametrize('ctype', ['confirm', 'adjust', 'reject'])
+def test_original_bounds_must_be_finite_numbers(held, ctype, bad):
+    body = {'type': ctype, 'original_ad': {'start': bad, 'end': 437.0}}
+    assert _post(held, body).status_code == 400
+    assert _correction_count(held) == 0
+    assert _pattern_count(held) == 0

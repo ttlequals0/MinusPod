@@ -81,6 +81,13 @@ again under a URL Pocket Casts has not seen works around it. Append a query stri
 as `?fresh=1`, or `&fresh=1` after an existing `?key=`. MinusPod ignores unknown
 query parameters and serves the same feed.
 
+## Episode type
+
+A served feed keeps each episode's `itunes:episodeType` (`full`, `bonus` or
+`trailer`) from the source feed, so a player can tell a trailer from a full
+episode. A value outside those three is left out. The type is kept for episodes
+that have dropped out of the source feed.
+
 ## LLM Cost and Model-Usage Stats API
 
 Two read-only endpoints expose the LLM call ledger for cost tracking: `GET /api/v1/stats/model-usage` breaks down spend by provider and model, and `GET /api/v1/stats/episode-costs` breaks it down by episode instead. Both are paginated (`page`, `limit`), sortable (`sortBy`, `sortDir`), and filterable by date range (`from`, `to`), `podcastSlug`, `provider`, and `model`.

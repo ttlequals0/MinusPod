@@ -8,7 +8,7 @@ PATTERNS_PER_SPONSOR = 5
 NETWORKS = 20
 PODCASTS = 50
 TARGET_FEED = {"podcast_id": "example-podcast-0", "network_id": "example-network-0",
-               "tags": {"business", "technology"}, "language": "en"}
+               "language": "en"}
 
 # Share of patterns by scope: global community 90%, network local 5%, podcast local 5%.
 GLOBAL_SHARE = 0.90
@@ -36,14 +36,14 @@ def _reorder(text, rng):
 
 
 def build_catalog(size, seeds, seed=1234):
-    """Return (sponsors, patterns): sponsors are dicts with name and tags, patterns carry a sponsor name."""
+    """Return (sponsors, patterns): sponsors are dicts with a name, patterns carry a sponsor name."""
     rng = random.Random(seed)
     sponsors, patterns = [], []
     sponsor_count = -(-size // PATTERNS_PER_SPONSOR)
     for s in range(sponsor_count):
         base = seeds[rng.randrange(len(seeds))]
         name = f"Acme-{s + 1:04d}"
-        sponsors.append({"name": name, "tags": base.get("sponsor_tags") or []})
+        sponsors.append({"name": name})
         old_names = [base["sponsor"], *base.get("sponsor_aliases", [])]
         for _ in range(PATTERNS_PER_SPONSOR):
             if len(patterns) == size:
@@ -91,8 +91,7 @@ def write_catalog(db, sponsors, patterns):
         ids = {}
         for sp in sponsors:
             cur = conn.execute(
-                "INSERT INTO known_sponsors (name, tags, origin) VALUES (?, ?, 'community')",
-                (sp["name"], json.dumps(sp["tags"])))
+                "INSERT INTO known_sponsors (name, origin) VALUES (?, 'community')", (sp["name"],))
             ids[sp["name"]] = cur.lastrowid
         for p in patterns:
             db._create_ad_pattern_conn(

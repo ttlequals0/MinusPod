@@ -195,7 +195,24 @@ def test_bulk_fingerprint_failure_in_one_item_does_not_fail_the_batch(
     assert trim['status'] == 'approved' and trim['fingerprintStored'] is False
     assert trim['fingerprintSkippedReason'] == 'fingerprint_failed'
     assert split['status'] == 'approved' and split['fingerprintStored'] is True
-    assert fp_feed.get_audio_fingerprint(trim_parent)['fingerprint'] == OLD
+    stale = fp_feed.get_audio_fingerprint(trim_parent)
+    assert stale['fingerprint'] == OLD and stale['enabled'] == 0
+
+
+def test_a_failed_rebuild_on_a_manual_trim_turns_the_old_fingerprint_off_and_undo_restores_it(
+        fp_feed, fp_original, stub_fingerprinting, parent, monkeypatch):
+    from audio_fingerprinter import AudioFingerprinter
+    monkeypatch.setattr(AudioFingerprinter, 'generate_fingerprint',
+                        lambda self, *args, **kwargs: (_ for _ in ()).throw(RuntimeError('decoder crashed')))
+    sid = _suggest(fp_feed, parent, 'trim', {'text': SECOND_TEMPLATE})
+    result = pattern_cleanup.apply_suggestion(fp_feed, sid)
+    assert result['fingerprint_outcomes'][0][1].skipped_reason == 'fingerprint_failed'
+    assert result['applied']['audio_disabled'] is True
+    assert fp_feed.get_ad_pattern_by_id(parent)['text_template'] == SECOND_TEMPLATE
+    assert fp_feed.get_audio_fingerprint(parent, with_blob=False)['enabled'] == 0
+    assert parent not in {r['pattern_id'] for r in fp_feed.get_active_fingerprints_with_scope()}
+    pattern_cleanup.undo_suggestion(fp_feed, sid)
+    assert fp_feed.get_audio_fingerprint(parent, with_blob=False)['enabled'] == 1
 
 
 def _between_commit_and_rebuild(monkeypatch, action):
@@ -230,9 +247,9 @@ def test_child_deactivated_before_the_carry_gets_no_audio(
         fp_feed, fp_original, stub_fingerprinting, parent, monkeypatch):
     real = pattern_cleanup.carry_audio_to_children
 
-    def carry(db, source, child_ids):
+    def carry(db, source, child_ids, **kwargs):
         db.update_ad_pattern(child_ids[0], is_active=0)
-        return real(db, source, child_ids)
+        return real(db, source, child_ids, **kwargs)
     monkeypatch.setattr(pattern_cleanup, 'carry_audio_to_children', carry)
     _, _, kids = _split(fp_feed, parent)
     assert _span(fp_feed, kids[0]) is None and _span(fp_feed, kids[1]) == (40.0, 70.0)

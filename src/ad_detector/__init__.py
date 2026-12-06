@@ -102,15 +102,15 @@ from ad_detector.cue_boundary_snap import _cue_role
 from ad_detector.cue_pair_ads import synthesize_ads_from_cue_pairs
 from ad_detector.keep_content import CONTENT_SYSTEM_PROMPT, invert_content_to_ads
 from llm_capabilities import PASS_AD_DETECTION_1, PASS_AD_DETECTION_2
+from pattern_cleanup import auto_review_can_run
 from sponsor_service import (
-    SponsorService, has_own_domain, is_known_single_word_sponsor, prompt_sponsor_name,
-    registry_name_set)
+    SponsorService, learning_sponsor_blocked, prompt_sponsor_name, registry_name_set)
 from text_pattern_matcher import is_defined_pattern
 from transcriber.segments import drop_loop_cues, find_loop_runs
 from text_recurrence import format_recurrence_hint
 from utils.constants import (
     INVALID_SPONSOR_VALUES,
-    canonical_sponsor, is_brand_token, is_non_brand_token,
+    canonical_sponsor, is_brand_token,
     LEARNING_MIN_CONFIDENCE, LEARNING_MIN_CONFIDENCE_LONG,
     LEARNING_LONG_DURATION_THRESHOLD, LEARNING_MIN_PATTERN_DURATION,
     mentions_advertising,
@@ -223,12 +223,6 @@ __all__ = [
 ]
 
 logger = logging.getLogger('podcast.claude')
-
-
-def _evidenced_short_brand(sponsor: str, text: str) -> bool:
-    """Whether the read writes sponsor's own domain ("ikea.se" for IKEA) and sponsor
-    is not a word that is never a brand (is_non_brand_token)."""
-    return not is_non_brand_token(sponsor) and has_own_domain(sponsor.strip(), text)
 
 
 def _interior_text(segments: list[dict], lo: float, hi: float) -> str:
@@ -2392,7 +2386,6 @@ class AdDetector:
                           skip_patterns: bool = False,
                           podcast_description: str = None,
                           detection_notes: str = None,
-                          podcast_tags: set | None = None,
                           progress_callback=None,
                           audio_analysis=None,
                           dai_differential=None,
@@ -2464,7 +2457,6 @@ class AdDetector:
             podcast_description = ctx.podcast_description
             detection_notes = ctx.detection_notes
             episode_description = ctx.episode_description
-            podcast_tags = ctx.podcast_tags
         elif self.db and slug:
             podcast_row = self.db.get_podcast_row(slug)
             podcast_db_id = podcast_row['id'] if podcast_row else None
@@ -2519,7 +2511,7 @@ class AdDetector:
                 fp_matches = self.audio_fingerprinter.find_matches(
                     audio_path, cancel_event=cancel_event,
                     podcast_id=podcast_id, network_id=network_id,
-                    podcast_tags=podcast_tags, episode_label=f"{slug}:{episode_id}",
+                    episode_label=f"{slug}:{episode_id}",
                     dai_platform=dai_platform)
 
                 fp_added = 0
@@ -2552,7 +2544,6 @@ class AdDetector:
                     drop_loop_cues(segments, find_loop_runs(segments) if loop_runs is None else loop_runs),
                     podcast_id=podcast_id,
                     network_id=network_id,
-                    podcast_tags=podcast_tags,
                     language=get_pattern_language(self.db, slug=slug),
                     dai_platform=dai_platform,
                 )
@@ -3096,35 +3087,15 @@ class AdDetector:
         self, sponsor: str, active_pattern_sponsors: set, registry_names: set,
         segments: list[dict], bounds: tuple[float, float],
     ) -> bool:
-        """Apply Gate A (prefix-of-known) and Gate B (unknown short single word).
-
-        Gate B lets an unknown short word through only when the transcript in
-        bounds writes the brand's own domain (has_own_domain). Returns True if the sponsor
-        should be rejected."""
-        # Gate A: reject sponsors that are strict prefixes of known sponsors
-        if self.sponsor_service:
-            sponsor_lower = sponsor.lower()
-            all_sponsors = self.sponsor_service.get_sponsors()
-            for s in all_sponsors:
-                known = s['name'].lower()
-                if known != sponsor_lower and known.startswith(sponsor_lower + ' '):
-                    logger.info(f"Skipping pattern: '{sponsor}' is prefix of '{s['name']}'")
-                    return True
-
-        # Gate B: reject single short words for unknown sponsors.
-        # "Known" is defined once in is_known_single_word_sponsor.
-        words = sponsor.strip().split()
-        if len(words) == 1 and len(sponsor.strip()) < 6:
-            if not (is_known_single_word_sponsor(sponsor, registry_names, active_pattern_sponsors)
-                    or _evidenced_short_brand(sponsor, extract_text_from_segments(segments, *bounds))):
-                logger.info(f"Skipping pattern for unknown short sponsor: '{sponsor}'")
-                return True
-
-        return False
+        """True when the learning sponsor gates (prefix of a known sponsor, unknown short word) reject it."""
+        return learning_sponsor_blocked(
+            sponsor, self.sponsor_service.get_sponsors() if self.sponsor_service else [],
+            registry_names, active_pattern_sponsors,
+            evidence_text=lambda: extract_text_from_segments(segments, *bounds))
 
     def _create_pattern_and_fingerprint(
         self, ad: dict, segments: list[dict], sponsor: str,
-        podcast_id: str, episode_id: str | None, audio_path: str | None
+        podcast_id: str, episode_id: str | None, audio_path: str | None, queue_cleanup: bool = False
     ) -> bool:
         """Create a text pattern and optional audio fingerprint for an ad.
 
@@ -3141,6 +3112,7 @@ class AdDetector:
                 episode_id=episode_id,
                 category=ad.get('category'),
                 ad=ad,
+                queue_cleanup=queue_cleanup,
             )
 
             if pattern_ids:
@@ -3210,6 +3182,7 @@ class AdDetector:
             active_pattern_sponsors = set()
         registry_names = (registry_name_set(self.sponsor_service.get_sponsors())
                           if self.sponsor_service else set())
+        queue_cleanup = None
 
         min_piece_s = (
             self.db.get_setting_float('learning_min_pattern_duration', LEARNING_MIN_PATTERN_DURATION)
@@ -3235,8 +3208,10 @@ class AdDetector:
                 logger.info(
                     f"Learning from claude member {candidate['start']:.1f}s-{candidate['end']:.1f}s "
                     f"of {stage} marker {lo:.1f}s-{hi:.1f}s, sponsor={sponsor}")
+            if queue_cleanup is None:
+                queue_cleanup = bool(self.db) and auto_review_can_run(self.db)
             if self._create_pattern_and_fingerprint(
-                candidate, segments, sponsor, podcast_id, episode_id, audio_path
+                candidate, segments, sponsor, podcast_id, episode_id, audio_path, queue_cleanup
             ):
                 patterns_created += 1
 

@@ -24,6 +24,15 @@ from llm_client import clear_settings_cache  # noqa: E402
 from utils.time import ISO_FORMAT, utc_now  # noqa: E402
 
 
+@pytest.fixture(autouse=True)
+def empty_cleanup_history(app_client):
+    """The app database outlives each test and other modules write runs to it; start without any."""
+    conn = api.get_database().get_connection()
+    for table in ('pattern_cleanup_suggestions', 'pattern_cleanup_checks', 'pattern_cleanup_runs'):
+        conn.execute(f"DELETE FROM {table}")  # noqa: S608
+    conn.commit()
+
+
 @pytest.fixture
 def hdr(app_client):
     return authenticate_test_client(app_client)
@@ -70,6 +79,7 @@ def podcast(app_client):
 def test_status_shape_with_defaults(app_client, podcast):
     body = app_client.get('/api/v1/patterns/cleanup').get_json()
     assert body['enabled'] is False
+    assert body['autoApplyNew'] is False
     assert body['cron'] == '0 4 * * 0'
     assert body['batchSize'] == 25
     assert body['unusedDays'] == 90
@@ -195,7 +205,7 @@ def test_run_conflict_when_lock_held(app_client, podcast):
     assert r.get_json()['error'] == 'cleanup_in_progress'
 
 
-@pytest.mark.parametrize('ids', [[], 'x', [True], [1.5], list(range(1, 52))])
+@pytest.mark.parametrize('ids', [[], 'x', [True], [1.5], list(range(1, pattern_cleanup.SELECTION_MAX_PATTERNS + 2))])
 def test_run_rejects_bad_pattern_ids(app_client, podcast, ids):
     with patch.object(pattern_cleanup, 'start_cleanup_run') as start:
         response = app_client.post('/api/v1/patterns/cleanup/run', json={'patternIds': ids})
@@ -205,11 +215,13 @@ def test_run_rejects_bad_pattern_ids(app_client, podcast, ids):
 
 def test_run_bounds_the_distinct_pattern_ids_not_the_raw_length(app_client, podcast):
     from api import pattern_cleanup as route
-    duplicated = [n % 20 + 1 for n in range(60)]
+    duplicated = [n % 20 + 1 for n in range(1500)]
     with patch.object(pattern_cleanup, 'start_cleanup_run', return_value=99) as start, \
             patch.object(route, '_selection_refusal', return_value=None):
         accepted = app_client.post('/api/v1/patterns/cleanup/run', json={'patternIds': duplicated})
-        refused = app_client.post('/api/v1/patterns/cleanup/run', json={'patternIds': list(range(1, 52)) * 2})
+        refused = app_client.post(
+            '/api/v1/patterns/cleanup/run',
+            json={'patternIds': list(range(1, pattern_cleanup.SELECTION_MAX_PATTERNS + 2)) * 2})
     assert accepted.status_code == 202 and refused.status_code == 400
     start.assert_called_once()
 
@@ -342,6 +354,104 @@ def test_retire_and_flag_payloads_are_camelcase(app_client, podcast):
     }
     for payload in by_kind.values():
         assert not any('_' in key for key in payload)
+
+
+def test_auto_applied_suggestion_reports_auto_and_a_manual_approve_does_not(app_client, podcast):
+    auto = _pattern(podcast, text='The Daily Tech Show is brought to you by Acme.')
+    manual = _pattern(podcast, text='Another read from Acme with more words in it.')
+    auto_id = _suggest(podcast, auto, kind='trim', payload={'text': 'brought to you by Acme.'})
+    manual_id = _suggest(podcast, manual, kind='trim', payload={'text': 'read from Acme'})
+    pattern_cleanup.apply_suggestion(podcast, auto_id, auto=True)
+    assert app_client.post(
+        f'/api/v1/patterns/cleanup/suggestions/{manual_id}/approve').status_code == 200
+
+    items = app_client.get('/api/v1/patterns/cleanup/suggestions?status=approved').get_json()
+    applied = {item['id']: item['applied'] for item in items['suggestions']}
+    assert applied[auto_id]['auto'] is True
+    assert 'auto' not in applied[manual_id]
+
+
+def test_put_settings_auto_apply_new_alone(app_client, podcast, reset_cleanup_settings):
+    r = app_client.put('/api/v1/settings/pattern-cleanup', json={'autoApplyNew': True})
+    assert r.status_code == 200 and r.get_json()['autoApplyNew'] is True
+    assert app_client.get('/api/v1/patterns/cleanup').get_json()['autoApplyNew'] is True
+    generic = app_client.get('/api/v1/settings').get_json()
+    assert generic['patternCleanupAutoApplyNew']['value'] is True
+    r = app_client.put('/api/v1/settings/pattern-cleanup', json={'autoApplyNew': False})
+    assert r.get_json()['autoApplyNew'] is False
+
+
+def test_switching_auto_apply_off_clears_the_queue_and_on_does_not_requeue(
+        app_client, podcast, reset_cleanup_settings):
+    first = _pattern(podcast)
+    second = _pattern(podcast, text='Another read from Acme with more words in it.')
+    conn = podcast.get_connection()
+    conn.execute("UPDATE ad_patterns SET cleanup_queued = 1 WHERE id IN (?, ?)",
+                 (first['id'], second['id']))
+    conn.commit()
+    app_client.put('/api/v1/settings/pattern-cleanup', json={'enabled': True, 'autoApplyNew': True})
+    assert len(podcast.get_queued_cleanup_patterns()) == 2
+    assert app_client.put('/api/v1/settings/pattern-cleanup',
+                          json={'autoApplyNew': False}).status_code == 200
+    _tick_clears(podcast)
+    app_client.put('/api/v1/settings/pattern-cleanup', json={'autoApplyNew': True})
+    assert podcast.get_queued_cleanup_patterns() == []
+
+
+def _tick_clears(db):
+    with patch.object(pattern_cleanup, '_busy_slots', return_value=0), \
+            patch.object(pattern_cleanup, 'start_cleanup_run') as start:
+        assert pattern_cleanup.new_pattern_cleanup_tick(db) is None
+    start.assert_not_called()
+    assert db.get_queued_cleanup_patterns() == []
+
+
+def test_switching_the_schedule_off_clears_the_queue_and_keeps_the_stored_value(
+        app_client, podcast, reset_cleanup_settings):
+    p = _pattern(podcast)
+    app_client.put('/api/v1/settings/pattern-cleanup', json={'enabled': True, 'autoApplyNew': True})
+    conn = podcast.get_connection()
+    conn.execute("UPDATE ad_patterns SET cleanup_queued = 1 WHERE id = ?", (p['id'],))
+    conn.commit()
+    body = app_client.put('/api/v1/settings/pattern-cleanup', json={'enabled': False}).get_json()
+    assert body['enabled'] is False and body['autoApplyNew'] is True
+    _tick_clears(podcast)
+    body = app_client.put('/api/v1/settings/pattern-cleanup', json={'enabled': True}).get_json()
+    assert body['autoApplyNew'] is True
+    assert podcast.get_queued_cleanup_patterns() == []
+
+
+def _finished_run(db, trigger, error=None):
+    run_id = db.create_cleanup_run(forced=False, trigger=trigger)
+    db.finish_cleanup_run(run_id, status='failed' if error else 'completed', reviewed=1, suggested=0,
+                          skipped=0, error=error)
+    return run_id
+
+
+def test_new_patterns_runs_stay_out_of_the_status_the_run_list_and_the_schedule(app_client, podcast):
+    podcast.clear_setting('pattern_cleanup_schedule_anchor')
+    legacy = podcast.get_connection().execute(
+        "INSERT INTO pattern_cleanup_runs (status, started_at, finished_at) "
+        "VALUES ('completed', '2026-01-01T00:00:00Z', '2026-01-01T00:01:00Z')").lastrowid
+    podcast.get_connection().commit()
+    weekly = _finished_run(podcast, 'schedule')
+    auto = _finished_run(podcast, 'new_patterns', error='provider down')
+    status = app_client.get('/api/v1/patterns/cleanup').get_json()
+    assert status['lastSummary']['id'] == weekly and status['lastError'] is None
+    assert status['lastRun'] == podcast.get_cleanup_runs(limit=1, triggers=('schedule',))[0]['started_at']
+    listed = app_client.get('/api/v1/patterns/cleanup/runs').get_json()['runs']
+    assert {weekly, legacy} <= {r['id'] for r in listed} and auto not in [r['id'] for r in listed]
+    only_auto = app_client.get('/api/v1/patterns/cleanup/runs?trigger=new_patterns').get_json()['runs']
+    assert auto in [r['id'] for r in only_auto] and weekly not in [r['id'] for r in only_auto]
+    assert app_client.get('/api/v1/patterns/cleanup/runs?trigger=weird').status_code == 400
+    reference = pattern_cleanup._schedule_reference(podcast)
+    assert reference == pattern_cleanup.parse_iso_utc(
+        podcast.get_cleanup_runs(limit=1, triggers=('schedule',))[0]['started_at'])
+
+
+def test_auto_apply_is_accepted_while_the_schedule_is_off(app_client, podcast, reset_cleanup_settings):
+    r = app_client.put('/api/v1/settings/pattern-cleanup', json={'autoApplyNew': True})
+    assert r.status_code == 200 and r.get_json()['enabled'] is False and r.get_json()['autoApplyNew'] is True
 
 
 # Approve / reject / undo
@@ -505,7 +615,8 @@ def test_bulk_requires_csrf(app_client, csrf_required):
 def reset_cleanup_settings():
     yield
     db = api.get_database()
-    for key in ('pattern_cleanup_enabled', 'pattern_cleanup_cron', 'pattern_cleanup_batch_size',
+    for key in ('pattern_cleanup_enabled', 'pattern_cleanup_auto_apply_new', 'pattern_cleanup_cron',
+                'pattern_cleanup_batch_size',
                'pattern_cleanup_unused_days', 'pattern_cleanup_provider', 'pattern_cleanup_model',
                'pattern_cleanup_schedule_anchor'):
         db.clear_setting(key)
@@ -513,13 +624,14 @@ def reset_cleanup_settings():
 
 def test_put_settings_updates_and_echoes(app_client, podcast, reset_cleanup_settings):
     r = app_client.put('/api/v1/settings/pattern-cleanup', json={
-        'enabled': True, 'cron': '0 5 * * 1', 'batchSize': 40, 'unusedDays': 120,
-        'provider': 'secondary', 'model': 'claude-opus',
+        'enabled': True, 'autoApplyNew': True, 'cron': '0 5 * * 1', 'batchSize': 40,
+        'unusedDays': 120, 'provider': 'secondary', 'model': 'claude-opus',
     })
     assert r.status_code == 200
     body = r.get_json()
-    assert body == {'enabled': True, 'cron': '0 5 * * 1', 'batchSize': 40, 'unusedDays': 120,
-                    'provider': 'secondary', 'model': 'claude-opus', 'modelMissing': False}
+    assert body == {'enabled': True, 'autoApplyNew': True, 'cron': '0 5 * * 1', 'batchSize': 40,
+                    'unusedDays': 120, 'provider': 'secondary', 'model': 'claude-opus',
+                    'modelMissing': False}
 
 
 def test_put_blank_model_selects_inheritance_by_clearing_the_row(
@@ -562,6 +674,7 @@ def test_put_settings_requires_json_object(app_client, podcast, reset_cleanup_se
 @pytest.mark.parametrize('field,value', [
     ('enabled', 'false'), ('enabled', 'true'), ('enabled', 0), ('enabled', 1),
     ('enabled', None), ('enabled', []), ('enabled', {}),
+    ('autoApplyNew', 'true'), ('autoApplyNew', 1), ('autoApplyNew', None),
     ('cron', None), ('cron', 1), ('cron', True), ('cron', []), ('cron', {}),
 ])
 def test_put_settings_invalid_types_do_not_save_partial_changes(
@@ -743,3 +856,64 @@ def test_real_provider_change_invalidates_cache_before_manual_cleanup(app_client
             else:
                 db.set_setting(key, value)
         clear_settings_cache()
+
+
+# Selections larger than one batch
+
+SELECTION_URL = '/api/v1/patterns/cleanup/run'
+
+
+@pytest.mark.parametrize('count,batches', [(51, 2), (120, 3), (pattern_cleanup.SELECTION_MAX_PATTERNS, 20)])
+def test_a_large_selection_starts_one_selection_run(app_client, podcast, count, batches):
+    from api import pattern_cleanup as route
+    state = {'runIds': [41], 'totalBatches': batches}
+    with patch.object(pattern_cleanup, 'start_selection_run', return_value=state) as start, \
+            patch.object(pattern_cleanup, 'start_cleanup_run') as single, \
+            patch.object(route, '_selection_refusal', return_value=None):
+        r = app_client.post(SELECTION_URL, json={'patternIds': list(range(1, count + 1))})
+    assert r.status_code == 202 and r.get_json() == {'runId': 41, 'batches': batches}
+    start.assert_called_once()
+    assert start.call_args.args[1] == list(range(1, count + 1))
+    single.assert_not_called()
+
+
+def test_a_selection_over_the_ceiling_is_refused_before_anything_starts(app_client, podcast):
+    ids = list(range(1, pattern_cleanup.SELECTION_MAX_PATTERNS + 2))
+    with patch.object(pattern_cleanup, 'start_selection_run') as start:
+        r = app_client.post(SELECTION_URL, json={'patternIds': ids})
+    assert r.status_code == 400 and 'patternIds' in r.get_json()['error']
+    start.assert_not_called()
+
+
+def test_a_large_selection_is_validated_in_full_before_it_starts(app_client, podcast):
+    from tests.unit.test_pattern_cleanup_service import _pattern
+    own = [_pattern(podcast, text=f'Acme read number {n} with enough words to be learned', created_by='manual')
+           for n in range(60)]
+    ids = [p['id'] for p in own] + [987654]
+    with patch.object(pattern_cleanup, 'start_selection_run') as start:
+        missing = app_client.post(SELECTION_URL, json={'patternIds': ids})
+    assert missing.status_code == 400 and missing.get_json()['code'] == 'pattern_not_found'
+    start.assert_not_called()
+
+
+def test_a_selection_in_progress_gives_409_and_marks_the_status_in_progress(app_client, podcast):
+    fd = pattern_cleanup._selection_lock(podcast)
+    try:
+        r = app_client.post(SELECTION_URL, json={'force': True})
+        single = app_client.post(SELECTION_URL, json={})
+        status = app_client.get('/api/v1/patterns/cleanup').get_json()
+    finally:
+        fd.close()
+    assert r.status_code == 409 and single.status_code == 409
+    assert r.get_json()['error'] == 'cleanup_in_progress'
+    assert status['inProgress'] is True
+
+
+def test_a_large_selection_charges_the_rate_limit_once(app_client, podcast):
+    from api import pattern_cleanup as route
+    state = {'runIds': [41], 'totalBatches': 3}
+    with patch.object(pattern_cleanup, 'start_selection_run', return_value=state), \
+            patch.object(route, '_selection_refusal', return_value=None):
+        codes = [app_client.post(SELECTION_URL, json={'patternIds': list(range(1, 121))}).status_code
+                 for _ in range(7)]
+    assert codes == [202] * 6 + [429]

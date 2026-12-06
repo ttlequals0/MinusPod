@@ -194,7 +194,7 @@ class TestCompletionPathWiring:
 
     def _run_pipeline(self, episode_row=None, approval_recut=False):
         podcast_row = {'id': 1, 'slug': 'wiring-feed', 'description': None,
-                       'tags': None, 'dai_platform': None,
+                       'dai_platform': None,
                        'passthrough_enabled': None, 'skip_ad_detection': None}
         with ExitStack() as stack:
             p = lambda *a, **k: stack.enter_context(patch.object(*a, **k))  # noqa: E731

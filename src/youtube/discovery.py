@@ -255,7 +255,6 @@ def _episode(video_id: str, title: str, description: str, published_iso: str, du
         'published': published_iso, 'description': description or '', 'artwork_url': thumb,
         'episode_number': None, 'rss_duration': duration,
         'upstream_chapters_url': None, 'upstream_transcript_url': None, 'upstream_transcript_type': None,
-        'tags': [],
     }
 
 

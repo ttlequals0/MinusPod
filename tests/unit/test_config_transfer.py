@@ -57,7 +57,7 @@ def test_export_includes_only_config_fields_and_round_trips_recents(temp_db):
     }
     subscribed = next(feed for feed in exported['feeds'] if feed['slug'] == 'example-feed')
     assert 'last_refresh_error' not in subscribed['settings']
-    assert 'user_tags' in subscribed['settings']
+    assert 'user_tags' not in subscribed['settings']
 
 
 def test_export_carries_youtube_settings_but_not_ytdlp_status(temp_db):
@@ -762,6 +762,7 @@ def test_phase_less_cleanup_and_timezone_settings_restore_with_schedule_anchor(
     db = temp_db
     values = {
         'pattern_cleanup_enabled': True,
+        'pattern_cleanup_auto_apply_new': True,
         'pattern_cleanup_cron': ' 0 3 * * * ',
         'pattern_cleanup_batch_size': 50,
         'pattern_cleanup_unused_days': 120,
@@ -783,6 +784,7 @@ def test_phase_less_cleanup_and_timezone_settings_restore_with_schedule_anchor(
     config_transfer.apply_config(db, document, 'global', None, preview['previewToken'])
 
     assert db.get_setting('pattern_cleanup_enabled') == 'true'
+    assert db.get_setting('pattern_cleanup_auto_apply_new') == 'true'
     assert db.get_setting('pattern_cleanup_cron') == '0 3 * * *'
     assert db.get_setting('pattern_cleanup_batch_size') == '50'
     assert db.get_setting('pattern_cleanup_unused_days') == '120'
@@ -879,6 +881,8 @@ def test_export_import_restores_effective_nonregistry_defaults(temp_db, monkeypa
 
 @pytest.mark.parametrize(('key', 'value', 'message'), [
     ('pattern_cleanup_enabled', None, 'cannot be null'),
+    ('pattern_cleanup_auto_apply_new', None, 'cannot be null'),
+    ('pattern_cleanup_auto_apply_new', 'yes', 'must be boolean'),
     ('pattern_cleanup_cron', 'bad cron', 'cron is invalid'),
     ('pattern_cleanup_batch_size', 0, 'batch_size is out of range'),
     ('pattern_cleanup_unused_days', 1, 'unused_days is out of range'),

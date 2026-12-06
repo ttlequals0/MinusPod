@@ -15,6 +15,8 @@ from database import Database
 from tests.unit.adsieve_fixtures import NOT_READY, READY
 from utils.time import iso_after, utc_now_iso
 
+pytestmark = pytest.mark.real_background('adsieve_probe')
+
 FUTURE = '2099-01-01T00:00:00Z'
 
 
@@ -195,14 +197,14 @@ def test_two_calls_inside_the_window_make_one_request(db):
 def test_a_probe_also_stores_the_contract_facts(db):
     _stale(db)
     community_status.refresh_reachable(db, Probe(HEALTHY))
-    assert community_contract.stored_contract(db) == '0.15.2' and not community_contract.check_due(db)
+    assert community_contract.stored_contract(db) == '0.16.0' and not community_contract.check_due(db)
 
 
 @pytest.mark.parametrize('result', [
     community_client.Result('unavailable', 500),
     community_client.Result('unavailable', 503, NOT_READY),
     community_client.Result('rate_limited', 429, None, FUTURE),
-    community_client.Result('ok', 200, {'status': 'not_ready', 'contract_version': '0.15.2'}),
+    community_client.Result('ok', 200, {'status': 'not_ready', 'contract_version': '0.16.0'}),
 ])
 def test_a_failed_probe_leaves_the_contract_facts_alone(db, result):
     _stale(db)

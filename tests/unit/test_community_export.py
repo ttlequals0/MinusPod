@@ -14,15 +14,15 @@ from community_export import (  # noqa: E402
     check_readiness,
     strip_pii,
 )
+from community_submit import body_from_payload  # noqa: E402
 from sponsor_service import foreign_domain_labels  # noqa: E402
 
 
-def _sponsor(name='Squarespace', aliases=None, tags=None, sponsor_id=1):
+def _sponsor(name='Squarespace', aliases=None, sponsor_id=1):
     return {
         'id': sponsor_id,
         'name': name,
         'aliases': json.dumps(aliases or []),
-        'tags': json.dumps(tags or ['tech', 'saas', 'universal']),
         'is_active': 1,
     }
 
@@ -58,7 +58,7 @@ def test_export_happy_path():
     assert payload['sponsor'] == 'Squarespace'
     assert payload['sponsor_match'] == 'exact'
     assert not {'community_id', 'version', 'submitted_at', 'submitted_app_version'} & payload.keys()
-    assert payload['sponsor_tags'] == ['tech', 'saas', 'dtc', 'universal']
+    assert 'sponsor_tags' not in payload
 
 
 def test_export_accepts_unspaced_script_sponsor_inside_sentence():
@@ -123,7 +123,6 @@ def test_export_rejects_foreign_sponsor_in_text():
             'id': 2,
             'name': 'BetterHelp',
             'aliases': '[]',
-            'tags': json.dumps(['mental_health', 'universal']),
             'is_active': 1,
         },
     ]
@@ -289,7 +288,6 @@ def test_build_export_payload_applies_sponsor_override():
         'id': 99,
         'name': 'Spotify',
         'aliases': '[]',
-        'tags': '["streaming","universal"]',
         'is_active': True,
     }]
     payload = build_export_payload(pattern, sponsors, override={'sponsor': 'Shopify'})
@@ -315,7 +313,6 @@ def test_build_export_payload_override_sponsor_must_appear_in_text():
         'id': 99,
         'name': 'Shopify',
         'aliases': '[]',
-        'tags': '["universal"]',
         'is_active': True,
     }]
     try:
@@ -344,40 +341,10 @@ def test_build_export_payload_alias_override_clears_aliases():
         'id': 99,
         'name': 'Shopify',
         'aliases': '["Shop"]',
-        'tags': '["universal"]',
         'is_active': True,
     }]
     payload = build_export_payload(pattern, sponsors, override={'sponsor_aliases': []})
     assert payload['sponsor_aliases'] == []
-
-
-def test_build_export_payload_tag_override_re_validates():
-    """Override sponsor_tags to include an unknown tag triggers rejection."""
-    from community_export import build_export_payload, ExportError
-    pattern = {
-        'id': 1,
-        'sponsor_id': 99,
-        'text_template': 'Shopify is the commerce platform behind millions of businesses.',
-        'intro_variants': [],
-        'outro_variants': [],
-        'avg_duration': 30.0,
-        'confirmation_count': 1,
-        'false_positive_count': 0,
-        'source_language': 'en',
-    }
-    sponsors = [{
-        'id': 99,
-        'name': 'Shopify',
-        'aliases': '[]',
-        'tags': '["universal"]',
-        'is_active': True,
-    }]
-    try:
-        build_export_payload(pattern, sponsors, override={'sponsor_tags': ['universal', 'made_up_tag']})
-    except ExportError as e:
-        assert any('made_up_tag' in r for r in e.reasons)
-    else:
-        raise AssertionError('expected ExportError')
 
 
 def test_build_export_payload_no_override_unchanged():
@@ -398,20 +365,19 @@ def test_build_export_payload_no_override_unchanged():
         'id': 99,
         'name': 'Shopify',
         'aliases': '["Shop"]',
-        'tags': '["universal"]',
         'is_active': True,
     }]
     payload = build_export_payload(pattern, sponsors)
     assert payload['sponsor'] == 'Shopify'
     assert payload['sponsor_aliases'] == ['Shop']
-    assert payload['sponsor_tags'] == ['tech', 'saas', 'universal']
+    assert 'sponsor_tags' not in payload
 
 
 def _shopify_bundle_db(local_sponsor_name='Spotify'):
     """Shared fixture for the check_readiness override tests. Pattern text
     mentions Shopify; the DB sponsor row defaults to the (wrong) 'Spotify'
     classifier result so a Shopify override exercises the rewrite path."""
-    sponsor = _sponsor(name=local_sponsor_name, tags=['universal'], sponsor_id=99)
+    sponsor = _sponsor(name=local_sponsor_name, sponsor_id=99)
     pattern = _pattern(
         id=1,
         sponsor_id=99,
@@ -454,7 +420,7 @@ def test_check_readiness_no_overrides_unchanged():
 
 def test_coerce_overrides_accepts_int_keys_and_filters_unknown_keys():
     """The route helper coerces string-keyed JSON into an int-keyed dict
-    and drops any field that is not sponsor / sponsor_aliases / sponsor_tags."""
+    and drops any field that is not sponsor / sponsor_aliases, a legacy sponsor_tags included."""
     from api.patterns import _coerce_overrides
     raw = {
         '1': {'sponsor': 'Shopify', 'sponsor_aliases': ['Shop'], 'sponsor_tags': ['universal']},
@@ -463,7 +429,7 @@ def test_coerce_overrides_accepts_int_keys_and_filters_unknown_keys():
     }
     out = _coerce_overrides(raw)
     assert out == {
-        1: {'sponsor': 'Shopify', 'sponsor_aliases': ['Shop'], 'sponsor_tags': ['universal']},
+        1: {'sponsor': 'Shopify', 'sponsor_aliases': ['Shop']},
         2: {'sponsor': 'Hims.com'},
     }
 
@@ -482,35 +448,6 @@ def test_coerce_overrides_rejects_non_dict():
         assert 'object' in str(e).lower()
     else:
         raise AssertionError('expected ValueError')
-
-
-def test_build_export_payload_override_string_tags_does_not_explode_to_chars():
-    """A malformed string-shaped sponsor_tags override is treated as 'no tag override'
-    rather than coerced into a per-character list."""
-    from community_export import build_export_payload
-    pattern = {
-        'id': 1,
-        'sponsor_id': 99,
-        'text_template': 'Shopify is the commerce platform behind millions of businesses.',
-        'intro_variants': [],
-        'outro_variants': [],
-        'avg_duration': 30.0,
-        'confirmation_count': 1,
-        'false_positive_count': 0,
-        'source_language': 'en',
-    }
-    sponsors = [{
-        'id': 99,
-        'name': 'Shopify',
-        'aliases': '[]',
-        'tags': '["universal"]',
-        'is_active': True,
-    }]
-    payload = build_export_payload(
-        pattern, sponsors, override={'sponsor_tags': 'universal'}
-    )
-    # The bad string is ignored, so the payload takes the seed list's tags.
-    assert payload['sponsor_tags'] == ['tech', 'saas', 'universal']
 
 
 def test_build_export_payload_whitespace_only_sponsor_override_falls_back_to_db():
@@ -532,7 +469,6 @@ def test_build_export_payload_whitespace_only_sponsor_override_falls_back_to_db(
         'id': 99,
         'name': 'Shopify',
         'aliases': '[]',
-        'tags': '["universal"]',
         'is_active': True,
     }]
     payload = build_export_payload(pattern, sponsors, override={'sponsor': '   '})
@@ -549,13 +485,12 @@ def test_coerce_overrides_drops_non_string_sponsor():
     })
     assert out == {
         1: {'sponsor_aliases': ['Shop']},
-        2: {'sponsor_tags': ['universal']},
+        2: {},
     }
 
 
-def test_coerce_overrides_drops_non_list_aliases_and_tags():
-    """A non-list sponsor_aliases / sponsor_tags is dropped silently so
-    downstream code does not explode a string into per-char tag values."""
+def test_coerce_overrides_drops_non_list_aliases_and_any_sponsor_tags():
+    """A non-list sponsor_aliases is dropped silently, and a legacy sponsor_tags key never survives."""
     from api.patterns import _coerce_overrides
     out = _coerce_overrides({
         '1': {'sponsor_aliases': 'Shop'},
@@ -1052,7 +987,7 @@ def test_the_text_length_limit_is_unchanged():
 
 
 def test_a_misspelling_is_classified_by_its_canonical_name_against_the_seed_list():
-    sponsor = _sponsor(name='Xerox', tags=['finance'])
+    sponsor = _sponsor(name='Xerox')
     ready, rejected, warnings, _o = _bundle_for(_pattern(text=XERO_TEXT), [sponsor])
     assert rejected == []
     assert ready[0]['sponsor_match'] == 'exact'
@@ -1060,7 +995,7 @@ def test_a_misspelling_is_classified_by_its_canonical_name_against_the_seed_list
 
 
 def test_a_sponsor_not_in_the_seed_list_is_ready_with_the_new_sponsor_warning():
-    sponsor = _sponsor(name='Globex Corp', tags=['tech'])
+    sponsor = _sponsor(name='Globex Corp')
     ready, rejected, warnings, _o = _bundle_for(_pattern(text=GLOBEX_TEXT), [sponsor])
     assert len(ready) == 1 and rejected == []
     assert ready[0]['sponsor_match'] == 'unknown'
@@ -1071,27 +1006,25 @@ def test_a_seed_sponsor_has_no_new_sponsor_warning():
     assert _bundle_for(_pattern(), [_sponsor()])[2] == []
 
 
-def test_an_all_tier_pattern_for_a_seed_sponsor_ships_the_seed_tags():
+def test_an_all_tier_pattern_for_a_seed_sponsor_is_ready_with_no_tag_data():
     row = _sponsor(name='Xero')
-    row['tags'] = '[]'
     text = 'Xero keeps your books in order. Visit xero dot com slash show. Xero ships a free trial today.'
     ready, _r, warnings, _o = _bundle_for(_pattern(text=text), [row])
-    assert ready[0]['sponsor_tags'] == ['finance', 'saas']
+    assert 'sponsor_tags' not in ready[0]
     assert warnings == []
-    assert row['tags'] == '[]'
 
 
-def test_a_contributor_tag_override_beats_the_seed_tags():
-    ready, _r, _w, _o = _bundle_for(_pattern(), [_sponsor()], overrides={42: {'sponsor_tags': ['tech']}})
-    assert ready[0]['sponsor_tags'] == ['tech']
+def test_a_legacy_sponsor_tags_override_is_ignored():
+    ready, rejected, _w, _o = _bundle_for(_pattern(), [_sponsor()], overrides={42: {'sponsor_tags': ['bogus']}})
+    assert rejected == [] and 'sponsor_tags' not in ready[0]
+    assert 'sponsor_tags' not in build_export_payload(_pattern(), [_sponsor()], override={'sponsor_tags': ['bogus']})
 
 
-def test_an_all_tier_pattern_for_a_non_seed_sponsor_with_no_tags_gets_the_add_a_tag_warning():
-    row = _sponsor(name='Globex Corp')
-    row['tags'] = '[]'
-    ready, rejected, warnings, _o = _bundle_for(_pattern(text=GLOBEX_TEXT), [row])
+def test_an_all_tier_pattern_for_an_untagged_non_seed_sponsor_has_no_missing_tag_warning():
+    ready, rejected, warnings, _o = _bundle_for(_pattern(text=GLOBEX_TEXT), [_sponsor(name='Globex Corp')])
     assert len(ready) == 1 and rejected == []
-    assert {'code': 'missing_tag', 'message': 'add a tag'} in warnings[0]['warnings']
+    assert _warning_codes(warnings) == ['new_sponsor']
+    assert 'sponsor_tags' not in body_from_payload(ready[0])
 
 
 @pytest.mark.parametrize('category', ['intro', 'outro', 'recap', 'interaction'])
@@ -1105,13 +1038,12 @@ def test_a_show_tier_pattern_needs_no_tag_or_seed_match(category):
 
 def test_a_pattern_can_carry_several_warnings():
     row = _sponsor(name='Globex Corp')
-    row['tags'] = '[]'
     _b, _r, warnings, _o = _bundle_for(_pattern(text=GLOBEX_TEXT, avg_duration=200), [row])
-    assert sorted(_warning_codes(warnings)) == ['long_duration', 'missing_tag', 'new_sponsor']
+    assert sorted(_warning_codes(warnings)) == ['long_duration', 'new_sponsor']
 
 
 def test_a_misspelled_seed_sponsor_ships_the_seed_spelling_and_keeps_the_original_as_an_alias():
-    sponsor = _sponsor(name='Xerox', aliases=['Xerox Books'], tags=['finance'])
+    sponsor = _sponsor(name='Xerox', aliases=['Xerox Books'])
     ready, rejected, _w, _o = _bundle_for(_pattern(text=XERO_TEXT), [sponsor])
     assert rejected == []
     shipped = ready[0]
@@ -1121,41 +1053,17 @@ def test_a_misspelled_seed_sponsor_ships_the_seed_spelling_and_keeps_the_origina
 
 
 def test_the_original_spelling_is_not_added_twice():
-    sponsor = _sponsor(name='Xerox', aliases=['xerox'], tags=['finance'])
+    sponsor = _sponsor(name='Xerox', aliases=['xerox'])
     ready, _r, _w, _o = _bundle_for(_pattern(text=XERO_TEXT), [sponsor])
     assert ready[0]['sponsor_aliases'] == ['xerox']
 
 
 def test_a_full_alias_list_keeps_the_original_spelling_as_the_sponsor():
-    sponsor = _sponsor(name='Xerox', aliases=[f'Alias {c}' for c in 'ABCDEFGHIJ'], tags=['finance'])
+    sponsor = _sponsor(name='Xerox', aliases=[f'Alias {c}' for c in 'ABCDEFGHIJ'])
     ready, rejected, _w, _o = _bundle_for(_pattern(text=XERO_TEXT), [sponsor])
     assert rejected == []
     assert ready[0]['sponsor'] == 'Xerox'
 
-
-def test_a_seed_sponsor_with_a_stale_invalid_row_tag_is_ready_with_the_seed_tags():
-    row = _sponsor(name='Xero', tags=['not-a-real-tag'])
-    text = 'Xero keeps your books in order. Visit xero dot com slash show. Xero ships a free trial today.'
-    ready, rejected, _w, _o = _bundle_for(_pattern(text=text), [row])
-    assert rejected == []
-    assert ready[0]['sponsor_tags'] == ['finance', 'saas']
-
-
-def test_a_non_seed_sponsor_with_an_invalid_row_tag_is_still_rejected():
-    row = _sponsor(name='Globex Corp', tags=['not-a-real-tag'])
-    _b, rejected, _w, _o = _bundle_for(_pattern(text=GLOBEX_TEXT), [row])
-    assert rejected[0]['reasons'] == ['unknown tag: not-a-real-tag']
-
-
-def test_an_invalid_override_tag_is_rejected_for_a_seed_sponsor():
-    _b, rejected, _w, _o = _bundle_for(_pattern(), [_sponsor()], overrides={42: {'sponsor_tags': ['bogus']}})
-    assert rejected[0]['reasons'] == ['unknown tag: bogus']
-
-
-def test_an_invalid_override_tag_is_rejected_when_no_sponsor_row_backs_the_promo():
-    pattern = _pattern(text=PROMO_TEXT, sponsor_id=None, sponsor='Acme Weekly', category='self_promo')
-    _b, rejected, _w, _o = _bundle_for(pattern, [_sponsor()], overrides={42: {'sponsor_tags': ['not-a-real-tag']}})
-    assert rejected[0]['reasons'] == ['unknown tag: not-a-real-tag']
 
 
 def _codes_for(text, row=None, **extra):
@@ -1181,7 +1089,7 @@ def test_the_sponsors_own_domain_gives_no_foreign_domain_warning(tail):
 
 def test_a_transcriber_spelling_of_the_sponsors_domain_gives_no_warning():
     text = 'Xero keeps your books in order. Visit xerox dot com slash show today. Xero ships a free trial.'
-    assert _codes_for(text, row=_sponsor(name='Xero', tags=['finance'])) == []
+    assert _codes_for(text, row=_sponsor(name='Xero')) == []
 
 
 def test_a_spelled_out_sponsor_domain_gives_no_foreign_domain_warning():
@@ -1190,13 +1098,13 @@ def test_a_spelled_out_sponsor_domain_gives_no_foreign_domain_warning():
 
 
 def test_an_alias_domain_gives_no_foreign_domain_warning():
-    sponsor = _sponsor(name='Globex Corp', aliases=['Hooli'], tags=['tech'])
+    sponsor = _sponsor(name='Globex Corp', aliases=['Hooli'])
     text = 'Globex Corp builds sturdy gear for every job. Visit hooli.com today and Globex Corp ships fast.'
     assert 'foreign_domain' not in _codes_for(text, row=sponsor)
 
 
 def test_a_spoken_multi_word_domain_of_the_sponsor_gives_no_warning():
-    sponsor = _sponsor(name='Globex Corp', tags=['tech'])
+    sponsor = _sponsor(name='Globex Corp')
     text = 'Globex Corp builds sturdy gear for every job. Visit globex corp dot com slash show. Globex Corp ships fast.'
     assert 'foreign_domain' not in _codes_for(text, row=sponsor)
 
@@ -1334,7 +1242,7 @@ def test_a_domain_that_is_a_stopword_is_not_foreign():
 
 
 def test_a_vanity_abbreviation_of_the_sponsor_is_not_foreign():
-    sponsor = _sponsor(name='CleanMyMac', tags=['tech'])
+    sponsor = _sponsor(name='CleanMyMac')
     text = 'CleanMyMac keeps your computer tidy. Visit clnmy.com today and CleanMyMac helps you.'
     assert 'foreign_domain' not in _codes_for(text, row=sponsor)
 

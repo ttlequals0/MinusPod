@@ -63,12 +63,11 @@ def test_full_sync_to_match_cycle(db):
     assert cp['version'] == 1
     assert cp['protected_from_sync'] == 0
 
-    # 2. Sponsor Squarespace was seeded by migration with 'universal' tag,
-    # so eligibility is unconditional.
+    # 2. A global community pattern is eligible for every feed.
     matcher = TextPatternMatcher(db=db)
     matcher._load_patterns()
-    out = matcher._filter_patterns_by_scope(podcast_tags={'kids_family'})
-    assert any(p.id == cp['id'] for p in out), 'universal sponsor should always be eligible'
+    out = matcher._filter_patterns_by_scope()
+    assert any(p.id == cp['id'] for p in out)
 
 
 def test_resync_skips_protected_pattern(db):

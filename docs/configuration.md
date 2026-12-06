@@ -12,6 +12,7 @@
 - [When a settings change takes effect](#when-a-settings-change-takes-effect)
 - [Output audio](#output-audio)
 - [Experiments](#experiments)
+- [Pattern Cleanup](#pattern-cleanup)
 - [Reprocessing](#reprocessing)
 - [AdSieve (Beta)](#adsieve-beta)
 - [Splice check](#splice-check)
@@ -90,7 +91,7 @@ All four default on. API: `PUT /api/v1/settings/ad-detection` with `seedSponsors
 
 ### Ad Reviewer
 
-The ad reviewer is an opt-in third LLM stage that sits between detection and audio cutting. After pass 1 detection (and again after pass 2), the reviewer takes each candidate ad along with 60 seconds of transcript on either side and decides one of three things: confirm the detection as is, adjust the start or end timestamps within a configured cap, or reject the segment as a false positive. The reviewer also gets a second look at validator-rejected detections whose confidence sits within 20 percentage points of your `min_cut_confidence` slider, and may resurrect them as real ads.
+The ad reviewer is an opt-in third LLM stage that sits between detection and audio cutting. After pass 1 detection (and again after pass 2), the reviewer takes each candidate ad along with 60 seconds of transcript on either side. It decides one of three things: confirm the detection as is, adjust the start or end timestamps within a configured cap, or reject the segment as a false positive. The reviewer also gets a second look at validator-rejected detections whose confidence sits within 20 percentage points of your `min_cut_confidence` slider, and may resurrect them as real ads.
 
 When to enable it:
 
@@ -280,7 +281,7 @@ Saving a new key, or clearing one, takes effect without a container restart. Pro
 Effects:
 
 - A run in flight builds its next client against the new key. Only rotate keys this way when the provider account and endpoint remain the same.
-- Clearing a key really does disable that slot's calls. There is no grace period where the old key keeps working.
+- Clearing a key disables that slot's calls, with no grace period where the old key keeps working.
 - A rate-limit hold on that account is lifted by the same save, so the queue resumes as soon as the new key is in place.
 
 ### Endpoint and model changes during an active run
@@ -293,7 +294,7 @@ Changing a slot's endpoint, or the secondary slot's provider type, moves it to a
 
 ### Budgets when a cost is unknown
 
-Provider admission reserves budget before a run starts and reconciles it afterwards against what the run actually spent. When some of that spend has no resolved cost, usually an unpriced or custom model, reconciliation stays conservative: instead of settling on the known-only subtotal, which would understate the run and release budget it may well have used, the reservation is settled as uncertain and keeps counting its reserved amount against the daily total.
+Provider admission reserves budget before a run starts and reconciles it afterwards against what the run actually spent. When some of that spend has no resolved cost, usually an unpriced or custom model, reconciliation stays conservative. Settling on the known-only subtotal would understate the run and release budget it may well have used. Instead, the reservation is settled as uncertain and keeps counting its reserved amount against the daily total.
 
 Admission is cautious the same way. A run whose cost cannot be estimated is denied admission by default; the behavior is configurable to allow it outright, or to allow it against a fixed fallback reservation. A run abandoned by a dead worker is also settled as uncertain rather than released whenever it had already attempted a provider call.
 
@@ -315,7 +316,7 @@ The active run and the latest attempted run are usually the same run. They diver
 
 OpenAI-compatible and Ollama endpoints, whether the stage runs on Provider A or is routed to Provider B. When on, MinusPod asks the endpoint to enforce a JSON schema on detection, review, category repair, and trim-recovery responses instead of only asking for JSON, which cuts malformed replies. Off by default; the toggle is in **Settings > AI and transcription > LLM provider**.
 
-Support varies by model, not just by server. MinusPod probes each model the ad pipeline is configured to use, once, after the endpoint verifies. Provider A and an enabled Provider B are both probed, and one answer is stored per model name, so two OpenAI-compatible endpoints that serve the same model name share it. Plain JSON mode is remembered the same way, so one model's rejection no longer speaks for the others on that endpoint. A model that rejects the schema falls back to plain JSON mode, and so does a model that passes the probe but rejects a real request. Check that your server implements `response_format` with `type: json_schema` before relying on it.
+Support varies by model, not just by server. MinusPod probes each model the ad pipeline is configured to use, once, after the endpoint verifies. Provider A and an enabled Provider B are both probed, and one answer is stored per model name, so two OpenAI-compatible endpoints that serve the same model name share it. Plain JSON mode is remembered the same way, so one model's rejection does not speak for the others on that endpoint. A model that rejects the schema falls back to plain JSON mode, and so does a model that passes the probe but rejects a real request. Check that your server implements `response_format` with `type: json_schema` before relying on it.
 
 With Ollama the schema goes out as the native `/api/chat` `format` field (Ollama 0.5 or later), which constrains decoding to it, so there is no probe. Turn it on for Ollama: in plain JSON mode a model cannot return the list of ads the prompt asks for, so it names its own key (`items`, `results`, `ad_spans`) or returns a single ad object, and detections under an unknown key or past the first ad in a window are lost.
 
@@ -331,7 +332,7 @@ Settings > Output > Cover art has an **Overlay MinusPod badge on cover art** tog
 
 Pass-through is one of the presets on each feed's **Processing mode** select (Feed Settings); see [Processing modes](workflows.md#processing-modes) for the rest. Choosing it stops processing that feed's episodes entirely: each new episode is downloaded and relayed, with no transcription or ad removal. Audio may still be transcoded for serving, so pass-through is not a promise of byte-identical audio; see the caveat below. Useful for archiving originals, or for pausing ad removal on a feed without touching your podcast app.
 
-The served feed URL does not change, which is the point: your app keeps pulling the same MinusPod feed, and switching to another mode resumes full processing for new episodes. Two caveats. First, the serving stack names episode files `.mp3` and declares `audio/mpeg`, so an enclosure that is not already MP3 is re-encoded to MP3 at the configured bitrate, as is one whose codec ffprobe cannot identify; an MP3 enclosure is relayed as-is. Second, the download size cap (`MINUSPOD_MAX_AUDIO_DOWNLOAD_MB`, default 500) still applies, so raise it before archiving very large episodes. Chapters and a transcript published on the episode's RSS item are imported and shown, with a Publisher transcript badge on the episode page. Episodes already in pass-through pick them up on their next reprocess. Episodes that were served untouched keep their original audio until you reprocess them. While the feed is on Pass-through, a full or AI reprocess just re-downloads the current copy; the per-episode Recut action still works on episodes that have a retained original and ad markers.
+The served feed URL does not change. Your app keeps pulling the same MinusPod feed, and switching to another mode resumes full processing for new episodes. Two caveats. First, the serving stack names episode files `.mp3` and declares `audio/mpeg`, so an enclosure that is not already MP3 is re-encoded to MP3 at the configured bitrate, as is one whose codec ffprobe cannot identify; an MP3 enclosure is relayed as-is. Second, the download size cap (`MINUSPOD_MAX_AUDIO_DOWNLOAD_MB`, default 500) still applies, so raise it before archiving very large episodes. Chapters and a transcript published on the episode's RSS item are imported and shown, with a Publisher transcript badge on the episode page. Episodes already in pass-through pick them up on their next reprocess. Episodes that were served untouched keep their original audio until you reprocess them. While the feed is on Pass-through, a full or AI reprocess just re-downloads the current copy; the per-episode Recut action still works on episodes that have a retained original and ad markers.
 
 ### Segment categories
 
@@ -410,7 +411,7 @@ Each feed can list glob patterns under **Episode filters > Skip episodes by titl
 
 Matching is against the whole title, case-insensitive. `*` is a wildcard; a pattern with no wildcard must match the entire title exactly, so a substring match needs `*` on both sides. For example `Bonus Episode *` skips any title starting with "Bonus Episode", and `*live show*` skips any title containing "live show" anywhere.
 
-The shared **Skipped episodes** choice applies to title, description, and duration filters. **Keep in feed with original audio** (default) serves the episode unmodified. **Hide from feed** removes it from served RSS. Either way the episode is unaffected by the blacklist if you reprocess it manually: a manual reprocess always overrides the blacklist and processes the episode normally.
+The shared **Skipped episodes** choice applies to title, description, and duration filters. **Keep in feed with original audio** (default) serves the episode unmodified. **Hide from feed** removes it from served RSS. Either way, a manual reprocess overrides the blacklist and processes the episode normally.
 
 API: `titleSkipPatterns` (array of strings, max 50 patterns, 200 characters each) and `titleSkipAction` (`serve_original` or `hide`) on `PATCH /api/v1/feeds/{slug}`.
 
@@ -672,7 +673,7 @@ Each LLM-detected marker also records the mode it was detected under (`addressin
 
 Default `timestamps`. API: `PUT /api/v1/settings/ad-detection` with `adAddressingMode` (`timestamps`, `segment_ids`, or `random`).
 
-The Stats page also compares ad yield per mode: how many ads each proposed, how many survived into the pipeline, and why the rest were dropped. The "invalid ref" drop exists only for segment IDs, which is the point of the experiment: a made-up segment ID is caught and dropped, while a made-up timestamp passes and has to be caught by later validation, if at all. Runs before yield tracking (2.92.0) carry no yield data, so the yield sample can lag the compliance sample.
+The Stats page also compares ad yield per mode: how many ads each proposed, how many survived into the pipeline, and why the rest were dropped. The "invalid ref" drop exists only for segment IDs. A made-up segment ID is caught and dropped, while a made-up timestamp passes and has to be caught by later validation, if at all. Runs before yield tracking (2.92.0) carry no yield data, so the yield sample can lag the compliance sample.
 
 ### Prompt placeholders
 
@@ -696,15 +697,17 @@ Audio cue detection snaps ad cuts to a show's recurring chime or stinger, and is
 off by default. Setup, cue types, the find-audio-cues scan, and every tuning
 control are documented in [Audio Cue Detection](audio-cues.md).
 
-### Pattern Cleanup
+## Pattern Cleanup
 
 Pattern Cleanup runs an LLM review of your learned ad patterns on a schedule,
 suggesting trims, splits, sponsor renames, and retirements for patterns that
-carry extra show content or have stopped matching. Off by default, and
+carry extra show content or have stopped matching. Off by default. Unless the automatic option below is on,
 nothing it suggests changes a pattern until you approve it on the Patterns
 page. Choose its provider, model, UTC cron schedule, model-review batch size,
 and unused-days threshold under Settings > Detection > Pattern cleanup. Run now also works
-with scheduling off. Statistics checks can flag new false positives without
+with scheduling off. The optional switch Fix new patterns automatically reviews each new pattern
+after the episode that taught it and applies a split or a text-only trim without approval. See
+[Fix new patterns automatically](pattern-cleanup.md#fix-new-patterns-automatically). Statistics checks can flag new false positives without
 repeating model reviews. Full documentation, including force recheck,
 approve/reject/undo, and the API: [Pattern Cleanup](pattern-cleanup.md).
 
@@ -720,7 +723,7 @@ Reprocessing an episode re-runs detection without re-fetching it from the source
 <a id="community-patterns-optional"></a>
 ## AdSieve (Beta)
 
-AdSieve patterns describe recognized ad reads (sponsor scripts, host-read pre-rolls, etc.) so an instance can skip the LLM detection step for ads that have already been identified. They come from AdSieve, a shared server. [AdSieve (Beta)](adsieve.md) explains consent, what is sent, voting, submitting and the send queue. This section covers the settings.
+AdSieve patterns describe recognized ad reads (sponsor scripts, host-read pre-rolls, etc.) so an instance can skip the LLM detection step for ads that have already been identified. They come from AdSieve, a shared server. [AdSieve (Beta)](adsieve.md) explains consent, what is sent, voting, submitting and the send queue.
 
 The first time the app loads it asks you to choose Receive patterns, Receive and contribute, or Neither. Nothing is sent before you answer. You can change the choice here at any time.
 
@@ -729,12 +732,12 @@ The first time the app loads it asks you to choose Receive patterns, Receive and
 - **Consent** - Receive patterns downloads AdSieve patterns. Receive and contribute also lets the instance vote and submit your own patterns, and it makes an instance ID. Neither stops new requests and keeps the patterns you have. A request already in progress may finish.
 - **Server URL** - the AdSieve server. The default is the public server. It must be HTTPS, except for localhost and loopback addresses. Changing it downloads the patterns again, and changing the host discards votes and submissions that have not been sent. API tokens cannot change it.
 - **Sync** - Daily (the default) or Weekly, at a random time chosen once for this instance. **Sync now** starts a sync at once and is limited to 6 an hour. A failed sync is retried after one hour at the earliest, with delays that grow up to the sync interval; see [AdSieve (Beta)](adsieve.md#receiving-patterns).
-- **Health check** - While the System health panel is open and the last check is more than 5 minutes old, the AdSieve row sends one request to the server's `/health/ready`, at most once every 5 minutes per worker process. That route also queries the server's database. The status read waits at most 5 seconds for it; a slower check finishes in the background and shows on the next read. The request times out after 4 seconds each for connecting, for the headers and for the body. The hourly contract check never marks the server reachable. It sends nothing while the panel is closed, before you choose Receive patterns or Receive and contribute, or during a rate limit.
+- **Health check** - While the System health panel is open and the last check is more than 5 minutes old, the AdSieve row sends one request to the server's `/health/ready`, at most once every 5 minutes per worker process. That route also queries the server's database. The status read waits at most 5 seconds for it; a slower check finishes in the background and shows on the next read. The request has one 4 second limit covering connecting, the headers and the body. The hourly contract check never marks the server reachable. It sends nothing while the panel is closed, before you choose Receive patterns or Receive and contribute, or during a rate limit.
 - **What to sync** - category changes take effect at the next sync. Unchecked categories are turned off without deleting their patterns. Checking them again restores them.
 - **Instance ID** - shown on demand, copied to another instance, or replaced by pasting one. Only a signed-in session can read or set it.
 - **Per-pattern protection** - pin any AdSieve pattern with **Protect from sync** to prevent updates or deletion by a sync. Splitting an AdSieve pattern keeps the pieces as AdSieve patterns and protects them, and the original, from sync.
 - **Use AdSieve patterns to find ads** - a switch in the AdSieve (Beta) section. Off keeps AdSieve patterns out of text matching, audio matching and the known-sponsor hint. They stay on this instance and stay listed on the Patterns page with a "Not used" label. It takes effect on the next episode. An AdSieve pattern you protected from sync is your own copy and keeps matching.
-- **Sync history** - before a change to AdSieve patterns, MinusPod saves a copy of them. Under Sync history the newest copies are listed, each with a Restore button. **Copies to keep** sets how many are kept (1 to 3, default 3); lowering it deletes the extra oldest copies at once.
+- **Sync history** - before a change to AdSieve patterns, MinusPod saves a copy of them. Under Sync history the newest copies are listed, each with a Restore button. A copy from a different AdSieve server than the one configured now is refused on restore. **Copies to keep** sets how many are kept (1 to 3, default 3); lowering it deletes the extra oldest copies at once.
 - **Remove all at once** - "Remove all AdSieve patterns" in Settings wipes every AdSieve pattern (including any you marked Protect from sync). It also deletes the saved sync history, so a restore cannot bring them back. While receiving is on, the patterns download again at the next sync.
 
 ### Settings and environment variables
@@ -764,7 +767,7 @@ Check readiness is read-only: it sends nothing and produces no file. It runs fro
 - Checks the sponsor name and aliases against the name rules
 - Reports the pattern as ready, ready with warnings, or rejected with the reasons
 
-Disabled patterns and patterns with no match within the Pattern Cleanup unused-days setting are left out. The result says how many and why. Your local patterns are never changed.
+Disabled patterns, patterns with no match within the Pattern Cleanup unused-days setting and patterns still waiting for their automatic cleanup review are left out. The result says how many and why. Your local patterns are never changed.
 
 ### Splice check
 
@@ -947,7 +950,7 @@ Podcast and episode artwork fetches do the same: after a 403 with the download U
 
 ## Scheduled Database Backups
 
-MinusPod can snapshot its SQLite database to a directory on a cron schedule. The feature is off by default. The "Back up now" button runs a snapshot immediately whether or not the schedule is enabled, and is rate-limited to 6 runs per hour. Configure it in **Settings > Data and security > Scheduled backups**.
+MinusPod can snapshot its SQLite database to a directory on a cron schedule. The feature is off by default. The "Back up now" button runs a snapshot immediately whether or not the schedule is enabled, and is rate limited to 6 runs per hour. Configure it in **Settings > Data and security > Scheduled backups**.
 
 | Setting | Default | Notes |
 |---|---|---|
@@ -992,7 +995,7 @@ How each signal changes the wait. The shortest wait any signal justifies wins, a
 | Failures | After a failed check the wait doubles from the refresh interval, up to 6 hours, with up to 10 percent random spread so feeds on one host do not retry together. One good refresh resets it. This also applies with adaptive refresh off. |
 | Dormant feed | A dormant feed (see below) waits the adaptive maximum so it wakes promptly. |
 
-These always refresh right away and then recompute the wait: a Podping for the feed, a manual refresh of one feed or all feeds, adding or editing a feed, and a podcast app fetching a feed whose cached copy is more than 15 minutes old. That last one holds off while a feed is failing or a host asked us to wait, so a failing host is not hit by client polls.
+These always refresh right away and then recompute the wait: a Podping for the feed, a manual refresh of one feed or all feeds, adding or editing a feed, and a podcast app fetching a feed whose cached copy is more than 15 minutes old. That last one holds off while a feed is failing or a host asked MinusPod to wait, so a failing host is not hit by client polls.
 
 Each feed reports `nextRefreshAt`, `refreshIntervalSeconds`, `refreshIntervalReason` and `consecutiveRefreshFailures` in the API, and the feed detail page shows the next check. Feeds that fail three times in a row are listed in System Health under Feed problems, with a plain reason and a Refresh now button. On upgrade every feed is due once, in the same small batches as before, and then keeps its own schedule.
 

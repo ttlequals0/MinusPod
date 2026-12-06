@@ -4,7 +4,7 @@
 
 ---
 
-Experimental. Off by default. Nothing it suggests changes a pattern until you approve it.
+Off by default. A suggestion changes a pattern only after you approve it, except a split or text-only trim on a new pattern when [Fix new patterns automatically](#fix-new-patterns-automatically) is on.
 
 ## Contents
 
@@ -12,6 +12,7 @@ Experimental. Off by default. Nothing it suggests changes a pattern until you ap
 - [Scope: learned patterns only](#scope-learned-patterns-only)
 - [Review a chosen set](#review-a-chosen-set)
 - [Schedule and model choice](#schedule-and-model-choice)
+- [Fix new patterns automatically](#fix-new-patterns-automatically)
 - [How suggestions are produced](#how-suggestions-are-produced)
 - [Suggestion kinds](#suggestion-kinds)
 - [Sponsor names](#sponsor-names)
@@ -33,11 +34,13 @@ Review suggestions in the Cleanup tab on the Patterns page. An approved change k
 
 ## Scope: learned patterns only
 
-Pattern Cleanup only reviews patterns where `created_by = 'auto'` and `source = 'local'` and the pattern is active, meaning patterns MinusPod itself learned from your episodes. Scheduled and Run now runs never touch AdSieve patterns or manually created patterns. A run on a chosen set is the one exception, described next.
+Pattern Cleanup only reviews patterns where `created_by = 'auto'` and `source` is not `community` (local or imported) and the pattern is active, meaning patterns MinusPod itself learned from your episodes. Scheduled and Run now runs never touch AdSieve patterns or manually created patterns. A run on a chosen set is the one exception, described next.
 
 ### Review a chosen set
 
-The AdSieve review step can send a chosen set of patterns to cleanup first (Review with cleanup first). A run started with `patternIds` reviews exactly those patterns. It skips the statistics checks and the sponsor review. It also ignores the review stamp, so an unchanged pattern is reviewed again. It accepts your own patterns and AdSieve patterns you have edited. An unedited AdSieve pattern is refused with `not_edited`. You approve, reject and undo these suggestions the same way as any other, and approving one changes only your edited copy. See [AdSieve (Beta)](adsieve.md#submitting-your-own-patterns).
+The AdSieve review step can send a chosen set of patterns to cleanup first (Review with cleanup first). A run started with `patternIds` reviews exactly those patterns, up to 1000 in one request. It skips the statistics checks and the sponsor review. It also ignores the review stamp, so an unchanged pattern is reviewed again. It accepts your own patterns and AdSieve patterns you have edited. An unedited AdSieve pattern is refused with `not_edited`. You approve, reject and undo these suggestions the same way as any other, and approving one changes only your edited copy. See [AdSieve (Beta)](adsieve.md#submitting-your-own-patterns).
+
+Up to 50 patterns run as one run. More are cleaned by one background worker in consecutive runs of 50, each a separate `manual` run in the history, and the request is one use of the 6 per hour limit. The worker waits up to 30 minutes between batches for a scheduled run or a new-patterns pass to release the lock, and stops with the reason `lock_timeout` after that. A batch that ends failed (three failed calls in a row, or a rate limit) stops the rest, and what was cleaned stays. `GET /patterns/cleanup` reports it in the `selection` block: state, batches and patterns done out of the total, the current run, the stop reason (`run_failed`, `lock_timeout`, `llm_disabled`, `interrupted` or `error`) and the error text, with credentials and URL secrets redacted. If the server restarts mid-selection the remaining batches are not resumed and the block reports it stopped with the reason `interrupted`. These are runs you start yourself, so like Run now they do not pause for episodes.
 
 ## Schedule and model choice
 
@@ -58,10 +61,27 @@ A run starts in a background thread and the API call returns once it is queued. 
 
 Cleanup follows the selected provider's failover state between model calls.
 Cancelling failover or recovering the original provider takes effect on the
-next review. The failover provider uses its detection model for cleanup.
+next review. The failover provider uses its detection model for cleanup. A failed cleanup call is never retried on the failover provider and never switches ad detection to it.
 Run-history `model`, `provider`, and `credentialSlot` describe the configured
 route captured at the start. Individual request usage records show the
 provider actually called, including failover retries.
+
+## Fix new patterns automatically
+
+Off by default. The **Fix new patterns automatically** switch in the Pattern cleanup settings (`autoApplyNew`) reviews each text pattern after the episode that learned it and applies a trim or split without waiting for you. It takes effect only while **Enable scheduled cleanup** is also on, and it uses the same provider, model and prompt. Turning either switch off keeps the saved value of the other and stops new patterns from being queued.
+
+- **What is queued**: a text pattern newly inserted while an episode is processed, from detection or from a verification miss, while both switches are on. A pattern that reuses an existing near-duplicate, one made from a correction or by hand, and an AdSieve pattern are not queued. Episode processing only marks the new row; it never calls the model or waits. Nothing is queued while the LLM provider is `none` or the cleanup route is unsupported. Turning either switch off empties the queue within about a minute, and turning it back on does not requeue earlier patterns.
+- **When the pass runs**: in the background, only while no episode is processing, oldest pattern first, at most **Patterns per run** patterns per pass. If an episode starts mid-pass, the pass stops after the pattern in hand and the rest stay queued. It needs a supported chat provider and model, and does nothing while the LLM provider is `none`.
+- **Applied automatically**: a split, and a trim that changes the text alone. A trim counts at any size here, so removing a single word qualifies. A normal run still ignores a trim under 5 words and 10%.
+- **Left for you to approve**: a trim that also corrects the sponsor or category, a split that changes a piece's category or names a piece's sponsor that the learning sponsor checks would reject (an unknown single short word, or a strict prefix of a registered sponsor), a rename, a category change, retire and flag suggestions, a contaminated verdict, and any verdict on a pattern that has another pending suggestion, because approving one suggestion drops the others on that pattern. A trim or split also waits when its edges cannot be placed from word times (see Audio) or a piece would cross a merge or measured ad-insertion boundary recorded when the pattern was learned (a missing or unreadable record counts as unknown, so the suggestion waits).
+- **Undo**: an automatic change goes through the same code as an approval, so it appears under Approved in the cleanup history, its stored result has `applied.auto` set to `true`, and Undo restores the pattern as usual. A suggestion you approve yourself has no `auto` key.
+- **Audio**: each piece takes its start and end from the words it starts and ends on in the source episode's word-timed segments (a segment with no word times counts as one unit), not from an estimate inside a segment. A trim rebuilds the pattern's fingerprint over those words and fits the stored duration to them, and each split child gets a fingerprint and duration of its own, with no overlap between children. If the source episode's word-timed segments are gone, or an edge cannot be placed (it splits a word), the suggestion waits for you and nothing is guessed. With no retained original, or a rebuild that fails, the old fingerprint is turned off, so a fingerprint covering the removed text never matches. Undo restores it.
+- **Matching**: a pattern waiting for its review (`cleanup_queued` in the patterns API) shows a "Waiting for review" badge on the Patterns page (cards, table and the pattern detail dialog), and its audio section says the pattern is waiting for review and disables adding audio from a source. It does not match by text or audio, is not promoted to a wider scope, is not offered for AdSieve sharing and does not count as a known sponsor. The ad is still found by normal detection, as before the pattern existed. The pattern still counts for the duplicate check, so several episodes in a backlog learn it once. It matches again as soon as it leaves the queue: kept, trimmed, split (the parent is turned off and the children are never queued), parked after three unusable answers, or the queue emptied because the feature was switched off. A failed model call keeps it queued, so an outage of the cleanup provider delays new patterns while detection is unaffected. A pattern waits at most 24 hours: after that it is released unreviewed, matches like any pattern learned with the feature off, and scheduled cleanup reviews it later. The queue is also emptied when the LLM provider is set to `none` or the cleanup route becomes unsupported.
+- **Failures**: when the model call fails or the provider rate limits, the pass stops and the pattern stays queued; the next pass starts at least 10 minutes after the failed one began. An answer that cannot be used, or a failure after the model answered, counts as a failed review, as in any run. After three in a row the pattern leaves the queue and is parked until you force a recheck. A suggestion that can no longer be applied (the pattern changed, for example) is logged and left as it is.
+- **Priority**: an episode never waits on the pass. The pass holds no lock or write transaction that episodes use while a model call or audio rebuild runs, and it sends one request per pattern with no retries and no switch to a standby provider. A failed or rate-limited call neither pauses the queue nor changes which provider the next episode uses. The requests still count toward any manual request cap. A model call already running when an episode starts ends within 60 seconds, and a timeout counts as a failed call. An audio rebuild already running is not interrupted. A trim or split that was ready to apply at that moment is applied on the next pass without another model call.
+- **Running episodes**: an episode already being processed keeps the patterns it loaded; the next one uses the changed patterns.
+
+These passes are recorded as runs with the trigger `new_patterns`. They stay out of the run list, `lastRun`, `lastSummary` and the weekly schedule; `GET /patterns/cleanup/runs?trigger=new_patterns` lists them.
 
 ## How suggestions are produced
 
@@ -106,7 +126,7 @@ The sponsor check verifies that the name occurs in the retained text. It cannot 
 
 | Kind | What it proposes | What approving does |
 |---|---|---|
-| Trim | Removes leading and/or trailing text that isn't the sponsor read, optionally correcting its sponsor | Replaces the text and intro/outro variants, plus the sponsor when included. The audio fingerprint is rebuilt from the trimmed text's span, or kept as it was if that span cannot be found |
+| Trim | Removes leading and/or trailing text that isn't the sponsor read, optionally correcting its sponsor | Replaces the text and intro/outro variants, plus the sponsor when included. The audio fingerprint is rebuilt from the trimmed text's span. If it cannot be rebuilt, the old fingerprint is turned off so it stops matching the removed text, and the failure is reported. The pattern keeps matching by text, and Undo turns the fingerprint back on |
 | Split | Two or more sponsors read back to back become separate patterns | Creates the new patterns and disables the original, with a reason noting the split. Each new pattern gets its own audio fingerprint from the original's source episode, if that episode's original audio is retained and the original's audio is on |
 | Rename | The sponsor on the pattern doesn't match what's actually read | Re-resolves the sponsor and updates the pattern's sponsor link |
 | Category | The category doesn't match the pattern's content | Updates the pattern category |
@@ -127,8 +147,8 @@ Sponsor names learned from transcripts carry transcription errors, and a show or
 | Kind | What it proposes | What approving does |
 |---|---|---|
 | `sponsor_rename` | The name is a misspelling or mishearing of a company | Gives the row the corrected name and keeps the old name as an alias, so existing matches and the readiness name check still work |
-| `sponsor_merge` | The row is the same company as another row | Moves the row's patterns and corrections to the other row, adds its name and aliases there as aliases, adds its tags, and retires the row (`is_active` off, as a sponsor removed from the seed list is). A merge also stops the readiness check from rejecting a pattern for naming the other row. The suggestion's `gainedTags` lists the tags the kept sponsor gains, and undo restores its exact tag set |
-| `sponsor_not_sponsor` | The name is a show, host or network, not an advertiser | Retires the row. Its patterns stay active and keep matching, since they were learned from real ad reads, and nothing is deleted. A retired row keeps its tags, so its community patterns match on the same feeds as before. The name is no longer offered to the model, to sponsor lookup lists or to the readiness name scan |
+| `sponsor_merge` | The row is the same company as another row | Moves the row's patterns and corrections to the other row, adds its name and aliases there as aliases, and retires the row (`is_active` off, as a sponsor removed from the seed list is). A merge also stops the readiness check from rejecting a pattern for naming the other row. |
+| `sponsor_not_sponsor` | The name is a show, host or network, not an advertiser | Retires the row. Its patterns stay active and keep matching, since they were learned from real ad reads, and nothing is deleted. The name is no longer offered to the model, to sponsor lookup lists or to the readiness name scan |
 
 Which sponsors are reviewed: active sponsors made on this instance (not by community sync) that have at least one active learned pattern, never reviewed first, then oldest review. A sponsor is skipped until its name, aliases or learned pattern set changes. Seed-list sponsors, sponsors created by community sync and sponsors without learned patterns are not reviewed, and a seed-list or synced sponsor is never renamed, merged away or retired here, because startup seeding and sync would put the name back. A seed-list or synced sponsor can still be the row another sponsor is merged into. A run reviews at most the batch size set under Patterns per run, counting patterns and sponsors together; sponsors use a fifth of it (at least one, none when the batch is 1) and the patterns take the rest. Sponsor reviews are counted in the run's reviewed and suggested totals. A sponsor whose review fails or comes back unusable three times is parked until a forced recheck, which also clears pending sponsor suggestions.
 
@@ -186,7 +206,7 @@ Runs, checks, proposals, and linked usage use the cleanup run's start date. Unli
 
 Checks count run/pattern pairs; distinct checks count unique patterns in the selected run cohort. Suggestions and changed patterns count distinct pattern IDs. Action rows group by the action kind stored for each proposal, not every field that an action changed. Proposed counts each run/pattern pair once per action type, regardless of suggestion status.
 
-Accepted includes actions later reverted. Applied means currently approved, and the accepted and applied columns overlap. Reverted counts approved actions later undone. These counts are not independent totals.
+Accepted includes actions later reverted. Applied means currently approved, and the accepted and applied columns overlap. Reverted counts approved actions later undone.
 
 Pending actions await a decision. Approved actions are applied. Rejected actions were declined, while undone actions were approved and later reverted. Superseded counts pending actions replaced by a later proposal; those records retain their rejected status and a superseded timestamp. Deleting a pattern preserves its action counts in a compact history record without retaining its text or suggestion payload.
 
@@ -198,10 +218,10 @@ All routes are under `/api/v1`, and every `POST`/`PUT` needs the `X-CSRF-Token` 
 
 | Route | Purpose |
 |---|---|
-| `GET /patterns/cleanup` | Settings plus live state: `inProgress`, `lastRun` (start of the newest run), `lastSummary` and `lastError` (newest finished run), pending counts by kind, and `sponsorPending` for sponsor-name suggestions |
-| `PUT /settings/pattern-cleanup` | Update the six settings |
-| `POST /patterns/cleanup/run` | Start a run (`{"force": true}` to force, or `{"patternIds": [...]}`, 1 to 50 ids, to review exactly those patterns); 202 with `{"runId"}`, 400 `not_edited` for an unedited AdSieve pattern, 409 if one is already running, rate limited to 6/hour |
-| `GET /patterns/cleanup/runs` | Recent runs, newest first |
+| `GET /patterns/cleanup` | Settings plus live state: `inProgress`, `lastRun` (start of the newest scheduled or manual run), `lastSummary` and `lastError` (newest finished run), pending counts by kind, and `sponsorPending` for sponsor-name suggestions |
+| `PUT /settings/pattern-cleanup` | Update the seven settings |
+| `POST /patterns/cleanup/run` | Start a run (`{"force": true}` to force, or `{"patternIds": [...]}`, 1 to 1000 ids, to review exactly those patterns, in runs of 50 above that size); 202 with `{"runId"}` (plus `batches` above 50 ids), 400 `not_edited` for an unedited AdSieve pattern, 409 if one is already running, rate limited to 6/hour |
+| `GET /patterns/cleanup/runs` | Recent scheduled and manual runs, newest first; `?trigger=new_patterns` lists the new-patterns passes instead |
 | `GET /patterns/cleanup/suggestions` | List suggestions, filterable by `status` and `kind`; paginate with `limit` (1-200, default 50) and `before_id` (smallest id already loaded); `offset` remains supported |
 | `POST /patterns/cleanup/suggestions/{id}/approve` | Approve one suggestion |
 | `POST /patterns/cleanup/suggestions/{id}/reject` | Reject one suggestion |
@@ -235,7 +255,7 @@ See [`openapi.yaml`](../openapi.yaml) for the full request and response schemas 
 
 Run requests may omit the body. If supplied, the body must be a JSON object
 and `force` must be a boolean. Settings updates require a non-empty object;
-`enabled` must be a boolean, `cron` a string, and numeric settings integers.
+`enabled` and `autoApplyNew` must be booleans, `cron` a string, and numeric settings integers.
 Malformed requests return HTTP 400 before starting work or saving any fields.
 Stale approvals, rejections, and unsafe undo operations return HTTP 409.
 
@@ -252,6 +272,7 @@ All settings are under `PUT /api/v1/settings/pattern-cleanup`; database only, no
 | Payload key | Kind / range | Default |
 |---|---|---|
 | `enabled` | bool | `false` |
+| `autoApplyNew` | bool; review new patterns in the background and apply a trim or split automatically; takes effect only while `enabled` is on | `false` |
 | `cron` | 5-field cron expression, UTC | `0 4 * * 0` |
 | `batchSize` | int, 1-200 | `25` |
 | `unusedDays` | int, 7-3650 | `90` |

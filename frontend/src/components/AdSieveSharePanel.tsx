@@ -14,7 +14,7 @@ import { ACTION_FILL } from './ActionRow';
 import { SHARE_LABEL } from './AdSieveShareInfoModal';
 import { ShareButtonContent } from './AdSieveIcon';
 import { AdSieveCleanupFirst } from './AdSieveCleanupFirst';
-import { ReadinessWarnings, SponsorTagsEditor, SponsorTagsToggle } from './SponsorTagsEditor';
+import { ReadinessWarnings, SponsorOverrideEditor, SponsorOverrideToggle } from './SponsorOverrideEditor';
 import { BAND_LABEL, SendList, submissionResultView } from './AdSieveReviewStep';
 import { useAdSieveWriteBlock } from './AdSieveWriteNotice';
 import { DemoDisabled } from './DemoDisabled';
@@ -28,6 +28,7 @@ const OMITTED_TEXT = {
   disabled: 'This pattern is turned off, so it cannot be shared.',
   unused: 'This pattern has not matched lately, so it cannot be shared.',
   submitted: 'This pattern was already submitted.',
+  queued: 'This pattern is waiting for its automatic review, so it cannot be shared.',
 } as const;
 const POLL_LIMIT = 60;
 const OVERRIDE_RECHECK_MS = 400;
@@ -53,7 +54,7 @@ interface Props {
 export function AdSieveSharePanel({ pattern, active, unsaved }: Props) {
   const queryClient = useQueryClient();
   const sync = useCommunitySyncStatus();
-  const { blocked, notice } = useAdSieveWriteBlock(sync.data);
+  const { blocked, rateLimited, notice } = useAdSieveWriteBlock(sync.data);
   const [seen, setSeen] = useState(false);
   const [tier, setTier] = useState<ShareTier | null>(null);
   const [cleanupPending, setCleanupPending] = useState(false);
@@ -86,7 +87,7 @@ export function AdSieveSharePanel({ pattern, active, unsaved }: Props) {
   const warnings = preview?.warnings.find((w) => w.id === pattern.id)?.warnings ?? [];
   const ready = !!preview && preview.ready.includes(pattern.id) && !!submission;
   const omitted = preview ? (Object.keys(OMITTED_TEXT) as (keyof typeof OMITTED_TEXT)[])
-    .find((k) => preview.omitted_reasons[k] > 0) : undefined;
+    .find((k) => (preview.omitted_reasons[k] ?? 0) > 0) : undefined;
 
   const send = useMutation({
     mutationFn: () => submitCommunityPatterns([{ id: pattern.id, tier: submission!.tier, ...(applied ? { overrides: applied } : {}) }]),
@@ -126,8 +127,8 @@ export function AdSieveSharePanel({ pattern, active, unsaved }: Props) {
   const editBusy = send.isPending || cleanupPending || unsaved;
   const editor = (
     <div className="space-y-2">
-      <SponsorTagsToggle open={editing} disabled={editBusy} className="max-sm:w-full" onToggle={() => setEditing((o) => !o)} />
-      {editing && <SponsorTagsEditor patternId={pattern.id} base={submission?.base ?? { sponsor: pattern.sponsor ?? '', aliases: [], tags: [] }} override={override}
+      <SponsorOverrideToggle open={editing} disabled={editBusy} className="max-sm:w-full" onToggle={() => setEditing((o) => !o)} />
+      {editing && <SponsorOverrideEditor patternId={pattern.id} base={submission?.base ?? { sponsor: pattern.sponsor ?? '', aliases: [] }} override={override}
         disabled={editBusy} onChange={setOverride} />}
     </div>
   );
@@ -155,6 +156,9 @@ export function AdSieveSharePanel({ pattern, active, unsaved }: Props) {
           </div>
           {result?.detail && (
             <ul className="text-xs text-muted-foreground list-disc pl-5">{result.detail.map((d, i) => <li key={i}>{d}</li>)}</ul>
+          )}
+          {rateLimited && send.data?.held && send.data.held.count > 0 && (
+            <p className="text-xs text-muted-foreground">Waiting in the send queue. It goes out after {formatDateTime(send.data.held.until)}.</p>
           )}
           {alreadySent && pattern.community_submitted_at && !result && (
             <p className="text-xs text-muted-foreground">Sent {formatDateTime(pattern.community_submitted_at)}.</p>

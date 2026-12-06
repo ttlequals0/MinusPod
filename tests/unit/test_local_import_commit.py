@@ -237,6 +237,32 @@ def test_get_import_status_reads_directly_from_file_no_registry(db_storage, loca
     assert status['report'] == report
 
 
+def test_a_commit_finishing_during_a_status_read_is_not_reported_interrupted(db_storage, local_feed):
+    """The commit thread writes its final state, then frees the lock; a poll that sees the free lock must see that state."""
+    db, storage = db_storage
+    slug = local_feed
+    local_import._write_job_state(storage, slug, {
+        'state': 'running', 'processed': 0, 'total': 1, 'startedAt': NOW_ISO, 'report': None})
+    done = {'state': 'done', 'processed': 1, 'total': 1, 'startedAt': NOW_ISO, 'report': {'committed': []}}
+
+    def thread_finishes_first(*args):
+        local_import._write_job_state(storage, slug, done)
+        return False
+
+    with patch.object(local_import, '_lock_is_held', thread_finishes_first):
+        assert local_import.get_import_status(slug, storage)['state'] == 'done'
+    assert local_import.get_import_status(slug, storage)['state'] == 'done'
+
+
+def test_an_interrupted_import_is_logged(db_storage, local_feed, caplog):
+    db, storage = db_storage
+    local_import._write_job_state(storage, local_feed, {
+        'state': 'running', 'processed': 0, 'total': 1, 'startedAt': NOW_ISO, 'report': None})
+    with caplog.at_level('WARNING'):
+        assert local_import.get_import_status(local_feed, storage)['state'] == 'error'
+    assert 'reporting it interrupted' in caplog.text
+
+
 def test_stale_running_state_with_free_lock_reports_interrupted(db_storage, local_feed):
     """A worker that crashed mid-commit (e.g. OOM-killed) leaves the state file on 'running' but the
     OS releases its flock; get_import_status must self-heal that into 'error', not claim the import

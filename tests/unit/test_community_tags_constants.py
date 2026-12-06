@@ -1,56 +1,27 @@
-"""Tests for utils.community_tags loaders and PII helpers."""
+"""Tests for utils.community_tags seed loader, contract pin and PII helpers."""
 import os
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', 'src'))
 
 from utils.community_tags import (  # noqa: E402
-    UNIVERSAL_TAG,
     CONSUMER_EMAIL_DOMAINS,
+    PINNED_CONTRACT_VERSION,
     is_tollfree,
-    map_itunes_category,
     sponsor_seed,
-    valid_tags,
 )
 
 
-def test_valid_tags_includes_universal_and_vocab():
-    vt = valid_tags()
-    assert UNIVERSAL_TAG in vt
-    # spot-check vocabulary entries
-    assert 'tech' in vt
-    assert 'mental_health' in vt
-    assert 'true_crime' in vt
-    assert 'gambling' in vt
-
-
-def test_sponsor_seed_rows_have_name_aliases_and_tags():
+def test_sponsor_seed_rows_have_name_and_aliases_only():
     seed = sponsor_seed()
-    assert seed
+    assert len(seed) == 254
     for row in seed:
-        assert {'name', 'aliases', 'tags'} <= row.keys()
+        assert row.keys() == {'name', 'aliases'}
         assert isinstance(row['aliases'], list)
-        assert isinstance(row['tags'], list)
 
 
-def test_sponsor_seed_universal_marker_present():
-    seed = sponsor_seed()
-    universal_count = sum(1 for s in seed if UNIVERSAL_TAG in s['tags'])
-    # Plan promises many sponsors carry universal; sanity check at least 10.
-    assert universal_count >= 10
-
-
-def test_itunes_category_map_basic():
-    assert map_itunes_category('Technology') == 'technology'
-    assert map_itunes_category('technology') == 'technology'
-    assert map_itunes_category('True Crime') == 'true_crime'
-    assert map_itunes_category('Health & Fitness') == 'health'
-    assert map_itunes_category('Mental Health') == 'mental_health'
-    assert map_itunes_category('Comedy Interviews') == 'comedy'
-    # Unknown returns None.
-    assert map_itunes_category('Knitting Club Reviews') is None
-    assert map_itunes_category('') is None
-    assert map_itunes_category(None) is None  # type: ignore[arg-type]
+def test_pinned_contract_version():
+    assert PINNED_CONTRACT_VERSION == '0.16.0'
 
 
 def test_consumer_email_domains_complete():

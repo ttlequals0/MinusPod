@@ -37,7 +37,7 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 **Ad Reviewer** - An optional second LLM that double-checks each planned cut before it happens and can confirm, adjust, reject, or resurrect a detection. Off by default. It needs an LLM provider; System One and TypeSafe are not supported for it. [Configuration > Ad Reviewer](configuration.md#ad-reviewer)
 
-**Addressing mode** - How the LLM names an ad's position: `timestamps` (it invents start and end times) or `segment_ids` (it names numbered transcript lines that MinusPod maps to exact times). The Ad addressing mode setting is experimental and `random` draws one per run. Each LLM-detected marker records the mode it was detected under (`addressing_mode`) and the model's raw bounds (`llm_start`, `llm_end`), and the stats API compares reviewer verdicts, correction rates and snap distance per mode. [Configuration > Ad Addressing Mode](configuration.md#ad-addressing-mode)
+**Addressing mode** - How the LLM names an ad's position: `timestamps` (it invents start and end times) or `segment_ids` (it names numbered transcript lines that MinusPod maps to exact times). The Ad addressing mode setting is experimental and `random` draws one per run. Each LLM-detected marker records the mode it was detected under (`addressing_mode`) and the model's raw bounds (`llm_start`, `llm_end`). The stats API compares reviewer verdicts, correction rates and snap distance per mode. [Configuration > Ad Addressing Mode](configuration.md#ad-addressing-mode)
 
 **Ads cut by AdSieve patterns (AdSieve)** - The Stats tile counting ads that an AdSieve pattern matched and that were cut. Each cut is logged once with the pattern's source as it was then, so a later sync or removal does not change the count. [AdSieve (Beta) > Statistics](adsieve.md#statistics)
 
@@ -129,7 +129,7 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 **Download User-Agent override** - A per-feed download identifier in Feed settings > Advanced. Blank inherits the global string; cross-fetch still uses a different podcast client. [Configuration > Outbound Requests](configuration.md#outbound-requests)
 
-**Description chapter trim** - A per-feed rule that cuts a span regardless of detection. The span starts at a description timestamp line or a chapter (published or generated) whose title matches a pattern and runs to the end of the episode (from the first match) or, for every match, to the next chapter. Matching generated chapters queue one recut. [Configuration > Chapter trim](configuration.md#chapter-trim)
+**Description chapter trim** - A per-feed rule that cuts a span regardless of detection. The span starts at a description timestamp line or a chapter (published or generated) whose title matches a pattern. It runs to the end of the episode (from the first match) or, for every match, to the next chapter. Matching generated chapters queue one recut. [Configuration > Chapter trim](configuration.md#chapter-trim)
 
 **Dry-run import plan** - The preview a bulk archive-import scan returns before anything is written: every file matched to an episode, every rejected file with a reason, and the publish date each episode would get. Committing re-checks the same files and refuses if anything changed underneath the plan. [Local Feeds > Scan, then commit](local-feeds.md#scan-then-commit)
 
@@ -179,7 +179,7 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 ## I
 
-**Import directory** - The user-managed folder for a local feed's archive import, `<data>/import/<slug>/`. You place audio and sidecar files there yourself; on a successful commit MinusPod moves the audio out and deletes that episode's sidecars along with it, leaving a rejected or errored file's sidecars in place to fix and re-scan. [Local Feeds > Bulk import](local-feeds.md#bulk-import)
+**Import directory** - The user-managed folder for a local feed's archive import, `<data>/import/<slug>/`. You place audio and sidecar files there yourself. On a successful commit MinusPod moves the audio out and deletes that episode's sidecars, leaving a rejected or errored file's sidecars in place to fix and re-scan. [Local Feeds > Bulk import](local-feeds.md#bulk-import)
 
 ## J
 
@@ -259,7 +259,7 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 **Pattern** - Anything MinusPod has learned from confirmed ads and reapplies to new episodes: text patterns from transcripts and audio fingerprints. Patterns catch repeat ads without spending LLM tokens. [How It Works > Pattern Learning](how-it-works.md#pattern-learning)
 
-**Pattern Cleanup** - An experiment that reviews learned text patterns with an LLM and suggests trims, splits, sponsor corrections, category changes, and disabling unused or unreliable patterns. It supports scheduled and manual runs, with a separate provider and model choice. [Pattern Cleanup](pattern-cleanup.md)
+**Pattern Cleanup** - Reviews learned text patterns with an LLM and suggests trims, splits, sponsor corrections, category changes, and disabling unused or unreliable patterns. It supports scheduled and manual runs, with a separate provider and model choice. An optional switch also fixes new patterns automatically. [Pattern Cleanup](pattern-cleanup.md)
 
 **Podping** - An opt-in listener that watches the Hive blockchain for publish notifications and refreshes a matching feed immediately. Its RPC server list is editable in settings and through the API. System Health identifies the active RPC node, checks every fallback every five minutes, and can check them on demand. Scheduled feed polling continues either way. [Podcasting 2.0 > Podping](podcasting-2.0.md#podping)
 
@@ -391,8 +391,6 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 ## T
 
-**Tag (AdSieve)** - A label from a fixed list that names the podcast genre or sponsor industry a sponsor fits. The readiness check warns when a sponsor has none. Pick tags from the list on the Sponsors tab to save them on the sponsor, or in the Share tab or the bulk review step to change one submission only. [AdSieve (Beta) > Tags](adsieve.md#tags)
-
 **Text pattern** - A learned chunk of ad transcript matched against new episodes by similarity. Deterministic: if the same ad copy appears, it hits. [How It Works > Pattern Learning](how-it-works.md#pattern-learning)
 
 **Text recurrence hint** - An optional signal that flags transcript spans repeating near-verbatim across a show's last two or more episodes (intros, credits, boilerplate) and passes them to pass 1 detection as a hint. Off by default, and never enough by itself to cut anything. [Configuration > Text recurrence hints](configuration.md#text-recurrence-hints)
@@ -436,6 +434,8 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 **Version pause (AdSieve)** - The pause on submitting and voting when the server reports an API version, its contract version, that this MinusPod does not expect. Patterns still sync, queued items wait, and they send once the versions match. [AdSieve (Beta) > The send queue and the rate limit](adsieve.md#the-send-queue-and-the-rate-limit)
 
 ## W
+
+**Waiting for review (pattern)** - The state of a newly learned pattern queued for its automatic Pattern Cleanup review. It is left out of text and audio matching, scope promotion and AdSieve sharing until the review has run, for at most 24 hours. A badge on the Patterns page shows it. [Pattern Cleanup > Fix new patterns automatically](pattern-cleanup.md#fix-new-patterns-automatically)
 
 **Watch window** - The days after a YouTube video is published during which MinusPod keeps checking SponsorBlock, queues the episode when marks appear, and recuts it when the marks change. The watch ceiling ends it. [YouTube Feeds > How processing works](youtube-feeds.md#how-processing-works)
 

@@ -261,6 +261,7 @@ TABLE_DDL['episodes'] = """CREATE TABLE IF NOT EXISTS episodes (
     chapters_regen_started_at TEXT,
     chapters_regen_error TEXT,
     season_number INTEGER,
+    episode_type TEXT,
     p20_item_json TEXT,
     tags TEXT NOT NULL DEFAULT '[]',
     deletion_requested_at TEXT,
@@ -473,6 +474,8 @@ TABLE_DDL['ad_patterns'] = """CREATE TABLE IF NOT EXISTS ad_patterns (
     cleanup_reviewed_at TEXT,
     cleanup_reviewed_hash TEXT,
     cleanup_stats_reviewed TEXT,
+    cleanup_queued INTEGER,
+    cleanup_hard_times TEXT,
     audio_removed INTEGER NOT NULL DEFAULT 0,
     community_vote TEXT,
     community_vote_reason TEXT,
@@ -1002,7 +1005,8 @@ TABLE_DDL['community_pattern_snapshots'] = """CREATE TABLE IF NOT EXISTS communi
     cursor TEXT,
     pattern_count INTEGER NOT NULL,
     rows_z BLOB NOT NULL,
-    dependents_z BLOB
+    dependents_z BLOB,
+    server_origin TEXT
 )"""
 
 # Submissions and votes waiting for the pattern server; body is the exact JSON to send and never holds the instance ID.
@@ -1301,6 +1305,7 @@ CREATE INDEX IF NOT EXISTS idx_patterns_sponsor_id ON ad_patterns(sponsor_id) WH
 CREATE INDEX IF NOT EXISTS idx_patterns_source ON ad_patterns(source, is_active);
 CREATE INDEX IF NOT EXISTS idx_patterns_community_id ON ad_patterns(community_id) WHERE community_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_patterns_scope ON ad_patterns(scope, network_id, podcast_id) WHERE is_active = 1;
+CREATE INDEX IF NOT EXISTS idx_patterns_cleanup_queued ON ad_patterns(cleanup_queued) WHERE cleanup_queued IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_fingerprints_pattern ON audio_fingerprints(pattern_id);
 CREATE INDEX IF NOT EXISTS idx_corrections_pattern ON pattern_corrections(pattern_id);
 CREATE INDEX IF NOT EXISTS idx_corrections_podcast_episode

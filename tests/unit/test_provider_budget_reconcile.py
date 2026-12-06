@@ -115,7 +115,7 @@ def _run_pipeline(required_providers, admissions, spends=None, incomplete_spend=
 
     Isolates the provider-reservation lifecycle at Stage 3 and finalize; same harness as test_skip_second_pass.py."""
     podcast_row = {'id': 1, 'slug': 'budget-feed', 'description': None,
-                   'tags': None, 'dai_platform': None,
+                   'dai_platform': None,
                    'passthrough_enabled': None, 'skip_ad_detection': None,
                    'skip_second_pass': None}
     with ExitStack() as stack:

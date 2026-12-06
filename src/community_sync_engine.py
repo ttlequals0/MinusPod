@@ -51,7 +51,7 @@ PLACEMENT_REASONS = frozenset({REASON_NO_NETWORK, REASON_NO_PLATFORM, REASON_NO_
 REASON_FILTERED_LANGUAGE = 'filtered_language'
 _IMPORT_FIELDS = (
     'community_id', 'text_template', 'intro_variants', 'outro_variants', 'avg_duration', 'category', 'sponsor',
-    'sponsor_aliases', 'sponsor_tags', 'source_language', 'tier', 'network_id', 'ad_platform_id', 'last_confirmed_at',
+    'sponsor_aliases', 'source_language', 'tier', 'network_id', 'ad_platform_id', 'last_confirmed_at',
 )
 
 
@@ -87,7 +87,9 @@ class _Run:
 
 
 def content_hash_of(pattern: dict) -> str:
-    """sha256 of the public pattern as canonical JSON; changes whenever the server's copy changes."""
+    """sha256 of the imported fields as canonical JSON; a key the importer ignores cannot change it."""
+    if isinstance(pattern, dict):
+        pattern = {key: pattern[key] for key in _IMPORT_FIELDS if key in pattern}
     raw = json.dumps(pattern, sort_keys=True, separators=(',', ':'), ensure_ascii=False)
     return hashlib.sha256(raw.encode('utf-8')).hexdigest()
 

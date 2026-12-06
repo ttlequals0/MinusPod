@@ -1,7 +1,6 @@
-"""Community pattern readiness check: quality gates, tag validation, PII strip and sponsor classification on local patterns."""
+"""Community pattern readiness check: quality gates, PII strip and sponsor classification on local patterns."""
 from __future__ import annotations
 
-import json
 import logging
 import re
 import unicodedata
@@ -10,7 +9,7 @@ from typing import NamedTuple
 
 from brand_contamination import contaminating_brands
 from brand_matchers import BrandScan, brand_scan, normalize_aliases
-from config import SEGMENT_CATEGORIES
+from config import SEGMENT_CATEGORIES, is_queued
 from database.podcasts import is_local_feed
 from community_submit import SUBMITTED_RESULTS, BAND_DUPLICATE, band_of, dedupe_edited
 from community_text_rules import MAX_ALIASES, MAX_DURATION_SECONDS, clean, valid_language, validate_sponsor_name
@@ -32,7 +31,6 @@ from utils.community_tags import (
     PHONE_REGEX,
     is_tollfree,
     sponsor_seed,
-    valid_tags,
 )
 
 logger = logging.getLogger('podcast.community_export')
@@ -123,12 +121,11 @@ def _gate_category(pattern: dict) -> str:
 
 
 class _Subject(NamedTuple):
-    """What a pattern is exported as: its tier, its stored sponsor row, and the name, aliases and tags it ships."""
+    """What a pattern is exported as: its tier, its stored sponsor row, and the name and aliases it ships."""
     category: str
     row: dict | None
     name: str | None
     aliases: list[str]
-    tags_override: list | None
 
     @property
     def show_tier(self) -> bool:
@@ -139,13 +136,11 @@ def _resolve_subject(pattern: dict, sponsors: list[dict], override: dict | None)
     """The one place the category, stored sponsor row and contributor override are combined."""
     category = _gate_category(pattern)
     if category in SHOW_TIER_CATEGORIES:
-        return _Subject(category, None, None, [], None)
+        return _Subject(category, None, None, [])
     override = override or {}
     row = next((s for s in sponsors if s['id'] == pattern.get('sponsor_id')), None)
     override_name = (override.get('sponsor') or '').strip() or None
     override_aliases = override.get('sponsor_aliases')
-    override_tags = override.get('sponsor_tags')
-    tags_override = list(override_tags) if isinstance(override_tags, list) else None
     if category in NAMED_PROMO_CATEGORIES:
         name = override_name or pattern.get('sponsor') or (row or {}).get('name')
         if isinstance(override_aliases, list):
@@ -160,7 +155,7 @@ def _resolve_subject(pattern: dict, sponsors: list[dict], override: dict | None)
             aliases = list(override_aliases)
         else:
             aliases = normalize_aliases(row.get('aliases')) if row else []
-    return _Subject(category, row, name, aliases, tags_override)
+    return _Subject(category, row, name, aliases)
 
 
 def _promo_name_reasons(subject: _Subject, text: str) -> list[str]:
@@ -243,25 +238,6 @@ def _quality_gates(
     return reasons
 
 
-def _row_tags(row: dict | None) -> list:
-    try:
-        return json.loads((row or {}).get('tags') or '[]')
-    except (TypeError, ValueError):
-        return []
-
-
-def _validate_tags(subject: _Subject) -> list[str]:
-    """Reject any tag not in VALID_TAGS, among the tags the payload will carry."""
-    if subject.tags_override is not None:
-        tags = subject.tags_override
-    elif _seed_tags(subject.name or '') is not None:
-        return []
-    else:
-        tags = _row_tags(subject.row)
-    vt = valid_tags()
-    return [f'unknown tag: {t}' for t in tags or [] if t not in vt]
-
-
 @lru_cache(maxsize=1)
 def _seed_index() -> tuple[dict, dict]:
     """Seed rows by lowercased name and by lowercased alias."""
@@ -287,12 +263,6 @@ def _classify_sponsor(sponsor_name: str) -> tuple[str, dict | None]:
     return 'unknown', None
 
 
-def _seed_tags(sponsor_name: str) -> list[str] | None:
-    """The seed list's tags for the sponsor, or None when the seed has none."""
-    _, seed_row = _classify_sponsor(sponsor_name)
-    return list(seed_row['tags']) if seed_row and seed_row['tags'] else None
-
-
 def _safe_parse_variants(value) -> list[str]:
     """The string items of the intro/outro_variants column, which older rows hold encoded twice."""
     parsed = decode_json_list(value, 2) if isinstance(value, str) else None
@@ -301,7 +271,6 @@ def _safe_parse_variants(value) -> list[str]:
 
 def _strip_metadata(pattern: dict, subject: _Subject, tier: str, shared_id: str | None) -> dict:
     """Build the export payload from the pattern and its resolved subject, leaving out local metadata."""
-    sponsor_tags = subject.tags_override if subject.tags_override is not None else _row_tags(subject.row)
     duration = pattern.get('avg_duration') or 0
     payload = {
         # The tier and its shared id replace the local scope; no slug, podcast id or URL travels.
@@ -313,7 +282,6 @@ def _strip_metadata(pattern: dict, subject: _Subject, tier: str, shared_id: str 
         'avg_duration': duration if duration > 0 else None,
         'sponsor': subject.name,
         'sponsor_aliases': list(subject.aliases),
-        'sponsor_tags': list(sponsor_tags),
         'source_language': pattern.get('source_language'),
     }
     if shared_id:
@@ -340,8 +308,6 @@ def build_export_payload(
     """
     subject = _resolve_subject(pattern, sponsors, override)
     failures = _quality_gates(pattern, subject, sponsors, scan=scan, own_names=own_names)
-    if not subject.show_tier:
-        failures.extend(_validate_tags(subject))
     if failures:
         raise ExportError(failures)
 
@@ -352,26 +318,22 @@ def build_export_payload(
     else:
         if sponsor_match == 'exact':
             _use_seed_spelling(payload, seed_row['name'])
-        seed_tags = _seed_tags(payload['sponsor']) if subject.tags_override is None else None
-        if seed_tags:
-            payload['sponsor_tags'] = seed_tags
     payload['sponsor_match'] = sponsor_match
     return payload
 
 
 def _base_values(pattern, sponsors, payload, override, build_kwargs) -> dict:
-    """Sponsor, aliases and tags the payload carries with no override, the starting point for the editor."""
+    """Sponsor and aliases the payload carries with no override, the starting point for the editor."""
     if override:
         try:
             payload = build_export_payload(pattern, sponsors, **build_kwargs)
         except ExportError:
             # Runs when the stored values fail a gate that the override cleared; start from them unprocessed.
             subject = _resolve_subject(pattern, sponsors, None)
-            return {'sponsor': subject.name or '', 'aliases': list(subject.aliases), 'tags': []}
+            return {'sponsor': subject.name or '', 'aliases': list(subject.aliases)}
     return {
         'sponsor': payload.get('sponsor') or '',
         'aliases': list(payload.get('sponsor_aliases') or []),
-        'tags': list(payload.get('sponsor_tags') or []),
     }
 
 
@@ -404,8 +366,6 @@ def _readiness_warnings(pattern: dict, payload: dict) -> list[dict]:
     if payload.get('tier_limit') != 'show':
         if _gate_category(pattern) == 'sponsor' and payload['sponsor_match'] not in ('exact', 'alias'):
             found.append({'code': 'new_sponsor', 'message': 'new sponsor, check the spelling'})
-        if not payload['sponsor_tags']:
-            found.append({'code': 'missing_tag', 'message': 'add a tag'})
         if foreign_domain_labels(payload['sponsor'], payload['text_template'], payload['sponsor_aliases']):
             found.append({'code': 'foreign_domain', 'message': "names a web domain that is not the sponsor's"})
     found.extend(_ragged_edge_warnings(payload['text_template'], pattern.get('category')))
@@ -472,7 +432,7 @@ class Readiness(NamedTuple):
     ready: the cleaned payload of each ready pattern.
     rejected: `{id, sponsor, reasons:[str], code}` for patterns that failed pre-flight; `code` names the kind of failure.
     warnings: `{id, sponsor, warnings:[{code, message}]}` for ready patterns with non-blocking findings.
-    omitted: `{id, reason}` ('disabled' or 'unused') for patterns left out of the list, not rejected.
+    omitted: `{id, reason}` ('disabled', 'queued' or 'unused') for patterns left out of the list, not rejected.
     tiers: `{id, allowed:[tier], narrowest}` for each ready pattern; a pattern with no allowed tier is rejected.
     """
     ready: list[dict]
@@ -505,7 +465,7 @@ REASON_VARIANT_KEEPS_SPONSOR = "A variant keeps the original's sponsor and langu
 REASON_TOO_CLOSE = 'Too close to the AdSieve original to be a variant.'
 REASON_LOCAL_FEED = 'This pattern comes from a local feed, which is not shared.'
 REASON_TIER_NOT_ALLOWED = 'That sharing tier is not allowed for this pattern.'
-# Stable `code` of a rejection; only `invalid` can be fixed by editing the sponsor or tags.
+# Stable `code` of a rejection; only `invalid` can be fixed by editing the sponsor.
 REJECT_NOT_FOUND = 'not_found'
 REJECT_ADSIEVE_STATE = 'adsieve_state'
 REJECT_LOCAL_FEED = 'local_feed'
@@ -517,6 +477,7 @@ REASON_OMITTED = {
     'submitted': 'Already submitted.',
     'disabled': 'Turned off, so it is left out.',
     'unused': 'Not matched lately, so it is left out.',
+    'queued': 'Waiting for its automatic cleanup review, so it is left out.',
 }
 
 
@@ -607,6 +568,9 @@ def check_readiness(
                 continue
         if not pattern.get('is_active', 1):
             omitted.append({'id': pid, 'reason': 'disabled'})
+            continue
+        if is_queued(pattern):
+            omitted.append({'id': pid, 'reason': 'queued'})
             continue
         if is_unused(pattern, unused_days):
             omitted.append({'id': pid, 'reason': 'unused'})

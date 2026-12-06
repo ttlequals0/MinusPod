@@ -1771,7 +1771,6 @@ export interface Sponsor {
   category: string | null;
   segment_category: SegmentCategory | null;
   common_ctas: string[];
-  tags: string[];
   is_active: boolean;
   pattern_count: number;
   last_matched_at: string | null;

@@ -22,16 +22,18 @@ import StatTile from './StatTile';
 import ToggleSwitch from './ToggleSwitch';
 import { subHeading } from './pageStyles';
 
+const WAITING_REASON = 'Waiting for its automatic review. Add audio after Pattern Cleanup has reviewed this pattern.';
 const NO_SOURCE_REASON = 'No source audio is available. Use Add audio to pattern on a text pattern detection in the Detected ads tab or on the episode page.';
 
-function AddFromSource({ patternId, source, onAdded }: {
+function AddFromSource({ patternId, source, waiting, onAdded }: {
   patternId: number;
   source: AudioDetail['addSource'];
+  waiting: boolean;
   onAdded: () => void;
 }) {
   const rebuild = usePatternAudioRebuild(patternId, onAdded);
   const reasonId = useId();
-  const reason = !source ? NO_SOURCE_REASON : !source.available ? 'Source audio expired' : null;
+  const reason = !source ? (waiting ? WAITING_REASON : NO_SOURCE_REASON) : !source.available ? 'Source audio expired' : null;
   return (
     <div className="flex flex-col items-start gap-1">
       <DemoDisabled>
@@ -161,6 +163,7 @@ export default function PatternAudioSection({ pattern, active = true }: { patter
         <AddFromSource
           patternId={pattern.id}
           source={detail.addSource ?? null}
+          waiting={!!detail.waitingForReview}
           onAdded={() => { focusHeadingWhen.current = 'present'; setNotice('Audio added to pattern.'); }}
         />
       </>

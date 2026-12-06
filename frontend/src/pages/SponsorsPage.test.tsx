@@ -21,11 +21,6 @@ vi.mock('../api/sponsors', () => ({
 }));
 
 vi.mock('../api/community', () => ({
-  getTagVocabulary: vi.fn().mockResolvedValue({
-    vocabulary_version: 1, all_tags: [], podcast_genres: [],
-    sponsor_industries: [], special_tags: [],
-  }),
-  updateSponsorTags: vi.fn(),
 }));
 
 function renderPage(entry = '/') {
@@ -59,10 +54,31 @@ describe('SponsorsPage loading placeholder', () => {
   });
 });
 
+describe('SponsorsPage cards', () => {
+  it('renders every card with the same five lines, placeholders for missing aliases and category', async () => {
+    mockGetSponsors.mockResolvedValue([
+      { id: 1, name: 'Acme', aliases: ['Acme Co'], category: 'Software', segment_category: 'sponsor', common_ctas: [], is_active: true,
+        pattern_count: 2, last_matched_at: null, created_at: '2026-01-01T00:00:00Z' },
+      { id: 2, name: 'Widgetco', aliases: [], category: null, segment_category: null, common_ctas: [], is_active: false,
+        pattern_count: 0, last_matched_at: null, created_at: '2026-01-01T00:00:00Z' },
+    ]);
+    renderPage();
+    await screen.findAllByText('Widgetco');
+    const cards = screen.getAllByTestId('sponsor-card');
+    expect(cards).toHaveLength(2);
+    for (const card of cards) {
+      expect(card.className).toContain('row-span-5');
+      expect(card.children).toHaveLength(5);
+    }
+    expect(cards[1].children[1].textContent).toBe('-');
+    expect(cards[1].children[2].textContent).toBe('-');
+  });
+});
+
 describe('SponsorsPage list state in the URL', () => {
   const sponsor = (n: number): Sponsor => ({
     id: n, name: `Sponsor ${String(n).padStart(2, '0')}`, aliases: [], category: null,
-    segment_category: null, common_ctas: [], tags: [], is_active: true, pattern_count: 0,
+    segment_category: null, common_ctas: [], is_active: true, pattern_count: 0,
     last_matched_at: null, created_at: '2026-01-01T00:00:00Z',
   });
 
@@ -91,6 +107,12 @@ describe('SponsorsPage list state in the URL', () => {
     expect(screen.queryByText('Sponsor 25')).toBeNull();
   });
 
+  it('ignores a leftover ?tag= parameter and has no tag filter', async () => {
+    renderPage('/?tag=business');
+    expect((await screen.findAllByText('Sponsor 01')).length).toBeGreaterThan(0);
+    expect(screen.queryByLabelText('Tag')).toBeNull();
+  });
+
   it('restores the sort from the URL', async () => {
     renderPage('/?sort=name&dir=desc');
     await screen.findAllByText('Sponsor 25');
@@ -102,7 +124,7 @@ describe('SponsorsPage card layout', () => {
   it('offers the table sort fields and the category and created date on each card', async () => {
     mockGetSponsors.mockResolvedValue([{
       id: 1, name: 'Acme', aliases: [], category: 'Consumer goods', segment_category: null, common_ctas: [],
-      tags: [], is_active: true, pattern_count: 3, last_matched_at: null, created_at: '2026-01-01T00:00:00Z',
+      is_active: true, pattern_count: 3, last_matched_at: null, created_at: '2026-01-01T00:00:00Z',
     }]);
     renderPage('/?sort=created_at&dir=asc');
     await screen.findAllByText('Acme');
@@ -118,7 +140,7 @@ describe('SponsorsPage untrusted markup', () => {
   it('shows a sponsor name and aliases as literal text', async () => {
     mockGetSponsors.mockResolvedValue([{
       id: 1, name: `Acme ${MARKUP}`, aliases: ['Alias <u id="injected-alias">x</u>', 'Plain'], category: null,
-      segment_category: null, common_ctas: [], tags: [], is_active: true, pattern_count: 0,
+      segment_category: null, common_ctas: [], is_active: true, pattern_count: 0,
       last_matched_at: null, created_at: '2026-01-01T00:00:00Z',
     }]);
     renderPage();

@@ -21,6 +21,7 @@ from utils.prompt import (
 from utils.text import truncate
 from utils.time import parse_timestamp
 from utils.llm_response import extract_json_ads_array
+from utils.log_format import log_chunked
 from utils.constants import (
     AUDIO_ECHO_RE, INVALID_SPONSOR_VALUES, STRUCTURAL_FIELDS,
     SPONSOR_PRIORITY_FIELDS, SPONSOR_PATTERN_KEYWORDS,
@@ -38,6 +39,7 @@ from config import (
 )
 
 logger = logging.getLogger('podcast.claude')
+io_logger = logging.getLogger('podcast.llm_io')
 
 # Two texts can only be duplicates when their lengths are comparable; below
 # this ratio the shorter one is a fragment of the longer, which is worth
@@ -876,10 +878,8 @@ def log_assembled_system_prompt(slug, episode_id, system_prompt, label="System")
     the stored setting, so the settings UI cannot show what was sent; the episode
     run log is where prompt debugging happens.
     """
-    logger.debug(
-        f"[{slug}:{episode_id}] {label} prompt ({len(system_prompt)} chars):\n"
-        f"{system_prompt}"
-    )
+    log_chunked(io_logger, logging.DEBUG,
+                f"[{slug}:{episode_id}] {label} prompt ({len(system_prompt)} chars)", system_prompt)
 
 
 # Shared by every sponsor alias in the detection schema. The aliases exist so

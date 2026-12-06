@@ -46,6 +46,8 @@ async function openPanel(page: Page) {
   await page.getByRole('button', { name: 'AdSieve details' }).waitFor();
 }
 
+const isCoarse = (page: Page) => page.evaluate(() => window.matchMedia('(pointer: coarse)').matches);
+
 const noOverflow = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
 
@@ -66,7 +68,7 @@ test('the AdSieve row collapses to a summary and expands to one line per fact', 
   await expect(toggle).toHaveText('AdSieve receiving and contributing');
   const [tb, pb] = [(await toggle.boundingBox())!, (await podping.boundingBox())!];
   expect(Math.abs(tb.x - pb.x)).toBeLessThan(1);
-  if (await page.evaluate(() => window.matchMedia('(pointer: coarse)').matches)) {
+  if (await isCoarse(page)) {
     expect(tb.height).toBeGreaterThanOrEqual(44);
     expect(pb.height).toBeGreaterThanOrEqual(44);
   }
@@ -119,7 +121,7 @@ for (const scale of [100, 125, 150]) {
       const tb = (await toggle.boundingBox())!;
       const pb = (await panel.boundingBox())!;
       console.log(`TOGGLE ${info.project.name} ${scale}% ${label} ${tb.width.toFixed(1)}x${tb.height.toFixed(1)}`);
-      expect(tb.height).toBeGreaterThanOrEqual(44);
+      expect(tb.height).toBeGreaterThanOrEqual(await isCoarse(page) ? 44 : 32);
       expect(tb.x).toBeGreaterThanOrEqual(pb.x - 0.5);
       expect(tb.x + tb.width).toBeLessThanOrEqual(pb.x + pb.width + 0.5);
       for (const el of await panel.locator('div, span, button').all()) {

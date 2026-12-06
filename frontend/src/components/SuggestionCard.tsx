@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { ArrowRight } from 'lucide-react';
+import { AUDIO_OFF_TEXT } from '../api/patternCleanup';
 import type {
   CategoryPayload, CleanupKind, CleanupStatus, FlagPayload, PatternCleanupSuggestion, RenamePayload, RetirePayload,
   SplitPayload, TrimPayload, UnnamedSponsorPayload,
@@ -199,6 +200,9 @@ export function SuggestionCard({ s, selected, onSelect, onAction, busy }: {
                 {s.reviewedAt ? ` ${formatDate(s.reviewedAt)}` : ''}
               </span>
             )}
+            {s.applied?.auto && (
+              <span className={`${badgeBase} ${tint.neutral}`}>Applied automatically</span>
+            )}
           </div>
           <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
             <span className="font-mono">#{s.patternId}</span>
@@ -231,6 +235,10 @@ export function SuggestionCard({ s, selected, onSelect, onAction, busy }: {
             {s.before.sourceContext}
           </p>
         </details>
+      )}
+
+      {s.status === 'approved' && s.applied?.audioDisabled && (
+        <p className="text-xs text-muted-foreground">{AUDIO_OFF_TEXT}</p>
       )}
 
       {s.reasons.length > 0 && (

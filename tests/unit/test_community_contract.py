@@ -31,10 +31,16 @@ def test_rule_on_a_zero_major_pin(server, expected):
     assert contract.contract_compatible(server, '0.15.0') is expected
 
 
-@pytest.mark.parametrize('server, pinned', [('0.15.0', '0.15.1'), ('0.15.1', '0.15.0')])
+def test_the_pin_is_0_16_0_so_a_server_on_0_16_0_is_compatible_and_0_15_2_is_not():
+    assert PINNED_CONTRACT_VERSION == '0.16.0'
+    assert contract.contract_compatible(HEALTH['contract_version'], PINNED_CONTRACT_VERSION) is True
+    assert contract.contract_compatible('0.15.2', PINNED_CONTRACT_VERSION) is False
+
+
+@pytest.mark.parametrize('server, pinned', [('0.16.0', '0.16.1'), ('0.16.1', '0.16.0')])
 def test_a_patch_difference_is_compatible_in_both_directions(server, pinned):
     assert contract.contract_compatible(server, pinned) is True
-    assert contract.contract_compatible(PINNED_CONTRACT_VERSION, server) is True
+    assert contract.contract_compatible(pinned, server) is True
 
 
 @pytest.mark.parametrize('server, expected', [('2.0.0', True), ('2.9.1', True), ('3.0.0', False), ('1.9.0', False)])
@@ -95,10 +101,10 @@ def test_a_check_inside_the_hour_does_not_read_again(db):
 def test_a_stale_check_reads_again_and_a_changed_server_updates_the_pause(db):
     contract.refresh(db, HealthClient())
     contract.store_checked(db, iso_after(-timedelta(hours=2)))
-    client = HealthClient(ok({**HEALTH, 'contract_version': '0.16.0'}))
+    client = HealthClient(ok({**HEALTH, 'contract_version': '0.17.0'}))
     contract.refresh(db, client)
     assert client.health_calls == 1 and contract.writes_paused(db)
-    assert contract.paused_view(db) == {'reason': 'contract_mismatch', 'server': '0.16.0', 'pinned': PINNED_CONTRACT_VERSION}
+    assert contract.paused_view(db) == {'reason': 'contract_mismatch', 'server': '0.17.0', 'pinned': PINNED_CONTRACT_VERSION}
 
 
 def test_clearing_the_stamp_after_a_url_change_forces_a_read(db):
@@ -151,7 +157,7 @@ def test_the_real_client_reads_the_fixture_through_get_health(db, monkeypatch):
 
 def test_drain_leaves_rows_untouched_while_paused_then_sends_after_resume(db):
     oid = queue_vote(db)
-    paused = HealthClient(ok({**HEALTH, 'contract_version': '0.16.0'}))
+    paused = HealthClient(ok({**HEALTH, 'contract_version': '0.17.0'}))
     assert outbox.drain(db, client=paused) == {'sent': 0, 'failed': 0, 'deferred': 0}
     stored = row(db, oid)
     assert paused.calls == [] and stored['status'] == 'pending' and stored['attempts'] == 0
@@ -167,10 +173,10 @@ def test_an_unknown_contract_does_not_stop_the_drain(db):
     assert outbox.drain(db, client=HealthClient(ok(LEGACY)))['sent'] == 1
 
 
-@pytest.mark.real_outbox_tick
+@pytest.mark.real_background('outbox_tick')
 def test_the_tick_skips_a_paused_queue_until_the_check_is_due(db, monkeypatch):
     queue_vote(db)
-    contract.store_contract(db, '0.16.0')
+    contract.store_contract(db, '0.17.0')
     contract.store_checked(db, iso_after(timedelta(0)))
     started = []
     monkeypatch.setattr(outbox.threading, 'Thread', lambda **kw: type('T', (), {'start': lambda s: started.append(1)})())
@@ -191,7 +197,7 @@ def test_sync_reads_the_contract_first_and_a_failed_read_does_not_stop_it(db):
 
 
 def test_status_block_reports_the_pause(db):
-    contract.store_contract(db, '0.16.0')
+    contract.store_contract(db, '0.17.0')
     block = community_status.status_block(db)
     assert block['writesPaused'] is True and block['contractCompatible'] is False
     community_status.reset_cache()
@@ -199,13 +205,13 @@ def test_status_block_reports_the_pause(db):
     block = community_status.status_block(db)
     assert block['writesPaused'] is False and block['contractCompatible'] is None
     community_status.reset_cache()
-    contract.store_contract(db, '0.15.3')
+    contract.store_contract(db, '0.16.3')
     block = community_status.status_block(db)
     assert block['writesPaused'] is False and block['contractCompatible'] is True
 
 
 def test_a_result_read_for_another_server_is_ignored(db):
-    contract.store_contract(db, '0.16.0', server='https://a.example.com')
+    contract.store_contract(db, '0.17.0', server='https://a.example.com')
     db.set_setting(community_consent.SERVER_URL_KEY, 'https://b.example.com', is_default=False)
     assert contract.stored_contract(db) is None and not contract.writes_paused(db)
 
@@ -223,14 +229,14 @@ def test_a_late_write_from_the_old_server_cannot_pause_the_new_one(db):
     class Switching(HealthClient):
         def get_health(self, base_url):
             db.set_setting(community_consent.SERVER_URL_KEY, 'https://b.example.com', is_default=False)
-            return ok({**HEALTH, 'contract_version': '0.16.0'})
+            return ok({**HEALTH, 'contract_version': '0.17.0'})
     contract.refresh(db, Switching())
     assert not contract.writes_paused(db) and contract.check_due(db)
 
 
 @pytest.mark.parametrize('consent', ['neither', 'receive'])
 def test_the_pause_only_applies_while_contributing(db, consent):
-    contract.store_contract(db, '0.16.0')
+    contract.store_contract(db, '0.17.0')
     assert contract.writes_paused(db) and contract.paused_view(db)
     db.set_setting('community_consent', consent, is_default=False)
     assert not contract.writes_paused(db) and contract.paused_view(db) is None
@@ -240,10 +246,10 @@ def test_the_pause_only_applies_while_contributing(db, consent):
 
 
 def test_changing_consent_clears_the_stored_contract_so_the_next_check_is_fresh(db):
-    contract.refresh(db, HealthClient(ok({**HEALTH, 'contract_version': '0.16.0'})))
+    contract.refresh(db, HealthClient(ok({**HEALTH, 'contract_version': '0.17.0'})))
     community_consent.apply_consent(db, 'receive')
     assert contract.stored_contract(db) is None and contract.check_due(db)
-    contract.refresh(db, HealthClient(ok({**HEALTH, 'contract_version': '0.16.0'})))
+    contract.refresh(db, HealthClient(ok({**HEALTH, 'contract_version': '0.17.0'})))
     community_consent.apply_consent(db, 'contribute')
     assert contract.stored_contract(db) is None and contract.check_due(db)
     community_consent.apply_consent(db, 'contribute')
@@ -280,5 +286,5 @@ def test_a_failing_liveness_check_records_not_reachable(db):
 def test_facts_for_a_replaced_server_url_are_not_written(db):
     old = community_consent.server_url(db)
     community_consent.save_server_url(db, 'https://other.example.com')
-    contract.record_health(db, Result('ok', 200, {**HEALTH, 'contract_version': '0.15.2'}), old)
+    contract.record_health(db, Result('ok', 200, {**HEALTH, 'contract_version': '0.17.0'}), old)
     assert db.get_setting(contract.CONTRACT_KEY) is None and db.get_setting(contract.CONTRACT_CHECKED_KEY) is None

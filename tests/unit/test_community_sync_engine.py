@@ -59,7 +59,7 @@ def pattern(n, sponsor='Acme', text=None, **over):
         'text_template': text or f'This episode is brought to you by {sponsor}. Go to example dot com slash show{n} '
                                  f'and use code SHOW{n} at checkout to save twenty percent on your first order.',
         'intro_variants': [], 'outro_variants': [], 'avg_duration': 30.0, 'category': 'sponsor', 'sponsor': sponsor,
-        'sponsor_aliases': [], 'sponsor_tags': ['business'], 'source_language': 'en', 'tier': 'all',
+        'sponsor_aliases': [], 'source_language': 'en', 'tier': 'all',
         'network_id': None, 'ad_platform_id': None, 'variant_of': None,
         'created_at': '2026-10-02T14:20:11Z', 'last_confirmed_at': '2026-11-20T08:00:00Z', 'upvotes': 1,
     }
@@ -76,7 +76,7 @@ def remove(n, reason='strikes', seq=1):
 
 
 def page(changes, next_=1, has_more=False, scopes=1):
-    return Result('ok', 200, {'changes': changes, 'next': next_, 'has_more': has_more, 'vocabulary_version': 1,
+    return Result('ok', 200, {'changes': changes, 'next': next_, 'has_more': has_more,
                               'ad_scopes_version': scopes})
 
 
