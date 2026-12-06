@@ -1920,7 +1920,36 @@ def _handle_adjust_correction(db, pattern_service, slug, episode_id, original_ad
                           **fingerprint_response_fields(outcomes)})
 
 
-def _with_marker_state(db, slug, episode_id, response, spans):
+def _decision_needs_recut(db, slug, episode_id) -> bool:
+    """Whether a review decision just recorded can change the audio or the ad chapters.
+
+    False only when the episode is processed, not already stamped, cutting its current markers
+    reproduces the applied cuts and the ad chapters would stay as they are. Any doubt answers
+    True: stamp, as every decision used to.
+    """
+    try:
+        # Local imports: api/episodes imports this package, and publish pulls in the pipeline.
+        from api.episodes import common
+        from api.episodes.runs import _apply_needs_chapters_only
+        from main_app.pipeline.publish import ad_chapters_would_change
+        episode = db.get_episode(slug, episode_id)
+        if (not episode
+                or episode.get('status') != EpisodeStatus.PROCESSED
+                or episode.get('pending_recut_at')):
+            return True
+        markers = common._markers_from_row(episode)
+        if markers is None:
+            return True
+        if not _apply_needs_chapters_only(db, slug, episode_id, episode, markers):
+            return True
+        return ad_chapters_would_change(slug, episode_id, markers, episode=episode)
+    except Exception as exc:  # noqa: BLE001 - failing safe means stamping
+        logger.warning('[%s:%s] Recut check after a correction failed, stamping: %s',
+                       slug, episode_id, exc)
+        return True
+
+
+def _with_marker_state(db, slug, episode_id, response, spans, recut_pending=True):
     """Add recut_pending and the marker's stored state, found at any of spans, to a 2xx correction body."""
     episode, markers = _load_episode_markers(db, slug, episode_id)
     marker = None
@@ -1931,7 +1960,7 @@ def _with_marker_state(db, slug, episode_id, response, spans):
     body = response.get_json(silent=True)
     if marker is None or not isinstance(body, dict):
         return response
-    body['recut_pending'] = True
+    body['recut_pending'] = recut_pending
     body['marker'] = {
         'start': marker.get('start'),
         'end': marker.get('end'),
@@ -2046,7 +2075,13 @@ def submit_correction(slug, episode_id):
     # often collects several decisions, and each should not rewrite its audio or
     # its chapters. The apply decides which of the two an episode needs.
     if getattr(response, 'status_code', 500) < 400:
-        db.mark_episode_pending_recut(slug, episode_id)
+        # A review decision that leaves the cuts and chapters as they are (a held
+        # marker that was never cut, rejected) must not invite a pointless re-render.
+        # 'split' always rewrites markers, so it keeps stamping.
+        needs_recut = (correction_type not in ('confirm', 'reject', 'adjust', 'recategorize')
+                       or _decision_needs_recut(db, slug, episode_id))
+        if needs_recut:
+            db.mark_episode_pending_recut(slug, episode_id)
         if correction_type == 'reject':
             response = _with_downvote_offer(db, original_ad, response)
         if correction_type in ('confirm', 'reject', 'adjust', 'recategorize'):
@@ -2055,7 +2090,8 @@ def submit_correction(slug, episode_id):
                 spans.append((float(data['adjusted_start']), float(data['adjusted_end'])))
             except (KeyError, TypeError, ValueError):
                 pass
-            response = _with_marker_state(db, slug, episode_id, response, spans)
+            response = _with_marker_state(db, slug, episode_id, response, spans,
+                                          recut_pending=needs_recut)
     return response
 
 

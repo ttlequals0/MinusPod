@@ -304,15 +304,23 @@ def _seed_reviewable(db, episode_id):
                       original_url='https://example.com/ep.mp3',
                       title='Episode One', original_duration=1800.0,
                       status='processed')
+    # The held markers carry chapters, so rejecting one changes what the apply rebuilds.
+    held_chapters = [{'startTime': m['start'], 'title': '[mp:sponsor?]', 'kind': 'ad',
+                      'category': 'sponsor', 'held': True} for m in HELD]
     db.save_episode_details(SLUG, episode_id,
                             ad_markers=[dict(CUT_AD)] + [dict(m) for m in HELD],
-                            pending_review_count=len(HELD))
+                            pending_review_count=len(HELD),
+                            chapters_json=json.dumps({'version': '1.2.0',
+                                                      'chapters': held_chapters}))
     db.save_applied_cuts(SLUG, episode_id,
                          [{'start': CUT_AD['start'], 'end': CUT_AD['end']}])
 
 
 @pytest.fixture
-def reviewable(temp_db):
+def reviewable(temp_db, storage, monkeypatch):
+    # The pipeline module binds the process-wide db and storage at import.
+    monkeypatch.setattr(publish, 'db', temp_db)
+    monkeypatch.setattr(publish, 'storage', storage)
     temp_db.create_podcast(SLUG, 'https://example.com/feed.xml', 'Pending Recut Test')
     _seed_reviewable(temp_db, EPISODE_ID)
     return temp_db
