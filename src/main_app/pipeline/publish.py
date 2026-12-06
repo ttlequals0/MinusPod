@@ -463,11 +463,18 @@ def ad_chapters_would_change(slug, episode_id, markers, episode=None) -> bool:
         return True
 
 
-def rebuild_ad_chapters(slug, episode_id, markers, episode=None) -> bool:
+class AdChapterRebuildError(RuntimeError):
+    """An ad-chapter rebuild that had something to write failed; the previous chapters stand."""
+
+
+def rebuild_ad_chapters(slug, episode_id, markers, episode=None, *,
+                        raise_on_failure=False) -> bool:
     """Rebuild ad chapters from `markers` without touching the audio cut.
 
     episode is the already-loaded episodes row, if any. Returns True when the
-    stored chapter set changed. Never raises.
+    stored chapter set changed. Never raises by default, so False also covers a
+    failed embed; with raise_on_failure a failure raises AdChapterRebuildError
+    instead, and False only means nothing needed writing.
     """
     try:
         plan = _plan_ad_chapter_rebuild(slug, episode_id, markers, episode)
@@ -484,6 +491,10 @@ def rebuild_ad_chapters(slug, episode_id, markers, episode=None) -> bool:
                 audio_logger.warning(
                     f"[{slug}:{episode_id}] Ad chapter embed failed; "
                     f"keeping previous chapters")
+                if raise_on_failure:
+                    raise AdChapterRebuildError(
+                        'Could not embed the ad chapters in the audio file; '
+                        'the previous chapters were kept')
                 return False
             storage.save_chapters_json(slug, episode_id,
                                        {**chapters_json, 'chapters': merged})
@@ -492,9 +503,13 @@ def rebuild_ad_chapters(slug, episode_id, markers, episode=None) -> bool:
                 f"[{slug}:{episode_id}] Rebuilt ad chapters "
                 f"({len(merged)} entries, no AI call)")
             return True
+    except AdChapterRebuildError:
+        raise
     except Exception as e:
         audio_logger.warning(
             f"[{slug}:{episode_id}] Ad chapter rebuild failed: {e}")
+        if raise_on_failure:
+            raise AdChapterRebuildError(f'Ad chapter rebuild failed: {e}') from e
         return False
 
 

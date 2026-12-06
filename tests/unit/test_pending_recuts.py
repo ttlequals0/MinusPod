@@ -352,7 +352,7 @@ def _reject_held(client, episode_id=EPISODE_ID, held=HELD[0]):
 def rebuilds(monkeypatch):
     calls = []
     monkeypatch.setattr(publish, 'rebuild_ad_chapters',
-                        lambda slug, episode_id, markers, episode=None:
+                        lambda slug, episode_id, markers, episode=None, **kw:
                         calls.append(markers) or True)
     return calls
 
@@ -484,7 +484,7 @@ class TestChaptersOnlyRunInTheBackground:
 
         ran_on = []
 
-        def _slow_rebuild(slug, episode_id, markers, episode=None):
+        def _slow_rebuild(slug, episode_id, markers, episode=None, **kw):
             ran_on.append(threading.current_thread())
             started.set()
             release.wait(5)
@@ -508,7 +508,7 @@ class TestChaptersOnlyRunInTheBackground:
         state = {'active': 0, 'peak': 0}
         order = []
 
-        def _tracked_rebuild(slug, episode_id, markers, episode=None):
+        def _tracked_rebuild(slug, episode_id, markers, episode=None, **kw):
             with counter_lock:
                 state['active'] += 1
                 state['peak'] = max(state['peak'], state['active'])
@@ -531,7 +531,7 @@ class TestChaptersOnlyRunInTheBackground:
             self, client, reviewable_pair, monkeypatch):
         done = []
 
-        def _failing_first(slug, episode_id, markers, episode=None):
+        def _failing_first(slug, episode_id, markers, episode=None, **kw):
             if episode_id == EPISODE_ID:
                 raise RuntimeError('ffmpeg is missing')
             done.append(episode_id)
@@ -546,6 +546,125 @@ class TestChaptersOnlyRunInTheBackground:
                                   in reviewable_pair.get_episodes_pending_recut()]
                          == [EPISODE_ID])
         assert done == [EPISODE_ID_2]
+
+
+class TestChaptersOnlyApplyKeepsLaterDecisions:
+    def test_a_decision_during_the_rebuild_stays_pending(
+            self, client, reviewable, monkeypatch):
+        """The stamp is first-write-wins, so a mid-rebuild decision would otherwise be cleared."""
+        def _decide_meanwhile(slug, episode_id, markers, episode=None, **kw):
+            reviewable.mark_episode_pending_recut(slug, episode_id)
+            return True
+
+        monkeypatch.setattr(publish, 'rebuild_ad_chapters', _decide_meanwhile)
+        _reject_held(client)
+        client.post('/api/v1/episodes/pending-recuts/apply')
+        assert _wait_for(lambda: not any(t.name == 'ad-chapters-apply'
+                                         for t in threading.enumerate()))
+        assert _pending(reviewable) == 1
+
+    def test_a_failed_embed_keeps_the_stamp_and_is_reported(
+            self, client, reviewable, monkeypatch):
+        def _embed_failed(slug, episode_id, markers, episode=None, raise_on_failure=False, **kw):
+            if raise_on_failure:
+                raise publish.AdChapterRebuildError('Could not embed the ad chapters')
+            return False
+
+        monkeypatch.setattr(publish, 'rebuild_ad_chapters', _embed_failed)
+        _reject_held(client)
+        client.post('/api/v1/episodes/pending-recuts/apply')
+        assert _wait_for(lambda: reviewable.get_episode(
+            SLUG, EPISODE_ID)['chapters_regen_error'] is not None)
+        assert _pending(reviewable) == 1
+
+    def test_a_run_started_before_the_rebuild_keeps_the_stamp(
+            self, client, reviewable, rebuilds):
+        """A reprocess requeued the episode after apply's check: its run applies the decisions."""
+        _reject_held(client)
+        # What Recut audio in the Reprocess menu leaves: the episode is pending its run.
+        reviewable.upsert_episode(slug=SLUG, episode_id=EPISODE_ID, status='pending')
+        assert runs._rebuild_chapters_and_clear(reviewable, SLUG, EPISODE_ID) is False
+        assert rebuilds == []
+        assert _pending(reviewable) == 1
+        row = reviewable.get_episode(SLUG, EPISODE_ID)
+        assert row['chapters_regen_started_at'] is None
+        assert row['chapters_regen_error'] is None
+
+    def test_a_run_started_during_the_rebuild_keeps_the_stamp(
+            self, client, reviewable, monkeypatch):
+        """The run can start while the remux runs; the clear must not drop its decisions."""
+        def _requeued_meanwhile(slug, episode_id, markers, episode=None, **kw):
+            reviewable.upsert_episode(slug=slug, episode_id=episode_id, status='pending')
+            return True
+
+        monkeypatch.setattr(publish, 'rebuild_ad_chapters', _requeued_meanwhile)
+        _reject_held(client)
+        assert runs._rebuild_chapters_and_clear(reviewable, SLUG, EPISODE_ID) is True
+        assert _pending(reviewable) == 1
+
+    def test_cuts_changed_since_the_check_are_reported(
+            self, client, reviewable, rebuilds):
+        """Left stamped for a recut, and the episode page is told why nothing was rebuilt."""
+        _reject_held(client)
+        # As if the cut ad were rejected after apply's check: the audio would now change.
+        reviewable.save_applied_cuts(SLUG, EPISODE_ID, [])
+        assert runs._rebuild_chapters_and_clear(reviewable, SLUG, EPISODE_ID) is False
+        assert rebuilds == []
+        assert _pending(reviewable) == 1
+        row = reviewable.get_episode(SLUG, EPISODE_ID)
+        assert row['chapters_regen_error'] == runs.NEEDS_RECUT_MESSAGE
+
+    def test_a_failed_boundary_replay_keeps_the_stamp_for_a_recut(
+            self, client, reviewable, rebuilds, monkeypatch):
+        """When the check cannot tell, the episode is treated as needing a recut."""
+        from main_app.pipeline import recut
+        _reject_held(client)
+
+        def _boom(*a, **k):
+            raise TypeError('malformed bounds')
+        monkeypatch.setattr(recut, '_apply_boundary_adjustments', _boom)
+        assert runs._rebuild_chapters_and_clear(reviewable, SLUG, EPISODE_ID) is False
+        assert rebuilds == []
+        assert _pending(reviewable) == 1
+        row = reviewable.get_episode(SLUG, EPISODE_ID)
+        assert row['chapters_regen_error'] == runs.NEEDS_RECUT_MESSAGE
+        assert row['chapters_regen_started_at'] is None
+
+
+class TestChaptersOnlyApplyAwaitingApproval:
+    def test_apply_rebuilds_an_episode_awaiting_approval_and_keeps_it_held(
+            self, client, reviewable, rebuilds):
+        """As before the chapters claim: a chapters-only rebuild, not a recut that approves it."""
+        _reject_held(client)
+        reviewable.upsert_episode(slug=SLUG, episode_id=EPISODE_ID,
+                                  approval_pending_at='2026-01-01T00:00:00Z')
+        body = client.post('/api/v1/episodes/pending-recuts/apply').get_json()
+        assert body == {'queued': 0, 'skipped': 0, 'chaptersRebuilding': 1}
+        assert _wait_for(lambda: _pending(reviewable) == 0)
+        assert len(rebuilds) == 1
+        row = reviewable.get_episode(SLUG, EPISODE_ID)
+        assert row['approval_pending_at'] == '2026-01-01T00:00:00Z'
+
+
+class TestChaptersOnlyBatchSurvivesUnexpectedErrors:
+    def test_a_database_error_on_one_episode_does_not_end_the_batch(
+            self, client, reviewable_pair, rebuilds, monkeypatch):
+        real_claim = reviewable_pair.claim_chapters_regen
+
+        def _claim(slug, episode_id):
+            if episode_id == EPISODE_ID:
+                raise RuntimeError('database is locked')
+            return real_claim(slug, episode_id)
+
+        monkeypatch.setattr(reviewable_pair, 'claim_chapters_regen', _claim)
+        _reject_held(client)
+        _reject_held(client, EPISODE_ID_2)
+        body = client.post('/api/v1/episodes/pending-recuts/apply').get_json()
+        assert body['chaptersRebuilding'] == 2
+        assert _wait_for(lambda: [r['episode_id'] for r
+                                  in reviewable_pair.get_episodes_pending_recut()]
+                         == [EPISODE_ID])
+        assert len(rebuilds) == 1
 
 
 class TestChaptersOnlyDecisions:
