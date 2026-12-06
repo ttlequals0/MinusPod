@@ -6,6 +6,7 @@ import logging
 import math
 import uuid
 from bisect import bisect_left, bisect_right
+from collections.abc import Callable
 from itertools import accumulate, pairwise
 
 from config import (CORRECTION_MATCH_MIN_COVERAGE, CUE_MATCH_STAGE, HOLD_REASON_CUE_LOW_CONFIDENCE,
@@ -634,6 +635,12 @@ COARSE_MEMBER_STAGES = frozenset({
 })
 
 MERGED_MEMBER_SPANS = 'merged_member_spans'
+# This marker's or member's own text-pattern span has an edge no phrase placed: it proves
+# an ad is there, not where it ends. Like span_estimated it describes the span itself.
+PATTERN_EDGE_UNPLACED = 'pattern_edge_unplaced'
+# Some member folded into this marker had an unplaced edge; survives every merge, like
+# has_estimated_pattern_member.
+HAS_UNPLACED_PATTERN_MEMBER = 'has_unplaced_pattern_member'
 # Stages whose member spans name the pattern that produced them.
 PATTERN_MEMBER_STAGES = frozenset({'fingerprint', 'text_pattern'})
 # Every detection stage folded into a marker, including those that leave no member span.
@@ -643,7 +650,7 @@ MERGED_STAGES = 'merged_stages'
 _MEMBER_FIELDS = ('confidence', 'precise_start', 'precise_end',
                   'fingerprint_match_start', 'fingerprint_match_end',
                   'fingerprint_similarity', 'fingerprint_coverage',
-                  'span_estimated', 'pattern_id', 'sponsor', 'category')
+                  'span_estimated', PATTERN_EDGE_UNPLACED, 'pattern_id', 'sponsor', 'category')
 
 # Stages measured from audio or matched transcript text, not proposed by a model.
 # dai_differential is not one: a cross-fetch diff earns KeepDifferentialOverride
@@ -797,8 +804,10 @@ def member_spans(marker: dict) -> list[dict]:
         lo, hi = text
     stage = marker.get('detection_stage')
     member = {'start': lo, 'end': hi, 'stage': stage}
-    if marker.get('span_estimated') and not marker.get('pattern_defined'):
+    if marker.get('span_estimated'):
         member['span_estimated'] = True
+    if stage == 'text_pattern' and marker.get(PATTERN_EDGE_UNPLACED):
+        member[PATTERN_EDGE_UNPLACED] = True
     # Labels let pattern learning tell a self-promo intro from the sponsor read after it.
     sponsor = marker.get('sponsor')
     if isinstance(sponsor, str) and sponsor.strip():
@@ -921,10 +930,12 @@ def note_merged_members(target: dict, other: dict) -> None:
     and merged_member_spans (None/None and [] when no member is anchored) so the reviewer can
     tell a tracked merge from a pre-tracking legacy marker.
     """
+    spans = _coalesce_coarse_members(member_spans(target) + member_spans(other))
     if other.get('has_estimated_pattern_member'):
         target['has_estimated_pattern_member'] = True
+    if other.get(HAS_UNPLACED_PATTERN_MEMBER) or other.get(PATTERN_EDGE_UNPLACED):
+        target[HAS_UNPLACED_PATTERN_MEMBER] = True
     merge_dai_core_spans(target, other)
-    spans = _coalesce_coarse_members(member_spans(target) + member_spans(other))
     target[MERGED_MEMBER_SPANS] = spans
     stages = list(dict.fromkeys(marker_stages(target) + marker_stages(other)))
     if stages:
@@ -939,14 +950,20 @@ def note_merged_members(target: dict, other: dict) -> None:
 
 
 def measured_member_spans(marker: dict, min_conf: float, *,
-                          include_dai_core: bool = True) -> list[tuple[float, float, bool]]:
-    """Measured (start, end, is_anchor) spans of a marker, sorted by start."""
+                          include_dai_core: bool = True,
+                          skip: Callable[[dict], bool] | None = None
+                          ) -> list[tuple[float, float, bool]]:
+    """Measured (start, end, is_anchor) spans of a marker, sorted by start.
+
+    skip leaves out the members it returns True for.
+    """
     # Anchors are independent member evidence: no DAI core, no estimate's own text.
     spans = ([(s['start'], s['end'], False) for s in _valid_dai_core_spans(marker)]
              if include_dai_core else [])
     # Same hard extents the reviewer uses: a fingerprint's whole matched run is measured.
     spans.extend((m['start'], m['end'], not m.get('span_estimated'))
-                 for m in hard_members(marker, min_conf) if _is_evidence(m, min_conf))
+                 for m in hard_members(marker, min_conf) if _is_evidence(m, min_conf)
+                 and not (skip and skip(m)))
     return sorted(spans)
 
 

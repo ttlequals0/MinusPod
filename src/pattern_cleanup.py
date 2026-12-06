@@ -53,7 +53,7 @@ from sponsor_normalize import get_or_create_known_sponsor, sanitize_sponsor_name
 from sponsor_service import (
     SponsorService, has_brand_evidence, learning_sponsor_blocked, prompt_sponsor_name, registry_name_set,
 )
-from text_pattern_matcher import MIN_TEXT_LENGTH, word_timed_spans
+from text_pattern_matcher import MIN_TEXT_LENGTH, text_share_duration, word_timed_spans
 from utils.constants import canonical_sponsor_key, names_the_show, sanitize_sponsor_label
 from utils.cron import is_due, is_valid_expression
 from utils.json_fields import decode_json_list
@@ -1932,6 +1932,8 @@ def apply_suggestion(db, suggestion_id: int, *, auto: bool = False, placed: tupl
             _switch_on_rebuilt_audio(db, suggestion_id, pattern['id'], applied)
     else:
         outcomes = []
+    if applied.get('new_pattern_ids'):
+        _share_child_durations(db, pattern, applied['new_pattern_ids'], suggestion['payload']['pieces'])
     if applied.get('text') is not None:
         _fit_duration(db, suggestion_id, pattern, applied, outcomes)
     if _changes_audio(applied):
@@ -2005,14 +2007,30 @@ def _fit_child_durations(db, outcomes: list) -> None:
             logger.warning(f"pattern_cleanup: could not fit the duration of pattern {pid}: {e}")
 
 
+def _share_child_durations(db, pattern: dict, child_ids: list, pieces: list[dict]) -> None:
+    """Give each split child still without a duration its text-length share of the parent's duration.
+
+    Runs after _fit_child_durations: measured first and text ratio second, as _fit_duration does.
+    """
+    whole = pattern.get('text_template') or ''
+    for pid, piece in zip(child_ids, pieces, strict=True):
+        share = text_share_duration(pattern.get('avg_duration'), piece['text'], whole)
+        if share is None:
+            continue
+        try:
+            if not (db.get_ad_pattern_by_id(pid) or {}).get('avg_duration'):
+                db.update_ad_pattern(pid, avg_duration=share, duration_samples=1)
+        except Exception as e:
+            logger.warning(f"pattern_cleanup: could not share the duration of pattern {pid}: {e}")
+
+
 def _fit_duration(db, suggestion_id: int, pattern: dict, applied: dict, outcomes: list) -> None:
     """Shorten the stored duration after a trim: to the rebuilt fingerprint's span, else by the text ratio; never up."""
     current = db.get_ad_pattern_by_id(pattern['id'])
     previous = applied.get('previous_avg_duration')
     if not current or current.get('text_template') != applied['text'] or not isinstance(previous, (int, float)):
         return
-    old_len = len(pattern.get('text_template') or '')
-    new = previous * len(applied['text']) / old_len if old_len else None
+    new = text_share_duration(previous, applied['text'], pattern.get('text_template') or '')
     span = _fingerprint_span(db, pattern['id']) if any(
         pid == pattern['id'] and result.stored for pid, result in outcomes) else None
     if span:

@@ -55,6 +55,8 @@ from utils.markers import (
     carry_transcript_span,
     mark_distinct_merge,
     measured_member_spans,
+    HAS_UNPLACED_PATTERN_MEMBER,
+    PATTERN_EDGE_UNPLACED,
     merge_runs,
     note_fold,
     overlaps_any_span,
@@ -71,7 +73,7 @@ from utils.markers import (
 )
 from differential_fetcher import differential_region_overlapping, identical_coverage
 from brand_matchers import brand_match_candidates
-from text_pattern_matcher import AD_TRANSITION_PHRASES, bounded_segment_texts
+from text_pattern_matcher import AD_TRANSITION_PHRASES, align_segment_words, bounded_segment_texts
 from transcriber.segments import LOOP_MIN_COVERAGE, drop_loop_cues, find_loop_runs, loop_coverage, loop_cues
 from sponsor_context import (BARE_LINK_RE, BRAND_LINK_RE, COMMERCIAL_CONTEXT_RE, CTA_LINK_RE,
                              SPONSOR_FRAMING_RE, SPONSOR_IS_SPONSOR_RE, SPONSOR_MIN_MENTIONS,
@@ -918,7 +920,7 @@ class AdValidator:
                     continue
                 # Clipped members let the estimated-remainder split judge it.
                 residue = self._narrowed(
-                    ad, lo, hi, keep_members=self._has_estimated_edge(ad))
+                    ad, lo, hi, keep_members=self._has_unmeasured_pattern_edge(ad))
                 for key in ('_confirmed_correction',
                             '_has_confirmed_correction_candidate',
                             '_matches_false_positive_correction'):
@@ -1677,10 +1679,12 @@ class AdValidator:
         return decision
 
     @staticmethod
-    def _has_estimated_edge(ad: dict) -> bool:
-        """Whether an auto pattern guessed part of this ad's span."""
-        return bool(ad.get('has_estimated_pattern_member')
-                    or (ad.get('span_estimated') and not ad.get('pattern_defined')))
+    def _has_unmeasured_pattern_edge(ad: dict) -> bool:
+        """Whether a pattern edge in this ad's span is unmeasured: a duration guess, or a
+        content match's window edge no phrase placed, whoever wrote the pattern. The detector
+        sets has_unplaced_pattern_member with every own-span pattern_edge_unplaced."""
+        return bool(ad.get('has_estimated_pattern_member') or ad.get('span_estimated')
+                    or ad.get(HAS_UNPLACED_PATTERN_MEMBER))
 
     @classmethod
     def _evidence_gate_triggered(cls, ad: dict) -> bool:
@@ -1722,8 +1726,8 @@ class AdValidator:
 
     @classmethod
     def _estimated_pattern_needs_hold(cls, ad: dict) -> bool:
-        """An auto pattern's guessed edge needs full independent coverage."""
-        if not cls._has_estimated_edge(ad):
+        """An unmeasured pattern edge needs full independent coverage."""
+        if not cls._has_unmeasured_pattern_edge(ad):
             return False
         start = finite_number(ad.get('start'))
         end = finite_number(ad.get('end'))
@@ -1744,6 +1748,23 @@ class AdValidator:
         """Whether kept audio or a confident show intro/outro cue overlaps [start, end]."""
         return overlaps_any_span(self.kept_spans, start, end) or show_cue_overlapping(
             self._audio_cue_signals(), start, end, snap_min_confidence(self.cue_snap_settings))
+
+    def _pattern_member_unmeasured(self, member: dict) -> bool:
+        """Whether a split must not treat this pattern member's span as measured. An unplaced
+        member shows the read is there, not how far it reaches. An estimate's text counts only
+        where word times bound it; otherwise it is the whole segment around the phrase."""
+        if member.get(PATTERN_EDGE_UNPLACED):
+            return True
+        return bool(member.get('span_estimated')) and self._segment_granular(
+            member['start'], member['end'])
+
+    def _segment_granular(self, start: float, end: float) -> bool:
+        """Whether a segment with text under start-end has no words the matcher can align, so
+        a phrase in it is placed at the segment's edges."""
+        return any(
+            (seg.get('text') or '').strip() and (span := timed_span(seg))
+            and span[0] < end and span[1] > start and align_segment_words(seg) is None
+            for seg in self.segments)
 
     def _measured_cover(self, spans: list[tuple[float, float]],
                         anchors: list[tuple[float, float]], start: float,
@@ -1820,7 +1841,7 @@ class AdValidator:
                 continue
             # Cut at each release's end, so the gap before the next stays in one held piece.
             edges = [ad['start'], *(c['confirmed_span']['end'] for c in releases[:-1]), ad['end']]
-            keep_members = self._has_estimated_edge(ad)
+            keep_members = self._has_unmeasured_pattern_edge(ad)
             for confirm, (lo, hi) in zip(releases, pairwise(edges), strict=True):
                 piece = self._narrowed(ad, lo, hi, keep_members=keep_members)
                 piece['_pinned_release_confirm'] = confirm
@@ -1835,7 +1856,7 @@ class AdValidator:
                        (span['end'], min(ad['end'], seen_end))):
             if hi - lo < MIN_AD_DURATION:
                 continue
-            piece = self._narrowed(ad, lo, hi, keep_members=self._has_estimated_edge(ad))
+            piece = self._narrowed(ad, lo, hi, keep_members=self._has_unmeasured_pattern_edge(ad))
             for key in _REMAINDER_DROPPED_KEYS:
                 piece.pop(key, None)
             piece['held_for_review'] = True
@@ -1856,13 +1877,14 @@ class AdValidator:
         for ad in ads:
             # Without recorded members the whole span is the estimate; a pass-two
             # ad's original-coords twin cannot follow a split.
-            if (not self._has_estimated_edge(ad)
+            if (not self._has_unmeasured_pattern_edge(ad)
                     or not recorded_member_spans(ad)
                     or ad.get('_confirmed_correction') is not None
                     or '_orig_twin' in ad):
                 out.append(ad)
                 continue
-            measured = measured_member_spans(ad, self.min_cut_confidence)
+            measured = measured_member_spans(ad, self.min_cut_confidence,
+                                             skip=self._pattern_member_unmeasured)
             spans = [(a, b) for a, b, _ in measured]
             anchors = [(a, b) for a, b, anchor in measured if anchor]
             lo, hi = self._measured_cover(spans, anchors, ad['start'], ad['end'])
@@ -1915,6 +1937,8 @@ class AdValidator:
                 cut['cue_snap'] = {**(cut.get('cue_snap') or {}), **split_snaps}
             cut.pop('has_estimated_pattern_member', None)
             cut.pop('span_estimated', None)
+            cut.pop(HAS_UNPLACED_PATTERN_MEMBER, None)
+            cut.pop(PATTERN_EDGE_UNPLACED, None)
             out.append(cut)
         out.sort(key=lambda a: a['start'])
         return out
