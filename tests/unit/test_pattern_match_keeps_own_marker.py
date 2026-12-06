@@ -180,7 +180,7 @@ def test_the_detection_merge_keeps_a_touching_pattern_of_another_category_apart(
 
 
 @pytest.mark.parametrize('llm, pattern', [
-    # Real overlap: both claim the same audio, so the vote decides as before.
+    # Real overlap: both claim the same audio, so they fold into one marker as before.
     ((0.0, 100.0, 'sponsor'), (92.7, 132.0, 'intro')),
     # Same category: one segment, as before.
     ((0.0, 91.0, 'sponsor'), (92.7, 132.0, 'sponsor')),

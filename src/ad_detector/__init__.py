@@ -157,6 +157,7 @@ from .boundaries import (
     split_conflicting_action_span,
     effective_resolved_action,
     pattern_match_category_differs,
+    fingerprint_match_crosses_neighbour_tail,
     resolve_category_action,
 )
 from .prompts import (
@@ -3394,10 +3395,13 @@ class AdDetector:
                 # A pattern match next to a marker of another category is a
                 # different segment, not more of the same one: folded in, it
                 # would lose its category, stage and pattern_id to whichever
-                # member wins. Kept apart, it is cut on its own evidence. Only
-                # a seam overlap counts as touching; real overlap still merges.
-                if (pattern_match_category_differs(last, current)
-                        and current['start'] >= last['end'] - PATTERN_SEAM_OVERLAP_SECONDS):
+                # member wins. Kept apart, it is cut on its own evidence. A seam
+                # overlap counts as touching, and so does a full fingerprint match
+                # that only crosses the neighbour's tail (a break jingle opening
+                # the intro); real overlap still merges.
+                if ((pattern_match_category_differs(last, current)
+                        and current['start'] >= last['end'] - PATTERN_SEAM_OVERLAP_SECONDS)
+                        or fingerprint_match_crosses_neighbour_tail(last, current)):
                     merged.append(_with_category_span(current.copy()))
                     continue
                 # Adjacency is not corroboration (#541): a held differential
