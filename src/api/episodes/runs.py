@@ -967,22 +967,97 @@ def _recut_handled_by_own_run(row) -> bool:
         or (row['status'] == EpisodeStatus.PENDING.value and row['has_queue_row']))
 
 
+# Recorded as the claim's chaptersRegenError when the re-check under the claim finds that the
+# episode needs a recut after all (the cuts would change, or the check could not tell): the
+# episode page then shows why nothing was rebuilt.
+NEEDS_RECUT_MESSAGE = 'The episode needs a recut; it stays marked for one'
+
+
+def _chapters_only_rebuild_applies(db, slug, episode_id, episode, markers=None) -> bool:
+    """Whether the episode's review decisions only need its ad chapters rebuilt.
+
+    Only a processed episode: rebuild_ad_chapters writes nothing for any other, so clearing
+    its stamp would drop decisions a run has not applied yet.
+    """
+    if episode.get('status') != EpisodeStatus.PROCESSED.value:
+        return False
+    if markers is None:
+        markers = common._markers_from_row(episode) or []
+    return _apply_needs_chapters_only(db, slug, episode_id, episode, markers)
+
+
+def _rebuild_chapters_and_clear(db, slug, episode_id, claim=None) -> bool:
+    """Rebuild one chapters-only episode's ad chapters under its chapters claim, then clear its stamp.
+
+    claim is a chapters claim (claim_chapters_regen) the caller already holds; without one it is
+    taken here, and an episode it is refused for (processing, or its chapters already being
+    rebuilt) is left stamped. The claim shows as chaptersRegenerating while this runs and is
+    released at the end, carrying a failure as chaptersRegenError.
+
+    The episode is re-read under the claim and _chapters_only_rebuild_applies asked again, so a
+    decision or a run started since the caller asked is not dropped: when the cuts would now
+    change, or the check cannot tell, the stamp stays for a recut (and NEEDS_RECUT_MESSAGE is
+    recorded), and when the episode is no longer processed it stays for the run. A run can
+    start while the rebuild remuxes, so the clear itself requires the claim and the processed
+    status (clear_episode_pending_recut's chapters_claim). A decision recorded while the claim
+    is held moves the stamp past the one read here (mark_episode_pending_recut), so the clear,
+    limited to that stamp, leaves it. A failed rebuild keeps the stamp. Returns whether the
+    chapters were rebuilt.
+    """
+    from main_app.pipeline import publish
+    if claim is None:
+        claim = db.claim_chapters_regen(slug, episode_id)
+        if not claim:
+            logger.info(f"[{slug}:{episode_id}] Chapters busy or episode processing; "
+                        f"leaving it stamped")
+            return False
+    error = None
+    try:
+        episode = db.get_episode(slug, episode_id)
+        if not episode:
+            return False
+        if episode.get('status') != EpisodeStatus.PROCESSED.value:
+            logger.info(f"[{slug}:{episode_id}] Episode not processed "
+                        f"(status {episode.get('status')}); leaving it stamped for its run")
+            return False
+        markers = common._markers_from_row(episode) or []
+        if not _chapters_only_rebuild_applies(db, slug, episode_id, episode, markers):
+            logger.info(f"[{slug}:{episode_id}] Needs a recut since the chapters-only check; "
+                        f"leaving it stamped")
+            error = NEEDS_RECUT_MESSAGE
+            return False
+        stamp = episode.get('pending_recut_at')
+        publish.rebuild_ad_chapters(slug, episode_id, markers, episode=episode,
+                                    raise_on_failure=True)
+        if stamp:
+            db.clear_episode_pending_recut(slug, episode_id, before=stamp,
+                                           chapters_claim=claim)
+        return True
+    except Exception as e:
+        error = str(e) or 'Ad chapter rebuild failed'
+        logger.warning(f"[{slug}:{episode_id}] Chapter rebuild failed; "
+                       f"leaving it stamped: {e}")
+        return False
+    finally:
+        db.finish_chapters_regen(slug, episode_id, claim, error=error)
+
+
 def _start_chapter_rebuilds(db, rows):
     """Rebuild the chapters of the chapters-only episodes on one daemon thread.
 
     Each rebuild is a full-file remux, so the apply request must not wait; one thread walks
     them rather than starting an ffmpeg per episode. A stamp is cleared only once its episode
-    is rebuilt, so a failure is retried by the next apply.
+    is rebuilt, so a failure is retried by the next apply. rows are (slug, episode_id) pairs;
+    an unexpected error on one (a database error taking or releasing the claim) is logged and
+    the walk goes on with the next.
     """
     if not rows:
         return
-    from main_app.pipeline.publish import rebuild_ad_chapters
 
     def _run():
-        for slug, episode_id, stamp, episode, markers in rows:
+        for slug, episode_id in rows:
             try:
-                rebuild_ad_chapters(slug, episode_id, markers, episode=episode)
-                db.clear_episode_pending_recut(slug, episode_id, before=stamp)
+                _rebuild_chapters_and_clear(db, slug, episode_id)
             except Exception as e:
                 logger.warning(f"[{slug}:{episode_id}] Chapter rebuild failed "
                                f"during apply; leaving it stamped: {e}")
@@ -1008,8 +1083,7 @@ def get_pending_recuts():
         row costs no extra reads on this polled endpoint."""
         slug, episode_id = e['podcast_slug'], e['episode_id']
         episode = db.get_episode(slug, episode_id) or {}
-        return _apply_needs_chapters_only(db, slug, episode_id, episode,
-                                          common._markers_from_row(episode) or [])
+        return _chapters_only_rebuild_applies(db, slug, episode_id, episode)
 
     def entry(e):
         running = _recut_handled_by_own_run(e)
@@ -1098,10 +1172,8 @@ def apply_pending_recuts():
         # Chapters-only decisions are settled here, before the recut
         # preconditions: they need neither the retained original nor the
         # saved transcript, so they must not be reported as blocked.
-        markers = common._markers_from_row(episode) or []
-        if _apply_needs_chapters_only(db, slug, episode_id, episode, markers):
-            chapters_only.append((slug, episode_id, row['pending_recut_at'],
-                                  episode, markers))
+        if _chapters_only_rebuild_applies(db, slug, episode_id, episode):
+            chapters_only.append((slug, episode_id))
             continue
         if _check_recut_preconditions(db, slug, episode_id, episode) is not None:
             skipped += 1

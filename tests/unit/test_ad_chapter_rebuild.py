@@ -185,6 +185,42 @@ def test_missing_file_still_updates_json(monkeypatch):
     assert not embedded
 
 
+def test_a_failed_embed_is_told_apart_from_nothing_to_write_on_request(monkeypatch):
+    """By default a failed embed reads as False, like a rebuild with nothing to write."""
+    stored = {'version': '1.2.0', 'chapters': [{'startTime': 1, 'title': 'Intro'}]}
+    saved, embedded, refreshed = _wire(monkeypatch, stored)
+    monkeypatch.setattr(publish, 'embed_chapters', lambda p, chapters, duration=None: False)
+    markers = [{'start': 900.0, 'end': 960.0, 'action_applied': 'mark',
+                'was_cut': False, 'category': 'sponsor', 'confidence': 0.95}]
+    assert publish.rebuild_ad_chapters('example-podcast', 'a1b2c3d4e5f6', markers) is False
+    with pytest.raises(publish.AdChapterRebuildError):
+        publish.rebuild_ad_chapters('example-podcast', 'a1b2c3d4e5f6', markers,
+                                    raise_on_failure=True)
+    assert not saved
+
+
+def test_an_unexpected_error_raises_on_request(monkeypatch):
+    stored = {'version': '1.2.0', 'chapters': [{'startTime': 1, 'title': 'Intro'}]}
+    _wire(monkeypatch, stored)
+    monkeypatch.setattr(processing.storage, 'get_applied_cuts',
+                        lambda s, e: (_ for _ in ()).throw(OSError('disk gone')))
+    markers = [{'start': 900.0, 'end': 960.0, 'action_applied': 'mark',
+                'was_cut': False, 'category': 'sponsor', 'confidence': 0.95}]
+    assert publish.rebuild_ad_chapters('example-podcast', 'a1b2c3d4e5f6', markers) is False
+    with pytest.raises(publish.AdChapterRebuildError, match='disk gone'):
+        publish.rebuild_ad_chapters('example-podcast', 'a1b2c3d4e5f6', markers,
+                                    raise_on_failure=True)
+
+
+def test_nothing_to_write_is_not_a_failure(monkeypatch):
+    stored = {'version': '1.2.0', 'chapters': [{'startTime': 1, 'title': 'Intro'}]}
+    _wire(monkeypatch, stored)
+    markers = [{'start': 900.0, 'end': 960.0, 'action_applied': 'remove',
+                'held_for_review': False, 'was_cut': True, 'category': 'sponsor'}]
+    assert publish.rebuild_ad_chapters('example-podcast', 'a1b2c3d4e5f6', markers,
+                                       raise_on_failure=True) is False
+
+
 MARKED_MARKER = {'start': 900.0, 'end': 960.0, 'action_applied': 'mark',
                'was_cut': False, 'category': 'sponsor', 'confidence': 0.95}
 
@@ -249,7 +285,7 @@ def rebuilds(monkeypatch):
     calls = []
     monkeypatch.setattr(
         publish, 'rebuild_ad_chapters',
-        lambda slug, episode_id, markers, episode=None:
+        lambda slug, episode_id, markers, episode=None, **kw:
             calls.append(markers) or True)
     return calls
 

@@ -870,34 +870,49 @@ class QueueMixin:
         Idempotent, first-write-wins, so several edits still recut once. Mid-run the
         stamp is bumped to now instead, so the run's completion (which clears only
         stamps older than its start) cannot swallow a decision its cuts never saw.
+        While a chapters claim is held (a chapters-only rebuild clears only the stamp
+        it read under the claim) the stamp moves strictly past the stored one, even
+        within the same second, for the same reason. The claim is shared with AI
+        chapter regeneration, which clears no stamp, so a decision during one also
+        moves the stamp; the cost is at most a stamp that a later run's completion
+        leaves behind, so the next apply finds nothing to change.
         """
         now = utc_now_iso()
         conn = self.get_connection()
         conn.execute(
             """UPDATE episodes
-               SET pending_recut_at = CASE WHEN status = 'processing'
-                                           THEN ?
-                                           ELSE COALESCE(pending_recut_at, ?) END
+               SET pending_recut_at = CASE
+                   WHEN status = 'processing' THEN ?
+                   WHEN chapters_regen_started_at IS NOT NULL THEN
+                       CASE WHEN pending_recut_at >= ?
+                            THEN strftime('%Y-%m-%dT%H:%M:%SZ', pending_recut_at, '+1 second')
+                            ELSE ? END
+                   ELSE COALESCE(pending_recut_at, ?) END
                WHERE episode_id = ?
                  AND podcast_id = (SELECT id FROM podcasts WHERE slug = ?)""",
-            (now, now, episode_id, slug)
+            (now, now, now, now, episode_id, slug)
         )
         conn.commit()
 
     def clear_episode_pending_recut(self, slug: str, episode_id: str,
-                                    before: str | None = None) -> None:
+                                    before: str | None = None,
+                                    chapters_claim: str | None = None) -> None:
         """Drop the stamp once a recut has applied the decisions.
 
         `before` clears only a stamp at or before that time, so a decision recorded
-        after a run started survives.
+        after a run started survives. `chapters_claim` (a chapters-only rebuild's
+        claim_chapters_regen stamp) clears only while that claim is still held and the
+        episode is processed, so a run started during the rebuild keeps the stamp.
         """
         conn = self.get_connection()
         conn.execute(
             """UPDATE episodes SET pending_recut_at = NULL
                WHERE episode_id = ?
                  AND podcast_id = (SELECT id FROM podcasts WHERE slug = ?)
-                 AND (? IS NULL OR pending_recut_at <= ?)""",
-            (episode_id, slug, before, before)
+                 AND (? IS NULL OR pending_recut_at <= ?)
+                 AND (? IS NULL OR (chapters_regen_started_at = ?
+                                    AND status = 'processed'))""",
+            (episode_id, slug, before, before, chapters_claim, chapters_claim)
         )
         conn.commit()
 
