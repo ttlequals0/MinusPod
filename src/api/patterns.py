@@ -49,12 +49,12 @@ from utils.text import (
     parse_transcript_segments,
 )
 from pattern_audio import (
-    EpisodeAudio, carry_audio_to_children, rebuild_audio_source, store_pattern_audio,
-    store_patterns_audio, unresolved_audio_outcomes,
+    EpisodeAudio, carry_audio_to_children, own_template_spans, rebuild_audio_source,
+    store_pattern_audio, store_patterns_audio, timed_words, unresolved_audio_outcomes,
 )
 from text_pattern_matcher import (
     bounded_segment_texts, split_template_text, can_split_pattern, MAX_PATTERN_CHARS,
-    TextPatternMatcher,
+    TextPatternMatcher, text_share_duration,
 )
 
 from flask import request
@@ -808,6 +808,20 @@ def _insert_manual_marker(episode, start, end, sponsor_name, reason,
     return markers
 
 
+def _segments_with_durations(segments, start, end, timed):
+    """The segments with the seconds each covers: its own span in the timed transcript (`timed`,
+    timed_words over start-end), else a text-length share of what the found segments leave of
+    the span. Measured first and text ratio second, as _fit_duration does; never more than the span.
+    With nothing left, an unfound segment gets no duration: a phrase-only match learns it later."""
+    own = (own_template_spans([seg['text'] for seg in segments], start, end, timed)
+           if timed else [None] * len(segments))
+    left = max(0.0, end - start - sum(span[1] - span[0] for span in own if span))
+    unfound = ' '.join(seg['text'] for seg, span in zip(segments, own, strict=True) if not span)
+    return [dict(seg, duration=(span[1] - span[0]) if span
+                 else text_share_duration(left or None, seg['text'], unfound))
+            for seg, span in zip(segments, own, strict=True)]
+
+
 def _create_patterns_from_segments(
     db, segments, *, scope, podcast_id_str, network_id, episode_id,
     primary_sponsor, primary_sponsor_id=None, created_by=None,
@@ -823,6 +837,7 @@ def _create_patterns_from_segments(
     existing pattern (find_pattern_by_text) are reused, and `pattern_service` records the match.
     A guessed sponsor the segment text does not back as a brand gets no sponsor row. A segment
     whose sponsor equals the reviewer-typed name, or the primary segment with `primary_sponsor_id`, is vouched.
+    A new pattern stores its segment's optional 'duration' (see _segments_with_durations).
 
     Returns (primary_id, all_ids) in segment order; (None, []) if every segment was skipped.
     """
@@ -872,6 +887,7 @@ def _create_patterns_from_segments(
             create_kwargs = dict(
                 scope=scope,
                 text_template=seg_text,
+                duration=seg.get('duration'),
                 sponsor_id=seg_sponsor_id,
                 podcast_id=podcast_id_str,
                 network_id=network_id,
@@ -970,6 +986,7 @@ def _submit_correction_create(db, slug, episode_id, data):
     network_id = episode.get('network_id') if scope == 'global' else None
 
     segments = split_template_text(text_template)
+    timed = None  # the span's timed transcript, read once for the pieces' durations and audio
 
     if len(segments) == 1 and repeat and existing[0].get('pattern_id') is not None:
         new_pattern_id = existing[0]['pattern_id']
@@ -994,8 +1011,13 @@ def _submit_correction_create(db, slug, episode_id, data):
         )
         pattern_ids = [new_pattern_id]
     else:
+        try:
+            timed = timed_words(db, slug, episode_id, start, end)
+        except Exception as e:
+            logger.warning(f"Could not read the timed transcript of {slug}/{episode_id}: {e}")
         new_pattern_id, pattern_ids = _create_patterns_from_segments(
-            db, segments, scope=scope, podcast_id_str=podcast_id_str,
+            db, _segments_with_durations(segments, start, end, timed),
+            scope=scope, podcast_id_str=podcast_id_str,
             network_id=network_id, episode_id=episode_id,
             primary_sponsor=canonical_sponsor_name, primary_sponsor_id=sponsor_id,
             created_by='user',
@@ -1044,7 +1066,7 @@ def _submit_correction_create(db, slug, episode_id, data):
         f"start={start}, end={end}, scope={scope}"
     )
     outcomes = store_patterns_audio(
-        db, slug, episode_id, pattern_ids, start, end, text=text_template)
+        db, slug, episode_id, pattern_ids, start, end, text=text_template, timed=timed)
     return json_response({
         'message': 'New ad marker created',
         'pattern_id': new_pattern_id,
@@ -1124,7 +1146,8 @@ def _submit_correction_split(db, pattern_service, slug, episode_id,
         piece_id = None
         if piece['text'] and sponsor:
             _, ids = _create_patterns_from_segments(
-                db, [{'text': piece['text'], 'sponsor': sponsor}],
+                db, [{'text': piece['text'], 'sponsor': sponsor,
+                      'duration': piece['end'] - piece['start']}],
                 scope='podcast', podcast_id_str=podcast_id_str,
                 network_id=None, episode_id=episode_id,
                 primary_sponsor=sponsor, created_by='user',

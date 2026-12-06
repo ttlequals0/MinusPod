@@ -8,6 +8,17 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
+## [Unreleased]
+
+### Changed
+
+- A pattern with no stored length no longer assumes a 90 second ad when only its opening or closing words match. The match covers just those words, and only when the transcript has word times for them and they run 30 seconds or less; otherwise there is no match, and the log says why. A pause of 2 seconds or more between the words keeps the match an estimate, so for a pattern MinusPod learned by itself it is held for review, as the 90 second guess was. Without such a pause, such a pattern's matched words are now cut where the guess was held. Such a phrase is usually a few seconds, under the validator's 7 second minimum, so it is rarely cut on its own; the model's own detection still sees the ad. When the model finds an ad over a match grounded only by its opening (closing) words, the pattern learns the length from those words to the end of the ad (from the start of the ad to those words), never longer than the ad and never shorter than the words, rather than the length of the whole ad, which may be a block of several reads. On the seed corpus, show talk covered by pattern matches drops from 434 to 307 seconds and labelled ad time from 1633 to 1289 seconds.
+
+### Fixed
+
+- Patterns made from several pieces now store how long each piece runs: an ad added by hand whose text holds several sponsor reads, a split on the review screen, and a split from the Patterns page or Pattern Cleanup. An added ad's piece takes its own time in the transcript where it can be found; pieces that cannot be found share the rest of the marked span by text length. A pattern split gives each new pattern its share of the old pattern's length; a Pattern Cleanup split still uses a new pattern's own audio span where it stored one. Before, these patterns had no length, so a match on only their opening or closing words was given 90 seconds. For an ad added by hand, a review split or a split of such a pattern, that guess was cut without review and could run well past a short read.
+- A text-pattern content match is narrowed to its intro and outro phrases when the read sits inside a few transcript segments, or inside part of one long word-timed segment. The check that refuses a trim when the dropped text still looks like the ad counted the segment holding the phrase as dropped, so half the read vetoed the trim and the whole matching window, show talk around the read included, was cut. The dropped text now ends at the trim point, using word times inside a segment.
+
 ## [2.104.7] - 2026-12-05
 
 ### Breaking

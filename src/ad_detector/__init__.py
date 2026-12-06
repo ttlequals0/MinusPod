@@ -2725,24 +2725,7 @@ class AdDetector:
                 if not any(region_matches_marker(region, marker)
                            for marker in superseded)]
 
-        # Duration feedback: update pattern avg_duration from Claude's more accurate boundaries
-        updated_patterns = set()
-        for ad in claude_ads:
-            for region in pattern_matched_regions:
-                pid = region.get('pattern_id')
-                if not pid or pid in updated_patterns:
-                    continue
-                overlap = self._compute_overlap(
-                    ad['start'], ad['end'],
-                    region['start'], region['end']
-                )
-                if overlap >= PATTERN_CORRECTION_OVERLAP_THRESHOLD:
-                    observed_duration = ad['end'] - ad['start']
-                    if self.pattern_service:
-                        self.pattern_service.update_duration(
-                            pid, observed_duration
-                        )
-                        updated_patterns.add(pid)
+        self._learn_pattern_durations(claude_ads, pattern_matched_regions)
 
         # Only remove-resolving regions may trim a detection: a keep-action
         # region never cuts, so covering a sponsor detection with one left
@@ -2896,6 +2879,11 @@ class AdDetector:
             # keep-resolving match never shadows a remove-resolving detection.
             'category': match.category,
             'pattern_defined': getattr(match, 'defined', False),
+            # The edge a single-edge region's length runs from, and its matched text
+            # (see _learn_pattern_durations).
+            'length_anchor': getattr(match, 'length_anchor', None),
+            'text_start': getattr(match, 'text_start', None),
+            'text_end': getattr(match, 'text_end', None),
         })
         if self.pattern_service and match.pattern_id:
             # A partial audio match found one ad of a composite pattern, not the whole pattern
@@ -2913,6 +2901,39 @@ class AdDetector:
             if self._compute_overlap(cov_start, cov_end, start, end) > 0.5:
                 return True
         return False
+
+    def _learn_pattern_durations(self, claude_ads, pattern_matched_regions):
+        """Duration feedback: update each pattern's avg_duration from Claude's more accurate boundaries.
+
+        A region grounded only by a matched intro (outro) learns the length from its start to
+        the ad's end (from the ad's start to its end), never more than the ad and never less
+        than its matched text: the ad may be a whole block the read closes (opens), and the
+        block's length would make the next single-edge match cut it all.
+        """
+        if not self.pattern_service:
+            return
+        updated_patterns = set()
+        for ad in claude_ads:
+            for region in pattern_matched_regions:
+                pid = region.get('pattern_id')
+                if not pid or pid in updated_patterns:
+                    continue
+                overlap = self._compute_overlap(
+                    ad['start'], ad['end'],
+                    region['start'], region['end']
+                )
+                if overlap >= PATTERN_CORRECTION_OVERLAP_THRESHOLD:
+                    anchor = region.get('length_anchor')
+                    if anchor == 'start':
+                        observed = max(ad['end'] - max(ad['start'], region['start']),
+                                       region['text_end'] - region['start'])
+                    elif anchor == 'end':
+                        observed = max(min(ad['end'], region['end']) - ad['start'],
+                                       region['end'] - region['text_start'])
+                    else:
+                        observed = ad['end'] - ad['start']
+                    self.pattern_service.update_duration(pid, observed)
+                    updated_patterns.add(pid)
 
     @staticmethod
     def _compute_overlap(a_start, a_end, b_start, b_end):
