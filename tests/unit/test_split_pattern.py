@@ -194,3 +194,22 @@ def test_no_db_returns_empty(db):
 def test_missing_pattern_returns_empty(db):
     matcher = TextPatternMatcher(db=db)
     assert matcher.split_pattern(999999) == []
+
+
+def test_split_children_share_the_parent_duration_by_text_length(db):
+    matcher = TextPatternMatcher(db=db)
+    pattern_id = _make_pattern(db, TWO_SPONSOR_TEXT)
+    db.update_ad_pattern(pattern_id, avg_duration=60.0, duration_samples=3)
+    children = [db.get_ad_pattern_by_id(i) for i in matcher.split_pattern(pattern_id)]
+    assert len(children) == 2
+    for child in children:
+        assert child['avg_duration'] == pytest.approx(
+            60.0 * len(child['text_template']) / len(TWO_SPONSOR_TEXT))
+        assert child['duration_samples'] == 1
+
+
+def test_split_children_of_a_parent_without_duration_have_none(db):
+    matcher = TextPatternMatcher(db=db)
+    pattern_id = _make_pattern(db, TWO_SPONSOR_TEXT)
+    children = [db.get_ad_pattern_by_id(i) for i in matcher.split_pattern(pattern_id)]
+    assert children and all(c['avg_duration'] is None for c in children)

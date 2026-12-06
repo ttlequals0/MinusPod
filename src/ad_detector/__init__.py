@@ -38,6 +38,8 @@ from utils.llm_call import (
 from utils.markers import (
     DAI_CORE_SPANS,
     DAI_PROBE_SPANS,
+    HAS_UNPLACED_PATTERN_MEMBER,
+    PATTERN_EDGE_UNPLACED,
     TRANSCRIPT_SPAN,
     carve_fragment,
     dai_probe_window,
@@ -668,10 +670,23 @@ def _set_hold(marker: dict, flag: str, held: bool) -> None:
             marker.pop(key, None)
 
 
+def _advisory_pattern_span(ad: dict) -> bool:
+    """A text_pattern span that recognized an ad but did not measure this audio: a guessed
+    (estimated) edge, or a window edge no phrase placed. It corroborates nothing."""
+    return ad.get('detection_stage') == 'text_pattern' and bool(
+        ad.get('span_estimated') or ad.get(PATTERN_EDGE_UNPLACED))
+
+
+def _corroborating_spans(ads: list[dict]) -> list[tuple[float, float]]:
+    """Spans of markers that corroborate a differential region; an advisory pattern
+    span does not, or the differing audio beside a read would be cut with it."""
+    return [(a['start'], a['end']) for a in ads if not _advisory_pattern_span(a)]
+
+
 def _corroborating_stages(ad: dict) -> set:
-    """Stages an ad contributes; an estimated text_pattern span is advisory."""
+    """Stages an ad contributes; an advisory text_pattern span contributes none."""
     stages = set(ad.get(_MEMBER_STAGES) or [])
-    if not (ad.get('detection_stage') == 'text_pattern' and ad.get('span_estimated')):
+    if not _advisory_pattern_span(ad):
         stages.add(ad.get('detection_stage'))
     return stages
 
@@ -2579,7 +2594,7 @@ class AdDetector:
         # Claude ad is folded later, which clears the held flag, and is still
         # corroborated via the validator's audio-corroboration path.
         if dai_differential:
-            corroborating_spans = [(a['start'], a['end']) for a in all_ads]
+            corroborating_spans = _corroborating_spans(all_ads)
             # Cue fusion (2.76.0): template cues corroborate differential candidates
             # directly (cue_marks) and via bracketing pair spans. Pair spans join
             # corroborating_spans only; no cue_pair ads are minted here.
@@ -2725,24 +2740,7 @@ class AdDetector:
                 if not any(region_matches_marker(region, marker)
                            for marker in superseded)]
 
-        # Duration feedback: update pattern avg_duration from Claude's more accurate boundaries
-        updated_patterns = set()
-        for ad in claude_ads:
-            for region in pattern_matched_regions:
-                pid = region.get('pattern_id')
-                if not pid or pid in updated_patterns:
-                    continue
-                overlap = self._compute_overlap(
-                    ad['start'], ad['end'],
-                    region['start'], region['end']
-                )
-                if overlap >= PATTERN_CORRECTION_OVERLAP_THRESHOLD:
-                    observed_duration = ad['end'] - ad['start']
-                    if self.pattern_service:
-                        self.pattern_service.update_duration(
-                            pid, observed_duration
-                        )
-                        updated_patterns.add(pid)
+        self._learn_pattern_durations(claude_ads, pattern_matched_regions)
 
         # Only remove-resolving regions may trim a detection: a keep-action
         # region never cuts, so covering a sponsor detection with one left
@@ -2878,9 +2876,13 @@ class AdDetector:
             'text_end': getattr(match, 'text_end', None),
             'content_end': getattr(match, 'content_end', None),
         }
-        if (detection_stage == 'text_pattern' and span_estimated
-                and not getattr(match, 'defined', False)):
+        # A duration guess or a window edge no phrase placed is unmeasured whoever wrote
+        # the pattern: the validator holds it, defined patterns included.
+        if detection_stage == 'text_pattern' and span_estimated:
             entry['has_estimated_pattern_member'] = True
+        if getattr(match, 'edge_unplaced', False):
+            entry[PATTERN_EDGE_UNPLACED] = True
+            entry[HAS_UNPLACED_PATTERN_MEMBER] = True
         if detection_stage == 'fingerprint':
             entry['fingerprint_match_start'] = match.start
             entry['fingerprint_match_end'] = match.end
@@ -2896,6 +2898,11 @@ class AdDetector:
             # keep-resolving match never shadows a remove-resolving detection.
             'category': match.category,
             'pattern_defined': getattr(match, 'defined', False),
+            # The edge a single-edge region's length runs from, and its matched text
+            # (see _learn_pattern_durations).
+            'length_anchor': getattr(match, 'length_anchor', None),
+            'text_start': getattr(match, 'text_start', None),
+            'text_end': getattr(match, 'text_end', None),
         })
         if self.pattern_service and match.pattern_id:
             # A partial audio match found one ad of a composite pattern, not the whole pattern
@@ -2913,6 +2920,39 @@ class AdDetector:
             if self._compute_overlap(cov_start, cov_end, start, end) > 0.5:
                 return True
         return False
+
+    def _learn_pattern_durations(self, claude_ads, pattern_matched_regions):
+        """Duration feedback: update each pattern's avg_duration from Claude's more accurate boundaries.
+
+        A region grounded only by a matched intro (outro) learns the length from its start to
+        the ad's end (from the ad's start to its end), never more than the ad and never less
+        than its matched text: the ad may be a whole block the read closes (opens), and the
+        block's length would make the next single-edge match cut it all.
+        """
+        if not self.pattern_service:
+            return
+        updated_patterns = set()
+        for ad in claude_ads:
+            for region in pattern_matched_regions:
+                pid = region.get('pattern_id')
+                if not pid or pid in updated_patterns:
+                    continue
+                overlap = self._compute_overlap(
+                    ad['start'], ad['end'],
+                    region['start'], region['end']
+                )
+                if overlap >= PATTERN_CORRECTION_OVERLAP_THRESHOLD:
+                    anchor = region.get('length_anchor')
+                    if anchor == 'start':
+                        observed = max(ad['end'] - max(ad['start'], region['start']),
+                                       region['text_end'] - region['start'])
+                    elif anchor == 'end':
+                        observed = max(min(ad['end'], region['end']) - ad['start'],
+                                       region['end'] - region['text_start'])
+                    else:
+                        observed = ad['end'] - ad['start']
+                    self.pattern_service.update_duration(pid, observed)
+                    updated_patterns.add(pid)
 
     @staticmethod
     def _compute_overlap(a_start, a_end, b_start, b_end):
@@ -3346,12 +3386,11 @@ class AdDetector:
                 last_stage_before_merge = last.get('detection_stage')
                 last_sponsor_before_merge = last.get('sponsor')
                 last_confidence_before_merge = last.get('confidence', 0)
-                # An estimated text_pattern span is advisory: it recognized a
-                # phrase but a paired boundary is a guess, so it contributes
-                # no stage toward corroboration.
+                # An advisory text_pattern span recognized the ad but a boundary
+                # is a guess or a window's, so it contributes no stage toward
+                # corroboration.
                 last_corroborating_stage = (
-                    None if last_stage_before_merge == 'text_pattern'
-                    and last.get('span_estimated') else last_stage_before_merge)
+                    None if _advisory_pattern_span(last) else last_stage_before_merge)
                 # A pattern match next to a marker of another category is a
                 # different segment, not more of the same one: folded in, it
                 # would lose its category, stage and pattern_id to whichever
@@ -3426,7 +3465,7 @@ class AdDetector:
                     _MEMBER_STAGES,
                     [last_corroborating_stage] if last_corroborating_stage else [])
                 cur_stage = current.get('detection_stage')
-                if cur_stage == 'text_pattern' and current.get('span_estimated'):
+                if _advisory_pattern_span(current):
                     cur_stage = None  # advisory span: recognition, not corroboration
                 if cur_stage and cur_stage not in member_stages:
                     member_stages.append(cur_stage)
@@ -3444,9 +3483,11 @@ class AdDetector:
                                 'fingerprint_partial'):
                         if key in current:
                             last[key] = current[key]
-                    # span_estimated travels with the stage: without it a later
-                    # fold reads the promoted stage as grounded, not advisory.
+                    # span_estimated and an unplaced edge travel with the stage: without
+                    # them a later fold reads the promoted stage as grounded, not advisory.
                     last['span_estimated'] = current.get('span_estimated', False)
+                    if current.get(PATTERN_EDGE_UNPLACED):
+                        last[PATTERN_EDGE_UNPLACED] = True
                     for key in ('text_start', 'text_end'):
                         if key in current:
                             last[key] = current[key]

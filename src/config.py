@@ -714,11 +714,6 @@ AD_COPY_PHRASES = ('dot com', 'slash', 'promo code', 'offer code', *AD_OFFER_PHR
 AD_CONTENT_PHONE_PATTERNS = ['1-800', '1 800', 'one eight hundred']
 
 # ============================================================
-# Ad Duration Estimation
-# ============================================================
-DEFAULT_AD_DURATION_ESTIMATE = 90.0  # Assumed ad length when only intro/outro found
-
-# ============================================================
 # Volume Analysis (DAI ads)
 # ============================================================
 VOLUME_ANOMALY_THRESHOLD_DB = 3.0    # dB deviation from baseline to flag as anomaly

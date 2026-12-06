@@ -1089,12 +1089,14 @@ describe('New hold reasons: tooltip titles', () => {
     expect(screen.getByText('Review unavailable: LLM call failed')).toBeDefined();
   });
 
-  it('shows why estimated pattern bounds were held', async () => {
+  it('shows why unverified pattern bounds were held', async () => {
     renderDetail(makeEpisode({ pendingReviewMarkers: [{
       ...heldMarker, hold_reason: 'estimated_pattern_bounds',
     }] }));
-    await waitFor(() => expect(screen.getByTitle(
-      'Estimated pattern remainder outside the verified ad bounds')).toBeDefined());
+    await waitFor(() => expect(screen.getByText('Unverified pattern bounds')).toBeDefined());
+    expect(screen.getByTitle(
+      'Text-pattern span whose phrases did not place its bounds, outside the measured ad bounds',
+    )).toBeDefined();
   });
 
   it('shows the no_splice_evidence title', async () => {

@@ -7,7 +7,7 @@ import pytest
 from split_planning import build_split_pieces
 from text_pattern_matcher import (
     TextPatternMatcher,
-    _align_segment_words,
+    align_segment_words,
     _segments_for_pattern_learning,
     bounded_segment_texts,
     trim_piece_to_read,
@@ -24,53 +24,53 @@ def _segment(words, start=10.0, end=12.0, text=None):
 
 def test_zero_length_word_aligns():
     segment = _segment([('hello', 10.0, 10.5), ('big', 10.5, 10.5), ('world', 10.5, 11.0)])
-    assert _align_segment_words(segment) is not None
+    assert align_segment_words(segment) is not None
 
 
 def test_end_before_start_is_rejected():
     segment = _segment([('hello', 10.0, 10.5), ('world', 10.9, 10.8)])
-    assert _align_segment_words(segment) is None
+    assert align_segment_words(segment) is None
 
 
 def test_first_word_starting_before_segment_aligns_and_is_clamped():
     segment = _segment([('hello', 9.7, 10.4), ('world', 10.4, 11.0)])
-    aligned = _align_segment_words(segment)
+    aligned = align_segment_words(segment)
     assert aligned is not None
     assert aligned[0][2] == 10.0
 
 
 def test_first_word_starting_too_far_before_segment_is_rejected():
     segment = _segment([('hello', 9.4, 10.4), ('world', 10.4, 11.0)])
-    assert _align_segment_words(segment) is None
+    assert align_segment_words(segment) is None
 
 
 def test_last_word_ending_after_segment_aligns_and_is_clamped():
     segment = _segment([('hello', 10.0, 11.0), ('world', 11.0, 12.3)])
-    aligned = _align_segment_words(segment)
+    aligned = align_segment_words(segment)
     assert aligned is not None
     assert aligned[-1][3] == 12.0
 
 
 def test_last_word_ending_too_far_after_segment_is_rejected():
     segment = _segment([('hello', 10.0, 11.0), ('world', 11.0, 12.6)])
-    assert _align_segment_words(segment) is None
+    assert align_segment_words(segment) is None
 
 
 def test_interior_word_outside_segment_is_rejected():
     segment = _segment([('hello', 10.0, 10.5), ('big', 12.3, 12.4), ('world', 12.4, 12.5)])
-    assert _align_segment_words(segment) is None
+    assert align_segment_words(segment) is None
     segment = _segment([('hello', 10.0, 10.5), ('big', 9.7, 9.9), ('world', 10.9, 11.0)])
-    assert _align_segment_words(segment) is None
+    assert align_segment_words(segment) is None
 
 
 def test_words_going_backwards_are_rejected():
     segment = _segment([('hello', 10.0, 10.8), ('world', 10.5, 11.0)])
-    assert _align_segment_words(segment) is None
+    assert align_segment_words(segment) is None
 
 
 def test_single_word_overshooting_both_edges_aligns():
     segment = _segment([('hello', 9.8, 12.2)])
-    aligned = _align_segment_words(segment)
+    aligned = align_segment_words(segment)
     assert aligned == [(0, 5, 10.0, 12.0)]
 
 
