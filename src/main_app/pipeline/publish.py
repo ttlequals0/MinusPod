@@ -386,6 +386,83 @@ def _episode_embed_lock(key):
                 del _embed_locks[key]
 
 
+def _plan_ad_chapter_rebuild(slug, episode_id, markers, episode=None, *, probe=True):
+    """The pure part of an ad-chapter rebuild: no embedding, no writes.
+
+    Returns None when the stored chapters already match (or cannot be judged),
+    else a dict with what the write needs: episode, chapters_json, merged, path,
+    exists, duration. With probe=False the duration is never read from the file:
+    when it would have to be, the plan answers "changed" (a dict with duration None)
+    rather than run ffprobe.
+    """
+    if episode is None:
+        episode = db.get_episode(slug, episode_id)
+    if not episode or episode.get('status') != EpisodeStatus.PROCESSED.value:
+        return None
+    chapters_json = (storage.get_chapters_json(slug, episode_id)
+                     or {'version': '1.2.0', 'chapters': []})
+    current = chapters_json.get('chapters') or []
+    has_ad_entries = len(strip_ad_chapters(current)) != len(current)
+    # A keep marker could refresh to mark below if the feed's action for
+    # its category changed since this marker was stamped.
+    could_add = any(is_keep_like(m.get('action_applied')) or is_pending_review(m)
+                    for m in markers or [])
+    # Nothing stored to clear and no marker that could produce an entry:
+    # skip the podcast row and settings reads entirely.
+    if not has_ad_entries and not could_add:
+        return None
+    ad_config = resolve_ad_chapter_config(db, db.get_podcast_by_slug(slug))
+    # Disabled with nothing to strip: no file probe, no write.
+    if ad_config is None and not has_ad_entries:
+        return None
+    # Not persisted: refreshed only for this rebuild's chapters, not
+    # written back to ad_markers_json.
+    markers = refresh_keep_like_markers(markers, ad_config.actions) if ad_config else markers
+    cuts = storage.get_applied_cuts(slug, episode_id)
+    if cuts is None:
+        # Unknown cut list, not an empty one: ad spans would be placed at
+        # original-episode offsets. Leave the stored set alone.
+        audio_logger.info(
+            f"[{slug}:{episode_id}] Ad chapter rebuild skipped: no "
+            f"authoritative applied cuts persisted")
+        return None
+    path = storage.get_episode_path(slug, episode_id,
+                                    version=episode.get('processed_version'))
+    exists = path.exists()
+    duration = episode.get('new_duration')
+    if duration is None and exists:
+        if not probe:
+            return {'chapters_json': chapters_json, 'merged': None, 'path': path,
+                    'exists': exists, 'duration': None}
+        duration = get_audio_duration(str(path))
+    merged = merge_ad_chapters(current, markers, cuts, duration,
+                               get_replacement_duration(), ad_config)
+    if merged == current:
+        return None
+    return {'chapters_json': chapters_json, 'merged': merged, 'path': path,
+            'exists': exists, 'duration': duration}
+
+
+def ad_chapters_would_change(slug, episode_id, markers, episode=None) -> bool:
+    """True when rebuilding the ad chapters from `markers` would change them.
+
+    Never embeds or writes, and never probes the audio file: a check that would need
+    the duration from ffprobe answers True. Fails safe: an episode that is not
+    processed, or any error, answers True so a caller errs toward stamping a recut.
+    """
+    try:
+        if episode is None:
+            episode = db.get_episode(slug, episode_id)
+        if not episode or episode.get('status') != EpisodeStatus.PROCESSED.value:
+            return True
+        return _plan_ad_chapter_rebuild(
+            slug, episode_id, markers, episode, probe=False) is not None
+    except Exception as e:
+        audio_logger.warning(
+            f"[{slug}:{episode_id}] Ad chapter change check failed: {e}")
+        return True
+
+
 def rebuild_ad_chapters(slug, episode_id, markers, episode=None) -> bool:
     """Rebuild ad chapters from `markers` without touching the audio cut.
 
@@ -393,47 +470,11 @@ def rebuild_ad_chapters(slug, episode_id, markers, episode=None) -> bool:
     stored chapter set changed. Never raises.
     """
     try:
-        if episode is None:
-            episode = db.get_episode(slug, episode_id)
-        if not episode or episode.get('status') != EpisodeStatus.PROCESSED.value:
+        plan = _plan_ad_chapter_rebuild(slug, episode_id, markers, episode)
+        if plan is None:
             return False
-        chapters_json = (storage.get_chapters_json(slug, episode_id)
-                         or {'version': '1.2.0', 'chapters': []})
-        current = chapters_json.get('chapters') or []
-        has_ad_entries = len(strip_ad_chapters(current)) != len(current)
-        # A keep marker could refresh to mark below if the feed's action for
-        # its category changed since this marker was stamped.
-        could_add = any(is_keep_like(m.get('action_applied')) or is_pending_review(m)
-                        for m in markers or [])
-        # Nothing stored to clear and no marker that could produce an entry:
-        # skip the podcast row and settings reads entirely.
-        if not has_ad_entries and not could_add:
-            return False
-        ad_config = resolve_ad_chapter_config(db, db.get_podcast_by_slug(slug))
-        # Disabled with nothing to strip: no file probe, no write.
-        if ad_config is None and not has_ad_entries:
-            return False
-        # Not persisted: refreshed only for this rebuild's chapters, not
-        # written back to ad_markers_json.
-        markers = refresh_keep_like_markers(markers, ad_config.actions) if ad_config else markers
-        cuts = storage.get_applied_cuts(slug, episode_id)
-        if cuts is None:
-            # Unknown cut list, not an empty one: ad spans would be placed at
-            # original-episode offsets. Leave the stored set alone.
-            audio_logger.info(
-                f"[{slug}:{episode_id}] Ad chapter rebuild skipped: no "
-                f"authoritative applied cuts persisted")
-            return False
-        path = storage.get_episode_path(slug, episode_id,
-                                        version=episode.get('processed_version'))
-        exists = path.exists()
-        duration = episode.get('new_duration')
-        if duration is None and exists:
-            duration = get_audio_duration(str(path))
-        merged = merge_ad_chapters(current, markers, cuts, duration,
-                                   get_replacement_duration(), ad_config)
-        if merged == current:
-            return False
+        chapters_json, merged = plan['chapters_json'], plan['merged']
+        path, exists, duration = plan['path'], plan['exists'], plan['duration']
 
         with _episode_embed_lock((slug, episode_id)):
             # Embed first: a failed embed must leave the served JSON matching
