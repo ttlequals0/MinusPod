@@ -86,7 +86,7 @@ query parameters and serves the same feed.
 A served feed keeps each episode's `itunes:episodeType` (`full`, `bonus` or
 `trailer`) from the source feed, so a player can tell a trailer from a full
 episode. A value outside those three is left out. The type is kept for episodes
-that have dropped out of the source feed, and local feeds carry it too.
+that have dropped out of the source feed.
 
 ## LLM Cost and Model-Usage Stats API
 

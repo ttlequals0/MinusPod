@@ -45,7 +45,7 @@ pattern. See [On the Patterns page](#on-the-patterns-page).
 
 ## What is built
 
-This is the state of the app side. The server side is described under
+The server side is described under
 [The server](#the-server), and its own status is on the
 [AdSieve status page](https://github.com/ttlequals0/AdSieve/blob/main/docs/status.md).
 The versions are the MinusPod releases that first carried each part.
@@ -262,18 +262,18 @@ open and the last check is more than 5 minutes old, MinusPod sends one small
 request to the server's `/health/ready` (at most once every 5 minutes per worker
 process) and shows the result. That route also queries the server's database.
 Closing the panel, or collapsing the System status section, stops the checks.
-With the System health panel closed nothing re-checks the server, so after an
+With the System health panel closed nothing re-checks the server. After an
 outage the stored state stays "not reachable" until the next successful sync or
 send, or until the panel is opened, which checks again.
 The status read waits at most 5 seconds for the check. A slower check finishes
 in the background, records its result, and the next status read shows it. The
-request has one 4 second limit that covers connecting, the wait for the
-headers and the body, so a server that sends its headers a few bytes at a time
-cannot hold the check open. A body that arrives in drips can overshoot the limit
+request has one 4 second limit covering connecting, the wait for the
+headers and the body. A server that sends its headers a few bytes at a time
+therefore cannot hold the check open. A body that arrives in drips can overshoot the limit
 by one more 4 second wait, and a DNS lookup has no timeout of its own. No new
 check starts until it ends. A sync request waits up to 20 seconds on each socket
-operation and up to 60 seconds in all, so a slow server can read as timed out in
-this panel check and as reachable after a sync.
+operation and up to 60 seconds in all. A slow server can therefore read as timed
+out in this panel check and as reachable after a sync.
 
 The panel check is strict. The row reads reachable only when the server answers
 200 with status "ready", or when a sync or send completes with a 2xx answer.
@@ -321,7 +321,10 @@ vote fail.
 - State badges sit beside the chip: Edited for an AdSieve pattern you changed,
   a removal badge when AdSieve removed a pattern that you protected or edited,
   Submitted or Submitted as a variant, and Rejected by AdSieve. Not used shows
-  while the matching switch is off.
+  while the matching switch is off. Waiting for review marks a pattern that
+  [Pattern Cleanup](pattern-cleanup.md#fix-new-patterns-automatically) has not
+  reviewed yet. Such a pattern is left out of matching and out of sharing until
+  its review has run.
 - An AdSieve pattern has upvote and downvote buttons and a Protect from sync
   button that turns into Unprotect. On a narrow card the Protect label
   shortens to Protect so the button and the votes stay on one line. Its
@@ -450,8 +453,9 @@ The steps of the bulk flow:
    with a long list: Filter by tier narrows the list, Select all selects every
    listed pattern up to the limit of 50 per send, Clear selection empties the
    selection, and Share all at sets one tier on every listed pattern that allows
-   it. A pattern whose tier a bulk change altered has to be selected again,
-   the same as one edited by hand. Nothing is sent to AdSieve until you press Send.
+   it. Patterns that were selected stay selected after a bulk tier change, and
+   their review shows the new tier. A pattern you edit by hand has to be
+   confirmed again. Nothing is sent to AdSieve until you press Send.
 
 Results appear on each pattern as they arrive:
 
@@ -498,7 +502,7 @@ catalog. The scheduled sync, Sync now and the first sync still look up shows.
   AdSieve rate limit message. Dismissing it hides only the message and the hold
   stays. Syncs continue during a hold.
 - Send still works during a hold. The submissions are checked as usual, accepted and kept in the
-  send queue, and nothing goes to AdSieve until the hold ends or Retry now ends it. Then they are
+  send queue. Nothing goes to AdSieve until the hold ends or Retry now ends it. Then they are
   sent in the order they were queued. Pressing Send twice for the same pattern keeps one queued
   submission, and an upvote you give during a hold waits the same way. If AdSieve limits the
   instance again after the hold, the rest wait for the next hold.

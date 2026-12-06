@@ -3785,8 +3785,9 @@ paths:
           (like confirm), ensuring accurate pattern text is learned from the corrected segment.
           When heldWidenSeconds is above 0, on a held-for-review marker it also moves the marker to the
           adjusted bounds and approves it, like a trimmed confirm; the audio is still uncut until a recut.
-          adjusted_start/adjusted_end must be numbers, at least 1s apart (end after start),
+          adjusted_start/adjusted_end must be finite numbers, at least 1s apart (end after start),
           start >= 0 and end <= the episode duration, otherwise 400 and nothing is recorded.
+          The start and end of original_ad must also be finite numbers, otherwise 400.
           A trimmed confirm follows the same rules plus its own envelope around the reviewed span.
           The pattern's audio fingerprint is rebuilt from the adjusted span of the retained
           original, even if its audio was deleted earlier, and the deleted marker is cleared
