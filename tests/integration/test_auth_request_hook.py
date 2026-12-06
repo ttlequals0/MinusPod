@@ -184,7 +184,8 @@ def test_signed_in_page_gets_a_csrf_cookie_with_one_read_per_setting(client, db,
 
 def test_no_password_anonymous_status_is_authenticated(client, db):
     db.set_setting('app_password', '')
-    assert client.get('/api/v1/auth/status').get_json() == {'passwordSet': False, 'authenticated': True}
+    assert client.get('/api/v1/auth/status').get_json() == {
+        'passwordSet': False, 'authenticated': True, 'setupRequired': False, 'setupAccess': 'none'}
 
 
 @pytest.fixture

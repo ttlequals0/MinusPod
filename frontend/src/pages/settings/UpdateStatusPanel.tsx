@@ -8,6 +8,7 @@ import { btnBase, btnSecondary } from '../../components/buttonStyles';
 import { focusRing, selectBase } from '../../components/fieldStyles';
 import { IS_DEMO } from '../../demo/flag';
 import { DemoExplainer } from '../../components/DemoExplainer';
+import { REPO_URL } from '../../utils/repo';
 
 export default function UpdateStatusPanel() {
   const queryClient = useQueryClient();
@@ -109,7 +110,7 @@ export default function UpdateStatusPanel() {
             {checking ? 'Checking...' : 'Check for updates'}
           </button>
           <a
-            href="https://github.com/ttlequals0/MinusPod/releases"
+            href={`${REPO_URL}/releases`}
             target="_blank"
             rel="noopener noreferrer"
             className={`text-sm text-primary hover:underline ${focusRing}`}

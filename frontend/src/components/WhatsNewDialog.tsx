@@ -5,9 +5,9 @@ import { Modal, dialogFooterBtn } from './Modal';
 import { btnSecondary } from './buttonStyles';
 import { tableLink } from './tableStyles';
 import LoadingSpinner from './LoadingSpinner';
+import { REPO_URL } from '../utils/repo';
 import { MARKDOWN_LINK_RE, parseChangelogLink } from '../utils/changelogLinks';
 
-const REPO_URL = 'https://github.com/ttlequals0/MinusPod';
 const INLINE_RE = /(`[^`]+`|\*\*[^*]+\*\*|#\d+)/g;
 const footerLink = `${tableLink} inline-flex items-center pointer-coarse:min-h-11 text-sm`;
 

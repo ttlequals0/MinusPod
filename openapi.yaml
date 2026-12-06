@@ -107,6 +107,16 @@ paths:
                   authenticated:
                     type: boolean
                     description: Whether current session is authenticated
+                  setupRequired:
+                    type: boolean
+                    description: True when the server requires a password (MINUSPOD_REQUIRE_AUTH) and none is set yet
+                  setupAccess:
+                    type: [string, 'null']
+                    enum: [none, token, unavailable, null]
+                    description: |
+                      What this caller needs to set the first password with `PUT /auth/password`. Null once a password is set.
+                      `none` means nothing (a direct loopback caller, or no required auth and no setup token), `token` means the `X-MinusPod-Setup-Token` header (the server has `MINUSPOD_SETUP_TOKEN` set),
+                      and `unavailable` means a remote caller on a server with no setup token, so setup from this machine is impossible until the operator sets one and restarts.
 
   /auth/login:
     post:
@@ -208,10 +218,15 @@ paths:
         - Auth
       summary: Set or change password
       description: |
-        Set or change the application password. Rate limited to 3 attempts per hour.
+        Set or change the application password. Rate limited to 3 requests per hour; a request the
+        setup-token check below refuses is not counted.
 
         - Initial setup is allowed from loopback. When required auth is on,
           remote setup needs the configured value in X-MinusPod-Setup-Token.
+          Setting MINUSPOD_SETUP_TOKEN applies the same check when required auth is off.
+          A rejected token never reaches the rate limit; instead five wrong
+          tokens from a public IP address lock that address out for 15 minutes
+          (429 with Retry-After).
         - An existing password requires currentPassword instead of CSRF.
         - A new or changed password rotates the session generation, revokes
           every older session, and authenticates this request's new session.
@@ -225,7 +240,7 @@ paths:
         - name: X-MinusPod-Setup-Token
           in: header
           required: false
-          description: Required only for remote initial setup when required auth is enabled.
+          description: Required only for remote initial setup when MINUSPOD_SETUP_TOKEN is set or required auth is enabled.
           schema:
             type: string
       requestBody:

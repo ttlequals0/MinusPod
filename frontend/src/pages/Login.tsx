@@ -1,6 +1,7 @@
 import { useState, FormEvent } from 'react';
 import { useNavigate, Navigate } from 'react-router';
 import { useAuth } from '../context/AuthContext';
+import { formatLockoutWait } from '../api/client';
 import { useTheme } from '../context/ThemeContext';
 import { takeLoginRedirect } from '../utils/loginRedirect';
 import LoadingSpinner from '../components/LoadingSpinner';
@@ -62,8 +63,7 @@ function Login() {
         setError('Login failed. Please try again.');
       }
     } else if (result.kind === 'rateLimited') {
-      const mins = Math.max(1, Math.ceil(result.retryAfterSeconds / 60));
-      setError(`Too many sign-in attempts. Try again in ${mins} ${mins === 1 ? 'minute' : 'minutes'}.`);
+      setError(`Too many sign-in attempts. Try again in ${formatLockoutWait(result.retryAfterSeconds)}.`);
     } else if (result.kind === 'invalid') {
       setError('Invalid password');
       setPassword('');

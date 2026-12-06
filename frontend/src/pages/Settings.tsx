@@ -222,7 +222,7 @@ function Settings() {
     : { href: apiUrl('/docs'), target: '_blank', rel: 'noopener noreferrer' };
   const queryClient = useQueryClient();
   const location = useLocation();
-  const { isPasswordSet, logout, refreshStatus } = useAuth();
+  const { isPasswordSet, setupAccess, logout, refreshStatus } = useAuth();
 
   const [systemPrompt, setSystemPrompt] = useState('');
   const [verificationPrompt, setVerificationPrompt] = useState('');
@@ -2113,6 +2113,7 @@ function Settings() {
 
       <SecuritySection
         isPasswordSet={isPasswordSet}
+        setupAccess={setupAccess}
         logout={logout}
         refreshStatus={refreshStatus}
         cryptoReady={providersState?.cryptoReady ?? false}

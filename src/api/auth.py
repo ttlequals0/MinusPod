@@ -7,13 +7,14 @@ from werkzeug.security import generate_password_hash, check_password_hash
 
 from database.api_tokens import MAX_NAME_LENGTH, ApiTokenError
 from utils.session_defaults import base_url_is_https
-from utils.validation import is_public_ip_for_lockout
-from api.auth_state import authenticate_session, current_auth, password_is_set, sign_out
+from api.auth_state import (
+    active_lockout, authenticate_session, current_auth, password_is_set, record_attempt, setup_access, sign_out,
+)
 from api.csrf import validate as csrf_validate
 
 from api import (
     api, limiter, log_request, json_response, error_response,
-    get_database, lockout_retry_after, retry_after_response,
+    get_database, locked_out_response,
 )
 
 logger = logging.getLogger('podcast.api')
@@ -53,11 +54,15 @@ def _warn_if_session_cookie_unstorable():
 @api.route('/auth/status', methods=['GET'])
 @log_request
 def auth_status():
-    """Return whether a password is set and the session is authenticated; no auth required."""
+    """Return password and session state, plus first-run setup needs; no auth required."""
     auth = current_auth()
+    setup_required = auth.required and not auth.password_set
     return json_response({
         'passwordSet': auth.password_set,
-        'authenticated': auth.authenticated
+        'authenticated': auth.authenticated,
+        'setupRequired': setup_required,
+        # Revealed only before a password exists, so a configured instance discloses nothing.
+        'setupAccess': None if auth.password_set else setup_access(),
     })
 
 
@@ -84,13 +89,10 @@ def auth_login():
     # Lockout fires only on public IPs so operators behind RFC1918, CGNAT, Docker bridges
     # or Tailscale ULA are not locked out by an attacker sharing their NAT. Flask-limiter
     # still rate-limits everyone.
-    if is_public_ip_for_lockout(ip):
-        locked_until = db.check_lockout(ip)
-        if locked_until:
-            logger.warning("Login attempt on locked IP %s (until %s)", ip, locked_until)
-            seconds = lockout_retry_after(locked_until)
-            return retry_after_response(
-                'Too many failed attempts; try again later', seconds, 429, in_body=True)
+    locked_until = active_lockout(db, ip)
+    if locked_until:
+        logger.warning("Login attempt on locked IP %s (until %s)", ip, locked_until)
+        return locked_out_response(locked_until)
 
     data = request.get_json(silent=True)
     if not isinstance(data, dict) or not isinstance(data.get('password'), str):
@@ -104,12 +106,10 @@ def auth_login():
 
     if not stored_hash or not check_password_hash(stored_hash, password):
         logger.warning(f"Failed login attempt from {ip}")
-        if is_public_ip_for_lockout(ip):
-            db.record_auth_failure(ip)
+        record_attempt(db, ip, False)
         return error_response('Invalid password', 401)
 
-    if is_public_ip_for_lockout(ip):
-        db.record_auth_success(ip)
+    record_attempt(db, ip, True)
 
     # Rotate the session on login so a pre-auth cookie can't ride the new authenticated state (fixation).
     generation = db.auth_generation_if_password_equal(stored_hash)

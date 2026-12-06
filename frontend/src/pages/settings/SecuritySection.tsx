@@ -4,7 +4,7 @@ import { Plus } from 'lucide-react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import CollapsibleSection from '../../components/CollapsibleSection';
 import Checkbox from '../../components/Checkbox';
-import { setPassword, removePassword, AuthStatus } from '../../api/auth';
+import { setPassword, removePassword, AuthStatus, SetupAccess } from '../../api/auth';
 import { API_TOKENS_QUERY_KEY, listApiTokens } from '../../api/apiTokens';
 import { getSettings, updateSettings } from '../../api/settings';
 import { getErrorMessage } from '../../api/client';
@@ -16,9 +16,11 @@ import { subHeading } from '../../components/pageStyles';
 import { uiUrl } from '../../urlPrefix';
 import { DemoDisabled } from '../../components/DemoDisabled';
 import { limitsOf } from '../../utils/settingLimits';
+import NewPasswordFields from '../../components/NewPasswordFields';
+import { SetupTokenField, SetupUnavailable, setupErrorMessage } from '../../components/SetupAccess';
+import { MIN_PASSWORD_LENGTH, validateNewPassword } from '../../utils/passwordRules';
 import ApiTokensBlock from './ApiTokensBlock';
 
-const MIN_PASSWORD_LENGTH = 12;
 // Ranges and defaults used until the server reports them (older servers and fixtures omit them).
 const HOURS_FALLBACK = { min: 1, max: 8760 };
 const DAYS_FALLBACK = { min: 1, max: 365 };
@@ -69,6 +71,7 @@ function SessionLengthField({ id, label, unit, help, value, range, valid, disabl
 interface SecuritySectionProps {
   cryptoReady?: boolean;
   isPasswordSet: boolean;
+  setupAccess?: SetupAccess | null;
   logout: () => Promise<void>;
   refreshStatus: () => Promise<AuthStatus>;
   plaintextSecretsCount?: number;
@@ -76,6 +79,7 @@ interface SecuritySectionProps {
 
 function SecuritySection({
   isPasswordSet,
+  setupAccess = null,
   logout,
   refreshStatus,
   cryptoReady = false,
@@ -184,7 +188,9 @@ function SecuritySection({
   const [passwordSuccess, setPasswordSuccess] = useState<string | null>(null);
   const [isChangingPassword, setIsChangingPassword] = useState(false);
   const [revokeTokens, setRevokeTokens] = useState(true);
-  useUnsavedChanges(!!(agentInput || currentPassword || newPassword || confirmPassword) || sessionDirty);
+  const [setupToken, setSetupToken] = useState('');
+  const needsToken = !isPasswordSet && setupAccess === 'token';
+  useUnsavedChanges(!!(agentInput || currentPassword || newPassword || confirmPassword || setupToken) || sessionDirty);
 
   const handleLogout = async () => {
     await logout();
@@ -196,21 +202,19 @@ function SecuritySection({
     setPasswordError(null);
     setPasswordSuccess(null);
 
-    if (newPassword !== confirmPassword) {
-      setPasswordError('Passwords do not match.');
-      return;
-    }
-
-    if (newPassword && newPassword.length < MIN_PASSWORD_LENGTH) {
-      setPasswordError(`Password must be at least ${MIN_PASSWORD_LENGTH} characters.`);
+    const invalid = validateNewPassword(newPassword, confirmPassword);
+    if (invalid) {
+      setPasswordError(invalid);
       return;
     }
 
     setIsChangingPassword(true);
     try {
       if (newPassword) {
-        await setPassword(newPassword, currentPassword, isPasswordSet ? revokeTokens : undefined);
-        setPasswordSuccess(isPasswordSet ? 'Password changed.' : 'Password set.');
+        await setPassword(newPassword, currentPassword, isPasswordSet ? revokeTokens : undefined, needsToken ? setupToken.trim() : undefined);
+        setPasswordSuccess(isPasswordSet ? 'Password changed.'
+          : needsToken ? 'Password set. Remove MINUSPOD_SETUP_TOKEN from .env and restart MinusPod so the token is no longer active.'
+          : 'Password set.');
       } else {
         await removePassword(currentPassword);
         setPasswordSuccess('Password protection removed.');
@@ -221,8 +225,9 @@ function SecuritySection({
       setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
+      setSetupToken('');
     } catch (error) {
-      setPasswordError((error as Error).message);
+      setPasswordError(needsToken ? setupErrorMessage(error) : (error as Error).message);
     } finally {
       setIsChangingPassword(false);
     }
@@ -256,107 +261,88 @@ function SecuritySection({
         </div>
       )}
 
-      <form onSubmit={handlePasswordSubmit} className="space-y-4">
-        {/* Password managers need a username. */}
-        <input type="text" name="username" autoComplete="username"
-               value="minuspod" readOnly hidden />
-        {isPasswordSet && (
-          <div>
-            <label htmlFor="currentPassword" className={labelBase}>
-              Current password
-            </label>
-            <input
-              type="password"
-              id="currentPassword"
-              disabled={isChangingPassword}
-              aria-describedby={passwordError ? "password-error" : undefined}
-              autoComplete="current-password"
-              value={currentPassword}
-              onChange={(e) => setCurrentPassword(e.target.value)}
-              required
-              className={`${inputBase} w-full`}
-            />
-          </div>
-        )}
+      {!isPasswordSet && setupAccess === 'unavailable' ? <SetupUnavailable /> : (
+        <form onSubmit={handlePasswordSubmit} className="space-y-4">
+          {/* Password managers need a username. */}
+          <input type="text" name="username" autoComplete="username"
+                 value="minuspod" readOnly hidden />
+          {isPasswordSet && (
+            <div>
+              <label htmlFor="currentPassword" className={labelBase}>
+                Current password
+              </label>
+              <input
+                type="password"
+                id="currentPassword"
+                disabled={isChangingPassword}
+                aria-describedby={passwordError ? "password-error" : undefined}
+                autoComplete="current-password"
+                value={currentPassword}
+                onChange={(e) => setCurrentPassword(e.target.value)}
+                required
+                className={`${inputBase} w-full`}
+              />
+            </div>
+          )}
 
-        <div>
-          <label htmlFor="newPassword" className={labelBase}>
-            {isPasswordSet ? 'New password' : 'Set password'}
-          </label>
-          <input
-            type="password"
-            id="newPassword"
-            aria-invalid={!!passwordError && !!newPassword && newPassword.length < MIN_PASSWORD_LENGTH}
+          {needsToken && <SetupTokenField value={setupToken} onChange={setSetupToken} disabled={isChangingPassword} />}
+
+          <NewPasswordFields
+            newPassword={newPassword}
+            confirmPassword={confirmPassword}
+            onNewPasswordChange={setNewPassword}
+            onConfirmPasswordChange={setConfirmPassword}
+            error={passwordError}
             disabled={isChangingPassword}
-            aria-describedby={passwordError ? "password-error" : undefined}
-            autoComplete="new-password"
-            value={newPassword}
-            onChange={(e) => setNewPassword(e.target.value)}
-            placeholder={isPasswordSet ? 'Leave empty to remove password' : `Minimum ${MIN_PASSWORD_LENGTH} characters`}
-            className={`${inputBase} w-full`}
+            newLabel={isPasswordSet ? 'New password' : 'Set password'}
+            newPlaceholder={isPasswordSet ? 'Leave empty to remove password' : `Minimum ${MIN_PASSWORD_LENGTH} characters`}
+            errorId="password-error"
           />
-        </div>
 
-        <div>
-          <label htmlFor="confirmPassword" className={labelBase}>
-            Confirm password
-          </label>
-          <input
-            type="password"
-            id="confirmPassword"
-            aria-invalid={!!passwordError && newPassword !== confirmPassword}
-            disabled={isChangingPassword}
-            aria-describedby={passwordError ? "password-error" : undefined}
-            autoComplete="new-password"
-            value={confirmPassword}
-            onChange={(e) => setConfirmPassword(e.target.value)}
-            className={`${inputBase} w-full`}
-          />
-        </div>
+          {isPasswordSet && !(tokensLoaded && apiTokens?.length === 0) && (
+            <div>
+              <Checkbox
+                checked={revokeTokens}
+                onChange={setRevokeTokens}
+                disabled={isChangingPassword}
+                label="Also revoke API tokens"
+                ariaDescribedBy="revoke-tokens-help"
+              />
+              <p id="revoke-tokens-help" className="text-xs text-muted-foreground">
+                Uncheck to keep scripts and integrations working after the change.
+              </p>
+            </div>
+          )}
 
-        {isPasswordSet && !(tokensLoaded && apiTokens?.length === 0) && (
-          <div>
-            <Checkbox
-              checked={revokeTokens}
-              onChange={setRevokeTokens}
-              disabled={isChangingPassword}
-              label="Also revoke API tokens"
-              ariaDescribedBy="revoke-tokens-help"
-            />
-            <p id="revoke-tokens-help" className="text-xs text-muted-foreground">
-              Uncheck to keep scripts and integrations working after the change.
-            </p>
-          </div>
-        )}
+          {passwordError && (
+            <div id="password-error" role="alert" className="p-3 rounded-lg bg-destructive/10 text-destructive text-sm">
+              {passwordError}
+            </div>
+          )}
 
-        {passwordError && (
-          <div id="password-error" role="alert" className="p-3 rounded-lg bg-destructive/10 text-destructive text-sm">
-            {passwordError}
-          </div>
-        )}
+          {passwordSuccess && (
+            <div role="status" className="p-3 rounded-lg bg-success/10 text-success text-sm">
+              {passwordSuccess}
+            </div>
+          )}
 
-        {passwordSuccess && (
-          <div role="status" className="p-3 rounded-lg bg-success/10 text-success text-sm">
-            {passwordSuccess}
-          </div>
-        )}
-
-        <DemoDisabled>
-          <button
-            type="submit"
-            disabled={isChangingPassword || (!isPasswordSet && !newPassword)}
-            className={`${btnLg} ${btnPrimary}`}
-          >
-            {isChangingPassword
-              ? 'Saving...'
-              : isPasswordSet
-              ? newPassword
-                ? 'Change password'
-                : 'Remove password'
-              : 'Set password'}
-          </button>
-        </DemoDisabled>
-      </form>
+          <DemoDisabled>
+            <button
+              type="submit"
+              disabled={isChangingPassword || (!isPasswordSet && !newPassword) || (needsToken && !setupToken.trim())}
+              className={`${btnLg} ${btnPrimary}`}
+            >
+              {isChangingPassword
+                ? 'Saving...'
+                : isPasswordSet
+                ? newPassword
+                  ? 'Change password'
+                  : 'Remove password'
+                : 'Set password'}
+            </button>
+          </DemoDisabled>
+        </form>
+      )}
 
       <form onSubmit={saveSessionLengths} noValidate className="mt-6 pt-6 border-t border-border">
         <h3 className={`${subHeading} mb-1`}>Session length</h3>

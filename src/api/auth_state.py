@@ -11,6 +11,7 @@ from flask import g, has_request_context, request, session
 from config import get_env_backed_int
 from database import Database
 from database.api_tokens import TOKEN_PREFIX
+from utils.trusted_proxy import direct_peer, parse_peer
 from utils.validation import is_public_ip_for_lockout
 
 
@@ -38,6 +39,10 @@ BEARER_INVALID = 'invalid'
 BEARER_LOCKED = 'locked'
 # Bearer failures count under their own auth_failures key, apart from password logins.
 _BEARER_KEY_PREFIX = 'bearer:'
+_SETUP_KEY_PREFIX = 'setup:'
+SETUP_NONE = 'none'
+SETUP_TOKEN = 'token'
+SETUP_UNAVAILABLE = 'unavailable'
 _HOLDER = 'auth_holder'
 
 
@@ -105,19 +110,50 @@ def bearer_lockout_key(ip: str) -> str:
     return _BEARER_KEY_PREFIX + ip
 
 
+def setup_lockout_key(ip: str) -> str:
+    return _SETUP_KEY_PREFIX + ip
+
+
+def active_lockout(db, ip: str, key: str | None = None) -> str | None:
+    """The ISO time an active lockout ends, or None; only public IPs are ever locked out."""
+    return db.check_lockout(key or ip) if is_public_ip_for_lockout(ip) else None
+
+
+def record_attempt(db, ip: str, ok: bool, key: str | None = None) -> None:
+    """Count a failed attempt, or clear the count on success; a no-op for non-public IPs."""
+    if not is_public_ip_for_lockout(ip):
+        return
+    if ok:
+        db.record_auth_success(key or ip)
+    else:
+        db.record_auth_failure(key or ip)
+
+
+def setup_access(token: str | None = None) -> str:
+    """What this caller needs to set the first password: none, token, or unavailable (no token configured)."""
+    if token is None:
+        token = os.environ.get('MINUSPOD_SETUP_TOKEN', '')
+    # Setting a token opts in to the gate even when required auth is off.
+    if not _auth_forced() and not token:
+        return SETUP_NONE
+    forwarded = 'X-Forwarded-For' in request.headers or 'Forwarded' in request.headers
+    parsed = parse_peer(direct_peer(request.environ))
+    if not forwarded and parsed is not None and parsed.is_loopback:
+        return SETUP_NONE
+    return SETUP_TOKEN if token else SETUP_UNAVAILABLE
+
+
 def _check_bearer(db, token: str, required: bool) -> AuthState:
     """Authenticate by token alone; the session cookie is never read, so a token request has no cookie authority."""
     ip = request.remote_addr or ''
-    lockable = is_public_ip_for_lockout(ip)
     key = bearer_lockout_key(ip)
-    if lockable and db.check_lockout(key):
+    if active_lockout(db, ip, key):
         return AuthState(True, required, authenticated=False, signed_in=False,
                          bearer_error=BEARER_LOCKED)
     token_id = db.verify_api_token(token)
     if token_id is None:
         logger.warning("Rejected API token from %s", ip)
-        if lockable:
-            db.record_auth_failure(key)
+        record_attempt(db, ip, False, key)
         return AuthState(True, required, authenticated=False, signed_in=False,
                          bearer_error=BEARER_INVALID)
     # signed_in stays False: CSRF and the CSRF cookie apply only to cookie sign-ins.

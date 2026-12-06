@@ -50,6 +50,7 @@ export function buildQueryString(params: Record<string, string | number | boolea
 interface RequestOptions {
   method?: string;
   body?: unknown;
+  headers?: Record<string, string>;
   skipAuthRedirect?: boolean;
   signal?: AbortSignal;
   skipRetry?: boolean;
@@ -150,6 +151,21 @@ export class ApiError extends Error {
   }
 }
 
+const FALLBACK_RETRY_SECONDS = 60;
+
+// Body field, then Retry-After; the fallback covers a 429 from a proxy in front of the app.
+export function lockoutSeconds(err: ApiError): number {
+  const field = (err.body as { retryAfterSeconds?: unknown } | null)?.retryAfterSeconds;
+  if (typeof field === 'number' && Number.isFinite(field) && field > 0) return field;
+  if (err.retryAfterMs !== null && err.retryAfterMs > 0) return err.retryAfterMs / 1000;
+  return FALLBACK_RETRY_SECONDS;
+}
+
+export function formatLockoutWait(seconds: number): string {
+  const mins = Math.max(1, Math.ceil(seconds / 60));
+  return `${mins} ${mins === 1 ? 'minute' : 'minutes'}`;
+}
+
 // The machine-readable code an error response carries, or undefined.
 export function getApiErrorCode(error: unknown): string | undefined {
   if (!(error instanceof ApiError)) return undefined;
@@ -179,7 +195,7 @@ function handleUnauthorized(endpoint: string): void {
 
 export async function apiRequest<T>(endpoint: string, options: RequestOptions = {}): Promise<T> {
   const {
-    method = 'GET', body, skipAuthRedirect = false, signal,
+    method = 'GET', body, headers: extraHeaders, skipAuthRedirect = false, signal,
     skipRetry = false, retry, busyBudgetMs, onResponse,
   } = options;
   const safeMethod = CSRF_SAFE_METHODS.has(method.toUpperCase());
@@ -196,7 +212,7 @@ export async function apiRequest<T>(endpoint: string, options: RequestOptions = 
       if (body && !isFormData) {
         headers['Content-Type'] = 'application/json';
       }
-      Object.assign(headers, csrfHeaders(method));
+      Object.assign(headers, extraHeaders, csrfHeaders(method));
 
       const response = await fetch(`${API_BASE}${endpoint}`, {
         method,

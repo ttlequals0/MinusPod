@@ -1,6 +1,6 @@
 import { createContext, useContext, useState, useEffect, ReactNode } from 'react';
-import { getAuthStatus, login as apiLogin, logout as apiLogout, AuthStatus } from '../api/auth';
-import { ApiError } from '../api/client';
+import { getAuthStatus, login as apiLogin, logout as apiLogout, AuthStatus, SetupAccess } from '../api/auth';
+import { ApiError, lockoutSeconds } from '../api/client';
 
 export type LoginResult =
   | { ok: true }
@@ -8,20 +8,12 @@ export type LoginResult =
   | { ok: false; kind: 'rateLimited'; retryAfterSeconds: number }
   | { ok: false; kind: 'error' };
 
-const FALLBACK_RETRY_SECONDS = 60;
-
-// Body field, then Retry-After; the fallback covers a 429 from a proxy in front of the app.
-function lockoutSeconds(err: ApiError): number {
-  const field = (err.body as { retryAfterSeconds?: unknown } | null)?.retryAfterSeconds;
-  if (typeof field === 'number' && Number.isFinite(field) && field > 0) return field;
-  if (err.retryAfterMs !== null && err.retryAfterMs > 0) return err.retryAfterMs / 1000;
-  return FALLBACK_RETRY_SECONDS;
-}
-
 interface AuthContextType {
   isLoading: boolean;
   isAuthenticated: boolean;
   isPasswordSet: boolean;
+  setupRequired: boolean;
+  setupAccess: SetupAccess | null;
   login: (password: string, rememberMe: boolean) => Promise<LoginResult>;
   logout: () => Promise<void>;
   refreshStatus: () => Promise<AuthStatus>;
@@ -93,6 +85,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         isLoading,
         isAuthenticated: authStatus.authenticated,
         isPasswordSet: authStatus.passwordSet,
+        setupRequired: authStatus.setupRequired === true,
+        setupAccess: authStatus.setupAccess ?? null,
         login,
         logout,
         refreshStatus,
