@@ -291,6 +291,46 @@ def trim_piece_to_read(units, segment_bounds, lo, hi, sponsor_re, other_brand_re
             ' '.join(x['text'] for x in sentences))
 
 
+def _unit_offsets(units, text) -> list[tuple[dict, int, int]] | None:
+    """(unit, start, end) char offsets of the contiguous run of learning units whose
+    whitespace-joined text is `text`, or None when no run is."""
+    timed = [(unit, (unit.get('text') or '').strip()) for unit in units]
+    timed = [(unit, unit_text) for unit, unit_text in timed if unit_text]
+    lead = len(text) - len(text.lstrip())
+    for first in range(len(timed)):
+        if not text.startswith(timed[first][1], lead):
+            continue
+        out, pos = [], lead
+        for unit, unit_text in timed[first:]:
+            if text[pos:pos + len(unit_text)] != unit_text:
+                break
+            out.append((unit, pos, pos + len(unit_text)))
+            pos += len(unit_text)
+            gap = pos
+            while pos < len(text) and text[pos].isspace():
+                pos += 1
+            if pos == len(text):
+                return out
+            if pos == gap:
+                break
+    return None
+
+
+_WORD_CHAR = re.compile(r'\w')
+
+
+def _piece_times(offsets, text, start, end) -> tuple[float, float] | None:
+    """Start of the unit text[start:end] begins on and end of the one it ends on. An edge may cut
+    a unit only where the cut-off part has no word character (a dropped comma or period); None
+    when an edge splits a word, or the words of an untimed segment that holds several under one time."""
+    first = next(((unit, lo) for unit, lo, hi in offsets if lo <= start < hi), None)
+    last = next(((unit, hi) for unit, lo, hi in offsets if lo < end <= hi), None)
+    if (first is None or last is None
+            or _WORD_CHAR.search(text, first[1], start) or _WORD_CHAR.search(text, end, last[1])):
+        return None
+    return first[0]['start'], last[0]['end']
+
+
 def bounded_segment_texts(segments, start, end, untimed_whole=False) -> list[str]:
     """Text of each segment overlapping [start, end]; an edge segment keeps only its in-span words.
 
