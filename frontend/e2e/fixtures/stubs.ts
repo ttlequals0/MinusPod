@@ -45,3 +45,23 @@ export async function mockSponsors(page: Page, sponsors: unknown[]) {
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
   });
 }
+
+// One /patterns row with placeholder text; `over` replaces any field.
+export const patternRow = (id: number, over: Record<string, unknown> = {}) => ({
+  id, scope: 'global', network_id: null, podcast_id: null, podcast_name: null, dai_platform: null,
+  text_template: 'This episode is brought to you by Acme. Visit acme dot com slash show for twenty percent off.',
+  intro_variants: '[]', outro_variants: '[]', sponsor: 'Acme', confirmation_count: 5, false_positive_count: 0,
+  last_matched_at: '2026-10-01T00:00:00Z', created_at: '2026-09-01T00:00:00Z', created_from_episode_id: null,
+  is_active: true, can_split: false, disabled_at: null, disabled_reason: null, created_by: 'auto', source: 'local',
+  category: 'sponsor', trust: 'trusted', cleanup_queued: false,
+  audio: { state: 'none', available: false, matchCount: 0, meanSimilarity: null }, ...over,
+});
+
+// Serves `patterns` on /patterns and the shared stubs on every other route.
+export async function mockPatterns(page: Page, patterns: { length: number }) {
+  await page.route('**/api/v1/**', async (route: Route) => {
+    const p = new URL(route.request().url()).pathname.replace(/^.*\/api\/v1/, '');
+    const body = p === '/patterns' ? { patterns } : p === '/patterns/stats' ? patternStats(patterns.length) : (sharedStub(p) ?? {});
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+  });
+}

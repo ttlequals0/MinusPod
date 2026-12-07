@@ -13,6 +13,7 @@ import { tableBody, tableCard, tableHead, tableRow, td, tdEmpty, tdMuted, th, th
 import { SortHeader } from '../components/SortHeader';
 import SortControls from '../components/SortControls';
 import { formatDate } from '../utils/format';
+import { sponsorNameMatch } from '../utils/sponsorSearch';
 import Checkbox from '../components/Checkbox';
 import { Plus } from 'lucide-react';
 import { ActiveBadge } from '../components/ActiveBadge';
@@ -53,8 +54,8 @@ export function SponsorsSection() {
   const filtered = sponsors?.filter((s) => {
     if (search) {
       const q = search.toLowerCase();
-      return s.name.toLowerCase().includes(q)
-        || s.aliases.some((a) => a.toLowerCase().includes(q))
+      return sponsorNameMatch(s.name, q) !== null
+        || s.aliases.some((a) => sponsorNameMatch(a, q) !== null)
         || (s.category ?? '').toLowerCase().includes(q);
     }
     return true;

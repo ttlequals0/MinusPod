@@ -14,4 +14,14 @@ describe('serverSide', () => {
   ])('%s against %s is %s', (server, pinned, expected) => {
     expect(serverSide(server, pinned)).toBe(expected);
   });
+
+  // The notice only renders while writes are paused, so these are the cases the backend pauses on.
+  it.each([
+    ['0.15.9', '0.16.0', 'older'],
+    ['0.9.0', '0.16.0', 'older'],
+    ['0.17.0', '1.0.0', 'older'],
+    ['1.0.0', '0.16.0', 'newer'],
+  ])('pause case %s against %s is %s', (server, pinned, expected) => {
+    expect(serverSide(server, pinned)).toBe(expected);
+  });
 });

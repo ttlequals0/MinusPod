@@ -12,6 +12,8 @@ release notes.
 
 ### Changed
 
+- Patterns page search lists sponsor matches first: a sponsor that equals the search term, then sponsors that start with it, then sponsors that contain it. Patterns that match only in the ad text, network, platform or podcast come last. The chosen sort still orders patterns within each group.
+- Sponsor search treats `l`, `I`, `1` and `|` as the same letter, so a search for `lnk` finds a sponsor spelled `Ink`. This applies to the Patterns page, the Sponsors tab and the sponsor field in the ad editor, which now suggests `Ink` instead of offering to add a duplicate.
 - The AdSieve version check no longer pauses submitting and voting when the server reports a newer minor API version. A newer minor version only adds to the API. A different major version, or a minor version older than the one MinusPod expects, still pauses. Before, any different minor version paused while the major version was 0.
 
 ## [2.104.10] - 2026-12-07

@@ -1,33 +1,17 @@
-import { test, expect, type Page, type Route } from '@playwright/test';
+import { test, expect } from '@playwright/test';
 import { expectNoHorizontalScroll } from './fixtures/no-scroll';
 import { shoot } from './fixtures/shots';
-import { sharedStub, patternStats } from './fixtures/stubs';
+import { patternRow, mockPatterns } from './fixtures/stubs';
 
 const WIDTHS = [320, 390, 768, 1024, 1440];
-const base = (id: number, over: Record<string, unknown>) => ({
-  id, scope: 'global', network_id: null, podcast_id: null, podcast_name: null, dai_platform: null,
-  text_template: 'This episode is brought to you by Acme. Visit acme dot com slash show for twenty percent off.',
-  intro_variants: '[]', outro_variants: '[]', sponsor: 'Acme', confirmation_count: 5, false_positive_count: 0,
-  last_matched_at: '2026-10-01T00:00:00Z', created_at: '2026-09-01T00:00:00Z', created_from_episode_id: null,
-  is_active: true, can_split: false, disabled_at: null, disabled_reason: null, created_by: 'auto', source: 'local',
-  category: 'sponsor', trust: 'trusted', cleanup_queued: false, audio: { state: 'none', available: false, matchCount: 0, meanSimilarity: null }, ...over,
-});
 const PATTERNS = [
-  base(1, {}),
-  base(2, { sponsor: 'Widgetco', cleanup_queued: true }),
-  base(3, { sponsor: 'Example Co', created_by: 'user' }),
-  base(4, { sponsor: null, text_template: null, last_matched_at: null, audio: undefined }),
-  base(5, { sponsor: 'Globex', is_active: false }),
-  base(6, { sponsor: 'Initech', source: 'community', community_id: 'abc12345', version: 1, trust: 'active' }),
+  patternRow(1, {}),
+  patternRow(2, { sponsor: 'Widgetco', cleanup_queued: true }),
+  patternRow(3, { sponsor: 'Example Co', created_by: 'user' }),
+  patternRow(4, { sponsor: null, text_template: null, last_matched_at: null, audio: undefined }),
+  patternRow(5, { sponsor: 'Globex', is_active: false }),
+  patternRow(6, { sponsor: 'Initech', source: 'community', community_id: 'abc12345', version: 1, trust: 'active' }),
 ];
-
-async function mockApi(page: Page) {
-  await page.route('**/api/v1/**', async (route: Route) => {
-    const p = new URL(route.request().url()).pathname.replace(/^.*\/api\/v1/, '');
-    const body = p === '/patterns' ? { patterns: PATTERNS } : p === '/patterns/stats' ? patternStats(PATTERNS.length) : (sharedStub(p) ?? {});
-    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
-  });
-}
 
 for (const width of WIDTHS) {
   for (const scheme of ['light', 'dark'] as const) {
@@ -39,7 +23,7 @@ for (const width of WIDTHS) {
       });
 
       test('cards have one height and one set of line offsets', async ({ page }) => {
-        await mockApi(page);
+        await mockPatterns(page, PATTERNS);
         await page.goto('patterns');
         await page.getByText('Initech', { exact: true }).locator('visible=true').first().waitFor({ timeout: 20_000 });
         await expectNoHorizontalScroll(page);

@@ -107,6 +107,21 @@ describe('SponsorsPage list state in the URL', () => {
     expect(screen.queryByText('Sponsor 25')).toBeNull();
   });
 
+  it('matches a name or alias spelled with look-alike letters, but not the category', async () => {
+    const row = (id: number, name: string, aliases: string[], category: string | null): Sponsor => ({
+      ...sponsor(id), name, aliases, category,
+    });
+    mockGetSponsors.mockResolvedValue([
+      row(1, 'Ink', [], null), row(2, 'Acme', ['Inkwell'], null),
+      row(3, 'Example Co', [], 'Ink goods'), row(4, 'Widgetco', [], null),
+    ]);
+    renderPage('/?q=lnk');
+    await screen.findAllByText('Ink');
+    expect(screen.getAllByText('Acme').length).toBeGreaterThan(0);
+    expect(screen.queryByText('Example Co')).toBeNull();
+    expect(screen.queryByText('Widgetco')).toBeNull();
+  });
+
   it('ignores a leftover ?tag= parameter and has no tag filter', async () => {
     renderPage('/?tag=business');
     expect((await screen.findAllByText('Sponsor 01')).length).toBeGreaterThan(0);

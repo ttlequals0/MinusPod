@@ -23,20 +23,17 @@ LEGACY = load_body('adsieve_legacy', 'health_pre_0.2.0.json')
 INSTANCE_ID = 'ab' * 32
 
 
-@pytest.mark.parametrize('server, expected', [
-    ('0.15.0', True), ('0.015.0', True), ('00.15.0', True), ('0.15.9', True), ('0.16.0', True), ('0.20.1', True), ('0.14.0', False), ('1.15.0', False),
-    (None, None), ('', None), ('0.15', None), ('v0.15.0', None), ('0.15.0-rc1', None), ('abc', None), (15, None),
+@pytest.mark.parametrize('server, pin, expected', [
+    ('0.15.0', '0.15.0', True), ('0.015.0', '0.15.0', True), ('00.15.0', '0.15.0', True), ('0.15.9', '0.15.0', True),
+    ('0.16.0', '0.15.0', True), ('0.20.1', '0.15.0', True), ('0.14.0', '0.15.0', False), ('1.15.0', '0.15.0', False),
+    (None, '0.15.0', None), ('', '0.15.0', None), ('0.15', '0.15.0', None), ('v0.15.0', '0.15.0', None),
+    ('0.15.0-rc1', '0.15.0', None), ('abc', '0.15.0', None), (15, '0.15.0', None),
+    ('0.16.0', '0.16.0', True), ('0.16.3', '0.16.0', True), ('0.17.0', '0.16.0', True), ('0.20.1', '0.16.0', True),
+    ('0.15.9', '0.16.0', False), ('1.0.0', '0.16.0', False),
+    (None, '0.16.0', None), ('', '0.16.0', None), ('0.17', '0.16.0', None), ('latest', '0.16.0', None),
 ])
-def test_rule_on_a_zero_major_pin(server, expected):
-    assert contract.contract_compatible(server, '0.15.0') is expected
-
-
-@pytest.mark.parametrize('server, expected', [
-    ('0.16.0', True), ('0.16.3', True), ('0.17.0', True), ('0.20.1', True), ('0.15.9', False), ('1.0.0', False),
-    (None, None), ('', None), ('0.17', None), ('latest', None),
-])
-def test_rule_on_the_current_pin(server, expected):
-    assert contract.contract_compatible(server, '0.16.0') is expected
+def test_contract_rule(server, pin, expected):
+    assert contract.contract_compatible(server, pin) is expected
 
 
 @pytest.mark.parametrize('stored, paused', [('0.17.0', False), ('0.15.0', True), ('1.0.0', True)])

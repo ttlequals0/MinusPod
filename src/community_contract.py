@@ -50,7 +50,7 @@ def stored_contract(db) -> str | None:
 
 
 def writes_paused(db) -> bool:
-    """True only while contributing and the server's version definitely incompatible; unknown never pauses."""
+    """True only while contributing and the server's version is definitely incompatible; unknown never pauses."""
     return community_consent.is_contributing(db) and contract_compatible(stored_contract(db)) is False
 
 

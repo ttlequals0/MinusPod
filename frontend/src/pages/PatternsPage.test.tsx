@@ -791,3 +791,46 @@ describe('PatternsPage untrusted markup', () => {
     expectLiteralMarkup();
   });
 });
+
+describe('PatternsPage search ranking', () => {
+  const listed = [
+    { ...basePattern, id: 1, sponsor: 'Example Co', text_template: 'an acme offer '.repeat(5), created_at: '2026-12-07T00:00:00Z' },
+    { ...basePattern, id: 2, sponsor: 'Acme', created_at: '2026-11-07T00:00:00Z' },
+    { ...basePattern, id: 3, sponsor: 'Acmeco', created_at: '2026-11-30T00:00:00Z' },
+    { ...basePattern, id: 4, sponsor: 'Ink', created_at: '2026-10-01T00:00:00Z' },
+  ];
+
+  // Row order by pattern id; the card and table layouts both render, so ids repeat.
+  const shownIds = () => [...new Set(
+    screen.getAllByRole('button', { name: /^View pattern \d+:/ })
+      .map((b) => Number(/pattern (\d+):/.exec(b.getAttribute('aria-label') ?? '')![1])),
+  )];
+
+  async function search(text: string) {
+    mockGetPatterns.mockResolvedValue(listed);
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findAllByRole('button', { name: /^View pattern 1:/ });
+    await user.type(screen.getByLabelText('Search patterns'), text);
+  }
+
+  it('lists the exact sponsor, then the prefix, then the text-only match', async () => {
+    await search('acme');
+    await waitFor(() => expect(shownIds()).toEqual([2, 3, 1]));
+  });
+
+  it('finds a sponsor spelled with a capital i from a lowercase L query', async () => {
+    await search('lnk');
+    await waitFor(() => expect(shownIds()).toEqual([4]));
+  });
+
+  it('treats a digits-only search as literal, so id 1 is the only hit and no l-containing sponsor matches', async () => {
+    await search('1');
+    await waitFor(() => expect(shownIds()).toEqual([1]));
+  });
+
+  it('keeps the unfiltered order for a whitespace-only search', async () => {
+    await search('   ');
+    expect(shownIds()).toEqual([1, 3, 2, 4]);
+  });
+});
