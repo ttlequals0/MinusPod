@@ -32,7 +32,7 @@ _STATS_COUNTS = ('patterns', 'sponsors', 'shows', 'contributors')
 # stored snake_case key -> served camelCase key
 _STATS_VIEW_KEYS = (
     ('patterns', 'patterns'), ('by_tier', 'byTier'), ('by_category', 'byCategory'), ('sponsors', 'sponsors'),
-    ('shows', 'shows'), ('contributors', 'contributors'), ('added_per_day', 'addedPerDay'),
+    ('shows', 'shows'), ('contributors', 'contributors'), ('active_users', 'activeUsers'), ('added_per_day', 'addedPerDay'),
     ('latest_change', 'latestChange'), ('version', 'serverVersion'), ('contract_version', 'contractVersion'),
 )
 
@@ -103,7 +103,10 @@ def validate_stats(body) -> dict | None:
     version, contract = _label(body.get('version'), MAX_TEXT_CHARS), _label(body.get('contract_version'), MAX_TEXT_CHARS)
     if not version or not contract:
         return None
-    return {**{k: body[k] for k in _STATS_COUNTS}, 'by_tier': by_tier, 'by_category': by_category,
+    active = body.get('active_users')  # newer servers only; a bad value drops just this field
+    return {**{k: body[k] for k in _STATS_COUNTS},
+            'active_users': active if _is_int(active, 0) else None,
+            'by_tier': by_tier, 'by_category': by_category,
             'added_per_day': series, 'latest_change': {'seq': latest['seq'], 'at': at},
             'version': version, 'contract_version': contract}
 
@@ -219,7 +222,9 @@ def stats_view(db) -> dict:
     body = entry.get('body') if entry else None
     if not isinstance(body, dict):
         return {'status': STATUS_NOT_FETCHED if status == STATUS_OK else status, 'fetchedAt': None, 'stats': None}
-    return {'status': status, 'fetchedAt': entry['at'], 'stats': {out: body[key] for key, out in _STATS_VIEW_KEYS}}
+    # active_users is optional: a stats copy stored by 2.104.11 has no such key.
+    return {'status': status, 'fetchedAt': entry['at'],
+            'stats': {out: body.get(key) if key == 'active_users' else body[key] for key, out in _STATS_VIEW_KEYS}}
 
 
 def spellings_by_key(db) -> dict[str, str]:

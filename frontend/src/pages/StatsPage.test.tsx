@@ -1298,7 +1298,7 @@ describe('StatsPage AdSieve section', () => {
       status: 'ok', fetchedAt: '2026-12-05T10:30:00Z',
       stats: {
         patterns: 12345, byTier: { all: 9000, network: 3000, ad_platform: 345 }, byCategory: { sponsor: 10000, intro: 2000, mystery: 345 },
-        sponsors: 812, shows: 640, contributors: 77,
+        sponsors: 812, shows: 640, contributors: 77, activeUsers: 120,
         addedPerDay: [
           { date: '2026-11-29', patterns: 4 }, { date: '2026-11-30', patterns: 0 }, { date: '2026-12-01', patterns: 7 },
           { date: '2026-12-02', patterns: 1 }, { date: '2026-12-03', patterns: 3 }, { date: '2026-12-04', patterns: 2 },
@@ -1322,7 +1322,8 @@ describe('StatsPage AdSieve section', () => {
       expect(tile('Patterns')).toContain('12,345');
       expect(tile('Sponsors')).toContain('812');
       expect(tile('Shows')).toContain('640');
-      expect(tile('Contributors')).toContain('77');
+      expect(tile('Active users')).toContain('120');
+      expect(g.queryByText('Contributors')).toBeNull();
       expect(tile('Added in the last 7 days')).toContain('22');
       expect(g.getByText(/Totals for the whole AdSieve network, not this instance\./)).toBeTruthy();
       expect(g.getByText(/As of /)).toBeTruthy();
@@ -1331,6 +1332,23 @@ describe('StatsPage AdSieve section', () => {
       expect(g.getByRole('list', { name: 'AdSieve network patterns by category' }).textContent).toContain('Sponsor10,000 patterns');
       expect(g.getByRole('list', { name: 'AdSieve network patterns by category' }).textContent).toContain('mystery345 patterns');
       expect(g.getByRole('list', { name: 'Patterns added per day on the AdSieve network' }).querySelectorAll('li')).toHaveLength(7);
+    });
+
+    it('falls back to the Contributors tile when the server sends no active users', async () => {
+      mockGetNetworkStats.mockResolvedValue({ ...NETWORK, stats: { ...NETWORK.stats, activeUsers: null } });
+      renderPage();
+      const g = await group();
+      expect((await g.findByText('Contributors')).parentElement!.textContent).toContain('77');
+      expect(g.queryByText('Active users')).toBeNull();
+    });
+
+    it('shows Contributors when the field is omitted altogether', async () => {
+      const { activeUsers: _omitted, ...rest } = NETWORK.stats;
+      mockGetNetworkStats.mockResolvedValue({ ...NETWORK, stats: rest });
+      renderPage();
+      const g = await group();
+      expect((await g.findByText('Contributors')).parentElement!.textContent).toContain('77');
+      expect(g.queryByText('Active users')).toBeNull();
     });
 
     it('labels the sync-feed tiers and sums only the last seven days', async () => {

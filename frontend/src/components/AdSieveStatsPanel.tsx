@@ -84,6 +84,8 @@ function NetworkGroup() {
   } else if (stats) {
     // The server sorts oldest first and trims to seven days; the slice guards a longer array.
     const days = stats.addedPerDay.slice(-7);
+    // The Contributors fallback can go once the required AdSieve contract is 0.18.0 or newer.
+    const noActiveUsers = stats.activeUsers == null;
     const week = days.reduce((sum, d) => sum + d.patterns, 0);
     const change = stats.latestChange.at ? formatDateTimeParts(stats.latestChange.at) : null;
     body = (
@@ -92,7 +94,8 @@ function NetworkGroup() {
           <StatTile label="Patterns" value={stats.patterns.toLocaleString()} />
           <StatTile label="Sponsors" value={stats.sponsors.toLocaleString()} />
           <StatTile label="Shows" value={stats.shows.toLocaleString()} />
-          <StatTile label="Contributors" value={stats.contributors.toLocaleString()} />
+          <StatTile label={noActiveUsers ? 'Contributors' : 'Active users'} value={(noActiveUsers ? stats.contributors : stats.activeUsers!).toLocaleString()}
+            hint={noActiveUsers ? undefined : 'Pattern or vote accepted'} />
           <StatTile label="Added in the last 7 days" value={week.toLocaleString()} hint="UTC days" />
           <StatTile label="Latest change" value={change?.date ?? '-'} hint={change?.time} />
         </div>

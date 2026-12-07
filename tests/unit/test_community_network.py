@@ -281,6 +281,18 @@ def test_the_view_has_the_documented_shape(db):
     assert stats['stats']['contractVersion'] == '0.17.0' and len(stats['stats']['addedPerDay']) == 7
 
 
+def test_a_stored_copy_without_active_users_serves_null_but_any_other_missing_key_raises(db):
+    network.refresh(db, Client())
+    cache = db.get_json_setting(network.CACHE_KEY)
+    cache['stats']['body'].pop('active_users', None)
+    db.set_setting(network.CACHE_KEY, json.dumps(cache), is_default=False)
+    assert network.stats_view(db)['stats']['activeUsers'] is None
+    del cache['stats']['body']['patterns']
+    db.set_setting(network.CACHE_KEY, json.dumps(cache), is_default=False)
+    with pytest.raises(KeyError):
+        network.stats_view(db)
+
+
 def test_availability_states(db):
     assert network.sponsors_view(db)['status'] == 'not_fetched'
     assert network.stats_view(db) == {'status': 'not_fetched', 'fetchedAt': None, 'stats': None}
@@ -362,6 +374,19 @@ def test_a_sponsor_entry_with_a_bad_field_is_dropped(field, value):
 def test_each_stats_rule_rejects_on_its_own(field, value):
     broken = {**STATS, field: value}
     assert network.validate_stats(broken) is None
+
+
+_ABSENT = object()
+
+
+@pytest.mark.parametrize('value, expected', [
+    (42, 42), (0, 0), (_ABSENT, None), (-1, None), ('x', None), (1.5, None), (True, None), (None, None),
+])
+def test_active_users_is_kept_when_valid_and_otherwise_null_without_rejecting_the_answer(value, expected):
+    body = STATS if value is _ABSENT else {**STATS, 'active_users': value}
+    checked = network.validate_stats(body)
+    assert checked is not None and checked['active_users'] == expected
+    assert checked['contributors'] == STATS['contributors']
 
 
 def test_a_section_fetched_within_the_window_is_not_fetched_again(db):

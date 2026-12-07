@@ -8,6 +8,12 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
+## [2.104.12] - 2026-12-07
+
+### Changed
+
+- The Stats page Network group shows Active users (instances with a pattern or vote the AdSieve server accepted) when the server reports it, and Contributors otherwise.
+
 ## [2.104.11] - 2026-12-07
 
 ### Added

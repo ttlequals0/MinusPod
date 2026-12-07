@@ -67,6 +67,16 @@ def test_the_synced_list_and_stats(app_client, synced):
     assert stats.get_json()['stats']['patterns'] == STATS['patterns']
 
 
+def test_active_users_is_served_when_the_server_reports_it(app_client, synced):
+    age(synced)
+    body = {**STATS, 'active_users': 42}
+    community_network.refresh(synced, Client(stats=Result('ok', 200, body, None, None)))
+    response = app_client.get(STATS_URL)
+    assert_response_conforms('get', '/community-patterns/network-stats', response)
+    stats = response.get_json()['stats']
+    assert stats['activeUsers'] == 42 and stats['contributors'] == STATS['contributors']
+
+
 def test_the_routes_are_read_only(app_client, synced):
     for url in (SPONSORS_URL, STATS_URL):
         for method in ('post', 'put', 'patch', 'delete'):

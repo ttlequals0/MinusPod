@@ -29,6 +29,8 @@ export interface NetworkStats {
   sponsors: number;
   shows: number;
   contributors: number;
+  // Instances with a pattern or vote the server accepted; null when the server does not report it.
+  activeUsers: number | null;
   addedPerDay: { date: string; patterns: number }[];
   latestChange: { seq: number; at: string | null };
   serverVersion: string;

@@ -22,7 +22,7 @@ const STATS = (status = 'ok') => ({
   status, fetchedAt: status === 'ok' ? '2026-12-05T10:30:00Z' : null,
   stats: status !== 'ok' ? null : {
     patterns: 12345, byTier: { all: 9000, network: 3000, ad_platform: 345 }, byCategory: { sponsor: 10000, intro: 1500, outro: 500, cross_promo: 345 },
-    sponsors: 812, shows: 640, contributors: 77,
+    sponsors: 812, shows: 640, contributors: 77, activeUsers: 120,
     addedPerDay: ['2026-11-29', '2026-11-30', '2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05'].map((date, i) => ({ date, patterns: [4, 0, 7, 1, 3, 2, 5][i] })),
     latestChange: { seq: 99, at: '2026-12-05T09:15:00Z' }, serverVersion: 'x', contractVersion: 'x',
   },
@@ -182,7 +182,7 @@ test.describe('Stats Network group', () => {
     await openNetworkStats(page);
     const group = page.locator('#stats-adsieve');
     await expect(group.getByText(/Totals for the whole AdSieve network, not this instance/)).toBeVisible();
-    for (const label of ['Patterns', 'Sponsors', 'Shows', 'Contributors', 'Added in the last 7 days', 'Latest change']) {
+    for (const label of ['Patterns', 'Sponsors', 'Shows', 'Active users', 'Added in the last 7 days', 'Latest change']) {
       await expect(group.getByText(label, { exact: true }).last()).toBeVisible();
     }
     await expect(group.getByRole('list', { name: 'AdSieve network patterns by tier' })).toBeVisible();

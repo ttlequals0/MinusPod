@@ -196,7 +196,7 @@ AdSieve patterns.
 
 ### The network sponsor list and totals
 
-With either receiving choice, each sync also copies two read-only items from the server. The sponsor list holds each sponsor it has an accepted pattern for (name, aliases, pattern count, built-in seed list flag). The network totals cover patterns, sponsors, shows, contributors and patterns added per day.
+With either receiving choice, each sync also copies two read-only items from the server. The sponsor list holds each sponsor it has an accepted pattern for (name, aliases, pattern count, built-in seed list flag). The network totals cover patterns, sponsors, shows, active users (or contributors, when the server does not report active users) and patterns added per day. A submitter is any instance that has sent a pattern or a vote; a contributor is a submitter with at least one live pattern; an active user is a submitter with an accepted pattern or a vote the server kept, ever.
 
 - They are for display and for the export check only. Detection, matching, Pattern Cleanup and your known sponsors never read them, and nothing from the list is added to the known sponsors. The list is kept in its own table.
 - They are fetched after a sync that completed, on the same schedule. Each is fetched at most once an hour for the same server, so Sync now follows the same window. A failed or cancelled sync does not fetch them, and a fetch that fails is tried again at the next sync. Changing the server URL fetches them again at once. A failure while fetching never fails the sync.

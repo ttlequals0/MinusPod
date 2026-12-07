@@ -13985,6 +13985,9 @@ paths:
                       sponsors: { type: integer }
                       shows: { type: integer }
                       contributors: { type: integer }
+                      activeUsers:
+                        type: [integer, 'null']
+                        description: Submitters with an accepted pattern or a kept vote, ever; null when the server does not report it.
                       addedPerDay:
                         type: array
                         description: At most the last seven UTC days, oldest first, one entry per date.
