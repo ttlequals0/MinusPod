@@ -1231,8 +1231,7 @@ def weak_detection_extends_pattern(a: dict, b: dict) -> bool:
     Weak is below PATTERN_TIGHTEN_MIN_CONFIDENCE; the other marker is a
     text-pattern or fingerprint marker. Only an overlap counts: validation never
     merges overlapping markers, but it re-merges touching or close
-    same-category ones, so keeping those apart here would only cost the
-    pattern its stage.
+    same-category ones, so keeping those apart would only cost the pattern its stage.
 
     Folding the two would move the pattern's edge on weak evidence and cut the
     extension on the pattern's confidence.
@@ -1261,9 +1260,8 @@ def estimated_region_edges(regions: list, all_ads: list[dict]) -> GuessedEdges:
     that edge to be kept however short. A pattern marker with a guessed edge
     is held unless a member at the cut bar measured it, so validation judges
     the detection's own confidence. A defined (user or community) pattern
-    still asks PATTERN_TIGHTEN_MIN_CONFIDENCE, the bar an LLM bound needs to
-    move a pattern edge: below it, a short tail past the guess stays dropped,
-    as it was while such a guess was cut on the pattern's confidence.
+    still asks PATTERN_TIGHTEN_MIN_CONFIDENCE, so a short tail past the guess
+    below that bar stays dropped.
     """
     edges = GuessedEdges([], [])
     for region in regions:
@@ -1870,18 +1868,7 @@ def _full_fingerprint_match(marker: dict) -> bool:
 
 
 def fingerprint_match_crosses_neighbour_tail(last: dict, current: dict) -> bool:
-    """Whether a full fingerprint match and a neighbour of another category share only a tail.
-
-    current (sorted after last) starts inside last and runs past its end, so
-    the overlap is the end of last and the start of current. It counts as a
-    tail, the edge of one segment reaching into the next (a break jingle that
-    opens the intro, say), only while it is at most
-    PATTERN_TAIL_OVERLAP_MAX_SECONDS long and at most
-    PATTERN_TAIL_OVERLAP_MAX_RATIO of the shorter span. Anything longer, or one
-    span inside the other, describes the same audio and still folds. Text
-    pattern and partial fingerprint matches do not measure their edges closely
-    enough for this and always fold.
-    """
+    """Whether a full fingerprint match and a neighbour of another category overlap only by a short tail."""
     if not (pattern_match_category_differs(last, current)
             and (_full_fingerprint_match(last) or _full_fingerprint_match(current))
             and last['start'] <= current['start'] < last['end'] < current['end']):

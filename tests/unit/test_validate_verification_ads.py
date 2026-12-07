@@ -857,6 +857,67 @@ def test_padded_hold_tail_still_corroborates_and_records_span():
     assert hold['pass2_corroborated_span'] == {'start': 837.4, 'end': 1053.0}
 
 
+# ---------- Differential hold stamps the whole measured block ----------
+
+
+def _measured_diff_hold(start, end):
+    hold = _diff_hold(start, end)
+    hold['dai_core_spans'] = [{'start': start, 'end': end}]
+    return hold
+
+
+def test_differential_hold_corroborated_by_offset_ad_stamps_whole_block(monkeypatch):
+    """A pass-2 ad that starts inside a measured block must not leave the block's head held."""
+    proc = [_plain_proc(0.0, 51.5)]
+    orig = [_orig(9.9, 61.4, 'acme')]
+    hold = _measured_diff_hold(0.0, 60.21)
+
+    _cut, _ui, _held, n, _rel = _gate_verification_ads_by_confidence(
+        proc, orig, min_cut_confidence=0.8, pass1_held_markers=[hold])
+
+    assert n == 1
+    assert hold['pass2_corroborated_span'] == {'start': 0.0, 'end': 60.21}
+    db = _approval_db(monkeypatch)
+    filed = verify._file_corroborated_hold_approvals(
+        's', 'ep1', [hold], corrections=_user_corrections('s', 'ep1'))
+    assert filed == 1
+    assert db.create_pattern_correction.call_args.kwargs['corrected_bounds'] is None
+
+
+def test_non_differential_hold_keeps_intersection_with_pass2_ad():
+    proc = [_plain_proc(0.0, 51.5)]
+    orig = [_orig(9.9, 61.4, 'acme')]
+    hold = _held_marker(0.0, 60.21, 'no_splice_evidence')
+    hold['dai_core_spans'] = [{'start': 0.0, 'end': 60.21}]
+
+    _cut, _ui, _held, n, _rel = _gate_verification_ads_by_confidence(
+        proc, orig, min_cut_confidence=0.8, pass1_held_markers=[hold])
+
+    assert n == 1
+    assert hold['pass2_corroborated_span'] == {'start': 9.9, 'end': 60.21}
+
+
+def test_differential_hold_below_coverage_thresholds_is_not_corroborated():
+    proc = [_plain_proc(0.0, 20.0)]
+    orig = [_orig(9.9, 30.0, 'acme')]
+    hold = _measured_diff_hold(0.0, 60.21)
+
+    _cut, _ui, _held, n, _rel = _gate_verification_ads_by_confidence(
+        proc, orig, min_cut_confidence=0.8, pass1_held_markers=[hold])
+
+    assert n == 0
+    assert 'pass2_corroborated_span' not in hold
+
+
+def test_differential_stamp_leaves_an_untouched_block_and_its_gap_held():
+    hold = _diff_hold(0.0, 100.0)
+    hold['dai_core_spans'] = [{'start': 0.0, 'end': 10.0}, {'start': 40.0, 'end': 100.0}]
+
+    span = vr._stamped_span(hold, {'start': 45.0, 'end': 101.0})
+
+    assert span == {'start': 40.0, 'end': 100.0}
+
+
 # ---------- Reviewer-proposed sub-span agreement ----------
 
 

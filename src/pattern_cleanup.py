@@ -634,10 +634,7 @@ def review_sponsor(db, sponsor: dict, *, live: LiveRoute, claimed: set) -> dict 
     if not isinstance(parsed, dict):
         logger.warning("pattern_cleanup: sponsor %s review was not a JSON object", sponsor['id'])
         return None
-    verdict = sponsor_cleanup.validate_review(db, sponsor, parsed, claimed)
-    if verdict is None:
-        logger.warning("pattern_cleanup: sponsor %s review failed validation", sponsor['id'])
-    return verdict
+    return sponsor_cleanup.validate_review(db, sponsor, parsed, claimed)
 
 
 # Run
@@ -1087,21 +1084,25 @@ def _try_run_lock(db, name: str = LOCK_FILENAME):
     return fd
 
 
-def is_cleanup_running(db) -> bool:
-    """Cheap by default: the run table alone answers the common idle case;
-    the lock is only flocked to confirm a running row that still looks live."""
+def running_cleanup_run(db) -> dict | None:
+    """The live running run row, or None. Cheap by default: the run table alone answers the common
+    idle case; the lock is only flocked to confirm a running row that still looks live."""
     runs = db.get_cleanup_runs(limit=1)
     if not runs or runs[0]['status'] != 'running':
-        return False
+        return None
     started = parse_iso_utc(runs[0]['started_at'])
     if started is not None and utc_now() - started > RUNNING_ROW_MAX_AGE:
-        return False
+        return None
     with _lock_gate(db):
         fd = _try_run_lock(db)
         if fd is None:
-            return True
+            return runs[0]
         fd.close()
-        return False
+        return None
+
+
+def is_cleanup_running(db) -> bool:
+    return running_cleanup_run(db) is not None
 
 
 def ensure_cleanup_supported(db, original_route=None):
@@ -2008,10 +2009,7 @@ def _fit_child_durations(db, outcomes: list) -> None:
 
 
 def _share_child_durations(db, pattern: dict, child_ids: list, pieces: list[dict]) -> None:
-    """Give each split child still without a duration its text-length share of the parent's duration.
-
-    Runs after _fit_child_durations: measured first and text ratio second, as _fit_duration does.
-    """
+    """Give each split child without a duration its text-length share of the parent's; runs after _fit_child_durations."""
     whole = pattern.get('text_template') or ''
     for pid, piece in zip(child_ids, pieces, strict=True):
         share = text_share_duration(pattern.get('avg_duration'), piece['text'], whole)

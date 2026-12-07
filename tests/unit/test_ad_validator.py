@@ -3903,3 +3903,23 @@ def test_duration_estimated_edge_is_held_even_for_a_defined_pattern():
     (held,) = AdValidator(3600.0, [], splice_veto_enabled=False).validate([estimated]).ads
     assert held['validation']['decision'] == Decision.REVIEW.value
     assert held['hold_reason'] == HOLD_REASON_ESTIMATED_PATTERN
+
+
+def test_segment_alignment_is_computed_once_per_segment_across_members(monkeypatch):
+    import ad_validator
+    import text_pattern_matcher
+    calls = []
+    real = text_pattern_matcher.align_segment_words
+    monkeypatch.setattr(text_pattern_matcher, 'align_segment_words',
+                        lambda seg: calls.append(seg['text']) or real(seg))
+    segments = [{'start': i * 10.0, 'end': i * 10.0 + 10.0, 'text': f'segment {i}',
+                 'words': [{'word': 'segment', 'start': i * 10.0, 'end': i * 10.0 + 5.0},
+                           {'word': f' {i}', 'start': i * 10.0 + 5.0, 'end': i * 10.0 + 10.0}]}
+                for i in range(6)]
+    validator = ad_validator.AdValidator(episode_duration=100.0, segments=segments,
+                                         splice_veto_enabled=False)
+    members = [{'start': 0.0, 'end': 30.0, 'span_estimated': True},
+               {'start': 10.0, 'end': 40.0, 'span_estimated': True},
+               {'start': 0.0, 'end': 60.0, 'span_estimated': True}]
+    assert not any(validator._pattern_member_unmeasured(m) for m in members)
+    assert sorted(calls) == sorted(f'segment {i}' for i in range(6))

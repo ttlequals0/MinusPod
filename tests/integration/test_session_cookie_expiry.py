@@ -300,7 +300,7 @@ def test_first_password_response_signs_in_with_the_normal_limit(client, db):
     assert abs(_cookie_lifetime_seconds(_set_cookie(resp, 'session')) - 24 * 3600) < 60
     assert _set_cookie(resp, CSRF_COOKIE_NAME) is not None
     assert client.get('/api/v1/auth/status').get_json() == {
-        'passwordSet': True, 'authenticated': True}
+        'passwordSet': True, 'authenticated': True, 'setupRequired': False, 'setupAccess': None}
 
 
 def test_removing_the_password_response_sets_no_csrf_cookie(client, db):

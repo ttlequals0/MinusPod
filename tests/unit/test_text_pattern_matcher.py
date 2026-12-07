@@ -301,14 +301,15 @@ class TestEstimateDuration:
         )
         assert matcher._estimate_end_from_duration(pattern, 100.0) is None
 
-    def test_end_from_duration_zero_uses_zero(self):
-        """avg_duration=0.0 should use 0 (not fall back to default)."""
+    @pytest.mark.parametrize('stored', [0.0, -5.0])
+    def test_non_positive_duration_is_no_duration(self, stored):
         matcher = self._make_matcher()
         pattern = AdPattern(
             id=1, text_template="test", intro_variants=[], outro_variants=[],
-            sponsor="test", scope="podcast", avg_duration=0.0,
+            sponsor="test", scope="podcast", avg_duration=stored,
         )
-        assert matcher._estimate_end_from_duration(pattern, 100.0) == 100.0
+        assert matcher._estimate_end_from_duration(pattern, 100.0) is None
+        assert matcher._estimate_start_from_duration(pattern, 100.0) is None
 
     def test_start_from_duration_uses_avg(self):
         matcher = self._make_matcher()

@@ -1,8 +1,13 @@
 import { apiRequest } from './client';
 
+export type SetupAccess = 'none' | 'token' | 'unavailable';
+
 export interface AuthStatus {
   passwordSet: boolean;
   authenticated: boolean;
+  // Missing on servers that predate first-run setup.
+  setupRequired?: boolean;
+  setupAccess?: SetupAccess | null;
 }
 
 interface LoginResponse {
@@ -36,7 +41,8 @@ export async function logout(): Promise<LoginResponse> {
 export async function setPassword(
   newPassword: string,
   currentPassword?: string,
-  revokeApiTokens?: boolean
+  revokeApiTokens?: boolean,
+  setupToken?: string
 ): Promise<PasswordChangeResponse> {
   return apiRequest<PasswordChangeResponse>('/auth/password', {
     method: 'PUT',
@@ -45,6 +51,7 @@ export async function setPassword(
       newPassword,
       ...(revokeApiTokens !== undefined && { revokeApiTokens }),
     },
+    ...(setupToken && { headers: { 'X-MinusPod-Setup-Token': setupToken } }),
   });
 }
 

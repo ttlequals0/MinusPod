@@ -1,5 +1,6 @@
 import { IS_DEMO } from '../demo/flag';
 import { focusRing } from './fieldStyles';
+import { REPO_URL } from '../utils/repo';
 
 export const DEMO_BANNER = 'Demo: a read-only snapshot of real data from a running MinusPod instance. Some details anonymized.';
 
@@ -13,7 +14,7 @@ export function DemoBanner() {
         <p className="py-2">{DEMO_BANNER}</p>
         <div className="flex items-center">
           <a href="https://docs.minuspod.app/" target="_blank" rel="noreferrer" className={link}>Docs</a>
-          <a href="https://github.com/ttlequals0/MinusPod" target="_blank" rel="noreferrer" className={link}>GitHub</a>
+          <a href={REPO_URL} target="_blank" rel="noreferrer" className={link}>GitHub</a>
         </div>
       </div>
     </div>

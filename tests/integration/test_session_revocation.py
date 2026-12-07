@@ -149,7 +149,8 @@ def test_required_auth_reports_passwordless_instance_as_locked(monkeypatch):
 
     status = client.get('/api/v1/auth/status').get_json()
 
-    assert status == {'passwordSet': False, 'authenticated': False}
+    assert status == {'passwordSet': False, 'authenticated': False,
+                      'setupRequired': True, 'setupAccess': 'none'}
     assert client.post('/api/v1/auth/login', json={'password': ''}).status_code == 503
 
 

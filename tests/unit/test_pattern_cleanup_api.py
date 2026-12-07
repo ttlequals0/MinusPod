@@ -76,8 +76,12 @@ def podcast(app_client):
 
 # Status
 
+def _status(app_client):
+    return app_client.get('/api/v1/patterns/cleanup').get_json()
+
+
 def test_status_shape_with_defaults(app_client, podcast):
-    body = app_client.get('/api/v1/patterns/cleanup').get_json()
+    body = _status(app_client)
     assert body['enabled'] is False
     assert body['autoApplyNew'] is False
     assert body['cron'] == '0 4 * * 0'
@@ -95,7 +99,7 @@ def test_status_marks_explicitly_cleared_cleanup_model_as_missing(app_client, po
     db.set_setting('pattern_cleanup_model', '', is_default=False)
 
     try:
-        body = app_client.get('/api/v1/patterns/cleanup').get_json()
+        body = _status(app_client)
     finally:
         db.clear_setting('pattern_cleanup_model')
 
@@ -112,12 +116,18 @@ def test_status_reflects_lock_and_pending(app_client, podcast):
         fd = open(os.path.join(str(podcast.data_dir), pattern_cleanup.LOCK_FILENAME), 'w')
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         try:
-            body = app_client.get('/api/v1/patterns/cleanup').get_json()
+            body = _status(app_client)
             assert body['inProgress'] is True
+            assert body['run'] == {'id': run_id, 'patternsDone': 0}
+            podcast.record_cleanup_check(run_id, p, model_status='running')
+            assert _status(app_client)['run']['patternsDone'] == 0
+            podcast.record_cleanup_check(run_id, p, model_status='completed')
+            assert _status(app_client)['run']['patternsDone'] == 1
         finally:
             fd.close()
-        assert app_client.get('/api/v1/patterns/cleanup').get_json()['inProgress'] is False
-        body = app_client.get('/api/v1/patterns/cleanup').get_json()
+        idle = _status(app_client)
+        assert idle['inProgress'] is False and idle['run'] is None
+        body = _status(app_client)
         assert body['pending'] == {'total': 1, 'byKind': {'trim': 1}}
     finally:
         podcast.get_connection().execute("DELETE FROM pattern_cleanup_runs WHERE id = ?", (run_id,))
@@ -131,7 +141,7 @@ def test_status_derives_last_run_from_the_run_table(app_client, podcast):
     running = podcast.create_cleanup_run(forced=False, trigger='schedule',
                                          started_at='2026-01-02T00:00:00Z')
     try:
-        body = app_client.get('/api/v1/patterns/cleanup').get_json()
+        body = _status(app_client)
         assert body['lastRun'] == '2026-01-02T00:00:00Z'
         assert body['lastError'] == 'provider down'
         summary = body['lastSummary']
@@ -374,7 +384,7 @@ def test_auto_applied_suggestion_reports_auto_and_a_manual_approve_does_not(app_
 def test_put_settings_auto_apply_new_alone(app_client, podcast, reset_cleanup_settings):
     r = app_client.put('/api/v1/settings/pattern-cleanup', json={'autoApplyNew': True})
     assert r.status_code == 200 and r.get_json()['autoApplyNew'] is True
-    assert app_client.get('/api/v1/patterns/cleanup').get_json()['autoApplyNew'] is True
+    assert _status(app_client)['autoApplyNew'] is True
     generic = app_client.get('/api/v1/settings').get_json()
     assert generic['patternCleanupAutoApplyNew']['value'] is True
     r = app_client.put('/api/v1/settings/pattern-cleanup', json={'autoApplyNew': False})
@@ -436,7 +446,7 @@ def test_new_patterns_runs_stay_out_of_the_status_the_run_list_and_the_schedule(
     podcast.get_connection().commit()
     weekly = _finished_run(podcast, 'schedule')
     auto = _finished_run(podcast, 'new_patterns', error='provider down')
-    status = app_client.get('/api/v1/patterns/cleanup').get_json()
+    status = _status(app_client)
     assert status['lastSummary']['id'] == weekly and status['lastError'] is None
     assert status['lastRun'] == podcast.get_cleanup_runs(limit=1, triggers=('schedule',))[0]['started_at']
     listed = app_client.get('/api/v1/patterns/cleanup/runs').get_json()['runs']
@@ -752,7 +762,7 @@ def test_enabling_days_after_a_manual_run_waits_for_the_next_slot(app_client, po
     with a, b, c, d:
         app_client.put('/api/v1/settings/pattern-cleanup', json={'enabled': True})
         assert _tick_fires(db) is False
-        assert app_client.get('/api/v1/patterns/cleanup').get_json()['lastRun'] == summary['startedAt']
+        assert _status(app_client)['lastRun'] == summary['startedAt']
 
 
 def test_disable_then_reenable_waits_for_the_next_slot(app_client, podcast, reset_cleanup_settings):
@@ -901,7 +911,7 @@ def test_a_selection_in_progress_gives_409_and_marks_the_status_in_progress(app_
     try:
         r = app_client.post(SELECTION_URL, json={'force': True})
         single = app_client.post(SELECTION_URL, json={})
-        status = app_client.get('/api/v1/patterns/cleanup').get_json()
+        status = _status(app_client)
     finally:
         fd.close()
     assert r.status_code == 409 and single.status_code == 409

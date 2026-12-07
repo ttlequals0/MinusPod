@@ -10,7 +10,7 @@ from config import (
 from database.fingerprint_cleanup import delete_pattern_dependents, delete_pattern_dependents_in
 from database.podcasts import effective_platform_sql, normalize_network_id
 from utils.community_tags import PATTERN_SOURCE_COMMUNITY, own_source_sql
-from utils.markers import normalize_sponsor_key, parse_ad_markers
+from utils.markers import normalize_sponsor_key, parse_ad_markers, positive_duration
 from utils.pattern_catalog import invalidate_pattern_catalog_scope
 
 logger = logging.getLogger(__name__)
@@ -316,6 +316,7 @@ class PatternMixin:
 
         category is stored as given (None -> NULL, i.e. uncategorized)."""
         network_id = normalize_network_id(network_id)
+        duration = positive_duration(duration)
         if source == PATTERN_SOURCE_COMMUNITY:
             self._before_community_write(conn)
         cursor = conn.execute(
@@ -350,6 +351,11 @@ class PatternMixin:
         """SET fragments and values for the updatable ad_patterns columns in kwargs."""
         fields = []
         values = []
+        if 'avg_duration' in kwargs:
+            # No average means no samples behind it.
+            kwargs = dict(kwargs, avg_duration=positive_duration(kwargs['avg_duration']))
+            if kwargs['avg_duration'] is None:
+                kwargs['duration_samples'] = 0
         for key, value in kwargs.items():
             if key in ('scope', 'text_template', 'sponsor_id', 'podcast_id', 'network_id',
                        'dai_platform', 'confirmation_count', 'false_positive_count',
@@ -517,7 +523,10 @@ class PatternMixin:
         conn.commit()
 
     def update_pattern_duration(self, pattern_id: int, observed_duration: float) -> bool:
-        """Update pattern avg_duration as a running average."""
+        """Update pattern avg_duration as a running average; a non-positive observation is ignored."""
+        observed_duration = positive_duration(observed_duration)
+        if observed_duration is None:
+            return False
         invalidate_pattern_catalog_scope()
         conn = self.get_connection()
         conn.execute(

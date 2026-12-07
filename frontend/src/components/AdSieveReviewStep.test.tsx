@@ -67,8 +67,10 @@ const patterns = new Map<number, AdPattern>([[3, { id: 3, sponsor: 'Acme', sourc
 
 interface Over { client?: QueryClient; error?: string | null; overrides?: Record<number, { sponsor?: string }>; preview?: BundlePreview; onTier?: () => void; onTiers?: () => void; onOverride?: () => void; onRecheck?: () => Promise<boolean> | void; onOpenPattern?: () => void }
 
+const newClient = () => new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+
 function renderStep(over: Over = {}) {
-  const client = over.client ?? new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+  const client = over.client ?? newClient();
   clients.push(client);
   return render(
     <QueryClientProvider client={client}>
@@ -588,6 +590,78 @@ describe('cleanup first', () => {
       expect(screen.getByRole('button', { name: 'Review with cleanup first' })).toBeDefined();
     });
 
+    const MIN = 60 * 1000;
+    const runStatus = (patternsDone: number, id = 5) => ({ inProgress: true, lastSummary: null, run: { id, patternsDone }, selection: null });
+    const startWatching = async () => {
+      vi.useFakeTimers();
+      poll.ms = 30_000;
+      renderStep();
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Send this pattern to AdSieve' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Review with cleanup first' }));
+      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    };
+    const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+
+    it('does not give up after a paused tab when the next poll shows progress', async () => {
+      mockStatus.mockResolvedValue(runStatus(2));
+      await startWatching();
+      await advance(30_000);
+      // The client was suspended for longer than the limit; no poll ran meanwhile.
+      vi.setSystemTime(Date.now() + 15 * MIN);
+      await advance(0);
+      // Progress keeps moving past the 10 minutes a wall-clock timer would have counted from the start.
+      let done = 9;
+      mockStatus.mockImplementation(async () => runStatus(done++));
+      await advance(11 * MIN);
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(sendDisabled()).toBe(true);
+      expect(screen.getByText(/^Reviewing with your cleanup model, \d+ of 1 patterns$/)).toBeDefined();
+    });
+
+    it('gives up on a run whose progress stays put across polls for the whole limit', async () => {
+      mockStatus.mockResolvedValue(runStatus(2));
+      await startWatching();
+      await advance(9 * MIN);
+      expect(screen.queryByRole('alert')).toBeNull();
+      await advance(2 * MIN);
+      expect(screen.getByRole('alert').textContent).toBe('Cleanup did not finish. You can send without it or try again.');
+      expect(sendDisabled()).toBe(false);
+    });
+
+    it('keeps waiting on a single run past ten minutes while its progress moves', async () => {
+      let done = 0;
+      mockStatus.mockImplementation(async () => runStatus(done++ >> 3));
+      await startWatching();
+      await advance(25 * MIN);
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(sendDisabled()).toBe(true);
+    });
+
+    it('watches its own run again when a restart is refused after a give-up', async () => {
+      mockStatus.mockResolvedValue(runStatus(2));
+      await startWatching();
+      await advance(11 * MIN);
+      expect(sendDisabled()).toBe(false);
+      mockRun.mockRejectedValue(new ApiError('cleanup_in_progress', 409));
+      fireEvent.click(screen.getByRole('button', { name: 'Review with cleanup first' }));
+      await advance(100);
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(screen.getByText('Reviewing with your cleanup model, 2 of 1 patterns')).toBeDefined();
+      expect(sendDisabled()).toBe(true);
+    });
+
+    it('does not attach to a run it cannot tie to its own', async () => {
+      mockStatus.mockResolvedValue(runStatus(2));
+      await startWatching();
+      await advance(11 * MIN);
+      mockStatus.mockResolvedValue(runStatus(2, 77));
+      mockRun.mockRejectedValue(new ApiError('cleanup_in_progress', 409));
+      fireEvent.click(screen.getByRole('button', { name: 'Review with cleanup first' }));
+      await advance(0);
+      expect(screen.getByRole('alert').textContent).toContain('A cleanup run is still in progress');
+      expect(sendDisabled()).toBe(false);
+    });
+
     it('counts failed polls one by one and a success resets the count', async () => {
       vi.useFakeTimers();
       const down = new Error('down');
@@ -889,6 +963,97 @@ describe('AdSieveReviewStep bulk bar', () => {
       </QueryClientProvider>,
     );
     expect(cards()).toHaveLength(4);
+  });
+
+  describe('warning filter', () => {
+    const NEW = { code: 'new_sponsor', message: 'new sponsor, check the spelling' };
+    const LONG = { code: 'long_duration', message: 'long, check for more than one ad' };
+    const withWarnings = (base: BundlePreview, w: Record<number, Array<{ code: string; message: string }>>) => ({
+      ...base,
+      warnings: Object.entries(w).map(([id, warnings]) => ({ id: Number(id), sponsor: 'Acme', warnings })),
+    });
+    // 1 all new, 2 all new+long, 3 show long, 4 show none
+    const flagged = () => withWarnings(mixed(rows), { 1: [NEW], 2: [NEW, LONG], 3: [LONG] });
+    const warnSelect = () => screen.getByRole('combobox', { name: 'Filter by warning' });
+    const tierSelect = () => screen.getByRole('combobox', { name: 'Filter by tier' });
+    const labels = (el: HTMLElement) => within(el).getAllByRole('option').map((o) => o.textContent);
+
+    it('lists the codes that occur with their messages and counts', () => {
+      renderStep({ preview: flagged() });
+      expect(labels(warnSelect())).toEqual([
+        'All warnings (4)', 'New sponsor, check the spelling (2)', 'Long, check for more than one ad (2)', 'No warnings (1)',
+      ]);
+    });
+
+    it('filters by a code and by no warnings', async () => {
+      renderStep({ preview: flagged() });
+      await userEvent.selectOptions(warnSelect(), 'long_duration');
+      expect(cards()).toEqual(['Pattern 2', 'Pattern 3']);
+      await userEvent.selectOptions(warnSelect(), '@none');
+      expect(cards()).toEqual(['Pattern 4']);
+    });
+
+    it('combines with the tier filter and keeps each filter counts in step with the other', async () => {
+      renderStep({ preview: flagged() });
+      await userEvent.selectOptions(warnSelect(), 'long_duration');
+      expect(labels(tierSelect())).toEqual(['All tiers (2)', 'All (1)', 'Show (1)']);
+      await userEvent.selectOptions(tierSelect(), 'show');
+      expect(cards()).toEqual(['Pattern 3']);
+      expect(labels(warnSelect())).toEqual([
+        'All warnings (2)', 'Long, check for more than one ad (1)', 'No warnings (1)',
+      ]);
+      expect(screen.getByRole('button', { name: 'Select all Show with warning "long, check for more than one ad"' })).toBeDefined();
+    });
+
+    it('falls back to all when the selected code disappears', async () => {
+      const client = newClient();
+      const view = renderStep({ client, preview: flagged() });
+      await userEvent.selectOptions(warnSelect(), 'long_duration');
+      rerenderWith(view, client, withWarnings(mixed(rows), { 1: [NEW] }));
+      expect(cards()).toHaveLength(4);
+      expect((warnSelect() as HTMLSelectElement).value).toBe('');
+    });
+
+    it('says nothing matches when the combined filters leave no rows', async () => {
+      const client = newClient();
+      const view = renderStep({ client, preview: flagged() });
+      await userEvent.selectOptions(tierSelect(), 'show');
+      await userEvent.selectOptions(warnSelect(), 'long_duration');
+      // Pattern 3 loses its warning: both filters stay valid but match nothing.
+      rerenderWith(view, client, withWarnings(mixed(rows), { 1: [NEW], 2: [NEW, LONG] }));
+      expect(cards()).toEqual([]);
+      expect(screen.getByText('No pattern matches these filters.')).toBeDefined();
+    });
+
+    it('keeps a selection hidden by a filter, counted and sent', async () => {
+      renderStep({ preview: flagged() });
+      await userEvent.click(checked()[0]);
+      await userEvent.selectOptions(warnSelect(), '@none');
+      expect(cards()).toEqual(['Pattern 4']);
+      expect(screen.getByLabelText('1 of 4 selected')).toBeDefined();
+      expect(screen.getByRole('button', { name: 'Send 1 pattern' })).toBeDefined();
+    });
+
+    it('is hidden when no pattern has a warning', () => {
+      renderStep({ preview: mixed(rows) });
+      expect(screen.queryByRole('combobox', { name: 'Filter by warning' })).toBeNull();
+    });
+
+    it('batches and selects the filtered list only', async () => {
+      const many = Array.from({ length: 52 }, (_, i): [number, Tier, Tier[]] => [i + 1, 'all', ['all']]);
+      const base = mixed(many);
+      const p = withWarnings(base, Object.fromEntries(many.slice(0, 51).map(([id]) => [id, [NEW]])));
+      renderStep({ preview: p });
+      await userEvent.selectOptions(warnSelect(), '@none');
+      expect(cards()).toEqual(['Pattern 52']);
+      await userEvent.click(screen.getByRole('button', { name: 'Select all without warnings' }));
+      expect(screen.getByLabelText('1 of 50 selected')).toBeDefined();
+      await userEvent.selectOptions(warnSelect(), 'new_sponsor');
+      await userEvent.click(screen.getByRole('button', { name: 'Select first 49' }));
+      expect(screen.getByLabelText('50 of 50 selected')).toBeDefined();
+      await userEvent.click(screen.getByRole('button', { name: 'Clear with warning "new sponsor, check the spelling" selection' }));
+      expect(screen.getByLabelText('1 of 50 selected')).toBeDefined();
+    });
   });
 });
 

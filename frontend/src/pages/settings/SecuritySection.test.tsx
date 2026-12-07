@@ -9,6 +9,7 @@ import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import SecuritySection from './SecuritySection';
 import type { Settings } from '../../api/types';
+import { ApiError } from '../../api/client';
 
 const mockSetPassword = vi.fn();
 const mockListApiTokens = vi.fn();
@@ -50,12 +51,13 @@ function makeClient() {
   });
 }
 
-function renderSection(props: { isPasswordSet: boolean; cryptoReady?: boolean }) {
+function renderSection(props: { isPasswordSet: boolean; cryptoReady?: boolean; setupAccess?: 'none' | 'token' | 'unavailable' | null }) {
   return render(
     <QueryClientProvider client={makeClient()}>
       <SecuritySection
         isPasswordSet={props.isPasswordSet}
         cryptoReady={props.cryptoReady}
+        setupAccess={props.setupAccess}
         logout={vi.fn()}
         refreshStatus={vi.fn()}
       />
@@ -146,7 +148,7 @@ describe('SecuritySection revoke API tokens option', () => {
     expect(screen.getByText('Uncheck to keep scripts and integrations working after the change.')).toBeDefined();
     const user = userEvent.setup();
     await submitChange(user);
-    expect(mockSetPassword).toHaveBeenCalledWith('new-password-1234', 'old-password-123', true);
+    expect(mockSetPassword).toHaveBeenCalledWith('new-password-1234', 'old-password-123', true, undefined);
   });
 
   it('sends false when unchecked', async () => {
@@ -155,7 +157,7 @@ describe('SecuritySection revoke API tokens option', () => {
     const user = userEvent.setup();
     await user.click(await screen.findByRole('checkbox', { name: 'Also revoke API tokens' }));
     await submitChange(user);
-    expect(mockSetPassword).toHaveBeenCalledWith('new-password-1234', 'old-password-123', false);
+    expect(mockSetPassword).toHaveBeenCalledWith('new-password-1234', 'old-password-123', false, undefined);
   });
 
   it('is hidden when no password is set or the loaded list is empty', async () => {
@@ -253,5 +255,49 @@ describe('SecuritySection blocked user agents', () => {
     renderSection({ isPasswordSet: true, cryptoReady: true });
 
     expect(await screen.findByText(/case-insensitive, matches anywhere in the agent string/i)).toBeDefined();
+  });
+});
+
+describe('SecuritySection first password from a remote device', () => {
+  const PW = 'a-long-application-password';
+
+  it('asks for the setup token and sends it as the setup header value', async () => {
+    const user = userEvent.setup();
+    renderSection({ isPasswordSet: false, setupAccess: 'token' });
+    await user.type(screen.getByLabelText('Setup token'), ' tok ');
+    await user.type(screen.getByLabelText('Set password'), PW);
+    await user.type(screen.getByLabelText('Confirm password'), PW);
+    await user.click(screen.getByRole('button', { name: 'Set password' }));
+    await waitFor(() => expect(mockSetPassword).toHaveBeenCalledWith(PW, '', undefined, 'tok'));
+  });
+
+  it('keeps the submit button disabled until a token is entered', async () => {
+    const user = userEvent.setup();
+    renderSection({ isPasswordSet: false, setupAccess: 'token' });
+    await user.type(screen.getByLabelText('Set password'), PW);
+    expect((screen.getByRole('button', { name: 'Set password' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('maps a wrong token to the setup message', async () => {
+    mockSetPassword.mockRejectedValue(new ApiError('Remote setup requires a setup token', 403));
+    const user = userEvent.setup();
+    renderSection({ isPasswordSet: false, setupAccess: 'token' });
+    await user.type(screen.getByLabelText('Setup token'), 'bad');
+    await user.type(screen.getByLabelText('Set password'), PW);
+    await user.type(screen.getByLabelText('Confirm password'), PW);
+    await user.click(screen.getByRole('button', { name: 'Set password' }));
+    expect((await screen.findByText('That setup token is not correct.')).getAttribute('role')).toBe('alert');
+  });
+
+  it('shows the setup guidance instead of the form when no token is configured', () => {
+    renderSection({ isPasswordSet: false, setupAccess: 'unavailable' });
+    expect(screen.queryByLabelText('Set password')).toBeNull();
+    expect(screen.getByText(/Open MinusPod in a browser on the server itself/)).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Installation guide' })).toBeTruthy();
+  });
+
+  it('shows no token field when none is needed or a password exists', () => {
+    renderSection({ isPasswordSet: false, setupAccess: 'none' });
+    expect(screen.queryByLabelText('Setup token')).toBeNull();
   });
 });

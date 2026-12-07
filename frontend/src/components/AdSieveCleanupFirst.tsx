@@ -16,7 +16,7 @@ import { btnBase, btnOutline, btnPrimary } from './buttonStyles';
 import { plural } from '../utils/format';
 
 const SUGGESTION_LIMIT = 200;
-// A run that has not finished by then, or a status check that keeps failing, frees the review step.
+// A run whose reported progress has not moved for this long, or a status check that keeps failing, frees the review step.
 const RUN_LIMIT_MS = 10 * 60 * 1000;
 const POLL_FAILURE_LIMIT = 3;
 const TIMEOUT_TEXT = 'Cleanup did not finish. You can send without it or try again.';
@@ -56,6 +56,8 @@ export function AdSieveCleanupFirst({ ids, onDone, onPendingChange, disabled, tr
   const [notice, setNotice] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
   const failures = useRef(0);
+  // The last progress value seen and the poll that first showed it; undefined until the first poll of a run.
+  const lastProgress = useRef<{ done: number | null | undefined; at: number }>({ done: undefined, at: 0 });
   const pendingChange = useRef(onPendingChange);
   useEffect(() => { pendingChange.current = onPendingChange; });
   const mounted = useRef(true);
@@ -71,21 +73,40 @@ export function AdSieveCleanupFirst({ ids, onDone, onPendingChange, disabled, tr
 
   useEffect(() => () => pendingChange.current(false), []);
 
+  // Starts watching a run: its old status must not read as progress or as a finish.
+  const watch = () => {
+    queryClient.removeQueries({ queryKey: STATUS_KEY });
+    queryClient.removeQueries({ queryKey: SUGGESTIONS_KEY });
+    failures.current = 0;
+    lastProgress.current = { done: undefined, at: 0 };
+    setStartedAt(Date.now());
+    setNotice(null);
+  };
+
+  // A refused start while this dialog's own run is still going (after a give-up) resumes watching it. A run the dialog cannot
+  // tie to its own first run id is not attached to, since the status cannot say which patterns another run covers.
+  const ownRunStillRunning = async () => {
+    if (runId === null) return false;
+    try {
+      const res = await getPatternCleanupStatus();
+      const mine = res.selection ? res.selection.state === 'running' && res.selection.runIds.includes(runId) : res.run?.id === runId;
+      if (mine && mounted.current) watch();
+      return mine;
+    } catch {
+      return false;
+    }
+  };
+
   const start = useMutation({
     mutationFn: () => runPatternCleanup(false, ids),
     onMutate: () => onPendingChange(true),
     onSuccess: (res) => {
       setRunId(res.runId);
-      // A status or suggestion list from an earlier run must not read as this run's result.
-      queryClient.removeQueries({ queryKey: STATUS_KEY });
-      queryClient.removeQueries({ queryKey: SUGGESTIONS_KEY });
-      failures.current = 0;
-      setStartedAt(Date.now());
-      setNotice(null);
+      watch();
     },
-    onError: (err) => {
+    onError: async (err) => {
+      if (err instanceof ApiError && err.status === 409 && (await ownRunStillRunning())) return;
       onPendingChange(false);
-      // The status route cannot say which patterns the running pass covers, so do not attach to it.
       setNotice(err instanceof ApiError && err.status === 409 ? BUSY_TEXT : getErrorMessage(err, 'Could not start the cleanup review.'));
     },
   });
@@ -128,6 +149,8 @@ export function AdSieveCleanupFirst({ ids, onDone, onPendingChange, disabled, tr
     enabled: started,
     // The poll interval is the retry, so one failed poll counts once.
     retry: false,
+    // A hidden tab keeps polling, so a paused client is not read as a stalled run.
+    refetchIntervalInBackground: true,
     refetchInterval: (query) => {
       const data = query.state.data;
       return data?.inProgress === false || (data?.selection && data.selection.state !== 'running') ? false : ADSIEVE_POLL_MS;
@@ -140,13 +163,15 @@ export function AdSieveCleanupFirst({ ids, onDone, onPendingChange, disabled, tr
   const stopped = finished && sel?.state === 'stopped' ? sel : null;
   const progress = sel?.state === 'running' && sel.currentBatch !== null ? sel : null;
 
-  // The limit restarts on each finished batch.
-  const patternsDone = sel?.patternsDone;
+  // Give up only when successful polls span the limit with no progress; a run reports its patterns done, a selection its own count.
+  const myRun = status?.run?.id === runId ? status.run : null;
+  const patternsDone = sel ? sel.patternsDone : myRun ? myRun.patternsDone : null;
   useEffect(() => {
-    if (!started || finished) return;
-    const timer = setTimeout(() => giveUp(TIMEOUT_TEXT), RUN_LIMIT_MS);
-    return () => clearTimeout(timer);
-  }, [started, finished, giveUp, patternsDone]);
+    if (!started || finished || !dataUpdatedAt) return;
+    const seen = lastProgress.current;
+    if (seen.done !== patternsDone) lastProgress.current = { done: patternsDone, at: dataUpdatedAt };
+    else if (dataUpdatedAt - seen.at >= RUN_LIMIT_MS) giveUp(TIMEOUT_TEXT);
+  }, [started, finished, giveUp, patternsDone, dataUpdatedAt]);
 
   const { data: mine = [], isFetching, error: suggestionsError } = useQuery({
     queryKey: [...SUGGESTIONS_KEY, ids.join(',')],
@@ -213,6 +238,7 @@ export function AdSieveCleanupFirst({ ids, onDone, onPendingChange, disabled, tr
         <p className="text-sm text-muted-foreground" role="status">
           {progress
             ? `Batch ${progress.currentBatch} of ${progress.totalBatches}, ${progress.patternsDone} of ${progress.totalPatterns} patterns`
+            : myRun && !sel ? `Reviewing with your cleanup model, ${myRun.patternsDone} of ${ids.length} patterns`
             : 'Reviewing with your cleanup model'}
         </p>
       )}

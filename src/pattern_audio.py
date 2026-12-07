@@ -135,10 +135,7 @@ def _covered_segments(words, offsets, lo, hi):
 
 
 def own_pattern_spans(db, slug, episode_id, pattern_ids, start, end, text, *, locate=False, spans=None, timed=None):
-    """Each pattern's own (start, end) inside the marked span, None where it cannot be derived; spans are placed ones.
-
-    timed is timed_words over the same span, when the caller already has it.
-    """
+    """Each pattern's own (start, end) inside the marked span, None where it cannot be derived; spans are placed ones."""
     if spans is not None:
         return {pid: spans.get(pid) for pid in pattern_ids}
     # locate: the templates were cut from the span by something other than split_template_text
@@ -152,10 +149,7 @@ def own_pattern_spans(db, slug, episode_id, pattern_ids, start, end, text, *, lo
 
 
 def own_template_spans(templates, start, end, timed, *, locate=False):
-    """Each template's own (start, end) inside the marked span, in order; None where it cannot be derived.
-
-    timed is timed_words over start-end.
-    """
+    """Each template's own (start, end) in the marked span, in order, or None; timed is timed_words over start-end."""
     spans, words, joined, offsets = timed
     found = {}
     after = 0

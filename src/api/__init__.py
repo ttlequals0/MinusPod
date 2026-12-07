@@ -14,11 +14,11 @@ from functools import wraps
 import config
 from config import normalize_model_key, LOCAL_UPLOAD_MAX_MB_DEFAULT
 from api.auth_state import (
-    AUTH_HOOK_EXEMPT_ENDPOINTS, BEARER_LOCKED, SESSION_ONLY_ENDPOINTS, bearer_lockout_key,
-    note_missing_auth, password_is_set, resolve_auth,
+    AUTH_HOOK_EXEMPT_ENDPOINTS, BEARER_LOCKED, SESSION_ONLY_ENDPOINTS, SETUP_NONE, SETUP_UNAVAILABLE,
+    active_lockout, bearer_lockout_key, note_missing_auth, password_is_set, record_attempt,
+    resolve_auth, setup_access, setup_lockout_key,
 )
 from api.csrf import validate as csrf_validate
-from utils.trusted_proxy import direct_peer, parse_peer
 from llm_client import LLMDisabledError
 from utils.validation import is_dangerous_slug, nullable_bool
 from utils.http import client_ip, redact_feed_credentials, redact_log_text
@@ -121,22 +121,36 @@ def _is_public_artwork_request(path, method):
     return len(slug) <= 200 and not is_dangerous_slug(slug)
 
 
-def _remote_setup_allowed():
-    # Setting a token opts in to the gate even when required auth is off.
-    required = os.environ.get('MINUSPOD_REQUIRE_AUTH', 'false').lower() == 'true'
-    if not required and not os.environ.get('MINUSPOD_SETUP_TOKEN'):
-        return True
-    peer = direct_peer(request.environ)
-    forwarded = 'X-Forwarded-For' in request.headers or 'Forwarded' in request.headers
-    parsed = parse_peer(peer)
-    if not forwarded and parsed is not None and parsed.is_loopback:
-        return True
+def locked_out_response(locked_until):
+    """The 429 for an active failed-attempt lockout."""
+    return retry_after_response(
+        'Too many failed attempts; try again later', lockout_retry_after(locked_until), 429, in_body=True)
+
+
+def _setup_gate_error():
+    """Error response when this caller may not set the first password, else None."""
     expected = os.environ.get('MINUSPOD_SETUP_TOKEN', '')
+    access = setup_access(expected)
+    if access == SETUP_NONE:
+        return None
+    if access == SETUP_UNAVAILABLE:
+        return error_response('Remote setup requires a setup token', 403)
+    db = get_database()
+    ip = request.remote_addr or ''
+    key = setup_lockout_key(ip)
+    locked_until = active_lockout(db, ip, key)
+    if locked_until:
+        return locked_out_response(locked_until)
     supplied = request.headers.get('X-MinusPod-Setup-Token', '')
     try:
-        return bool(expected and secrets.compare_digest(supplied, expected))
+        ok = secrets.compare_digest(supplied, expected)
     except TypeError:
-        return False
+        ok = False
+    record_attempt(db, ip, ok, key)
+    if ok:
+        return None
+    logger.warning("Rejected setup token from %s", ip)
+    return error_response('Remote setup requires a setup token', 403)
 
 
 @api.before_request
@@ -149,8 +163,10 @@ def check_auth():
     path = request.path
 
     if path == '/api/v1/auth/password':
-        if not password_is_set(get_database()) and not _remote_setup_allowed():
-            return error_response('Remote setup requires a setup token', 403)
+        if not password_is_set(get_database()):
+            gate_error = _setup_gate_error()
+            if gate_error is not None:
+                return gate_error
 
     if request.endpoint in AUTH_HOOK_EXEMPT_ENDPOINTS:
         return None

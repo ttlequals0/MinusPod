@@ -140,12 +140,14 @@ class TestEvaluate:
         temp_db.set_setting('provider_requests_per_min', '1', is_default=False)
         temp_db.set_setting('provider_requests_per_day', '1', is_default=False)
         now = utc_now()
-        _insert(temp_db, 'anthropic', 'primary',
-                (now - timedelta(seconds=10)).strftime(ISO_FORMAT), 'a1')
+        sent = (now - timedelta(seconds=10)).strftime(ISO_FORMAT)
+        _insert(temp_db, 'anthropic', 'primary', sent, 'a1')
         reset = evaluate_provider_rate_limit(temp_db, 'anthropic', 'primary')
+        minute_reset = parse_iso_utc(sent) + timedelta(seconds=60)
         midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
-        next_midnight = (midnight + timedelta(days=1)).strftime(ISO_FORMAT)
-        assert reset == next_midnight
+        # Near midnight the minute window can outlast the day, or the attempt falls on the previous day.
+        resets = [minute_reset] + ([midnight + timedelta(days=1)] if parse_iso_utc(sent) >= midnight else [])
+        assert reset == max(resets).strftime(ISO_FORMAT)
 
     def test_secondary_reads_secondary_settings(self, temp_db):
         temp_db.set_setting('provider_requests_per_min', '1', is_default=False)

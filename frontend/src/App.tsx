@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect } from 'react';
+import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
 import { createBrowserRouter, Outlet, Navigate, redirect, useBlocker, type RouteObject } from 'react-router';
 import { captureDialogTrigger, ConfirmModal } from './components/Modal';
 import { hasUnsavedChanges, useAnyUnsavedChanges } from './hooks/useUnsavedChanges';
@@ -6,7 +6,7 @@ import { useAppUpdate } from './utils/appUpdate';
 import { RouterProvider } from 'react-router/dom';
 import PullToRefresh from 'pulltorefreshjs';
 import { ThemeProvider } from './context/ThemeContext';
-import { AuthProvider } from './context/AuthContext';
+import { AuthProvider, useAuth } from './context/AuthContext';
 import Layout from './components/Layout';
 import ChunkLoadRecovery, { ClearChunkLoadRecoveryMarkers } from './components/ChunkLoadRecovery';
 import GlobalStatusBar from './components/GlobalStatusBar';
@@ -26,6 +26,7 @@ const HistoryPage = lazy(() => import('./pages/HistoryPage'));
 const StatsPage = lazy(() => import('./pages/StatsPage'));
 const QueuePage = lazy(() => import('./pages/QueuePage'));
 const Login = lazy(() => import('./pages/Login'));
+const FirstRunSetup = lazy(() => import('./pages/FirstRunSetup'));
 const Search = lazy(() => import('./pages/Search'));
 const ApiExplorer = __DEMO__ ? lazy(() => import('./pages/ApiExplorer')) : null;
 
@@ -49,29 +50,47 @@ function RouteFallback() {
   );
 }
 
+// A new install answers every API call with 503 until a password is set, so show setup instead of the errors.
+// The status call retries with backoff, so after STATUS_GRACE_MS the pages render and setup still replaces them if it resolves.
+const STATUS_GRACE_MS = 2000;
+
+export function SetupGate({ children }: { children: ReactNode }) {
+  const { isLoading, setupRequired } = useAuth();
+  const [graceOver, setGraceOver] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setGraceOver(true), STATUS_GRACE_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  if (isLoading && !graceOver) return <RouteFallback />;
+  if (setupRequired) return <Suspense fallback={<RouteFallback />}><FirstRunSetup /></Suspense>;
+  return <>{children}</>;
+}
+
 function RootLayout() {
   const dirty = useAnyUnsavedChanges();
   const update = useAppUpdate();
   const blocker = useBlocker(({ currentLocation, nextLocation }) => dirty && currentLocation.pathname !== nextLocation.pathname);
   return (
-    <div onClickCapture={captureDialogTrigger} onKeyDownCapture={captureDialogTrigger}>
-      <GlobalStatusBar />
-      <div style={{ height: 'var(--status-bar-height, 0px)' }} aria-hidden="true" />
-      {update && <div role="status" className="bg-card border-b border-border p-3 flex flex-wrap items-center justify-center gap-3">
-        <p className="text-sm">{dirty ? 'Update ready. Save your changes before reloading.' : 'An app update is ready.'}</p>
-        <button type="button" disabled={dirty} onClick={update} className={`${btnBase} ${btnSecondary}`}>Reload to update</button>
-      </div>}
-      <ChunkLoadRecovery>
-        <Suspense fallback={<RouteFallback />}>
-          <Outlet />
-          <ClearChunkLoadRecoveryMarkers />
-        </Suspense>
-      </ChunkLoadRecovery>
-      {blocker.state === 'blocked' && <ConfirmModal title="Discard unsaved changes?" confirmLabel="Discard and leave"
-        onCancel={() => blocker.reset()} onConfirm={() => blocker.proceed()}>
-        Your edits have not been saved. Stay on this page to save them.
-      </ConfirmModal>}
-    </div>
+    <SetupGate>
+      <div onClickCapture={captureDialogTrigger} onKeyDownCapture={captureDialogTrigger}>
+        <GlobalStatusBar />
+        <div style={{ height: 'var(--status-bar-height, 0px)' }} aria-hidden="true" />
+        {update && <div role="status" className="bg-card border-b border-border p-3 flex flex-wrap items-center justify-center gap-3">
+          <p className="text-sm">{dirty ? 'Update ready. Save your changes before reloading.' : 'An app update is ready.'}</p>
+          <button type="button" disabled={dirty} onClick={update} className={`${btnBase} ${btnSecondary}`}>Reload to update</button>
+        </div>}
+        <ChunkLoadRecovery>
+          <Suspense fallback={<RouteFallback />}>
+            <Outlet />
+            <ClearChunkLoadRecoveryMarkers />
+          </Suspense>
+        </ChunkLoadRecovery>
+        {blocker.state === 'blocked' && <ConfirmModal title="Discard unsaved changes?" confirmLabel="Discard and leave"
+          onCancel={() => blocker.reset()} onConfirm={() => blocker.proceed()}>
+          Your edits have not been saved. Stay on this page to save them.
+        </ConfirmModal>}
+      </div>
+    </SetupGate>
   );
 }
 

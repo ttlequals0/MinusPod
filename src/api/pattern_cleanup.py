@@ -146,8 +146,10 @@ def get_pattern_cleanup_status():
     latest = db.get_cleanup_runs(limit=1, triggers=SCHEDULED_TRIGGERS)
     finished = db.get_latest_finished_cleanup_run(triggers=SCHEDULED_TRIGGERS)
     view = cleanup_settings_view(db)
+    running = pattern_cleanup.running_cleanup_run(db)
     view.update({
-        'inProgress': pattern_cleanup.is_cleanup_running(db) or pattern_cleanup.is_selection_running(db),
+        'inProgress': running is not None or pattern_cleanup.is_selection_running(db),
+        'run': {'id': running['id'], 'patternsDone': db.count_cleanup_checks_done(running['id'])} if running else None,
         'selection': pattern_cleanup.selection_view(db),
         'lastRun': latest[0]['started_at'] if latest else None,
         'lastError': redact_error((finished or {}).get('error')) or None,
