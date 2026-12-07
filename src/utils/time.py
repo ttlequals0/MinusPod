@@ -1,7 +1,8 @@
 """Shared timestamp parsing, formatting, and cut-adjustment helpers."""
 
 from datetime import datetime, timedelta, timezone, tzinfo
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from functools import lru_cache
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
 
 ISO_FORMAT = '%Y-%m-%dT%H:%M:%SZ'
 
@@ -16,24 +17,24 @@ def iso_after(delta: timedelta) -> str:
     return (datetime.now(timezone.utc) + delta).strftime(ISO_FORMAT)
 
 
+@lru_cache(maxsize=1)
+def _known_timezones() -> frozenset:
+    """IANA names zoneinfo lists, minus the pseudo-zones that resolve to the server's zone or nothing."""
+    return frozenset(available_timezones() - {'localtime', 'posixrules', 'Factory'})
+
+
 def is_valid_timezone(tz_name) -> bool:
-    """True when `tz_name` is a resolvable IANA zone name."""
-    try:
-        ZoneInfo(tz_name)
-        return True
-    except (ZoneInfoNotFoundError, ValueError, TypeError):
-        return False
+    """True when `tz_name` is a listed IANA zone name."""
+    return isinstance(tz_name, str) and tz_name in _known_timezones()
 
 
 def resolve_display_timezone(tz_name=None) -> tzinfo:
-    """Zone for bucketing day-based stats in the viewer's day.
+    """Zone for bucketing day-based stats in the viewer's day; UTC for a missing or invalid name.
 
-    A valid IANA `tz_name` wins; anything else (missing, empty, invalid) is UTC.
-    The server's TZ env var is deliberately not consulted, so API clients that
-    send no `tz` get the same UTC days as before the parameter existed."""
+    The server's TZ env var is deliberately ignored so clients that send no `tz` keep UTC days."""
     if tz_name == 'UTC':
         return timezone.utc
-    if tz_name and is_valid_timezone(tz_name):
+    if is_valid_timezone(tz_name):
         return ZoneInfo(tz_name)
     return timezone.utc
 

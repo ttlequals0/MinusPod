@@ -9,6 +9,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', 'src'))
 os.environ.setdefault('MINUSPOD_DATA_DIR', tempfile.mkdtemp(prefix='display-settings-test-'))
 
 from api import get_database
+from config_transfer import PORTABLE_SETTINGS
 from database.settings import AD_RESET_SETTING_KEYS, SETTINGS_REGISTRY
 
 pytestmark = pytest.mark.usefixtures('no_feed_fetch')
@@ -76,7 +77,7 @@ def test_every_allowed_value_round_trips(app_client, key, payload, values):
 @pytest.mark.parametrize('key,payload,values', CASES, ids=IDS)
 def test_invalid_value_is_rejected_without_changing_the_setting(app_client, key, payload, values):
     assert _put(app_client, {payload: values[1]}).status_code == 200
-    for bad in ('tuesday', 'bogus', 'AUTO ' + 'x', 5, ['auto']):
+    for bad in ('tuesday', 'bogus', 'AUTO x', 5, ['auto']):
         response = _put(app_client, {payload: bad})
         assert response.status_code == 400, bad
     assert get_database().get_setting(key) == values[1]
@@ -87,9 +88,13 @@ def test_week_start_tuesday_is_400(app_client):
 
 
 def test_invalid_display_value_persists_nothing_from_the_same_payload(app_client):
+    db = get_database()
+    db.set_setting('date_format', 'dmy', is_default=False)
+    db.set_setting('week_start', 'monday', is_default=False)
     response = _put(app_client, {'dateFormat': 'iso', 'weekStart': 'tuesday'})
     assert response.status_code == 400
-    assert get_database().get_setting('date_format') in (None, 'auto')
+    assert db.get_setting('date_format') == 'dmy'
+    assert db.get_setting('week_start') == 'monday'
 
 
 @pytest.mark.parametrize('key,payload,values', CASES, ids=IDS)
@@ -109,5 +114,4 @@ def test_ad_detection_reset_leaves_display_settings_alone(app_client):
 
 
 def test_display_settings_are_portable_in_config_export():
-    from config_transfer import PORTABLE_SETTINGS
     assert {'date_format', 'time_format', 'week_start'} <= PORTABLE_SETTINGS

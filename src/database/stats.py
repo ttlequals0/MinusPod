@@ -103,11 +103,9 @@ _BARE_DATE_RE = re.compile(r'^\d{4}-\d{2}-\d{2}$')
 
 
 def _day_window(value: str, zone=timezone.utc) -> tuple[str, str] | None:
-    """(start, next_start) UTC ISO instants of the whole local day in `zone` that
-    `value` falls on, or None if it cannot be parsed. A bare date names that
-    local day; a timestamp is read as an instant and mapped to its local day.
-    Day boundaries come from local midnights, so a DST day is 23 or 25 hours
-    long rather than 24."""
+    """(start, next_start) UTC ISO instants of the local day in `zone` that `value` names, or None.
+
+    A bare date is that local day; a timestamp is mapped to its local day. DST days run 23 or 25 hours."""
     if not value:
         return None
     text = value.strip()
@@ -133,9 +131,7 @@ def _day_window(value: str, zone=timezone.utc) -> tuple[str, str] | None:
 
 
 def _local_day_start(value: str, zone=timezone.utc) -> str | None:
-    """Start of the local day in `zone` (UTC by default) as a UTC ISO instant, or
-    None if `value` cannot be parsed. Ledger timestamps are UTC; a day-granular
-    Stats filter is compared on whole days of the viewer's zone."""
+    """Start of the local day in `zone` as a UTC ISO instant, or None if `value` cannot be parsed."""
     window = _day_window(value, zone)
     return window[0] if window else None
 
@@ -162,10 +158,8 @@ def _build_ledger_filters(from_date=None, to_date=None, podcast_slug=None,
                           provider=None, model=None, zone=timezone.utc) -> tuple[str, list]:
     """WHERE fragment (leading ' AND ...') and params shared by the model-usage and episode-cost lists.
 
-    Dates are whole local days of `zone` (UTC by default) in a half-open range
-    (created_at >= day-start AND < next-day-start), so the day's final second is kept whether the caller sends
-    a bare date or a whole- or fractional-second timestamp (textual comparison
-    dropped 'T23:59:59Z' under 'T23:59:59.999Z')."""
+    Dates are whole local days of `zone` in a half-open range, so the day's final second
+    is kept for any timestamp precision (a textual <= dropped 'T23:59:59Z' under 'T23:59:59.999Z')."""
     clauses, params = _date_range_clauses('created_at', from_date, to_date, zone)
     if podcast_slug:
         clauses.append("podcast_id IN (SELECT id FROM podcasts WHERE slug = ?)")
@@ -2121,10 +2115,7 @@ class StatsMixin:
         }
 
     def get_stats_by_day(self, podcast_slug: str = None, tz_name: str = None) -> list[dict]:
-        """Get episode processing counts by day of week.
-
-        Weekdays are the viewer's: `tz_name`, else UTC.
-        """
+        """Get episode processing counts by weekday in the viewer's zone (`tz_name`, else UTC)."""
         conn = self.get_connection()
         where_clauses = ["status = 'completed'"]
         params = []

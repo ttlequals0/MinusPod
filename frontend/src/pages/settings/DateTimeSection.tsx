@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import CollapsibleSection from '../../components/CollapsibleSection';
 import { getSettings, updateSettings } from '../../api/settings';
@@ -72,19 +73,31 @@ function DateTimeSection() {
     },
     onSettled: () => queryClient.invalidateQueries({ queryKey: ['settings'] }),
   });
-  const disabled = !settings.data;
+  // One save at a time, so a late refetch cannot overwrite a newer pick and a failed save cannot undo it.
+  const disabled = !settings.data || save.isPending;
+  // A disabled select loses focus, so hand it back to the one that was changed once the save settles.
+  const changedId = useRef<string | null>(null);
+  useEffect(() => {
+    if (save.isPending || !changedId.current) return;
+    document.getElementById(changedId.current)?.focus();
+    changedId.current = null;
+  }, [save.isPending]);
+  const change = (id: string, payload: UpdateSettingsPayload) => {
+    changedId.current = id;
+    save.mutate(payload);
+  };
 
   return (
     <CollapsibleSection title="Date and time" subtitle="How dates and times are shown, and the first day of the week">
       <div className="space-y-4">
         <PrefSelect id="dateFormat" label="Date format" value={prefs.dateFormat} labels={DATE_FORMAT_LABELS}
-            disabled={disabled} onChange={(dateFormat) => save.mutate({ dateFormat })}
+            disabled={disabled} onChange={(dateFormat) => change('dateFormat', { dateFormat })}
             help="Automatic follows your browser's language." />
         <PrefSelect id="timeFormat" label="Time format" value={prefs.timeFormat} labels={TIME_FORMAT_LABELS}
-            disabled={disabled} onChange={(timeFormat) => save.mutate({ timeFormat })}
+            disabled={disabled} onChange={(timeFormat) => change('timeFormat', { timeFormat })}
             help="Automatic follows your browser's language." />
         <PrefSelect id="weekStart" label="First day of week" value={prefs.weekStart} labels={WEEK_START_LABELS}
-            disabled={disabled} onChange={(weekStart) => save.mutate({ weekStart })}
+            disabled={disabled} onChange={(weekStart) => change('weekStart', { weekStart })}
             help="Sets which day the week starts on in the stats charts. Automatic follows your browser's region." />
         {save.isError && <p role="alert" className="text-sm text-destructive">{getErrorMessage(save.error)}</p>}
         <p className="text-sm text-muted-foreground">Times always use this browser's time zone.</p>

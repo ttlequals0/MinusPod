@@ -217,9 +217,8 @@ function Layout() {
       </header>
       <main id="main" tabIndex={-1} className="safe-x safe-x-fill safe-x-wide max-w-7xl mx-auto py-8 clear-bottom-nav">
         <UpdateBanner />
-        {/* Pages format dates while they render and mostly do not subscribe to the prefs store. A browser with
-            no cached prefs waits for the first sync, and a sync that changed cached prefs remounts the route
-            once, so no page keeps dates in the wrong format. */}
+        {/* Pages format dates while they render and rarely subscribe to the prefs store, so hold them for the
+            first sync when nothing is cached, and remount once if a sync changed cached prefs. */}
         {displayPrefs.ready ? (
           <Fragment key={displayPrefs.epoch}><Outlet /></Fragment>
         ) : (

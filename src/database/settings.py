@@ -137,9 +137,7 @@ def _one_of(*values: str) -> Callable[[str], bool]:
     return lambda value: value in values
 
 
-# Display settings (date/time/week start). 'auto' follows the browser locale; the
-# rest are explicit. Order matters: US first after 'auto'. week_start lists only
-# the days CLDR uses as a first day of the week anywhere (sun, mon, sat, fri).
+# Display settings: 'auto' follows the browser locale. week_start lists only the days CLDR uses as a week start.
 DATE_FORMAT_VALUES = ('auto', 'mdy', 'dmy', 'iso')
 TIME_FORMAT_VALUES = ('auto', '12h', '24h')
 WEEK_START_VALUES = ('auto', 'sunday', 'monday', 'saturday', 'friday')

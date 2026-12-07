@@ -1,6 +1,5 @@
-// Display preferences for dates, times and the first day of the week. They are global settings kept in the
-// DB; this module-level store caches the last known values in localStorage so the first render after a
-// reload already uses them, and is overwritten when the settings query resolves (see useSyncDisplayPrefs).
+// Date, time and week-start prefs, global settings kept in the DB. This store caches them in localStorage
+// for the first render and is overwritten when the settings query resolves (see useSyncDisplayPrefs).
 
 import { useSyncExternalStore } from 'react';
 
@@ -86,9 +85,8 @@ export function setDisplayPrefs(next: Partial<DisplayPrefs>): void {
   emit();
 }
 
-// Server-originated sync state. `epoch` goes up when a sync changes prefs that pages may already have
-// rendered with (a cached copy was in use), so the layout can remount them once. `synced` flips on the
-// first sync of this session.
+// `epoch` goes up when a sync changes prefs that pages rendered with from cache, so the layout remounts them
+// once. `synced` flips on the first sync of this session.
 interface SyncState { synced: boolean; epoch: number }
 let syncState: SyncState = { synced: false, epoch: 0 };
 

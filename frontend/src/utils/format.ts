@@ -60,6 +60,7 @@ export function formatDate(dateStr: string | null): string {
 export function formatDateShort(dateStr: string | null): string {
   if (!dateStr) return '-';
   const d = new Date(dateStr);
+  if (Number.isNaN(d.getTime())) return d.toLocaleDateString();
   const { dateFormat } = getDisplayPrefs();
   if (dateFormat === 'iso') return numericDate(d, 'iso');
   if (dateFormat !== 'auto') return numericDate(d, dateFormat, 2);

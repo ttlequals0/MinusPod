@@ -3,13 +3,15 @@ import os
 import sqlite3
 import tempfile
 from datetime import timezone
+from unittest.mock import patch
 
 import pytest
 
 os.environ.setdefault('MINUSPOD_DATA_DIR', tempfile.mkdtemp(prefix='stats-tz-test-'))
 
+from api import get_database
 from database.stats import _date_range_clauses, _local_day_start
-from utils.time import resolve_display_timezone
+from utils.time import is_valid_timezone, resolve_display_timezone
 
 # 2026-12-06 is a Sunday; Stockholm is UTC+1 in winter, so 23:30Z is already Monday there.
 SUNDAY_LATE_UTC = '2026-12-06T23:30:00Z'
@@ -22,7 +24,8 @@ def _no_server_tz(monkeypatch):
 
 
 def _record(db, processed_at, ads=1, episode_id='ep1'):
-    db.create_podcast('tz-show', 'https://example.com/tz.xml', 'TZ Show')
+    if not db.get_podcast_by_slug('tz-show'):
+        db.create_podcast('tz-show', 'https://example.com/tz.xml', 'TZ Show')
     podcast = db.get_podcast_by_slug('tz-show')
     run_id = db.record_processing_history(
         podcast_id=podcast['id'], podcast_slug='tz-show', podcast_title='TZ Show',
@@ -50,6 +53,14 @@ def test_by_day_buckets_in_requested_zone(temp_db):
     assert days[0]['count'] == 0
 
 
+def test_by_day_uses_the_offset_in_force_at_each_row(temp_db):
+    # Sunday 22:30Z is Sunday 23:30 in winter (UTC+1) but Monday 00:30 in summer (UTC+2).
+    _record(temp_db, '2026-12-06T22:30:00Z', episode_id='winter')
+    _record(temp_db, '2026-06-07T22:30:00Z', episode_id='summer')
+    days = _by_day(temp_db, tz_name=STOCKHOLM)
+    assert days[0]['count'] == 1 and days[1]['count'] == 1
+
+
 def test_by_day_keeps_response_shape(temp_db):
     result = temp_db.get_stats_by_day(tz_name=STOCKHOLM)
     assert [d['dayIndex'] for d in result] == list(range(7))
@@ -62,6 +73,19 @@ def test_by_day_invalid_tz_falls_back_to_utc(temp_db, bad):
     _record(temp_db, SUNDAY_LATE_UTC)
     days = _by_day(temp_db, tz_name=bad)
     assert days[0]['count'] == 1
+
+
+@pytest.mark.parametrize('pseudo', ['localtime', 'posixrules', 'Factory'])
+def test_pseudo_zones_are_rejected(temp_db, pseudo):
+    _record(temp_db, SUNDAY_LATE_UTC)
+    assert not is_valid_timezone(pseudo)
+    assert resolve_display_timezone(pseudo) is timezone.utc
+    assert _by_day(temp_db, tz_name=pseudo)[0]['count'] == 1
+
+
+@pytest.mark.parametrize('name', ['Asia/Calcutta', 'UTC'])
+def test_legacy_and_utc_names_are_accepted(name):
+    assert is_valid_timezone(name)
 
 
 def test_server_tz_env_is_ignored_without_tz_param(temp_db, monkeypatch):
@@ -160,8 +184,6 @@ def authed_client(app_client):
 
 @pytest.mark.parametrize('route,method,returns', TZ_ROUTES)
 def test_every_tz_route_passes_tz_to_the_database(authed_client, route, method, returns):
-    from unittest.mock import patch
-    from api import get_database
     db = get_database()
     with patch.object(db, method, return_value=returns) as call, \
             patch.object(db, 'history_backfill_pending', return_value=False):

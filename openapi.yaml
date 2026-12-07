@@ -4083,7 +4083,7 @@ paths:
         - name: tz
           in: query
           description: >-
-            IANA time zone of the viewer (for example Europe/Stockholm). Whole-day from/to windows and day-of-week buckets use this zone's days. Missing or invalid values mean UTC (the server's TZ env var is not used); an invalid value is never a 400.
+            IANA time zone of the viewer (for example Europe/Stockholm). Weekday buckets use this zone's days. Missing or invalid values mean UTC (the server's TZ env var is not used); an invalid value is never a 400.
           schema:
             type: string
       responses:
@@ -4291,7 +4291,7 @@ paths:
         - name: tz
           in: query
           description: >-
-            IANA time zone of the viewer (for example Europe/Stockholm). Whole-day from/to windows and day-of-week buckets use this zone's days. Missing or invalid values mean UTC (the server's TZ env var is not used); an invalid value is never a 400.
+            IANA time zone of the viewer (for example Europe/Stockholm). Whole-day from/to windows use this zone's days. Missing or invalid values mean UTC (the server's TZ env var is not used); an invalid value is never a 400.
           schema:
             type: string
         - name: from
@@ -4371,7 +4371,7 @@ paths:
       - name: tz
         in: query
         description: >-
-          IANA time zone of the viewer (for example Europe/Stockholm). Whole-day from/to windows and day-of-week buckets use this zone's days. Missing or invalid values mean UTC (the server's TZ env var is not used); an invalid value is never a 400.
+          IANA time zone of the viewer (for example Europe/Stockholm). Whole-day from/to windows use this zone's days. Missing or invalid values mean UTC (the server's TZ env var is not used); an invalid value is never a 400.
         schema:
           type: string
       - name: from
@@ -4481,7 +4481,7 @@ paths:
         - name: tz
           in: query
           description: >-
-            IANA time zone of the viewer (for example Europe/Stockholm). Whole-day from/to windows and day-of-week buckets use this zone's days. Missing or invalid values mean UTC (the server's TZ env var is not used); an invalid value is never a 400.
+            IANA time zone of the viewer (for example Europe/Stockholm). Whole-day from/to windows use this zone's days. Missing or invalid values mean UTC (the server's TZ env var is not used); an invalid value is never a 400.
           schema:
             type: string
         - name: from
@@ -4692,7 +4692,7 @@ paths:
         - name: tz
           in: query
           description: >-
-            IANA time zone of the viewer (for example Europe/Stockholm). Whole-day from/to windows and day-of-week buckets use this zone's days. Missing or invalid values mean UTC (the server's TZ env var is not used); an invalid value is never a 400.
+            IANA time zone of the viewer (for example Europe/Stockholm). Whole-day from/to windows use this zone's days. Missing or invalid values mean UTC (the server's TZ env var is not used); an invalid value is never a 400.
           schema:
             type: string
         - name: from
@@ -4955,7 +4955,7 @@ paths:
         - name: tz
           in: query
           description: >-
-            IANA time zone of the viewer (for example Europe/Stockholm). Whole-day from/to windows and day-of-week buckets use this zone's days. Missing or invalid values mean UTC (the server's TZ env var is not used); an invalid value is never a 400.
+            IANA time zone of the viewer (for example Europe/Stockholm). Whole-day from/to windows use this zone's days. Missing or invalid values mean UTC (the server's TZ env var is not used); an invalid value is never a 400.
           schema:
             type: string
         - name: from
@@ -9285,6 +9285,7 @@ paths:
                 chaptersInNotes:
                   type: boolean
                   description: Append the generated chapter list to served episode descriptions and the episode API description. Feeds can override per feed.
+                  example: false
                 dateFormat:
                   type: string
                   enum: ['auto', 'mdy', 'dmy', 'iso']
@@ -9297,7 +9298,6 @@ paths:
                   type: string
                   enum: ['auto', 'sunday', 'monday', 'saturday', 'friday']
                   description: First day of the week in the Stats weekday chart. 'auto' follows the browser locale. Default auto.
-                  example: false
                 reviewLinksInNotes:
                   type: boolean
                   description: Append review and rate links (episode page, thumbs up and thumbs down links) to the served description of processed episodes. Feeds can override per feed.
