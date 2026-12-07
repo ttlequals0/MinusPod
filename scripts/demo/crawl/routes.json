@@ -10,6 +10,7 @@
     "/search?q=the&type=sponsor",
     "/patterns",
     "/patterns?tab=sponsors",
+    "/patterns?tab=sponsors&source=adsieve",
     "/patterns?tab=ad-review",
     "/patterns?tab=detected-ads",
     "/patterns?tab=cleanup",

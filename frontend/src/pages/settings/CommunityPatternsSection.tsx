@@ -18,6 +18,7 @@ import {
 } from '../../api/community';
 import { getSystemStatus } from '../../api/settings';
 import { invalidatePatternLists } from '../../api/patternQueries';
+import { invalidateCommunityNetwork } from '../../api/communityNetwork';
 import { SEGMENT_CATEGORIES, SEGMENT_CATEGORY_LABELS, type SegmentCategory } from '../../utils/segmentCategory';
 import { formatDateTime, plural } from '../../utils/format';
 import { useCommunitySyncStatus } from '../../hooks/useCommunitySyncStatus';
@@ -91,6 +92,7 @@ function CommunityPatternsSection() {
     if (syncedAt === undefined) return;
     if (lastSuccess.current !== undefined && lastSuccess.current !== syncedAt) {
       invalidatePatternLists(qc);
+      invalidateCommunityNetwork(qc);
       qc.invalidateQueries({ queryKey: COMMUNITY_SYNC_KEY });
     }
     lastSuccess.current = syncedAt;
@@ -121,7 +123,7 @@ function CommunityPatternsSection() {
 
   const syncNow = useMutation({
     mutationFn: () => startCommunitySync(),
-    onSuccess: () => { refresh(); invalidatePatternLists(qc); },
+    onSuccess: () => { refresh(); invalidatePatternLists(qc); invalidateCommunityNetwork(qc); },
     onError: (e: unknown) => {
       if (getApiErrorCode(e) === 'sync_in_progress') refresh();
     },

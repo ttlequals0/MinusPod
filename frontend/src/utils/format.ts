@@ -223,6 +223,6 @@ export function formatElapsed(seconds: number): string {
   return `${s}s`;
 }
 
-export function plural(n: number, word: string): string {
-  return `${n} ${word}${n === 1 ? '' : 's'}`;
+export function plural(n: number, word: string, grouped = false): string {
+  return `${grouped ? n.toLocaleString() : n} ${word}${n === 1 ? '' : 's'}`;
 }

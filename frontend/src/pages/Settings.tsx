@@ -1751,6 +1751,8 @@ function Settings() {
           parallelWindows={settings.adDetectionParallelWindows?.value ?? settings.defaults?.adDetectionParallelWindows ?? 4}
           parallelWindowsDefault={settings.defaults?.adDetectionParallelWindows ?? 4}
           omitTemperature={settings.omitTemperature?.value ?? settings.defaults?.omitTemperature ?? false}
+          reasoningFallbackLevel={settings.reasoningFallbackLevel.value}
+          reasoningFallbackLevelDefault={settings.defaults.reasoningFallbackLevel}
         />
       )}
 

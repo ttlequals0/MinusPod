@@ -14,7 +14,7 @@ import { ACTION_FILL } from './ActionRow';
 import { SHARE_LABEL } from './AdSieveShareInfoModal';
 import { ShareButtonContent } from './AdSieveIcon';
 import { AdSieveCleanupFirst } from './AdSieveCleanupFirst';
-import { ReadinessWarnings, SponsorOverrideEditor, SponsorOverrideToggle } from './SponsorOverrideEditor';
+import { ReadinessWarnings, SponsorOverrideEditor, SponsorOverrideToggle, sponsorOverride } from './SponsorOverrideEditor';
 import { BAND_LABEL, SendList, submissionResultView } from './AdSieveReviewStep';
 import { useAdSieveWriteBlock } from './AdSieveWriteNotice';
 import { DemoDisabled } from './DemoDisabled';
@@ -189,7 +189,8 @@ export function AdSieveSharePanel({ pattern, active, unsaved }: Props) {
             {ready && (
               <>
                 <Badge tone={warnings.length > 0 ? 'warning' : 'success'}>{warnings.length > 0 ? 'Ready with warnings' : 'Ready'}</Badge>
-                <ReadinessWarnings warnings={warnings} />
+                <ReadinessWarnings warnings={warnings} disabled={editBusy}
+                  onUseSuggestion={editable ? (name) => { setEditing(true); setOverride(sponsorOverride(override, submission!.base, name)); } : undefined} />
               </>
             )}
             {preview && !ready && (

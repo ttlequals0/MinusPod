@@ -51,7 +51,7 @@ for (const { width, scale } of CASES) {
         else if (state === 'neither') await expect(section.getByRole('link', { name: 'Open AdSieve settings' })).toBeVisible();
         else {
           await expect(section.getByText('Ads cut by AdSieve patterns')).toBeVisible();
-          expect(await section.getByRole('heading', { level: 3 }).count()).toBe(state === 'contribute' ? 6 : 4);
+          expect(await section.getByRole('heading', { level: 3 }).count()).toBe(state === 'contribute' ? 7 : 5);
         }
         await section.scrollIntoViewIfNeeded();
         await section.evaluate((el) => window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 90, behavior: 'instant' }));

@@ -1,0 +1,59 @@
+{
+  "status": 200,
+  "body": {
+    "patterns": 5,
+    "by_tier": {
+      "all": 4,
+      "network": 1,
+      "ad_platform": 0
+    },
+    "by_category": {
+      "sponsor": 4,
+      "cross_promo": 0,
+      "self_promo": 1,
+      "interaction": 0,
+      "intro": 0,
+      "outro": 0,
+      "recap": 0
+    },
+    "sponsors": 3,
+    "shows": 1,
+    "contributors": 3,
+    "added_per_day": [
+      {
+        "date": "2026-11-24",
+        "patterns": 0
+      },
+      {
+        "date": "2026-11-25",
+        "patterns": 0
+      },
+      {
+        "date": "2026-11-26",
+        "patterns": 0
+      },
+      {
+        "date": "2026-11-27",
+        "patterns": 0
+      },
+      {
+        "date": "2026-11-28",
+        "patterns": 0
+      },
+      {
+        "date": "2026-11-29",
+        "patterns": 2
+      },
+      {
+        "date": "2026-11-30",
+        "patterns": 1
+      }
+    ],
+    "latest_change": {
+      "seq": 7,
+      "at": "2026-11-30T00:00:00Z"
+    },
+    "version": "0.6.0",
+    "contract_version": "0.17.0"
+  }
+}

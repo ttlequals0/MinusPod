@@ -14,7 +14,7 @@ import { dialogFooterBtn } from './Modal';
 import Checkbox from './Checkbox';
 import { Badge } from './Badge';
 import { DemoDisabled } from './DemoDisabled';
-import { ReadinessWarnings, SponsorOverrideEditor, SponsorOverrideToggle } from './SponsorOverrideEditor';
+import { ReadinessWarnings, SponsorOverrideEditor, SponsorOverrideToggle, sponsorOverride } from './SponsorOverrideEditor';
 import { AdSieveCleanupFirst } from './AdSieveCleanupFirst';
 import { btnBase, btnOutline, btnPrimary } from './buttonStyles';
 import { useAdSieveWriteBlock } from './AdSieveWriteNotice';
@@ -25,6 +25,11 @@ import { usePlatformNames } from '../hooks/usePlatformNames';
 import { segmentCategoryLabel } from '../utils/segmentCategory';
 
 const NO_WARNINGS = '@none';
+// These messages name a pattern's own sponsor, so the filter option uses a generic one.
+const WARNING_FILTER_LABEL: Record<string, string> = {
+  sponsor_spelling: 'sponsor spelled differently on AdSieve',
+  new_sponsor: 'new sponsor, check the spelling',
+};
 const POLL_LIMIT = 60;
 const POLL_FAILURE_LIMIT = 3;
 const POLL_ERROR_TEXT = 'Could not check the results. They are still sent in the background.';
@@ -155,7 +160,7 @@ export function AdSieveReviewStep({
     warnMessages, tierCounts, warnCounts, warnOptions, warnTotal, warnScoped, activeFilter, activeWarning, filtered, shown,
   } = useMemo(() => {
     const messages = new Map<string, string>();
-    for (const id of ids) for (const w of warned.get(id) ?? []) if (!messages.has(w.code)) messages.set(w.code, w.message);
+    for (const id of ids) for (const w of warned.get(id) ?? []) if (!messages.has(w.code)) messages.set(w.code, WARNING_FILTER_LABEL[w.code] ?? w.message);
     const keysOf = (id: number) => (warned.get(id)?.length ? warned.get(id)!.map((w) => w.code) : [NO_WARNINGS]);
     const tierPresent = new Set(ids.map((id) => bodies.get(id)!.tier));
     const anyWarned = ids.some((id) => warned.get(id)?.length);
@@ -462,7 +467,9 @@ export function AdSieveReviewStep({
               )}
               {!done && (
                 <>
-                  <ReadinessWarnings warnings={warned.get(id) ?? []} />
+                  <ReadinessWarnings warnings={warned.get(id) ?? []}
+                    disabled={send.isPending || cleanupPending}
+                    onUseSuggestion={variantOf ? undefined : (name) => { setEditing(id); onOverride(id, sponsorOverride(overrides[id], bodies.get(id)!.base, name)); }} />
                   <div className="flex flex-wrap items-center gap-3">
                     <label className="flex items-center gap-2 text-xs">
                       <span>Share at</span>

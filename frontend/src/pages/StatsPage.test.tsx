@@ -26,6 +26,7 @@ const {
   mockGetLlmStats,
   mockGetAudioMatchingStats,
   mockGetAdSieveStats,
+  mockGetNetworkStats,
   ADSIEVE_STATS,
   mockGetSettings,
 } = vi.hoisted(() => {
@@ -142,6 +143,7 @@ const {
   return {
     ADSIEVE_STATS: adsieveStats,
     mockGetAdSieveStats: vi.fn().mockResolvedValue(adsieveStats),
+    mockGetNetworkStats: vi.fn().mockResolvedValue({ status: 'sync_off', fetchedAt: null, stats: null }),
     DASHBOARD: dashboard,
     REVIEWER_STATS: reviewerStats,
     FEED: feed,
@@ -191,6 +193,10 @@ vi.mock('../api/stats', () => ({
   getLlmStats: (...args: unknown[]) => mockGetLlmStats(...args),
   getAudioMatchingStats: (...args: unknown[]) => mockGetAudioMatchingStats(...args),
   getAdSieveStats: (...args: unknown[]) => mockGetAdSieveStats(...args),
+}));
+vi.mock('../api/communityNetwork', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../api/communityNetwork')>()),
+  getNetworkStats: (...args: unknown[]) => mockGetNetworkStats(...args),
 }));
 vi.mock('../api/cueDetections', () => ({
   getCueAggregateStats: vi.fn().mockResolvedValue({
@@ -1204,6 +1210,8 @@ describe('StatsPage AdSieve section', () => {
   beforeEach(() => {
     mockGetAdSieveStats.mockReset();
     mockGetAdSieveStats.mockResolvedValue(ADSIEVE_STATS);
+    mockGetNetworkStats.mockReset();
+    mockGetNetworkStats.mockResolvedValue({ status: 'sync_off', fetchedAt: null, stats: null });
   });
 
   async function section() {
@@ -1220,7 +1228,7 @@ describe('StatsPage AdSieve section', () => {
     expect(s.getByRole('heading', { level: 2, name: 'AdSieve (Beta)' })).toBeTruthy();
     const heads = (await s.findAllByRole('heading', { level: 3 })).map((h) => h.textContent);
     expect(heads).toEqual(['What AdSieve did for you', 'Top sponsors matched', 'Patterns from AdSieve', 'Votes you sent',
-      'Patterns you contributed', 'Patterns you changed']);
+      'Patterns you contributed', 'Patterns you changed', 'Network']);
     const tile = (label: string | RegExp) => s.getByText(label).parentElement!.textContent;
     expect(tile('Ads cut by AdSieve patterns')).toContain('12 ads');
     expect(tile('Time saved')).toContain('25m 1s');
@@ -1283,6 +1291,82 @@ describe('StatsPage AdSieve section', () => {
     mockGetAdSieveStats.mockResolvedValue(ADSIEVE_STATS);
     await userEvent.click(s.getByRole('button', { name: 'Retry AdSieve stats' }));
     expect(await s.findByText('12 ads')).toBeTruthy();
+  });
+
+  describe('Network group', () => {
+    const NETWORK = {
+      status: 'ok', fetchedAt: '2026-12-05T10:30:00Z',
+      stats: {
+        patterns: 12345, byTier: { all: 9000, network: 3000, ad_platform: 345 }, byCategory: { sponsor: 10000, intro: 2000, mystery: 345 },
+        sponsors: 812, shows: 640, contributors: 77,
+        addedPerDay: [
+          { date: '2026-11-29', patterns: 4 }, { date: '2026-11-30', patterns: 0 }, { date: '2026-12-01', patterns: 7 },
+          { date: '2026-12-02', patterns: 1 }, { date: '2026-12-03', patterns: 3 }, { date: '2026-12-04', patterns: 2 },
+          { date: '2026-12-05', patterns: 5 },
+        ],
+        latestChange: { seq: 99, at: '2026-12-05T09:15:00Z' }, serverVersion: '0.17.0', contractVersion: '0.17.0',
+      },
+    };
+    const group = async () => {
+      const s = await section();
+      const heading = await s.findByRole('heading', { level: 3, name: 'Network' });
+      return within(heading.parentElement!);
+    };
+
+    it('shows the whole-network totals, the 7 day sum, tiers, categories and the caption', async () => {
+      mockGetNetworkStats.mockResolvedValue(NETWORK);
+      renderPage();
+      const g = await group();
+      const tile = (label: string) => g.getByText(label).parentElement!.textContent;
+      expect(await g.findByText('Patterns')).toBeTruthy();
+      expect(tile('Patterns')).toContain('12,345');
+      expect(tile('Sponsors')).toContain('812');
+      expect(tile('Shows')).toContain('640');
+      expect(tile('Contributors')).toContain('77');
+      expect(tile('Added in the last 7 days')).toContain('22');
+      expect(g.getByText(/Totals for the whole AdSieve network, not this instance\./)).toBeTruthy();
+      expect(g.getByText(/As of /)).toBeTruthy();
+      expect(g.getByText('Latest change').parentElement!.textContent).not.toContain('-');
+      expect(g.getByRole('list', { name: 'AdSieve network patterns by tier' }).textContent).toContain('All9,000 patterns');
+      expect(g.getByRole('list', { name: 'AdSieve network patterns by category' }).textContent).toContain('Sponsor10,000 patterns');
+      expect(g.getByRole('list', { name: 'AdSieve network patterns by category' }).textContent).toContain('mystery345 patterns');
+      expect(g.getByRole('list', { name: 'Patterns added per day on the AdSieve network' }).querySelectorAll('li')).toHaveLength(7);
+    });
+
+    it('labels the sync-feed tiers and sums only the last seven days', async () => {
+      const older = [{ date: '2026-11-27', patterns: 100 }, { date: '2026-11-28', patterns: 100 }];
+      mockGetNetworkStats.mockResolvedValue({ ...NETWORK, stats: { ...NETWORK.stats, addedPerDay: [...older, ...NETWORK.stats.addedPerDay] } });
+      renderPage();
+      const g = await group();
+      expect(await g.findByText('Added in the last 7 days')).toBeTruthy();
+      expect(g.getByText('Added in the last 7 days').parentElement!.textContent).toContain('22');
+      expect(g.getByRole('list', { name: 'AdSieve network patterns by tier' }).textContent).toContain('Ad platform345 patterns');
+    });
+
+    it.each([
+      ['sync_off', /AdSieve sync is off, so the network totals is not available/],
+      ['server_too_old', /does not offer the network totals yet/],
+      ['not_fetched', /network totals has not been fetched yet\. It arrives with the next sync/],
+    ])('shows one line for %s instead of tiles and keeps the rest of the card', async (status, text) => {
+      mockGetNetworkStats.mockResolvedValue({ status, fetchedAt: null, stats: null });
+      renderPage();
+      const g = await group();
+      expect(await g.findByText(text)).toBeTruthy();
+      expect(g.queryByText('Contributors')).toBeNull();
+      expect(g.queryByRole('alert')).toBeNull();
+      expect((await section()).getByText('Ads cut by AdSieve patterns')).toBeTruthy();
+    });
+
+    it('shows a failed request as an error for the group only, with a retry', async () => {
+      mockGetNetworkStats.mockRejectedValueOnce(new Error('boom'));
+      renderPage();
+      const s = await section();
+      expect(await s.findByText('Could not load the network totals: boom.')).toBeTruthy();
+      expect(s.getByText('12 ads')).toBeTruthy();
+      mockGetNetworkStats.mockResolvedValue(NETWORK);
+      await userEvent.click(s.getByRole('button', { name: 'Retry network totals' }));
+      expect(await s.findByText('812')).toBeTruthy();
+    });
   });
 
   it('adds AdSieve to the section links', async () => {

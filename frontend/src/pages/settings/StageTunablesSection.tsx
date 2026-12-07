@@ -45,6 +45,8 @@ interface StageTunablesSectionProps {
   parallelWindows: number;
   parallelWindowsDefault: number;
   omitTemperature: boolean;
+  reasoningFallbackLevel: string;
+  reasoningFallbackLevelDefault: string;
 }
 
 interface StageBlock {
@@ -120,6 +122,14 @@ const PARALLEL_KEY = 'adDetectionParallelWindows';
 // because it sits right next to the per-stage temperature controls it governs.
 const OMIT_TEMPERATURE_KEY = 'omitTemperature';
 
+// Another standalone global setting: the retry level when reasoning uses the whole output budget.
+const FALLBACK_KEY = 'reasoningFallbackLevel';
+const FALLBACK_OPTIONS = [
+  { value: 'auto', label: 'Automatic' },
+  { value: 'low', label: 'Low effort first' },
+  { value: 'none', label: 'Reasoning off' },
+];
+
 type DraftValue = number | string | boolean | null;
 type DraftRecord = Record<string, DraftValue>;
 
@@ -131,7 +141,7 @@ const TUNABLE_KEYS: (keyof StageTunables)[] = [
 
 // Every key this section edits, in a stable order. Used for diffing the draft
 // against the server baseline and for building the save payload.
-const DRAFT_KEYS: string[] = [...TUNABLE_KEYS, PARALLEL_KEY, OMIT_TEMPERATURE_KEY];
+const DRAFT_KEYS: string[] = [...TUNABLE_KEYS, PARALLEL_KEY, OMIT_TEMPERATURE_KEY, FALLBACK_KEY];
 
 // Server truth as a flat draft. null means "not set" (resolves to env/default
 // at read time); a value means an explicit override.
@@ -189,11 +199,13 @@ function buildBaseline(
   tunables: StageTunables,
   parallelWindows: number,
   omitTemperature: boolean,
+  fallbackLevel: string,
 ): DraftRecord {
   return {
     ...baselineFromTunables(tunables, TUNABLE_KEYS),
     [PARALLEL_KEY]: parallelWindows,
     [OMIT_TEMPERATURE_KEY]: omitTemperature,
+    [FALLBACK_KEY]: fallbackLevel,
   };
 }
 
@@ -559,6 +571,40 @@ function ConcurrencyConfigBlock({
   );
 }
 
+function FallbackLevelBlock({
+  value,
+  defaultValue,
+  setField,
+}: {
+  value: string;
+  defaultValue: string;
+  setField: (key: string, value: DraftValue) => void;
+}) {
+  const defaultLabel = FALLBACK_OPTIONS.find((o) => o.value === defaultValue)?.label ?? defaultValue;
+  return (
+    <div className={`${subCard} p-3 space-y-1`}>
+      <div className="flex items-center justify-between">
+        <label htmlFor={FALLBACK_KEY} className="block text-xs font-medium text-foreground">Reasoning fallback level</label>
+        <ResetButton disabled={value === defaultValue} onClick={() => setField(FALLBACK_KEY, defaultValue)} />
+      </div>
+      <select
+        id={FALLBACK_KEY}
+        value={value}
+        onChange={(e) => setField(FALLBACK_KEY, e.target.value)}
+        aria-describedby={`${FALLBACK_KEY}-help`}
+        className={`w-full min-h-11 sm:min-h-0 ${selectBase}`}
+      >
+        {FALLBACK_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+      </select>
+      <p id={`${FALLBACK_KEY}-help`} className="text-xs text-muted-foreground">
+        When a model uses its whole output budget on reasoning, the retry runs with less reasoning. Automatic turns
+        reasoning off for the Ollama provider and tries low effort first elsewhere; pick Low effort first or Reasoning
+        off to force one. Default: {defaultLabel}.
+      </p>
+    </div>
+  );
+}
+
 function OmitTemperatureToggle({
   checked,
   onChange,
@@ -607,11 +653,13 @@ function StageTunablesSection({
   parallelWindows,
   parallelWindowsDefault,
   omitTemperature,
+  reasoningFallbackLevel,
+  reasoningFallbackLevelDefault,
 }: StageTunablesSectionProps) {
   const llmEnabled = useLlmEnabled();
   const serverBaseline = useMemo(
-    () => buildBaseline(tunables, parallelWindows, omitTemperature),
-    [tunables, parallelWindows, omitTemperature],
+    () => buildBaseline(tunables, parallelWindows, omitTemperature, reasoningFallbackLevel),
+    [tunables, parallelWindows, omitTemperature, reasoningFallbackLevel],
   );
   const { draft, dirty, setField, buildPayload } = useServerDraft(DRAFT_KEYS, serverBaseline, llmEnabled);
 
@@ -677,6 +725,11 @@ function StageTunablesSection({
             setField={setField}
           />
         ))}
+        <FallbackLevelBlock
+          value={draft[FALLBACK_KEY] as string}
+          defaultValue={reasoningFallbackLevelDefault}
+          setField={setField}
+        />
         <WindowConfigBlock
           tunables={tunables}
           defaults={defaults}

@@ -18,6 +18,8 @@ export function sharedStub(p: string, patternTotal = 1): unknown {
     case '/platforms': return { platforms: [] };
     case '/networks': return { networks: [] };
     case '/sponsors': return { sponsors: [] };
+    case '/community-patterns/network-sponsors': return { status: 'sync_off', fetchedAt: null, sponsors: [] };
+    case '/community-patterns/network-stats': return { status: 'sync_off', fetchedAt: null, stats: null };
     case '/status': return { currentJob: null, queueLength: 0, queuedEpisodes: [], feedRefreshes: [], lastUpdated: 1 };
     default: return undefined;
   }

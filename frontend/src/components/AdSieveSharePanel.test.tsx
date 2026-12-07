@@ -184,6 +184,22 @@ describe('AdSieveSharePanel', () => {
     expect(await screen.findByText('Ready', {}, { timeout: 3000 })).toBeDefined();
   });
 
+  it('applies a suggested sponsor through the same override and checks it again', async () => {
+    const SPELLING = { code: 'sponsor_spelling', message: 'AdSieve lists this sponsor as Acme Co', suggestion: 'Acme Co' };
+    mockPreview.mockImplementation(async (_ids: number[], overrides?: Record<number, { sponsor?: string }>) => (
+      overrides?.[7]?.sponsor === 'Acme Co'
+        ? readyPreview({ submissions: [submissionEntry(7, 'network', { ...body, sponsor: 'Acme Co', tier: 'network', network_id: 'example-network' })] })
+        : readyPreview({ warnings: [{ id: 7, sponsor: 'Acme', warnings: [SPELLING] }], warning_count: 1 })
+    ));
+    renderPanel();
+    expect(await screen.findByText(/AdSieve lists this sponsor as Acme Co/)).toBeDefined();
+    await userEvent.click(screen.getByRole('button', { name: 'Use Acme Co' }));
+    expect((screen.getByLabelText('Sponsor') as HTMLInputElement).value).toBe('Acme Co');
+    await waitFor(() => expect(screen.queryByText(/AdSieve lists this sponsor as/)).toBeNull(), { timeout: 3000 });
+    expect(mockPreview).toHaveBeenLastCalledWith([7], { 7: { sponsor: 'Acme Co' } }, undefined);
+    expect(screen.queryByRole('button', { name: /^Use / })).toBeNull();
+  });
+
   it('keeps the editor toggle off a Not ready pattern an edit cannot fix', async () => {
     mockPreview.mockResolvedValue(readyPreview({
       ready: [], submissions: [], tiers: [], dedupe: [], rejected: [{ id: 7, sponsor: 'Acme', reasons: ['Too close.'], code: 'variant' }],

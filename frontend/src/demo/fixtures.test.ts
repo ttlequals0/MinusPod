@@ -27,6 +27,11 @@ test('emptyDefault answers the pattern audio routes with an empty state', () => 
   expect(emptyDefault('/patterns/7/audio/preview').status).toBe(404);
 });
 
+test('emptyDefault answers the AdSieve network routes as sync off', () => {
+  expect(emptyDefault('/community-patterns/network-sponsors').body).toEqual({ status: 'sync_off', fetchedAt: null, sponsors: [] });
+  expect(emptyDefault('/community-patterns/network-stats').body).toEqual({ status: 'sync_off', fetchedAt: null, stats: null });
+});
+
 test('emptyDefault answers audio matching stats with zeros', () => {
   expect(emptyDefault('/stats/audio-matching')).toEqual({
     status: 200, body: { patternsWithAudio: 0, patternsTotal: 0, audioMatches: 0, foundByAudioOnly: 0, notThisAd: 0 },

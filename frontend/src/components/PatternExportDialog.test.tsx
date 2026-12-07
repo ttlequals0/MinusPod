@@ -112,6 +112,20 @@ describe('PatternExportDialog untrusted markup', () => {
     expectLiteralMarkup(document.querySelector('[role="dialog"]') ?? document.body);
   });
 
+  it('shows the spelling AdSieve lists as text in the summary, with no edit control there', async () => {
+    mockPreview.mockResolvedValue({
+      ready: [3], ready_count: 1, warning_count: 1, rejected_count: 0, pattern_count: 1,
+      omitted_count: 0, omitted_reasons: { disabled: 0, unused: 0 },
+      warnings: [{ id: 3, sponsor: 'Acme', warnings: [{ code: 'sponsor_spelling', message: 'AdSieve lists this sponsor as Acme Co', suggestion: 'Acme Co' }] }],
+      rejected: [],
+    });
+    render(<PatternExportDialog open patterns={[pattern]} onClose={() => {}} />);
+    await userEvent.click(screen.getByRole('radio', { name: /Check readiness/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Check readiness' }));
+    expect(await screen.findByText('AdSieve lists this sponsor as Acme Co')).toBeDefined();
+    expect(screen.queryByRole('button', { name: /^Use / })).toBeNull();
+  });
+
   it('reads the counts as one list and says why patterns were left out', async () => {
     mockPreview.mockResolvedValue({
       ready: [3, 5, 6], ready_count: 3, warning_count: 1, rejected_count: 1, pattern_count: 3,

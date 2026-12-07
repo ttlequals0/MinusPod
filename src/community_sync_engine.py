@@ -12,6 +12,7 @@ import community_client
 import community_consent
 import community_contract
 import community_hold
+import community_network
 import community_reachability
 from utils import preview_cache
 from community_import_scope import (
@@ -519,6 +520,7 @@ def _sync(db, client, full: bool, show_lookups: bool = True) -> dict:
         run.rejected = dict(run.prior_rejected)
     if full:
         db.clear_setting(FULL_PENDING_KEY)  # a flag set during the run survives it
+    completed = False
     try:
         with db.community_sync_guard():
             ctx = ApplyContext.create(db)
@@ -547,7 +549,9 @@ def _sync(db, client, full: bool, show_lookups: bool = True) -> dict:
             run.catalog_done = True
             # A delta-only run skips the show buckets; a full run still looks them up.
             shows = _sync_shows(db, client, ctx, run, base, enabled=show_lookups or run.full)
-            return _succeed(db, ctx, run, shows)
+            summary = _succeed(db, ctx, run, shows)
+            completed = True
+            return summary
     except _SyncCancelled:
         if run.full and not run.catalog_done:
             db.set_setting(FULL_PENDING_KEY, '1', is_default=False)
@@ -558,6 +562,16 @@ def _sync(db, client, full: bool, show_lookups: bool = True) -> dict:
                      run.full, from_server=False)
     finally:
         _drop_caches(db, run)
+        if completed:
+            _refresh_network(db, client)
+
+
+def _refresh_network(db, client) -> None:
+    """Refresh the network sponsor list and stats once a sync completed; a failure here never touches the sync result."""
+    try:
+        community_network.refresh(db, client)
+    except Exception as exc:  # noqa: BLE001 - the sync already succeeded
+        logger.warning('community network refresh failed: %s', type(exc).__name__)
 
 
 def sync_now(db, *, client=community_client, full: bool = False) -> dict:

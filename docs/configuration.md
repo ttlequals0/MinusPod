@@ -181,7 +181,19 @@ Local thinking models can loop at temperature 0.0 with reasoning on. In one repo
 
 #### Fallback when the provider rejects a value
 
-If a provider rejects temperature, reasoning, or thinking settings, that in-flight call can retry once with a compatible fallback. A concurrent call that records the same incompatibility does not consume the retry. Reasoning exhaustion can retry with low effort on adaptive-only Anthropic models, or with reasoning disabled on other models. Processing history stores a sanitized notice for each pass whose reasoning or thinking value was rejected. The notice includes requested and fallback values but no provider error text. The episode page shows notices from the latest completed run. A later pass tries its configured values again.
+If a provider rejects temperature, reasoning, or thinking settings, that in-flight call can retry once with a compatible fallback. A concurrent call that records the same incompatibility does not consume the retry. Processing history stores a sanitized notice for each pass whose reasoning or thinking value was rejected. The notice includes requested and fallback values but no provider error text. The episode page shows notices from the latest completed run. A later pass tries its configured values again.
+
+#### Retry when reasoning uses the whole output budget
+
+When a detection window runs out of output tokens while the model is still reasoning, the window is retried with less reasoning. The retry lowers one level at a time by default: first to low effort, then, if the low retry also runs out, to reasoning disabled. A window already at `none` has nothing to lower. Adaptive-only Anthropic models stop at low effort and never go to disabled. Models where low and disabled send the same request (Anthropic models with a token budget) go straight to disabled.
+
+The `reasoningFallbackLevel` setting chooses the level of the first retry. It has three values:
+
+- `auto` (default): `none` on the native Ollama provider, `low` on every other provider. Many local models only support thinking on or off, so a low retry on native Ollama would repeat the same request and exhaust the budget again. An OpenAI-compatible endpoint that points at an Ollama server counts as OpenAI-compatible and gets `low`. A failover provider is judged by its own type.
+- `low`: retry at low effort, then with reasoning disabled. Choose it on Ollama for a model with named effort levels, because low effort usually keeps ad boundaries more accurate than turning reasoning off.
+- `none`: retry with reasoning disabled straight away. Choose it on any other provider whose model only supports thinking on or off but accepts a named effort and treats it as on. MinusPod cannot detect such models.
+
+The setting is global and also applies to the reviewer, chapter and verification calls.
 
 #### Env-var defaults
 
@@ -767,7 +779,8 @@ Check readiness is read-only: it sends nothing and produces no file. It runs fro
 
 - Checks the text, language, category and sponsor against the quality rules
 - Checks the sponsor name and aliases against the name rules
-- Warns about a sponsor that is not in the built-in sponsor list. The warning stops once AdSieve has accepted a pattern from this instance for that sponsor.
+- Warns about a sponsor that is not in the built-in sponsor list. The warning stops once AdSieve has accepted a pattern from this instance for that sponsor, or when the last synced AdSieve list has it (by name or alias, ignoring case).
+- Suggests the AdSieve spelling for a sponsor on that list under another spelling (warning code `sponsor_spelling`). A new sponsor close to a listed name gets a `suggestion` on its `new_sponsor` warning. See [AdSieve (Beta)](adsieve.md#the-network-sponsor-list-and-totals).
 - Reports the pattern as ready, ready with warnings, or rejected with the reasons
 
 Disabled patterns, patterns with no match within the Pattern Cleanup unused-days setting and patterns still waiting for their automatic cleanup review are left out. The result says how many and why. Your local patterns are never changed.

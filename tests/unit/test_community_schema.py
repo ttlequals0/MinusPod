@@ -154,3 +154,30 @@ def test_outbox_finish_discard_count_and_prune(db):
 def test_outbox_list_limit_and_order(db):
     ids = [db.enqueue_outbox('submit', '{}', pattern_id=i) for i in range(5)]
     assert [r['id'] for r in db.list_outbox(limit=2)] == ids[::-1][:2]
+
+
+def test_upgrade_creates_the_sponsor_cache_and_keeps_its_rows(tmp_path):
+    Database._instance = None  # type: ignore[attr-defined]
+    db = Database(data_dir=str(tmp_path))
+    db.replace_community_sponsors(
+        [{'name': 'Acme', 'aliases': ['Acme Corp'], 'patterns': 2, 'seed': False, 'keys': ['acme']}],
+        '2026-12-01T00:00:00Z')
+    conn = db.get_connection()
+    conn.execute('DROP TABLE community_sponsors')
+    conn.commit()
+    Database._instance = None  # type: ignore[attr-defined]
+    upgraded = Database(data_dir=str(tmp_path))
+    assert upgraded.get_community_sponsors() == []
+    upgraded.replace_community_sponsors(
+        [{'name': 'Acme', 'aliases': [], 'patterns': 1, 'seed': True, 'keys': ['acme']}],
+        '2026-12-02T00:00:00Z')
+    Database._instance = None  # type: ignore[attr-defined]
+    again = Database(data_dir=str(tmp_path))
+    assert [r['name'] for r in again.get_community_sponsors()] == ['Acme']
+    Database._instance = None  # type: ignore[attr-defined]
+
+
+def test_fresh_database_has_the_sponsor_cache_table(db):
+    conn = db.get_connection()
+    assert {r['name'] for r in conn.execute('PRAGMA table_info(community_sponsors)')} == {
+        'id', 'name', 'aliases', 'patterns', 'seed', 'keys', 'fetched_at'}

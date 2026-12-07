@@ -1099,6 +1099,7 @@ export interface Settings {
   dateFormat?: SettingValue;
   timeFormat?: SettingValue;
   weekStart?: SettingValue;
+  reasoningFallbackLevel: SettingValue;
   chaptersInNotes: SettingValueBoolean;
   reviewLinksInNotes: SettingValueBoolean;
   skipSecondPass: SettingValueBoolean;
@@ -1232,6 +1233,7 @@ export interface Settings {
     dateFormat?: string;
     timeFormat?: string;
     weekStart?: string;
+    reasoningFallbackLevel: string;
     skipSecondPass: boolean;
     transcriptDifferentialEnabled: boolean;
     differentialFetchMode: string;
@@ -1496,6 +1498,7 @@ export interface UpdateSettingsPayload {
   dateFormat?: 'auto' | 'mdy' | 'dmy' | 'iso';
   timeFormat?: 'auto' | '12h' | '24h';
   weekStart?: 'auto' | 'sunday' | 'monday' | 'saturday' | 'friday';
+  reasoningFallbackLevel?: 'auto' | 'low' | 'none';
   chaptersInNotes?: boolean;
   reviewLinksInNotes?: boolean;
   skipSecondPass?: boolean;

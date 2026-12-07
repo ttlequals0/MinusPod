@@ -6,7 +6,10 @@ This file tracks the hosted demo and its tooling, which are separate from the se
 
 ### Added
 
+- The demo export allowlist empties the new `community_sponsors` table (the cached AdSieve sponsor list), so the demo shows its sync off state.
+- The crawl visits `/patterns?tab=sponsors&source=adsieve`. The Sponsors tab requests the AdSieve sponsor list (`/community-patterns/network-sponsors`) only under that filter, and the coverage check would otherwise flag the route. The Stats page already requests `/community-patterns/network-stats`, so it is recorded by the existing `/stats` visit. The demo answers both routes with the sync off state when a snapshot has no recording, so the AdSieve option and the Network group show an explanation and no error.
 - The demo export allowlist carries the `youtube_ceiling_llm_fallback` setting, next to `youtube_llm_fallback`.
+- The demo export allowlist carries the `reasoning_fallback_level` setting, next to the other ad-detection tunables.
 - The demo answers the new pattern audio routes (`/patterns/{id}/audio` and `/patterns/{id}/audio/matches`) and `/stats/audio-matching`, so the Audio section, Recent matches and the Audio matching stats tiles render in the hosted demo. A route with no recorded fixture gets empty data. Audio playback is disabled in the demo.
 - The demo answers `/stats/adsieve` with the not-chosen state, so the Stats page AdSieve section renders its explanation.
 
