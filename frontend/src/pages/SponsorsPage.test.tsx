@@ -306,7 +306,7 @@ describe('SponsorsPage Source filter', () => {
   ])('explains %s in plain text without error styling', async (status, text) => {
     mockGetNetwork.mockResolvedValue({ status, fetchedAt: null, sponsors: [] });
     renderPage('/?source=adsieve');
-    const note = await screen.findByText(new RegExp(text.replace(/\./g, '\\.')));
+    const note = await screen.findByText(text, { exact: false });
     expect(note.className).not.toContain('destructive');
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.queryByTestId('network-sponsor-card')).toBeNull();
