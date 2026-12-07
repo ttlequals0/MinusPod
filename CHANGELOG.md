@@ -8,6 +8,14 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
+## [2.104.10] - 2026-12-07
+
+### Changed
+
+- The bundled libsndfile is rebuilt on Ubuntu's `1.2.2-4ubuntu0.26.04.1` security update, which adds fixes for CVE-2025-52194 and CVE-2026-109828. The local fix for CVE-2026-37555 is dropped because Ubuntu now carries it. The MAT4 fixes and the IRCAM sample-rate check stay. (#1183)
+- The export readiness check stops warning "new sponsor, check the spelling" once AdSieve has accepted a pattern from this instance for that sponsor. The first pattern for a sponsor still gets the warning.
+- AdSieve's documentation notes that shared patterns could lower LLM use as more known ads are contributed.
+
 ## [2.104.9] - 2026-12-07
 
 ### Added

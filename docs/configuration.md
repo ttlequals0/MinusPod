@@ -767,6 +767,7 @@ Check readiness is read-only: it sends nothing and produces no file. It runs fro
 
 - Checks the text, language, category and sponsor against the quality rules
 - Checks the sponsor name and aliases against the name rules
+- Warns about a sponsor that is not in the built-in sponsor list. The warning stops once AdSieve has accepted a pattern from this instance for that sponsor.
 - Reports the pattern as ready, ready with warnings, or rejected with the reasons
 
 Disabled patterns, patterns with no match within the Pattern Cleanup unused-days setting and patterns still waiting for their automatic cleanup review are left out. The result says how many and why. Your local patterns are never changed.
