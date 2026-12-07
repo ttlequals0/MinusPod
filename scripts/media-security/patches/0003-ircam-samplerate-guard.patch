@@ -16,6 +16,6 @@
 +	if (!isfinite (samplerate) || samplerate <= 0.0f || (double) samplerate > INT_MAX)
 +		return SFE_MALFORMED_FILE ;
 +
- 	psf->sf.samplerate = (int) samplerate ;
+ 	psf->sf.samplerate = psf_lrintf (samplerate) ;
  
  	psf_log_printf (psf,	"  Sample Rate : %d\n"
