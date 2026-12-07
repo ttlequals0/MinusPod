@@ -172,10 +172,12 @@ Controls available on each:
 | Control | Range | Notes |
 |---|---|---|
 | Temperature | 0.0 - 2.0 | 0.0 is fully reproducible. Keep detection and chapter boundaries low. Not sent to Anthropic: API version 2026-10-21 removed temperature, so Anthropic stages run at the model default. |
-| Max tokens | 128 - 32768 | Response cap. Truncated JSON fails parsing; the salvage helper only recovers single-ad cases. |
+| Max tokens | 128 - 32768 | Response cap. Truncated JSON fails parsing; the salvage helper only recovers single-ad cases. OpenAI-compatible endpoints receive it as `max_tokens`; OpenAI, Azure OpenAI and OpenRouter receive `max_completion_tokens`. |
 | Reasoning | Provider-aware | Older Anthropic models use a token budget (1024-65536 tokens). Adaptive-only Anthropic models, OpenAI, OpenRouter, and Ollama use an effort level (`none`, `low`, `medium`, `high`). |
 
 Anthropic stages expose both controls. The stage's model determines which setting applies; the other value stays saved for later use. Blank effort uses the configured default. See [Anthropic reasoning](llm-providers.md#reasoning-settings) for what `none` and a blank value do.
+
+Local thinking models can loop at temperature 0.0 with reasoning on. In one report a model repeated the same paragraph of reasoning until the request timed out. If a detection window on a local model keeps timing out, try the sampling settings the model's authors recommend for thinking mode, or set a presence penalty in the server's model configuration.
 
 #### Fallback when the provider rejects a value
 

@@ -23,6 +23,9 @@ class ProcessingOwnershipLost(Exception):
     """Raised when a worker cannot prove that it still owns its run."""
 
 
+CANCEL_EXCEPTIONS = (ProcessingCancelled, ProcessingOwnershipLost)
+
+
 def _check_cancel(cancel_event, slug, episode_id, run_id=None):
     """Poll durable ownership and raise before the worker publishes more work."""
     if cancel_event and cancel_event.is_set():

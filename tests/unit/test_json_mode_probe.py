@@ -175,7 +175,7 @@ class TestRuntimeJsonModeFallback:
         """Uncached model: a token-param 400 must still reach
         _call_with_token_param_fallback rather than the json-mode handler."""
         client = _make_client()
-        error = _bad_request_error("Unsupported parameter: 'max_completion_tokens'")
+        error = _bad_request_error("Unsupported parameter: 'max_tokens'")
         client._client.chat.completions.create.side_effect = [error, _mock_response("ok")]
 
         result = client.messages_create(
@@ -184,6 +184,6 @@ class TestRuntimeJsonModeFallback:
         )
 
         assert result.content == "ok"
-        assert client._token_param_cache['test-model'] == 'max_tokens'
+        assert client._token_param_cache['test-model'] == 'max_completion_tokens'
         second_kwargs = client._client.chat.completions.create.call_args_list[1][1]
-        assert 'max_tokens' in second_kwargs
+        assert 'max_completion_tokens' in second_kwargs

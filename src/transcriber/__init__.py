@@ -76,13 +76,6 @@ STAGE_DETAIL_INTERVAL_SECONDS = 5.0
 _progress_window: contextvars.ContextVar = contextvars.ContextVar('transcribe_progress_window', default=None)
 
 
-def _raise_if_cancelled():
-    """Raise the run's cancel exception if the user cancelled this episode."""
-    ctx = run_context.current()
-    if ctx is not None:
-        ctx.llm_cancel_check()
-
-
 def _publish_stage_detail(processed, total, unit, force=False, now=None):
     """Publish sub-stage progress to the job status, at most once per interval unless forced; never raises."""
     ctx = run_context.current()
@@ -97,13 +90,6 @@ def _publish_stage_detail(processed, total, unit, force=False, now=None):
             ctx.slug, ctx.episode_id, min(processed, total), total, unit, run_id=ctx.run_id)
     except Exception as e:
         logger.debug("Could not publish transcription progress: %s", e)
-
-
-def _is_cancellation(exc: BaseException) -> bool:
-    """Whether exc is the run's cancel/ownership-lost signal rather than a transcription error."""
-    ctx = run_context.current()
-    return bool(ctx is not None and ctx.llm_cancel_exceptions
-                and isinstance(exc, ctx.llm_cancel_exceptions))
 
 
 def _kbps(num_bytes, seconds):
@@ -826,7 +812,7 @@ class Transcriber:
         language_override replaces the global language; preprocessed skips filtering.
         vad_filter is forwarded to either backend."""
         # Stop before another decode starts if a cancel arrived during preparation or between chunks.
-        _raise_if_cancelled()
+        run_context.raise_if_cancelled()
         whisper_settings = whisper_settings or settings.active_whisper_settings()
         if whisper_settings['backend'] == WHISPER_BACKEND_API:
             return self._transcribe_via_api(
@@ -981,7 +967,7 @@ class Transcriber:
                         now = time.monotonic()
                         if now - last_cancel_check >= CANCEL_CHECK_INTERVAL_SECONDS:
                             last_cancel_check = now
-                            _raise_if_cancelled()
+                            run_context.raise_if_cancelled()
                         segment_count += 1
                         offset, window_total = _progress_window.get() or (0.0, audio_duration)
                         _publish_stage_detail(offset + segment.end, window_total, 'seconds', now=now)
@@ -1054,7 +1040,7 @@ class Transcriber:
                     return result
 
                 except Exception as inner_e:
-                    if _is_cancellation(inner_e):
+                    if run_context.is_cancellation(inner_e):
                         raise
                     error_str = str(inner_e).lower()
                     is_oom = 'out of memory' in error_str
@@ -1081,7 +1067,7 @@ class Transcriber:
                     raise
 
         except Exception as e:
-            if _is_cancellation(e):
+            if run_context.is_cancellation(e):
                 # Not a failure: free the GPU and let the pipeline's cancel handling reset the episode.
                 try:
                     clear_gpu_memory()
@@ -1482,7 +1468,7 @@ class Transcriber:
                 # If transcribe returns None but didn't raise, fall through to chunked
                 logger.warning("Regular transcription returned None, falling back to chunked")
             except Exception as e:
-                if _is_cancellation(e):
+                if run_context.is_cancellation(e):
                     raise
                 error_str = str(e).lower()
                 if 'out of memory' in error_str or 'oom' in error_str or 'cuda' in error_str:
@@ -1641,7 +1627,7 @@ class Transcriber:
                     chunk_start = chunk_end
 
                 except Exception as e:
-                    if _is_cancellation(e):
+                    if run_context.is_cancellation(e):
                         raise
                     error_str = str(e).lower()
                     is_oom = 'out of memory' in error_str or 'oom' in error_str or 'cuda' in error_str

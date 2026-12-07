@@ -273,6 +273,19 @@ def current() -> RunContext | None:
         return _by_thread.get(threading.get_ident())
 
 
+def raise_if_cancelled() -> None:
+    """Raise the run's cancel exception if the user cancelled; no-op outside a run."""
+    ctx = current()
+    if ctx is not None:
+        ctx.llm_cancel_check()
+
+
+def is_cancellation(exc: BaseException) -> bool:
+    """Whether exc is the run's cancel or ownership-lost signal."""
+    ctx = current()
+    return ctx is not None and isinstance(exc, ctx.llm_cancel_exceptions)
+
+
 def record_ffmpeg_elapsed(seconds: float) -> None:
     """Add one ffmpeg subprocess's wall time to the current run."""
     ctx = current()

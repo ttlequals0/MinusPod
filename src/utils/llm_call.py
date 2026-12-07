@@ -563,10 +563,10 @@ def _shutdown_requested() -> bool:
 def _sleep_before_retry(delay: float, *, before_wait=None,
                         deadline_at: float | None = None) -> bool:
     """Wait in slices, ending on cancellation, deadline, or shutdown."""
+    before_wait = before_wait or run_context.raise_if_cancelled
     remaining = delay
     while remaining > 0:
-        if before_wait:
-            before_wait()
+        before_wait()
         if _retry_should_stop():
             return False
         if deadline_at is not None:
@@ -578,8 +578,7 @@ def _sleep_before_retry(delay: float, *, before_wait=None,
         slice_seconds = min(RETRY_SLEEP_SLICE_SECONDS, remaining, remaining_deadline)
         time.sleep(slice_seconds)
         remaining -= slice_seconds
-    if before_wait:
-        before_wait()
+    before_wait()
     return not _retry_should_stop() and (
         deadline_at is None or time.monotonic() < deadline_at)
 
@@ -998,6 +997,7 @@ def call_llm(
             # Manual rate-limit backstop (#747): re-checked before every dispatch,
             # not once up front, so a cap crossed mid-retry defers instead of
             # burning more requests. Admission is still the primary gate.
+            run_context.raise_if_cancelled()
             held = _manual_rate_limit_error(provider_key, credential_slot, slug,
                                             episode_id, phase=phase_key)
             if held is not None:
@@ -1008,6 +1008,8 @@ def call_llm(
                     _end_rate_limit_streak(provider_key, credential_slot)
                 return response, None
             except Exception as e:
+                if run_context.is_cancellation(e):
+                    raise
                 last_error = e
                 if isinstance(e, ReasoningExhaustedError):
                     break
@@ -1090,6 +1092,8 @@ def call_llm(
                     )
                     return response, None
                 except Exception as e:
+                    if run_context.is_cancellation(e):
+                        raise
                     last_error = e
                     if isinstance(e, ReasoningExhaustedError):
                         break
@@ -1130,6 +1134,8 @@ def call_llm(
                 stage_tunable_prefix=stage_tunable_prefix,
                 reasoning_retried=reasoning_retried)
         except Exception as e:
+            if run_context.is_cancellation(e):
+                raise
             logger.warning(f"[{slug}:{episode_id}] {call_label} failover dispatch errored: {e}")
             last_error = _failover_result_error(e, last_error)
             response = None

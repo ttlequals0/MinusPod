@@ -8,7 +8,7 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
-## [Unreleased]
+## [2.104.9] - 2026-12-07
 
 ### Added
 
@@ -16,9 +16,16 @@ release notes.
 - The "Episodes processed by day" chart starts on the chosen first day of week. With Automatic, browsers in Monday-first regions now see Monday first; Firefox, which does not report a first day, keeps Sunday.
 - Day-based stats endpoints (`/stats/by-day` and every stats route with `from`/`to`) accept a `tz` query parameter with an IANA time zone. The web interface sends the browser's zone. Without it the days are UTC as before, so existing API clients see no change. The Python `tzdata` package is now a dependency, so zone names the system database lacks (such as `Asia/Calcutta`, which some browsers report) still resolve.
 
+### Changed
+
+- The OpenAI-compatible provider now sends the response cap as `max_tokens`. Endpoints at `api.openai.com` and Azure OpenAI, and the OpenRouter provider, still get `max_completion_tokens`. An endpoint that rejects the field with a 400 is retried once with the other name, as before.
+- Dependency updates: anthropic 2.17.0, openai 3.63.0, cryptography 51.0.0, certifi 2026.11.20, soupsieve 4.1.4 and wavesurfer.js 8.1.1.
+
 ### Fixed
 
 - "Episodes processed by day" counted UTC weekdays, so an episode processed shortly after local midnight landed on the previous day. It now counts days in the browser's time zone, and the Stats From and To dates select whole local days.
+- The Max tokens settings now reach Ollama and other self-hosted servers behind the OpenAI-compatible provider. Ollama's `/v1` endpoint ignores `max_completion_tokens`, so a thinking model could run until the request timeout, and the retry with reasoning off never started. (#1180)
+- Cancelling an episode during ad detection, verification or review now stops the pass once the model request in flight returns or times out. Before, the remaining retries and windows of that pass ran first, which could take over an hour with a slow local model. (#1181)
 
 ## [2.104.8] - 2026-12-06
 

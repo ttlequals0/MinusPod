@@ -1443,6 +1443,15 @@ class OpenAICompatibleClient(LLMClient):
             self._client = OpenAI(**kwargs)
             logger.info(f"OpenAI-compatible client initialized (base_url: {safe_url_for_log(self.base_url, keep_path=True)})")
 
+    def _default_token_param(self) -> str:
+        """Token-cap field to try first; some self-hosted servers ignore max_completion_tokens."""
+        host = (urlparse(self.base_url or '').hostname or '').lower()
+        if (self.provider_key == PROVIDER_OPENROUTER
+                or host in ('api.openai.com', 'openrouter.ai')
+                or host.endswith('.openai.azure.com')):
+            return "max_completion_tokens"
+        return "max_tokens"
+
     def _call_with_token_param_fallback(self, model, kwargs, token_param):
         """Call the API, falling back to the alternate token parameter on 400 errors."""
         from openai import BadRequestError
@@ -1490,10 +1499,9 @@ class OpenAICompatibleClient(LLMClient):
         self._log_messages("OpenAI", system, messages, model,
                            None if model_omits_temperature(model, omit_temp_override) else eff_temp, eff_max)
 
-        # Newer OpenAI models require max_completion_tokens instead of max_tokens.
-        # Try cached param first, fallback on error.
+        # Try the cached param first, then the endpoint default; a 400 flips to the other name.
         cached_param = self._token_param_cache.get(model)
-        token_param = cached_param or "max_completion_tokens"
+        token_param = cached_param or self._default_token_param()
 
         # Provider detection picks the right reasoning shape (OpenRouter vs OpenAI-native vs Ollama). Use the
         # provider this client was built for: the global provider (get_effective_provider() reads DB+env) can
@@ -1806,7 +1814,7 @@ class OpenAICompatibleClient(LLMClient):
             model = models[0].id
 
         from openai import BadRequestError
-        token_param = self._token_param_cache.get(model, "max_completion_tokens")
+        token_param = self._token_param_cache.get(model) or self._default_token_param()
         probe_kwargs = {
             "model": model,
             token_param: 10,
