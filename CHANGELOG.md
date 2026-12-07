@@ -8,6 +8,12 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
+## [2.104.11] - 2026-12-07
+
+### Changed
+
+- The AdSieve version check no longer pauses submitting and voting when the server reports a newer minor API version. A newer minor version only adds to the API. A different major version, or a minor version older than the one MinusPod expects, still pauses. Before, any different minor version paused while the major version was 0.
+
 ## [2.104.10] - 2026-12-07
 
 ### Changed

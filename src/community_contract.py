@@ -1,4 +1,4 @@
-"""AdSieve contract version check: pauses votes and submissions when the server's API version differs."""
+"""AdSieve contract version check: pauses votes and submissions when the server's API major differs or its minor is older."""
 import logging
 import re
 from datetime import timedelta
@@ -19,14 +19,12 @@ _VERSION_RE = re.compile(r'(\d{1,6})\.(\d{1,6})\.(\d{1,6})')
 
 
 def contract_compatible(server, pinned: str = PINNED_CONTRACT_VERSION) -> bool | None:
-    """True or False for a known server version; None when it is missing or malformed. Minors break on 0.x."""
+    """True or False for a known server version; None when it is missing or malformed. A newer minor is additive."""
     theirs = _VERSION_RE.fullmatch(server) if isinstance(server, str) else None
     ours = _VERSION_RE.fullmatch(pinned)
     if theirs is None or ours is None:
         return None
-    if int(theirs[1]) != int(ours[1]):
-        return False
-    return int(theirs[1]) != 0 or int(theirs[2]) == int(ours[2])
+    return int(theirs[1]) == int(ours[1]) and int(theirs[2]) >= int(ours[2])
 
 
 def _read(db, key: str) -> str | None:
@@ -52,7 +50,7 @@ def stored_contract(db) -> str | None:
 
 
 def writes_paused(db) -> bool:
-    """True only while contributing and the server's version definitely mismatches; unknown never pauses."""
+    """True only while contributing and the server's version definitely incompatible; unknown never pauses."""
     return community_consent.is_contributing(db) and contract_compatible(stored_contract(db)) is False
 
 

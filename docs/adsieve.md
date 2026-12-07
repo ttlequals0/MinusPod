@@ -67,7 +67,7 @@ The versions are the MinusPod releases that first carried each part.
 | Voting | Upvote and downvote on each AdSieve pattern, a reason for every downvote, an upvote when you confirm a match, and an offered downvote on a false positive. | 2.104.1 |
 | Submitting | Two ways to share. The bulk flow (the Share button in the Patterns header, or Export) runs Check readiness, then Submit to AdSieve: catalog refresh, review of the exact fields, the duplicate comparison, a tier choice, optional Review with cleanup, and Send for up to 50 patterns. The Share tab in the pattern editor does the same for one pattern. An edited AdSieve pattern goes as a variant of the original. | 2.104.1 (Share tab and header button 2.104.2) |
 | Send queue and rate limit | Votes and submissions wait in a persistent queue, are rechecked against consent and the server before each send, retry at growing delays and stop for a rate limit until the server's reset time. | 2.104.1 |
-| Contract version check | MinusPod reads the server's API version at sync time and before a send, at most once an hour, and pauses voting and submitting when it differs. Patches never pause. | 2.104.1 |
+| Contract version check | MinusPod reads the server's API version at sync time and before a send, at most once an hour, and pauses voting and submitting when the server's major version differs or its minor version is older. A newer minor version and any patch version never pause. | 2.104.1 |
 | Instance ID | A random private ID made when you choose Receive and contribute, stored encrypted, revealed on demand to a signed-in session only, replaceable by pasting one. | 2.104.1 |
 | Health and Patterns page | System health has an AdSieve row, which expands in 2.104.2. The Patterns page shows a source chip and state badges on each pattern, a Source filter, vote buttons and Protect from sync. A Share button (Share to AdSieve) sits in the page header for the bulk flow, and the pattern editor has a Share tab for one pattern. | 2.104.1 (expandable row, Share button and Share tab 2.104.2) |
 | Served feeds | Served feeds and the OPML export send an ETag and answer a matching If-None-Match with 304. This is not specific to AdSieve. | 2.104.1 |
@@ -519,10 +519,11 @@ catalog. The scheduled sync, Sync now and the first sync still look up shows.
   button disappear at once, and the rest of the AdSieve row in System health
   stays visible.
 - Finished and failed rows are deleted after 30 days.
-- If the server reports an API version this MinusPod does not expect,
-  submitting and voting pause and Settings says why. While the major version
-  is 0, a different minor version pauses and a different patch does not. From
-  1.0 on, a different major version pauses. Patterns still sync.
+- If the server reports an API version this MinusPod cannot work with,
+  submitting and voting pause and Settings says why. A different major version
+  pauses, and so does a minor version older than the one MinusPod expects. A
+  newer minor version only adds to the API and does not pause, and neither
+  does a different patch. Patterns still sync.
   MinusPod reads the server's `/health` at sync time and before a send, at most
   once an hour. This MinusPod expects API version 0.16.0. Queued items wait untouched and send again once the versions
   match. A server that reports no version, or cannot be reached, never causes a pause.

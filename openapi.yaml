@@ -16435,9 +16435,9 @@ components:
         writesPaused:
           type: [object, 'null']
           description: >-
-            Set while submissions and votes are paused because the server's API version is known and differs
-            from the one this MinusPod speaks. Queued items wait and nothing is dropped; patterns still sync.
-            Null when the versions match or the server's version is unknown.
+            Set while submissions and votes are paused because the server's API version is known and is not
+            compatible with the one this MinusPod speaks. Queued items wait and nothing is dropped; patterns still sync.
+            Null when the versions are compatible or the server's version is unknown.
           properties:
             reason:
               type: string
@@ -22387,11 +22387,12 @@ components:
         contractCompatible:
           type: [boolean, 'null']
           description: >-
-            Whether the server's API version matches this MinusPod. Null while the version is unknown (not yet
+            Whether the server's API version is compatible with this MinusPod: the same major version and an
+            equal or newer minor version. Null while the version is unknown (not yet
             checked, server unreachable, or a server older than 0.2.0).
         writesPaused:
           type: boolean
-          description: True while submissions and votes are paused by a contract mismatch; queued items wait.
+          description: True while submissions and votes are paused by an incompatible contract version; queued items wait.
 
     PodpingNodeCheck:
       type: object
