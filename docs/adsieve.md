@@ -34,6 +34,12 @@ share those patterns. It replaces Community patterns, which were bundled with
 the app and are no longer supported. Patterns that come from AdSieve are called
 AdSieve patterns. Patterns you made or imported are your own patterns.
 
+As more known ads are contributed, more of the ads in an episode can be matched
+from shared patterns instead of being found by a model. That could lower LLM
+costs. For feeds whose ads are well covered, it could remove the need for an
+LLM entirely, since MinusPod can already run
+[without one](llm-providers.md#running-without-an-llm).
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/adsieve-overview-dark.svg">
   <img alt="Several MinusPod instances submit approved patterns up to the AdSieve server and sync AdSieve patterns back down, while your own patterns stay on each instance" src="images/adsieve-overview-light.svg">
