@@ -175,6 +175,9 @@ class _FakeDB:
             return [s for s in self._sponsors if s.get('is_active')]
         return list(self._sponsors)
 
+    def get_accepted_submission_sponsor_names(self, results):
+        return list(getattr(self, 'accepted_names', []))
+
     def get_setting(self, key):
         return (getattr(self, 'settings', None) or {}).get(key)
 
@@ -523,7 +526,7 @@ def test_check_readiness_warning_keeps_pattern_ready(monkeypatch):
     import community_export
     monkeypatch.setattr(
         community_export, '_readiness_warnings',
-        lambda pattern, payload: [{'code': 'example_warning', 'message': 'Example message.'}],
+        lambda pattern, payload, accepted: [{'code': 'example_warning', 'message': 'Example message.'}],
     )
     db = _FakeDB(patterns_by_id={42: _pattern()}, sponsors=[_sponsor()])
     ready, rejected, warnings, _omitted, _tiers = check_readiness([42], db, unused_days=90)

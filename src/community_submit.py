@@ -13,6 +13,8 @@ BAND_DUPLICATE = 'duplicate'
 SUBMIT_RESULTS = frozenset({'created', 'variant', 'duplicate'})
 # Results that count as a submission: the pattern is not offered again.
 SUBMITTED_RESULTS = SUBMIT_RESULTS | {'confirmed_existing'}
+# Results where the server took the pattern as its own; a duplicate or a local confirm never vetted the spelling.
+ACCEPTED_RESULTS = ('created', 'variant')
 RESULT_REJECTED = 'rejected'
 # The only keys a request may carry; nothing local (ids, feed, episode) is ever copied in.
 BODY_FIELDS = (
