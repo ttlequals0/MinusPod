@@ -5,7 +5,8 @@ const API_PREFIX = '/api/v1';
 // Mirrors frontend/src/demo/fixtures.ts fixtureKey.
 export function fixtureKey(input) {
   const url = typeof input === 'string' ? new URL(input) : input;
-  const entries = [...url.searchParams.entries()].sort(([an, av], [bn, bv]) =>
+  // tz only tells the live backend which zone to bucket days in; the snapshot has one answer per filter set.
+  const entries = [...url.searchParams.entries()].filter(([name]) => name !== 'tz').sort(([an, av], [bn, bv]) =>
     an < bn ? -1 : an > bn ? 1 : av < bv ? -1 : av > bv ? 1 : 0);
   const qs = new URLSearchParams(entries).toString();
   const p = url.pathname;

@@ -48,7 +48,8 @@ export function normalizedPath(url: URL): string {
 
 export function fixtureKey(input: URL | string): string {
   const url = typeof input === 'string' ? new URL(input) : input;
-  const entries = [...url.searchParams.entries()].sort(
+  // tz only tells the live backend which zone to bucket days in; the snapshot has one answer per filter set.
+  const entries = [...url.searchParams.entries()].filter(([name]) => name !== 'tz').sort(
     ([an, av], [bn, bv]) => (an < bn ? -1 : an > bn ? 1 : av < bv ? -1 : av > bv ? 1 : 0),
   );
   const qs = new URLSearchParams(entries).toString();
@@ -104,12 +105,27 @@ export function emptyDefault(pathname: string): Fixture {
   return { status: 404, body: { error: 'Not found' } };
 }
 
+const DISPLAY_SETTING_DEFAULTS = { dateFormat: 'auto', timeFormat: 'auto', weekStart: 'auto' } as const;
+
+// Snapshots taken before the display settings existed lack them; serve the defaults so the demo shows them.
+function withDisplaySettings(f: Fixture): Fixture {
+  const body = f.body;
+  if (f.status !== 200 || !body || typeof body !== 'object' || Array.isArray(body)) return f;
+  const settings = body as Record<string, unknown>;
+  const defaults = (settings.defaults && typeof settings.defaults === 'object' ? settings.defaults : {}) as Record<string, unknown>;
+  const next: Record<string, unknown> = { ...settings, defaults: { ...DISPLAY_SETTING_DEFAULTS, ...defaults } };
+  for (const [key, value] of Object.entries(DISPLAY_SETTING_DEFAULTS)) {
+    if (settings[key] === undefined) next[key] = { value, isDefault: true };
+  }
+  return { ...f, body: next };
+}
+
 export async function resolveFixture(url: URL): Promise<Fixture> {
   const key = fixtureKey(url);
   const pathname = normalizedPath(url);
   try {
     const exact = await loadFixture(key);
-    if (exact) return exact;
+    if (exact) return pathname === '/settings' ? withDisplaySettings(exact) : exact;
 
     const handler = matchList(pathname);
     if (handler) {

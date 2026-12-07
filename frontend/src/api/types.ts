@@ -1096,6 +1096,9 @@ export interface Settings {
   vttTranscriptsEnabled: SettingValueBoolean;
   chaptersEnabled: SettingValueBoolean;
   chaptersMode: SettingValue;
+  dateFormat?: SettingValue;
+  timeFormat?: SettingValue;
+  weekStart?: SettingValue;
   chaptersInNotes: SettingValueBoolean;
   reviewLinksInNotes: SettingValueBoolean;
   skipSecondPass: SettingValueBoolean;
@@ -1226,6 +1229,9 @@ export interface Settings {
     vttTranscriptsEnabled: boolean;
     chaptersEnabled: boolean;
     chaptersMode: string;
+    dateFormat?: string;
+    timeFormat?: string;
+    weekStart?: string;
     skipSecondPass: boolean;
     transcriptDifferentialEnabled: boolean;
     differentialFetchMode: string;
@@ -1487,6 +1493,9 @@ export interface UpdateSettingsPayload {
   vttTranscriptsEnabled?: boolean;
   chaptersEnabled?: boolean;
   chaptersMode?: 'auto' | 'generate' | 'off';
+  dateFormat?: 'auto' | 'mdy' | 'dmy' | 'iso';
+  timeFormat?: 'auto' | '12h' | '24h';
+  weekStart?: 'auto' | 'sunday' | 'monday' | 'saturday' | 'friday';
   chaptersInNotes?: boolean;
   reviewLinksInNotes?: boolean;
   skipSecondPass?: boolean;

@@ -11,7 +11,7 @@ import StageBar from './StageBar';
 import { failoverSourceLabel, failoverTargetLabel } from '../api/failover';
 import type { ProcessingScheduleStatus, ProcessingStatus, StageDetail, WaitingEpisode } from '../api/status';
 import { sponsorBlockLabel } from '../utils/sponsorBlock';
-import { formatElapsed } from '../utils/format';
+import { formatElapsed, formatTime } from '../utils/format';
 import { focusRing } from './fieldStyles';
 import { btnBase, btnSecondary } from './buttonStyles';
 import { useLocalStorageState } from '../hooks/useLocalStorageState';
@@ -95,7 +95,7 @@ function countLabel(n: number, noun: string): string {
 
 /** Clock time without seconds: the precision is noise on a wait of minutes. */
 function formatClock(iso: string): string {
-  return new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  return formatTime(iso);
 }
 
 /** Lines for a reachable SponsorBlock gate: one per listed episode, a tail for the rest. [] for any other service. */

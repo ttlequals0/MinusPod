@@ -379,7 +379,7 @@ Search reads a full-text index. Changes to shows, episodes, transcripts, pattern
 
 System One calls and Pattern Cleanup activity have separate Stats cards and jump links. Both use the LLM spend filters: date range, podcast, provider, and model. The summary cards and charts have a separate podcast filter.
 
-Filter labels sit above controls in aligned columns on Stats, History, Sponsors, and Patterns. From and To stay on the same row on narrow screens. Clearing either date removes only that bound; both dates select whole UTC days, including the endpoints. An invalid range is flagged when From is later than To.
+Filter labels sit above controls in aligned columns on Stats, History, Sponsors, and Patterns. From and To stay on the same row on narrow screens. Clearing either date removes only that bound; both dates select whole days, including the endpoints. An invalid range is flagged when From is later than To.
 
 ### LLM cost ledger
 
@@ -387,7 +387,7 @@ The Stats page has an **LLM cost ledger** card holding two paginated tables over
 
 One filter bar drives both tables, plus the summary line above them:
 
-- **From** and **To** dates. These select whole UTC days, inclusive at both ends, so picking the same date twice gives you that entire UTC day. They are UTC days, not local ones, and not a timestamp range.
+- **From** and **To** dates. These select whole days, inclusive at both ends, so picking the same date twice gives you that entire day. The page uses your browser's time zone. API clients choose the day's time zone with the `tz` query parameter; without it the days are UTC. They are not a timestamp range.
 - **Podcast**, narrowing to one show.
 - **Provider** and **Model**. Their options come from the ledger itself, scoped by the date and podcast filters already set. The list is complete rather than paginated, so a model that only appears on the fifth page of results is still selectable. Choosing a provider clears the model selection, since the model list belongs to the provider.
 

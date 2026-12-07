@@ -6,5 +6,10 @@
   "http://h/api/v1/search?q=a~b*c": "/search?q=a%7Eb*c",
   "http://h/api/v1/x?b=2&a=2&a=1": "/x?a=1&a=2&b=2",
   "http://h/api/v1/x?empty=": "/x?empty=",
-  "http://h/api/v1/x?q=a%2Fb%3Fc%3Dd": "/x?q=a%2Fb%3Fc%3Dd"
+  "http://h/api/v1/x?q=a%2Fb%3Fc%3Dd": "/x?q=a%2Fb%3Fc%3Dd",
+  "http://h/api/v1/stats/by-day?tz=Europe%2FStockholm": "/stats/by-day",
+  "http://h/api/v1/stats/llm?to=2026-01-31&tz=Asia%2FKolkata&from=2026-01-01": "/stats/llm?from=2026-01-01&to=2026-01-31",
+  "http://h/api/v1/x?a=1&tz=UTC&tz=Asia%2FTokyo": "/x?a=1",
+  "http://h/api/v1/x?tz=": "/x",
+  "http://h/api/v1/x?tzx=1&tz=UTC": "/x?tzx=1"
 }

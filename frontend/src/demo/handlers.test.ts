@@ -35,7 +35,7 @@ test('forbidden is a 403 with the demo body', async () => {
 test('a fixture hit returns its status and body', async () => {
   const ok = await call('/settings');
   expect(ok?.status).toBe(200);
-  expect(await ok?.json()).toEqual({ file: 'settings.json' });
+  expect(await ok?.json()).toMatchObject({ file: 'settings.json' });
   const gone = await call('/feeds/a/episodes/e1/notes');
   expect(gone?.status).toBe(410);
   expect(await gone?.json()).toEqual({ error: 'gone' });

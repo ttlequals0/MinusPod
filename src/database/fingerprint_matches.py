@@ -9,7 +9,7 @@ from database.stats import _date_range_clauses
 from utils.markers import MERGED_MEMBER_SPANS, finite_number, marker_stages, merge_stages_unrecorded, parse_ad_markers
 from utils.pattern_scope import pattern_passes_scope
 from utils.sql import chunked
-from utils.time import ISO_FORMAT, overlap_seconds, parse_iso_utc, utc_now_iso
+from utils.time import ISO_FORMAT, overlap_seconds, parse_iso_utc, resolve_display_timezone, utc_now_iso
 
 logger = logging.getLogger(__name__)
 
@@ -338,7 +338,8 @@ class FingerprintMatchMixin:
         ).fetchone()
         return dict(row)
 
-    def get_audio_matching_stats(self, *, from_date=None, to_date=None, podcast_slug=None) -> dict:
+    def get_audio_matching_stats(self, *, from_date=None, to_date=None, podcast_slug=None,
+                                 tz_name=None) -> dict:
         """Match history counts for the period and the active patterns with audio, per feed when given."""
         conn = self.get_connection()
         if podcast_slug and conn.execute(
@@ -348,9 +349,10 @@ class FingerprintMatchMixin:
         feed_sql, feed_params = ('', [])
         if podcast_slug:
             feed_sql, feed_params = ' AND podcast_slug = ?', [podcast_slug]
-        created, created_params = _date_range_clauses('created_at', from_date, to_date)
+        zone = resolve_display_timezone(tz_name)
+        created, created_params = _date_range_clauses('created_at', from_date, to_date, zone)
         created_sql = ''.join(f' AND {clause}' for clause in created)
-        rejected, rejected_params = _date_range_clauses('rejected_at', from_date, to_date)
+        rejected, rejected_params = _date_range_clauses('rejected_at', from_date, to_date, zone)
         rejected_sql = ''.join(f' AND {clause}' for clause in rejected)
         matches = conn.execute(
             f"""SELECT COUNT(*) AS matches, COALESCE(SUM(audio_only = 1), 0) AS audio_only

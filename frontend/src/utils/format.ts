@@ -2,6 +2,7 @@
 // byte-identical copies inlined across pages/components before consolidation.
 
 import type { StageDetail } from '../api/status';
+import { getDisplayPrefs } from './displayPrefs';
 
 // Clock-style timestamp: `H:MM:SS` from one hour up, else `M:SS`; integer seconds (each field floored). Used
 // for audio positions and, via settingsUtils.formatDuration, episode lengths. NaN, Infinity and negatives read 0:00.
@@ -14,19 +15,54 @@ export function formatTimestamp(seconds: number): string {
   return `${m}:${s.toString().padStart(2, '0')}`;
 }
 
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const two = (n: number) => String(n).padStart(2, '0');
+
+// Numeric date in the chosen format (local time); yearDigits 2 prints a two-digit year. 'auto' is not handled here.
+function numericDate(d: Date, format: 'mdy' | 'dmy' | 'iso', yearDigits: 2 | 4 = 4): string {
+  const day = two(d.getDate());
+  const month = two(d.getMonth() + 1);
+  const year = yearDigits === 4 ? String(d.getFullYear()).padStart(4, '0') : two(d.getFullYear() % 100);
+  if (format === 'iso') return `${year}-${month}-${day}`;
+  return format === 'mdy' ? `${month}/${day}/${year}` : `${day}/${month}/${year}`;
+}
+
+// Time-of-day Intl options for the chosen time format; 'auto' leaves the choice to the browser locale.
+function timeOptions(seconds: boolean): Intl.DateTimeFormatOptions {
+  const tf = getDisplayPrefs().timeFormat;
+  const base: Intl.DateTimeFormatOptions = {
+    hour: tf === '24h' ? '2-digit' : 'numeric',
+    minute: '2-digit',
+    ...(seconds ? { second: '2-digit' as const } : {}),
+  };
+  if (tf === '12h') return { ...base, hour12: true };
+  if (tf === '24h') return { ...base, hourCycle: 'h23' };
+  return base;
+}
+
+// Time of day, e.g. "3:26 PM" or "15:26" ("3:26:05 PM" with seconds), honouring the time format.
+export function formatTime(dateStr: string | Date, seconds = false): string {
+  const d = typeof dateStr === 'string' ? new Date(dateStr) : dateStr;
+  return d.toLocaleTimeString([], timeOptions(seconds));
+}
+
 // Locale date (no time), `-` for a missing value.
 export function formatDate(dateStr: string | null): string {
   if (!dateStr) return '-';
-  return new Date(dateStr).toLocaleDateString();
+  const d = new Date(dateStr);
+  const { dateFormat } = getDisplayPrefs();
+  if (dateFormat === 'auto' || Number.isNaN(d.getTime())) return d.toLocaleDateString();
+  return numericDate(d, dateFormat);
 }
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-
-// Mon/DD/YY (e.g. Nov/14/26) in every locale, local time; `-` for a missing value.
+// Mon/DD/YY (e.g. Nov/14/26) for the automatic format, numeric with a two-digit year otherwise
+// (11/14/26, 14/11/26, 2026-11-14); local time; `-` for a missing value.
 export function formatDateShort(dateStr: string | null): string {
   if (!dateStr) return '-';
   const d = new Date(dateStr);
-  const two = (n: number) => String(n).padStart(2, '0');
+  const { dateFormat } = getDisplayPrefs();
+  if (dateFormat === 'iso') return numericDate(d, 'iso');
+  if (dateFormat !== 'auto') return numericDate(d, dateFormat, 2);
   return `${MONTHS[d.getMonth()]}/${two(d.getDate())}/${two(d.getFullYear() % 100)}`;
 }
 
@@ -39,23 +75,44 @@ export function keyLabel(key: { label: string }): string {
 // missing value. Used where the freshness of a timestamp matters (feed
 // refresh times).
 export function formatDateTime(dateStr: string | null): string {
+  return dateTimeString(dateStr, false);
+}
+
+// Same as formatDateTime with seconds, for detail views where the exact moment matters.
+export function formatDateTimeSeconds(dateStr: string | null): string {
+  return dateTimeString(dateStr, true);
+}
+
+function dateTimeString(dateStr: string | null, seconds: boolean): string {
   if (!dateStr) return '-';
-  return new Date(dateStr).toLocaleString([], {
-    year: 'numeric', month: 'numeric', day: 'numeric',
-    hour: 'numeric', minute: '2-digit',
-  });
+  const d = new Date(dateStr);
+  const { dateFormat, timeFormat } = getDisplayPrefs();
+  if (dateFormat === 'auto' && timeFormat === 'auto' && seconds) return d.toLocaleString();
+  if (dateFormat === 'auto' || Number.isNaN(d.getTime())) {
+    return d.toLocaleString([], {
+      year: 'numeric', month: 'numeric', day: 'numeric', ...timeOptions(seconds),
+    });
+  }
+  return `${numericDate(d, dateFormat)}${dateFormat === 'iso' ? ' ' : ', '}${formatTime(d, seconds)}`;
 }
 
 // Short date and time as separate parts so a narrow tile can break between them; the date
-// drops the year within the current year ("Mar 4," and "3:26 PM").
+// drops the year within the current year ("Mar 4," and "3:26 PM"; "4 Mar" for day-first formats).
 export function formatDateTimeParts(dateStr: string, now = new Date()): { date: string; time: string } {
   const date = new Date(dateStr);
-  return {
-    date: date.toLocaleDateString([], {
-      month: 'short', day: 'numeric', ...(date.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }),
-    }),
-    time: date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }),
-  };
+  const { dateFormat } = getDisplayPrefs();
+  const withYear = date.getFullYear() !== now.getFullYear();
+  let dateText: string;
+  if (dateFormat === 'auto') {
+    dateText = date.toLocaleDateString([], {
+      month: 'short', day: 'numeric', ...(withYear ? { year: 'numeric' } : {}),
+    });
+  } else if (dateFormat === 'mdy') {
+    dateText = `${MONTHS[date.getMonth()]} ${date.getDate()}${withYear ? `, ${date.getFullYear()}` : ''}`;
+  } else {
+    dateText = `${date.getDate()} ${MONTHS[date.getMonth()]}${withYear ? ` ${date.getFullYear()}` : ''}`;
+  }
+  return { date: dateText, time: formatTime(date) };
 }
 
 // Past time relative to now ("just now", "5m ago", "3h ago", "2d ago").

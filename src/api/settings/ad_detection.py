@@ -45,7 +45,7 @@ import community_consent
 from artwork_watermark import BADGE_POSITIONS
 from audio_processor import NORMALIZE_PRESETS
 from database.settings import (
-    AD_RESET_SETTING_KEYS, SETTINGS_REGISTRY,
+    AD_RESET_SETTING_KEYS, DISPLAY_SETTING_FIELDS, SETTINGS_REGISTRY,
     registry_default, registry_get_default,
 )
 
@@ -325,6 +325,11 @@ def _validate_processing_defaults_payload(data):
         value = str(data['chaptersMode'] or '').strip().lower()
         if value not in ('auto', 'generate', 'off'):
             return 'chaptersMode must be auto, generate, or off', 400
+    for payload_key, (_key, allowed) in DISPLAY_SETTING_FIELDS.items():
+        if payload_key in data:
+            value = str(data[payload_key] or '').strip().lower()
+            if value not in allowed:
+                return f'{payload_key} must be one of: {", ".join(allowed)}', 400
     if 'skipSecondPass' in data and not isinstance(data['skipSecondPass'], bool):
         return 'skipSecondPass must be a boolean', 400
     if ('transcriptDifferentialEnabled' in data
@@ -902,6 +907,14 @@ def _apply_processing_flags(db, data):
         if value not in ('auto', 'generate', 'off'):
             return error_response('chaptersMode must be auto, generate, or off', 400)
         db.set_setting('chapters_mode', value, is_default=False)
+
+    for payload_key, (setting_key, allowed) in DISPLAY_SETTING_FIELDS.items():
+        if payload_key in data:
+            value = str(data[payload_key] or '').strip().lower()
+            if value not in allowed:
+                return error_response(
+                    f'{payload_key} must be one of: {", ".join(allowed)}', 400)
+            db.set_setting(setting_key, value, is_default=False)
 
     if 'skipSecondPass' in data:
         if not isinstance(data['skipSecondPass'], bool):

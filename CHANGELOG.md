@@ -8,6 +8,18 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
+## [Unreleased]
+
+### Added
+
+- Settings > General has a Date and time card with three choices: date format (Automatic, MM/DD/YYYY, DD/MM/YYYY, YYYY-MM-DD), time format (Automatic, 12-hour, 24-hour) and first day of week (Automatic, Sunday, Monday, Saturday, Friday). They are global settings (`dateFormat`, `timeFormat`, `weekStart` in `GET /api/v1/settings` and `PUT /api/v1/settings/ad-detection`) and default to Automatic, which keeps today's browser-based output. Automatic first day of week comes from the browser's region and falls back to Sunday where the browser cannot tell.
+- The "Episodes processed by day" chart starts on the chosen first day of week. With Automatic, browsers in Monday-first regions now see Monday first; Firefox, which does not report a first day, keeps Sunday.
+- Day-based stats endpoints (`/stats/by-day` and every stats route with `from`/`to`) accept a `tz` query parameter with an IANA time zone. The web interface sends the browser's zone. Without it the days are UTC as before, so existing API clients see no change. The Python `tzdata` package is now a dependency, so zone names the system database lacks (such as `Asia/Calcutta`, which some browsers report) still resolve.
+
+### Fixed
+
+- "Episodes processed by day" counted UTC weekdays, so an episode processed shortly after local midnight landed on the previous day. It now counts days in the browser's time zone, and the Stats From and To dates select whole local days.
+
 ## [2.104.8] - 2026-12-06
 
 ### Added

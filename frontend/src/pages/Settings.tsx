@@ -26,6 +26,7 @@ import AuthenticatedFeedsSection from './settings/AuthenticatedFeedsSection';
 import SecuritySection from './settings/SecuritySection';
 import ConfirmResetButton from './settings/ConfirmResetButton';
 import AppearanceSection from './settings/AppearanceSection';
+import DateTimeSection from './settings/DateTimeSection';
 import PodcastIndexSection from './settings/PodcastIndexSection';
 import YouTubeSection from './settings/YouTubeSection';
 import { useDebouncedValue } from '../hooks/useDebouncedValue';
@@ -1538,6 +1539,8 @@ function Settings() {
       <SettingsGroupHeader title="Appearance" />
 
       <AppearanceSection />
+
+      <DateTimeSection />
 
       <SettingsGroupHeader title="Podcast discovery" />
 

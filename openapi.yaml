@@ -4073,10 +4073,17 @@ paths:
       tags:
         - Stats
       summary: Get processing counts by day of week
+      description: Weekdays are the viewer's, from the tz parameter (default UTC). dayIndex 0 is Sunday.
       parameters:
         - name: podcast_slug
           in: query
           description: Filter by podcast slug
+          schema:
+            type: string
+        - name: tz
+          in: query
+          description: >-
+            IANA time zone of the viewer (for example Europe/Stockholm). Whole-day from/to windows and day-of-week buckets use this zone's days. Missing or invalid values mean UTC (the server's TZ env var is not used); an invalid value is never a 400.
           schema:
             type: string
       responses:
@@ -4281,19 +4288,25 @@ paths:
             type: string
             enum: [asc, desc]
             default: desc
+        - name: tz
+          in: query
+          description: >-
+            IANA time zone of the viewer (for example Europe/Stockholm). Whole-day from/to windows and day-of-week buckets use this zone's days. Missing or invalid values mean UTC (the server's TZ env var is not used); an invalid value is never a 400.
+          schema:
+            type: string
         - name: from
           in: query
           description: >-
             Start of the window. Accepts a bare YYYY-MM-DD date or an ISO
-            8601 timestamp, and selects whole UTC days: the value is
-            truncated to the start of its UTC day, so that whole day is
+            8601 timestamp, and selects whole days of the tz zone: the value is
+            truncated to the start of its local day, so that whole day is
             included. An unparseable value is a 400.
           schema:
             type: string
         - name: to
           in: query
           description: >-
-            End of the window, inclusive of the whole UTC day it names, down
+            End of the window, inclusive of the whole local day it names, down
             to its final fractional second. Same accepted formats as from,
             and the same 400 on an unparseable value.
           schema:
@@ -4355,16 +4368,22 @@ paths:
         Only allowlisted diagnostic evidence is included; prompts, transcripts, and credentials are excluded.
         Statistics are retained for the ledger lifetime. Deleting a feed removes its associated diagnostics.
       parameters: &id001
+      - name: tz
+        in: query
+        description: >-
+          IANA time zone of the viewer (for example Europe/Stockholm). Whole-day from/to windows and day-of-week buckets use this zone's days. Missing or invalid values mean UTC (the server's TZ env var is not used); an invalid value is never a 400.
+        schema:
+          type: string
       - name: from
         in: query
         schema:
           type: string
-        description: Start of the selected UTC date range; accepts a date or ISO 8601 timestamp.
+        description: Start of the selected date range (whole days of the tz zone); accepts a date or ISO 8601 timestamp.
       - name: to
         in: query
         schema:
           type: string
-        description: Inclusive final UTC day; accepts a date or ISO 8601 timestamp.
+        description: Inclusive final day in the tz zone; accepts a date or ISO 8601 timestamp.
       - name: podcastSlug
         in: query
         schema:
@@ -4454,21 +4473,27 @@ paths:
         An unknown `podcastSlug` answers 200 with every count 0.
 
         Dates work as on the other ledger Stats routes. `from` is the start of
-        the UTC day it names and `to` is inclusive of the whole UTC day it
+        the local day it names and `to` is inclusive of the whole local day it
         names, so a `to` timestamp counts as that day. Either accepts a date
         or an ISO 8601 timestamp, and a value that does not parse is a 400.
       operationId: getAudioMatchingStats
       parameters:
+        - name: tz
+          in: query
+          description: >-
+            IANA time zone of the viewer (for example Europe/Stockholm). Whole-day from/to windows and day-of-week buckets use this zone's days. Missing or invalid values mean UTC (the server's TZ env var is not used); an invalid value is never a 400.
+          schema:
+            type: string
         - name: from
           in: query
           schema:
             type: string
-          description: Start of the selected UTC date range; accepts a date or ISO 8601 timestamp.
+          description: Start of the selected date range (whole days of the tz zone); accepts a date or ISO 8601 timestamp.
         - name: to
           in: query
           schema:
             type: string
-          description: Inclusive final UTC day; accepts a date or ISO 8601 timestamp.
+          description: Inclusive final day in the tz zone; accepts a date or ISO 8601 timestamp.
         - name: podcastSlug
           in: query
           schema:
@@ -4664,19 +4689,25 @@ paths:
             type: string
             enum: [asc, desc]
             default: desc
+        - name: tz
+          in: query
+          description: >-
+            IANA time zone of the viewer (for example Europe/Stockholm). Whole-day from/to windows and day-of-week buckets use this zone's days. Missing or invalid values mean UTC (the server's TZ env var is not used); an invalid value is never a 400.
+          schema:
+            type: string
         - name: from
           in: query
           description: >-
             Start of the window. Accepts a bare YYYY-MM-DD date or an ISO
-            8601 timestamp, and selects whole UTC days: the value is
-            truncated to the start of its UTC day, so that whole day is
+            8601 timestamp, and selects whole days of the tz zone: the value is
+            truncated to the start of its local day, so that whole day is
             included. An unparseable value is a 400.
           schema:
             type: string
         - name: to
           in: query
           description: >-
-            End of the window, inclusive of the whole UTC day it names, down
+            End of the window, inclusive of the whole local day it names, down
             to its final fractional second. Same accepted formats as from,
             and the same 400 on an unparseable value.
           schema:
@@ -4921,17 +4952,23 @@ paths:
         models belong to which provider, so a model id served by two
         providers stays distinguishable.
       parameters:
+        - name: tz
+          in: query
+          description: >-
+            IANA time zone of the viewer (for example Europe/Stockholm). Whole-day from/to windows and day-of-week buckets use this zone's days. Missing or invalid values mean UTC (the server's TZ env var is not used); an invalid value is never a 400.
+          schema:
+            type: string
         - name: from
           in: query
           description: >-
-            Same whole-UTC-day semantics as the list endpoints. Bare
+            Same whole-local-day semantics as the list endpoints. Bare
             YYYY-MM-DD or ISO 8601; unparseable is a 400.
           schema:
             type: string
         - name: to
           in: query
           description: >-
-            Inclusive of the whole UTC day it names. Unparseable is a 400.
+            Inclusive of the whole local day it names. Unparseable is a 400.
           schema:
             type: string
         - name: podcastSlug
@@ -9248,6 +9285,18 @@ paths:
                 chaptersInNotes:
                   type: boolean
                   description: Append the generated chapter list to served episode descriptions and the episode API description. Feeds can override per feed.
+                dateFormat:
+                  type: string
+                  enum: ['auto', 'mdy', 'dmy', 'iso']
+                  description: Display date format in the web UI. 'auto' follows the browser locale. Default auto.
+                timeFormat:
+                  type: string
+                  enum: ['auto', '12h', '24h']
+                  description: Display time format in the web UI. 'auto' follows the browser locale. Default auto.
+                weekStart:
+                  type: string
+                  enum: ['auto', 'sunday', 'monday', 'saturday', 'friday']
+                  description: First day of the week in the Stats weekday chart. 'auto' follows the browser locale. Default auto.
                   example: false
                 reviewLinksInNotes:
                   type: boolean
@@ -21143,6 +21192,33 @@ components:
           properties:
             value:
               type: boolean
+            isDefault:
+              type: boolean
+        dateFormat:
+          type: object
+          description: Display date format in the web UI.
+          properties:
+            value:
+              type: string
+              enum: ['auto', 'mdy', 'dmy', 'iso']
+            isDefault:
+              type: boolean
+        timeFormat:
+          type: object
+          description: Display time format in the web UI.
+          properties:
+            value:
+              type: string
+              enum: ['auto', '12h', '24h']
+            isDefault:
+              type: boolean
+        weekStart:
+          type: object
+          description: First day of the week in the Stats weekday chart.
+          properties:
+            value:
+              type: string
+              enum: ['auto', 'sunday', 'monday', 'saturday', 'friday']
             isDefault:
               type: boolean
         reviewLinksInNotes:

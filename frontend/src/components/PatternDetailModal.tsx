@@ -28,6 +28,7 @@ import { AdSieveSharePanel, canSharePattern } from './AdSieveSharePanel';
 import { useCommunitySyncStatus } from '../hooks/useCommunitySyncStatus';
 import AdSieveVoteButtons, { isVotable } from './AdSieveVoteButtons';
 import { AdSieveStateBadges } from './AdSieveStateBadges';
+import { formatDateTimeSeconds } from '../utils/format';
 
 type DialogTab = 'details' | 'audio' | 'share';
 const BASE_TABS = [
@@ -135,12 +136,8 @@ function PatternDetailModal({ pattern, onClose, onSave }: PatternDetailModalProp
     },
   });
 
-  // Local on purpose: full toLocaleString() (with seconds) differs from the
-  // shared formatDateTime, which drops seconds.
-  const formatDate = (dateStr: string | null) => {
-    if (!dateStr) return '-';
-    return new Date(dateStr).toLocaleString();
-  };
+  // Local on purpose: this one keeps the seconds that the shared formatDateTime drops.
+  const formatDate = formatDateTimeSeconds;
 
   const splitLabel = splitMutation.isPending ? 'Splitting...' : 'Split';
   const saveLabel = updateMutation.isPending ? 'Saving...' : 'Save';
