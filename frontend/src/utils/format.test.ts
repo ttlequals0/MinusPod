@@ -130,7 +130,8 @@ describe('formatDateShort', () => {
   it('does not print NaN for an invalid date in any format', () => {
     for (const dateFormat of ['auto', 'mdy', 'iso'] as const) {
       setDisplayPrefs({ dateFormat });
-      expect(formatDateShort('not a date')).not.toContain('NaN/');
+      expect(formatDateShort('not a date')).toBe('-');
+      expect(formatDate('not a date')).toBe('-');
     }
     setDisplayPrefs({ dateFormat: 'auto' });
   });

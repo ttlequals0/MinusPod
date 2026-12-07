@@ -181,6 +181,8 @@ if __name__ == '__main__':
     ('https://example.com/api.openai.com/v1', None, 'max_tokens'),
     ('https://api.openai.com/v1', None, 'max_completion_tokens'),
     ('https://my-res.openai.azure.com/openai/v1', None, 'max_completion_tokens'),
+    ('https://my-res.cognitiveservices.azure.com/openai/v1', None, 'max_completion_tokens'),
+    ('https://my-res.openai.azure.us/openai/v1', None, 'max_completion_tokens'),
     ('https://openrouter.ai/api/v1', None, 'max_completion_tokens'),
     ('https://openrouter.ai/api/v1', 'openrouter', 'max_completion_tokens'),
     ('http://proxy.internal/v1', 'openrouter', 'max_completion_tokens'),

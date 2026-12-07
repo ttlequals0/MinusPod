@@ -1401,6 +1401,12 @@ def ollama_prompt_was_truncated(prompt_tokens, num_ctx, estimated_tokens) -> boo
             and estimated_tokens >= prompt_tokens * OLLAMA_OVERFLOW_ESTIMATE_RATIO)
 
 
+_AZURE_OPENAI_HOST_SUFFIXES = (
+    '.openai.azure.com', '.openai.azure.us', '.openai.azure.cn',
+    '.cognitiveservices.azure.com', '.services.ai.azure.com',
+)
+
+
 class OpenAICompatibleClient(LLMClient):
     """OpenAI-compatible API client (Claude Code OpenAI wrapper, Ollama, any OpenAI-compatible API)."""
 
@@ -1448,7 +1454,7 @@ class OpenAICompatibleClient(LLMClient):
         host = (urlparse(self.base_url or '').hostname or '').lower()
         if (self.provider_key == PROVIDER_OPENROUTER
                 or host in ('api.openai.com', 'openrouter.ai')
-                or host.endswith('.openai.azure.com')):
+                or host.endswith(_AZURE_OPENAI_HOST_SUFFIXES)):
             return "max_completion_tokens"
         return "max_tokens"
 
