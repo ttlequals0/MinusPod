@@ -1,6 +1,6 @@
 """Shared timestamp parsing, formatting, and cut-adjustment helpers."""
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, tzinfo
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 ISO_FORMAT = '%Y-%m-%dT%H:%M:%SZ'
@@ -23,6 +23,19 @@ def is_valid_timezone(tz_name) -> bool:
         return True
     except (ZoneInfoNotFoundError, ValueError, TypeError):
         return False
+
+
+def resolve_display_timezone(tz_name=None) -> tzinfo:
+    """Zone for bucketing day-based stats in the viewer's day.
+
+    A valid IANA `tz_name` wins; anything else (missing, empty, invalid) is UTC.
+    The server's TZ env var is deliberately not consulted, so API clients that
+    send no `tz` get the same UTC days as before the parameter existed."""
+    if tz_name == 'UTC':
+        return timezone.utc
+    if tz_name and is_valid_timezone(tz_name):
+        return ZoneInfo(tz_name)
+    return timezone.utc
 
 
 def local_now_iso(tz_name) -> str:

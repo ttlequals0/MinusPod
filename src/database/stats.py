@@ -2,6 +2,7 @@
 import json
 import logging
 import math
+import re
 import sqlite3
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -12,7 +13,7 @@ from config import SYSTEMONE_PROVIDERS, normalize_model_key
 from database.error_text import STATS_ERROR_FIELDS as _STATS_ERROR_FIELDS, redact_error, redact_json_fields
 from utils.app_version import APP_VERSION as __version__
 from utils.sql import chunked
-from utils.time import parse_iso_utc
+from utils.time import ISO_FORMAT, parse_iso_utc, resolve_display_timezone
 
 logger = logging.getLogger(__name__)
 
@@ -98,36 +99,59 @@ _LEDGER_BILLABLE_SQL = (
 )
 
 
-def _utc_day_start(value: str) -> str | None:
-    """Start-of-UTC-day ISO (YYYY-MM-DDT00:00:00Z) for a date or datetime
-    string, or None if it cannot be parsed. Ledger timestamps are UTC, so a
-    day-granular Stats filter is compared on whole UTC days."""
+_BARE_DATE_RE = re.compile(r'^\d{4}-\d{2}-\d{2}$')
+
+
+def _day_window(value: str, zone=timezone.utc) -> tuple[str, str] | None:
+    """(start, next_start) UTC ISO instants of the whole local day in `zone` that
+    `value` falls on, or None if it cannot be parsed. A bare date names that
+    local day; a timestamp is read as an instant and mapped to its local day.
+    Day boundaries come from local midnights, so a DST day is 23 or 25 hours
+    long rather than 24."""
     if not value:
         return None
     text = value.strip()
-    dt = parse_iso_utc(text)
-    if dt is None:
+    if _BARE_DATE_RE.match(text):
         try:
-            dt = datetime.strptime(text[:10], '%Y-%m-%d').replace(tzinfo=timezone.utc)
+            day = datetime.strptime(text, '%Y-%m-%d').date()
         except ValueError:
             return None
-    return dt.astimezone(timezone.utc).strftime('%Y-%m-%dT00:00:00Z')
+    else:
+        dt = parse_iso_utc(text)
+        if dt is None:
+            try:
+                day = datetime.strptime(text[:10], '%Y-%m-%d').date()
+            except ValueError:
+                return None
+        else:
+            day = dt.astimezone(zone).date()
+    start = datetime(day.year, day.month, day.day, tzinfo=zone)
+    following = day + timedelta(days=1)
+    end = datetime(following.year, following.month, following.day, tzinfo=zone)
+    return (start.astimezone(timezone.utc).strftime(ISO_FORMAT),
+            end.astimezone(timezone.utc).strftime(ISO_FORMAT))
 
 
-def _date_range_clauses(column, from_date, to_date) -> tuple[list, list]:
-    """Half-open UTC-day range clauses and params for a created_at column."""
+def _local_day_start(value: str, zone=timezone.utc) -> str | None:
+    """Start of the local day in `zone` (UTC by default) as a UTC ISO instant, or
+    None if `value` cannot be parsed. Ledger timestamps are UTC; a day-granular
+    Stats filter is compared on whole days of the viewer's zone."""
+    window = _day_window(value, zone)
+    return window[0] if window else None
+
+
+def _date_range_clauses(column, from_date, to_date, zone=timezone.utc) -> tuple[list, list]:
+    """Half-open whole-local-day range clauses and params for a timestamp column."""
     clauses = []
     params: list = []
     if from_date:
         clauses.append(f'{column} >= ?')
-        params.append(_utc_day_start(from_date) or from_date)
+        params.append(_local_day_start(from_date, zone) or from_date)
     if to_date:
-        start = _utc_day_start(to_date)
-        if start:
-            next_day = (datetime.strptime(start, '%Y-%m-%dT00:00:00Z')
-                        + timedelta(days=1)).strftime('%Y-%m-%dT00:00:00Z')
+        window = _day_window(to_date, zone)
+        if window:
             clauses.append(f'{column} < ?')
-            params.append(next_day)
+            params.append(window[1])
         else:
             clauses.append(f'{column} <= ?')
             params.append(to_date)
@@ -135,14 +159,14 @@ def _date_range_clauses(column, from_date, to_date) -> tuple[list, list]:
 
 
 def _build_ledger_filters(from_date=None, to_date=None, podcast_slug=None,
-                          provider=None, model=None) -> tuple[str, list]:
+                          provider=None, model=None, zone=timezone.utc) -> tuple[str, list]:
     """WHERE fragment (leading ' AND ...') and params shared by the model-usage and episode-cost lists.
 
-    Dates are whole UTC days in a half-open range (created_at >= day-start AND
-    < next-day-start), so the day's final second is kept whether the caller sends
+    Dates are whole local days of `zone` (UTC by default) in a half-open range
+    (created_at >= day-start AND < next-day-start), so the day's final second is kept whether the caller sends
     a bare date or a whole- or fractional-second timestamp (textual comparison
     dropped 'T23:59:59Z' under 'T23:59:59.999Z')."""
-    clauses, params = _date_range_clauses('created_at', from_date, to_date)
+    clauses, params = _date_range_clauses('created_at', from_date, to_date, zone)
     if podcast_slug:
         clauses.append("podcast_id IN (SELECT id FROM podcasts WHERE slug = ?)")
         params.append(podcast_slug)
@@ -973,14 +997,14 @@ class StatsMixin:
         return round(total_cost * 1_000_000)
 
     def get_ledger_filter_options(self, *, from_date: str = None, to_date: str = None,
-                                  podcast_slug: str = None) -> list[dict]:
+                                  podcast_slug: str = None, tz_name: str = None) -> list[dict]:
         """Distinct (provider, model) pairs in the billable ledger for the Stats filter dropdowns.
 
         Ordered by provider then model, null rows dropped. Same scope as the list
         endpoints so a value past the first page stays selectable."""
         conn = self.get_connection()
         filter_sql, filter_params = _build_ledger_filters(
-            from_date, to_date, podcast_slug)
+            from_date, to_date, podcast_slug, zone=resolve_display_timezone(tz_name))
         rows = conn.execute(
             f"""SELECT DISTINCT provider_key, configured_model
                 FROM llm_call_usage
@@ -1122,7 +1146,7 @@ class StatsMixin:
                               sort_by: str = 'knownCostUsd', sort_dir: str = 'desc',
                               from_date: str = None, to_date: str = None,
                               podcast_slug: str = None, provider: str = None,
-                              model: str = None) -> tuple[list[dict], int]:
+                              model: str = None, tz_name: str = None) -> tuple[list[dict], int]:
         """Paginated spend-by-(provider, model) breakdown over the ledger.
 
         Grouped across every episode; the same model id under two providers stays
@@ -1132,7 +1156,8 @@ class StatsMixin:
         conn = self.get_connection()
         offset = max(0, (max(1, page) - 1) * limit)
         filter_sql, filter_params = _build_ledger_filters(
-            from_date, to_date, podcast_slug, provider, model)
+            from_date, to_date, podcast_slug, provider, model,
+            zone=resolve_display_timezone(tz_name))
         where_sql = f"finalized_at IS NOT NULL AND {_LEDGER_BILLABLE_SQL}{filter_sql}"
         sort_col = self._MODEL_USAGE_SORT_COLUMNS.get(sort_by, 'known_cost_usd')
         sort_dir_sql = 'ASC' if sort_dir.lower() == 'asc' else 'DESC'
@@ -1185,9 +1210,11 @@ class StatsMixin:
         return items, total
 
     @staticmethod
-    def _ledger_scope_clauses(alias, from_date, to_date, podcast_slug, provider, model):
+    def _ledger_scope_clauses(alias, from_date, to_date, podcast_slug, provider, model,
+                              tz_name=None):
         """WHERE clauses and params shared by the ledger stats queries."""
-        clauses, params = _date_range_clauses(f'{alias}.created_at', from_date, to_date)
+        clauses, params = _date_range_clauses(
+            f'{alias}.created_at', from_date, to_date, resolve_display_timezone(tz_name))
         if podcast_slug:
             clauses.append('p.slug = ?')
             params.append(podcast_slug)
@@ -1200,10 +1227,10 @@ class StatsMixin:
         return clauses, params
 
     def get_llm_stats(self, *, from_date=None, to_date=None,
-                      podcast_slug=None, provider=None, model=None) -> dict:
+                      podcast_slug=None, provider=None, model=None, tz_name=None) -> dict:
         """Aggregate non-System One ledger rows as LLM calls."""
         clauses, params = self._ledger_scope_clauses(
-            'u', from_date, to_date, podcast_slug, provider, model)
+            'u', from_date, to_date, podcast_slug, provider, model, tz_name)
         clauses.append(f"u.provider_key NOT IN ({','.join('?' * len(SYSTEMONE_PROVIDERS))})")
         params += list(SYSTEMONE_PROVIDERS)
         where_sql = ' AND '.join(clauses)
@@ -1280,10 +1307,10 @@ class StatsMixin:
         }
 
     def get_systemone_stats(self, *, from_date=None, to_date=None,
-                            podcast_slug=None, provider=None, model=None) -> dict:
+                            podcast_slug=None, provider=None, model=None, tz_name=None) -> dict:
         """Aggregate logical adapter calls separately from their HTTP rows."""
         clauses, params = self._ledger_scope_clauses(
-            'd', from_date, to_date, podcast_slug, provider, model)
+            'd', from_date, to_date, podcast_slug, provider, model, tz_name)
         where_sql = ' AND '.join(clauses) if clauses else '1 = 1'
         conn = self.get_connection()
         row = conn.execute(
@@ -1347,22 +1374,11 @@ class StatsMixin:
         }
 
     def get_cleanup_stats(self, *, from_date=None, to_date=None,
-                          podcast_slug=None, provider=None, model=None) -> dict:
+                          podcast_slug=None, provider=None, model=None, tz_name=None) -> dict:
         """Cleanup cohorts use run start; unattributed usage uses request time."""
         conn = self.get_connection()
-        dates, date_params = [], []
-        if from_date:
-            dates.append('r.started_at >= ?')
-            date_params.append(_utc_day_start(from_date) or from_date)
-        if to_date:
-            start = _utc_day_start(to_date)
-            if start:
-                dates.append('r.started_at < ?')
-                date_params.append((datetime.strptime(start, '%Y-%m-%dT00:00:00Z')
-                                    + timedelta(days=1)).strftime('%Y-%m-%dT00:00:00Z'))
-            else:
-                dates.append('r.started_at <= ?')
-                date_params.append(to_date)
+        dates, date_params = _date_range_clauses(
+            'r.started_at', from_date, to_date, resolve_display_timezone(tz_name))
         request_filters, request_params = [], []
         if provider:
             request_filters.append('u.provider_key = ?')
@@ -1480,7 +1496,7 @@ class StatsMixin:
                                sort_by: str = 'lastActivityAt', sort_dir: str = 'desc',
                                from_date: str = None, to_date: str = None,
                                podcast_slug: str = None, provider: str = None,
-                               model: str = None) -> tuple[list[dict], int]:
+                               model: str = None, tz_name: str = None) -> tuple[list[dict], int]:
         """Paginated per-episode cost breakdown over the ledger.
 
         The provider/model filter never changes which run is latest:
@@ -1496,7 +1512,8 @@ class StatsMixin:
         # Latest-run determination drops provider/model so it can't reorder
         # runs by content; it still respects the date window and podcast scope.
         latest_filter_sql, latest_filter_params = _build_ledger_filters(
-            from_date, to_date, podcast_slug, None, None)
+            from_date, to_date, podcast_slug, None, None,
+            zone=resolve_display_timezone(tz_name))
         match_sql, match_params = _build_ledger_filters(
             None, None, None, provider, model)
         base_sql = (
@@ -2103,8 +2120,11 @@ class StatsMixin:
             'totalAudioCuesDetected': run_row['total_audio_cues'],
         }
 
-    def get_stats_by_day(self, podcast_slug: str = None) -> list[dict]:
-        """Get episode processing counts by day of week."""
+    def get_stats_by_day(self, podcast_slug: str = None, tz_name: str = None) -> list[dict]:
+        """Get episode processing counts by day of week.
+
+        Weekdays are the viewer's: `tz_name`, else UTC.
+        """
         conn = self.get_connection()
         where_clauses = ["status = 'completed'"]
         params = []
@@ -2114,29 +2134,33 @@ class StatsMixin:
         where_sql = " AND ".join(where_clauses)
 
         rows = conn.execute(
-            f"""SELECT
-                CAST(strftime('%w', processed_at) AS INTEGER) AS day_of_week,
-                COUNT(*) AS count,
-                COALESCE(AVG(ads_detected), 0) AS avg_ads
+            f"""SELECT processed_at, ads_detected
             FROM processing_history
-            WHERE {where_sql} AND processed_at IS NOT NULL
-            GROUP BY day_of_week
-            ORDER BY day_of_week""",  # noqa: S608
+            WHERE {where_sql} AND processed_at IS NOT NULL""",  # noqa: S608
             params
         ).fetchall()
 
+        zone = resolve_display_timezone(tz_name)
+        counts = [0] * 7
+        ad_sums = [0.0] * 7
+        ad_counts = [0] * 7
+        for row in rows:
+            moment = parse_iso_utc(row['processed_at'])
+            if moment is None:
+                continue
+            index = (moment.astimezone(zone).weekday() + 1) % 7  # 0 = Sunday
+            counts[index] += 1
+            if row['ads_detected'] is not None:
+                ad_sums[index] += row['ads_detected']
+                ad_counts[index] += 1
+
         day_names = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
-        result = []
-        day_map = {r['day_of_week']: r for r in rows}
-        for i in range(7):
-            r = day_map.get(i)
-            result.append({
-                'day': day_names[i],
-                'dayIndex': i,
-                'count': r['count'] if r else 0,
-                'avgAds': round(r['avg_ads'], 1) if r else 0,
-            })
-        return result
+        return [{
+            'day': day_names[i],
+            'dayIndex': i,
+            'count': counts[i],
+            'avgAds': round(ad_sums[i] / ad_counts[i], 1) if ad_counts[i] else 0,
+        } for i in range(7)]
 
     def get_stats_by_podcast(self) -> list[dict]:
         """Get per-podcast aggregate stats, ordered by total ads removed."""

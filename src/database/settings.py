@@ -136,6 +136,20 @@ def _positive_decimal(value: str) -> bool:
 def _one_of(*values: str) -> Callable[[str], bool]:
     return lambda value: value in values
 
+
+# Display settings (date/time/week start). 'auto' follows the browser locale; the
+# rest are explicit. Order matters: US first after 'auto'. week_start lists only
+# the days CLDR uses as a first day of the week anywhere (sun, mon, sat, fri).
+DATE_FORMAT_VALUES = ('auto', 'mdy', 'dmy', 'iso')
+TIME_FORMAT_VALUES = ('auto', '12h', '24h')
+WEEK_START_VALUES = ('auto', 'sunday', 'monday', 'saturday', 'friday')
+# PUT /settings/ad-detection payload key -> (DB key, allowed values).
+DISPLAY_SETTING_FIELDS = {
+    'dateFormat': ('date_format', DATE_FORMAT_VALUES),
+    'timeFormat': ('time_format', TIME_FORMAT_VALUES),
+    'weekStart': ('week_start', WEEK_START_VALUES),
+}
+
 # Default pricing for known Anthropic models (USD per 1M tokens)
 # claude-sonnet-5/fable-5/opus-4-8 values from LiteLLM 2026-07-02.
 DEFAULT_MODEL_PRICING = {
@@ -1153,6 +1167,17 @@ SETTINGS_REGISTRY: dict[str, SettingSpec] = {
     'held_widen_seconds': SettingSpec(
         default='0', seeded=True, in_ad_reset=True,
         payload_key='heldWidenSeconds', payload_kind='float'),
+
+    # Display preferences, applied by the web UI. Not part of the ad-detection reset.
+    'date_format': SettingSpec(
+        default='auto', seeded=True,
+        payload_key='dateFormat', validator=_one_of(*DATE_FORMAT_VALUES)),
+    'time_format': SettingSpec(
+        default='auto', seeded=True,
+        payload_key='timeFormat', validator=_one_of(*TIME_FORMAT_VALUES)),
+    'week_start': SettingSpec(
+        default='auto', seeded=True,
+        payload_key='weekStart', validator=_one_of(*WEEK_START_VALUES)),
 
     # Notifications
     # IANA zone for timestamp_local in webhook/email payloads: the container TZ

@@ -17,6 +17,7 @@ import { cardTitle } from '../../components/pageStyles';
 import { rowCard } from '../../components/tableStyles';
 import { uiUrl } from '../../urlPrefix';
 import { DemoDisabled } from '../../components/DemoDisabled';
+import { formatDate } from '../../utils/format';
 
 function formatBounds(bounds: { start: number; end: number } | null): string | null {
   if (!bounds) return null;
@@ -119,7 +120,7 @@ function CorrectionRow({ correction, selected, onSelected }: CorrectionRowProps)
                     <span className="block">{candidate.history_run_count} processing history {candidate.history_run_count === 1 ? 'entry' : 'entries'}</span>
                   )}
                   {candidate.history_latest_processed_at && (
-                    <span className="block">Last processed {new Date(candidate.history_latest_processed_at).toLocaleDateString()}</span>
+                    <span className="block">Last processed {formatDate(candidate.history_latest_processed_at)}</span>
                   )}
                 </span>
               )}

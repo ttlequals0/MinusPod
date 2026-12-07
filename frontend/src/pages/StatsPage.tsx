@@ -17,6 +17,7 @@ import { getCueAggregateStats } from '../api/cueDetections';
 import { feedsQueryOptions } from '../api/feeds';
 import { feedDisplayTitle } from '../utils/feedTitle';
 import { cacheHit, formatCost, formatDateTime, formatElapsed, formatTokenCount } from '../utils/format';
+import { resolveWeekStart, rotateWeek, useDisplayPrefs } from '../utils/displayPrefs';
 import { Skeleton, SkeletonStatCards, SkeletonChart, SkeletonRows } from '../components/Skeleton';
 import { useThemeColors } from '../hooks/useThemeColors';
 import { Pagination } from '../components/Pagination';
@@ -654,6 +655,9 @@ export default function StatsPage() {
     queryKey: ['stats-by-day', podcastFilter],
     queryFn: () => getStatsByDay(podcastFilter || undefined),
   });
+  // Subscribing re-renders the page (dates, week start) when the display settings change.
+  const { weekStart } = useDisplayPrefs();
+  const weekDays = byDay?.days ? rotateWeek(byDay.days, resolveWeekStart(weekStart)) : undefined;
 
   // Defer until the dashboard query confirms there are reviews to summarize; avoids a wasted round-trip on
   // every mount when the reviewer (off by default) has never run.
@@ -756,16 +760,16 @@ export default function StatsPage() {
   const [expandedEpisodes, toggleExpandedEpisode] = useExpandedKeys();
 
   // The bare YYYY-MM-DD from <input type="date"> goes through as-is: the
-  // backend reads from/to as whole UTC days, both ends included.
+  // backend reads from/to as whole days of the browser's time zone (sent as `tz`), both ends included.
   const isIntervalSpend = !!ledgerFrom || !!ledgerTo;
   const invalidSpendRange = !!ledgerFrom && !!ledgerTo && ledgerFrom > ledgerTo;
   const spendLabel = !isIntervalSpend
     ? 'Lifetime spend (all recorded runs)'
     : ledgerFrom && ledgerTo
-      ? `Interval spend from ${ledgerFrom} to ${ledgerTo} (UTC days, both included)`
+      ? `Interval spend from ${ledgerFrom} to ${ledgerTo} (whole days, both included)`
       : ledgerFrom
-        ? `Interval spend from ${ledgerFrom} onward (UTC days)`
-        : `Interval spend through ${ledgerTo} (UTC days)`;
+        ? `Interval spend from ${ledgerFrom} onward (whole days)`
+        : `Interval spend through ${ledgerTo} (whole days)`;
 
   const ledgerScope = useMemo(() => ({
     from: ledgerFrom || undefined,
@@ -1034,11 +1038,11 @@ export default function StatsPage() {
 
         {/* Episodes by Day of Week */}
         {dayLoading && <SkeletonChart />}
-        {byDay?.days && (
+        {weekDays && (
           <div className="bg-card rounded-lg border border-border p-4">
             <h2 className={`${cardTitle} mb-4`}>Episodes processed by day</h2>
             <ResponsiveContainer width="100%" height={300}>
-              <BarChart data={byDay.days} margin={{ left: 0, right: 20 }}>
+              <BarChart data={weekDays} margin={{ left: 0, right: 20 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke={theme.border} />
                 <XAxis
                   dataKey="day"
@@ -1191,7 +1195,7 @@ export default function StatsPage() {
         <h2 className={`${cardTitle} mb-1`}>Spend</h2>
         <p className="text-sm text-muted-foreground mb-4">
           Spend by provider, model, and episode across LLM and System One calls, including failed or cancelled runs that incurred cost.
-          The filters below apply to spend, LLM calls, System One calls, and pattern cleanup activity. Dates select whole UTC days.
+          The filters below apply to spend, LLM calls, System One calls, and pattern cleanup activity. Dates select whole days in your browser's time zone.
         </p>
 
         <div className={`${filterGrid} lg:grid-cols-5 mb-3`}>

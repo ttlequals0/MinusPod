@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { Fragment, useCallback, useState } from 'react';
 import { ChartColumn, Clock, FingerprintPattern, LayoutGrid, ListOrdered, LogOut, Menu, Moon, Search, Sun, X, type LucideIcon } from 'lucide-react';
 import { Outlet, Link, useLocation } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
@@ -10,8 +10,10 @@ import WhatsNewDialog from './WhatsNewDialog';
 import AdSieveConsentDialog from './AdSieveConsentDialog';
 import { useWhatsNew } from '../hooks/useWhatsNew';
 import BackToTop from './BackToTop';
+import { SkeletonPageHeader, SkeletonRows } from './Skeleton';
 import QuickSearch, { useQuickSearchHotkey } from './QuickSearch';
 import { getProcessingStatus } from '../api/status';
+import { useSyncDisplayPrefs } from '../hooks/useSyncDisplayPrefs';
 import { btnBase, btnPrimary, btnGhost, touchTarget } from './buttonStyles';
 import { focusRing } from './fieldStyles';
 import { countPill, tint } from './badgeStyles';
@@ -91,6 +93,7 @@ function Layout() {
   const closeSearch = useCallback(() => setSearchSeed(null), []);
   useQuickSearchHotkey(openSearch);
   const whatsNew = useWhatsNew(isAuthenticated === true);
+  const displayPrefs = useSyncDisplayPrefs(isAuthenticated === true);
 
   const handleLogout = async () => {
     await logout();
@@ -214,7 +217,17 @@ function Layout() {
       </header>
       <main id="main" tabIndex={-1} className="safe-x safe-x-fill safe-x-wide max-w-7xl mx-auto py-8 clear-bottom-nav">
         <UpdateBanner />
-        <Outlet />
+        {/* Pages format dates while they render and mostly do not subscribe to the prefs store. A browser with
+            no cached prefs waits for the first sync, and a sync that changed cached prefs remounts the route
+            once, so no page keeps dates in the wrong format. */}
+        {displayPrefs.ready ? (
+          <Fragment key={displayPrefs.epoch}><Outlet /></Fragment>
+        ) : (
+          <>
+            <SkeletonPageHeader />
+            <SkeletonRows count={4} />
+          </>
+        )}
       </main>
       <nav
         aria-label="Primary"

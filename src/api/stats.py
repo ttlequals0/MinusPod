@@ -14,8 +14,8 @@ import community_consent
 import episode_runs
 # The ledger's own billable predicate, so this endpoint lists exactly the rows
 # the totals are summed from rather than re-deriving the rule.
-from database.stats import _ledger_row_is_billable
-from utils.time import parse_iso_utc
+from database.stats import _day_window, _ledger_row_is_billable
+from utils.time import parse_iso_utc, resolve_display_timezone
 
 logger = logging.getLogger('podcast.api')
 
@@ -39,21 +39,34 @@ def _date_param_is_valid(value: str) -> bool:
 
 
 def _invalid_date_param(params: dict) -> str | None:
-    """Name of the first unparseable from/to param, or None."""
+    """Name of the first unparseable from/to param, or None.
+
+    A date whose local day cannot be built in the viewer's zone (0001-01-01 east
+    of UTC, 9999-12-31 west of it) overflows the datetime range; it counts as
+    invalid like any other unusable date."""
+    zone = resolve_display_timezone(params.get('tz_name'))
     for name, key in (('from', 'from_date'), ('to', 'to_date')):
         value = params.get(key)
-        if value and not _date_param_is_valid(value):
+        if not value:
+            continue
+        if not _date_param_is_valid(value):
+            return name
+        try:
+            _day_window(value, zone)
+        except OverflowError:
             return name
     return None
 
 
 def _date_scope_params() -> dict:
-    """from/to/podcastSlug scope for the ledger endpoints. from/to pass
-    through verbatim: the db layer canonicalizes them to whole UTC days."""
+    """from/to/podcastSlug/tz scope for the ledger endpoints. from/to pass
+    through verbatim: the db layer canonicalizes them to whole days of the viewer's
+    zone (`tz`, else UTC; an invalid `tz` falls back to UTC)."""
     return {
         'from_date': request.args.get('from'),
         'to_date': request.args.get('to'),
         'podcast_slug': request.args.get('podcastSlug'),
+        'tz_name': request.args.get('tz'),
     }
 
 
@@ -86,10 +99,10 @@ def get_dashboard_stats():
 @api.route('/stats/by-day', methods=['GET'])
 @log_request
 def get_stats_by_day():
-    """Get episode processing counts by day of week."""
+    """Get episode processing counts by day of week, bucketed in the optional `tz` zone (default UTC)."""
     db = get_database()
     podcast_slug = request.args.get('podcast_slug')
-    data = db.get_stats_by_day(podcast_slug=podcast_slug)
+    data = db.get_stats_by_day(podcast_slug=podcast_slug, tz_name=request.args.get('tz'))
     return json_response({'days': data})
 
 
@@ -127,7 +140,7 @@ def get_addressing_stats():
 @api.route('/stats/model-usage', methods=['GET'])
 @log_request
 def get_model_usage_stats():
-    """Paginated spend by (provider, model) over the llm_call_usage ledger; from/to select whole UTC days, inclusive."""
+    """Paginated spend by (provider, model) over the llm_call_usage ledger; from/to select whole days of the `tz` zone (default UTC), inclusive."""
     db = get_database()
     params = _parse_list_params()
     invalid = _invalid_date_param(params)
@@ -218,7 +231,7 @@ def get_adsieve_stats():
 @api.route('/stats/episode-costs', methods=['GET'])
 @log_request
 def get_episode_cost_stats():
-    """Paginated per-episode cost breakdown over the llm_call_usage ledger; from/to select whole UTC days, inclusive."""
+    """Paginated per-episode cost breakdown over the llm_call_usage ledger; from/to select whole days of the `tz` zone (default UTC), inclusive."""
     db = get_database()
     params = _parse_list_params()
     invalid = _invalid_date_param(params)
@@ -256,7 +269,7 @@ def get_episode_cost_runs():
 def get_ledger_filter_options():
     """Distinct providers and provider/model pairs in the ledger, for the Stats filters.
 
-    Same from/to/podcastSlug scope as the list endpoints (from/to select whole UTC days) but
+    Same from/to/podcastSlug scope as the list endpoints (from/to select whole days of the `tz` zone) but
     never paginated, so a provider or model past the first page can still be selected.
     """
     params = _date_scope_params()
@@ -265,7 +278,7 @@ def get_ledger_filter_options():
         return error_response(_DATE_PARAM_ERROR.format(name=invalid), 400)
     pairs = get_database().get_ledger_filter_options(
         from_date=params['from_date'], to_date=params['to_date'],
-        podcast_slug=params['podcast_slug'])
+        podcast_slug=params['podcast_slug'], tz_name=params['tz_name'])
     return json_response({
         'providers': sorted({p['provider'] for p in pairs}),
         'pairs': pairs,

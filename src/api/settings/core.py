@@ -57,6 +57,10 @@ from youtube import settings as yt_settings
 
 # ========== Settings Endpoints ==========
 
+def _display_setting(settings, key):
+    return common._setting_value(settings, key, registry_default(key))
+
+
 def _build_settings_payload():
     """Build the full settings payload returned by GET /settings, reused by
     GET /system/config-export so the two never drift."""
@@ -695,6 +699,9 @@ def _build_settings_payload():
         'chaptersEnabled': _sv('chapters_enabled', chapters_enabled),
         'chaptersMode': _sv('chapters_mode', chapters_mode),
         'chaptersInNotes': _sv('chapters_in_notes', chapters_in_notes),
+        'dateFormat': _sv('date_format', _display_setting(settings, 'date_format')),
+        'timeFormat': _sv('time_format', _display_setting(settings, 'time_format')),
+        'weekStart': _sv('week_start', _display_setting(settings, 'week_start')),
         'reviewLinksInNotes': _sv('review_links_in_notes', review_links_in_notes),
         'skipSecondPass': _sv('skip_second_pass', skip_second_pass),
         'transcriptDifferentialEnabled': _sv(

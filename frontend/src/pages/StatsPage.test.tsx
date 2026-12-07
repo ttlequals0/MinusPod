@@ -4,6 +4,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, useLocation } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import StatsPage from './StatsPage';
+import { setDisplayPrefs } from '../utils/displayPrefs';
+import { act } from '@testing-library/react';
 import type {
   AddressingStats, CleanupStats, DashboardStats, EpisodeCostResponse, Feed, LedgerFilterOptions,
   ModelUsageResponse, ReviewerStats,
@@ -197,6 +199,18 @@ vi.mock('../api/cueDetections', () => ({
     scoreHistogram: [], nearMissHistogram: [], nearMissTotal: 0, unusedReasons: {},
   }),
 }));
+// jsdom gives ResponsiveContainer no size, so charts render nothing; expose the by-day chart's category order instead.
+vi.mock('recharts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('recharts')>();
+  return {
+    ...actual,
+    ResponsiveContainer: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+    BarChart: (props: { data?: Array<{ day?: string }> }) => {
+      const days = props.data?.[0]?.day !== undefined ? props.data.map((d) => d.day).join(',') : undefined;
+      return <div data-testid="bar-chart" data-days={days} />;
+    },
+  };
+});
 vi.mock('../api/feeds', () => ({
   feedsQueryOptions: { queryKey: ['feeds'], queryFn: () => Promise.resolve({ feeds: [FEED] }) },
 }));
@@ -674,7 +688,7 @@ describe('StatsPage ledger filters', () => {
     expect(within(models).queryByRole('option', { name: 'llama-3' })).toBeNull();
   });
 
-  it('sends the plain date the backend reads as a whole UTC day', async () => {
+  it("sends the plain date the backend reads as a whole day of the browser's time zone", async () => {
     renderPage();
     await waitFor(() => expect(mockGetLedgerFilterOptions).toHaveBeenCalled());
 
@@ -687,7 +701,7 @@ describe('StatsPage ledger filters', () => {
       const calls = mockGetEpisodeCostStats.mock.calls;
       expect(calls[calls.length - 1][0]).toMatchObject({ from: '2026-01-01', to: '2026-01-31' });
     });
-    expect(screen.getByText(/UTC days, both included/)).toBeTruthy();
+    expect(screen.getByText(/\(whole days, both included\)/)).toBeTruthy();
   });
 
   it('clears either date bound without changing the other', async () => {
@@ -1274,5 +1288,37 @@ describe('StatsPage AdSieve section', () => {
   it('adds AdSieve to the section links', async () => {
     renderPage();
     expect((await screen.findByRole('link', { name: 'AdSieve' })).getAttribute('href')).toBe('#stats-adsieve');
+  });
+});
+
+describe('StatsPage week start', () => {
+  const WEEK = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+    .map((day, dayIndex) => ({ day, dayIndex, count: dayIndex, avgAds: 0 }));
+  const order = () => screen.getAllByTestId('bar-chart')
+    .map((el) => el.getAttribute('data-days')).find((d) => d !== null && d.includes('Monday'));
+
+  beforeEach(() => {
+    mockGetDashboardStats.mockReset();
+    mockGetDashboardStats.mockResolvedValue(DASHBOARD);
+    mockGetStatsByDay.mockReset();
+    mockGetStatsByDay.mockResolvedValue({ days: WEEK });
+    setDisplayPrefs({ weekStart: 'sunday' });
+  });
+  afterEach(() => setDisplayPrefs({ weekStart: 'auto' }));
+
+  it('keeps Sunday first for the Sunday week start', async () => {
+    renderPage();
+    await waitFor(() => expect(order()).toBeDefined());
+    expect(order()).toBe('Sunday,Monday,Tuesday,Wednesday,Thursday,Friday,Saturday');
+  });
+
+  it('rotates the chart to start on Monday, Saturday or Friday and reacts to a change without a reload', async () => {
+    setDisplayPrefs({ weekStart: 'monday' });
+    renderPage();
+    await waitFor(() => expect(order()).toBe('Monday,Tuesday,Wednesday,Thursday,Friday,Saturday,Sunday'));
+    act(() => setDisplayPrefs({ weekStart: 'saturday' }));
+    await waitFor(() => expect(order()).toBe('Saturday,Sunday,Monday,Tuesday,Wednesday,Thursday,Friday'));
+    act(() => setDisplayPrefs({ weekStart: 'friday' }));
+    await waitFor(() => expect(order()).toBe('Friday,Saturday,Sunday,Monday,Tuesday,Wednesday,Thursday'));
   });
 });

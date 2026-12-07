@@ -65,7 +65,8 @@ def fixture_key(url: str) -> str:
     """Port of fixtureKey in frontend/src/demo/fixtures.ts."""
     parts = urlsplit(url)
     path = parts.path[len(API_PREFIX):] if parts.path.startswith(API_PREFIX) else parts.path
-    pairs = sorted(parse_qsl(parts.query, keep_blank_values=True))
+    # tz only tells the live backend which zone to bucket days in; the snapshot has one answer per filter set.
+    pairs = sorted(pair for pair in parse_qsl(parts.query, keep_blank_values=True) if pair[0] != 'tz')
     qs = '&'.join(f'{form_encode(k)}={form_encode(v)}' for k, v in pairs)
     return path + (f'?{qs}' if qs else '')
 

@@ -1,5 +1,15 @@
-import { describe, it, expect } from 'vitest';
-import { formatDurationHoursMinutes, keyLabel, formatPercent, formatElapsed, formatStageDetail, sentenceCase, cacheHit, formatTimestamp, formatDateShort, formatCost } from './format';
+import { afterAll, afterEach, beforeEach, describe, it, expect } from 'vitest';
+import { formatDurationHoursMinutes, keyLabel, formatPercent, formatElapsed, formatStageDetail, sentenceCase, cacheHit, formatTimestamp, formatDateShort, formatCost, formatDate, formatDateTime, formatDateTimeParts, formatDateTimeSeconds, formatTime } from './format';
+import { setDisplayPrefs } from './displayPrefs';
+
+// CI runs in UTC, where local and UTC fields agree. Pin a zone far from UTC for the whole file (before the
+// fixtures below are built from local fields) so a helper that reads UTC fields instead of the browser's
+// local ones fails here.
+const ORIGINAL_ZONE = process.env.TZ;
+process.env.TZ = 'Pacific/Kiritimati'; // UTC+14, no DST
+afterAll(() => {
+  if (ORIGINAL_ZONE === undefined) delete process.env.TZ; else process.env.TZ = ORIGINAL_ZONE;
+});
 
 describe('formatDurationHoursMinutes', () => {
   it.each([
@@ -130,5 +140,104 @@ describe('formatCost', () => {
     expect(formatCost(0.9999, true)).toBe('$0.9999');
     expect(formatCost(0.99995, true)).toBe('$1.00');
     expect(formatCost(0.0004, true)).toBe('$0.0004');
+  });
+});
+
+describe('date and time display preferences', () => {
+  it('runs in the pinned zone', () => {
+    expect(new Date('2026-12-07T12:00:00Z').getDate()).toBe(8);
+  });
+
+  it('formats in the browser zone, not UTC', () => {
+    // 2026-12-07T12:00Z is already 02:00 on 8 December in Kiritimati.
+    const instant = '2026-12-07T12:00:00Z';
+    setDisplayPrefs({ dateFormat: 'iso', timeFormat: '24h' });
+    expect(formatDate(instant)).toBe('2026-12-08');
+    expect(formatDateShort(instant)).toBe('2026-12-08');
+    expect(formatTime(instant)).toBe('02:00');
+    expect(formatDateTime(instant)).toBe('2026-12-08 02:00');
+    expect(formatDateTimeParts(instant, new Date('2026-12-20T00:00:00Z')).date).toBe('8 Dec');
+    setDisplayPrefs({ dateFormat: 'mdy' });
+    expect(formatDate(instant)).toBe('12/08/2026');
+  });
+
+  // Built from local fields so the expectations hold in any time zone.
+  const iso = (y: number, m: number, d: number, h = 0, min = 0, s = 0) => new Date(y, m - 1, d, h, min, s).toISOString();
+  const AFTERNOON = iso(2026, 12, 7, 15, 26, 5);
+  const MORNING = iso(2026, 3, 4, 9, 5, 0);
+  const NOW = new Date(2027, 5, 1); // a later year, so the year is shown
+
+  afterEach(() => setDisplayPrefs({ dateFormat: 'auto', timeFormat: 'auto', weekStart: 'auto' }));
+
+  describe('auto keeps the browser-locale output', () => {
+    it('formatDate, formatDateTime, formatDateTimeParts', () => {
+      const d = new Date(AFTERNOON);
+      expect(formatDate(AFTERNOON)).toBe(d.toLocaleDateString());
+      expect(formatDateTime(AFTERNOON)).toBe(d.toLocaleString([], {
+        year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit',
+      }));
+      expect(formatDateTimeParts(AFTERNOON, NOW)).toEqual({
+        date: d.toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' }),
+        time: d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }),
+      });
+      expect(formatDateTimeSeconds(AFTERNOON)).toBe(d.toLocaleString());
+    });
+    it('formatDateShort still prints Mon/DD/YY', () => {
+      expect(formatDateShort(iso(2026, 11, 14))).toBe('Nov/14/26');
+    });
+  });
+
+  describe.each([
+    ['mdy', '12/07/2026', 'Dec 7, 2026', 'Dec 7', '11/14/26', '12/07/2026, '],
+    ['dmy', '07/12/2026', '7 Dec 2026', '7 Dec', '14/11/26', '07/12/2026, '],
+    ['iso', '2026-12-07', '7 Dec 2026', '7 Dec', '2026-11-14', '2026-12-07 '],
+  ] as const)('%s', (format, numeric, withYear, withoutYear, short, dateTimePrefix) => {
+    beforeEach(() => setDisplayPrefs({ dateFormat: format }));
+
+    it('formatDate is numeric with two-digit day and month', () => {
+      expect(formatDate(AFTERNOON)).toBe(numeric);
+      expect(formatDate(iso(2026, 3, 4))).toBe(format === 'iso' ? '2026-03-04' : format === 'mdy' ? '03/04/2026' : '04/03/2026');
+    });
+    it('formatDateShort uses the numeric format', () => {
+      expect(formatDateShort(iso(2026, 11, 14))).toBe(short);
+    });
+    it('formatDateTime joins the date and the time', () => {
+      expect(formatDateTime(AFTERNOON)).toBe(`${dateTimePrefix}${formatTime(AFTERNOON)}`);
+      expect(formatDateTimeSeconds(AFTERNOON)).toBe(`${dateTimePrefix}${formatTime(AFTERNOON, true)}`);
+    });
+    it('formatDateTimeParts spells the month in English and drops the current year', () => {
+      expect(formatDateTimeParts(AFTERNOON, NOW).date).toBe(withYear);
+      expect(formatDateTimeParts(AFTERNOON, new Date(2026, 11, 20)).date).toBe(withoutYear);
+    });
+  });
+
+  it('missing values print a dash in every format', () => {
+    setDisplayPrefs({ dateFormat: 'iso' });
+    expect(formatDate(null)).toBe('-');
+    expect(formatDateShort(null)).toBe('-');
+    expect(formatDateTime(null)).toBe('-');
+  });
+
+  describe('time format', () => {
+    it('12h shows an hour on a 12-hour clock with a meridiem', () => {
+      setDisplayPrefs({ timeFormat: '12h' });
+      expect(formatTime(AFTERNOON)).toMatch(/^3:26\sPM$/);
+      expect(formatTime(MORNING)).toMatch(/^9:05\sAM$/);
+      expect(formatTime(AFTERNOON, true)).toMatch(/^3:26:05\sPM$/);
+      expect(formatDateTimeParts(AFTERNOON, NOW).time).toMatch(/^3:26\sPM$/);
+    });
+    it('24h shows a two-digit 24-hour clock', () => {
+      setDisplayPrefs({ timeFormat: '24h' });
+      expect(formatTime(AFTERNOON)).toBe('15:26');
+      expect(formatTime(MORNING)).toBe('09:05');
+      expect(formatTime(AFTERNOON, true)).toBe('15:26:05');
+      expect(formatDateTimeParts(MORNING, NOW).time).toBe('09:05');
+    });
+    it('applies to formatDateTime with an automatic date', () => {
+      setDisplayPrefs({ timeFormat: '24h' });
+      expect(formatDateTime(AFTERNOON)).toContain('15:26');
+      expect(formatDateTime(AFTERNOON)).not.toMatch(/PM/);
+      expect(formatDateTimeSeconds(AFTERNOON)).toContain('15:26:05');
+    });
   });
 });

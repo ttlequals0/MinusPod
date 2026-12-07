@@ -7,6 +7,20 @@ import {
   LlmStats,
 } from './types';
 
+// The browser's IANA time zone; the backend buckets by day and reads from/to day filters in it.
+function browserTimeZone(): string | undefined {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+// `tz` rides along whenever a request carries day filters, so a day means the user's local day.
+function withTz<T extends { from?: string; to?: string }>(params: T): T & { tz?: string } {
+  return params.from || params.to ? { ...params, tz: browserTimeZone() } : params;
+}
+
 // Shared page/filter params for the ledger list endpoints below. Mirrors
 // their backend contract: sortBy/sortDir/from/to/podcastSlug/provider/model
 // are all sent camelCase, unlike /history's snake_case sort params.
@@ -35,7 +49,7 @@ export async function getDashboardStats(
 export async function getStatsByDay(
   podcastSlug?: string
 ): Promise<{ days: DayStats[] }> {
-  const qs = buildQueryString({ podcast_slug: podcastSlug });
+  const qs = buildQueryString({ podcast_slug: podcastSlug, tz: browserTimeZone() });
   return apiRequest<{ days: DayStats[] }>(`/stats/by-day${qs}`);
 }
 
@@ -61,35 +75,35 @@ export async function getAddressingStats(
 export async function getModelUsageStats(
   params: ModelUsageQueryParams = {}
 ): Promise<ModelUsageResponse> {
-  const qs = buildQueryString({ ...params });
+  const qs = buildQueryString({ ...withTz(params) });
   return apiRequest<ModelUsageResponse>(`/stats/model-usage${qs}`);
 }
 
 export async function getSystemOneStats(
   params: Pick<LedgerListParams<never>, 'from' | 'to' | 'podcastSlug' | 'provider' | 'model'> = {},
 ): Promise<SystemOneStats> {
-  const qs = buildQueryString({ ...params });
+  const qs = buildQueryString({ ...withTz(params) });
   return apiRequest<SystemOneStats>(`/stats/systemone${qs}`);
 }
 
 export async function getLlmStats(
   params: Pick<LedgerListParams<never>, 'from' | 'to' | 'podcastSlug' | 'provider' | 'model'> = {},
 ): Promise<LlmStats> {
-  const qs = buildQueryString({ ...params });
+  const qs = buildQueryString({ ...withTz(params) });
   return apiRequest<LlmStats>(`/stats/llm${qs}`);
 }
 
 export async function getCleanupStats(
   params: Pick<LedgerListParams<never>, 'from' | 'to' | 'podcastSlug' | 'provider' | 'model'> = {},
 ): Promise<CleanupStats> {
-  const qs = buildQueryString({ ...params });
+  const qs = buildQueryString({ ...withTz(params) });
   return apiRequest<CleanupStats>(`/stats/cleanup${qs}`);
 }
 
 export async function getEpisodeCostStats(
   params: EpisodeCostQueryParams = {}
 ): Promise<EpisodeCostResponse> {
-  const qs = buildQueryString({ ...params });
+  const qs = buildQueryString({ ...withTz(params) });
   return apiRequest<EpisodeCostResponse>(`/stats/episode-costs${qs}`);
 }
 
@@ -112,7 +126,7 @@ interface LedgerFilterScope {
 export async function getLedgerFilterOptions(
   scope: LedgerFilterScope = {}
 ): Promise<LedgerFilterOptions> {
-  const qs = buildQueryString({ ...scope });
+  const qs = buildQueryString({ ...withTz(scope) });
   return apiRequest<LedgerFilterOptions>(`/stats/ledger-filter-options${qs}`);
 }
 
@@ -146,7 +160,7 @@ interface AudioMatchingStats {
 export async function getAudioMatchingStats(
   params: { from?: string; to?: string; podcastSlug?: string } = {},
 ): Promise<AudioMatchingStats> {
-  const qs = buildQueryString({ from: params.from, to: params.to, podcastSlug: params.podcastSlug });
+  const qs = buildQueryString({ ...withTz({ from: params.from, to: params.to }), podcastSlug: params.podcastSlug });
   return apiRequest<AudioMatchingStats>(`/stats/audio-matching${qs}`);
 }
 

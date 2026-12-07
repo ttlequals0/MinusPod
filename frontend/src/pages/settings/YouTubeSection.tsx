@@ -23,6 +23,7 @@ import { btnBase, btnGhost, btnSecondary, touchTarget } from '../../components/b
 import { inputBase, labelBase, textareaBase } from '../../components/fieldStyles';
 import { subHeading } from '../../components/pageStyles';
 import { formatDateTime } from '../../utils/format';
+import { useDisplayPrefs } from '../../utils/displayPrefs';
 import SavedBadge from './SavedBadge';
 import ConfirmResetButton from './ConfirmResetButton';
 import QueryError from '../../components/QueryError';
@@ -50,6 +51,7 @@ const idErrorMessage = (e: unknown, fallback: string) =>
   (e instanceof ApiError && e.status === 409 && ID_ERRORS[e.message]) || getErrorMessage(e, fallback);
 
 function YouTubeSection() {
+  useDisplayPrefs(); // re-render when the date or time format changes
   const qc = useQueryClient();
   const { data, isPending, isError, isFetching, refetch } = useQuery({ queryKey: ['youtubeSettings'], queryFn: getYouTubeSettings });
 

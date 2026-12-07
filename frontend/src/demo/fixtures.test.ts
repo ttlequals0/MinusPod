@@ -42,7 +42,7 @@ test('emptyDefault answers AdSieve stats as not chosen', () => {
 test('resolveFixture never substitutes a recording with different filters', async () => {
   __setIndexForTests({ '/settings': 'a.json', '/stats/llm?from=2026-01-01&to=2026-01-31': 'b.json', '/stats/llm?from=2026-01-01': 'c.json' });
   __setLoaderForTests(async (file) => ({ status: 200, body: { file } }));
-  expect((await resolveFixture(new URL('http://x/api/v1/settings'))).body).toEqual({ file: 'a.json' });
+  expect((await resolveFixture(new URL('http://x/api/v1/settings'))).body).toMatchObject({ file: 'a.json' });
   expect((await resolveFixture(new URL('http://x/api/v1/stats/llm?from=2026-03-01&to=2026-03-31'))).status).toBe(422);
   expect((await resolveFixture(new URL('http://x/api/v1/sponsors'))).body).toEqual({ sponsors: [] });
 });
@@ -74,4 +74,22 @@ test('fixtureKey matches the shared key vectors', () => {
   const file = resolve(dirname(fileURLToPath(import.meta.url)), '../../../scripts/demo/crawl/lib/key-vectors.json');
   const vectors = JSON.parse(readFileSync(file, 'utf8')) as Record<string, string>;
   for (const [url, key] of Object.entries(vectors)) expect(fixtureKey(url)).toBe(key);
+});
+
+test('fixtureKey ignores the tz param the stats calls send', () => {
+  expect(fixtureKey('http://x/api/v1/stats/by-day?tz=Europe%2FStockholm')).toBe('/stats/by-day');
+  expect(fixtureKey('http://x/api/v1/stats/llm?to=2026-01-31&tz=UTC&from=2026-01-01')).toBe('/stats/llm?from=2026-01-01&to=2026-01-31');
+});
+
+test('the settings fixture is served with the date and time settings, keeping recorded values', async () => {
+  __setIndexForTests({ '/settings': 'a.json' });
+  __setLoaderForTests(async () => ({
+    status: 200,
+    body: { dateFormat: { value: 'iso', isDefault: false }, defaults: { chaptersMode: 'auto' } },
+  }));
+  const body = (await resolveFixture(new URL('http://x/api/v1/settings'))).body as Record<string, unknown>;
+  expect(body.dateFormat).toEqual({ value: 'iso', isDefault: false });
+  expect(body.timeFormat).toEqual({ value: 'auto', isDefault: true });
+  expect(body.weekStart).toEqual({ value: 'auto', isDefault: true });
+  expect(body.defaults).toEqual({ chaptersMode: 'auto', dateFormat: 'auto', timeFormat: 'auto', weekStart: 'auto' });
 });

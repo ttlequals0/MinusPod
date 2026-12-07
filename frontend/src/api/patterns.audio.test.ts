@@ -60,7 +60,8 @@ describe('pattern audio calls', () => {
   it('gets the audio matching stats', async () => {
     mockApiRequest.mockResolvedValue({ patternsWithAudio: 1 });
     await getAudioMatchingStats({ from: '2026-01-01', podcastSlug: 'example-podcast' });
-    expect(mockApiRequest).toHaveBeenCalledWith('/stats/audio-matching?from=2026-01-01&podcastSlug=example-podcast');
+    const tz = encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone);
+    expect(mockApiRequest).toHaveBeenCalledWith(`/stats/audio-matching?from=2026-01-01&tz=${tz}&podcastSlug=example-podcast`);
   });
 });
 

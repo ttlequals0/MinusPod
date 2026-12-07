@@ -58,6 +58,9 @@ SEED_SNAPSHOT = {
     'chapters_enabled': 'true',
     'chapters_mode': 'auto',
     'chapters_in_notes': 'false',
+    'date_format': 'auto',
+    'time_format': 'auto',
+    'week_start': 'auto',
     'review_links_in_notes': 'false',
     'ad_chapters_include_held': 'false',
     'ad_chapter_title_format': 'Ad: {label}',
@@ -559,7 +562,7 @@ class TestGetDefaults:
             spec.payload_key for spec in SETTINGS_REGISTRY.values()
             if spec.payload_key
         }
-        assert len(payload_keys) == 203
+        assert len(payload_keys) == 206
         assert 'systemoneBaseUrl' in payload_keys
         assert 'failoverWhisperMaxAttempts' in payload_keys
         assert 'audioCuePairOrientWindowSeconds' not in payload_keys
