@@ -906,7 +906,8 @@ def _apply_processing_flags(db, data):
         value = str(data['chaptersMode'] or '').strip().lower()
         if value not in ('auto', 'generate', 'off'):
             return error_response('chaptersMode must be auto, generate, or off', 400)
-        db.set_setting('chapters_mode', value, is_default=False)
+        db.set_setting('chapters_mode', value,
+                       is_default=value == registry_default('chapters_mode'))
 
     for payload_key, (setting_key, allowed) in DISPLAY_SETTING_FIELDS.items():
         if payload_key in data:
@@ -914,7 +915,8 @@ def _apply_processing_flags(db, data):
             if value not in allowed:
                 return error_response(
                     f'{payload_key} must be one of: {", ".join(allowed)}', 400)
-            db.set_setting(setting_key, value, is_default=False)
+            db.set_setting(setting_key, value,
+                           is_default=value == registry_default(setting_key))
 
     if 'skipSecondPass' in data:
         if not isinstance(data['skipSecondPass'], bool):

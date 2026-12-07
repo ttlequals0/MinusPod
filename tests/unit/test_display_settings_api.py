@@ -105,6 +105,13 @@ def test_reset_restores_default(key, payload, values):
     assert db.get_setting(key) == 'auto'
 
 
+def test_saving_the_default_value_reports_is_default(app_client):
+    assert _put(app_client, {'dateFormat': 'iso'}).status_code == 200
+    assert app_client.get('/api/v1/settings').get_json()['dateFormat'] == {'value': 'iso', 'isDefault': False}
+    assert _put(app_client, {'dateFormat': 'auto'}).status_code == 200
+    assert app_client.get('/api/v1/settings').get_json()['dateFormat'] == {'value': 'auto', 'isDefault': True}
+
+
 def test_ad_detection_reset_leaves_display_settings_alone(app_client):
     db = get_database()
     db.set_setting('date_format', 'iso', is_default=False)

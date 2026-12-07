@@ -1,10 +1,13 @@
 """A user cancel stops the window loop and the LLM retry ladder, not only the transcriber."""
 import threading
+import time
+from unittest.mock import MagicMock, patch
 
 import pytest
 
 import run_context
 from ad_detector import AdDetector, WindowResult
+from ad_reviewer import AdReviewer
 from cancel import CANCEL_EXCEPTIONS, ProcessingCancelled, ProcessingOwnershipLost
 from llm_client import LLMResponse
 from utils.llm_call import call_llm
@@ -87,6 +90,51 @@ class TestRunWindowsCancel:
         assert run_context.current() is None
         results = _run(AdDetector(api_key='k'), _windows(3), lambda window_idx, **_: _ok(window_idx), 1)
         assert [r.window_idx for r in results] == [0, 1, 2]
+
+
+def _cancel_on_second_start(started, lock):
+    """Worker body: the second to start raises a cancel, later ones linger."""
+    def body(idx):
+        with lock:
+            started.append(idx)
+            n = len(started)
+        if n == 2:
+            raise ProcessingCancelled()
+        time.sleep(0.3)
+        return _ok(idx)
+    return body
+
+
+class TestSweepCancel:
+    def test_cancel_cancels_queued_sweep_windows_and_raises(self):
+        started, lock = [], threading.Lock()
+        body = _cancel_on_second_start(started, lock)
+        lost = [_ok(i) for i in range(8)]
+        detector = AdDetector(api_key='k')
+        with patch.object(detector, '_client_for_pass', return_value=MagicMock(circuit_retry_after=None)), \
+                patch('ad_detector._resolve_parallel_windows', return_value=2), \
+                patch.object(detector, '_process_single_window',
+                             side_effect=lambda window_idx, **_: body(window_idx)):
+            with pytest.raises(ProcessingCancelled):
+                detector._sweep_lost_windows(
+                    windows=_windows(8), lost_results=lost,
+                    worker_kwargs={'pass_name': 'p'}, slug='show', episode_id='ep-1')
+        assert len(started) <= 3
+
+
+class TestReviewBatchCancel:
+    def test_cancel_cancels_queued_reviews_and_raises(self):
+        started, lock = [], threading.Lock()
+        body = _cancel_on_second_start(started, lock)
+        reviewer = AdReviewer(db=MagicMock(), llm_client=MagicMock(), sponsor_service=MagicMock())
+        ads = [{'start': i * 60.0, 'end': i * 60.0 + 20.0, 'sponsor': f's{i}'} for i in range(8)]
+        with patch.object(reviewer, '_review_single',
+                          side_effect=lambda ad, **_: body(int(ad['sponsor'][1:]))):
+            with pytest.raises(ProcessingCancelled):
+                reviewer._run_review_batch(
+                    ads, pool='rejected', pass_num=1, segments=[], episode_meta={},
+                    system_prompt='', model='m', max_shift=20.0, max_workers=2)
+        assert len(started) <= 3
 
 
 class _Client:

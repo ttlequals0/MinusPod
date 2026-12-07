@@ -1733,7 +1733,12 @@ class AdReviewer:
                        for i in range(len(ads))}
             for fut in as_completed(futures):
                 idx = futures[fut]
-                ordered[idx] = fut.result()
+                try:
+                    ordered[idx] = fut.result()
+                except CANCEL_EXCEPTIONS:
+                    for pending in futures:
+                        pending.cancel()
+                    raise
         return ordered
 
     def _review_single(

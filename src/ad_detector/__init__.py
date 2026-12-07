@@ -1709,7 +1709,12 @@ class AdDetector:
                     for lost in lost_results
                 }
                 for fut in as_completed(futures):
-                    _handle(futures[fut], fut.result)
+                    try:
+                        _handle(futures[fut], fut.result)
+                    except CANCEL_EXCEPTIONS:
+                        for pending in futures:
+                            pending.cancel()
+                        raise
 
         if hold_error is not None:
             return recovered, hold_error
