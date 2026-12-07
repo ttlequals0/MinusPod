@@ -19,6 +19,8 @@ export const DEFAULT_ALLOW = [
   '/community-patterns/outbox',
   // read only when Show is pressed on an instance ID, which the demo never has
   '/settings/community-sync/instance-id',
+  // mounted only when AdSieve is enabled, and the demo reports it as not chosen
+  '/community-patterns/network-stats',
 ];
 
 const CALL = /\bapi(?:File)?Request\b\s*(?:<[^()`]*>)?\s*\(\s*/g;

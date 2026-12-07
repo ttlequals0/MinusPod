@@ -2,6 +2,7 @@ import { test, expect, type Page, type Route } from '@playwright/test';
 import { shoot } from './fixtures/shots';
 import { sponsorRow, mockSponsors, sharedStub } from './fixtures/stubs';
 import { expectNoHorizontalScroll } from './fixtures/no-scroll';
+import { mockEpisodeAudio } from './fixtures/audio';
 
 const WIDTHS = [320, 390, 466, 626, 768, 890, 1024, 1280, 1440];
 const SLUG = 'example-podcast';
@@ -14,7 +15,7 @@ const feed = {
 const episode = {
   id: EPISODE_ID, title: 'Episode three', published: '2026-12-01T00:00:00Z', status: 'completed', description: 'Example.',
   duration: 1800, originalDuration: 1800, newDuration: 1800, timeSaved: 0, adMarkers: [], rejectedAdMarkers: [],
-  pendingReviewMarkers: [], keptMarkers: [], corrections: [], processedUrl: `https://example.com/episodes/${EPISODE_ID}.mp3`,
+  pendingReviewMarkers: [], keptMarkers: [], corrections: [], processedUrl: `/episodes/${SLUG}/${EPISODE_ID}.mp3`,
   transcriptAvailable: true, hasOriginalAudio: true,
   transcript: '[00:00:00.000 --> 00:00:10.000] This episode is brought to you by Acme.\n[00:00:10.000 --> 00:00:20.000] Visit acme dot com today.',
 };
@@ -31,6 +32,7 @@ async function mockEditorApi(page: Page) {
     if (body === undefined) return route.fulfill({ status: 404, contentType: 'application/json', body: '{"error":"not mocked"}' });
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
   });
+  await mockEpisodeAudio(page, `**/episodes/${SLUG}/${EPISODE_ID}.mp3`);
 }
 
 for (const width of WIDTHS) {

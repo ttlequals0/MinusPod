@@ -2,6 +2,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { test, expect, type Locator, type Page, type Route } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import { mockEpisodeAudio } from './fixtures/audio';
 
 test.skip(!process.env.MINUSPOD_VISUAL, 'visual sweep runs on demand');
 
@@ -125,7 +126,7 @@ const episodeDetail = {
   pendingReviewMarkers: [],
   keptMarkers: [],
   corrections: [],
-  processedUrl: `https://example.com/episodes/${EPISODE_ID}.mp3`,
+  processedUrl: `/episodes/${SLUG}/${EPISODE_ID}.mp3`,
   transcriptAvailable: false,
 };
 
@@ -165,6 +166,7 @@ async function mockApi(page: Page) {
     if (body === undefined) return route.fulfill({ status: 404, contentType: 'application/json', body: '{"error":"not mocked"}' });
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
   });
+  await mockEpisodeAudio(page, `**/episodes/${SLUG}/${EPISODE_ID}.mp3`);
 }
 
 async function routeEpisode(page: Page, extra: Record<string, unknown>) {

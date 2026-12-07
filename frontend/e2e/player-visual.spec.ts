@@ -1,6 +1,7 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import { mockEpisodeAudio } from './fixtures/audio';
 
 test.skip(!process.env.MINUSPOD_VISUAL, 'visual sweep runs on demand');
 
@@ -60,33 +61,8 @@ const chapters = {
   ],
 };
 
-// Silent mono 8 kHz 8-bit WAV so the audio element reports a real duration.
-function silentWav(seconds: number): Buffer {
-  const rate = 8000;
-  const data = Buffer.alloc(seconds * rate, 128);
-  const h = Buffer.alloc(44);
-  h.write('RIFF', 0); h.writeUInt32LE(36 + data.length, 4); h.write('WAVEfmt ', 8);
-  h.writeUInt32LE(16, 16); h.writeUInt16LE(1, 20); h.writeUInt16LE(1, 22);
-  h.writeUInt32LE(rate, 24); h.writeUInt32LE(rate, 28); h.writeUInt16LE(1, 32); h.writeUInt16LE(8, 34);
-  h.write('data', 36); h.writeUInt32LE(data.length, 40);
-  return Buffer.concat([h, data]);
-}
-const wav = silentWav(DURATION_S);
-
 async function mockApi(page: Page) {
-  await page.route(`**/episodes/${SLUG}/${EPISODE_ID}.mp3`, (route) => {
-    // Honour Range so the element can seek.
-    const m = /bytes=(\d+)-(\d*)/.exec(route.request().headers().range ?? '');
-    if (!m) return route.fulfill({ contentType: 'audio/wav', headers: { 'accept-ranges': 'bytes' }, body: wav });
-    const start = Number(m[1]);
-    const end = m[2] ? Number(m[2]) : wav.length - 1;
-    return route.fulfill({
-      status: 206,
-      contentType: 'audio/wav',
-      headers: { 'accept-ranges': 'bytes', 'content-range': `bytes ${start}-${end}/${wav.length}` },
-      body: wav.subarray(start, end + 1),
-    });
-  });
+  await mockEpisodeAudio(page, `**/episodes/${SLUG}/${EPISODE_ID}.mp3`, DURATION_S);
   await page.route('**/chapters.json', (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify(chapters) }));
   await page.route('**/api/v1/**', async (route: Route) => {
     const p = new URL(route.request().url()).pathname.replace(/^.*\/api\/v1/, '');

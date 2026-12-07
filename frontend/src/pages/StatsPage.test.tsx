@@ -1343,8 +1343,9 @@ describe('StatsPage AdSieve section', () => {
     });
 
     it('shows Contributors when the field is omitted altogether', async () => {
-      const { activeUsers: _omitted, ...rest } = NETWORK.stats;
-      mockGetNetworkStats.mockResolvedValue({ ...NETWORK, stats: rest });
+      const stats: Partial<typeof NETWORK.stats> = { ...NETWORK.stats };
+      delete stats.activeUsers;
+      mockGetNetworkStats.mockResolvedValue({ ...NETWORK, stats });
       renderPage();
       const g = await group();
       expect((await g.findByText('Contributors')).parentElement!.textContent).toContain('77');
