@@ -65,7 +65,7 @@ const preview = (over: Partial<BundlePreview> = {}): BundlePreview => ({
 });
 const patterns = new Map<number, AdPattern>([[3, { id: 3, sponsor: 'Acme', source: 'local' } as AdPattern]]);
 
-interface Over { client?: QueryClient; error?: string | null; overrides?: Record<number, { sponsor?: string }>; preview?: BundlePreview; onTier?: () => void; onTiers?: () => void; onOverride?: () => void; onRecheck?: () => Promise<boolean> | void; onOpenPattern?: () => void }
+interface Over { client?: QueryClient; error?: string | null; overrides?: Record<number, { sponsor?: string; sponsor_aliases?: string[] }>; preview?: BundlePreview; onTier?: () => void; onTiers?: () => void; onOverride?: () => void; onRecheck?: () => Promise<boolean> | void; onOpenPattern?: () => void }
 
 const newClient = () => new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
 
@@ -112,6 +112,37 @@ describe('AdSieveReviewStep', () => {
     expect((screen.getByLabelText('Aliases') as HTMLInputElement).value).toBe('Acme Corp');
     await userEvent.type(screen.getByLabelText('Sponsor'), 's');
     expect(onOverride).toHaveBeenLastCalledWith(3, { sponsor: 'Acmes', sponsor_aliases: undefined });
+  });
+
+  describe('sponsor spelling suggestion', () => {
+    const SPELLING = { code: 'sponsor_spelling', message: 'AdSieve lists this sponsor as Acme Co', suggestion: 'Acme Co' };
+    const withSpelling = () => preview({ warnings: [{ id: 3, sponsor: 'Acme', warnings: [SPELLING] }], warning_count: 1 });
+
+    it('shows the warning with a Use button that applies the override through the edit path', async () => {
+      const onOverride = vi.fn();
+      renderStep({ preview: withSpelling(), onOverride });
+      expect(screen.getByText(/AdSieve lists this sponsor as Acme Co/)).toBeDefined();
+      await userEvent.click(screen.getByRole('button', { name: 'Use Acme Co' }));
+      expect(onOverride).toHaveBeenCalledWith(3, { sponsor: 'Acme Co' });
+      expect((screen.getByLabelText('Sponsor') as HTMLInputElement).value).toBe('Acme');
+    });
+
+    it('keeps an alias override and drops the sponsor override when the suggestion is the base name', async () => {
+      const onOverride = vi.fn();
+      renderStep({
+        preview: preview({ warnings: [{ id: 3, sponsor: 'Acme', warnings: [{ ...SPELLING, suggestion: 'Acme' }] }] }),
+        overrides: { 3: { sponsor: 'Acme Co', sponsor_aliases: ['Acme Corp'] } }, onOverride,
+      });
+      await userEvent.click(screen.getByRole('button', { name: 'Use Acme' }));
+      expect(onOverride).toHaveBeenCalledWith(3, { sponsor: undefined, sponsor_aliases: ['Acme Corp'] });
+    });
+
+    it('offers it on a new_sponsor warning too and labels the filter generically', () => {
+      renderStep({ preview: preview({ warnings: [{ id: 3, sponsor: 'Acme', warnings: [
+        { code: 'new_sponsor', message: 'new sponsor, check the spelling (AdSieve lists Acme Co)', suggestion: 'Acme Co' },
+      ] }] }) });
+      expect(screen.getByRole('button', { name: 'Use Acme Co' })).toBeDefined();
+    });
   });
 
   it('shows the text, sponsor, category, language and tier that will be sent', () => {
@@ -977,6 +1008,12 @@ describe('AdSieveReviewStep bulk bar', () => {
     const warnSelect = () => screen.getByRole('combobox', { name: 'Filter by warning' });
     const tierSelect = () => screen.getByRole('combobox', { name: 'Filter by tier' });
     const labels = (el: HTMLElement) => within(el).getAllByRole('option').map((o) => o.textContent);
+
+    it('labels a spelling warning generically, not with one pattern\'s sponsor', () => {
+      const SPELLING = { code: 'sponsor_spelling', message: 'AdSieve lists this sponsor as Acme Co', suggestion: 'Acme Co' };
+      renderStep({ preview: withWarnings(mixed(rows), { 1: [SPELLING] }) });
+      expect(labels(warnSelect())).toContain('Sponsor spelled differently on AdSieve (1)');
+    });
 
     it('lists the codes that occur with their messages and counts', () => {
       renderStep({ preview: flagged() });

@@ -39,11 +39,9 @@ def _date_param_is_valid(value: str) -> bool:
 
 
 def _invalid_date_param(params: dict) -> str | None:
-    """Name of the first unparseable from/to param, or None.
+    """Name of the first unusable from/to param, or None.
 
-    A date whose local day cannot be built in the viewer's zone (0001-01-01 east
-    of UTC, 9999-12-31 west of it) overflows the datetime range; it counts as
-    invalid like any other unusable date."""
+    A date whose local day overflows the datetime range in the viewer's zone (0001-01-01 east of UTC) is unusable."""
     zone = resolve_display_timezone(params.get('tz_name'))
     for name, key in (('from', 'from_date'), ('to', 'to_date')):
         value = params.get(key)
@@ -59,9 +57,7 @@ def _invalid_date_param(params: dict) -> str | None:
 
 
 def _date_scope_params() -> dict:
-    """from/to/podcastSlug/tz scope for the ledger endpoints. from/to pass
-    through verbatim: the db layer canonicalizes them to whole days of the viewer's
-    zone (`tz`, else UTC; an invalid `tz` falls back to UTC)."""
+    """from/to/podcastSlug/tz scope for the ledger endpoints; the db layer turns from/to into whole days of `tz`."""
     return {
         'from_date': request.args.get('from'),
         'to_date': request.args.get('to'),

@@ -11,11 +11,12 @@ from brand_contamination import contaminating_brands
 from brand_matchers import BrandScan, brand_scan, normalize_aliases
 from config import SEGMENT_CATEGORIES, is_queued
 from database.podcasts import is_local_feed
-from community_submit import SUBMITTED_RESULTS, BAND_DUPLICATE, band_of, dedupe_edited
+import community_network
+from community_submit import ACCEPTED_RESULTS, SUBMITTED_RESULTS, BAND_DUPLICATE, band_of, dedupe_edited
 from community_text_rules import MAX_ALIASES, MAX_DURATION_SECONDS, clean, valid_language, validate_sponsor_name
 from pattern_usage import is_unused
 from sponsor_service import foreign_domain_labels
-from utils.constants import canonical_sponsor, names_the_show
+from utils.constants import canonical_sponsor_key, names_the_show
 from utils.language import get_pattern_language
 from utils.json_fields import decode_json_list
 from utils.pattern_edit import edit_state
@@ -251,7 +252,7 @@ def _classify_sponsor(sponsor_name: str) -> tuple[str, dict | None]:
     """How the sponsor maps to the seed list, exact|alias|fuzzy|unknown, and the seed row for exact or alias."""
     if not sponsor_name:
         return 'unknown', None
-    lname = canonical_sponsor(sponsor_name).strip().lower()
+    lname = canonical_sponsor_key(sponsor_name)
     by_name, by_alias = _seed_index()
     if lname in by_name:
         return 'exact', by_name[lname]
@@ -358,14 +359,61 @@ def _sponsor_name_for(pattern: dict, sponsors: list[dict]) -> str | None:
     return row.get('name') if row else None
 
 
-def _readiness_warnings(pattern: dict, payload: dict) -> list[dict]:
-    """Non-blocking findings for a pattern that is ready: `[{code, message}]` with a stable snake_case code."""
+def _accepted_sponsor_keys(db) -> frozenset[str]:
+    """Normalized names and aliases of sponsors AdSieve already accepted a submission for."""
+    names = db.get_accepted_submission_sponsor_names(ACCEPTED_RESULTS)
+    return frozenset(canonical_sponsor_key(n) for n in names)
+
+
+MIN_FUZZY_CHARS = 4
+
+
+class _KnownSponsors:
+    """Spellings a readiness run checks against: keys AdSieve accepted from us, and the network list, loaded on first use."""
+
+    def __init__(self, accepted: frozenset[str], load_network):
+        self.accepted = accepted
+        self._load_network = load_network
+        self._network: dict[str, str] | None = None
+        self._lookups: dict[str, tuple[bool, str | None]] = {}
+
+    def lookup(self, key: str) -> tuple[bool, str | None]:
+        """(key is on the network list, the network's name for it or for the closest name)."""
+        if key not in self._lookups:
+            if self._network is None:
+                self._network = self._load_network()
+            network = self._network
+            close = sorted((k for k in network if min(len(k), len(key)) >= MIN_FUZZY_CHARS and (k in key or key in k)),
+                           key=lambda k: (abs(len(k) - len(key)), k))
+            self._lookups[key] = (True, network[key]) if key in network else (False, network[close[0]] if close else None)
+        return self._lookups[key]
+
+
+def _sponsor_warnings(payload: dict, known: _KnownSponsors) -> list[dict]:
+    """new_sponsor, or sponsor_spelling for another spelling on the network list; `suggestion` is the network's."""
+    sponsor = payload['sponsor']
+    key = canonical_sponsor_key(sponsor)
+    on_network, name = known.lookup(key)
+    if on_network:
+        if name == sponsor:
+            return []
+        return [{'code': 'sponsor_spelling', 'message': f'AdSieve lists this sponsor as {name}', 'suggestion': name}]
+    if key in known.accepted:
+        return []
+    warning = {'code': 'new_sponsor', 'message': 'new sponsor, check the spelling'}
+    if name:
+        warning.update(message=f'new sponsor, check the spelling (AdSieve lists {name})', suggestion=name)
+    return [warning]
+
+
+def _readiness_warnings(pattern: dict, payload: dict, known: _KnownSponsors) -> list[dict]:
+    """Non-blocking findings for a pattern that is ready: `[{code, message}]` with a stable snake_case code; a spelling hint adds `suggestion`."""
     found = []
     if (pattern.get('avg_duration') or 0) > LONG_DURATION_SECONDS:
         found.append({'code': 'long_duration', 'message': 'long, check for more than one ad'})
     if payload.get('tier_limit') != 'show':
         if _gate_category(pattern) == 'sponsor' and payload['sponsor_match'] not in ('exact', 'alias'):
-            found.append({'code': 'new_sponsor', 'message': 'new sponsor, check the spelling'})
+            found.extend(_sponsor_warnings(payload, known))
         if foreign_domain_labels(payload['sponsor'], payload['text_template'], payload['sponsor_aliases']):
             found.append({'code': 'foreign_domain', 'message': "names a web domain that is not the sponsor's"})
     found.extend(_ragged_edge_warnings(payload['text_template'], pattern.get('category')))
@@ -539,6 +587,7 @@ def check_readiness(
     """
     sponsors = db.get_known_sponsors(active_only=False)
     scan = brand_scan(sponsors)
+    known_sponsors = _KnownSponsors(_accepted_sponsor_keys(db), lambda: community_network.spellings_by_key(db))
     show_names: dict = {}
     patterns_by_id = db.get_ad_patterns_by_ids(pattern_ids)
     ready: list[dict] = []
@@ -617,7 +666,7 @@ def check_readiness(
             payload['base'] = _base_values(pattern, sponsors, payload, override, build_kwargs)
         ready.append(payload)
         tiers.append(entry)
-        found = _readiness_warnings(pattern, payload)
+        found = _readiness_warnings(pattern, payload, known_sponsors)
         if found:
             warnings.append({'id': pid, 'sponsor': _sponsor_name_for(pattern, sponsors), 'warnings': found})
     return Readiness(ready, rejected, warnings, omitted, tiers)

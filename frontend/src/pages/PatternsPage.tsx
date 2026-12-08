@@ -29,6 +29,7 @@ import { ShareButtonContent } from '../components/AdSieveIcon';
 import { PatternImportDialog } from '../components/PatternImportDialog';
 import { formatDateShort, formatDateTime, plural } from '../utils/format';
 import { audioSummaryLabel } from '../utils/patternAudio';
+import { patternSearchRank } from '../utils/patternSearch';
 import {
   SEGMENT_CATEGORY_FILTER_OPTIONS, UNSET_CATEGORY,
 } from '../utils/segmentCategory';
@@ -212,31 +213,29 @@ function PatternsPage() {
   // Memoized so unrelated state changes (modal open, page flips) don't
   // re-filter and re-sort; the copy keeps the sort off any shared array.
   const sortedPatterns = useMemo(() => {
-    const filtered = patterns?.filter(pattern => {
-      if (originFilter === 'user' && pattern.created_by !== 'user') return false;
-      if (originFilter === 'auto' && pattern.created_by === 'user') return false;
-      if (categoryFilter === UNSET_CATEGORY && pattern.category) return false;
+    if (!patterns) return undefined;
+    const query = searchQuery.trim().toLowerCase();
+    const ranked: { pattern: AdPattern; rank: number }[] = [];
+    for (const pattern of patterns) {
+      if (originFilter === 'user' && pattern.created_by !== 'user') continue;
+      if (originFilter === 'auto' && pattern.created_by === 'user') continue;
+      if (categoryFilter === UNSET_CATEGORY && pattern.category) continue;
       if (categoryFilter && categoryFilter !== UNSET_CATEGORY
-          && pattern.category !== categoryFilter) return false;
+          && pattern.category !== categoryFilter) continue;
       // A missing summary (older data) counts as no audio.
       const audioState = pattern.audio?.state ?? 'none';
-      if (audioFilter === 'has' && audioState === 'none') return false;
+      if (audioFilter === 'has' && audioState === 'none') continue;
       if ((audioFilter === 'on' || audioFilter === 'off' || audioFilter === 'none')
-          && audioState !== (audioFilter === 'on' ? 'active' : audioFilter)) return false;
-      if (searchQuery) {
-        const query = searchQuery.toLowerCase();
-        return (
-          pattern.id.toString().includes(query) ||
-          pattern.sponsor?.toLowerCase().includes(query) ||
-          pattern.text_template?.toLowerCase().includes(query) ||
-          pattern.network_id?.toLowerCase().includes(query) ||
-          pattern.dai_platform?.toLowerCase().includes(query) ||
-          pattern.podcast_id?.toLowerCase().includes(query)
-        );
-      }
-      return true;
-    });
-    return filtered && [...filtered].sort((a, b) => {
+          && audioState !== (audioFilter === 'on' ? 'active' : audioFilter)) continue;
+      const rank = query ? patternSearchRank(pattern, query) : 0;
+      if (rank === null) continue;
+      ranked.push({ pattern, rank });
+    }
+    return ranked.sort((x, y) => {
+      // An active search groups by match rank before the chosen sort.
+      if (x.rank !== y.rank) return x.rank - y.rank;
+      const a = x.pattern;
+      const b = y.pattern;
       const aVal = a[sortField];
       const bVal = b[sortField];
 
@@ -253,7 +252,7 @@ function PatternsPage() {
       }
 
       return sortDirection === 'asc' ? comparison : -comparison;
-    });
+    }).map((x) => x.pattern);
   }, [patterns, originFilter, categoryFilter, audioFilter, searchQuery, sortField, sortDirection]);
 
   // Pagination

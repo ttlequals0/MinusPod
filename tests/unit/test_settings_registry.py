@@ -61,6 +61,7 @@ SEED_SNAPSHOT = {
     'date_format': 'auto',
     'time_format': 'auto',
     'week_start': 'auto',
+    'reasoning_fallback_level': 'auto',
     'review_links_in_notes': 'false',
     'ad_chapters_include_held': 'false',
     'ad_chapter_title_format': 'Ad: {label}',
@@ -273,7 +274,7 @@ EXPECTED_AD_RESET_KEYS = {
     'learning_min_confidence', 'learning_min_confidence_long',
     'learning_min_pattern_duration', 'learning_max_pattern_duration',
     'differential_measured_corr_max', 'differential_hold_min_seconds',
-    'dai_differential_overrides_keep', 'splice_veto_enabled',
+    'dai_differential_overrides_keep', 'splice_veto_enabled', 'reasoning_fallback_level',
     'audio_analysis_enabled', 'splice_evidence_enabled',
     'ad_detection_exclude_start_seconds',
     # Provider failover (#806).
@@ -562,7 +563,7 @@ class TestGetDefaults:
             spec.payload_key for spec in SETTINGS_REGISTRY.values()
             if spec.payload_key
         }
-        assert len(payload_keys) == 206
+        assert len(payload_keys) == 207
         assert 'systemoneBaseUrl' in payload_keys
         assert 'failoverWhisperMaxAttempts' in payload_keys
         assert 'audioCuePairOrientWindowSeconds' not in payload_keys

@@ -28,7 +28,9 @@ function Harness({
   chaptersProvider = '',
   reviewProvider = '',
   reviewRoutes,
+  reasoningFallbackLevel = 'auto',
 }: {
+  reasoningFallbackLevel?: string;
   llmEnabled?: boolean;
   omitTemperature?: boolean;
   onSave?: (payload: UpdateSettingsPayload) => void;
@@ -57,9 +59,45 @@ function Harness({
       parallelWindows={4}
       parallelWindowsDefault={4}
       omitTemperature={omitTemperature}
+      reasoningFallbackLevel={reasoningFallbackLevel}
+      reasoningFallbackLevelDefault="auto"
     />
   );
 }
+
+describe('StageTunablesSection: Reasoning fallback level', () => {
+  const select = () => screen.getByRole('combobox', { name: 'Reasoning fallback level' }) as HTMLSelectElement;
+  const reset = () => within(select().parentElement!).getByRole('button', { name: 'Reset' }) as HTMLButtonElement;
+
+  it('offers the three options with Automatic selected and marked as the default', () => {
+    render(<Harness />);
+    expect([...select().options].map((o) => [o.value, o.textContent])).toEqual([
+      ['auto', 'Automatic'], ['low', 'Low effort first'], ['none', 'Reasoning off'],
+    ]);
+    expect(select().value).toBe('auto');
+    expect(screen.getByText(/Default: Automatic\./)).toBeTruthy();
+    expect(select().getAttribute('aria-describedby')).toBeTruthy();
+    expect(reset().disabled).toBe(true);
+  });
+
+  it.each([['low'], ['none']])('saves only the changed value for %s', async (value) => {
+    const saved: UpdateSettingsPayload[] = [];
+    render(<Harness onSave={(p) => saved.push(p)} />);
+    await userEvent.selectOptions(select(), value);
+    await userEvent.click(screen.getByRole('button', { name: 'Save LLM tunables' }));
+    expect(saved).toEqual([{ reasoningFallbackLevel: value }]);
+  });
+
+  it('shows a saved value and Reset puts it back to Automatic without a pending change', async () => {
+    render(<Harness reasoningFallbackLevel="none" />);
+    expect(select().value).toBe('none');
+    expect(reset().disabled).toBe(false);
+    await userEvent.click(reset());
+    expect(select().value).toBe('auto');
+    expect(reset().disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Save LLM tunables' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+});
 
 describe('StageTunablesSection: Do not send temperature toggle', () => {
   it('renders off by default', () => {

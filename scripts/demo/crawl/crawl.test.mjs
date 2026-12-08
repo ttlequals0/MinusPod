@@ -26,6 +26,7 @@ test('expands the search type routes from routes.json', async () => {
   for (const t of ['episode', 'podcast', 'transcript', 'pattern', 'sponsor']) {
     assert.ok(r.includes(`/search?q=the&type=${t}`), t);
   }
+  assert.ok(r.includes('/patterns?tab=sponsors&source=adsieve'), 'the AdSieve sponsor list is fetched only under this filter');
   assert.equal('settingsSections' in real, false);
 });
 

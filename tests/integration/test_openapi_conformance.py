@@ -167,6 +167,8 @@ GET_ROUTES = [
     ('/community-patterns/snapshots', ''),
     ('/community-patterns/outbox', ''),
     ('/community-patterns/outbox', 'ids=1'),
+    ('/community-patterns/network-sponsors', ''),
+    ('/community-patterns/network-stats', ''),
     ('/cue-detections/aggregate', ''),
     ('/patterns', ''),
     ('/patterns/{pattern_id}', ''),

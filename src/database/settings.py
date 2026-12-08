@@ -19,6 +19,8 @@ from config import (
     normalize_model_key, ENV_BACKED_SETTINGS, resolve_env_backed_default,
     coerce_bool_setting, get_env_backed_int,
     STAGE_TUNABLE_DEFAULTS,
+    DEFAULT_REASONING_FALLBACK_LEVEL,
+    REASONING_FALLBACK_LEVELS,
     SYSTEMONE_TUNABLE_DEFAULTS,
     SYSTEMONE_TUNABLE_PROFILE_KEYS,
     DEFAULT_OPENAI_BASE_URL,
@@ -137,14 +139,13 @@ def _one_of(*values: str) -> Callable[[str], bool]:
     return lambda value: value in values
 
 
-# Display settings (date/time/week start). 'auto' follows the browser locale; the
-# rest are explicit. Order matters: US first after 'auto'. week_start lists only
-# the days CLDR uses as a first day of the week anywhere (sun, mon, sat, fri).
+# Display settings: 'auto' follows the browser locale. week_start lists only the days CLDR uses as a week start.
 DATE_FORMAT_VALUES = ('auto', 'mdy', 'dmy', 'iso')
 TIME_FORMAT_VALUES = ('auto', '12h', '24h')
 WEEK_START_VALUES = ('auto', 'sunday', 'monday', 'saturday', 'friday')
-# PUT /settings/ad-detection payload key -> (DB key, allowed values).
-DISPLAY_SETTING_FIELDS = {
+# PUT /settings/ad-detection payload key -> (DB key, allowed values) for plain enum settings.
+ENUM_SETTING_FIELDS = {
+    'reasoningFallbackLevel': ('reasoning_fallback_level', REASONING_FALLBACK_LEVELS),
     'dateFormat': ('date_format', DATE_FORMAT_VALUES),
     'timeFormat': ('time_format', TIME_FORMAT_VALUES),
     'weekStart': ('week_start', WEEK_START_VALUES),
@@ -1168,6 +1169,12 @@ SETTINGS_REGISTRY: dict[str, SettingSpec] = {
         default='0', seeded=True, in_ad_reset=True,
         payload_key='heldWidenSeconds', payload_kind='float'),
 
+    # First retry level when a window exhausts its output budget on reasoning.
+    'reasoning_fallback_level': SettingSpec(
+        default=DEFAULT_REASONING_FALLBACK_LEVEL, seeded=True, in_ad_reset=True,
+        payload_key='reasoningFallbackLevel',
+        validator=_one_of(*REASONING_FALLBACK_LEVELS)),
+
     # Display preferences, applied by the web UI. Not part of the ad-detection reset.
     'date_format': SettingSpec(
         default='auto', seeded=True,
@@ -1403,6 +1410,14 @@ class SettingsMixin:
         )
         row = cursor.fetchone()
         return row['value'] if row else None
+
+    def get_json_setting(self, key: str, default=None):
+        """The setting decoded as a JSON object, or `default` when it is missing, not JSON or not an object."""
+        try:
+            value = json.loads(self.get_setting(key) or '')
+        except ValueError:
+            return default
+        return value if isinstance(value, dict) else default
 
     def get_customized_setting(self, key: str) -> str | None:
         """Value an operator saved; None when the row is missing or still the seeded default."""

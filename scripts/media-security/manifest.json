@@ -385,13 +385,13 @@
     },
     {
       "name": "libsndfile",
-      "source_version": "1.2.2-4",
-      "version": "1.2.2-4+minuspod1",
+      "source_version": "1.2.2-4ubuntu0.26.04.1",
+      "version": "1.2.2-4ubuntu0.26.04.1+minuspod1",
       "source_files": [
         {
-          "file": "libsndfile_1.2.2-4.dsc",
-          "url": "https://archive.ubuntu.com/ubuntu/pool/main/libs/libsndfile/libsndfile_1.2.2-4.dsc",
-          "sha256": "582a7b9cd2f7c0ada8bbbf9787e8f11d2e5778d065bb1c13644e44cdd878af83"
+          "file": "libsndfile_1.2.2-4ubuntu0.26.04.1.dsc",
+          "url": "https://archive.ubuntu.com/ubuntu/pool/main/libs/libsndfile/libsndfile_1.2.2-4ubuntu0.26.04.1.dsc",
+          "sha256": "d309f5090e1a6a3b17bc3c3b2e672168521eedd40c8155a20a6512dbfe738249"
         },
         {
           "file": "libsndfile_1.2.2.orig.tar.gz",
@@ -399,23 +399,13 @@
           "sha256": "ffe12ef8add3eaca876f04087734e6e8e029350082f3251f565fa9da55b52121"
         },
         {
-          "file": "libsndfile_1.2.2-4.debian.tar.xz",
-          "url": "https://archive.ubuntu.com/ubuntu/pool/main/libs/libsndfile/libsndfile_1.2.2-4.debian.tar.xz",
-          "sha256": "00796f90a34180460edf45b4d6930a004238136bd08c85b4a4c704fc30634a84"
+          "file": "libsndfile_1.2.2-4ubuntu0.26.04.1.debian.tar.xz",
+          "url": "https://archive.ubuntu.com/ubuntu/pool/main/libs/libsndfile/libsndfile_1.2.2-4ubuntu0.26.04.1.debian.tar.xz",
+          "sha256": "29fa58a34b6fe45d9e3e825a32c0dbbf71f2dd843bb5c331eb515e0e075e4f95"
         }
       ],
-      "dsc": "libsndfile_1.2.2-4.dsc",
+      "dsc": "libsndfile_1.2.2-4ubuntu0.26.04.1.dsc",
       "patches": [
-        {
-          "file": "libsndfile-37555.patch",
-          "path": "patches/libsndfile-37555.patch",
-          "url": "https://github.com/libsndfile/libsndfile/commit/c32c090ff9bb45e1dae637957c9c9b47b3967623.patch",
-          "sha256": "b89268ccb279b92a5ab573b0541adfe9bd6a4613b47de85b2dd8785f35f275a0",
-          "cves": [
-            "CVE-2026-37555"
-          ],
-          "upstream_commit": "c32c090ff9bb45e1dae637957c9c9b47b3967623"
-        },
         {
           "file": "0001-upstream-1167-mat4.patch",
           "path": "patches/0001-upstream-1167-mat4.patch",
@@ -434,14 +424,14 @@
         {
           "file": "0003-ircam-samplerate-guard.patch",
           "path": "patches/0003-ircam-samplerate-guard.patch",
-          "sha256": "82e9b782ca987ab38e0522abcbfc655ff9bb3769f2df34ab9a7cb5bc08f09679",
+          "sha256": "f04f5b70c7b491aaa52d3b1c305f1ef1b2b96f61c459914ccd1a833861a76dc6",
           "cves": []
         }
       ],
       "runtime_packages": [
         "libsndfile1"
       ],
-      "summary": "Backport audio parser fixes and reject invalid IRCAM sample rates."
+      "summary": "Backport the MAT4 parser fixes and reject invalid IRCAM sample rates on top of Ubuntu's security update."
     }
   ]
 }

@@ -1,6 +1,7 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
+import { mockEpisodeAudio } from './fixtures/audio';
 
 // Screenshots are written only when MINUSPOD_SHOTS names a directory.
 const SHOTS = process.env.MINUSPOD_SHOTS;
@@ -40,7 +41,7 @@ const episode = {
   pendingReviewMarkers: [],
   keptMarkers: [],
   corrections: [],
-  processedUrl: `https://example.com/episodes/${EPISODE_ID}.mp3`,
+  processedUrl: `/episodes/${SLUG}/${EPISODE_ID}.mp3`,
   transcriptAvailable: false,
   hasOriginalAudio: true,
   sponsorBlock: {
@@ -75,6 +76,7 @@ async function mockApi(page: Page, detail: unknown) {
     if (body === undefined) return route.fulfill({ status: 404, contentType: 'application/json', body: '{"error":"not mocked"}' });
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
   });
+  await mockEpisodeAudio(page, [`**/episodes/${SLUG}/${EPISODE_ID}.mp3`, `**/api/v1/feeds/${SLUG}/episodes/${EPISODE_ID}/original.mp3`]);
 }
 
 async function shoot(page: Page, name: string) {

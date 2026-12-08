@@ -5,6 +5,8 @@ import {
   applyServerDisplayPrefs, hasCachedDisplayPrefs, normalizeDisplayPrefs, useDisplayPrefsSync,
 } from '../utils/displayPrefs';
 
+const SETTINGS_WAIT_MS = 3000;
+
 interface DisplayPrefsSync {
   /** False while a browser with no cached prefs waits for the first settings response. */
   ready: boolean;
@@ -19,6 +21,12 @@ export function useSyncDisplayPrefs(enabled = true): DisplayPrefsSync {
   const { data, isError } = useQuery({ queryKey: ['settings'], queryFn: getSettings, enabled });
   const [hadCache] = useState(hasCachedDisplayPrefs);
   const { synced, epoch } = useDisplayPrefsSync();
+  const [timedOut, setTimedOut] = useState(false);
+  useEffect(() => {
+    if (!enabled || isError || synced) return;
+    const timer = setTimeout(() => setTimedOut(true), SETTINGS_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [enabled, isError, synced]);
   useEffect(() => {
     if (!data) return;
     applyServerDisplayPrefs(normalizeDisplayPrefs({
@@ -27,6 +35,10 @@ export function useSyncDisplayPrefs(enabled = true): DisplayPrefsSync {
       weekStart: data.weekStart?.value ?? data.defaults?.weekStart,
     }));
   }, [data]);
-  // A failed settings call must not keep the pages hidden; they fall back to automatic.
-  return { ready: !enabled || hadCache || synced || isError, epoch };
+  // A failed or hung settings call must not keep the pages hidden; they fall back to automatic.
+  const open = !enabled || hadCache || synced || isError || timedOut;
+  // One-way: isError resets when another observer refetches, and auth can resolve after pages mounted.
+  const [wasReady, setWasReady] = useState(false);
+  if (open && !wasReady) setWasReady(true);
+  return { ready: open || wasReady, epoch };
 }

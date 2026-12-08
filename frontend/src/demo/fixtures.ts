@@ -90,6 +90,8 @@ const emptyTable: Array<[RegExp, unknown]> = [
   [/^\/episodes\/(awaiting-approval|held|pending-recuts)$/, queue],
   [/^\/stats\/audio-matching$/, { patternsWithAudio: 0, patternsTotal: 0, audioMatches: 0, foundByAudioOnly: 0, notThisAd: 0 }],
   [/^\/stats\/adsieve$/, { consent: null, enabled: false, contributing: false, adsCut: 0, secondsSaved: 0, patternMatchedAds: 0, topSponsors: [], patternsHeld: 0, patternsByCategory: [], patternsMatched: 0, patternsNeverMatched: 0, upvotesSent: 0, downvotesSent: 0, downvoteReasons: [], contributed: { created: 0, variant: 0, duplicate: 0, rejected: 0 }, protectedPatterns: 0, editedPatterns: 0, removedAfterKeeping: 0, since: null }],
+  [/^\/community-patterns\/network-sponsors$/, { status: 'sync_off', fetchedAt: null, sponsors: [] }],
+  [/^\/community-patterns\/network-stats$/, { status: 'sync_off', fetchedAt: null, stats: null }],
   [/^\/stats\/by-day$/, { days: [] }],
   [/^\/stats\/by-podcast$/, { podcasts: [] }],
   [/^\/stats\/(model-usage|episode-costs)$/, costs],

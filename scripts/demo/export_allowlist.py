@@ -29,7 +29,7 @@ _EMPTIED = (
     '_orphaned_audio_fingerprints', 'episode_feed_details', 'episode_snap_stats',
     'episode_detection_markers',
     'audio_fingerprint_matches', 'deferred_upgrade_steps', 'community_pattern_snapshots', 'community_outbox',
-    'pattern_cut_log', 'community_activity',
+    'pattern_cut_log', 'community_activity', 'community_sponsors',
 )
 
 # Dropped before export; startup recreates them.
@@ -198,7 +198,7 @@ _ALLOW_GENERAL = (
     'process_new_episodes_first', 'volume_threshold_db',
     'transition_threshold_db', 'min_cut_confidence', 'vtt_transcripts_enabled',
     'chapters_enabled', 'chapters_mode', 'chapters_in_notes',
-    'date_format', 'time_format', 'week_start',
+    'date_format', 'time_format', 'week_start', 'reasoning_fallback_level',
     'review_links_in_notes', 'skip_second_pass',
     'transcript_differential_enabled', 'differential_fetch_mode',
     'ad_chapters_include_held', 'ad_chapter_title_format',

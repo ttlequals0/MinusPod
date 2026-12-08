@@ -26,6 +26,24 @@ class SponsorMixin:
         cursor = conn.execute(query)
         return [dict(row) for row in cursor.fetchall()]
 
+    def get_accepted_submission_sponsor_names(self, results: tuple[str, ...]) -> list[str]:
+        """Names and aliases of sponsors that own a pattern whose AdSieve submission ended in one of `results`."""
+        marks = ','.join('?' * len(results))
+        rows = self.get_connection().execute(
+            "SELECT DISTINCT ks.name, ks.aliases FROM ad_patterns ap "  # noqa: S608
+            f"JOIN known_sponsors ks ON ks.id = ap.sponsor_id WHERE ap.community_submit_result IN ({marks})",
+            results).fetchall()
+        names = []
+        for row in rows:
+            names.append(row['name'])
+            try:
+                aliases = json.loads(row['aliases'] or '[]')
+            except json.JSONDecodeError:
+                aliases = []
+            if isinstance(aliases, list):
+                names.extend(a for a in aliases if isinstance(a, str))
+        return names
+
     def get_known_sponsor_by_id(self, sponsor_id: int) -> dict | None:
         """Get a single sponsor by ID."""
         conn = self.get_connection()

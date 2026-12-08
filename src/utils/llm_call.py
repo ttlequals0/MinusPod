@@ -14,9 +14,13 @@ import run_context
 from config import (
     PROVIDER_ANTHROPIC,
     anthropic_model_requires_adaptive_thinking,
+    resolve_reasoning_fallback_level,
     resolve_stage_reasoning,
 )
-from llm_capabilities import supports_json_schema
+from llm_capabilities import (
+    auto_reasoning_fallback_level, low_effort_differs_from_none,
+    requires_adaptive_thinking, supports_json_schema,
+)
 from llm_capabilities import systemone_supported_phases
 from llm_client import (
     is_retryable_error,
@@ -439,26 +443,26 @@ def _finalize_attempt(db, attempt_id, state, response, ctx, *,
 
 def _apply_reasoning_fallback(
     llm_kwargs, *, slug, episode_id, call_label, model=None, provider=None,
+    fallback_level='auto',
 ) -> bool:
-    """Reduce reasoning before the retry an exhausted budget earns; False when
-    it was already as low as it goes and the retry would resend the same request."""
-    if (provider == 'anthropic'
-            and anthropic_model_requires_adaptive_thinking(model)):
-        current = llm_kwargs.get('reasoning_effort')
-        if current in ('low', 'none'):
-            return False
-        llm_kwargs['reasoning_effort'] = 'low'
-        logger.warning(
-            f"[{slug}:{episode_id}] {call_label} reasoning exhausted the output budget; "
-            "retrying with low adaptive effort"
-        )
-        return True
-    if llm_kwargs.get('reasoning_effort') in ('', 'none'):
+    """Lower reasoning one step before a retry (see reasoningFallbackLevel); False when nothing is left."""
+    current = llm_kwargs.get('reasoning_effort')
+    if requires_adaptive_thinking(provider, model):
+        level = None if current in ('low', 'none') else 'low'
+    elif current in ('', 'none'):
+        level = None
+    else:
+        first = (auto_reasoning_fallback_level(provider)
+                 if fallback_level == 'auto' else fallback_level)
+        skip_low = (first == 'none' or current in ('low', 'minimal')
+                    or not low_effort_differs_from_none(provider, model))
+        level = 'none' if skip_low else 'low'
+    if level is None:
         return False
-    llm_kwargs['reasoning_effort'] = 'none'
+    llm_kwargs['reasoning_effort'] = level
     logger.warning(
         f"[{slug}:{episode_id}] {call_label} reasoning exhausted the output budget; "
-        "retrying with reasoning disabled"
+        f"retrying with reasoning effort {level}"
     )
     return True
 
@@ -563,10 +567,10 @@ def _shutdown_requested() -> bool:
 def _sleep_before_retry(delay: float, *, before_wait=None,
                         deadline_at: float | None = None) -> bool:
     """Wait in slices, ending on cancellation, deadline, or shutdown."""
+    before_wait = before_wait or run_context.raise_if_cancelled
     remaining = delay
     while remaining > 0:
-        if before_wait:
-            before_wait()
+        before_wait()
         if _retry_should_stop():
             return False
         if deadline_at is not None:
@@ -578,8 +582,7 @@ def _sleep_before_retry(delay: float, *, before_wait=None,
         slice_seconds = min(RETRY_SLEEP_SLICE_SECONDS, remaining, remaining_deadline)
         time.sleep(slice_seconds)
         remaining -= slice_seconds
-    if before_wait:
-        before_wait()
+    before_wait()
     return not _retry_should_stop() and (
         deadline_at is None or time.monotonic() < deadline_at)
 
@@ -918,9 +921,9 @@ def call_llm(
         episode_id=episode_id,
         pass_name=pass_name,
     )
-    # Shared across both ladder runs on purpose: ReasoningExhaustedError is
-    # never a failover trigger, so only one provider ever spends this retry.
+    # Shared across ladder runs (it also tells failover the retry is spent); exhaustion never triggers failover.
     reasoning_retried = False
+    fallback_level = resolve_reasoning_fallback_level()
 
     original_slot = credential_slot
 
@@ -933,9 +936,7 @@ def call_llm(
         last_error = None
 
         def dispatch():
-            """One dispatch, plus the single retry an exhausted reasoning budget
-            earns wherever in the ladder it lands. A ReasoningExhaustedError out of
-            here has already spent that retry and is terminal for the window."""
+            """One dispatch plus the step-down retries; a ReasoningExhaustedError out of here is terminal."""
             nonlocal reasoning_retried
             partial = None
             call = dict(
@@ -950,54 +951,60 @@ def call_llm(
             except ReasoningExhaustedError as e:
                 if per_request_dispatch:
                     raise
-                if reasoning_retried:
-                    if isinstance(e, AnswerCutOffError):
-                        # The retry is spent; a cut-off answer still beats none.
-                        return e.response
+                error = e
+            while True:
+                if isinstance(error, AnswerCutOffError):
+                    partial = error.response
+                lowered = _apply_reasoning_fallback(
+                    llm_kwargs, slug=slug, episode_id=episode_id,
+                    call_label=call_label, model=model, provider=provider_key,
+                    fallback_level=fallback_level)
+                if reasoning_retried and not lowered:
+                    if partial is not None:
+                        # A cut-off answer beats none.
+                        return partial
                     logger.warning(
                         f"[{slug}:{episode_id}] {call_label} exhausted its output "
                         f"budget again; giving up"
                     )
-                    raise
+                    raise error
                 reasoning_retried = True
-                lowered = _apply_reasoning_fallback(
-                    llm_kwargs, slug=slug, episode_id=episode_id,
-                    call_label=call_label, model=model, provider=provider_key)
-                partial = e.response if isinstance(e, AnswerCutOffError) else None
-            held = _manual_rate_limit_error(provider_key, credential_slot, slug,
-                                            episode_id, phase=phase_key)
-            if partial is None:
-                if held is not None:
-                    raise held
-                # Without the opt-in, a cut-off answer to the retry is returned.
-                return _ledger_call_once(client, llm_kwargs, model,
-                                         **{**call, 'cut_off_answer_is_failure': False})
-            # A partial answer is in hand: any answer the retry returns replaces
-            # it, and a retry that fails or cannot help keeps it.
-            if held is not None or not lowered:
-                return partial
-            try:
-                # Without pass_name a provider that rejects the lowered effort
-                # raises instead of moving the whole pass to its defaults, and
-                # without the opt-in a second cut-off answer is returned.
-                return _ledger_call_once(
-                    client, {**llm_kwargs, 'pass_name': None}, model,
-                    **{**call, 'cut_off_answer_is_failure': False})
-            except Exception as retry_error:
-                from cancel import ProcessingCancelled, ProcessingOwnershipLost
-                if isinstance(retry_error, (ProcessingCancelled, ProcessingOwnershipLost,
-                                            ProviderAccountChangedError)):
-                    raise
-                logger.warning(
-                    f"[{slug}:{episode_id}] {call_label} retry failed ({retry_error}); "
-                    "keeping the cut-off answer"
-                )
-                return partial
+                held = _manual_rate_limit_error(provider_key, credential_slot, slug,
+                                                episode_id, phase=phase_key)
+                if partial is None:
+                    if held is not None:
+                        raise held
+                    retry_kwargs = llm_kwargs
+                else:
+                    # A retry's answer replaces the partial; a failed or useless retry keeps it.
+                    if held is not None or not lowered:
+                        return partial
+                    # No pass_name: a rejected lowered effort raises instead of resetting the pass.
+                    retry_kwargs = {**llm_kwargs, 'pass_name': None}
+                try:
+                    # A cut-off answer to the retry is returned, not raised.
+                    return _ledger_call_once(
+                        client, retry_kwargs, model,
+                        **{**call, 'cut_off_answer_is_failure': False})
+                except ReasoningExhaustedError as e:
+                    error = e
+                except Exception as retry_error:
+                    from cancel import ProcessingCancelled, ProcessingOwnershipLost
+                    if partial is None or isinstance(
+                            retry_error, (ProcessingCancelled, ProcessingOwnershipLost,
+                                          ProviderAccountChangedError)):
+                        raise
+                    logger.warning(
+                        f"[{slug}:{episode_id}] {call_label} retry failed ({retry_error}); "
+                        "keeping the cut-off answer"
+                    )
+                    return partial
 
         for attempt in range(1 if per_request_dispatch else max_retries + 1):
             # Manual rate-limit backstop (#747): re-checked before every dispatch,
             # not once up front, so a cap crossed mid-retry defers instead of
             # burning more requests. Admission is still the primary gate.
+            run_context.raise_if_cancelled()
             held = _manual_rate_limit_error(provider_key, credential_slot, slug,
                                             episode_id, phase=phase_key)
             if held is not None:
@@ -1008,6 +1015,8 @@ def call_llm(
                     _end_rate_limit_streak(provider_key, credential_slot)
                 return response, None
             except Exception as e:
+                if run_context.is_cancellation(e):
+                    raise
                 last_error = e
                 if isinstance(e, ReasoningExhaustedError):
                     break
@@ -1090,6 +1099,8 @@ def call_llm(
                     )
                     return response, None
                 except Exception as e:
+                    if run_context.is_cancellation(e):
+                        raise
                     last_error = e
                     if isinstance(e, ReasoningExhaustedError):
                         break
@@ -1130,6 +1141,8 @@ def call_llm(
                 stage_tunable_prefix=stage_tunable_prefix,
                 reasoning_retried=reasoning_retried)
         except Exception as e:
+            if run_context.is_cancellation(e):
+                raise
             logger.warning(f"[{slug}:{episode_id}] {call_label} failover dispatch errored: {e}")
             last_error = _failover_result_error(e, last_error)
             response = None

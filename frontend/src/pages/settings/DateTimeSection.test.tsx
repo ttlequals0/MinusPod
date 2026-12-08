@@ -74,4 +74,22 @@ describe('DateTimeSection', () => {
     expect(JSON.parse(localStorage.getItem('minuspod.displayPrefs') ?? '{}')).toMatchObject({ dateFormat: 'dmy' });
     expect(select.value).toBe('dmy');
   });
+
+  it('locks the selects while a save is pending so saves cannot overlap', async () => {
+    let release!: (v: unknown) => void;
+    mockUpdateSettings.mockReturnValue(new Promise((resolve) => { release = resolve; }));
+    renderSection();
+    // A collapsed section is inert, and an inert select cannot take focus.
+    await userEvent.click(screen.getByRole('button', { name: /Date and time/ }));
+    const date = await screen.findByLabelText('Date format') as HTMLSelectElement;
+    const time = screen.getByLabelText('Time format') as HTMLSelectElement;
+    await waitFor(() => expect(date.disabled).toBe(false));
+    await userEvent.selectOptions(date, 'iso');
+    await waitFor(() => expect(time.disabled).toBe(true));
+    expect(date.disabled).toBe(true);
+    release({ message: 'ok' });
+    await waitFor(() => expect(time.disabled).toBe(false));
+    await waitFor(() => expect(document.activeElement).toBe(date));
+    expect(mockUpdateSettings).toHaveBeenCalledTimes(1);
+  });
 });

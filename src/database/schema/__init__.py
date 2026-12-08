@@ -278,6 +278,7 @@ class SchemaMixin(DeferredUpgradeMixin):
         'community_outbox',
         'pattern_cut_log',
         'community_activity',
+        'community_sponsors',
     )
 
     def _create_new_tables_only(self, conn):

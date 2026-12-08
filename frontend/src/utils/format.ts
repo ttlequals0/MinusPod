@@ -51,7 +51,8 @@ export function formatDate(dateStr: string | null): string {
   if (!dateStr) return '-';
   const d = new Date(dateStr);
   const { dateFormat } = getDisplayPrefs();
-  if (dateFormat === 'auto' || Number.isNaN(d.getTime())) return d.toLocaleDateString();
+  if (Number.isNaN(d.getTime())) return '-';
+  if (dateFormat === 'auto') return d.toLocaleDateString();
   return numericDate(d, dateFormat);
 }
 
@@ -60,6 +61,7 @@ export function formatDate(dateStr: string | null): string {
 export function formatDateShort(dateStr: string | null): string {
   if (!dateStr) return '-';
   const d = new Date(dateStr);
+  if (Number.isNaN(d.getTime())) return '-';
   const { dateFormat } = getDisplayPrefs();
   if (dateFormat === 'iso') return numericDate(d, 'iso');
   if (dateFormat !== 'auto') return numericDate(d, dateFormat, 2);
@@ -221,6 +223,6 @@ export function formatElapsed(seconds: number): string {
   return `${s}s`;
 }
 
-export function plural(n: number, word: string): string {
-  return `${n} ${word}${n === 1 ? '' : 's'}`;
+export function plural(n: number, word: string, grouped = false): string {
+  return `${grouped ? n.toLocaleString() : n} ${word}${n === 1 ? '' : 's'}`;
 }

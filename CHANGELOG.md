@@ -8,7 +8,45 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
-## [Unreleased]
+## [2.104.13] - 2026-12-07
+
+### Fixed
+
+- Editing a provider's base URL straight after opening Settings could check for affected runs against an empty value. The account switch check now waits for the value you typed.
+
+## [2.104.12] - 2026-12-07
+
+### Changed
+
+- The Stats page Network group shows Active users (instances with a pattern or vote the AdSieve server accepted).
+
+## [2.104.11] - 2026-12-07
+
+### Added
+
+- AdSieve sync also copies the server's sponsor list and network totals, at most once an hour. They are for display only: detection, matching and your known sponsors never read them. A new copy replaces the old one only after it passes validation. Nothing is requested with consent set to Neither.
+- The Sponsors tab has a Source filter: All, Local (the default, unchanged) and AdSieve. AdSieve rows show the aliases and the network pattern count, and are read only. In All, a sponsor you have that AdSieve also lists appears once, as your row marked Also on AdSieve.
+- The Stats page AdSieve section has a Network group with totals for the whole AdSieve network: patterns, sponsors, shows, active users, patterns added in the last 7 days, the latest change, and patterns by tier and category.
+- The Patterns export check no longer calls a sponsor new when it is on the AdSieve sponsor list. When your spelling differs from the network's, or a new sponsor is close to a listed name, the warning suggests the AdSieve spelling. The review step and a pattern's Share tab offer it as a **Use** button.
+- Settings > AI and transcription > LLM tunables has a Reasoning fallback level setting: Automatic, Low effort first or Reasoning off.
+- API: `GET /api/v1/community-patterns/network-sponsors` and `GET /api/v1/community-patterns/network-stats` serve the stored copies. Export warnings can carry a `suggestion` field and the new code `sponsor_spelling`. The setting is `reasoningFallbackLevel` (`auto`, `low` or `none`).
+
+### Changed
+
+- Patterns page search lists sponsor matches first: a sponsor that equals the search term, then sponsors that start with it, then sponsors that contain it. Patterns that match only in the ad text, network, platform or podcast come last. The chosen sort still orders patterns within each group.
+- Sponsor search treats `l`, `I`, `1` and `|` as the same letter, so a search for `lnk` finds a sponsor spelled `Ink`. This applies to the Patterns page, the Sponsors tab and the sponsor field in the ad editor, which now suggests `Ink` instead of offering to add a duplicate.
+- The AdSieve version check no longer pauses submitting and voting when the server reports a newer minor API version. A newer minor version only adds to the API. A different major version, or a minor version older than the one MinusPod expects, still pauses. Before, any different minor version paused while the major version was 0.
+- When a detection window uses its whole output budget on reasoning, the retry lowers reasoning one level at a time: low effort first, then reasoning off only if that also runs out. Before, most providers went straight to off, which a local reasoning model showed is worse at ad boundaries. On Automatic, the Ollama provider still goes straight to off, because many local models only support thinking on or off. (#1184)
+
+## [2.104.10] - 2026-12-07
+
+### Changed
+
+- The bundled libsndfile is rebuilt on Ubuntu's `1.2.2-4ubuntu0.26.04.1` security update, which adds fixes for CVE-2025-52194 and CVE-2026-109828. The local fix for CVE-2026-37555 is dropped because Ubuntu now carries it. The MAT4 fixes and the IRCAM sample-rate check stay. (#1183)
+- The export readiness check stops warning "new sponsor, check the spelling" once AdSieve has accepted a pattern from this instance for that sponsor. The first pattern for a sponsor still gets the warning.
+- AdSieve's documentation notes that shared patterns could lower LLM use as more known ads are contributed.
+
+## [2.104.9] - 2026-12-07
 
 ### Added
 
@@ -16,9 +54,16 @@ release notes.
 - The "Episodes processed by day" chart starts on the chosen first day of week. With Automatic, browsers in Monday-first regions now see Monday first; Firefox, which does not report a first day, keeps Sunday.
 - Day-based stats endpoints (`/stats/by-day` and every stats route with `from`/`to`) accept a `tz` query parameter with an IANA time zone. The web interface sends the browser's zone. Without it the days are UTC as before, so existing API clients see no change. The Python `tzdata` package is now a dependency, so zone names the system database lacks (such as `Asia/Calcutta`, which some browsers report) still resolve.
 
+### Changed
+
+- The OpenAI-compatible provider now sends the response cap as `max_tokens`. Endpoints at `api.openai.com` and Azure OpenAI, and the OpenRouter provider, still get `max_completion_tokens`. An endpoint that rejects the field with a 400 is retried once with the other name, as before.
+- Dependency updates: anthropic 2.17.0, openai 3.63.0, cryptography 51.0.0, certifi 2026.11.20, soupsieve 4.1.4 and wavesurfer.js 8.1.1.
+
 ### Fixed
 
 - "Episodes processed by day" counted UTC weekdays, so an episode processed shortly after local midnight landed on the previous day. It now counts days in the browser's time zone, and the Stats From and To dates select whole local days.
+- The Max tokens settings now reach Ollama and other self-hosted servers behind the OpenAI-compatible provider. Ollama's `/v1` endpoint ignores `max_completion_tokens`, so a thinking model could run until the request timeout, and the retry with reasoning off never started. (#1180)
+- Cancelling an episode during ad detection, verification or review now stops the pass once the model request in flight returns or times out. Before, the remaining retries and windows of that pass ran first, which could take over an hour with a slow local model. (#1181)
 
 ## [2.104.8] - 2026-12-06
 

@@ -156,10 +156,10 @@ def test_changing_the_server_url_clears_the_reason(db):
 def test_a_contract_refresh_stamps_the_contract_without_recording_reachable(db):
     class Client:
         def get_health(self, base_url, timeout=None):
-            return R('ok', 200, {'status': 'healthy', 'contract_version': '0.16.0'})
+            return R('ok', 200, {'status': 'healthy', 'contract_version': '0.18.0'})
 
     community_contract.refresh(db, Client(), force=True)
-    assert db.get_setting(reach.REACHABLE_KEY) is None and community_contract.stored_contract(db) == '0.16.0'
+    assert db.get_setting(reach.REACHABLE_KEY) is None and community_contract.stored_contract(db) == '0.18.0'
     server = community_consent.server_url(db)
     community_contract.record_health(db, R('unavailable', 503), server)
-    assert db.get_setting(reach.REACHABLE_KEY) == '0' and community_contract.stored_contract(db) == '0.16.0'
+    assert db.get_setting(reach.REACHABLE_KEY) == '0' and community_contract.stored_contract(db) == '0.18.0'

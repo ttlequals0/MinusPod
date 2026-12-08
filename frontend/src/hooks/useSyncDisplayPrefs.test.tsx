@@ -1,12 +1,16 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { renderHook, waitFor } from '@testing-library/react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, renderHook, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { useSyncDisplayPrefs } from './useSyncDisplayPrefs';
 import { getDisplayPrefs, resetDisplayPrefsSync, setDisplayPrefs } from '../utils/displayPrefs';
 
 const { mockGetSettings } = vi.hoisted(() => ({ mockGetSettings: vi.fn() }));
 vi.mock('../api/settings', () => ({ getSettings: (...a: unknown[]) => mockGetSettings(...a) }));
+
+function makeWrapper(qc: QueryClient) {
+  return ({ children }: { children: ReactNode }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>;
+}
 
 function wrapper({ children }: { children: ReactNode }) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -76,6 +80,51 @@ describe('useSyncDisplayPrefs', () => {
     mockGetSettings.mockRejectedValue(new Error('boom'));
     const { result } = renderHook(() => useSyncDisplayPrefs(), { wrapper });
     await waitFor(() => expect(result.current.ready).toBe(true));
+  });
+
+  it('stays ready when a second observer refetches the failed settings query', async () => {
+    localStorage.clear();
+    mockGetSettings.mockReset();
+    mockGetSettings.mockRejectedValueOnce(new Error('boom')).mockReturnValue(new Promise(() => {}));
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const seen: boolean[] = [];
+    const { result } = renderHook(() => {
+      const sync = useSyncDisplayPrefs();
+      seen.push(sync.ready);
+      // The page's own observer of the same query, mounted once the gate opens.
+      useQuery({ queryKey: ['settings'], queryFn: mockGetSettings, enabled: sync.ready });
+      return sync;
+    }, { wrapper: makeWrapper(qc) });
+    await waitFor(() => expect(result.current.ready).toBe(true));
+    const opened = seen.indexOf(true);
+    await waitFor(() => expect(mockGetSettings.mock.calls.length).toBeGreaterThan(1));
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(seen.slice(opened).every(Boolean)).toBe(true);
+  });
+
+  it('opens the gate after a bounded wait when settings never respond', async () => {
+    vi.useFakeTimers();
+    try {
+      localStorage.clear();
+      mockGetSettings.mockReturnValue(new Promise(() => {}));
+      const { result } = renderHook(() => useSyncDisplayPrefs(), { wrapper });
+      expect(result.current.ready).toBe(false);
+      await act(async () => { await vi.advanceTimersByTimeAsync(2900); });
+      expect(result.current.ready).toBe(false);
+      await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+      expect(result.current.ready).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('stays ready when it becomes enabled with nothing cached and settings pending', () => {
+    localStorage.clear();
+    mockGetSettings.mockReset().mockReturnValue(new Promise(() => {}));
+    const { result, rerender } = renderHook(({ on }) => useSyncDisplayPrefs(on), { wrapper, initialProps: { on: false } });
+    expect(result.current.ready).toBe(true);
+    rerender({ on: true });
+    expect(result.current.ready).toBe(true);
   });
 
   it('is ready and idle when disabled', () => {

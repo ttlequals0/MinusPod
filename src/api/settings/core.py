@@ -699,6 +699,8 @@ def _build_settings_payload():
         'chaptersEnabled': _sv('chapters_enabled', chapters_enabled),
         'chaptersMode': _sv('chapters_mode', chapters_mode),
         'chaptersInNotes': _sv('chapters_in_notes', chapters_in_notes),
+        'reasoningFallbackLevel': _sv(
+            'reasoning_fallback_level', _display_setting(settings, 'reasoning_fallback_level')),
         'dateFormat': _sv('date_format', _display_setting(settings, 'date_format')),
         'timeFormat': _sv('time_format', _display_setting(settings, 'time_format')),
         'weekStart': _sv('week_start', _display_setting(settings, 'week_start')),

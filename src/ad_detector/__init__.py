@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from typing import NamedTuple
 
 from audio_enforcer import AudioEnforcer
-from cancel import _check_cancel
+from cancel import CANCEL_EXCEPTIONS, _check_cancel
 from llm_client import (
     get_llm_client, get_api_key, route_has_credential, LLMClient,
     is_connectivity_error, is_retryable_error, is_not_found_error,
@@ -25,7 +25,7 @@ from llm_client import (
     StructuralRateLimitError, ProviderRateLimitedError,
 )
 from llm_route import client_for_route, live_route_params
-from run_context import route_for_phase, run_in_worker_thread
+from run_context import raise_if_cancelled, route_for_phase, run_in_worker_thread
 from sponsor_context import description_sponsor_re
 from sponsor_normalize import segment_category_for
 from transcript_differential import spans_overlapping
@@ -1570,6 +1570,8 @@ class AdDetector:
             percent = progress_base + int((done / total) * progress_range)
             try:
                 progress_callback(f"detecting:{done}/{total}", percent)
+            except CANCEL_EXCEPTIONS:
+                raise
             except Exception as e:
                 logger.warning(f"progress_callback raised: {e}")
 
@@ -1579,6 +1581,7 @@ class AdDetector:
         stop_event = threading.Event()
 
         def _run_one(idx):
+            raise_if_cancelled()
             with window_stop_signal(stop_event):
                 return worker(
                     window_idx=idx, window=windows[idx], total_windows=total, **kwargs
@@ -1610,8 +1613,14 @@ class AdDetector:
                        for i in range(total)}
             for fut in as_completed(futures):
                 i = futures[fut]
-                ordered[i] = fut.result()
-                _report_progress()
+                try:
+                    ordered[i] = fut.result()
+                    _report_progress()
+                except CANCEL_EXCEPTIONS:
+                    stop_event.set()
+                    for pending in futures:
+                        pending.cancel()
+                    raise
                 if fail_fast and ordered[i].failed:
                     # Queued windows must not dispatch; in-flight ones finish
                     # on executor exit but are not collected.
@@ -1700,7 +1709,12 @@ class AdDetector:
                     for lost in lost_results
                 }
                 for fut in as_completed(futures):
-                    _handle(futures[fut], fut.result)
+                    try:
+                        _handle(futures[fut], fut.result)
+                    except CANCEL_EXCEPTIONS:
+                        for pending in futures:
+                            pending.cancel()
+                        raise
 
         if hold_error is not None:
             return recovered, hold_error
@@ -2230,6 +2244,8 @@ class AdDetector:
                 "windows_failure_classes": window_losses,
             }
 
+        except CANCEL_EXCEPTIONS:
+            raise
         except Exception as e:
             logger.error(f"[{slug}:{episode_id}] Ad detection failed: {e}")
             return {"ads": [], "status": "failed", "error": redact_log_text(str(e)),
@@ -2685,6 +2701,8 @@ class AdDetector:
                         result = {"ads": inverted, "status": "success",
                                   "raw_response": "", "prompt": "keep-content inversion",
                                   "model": model}
+                except CANCEL_EXCEPTIONS:
+                    raise
                 except Exception as e:
                     logger.warning(f"[{slug}:{episode_id}] keep-content errored, "
                                    f"falling back to blacklist: {e}")
@@ -3817,6 +3835,8 @@ class AdDetector:
                 "windows_failure_classes": window_losses,
             }
 
+        except CANCEL_EXCEPTIONS:
+            raise
         except Exception as e:
             logger.error(f"[{slug}:{episode_id}] Verification detection failed: {e}")
             return {"ads": [], "status": "failed", "error": redact_log_text(str(e)),

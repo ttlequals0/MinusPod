@@ -1159,3 +1159,15 @@ def test_dormant_and_unfetched_settings_round_trip(temp_db):
 def test_dormant_and_unfetched_settings_reject_bad_values(temp_db, key, value):
     with pytest.raises(ConfigTransferError):
         config_transfer.build_preview(temp_db, _document({key: value}), 'global')
+
+
+@pytest.mark.parametrize('level', ['auto', 'low', 'none'])
+def test_reasoning_fallback_level_round_trips_and_rejects_bad_values(temp_db, level):
+    document = _document({'reasoning_fallback_level': level})
+    preview = config_transfer.build_preview(temp_db, document, 'global')
+    config_transfer.apply_config(temp_db, document, 'global', None, preview['previewToken'])
+    exported = config_transfer.export_config(temp_db, '2.98.2')
+    assert exported['settings']['reasoning_fallback_level'] == level
+    with pytest.raises(ConfigTransferError):
+        config_transfer.build_preview(
+            temp_db, _document({'reasoning_fallback_level': 'high'}), 'global')

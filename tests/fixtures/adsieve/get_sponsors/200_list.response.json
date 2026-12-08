@@ -1,0 +1,29 @@
+{
+  "status": 200,
+  "body": {
+    "sponsors": [
+      {
+        "name": "Acme",
+        "aliases": [
+          "Acme Corp"
+        ],
+        "patterns": 2,
+        "seed": false
+      },
+      {
+        "name": "BetterHelp",
+        "aliases": [
+          "Better Help"
+        ],
+        "patterns": 1,
+        "seed": true
+      },
+      {
+        "name": "Example Co",
+        "aliases": [],
+        "patterns": 1,
+        "seed": false
+      }
+    ]
+  }
+}

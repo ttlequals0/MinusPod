@@ -1057,6 +1057,17 @@ COMMUNITY_ACTIVITY_INDEX_SQL = (
     "CREATE INDEX IF NOT EXISTS idx_community_activity_kind ON community_activity(kind)",
 )
 
+# The AdSieve server's sponsor list, display only: replaced whole by a sync and never read by detection or matching.
+TABLE_DDL['community_sponsors'] = """CREATE TABLE IF NOT EXISTS community_sponsors (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    aliases TEXT NOT NULL DEFAULT '[]',
+    patterns INTEGER NOT NULL DEFAULT 0,
+    seed INTEGER NOT NULL DEFAULT 0,
+    keys TEXT NOT NULL DEFAULT '[]',
+    fetched_at TEXT NOT NULL
+)"""
+
 TABLE_DDL['ad_scope_networks'] = """CREATE TABLE IF NOT EXISTS ad_scope_networks (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
@@ -1417,4 +1428,5 @@ CREATE INDEX IF NOT EXISTS idx_addressing_log_podcast ON addressing_log(podcast_
 """ + ";\n".join(PATTERN_CUT_LOG_INDEX_SQL) + """;
 """ + TABLE_DDL['community_activity'] + """;
 """ + ";\n".join(COMMUNITY_ACTIVITY_INDEX_SQL) + """;
+""" + TABLE_DDL['community_sponsors'] + """;
 """

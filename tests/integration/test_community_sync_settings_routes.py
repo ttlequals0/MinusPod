@@ -161,7 +161,7 @@ def test_changing_categories_requests_full_sync(app_client, db):
 def test_server_url_change_resets_the_cursor_and_server_state(app_client, db):
     db.set_setting('community_sync_cursor', '77', is_default=False)
     db.set_setting('community_ad_scopes_version', '3', is_default=False)
-    community_contract.store_contract(db, '0.16.0')
+    community_contract.store_contract(db, '0.18.0')
     community_contract.store_checked(db, '2026-12-03T10:00:00Z')
     same = app_client.get(URL).get_json()['serverUrl']
     _put(app_client, {'serverUrl': same})
@@ -268,18 +268,18 @@ def test_host_change_marks_the_server_changed_but_a_path_change_does_not(app_cli
 def test_settings_reports_writes_paused_only_for_a_known_mismatch(app_client, db):
     db.set_setting('community_consent', 'contribute', is_default=False)
     assert app_client.get(URL).get_json()['writesPaused'] is None
-    community_contract.store_contract(db, '0.16.0')
+    community_contract.store_contract(db, '0.18.0')
     assert app_client.get(URL).get_json()['writesPaused'] is None
-    community_contract.store_contract(db, '0.15.2')
+    community_contract.store_contract(db, '0.17.2')
     resp = app_client.get(URL)
-    assert resp.get_json()['writesPaused'] == {'reason': 'contract_mismatch', 'server': '0.15.2', 'pinned': '0.16.0'}
+    assert resp.get_json()['writesPaused'] == {'reason': 'contract_mismatch', 'server': '0.17.2', 'pinned': '0.18.0'}
     assert_response_conforms('get', '/settings/community-sync', resp)
 
 
 @pytest.mark.parametrize('consent', ['neither', 'receive'])
 def test_settings_hides_the_pause_unless_contributing(app_client, db, consent):
     db.set_setting('community_consent', 'contribute', is_default=False)
-    community_contract.store_contract(db, '0.15.2')
+    community_contract.store_contract(db, '0.17.2')
     assert app_client.get(URL).get_json()['writesPaused'] is not None
     db.set_setting('community_consent', consent, is_default=False)
     assert app_client.get(URL).get_json()['writesPaused'] is None

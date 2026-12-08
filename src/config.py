@@ -2550,6 +2550,17 @@ def resolve_stage_reasoning(prefix: str, settings: dict | None = None,
     return get_stage_tunable(key, settings=settings)
 
 
+REASONING_FALLBACK_LEVELS = ('auto', 'low', 'none')
+DEFAULT_REASONING_FALLBACK_LEVEL = 'auto'
+
+
+def resolve_reasoning_fallback_level() -> str:
+    """Stored fallback level (auto, low or none); an invalid stored value gives the default."""
+    from llm_client import _get_cached_setting  # lazy: llm_client imports config
+    value = str(_get_cached_setting('reasoning_fallback_level') or '').strip().lower()
+    return value if value in REASONING_FALLBACK_LEVELS else DEFAULT_REASONING_FALLBACK_LEVEL
+
+
 def resolve_stage_tunables(prefix: str, settings: dict | None = None,
                            provider: str | None = None, model: str | None = None):
     """Resolve stage tunables using the routed provider and model."""

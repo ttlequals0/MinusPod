@@ -67,8 +67,8 @@ def _rate_limit_reset(body, headers) -> str:
     return min(reset, now + RATE_LIMIT_MAX).strftime(ISO_FORMAT)
 
 
-def _is_int(value) -> bool:
-    return isinstance(value, int) and not isinstance(value, bool)
+def _is_int(value, minimum: int | None = None) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and (minimum is None or value >= minimum)
 
 
 def _changes_shape_ok(body) -> bool:
@@ -194,6 +194,14 @@ def get_shows(base_url: str, prefix: str) -> Result:
     if not isinstance(prefix, str) or not _PREFIX_RE.fullmatch(prefix):
         return Result('refused', None, None, None, 'invalid show prefix')
     return _send('GET', base_url, f'/v1/shows/{prefix}', max_bytes=LARGE_BODY_BYTES, shape_ok=_shows_shape_ok)
+
+
+def get_sponsors(base_url: str) -> Result:
+    return _send('GET', base_url, '/v1/sponsors', max_bytes=LARGE_BODY_BYTES)
+
+
+def get_stats(base_url: str) -> Result:
+    return _send('GET', base_url, '/v1/stats')
 
 
 def submit_pattern(base_url: str, instance_id: str, body: dict) -> Result:

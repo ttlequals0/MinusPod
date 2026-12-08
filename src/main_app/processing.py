@@ -11,7 +11,7 @@ from ad_validator import user_trimmed_keep_ranges
 import audio_peaks
 from audio_processor import AudioProcessor
 from cancel import (
-    ProcessingCancelled, ProcessingOwnershipLost, _check_cancel,
+    CANCEL_EXCEPTIONS, ProcessingCancelled, ProcessingOwnershipLost, _check_cancel,
     _cancel_events, _cancel_events_lock,
 )
 
@@ -178,7 +178,7 @@ def _process_episode_background(slug, episode_id, original_url, title, podcast_n
     """Background thread wrapper for process_episode with queue management."""
     ctx = run_context.begin(slug, episode_id, run_id=run_id)
     ctx.llm_cancel_check = lambda: _check_cancel(cancel_event, slug, episode_id, run_id)
-    ctx.llm_cancel_exceptions = (ProcessingCancelled, ProcessingOwnershipLost)
+    ctx.llm_cancel_exceptions = CANCEL_EXCEPTIONS
     queue = ProcessingQueue()
     start_time = time.time()
     # The run log is bracketed here, not inside process_episode: the fallback

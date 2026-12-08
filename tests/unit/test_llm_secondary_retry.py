@@ -74,8 +74,8 @@ def test_persistent_empty_completion_keeps_six_attempts(no_retry_wait):
     assert all(call['reasoning_effort'] is None for call in client.call_kwargs)
 
 
-@pytest.mark.parametrize('provider', ['openai-compatible', 'openrouter', 'ollama'])
-def test_reasoning_exhaustion_retry_disables_reasoning(
+@pytest.mark.parametrize('provider', ['openai-compatible', 'openrouter'])
+def test_reasoning_exhaustion_retry_steps_down_to_low(
         provider, monkeypatch, no_retry_wait):
     exhausted = SimpleNamespace(
         choices=[SimpleNamespace(
@@ -118,6 +118,7 @@ def test_reasoning_exhaustion_retry_disables_reasoning(
         window_label='w',
         phase_key='test',
         reasoning_effort='high',
+        provider=provider,
     )
 
     assert error is None
@@ -126,10 +127,10 @@ def test_reasoning_exhaustion_retry_disables_reasoning(
     reasoning_key = 'extra_body' if provider == 'openrouter' else 'reasoning_effort'
     if provider == 'openrouter':
         assert first.kwargs[reasoning_key] == {'reasoning': {'effort': 'high'}}
-        assert second.kwargs[reasoning_key] == {'reasoning': {'effort': 'none'}}
+        assert second.kwargs[reasoning_key] == {'reasoning': {'effort': 'low'}}
     else:
         assert first.kwargs[reasoning_key] == 'high'
-        assert second.kwargs[reasoning_key] == 'none'
+        assert second.kwargs[reasoning_key] == 'low'
     assert {
         key: value for key, value in first.kwargs.items()
         if key != reasoning_key
@@ -184,7 +185,7 @@ def test_anthropic_reasoning_exhaustion_retry_omits_thinking(
     assert no_retry_wait == []
 
 
-def test_reasoning_none_rejection_uses_pass_fallback_after_exhaustion(
+def test_reasoning_low_rejection_uses_pass_fallback_after_exhaustion(
         monkeypatch, no_retry_wait, caplog):
     episode_id = 'reasoning-fallback'
     clear_fallback(episode_id, PASS_AD_DETECTION_1)
@@ -238,6 +239,7 @@ def test_reasoning_none_rejection_uses_pass_fallback_after_exhaustion(
             phase_key='test',
             reasoning_effort='high',
             pass_name=PASS_AD_DETECTION_1,
+            provider='openai-compatible',
         )
         notices = ctx.thinking_notices('run-1')
     finally:
@@ -247,7 +249,7 @@ def test_reasoning_none_rejection_uses_pass_fallback_after_exhaustion(
     assert response.content == '[]'
     first, rejected, recovered = sdk.chat.completions.create.call_args_list
     assert first.kwargs['reasoning_effort'] == 'high'
-    assert rejected.kwargs['reasoning_effort'] == 'none'
+    assert rejected.kwargs['reasoning_effort'] == 'low'
     assert 'reasoning_effort' not in recovered.kwargs
     assert recovered.kwargs['max_tokens'] == 4096
     assert is_fallback_set(episode_id, PASS_AD_DETECTION_1) is True
@@ -255,7 +257,7 @@ def test_reasoning_none_rejection_uses_pass_fallback_after_exhaustion(
         'pass': PASS_AD_DETECTION_1,
         'provider': 'openai-compatible',
         'model': 'test-model',
-        'requested': 'none',
+        'requested': 'low',
         'compatibility': 'required',
         'fallback': {
             'max_tokens': 4096,
@@ -809,3 +811,123 @@ def test_cut_off_answer_after_the_retry_was_spent_is_kept(no_retry_wait):
     assert error is None
     assert response is partial
     assert client.calls == 3
+
+
+@pytest.mark.parametrize('provider,model,start,expected', [
+    ('openai-compatible', 'm', None, 'low'),
+    ('openai-compatible', 'm', 'high', 'low'),
+    ('openai-compatible', 'm', 'medium', 'low'),
+    ('openai-compatible', 'm', 'xhigh', 'low'),
+    ('openai-compatible', 'm', 'low', 'none'),
+    ('openai-compatible', 'm', 'minimal', 'none'),
+    ('openai-compatible', 'm', 'none', False),
+    ('openai-compatible', 'm', '', False),
+    ('openrouter', 'm', 'high', 'low'),
+    ('ollama', 'm', None, 'none'),
+    ('anthropic', 'claude-sonnet-5-5', None, 'low'),
+    ('anthropic', 'claude-sonnet-5-5', 'high', 'low'),
+    ('anthropic', 'claude-sonnet-5-5', 'low', False),
+    ('anthropic', 'claude-sonnet-5-5', 'none', False),
+    # Budget-only Anthropic models treat low and none alike: skip straight to none.
+    ('anthropic', 'claude-3-7-sonnet', 2048, 'none'),
+    ('anthropic', 'claude-3-7-sonnet', None, 'none'),
+])
+def test_reasoning_fallback_steps_one_level(provider, model, start, expected):
+    kwargs = {'reasoning_effort': start}
+
+    lowered = llm_call._apply_reasoning_fallback(
+        kwargs, slug='t', episode_id='e', call_label='w', model=model,
+        provider=provider)
+
+    assert lowered is (expected is not False)
+    assert kwargs['reasoning_effort'] == (start if expected is False else expected)
+
+
+def _exhausted():
+    return SimpleNamespace(
+        content='', reasoning_present=True, finish_reason='length')
+
+
+def _call_openai_compatible(client, **overrides):
+    kwargs = dict(
+        llm_client=client, model='test-model', system_prompt='sys',
+        prompt='user', llm_timeout=1.0, max_retries=1, max_tokens=4096,
+        slug='t', episode_id='e', window_label='w', phase_key='test',
+        provider='openai-compatible')
+    kwargs.update(overrides)
+    return llm_call.call_llm_for_window(**kwargs)
+
+
+def test_exhausted_low_retry_falls_through_to_none(no_retry_wait, caplog):
+    answered = SimpleNamespace(content='[]')
+    client = _SequenceClient(_exhausted(), _exhausted(), answered)
+
+    with caplog.at_level('WARNING'):
+        response, error = _call_openai_compatible(client)
+
+    assert error is None
+    assert response is answered
+    assert [c['reasoning_effort'] for c in client.call_kwargs] == [None, 'low', 'none']
+    assert 'retrying with reasoning effort low' in caplog.text
+    assert 'retrying with reasoning effort none' in caplog.text
+    assert no_retry_wait == []
+
+
+def test_low_retry_that_answers_never_sends_none(no_retry_wait):
+    answered = SimpleNamespace(content='[]')
+    client = _SequenceClient(_exhausted(), answered)
+
+    response, error = _call_openai_compatible(client, reasoning_effort='high')
+
+    assert error is None
+    assert response is answered
+    assert [c['reasoning_effort'] for c in client.call_kwargs] == ['high', 'low']
+
+
+def test_exhaustion_at_every_level_gives_up_after_none(no_retry_wait, caplog):
+    client = _SequenceClient(_exhausted())
+
+    with caplog.at_level('WARNING'):
+        response, error = _call_openai_compatible(client, max_retries=3)
+
+    assert response is None
+    assert isinstance(error, llm_call.ReasoningExhaustedError)
+    assert [c['reasoning_effort'] for c in client.call_kwargs] == [None, 'low', 'none']
+    assert 'exhausted its output budget again' in caplog.text
+
+
+def test_none_fallback_level_retries_with_reasoning_disabled_and_never_sends_low(
+        monkeypatch, no_retry_wait):
+    monkeypatch.setattr(llm_call, 'resolve_reasoning_fallback_level', lambda: 'none')
+    answered = SimpleNamespace(content='[]')
+    client = _SequenceClient(_exhausted(), answered)
+
+    response, error = _call_openai_compatible(client, reasoning_effort='high')
+
+    assert error is None
+    assert response is answered
+    assert [c['reasoning_effort'] for c in client.call_kwargs] == ['high', 'none']
+
+
+def test_auto_on_native_ollama_retries_with_reasoning_disabled_and_never_sends_low(
+        no_retry_wait):
+    answered = SimpleNamespace(content='[]')
+    client = _SequenceClient(_exhausted(), answered)
+
+    response, error = _call_openai_compatible(
+        client, reasoning_effort='high', provider='ollama')
+
+    assert error is None
+    assert response is answered
+    assert [c['reasoning_effort'] for c in client.call_kwargs] == ['high', 'none']
+
+
+def test_explicit_low_on_native_ollama_steps_through_low(monkeypatch, no_retry_wait):
+    monkeypatch.setattr(llm_call, 'resolve_reasoning_fallback_level', lambda: 'low')
+    client = _SequenceClient(_exhausted(), _exhausted(), SimpleNamespace(content='[]'))
+
+    response, error = _call_openai_compatible(
+        client, reasoning_effort='high', provider='ollama')
+
+    assert error is None
+    assert [c['reasoning_effort'] for c in client.call_kwargs] == ['high', 'low', 'none']

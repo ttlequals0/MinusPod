@@ -126,6 +126,15 @@ describe('formatDateShort', () => {
     expect(formatDateShort('2026-09-05T15:30:00')).toBe('Sep/05/26');
     expect(formatDateShort(null)).toBe('-');
   });
+
+  it('does not print NaN for an invalid date in any format', () => {
+    for (const dateFormat of ['auto', 'mdy', 'iso'] as const) {
+      setDisplayPrefs({ dateFormat });
+      expect(formatDateShort('not a date')).toBe('-');
+      expect(formatDate('not a date')).toBe('-');
+    }
+    setDisplayPrefs({ dateFormat: 'auto' });
+  });
 });
 
 describe('formatCost', () => {

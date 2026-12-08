@@ -53,7 +53,7 @@ def test_preview_carries_the_new_sponsor_warning_for_a_ready_pattern(app_client,
 def test_preview_warning_keeps_pattern_ready(app_client, ready_pattern, monkeypatch):
     import community_export
     warning = {'code': 'example_warning', 'message': 'Example message.'}
-    monkeypatch.setattr(community_export, '_readiness_warnings', lambda pattern, payload: [warning])
+    monkeypatch.setattr(community_export, '_readiness_warnings', lambda pattern, payload, accepted: [warning])
     body = _preview(app_client, [ready_pattern]).get_json()
     assert body['ready'] == [ready_pattern] and body['warning_count'] == 1
     assert body['warnings'] == [{'id': ready_pattern, 'sponsor': 'Zorbix', 'warnings': [warning]}]

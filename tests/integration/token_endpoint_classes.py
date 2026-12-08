@@ -40,6 +40,8 @@ TOKEN_ALLOWED = frozenset({
     'api.commit_import',
     'api.community_pattern_sync_status',
     'api.list_community_outbox',
+    'api.list_network_sponsors',
+    'api.get_network_stats',
     'api.create_cue_template',
     'api.create_feed_subscriber_key',
     'api.create_webhook',

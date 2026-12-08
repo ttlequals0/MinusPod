@@ -160,6 +160,27 @@ def translate_reasoning_effort(
     return {}
 
 
+# What the 'auto' reasoning fallback level means per provider; unlisted providers get low.
+REASONING_FALLBACK_AUTO_LEVELS = {PROVIDER_OLLAMA: 'none'}
+
+
+def auto_reasoning_fallback_level(provider: str | None) -> str:
+    """Level 'auto' resolves to for this provider."""
+    return REASONING_FALLBACK_AUTO_LEVELS.get(provider, 'low')
+
+
+def low_effort_differs_from_none(provider: str | None, model: str | None = None) -> bool:
+    """False when low and none send the same request (provider ignores effort, or token-budget-only model)."""
+    provider = provider or ''
+    return (translate_reasoning_effort(provider, 'low', model)
+            != translate_reasoning_effort(provider, 'none', model))
+
+
+def requires_adaptive_thinking(provider: str | None, model: str | None) -> bool:
+    """True for Anthropic models that always think, so low is their lowest effort."""
+    return provider == PROVIDER_ANTHROPIC and anthropic_model_requires_adaptive_thinking(model)
+
+
 # Anthropic's adaptive-thinking generation removed the sampling parameters (temperature/top_p/top_k);
 # sending any returns a 400. This list and the learned memo apply to proxy routes (OpenRouter,
 # openai-compatible) only; the native client never sends temperature. Extend this tuple when a model

@@ -1,10 +1,13 @@
 {
   "status": 200,
+  "headers": {
+    "Cache-Control": "no-store"
+  },
   "body": {
     "status": "ready",
     "database": "connected",
     "environment": "production",
     "version": "0.2.0",
-    "contract_version": "0.16.0"
+    "contract_version": "0.18.0"
   }
 }

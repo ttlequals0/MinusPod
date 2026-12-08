@@ -1,15 +1,17 @@
 """Tests for OpenAI-compatible client max_completion_tokens / max_tokens fallback."""
 import unittest
+
+import pytest
 from unittest.mock import MagicMock
 
 
 class TestOpenAITokenParam(unittest.TestCase):
     """Verify adaptive token parameter selection in OpenAICompatibleClient."""
 
-    def _make_client(self):
+    def _make_client(self, base_url='https://api.openai.com/v1'):
         from llm_client import OpenAICompatibleClient
         client = OpenAICompatibleClient(
-            base_url='http://localhost:8000/v1',
+            base_url=base_url,
             api_key='test-key',
             default_model='test-model'
         )
@@ -18,8 +20,42 @@ class TestOpenAITokenParam(unittest.TestCase):
         client._client = MagicMock()
         return client
 
+    def _ok_response(self):
+        mock_response = MagicMock()
+        mock_response.choices = [MagicMock()]
+        mock_response.choices[0].message.content = "ok"
+        mock_response.usage = MagicMock(prompt_tokens=10, completion_tokens=5)
+        mock_response.model = "test-model"
+        return mock_response
+
+    def test_400_on_max_tokens_flips_and_caches(self):
+        from openai import BadRequestError
+        client = self._make_client('http://localhost:8000/v1')
+        error_body = {'error': {'message': "Unsupported parameter: 'max_tokens'. Use 'max_completion_tokens'."}}
+        error = BadRequestError(
+            message=error_body['error']['message'],
+            response=MagicMock(status_code=400, json=lambda: error_body, headers={}, text=""),
+            body=error_body)
+        client._client.chat.completions.create.side_effect = [error, self._ok_response()]
+        client.messages_create(
+            model="test-model", max_tokens=100,
+            system="test", messages=[{"role": "user", "content": "hi"}])
+        calls = client._client.chat.completions.create.call_args_list
+        self.assertIn('max_tokens', calls[0][1])
+        self.assertIn('max_completion_tokens', calls[1][1])
+        self.assertEqual(client._token_param_cache['test-model'], 'max_completion_tokens')
+
+    def test_probe_uses_endpoint_default(self):
+        for url, expected in (('http://localhost:11434/v1', 'max_tokens'),
+                              ('https://api.openai.com/v1', 'max_completion_tokens')):
+            client = self._make_client(url)
+            client._client.chat.completions.create.return_value = self._ok_response()
+            client.probe_json_format_support('test-model')
+            kw = client._client.chat.completions.create.call_args[1]
+            self.assertIn(expected, kw)
+
     def test_default_uses_max_completion_tokens(self):
-        """First call for an uncached model should use max_completion_tokens."""
+        """First call for an uncached model on OpenAI's API should use max_completion_tokens."""
         client = self._make_client()
         mock_response = MagicMock()
         mock_response.choices = [MagicMock()]
@@ -137,3 +173,29 @@ class TestOpenAITokenParam(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+@pytest.mark.parametrize('base_url,provider_key,expected_param', [
+    ('http://localhost:11434/v1', None, 'max_tokens'),
+    ('http://192.168.1.5:8000/v1', None, 'max_tokens'),
+    ('https://example.com/api.openai.com/v1', None, 'max_tokens'),
+    ('https://api.openai.com/v1', None, 'max_completion_tokens'),
+    ('https://my-res.openai.azure.com/openai/v1', None, 'max_completion_tokens'),
+    ('https://my-res.cognitiveservices.azure.com/openai/v1', None, 'max_completion_tokens'),
+    ('https://my-res.openai.azure.us/openai/v1', None, 'max_completion_tokens'),
+    ('https://openrouter.ai/api/v1', None, 'max_completion_tokens'),
+    ('https://openrouter.ai/api/v1', 'openrouter', 'max_completion_tokens'),
+    ('http://proxy.internal/v1', 'openrouter', 'max_completion_tokens'),
+])
+def test_token_param_by_endpoint(base_url, provider_key, expected_param):
+    case = TestOpenAITokenParam()
+    client = case._make_client(base_url)
+    client.provider_key = provider_key
+    client._client.chat.completions.create.return_value = case._ok_response()
+    client.messages_create(
+        model="test-model", max_tokens=100,
+        system="test", messages=[{"role": "user", "content": "hi"}])
+    kw = client._client.chat.completions.create.call_args[1]
+    other = {'max_tokens', 'max_completion_tokens'} - {expected_param}
+    assert expected_param in kw
+    assert not other & kw.keys()

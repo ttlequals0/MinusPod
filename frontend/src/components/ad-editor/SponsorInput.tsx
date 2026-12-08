@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, Plus } from 'lucide-react';
 import { useOutsideClick } from '../../hooks/useOutsideClick';
 import { inputBase } from '../fieldStyles';
+import { sponsorNameMatch } from '../../utils/sponsorSearch';
 
 export interface SponsorOption {
   id: number;
@@ -40,11 +41,11 @@ export function SponsorInput({ value, onChange, sponsors, placeholder, inputClas
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return sponsors.slice(0, 8);
-    return sponsors.filter((s) => s.name.toLowerCase().includes(q)).slice(0, 8);
+    return sponsors.filter((s) => sponsorNameMatch(s.name, q) !== null).slice(0, 8);
   }, [query, sponsors]);
 
   const exactMatch = filtered.some(
-    (s) => s.name.toLowerCase() === query.trim().toLowerCase()
+    (s) => sponsorNameMatch(s.name, query.trim()) === 'exact'
   );
   const trimmed = query.trim();
 

@@ -111,6 +111,9 @@ _LITERAL_NONE_ALLOWED = {
      "str(is_ad_val).lower() in ('false', 'no', '0', 'none')"): 'model-returned is_ad value',
     ('api/providers.py', '_provider_status', "source != 'none'"): 'credential source label',
     ('llm_capabilities.py', 'translate_reasoning_effort', "value.lower() == 'none'"): 'reasoning effort level',
+    ('llm_capabilities.py', 'low_effort_differs_from_none',
+     "translate_reasoning_effort(provider, 'low', model) != "
+     "translate_reasoning_effort(provider, 'none', model)"): 'reasoning effort level',
     ('llm_capabilities.py', 'translate_reasoning_effort',
      "normalized not in ('none', 'low', 'medium', 'high')"): 'reasoning effort level',
     ('llm_client.py', '_safe_reasoning_value',
@@ -119,8 +122,8 @@ _LITERAL_NONE_ALLOWED = {
     ('main_app/pipeline/signals.py', '_run_transcript_diff', "stored.get('status') != 'none'"): 'differential status',
     ('splice_calibration.py', 'long_cut_corroboration', "source != 'none'"): 'detector source label',
     ('utils/llm_call.py', '_apply_reasoning_fallback', "current in ('low', 'none')"): 'reasoning effort level',
-    ('utils/llm_call.py', '_apply_reasoning_fallback',
-     "llm_kwargs.get('reasoning_effort') in ('', 'none')"): 'reasoning effort level',
+    ('utils/llm_call.py', '_apply_reasoning_fallback', "current in ('', 'none')"): 'reasoning effort level',
+    ('utils/llm_call.py', '_apply_reasoning_fallback', "first == 'none'"): 'reasoning effort level',
     ('utils/llm_call.py', '_dispatch_on_failover', "reasoning not in (None, 'none')"): 'reasoning effort level',
 }
 

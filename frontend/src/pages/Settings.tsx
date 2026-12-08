@@ -1212,8 +1212,10 @@ function Settings() {
     'llmProvider', 'openaiBaseUrl', 'systemoneBaseUrl', 'secondaryProviderEnabled',
     'secondaryProvider', 'secondaryProviderBaseUrl', 'detectionProvider',
   ].some((key) => key in changedFields);
+  // False only in the first render pass, which React discards while the form hydrates; the empty form must not read as changed.
+  const formHydrated = settings !== undefined && settings === settingsSnapshot;
   const pendingFor = (keys: string[]): PendingAccountChange => Object.fromEntries(
-    keys.filter((key) => key in changedFields).map((key) => [key, String(changedFields[key as keyof typeof changedFields] ?? '')]));
+    keys.filter((key) => formHydrated && key in changedFields).map((key) => [key, String(changedFields[key as keyof typeof changedFields] ?? '')]));
   // The preflight asks the server which runs the pending values strand; the form holds no rule about it. Debounced
   // so a keystroke does not refetch, and the same debounced values key the lookup at save time.
   const rawPrimary = pendingFor(['openaiBaseUrl', 'systemoneBaseUrl']);
@@ -1751,6 +1753,8 @@ function Settings() {
           parallelWindows={settings.adDetectionParallelWindows?.value ?? settings.defaults?.adDetectionParallelWindows ?? 4}
           parallelWindowsDefault={settings.defaults?.adDetectionParallelWindows ?? 4}
           omitTemperature={settings.omitTemperature?.value ?? settings.defaults?.omitTemperature ?? false}
+          reasoningFallbackLevel={settings.reasoningFallbackLevel.value}
+          reasoningFallbackLevelDefault={settings.defaults.reasoningFallbackLevel}
         />
       )}
 

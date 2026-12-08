@@ -4083,7 +4083,7 @@ paths:
         - name: tz
           in: query
           description: >-
-            IANA time zone of the viewer (for example Europe/Stockholm). Whole-day from/to windows and day-of-week buckets use this zone's days. Missing or invalid values mean UTC (the server's TZ env var is not used); an invalid value is never a 400.
+            IANA time zone of the viewer (for example Europe/Stockholm). Weekday buckets use this zone's days. Missing or invalid values mean UTC (the server's TZ env var is not used); an invalid value is never a 400.
           schema:
             type: string
       responses:
@@ -4291,7 +4291,7 @@ paths:
         - name: tz
           in: query
           description: >-
-            IANA time zone of the viewer (for example Europe/Stockholm). Whole-day from/to windows and day-of-week buckets use this zone's days. Missing or invalid values mean UTC (the server's TZ env var is not used); an invalid value is never a 400.
+            IANA time zone of the viewer (for example Europe/Stockholm). Whole-day from/to windows use this zone's days. Missing or invalid values mean UTC (the server's TZ env var is not used); an invalid value is never a 400.
           schema:
             type: string
         - name: from
@@ -4371,7 +4371,7 @@ paths:
       - name: tz
         in: query
         description: >-
-          IANA time zone of the viewer (for example Europe/Stockholm). Whole-day from/to windows and day-of-week buckets use this zone's days. Missing or invalid values mean UTC (the server's TZ env var is not used); an invalid value is never a 400.
+          IANA time zone of the viewer (for example Europe/Stockholm). Whole-day from/to windows use this zone's days. Missing or invalid values mean UTC (the server's TZ env var is not used); an invalid value is never a 400.
         schema:
           type: string
       - name: from
@@ -4481,7 +4481,7 @@ paths:
         - name: tz
           in: query
           description: >-
-            IANA time zone of the viewer (for example Europe/Stockholm). Whole-day from/to windows and day-of-week buckets use this zone's days. Missing or invalid values mean UTC (the server's TZ env var is not used); an invalid value is never a 400.
+            IANA time zone of the viewer (for example Europe/Stockholm). Whole-day from/to windows use this zone's days. Missing or invalid values mean UTC (the server's TZ env var is not used); an invalid value is never a 400.
           schema:
             type: string
         - name: from
@@ -4692,7 +4692,7 @@ paths:
         - name: tz
           in: query
           description: >-
-            IANA time zone of the viewer (for example Europe/Stockholm). Whole-day from/to windows and day-of-week buckets use this zone's days. Missing or invalid values mean UTC (the server's TZ env var is not used); an invalid value is never a 400.
+            IANA time zone of the viewer (for example Europe/Stockholm). Whole-day from/to windows use this zone's days. Missing or invalid values mean UTC (the server's TZ env var is not used); an invalid value is never a 400.
           schema:
             type: string
         - name: from
@@ -4955,7 +4955,7 @@ paths:
         - name: tz
           in: query
           description: >-
-            IANA time zone of the viewer (for example Europe/Stockholm). Whole-day from/to windows and day-of-week buckets use this zone's days. Missing or invalid values mean UTC (the server's TZ env var is not used); an invalid value is never a 400.
+            IANA time zone of the viewer (for example Europe/Stockholm). Whole-day from/to windows use this zone's days. Missing or invalid values mean UTC (the server's TZ env var is not used); an invalid value is never a 400.
           schema:
             type: string
         - name: from
@@ -9285,6 +9285,11 @@ paths:
                 chaptersInNotes:
                   type: boolean
                   description: Append the generated chapter list to served episode descriptions and the episode API description. Feeds can override per feed.
+                  example: false
+                reasoningFallbackLevel:
+                  type: string
+                  enum: ['auto', 'low', 'none']
+                  description: Reasoning level of the first retry when a detection window uses its whole output budget on reasoning. 'low' retries at low effort, then with reasoning disabled if that also exhausts the budget. 'none' goes straight to reasoning disabled. 'auto' picks per call from the provider being called, 'none' for the native Ollama provider and 'low' for every other provider, including an OpenAI-compatible endpoint that points at Ollama. Adaptive-thinking Anthropic models never go below low. Default auto.
                 dateFormat:
                   type: string
                   enum: ['auto', 'mdy', 'dmy', 'iso']
@@ -9297,7 +9302,6 @@ paths:
                   type: string
                   enum: ['auto', 'sunday', 'monday', 'saturday', 'friday']
                   description: First day of the week in the Stats weekday chart. 'auto' follows the browser locale. Default auto.
-                  example: false
                 reviewLinksInNotes:
                   type: boolean
                   description: Append review and rate links (episode page, thumbs up and thumbs down links) to the served description of processed episodes. Feeds can override per feed.
@@ -12894,8 +12898,12 @@ paths:
         warnings is ready: it is in `ready` and also listed in `warnings`.
         Each warning has a stable snake_case `code` and a `message`. A
         pattern carries each code at most once. The codes are `long_duration`,
-        `new_sponsor`, `foreign_domain`, `ragged_start`,
-        `ragged_end` and `episode_specific`. Duplicate ids count once.
+        `new_sponsor`, `sponsor_spelling`, `foreign_domain`, `ragged_start`,
+        `ragged_end` and `episode_specific`. `sponsor_spelling` means AdSieve lists the sponsor
+        under another spelling. A `new_sponsor` or `sponsor_spelling` warning carries an optional
+        `suggestion`, the AdSieve spelling, when the instance has synced the network sponsor list
+        and the sponsor is on it or close to a name on it; a sponsor on that list is never
+        `new_sponsor`. Duplicate ids count once.
         Each ready pattern also appears in `tiers` with the sharing tiers it can use. A pattern
         with no usable tier is rejected, with a reason saying why (for example the show's feed is
         private, so it cannot be shared at show level). A pattern from a local feed
@@ -12977,8 +12985,11 @@ paths:
                             properties:
                               code:
                                 type: string
-                                enum: [long_duration, new_sponsor, foreign_domain, ragged_start, ragged_end, episode_specific]
+                                enum: [long_duration, new_sponsor, sponsor_spelling, foreign_domain, ragged_start, ragged_end, episode_specific]
                               message: { type: string }
+                              suggestion:
+                                type: string
+                                description: The AdSieve network's spelling of the sponsor; present only on `new_sponsor` and `sponsor_spelling`.
                   submissions:
                     type: array
                     description: >-
@@ -13895,6 +13906,101 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+
+  /community-patterns/network-sponsors:
+    get:
+      summary: List the AdSieve sponsor list as last synced
+      operationId: listNetworkSponsors
+      description: >-
+        Read-only. The sponsors AdSieve holds an accepted pattern for, copied at sync time when the
+        instance receives patterns. It is display data only:
+        detection, matching and the known sponsors list never read it. `status` is `ok`,
+        `sync_off` (the consent does not allow receiving) or `not_fetched` (no list stored yet, or the server
+        has not been reached). Any status other than `ok` returns an empty list and a null
+        `fetchedAt`. `localSponsorId` is the id of the local known sponsor whose name or alias matches the
+        sponsor's name or an alias, compared case-insensitively (the lowest id when several
+        match), or null. Names and aliases are untrusted display text.
+      tags: [CommunityPatterns]
+      responses:
+        '200':
+          description: The cached list, sorted by name
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, fetchedAt, sponsors]
+                properties:
+                  status:
+                    type: string
+                    enum: [ok, sync_off, not_fetched]
+                  fetchedAt: { type: [string, 'null'] }
+                  sponsors:
+                    type: array
+                    maxItems: 2000
+                    items:
+                      type: object
+                      required: [name, aliases, patterns, seed, localSponsorId]
+                      properties:
+                        name: { type: string, maxLength: 60 }
+                        aliases:
+                          type: array
+                          maxItems: 20
+                          items: { type: string }
+                        patterns: { type: integer, minimum: 1 }
+                        seed: { type: boolean }
+                        localSponsorId: { type: [integer, 'null'] }
+
+  /community-patterns/network-stats:
+    get:
+      summary: Read the AdSieve network totals as last synced
+      operationId: getNetworkStats
+      description: >-
+        Read-only. The network totals copied at sync time, under the same conditions and with the
+        same `status` values as the sponsor list. `stats` is null unless `status` is `ok`.
+      tags: [CommunityPatterns]
+      responses:
+        '200':
+          description: The cached totals
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, fetchedAt, stats]
+                properties:
+                  status:
+                    type: string
+                    enum: [ok, sync_off, not_fetched]
+                  fetchedAt: { type: [string, 'null'] }
+                  stats:
+                    type: [object, 'null']
+                    properties:
+                      patterns: { type: integer }
+                      byTier:
+                        type: object
+                        additionalProperties: { type: integer }
+                      byCategory:
+                        type: object
+                        additionalProperties: { type: integer }
+                      sponsors: { type: integer }
+                      shows: { type: integer }
+                      activeUsers:
+                        type: integer
+                        description: Submitters with an accepted pattern or a kept vote, ever.
+                      addedPerDay:
+                        type: array
+                        description: The last seven UTC days, oldest first, as the server sends them.
+                        items:
+                          type: object
+                          properties:
+                            date: { type: string }
+                            patterns: { type: integer }
+                      latestChange:
+                        type: object
+                        properties:
+                          seq: { type: integer }
+                          at: { type: [string, 'null'] }
+                      serverVersion: { type: string }
+                      contractVersion: { type: string }
 
   /community-patterns/snapshots:
     get:
@@ -16435,9 +16541,9 @@ components:
         writesPaused:
           type: [object, 'null']
           description: >-
-            Set while submissions and votes are paused because the server's API version is known and differs
-            from the one this MinusPod speaks. Queued items wait and nothing is dropped; patterns still sync.
-            Null when the versions match or the server's version is unknown.
+            Set while submissions and votes are paused because the server's API version is known and is not
+            compatible with the one this MinusPod speaks. Queued items wait and nothing is dropped; patterns still sync.
+            Null when the versions are compatible or the server's version is unknown.
           properties:
             reason:
               type: string
@@ -21194,6 +21300,15 @@ components:
               type: boolean
             isDefault:
               type: boolean
+        reasoningFallbackLevel:
+          type: object
+          description: Reasoning level of the first retry after an exhausted output budget.
+          properties:
+            value:
+              type: string
+              enum: ['auto', 'low', 'none']
+            isDefault:
+              type: boolean
         dateFormat:
           type: object
           description: Display date format in the web UI.
@@ -22387,11 +22502,12 @@ components:
         contractCompatible:
           type: [boolean, 'null']
           description: >-
-            Whether the server's API version matches this MinusPod. Null while the version is unknown (not yet
+            Whether the server's API version is compatible with this MinusPod: the same major version and an
+            equal or newer minor version. Null while the version is unknown (not yet
             checked, server unreachable, or a server older than 0.2.0).
         writesPaused:
           type: boolean
-          description: True while submissions and votes are paused by a contract mismatch; queued items wait.
+          description: True while submissions and votes are paused by an incompatible contract version; queued items wait.
 
     PodpingNodeCheck:
       type: object

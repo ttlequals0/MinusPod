@@ -423,7 +423,14 @@ interface BundlePreviewRejection {
 interface BundlePreviewWarning {
   id: number;
   sponsor: string | null;
-  warnings: { code: string; message: string }[];
+  warnings: ReadinessWarning[];
+}
+
+// `suggestion` is the sponsor spelling AdSieve lists, on a new_sponsor or sponsor_spelling warning.
+export interface ReadinessWarning {
+  code: string;
+  message: string;
+  suggestion?: string;
 }
 
 export type ShareTier = 'all' | 'network' | 'ad_platform' | 'show';

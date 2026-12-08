@@ -263,6 +263,56 @@ test.describe('provider account switch dialog', () => {
       && u.searchParams.get('secondaryProviderBaseUrl') === SECONDARY_NEW)).toBe(true);
   });
 
+  test('an edit made as Settings mounts is never checked against an empty value', async ({ page }) => {
+    const seen = await mockApi(page, { primary: affected, secondary: { count: 1, runs: [secondaryRun] } }, { secondary: true });
+    // Hold the Settings chunk until the settings response has arrived, so the page mounts with settings already cached.
+    const settingsLoaded = page.waitForResponse((r) => new URL(r.url()).pathname.endsWith('/api/v1/settings'));
+    let chunkHeld = false;
+    await page.route('**/src/pages/Settings.tsx*', async (route) => {
+      chunkHeld = true;
+      await settingsLoaded;
+      await route.continue();
+    });
+    // Keep the preflight debounce open until released, so the edit lands inside the window after mount.
+    // It keys on the debounce constant, which no other code scheduled during Settings mount uses.
+    await page.addInitScript((ms) => {
+      const w = window as unknown as { __releaseDebounce: () => void };
+      const held = new Map<number, () => void>();
+      const nativeSet = window.setTimeout.bind(window);
+      const nativeClear = window.clearTimeout.bind(window);
+      let open = false;
+      let next = 1e9;
+      window.setTimeout = ((fn: () => void, delay?: number, ...args: unknown[]) => {
+        if (open || delay !== ms) return nativeSet(fn, delay, ...args);
+        held.set(++next, () => fn(...args as []));
+        return next;
+      }) as typeof window.setTimeout;
+      window.clearTimeout = ((id?: number) => {
+        if (id !== undefined && held.delete(id)) return;
+        nativeClear(id);
+      }) as typeof window.clearTimeout;
+      w.__releaseDebounce = () => {
+        open = true;
+        [...held.values()].forEach((fire) => fire());
+        held.clear();
+      };
+    }, ACCOUNT_PREFLIGHT_DEBOUNCE_MS);
+    await openAiSection(page);
+    await page.locator('#openaiBaseUrl').fill(NEW_URL);
+    await page.locator('#secondaryProviderBaseUrl').fill(SECONDARY_NEW);
+    await page.evaluate(() => (window as unknown as { __releaseDebounce: () => void }).__releaseDebounce());
+    await expect.poll(() => seen.preflights.some((u) => u.pathname.includes('/secondary/')
+      && u.searchParams.get('secondaryProviderBaseUrl') === SECONDARY_NEW)).toBe(true);
+    await expect.poll(() => seen.preflights.some((u) => u.pathname.includes('/primary/')
+      && u.searchParams.get('openaiBaseUrl') === NEW_URL)).toBe(true);
+    for (const u of seen.preflights) {
+      const typed = u.pathname.includes('/secondary/') ? 'secondaryProviderBaseUrl' : 'openaiBaseUrl';
+      expect(u.searchParams.get(typed), u.search).toBe(typed === 'openaiBaseUrl' ? NEW_URL : SECONDARY_NEW);
+      expect(u.searchParams.has('secondaryProvider'), u.search).toBe(false);
+    }
+    expect(chunkHeld, 'the Settings chunk route never matched').toBe(true);
+  });
+
   test('each slot follows its own choice', async ({ page }) => {
     const seen = await mockApi(page, { primary: affected, secondary: { count: 1, runs: [secondaryRun] } }, { secondary: true });
     await openAiSection(page);
