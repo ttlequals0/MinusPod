@@ -262,7 +262,7 @@ function CommunityPatternsSection() {
                   <div>
                     <span className="font-medium text-foreground">Next sync:</span> {formatDateTime(data.nextSyncAt)}
                   </div>
-                  {data.lastError && (
+                  {data.lastError && !running && (
                     <div className="text-destructive">
                       <span className="font-medium">Last error:</span> {data.lastError}
                     </div>

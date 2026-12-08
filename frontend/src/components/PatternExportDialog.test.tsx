@@ -1,4 +1,4 @@
-import { render as rtlRender, screen } from '@testing-library/react';
+import { render as rtlRender, screen, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactElement } from 'react';
 import userEvent from '@testing-library/user-event';
@@ -124,6 +124,38 @@ describe('PatternExportDialog untrusted markup', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Check readiness' }));
     expect(await screen.findByText('AdSieve lists this sponsor as Acme Co')).toBeDefined();
     expect(screen.queryByRole('button', { name: /^Use / })).toBeNull();
+  });
+
+  it('names a nameless show-tier pattern by its category and keeps the fallback for one that needs a name', async () => {
+    const nameless = { ...pattern, sponsor: null };
+    mockPreview.mockResolvedValue({
+      ready: [3], ready_count: 1, warning_count: 1, rejected_count: 2, pattern_count: 5,
+      omitted_count: 0, omitted_reasons: { disabled: 0, unused: 0 },
+      warnings: [{ id: 4, sponsor: null, warnings: [{ code: 'other', message: 'check it' }] }],
+      rejected: [
+        { id: 5, sponsor: null, reasons: ['too short'] },
+        { id: 6, sponsor: null, reasons: ['name is required'] },
+      ],
+    });
+    render(<PatternExportDialog open patterns={[
+      { ...nameless, id: 3, category: 'outro' },
+      { ...nameless, id: 4, category: 'outro' },
+      { ...nameless, id: 5, category: 'outro' },
+      { ...nameless, id: 6, category: 'cross_promo' },
+      { ...nameless, id: 7, category: 'sponsor' },
+    ]} onClose={() => {}} />);
+    expect(screen.getAllByText('Outro')).toHaveLength(3);
+    expect(screen.getAllByText('(unknown sponsor)')).toHaveLength(2);
+    await userEvent.click(screen.getByRole('radio', { name: /Check readiness/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Check readiness' }));
+    const group = async (label: RegExp) => within((await screen.findByText(label)).closest('details') as HTMLElement);
+    const ready = await group(/^Ready \(1\)$/);
+    expect(ready.getByText('Outro')).toBeDefined();
+    const warned = await group(/^Ready with warnings/);
+    expect(warned.getByText('Outro')).toBeDefined();
+    const rejected = await group(/^Rejected patterns/);
+    expect(rejected.getByText('Outro')).toBeDefined();
+    expect(rejected.getByText('(unknown sponsor)')).toBeDefined();
   });
 
   it('reads the counts as one list and says why patterns were left out', async () => {

@@ -17,6 +17,7 @@ import { btnBase, btnOutline, btnPrimary } from './buttonStyles';
 import { apiUrl } from '../urlPrefix';
 import { DemoDisabled } from './DemoDisabled';
 import { Badge } from './Badge';
+import { patternSubjectName } from '../utils/segmentCategory';
 
 interface Props {
   open: boolean;
@@ -43,6 +44,7 @@ function readyGroupIds(preview: BundlePreview) {
   };
 }
 
+const UNKNOWN_SPONSOR = '(unknown sponsor)';
 const SYNC_POLL_MS = 1000;
 const SYNC_WAIT_LIMIT_MS = 120 * SYNC_POLL_MS;
 
@@ -339,7 +341,7 @@ function PatternExportDialogImpl({ patterns, onClose, onOpenPattern, initialDest
       {destination === 'community' && phase === 'select' && preview && (
         <CommunityPreview
           preview={preview}
-          sponsors={new Map(patterns.map((p) => [p.id, p.sponsor]))}
+          patternsById={new Map(patterns.map((p) => [p.id, p]))}
           contributing={contributing}
           include={include}
           onInclude={(group, value) => setInclude((prev) => ({ ...prev, [group]: value }))}
@@ -392,7 +394,7 @@ function PatternExportDialogImpl({ patterns, onClose, onOpenPattern, initialDest
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-2 text-sm">
                         <span className="font-mono text-xs text-muted-foreground">#{p.id}</span>
-                        <span className="font-medium">{p.sponsor || '(unknown sponsor)'}</span>
+                        <span className="font-medium">{patternSubjectName(p.sponsor, p.category) ?? UNKNOWN_SPONSOR}</span>
                         <span className="text-xs text-muted-foreground">[{p.scope}]</span>
                         {isAdSievePattern(p) && (
                           <span className="text-xs text-c-teal">AdSieve</span>
@@ -551,10 +553,10 @@ function PreviewGroup({ label, include, children }: {
 }
 
 function CommunityPreview({
-  preview, sponsors, contributing, include, onInclude, busy, error, onSubmit, onBack, onClose,
+  preview, patternsById, contributing, include, onInclude, busy, error, onSubmit, onBack, onClose,
 }: {
   preview: BundlePreview;
-  sponsors: Map<number, string | null>;
+  patternsById: Map<number, AdPattern>;
   contributing: boolean;
   include: ReadyGroups;
   onInclude: (group: keyof ReadyGroups, value: boolean) => void;
@@ -595,15 +597,18 @@ function CommunityPreview({
         )}
         {clean.length > 0 && (
           <PreviewGroup label={`Ready (${clean.length})`} include={{ checked: include.clean, onChange: (v) => onInclude('clean', v) }}>
-            {clean.map((id) => (
-              <li key={id} className="border-l-2 border-success pl-2">
-                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                  <span className="font-mono text-xs text-muted-foreground">#{id}</span>
-                  <span className="font-medium min-w-0 break-words">{sponsors.get(id) || '(unknown sponsor)'}</span>
-                  <TierLabel tier={tierById.get(id)} />
-                </div>
-              </li>
-            ))}
+            {clean.map((id) => {
+              const p = patternsById.get(id);
+              return (
+                <li key={id} className="border-l-2 border-success pl-2">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <span className="font-mono text-xs text-muted-foreground">#{id}</span>
+                    <span className="font-medium min-w-0 break-words">{patternSubjectName(p?.sponsor, p?.category) ?? UNKNOWN_SPONSOR}</span>
+                    <TierLabel tier={tierById.get(id)} />
+                  </div>
+                </li>
+              );
+            })}
           </PreviewGroup>
         )}
         {warnings.length > 0 && (
@@ -615,7 +620,7 @@ function CommunityPreview({
               <li key={w.id} className="border-l-2 border-warning pl-2">
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                   <span className="font-mono text-xs text-muted-foreground">#{w.id}</span>
-                  <span className="font-medium">{w.sponsor || '(unknown sponsor)'}</span>
+                  <span className="font-medium">{patternSubjectName(w.sponsor, patternsById.get(w.id)?.category) ?? UNKNOWN_SPONSOR}</span>
                   <TierLabel tier={tierById.get(w.id)} />
                 </div>
                 <ul className="text-xs text-muted-foreground list-disc pl-5">
@@ -631,7 +636,7 @@ function CommunityPreview({
               <li key={r.id} className="border-l-2 border-destructive pl-2">
                 <div className="flex items-center gap-2">
                   <span className="font-mono text-xs text-muted-foreground">#{r.id}</span>
-                  <span className="font-medium">{r.sponsor || '(unknown sponsor)'}</span>
+                  <span className="font-medium">{patternSubjectName(r.sponsor, patternsById.get(r.id)?.category) ?? UNKNOWN_SPONSOR}</span>
                 </div>
                 <ul className="text-xs text-muted-foreground list-disc pl-5">
                   {r.reasons.map((reason, i) => <li key={i}>{reason}</li>)}

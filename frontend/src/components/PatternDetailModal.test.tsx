@@ -126,6 +126,25 @@ beforeEach(() => {
   mockGetEpisode.mockResolvedValue({ id: 'a1b2c3d4e5f6', originalDuration: 1800, hasOriginalAudio: true, adMarkers: [] });
 });
 
+describe('Sponsor field', () => {
+  it('says a sponsor-less show-tier pattern has none by design', () => {
+    renderModal(makePattern({ sponsor: null, category: 'outro' }));
+    expect(screen.getByText('None, a show-level pattern')).toBeDefined();
+    expect(screen.queryByText('(Unknown)')).toBeNull();
+  });
+
+  it('shows Unknown for a sponsor-less pattern that needs a name', () => {
+    renderModal(makePattern({ sponsor: null, category: 'sponsor' }));
+    expect(screen.getByText('(Unknown)')).toBeDefined();
+    expect(screen.queryByText('None, a show-level pattern')).toBeNull();
+  });
+
+  it('shows Unknown for a sponsor-less pattern with no category', () => {
+    renderModal(makePattern({ sponsor: null, category: undefined }));
+    expect(screen.getByText('(Unknown)')).toBeDefined();
+  });
+});
+
 describe('AdSieve id line', () => {
   it('shows the community id and protection for an AdSieve pattern only', () => {
     renderModal(makePattern({ source: 'community', community_id: 'abc-123', protected_from_sync: 1 }));

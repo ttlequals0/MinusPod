@@ -426,6 +426,14 @@ describe('PatternCleanupSection', () => {
     expect(link.getAttribute('href')).toBe('/patterns?tab=cleanup');
   });
 
+  it('hides the last error while a new run is in progress', async () => {
+    mockGet.mockResolvedValue(makeStatus({ inProgress: true, lastError: 'provider unreachable' }));
+    renderSection();
+    expect(await screen.findByText(/Running since/)).toBeDefined();
+    expect(screen.queryByText('provider unreachable')).toBeNull();
+    expect(screen.getByText(/12 reviewed, 4 suggested, 2 skipped/)).toBeDefined();
+  });
+
   it('dates the last run by when it finished and shows a run in progress', async () => {
     mockGet.mockResolvedValue(makeStatus({ inProgress: true, lastRun: '2026-10-05T04:00:00Z' }));
     renderSection();

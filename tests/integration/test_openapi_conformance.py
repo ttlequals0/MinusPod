@@ -340,15 +340,21 @@ def test_pattern_stats_with_sponsorless_patterns_matches_spec(seeded):
     conn.execute("UPDATE ad_patterns SET last_matched_at = '2020-01-01T00:00:00Z' WHERE id = ?", (stale,))
     conn.execute('UPDATE ad_patterns SET false_positive_count = 3, confirmation_count = 1 WHERE id = ?', (noisy,))
     conn.commit()
+    outro = db.create_ad_pattern(scope='global', text_template='Show level closing sign off with no sponsor named ' * 3, category='outro')
     try:
         response = client.get('/api/v1/patterns/stats', headers=headers)
         assert_response_conforms('get', '/patterns/stats', response)
         body = response.get_json()
+        listed = {p['id'] for p in body['no_sponsor_patterns']}
+        assert {stale, noisy} <= listed
+        assert outro not in listed
+        assert body['no_sponsor'] == len(body['no_sponsor_patterns'])
         assert any(p['id'] == stale and p['sponsor'] is None for p in body['stale_patterns'])
         assert any(p['id'] == noisy and p['sponsor'] is None for p in body['high_false_positive_patterns'])
     finally:
         db.delete_ad_pattern(stale)
         db.delete_ad_pattern(noisy)
+        db.delete_ad_pattern(outro)
 
 
 def test_delete_pattern_audio_matches_spec(seeded):

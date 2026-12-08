@@ -365,7 +365,7 @@ function PatternCleanupSection({
                 </Link>
               </div>
             )}
-            {data.lastError && (
+            {data.lastError && !data.inProgress && (
               <div className="text-destructive">
                 <span className="font-medium">Last error:</span> {data.lastError}
               </div>
