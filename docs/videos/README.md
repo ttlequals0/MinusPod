@@ -22,6 +22,26 @@ or music can be added in the posting app. The landscape cuts also play inline in
 | Patterns | [minuspod-patterns.mp4](minuspod-patterns.mp4) | [minuspod-patterns-landscape.mp4](minuspod-patterns-landscape.mp4) | 70 s | Shows the list of learned patterns, a pattern created from a confirmed detection, and its detail and edit forms. Merge suggestions and a Pattern Cleanup run come next, from Run now to approve and undo. | Recorded. |
 | YouTube feeds | [minuspod-youtube.mp4](minuspod-youtube.mp4) | [minuspod-youtube-landscape.mp4](minuspod-youtube-landscape.mp4) | 71 s | Adds a YouTube show by searching for its name and previewing it, then opens the feed page and its YouTube panel. The rest covers SponsorBlock marks on an episode, rating, submitting reviewed segments, the status bar during a SponsorBlock outage, and the settings with a generated user ID. | Recorded. Rating, submit and generate are answered by in-page mocks. |
 
+## Titles on minuspod.app
+
+Each video has its own page on [minuspod.app](https://minuspod.app/gallery/) and a card in the
+gallery. The page title is the heading of both and the title a search engine shows. The search
+description is the summary shown under it; keep it to 155 characters or fewer.
+
+| Video | Page title | Search description |
+|---|---|---|
+| UI tour | A tour of the MinusPod web interface | See the dashboard, processing queue, detected ads, waveform editor, review, patterns, search, stats, settings and themes in under two minutes. |
+| Getting started | How to add a podcast and play it without ads | Search for a podcast in MinusPod, add it and copy the feed URL into your podcast app. The episode downloads and plays with the ads cut. |
+| How it works | How MinusPod removes ads from an episode | Follow one episode through the eleven pipeline stages, from download and transcription to ad detection, cutting and the published feed. |
+| Processing modes | Which processing mode to pick for a podcast | One episode run under each of the five processing modes, plus the segment categories and what the remove, beep, keep and mark actions do. |
+| Review queue | How to review ads MinusPod was not sure about | A borderline detection waits in the review queue and nothing is cut until you decide. Play the span, confirm it, and the episode is recut. |
+| Patterns | How MinusPod learns ad patterns from your corrections | Confirmed and adjusted detections become patterns for that podcast. See the pattern list, the edit forms, merge suggestions and Pattern Cleanup. |
+| Audio cues | Finding a show's ad-break chime with audio cues | Some shows play a chime before every ad break. Find it on one episode, make a cue template, and later cuts snap to the chime. |
+| Local feeds | Turn your own audio files into a podcast feed | No RSS feed? Create a local feed, upload your audio files and run them through the same pipeline. The feed works in any podcast app. |
+| Providers and cost | Choosing LLM providers and tracking what they cost | Set up two provider slots, pick a model for each stage, add failover, and read the spend ledger from provider down to a single episode. |
+| Podcasting 2.0 | Podcasting 2.0 chapters and transcripts for the cut audio | MinusPod regenerates chapters and the transcript to match the cut audio, and the served feed carries the Podcasting 2.0 tags that point at them. |
+| YouTube feeds | YouTube playlists and channels as an ad-free podcast feed | Add a YouTube playlist or channel by name and follow it in any podcast app. SponsorBlock marks are cut first, and you can rate or submit segments. |
+
 ## Rebuilding the animated videos
 
 Each animation is a single HTML canvas page, [how-it-works/index.html](how-it-works/index.html),
