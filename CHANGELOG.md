@@ -25,6 +25,7 @@ release notes.
 ### Changed
 
 - Dependency update: cryptography 51.0.1 (#1176).
+- The patched libsndfile in the image is rebuilt on Ubuntu's 1.2.2-4ubuntu0.26.04.2 security update, which adds fixes for CVE-2024-50613, CVE-2026-37555 and CVE-2026-88386.
 
 ## [2.104.13] - 2026-12-07
 
