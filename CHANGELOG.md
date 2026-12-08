@@ -20,6 +20,7 @@ release notes.
 - The Pattern cleanup and AdSieve cards in Settings no longer show Last error from an earlier failure while a new run or sync is in progress.
 - The cross-fetch comparison no longer holds ordinary show content for review as inserted audio. It pairs blocks of audio across the two downloads by length. A block paired with an unrelated one of the same length was measured at the wrong position and read as different. Such a block is now measured again at its neighbours' positions and counts as identical when it matches there. On one test episode this removed all 5 false regions and left the 504.66 seconds of real inserted audio unchanged. (#1186)
 - The cross-fetch comparison checked only the start of a block it had paired by length. A block whose start matched and whose end did not was reported as identical. It is now reported as unmeasured.
+- A damaged frame in an episode's audio made the fingerprint stop there, so fingerprint matching skipped the rest of the episode. The audio is now decoded again in a way that passes over the damage, and the whole episode is fingerprinted. On one test episode coverage went from 2365.9 to 3341.4 seconds of 3344.1.
 
 ### Changed
 
