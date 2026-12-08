@@ -22,7 +22,7 @@ const STATS = (status = 'ok') => ({
   status, fetchedAt: status === 'ok' ? '2026-12-05T10:30:00Z' : null,
   stats: status !== 'ok' ? null : {
     patterns: 12345, byTier: { all: 9000, network: 3000, ad_platform: 345 }, byCategory: { sponsor: 10000, intro: 1500, outro: 500, cross_promo: 345 },
-    sponsors: 812, shows: 640, contributors: 77, activeUsers: 120,
+    sponsors: 812, shows: 640, activeUsers: 120,
     addedPerDay: ['2026-11-29', '2026-11-30', '2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05'].map((date, i) => ({ date, patterns: [4, 0, 7, 1, 3, 2, 5][i] })),
     latestChange: { seq: 99, at: '2026-12-05T09:15:00Z' }, serverVersion: 'x', contractVersion: 'x',
   },
@@ -165,7 +165,7 @@ test.describe('Sponsors Source filter', () => {
     for (const b of boxes) expect(Math.abs(b.off - boxes[0].off)).toBeLessThanOrEqual(12);
   });
 
-  for (const status of ['sync_off', 'server_too_old', 'not_fetched']) {
+  for (const status of ['sync_off', 'not_fetched']) {
     test(`says why the list is empty for ${status}, without error styling`, async ({ page }) => {
       await mockApi(page, { sponsorStatus: status });
       await openSponsors(page, 'adsieve');

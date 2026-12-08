@@ -1,5 +1,5 @@
 {
-  "contract_version": "0.16.0",
+  "contract_version": "0.18.0",
   "fixtures": [
     {
       "operation_id": "get_changes",
@@ -100,6 +100,62 @@
       "request": "get_shows/422_bad_prefix.request.json",
       "response": "get_shows/422_bad_prefix.response.json",
       "request_kind": "invalid"
+    },
+    {
+      "operation_id": "get_sponsors",
+      "method": "GET",
+      "route": "/v1/sponsors",
+      "status": 200,
+      "name": "list",
+      "request": "get_sponsors/200_list.request.json",
+      "response": "get_sponsors/200_list.response.json",
+      "request_kind": "valid"
+    },
+    {
+      "operation_id": "get_stats",
+      "method": "GET",
+      "route": "/v1/stats",
+      "status": 200,
+      "name": "totals",
+      "request": "get_stats/200_totals.request.json",
+      "response": "get_stats/200_totals.response.json",
+      "request_kind": "valid",
+      "clock_relative": true,
+      "volatile": [
+        "version",
+        "contract_version"
+      ]
+    },
+    {
+      "operation_id": "get_quota",
+      "method": "GET",
+      "route": "/v1/quota",
+      "status": 200,
+      "name": "partly_used",
+      "request": "get_quota/200_partly_used.request.json",
+      "response": "get_quota/200_partly_used.response.json",
+      "request_kind": "valid",
+      "clock_relative": true
+    },
+    {
+      "operation_id": "get_quota",
+      "method": "GET",
+      "route": "/v1/quota",
+      "status": 400,
+      "name": "bad_instance_id",
+      "request": "get_quota/400_bad_instance_id.request.json",
+      "response": "get_quota/400_bad_instance_id.response.json",
+      "request_kind": "invalid"
+    },
+    {
+      "operation_id": "get_quota",
+      "method": "GET",
+      "route": "/v1/quota",
+      "status": 503,
+      "name": "no_secret",
+      "request": "get_quota/503_no_secret.request.json",
+      "response": "get_quota/503_no_secret.response.json",
+      "request_kind": "valid"
     },
     {
       "operation_id": "submit_pattern",
@@ -419,7 +475,11 @@
       "name": "ok",
       "request_kind": "valid",
       "request": "get_health/200_ok.request.json",
-      "response": "get_health/200_ok.response.json"
+      "response": "get_health/200_ok.response.json",
+      "volatile": [
+        "environment",
+        "version"
+      ]
     },
     {
       "operation_id": "get_health_ready",
@@ -429,7 +489,11 @@
       "name": "ready",
       "request_kind": "valid",
       "request": "get_health_ready/200_ready.request.json",
-      "response": "get_health_ready/200_ready.response.json"
+      "response": "get_health_ready/200_ready.response.json",
+      "volatile": [
+        "environment",
+        "version"
+      ]
     },
     {
       "operation_id": "get_health_ready",
@@ -439,7 +503,11 @@
       "name": "not_ready",
       "request_kind": "valid",
       "request": "get_health_ready/503_not_ready.request.json",
-      "response": "get_health_ready/503_not_ready.response.json"
+      "response": "get_health_ready/503_not_ready.response.json",
+      "volatile": [
+        "environment",
+        "version"
+      ]
     }
   ]
 }

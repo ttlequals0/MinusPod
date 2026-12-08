@@ -1,0 +1,50 @@
+{
+  "status": 200,
+  "headers": {
+    "Cache-Control": "no-store"
+  },
+  "body": {
+    "limits": [
+      {
+        "kind": "submissions",
+        "scope": "submitter",
+        "limit": 50,
+        "used": 3,
+        "remaining": 47,
+        "resets_at": "2026-12-01T00:00:00Z"
+      },
+      {
+        "kind": "submissions",
+        "scope": "ip_hash",
+        "limit": 100,
+        "used": 5,
+        "remaining": 95,
+        "resets_at": "2026-12-01T00:00:00Z"
+      },
+      {
+        "kind": "votes",
+        "scope": "submitter",
+        "limit": 200,
+        "used": 0,
+        "remaining": 200,
+        "resets_at": "2026-12-01T00:00:00Z"
+      },
+      {
+        "kind": "votes",
+        "scope": "ip_hash",
+        "limit": 400,
+        "used": 0,
+        "remaining": 400,
+        "resets_at": "2026-12-01T00:00:00Z"
+      },
+      {
+        "kind": "attempts",
+        "scope": "ip_hash",
+        "limit": 1000,
+        "used": 8,
+        "remaining": 992,
+        "resets_at": "2026-12-01T00:00:00Z"
+      }
+    ]
+  }
+}

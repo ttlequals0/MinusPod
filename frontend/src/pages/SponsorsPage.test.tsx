@@ -301,7 +301,6 @@ describe('SponsorsPage Source filter', () => {
 
   it.each([
     ['sync_off', 'AdSieve sync is off, so the AdSieve sponsor list is not available.'],
-    ['server_too_old', 'The AdSieve server does not offer the AdSieve sponsor list yet.'],
     ['not_fetched', 'The AdSieve sponsor list has not been fetched yet. It arrives with the next sync.'],
   ])('explains %s in plain text without error styling', async (status, text) => {
     mockGetNetwork.mockResolvedValue({ status, fetchedAt: null, sponsors: [] });

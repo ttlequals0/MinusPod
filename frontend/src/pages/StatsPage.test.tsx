@@ -1298,13 +1298,13 @@ describe('StatsPage AdSieve section', () => {
       status: 'ok', fetchedAt: '2026-12-05T10:30:00Z',
       stats: {
         patterns: 12345, byTier: { all: 9000, network: 3000, ad_platform: 345 }, byCategory: { sponsor: 10000, intro: 2000, mystery: 345 },
-        sponsors: 812, shows: 640, contributors: 77, activeUsers: 120,
+        sponsors: 812, shows: 640, activeUsers: 120,
         addedPerDay: [
           { date: '2026-11-29', patterns: 4 }, { date: '2026-11-30', patterns: 0 }, { date: '2026-12-01', patterns: 7 },
           { date: '2026-12-02', patterns: 1 }, { date: '2026-12-03', patterns: 3 }, { date: '2026-12-04', patterns: 2 },
           { date: '2026-12-05', patterns: 5 },
         ],
-        latestChange: { seq: 99, at: '2026-12-05T09:15:00Z' }, serverVersion: '0.17.0', contractVersion: '0.17.0',
+        latestChange: { seq: 99, at: '2026-12-05T09:15:00Z' }, serverVersion: '0.7.0', contractVersion: '0.18.0',
       },
     };
     const group = async () => {
@@ -1323,7 +1323,6 @@ describe('StatsPage AdSieve section', () => {
       expect(tile('Sponsors')).toContain('812');
       expect(tile('Shows')).toContain('640');
       expect(tile('Active users')).toContain('120');
-      expect(g.queryByText('Contributors')).toBeNull();
       expect(tile('Added in the last 7 days')).toContain('22');
       expect(g.getByText(/Totals for the whole AdSieve network, not this instance\./)).toBeTruthy();
       expect(g.getByText(/As of /)).toBeTruthy();
@@ -1334,27 +1333,8 @@ describe('StatsPage AdSieve section', () => {
       expect(g.getByRole('list', { name: 'Patterns added per day on the AdSieve network' }).querySelectorAll('li')).toHaveLength(7);
     });
 
-    it('falls back to the Contributors tile when the server sends no active users', async () => {
-      mockGetNetworkStats.mockResolvedValue({ ...NETWORK, stats: { ...NETWORK.stats, activeUsers: null } });
-      renderPage();
-      const g = await group();
-      expect((await g.findByText('Contributors')).parentElement!.textContent).toContain('77');
-      expect(g.queryByText('Active users')).toBeNull();
-    });
-
-    it('shows Contributors when the field is omitted altogether', async () => {
-      const stats: Partial<typeof NETWORK.stats> = { ...NETWORK.stats };
-      delete stats.activeUsers;
-      mockGetNetworkStats.mockResolvedValue({ ...NETWORK, stats });
-      renderPage();
-      const g = await group();
-      expect((await g.findByText('Contributors')).parentElement!.textContent).toContain('77');
-      expect(g.queryByText('Active users')).toBeNull();
-    });
-
-    it('labels the sync-feed tiers and sums only the last seven days', async () => {
-      const older = [{ date: '2026-11-27', patterns: 100 }, { date: '2026-11-28', patterns: 100 }];
-      mockGetNetworkStats.mockResolvedValue({ ...NETWORK, stats: { ...NETWORK.stats, addedPerDay: [...older, ...NETWORK.stats.addedPerDay] } });
+    it('labels the sync-feed tiers and sums the days as sent', async () => {
+      mockGetNetworkStats.mockResolvedValue(NETWORK);
       renderPage();
       const g = await group();
       expect(await g.findByText('Added in the last 7 days')).toBeTruthy();
@@ -1364,14 +1344,13 @@ describe('StatsPage AdSieve section', () => {
 
     it.each([
       ['sync_off', /AdSieve sync is off, so the network totals is not available/],
-      ['server_too_old', /does not offer the network totals yet/],
       ['not_fetched', /network totals has not been fetched yet\. It arrives with the next sync/],
     ])('shows one line for %s instead of tiles and keeps the rest of the card', async (status, text) => {
       mockGetNetworkStats.mockResolvedValue({ status, fetchedAt: null, stats: null });
       renderPage();
       const g = await group();
       expect(await g.findByText(text)).toBeTruthy();
-      expect(g.queryByText('Contributors')).toBeNull();
+      expect(g.queryByText('Active users')).toBeNull();
       expect(g.queryByRole('alert')).toBeNull();
       expect((await section()).getByText('Ads cut by AdSieve patterns')).toBeTruthy();
     });

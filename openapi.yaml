@@ -13913,10 +13913,9 @@ paths:
       operationId: listNetworkSponsors
       description: >-
         Read-only. The sponsors AdSieve holds an accepted pattern for, copied at sync time when the
-        instance receives patterns and the server supports the route. It is display data only:
+        instance receives patterns. It is display data only:
         detection, matching and the known sponsors list never read it. `status` is `ok`,
-        `sync_off` (the consent does not allow receiving), `server_too_old` (the server reported
-        a contract version without the route) or `not_fetched` (no list stored yet, or the server
+        `sync_off` (the consent does not allow receiving) or `not_fetched` (no list stored yet, or the server
         has not been reached). Any status other than `ok` returns an empty list and a null
         `fetchedAt`. `localSponsorId` is the id of the local known sponsor whose name or alias matches the
         sponsor's name or an alias, compared case-insensitively (the lowest id when several
@@ -13933,7 +13932,7 @@ paths:
                 properties:
                   status:
                     type: string
-                    enum: [ok, sync_off, server_too_old, not_fetched]
+                    enum: [ok, sync_off, not_fetched]
                   fetchedAt: { type: [string, 'null'] }
                   sponsors:
                     type: array
@@ -13970,7 +13969,7 @@ paths:
                 properties:
                   status:
                     type: string
-                    enum: [ok, sync_off, server_too_old, not_fetched]
+                    enum: [ok, sync_off, not_fetched]
                   fetchedAt: { type: [string, 'null'] }
                   stats:
                     type: [object, 'null']
@@ -13984,13 +13983,12 @@ paths:
                         additionalProperties: { type: integer }
                       sponsors: { type: integer }
                       shows: { type: integer }
-                      contributors: { type: integer }
                       activeUsers:
-                        type: [integer, 'null']
-                        description: Submitters with an accepted pattern or a kept vote, ever; null when the server does not report it.
+                        type: integer
+                        description: Submitters with an accepted pattern or a kept vote, ever.
                       addedPerDay:
                         type: array
-                        description: At most the last seven UTC days, oldest first, one entry per date.
+                        description: The last seven UTC days, oldest first, as the server sends them.
                         items:
                           type: object
                           properties:

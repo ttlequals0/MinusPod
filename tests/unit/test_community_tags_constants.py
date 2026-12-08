@@ -21,7 +21,7 @@ def test_sponsor_seed_rows_have_name_and_aliases_only():
 
 
 def test_pinned_contract_version():
-    assert PINNED_CONTRACT_VERSION == '0.16.0'
+    assert PINNED_CONTRACT_VERSION == '0.18.0'
 
 
 def test_consumer_email_domains_complete():

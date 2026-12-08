@@ -19,6 +19,7 @@
     "sponsors": 3,
     "shows": 1,
     "contributors": 3,
+    "active_users": 5,
     "added_per_day": [
       {
         "date": "2026-11-24",
@@ -54,6 +55,6 @@
       "at": "2026-11-30T00:00:00Z"
     },
     "version": "0.6.0",
-    "contract_version": "0.17.0"
+    "contract_version": "0.18.0"
   }
 }

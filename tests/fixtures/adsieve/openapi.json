@@ -148,6 +148,29 @@
         "title": "ChangesResponse",
         "type": "object"
       },
+      "DayCount": {
+        "additionalProperties": false,
+        "properties": {
+          "date": {
+            "description": "UTC date.",
+            "format": "date",
+            "title": "Date",
+            "type": "string"
+          },
+          "patterns": {
+            "description": "Visible patterns created on that date.",
+            "minimum": 0.0,
+            "title": "Patterns",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "date",
+          "patterns"
+        ],
+        "title": "DayCount",
+        "type": "object"
+      },
       "DroppedVariant": {
         "additionalProperties": false,
         "description": "A submitted variant the server did not keep. `index` is its place in the submitted list.",
@@ -366,6 +389,36 @@
           "contract_version"
         ],
         "title": "HealthResponse",
+        "type": "object"
+      },
+      "LatestChange": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When that change was logged, or null when the log is empty.",
+            "title": "At"
+          },
+          "seq": {
+            "description": "The head of the change log: the cursor a full sync ends on. 0 when empty.",
+            "minimum": 0.0,
+            "title": "Seq",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "seq",
+          "at"
+        ],
+        "title": "LatestChange",
         "type": "object"
       },
       "PatternSubmission": {
@@ -689,6 +742,69 @@
         "title": "PublicPattern",
         "type": "object"
       },
+      "QuotaLimit": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/RateKind"
+          },
+          "limit": {
+            "description": "The daily cap. 0 refuses every write of this kind.",
+            "minimum": 0.0,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "remaining": {
+            "description": "Writes left under this cap today.",
+            "minimum": 0.0,
+            "title": "Remaining",
+            "type": "integer"
+          },
+          "resets_at": {
+            "description": "The next UTC midnight, when the counters restart.",
+            "format": "date-time",
+            "title": "Resets At",
+            "type": "string"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/RateScope"
+          },
+          "used": {
+            "description": "Counted today, UTC.",
+            "minimum": 0.0,
+            "title": "Used",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "scope",
+          "limit",
+          "used",
+          "remaining",
+          "resets_at"
+        ],
+        "title": "QuotaLimit",
+        "type": "object"
+      },
+      "QuotaResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "limits": {
+            "description": "Every cap that can refuse the caller: submissions and votes per submitter and per IP hash, then the network's attempts. A write is refused when any has no room.",
+            "items": {
+              "$ref": "#/components/schemas/QuotaLimit"
+            },
+            "title": "Limits",
+            "type": "array"
+          }
+        },
+        "required": [
+          "limits"
+        ],
+        "title": "QuotaResponse",
+        "type": "object"
+      },
       "RateKind": {
         "enum": [
           "submissions",
@@ -840,6 +956,158 @@
           "shows"
         ],
         "title": "ShowsResponse",
+        "type": "object"
+      },
+      "SponsorEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "aliases": {
+            "description": "Aliases of its visible patterns, deduplicated, sorted, at most 20.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Aliases",
+            "type": "array"
+          },
+          "name": {
+            "description": "Display spelling: the seed list's when the sponsor is on it, else the most used.",
+            "maxLength": 60,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "patterns": {
+            "description": "Visible patterns for this sponsor.",
+            "minimum": 1.0,
+            "title": "Patterns",
+            "type": "integer"
+          },
+          "seed": {
+            "description": "The name is on the vendored seed list.",
+            "title": "Seed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "aliases",
+          "patterns",
+          "seed"
+        ],
+        "title": "SponsorEntry",
+        "type": "object"
+      },
+      "SponsorsResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "sponsors": {
+            "description": "Sorted by name, case-insensitively. At most 2000.",
+            "items": {
+              "$ref": "#/components/schemas/SponsorEntry"
+            },
+            "maxItems": 2000,
+            "title": "Sponsors",
+            "type": "array"
+          }
+        },
+        "required": [
+          "sponsors"
+        ],
+        "title": "SponsorsResponse",
+        "type": "object"
+      },
+      "StatsResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "active_users": {
+            "description": "Submitters that have taken part, each counted once: one with a pattern in any status but hidden or a vote not stored hidden, ever. The seed import is not counted.",
+            "minimum": 0.0,
+            "title": "Active Users",
+            "type": "integer"
+          },
+          "added_per_day": {
+            "description": "The last 7 UTC days, oldest first, today last.",
+            "items": {
+              "$ref": "#/components/schemas/DayCount"
+            },
+            "title": "Added Per Day",
+            "type": "array"
+          },
+          "by_category": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "A missing category counts as sponsor.",
+            "propertyNames": {
+              "$ref": "#/components/schemas/Category"
+            },
+            "title": "By Category",
+            "type": "object"
+          },
+          "by_tier": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "The sync feed's tiers; the show tier is not in the feed.",
+            "propertyNames": {
+              "$ref": "#/components/schemas/Tier"
+            },
+            "title": "By Tier",
+            "type": "object"
+          },
+          "contract_version": {
+            "description": "Client contract version.",
+            "title": "Contract Version",
+            "type": "string"
+          },
+          "contributors": {
+            "description": "Distinct submitters with at least one active pattern, show tier included; the seed import is not counted. One total, no per-submitter data.",
+            "minimum": 0.0,
+            "title": "Contributors",
+            "type": "integer"
+          },
+          "latest_change": {
+            "$ref": "#/components/schemas/LatestChange"
+          },
+          "patterns": {
+            "description": "Patterns a client can sync (active, not show tier).",
+            "minimum": 0.0,
+            "title": "Patterns",
+            "type": "integer"
+          },
+          "shows": {
+            "description": "Shows with at least one active show-tier pattern.",
+            "minimum": 0.0,
+            "title": "Shows",
+            "type": "integer"
+          },
+          "sponsors": {
+            "description": "Distinct sponsors, as `GET /v1/sponsors` lists them, but not capped at its 2,000.",
+            "minimum": 0.0,
+            "title": "Sponsors",
+            "type": "integer"
+          },
+          "version": {
+            "description": "Server version.",
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "patterns",
+          "by_tier",
+          "by_category",
+          "sponsors",
+          "shows",
+          "contributors",
+          "active_users",
+          "added_per_day",
+          "latest_change",
+          "version",
+          "contract_version"
+        ],
+        "title": "StatsResponse",
         "type": "object"
       },
       "SubmitResponse": {
@@ -1036,7 +1304,7 @@
   "info": {
     "description": "Community pattern server for MinusPod",
     "title": "AdSieve",
-    "version": "0.16.0"
+    "version": "0.18.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -1447,6 +1715,60 @@
         ]
       }
     },
+    "/v1/quota": {
+      "get": {
+        "description": "Caps, use and room left for this caller. Counts nothing and is never cached.",
+        "operationId": "get_quota",
+        "parameters": [
+          {
+            "description": "Private instance ID: 32 random bytes, hex encoded. Never logged.",
+            "in": "header",
+            "name": "X-Instance-ID",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuotaResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing or malformed instance ID, or no usable client address."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Writes are unavailable: the server is missing its secret."
+          }
+        },
+        "summary": "Get Quota",
+        "tags": [
+          "quota"
+        ]
+      }
+    },
     "/v1/shows/{prefix}": {
       "get": {
         "description": "Every show in the bucket with its patterns. Public and cacheable; no instance ID.",
@@ -1490,6 +1812,50 @@
         "summary": "Get Shows",
         "tags": [
           "shows"
+        ]
+      }
+    },
+    "/v1/sponsors": {
+      "get": {
+        "description": "Sponsors with an accepted pattern. Public and cacheable; no instance ID.",
+        "operationId": "get_sponsors",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SponsorsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Sponsors",
+        "tags": [
+          "sponsors"
+        ]
+      }
+    },
+    "/v1/stats": {
+      "get": {
+        "description": "Totals for a health check and a stats page. Public and cacheable; no instance ID.",
+        "operationId": "get_stats",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Stats",
+        "tags": [
+          "stats"
         ]
       }
     }

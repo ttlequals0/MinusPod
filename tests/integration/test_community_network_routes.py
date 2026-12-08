@@ -31,7 +31,7 @@ def db(app_client):
 @pytest.fixture
 def synced(db):
     db.set_setting('community_consent', 'receive', is_default=False)
-    community_contract.store_contract(db, '0.17.0')
+    community_contract.store_contract(db, '0.18.0')
     community_network.refresh(db, Client())
     return db
 
@@ -46,14 +46,10 @@ def test_not_fetched_yet(app_client, db):
     assert stats.get_json() == {'status': 'not_fetched', 'fetchedAt': None, 'stats': None}
 
 
-def test_sync_off_and_old_server(app_client, synced):
+def test_sync_off(app_client, synced):
     synced.set_setting('community_consent', 'neither', is_default=False)
     assert app_client.get(SPONSORS_URL).get_json()['status'] == 'sync_off'
     assert app_client.get(STATS_URL).get_json()['status'] == 'sync_off'
-    synced.set_setting('community_consent', 'receive', is_default=False)
-    community_contract.store_contract(synced, '0.16.0')
-    assert app_client.get(SPONSORS_URL).get_json() == {'status': 'server_too_old', 'fetchedAt': None, 'sponsors': []}
-    assert app_client.get(STATS_URL).get_json()['status'] == 'server_too_old'
 
 
 def test_the_synced_list_and_stats(app_client, synced):
@@ -65,16 +61,7 @@ def test_the_synced_list_and_stats(app_client, synced):
     stats = app_client.get(STATS_URL)
     assert_response_conforms('get', '/community-patterns/network-stats', stats)
     assert stats.get_json()['stats']['patterns'] == STATS['patterns']
-
-
-def test_active_users_is_served_when_the_server_reports_it(app_client, synced):
-    age(synced)
-    body = {**STATS, 'active_users': 42}
-    community_network.refresh(synced, Client(stats=Result('ok', 200, body, None, None)))
-    response = app_client.get(STATS_URL)
-    assert_response_conforms('get', '/community-patterns/network-stats', response)
-    stats = response.get_json()['stats']
-    assert stats['activeUsers'] == 42 and stats['contributors'] == STATS['contributors']
+    assert stats.get_json()['stats']['activeUsers'] == STATS['active_users']
 
 
 def test_the_routes_are_read_only(app_client, synced):

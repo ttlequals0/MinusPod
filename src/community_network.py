@@ -13,7 +13,6 @@ from utils.time import parse_iso_utc, utc_now, utc_now_iso
 
 logger = logging.getLogger(__name__)
 
-REQUIRED_CONTRACT = '0.17.0'  # first server version with GET /v1/sponsors and GET /v1/stats
 CACHE_KEY = 'community_network_cache'  # {sponsors: {at, server}, stats: {at, server, body}}
 MAX_SPONSORS = 2000
 MAX_ALIASES = 20
@@ -23,16 +22,15 @@ MAX_TEXT_CHARS = 64
 
 STATUS_OK = 'ok'
 STATUS_SYNC_OFF = 'sync_off'
-STATUS_TOO_OLD = 'server_too_old'
 STATUS_NOT_FETCHED = 'not_fetched'
 
 _is_int = community_client._is_int
 _DATE_RE = re.compile(r'\d{4}-\d{2}-\d{2}')
-_STATS_COUNTS = ('patterns', 'sponsors', 'shows', 'contributors')
+_STATS_COUNTS = ('patterns', 'sponsors', 'shows', 'active_users')
 # stored snake_case key -> served camelCase key
 _STATS_VIEW_KEYS = (
     ('patterns', 'patterns'), ('by_tier', 'byTier'), ('by_category', 'byCategory'), ('sponsors', 'sponsors'),
-    ('shows', 'shows'), ('contributors', 'contributors'), ('active_users', 'activeUsers'), ('added_per_day', 'addedPerDay'),
+    ('shows', 'shows'), ('active_users', 'activeUsers'), ('added_per_day', 'addedPerDay'),
     ('latest_change', 'latestChange'), ('version', 'serverVersion'), ('contract_version', 'contractVersion'),
 )
 
@@ -74,15 +72,17 @@ def _counts(value) -> dict | None:
 
 
 def _series(days) -> list[dict] | None:
-    """The newest seven valid days, oldest first, one entry per date (the last one received wins)."""
-    if not isinstance(days, list):
+    """The per-day list as the server sends it (at most seven UTC days, oldest first, one per date), or None when it is not."""
+    if not isinstance(days, list) or len(days) > SERIES_DAYS:
         return None
-    by_date = {}
+    series = []
     for d in days:
         date = d.get('date') if isinstance(d, dict) else None
-        if isinstance(date, str) and _DATE_RE.fullmatch(date) and parse_iso_utc(date + 'T00:00:00Z') and _is_int(d.get('patterns'), 0):
-            by_date[date] = {'date': date, 'patterns': d['patterns']}
-    return [by_date[k] for k in sorted(by_date)[-SERIES_DAYS:]]
+        valid = isinstance(date, str) and _DATE_RE.fullmatch(date) and parse_iso_utc(date + 'T00:00:00Z') and _is_int(d.get('patterns'), 0)
+        if not valid or (series and date <= series[-1]['date']):
+            return None
+        series.append({'date': date, 'patterns': d['patterns']})
+    return series
 
 
 def validate_stats(body) -> dict | None:
@@ -103,10 +103,7 @@ def validate_stats(body) -> dict | None:
     version, contract = _label(body.get('version'), MAX_TEXT_CHARS), _label(body.get('contract_version'), MAX_TEXT_CHARS)
     if not version or not contract:
         return None
-    active = body.get('active_users')  # newer servers only; a bad value drops just this field
-    return {**{k: body[k] for k in _STATS_COUNTS},
-            'active_users': active if _is_int(active, 0) else None,
-            'by_tier': by_tier, 'by_category': by_category,
+    return {**{k: body[k] for k in _STATS_COUNTS}, 'by_tier': by_tier, 'by_category': by_category,
             'added_per_day': series, 'latest_change': {'seq': latest['seq'], 'at': at},
             'version': version, 'contract_version': contract}
 
@@ -132,10 +129,8 @@ def _store_stats(db, body: dict, base: str) -> None:
 
 
 def _fetch_and_store(db, base: str, name: str, fetch, validate, store) -> None:
-    """Fetch, validate and store one section; any failure, 404 or invalid body keeps what is stored."""
+    """Fetch, validate and store one section; any failure or invalid body keeps what is stored."""
     result = fetch(base)
-    if result.status == 'not_found':
-        return
     valid = validate(result.body) if result.status == 'ok' else None
     if valid is None:
         logger.warning('AdSieve network %s not stored: %s', name, result.status if result.status != 'ok' else 'invalid body')
@@ -155,8 +150,8 @@ def _fresh(db, section: str, base: str) -> bool:
 
 
 def refresh(db, client=community_client) -> None:
-    """Fetch the sponsor list and the stats when receiving is on and the server has the routes; never raises."""
-    if not community_consent.is_receiving(db) or not community_contract.server_supports(db, REQUIRED_CONTRACT):
+    """Fetch the sponsor list and the stats when receiving is on; never raises."""
+    if not community_consent.is_receiving(db):
         return
     base = community_consent.server_url(db)
     for name, fetch, validate, store in (
@@ -174,10 +169,6 @@ def _served(db, section: str) -> tuple[str, dict | None]:
     """(status, the stored entry when it was fetched for the current server); the entry is None unless ok."""
     if not community_consent.is_receiving(db):
         return STATUS_SYNC_OFF, None
-    if community_contract.stored_contract(db) is None:
-        return STATUS_NOT_FETCHED, None
-    if not community_contract.server_supports(db, REQUIRED_CONTRACT):
-        return STATUS_TOO_OLD, None
     entry = db.get_json_setting(CACHE_KEY, {}).get(section)
     if isinstance(entry, dict) and entry.get('server') == community_consent.server_url(db) and entry.get('at'):
         return STATUS_OK, entry
@@ -219,12 +210,9 @@ def sponsors_view(db) -> dict:
 def stats_view(db) -> dict:
     """The network stats route body."""
     status, entry = _served(db, 'stats')
-    body = entry.get('body') if entry else None
-    if not isinstance(body, dict):
-        return {'status': STATUS_NOT_FETCHED if status == STATUS_OK else status, 'fetchedAt': None, 'stats': None}
-    # active_users is optional: a stats copy stored by 2.104.11 has no such key.
-    return {'status': status, 'fetchedAt': entry['at'],
-            'stats': {out: body.get(key) if key == 'active_users' else body[key] for key, out in _STATS_VIEW_KEYS}}
+    if not entry:
+        return {'status': status, 'fetchedAt': None, 'stats': None}
+    return {'status': status, 'fetchedAt': entry['at'], 'stats': {out: entry['body'][key] for key, out in _STATS_VIEW_KEYS}}
 
 
 def spellings_by_key(db) -> dict[str, str]:

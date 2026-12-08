@@ -196,15 +196,15 @@ AdSieve patterns.
 
 ### The network sponsor list and totals
 
-With either receiving choice, each sync also copies two read-only items from the server. The sponsor list holds each sponsor it has an accepted pattern for (name, aliases, pattern count, built-in seed list flag). The network totals cover patterns, sponsors, shows, active users (or contributors, when the server does not report active users) and patterns added per day. A submitter is any instance that has sent a pattern or a vote; a contributor is a submitter with at least one live pattern; an active user is a submitter with an accepted pattern or a vote the server kept, ever.
+With either receiving choice, each sync also copies two read-only items from the server. The sponsor list holds each sponsor it has an accepted pattern for (name, aliases, pattern count, built-in seed list flag). The network totals cover patterns, sponsors, shows, active users and patterns added per day. A submitter is any instance that has sent a pattern or a vote; an active user is a submitter with an accepted pattern or a vote the server kept, ever.
 
 - They are for display and for the export check only. Detection, matching, Pattern Cleanup and your known sponsors never read them, and nothing from the list is added to the known sponsors. The list is kept in its own table.
 - They are fetched after a sync that completed, on the same schedule. Each is fetched at most once an hour for the same server, so Sync now follows the same window. A failed or cancelled sync does not fetch them, and a fetch that fails is tried again at the next sync. Changing the server URL fetches them again at once. A failure while fetching never fails the sync.
 - A new list replaces the old one whole, and only after the answer passes validation: at most 2000 sponsors, names up to 60 characters, up to 20 aliases each. A failed, malformed or oversized answer leaves the previous list in place. Entries are shown as plain text.
-- Nothing is requested with Neither, or from a server that has not reported a contract version with these routes. The instance reads the server's version at the start of each sync. A server on an older version is never asked, and a 404 is ignored without a warning. Newer servers need no MinusPod update, since the check accepts any later minor version of that major version.
+- Nothing is requested with Neither. The per-day list in the totals is the server's last seven UTC days, oldest first, kept as sent; an answer with a malformed day is not stored.
 - Changing the server URL hides the stored list until the next sync fetches it from the new server.
 - The Patterns export check uses the list. A sponsor on the network list (by name or alias, ignoring case) is not reported as a new sponsor. When your spelling differs from the network's, or is close to a network name, the warning carries the network's spelling as a suggestion.
-- `GET /api/v1/community-patterns/network-sponsors` and `GET /api/v1/community-patterns/network-stats` serve the stored copy. Each returns a `status` of `ok`, `sync_off`, `server_too_old` or `not_fetched`, so a client can tell why there is nothing to show.
+- `GET /api/v1/community-patterns/network-sponsors` and `GET /api/v1/community-patterns/network-stats` serve the stored copy. Each returns a `status` of `ok`, `sync_off` or `not_fetched`, so a client can tell why there is nothing to show.
 
 ### Filters
 
@@ -537,7 +537,7 @@ catalog. The scheduled sync, Sync now and the first sync still look up shows.
   newer minor version only adds to the API and does not pause, and neither
   does a different patch. Patterns still sync.
   MinusPod reads the server's `/health` at sync time and before a send, at most
-  once an hour. This MinusPod expects API version 0.16.0. Queued items wait untouched and send again once the versions
+  once an hour. This MinusPod expects API version 0.18.0. Queued items wait untouched and send again once the versions
   match. A server that reports no version, or cannot be reached, never causes a pause.
 
 ## Your own patterns are protected

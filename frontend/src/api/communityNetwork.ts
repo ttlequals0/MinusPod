@@ -4,8 +4,8 @@ import { apiRequest } from './client';
 export const NETWORK_SPONSORS_KEY = ['communityNetworkSponsors'] as const;
 export const NETWORK_STATS_KEY = ['communityNetworkStats'] as const;
 
-// not_fetched arrives with the next sync; sync_off and server_too_old are settings and server states.
-export type NetworkStatus = 'ok' | 'sync_off' | 'server_too_old' | 'not_fetched';
+// not_fetched arrives with the next sync; sync_off follows the AdSieve setting.
+export type NetworkStatus = 'ok' | 'sync_off' | 'not_fetched';
 
 export interface NetworkSponsor {
   name: string;
@@ -28,9 +28,8 @@ export interface NetworkStats {
   byCategory: Record<string, number>;
   sponsors: number;
   shows: number;
-  contributors: number;
-  // Instances with a pattern or vote the server accepted; null when the server does not report it.
-  activeUsers: number | null;
+  // Submitters with an accepted pattern or a kept vote, ever.
+  activeUsers: number;
   addedPerDay: { date: string; patterns: number }[];
   latestChange: { seq: number; at: string | null };
   serverVersion: string;

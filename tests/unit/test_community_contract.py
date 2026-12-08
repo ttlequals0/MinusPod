@@ -36,31 +36,16 @@ def test_contract_rule(server, pin, expected):
     assert contract.contract_compatible(server, pin) is expected
 
 
-@pytest.mark.parametrize('stored, expected', [
-    (None, False), ('0.16.0', False), ('0.17.0', True), ('0.17.4', True), ('0.20.1', True), ('1.0.0', False),
-    ('0.17', False), ('latest', False), ('0.17.0-rc1', False),
-])
-def test_server_supports_needs_a_known_same_major_and_a_minor_at_least_the_required(db, stored, expected):
-    if stored is not None:
-        contract.store_contract(db, stored)
-    assert contract.server_supports(db, '0.17.0') is expected
-
-
-def test_server_supports_ignores_a_version_stored_for_another_server(db):
-    contract.store_contract(db, '0.17.0', 'https://other.example.com')
-    assert contract.server_supports(db, '0.17.0') is False
-
-
-@pytest.mark.parametrize('stored, paused', [('0.17.0', False), ('0.15.0', True), ('1.0.0', True)])
+@pytest.mark.parametrize('stored, paused', [('0.18.0', False), ('0.19.3', False), ('0.17.0', True), ('1.0.0', True)])
 def test_writes_pause_only_for_an_older_minor_or_another_major(db, stored, paused):
     contract.store_contract(db, stored)
     assert contract.writes_paused(db) is paused
 
 
-def test_the_pin_is_0_16_0_so_a_server_on_0_16_0_is_compatible_and_0_15_2_is_not():
-    assert PINNED_CONTRACT_VERSION == '0.16.0'
+def test_the_pin_is_0_18_0_so_a_server_on_0_18_0_is_compatible_and_0_17_2_is_not():
+    assert PINNED_CONTRACT_VERSION == '0.18.0'
     assert contract.contract_compatible(HEALTH['contract_version'], PINNED_CONTRACT_VERSION) is True
-    assert contract.contract_compatible('0.15.2', PINNED_CONTRACT_VERSION) is False
+    assert contract.contract_compatible('0.17.2', PINNED_CONTRACT_VERSION) is False
 
 
 @pytest.mark.parametrize('server, pinned', [('0.16.0', '0.16.1'), ('0.16.1', '0.16.0')])
@@ -223,7 +208,7 @@ def test_sync_reads_the_contract_first_and_a_failed_read_does_not_stop_it(db):
 
 
 def test_status_block_reports_the_pause(db):
-    contract.store_contract(db, '0.15.0')
+    contract.store_contract(db, '0.17.0')
     block = community_status.status_block(db)
     assert block['writesPaused'] is True and block['contractCompatible'] is False
     community_status.reset_cache()
@@ -231,7 +216,7 @@ def test_status_block_reports_the_pause(db):
     block = community_status.status_block(db)
     assert block['writesPaused'] is False and block['contractCompatible'] is None
     community_status.reset_cache()
-    contract.store_contract(db, '0.16.3')
+    contract.store_contract(db, '0.18.3')
     block = community_status.status_block(db)
     assert block['writesPaused'] is False and block['contractCompatible'] is True
 

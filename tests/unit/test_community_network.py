@@ -10,16 +10,12 @@ import community_network as network
 import community_sync_engine as engine
 from community_client import Result
 from database import Database
-from tests.unit.adsieve_fixtures import NEXT_DIR, load_next_body
+from tests.unit.adsieve_fixtures import load_body
 from utils.community_tags import PINNED_CONTRACT_VERSION
 from utils.time import utc_now
 
-SPONSORS = load_next_body('get_sponsors', '200_list.response.json')
-STATS = load_next_body('get_stats', '200_totals.response.json')
-
-
-def _version(text):
-    return tuple(int(p) for p in text.split('.'))
+SPONSORS = load_body('adsieve', 'get_sponsors', '200_list.response.json')
+STATS = load_body('adsieve', 'get_stats', '200_totals.response.json')
 
 
 @pytest.fixture
@@ -27,7 +23,7 @@ def db(tmp_path):
     Database._instance = None  # type: ignore[attr-defined]
     instance = Database(data_dir=str(tmp_path))
     instance.set_setting('community_consent', 'receive', is_default=False)
-    community_contract.store_contract(instance, '0.17.0')
+    community_contract.store_contract(instance, '0.18.0')
     yield instance
     Database._instance = None  # type: ignore[attr-defined]
 
@@ -60,18 +56,8 @@ def names(db):
     return [r['name'] for r in db.get_community_sponsors()]
 
 
-def test_the_vendored_next_fixtures_are_listed_and_match_the_required_contract():
-    source = json.loads((NEXT_DIR / 'source.json').read_text())
-    on_disk = {str(p.relative_to(NEXT_DIR)) for p in NEXT_DIR.rglob('*') if p.is_file() and p.name != 'source.json'}
-    assert set(source['fixtures']) == on_disk
-    assert source['contract_version'] == network.REQUIRED_CONTRACT == STATS['contract_version']
-
-
-def test_the_next_fixtures_are_moved_into_the_vendored_folder_once_the_pin_reaches_them():
-    source = json.loads((NEXT_DIR / 'source.json').read_text())
-    assert _version(PINNED_CONTRACT_VERSION) < _version(source['contract_version']), (
-        f'The pin reached {source["contract_version"]}: move the files listed in {NEXT_DIR.name}/source.json into '
-        'tests/fixtures/adsieve with the rest of that contract copy, delete this folder and update adsieve_fixtures.py.')
+def test_the_vendored_stats_fixture_is_at_the_pinned_contract():
+    assert STATS['contract_version'] == PINNED_CONTRACT_VERSION
 
 
 def test_sync_stores_the_list_and_the_stats(db):
@@ -166,16 +152,6 @@ def test_no_request_without_receiving_consent(db, consent):
     assert client.calls == [] and names(db) == []
 
 
-@pytest.mark.parametrize('stored', ['0.16.0', '1.0.0', None])
-def test_no_request_to_a_server_without_the_routes(db, stored):
-    db.clear_setting(community_contract.CONTRACT_KEY)
-    if stored:
-        community_contract.store_contract(db, stored)
-    client = Client()
-    network.refresh(db, client)
-    assert client.calls == []
-
-
 def test_a_sync_run_fetches_after_the_catalog_and_skips_after_a_failed_one(db):
     class Full(Client):
         def get_changes(self, base_url, since):
@@ -185,7 +161,7 @@ def test_a_sync_run_fetches_after_the_catalog_and_skips_after_a_failed_one(db):
             return Result('unavailable', 503, None, None, 'down')
 
         def get_health(self, base_url):
-            return Result('ok', 200, {'contract_version': '0.17.0', 'version': '1'})
+            return Result('ok', 200, {'contract_version': '0.18.0', 'version': '1'})
 
     client = Full()
     engine.sync_now(db, client=client)
@@ -206,7 +182,7 @@ class SyncClient(Client):
         return Result('ok', 200, {'changes': [], 'next': 1, 'has_more': False, 'ad_scopes_version': 0})
 
     def get_health(self, base_url):
-        return Result('ok', 200, {'contract_version': '0.17.0', 'version': '1'})
+        return Result('ok', 200, {'contract_version': '0.18.0', 'version': '1'})
 
 
 def test_a_refresh_that_raises_leaves_the_sync_successful(db, monkeypatch):
@@ -278,19 +254,7 @@ def test_the_view_has_the_documented_shape(db):
     stats = network.stats_view(db)
     assert stats['status'] == 'ok' and stats['stats']['byTier']['all'] == 4
     assert stats['stats']['latestChange'] == {'seq': 7, 'at': '2026-11-30T00:00:00Z'}
-    assert stats['stats']['contractVersion'] == '0.17.0' and len(stats['stats']['addedPerDay']) == 7
-
-
-def test_a_stored_copy_without_active_users_serves_null_but_any_other_missing_key_raises(db):
-    network.refresh(db, Client())
-    cache = db.get_json_setting(network.CACHE_KEY)
-    cache['stats']['body'].pop('active_users', None)
-    db.set_setting(network.CACHE_KEY, json.dumps(cache), is_default=False)
-    assert network.stats_view(db)['stats']['activeUsers'] is None
-    del cache['stats']['body']['patterns']
-    db.set_setting(network.CACHE_KEY, json.dumps(cache), is_default=False)
-    with pytest.raises(KeyError):
-        network.stats_view(db)
+    assert stats['stats']['contractVersion'] == '0.18.0' and len(stats['stats']['addedPerDay']) == 7
 
 
 def test_availability_states(db):
@@ -301,17 +265,16 @@ def test_availability_states(db):
     assert network.sponsors_view(db) == {'status': 'sync_off', 'fetchedAt': None, 'sponsors': []}
     assert network.stats_view(db)['status'] == 'sync_off'
     db.set_setting('community_consent', 'receive', is_default=False)
-    community_contract.store_contract(db, '0.16.0')
-    assert network.sponsors_view(db) == {'status': 'server_too_old', 'fetchedAt': None, 'sponsors': []}
-    assert network.stats_view(db)['status'] == 'server_too_old'
-    db.clear_setting(community_contract.CONTRACT_KEY)
+    assert network.stats_view(db)['status'] == 'ok'
+    db.clear_setting(network.CACHE_KEY)
     assert network.sponsors_view(db)['status'] == 'not_fetched'
+    assert network.stats_view(db) == {'status': 'not_fetched', 'fetchedAt': None, 'stats': None}
 
 
 def test_a_list_from_another_server_is_not_served(db):
     network.refresh(db, Client())
     db.set_setting('community_server_url', 'https://other.example.com', is_default=False)
-    community_contract.store_contract(db, '0.17.0')
+    community_contract.store_contract(db, '0.18.0')
     assert network.sponsors_view(db)['status'] == 'not_fetched' and network.stats_view(db)['stats'] is None
     assert network.spellings_by_key(db) == {}
 
@@ -369,24 +332,17 @@ def test_a_sponsor_entry_with_a_bad_field_is_dropped(field, value):
 @pytest.mark.parametrize('field, value', [
     ('patterns', -1), ('shows', 'x'), ('by_tier', {'all': 'x'}), ('by_category', []), ('added_per_day', 'x'),
     ('latest_change', {'seq': 'x', 'at': None}), ('latest_change', {'seq': 1, 'at': 5}), ('version', ''),
-    ('contract_version', None), ('contributors', None),
+    ('contract_version', None), ('active_users', None), ('active_users', -1),
 ])
 def test_each_stats_rule_rejects_on_its_own(field, value):
     broken = {**STATS, field: value}
     assert network.validate_stats(broken) is None
 
 
-_ABSENT = object()
-
-
-@pytest.mark.parametrize('value, expected', [
-    (42, 42), (0, 0), (_ABSENT, None), (-1, None), ('x', None), (1.5, None), (True, None), (None, None),
-])
-def test_active_users_is_kept_when_valid_and_otherwise_null_without_rejecting_the_answer(value, expected):
-    body = STATS if value is _ABSENT else {**STATS, 'active_users': value}
-    checked = network.validate_stats(body)
-    assert checked is not None and checked['active_users'] == expected
-    assert checked['contributors'] == STATS['contributors']
+def test_active_users_is_a_required_count():
+    assert network.validate_stats(STATS)['active_users'] == STATS['active_users']
+    missing = {k: v for k, v in STATS.items() if k != 'active_users'}
+    assert network.validate_stats(missing) is None
 
 
 def test_a_section_fetched_within_the_window_is_not_fetched_again(db):
@@ -410,7 +366,7 @@ def test_a_section_older_than_the_window_is_fetched_again(db):
 def test_a_server_change_or_a_missing_cache_bypasses_the_window(db):
     network.refresh(db, Client())
     db.set_setting('community_server_url', 'https://other.example.com', is_default=False)
-    community_contract.store_contract(db, '0.17.0')
+    community_contract.store_contract(db, '0.18.0')
     other = Client()
     network.refresh(db, other)
     assert other.calls == ['sponsors', 'stats']
@@ -431,19 +387,25 @@ def day(date, patterns=1):
     return {'date': date, 'patterns': patterns}
 
 
-def test_the_series_is_sorted_oldest_first_and_cut_to_the_newest_seven():
-    days = [day(f'2026-11-{d:02d}', d) for d in (20, 3, 15, 9, 1, 28, 12, 25, 6)]
-    series = network._series(days)
-    assert len(series) == 7 and series == sorted(series, key=lambda d: d['date'])
-    assert series[-1]['date'] == '2026-11-28' and series[0]['date'] == '2026-11-06'
+def test_an_ascending_series_is_kept_exactly_as_the_server_sends_it():
+    days = [day('2026-11-01', 3), day('2026-11-02', 0), day('2026-11-05', 9)]
+    assert network._series(days) == days
 
 
-def test_a_duplicate_date_keeps_the_last_entry():
-    assert network._series([day('2026-11-02', 1), day('2026-11-01', 5), day('2026-11-02', 9)]) == [
-        day('2026-11-01', 5), day('2026-11-02', 9)]
+@pytest.mark.parametrize('days', [
+    [day('2026-11-03'), day('2026-11-01')],
+    [day('2026-11-01'), day('2026-11-02'), day('2026-11-02')],
+])
+def test_an_unsorted_or_duplicated_series_is_rejected(days):
+    assert network._series(days) is None
 
 
 @pytest.mark.parametrize('bad', [day('2026-13-01'), day('2026-11-31'), day('20261101'), day(''), day('2026-11-01', -1),
                                  day('2026-11-01', True), 'x', {'patterns': 1}])
-def test_an_invalid_day_is_dropped(bad):
-    assert network._series([bad, day('2026-11-02')]) == [day('2026-11-02')]
+def test_a_malformed_day_rejects_the_whole_stats_answer(bad):
+    assert network._series([day('2026-11-02'), bad]) is None
+    assert network.validate_stats({**STATS, 'added_per_day': [day('2026-11-02'), bad]}) is None
+
+
+def test_more_than_seven_days_is_rejected():
+    assert network._series([day(f'2026-11-{d:02d}') for d in range(1, 9)]) is None

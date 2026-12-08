@@ -3,7 +3,7 @@ import { useUrlParams, useUrlSearch, useUrlSort } from '../hooks/useUrlParams';
 import QueryError from '../components/QueryError';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getSponsors, deleteSponsor } from '../api/sponsors';
-import { getNetworkSponsors, NETWORK_SPONSORS_KEY, type NetworkStatus } from '../api/communityNetwork';
+import { getNetworkSponsors, NETWORK_SPONSORS_KEY } from '../api/communityNetwork';
 import { Sponsor } from '../api/types';
 import { Badge } from '../components/Badge';
 import { NetworkStatusNote } from '../components/NetworkStatusNote';
@@ -163,7 +163,8 @@ export function SponsorsSection() {
   }
   if (source === 'local' && localFailed) return <QueryError title="Could not load sponsors." onRetry={() => void refetch()} retrying={isFetching} />;
 
-  const networkNote = networkState === 'note' ? network.data!.status as Exclude<NetworkStatus, 'ok'> : null;
+  const noteStatus = network.data?.status;
+  const networkNote = noteStatus && noteStatus !== 'ok' ? noteStatus : null;
   const listHidden = source === 'adsieve' && networkState !== 'ok';
   const total = sorted.length;
   const adsieveOnly = sorted.filter((r) => r.local === null).length;

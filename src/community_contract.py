@@ -49,11 +49,6 @@ def stored_contract(db) -> str | None:
     return _read(db, CONTRACT_KEY)
 
 
-def server_supports(db, required: str) -> bool:
-    """True when the server's reported contract version is known, same major, and at least `required`."""
-    return contract_compatible(stored_contract(db), required) is True
-
-
 def writes_paused(db) -> bool:
     """True only while contributing and the server's version is definitely incompatible; unknown never pauses."""
     return community_consent.is_contributing(db) and contract_compatible(stored_contract(db)) is False
