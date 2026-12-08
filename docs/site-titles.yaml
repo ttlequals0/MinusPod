@@ -18,7 +18,7 @@ docs:
     description: "Every MinusPod environment variable, grouped into standard, security, advanced and optional settings."
   llm-providers:
     title: "Which LLM providers work with MinusPod"
-    description: "Connect the Claude Code wrapper, Ollama or OpenRouter for ad detection, compare recommended models and pricing, or run MinusPod without an LLM."
+    description: "Connect Anthropic, OpenRouter, Ollama or the Claude Code wrapper for ad detection, compare recommended models and pricing, or run without an LLM."
   transcription:
     title: "Choosing a transcription backend: Parakeet or Whisper"
     description: "Parakeet and faster-whisper compared, GPU compute types, remote APIs such as whisper.cpp, Groq, OpenAI and OpenRouter, language and timeouts."
@@ -27,7 +27,7 @@ docs:
     description: "Use the built-in podcast search, find a show's RSS feed yourself, and use MinusPod with Audiobookshelf."
   web-interface:
     title: "The MinusPod web interface and ad editor"
-    description: "A guide to the management UI: the ad editor workflow and the review queue, with screenshots."
+    description: "A tour of the management UI: dashboard, queue, detected ads, waveform ad editor, review, patterns, search, stats and settings, with screenshots."
   how-it-works:
     title: "How MinusPod detects and removes podcast ads"
     description: "The pipeline from transcription to detection to the cut: the verification pass, sliding windows, the processing queue, validation and pattern learning."
@@ -81,7 +81,7 @@ docs:
     description: "REST endpoints, API tokens, webhook events, payload templates and request signing."
   podcasting-2.0:
     title: "Podcasting 2.0 support in MinusPod"
-    description: "What MinusPod emits, regenerates and deliberately strips from the Podcast Namespace tags of a feed, and why."
+    description: "What MinusPod emits, regenerates, passes through and deliberately strips from the Podcast Namespace tags of a feed, and why."
   deployment:
     title: "Running MinusPod in production"
     description: "The deployment runbook: health monitoring, backups, updates and the common operational issues."
