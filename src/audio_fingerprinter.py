@@ -137,20 +137,32 @@ PATTERN_CACHE_SIZE = 512
 _POPCOUNT8 = np.array([bin(i).count('1') for i in range(256)], dtype=np.uint16)
 
 
-def _fpcalc_output_or_none(result, warn_prefix: str, level: int = logging.WARNING) -> dict | None:
+def _is_partial_fingerprint(fp_duration: float, audio_duration: float) -> bool:
+    """Whether a fingerprint ends well before the audio does."""
+    return audio_duration - fp_duration > max(PARTIAL_FINGERPRINT_MIN_SHORTFALL_S,
+                                              PARTIAL_FINGERPRINT_SHORTFALL_FRACTION * audio_duration)
+
+
+def _log_fpcalc_exit(result, warn_prefix: str, level: int | None) -> str:
+    """Log a non-zero fpcalc exit at level (None = not at all); returns the decoded stderr."""
+    stderr = result.stderr.decode(errors='replace').strip() if result.stderr else ''
+    if result.returncode != 0 and level is not None:
+        logger.log(level, f"{warn_prefix}: exit {result.returncode}: {stderr[:300]}")
+    return stderr
+
+
+def _fpcalc_output_or_none(result, warn_prefix: str, level: int | None = logging.WARNING) -> dict | None:
     """Parse fpcalc's JSON stdout, or None when unusable.
 
     A non-zero exit is not by itself a failure: on a recoverable mid-stream decode glitch fpcalc prints the
     fingerprint it got (often complete, sometimes a usable prefix) and exits 3 (#690). Callers gate on the
     parsed output, not the exit code; stderr is logged whenever the exit is non-zero.
     """
-    stderr = result.stderr.decode(errors='replace').strip() if result.stderr else ''
-    if result.returncode != 0:
-        logger.log(level, f"{warn_prefix}: exit {result.returncode}: {stderr[:300]}")
+    stderr = _log_fpcalc_exit(result, warn_prefix, level)
     try:
         data = json.loads(result.stdout.decode())
     except (ValueError, UnicodeDecodeError):
-        if result.returncode == 0:
+        if result.returncode == 0 and level is not None:
             logger.log(level, f"{warn_prefix}: unparseable stdout: {stderr[:300]}")
         return None
     if not data.get('fingerprint'):
@@ -1314,8 +1326,7 @@ class AudioFingerprinter:
     def _warn_if_partial_fingerprint(self, audio_path: str, fp_duration: float, audio_duration: float,
                                      label: str | None = None) -> None:
         """Warn once per file when the fingerprint ends well before the audio (fpcalc exit 3 mid-file)."""
-        if audio_duration - fp_duration <= max(PARTIAL_FINGERPRINT_MIN_SHORTFALL_S,
-                                               PARTIAL_FINGERPRINT_SHORTFALL_FRACTION * audio_duration):
+        if not _is_partial_fingerprint(fp_duration, audio_duration):
             return
         warned = self.__dict__.setdefault('_partial_fp_warned', set())
         if audio_path in warned:
@@ -1342,18 +1353,40 @@ class AudioFingerprinter:
             return None
 
         try:
+            deadline = time.monotonic() + timeout
+            level = logging.DEBUG if quiet else logging.WARNING
             cmd = [self._fpcalc_path, '-raw', '-json', '-length', '0', audio_path]
             result = tracked_run(cmd, capture_output=True, timeout=timeout)
 
-            data = _fpcalc_output_or_none(
-                result, 'Full-file fpcalc', logging.DEBUG if quiet else logging.WARNING)
-            if data is None:
-                return None
-
-            raw_ints = data.get('fingerprint', [])
-
+            # A non-zero exit is warned about once below, only if the WAV fallback gains nothing
+            nonzero = result.returncode != 0
+            data = _fpcalc_output_or_none(result, 'Full-file fpcalc', None if nonzero else level)
+            raw_ints = data.get('fingerprint', []) if data is not None else None
             if not isinstance(raw_ints, list):
+                raw_ints = None
+
+            if nonzero:
+                # fpcalc's own duration is the reference; unknown counts as possibly partial
+                audio_s = data.get('duration') if data is not None else None
+                known = (isinstance(audio_s, (int, float)) and not isinstance(audio_s, bool)
+                         and math.isfinite(audio_s) and audio_s > 0)
+                if raw_ints is None or not known or _is_partial_fingerprint(
+                        len(raw_ints) / FINGERPRINT_NOMINAL_FPS, audio_s):
+                    longer = self._decode_wav_fingerprint(audio_path, deadline)
+                    before = len(raw_ints) if raw_ints is not None else 0
+                    if longer is not None and len(longer) > before:
+                        logger.log(
+                            logging.DEBUG if quiet else logging.INFO,
+                            f"Full-file fpcalc stopped early (exit {result.returncode}); WAV decode recovered "
+                            f"{before} -> {len(longer)} points "
+                            f"({before / FINGERPRINT_NOMINAL_FPS:.1f}s -> {len(longer) / FINGERPRINT_NOMINAL_FPS:.1f}s)")
+                        raw_ints = longer
+                        nonzero = False
+                if nonzero:
+                    _log_fpcalc_exit(result, 'Full-file fpcalc', level)
+            if raw_ints is None:
                 return None
+
             # The span the points cover, not the audio duration fpcalc reports: its filter windows withhold about
             # 21 points of every file, so points / audio duration runs slow and puts a point an hour in 2.5 s late.
             duration = len(raw_ints) / FINGERPRINT_NOMINAL_FPS
@@ -1371,7 +1404,33 @@ class AudioFingerprinter:
                 logger.error(f"Full-file fingerprint generation failed: {e}")
             return None
 
-    def _extract_wav_segment(self, audio_path, tmp_path, start, duration):
+    def _decode_wav_fingerprint(self, audio_path: str, deadline: float) -> list[int] | None:
+        """Raw points fpcalc gives on a whole-file WAV decode, or None on any failure or past the deadline."""
+        def remaining():
+            return max(deadline - time.monotonic(), 0)
+
+        if not remaining():
+            return None
+        with tempfile.NamedTemporaryFile(suffix='.wav', delete=False) as tmp:
+            tmp_path = tmp.name
+        try:
+            self._extract_wav_segment(audio_path, tmp_path, 0, None, timeout=remaining())
+            if not remaining():
+                return None
+            result = tracked_run(
+                [self._fpcalc_path, '-raw', '-json', '-length', '0', tmp_path],
+                capture_output=True, timeout=remaining())
+            data = _fpcalc_output_or_none(result, 'WAV fallback fpcalc', logging.DEBUG)
+            points = data.get('fingerprint') if data is not None else None
+            return points if isinstance(points, list) else None
+        except Exception as e:
+            logger.debug(f"WAV fallback fingerprint failed: {type(e).__name__}")
+            return None
+        finally:
+            if os.path.exists(tmp_path):
+                os.unlink(tmp_path)
+
+    def _extract_wav_segment(self, audio_path, tmp_path, start, duration, timeout=FFMPEG_SHORT_TIMEOUT):
         """Decode [start, start+duration) (duration None = to EOF) to mono
         16 kHz WAV at tmp_path for fpcalc."""
         start = _finite_seconds(start, 'start', allow_zero=True)
@@ -1381,7 +1440,7 @@ class AudioFingerprinter:
         if duration is not None:
             cmd.extend(['-t', repr(duration)])
         cmd.extend(['-ac', '1', '-ar', '16000', '-f', 'wav', tmp_path])
-        tracked_run(cmd, capture_output=True, timeout=FFMPEG_SHORT_TIMEOUT, check=True)
+        tracked_run(cmd, capture_output=True, timeout=timeout, check=True)
 
     @staticmethod
     def _decode_hit_file_end(data: dict, requested_s: float) -> bool:

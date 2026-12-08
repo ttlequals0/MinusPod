@@ -2,7 +2,7 @@
 
 GPU and CPU images build the same patched libraries and utilities on Ubuntu 26.04. Separate builder stages keep build tools out of the runtime image and let package families rebuild independently. Media updates retain the enabled codecs and matching shared-library package family.
 
-`scripts/media-security/manifest.json` pins each source archive and patch by URL and SHA-256. FFmpeg, libass, and libsndfile use Ubuntu source packages with selected parser and filter backports. SRT uses the upstream 1.5.6 security release with Ubuntu's packaging. Local patches adapt upstream fixes to these package sources. Ubuntu's libsndfile update fixes CVE-2025-52194 and CVE-2026-109828. The local IRCAM check also rejects a sample rate that is not finite, is zero or negative, or is larger than an `int` can hold.
+`scripts/media-security/manifest.json` pins each source archive and patch by URL and SHA-256. FFmpeg, libass, and libsndfile use Ubuntu source packages with selected parser and filter backports. SRT uses the upstream 1.5.6 security release with Ubuntu's packaging. Local patches adapt upstream fixes to these package sources. Ubuntu's libsndfile update fixes CVE-2024-50613, CVE-2025-52194, CVE-2026-37555, CVE-2026-88386 and CVE-2026-109828. The local IRCAM check also rejects a sample rate that is not finite, is zero or negative, or is larger than an `int` can hold.
 
 Additional manifests under `scripts/core-security/`, `scripts/misc-security/`, `scripts/aux-security/`, and `scripts/graphics-security/` pin their sources and patches the same way:
 

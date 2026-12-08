@@ -22,7 +22,7 @@ import { useCommunitySyncStatus } from '../hooks/useCommunitySyncStatus';
 import { focusRing, selectBase } from './fieldStyles';
 import { formatDateTime, plural, sentenceCase } from '../utils/format';
 import { usePlatformNames } from '../hooks/usePlatformNames';
-import { segmentCategoryLabel } from '../utils/segmentCategory';
+import { patternSubjectName, segmentCategoryLabel } from '../utils/segmentCategory';
 
 const NO_WARNINGS = '@none';
 // These messages name a pattern's own sponsor, so the filter option uses a generic one.
@@ -441,7 +441,7 @@ export function AdSieveReviewStep({
             <section key={id} className="rounded-lg border border-border bg-card p-3 space-y-2" aria-label={`Pattern ${id}`}>
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                 <span className="font-mono text-xs text-muted-foreground">#{id}</span>
-                <span className="font-medium min-w-0 break-words">{body.sponsor ?? pattern?.sponsor ?? '(no sponsor)'}</span>
+                <span className="font-medium min-w-0 break-words">{patternSubjectName(body.sponsor ?? pattern?.sponsor, body.category) ?? '(no sponsor)'}</span>
                 <Badge tone="secondary">{TIER_LABEL[body.tier]}</Badge>
                 {result && <Badge tone={result.tone} wrap>{result.label}</Badge>}
               </div>

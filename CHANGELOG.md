@@ -8,6 +8,25 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
+## [2.104.14] - 2026-12-07
+
+### Added
+
+- On a feed with a pinned transcription language, a stretch of audio that came back empty or nearly empty is now transcribed a second time with language detection on. The second result is kept only when it is in another language, the detection probability is at least 0.8, and it has more words. When that speech runs for 5 seconds or more and overlaps a cross-fetch difference, the difference is cut. Before, it was held for review. Speech in another language is never cut without a cross-fetch difference. This works on the local Whisper backend and on API servers that return a language code. Parakeet is unchanged. (#1186)
+
+### Fixed
+
+- Intro, outro, recap and interaction patterns have no sponsor by design, and were shown as unknown. The Patterns list, the export dialog and the AdSieve review step now name them by category. Pattern details call them show-level patterns, and they no longer count toward the Unknown sponsor tile.
+- The Pattern cleanup and AdSieve cards in Settings no longer show Last error from an earlier failure while a new run or sync is in progress.
+- The cross-fetch comparison no longer holds ordinary show content for review as inserted audio. It pairs blocks of audio across the two downloads by length. A block paired with an unrelated one of the same length was measured at the wrong position and read as different. Such a block is now measured again at its neighbours' positions and counts as identical when it matches there. On one test episode this removed all 5 false regions and left the 504.66 seconds of real inserted audio unchanged. (#1186)
+- The cross-fetch comparison checked only the start of a block it had paired by length. A block whose start matched and whose end did not was reported as identical. It is now reported as unmeasured.
+- A damaged frame in an episode's audio made the fingerprint stop there, so fingerprint matching skipped the rest of the episode. The audio is now decoded again in a way that passes over the damage, and the whole episode is fingerprinted. On one test episode coverage went from 2365.9 to 3341.4 seconds of 3344.1.
+
+### Changed
+
+- Dependency update: cryptography 51.0.1 (#1176).
+- The patched libsndfile in the image is rebuilt on Ubuntu's 1.2.2-4ubuntu0.26.04.2 security update, which adds fixes for CVE-2024-50613, CVE-2026-37555 and CVE-2026-88386.
+
 ## [2.104.13] - 2026-12-07
 
 ### Fixed

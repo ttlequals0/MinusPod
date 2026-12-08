@@ -30,7 +30,7 @@ from utils.int_ids import coerce_int_ids
 from utils.json_fields import decode_json_list
 from community_text_rules import validate_name_chars, validate_sponsor_text, validate_text_fields
 import community_consent
-from community_export import check_readiness
+from community_export import SHOW_TIER_CATEGORIES, check_readiness
 from community_submit import body_from_payload
 from community_votes import VoteError, cast_vote, downvote_offer, upvote_confirmed_match
 from pattern_cleanup import unused_days_setting
@@ -149,8 +149,8 @@ def get_pattern_stats():
         if scope in stats['by_scope']:
             stats['by_scope'][scope] += 1
 
-        # No sponsor (Unknown)
-        if not p.get('sponsor'):
+        # No sponsor (Unknown); a show-tier pattern has none by design
+        if not p.get('sponsor') and p.get('category') not in SHOW_TIER_CATEGORIES:
             stats['no_sponsor'] += 1
             stats['no_sponsor_patterns'].append({
                 'id': p['id'],

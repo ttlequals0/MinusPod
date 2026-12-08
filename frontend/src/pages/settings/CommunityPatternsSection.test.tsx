@@ -260,6 +260,17 @@ describe('CommunityPatternsSection Sync now', () => {
     expect(button.disabled).toBe(true);
     expect(screen.getByText('Sync in progress.')).toBeDefined();
   });
+
+  it('shows the last error only while no sync is running', async () => {
+    mockGet.mockResolvedValue(makeSettings({ consent: 'receive', enabled: true, running: true, lastError: 'server unreachable' }));
+    const { unmount } = renderSection();
+    await screen.findByRole('button', { name: 'Syncing...' });
+    expect(screen.queryByText(/server unreachable/)).toBeNull();
+    unmount();
+    mockGet.mockResolvedValue(makeSettings({ consent: 'receive', enabled: true, running: false, lastError: 'server unreachable' }));
+    renderSection();
+    expect(await screen.findByText(/server unreachable/)).toBeDefined();
+  });
 });
 
 describe('CommunityPatternsSection instance ID', () => {

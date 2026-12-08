@@ -7,7 +7,7 @@ from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', 'src'))
 
-from ad_detector import AdDetector, dai_differential_ads
+from ad_detector import AdDetector, dai_differential_ads, flagged_segment_runs
 
 
 def _diff(*regions):
@@ -154,3 +154,83 @@ def test_call_site_passes_settings_thresholds():
 
     assert captured['measured_corr_max'] == 0.42
     assert captured['hold_min_seconds'] == 7.5
+
+
+HOLE_DIFF = _diff(_region(100.0, 130.0, 0.2))
+
+
+def test_language_run_releases_the_hold_and_cuts():
+    ads = dai_differential_ads(HOLE_DIFF, [],
+                               language_spans=[(105.0, 115.0)])
+    assert len(ads) == 1
+    ad = ads[0]
+    assert ad.get('held_for_review') is not True
+    assert 'differential_uncorroborated' not in ad
+    assert 'speech in another language' in ad['reason']
+
+
+def test_language_run_elsewhere_leaves_the_hold():
+    ads = dai_differential_ads(HOLE_DIFF, [],
+                               language_spans=[(200.0, 215.0)])
+    assert ads[0]['held_for_review'] is True
+
+
+def _segs(*spans):
+    return [{'start': s, 'end': e, 'text': 'x', 'retry_language': 'fr'} if flagged
+            else {'start': s, 'end': e, 'text': 'x'} for s, e, flagged in spans]
+
+
+def test_flagged_runs_need_five_seconds():
+    segs = _segs((0, 3, True), (3, 5.5, True), (5.5, 9, False), (9, 13, True), (13, 20, False))
+    assert flagged_segment_runs(segs, lambda s: s.get('retry_language')) == [(0, 5.5)]
+    assert flagged_segment_runs(segs[3:], lambda s: s.get('retry_language')) == []
+
+
+def _dai_ads(result):
+    return [a for a in result['ads'] if a.get('detection_stage') == 'dai_differential']
+
+
+def _process(segments, diff):
+    detector = AdDetector(api_key='test-key')
+    with patch.object(detector, 'initialize_client'), \
+         patch.object(detector, 'detect_ads',
+                      return_value={'ads': [], 'status': 'success', 'raw_response': '', 'model': 'm'}):
+        return detector.process_transcript(
+            segments, slug='s', episode_id='e1', skip_patterns=True,
+            dai_differential=diff, keep_content=False)
+
+
+def _hole_transcript():
+    return [{'start': 0.0, 'end': 100.0, 'text': 'hello'},
+            {'start': 100.0, 'end': 108.0, 'text': 'un deux trois', 'retry_language': 'fr'},
+            {'start': 108.0, 'end': 130.0, 'text': 'quatre cinq', 'retry_language': 'fr'}]
+
+
+def test_detected_language_run_cuts_the_differential_through_process_transcript():
+    result = _process(_hole_transcript(), HOLE_DIFF)
+    ads = _dai_ads(result)
+    assert len(ads) == 1 and not ads[0].get('held_for_review')
+
+
+def test_detected_language_run_alone_creates_no_marker():
+    result = _process(_hole_transcript(), None)
+    assert result['ads'] == []
+
+
+def test_short_detected_language_run_leaves_the_differential_held():
+    segs = _hole_transcript()[:2]
+    segs[1]['end'] = 104.0
+    result = _process(segs, HOLE_DIFF)
+    ads = _dai_ads(result)
+    assert len(ads) == 1 and ads[0]['held_for_review'] is True
+
+
+def test_batched_foreign_segments_do_not_release_the_hold():
+    segs = _hole_transcript()
+    for seg in segs[1:]:
+        seg.pop('retry_language')
+        seg['is_foreign_language'] = True
+        seg['detected_language'] = 'non-english'
+    result = _process(segs, HOLE_DIFF)
+    ads = _dai_ads(result)
+    assert len(ads) == 1 and ads[0].get('held_for_review') is True

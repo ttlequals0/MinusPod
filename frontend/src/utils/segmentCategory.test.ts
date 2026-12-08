@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { confirmLabel, rejectLabel, resolveCategoryAction, segmentCategoryLabel } from './segmentCategory';
+import { confirmLabel, patternSubjectName, rejectLabel, resolveCategoryAction, segmentCategoryLabel } from './segmentCategory';
 
 describe('segmentCategoryLabel', () => {
   it('returns the display label for a known category', () => {
@@ -73,5 +73,25 @@ describe('resolveCategoryAction', () => {
   it('is null while the actions are unknown', () => {
     expect(resolveCategoryAction('intro', null)).toBeNull();
     expect(resolveCategoryAction('outro', actions)).toBeNull();
+  });
+});
+
+describe('patternSubjectName', () => {
+  it('returns the sponsor when set', () => {
+    expect(patternSubjectName('Acme', 'outro')).toBe('Acme');
+  });
+
+  it('names a nameless show-tier pattern by its category label', () => {
+    for (const [category, label] of [['intro', 'Intro'], ['outro', 'Outro'], ['recap', 'Recap'], ['interaction', 'Interaction']]) {
+      expect(patternSubjectName(null, category)).toBe(label);
+    }
+  });
+
+  it('returns null for a nameless pattern that needs a name', () => {
+    expect(patternSubjectName(null, 'sponsor')).toBeNull();
+    expect(patternSubjectName('', 'cross_promo')).toBeNull();
+    expect(patternSubjectName(undefined, 'self_promo')).toBeNull();
+    expect(patternSubjectName(null, undefined)).toBeNull();
+    expect(patternSubjectName(null, 'something_new')).toBeNull();
   });
 });

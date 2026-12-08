@@ -5642,7 +5642,7 @@ paths:
                         type: integer
                   no_sponsor:
                     type: integer
-                    description: Patterns without a sponsor name
+                    description: Patterns without a sponsor name, not counting intro, outro, recap and interaction patterns, which have none by design
                   never_matched:
                     type: integer
                     description: Patterns that have never been confirmed

@@ -833,6 +833,11 @@ TAIL_RETRANSCRIBE_MAX_SECONDS = 600.0
 HOLE_RETRANSCRIBE_MAX_HOLES = 20
 HOLE_RETRANSCRIBE_MAX_SECONDS = 600.0
 HOLE_RETRANSCRIBE_QUIET_DB = -45.0
+# Pinned-language hole decodes below this word rate are retried with detection, kept at this probability or better.
+HOLE_LANGUAGE_RETRY_MAX_WORDS_PER_SECOND = 0.5
+HOLE_LANGUAGE_MIN_PROBABILITY = 0.8
+# A run of other-language segments shorter than this is not a break (foreign-language ads, hole retry).
+LANGUAGE_RUN_MIN_SECONDS = 5.0
 # A stretch this long with no transcribed speech is audio the reviewer cannot
 # see; no reviewer edge moves across it. The hole pass never uses a smaller gap.
 UNREVIEWABLE_GAP_SECONDS = 8.0

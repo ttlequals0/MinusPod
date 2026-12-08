@@ -1,8 +1,8 @@
 ARG BASE_APP_IMAGE=ubuntu:26.04
 
 # Patched packages image, pinned by digest; scripts/bump_security_packages.sh rewrites both lines.
-# patch-inputs-hash: f63e2331d80b3b6a
-ARG SECURITY_PACKAGES_IMAGE=ttlequals0/minuspod-security-packages@sha256:d130f27a838fe15fb3f3cd82714925cbde1c2ed3b29cfbd7bec3e9d998eff061
+# patch-inputs-hash: ead31e68c4aa2083
+ARG SECURITY_PACKAGES_IMAGE=ttlequals0/minuspod-security-packages@sha256:be1f2a9c54983591033f7c1e2e1576132124b1b14afd88f7c9b3f8280e61675b
 # SECURITY_SRC=stub uses stock Ubuntu packages (local use only).
 ARG SECURITY_SRC=image
 

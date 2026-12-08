@@ -252,8 +252,8 @@ def _probe_block(run_pcm: np.ndarray, ref_pcm: np.ndarray, start: float,
     inherited neighbor offsets), a best score below XCORR_MIN_CORR gets one retry at the best offset with a
     doubled search window (drift re-probe): an inherited offset stale by more than XCORR_SEARCH_S (e.g.
     silencedetect missed a mark on the refetch) would otherwise mislabel identical audio as differential.
-    Chain-matched blocks carry their own exact offset and are never retried: a low score there is a real
-    difference, not drift.
+    Chain-matched blocks are probed without retry at their own offset; the caller re-probes a low score
+    there at the neighbouring offsets with allow_retry. Every identical head also needs a matching tail.
     """
     block_len = end - start
     if block_len < MIN_REGION_S:
@@ -279,11 +279,21 @@ def _probe_block(run_pcm: np.ndarray, ref_pcm: np.ndarray, start: float,
         logger.debug('Unmatched block %.1f-%.1fs: best offset %+.2fs of %s, '
                      'corr %.3f', start, end, best_offset,
                      [round(o, 2) for o in offsets], corr)
-    if corr >= XCORR_MIN_CORR and allow_retry and not _tail_matches(
+    if corr >= XCORR_MIN_CORR and not _tail_matches(
             run_pcm, ref_pcm, end, run_t + ref_s, best_offset):
         return 'unknown', None
     kind = 'identical' if corr >= XCORR_MIN_CORR else 'differential'
     return kind, corr
+
+
+def _distinct_offsets(candidates, tried=()) -> list:
+    """Set candidates more than XCORR_SEARCH_S from `tried` and from each other: nearer ones share a search window."""
+    seen, distinct = list(tried), []
+    for c in candidates:
+        if c is not None and all(abs(c - k) > XCORR_SEARCH_S for k in seen):
+            seen.append(c)
+            distinct.append(c)
+    return distinct
 
 
 def _anchor_offset(anchor_pairs: list, t: float) -> float:
@@ -318,11 +328,31 @@ def _align_and_diff_pcm(run_pcm: np.ndarray, ref_pcm: np.ndarray,
     measured. Unmatched blocks (no duration-matched refetch counterpart, typically DAI fills of differing
     length) are probed at the cue-anchored offset (when ``anchor_pairs`` is given) and at both neighbouring
     matched blocks' offsets, keeping the best corr: an ad inserted only in the refetch steps the offset between
-    neighbours. Chain-matched blocks keep their own exact offsets.
+    neighbours. Chain-matched blocks use their own offset; one that probes differential is re-probed at the
+    previous, next and cue-anchored offsets, and a pairing so disproven is replaced in `offsets`.
     """
     pairs = _chain_marks(run_marks, ref_marks)
     offsets = {i: ref_marks[j] - run_marks[i] for i, j in pairs}
     n_blocks = len(run_marks) - 1
+
+    # Duration alone can pair a content block with an unrelated one, so a differential chained block is
+    # re-probed at its neighbours' offsets, before next_offset is built from the corrected pairings.
+    matched_idx = sorted(offsets)
+    matched_result = {}
+    for pos, i in enumerate(matched_idx):
+        start, end = run_marks[i], run_marks[i + 1]
+        kind, corr = _probe_block(run_pcm, ref_pcm, start, end, [offsets[i]])
+        if kind == 'differential':
+            alts = (offsets[matched_idx[pos - 1]] if pos > 0 else None,
+                    offsets[matched_idx[pos + 1]] if pos + 1 < len(matched_idx) else None,
+                    _anchor_offset(anchor_pairs, start) if anchor_pairs else None)
+            for alt in _distinct_offsets(alts, tried=[offsets[i]]):
+                # Only a head and tail match replaces the pairing; allow_retry adds the drift retry.
+                alt_kind, alt_corr = _probe_block(run_pcm, ref_pcm, start, end, [alt], allow_retry=True)
+                if alt_kind == 'identical':
+                    offsets[i], kind, corr = alt, alt_kind, alt_corr
+                    break
+        matched_result[i] = (kind, corr)
 
     next_offset = [None] * n_blocks
     upcoming = None
@@ -340,20 +370,16 @@ def _align_and_diff_pcm(run_pcm: np.ndarray, ref_pcm: np.ndarray,
         start, end = run_marks[i], run_marks[i + 1]
         if i in offsets:
             last_offset = offsets[i]
-            candidates = [last_offset]
+            kind, corr = matched_result[i]
         else:
             anchor = _anchor_offset(anchor_pairs, start) if anchor_pairs else None
             edge = (0.0 if i == 0 else None, end_offset if i == n_blocks - 1 else None)
-            candidates = []
-            for c in (anchor, last_offset, next_offset[i], *edge):
-                if c is not None and all(abs(c - k) > XCORR_SEARCH_S
-                                         for k in candidates):
-                    candidates.append(c)
-        if not candidates:
-            kind, corr = 'unknown', None
-        else:
-            kind, corr = _probe_block(run_pcm, ref_pcm, start, end, candidates,
-                                      allow_retry=i not in offsets)
+            candidates = _distinct_offsets((anchor, last_offset, next_offset[i], *edge))
+            if not candidates:
+                kind, corr = 'unknown', None
+            else:
+                kind, corr = _probe_block(run_pcm, ref_pcm, start, end, candidates,
+                                          allow_retry=True)
         blocks.append({'start_s': start, 'end_s': end,
                        'kind': kind, 'corr': corr})
 

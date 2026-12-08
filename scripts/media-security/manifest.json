@@ -385,13 +385,13 @@
     },
     {
       "name": "libsndfile",
-      "source_version": "1.2.2-4ubuntu0.26.04.1",
-      "version": "1.2.2-4ubuntu0.26.04.1+minuspod1",
+      "source_version": "1.2.2-4ubuntu0.26.04.2",
+      "version": "1.2.2-4ubuntu0.26.04.2+minuspod1",
       "source_files": [
         {
-          "file": "libsndfile_1.2.2-4ubuntu0.26.04.1.dsc",
-          "url": "https://archive.ubuntu.com/ubuntu/pool/main/libs/libsndfile/libsndfile_1.2.2-4ubuntu0.26.04.1.dsc",
-          "sha256": "d309f5090e1a6a3b17bc3c3b2e672168521eedd40c8155a20a6512dbfe738249"
+          "file": "libsndfile_1.2.2-4ubuntu0.26.04.2.dsc",
+          "url": "https://archive.ubuntu.com/ubuntu/pool/main/libs/libsndfile/libsndfile_1.2.2-4ubuntu0.26.04.2.dsc",
+          "sha256": "223ce852a18ee3f6ff35c1603b86f62ffb42985abd5a072a0ac3ea753d74ee93"
         },
         {
           "file": "libsndfile_1.2.2.orig.tar.gz",
@@ -399,12 +399,12 @@
           "sha256": "ffe12ef8add3eaca876f04087734e6e8e029350082f3251f565fa9da55b52121"
         },
         {
-          "file": "libsndfile_1.2.2-4ubuntu0.26.04.1.debian.tar.xz",
-          "url": "https://archive.ubuntu.com/ubuntu/pool/main/libs/libsndfile/libsndfile_1.2.2-4ubuntu0.26.04.1.debian.tar.xz",
-          "sha256": "29fa58a34b6fe45d9e3e825a32c0dbbf71f2dd843bb5c331eb515e0e075e4f95"
+          "file": "libsndfile_1.2.2-4ubuntu0.26.04.2.debian.tar.xz",
+          "url": "https://archive.ubuntu.com/ubuntu/pool/main/libs/libsndfile/libsndfile_1.2.2-4ubuntu0.26.04.2.debian.tar.xz",
+          "sha256": "a1ec4cd527116e4028cff1babd45390224e2396978f7fb9a0cfb3eae0ab5878b"
         }
       ],
-      "dsc": "libsndfile_1.2.2-4ubuntu0.26.04.1.dsc",
+      "dsc": "libsndfile_1.2.2-4ubuntu0.26.04.2.dsc",
       "patches": [
         {
           "file": "0001-upstream-1167-mat4.patch",

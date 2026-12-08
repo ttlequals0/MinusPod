@@ -16,6 +16,7 @@ import {
   SEGMENT_CATEGORIES,
   SEGMENT_CATEGORY_DESCRIPTIONS,
   SEGMENT_CATEGORY_LABELS,
+  patternSubjectName,
   type SegmentCategory,
 } from '../utils/segmentCategory';
 import { btnBase, btnPrimary, btnOutline, btnDestructive, btnDestructiveOutline } from './buttonStyles';
@@ -398,7 +399,7 @@ function PatternDetailModal({ pattern, onClose, onSave }: PatternDetailModalProp
                 Sponsor
               </div>
               <div className="text-foreground">
-                {pattern.sponsor || '(Unknown)'}
+                {pattern.sponsor || (patternSubjectName(null, pattern.category) ? 'None, a show-level pattern' : '(Unknown)')}
               </div>
             </div>
 

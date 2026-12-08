@@ -25,6 +25,7 @@ from utils.errors import (
 )
 from utils.segments import normalize_segments
 from utils.text import transcript_gaps
+from utils.language import LANGUAGE_CODE_RE, primary_language_subtag
 from utils.time import format_vtt_timestamp
 from utils.gpu import clear_gpu_memory, get_gpu_device_name
 from utils.url import SSRFError, ssrf_reject_text
@@ -55,6 +56,7 @@ from config import (
     HTTP_TIMEOUT_FETCH,
     log_download_query_enabled,
     HOLE_RETRANSCRIBE_MAX_HOLES, HOLE_RETRANSCRIBE_MAX_SECONDS, HOLE_RETRANSCRIBE_QUIET_DB,
+    HOLE_LANGUAGE_RETRY_MAX_WORDS_PER_SECOND, HOLE_LANGUAGE_MIN_PROBABILITY,
 )
 
 # Suppress ONNX Runtime warnings before importing faster_whisper
@@ -201,6 +203,10 @@ class _ChunkPlanContext:
 _NOVAD_LABELS = {'novad_tail': 'Tail', 'novad_hole': 'Hole'}
 
 
+def _word_count(segs: list[dict]) -> int:
+    return sum(len(seg.get('words') or (seg.get('text') or '').split()) for seg in segs)
+
+
 def _pinned_device(method):
     """Run a public transcription entry point on the device resolved once at its start."""
     @functools.wraps(method)
@@ -227,6 +233,7 @@ class Transcriber:
         language_override: str | None = None,
         preprocessed: bool = False,
         vad_filter: bool = True,
+        detection: dict | None = None,
     ) -> list[dict] | None:
         """Transcribe audio using an OpenAI-compatible whisper API.
 
@@ -239,6 +246,8 @@ class Transcriber:
                 skip the preprocess pass.
             vad_filter: False sends `vad_filter=false` so a supporting server keeps
                 quiet audio (tail pass). True sends nothing (server default).
+            detection: When a dict, the response's language code is stored under
+                'language' (absent if the server gave no code).
 
         Returns:
             List of transcript segments, or None on failure.
@@ -342,6 +351,11 @@ class Transcriber:
             resp_json = response.json()
             api_segments = resp_json.get('segments', [])
             result = []
+            if detection is not None:
+                # Some servers return a full name ('french') instead of a code; those are unusable here.
+                code = primary_language_subtag(resp_json.get('language'))
+                if LANGUAGE_CODE_RE.match(code):
+                    detection['language'] = code
 
             for seg in api_segments:
                 words = []
@@ -424,11 +438,18 @@ class Transcriber:
 
         The batched pipeline can skip the start of a clip; this path is for short repair spans.
         """
+        return self._decode_sequential(audio_path, language_override)[0]
+
+    def _decode_sequential(self, audio_path: str, language_override: str | None = None
+                           ) -> tuple[list[dict] | None, tuple[str | None, float | None] | None]:
+        """_transcribe_sequential plus the detected (language, probability), None when the backend reports none."""
         whisper_settings = settings.active_whisper_settings()
         if whisper_settings['backend'] == WHISPER_BACKEND_API:
-            return self._transcribe_via_api(
+            detection = {}
+            result = self._transcribe_via_api(
                 audio_path, whisper_settings, language_override=language_override,
-                vad_filter=False)
+                vad_filter=False, detection=detection)
+            return result, (detection['language'], None) if 'language' in detection else None
         local._require_local_transcription(whisper_settings['backend'])
         language_setting = settings._effective_language(language_override, whisper_settings)
         language = None if language_setting == 'auto' else (language_setting or 'en')
@@ -441,28 +462,63 @@ class Transcriber:
                     settings._note_whisper_settings(whisper_settings)
                     return parakeet_transcriber.decode(
                         preprocessed_path or audio_path, language_setting or 'en',
-                        settings.parakeet_cpu_workers())
+                        settings.parakeet_cpu_workers()), None
                 model, _batched = local.WhisperModelSingleton.get_instance()
                 settings._note_whisper_settings(whisper_settings)
-                segments, _info = model.transcribe(
+                segments, info = model.transcribe(
                     preprocessed_path or audio_path, language=language, beam_size=5,
                     word_timestamps=True, vad_filter=False)
-                return [{
+                result = [{
                     'start': seg.start,
                     'end': seg.end,
                     'text': seg.text.strip(),
                     'words': [{'word': w.word, 'start': w.start, 'end': w.end}
                               for w in seg.words or []],
                 } for seg in segments]
+                return result, (getattr(info, 'language', None),
+                                getattr(info, 'language_probability', None))
             except ModelLoadError:
                 raise
             except Exception as e:
                 logger.error(f"{settings._log_prefix()}Sequential transcription failed: {e}")
-                return None
+                return None, None
             finally:
                 if acquired:
                     local._gpu_admission_release()
                 common.unlink_quiet(preprocessed_path)
+
+    def _retry_with_language_detection(self, chunk_path: str, language_override: str | None,
+                                       pinned: list[dict], span_s: float, label: str
+                                       ) -> tuple[list[dict], str | None]:
+        """Re-decode a sparse pinned-language span with detection; (segments, language) when it beats the pinned decode."""
+        whisper_settings = settings.active_whisper_settings()
+        pinned_language = settings._effective_language(language_override, whisper_settings)
+        pinned_words = _word_count(pinned)
+        # span_s is 0 for an empty tail when the tail minimum setting is 0.
+        if (pinned_language == 'auto' or whisper_settings['backend'] == WHISPER_BACKEND_PARAKEET
+                or span_s <= 0
+                or pinned_words / span_s >= HOLE_LANGUAGE_RETRY_MAX_WORDS_PER_SECOND):
+            return pinned, None
+        prefix = settings._log_prefix()
+        try:
+            raw, detected = self._decode_sequential(chunk_path, 'auto')
+            retried = segments.filter_hallucinations(self._normalize_segments(raw) or [])
+        except ModelLoadError:
+            raise
+        except Exception as e:
+            logger.warning(f"{prefix}{label} language-detection retry failed: {e}")
+            return pinned, None
+        language, probability = detected or (None, None)
+        language = primary_language_subtag(language)
+        retried_words = _word_count(retried)
+        accepted = bool(language and language != primary_language_subtag(pinned_language)
+                        and (probability is None or probability >= HOLE_LANGUAGE_MIN_PROBABILITY)
+                        and retried_words > pinned_words)
+        logger.info(f"{prefix}{label} retry with language detection {'accepted' if accepted else 'rejected'}: "
+                    f"{language or 'no language'} "
+                    f"(probability {'n/a' if probability is None else f'{probability:.2f}'}), "
+                    f"{retried_words} words vs {pinned_words} pinned to {pinned_language}")
+        return (retried, language) if accepted else (pinned, None)
 
     @_pinned_device
     def transcribe_span_no_vad(self, audio_path: str, start: float, end: float,
@@ -492,9 +548,14 @@ class Transcriber:
         if not chunk_path:
             logger.warning(f"{prefix}{label} chunk extraction failed; skipping")
             return None, None
+        detected = None
         try:
             new_segments = self._normalize_segments(
                 self._transcribe_sequential(chunk_path, language_override))
+            if new_segments is not None:
+                new_segments = segments.filter_hallucinations(new_segments)
+                new_segments, detected = self._retry_with_language_detection(
+                    chunk_path, language_override, new_segments, end - start, label)
         except ModelLoadError:
             raise
         except Exception as e:
@@ -507,7 +568,6 @@ class Transcriber:
             logger.warning(f"{prefix}{label} re-transcription failed; "
                            f"proceeding without {label.lower()}")
             return None, None
-        new_segments = segments.filter_hallucinations(new_segments)
         if not new_segments:
             logger.info(f"{prefix}{label} re-transcription produced no segments")
             return None, 'no_speech'
@@ -518,6 +578,8 @@ class Transcriber:
                 word['start'] += start
                 word['end'] += start
             seg[flag] = True
+            if detected:
+                seg['retry_language'] = detected
         logger.info(
             f"{prefix}{label} re-transcription added {len(new_segments)} segment(s) "
             f"({new_segments[0]['start']:.1f}s-{new_segments[-1]['end']:.1f}s)")
