@@ -570,6 +570,29 @@ def test_genuinely_different_chained_block_stays_differential():
     assert own_corr < df.XCORR_MIN_CORR
 
 
+def test_chained_block_with_different_tail_is_not_identical():
+    # Chained block B keeps its first 8s but its last 6s differ in the refetch (same duration).
+    run = np.concatenate([_burst(10, 1), _burst(8, 2), _burst(6, 3), _burst(10, 4)])
+    ref = np.concatenate([_burst(10, 1), _burst(8, 2), _burst(6, 9), _burst(10, 4)])
+    marks = [0.0, 10.0, 24.0, 34.0]
+    assert (1, 1) in df._chain_marks(marks, marks)
+
+    result = df._align_and_diff_pcm(run, ref, marks, marks)
+
+    assert df.identical_coverage(result, 10.0, 24.0) == 0.0
+    assert next(r for r in result['regions'] if r['start_s'] <= 15.0 <= r['end_s'])['kind'] == 'unknown'
+
+
+def test_trailing_chained_block_stays_identical_when_refetch_ends_early():
+    # The tail window still fits inside a refetch up to CHAIN_TOLERANCE_S shorter.
+    run = np.concatenate([_burst(10, 1), _burst(8, 7), _burst(14, 2)])
+    ref = np.concatenate([_burst(10, 1), _burst(8, 9), _burst(14, 2)])[:-int(0.49 * RATE)]
+
+    result = df._align_and_diff_pcm(run, ref, [0.0, 10.0, 18.0, 32.0], [0.0, 10.0, 18.0, 31.51])
+
+    assert df.identical_coverage(result, 18.0, 32.0) == 1.0
+
+
 def test_unmatched_neighbour_does_not_inherit_disproven_offset():
     # Unmatched U sits before the mis-chained C; C's disproven offset must not be offered to U as next.
     run = np.concatenate([_burst(10, 1), _burst(8, 7), _burst(6, 2), _burst(10, 3)])

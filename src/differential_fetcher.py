@@ -253,7 +253,7 @@ def _probe_block(run_pcm: np.ndarray, ref_pcm: np.ndarray, start: float,
     doubled search window (drift re-probe): an inherited offset stale by more than XCORR_SEARCH_S (e.g.
     silencedetect missed a mark on the refetch) would otherwise mislabel identical audio as differential.
     Chain-matched blocks are probed without retry at their own offset; the caller re-probes a low score
-    there at the neighbouring offsets with allow_retry.
+    there at the neighbouring offsets with allow_retry. Every identical head also needs a matching tail.
     """
     block_len = end - start
     if block_len < MIN_REGION_S:
@@ -279,7 +279,7 @@ def _probe_block(run_pcm: np.ndarray, ref_pcm: np.ndarray, start: float,
         logger.debug('Unmatched block %.1f-%.1fs: best offset %+.2fs of %s, '
                      'corr %.3f', start, end, best_offset,
                      [round(o, 2) for o in offsets], corr)
-    if corr >= XCORR_MIN_CORR and allow_retry and not _tail_matches(
+    if corr >= XCORR_MIN_CORR and not _tail_matches(
             run_pcm, ref_pcm, end, run_t + ref_s, best_offset):
         return 'unknown', None
     kind = 'identical' if corr >= XCORR_MIN_CORR else 'differential'
@@ -347,7 +347,7 @@ def _align_and_diff_pcm(run_pcm: np.ndarray, ref_pcm: np.ndarray,
                     offsets[matched_idx[pos + 1]] if pos + 1 < len(matched_idx) else None,
                     _anchor_offset(anchor_pairs, start) if anchor_pairs else None)
             for alt in _distinct_offsets(alts, tried=[offsets[i]]):
-                # allow_retry also runs the tail check, so only a head and tail match replaces the pairing.
+                # Only a head and tail match replaces the pairing; allow_retry adds the drift retry.
                 alt_kind, alt_corr = _probe_block(run_pcm, ref_pcm, start, end, [alt], allow_retry=True)
                 if alt_kind == 'identical':
                     offsets[i], kind, corr = alt, alt_kind, alt_corr
