@@ -8,6 +8,12 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
+## [2.104.13] - 2026-12-07
+
+### Fixed
+
+- Editing a provider's base URL straight after opening Settings could check for affected runs against an empty value. The account switch check now waits for the value you typed.
+
 ## [2.104.12] - 2026-12-07
 
 ### Changed
