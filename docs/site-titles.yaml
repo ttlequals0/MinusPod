@@ -1,0 +1,129 @@
+# Titles and descriptions that search engines show for the pages of minuspod.app.
+# A title is 59 characters or fewer (the site adds " | MinusPod" when the name is not in it)
+# and a description 155 or fewer. The site tests fail on a title tag over 70 or a description over 160.
+
+# docs pages, by the path under minuspod.app/docs/ (index is the docs home page)
+docs:
+  index:
+    title: "MinusPod documentation"
+    description: "Guides for installing, configuring and running MinusPod, the self-hosted server that removes ads from podcasts and YouTube shows."
+  installation:
+    title: "How to install MinusPod with Docker"
+    description: "Requirements, Whisper and Parakeet sizing, the quick start and the CPU-only image. A GPU is recommended but not required."
+  docker-desktop:
+    title: "Run MinusPod on Windows or macOS with Docker Desktop"
+    description: "Step-by-step setup with the CPU image on a Windows or Mac computer, plus phone access, updates and an optional NVIDIA GPU."
+  environment-variables:
+    title: "MinusPod environment variables reference"
+    description: "Every MinusPod environment variable, grouped into standard, security, advanced and optional settings."
+  llm-providers:
+    title: "Which LLM providers work with MinusPod"
+    description: "Connect the Claude Code wrapper, Ollama or OpenRouter for ad detection, compare recommended models and pricing, or run MinusPod without an LLM."
+  transcription:
+    title: "Choosing a transcription backend: Parakeet or Whisper"
+    description: "Parakeet and faster-whisper compared, GPU compute types, remote APIs such as whisper.cpp, Groq, OpenAI and OpenRouter, language and timeouts."
+  feeds-and-usage:
+    title: "How to find podcast feeds and add them to MinusPod"
+    description: "Use the built-in podcast search, find a show's RSS feed yourself, and use MinusPod with Audiobookshelf."
+  web-interface:
+    title: "The MinusPod web interface and ad editor"
+    description: "A guide to the management UI: the ad editor workflow and the review queue, with screenshots."
+  how-it-works:
+    title: "How MinusPod detects and removes podcast ads"
+    description: "The pipeline from transcription to detection to the cut: the verification pass, sliding windows, the processing queue, validation and pattern learning."
+  workflows:
+    title: "Episode processing workflows and the five modes"
+    description: "A visual map of the pipeline: every way MinusPod can process an episode, the five processing modes, re-runs and failure paths."
+  configuration:
+    title: "Configuring MinusPod: settings and experiments"
+    description: "All configuration is in the web UI or REST API: per-stage LLM tuning, provider keys, the ad reviewer, feed refresh and scheduled backups."
+  security-and-storage:
+    title: "MinusPod security, remote access and backups"
+    description: "Remote access through an optional Cloudflare tunnel, login lockout, backups, storage and custom ad markers."
+  audio-cues:
+    title: "Audio cue detection: catching ad-break chimes"
+    description: "Some shows play a chime or stinger around an ad break. Set up per-feed cue templates, run the find-audio-cues scan and tune the settings."
+  pattern-cleanup:
+    title: "Pattern Cleanup: reviewing learned ad patterns"
+    description: "A scheduled or manual review of learned patterns that trims, splits, renames or retires them. Approve, reject or undo each change. Off by default."
+  adsieve:
+    title: "AdSieve (Beta): sharing ad patterns between instances"
+    description: "How a MinusPod instance receives, votes on and submits ad patterns through AdSieve: consent, sharing tiers, and what is and is never sent."
+  transcript-differential:
+    title: "Upstream transcript differential: confirming ads"
+    description: "MinusPod compares its own transcript with the publisher's ad-free podcast:transcript. The gaps corroborate detected ads or hold them for review."
+  system-one:
+    title: "Using System One for ad detection in MinusPod"
+    description: "The native System One adapter for ad detection and verification: supported phases, profiles, migration and statistics."
+  failover:
+    title: "Failover: a standby LLM provider and transcriber"
+    description: "A standby account takes over when a configured provider fails. Triggers, health probes, recovery, manual control and the API."
+  download-history:
+    title: "Download history: tracking episode downloads"
+    description: "The History Downloads tab lists each time a client downloaded episode audio: what is recorded, filters, optional geo lookup, retention and privacy."
+  local-feeds:
+    title: "Local feeds: a podcast feed from your own audio files"
+    description: "Build a feed from your own audio files instead of an upstream RSS feed: creation, uploads, bulk archive import, naming and the JSON sidecar schema."
+  youtube-feeds:
+    title: "YouTube feeds: a playlist or channel as a podcast"
+    description: "Turn a YouTube playlist or channel into a podcast feed, with SponsorBlock-first processing, captions, yt-dlp updates and cookies."
+  configuration-import-export:
+    title: "Export and import MinusPod configuration"
+    description: "Export global settings and feed configuration as JSON and import them into the same or another installation."
+  transcription-openvino:
+    title: "Intel GPU transcription with OpenVINO"
+    description: "Offload Whisper transcription to an Intel GPU with OpenVINO Model Server running alongside the MinusPod CPU image."
+  amd-whisper:
+    title: "AMD GPU transcription with ROCm and whisper.cpp"
+    description: "A community-contributed setup for a whisper.cpp server on an AMD GPU, with CPU benchmark numbers for comparison."
+  api-and-webhooks:
+    title: "MinusPod REST API, API tokens and webhooks"
+    description: "REST endpoints, API tokens, webhook events, payload templates and request signing."
+  podcasting-2.0:
+    title: "Podcasting 2.0 support in MinusPod"
+    description: "What MinusPod emits, regenerates and deliberately strips from the Podcast Namespace tags of a feed, and why."
+  deployment:
+    title: "Running MinusPod in production"
+    description: "The deployment runbook: health monitoring, backups, updates and the common operational issues."
+  container-security:
+    title: "Container security updates in the MinusPod images"
+    description: "The pinned security patches for media libraries and base packages in the GPU and CPU images."
+  glossary:
+    title: "MinusPod glossary"
+    description: "The terms the MinusPod app uses, in plain words, each linked to the docs that cover it."
+
+# video pages, by the name in minuspod-<name>.mp4; the title is also the gallery card heading
+videos:
+  demo:
+    title: "A tour of the MinusPod web interface"
+    description: "See the dashboard, processing queue, detected ads, waveform editor, review, patterns, search, stats, settings and themes in under two minutes."
+  getting-started:
+    title: "How to add a podcast and play it without ads"
+    description: "Search for a podcast in MinusPod, add it and copy the feed URL into your podcast app. The episode downloads and plays with the ads cut."
+  how-it-works:
+    title: "How MinusPod removes ads from an episode"
+    description: "Follow one episode through the eleven pipeline stages, from download and transcription to ad detection, cutting and the published feed."
+  processing-modes:
+    title: "Which processing mode to pick for a podcast"
+    description: "One episode run under each of the five processing modes, plus the segment categories and what the remove, beep, keep and mark actions do."
+  review-queue:
+    title: "How to review ads MinusPod was not sure about"
+    description: "A borderline detection waits in the review queue and nothing is cut until you decide. Play the span, confirm it, and the episode is recut."
+  patterns:
+    title: "How MinusPod learns ad patterns from your corrections"
+    description: "Confirmed and adjusted detections become patterns for that podcast. See the pattern list, the edit forms, merge suggestions and Pattern Cleanup."
+  audio-cues:
+    title: "Finding a show's ad-break chime with audio cues"
+    description: "Some shows play a chime before every ad break. Find it on one episode, make a cue template, and later cuts snap to the chime."
+  local-feeds:
+    title: "Turn your own audio files into a podcast feed"
+    description: "No RSS feed? Create a local feed, upload your audio files and run them through the same pipeline. The feed works in any podcast app."
+  providers:
+    title: "Choosing LLM providers and tracking what they cost"
+    description: "Set up two provider slots, pick a model for each stage, add failover, and read the spend ledger from provider down to a single episode."
+  podcasting-2:
+    title: "Podcasting 2.0 chapters and transcripts for the cut audio"
+    description: "MinusPod regenerates chapters and the transcript to match the cut audio, and the served feed carries the Podcasting 2.0 tags that point at them."
+  youtube:
+    title: "YouTube playlists and channels as an ad-free podcast feed"
+    description: "Add a YouTube playlist or channel by name and follow it in any podcast app. SponsorBlock marks are cut first, and you can rate or submit segments."
