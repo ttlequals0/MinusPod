@@ -15,6 +15,10 @@ release notes.
 - Intro, outro, recap and interaction patterns have no sponsor by design, and were shown as unknown. The Patterns list, the export dialog and the AdSieve review step now name them by category. Pattern details call them show-level patterns, and they no longer count toward the Unknown sponsor tile.
 - The Pattern cleanup and AdSieve cards in Settings no longer show Last error from an earlier failure while a new run or sync is in progress.
 
+### Changed
+
+- Dependency update: cryptography 51.0.1 (#1176).
+
 ## [2.104.13] - 2026-12-07
 
 ### Fixed
