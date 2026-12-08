@@ -50,7 +50,7 @@ scikit-learn>=1.9.1
 
 # Security
 nh3>=0.3.8
-cryptography>=51.0.0
+cryptography>=51.0.1
 pyjwt>=2.15.1
 defusedxml>=0.7.1
 redis>=8.2.0
