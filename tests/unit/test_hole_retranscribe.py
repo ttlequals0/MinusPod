@@ -31,7 +31,8 @@ def _production_shape():
             _seg(752.55, 760.0, 'And the nicest thing? It works with everything')]
 
 
-def _repair(tmp_path, segments, decoded, volume=-20.0, min_s=8.0, skip=()):
+def _repair(tmp_path, segments, decoded, volume=-20.0, min_s=8.0, skip=(),
+            retry=(None, None)):
     """Run Transcriber.repair_gaps with extraction, volume and decode faked; returns
     (added, empty, decode mock, extracted chunks, volume probe mock)."""
     chunks = []
@@ -50,7 +51,8 @@ def _repair(tmp_path, segments, decoded, volume=-20.0, min_s=8.0, skip=()):
                                          for s in decoded] if decoded is not None else None
     with patch.object(transcriber_mod.chunking, 'extract_audio_chunk', side_effect=_extract), \
          patch.object(audio_utils, 'mean_volume_db', return_value=volume) as probe, \
-         patch.object(Transcriber, '_transcribe_sequential', decode):
+         patch.object(Transcriber, '_transcribe_sequential', decode), \
+         patch.object(Transcriber, '_decode_sequential', return_value=retry):
         added, empty = Transcriber().repair_gaps(
             '/audio.mp3', segments, min_s, None, skip=skip)
     return added, empty, decode, chunks, probe
@@ -211,7 +213,7 @@ def test_sequential_decode_on_the_api_backend_disables_vad():
                       return_value={'backend': transcriber_mod.WHISPER_BACKEND_API}), \
          patch.object(Transcriber, '_transcribe_via_api', return_value=[]) as api:
         Transcriber()._transcribe_sequential('/hole.wav', 'de')
-    assert api.call_args.kwargs == {'language_override': 'de', 'vad_filter': False}
+    assert api.call_args.kwargs == {'language_override': 'de', 'vad_filter': False, 'detection': {}}
 
 
 def _reuse(tmp_path, holes):

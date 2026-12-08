@@ -11,6 +11,7 @@ import random
 import re
 import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from itertools import groupby
 from dataclasses import dataclass
 from typing import NamedTuple
 
@@ -63,6 +64,7 @@ from utils.short_asks import stamp_short_ask
 from utils.time import overlap_ratio, ranges_overlap
 
 from config import (
+    LANGUAGE_RUN_MIN_SECONDS,
     AUDIO_CUE_SNAP_CONFIDENCE,
     AUDIO_CUE_SNAP_LEAD_SECONDS,
     AUDIO_CUE_SNAP_LAG_SECONDS,
@@ -491,7 +493,7 @@ def _clamp_ad_to_window(ad, seen_start, seen_end):
 
 def dai_differential_ads(dai_differential, fp_pairs, corroborating_spans=None, *,
                          measured_corr_max=0.60, hold_min_seconds=10.0,
-                         cue_marks=None):
+                         cue_marks=None, language_spans=None):
     """Detection candidates from cross-fetch differential regions (Layer 3).
 
     #541: a region overlapping ``corroborating_spans`` (markers from other
@@ -524,9 +526,12 @@ def dai_differential_ads(dai_differential, fp_pairs, corroborating_spans=None, *
     fp_pairs: (start, end) false-positive spans to exclude.
     corroborating_spans: (start, end) ad spans from other stages.
     cue_marks: primary-audio template-cue times (floats).
+    language_spans: (start, end) runs of speech recovered in a language other than the feed's;
+        a region overlapping one cuts like a corroborated one.
     """
     ads = []
     corroborating_spans = corroborating_spans or []
+    language_spans = language_spans or []
     cue_marks = [float(t) for t in (cue_marks or [])]
 
     candidates = []
@@ -575,6 +580,9 @@ def dai_differential_ads(dai_differential, fp_pairs, corroborating_spans=None, *
         if stage_overlap:
             ad['reason'] = ('Dynamically inserted: audio differs across '
                             'fetches (corroborated by overlapping ad marker)')
+        elif any(ranges_overlap(ls, le, start, end) for ls, le in language_spans):
+            ad['reason'] = ('Dynamically inserted: audio differs across fetches '
+                            'and the span holds speech in another language')
         elif any(t - AUDIO_CUE_SNAP_LEAD_SECONDS <= edge <= t + AUDIO_CUE_SNAP_LAG_SECONDS
                  for t in cue_marks for edge in (start, end)):
             ad['reason'] = ('Dynamically inserted: audio differs across '
@@ -593,6 +601,13 @@ def dai_differential_ads(dai_differential, fp_pairs, corroborating_spans=None, *
             })
         ads.append(ad)
     return ads
+
+
+def flagged_segment_runs(segments, is_member, min_seconds=LANGUAGE_RUN_MIN_SECONDS):
+    """(start, end) of each run of consecutive is_member segments lasting min_seconds or more."""
+    runs = (list(run) for member, run in groupby(segments, key=lambda seg: bool(is_member(seg))) if member)
+    return [(run[0]['start'], run[-1]['end']) for run in runs
+            if run[-1]['end'] - run[0]['start'] >= min_seconds]
 
 
 def _fp_excludes(start, end, fp_pairs) -> bool:
@@ -2634,6 +2649,7 @@ class AdDetector:
                 dai_differential, fp_pairs,
                 corroborating_spans=corroborating_spans,
                 cue_marks=cue_marks,
+                language_spans=flagged_segment_runs(segments, lambda seg: seg.get('retry_language')),
                 measured_corr_max=(
                     self.db.get_setting_float(
                         'differential_measured_corr_max', corr_max_default)
@@ -3290,50 +3306,20 @@ class AdDetector:
             List of ad markers for foreign language segments
         """
         foreign_ads = []
-
-        # Find consecutive foreign language segments and merge them
-        current_ad_start = None
-        current_ad_end = None
-
-        def _close_region():
-            """Append the open region as an ad if it is at least 5 seconds.
-            Returns True when an ad was appended."""
-            if current_ad_end - current_ad_start < 5.0:
-                return False
+        for start, end in flagged_segment_runs(segments, lambda seg: seg.get('is_foreign_language')):
+            logger.info(
+                f"[{slug}:{episode_id}] Foreign language ad: "
+                f"{start:.1f}s-{end:.1f}s ({end - start:.1f}s)"
+            )
             foreign_ads.append({
-                'start': current_ad_start,
-                'end': current_ad_end,
+                'start': start,
+                'end': end,
                 'confidence': 0.95,  # High confidence for language detection
                 'reason': 'Non-English language segment (likely DAI ad)',
                 'detection_stage': 'language',
                 'category': 'sponsor',
                 'end_text': '[Foreign language content]'
             })
-            return True
-
-        for seg in segments:
-            if seg.get('is_foreign_language'):
-                if current_ad_start is None:
-                    # Start new foreign language region
-                    current_ad_start = seg['start']
-                # Extend region
-                current_ad_end = seg['end']
-            else:
-                # Not foreign language - close any open region
-                if current_ad_start is not None:
-                    if _close_region():
-                        logger.info(
-                            f"[{slug}:{episode_id}] Foreign language ad: "
-                            f"{current_ad_start:.1f}s-{current_ad_end:.1f}s "
-                            f"({current_ad_end - current_ad_start:.1f}s)"
-                        )
-                    current_ad_start = None
-                    current_ad_end = None
-
-        # Close final region if needed
-        if current_ad_start is not None:
-            _close_region()
-
         return foreign_ads
 
     def _merge_detection_results(self, ads: list[dict],
