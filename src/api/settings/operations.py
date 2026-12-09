@@ -71,6 +71,7 @@ def regenerate_feed_auth_key():
     new_key = generate_feed_key()
     db.set_setting('feed_auth_key', new_key, is_default=False)
     db.clear_all_podcast_etags()
+    db.bump_gpodder_change()
     logger.info("Feed auth key regenerated")
     return json_response({'feedAuthKey': new_key})
 

@@ -17,6 +17,12 @@ test('emptyDefault matches by path pattern', () => {
   expect(emptyDefault('/unknown/thing')).toEqual({ status: 404, body: { error: 'Not found' } });
 });
 
+test('emptyDefault answers the gPodder settings route with sync off', () => {
+  const f = emptyDefault('/settings/gpodder');
+  expect(f.status).toBe(200);
+  expect((f.body as { enabled: boolean; status: { state: string } }).status.state).toBe('off');
+});
+
 test('emptyDefault answers the pattern audio routes with an empty state', () => {
   expect(emptyDefault('/patterns/7/audio')).toEqual({
     status: 200, body: { state: 'none', available: false, counts: { matches: 0, rejected: 0, outOfScope: 0 } },

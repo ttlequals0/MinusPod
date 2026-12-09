@@ -279,6 +279,7 @@ class SchemaMixin(DeferredUpgradeMixin):
         'pattern_cut_log',
         'community_activity',
         'community_sponsors',
+        'gpodder_pushed',
     )
 
     def _create_new_tables_only(self, conn):

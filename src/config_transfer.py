@@ -69,6 +69,10 @@ EXCLUDED_SETTINGS = frozenset({
     'community_sync_retry_at', 'community_ad_scopes_version', 'community_sync_languages',
     'community_server_reachable', 'community_server_checked_at', 'community_server_contract', 'community_server_contract_checked_at',
     'community_server_hold_until', 'community_server_hold_since', 'community_server_changed',
+    # gPodder run state belongs to this instance
+    'gpodder_change_seq', 'gpodder_changed_at', 'gpodder_synced_seq', 'gpodder_identity',
+    'gpodder_last_success_at', 'gpodder_last_error', 'gpodder_attempts',
+    'gpodder_next_attempt_at', 'gpodder_device_registered', 'gpodder_last_check_at',
     # model fields to restore after none are tied to this instance's accounts
     'llm_pre_none_identity',
     # yt-dlp runtime status is instance state, not configuration
@@ -837,8 +841,8 @@ def _validate_feed_value(slug, key, value):
 
 
 def _setting_for_key(key, value):
-    # Sync is retired: an imported true must not switch a future client on.
-    return 'false' if key == 'community_sync_enabled' else _setting_to_storage(value)
+    # An imported true must not switch a client on: community sync is retired, gPodder pushes only when enabled here.
+    return 'false' if key in ('community_sync_enabled', 'gpodder_enabled') else _setting_to_storage(value)
 
 
 def _setting_to_storage(value):
@@ -1579,6 +1583,8 @@ def apply_config(db, document, scope, selected_feeds, preview_token):
         ad_detection.finish_settings_payload_after_commit(db, changed_stages, previous_calibration)
     warnings = _after_feed_commit(
         db, changed_feeds + added_feeds, priority_changes, refresh_slugs)
+    if settings.get('gpodder_enabled') in (True, 'true'):
+        warnings.append('gPodder sync was imported turned off. Turn it on in Settings when this instance should push its feeds.')
     return {'message': 'Configuration imported', 'addedFeeds': added_feeds,
             'updatedFeeds': changed_feeds, 'warnings': warnings}
 

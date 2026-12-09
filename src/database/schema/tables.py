@@ -1027,6 +1027,17 @@ TABLE_DDL['community_outbox'] = """CREATE TABLE IF NOT EXISTS community_outbox (
 COMMUNITY_OUTBOX_INDEX_SQL = (
     "CREATE INDEX IF NOT EXISTS idx_community_outbox_due ON community_outbox(status, next_attempt_at)")
 
+# What was sent to a gPodder server, per target device; the diff compares on url.
+TABLE_DDL['gpodder_pushed'] = """CREATE TABLE IF NOT EXISTS gpodder_pushed (
+    device_id TEXT NOT NULL,
+    url TEXT NOT NULL,
+    server_url TEXT,
+    kind TEXT NOT NULL CHECK (kind IN ('served', 'upstream_removed')),
+    slug TEXT,
+    pushed_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+    UNIQUE (device_id, url, kind)
+)"""
+
 # Cut ads a pattern matched, written once with the source at cut time; slug and episode are NULL after a delete.
 TABLE_DDL['pattern_cut_log'] = """CREATE TABLE IF NOT EXISTS pattern_cut_log (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1429,4 +1440,5 @@ CREATE INDEX IF NOT EXISTS idx_addressing_log_podcast ON addressing_log(podcast_
 """ + TABLE_DDL['community_activity'] + """;
 """ + ";\n".join(COMMUNITY_ACTIVITY_INDEX_SQL) + """;
 """ + TABLE_DDL['community_sponsors'] + """;
+""" + TABLE_DDL['gpodder_pushed'] + """;
 """

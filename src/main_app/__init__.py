@@ -801,6 +801,8 @@ def _startup():
         db_backup_service.warn_if_dest_unusable(db)
 
         if _background_threads_enabled():
+            # A restart may follow a database restore, so make the sync compare once.
+            db.bump_gpodder_change()
             # Start background RSS refresh thread
             refresh_thread = threading.Thread(target=background_rss_refresh, daemon=True)
             refresh_thread.start()

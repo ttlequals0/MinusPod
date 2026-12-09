@@ -29,6 +29,7 @@ import AppearanceSection from './settings/AppearanceSection';
 import DateTimeSection from './settings/DateTimeSection';
 import PodcastIndexSection from './settings/PodcastIndexSection';
 import YouTubeSection from './settings/YouTubeSection';
+import GpodderSyncSection from './settings/GpodderSyncSection';
 import { useDebouncedValue } from '../hooks/useDebouncedValue';
 import LLMProviderSection from './settings/LLMProviderSection';
 import { ACCOUNT_PREFLIGHT_DEBOUNCE_MS, accountChangeNote, affectedRunsKey, cancelRunIds } from './settings/accountSwitch';
@@ -1601,6 +1602,10 @@ function Settings() {
         differentialFetchMode={(settings?.differentialFetchMode?.value ?? settings?.defaults?.differentialFetchMode ?? 'auto') as 'auto' | 'on' | 'off'}
         onDifferentialFetchModeChange={(v) => tunableMutation.mutate({ differentialFetchMode: v })}
       />
+
+      <SettingsGroupHeader title="Integrations" />
+
+      <GpodderSyncSection />
       </SettingsCategoryPanel>
 
       <SettingsCategoryPanel category="ai" activeCategory={activeCategory}>

@@ -159,11 +159,15 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 **First pass (Pass 1)** - The main detection run over the freshly transcribed episode: patterns, cross-fetch, and the LLM reading the transcript in windows. [How It Works](how-it-works.md#how-it-works)
 
+**Full check (gPodder sync)** - The comparison of every feed MinusPod serves with what it has pushed, run every set number of hours even when no change was recorded. 0 turns it off. [gPodder Sync > When it runs](gpodder-sync.md#when-it-runs)
+
 **Full sync (AdSieve)** - A sync that reads the whole catalog and removes patterns the server no longer lists. The first sync, a category, language or server URL change, Remove all and a stale position each cause one. It skips removals that would delete more than half of your unprotected AdSieve patterns. [AdSieve (Beta) > Receiving patterns](adsieve.md#receiving-patterns)
 
 ## G
 
 **Geo lookup** - An off-by-default option that sends public client IPs from download history to the ipwho.is service over HTTPS to show a city, region and country. Private and shared-address-space IPs are never sent. [Download History > Privacy](download-history.md#privacy)
+
+**gPodder sync** - An option that pushes the feed URLs MinusPod serves to a gPodder server (oPodSync, gpodder.net or Podfetch) as subscriptions, so podcast apps that sync with it pick them up. One way, off by default. [gPodder Sync](gpodder-sync.md)
 
 ## H
 
@@ -434,6 +438,8 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 **Version pause (AdSieve)** - The pause on submitting and voting when the server reports an API version, its contract version, that this MinusPod does not expect. Patterns still sync, queued items wait, and they send once the versions match. [AdSieve (Beta) > The send queue and the rate limit](adsieve.md#the-send-queue-and-the-rate-limit)
 
 ## W
+
+**Wait after a change (gPodder sync)** - The quiet time, 30 seconds by default, between the last feed change and the upload, so a bulk import is one upload. Range 0 to 600. [gPodder Sync > When it runs](gpodder-sync.md#when-it-runs)
 
 **Waiting for review (pattern)** - The state of a newly learned pattern queued for its automatic Pattern Cleanup review. It is left out of text and audio matching, scope promotion and AdSieve sharing until the review has run, for at most 24 hours. A badge on the Patterns page shows it. [Pattern Cleanup > Fix new patterns automatically](pattern-cleanup.md#fix-new-patterns-automatically)
 

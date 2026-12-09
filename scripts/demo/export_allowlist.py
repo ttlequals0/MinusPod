@@ -29,7 +29,7 @@ _EMPTIED = (
     '_orphaned_audio_fingerprints', 'episode_feed_details', 'episode_snap_stats',
     'episode_detection_markers',
     'audio_fingerprint_matches', 'deferred_upgrade_steps', 'community_pattern_snapshots', 'community_outbox',
-    'pattern_cut_log', 'community_activity', 'community_sponsors',
+    'gpodder_pushed', 'pattern_cut_log', 'community_activity', 'community_sponsors',
 )
 
 # Dropped before export; startup recreates them.
@@ -296,6 +296,13 @@ DEMO_SETTINGS_EXCLUDE: frozenset[str] = frozenset({
     'community_sync_last_changed', 'community_sync_retry_at', 'community_ad_scopes_version',
     'community_sync_languages', 'community_server_reachable', 'community_server_checked_at',
     'community_server_contract', 'community_server_contract_checked_at', 'community_server_hold_until', 'community_server_hold_since', 'community_server_changed',
+    # gPodder sync settings and run state; the demo never syncs
+    'gpodder_enabled', 'gpodder_server_url', 'gpodder_username', 'gpodder_device_id',
+    'gpodder_target_devices', 'gpodder_sync_subscribed', 'gpodder_sync_youtube', 'gpodder_sync_local',
+    'gpodder_sync_recents', 'gpodder_replace_originals', 'gpodder_settle_seconds', 'gpodder_full_check_hours',
+    'gpodder_change_seq', 'gpodder_changed_at', 'gpodder_synced_seq', 'gpodder_identity',
+    'gpodder_last_success_at', 'gpodder_last_error', 'gpodder_attempts', 'gpodder_next_attempt_at', 'gpodder_last_check_at',
+    'gpodder_device_registered',
     # Models and failover wiring
     'claude_model', 'verification_model', 'chapters_model', 'detection_provider',
     'verification_provider', 'chapters_provider', 'secondary_provider_enabled',

@@ -115,6 +115,23 @@ def _int_in_range(bounds: tuple[int, int]) -> Callable[[str], bool]:
     return check
 
 
+def _gpodder_device_id_valid(value: str) -> bool:
+    return isinstance(value, str) and re.fullmatch(r'[\w.-]{1,64}', value) is not None
+
+
+GPODDER_MAX_TARGET_DEVICES = 20
+GPODDER_INT_BOUNDS = {'gpodder_settle_seconds': (0, 600), 'gpodder_full_check_hours': (0, 168)}
+
+
+def _gpodder_devices_valid(value: str) -> bool:
+    try:
+        devices = json.loads(value)
+    except (TypeError, ValueError):
+        return False
+    return (isinstance(devices, list) and len(devices) <= GPODDER_MAX_TARGET_DEVICES
+            and all(_gpodder_device_id_valid(d) for d in devices))
+
+
 def _float_in_range(bounds: tuple[float, float]) -> Callable[[str], bool]:
     """Validator accepting only a float string inside `bounds`."""
     lo, hi = bounds
@@ -794,6 +811,25 @@ SETTINGS_REGISTRY: dict[str, SettingSpec] = {
         'community_sync_retry_at', 'community_ad_scopes_version', 'community_sync_languages',
         'community_server_reachable', 'community_server_checked_at', 'community_server_contract', 'community_server_contract_checked_at',
         'community_server_hold_until', 'community_server_hold_since', 'community_server_changed')},
+    # gPodder sync: user settings are seeded, run state is not; the route names the API fields.
+    **{key: SettingSpec(default=default, seeded=True, validator=validator)
+       for key, default, validator in (
+           ('gpodder_enabled', 'false', _one_of('true', 'false')),
+           ('gpodder_server_url', '', None),
+           ('gpodder_username', '', None),
+           ('gpodder_device_id', 'minuspod', _gpodder_device_id_valid),
+           ('gpodder_target_devices', '[]', _gpodder_devices_valid),
+           ('gpodder_sync_subscribed', 'true', _one_of('true', 'false')),
+           ('gpodder_sync_youtube', 'true', _one_of('true', 'false')),
+           ('gpodder_sync_local', 'false', _one_of('true', 'false')),
+           ('gpodder_sync_recents', 'false', _one_of('true', 'false')),
+           ('gpodder_replace_originals', 'false', _one_of('true', 'false')),
+           ('gpodder_settle_seconds', '30', _int_in_range(GPODDER_INT_BOUNDS['gpodder_settle_seconds'])),
+           ('gpodder_full_check_hours', '24', _int_in_range(GPODDER_INT_BOUNDS['gpodder_full_check_hours'])))},
+    **{key: SettingSpec(resettable=False) for key in (
+        'gpodder_change_seq', 'gpodder_changed_at', 'gpodder_synced_seq', 'gpodder_identity',
+        'gpodder_last_success_at', 'gpodder_last_error', 'gpodder_attempts',
+        'gpodder_next_attempt_at', 'gpodder_device_registered', 'gpodder_last_check_at')},
     'parakeet_cpu_workers': SettingSpec(
         default='1', seeded=True, in_ad_reset=True,
         payload_key='parakeetCpuWorkers', payload_kind='int',
@@ -1296,6 +1332,19 @@ def registry_current_value(db, key: str) -> str | None:
             _warned_invalid_values.add(warn_key)
             logger.warning("Ignoring invalid stored value %r for setting %r", value, key)
     return registry_default(key)
+
+
+def registry_bool(db, key: str) -> bool:
+    """`registry_current_value` read as a bool."""
+    return str(registry_current_value(db, key)).strip().lower() == 'true'
+
+
+def registry_int(db, key: str) -> int:
+    """`registry_current_value` read as an int; 0 when not numeric."""
+    try:
+        return int(registry_current_value(db, key))
+    except (TypeError, ValueError):
+        return 0
 
 
 def registry_get_default(key: str) -> Any:

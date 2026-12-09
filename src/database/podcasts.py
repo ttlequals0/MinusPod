@@ -502,6 +502,7 @@ class PodcastMixin:
                VALUES (?, ?, ?, 1, ?, NULL, NULL)""",
             (slug, source_url, title, feed_type)
         )
+        self.bump_gpodder_change(conn)
         if own_conn:
             conn.commit()
         return cursor.lastrowid
@@ -677,6 +678,8 @@ class PodcastMixin:
         cursor = conn.execute(
             "DELETE FROM podcasts WHERE slug = ?", (slug,)
         )
+        if cursor.rowcount > 0:
+            self.bump_gpodder_change(conn)
         if commit:
             conn.commit()
         return cursor.rowcount > 0

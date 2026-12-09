@@ -12,12 +12,14 @@ release notes.
 
 ### Added
 
+- gPodder sync: MinusPod can push its feed URLs to a gPodder server (oPodSync, gpodder.net, Podfetch) as subscriptions, so podcast apps that sync with it pick up feeds you add and drop feeds you delete. Off by default, under Settings > General > Integrations, and in the API. See `docs/gpodder-sync.md`. (#1189)
 - The AdSieve review step names the pattern a duplicate or close variant matched. It shows the sponsor, a short excerpt and the similarity, with a link to the pattern. `POST /api/v1/patterns/preview-export` returns these as `matchPatternId`, `matchSponsor` and `matchExcerpt` in `dedupe`.
 - After a pattern is sent, the review step lists the intro and outro variants AdSieve did not keep, with the reason for each.
 - An approved "Review with cleanup first" suggestion can be undone from the review step.
 
 ### Changed
 
+- The feed authentication switch and Regenerate key warn first when gPodder sync is on, because a new key changes every pushed feed URL and synced apps lose listening state on the old subscriptions.
 - Text pattern matching is faster with a large AdSieve catalog. With 50,000 patterns the longest benchmark episode took 2.3 seconds, down from 84.1.
 - The intro and outro search skips a sponsor pattern when the episode never names that sponsor or one of its aliases. Such a pattern no longer matches on another sponsor's generic lead-in line. Intro, outro, recap and interaction patterns are searched as before.
 - AdSieve patterns no longer change how your own patterns score. The two sets are weighted separately.

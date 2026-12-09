@@ -1171,3 +1171,20 @@ def test_reasoning_fallback_level_round_trips_and_rejects_bad_values(temp_db, le
     with pytest.raises(ConfigTransferError):
         config_transfer.build_preview(
             temp_db, _document({'reasoning_fallback_level': 'high'}), 'global')
+
+
+def test_import_writes_gpodder_enabled_false_and_warns(temp_db, monkeypatch):
+    temp_db.set_setting('gpodder_enabled', 'true', is_default=False)
+    temp_db.set_setting('gpodder_username', 'alice', is_default=False)
+    document = config_transfer.export_config(temp_db, '2.98.2')
+    assert document['settings']['gpodder_enabled'] in (True, 'true')
+    temp_db.set_setting('gpodder_enabled', 'false', is_default=False)
+    temp_db.set_setting('gpodder_username', '', is_default=False)
+    preview = config_transfer.build_preview(temp_db, document, 'global')
+    monkeypatch.setattr(config_transfer, '_after_feed_commit', lambda *_args: [])
+
+    result = config_transfer.apply_config(temp_db, document, 'global', None, preview['previewToken'])
+
+    assert temp_db.get_setting('gpodder_enabled') == 'false'
+    assert temp_db.get_setting('gpodder_username') == 'alice'
+    assert any('gPodder sync was imported turned off' in w for w in result['warnings'])
