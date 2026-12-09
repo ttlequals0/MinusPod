@@ -632,13 +632,13 @@ function TranscriptionSection({
                 value={localModelIdleUnloadSeconds}
                 min={10}
                 max={3600}
-                fallback={300}
+                fallback={1800}
                 parse={(s) => parseInt(s, 10)}
                 onCommit={onLocalModelIdleUnloadSecondsChange}
                 ariaDescribedBy="localModelIdleUnloadSeconds-help"
               />
               <p id="localModelIdleUnloadSeconds-help" className="mt-1 text-sm text-muted-foreground">
-                Frees GPU memory once no local transcription has run for this long, even while other stages of an episode are still working. The model loads again on the next transcription. Default 300.
+                Frees GPU memory once no local transcription has run for this long, even while other stages of an episode are still working. The model loads again on the next transcription. A model load pauses the worker doing the load for a few seconds. A longer time makes that rarer but holds GPU memory longer. Default 1800.
               </p>
             </div>
           )}

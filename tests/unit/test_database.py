@@ -1945,6 +1945,21 @@ class TestStalePromptRefresh:
         assert value == 'MY CUSTOM PROMPT'
         assert is_default == 0
 
+    @pytest.mark.parametrize('stored,is_default,expected', [
+        ('300', 1, '1800'),
+        ('300', 0, '300'),
+        ('600', 0, '600'),
+    ])
+    def test_idle_unload_default_moves_only_when_untouched(self, temp_db, stored, is_default, expected):
+        conn = temp_db.get_connection()
+        conn.execute("INSERT OR REPLACE INTO settings (key, value, is_default)"
+                     " VALUES ('local_model_idle_unload_seconds', ?, ?)", (stored, is_default))
+        conn.commit()
+
+        temp_db._refresh_shipped_prompt_defaults(conn)
+
+        assert self._row(temp_db, 'local_model_idle_unload_seconds')[0] == expected
+
     def test_a_populated_database_still_gets_the_refresh(self, temp_db):
         """The production shape: podcasts present, prompt row stale."""
         from utils.constants import DEFAULT_SYSTEM_PROMPT

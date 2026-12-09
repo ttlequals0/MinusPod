@@ -23,7 +23,7 @@ def db(tmp_path):
     Database._instance = None  # type: ignore[attr-defined]
     instance = Database(data_dir=str(tmp_path))
     instance.set_setting('community_consent', 'receive', is_default=False)
-    community_contract.store_contract(instance, '0.18.0')
+    community_contract.store_contract(instance, '0.19.0')
     yield instance
     Database._instance = None  # type: ignore[attr-defined]
 
@@ -161,7 +161,7 @@ def test_a_sync_run_fetches_after_the_catalog_and_skips_after_a_failed_one(db):
             return Result('unavailable', 503, None, None, 'down')
 
         def get_health(self, base_url):
-            return Result('ok', 200, {'contract_version': '0.18.0', 'version': '1'})
+            return Result('ok', 200, {'contract_version': '0.19.0', 'version': '1'})
 
     client = Full()
     engine.sync_now(db, client=client)
@@ -182,7 +182,7 @@ class SyncClient(Client):
         return Result('ok', 200, {'changes': [], 'next': 1, 'has_more': False, 'ad_scopes_version': 0})
 
     def get_health(self, base_url):
-        return Result('ok', 200, {'contract_version': '0.18.0', 'version': '1'})
+        return Result('ok', 200, {'contract_version': '0.19.0', 'version': '1'})
 
 
 def test_a_refresh_that_raises_leaves_the_sync_successful(db, monkeypatch):
@@ -254,7 +254,7 @@ def test_the_view_has_the_documented_shape(db):
     stats = network.stats_view(db)
     assert stats['status'] == 'ok' and stats['stats']['byTier']['all'] == 4
     assert stats['stats']['latestChange'] == {'seq': 7, 'at': '2026-11-30T00:00:00Z'}
-    assert stats['stats']['contractVersion'] == '0.18.0' and len(stats['stats']['addedPerDay']) == 7
+    assert stats['stats']['contractVersion'] == '0.19.0' and len(stats['stats']['addedPerDay']) == 7
 
 
 def test_availability_states(db):
@@ -274,7 +274,7 @@ def test_availability_states(db):
 def test_a_list_from_another_server_is_not_served(db):
     network.refresh(db, Client())
     db.set_setting('community_server_url', 'https://other.example.com', is_default=False)
-    community_contract.store_contract(db, '0.18.0')
+    community_contract.store_contract(db, '0.19.0')
     assert network.sponsors_view(db)['status'] == 'not_fetched' and network.stats_view(db)['stats'] is None
     assert network.spellings_by_key(db) == {}
 
@@ -366,7 +366,7 @@ def test_a_section_older_than_the_window_is_fetched_again(db):
 def test_a_server_change_or_a_missing_cache_bypasses_the_window(db):
     network.refresh(db, Client())
     db.set_setting('community_server_url', 'https://other.example.com', is_default=False)
-    community_contract.store_contract(db, '0.18.0')
+    community_contract.store_contract(db, '0.19.0')
     other = Client()
     network.refresh(db, other)
     assert other.calls == ['sponsors', 'stats']

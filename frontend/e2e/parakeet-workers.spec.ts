@@ -49,7 +49,7 @@ function settingsFixture(state: State): Record<string, unknown> {
     whisperModel: { value: 'small', isDefault: true },
     whisperLanguage: { value: 'en', isDefault: true },
     whisperComputeType: { value: 'auto', isDefault: true },
-    localModelIdleUnloadSeconds: { value: 300, isDefault: true },
+    localModelIdleUnloadSeconds: { value: 1800, isDefault: true },
     whisperApiBaseUrl: { value: 'http://localhost:8765/v1', isDefault: false },
     whisperApiModel: { value: 'whisper-1', isDefault: true },
     whisperApiTimeoutSeconds: { value: 600, isDefault: true },
@@ -140,7 +140,7 @@ for (const state of STATES) {
     if (local) await expect(page.getByText(GPU_HINT)).toHaveCount(state.gpuApplies ? 0 : 1);
     if (state.backend === 'local') {
       await expect(page.getByLabel('Whisper model')).toHaveValue('small');
-      await expect(page.getByLabel('Unload idle model after (seconds)')).toHaveValue('300');
+      await expect(page.getByLabel('Unload idle model after (seconds)')).toHaveValue('1800');
     }
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
 

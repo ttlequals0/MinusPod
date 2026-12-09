@@ -505,7 +505,7 @@ catalog.
   starts the hold again.
 - Finished and failed rows are deleted after 30 days.
 - MinusPod reads the server's `/health` at sync time and before a send, at most
-  once an hour. This MinusPod expects API version 0.18.0. A different major
+  once an hour. This MinusPod expects API version 0.19.0. A different major
   version, or a minor version older than expected, pauses submitting and voting
   and Settings says why. A newer minor version and any patch version never pause,
   and neither does a server that reports no version or cannot be reached.

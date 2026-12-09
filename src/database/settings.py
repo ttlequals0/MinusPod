@@ -282,7 +282,7 @@ class SettingSpec:
     payload_kind:   coercion for the defaults block: str|bool|int|float.
     payload_factory: overrides payload_kind coercion entirely.
     refresh_default: re-seed from the shipped default on startup while the row is
-                    still is_default, so installs pick up improved shipped prompts.
+                    still is_default, so installs pick up a changed shipped default.
                     A user-edited row (is_default = 0) is never touched.
     validator:      checked against the resolved `env` value only; a failing value
                     is ignored (falls back to `default`) with one warning log.
@@ -746,6 +746,7 @@ SETTINGS_REGISTRY: dict[str, SettingSpec] = {
         payload_key='whisperApiTimeoutSeconds', payload_kind='int'),
     'local_model_idle_unload_seconds': SettingSpec(
         default=str(LOCAL_MODEL_IDLE_UNLOAD_SECONDS_DEFAULT), seeded=True, in_ad_reset=True,
+        refresh_default=True,
         payload_key='localModelIdleUnloadSeconds', payload_kind='int'),
     'transcribe_max_chunk_seconds': SettingSpec(
         default='600', seeded=True, in_ad_reset=True,

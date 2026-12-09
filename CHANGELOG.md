@@ -21,6 +21,8 @@ release notes.
 - Text pattern matching is faster with a large AdSieve catalog. With 50,000 patterns the longest benchmark episode took 2.3 seconds, down from 84.1.
 - The intro and outro search skips a sponsor pattern when the episode never names that sponsor or one of its aliases. Such a pattern no longer matches on another sponsor's generic lead-in line. Intro, outro, recap and interaction patterns are searched as before.
 - AdSieve patterns no longer change how your own patterns score. The two sets are weighted separately.
+- The local transcription model now stays loaded for 30 minutes after its last transcription, up from 5. Loading a model pauses the worker doing the load for a few seconds, and a longer time means fewer reloads. GPU memory stays in use longer while the model is idle. Installs that never changed the setting move to 1800 seconds on upgrade, and a value you set is kept. Change it under Settings > Transcription, "Unload idle model after".
+- The pinned AdSieve contract is 0.19.0. The server now documents its 405 answer, and nothing else a client reads changes. Against a server older than 0.19.0, submitting and voting pause until the server upgrades.
 - English stop words apply only to English patterns, in matching and in the "not an ad" check. Patterns in other languages keep every word.
 - The matcher saves its index under the data directory, in `.cache/text-matcher/`, and loads it at start when the patterns have not changed. With 50,000 patterns a start took 2.3 seconds from the saved index and 11.1 seconds to rebuild.
 

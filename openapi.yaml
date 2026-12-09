@@ -8727,7 +8727,7 @@ paths:
                     unloaded from the GPU (issue #1041). Applies even while episodes
                     are still in other stages; the model reloads on the next
                     transcription. Takes effect without a restart.
-                  example: 300
+                  example: 1800
                 transcribeMaxChunkSeconds:
                   type: integer
                   minimum: 1
