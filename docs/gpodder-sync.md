@@ -79,7 +79,7 @@ gpodder.net's operators say the service may be reduced or stopped, and that inac
 | Local | Off |
 | Recents | Off |
 
-The pushed URL is the MinusPod feed URL, the same one the OPML export gives. A feed waiting for deletion is not pushed.
+The pushed URL is the MinusPod feed URL, the same one the OPML export gives. A feed waiting for deletion is not pushed. Turning a kind off removes its URLs from the server at the next pass.
 
 ## Authenticated feeds
 
@@ -105,7 +105,7 @@ An idle instance makes no requests. A pass runs when something changed:
 - the gPodder settings are saved
 - MinusPod starts (this also covers a database restore and a `BASE_URL` change)
 
-A pass starts after the wait time with no further change, so importing 50 feeds is one upload. A **full check** also compares everything on a schedule, to catch drift. **Sync now** runs a pass at once and ignores both timings.
+A pass starts after the wait time with no further change, so importing 50 feeds is one upload. MinusPod looks for changes once a minute, so allow up to a minute more. A **full check** also compares everything on a schedule, to catch drift. **Sync now** runs a pass at once and ignores both timings.
 
 | Setting | Default | Range | Meaning |
 |---|---|---|---|
@@ -164,4 +164,4 @@ What leaves the instance, and only to the configured server:
 - the device name, and the caption `MinusPod` for it
 - the username and password, as HTTP Basic credentials on each request
 
-The password is stored encrypted, never returned by the API, and not written to logs.
+The password is stored encrypted and not written to logs. The only API response that contains it is the configuration backup, which holds every saved credential.
