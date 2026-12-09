@@ -30,6 +30,7 @@ release notes.
 
 ### Fixed
 
+- The image no longer carries its own patched tar. Ubuntu's tar 1.35+dfsg-4ubuntu0.5 includes the fixes for CVE-2026-18477 and CVE-2026-18508, and the image build and the image check fail on an older tar.
 - Patterns in non-Latin scripts are sent to AdSieve as UTF-8. Before, each such character took 6 bytes, so a long pattern could exceed the server's 16 KB limit and be refused.
 
 ## [2.104.14] - 2026-12-07

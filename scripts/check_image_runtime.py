@@ -12,6 +12,8 @@ from pathlib import Path
 
 # CVE-2026-18374 (fopen ccs= overflow) is fixed in this Ubuntu glibc.
 MIN_LIBC6 = '2.43-2ubuntu2.7'
+# CVE-2026-18477 and CVE-2026-18508 are fixed in this Ubuntu tar.
+MIN_TAR = '1.35+dfsg-4ubuntu0.5'
 
 
 def run(*args):
@@ -26,6 +28,8 @@ options = parser.parse_args()
 assert os.getuid() == 1000
 installed_libc6 = run('dpkg-query', '-W', '-f=${Version}', 'libc6')
 subprocess.run(['dpkg', '--compare-versions', installed_libc6, 'ge', MIN_LIBC6], check=True)
+installed_tar = run('dpkg-query', '-W', '-f=${Version}', 'tar')
+subprocess.run(['dpkg', '--compare-versions', installed_tar, 'ge', MIN_TAR], check=True)
 provenance = {}
 for record in sorted(Path('/usr/share/minuspod').glob('*-security/built-packages.json')):
     run('/opt/venv/bin/python', str(record.parent / 'build_media_security_packages.py'), '--verify-installed')

@@ -70,6 +70,8 @@ RUN : "$MINUSPOD_VERSION" && apt-get update && apt-get install -y --no-install-r
     && apt-get upgrade -y \
     # CVE-2026-18374 fix ships in Ubuntu glibc 2.43-2ubuntu2.7
     && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libc6)" ge 2.43-2ubuntu2.7 \
+    # CVE-2026-18477 and CVE-2026-18508 fixes ship in Ubuntu tar 1.35+dfsg-4ubuntu0.5
+    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' tar)" ge 1.35+dfsg-4ubuntu0.5 \
     && rm -rf /usr/lib/python3/dist-packages/cryptography* \
               /usr/lib/python3/dist-packages/PyJWT* \
               /usr/lib/python3/dist-packages/jwt* \
