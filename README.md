@@ -41,6 +41,7 @@ https://github.com/user-attachments/assets/2078724e-ca79-4368-a901-3817f9a0d213
 - [Podcasting 2.0](https://docs.minuspod.app/podcasting-2.0/) tags regenerated: transcripts, chapters, AI-content disclosure, value-for-value passed through
 - Feeds refresh at a pace that follows how each one publishes, and the Podping listener refreshes a feed seconds after the host announces an episode
 - OPML import and export, podcast search from Add feed, an optional cover-art badge, a combined Recents feed, and [local feeds](https://docs.minuspod.app/local-feeds/) built from your own audio files
+- [gPodder sync](https://docs.minuspod.app/gpodder-sync/) pushes your feed URLs to a gPodder server (oPodSync, gpodder.net, Podfetch), so podcast apps that sync with it pick up feeds you add and drop feeds you delete. Off by default.
 
 **YouTube**
 - Turn a YouTube playlist or channel into a podcast feed: audio through yt-dlp, the video's captions as the transcript, chapters, artwork and descriptions. [YouTube feeds](https://docs.minuspod.app/youtube-feeds/)
@@ -116,7 +117,7 @@ https://github.com/user-attachments/assets/8a997cba-20a1-40aa-b437-058d57306f45
 | [Podcasting 2.0](https://docs.minuspod.app/podcasting-2.0/) | What is emitted, regenerated, and stripped |
 | [Glossary](https://docs.minuspod.app/glossary/) | Terms the app uses |
 
-The [full docs index](https://docs.minuspod.app/) covers the rest: audio cues, AdSieve (Beta), Pattern Cleanup, System One, failover, local feeds, YouTube feeds, download history, configuration import and export, deployment, releasing, and the [LLM benchmark report](https://docs.minuspod.app/benchmarks/llm/results/).
+The [full docs index](https://docs.minuspod.app/) covers the rest: audio cues, AdSieve (Beta), gPodder sync, Pattern Cleanup, System One, failover, local feeds, YouTube feeds, download history, configuration import and export, deployment, releasing, and the [LLM benchmark report](https://docs.minuspod.app/benchmarks/llm/results/).
 
 ## Contributing
 
