@@ -1188,3 +1188,98 @@ def test_import_writes_gpodder_enabled_false_and_warns(temp_db, monkeypatch):
     assert temp_db.get_setting('gpodder_enabled') == 'false'
     assert temp_db.get_setting('gpodder_username') == 'alice'
     assert any('gPodder sync was imported turned off' in w for w in result['warnings'])
+
+
+@pytest.fixture
+def gpodder_account(temp_db, monkeypatch):
+    monkeypatch.setenv('MINUSPOD_MASTER_PASSPHRASE', 'test-passphrase')
+    monkeypatch.setattr(secrets_crypto, '_dek_cache', None)
+    monkeypatch.setattr(config_transfer, '_after_feed_commit', lambda *_args: [])
+    temp_db.set_setting('gpodder_server_url', 'https://sync.example.com', is_default=False)
+    temp_db.set_setting('gpodder_username', 'alice', is_default=False)
+    temp_db.set_setting('gpodder_enabled', 'true', is_default=False)
+    set_or_clear_secret(temp_db, 'gpodder_password', 'old-pw')
+    return temp_db
+
+
+def _import(db, settings):
+    document = _document(settings)
+    preview = config_transfer.build_preview(db, document, 'global')
+    return config_transfer.apply_config(db, document, 'global', None, preview['previewToken'])
+
+
+def test_gpodder_import_other_host_without_password_clears_password(gpodder_account):
+    gpodder_account.set_setting('gpodder_next_attempt_at', '2999-01-01T00:00:00+00:00', is_default=False)
+    result = _import(gpodder_account, {'gpodder_server_url': 'https://other.example.org/'})
+    assert gpodder_account.get_setting('gpodder_server_url') == 'https://other.example.org'
+    assert gpodder_account.get_secret('gpodder_password') is None
+    assert gpodder_account.get_setting('gpodder_enabled') == 'false'
+    assert gpodder_account.get_setting('gpodder_next_attempt_at') is None
+    assert int(gpodder_account.get_setting('gpodder_change_seq')) >= 1
+    assert config_transfer.GPODDER_PASSWORD_REMOVED in result['warnings']
+
+
+def test_gpodder_import_other_username_without_password_clears_password(gpodder_account):
+    result = _import(gpodder_account, {'gpodder_username': 'bob'})
+    assert gpodder_account.get_secret('gpodder_password') is None
+    assert config_transfer.GPODDER_PASSWORD_REMOVED in result['warnings']
+
+
+def test_gpodder_import_other_host_with_password_imports_both(gpodder_account):
+    result = _import(gpodder_account, {
+        'gpodder_server_url': 'https://other.example.org', 'gpodder_password': 'new-pw',
+        'gpodder_enabled': 'true'})
+    assert gpodder_account.get_setting('gpodder_server_url') == 'https://other.example.org'
+    assert gpodder_account.get_secret('gpodder_password') == 'new-pw'
+    assert gpodder_account.get_setting('gpodder_enabled') == 'false'
+    assert config_transfer.GPODDER_PASSWORD_REMOVED not in result['warnings']
+
+
+def test_gpodder_import_same_url_other_spelling_keeps_password(gpodder_account):
+    result = _import(gpodder_account, {'gpodder_server_url': 'HTTPS://Sync.Example.com/'})
+    assert gpodder_account.get_setting('gpodder_server_url') == 'https://sync.example.com'
+    assert gpodder_account.get_secret('gpodder_password') == 'old-pw'
+    assert config_transfer.GPODDER_PASSWORD_REMOVED not in result['warnings']
+
+
+def test_gpodder_import_unrelated_setting_leaves_account_and_enabled_state(gpodder_account):
+    _import(gpodder_account, {'gpodder_sync_local': 'true'})
+    assert gpodder_account.get_secret('gpodder_password') == 'old-pw'
+    assert gpodder_account.get_setting('gpodder_enabled') == 'true'
+
+
+@pytest.mark.parametrize('settings', [
+    {'gpodder_server_url': 'ftp://sync.example.com'},
+    {'gpodder_server_url': 'http://public.example.com'},
+    {'gpodder_server_url': 'https://u:p@sync.example.com'},
+    {'gpodder_server_url': 5},
+    {'gpodder_username': 'a:b'},
+    {'gpodder_username': 'x' * 257},
+    {'gpodder_device_id': 'bad id'},
+    {'gpodder_target_devices': json.dumps([f'd{i}' for i in range(21)])},
+    {'gpodder_settle_seconds': '601'},
+    {'gpodder_full_check_hours': '-1'},
+])
+def test_gpodder_import_invalid_value_rejects_document(gpodder_account, settings):
+    with pytest.raises(ConfigTransferError):
+        config_transfer.build_preview(gpodder_account, _document(settings), 'global')
+    assert gpodder_account.get_secret('gpodder_password') == 'old-pw'
+    assert gpodder_account.get_setting('gpodder_enabled') == 'true'
+
+
+def test_gpodder_import_target_devices_drop_duplicates_and_own_device(gpodder_account):
+    _import(gpodder_account, {
+        'gpodder_device_id': 'laptop', 'gpodder_target_devices': json.dumps(['phone', 'laptop', 'phone'])})
+    assert json.loads(gpodder_account.get_setting('gpodder_target_devices')) == ['phone']
+
+
+@pytest.mark.parametrize('key', [
+    'gpodder_change_seq', 'gpodder_changed_at', 'gpodder_synced_seq', 'gpodder_identity',
+    'gpodder_last_success_at', 'gpodder_last_error', 'gpodder_attempts',
+    'gpodder_next_attempt_at', 'gpodder_device_registered', 'gpodder_last_check_at'])
+def test_gpodder_import_refuses_run_state_keys(gpodder_account, key):
+    with pytest.raises(ConfigTransferError):
+        config_transfer.build_preview(gpodder_account, _document({key: '5'}), 'global')
+    with pytest.raises(ConfigTransferError):
+        config_transfer.apply_config(gpodder_account, _document({key: '5'}), 'global', None, 'x')
+    assert gpodder_account.get_setting(key) != '5'

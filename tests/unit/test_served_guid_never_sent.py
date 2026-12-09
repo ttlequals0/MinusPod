@@ -40,8 +40,11 @@ class Wire:
         monkeypatch.setattr(community_client, 'safe_post', lambda url, trust, **kw: self._send('POST', url, kw))
 
     def _send(self, method, url, kw):
+        raw = kw.get('data')
+        assert 'json' not in kw
         self.calls.append({'method': method, 'url': url, 'headers': dict(kw.get('headers') or {}),
-                           'json': kw.get('json')})
+                           'params': kw.get('params'), 'raw': raw.decode('utf-8') if raw else None,
+                           'json': json.loads(raw.decode('utf-8')) if raw else None})
         path = urlsplit(url).path
         if method == 'POST' and path == '/v1/patterns':
             return FakeResponse(201, {'result': 'created', 'community_id': CID})

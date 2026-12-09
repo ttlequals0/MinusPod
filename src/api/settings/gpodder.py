@@ -8,7 +8,7 @@ import gpodder_client
 import gpodder_sync
 from api import api, error_response, get_database, json_response, limiter, log_request
 from database.settings import (
-    GPODDER_INT_BOUNDS, GPODDER_MAX_TARGET_DEVICES, SETTINGS_REGISTRY, registry_bool,
+    GPODDER_INT_BOUNDS, registry_bool,
     registry_current_value, registry_default, registry_int,
 )
 from feed_build_support import feed_auth_enabled
@@ -18,7 +18,6 @@ from utils.secret_writes import SecretWriteRejected, set_or_clear_secret
 logger = logging.getLogger('podcast.api')
 
 _PASSWORD_KEY = 'gpodder_password'
-_USERNAME_MAX = 256
 # camelName -> (db key, kind); integer bounds come from the registry's GPODDER_INT_BOUNDS.
 _FIELDS = {
     'enabled': ('gpodder_enabled', 'bool'),
@@ -37,7 +36,6 @@ _FIELDS = {
 _NOT_CONFIGURED = 'Enter and save the server URL, username and password first.'
 _CRYPTO_UNAVAILABLE = 'The password cannot be stored because secret encryption is unavailable.'
 _PASSWORD_REQUIRED = 'Enter the password again when changing the server or username.'
-_DEVICE_ID_RULE = '1 to 64 letters, digits, underscores, dots or hyphens'
 _REDIRECTED = 'The server redirected the request. Use the final URL, for example https instead of http.'
 
 
@@ -89,32 +87,17 @@ def _validate_field(db, data: dict, name: str, key: str, kind: str) -> str:
         if not lo <= value <= hi:
             raise _Invalid(f'{name} must be between {lo} and {hi}')
         return str(value)
-    if kind == 'url':
-        if not isinstance(value, str):
-            raise _Invalid('serverUrl must be a string')
-        value = value.strip()
-        reason = gpodder_client.valid_gpodder_server_url(value) if value else None
-        if reason:
-            raise _Invalid(f'serverUrl: {reason}')
-        return gpodder_client.normalize_server_url(value) if value else ''
-    if kind == 'username':
-        if not isinstance(value, str) or ':' in value:
-            raise _Invalid('username must be a string without a colon')
-        if len(value.strip()) > _USERNAME_MAX:
-            raise _Invalid(f'username can be at most {_USERNAME_MAX} characters')
-        return value.strip()
-    valid_id = SETTINGS_REGISTRY['gpodder_device_id'].validator
-    if kind == 'device':
-        if not isinstance(value, str) or not valid_id(value):
-            raise _Invalid(f'deviceId must be {_DEVICE_ID_RULE}')
-        return value
-    if not isinstance(value, list) or not all(isinstance(d, str) and valid_id(d) for d in value):
-        raise _Invalid(f'targetDevices must be a list of device ids, each {_DEVICE_ID_RULE}')
-    own = data['deviceId'] if isinstance(data.get('deviceId'), str) else registry_current_value(db, 'gpodder_device_id')
-    devices = [d for d in dict.fromkeys(value) if d != own]
-    if len(devices) > GPODDER_MAX_TARGET_DEVICES:
-        raise _Invalid(f'targetDevices can hold at most {GPODDER_MAX_TARGET_DEVICES} devices.')
-    return json.dumps(devices)
+    try:
+        if kind == 'url':
+            return gpodder_sync.server_url_text(value)
+        if kind == 'username':
+            return gpodder_sync.username_text(value)
+        if kind == 'device':
+            return gpodder_sync.device_id_text(value)
+        own = data['deviceId'] if isinstance(data.get('deviceId'), str) else registry_current_value(db, 'gpodder_device_id')
+        return gpodder_sync.target_devices_text(value, own)
+    except ValueError as exc:
+        raise _Invalid(str(exc)) from None
 
 
 def _validate(db, data: dict) -> tuple[list[tuple[str, str]], str | None]:
@@ -125,11 +108,10 @@ def _validate(db, data: dict) -> tuple[list[tuple[str, str]], str | None]:
     if password is not None and not isinstance(password, str):
         raise _Invalid('password must be a string or null')
     written = dict(writes)
-    saved_server = registry_current_value(db, 'gpodder_server_url') or ''
-    saved_server = gpodder_client.normalize_server_url(saved_server) if saved_server else ''
+    saved_server, saved_user = gpodder_sync.saved_account(db)
     new_server, new_user = written.get('gpodder_server_url'), written.get('gpodder_username')
     moved = bool((new_server and new_server != saved_server)
-                 or (new_user and new_user != (registry_current_value(db, 'gpodder_username') or '')))
+                 or (new_user and new_user != saved_user))
     if moved and not (password or '').strip():
         raise _Invalid(_PASSWORD_REQUIRED)
     return writes, password

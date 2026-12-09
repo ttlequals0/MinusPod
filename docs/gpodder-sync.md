@@ -128,7 +128,7 @@ Turning sync off stops it. What was already pushed stays on the server.
 
 Changing the server URL or the username starts fresh on the new account: MinusPod treats it as empty and pushes everything. The old account is left untouched. The password must be entered again in the same save, so a saved password cannot be sent to another server by changing the URL alone. Clearing the server URL also clears the saved password. A different spelling of the same URL (capitals, a trailing slash) is not a change.
 
-A configuration import brings the gPodder settings in turned off. Turn sync on in Settings when the instance should push its feeds.
+A configuration import brings the gPodder settings in turned off. Turn sync on in Settings when the instance should push its feeds. If the imported server or username differs and the file holds no password, the saved password is removed.
 
 ## BASE_URL
 

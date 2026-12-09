@@ -361,5 +361,8 @@ server that rewrites a URL (covered by unit tests with a stubbed client).
   password.
 - A configuration import writes `gpodder_enabled` as false and adds a warning
   to the import result.
+- An import that changes the server or username without carrying a password
+  removes the saved password; imported values pass the same validation as the
+  route.
 - `status()` does not decrypt the password. `password_unreadable` is recorded
   by the pass that finds it.
