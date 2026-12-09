@@ -17,6 +17,7 @@ This file tracks the hosted demo and its tooling, which are separate from the se
 
 ### Changed
 
+- The coverage check allows `/settings/gpodder/devices`, which Settings requests only on Refresh list with sync configured. The demo answers it with an empty device list.
 - The coverage check allows `/community-patterns/network-stats`. The Stats page mounts the Network group only when AdSieve is enabled, and the demo reports AdSieve as not chosen, so the crawl never requests it.
 - The crawl no longer requests `/feeds/{slug}/tags`, because the route is gone. The two crawl tests that used it as their example path now use `/feeds/{slug}/ad-distribution`.
 - The snapshot export excludes the AdSieve consent, instance ID, server URL, sync schedule, cursor, language, reachability, contract and rate limit hold settings, so the demo starts with registry defaults and no AdSieve state.

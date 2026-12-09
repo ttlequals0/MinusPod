@@ -23,6 +23,10 @@ test('emptyDefault answers the gPodder settings route with sync off', () => {
   expect((f.body as { enabled: boolean; status: { state: string } }).status.state).toBe('off');
 });
 
+test('emptyDefault answers the gPodder device list with no devices', () => {
+  expect(emptyDefault('/settings/gpodder/devices')).toEqual({ status: 200, body: { devices: [] } });
+});
+
 test('emptyDefault answers the pattern audio routes with an empty state', () => {
   expect(emptyDefault('/patterns/7/audio')).toEqual({
     status: 200, body: { state: 'none', available: false, counts: { matches: 0, rejected: 0, outOfScope: 0 } },
