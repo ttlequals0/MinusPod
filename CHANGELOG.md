@@ -8,6 +8,22 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
+## [2.104.15] - 2026-12-09
+
+### Added
+
+- The AdSieve review step names the pattern a duplicate or close variant matched. It shows the sponsor, a short excerpt and the similarity, with a link to the pattern. `POST /api/v1/patterns/preview-export` returns these as `matchPatternId`, `matchSponsor` and `matchExcerpt` in `dedupe`.
+- After a pattern is sent, the review step lists the intro and outro variants AdSieve did not keep, with the reason for each.
+- An approved "Review with cleanup first" suggestion can be undone from the review step.
+
+### Changed
+
+- Text pattern matching is faster with a large AdSieve catalog. With 50,000 patterns the longest benchmark episode took 2.3 seconds, down from 84.1.
+- The intro and outro search skips a sponsor pattern when the episode never names that sponsor or one of its aliases. Such a pattern no longer matches on another sponsor's generic lead-in line. Intro, outro, recap and interaction patterns are searched as before.
+- AdSieve patterns no longer change how your own patterns score. The two sets are weighted separately.
+- English stop words apply only to English patterns, in matching and in the "not an ad" check. Patterns in other languages keep every word.
+- The matcher saves its index under the data directory, in `.cache/text-matcher/`, and loads it at start when the patterns have not changed. With 50,000 patterns a start took 2.3 seconds from the saved index and 11.1 seconds to rebuild.
+
 ## [2.104.14] - 2026-12-07
 
 ### Added

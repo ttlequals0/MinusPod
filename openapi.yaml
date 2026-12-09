@@ -13029,6 +13029,13 @@ paths:
                           enum: [new, variant, duplicate]
                         communityId: {type: [string, 'null']}
                         similarity: {type: [number, 'null']}
+                        matchPatternId:
+                          type: integer
+                          description: Local id of the AdSieve row a variant or duplicate matched; absent for new.
+                        matchSponsor: {type: [string, 'null']}
+                        matchExcerpt:
+                          type: string
+                          description: The matched row's text on one line, at most 120 characters, ending in "..." when cut.
                   tiers:
                     type: array
                     description: >-
@@ -13899,6 +13906,22 @@ paths:
                         result:
                           type: [object, 'null']
                           additionalProperties: true
+                          properties:
+                            dropped_variants:
+                              type: array
+                              description: >-
+                                Variants AdSieve did not keep from a created, variant or duplicate answer;
+                                empty when none were dropped.
+                              items:
+                                type: object
+                                properties:
+                                  side: { type: string, enum: [intro, outro] }
+                                  index:
+                                    type: integer
+                                    description: Position in the submitted list, from 0.
+                                  reason:
+                                    type: string
+                                    description: One of duplicate, too_short, no_words, too_few_words or no_overlap.
                         lastError: { type: [string, 'null'] }
                         nextAttemptAt: { type: [string, 'null'] }
         '400':

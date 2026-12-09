@@ -4,7 +4,8 @@ Measures `TextPatternMatcher` at catalog scale: 1,000, 10,000 and 50,000 pattern
 
 | Measure | Unit | How |
 |---|---|---|
-| Matcher load | s | `_ensure_initialized`, split into database fetch and vectorizer fit plus bucket vectors |
+| Matcher load | s | `_ensure_initialized`, split into database fetch and vectorizer fit plus bucket vectors (and the index cache write) |
+| Load from saved index | s | a second `_ensure_initialized` on the unchanged catalog, which reads the index cache instead of fitting |
 | Match time per episode | s | `find_matches`, split into catalog refresh, TF-IDF window scoring, fuzzy phrase search and the rest |
 | Memory | MiB | `VmHWM` (peak resident) of a fresh child process per size, plus RSS before and after load |
 | Surviving patterns | count | patterns left after scope filtering, then after language filtering |

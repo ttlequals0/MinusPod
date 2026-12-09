@@ -236,9 +236,6 @@ class TestOutroAnchoredSpanEstimation:
     def _matcher(self):
         matcher = TextPatternMatcher.__new__(TextPatternMatcher)
         matcher._patterns = []
-        matcher._pattern_vectors = None
-        matcher._vectorizer = None
-        matcher._pattern_buckets = {}
         return matcher
 
     def _pattern(self):
@@ -296,7 +293,6 @@ def test_content_match_span_estimated_stays_false():
     vectorizer = TfidfVectorizer(
         ngram_range=(1, 3), min_df=1, stop_words='english', lowercase=True)
     vectorizer.fit([ad_copy])
-    matcher._vectorizer = vectorizer
 
     pattern = AdPattern(id=1, text_template=ad_copy, intro_variants=[],
                         outro_variants=[], sponsor='Acme', scope='global')
@@ -304,7 +300,7 @@ def test_content_match_span_estimated_stays_false():
 
     matches = []
     matcher._score_windows(full_text, segment_map, segments, matches,
-                           [pattern], target_vectors, 180, 60)
+                           [pattern], target_vectors, vectorizer, 180, 60)
 
     assert matches, "expected the ad-copy window to match its own pattern"
     assert all(m.span_estimated is False for m in matches)

@@ -22,6 +22,7 @@ BODY_FIELDS = (
     'sponsor_aliases', 'source_language',
 )
 _VERSION_MAX = 32
+EXCERPT_CHARS = 120
 
 
 def body_from_payload(payload: dict) -> dict:
@@ -49,6 +50,27 @@ def _matcher(a: str, b: str) -> SequenceMatcher:
     return SequenceMatcher(None, a, b, autojunk=False)
 
 
+def _excerpt(text: str | None) -> str:
+    """The text on one line, cut to EXCERPT_CHARS on a word boundary when it is longer."""
+    flat = ' '.join((text or '').split())
+    if len(flat) <= EXCERPT_CHARS:
+        return flat
+    room = EXCERPT_CHARS - 3
+    cut = flat[:room]
+    if flat[room] != ' ' and ' ' in cut:
+        cut = cut.rsplit(' ', 1)[0]
+    return cut.rstrip() + '...'
+
+
+def _match_fields(db, community_id: str) -> dict:
+    """The local row a band points at, so the review can name it without loading the catalog."""
+    row = db.find_pattern_by_community_id(community_id)
+    if not row:
+        return {}
+    sponsor = db.get_known_sponsor_by_id(row['sponsor_id']) if row.get('sponsor_id') is not None else None
+    return {'matchPatternId': row['id'], 'matchSponsor': sponsor['name'] if sponsor else None, 'matchExcerpt': _excerpt(row.get('text_template'))}
+
+
 def load_candidates(db, payload: dict, cache: dict | None = None) -> list[tuple[str, str]]:
     """(community_id, canonical text) of AdSieve rows with the payload's sponsor and language; `cache` reads each pair once."""
     key = ((payload.get('sponsor') or '').casefold(), _primary_language(payload.get('source_language')))
@@ -72,9 +94,9 @@ def dedupe(db, payload: dict, candidates: list[tuple[str, str]] | None = None) -
         if score > best_score:
             best_score, best_id = score, community_id
     if best_score >= DUPLICATE_THRESHOLD:
-        return {'band': BAND_DUPLICATE, 'communityId': best_id, 'similarity': round(best_score, 4)}
+        return {'band': BAND_DUPLICATE, 'communityId': best_id, 'similarity': round(best_score, 4), **_match_fields(db, best_id)}
     if best_score >= VARIANT_THRESHOLD:
-        return {'band': BAND_VARIANT, 'communityId': best_id, 'similarity': round(best_score, 4)}
+        return {'band': BAND_VARIANT, 'communityId': best_id, 'similarity': round(best_score, 4), **_match_fields(db, best_id)}
     return {'band': BAND_NEW, 'communityId': None, 'similarity': round(best_score, 4) if best_id else None}
 
 

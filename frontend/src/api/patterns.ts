@@ -476,11 +476,15 @@ interface BundlePreviewSubmission {
 
 type DedupeBand = 'new' | 'variant' | 'duplicate';
 
-interface BundlePreviewDedupe {
+export interface BundlePreviewDedupe {
   id: number;
   band: DedupeBand;
   communityId: string | null;
   similarity: number | null;
+  // The local AdSieve row a variant or duplicate matched; absent for new or older queued data.
+  matchPatternId?: number;
+  matchSponsor?: string | null;
+  matchExcerpt?: string;
 }
 
 export interface BundlePreview {

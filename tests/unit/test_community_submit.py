@@ -69,6 +69,23 @@ def test_dedupe_bands_95_and_75(db):
     assert community_submit.dedupe(db, {**exact, 'text_template': OTHER})['band'] == 'new'
 
 
+def test_dedupe_match_carries_the_local_row_and_a_capped_excerpt(db):
+    local_id = adsieve_row(db)
+    payload = ready_payload(db, own_row(db, text=TEXT + ' '))
+    verdict = community_submit.dedupe(db, payload)
+    assert verdict['matchPatternId'] == local_id
+    assert verdict['matchSponsor'] == 'Acme'
+    assert verdict['matchExcerpt'] == community_submit._excerpt(TEXT) and len(verdict['matchExcerpt']) <= 120
+    assert 'matchPatternId' not in community_submit.dedupe(db, {**payload, 'text_template': OTHER})
+
+
+def test_excerpt_cuts_on_a_word_boundary():
+    assert community_submit._excerpt('  short   text ') == 'short text'
+    cut = community_submit._excerpt('word ' * 40)
+    assert cut == ('word ' * 23).rstrip() + '...' and len(cut) <= 120
+    assert community_submit._excerpt('x' * 200) == 'x' * 117 + '...'
+
+
 def test_review_body_includes_the_variant_link_used_by_submission(db):
     adsieve_row(db)
     pid = own_row(db, text=EDITED)

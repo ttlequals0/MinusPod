@@ -99,14 +99,13 @@ def run_child(args):
     matcher = tpm.TextPatternMatcher(db=db)
     start = time.perf_counter()
     matcher._ensure_initialized()
-    vectorizer = matcher._vectorizer
     load["total"] = time.perf_counter() - start
     result["load"] = {
         "total_s": round(load["total"], 3),
         "db_fetch_s": round(load.get("get_ad_patterns", 0.0), 3),
         "vectorizer_and_buckets_s": round(load["total"] - load.get("get_ad_patterns", 0.0), 3),
         "patterns_loaded": len(matcher._patterns),
-        "vocabulary_terms": len(vectorizer.vocabulary_),
+        "vocabulary_terms": sum(len(i.vectorizer.vocabulary_) for i in matcher._indexes.values()),
     }
     result["after_load_rss_mib"] = rss_mib("VmRSS")
     save()
@@ -165,6 +164,13 @@ def run_child(args):
 
     result["complete"] = True
     save()
+
+    # A second start on the unchanged catalog reads the saved index; measured last so memory readings stay clean.
+    restart = tpm.TextPatternMatcher(db=db)
+    start = time.perf_counter()
+    restart._ensure_initialized()
+    result["load"]["cached_total_s"] = round(time.perf_counter() - start, 3)
+    out_path.write_text(json.dumps(result, indent=2))
 
 
 def _profile_text(stats, transcript):
@@ -227,16 +233,16 @@ def render_markdown(report):
              f"Seed: {report['seed']}. Match times are the median of the repeats per transcript "
              f"(repeats: {', '.join(f'{r['size']}: {r['repeats']}' for r in report['sizes'])}).", "",
              "## Matcher load and memory", "",
-             "| Patterns | Load total (s) | DB fetch (s) | Vectorizer fit and buckets (s) | Vocabulary terms | RSS before load (MiB) | RSS after load (MiB) | Peak RSS (MiB) | Status |",
-             "|---|---|---|---|---|---|---|---|---|"]
+             "| Patterns | Load total (s) | DB fetch (s) | Vectorizer fit and buckets (s) | Load from saved index (s) | Vocabulary terms | RSS before load (MiB) | RSS after load (MiB) | Peak RSS (MiB) | Status |",
+             "|---|---|---|---|---|---|---|---|---|---|"]
     for r in report["sizes"]:
         ld = r.get("load")
         if ld:
             lines.append(f"| {r['size']} | {ld['total_s']} | {ld['db_fetch_s']} | {ld['vectorizer_and_buckets_s']} | "
-                         f"{ld['vocabulary_terms']} | {r['baseline_rss_mib']} | {r['after_load_rss_mib']} | "
+                         f"{ld.get('cached_total_s', 'n/a')} | {ld['vocabulary_terms']} | {r['baseline_rss_mib']} | {r['after_load_rss_mib']} | "
                          f"{r['peak_rss_mib']} | {r['status']} |")
         else:
-            lines.append(f"| {r['size']} | n/a | n/a | n/a | n/a | {r.get('baseline_rss_mib', 'n/a')} | n/a | "
+            lines.append(f"| {r['size']} | n/a | n/a | n/a | n/a | n/a | {r.get('baseline_rss_mib', 'n/a')} | n/a | "
                          f"{r.get('peak_rss_mib', 'n/a')} | {r['status']} |")
     lines += ["", "## Match time per episode", "",
               "Split: catalog refresh (catalog version check, plus the database fetch and change check when the "
