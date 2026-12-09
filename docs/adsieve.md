@@ -9,7 +9,6 @@ How a MinusPod instance receives, votes on and submits ad patterns through AdSie
 ## Contents
 
 - [What it is](#what-it-is)
-- [What is built](#what-is-built)
 - [Your choice](#your-choice)
 - [What is sent and what is never sent](#what-is-sent-and-what-is-never-sent)
 - [Privacy and retention](#privacy-and-retention)
@@ -46,28 +45,6 @@ LLM costs. MinusPod can already run
 
 Each pattern on the Patterns page shows its source as a chip: Local, Imported
 or AdSieve. See [On the Patterns page](#on-the-patterns-page).
-
-## What is built
-
-The server is described under [The server](#the-server). Its own status is on the
-[AdSieve status page](https://github.com/ttlequals0/AdSieve/blob/main/docs/status.md).
-Versions are the MinusPod releases that first carried each part.
-
-| Area | What the app does | Since |
-|---|---|---|
-| Readiness check and sharing safety | Check readiness in the Patterns export dialog sorts your own patterns into ready, ready with warnings and rejected, with the reason. Text and sponsor names from other sources, and from pattern files, pass the character rules before they are stored. Language is resolved per pattern. | 2.103.4 |
-| Platform scope and sharing tiers | A pattern can be limited to one ad platform. Each ready pattern lists the tiers it can use (show, network, ad platform, all) and the narrowest that fits. A feed's ad platform can be set by hand. | 2.104.0 |
-| Sync guards, sync history and the matching switch | A sync cannot change your own patterns. A copy of the AdSieve patterns is saved before each sync that changes them, with Restore in Settings. Protect from sync keeps one pattern as it is. Use AdSieve patterns to find ads turns matching off without deleting anything. Syncing from the bundled set ended. | 2.104.0 |
-| Consent and the Settings card | The first-run prompt asks Receive patterns, Receive and contribute or Neither, and sends nothing before the answer. Settings, AdSieve (Beta) holds the choice, the server URL (HTTPS, confirmed before a change, no redirects followed), the sync schedule, the categories, the instance ID, sync history, the matching switch and Remove all. The prompt links to this page. | 2.104.1 (link in the prompt 2.104.2) |
-| Receiving patterns | A delta sync daily or weekly at a random time, Sync now (6 an hour), language, category and tier filters, show lookups by hash prefix, a scope list refresh, removals and takedowns, bounded runs (1000 pages or 30 minutes), retry delays that grow, and skipped patterns that are counted and not retried. The Stats page has an AdSieve section. | 2.104.1 (Statistics 2.104.2) |
-| Over-cap patterns | A received pattern with more than 5 variants on one side is kept with the first 5 distinct ones. Patterns skipped earlier for that reason are picked up at the next sync. | 2.104.2 |
-| Voting | Upvote and downvote on each AdSieve pattern, a reason for every downvote, an upvote when you confirm a match, and an offered downvote on a false positive. | 2.104.1 |
-| Submitting | Two ways to share. The bulk flow (the Share button in the Patterns header, or Export) runs Check readiness, then Submit to AdSieve: catalog refresh, review of the exact fields, the duplicate comparison, a tier choice, optional Review with cleanup, and Send for up to 50 patterns. The Share tab in the pattern editor does the same for one pattern. An edited AdSieve pattern goes as a variant of the original. | 2.104.1 (Share tab and header button 2.104.2) |
-| Send queue and rate limit | Votes and submissions wait in a persistent queue, are rechecked against consent and the server before each send, retry at growing delays and stop for a rate limit until the server's reset time. | 2.104.1 |
-| Contract version check | MinusPod reads the server's API version at sync time and before a send, at most once an hour, and pauses voting and submitting when the server's major version differs or its minor version is older. A newer minor version and any patch version never pause. | 2.104.1 |
-| Instance ID | A random private ID made when you choose Receive and contribute, stored encrypted, revealed on demand to a signed-in session only, replaceable by pasting one. | 2.104.1 |
-| Health and Patterns page | System health has an AdSieve row, which expands in 2.104.2. The Patterns page shows a source chip and state badges on each pattern, a Source filter, vote buttons and Protect from sync. A Share button (Share to AdSieve) sits in the page header for the bulk flow, and the pattern editor has a Share tab for one pattern. | 2.104.1 (expandable row, Share button and Share tab 2.104.2) |
-| Served feeds | Served feeds and the OPML export send an ETag and answer a matching If-None-Match with 304. This is not specific to AdSieve. | 2.104.1 |
 
 ## Your choice
 
