@@ -123,8 +123,13 @@ def _send(method: str, base_url: str, path: str, *, query: dict | None = None, i
             response = safe_get(url, URLTrust.OPERATOR_CONFIGURED, timeout=timeout, stream=True, headers=headers,
                                 max_redirects=0, deadline=deadline)
         else:
+            data = None
+            if payload is not None:
+                # Raw UTF-8: requests' json= escapes non-ASCII to 6 bytes a character against the 16 KB cap.
+                data = json.dumps(payload, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
+                headers['Content-Type'] = 'application/json'
             response = safe_post(url, URLTrust.OPERATOR_CONFIGURED, timeout=TIMEOUT_S, stream=True,
-                                 json=payload, headers=headers, max_redirects=0, deadline=deadline)
+                                 data=data, headers=headers, max_redirects=0, deadline=deadline)
         http_status = response.status_code
         body = _decode(read_response_capped(response, max_bytes, deadline=deadline))
         result = _map(http_status, body, response.headers, shape_ok, secrets)

@@ -132,9 +132,23 @@ def test_request_fixtures_match_built_requests(entry, monkeypatch):
     assert headers.get('X-Instance-ID') == request['headers'].get('X-Instance-ID')
     assert 'CF-Connecting-IP' not in headers and 'cf-connecting-ip' not in {h.lower() for h in headers}
     if entry['method'] == 'POST':
-        assert call['json'] == request['body']
+        assert json.loads(call['data']) == request['body']
+        assert headers['Content-Type'] == 'application/json'
     else:
-        assert 'json' not in call
+        assert 'data' not in call and 'json' not in call
+
+
+def test_a_body_is_sent_as_raw_utf8_json_under_the_server_cap(monkeypatch):
+    body = {'text': '\u5e7f\u544a' * 1750, 'sponsor': 'Acme'}
+    transport = Transport(monkeypatch, FakeResponse(201, {'result': 'created'}))
+    community_client.submit_pattern(BASE, INSTANCE_ID, body)
+    call = transport.calls[0]
+    assert isinstance(call['data'], bytes) and 'json' not in call
+    assert call['headers']['Content-Type'] == 'application/json'
+    assert b'\\u' not in call['data']
+    assert json.loads(call['data'].decode('utf-8')) == body
+    assert len(body['text']) == 3500
+    assert len(call['data']) < 16 * 1024 < len(json.dumps(body).encode('ascii'))
 
 
 def test_reads_never_carry_an_instance_id_and_changes_always_ask_for_100(monkeypatch):

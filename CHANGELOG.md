@@ -26,6 +26,10 @@ release notes.
 - English stop words apply only to English patterns, in matching and in the "not an ad" check. Patterns in other languages keep every word.
 - The matcher saves its index under the data directory, in `.cache/text-matcher/`, and loads it at start when the patterns have not changed. With 50,000 patterns a start took 2.3 seconds from the saved index and 11.1 seconds to rebuild.
 
+### Fixed
+
+- Patterns in non-Latin scripts are sent to AdSieve as UTF-8. Before, each such character took 6 bytes, so a long pattern could exceed the server's 16 KB limit and be refused.
+
 ## [2.104.14] - 2026-12-07
 
 ### Added
