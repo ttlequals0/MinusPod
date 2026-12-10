@@ -6,6 +6,9 @@ import { ExperimentalBadge } from '../../components/ExperimentalBadge';
 import { labelBase, inputBase } from '../../components/fieldStyles';
 import { subHeading, subCard } from '../../components/pageStyles';
 
+export const BLOCK_REACH_HELP =
+  'When an ad-break cue is followed by ads within this many seconds, the cut starts at the cue and gaps between those ads are cut too. 0 turns it off.';
+
 export interface AudioCueState {
   enabled: boolean;
   freqMinHz: number;
@@ -19,6 +22,7 @@ export interface AudioCueState {
   snapConfidence: number;
   snapLeadSeconds: number;
   snapLagSeconds: number;
+  blockReachSeconds: number;
   captureMinSeconds: number;
   captureMaxSeconds: number;
   captureMaxIntroSeconds: number;
@@ -40,7 +44,7 @@ interface AudioCueDetectionSectionProps {
 type NumericKey =
   | 'freqMinHz' | 'freqMaxHz' | 'prominenceDb' | 'minConfidence' | 'templateScore'
   | 'formantAttenDb'
-  | 'snapConfidence' | 'snapLeadSeconds' | 'snapLagSeconds'
+  | 'snapConfidence' | 'snapLeadSeconds' | 'snapLagSeconds' | 'blockReachSeconds'
   | 'captureMinSeconds' | 'captureMaxSeconds'
   | 'captureMaxIntroSeconds' | 'captureMaxOutroSeconds'
   | 'pairConfidence' | 'pairMinBreakSeconds' | 'pairMaxBreakSeconds'
@@ -246,6 +250,8 @@ function AudioCueDetectionSection({ audioCue, onChange }: AudioCueDetectionSecti
                   'How far before an ad edge a cue may sit and still snap the boundary. Wider catches cues that land earlier than the LLM mark.')}
                 {numRow('snapLagSeconds', 'audioCueSnapLagSeconds', 'Snap lag window (s)', 0.5, 30, 0.5, 4,
                   'How far after an ad edge a cue may sit and still snap the boundary. Covers cases where the LLM mark precedes the cue.')}
+                {numRow('blockReachSeconds', 'audioCueBlockReachSeconds', 'Block reach (seconds)', 0, 600, 1, 0,
+                  BLOCK_REACH_HELP)}
                 {numRow('silenceSnapNoiseDb', 'silenceSnapNoiseDb', 'Silence threshold (dBFS)', -90, -20, 1, -50,
                   'Audio quieter than this counts as silence for silence snap. Applies only on feeds with the per-feed opt-in enabled.')}
                 {numRow('silenceSnapMinDurationSeconds', 'silenceSnapMinDurationSeconds', 'Silence minimum duration (s)', 0.1, 5, 0.1, 0.3,
