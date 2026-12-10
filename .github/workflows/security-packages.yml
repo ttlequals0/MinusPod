@@ -10,11 +10,18 @@ on:
         description: "Rebuild even if the hash tag exists"
         type: boolean
         default: false
+      run_key:
+        description: "Unique key the refresh workflow uses to find this run"
+        type: string
+        default: ""
   pull_request:
     paths:
       - "scripts/*-security/**"
       - "scripts/build_media_security_packages.py"
       - "Dockerfile.security-packages"
+
+# A whitespace-only run-name falls back to GitHub's default (PR title, workflow name).
+run-name: ${{ inputs.run_key && format('Security packages ({0})', inputs.run_key) || ' ' }}
 
 permissions:
   contents: read
