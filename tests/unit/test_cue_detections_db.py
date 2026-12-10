@@ -29,6 +29,17 @@ def test_record_replaces_on_reprocess(temp_db):
     assert len(temp_db.list_cue_detections_for_episode(pid, 'ep1')) == 1
 
 
+def test_mark_snapped_flips_only_the_unused_cue_and_keeps_its_verdict(temp_db):
+    pid = temp_db.create_podcast('feed', 'http://x/rss', 'Feed')
+    temp_db.record_cue_detections(pid, 'ep1', _records())
+    det_id = temp_db.list_cue_detections_for_episode(pid, 'ep1')[1]['id']
+    temp_db.set_cue_detection_verdict(det_id, 'confirmed')
+    assert temp_db.mark_cue_detections_snapped(pid, 'ep1', [(1, 300.0), (1, 100.0), (2, 300.0)]) == 1
+    rows = temp_db.list_cue_detections_for_episode(pid, 'ep1')
+    assert [r['outcome'] for r in rows] == ['pair', 'snap']
+    assert rows[1]['unused_reason'] is None and rows[1]['verdict'] == 'confirmed'
+
+
 def test_set_verdict_and_advisory(temp_db):
     pid = temp_db.create_podcast('feed', 'http://x/rss', 'Feed')
     temp_db.record_cue_detections(pid, 'ep1', _records())
