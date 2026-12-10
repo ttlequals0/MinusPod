@@ -102,6 +102,10 @@ def test_progress_is_readable_at_each_stage_and_counts_the_running_batch(temp_db
         done = _wait(temp_db)
     assert (done['state'], done['batchesDone'], done['patternsDone'], done['finishedAt'] is not None) == (
         'finished', 3, 120, True)
+    # The worker writes the finished state before it releases the selection lock.
+    deadline = time.monotonic() + 10
+    while pattern_cleanup.is_selection_running(temp_db) and time.monotonic() < deadline:
+        time.sleep(0.02)
     assert not pattern_cleanup.is_selection_running(temp_db)
 
 
