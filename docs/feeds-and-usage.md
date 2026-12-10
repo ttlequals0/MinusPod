@@ -37,6 +37,31 @@ http://your-server:8000/your-feed-slug
 
 The feed URL is shown in the web UI and can be copied to clipboard.
 
+### Transcripts
+
+In **Settings > Transcripts and chapters**, enable **Generate VTT
+Transcripts**. When a processed episode has a WebVTT transcript, its served RSS
+item includes a `podcast:transcript` link with `type="text/vtt"`. A podcast app
+that supports this tag can discover the transcript from the MinusPod feed.
+Some processing modes can finish without a transcript; see
+[Episode Processing Workflows](workflows.md).
+
+A custom player integration can keep the original podcast subscription and
+read the transcript link from the matching item in MinusPod's served feed.
+Fetch the advertised URL rather than constructing a transcript endpoint.
+Preserve its feed-key query string when authentication is enabled, and treat
+that URL as a credential. See [Security, Storage & Custom Assets](security-and-storage.md).
+
+The transcript timestamps describe MinusPod's processed audio. Pair them with
+that audio for highlighting or tap-to-seek. If playback falls back to the
+publisher's original audio, disable those timed interactions until the player
+has a matching transcript or a time mapping. Do not use the cut transcript's
+timestamps to locate ads in the original audio.
+
+This uses MinusPod's existing RSS and WebVTT interfaces; no server patch is
+needed. See [Podcasting 2.0](podcasting-2.0.md#regenerated-for-the-processed-audio)
+for how transcripts are adjusted after cuts.
+
 ### Audiobookshelf
 
 If using [Audiobookshelf](https://www.audiobookshelf.org/) as your podcast client, its SSRF protection will block requests to MinusPod when running on a local/private network. Add your MinusPod hostname or IP to Audiobookshelf's whitelist:
