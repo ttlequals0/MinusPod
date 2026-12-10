@@ -1,5 +1,6 @@
 import fcntl
 import logging
+import sys
 import threading
 import time
 import types
@@ -8,6 +9,7 @@ import wave
 import numpy as np
 import pytest
 
+import config
 import parakeet_transcriber as pt
 from transcribe_helper import protocol
 from transcribe_helper.parakeet_backend import ParakeetBackend, decode_windows
@@ -160,7 +162,7 @@ def _flat_words(segments):
 
 def _naive_words(model, path):
     samples, rate = pt.read_wav_float32(path)
-    plan = pt.plan_windows(len(samples) / rate, pt.PARAKEET_WINDOW_S, pt.PARAKEET_OVERLAP_S)
+    plan = pt.plan_windows(len(samples) / rate, config.PARAKEET_WINDOW_S, pt.PARAKEET_OVERLAP_S)
     return [w for window in plan for w in pt._decode_window(model, samples, rate, window)[2]]
 
 
@@ -170,16 +172,24 @@ _EQUALITY_CASES = [
 ]
 
 
+def _reference_decode(model, path, language):
+    """The pre-helper in-process decode: sequential windows, merge, script filter, grouping."""
+    samples, rate = pt.read_wav_float32(path)
+    plan = pt.plan_windows(len(samples) / rate, config.PARAKEET_WINDOW_S, pt.PARAKEET_OVERLAP_S)
+    words = pt._merge_windows([pt._decode_window(model, samples, rate, window) for window in plan])
+    if language in pt._ENGLISH:
+        words, _ = pt.drop_non_latin_words(words)
+    return pt.group_segments(words)
+
+
 @pytest.mark.parametrize('workers,device', [(1, 'cpu'), (4, 'cpu'), (4, 'cuda')])
 @pytest.mark.parametrize('seam,foreign,language', _EQUALITY_CASES)
-def test_decode_windows_matches_the_old_decode_output(tmp_path, monkeypatch, workers, device, seam, foreign, language):
+def test_decode_windows_matches_the_old_decode_output(tmp_path, workers, device, seam, foreign, language):
     path = tmp_path / 'long.wav'
     _write_ramp_wav(path, 200.0)
     old_model = _SeamModel(seam, foreign) if (seam or foreign) else _OffsetModel()
     new_model = _SeamModel(seam, foreign) if (seam or foreign) else _OffsetModel()
-    monkeypatch.setattr(pt.ParakeetModelSingleton, 'get_instance', classmethod(lambda cls: old_model))
-    monkeypatch.setattr(pt, 'resolve_whisper_device', lambda: device)
-    old = pt.decode(path, language, workers=workers)
+    old = _reference_decode(old_model, path, language)
     assert _decode(new_model, path, language=language, workers=workers, device=device) == old
     assert len(old) > 4
 
@@ -259,7 +269,7 @@ def test_on_window_reports_max_end_so_far(tmp_path):
     _write_ramp_wav(path, 80.0)
     seen = []
     _decode(_OffsetModel(), path, on_window=lambda done, total: seen.append((done, total)))
-    plan = pt.plan_windows(80.0, pt.PARAKEET_WINDOW_S, pt.PARAKEET_OVERLAP_S)
+    plan = pt.plan_windows(80.0, config.PARAKEET_WINDOW_S, pt.PARAKEET_OVERLAP_S)
     assert seen == [(end, 80.0) for _, end, _, _ in plan]
 
 
@@ -349,6 +359,17 @@ def test_load_wraps_failure(tmp_path):
     assert err.value.model_file_error is False
 
 
+@pytest.mark.parametrize('missing', ['onnx_asr', 'onnxruntime'])
+def test_missing_library_is_a_load_error_with_the_import_message(tmp_path, monkeypatch, missing):
+    monkeypatch.setitem(sys.modules, 'onnx_asr', types.SimpleNamespace(load_model=lambda *a, **k: None))
+    monkeypatch.setitem(sys.modules, 'onnxruntime', types.SimpleNamespace())
+    monkeypatch.setitem(sys.modules, missing, None)
+    with pytest.raises(protocol.BackendError, match=missing) as err:
+        ParakeetBackend().load(_req(tmp_path))
+    assert err.value.kind == 'load' and err.value.exc_type == 'ModuleNotFoundError'
+    assert err.value.model_file_error is False
+
+
 def test_model_file_error_is_flagged_on_the_backend_error(tmp_path):
     def missing(*a, **k):
         raise FileNotFoundError('vocab.txt')
@@ -356,6 +377,16 @@ def test_model_file_error_is_flagged_on_the_backend_error(tmp_path):
     with pytest.raises(protocol.BackendError) as err:
         _backend(missing).load(_req(tmp_path))
     assert err.value.model_file_error is True and err.value.exc_type == 'FileNotFoundError'
+
+
+def test_preload_failure_is_not_a_model_file_error(tmp_path):
+    def missing_dll():
+        raise FileNotFoundError('libcudnn.so')
+
+    backend = _backend(lambda *a, **k: _loaded_with_providers(['CPUExecutionProvider']), preload=missing_dll)
+    with pytest.raises(protocol.BackendError, match='libcudnn') as err:
+        backend.load(_req(tmp_path, 'cuda'))
+    assert err.value.kind == 'load' and err.value.model_file_error is False
 
 
 def test_load_reports_the_encoder_providers(tmp_path):

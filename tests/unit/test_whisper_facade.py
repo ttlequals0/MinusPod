@@ -36,6 +36,7 @@ class FakeClient:
         self.info = loaded_info()
         self.load_error = None
         self.terminate_result = True
+        self.busy = [False]
 
     def ensure_loaded(self, backend, requested, request_extra=None, prepare=None, force=False):
         self.loads.append({'backend': backend, 'requested': requested,
@@ -56,6 +57,9 @@ class FakeClient:
 
     def current_model(self):
         return self.model
+
+    def is_busy(self):
+        return self.busy.pop(0) if len(self.busy) > 1 else self.busy[0]
 
     def terminate(self, reason='unload'):
         self.terminated.append(reason)
@@ -374,3 +378,44 @@ def test_auto_fallback_keeps_the_model_once_the_device_resolves_to_cpu():
         assert first.fallback and second.fresh is False and second.generation == first.generation
     finally:
         client.terminate()
+
+
+def _idle_for_long(monkeypatch):
+    monkeypatch.setattr(local.ParakeetModelSingleton, 'is_loaded', classmethod(lambda cls: False))
+    monkeypatch.setattr(local, '_last_local_decode_at', time.monotonic() - 5000)
+    monkeypatch.setattr(local, '_local_decode_count', 0)
+    monkeypatch.setattr(local, '_local_probe_active', False)
+    monkeypatch.setattr(local, '_GPU_ADMISSION_LIMITER', ResizableLimiter(1))
+    monkeypatch.setattr(local, '_refresh_gpu_admission_limit', lambda: 1)
+    monkeypatch.setattr(local.settings, 'local_model_idle_unload_seconds', lambda: 1800)
+
+
+@pytest.mark.parametrize('busy', [[True], [False, True]], ids=['pre-check', 'inside-the-probe'])
+def test_idle_unload_does_not_stop_a_helper_that_is_busy(fake, monkeypatch, busy):
+    fake.backend = 'local'
+    fake.busy = busy
+    _idle_for_long(monkeypatch)
+    assert local.unload_whisper_if_idle() is False
+    assert fake.terminated == []
+
+
+@pytest.fixture
+def live_client(fake, monkeypatch):
+    client = HelperClient(command=[sys.executable, '-u', str(ROOT / 'tests' / 'helper_fake_main.py')],
+                          src_dir=str(ROOT / 'src'))
+    monkeypatch.setattr(helper, '_client', client)
+    yield client
+    client.terminate('shutdown')
+
+
+@pytest.mark.helper_spawn
+def test_live_decode_through_the_facade_and_a_stale_proxy_reloads_after_an_unload(live_client):
+    model, pipeline = Singleton.get_instance()
+    segments, info = model.transcribe('x.wav', language='en', beam_size=5)
+    assert [s.text for s in segments] == ['hello'] * 3 and info.language == 'en'
+    pid = live_client._current().proc.pid
+    assert Singleton.unload_model() is True
+    assert not Singleton.is_loaded()
+    segments, _ = pipeline.transcribe('x.wav', language='en', batch_size=8)
+    assert len(list(segments)) == 3
+    assert live_client._current().proc.pid != pid and Singleton.is_loaded()

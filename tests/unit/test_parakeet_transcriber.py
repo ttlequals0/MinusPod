@@ -19,6 +19,8 @@ import pytest
 from huggingface_hub.errors import HfHubHTTPError, OfflineModeIsEnabled
 
 import parakeet_transcriber as pt
+from transcribe_helper import protocol
+from transcribe_helper.parakeet_backend import ParakeetBackend, decode_windows
 from utils.errors import ModelLoadError
 
 M = ' '  # onnx-asr replaces the SentencePiece marker with a space
@@ -118,41 +120,56 @@ class _Result:
         self.tokens, self.timestamps = tokens, timestamps
 
 
-class _FakeModel:
+class _InProcessHelper:
+    """Helper-client stand-in that runs the real ParakeetBackend in this process."""
+
     def __init__(self):
-        self.calls = []
+        self.backend = None
+        self.held = None
 
-    def recognize(self, chunk, sample_rate):
-        self.calls.append(len(chunk) / sample_rate)
-        if len(self.calls) == 1:
-            # 'edge' at 28.5 s absolute sits in the overlap; first window core ends at 29.
-            return _Result([M + 'one', M + 'edge'], [1.0, 28.5])
-        # Second window starts at 28 s: 'edge' reappears at 0.5 s (start 28.5, still the overlap), 'two' at 2.0 s.
-        return _Result([M + 'edge', M + 'two.', M + '\u043f\u0440\u0438'], [0.5, 2.0, 2.5])
+    @property
+    def model(self):
+        return self.backend._model
+
+    def ensure_loaded(self, backend, requested, request_extra=None, prepare=None, force=False):
+        if self.backend is not None and self.held == requested and not force:
+            return types.SimpleNamespace(fresh=False, device=requested['device'])
+        self.backend = self.held = None
+        extra = prepare() if prepare else {}
+        loader = ParakeetBackend()
+        try:
+            loader.load({**requested, **(request_extra or {}), **extra})
+        except protocol.BackendError as e:
+            err = ModelLoadError(str(e))
+            err.model_file_error = e.model_file_error
+            raise err from e
+        self.backend, self.held = loader, dict(requested)
+        return types.SimpleNamespace(fresh=True, device=requested['device'])
+
+    def is_loaded(self, backend):
+        return self.backend is not None
+
+    def terminate(self, reason='unload'):
+        loaded = self.backend is not None
+        self.backend = self.held = None
+        return loaded
 
 
-def test_decode_dedupes_overlap_and_offsets(tmp_path, monkeypatch):
-    path = tmp_path / 'c.wav'
-    _write_wav(path, 31.0)
-    model = _FakeModel()
-    monkeypatch.setattr(pt.ParakeetModelSingleton, 'get_instance', classmethod(lambda cls: model))
-    segs = pt.decode(path, 'en')
-    words = [w for s in segs for w in s['words']]
-    assert [w['word'] for w in words] == ['one', 'edge', 'two.']
-    assert words[1]['start'] == 28.5
-    assert words[2]['start'] == 30.0
-    assert model.calls == [30.0, 3.0]
+@pytest.fixture(autouse=True)
+def in_process_helper(monkeypatch):
+    stand_in = _InProcessHelper()
+    monkeypatch.setattr(pt, '_helper_client', lambda: stand_in)
+    return stand_in
 
 
-def test_decode_keeps_non_latin_for_auto(tmp_path, monkeypatch):
-    path = tmp_path / 'd.wav'
-    _write_wav(path, 3.0)
-    model = types.SimpleNamespace(
-        recognize=lambda chunk, sample_rate: _Result([M + '\u043f\u0440\u0438'], [0.1]))
-    monkeypatch.setattr(pt.ParakeetModelSingleton, 'get_instance', classmethod(lambda cls: model))
-    assert pt.decode(path, 'auto')[0]['text'] == '\u043f\u0440\u0438'
-    assert pt.decode(path, 'en') == []
+def _get():
+    """Run get_instance and return the model the in-process helper loaded."""
+    pt.ParakeetModelSingleton.get_instance()
+    return pt._helper_client().model
 
+
+def _decode(model, path, language='en', workers=1, device='cpu'):
+    return decode_windows(model, str(path), language, workers, device, lambda: False, lambda done_s, total_s: None)
 
 
 @pytest.fixture
@@ -289,14 +306,14 @@ def test_get_instance_cuda_and_cpu_settings(monkeypatch, clean_singleton):
 
     snaps = _fake_modules(monkeypatch, load_model, preload=lambda: preloaded.append(1))
     monkeypatch.setattr(pt, 'resolve_whisper_device', lambda: 'cuda')
-    assert pt.ParakeetModelSingleton.get_instance() == 'ts-model'
+    assert _get() == 'ts-model'
     assert pt.ParakeetModelSingleton.is_loaded()
     assert seen == {'name': pt.PARAKEET_MODEL_NAME, 'quantization': None,
                     'providers': ['CUDAExecutionProvider', 'CPUExecutionProvider']}
     assert preloaded == [1]
     pt.ParakeetModelSingleton.mark_for_reload()
     monkeypatch.setattr(pt, 'resolve_whisper_device', lambda: 'cpu')
-    pt.ParakeetModelSingleton.get_instance()
+    _get()
     assert seen['quantization'] == 'int8' and seen['providers'] == ['CPUExecutionProvider']
     cuda_patterns, cpu_patterns = snaps[0]['allow_patterns'], snaps[1]['allow_patterns']
     assert 'encoder-model.onnx' in cuda_patterns and 'encoder-model.onnx?data' in cuda_patterns
@@ -311,7 +328,7 @@ def test_get_instance_wraps_load_failure(monkeypatch, clean_singleton):
     _fake_modules(monkeypatch, boom)
     monkeypatch.setattr(pt, 'resolve_whisper_device', lambda: 'cpu')
     with pytest.raises(ModelLoadError, match='no weights'):
-        pt.ParakeetModelSingleton.get_instance()
+        _get()
     assert not pt.ParakeetModelSingleton.is_loaded()
 
 
@@ -321,38 +338,6 @@ def test_parakeet_available_follows_find_spec(monkeypatch):
     assert 'onnx-asr' in pt.parakeet_unavailable_message()
     monkeypatch.setattr(pt.importlib.util, 'find_spec', lambda name: object())
     assert pt.parakeet_available() is True
-
-
-def _boundary_model(first_ts, second_ts, first_word='edge', second_word='edge'):
-    """Fake model emitting the word 'edge' at an absolute time per window (window 1 starts at 28 s)."""
-    calls = []
-
-    def recognize(chunk, sample_rate):
-        calls.append(1)
-        if len(calls) == 1:
-            return _Result([M + 'one', M + first_word], [1.0, first_ts])
-        return _Result([M + second_word, M + 'two.'], [second_ts - 28.0, 31.5 - 28.0])
-
-    return types.SimpleNamespace(recognize=recognize)
-
-
-@pytest.mark.parametrize('first_ts,second_ts', [(28.96, 29.04), (29.04, 28.96)])
-def test_decode_boundary_word_emitted_once(tmp_path, monkeypatch, first_ts, second_ts):
-    path = tmp_path / 'e.wav'
-    _write_wav(path, 33.0)
-    model = _boundary_model(first_ts, second_ts)
-    monkeypatch.setattr(pt.ParakeetModelSingleton, 'get_instance', classmethod(lambda cls: model))
-    words = [w['word'] for s in pt.decode(path, 'en') for w in s['words']]
-    assert words == ['one', 'edge', 'two.']
-
-
-def test_decode_boundary_dedupe_ignores_case_and_punctuation(tmp_path, monkeypatch):
-    path = tmp_path / 'e.wav'
-    _write_wav(path, 33.0)
-    model = _boundary_model(28.96, 29.04, 'Edge,', 'edge')
-    monkeypatch.setattr(pt.ParakeetModelSingleton, 'get_instance', classmethod(lambda cls: model))
-    words = [w['word'] for s in pt.decode(path, 'en') for w in s['words']]
-    assert len(words) == 3 and sum(w.casefold().strip(',.') == 'edge' for w in words) == 1
 
 
 def test_words_from_tokens_length_mismatch_uses_shorter(caplog):
@@ -375,7 +360,7 @@ def test_get_instance_loads_into_plain_dir_under_hf_home(monkeypatch, tmp_path, 
 
     snaps = _fake_modules(monkeypatch, load_model)
     monkeypatch.setattr(pt, 'resolve_whisper_device', lambda: 'cpu')
-    pt.ParakeetModelSingleton.get_instance()
+    _get()
     expected = str(tmp_path / 'parakeet' / pt.PARAKEET_MODEL_NAME)
     assert snaps[0]['local_dir'] == expected
     assert seen['path'] == expected
@@ -387,18 +372,6 @@ def test_words_from_tokens_accepts_sentencepiece_marker_and_skips_specials():
     words = pt.words_from_tokens([MARK + 'Hi', '<unk>', MARK, MARK + 'there', '<|en|>'],
                                  [0.0, 0.1, 0.2, 0.4, 0.5])
     assert [w['word'] for w in words] == ['Hi', 'there']
-
-
-def test_decode_window_of_space_prefixed_tokens_splits_into_segments(tmp_path, monkeypatch):
-    path = tmp_path / 'f.wav'
-    _write_wav(path, 30.0)
-    toks = [' a', ' b', ' c', ' d', ' e', ' f', ' g.', ' h', ' i', ' j', ' k', ' l.']
-    stamps = [i * 2.0 for i in range(12)]
-    model = types.SimpleNamespace(recognize=lambda chunk, sample_rate: _Result(toks, stamps))
-    monkeypatch.setattr(pt.ParakeetModelSingleton, 'get_instance', classmethod(lambda cls: model))
-    segs = pt.decode(path, 'en')
-    assert [len(s['words']) for s in segs] == [7, 5]
-    assert [w['start'] for w in segs[1]['words']] == stamps[7:]
 
 
 def test_words_from_tokens_bare_marker_starts_digit_word():
@@ -432,74 +405,6 @@ def test_merge_windows_dedupes_past_a_drifted_earlier_word():
     merged = pt._merge_windows([(0.0, 756.0, a), (756.0, 790.0, b)])
     assert [w['word'] for w in merged].count('can') == 1
     assert merged[-1]['word'] == 'feel'
-
-
-def _loaded_with_providers(providers):
-    session = types.SimpleNamespace(get_providers=lambda: providers)
-    return types.SimpleNamespace(with_timestamps=lambda: types.SimpleNamespace(asr=types.SimpleNamespace(_encoder=session)))
-
-
-def _load_on(monkeypatch, loaded, device):
-    _fake_modules(monkeypatch, lambda *a, **k: loaded)
-    monkeypatch.setattr(pt, 'resolve_whisper_device', lambda: device)
-    return pt.ParakeetModelSingleton.get_instance()
-
-
-def _provider_records(caplog):
-    return [r for r in caplog.records if 'CUDA' in r.getMessage() and r.levelno >= logging.WARNING]
-
-
-def test_cuda_in_use_logs_no_fallback_warning(monkeypatch, clean_singleton, caplog):
-    with caplog.at_level(logging.DEBUG, logger=pt.logger.name):
-        _load_on(monkeypatch, _loaded_with_providers(['CUDAExecutionProvider', 'CPUExecutionProvider']), 'cuda')
-    assert _provider_records(caplog) == []
-
-
-def test_cpu_fallback_on_cuda_logs_one_warning(monkeypatch, clean_singleton, caplog):
-    with caplog.at_level(logging.DEBUG, logger=pt.logger.name):
-        _load_on(monkeypatch, _loaded_with_providers(['CPUExecutionProvider']), 'cuda')
-    records = _provider_records(caplog)
-    assert [r.levelno for r in records] == [logging.WARNING]
-    assert 'CPUExecutionProvider' in records[0].getMessage()
-
-
-@pytest.mark.parametrize('providers', [None, [1, 2], 'CPUExecutionProvider'], ids=['none', 'non-strings', 'string'])
-def test_unexpected_provider_list_never_fails_the_load(monkeypatch, clean_singleton, providers):
-    model = _load_on(monkeypatch, _loaded_with_providers(providers), 'cuda')
-    assert model is not None and pt.ParakeetModelSingleton.is_loaded()
-
-
-def test_cpu_device_never_checks_providers(monkeypatch, clean_singleton, caplog):
-    with caplog.at_level(logging.DEBUG, logger=pt.logger.name):
-        _load_on(monkeypatch, _loaded_with_providers(['CPUExecutionProvider']), 'cpu')
-    assert _provider_records(caplog) == []
-
-
-def test_missing_session_attribute_logs_one_debug_and_loads(monkeypatch, clean_singleton, caplog):
-    loaded = types.SimpleNamespace(with_timestamps=lambda: types.SimpleNamespace())
-    with caplog.at_level(logging.DEBUG, logger=pt.logger.name):
-        model = _load_on(monkeypatch, loaded, 'cuda')
-    assert model is not None and pt.ParakeetModelSingleton.is_loaded()
-    unreadable = [r for r in caplog.records if 'providers' in r.getMessage().lower()
-                  and 'could not' in r.getMessage().lower()]
-    assert [r.levelno for r in unreadable] == [logging.DEBUG]
-
-
-def test_get_instance_sets_ort_severity_before_loading_and_keeps_errors(monkeypatch, clean_singleton):
-    order = []
-    loaded = types.SimpleNamespace(with_timestamps=lambda: 'ts-model')
-    _fake_modules(monkeypatch, lambda *a, **k: order.append('load') or loaded)
-    sys.modules['onnxruntime'].set_default_logger_severity = lambda level: order.append(('severity', level))
-    monkeypatch.setattr(pt, 'resolve_whisper_device', lambda: 'cpu')
-    pt.ParakeetModelSingleton.get_instance()
-    assert order == [('severity', 3), 'load']
-
-
-def test_get_instance_tolerates_onnxruntime_without_severity_api(monkeypatch, clean_singleton):
-    loaded = types.SimpleNamespace(with_timestamps=lambda: 'ts-model')
-    _fake_modules(monkeypatch, lambda *a, **k: loaded)
-    monkeypatch.setattr(pt, 'resolve_whisper_device', lambda: 'cpu')
-    assert pt.ParakeetModelSingleton.get_instance() == 'ts-model'
 
 
 # First download and the completion record, driven through _fetch_model_files.
@@ -627,7 +532,7 @@ def test_get_instance_offline_uses_local_files(monkeypatch, tmp_path, clean_sing
     hub = _Hub(probe_error=httpx.ConnectError('down'))
     _fake_modules(monkeypatch, lambda *a, **k: loaded, hub=hub)
     monkeypatch.setattr(pt, 'resolve_whisper_device', lambda: 'cpu')
-    assert pt.ParakeetModelSingleton.get_instance() == 'ts-model'
+    assert _get() == 'ts-model'
 
 
 def test_get_instance_offline_without_local_copy_fails(monkeypatch, clean_singleton):
@@ -636,7 +541,7 @@ def test_get_instance_offline_without_local_copy_fails(monkeypatch, clean_single
     _fake_modules(monkeypatch, lambda *a, **k: loaded, hub=hub)
     monkeypatch.setattr(pt, 'resolve_whisper_device', lambda: 'cpu')
     with pytest.raises(ModelLoadError, match='no network'):
-        pt.ParakeetModelSingleton.get_instance()
+        _get()
 
 
 def test_incomplete_local_copy_with_a_failed_download_raises_the_download_error(tmp_path, monkeypatch):
@@ -747,7 +652,7 @@ def _load(monkeypatch, device='cpu', load_model=None):
     monkeypatch.setitem(sys.modules, 'onnxruntime', types.ModuleType('onnxruntime'))
     monkeypatch.setattr(pt, 'resolve_whisper_device', lambda: device)
     pt.ParakeetModelSingleton.unload_model()
-    return pt.ParakeetModelSingleton.get_instance()
+    return _get()
 
 
 def _prime(monkeypatch, tmp_path, device='cpu'):
@@ -939,19 +844,6 @@ def _lock_refused(path, mode):
         except BlockingIOError:
             return True
         return False
-
-
-def test_load_holds_the_shared_lock_while_reading_files(monkeypatch, tmp_path, clean_singleton):
-    _prime(monkeypatch, tmp_path)
-    lock = f'{_live(tmp_path)}.lock'
-    seen = []
-    loaded = types.SimpleNamespace(with_timestamps=lambda: 'ts-model')
-
-    def load_model(*a, **k):
-        seen.append((_lock_refused(lock, fcntl.LOCK_EX), _lock_refused(lock, fcntl.LOCK_SH)))
-        return loaded
-    _load(monkeypatch, load_model=load_model)
-    assert seen == [(True, False)]
 
 
 def test_swap_renames_under_the_exclusive_lock(monkeypatch, tmp_path, primed):
@@ -1304,17 +1196,14 @@ class _OffsetModel:
         return _Result([M + f'a{start}', M + f'b{start}.'], [1.0, 15.0])
 
 
-def test_decode_parallel_windows_match_sequential(tmp_path, monkeypatch):
+def test_decode_parallel_windows_match_sequential(tmp_path):
     path = tmp_path / 'long.wav'
     _write_ramp_wav(path, 200.0)
-    monkeypatch.setattr(pt, 'resolve_whisper_device', lambda: 'cpu')
     seq_model = _OffsetModel()
-    monkeypatch.setattr(pt.ParakeetModelSingleton, 'get_instance', classmethod(lambda cls: seq_model))
-    sequential = pt.decode(path, 'en')
+    sequential = _decode(seq_model, path)
 
     par_model = _OffsetModel()
-    monkeypatch.setattr(pt.ParakeetModelSingleton, 'get_instance', classmethod(lambda cls: par_model))
-    parallel = pt.decode(path, 'en', workers=4)
+    parallel = _decode(par_model, path, workers=4)
 
     assert parallel == sequential
     assert [s['text'] for s in sequential][:4] == ['a0', 'b0.', 'a28', 'b28.']
@@ -1322,13 +1211,11 @@ def test_decode_parallel_windows_match_sequential(tmp_path, monkeypatch):
     assert seq_model.threads == {threading.current_thread().name}
 
 
-def test_decode_stays_sequential_on_cuda(tmp_path, monkeypatch):
+def test_decode_stays_sequential_on_cuda(tmp_path):
     path = tmp_path / 'cuda.wav'
     _write_ramp_wav(path, 90.0)
     model = _OffsetModel()
-    monkeypatch.setattr(pt.ParakeetModelSingleton, 'get_instance', classmethod(lambda cls: model))
-    monkeypatch.setattr(pt, 'resolve_whisper_device', lambda: 'cuda')
-    pt.decode(path, 'en', workers=4)
+    _decode(model, path, workers=4, device='cuda')
     assert model.threads == {threading.current_thread().name}
 
 
@@ -1350,25 +1237,20 @@ class _BarrierModel:
         return _Result([M + f'w{start}.'], [1.0])
 
 
-def test_decode_runs_windows_concurrently(tmp_path, monkeypatch):
+def test_decode_runs_windows_concurrently(tmp_path):
     path = tmp_path / 'pair.wav'
     _write_ramp_wav(path, 58.0)  # exactly two windows
     model = _BarrierModel()
-    monkeypatch.setattr(pt.ParakeetModelSingleton, 'get_instance', classmethod(lambda cls: model))
-    monkeypatch.setattr(pt, 'resolve_whisper_device', lambda: 'cpu')
-    segs = pt.decode(path, 'en', workers=2)
+    segs = _decode(model, path, workers=2)
     assert [s['text'] for s in segs] == ['w0.', 'w28.']
     assert not model.barrier.broken  # both calls met: they overlapped
 
 
-def test_decode_window_failure_propagates_without_partial_transcript(tmp_path, monkeypatch):
+def test_decode_window_failure_propagates_without_partial_transcript(tmp_path):
     path = tmp_path / 'fail.wav'
     _write_ramp_wav(path, 58.0)
-    model = _BarrierModel(fail_start=28)
-    monkeypatch.setattr(pt.ParakeetModelSingleton, 'get_instance', classmethod(lambda cls: model))
-    monkeypatch.setattr(pt, 'resolve_whisper_device', lambda: 'cpu')
     with pytest.raises(RuntimeError, match='window 28 failed'):
-        pt.decode(path, 'en', workers=2)
+        _decode(_BarrierModel(fail_start=28), path, workers=2)
 
 
 @pytest.fixture
@@ -1376,31 +1258,27 @@ def _workers_log(monkeypatch):
     monkeypatch.setattr(pt, '_logged_workers', 1)
 
 
-def test_decode_logs_extra_ram_once_per_worker_change(tmp_path, monkeypatch, caplog, _workers_log):
+def test_decode_logs_extra_ram_once_per_worker_change(tmp_path, caplog, _workers_log):
     path = tmp_path / 'log.wav'
     _write_ramp_wav(path, 90.0)
-    monkeypatch.setattr(pt.ParakeetModelSingleton, 'get_instance', classmethod(lambda cls: _OffsetModel()))
-    monkeypatch.setattr(pt, 'resolve_whisper_device', lambda: 'cpu')
     with caplog.at_level('INFO', logger=pt.logger.name):
-        pt.decode(path, 'en', workers=4)
-        pt.decode(path, 'en', workers=4)
+        _decode(_OffsetModel(), path, workers=4)
+        _decode(_OffsetModel(), path, workers=4)
     lines = [r.getMessage() for r in caplog.records if 'windows at once' in r.getMessage()]
     assert len(lines) == 1 and '4 windows at once' in lines[0] and '1.2 GB' in lines[0]
 
 
 @pytest.mark.parametrize('device,workers', [('cpu', 1), ('cuda', 4)])
-def test_decode_does_not_log_without_parallel_workers(tmp_path, monkeypatch, caplog, _workers_log, device, workers):
+def test_decode_does_not_log_without_parallel_workers(tmp_path, caplog, _workers_log, device, workers):
     path = tmp_path / 'quiet.wav'
     _write_ramp_wav(path, 90.0)
-    monkeypatch.setattr(pt.ParakeetModelSingleton, 'get_instance', classmethod(lambda cls: _OffsetModel()))
-    monkeypatch.setattr(pt, 'resolve_whisper_device', lambda: device)
     with caplog.at_level('INFO', logger=pt.logger.name):
-        pt.decode(path, 'en', workers=workers)
+        _decode(_OffsetModel(), path, workers=workers, device=device)
     assert not any('windows at once' in r.getMessage() for r in caplog.records)
 
 
 @pytest.mark.parametrize('workers', [1, 4])
-def test_decode_window_memory_error_propagates_as_memory_error(tmp_path, monkeypatch, workers):
+def test_decode_window_memory_error_propagates_as_memory_error(tmp_path, workers):
     path = tmp_path / 'oom.wav'
     _write_ramp_wav(path, 90.0)
 
@@ -1410,10 +1288,8 @@ def test_decode_window_memory_error_propagates_as_memory_error(tmp_path, monkeyp
                 raise MemoryError
             return _Result([M + 'ok.'], [1.0])
 
-    monkeypatch.setattr(pt.ParakeetModelSingleton, 'get_instance', classmethod(lambda cls: _OomModel()))
-    monkeypatch.setattr(pt, 'resolve_whisper_device', lambda: 'cpu')
     with pytest.raises(MemoryError):
-        pt.decode(path, 'en', workers=workers)
+        _decode(_OomModel(), path, workers=workers)
 
 
 def test_concurrent_decodes_log_the_worker_change_once(caplog, _workers_log):

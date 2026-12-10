@@ -162,8 +162,9 @@ def unload_whisper_if_idle() -> bool:
     """Unload the local model once no decode is active and none ran for the configured idle seconds."""
     if not (WhisperModelSingleton.is_loaded() or ParakeetModelSingleton.is_loaded()):
         return False
+    client = helper.get_client()
     # Unlocked pre-checks keep most passes off the DB and the admission permits; the locked path re-validates.
-    if _local_decode_count > 0:
+    if _local_decode_count > 0 or client.is_busy():
         return False
     # The stored idle time is clamped to this minimum, so a shorter gap never needs the setting.
     if time.monotonic() - _last_local_decode_at < LOCAL_MODEL_IDLE_UNLOAD_SECONDS_MIN:
@@ -172,7 +173,8 @@ def unload_whisper_if_idle() -> bool:
     if time.monotonic() - _last_local_decode_at < idle_seconds:
         return False
     with _idle_local_probe() as free:
-        if not free:
+        # A helper-side decode can outlive its activity count, e.g. a stream still being read.
+        if not free or client.is_busy():
             return False
         if time.monotonic() - _last_local_decode_at < idle_seconds:
             return False
@@ -345,7 +347,7 @@ class WhisperModelSingleton:
 
     @classmethod
     def unload_model(cls) -> bool:
-        """Stop the helper holding the Whisper model, which frees its GPU memory; False if it could not.
+        """Retire the helper holding the Whisper model once its decodes end; False if it could not.
 
         The model lazy-reloads on the next request.
         """
@@ -354,7 +356,7 @@ class WhisperModelSingleton:
         if client.is_loaded(WHISPER_BACKEND_LOCAL):
             logger.info(f"Unloading Whisper model: {client.current_model()}")
             if not client.terminate():
-                # A loader holds the client; it stops on its own and the model stays reported as loaded.
+                # A load is in flight and produces a fresh model; this unload does nothing.
                 return False
             clear_gpu_memory()
             logger.info("Local models unloaded")
@@ -381,11 +383,9 @@ class WhisperModelSingleton:
                 'cpu_threads': settings._get_whisper_cpu_threads() if device == 'cpu' else 0}
         device_auto = whisper_device_is_auto()
         force, cls._needs_reload = cls._needs_reload, False
+        load_extra = {'device_auto': device_auto, 'fallback_cpu_threads': settings._get_whisper_cpu_threads()}
         try:
-            info = helper.get_client().ensure_loaded(
-                WHISPER_BACKEND_LOCAL, requested_config,
-                {'device_auto': device_auto, 'fallback_cpu_threads': settings._get_whisper_cpu_threads()},
-                force=force)
+            info = helper.get_client().ensure_loaded(WHISPER_BACKEND_LOCAL, requested_config, load_extra, force=force)
         except Exception as exc:
             # A CUDA failure followed by a failed CPU retry still steers the next auto attempt to the CPU.
             if device_auto and getattr(exc, 'auto_cuda_failed', False):
@@ -401,7 +401,11 @@ class WhisperModelSingleton:
                 total_gb = mem_info['total'] / (1024 ** 3)
                 logger.info(f"GPU memory after model load: {used_gb:.2f}GB used of {total_gb:.2f}GB")
         client = helper.get_client()
-        return HelperModel(client, info.generation), HelperPipeline(client, info.generation)
+
+        def reload() -> int:
+            return client.ensure_loaded(WHISPER_BACKEND_LOCAL, requested_config, load_extra).generation
+
+        return HelperModel(client, info.generation, reload), HelperPipeline(client, info.generation, reload)
 
     @classmethod
     def get_batched_pipeline(cls) -> HelperPipeline:

@@ -32,7 +32,8 @@ def _segment(i, text):
 
 class FakeBackend:
     def load(self, req):
-        model = req.get('model', 'ok')
+        self.load_req = req
+        model = req.get('model') or os.path.basename(req.get('model_dir') or '') or 'ok'
         if model == 'fail-load':
             raise protocol.BackendError('load', 'fake load failure', 'RuntimeError')
         if model == 'file-error-load':
@@ -109,6 +110,16 @@ class FakeBackend:
             emit({'ev': 'info', 'language': 'en', 'language_probability': 0.99})
             emit({'ev': 'segment', **_segment(0, json.dumps(report))})
             emit({'ev': 'done'})
+            return
+        if fake.get('report_load'):
+            fields = {k: self.load_req.get(k) for k in ('backend', 'device', 'model', 'model_dir', 'quantization')}
+            report = _segment(0, json.dumps(fields))
+            if req.get('mode') == 'parakeet':
+                emit({'ev': 'result', 'segments': [report]})
+            else:
+                emit({'ev': 'info', 'language': 'en', 'language_probability': 0.99})
+                emit({'ev': 'segment', **report})
+                emit({'ev': 'done'})
             return
         if req.get('mode') == 'parakeet':
             windows = fake.get('windows', 1)

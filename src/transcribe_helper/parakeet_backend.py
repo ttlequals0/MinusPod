@@ -91,6 +91,9 @@ class ParakeetBackend:
             # ERROR keeps real failures, drops session warnings; the import-time discovery line stays.
             if hasattr(onnxruntime, 'set_default_logger_severity'):
                 onnxruntime.set_default_logger_severity(3)
+        except Exception as e:
+            raise protocol.BackendError('load', str(e), exc_type=type(e).__name__) from e
+        try:
             # Shared lock: an update swaps the directory only while no process is reading it.
             with _flock(model_dir, '.lock', fcntl.LOCK_SH):
                 model = onnx_asr.load_model(
@@ -98,6 +101,7 @@ class ParakeetBackend:
                     providers=providers).with_timestamps()
             _warn_on_cpu_fallback(model, device)
         except Exception as e:
+            # Only a failure of the model load itself says the recorded files are bad.
             raise protocol.BackendError(
                 'load', str(e), exc_type=type(e).__name__, model_file_error=_model_file_error(e)) from e
         logger.info("Loaded Parakeet %s on %s (providers=%s)", PARAKEET_MODEL_NAME, device, providers)

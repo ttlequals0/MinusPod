@@ -27,17 +27,32 @@ def stored(monkeypatch):
 @pytest.fixture
 def parakeet(monkeypatch, stored):
     loads = []
+    state = {'held': None}
 
-    def fake_load(cls, device):
-        loads.append(device)
-        if device == 'cuda' and fake_load.broken:
-            raise ModelLoadError('CUDA execution provider failed')
-        return types.SimpleNamespace(device=device), False, '/model', None
+    class Client:
+        def ensure_loaded(self, backend, requested, request_extra=None, prepare=None, force=False):
+            if state['held'] == requested and not force:
+                return types.SimpleNamespace(fresh=False, device=requested['device'])
+            state['held'] = None
+            loads.append(requested['device'])
+            if requested['device'] == 'cuda' and fake.broken:
+                raise ModelLoadError('CUDA execution provider failed')
+            state['held'] = dict(requested)
+            return types.SimpleNamespace(fresh=True, device=requested['device'])
 
-    fake_load.broken = False
-    monkeypatch.setattr(pt.ParakeetModelSingleton, '_load', classmethod(fake_load))
+        def is_loaded(self, backend):
+            return state['held'] is not None
+
+        def terminate(self, reason='unload'):
+            loaded, state['held'] = state['held'] is not None, None
+            return loaded
+
+    fake = types.SimpleNamespace(loads=loads, broken=False)
+    monkeypatch.setattr(pt, '_helper_client', lambda: Client())
+    monkeypatch.setattr(pt, '_restore_backup', lambda model_dir: None)
+    monkeypatch.setattr(pt, '_fetch_model_files', lambda model_dir, quantization: (True, False))
     pt.ParakeetModelSingleton.unload_model()
-    yield types.SimpleNamespace(loads=loads, load=fake_load)
+    yield fake
     pt.ParakeetModelSingleton.unload_model()
 
 
@@ -51,18 +66,19 @@ def test_parakeet_picks_up_a_device_change_saved_elsewhere(parakeet, stored):
 
 def test_parakeet_transcription_in_progress_keeps_its_model(parakeet, stored):
     with config.pinned_whisper_device():
-        first = pt.ParakeetModelSingleton.get_instance()
+        assert pt.ParakeetModelSingleton.get_instance().fresh is True
         stored['device'] = 'cuda'
-        assert pt.ParakeetModelSingleton.get_instance() is first
-    assert pt.ParakeetModelSingleton.get_instance() is not first
+        assert pt.ParakeetModelSingleton.get_instance().fresh is False
+    assert pt.ParakeetModelSingleton.get_instance().fresh is True
+    assert parakeet.loads == ['cpu', 'cuda']
 
 
 def test_parakeet_auto_falls_back_to_cpu_once_and_remembers(parakeet, stored, caplog):
     stored['device'] = 'auto'
-    parakeet.load.broken = True
+    parakeet.broken = True
     with caplog.at_level(logging.WARNING, logger=pt.logger.name):
-        model = pt.ParakeetModelSingleton.get_instance()
-    assert model.device == 'cpu'
+        info = pt.ParakeetModelSingleton.get_instance()
+    assert info.device == 'cpu'
     assert sum('Device auto: the CUDA load failed' in r.getMessage() for r in caplog.records) == 1
     pt.ParakeetModelSingleton.unload_model()
     assert pt.ParakeetModelSingleton.get_instance().device == 'cpu'
@@ -73,6 +89,6 @@ def test_parakeet_auto_falls_back_to_cpu_once_and_remembers(parakeet, stored, ca
 
 def test_parakeet_explicit_cuda_still_fails_loudly(parakeet, stored):
     stored['device'] = 'cuda'
-    parakeet.load.broken = True
+    parakeet.broken = True
     with pytest.raises(ModelLoadError):
         pt.ParakeetModelSingleton.get_instance()

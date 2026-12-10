@@ -33,6 +33,7 @@ READER_JOIN_S = 2.0
 STDERR_TAIL_LINES = 20
 STDERR_LINE_MAX = 500
 STDERR_READ_MAX = 64 * 1024
+MAX_ATTEMPTS = 3
 
 _TERMINAL = ('loaded', 'done', 'result', 'error', 'pong')
 _STARTUP = ('ping', 'load')
@@ -89,6 +90,11 @@ class _Helper:
         self.mu = threading.Lock()
         self.write_lock = threading.Lock()
         self.pending: dict[int, _Request] = {}
+        # retiring: takes no new request, stops when its last one ends; stopping: one thread owns the stop;
+        # reaped: process gone and slot cleared, which a loader waits for before it spawns.
+        self.retiring: str | None = None
+        self.stopping = False
+        self.reaped = threading.Event()
         self.retired: str | None = None
         self.crashed = False
         self.dead = False
@@ -130,8 +136,17 @@ def _describe_exit(returncode: int | None) -> str:
             name = signal.Signals(-returncode).name
         except ValueError:
             name = f'signal {-returncode}'
-        return f'transcription helper was killed by signal {name}'
+        return f'transcription helper ended on signal {name}'
     return f'transcription helper exited with code {returncode}'
+
+
+# Error texts must avoid "killed", "oom", "cuda" and a number before a space ("400 "): the classifiers read those as permanent.
+def _hard_timeout_message(limit: float) -> str:
+    return f'transcription helper request stopped at the processing hard timeout of {limit:g}s'
+
+
+def _start_timeout_message(limit: float) -> str:
+    return f'transcription helper did not start within {limit:g}s'
 
 
 class _SegmentStream:
@@ -241,8 +256,11 @@ class HelperClient:
     def _alive(helper: _Helper) -> bool:
         return not helper.dead and helper.proc.poll() is None
 
+    def _usable(self, helper: _Helper) -> bool:
+        return self._alive(helper) and helper.retiring is None
+
     def _holds(self, helper: _Helper, backend: str, requested: dict) -> bool:
-        return self._alive(helper) and helper.loaded and helper.backend == backend and requested == helper.held
+        return self._usable(helper) and helper.loaded and helper.backend == backend and requested == helper.held
 
     def holds(self, backend: str, requested: dict) -> bool:
         helper = self._current()
@@ -250,11 +268,11 @@ class HelperClient:
 
     def loaded_backend(self) -> str | None:
         helper = self._current()
-        return helper.backend if helper is not None and self._alive(helper) and helper.loaded else None
+        return helper.backend if helper is not None and self._usable(helper) and helper.loaded else None
 
     def current_model(self) -> str | None:
         helper = self._current()
-        if helper is None or not self._alive(helper) or not helper.loaded:
+        if helper is None or not self._usable(helper) or not helper.loaded:
             return None
         return helper.info.model
 
@@ -277,12 +295,14 @@ class HelperClient:
             epoch = self._epoch
         with self._lock:
             self._raise_if_terminated(epoch)
-            helper = self._current()
-            if helper is not None:
-                if not force and self._holds(helper, backend, requested):
-                    return dataclasses.replace(helper.info, fresh=False)
-                self._discard(helper, 'restart')
+            old = self._current()
+            if old is not None:
+                if not force and self._holds(old, backend, requested):
+                    return dataclasses.replace(old.info, fresh=False)
+                self._begin_drain(old, 'restart')
             prepared = prepare() if prepare is not None else {}
+            if old is not None:
+                self._await_reaped(old)
             self._raise_if_terminated(epoch)
             helper = self._start_helper()
             try:
@@ -291,7 +311,7 @@ class HelperClient:
                 self._raise_if_terminated(epoch)
                 return info
             except BaseException:
-                self._discard(helper, 'failed')
+                self._stop(helper, 'failed')
                 raise
 
     def _raise_if_terminated(self, epoch: int) -> None:
@@ -364,31 +384,89 @@ class HelperClient:
                 _raise_for_error(frame, 'decode')
 
     def terminate(self, reason: str = 'unload') -> bool:
-        with self._state:
-            self._epoch += 1
+        """Retire the helper: an unload drains in-flight decodes first, a shutdown kills at once.
+
+        Returns False when there was nothing to stop or a load is in flight (that load produces a fresh model).
+        """
+        if reason == 'shutdown':
+            return self._shutdown_now()
         if not self._lock.acquire(blocking=False):
-            # a loader holds the client lock; it sees the new epoch and stops, so do not wait out its load
-            helper = self._current()
-            if helper is not None and not helper.loaded:
-                self._retire(helper, reason)
-                self._signal(helper.proc, signal.SIGKILL)
-                return True
             return False
         try:
-            with self._state:
-                helper, self._helper = self._helper, None
+            helper = self._current()
             if helper is None:
                 return False
-            self._shutdown(helper, reason)
+            self._begin_drain(helper, reason)
             return True
         finally:
             self._lock.release()
 
-    def _discard(self, helper: _Helper, reason: str) -> None:
+    def _shutdown_now(self) -> bool:
         with self._state:
-            if self._helper is helper:
-                self._helper = None
-        self._shutdown(helper, reason)
+            self._epoch += 1
+        helper = self._current()
+        if helper is None:
+            return False
+        with helper.mu:
+            if helper.retiring is None:
+                helper.retiring = 'shutdown'
+        self._kill(helper)
+        self._stop(helper, 'shutdown')
+        return True
+
+    def _begin_drain(self, helper: _Helper, reason: str) -> None:
+        """Refuse new requests; the helper stops now if idle, else when its last request ends."""
+        with helper.mu:
+            if helper.retiring is None:
+                helper.retiring = reason
+            idle = not helper.pending
+        if idle:
+            self._stop(helper, reason)
+
+    def _stop(self, helper: _Helper, reason: str) -> None:
+        """Stop and reap the helper once; a second caller waits for the first to finish."""
+        with helper.mu:
+            claimed = not helper.stopping
+            helper.stopping = True
+            if helper.retiring is None:
+                helper.retiring = reason
+        if not claimed:
+            helper.reaped.wait(timeout=EXIT_WAIT_S + 2 * TERM_WAIT_S + 3 * READER_JOIN_S + 5)
+            return
+        try:
+            self._shutdown(helper, reason)
+        finally:
+            with self._state:
+                if self._helper is helper:
+                    self._helper = None
+            helper.reaped.set()
+
+    def _spawn_stop_if_drained(self, helper: _Helper) -> None:
+        """Called from the reader thread, which cannot join itself, so a retiring helper is stopped elsewhere."""
+        with helper.mu:
+            reason = helper.retiring
+            due = reason is not None and not helper.pending and not helper.stopping
+        if due:
+            try:
+                threading.Thread(target=self._stop, args=(helper, reason), daemon=True,
+                                 name='transcription-helper-drain').start()
+            except RuntimeError:
+                pass
+
+    def _await_reaped(self, helper: _Helper) -> None:
+        """Wait for a retiring helper's process to be gone; its own requests bound the wait."""
+        while not helper.reaped.wait(CONSUMER_POLL_SECONDS):
+            run_context.raise_if_cancelled()
+            with helper.mu:
+                reason = helper.retiring
+                oldest = min((r.started for r in helper.pending.values()), default=None)
+            if oldest is None:
+                self._stop(helper, reason or 'restart')
+                continue
+            limit = get_hard_timeout()
+            if time.monotonic() - oldest > limit:
+                self._kill(helper, _hard_timeout_message(limit))
+                self._stop(helper, reason or 'restart')
 
     @staticmethod
     def _signal(proc: subprocess.Popen, sig: int) -> None:
@@ -483,7 +561,9 @@ class HelperClient:
         data = protocol.encode_frame(frame)
         request = _Request(rid, kind)
         with helper.mu:
-            if helper.retired is not None or helper.dead:
+            if helper.retiring is not None or helper.retired is not None:
+                raise HelperRestartedError('transcription helper was replaced since the model was loaded')
+            if helper.dead:
                 request.queue.put(_EXIT)
                 return request
             helper.pending[rid] = request
@@ -518,10 +598,12 @@ class HelperClient:
             self._kill(helper, 'transcription helper output could not be read')
         finally:
             self._fail_pending(helper)
+            self._spawn_stop_if_drained(helper)
 
     def _route(self, helper: _Helper, frame: dict) -> bool:
         with helper.mu:
             request = helper.pending.get(frame.get('id'))
+            terminal = False
             if request is not None:
                 terminal = frame['ev'] in _TERMINAL
                 if terminal:
@@ -529,12 +611,16 @@ class HelperClient:
                 # an abandoned request keeps only its terminal frame, which its cancel waiter watches for
                 if terminal or not request.abandoned:
                     request.queue.put(frame)
-                return True
             # requests failed by a restart or kill have no queue left; their late frames are dropped
-            if helper.dead or helper.retired is not None:
+            ignorable = helper.dead or helper.retired is not None
+        if request is None:
+            if ignorable:
                 return True
-        self._kill(helper, 'transcription helper sent a frame for an unknown request')
-        return False
+            self._kill(helper, 'transcription helper sent a frame for an unknown request')
+            return False
+        if terminal:
+            self._spawn_stop_if_drained(helper)
+        return True
 
     def _read_stderr(self, helper: _Helper) -> None:
         stream = helper.proc.stderr
@@ -598,10 +684,7 @@ class HelperClient:
             raise
         limit = START_DEADLINE_S if request.kind == 'ping' else get_hard_timeout()
         if time.monotonic() - request.started > limit:
-            if request.kind == 'ping':
-                message = f'transcription helper did not start within {limit:g} seconds'
-            else:
-                message = f'transcription helper request stopped at the processing hard timeout of {limit:g} seconds'
+            message = _start_timeout_message(limit) if request.kind == 'ping' else _hard_timeout_message(limit)
             self._kill(helper, message)
             raise self._exit_error(helper, request)
 
@@ -659,13 +742,10 @@ class HelperClient:
         tail = list(helper.stderr_tail)
         failure = helper.failure
         message = failure or _describe_exit(returncode)
-        restarted = helper.retired is not None and failure is None and not helper.crashed
         if request.kind in _STARTUP:
             exc = ModelLoadError(message)
             exc.returncode, exc.stderr_tail = returncode, tail
             return exc
-        if restarted:
-            return HelperRestartedError('transcription helper was restarted by another request', returncode, tail)
         with helper.mu:
             first = not helper.crash_logged
             helper.crash_logged = True
@@ -678,13 +758,21 @@ class HelperPipeline:
     """Stand-in for a faster-whisper batched pipeline, bound to one helper generation."""
     mode = 'whisper_batched'
 
-    def __init__(self, client: HelperClient, generation: int):
+    def __init__(self, client: HelperClient, generation: int, reload: Callable[[], int] | None = None):
         self._client = client
         self._generation = generation
+        self._reload = reload
 
     def transcribe(self, path: str, language: str | None = None,
                    **options) -> tuple[Iterator[HelperSegment], HelperInfo]:
-        return self._client.decode_whisper(self.mode, path, language, options, self._generation)
+        for attempt in range(MAX_ATTEMPTS):
+            try:
+                return self._client.decode_whisper(self.mode, path, language, options, self._generation)
+            except HelperRestartedError:
+                # Raised only before anything was sent, so reloading and resubmitting is safe.
+                if self._reload is None or attempt == MAX_ATTEMPTS - 1:
+                    raise
+                self._generation = self._reload()
 
 
 class HelperModel(HelperPipeline):

@@ -1,3 +1,4 @@
+import ast
 import gc
 import json
 import logging
@@ -10,11 +11,15 @@ from pathlib import Path
 
 import pytest
 
+from tests.app_bootstrap import bootstrap
+bootstrap('helper_client_')
+
 import processing_timeouts
 import run_context
 import transcriber
 from transcriber import helper
-from transcriber.helper import HelperClient
+from main_app.pipeline.common import is_transient_error
+from transcriber.helper import HelperClient, HelperPipeline
 from transcribe_helper import protocol
 from utils import subprocess_registry
 from utils.errors import (
@@ -114,6 +119,73 @@ def load(client, model='ok', **extra):
 
 def decode(client, info, **fake):
     return client.decode_whisper('whisper_batched', '/x', None, {'fake': fake}, info.generation)
+
+
+def run_in_thread(fn):
+    out = {}
+
+    def target():
+        try:
+            out['value'] = fn()
+        except BaseException as exc:
+            out['exc'] = exc
+        out['at'] = time.monotonic()
+
+    thread = threading.Thread(target=target, daemon=True)
+    thread.start()
+    return thread, out
+
+
+def slow_decode(client, info, **fake):
+    started = threading.Event()
+
+    def run():
+        segs, _ = decode(client, info, **fake)
+        texts = []
+        for seg in segs:
+            texts.append(seg.text)
+            started.set()
+        return texts
+
+    thread, out = run_in_thread(run)
+    return thread, out, started
+
+
+def wait_started(started, out):
+    until(lambda: started.is_set() or 'exc' in out)
+    assert 'exc' not in out, out.get('exc')
+
+
+def in_flight(client):
+    return bool(client._current() and client._current().pending)
+
+
+class LiveSampler:
+    """Counts helper processes alive at once, sampled while a scenario runs."""
+
+    def __init__(self, client):
+        self.client = client
+        self.max_alive = 0
+        self.max_registered = 0
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._run, daemon=True)
+
+    def _run(self):
+        while not self._stop.is_set():
+            spawned = list(self.client.spawned)
+            self.max_alive = max(self.max_alive, sum(p.poll() is None for p in spawned))
+            with subprocess_registry._lock:
+                registered = sum(p in subprocess_registry._processes for p in spawned)
+            self.max_registered = max(self.max_registered, registered)
+            time.sleep(0.005)
+
+    def __enter__(self):
+        self._thread.start()
+        return self
+
+    def __exit__(self, *exc):
+        self._stop.set()
+        self._thread.join(5)
 
 
 def segment_values(i):
@@ -432,7 +504,7 @@ def test_consumer_kills_a_silent_helper_at_the_hard_timeout(client, monkeypatch)
     started = time.monotonic()
     with pytest.raises(HelperCrashedError) as err:
         decode(client, info, hang=True)
-    assert '2 seconds' in str(err.value) and not isinstance(err.value, HelperRestartedError)
+    assert 'of 2s' in str(err.value) and not isinstance(err.value, HelperRestartedError)
     assert time.monotonic() - started < 6
     assert client.spawned[0].poll() is not None
     again = load(client)
@@ -487,29 +559,15 @@ def test_helper_cancelling_on_its_own_is_a_crash(client):
         list(segs)
 
 
-def test_terminate_fails_other_requests_and_stale_proxies_never_reach_a_new_helper(client):
+def test_unload_lets_the_other_request_finish_and_a_stale_handle_never_reaches_a_new_helper(client):
     info = load(client)
-    segs, _ = decode(client, info, segments=200, delay_s=0.05)
-    assert next(segs).text == 'hello'
-    outcome = {}
-
-    def consume():
-        try:
-            for _ in segs:
-                pass
-        except Exception as exc:
-            outcome['exc'] = exc
-            outcome['at'] = time.monotonic()
-
-    thread = threading.Thread(target=consume)
-    thread.start()
-    started = time.monotonic()
+    first = client.spawned[0]
+    thread, out, started = slow_decode(client, info, segments=20, delay_s=0.02)
+    wait_started(started, out)
     assert client.terminate('oom') is True
     thread.join(WAIT_S)
-    assert not thread.is_alive()
-    assert isinstance(outcome['exc'], HelperRestartedError)
-    assert outcome['at'] - started < 3
-    assert not any(word in str(outcome['exc']).lower() for word in BANNED)
+    assert out['value'] == ['hello'] * 20
+    until(lambda: first.poll() is not None)
     fresh = load(client)
     assert fresh.fresh and fresh.generation != info.generation
     sent = []
@@ -523,25 +581,25 @@ def test_terminate_fails_other_requests_and_stale_proxies_never_reach_a_new_help
     assert [s.text for s in decode(client, fresh, segments=1)[0]] == ['hello']
 
 
-def test_terminate_during_a_load_wakes_the_loading_thread(client):
-    outcome = {}
+def test_unload_during_a_load_is_a_no_op_and_the_load_completes(client):
+    thread, out = run_in_thread(lambda: load(client, 'slow-load', load_s=1.5))
+    until(lambda: client.is_busy() and not client.is_loaded('local'))
+    assert client.terminate('unload') is False
+    thread.join(WAIT_S)
+    assert out['value'].fresh and client.is_loaded('local')
+    assert client.spawned[0].poll() is None and len(client.spawned) == 1
 
-    def loader():
-        try:
-            load(client, 'slow-load', load_s=20)
-        except Exception as exc:
-            outcome['exc'] = exc
 
-    thread = threading.Thread(target=loader)
-    thread.start()
+def test_shutdown_during_a_load_stops_the_loader(client):
+    thread, out = run_in_thread(lambda: load(client, 'slow-load', load_s=20))
     until(lambda: client.is_busy() and not client.is_loaded('local'))
     started = time.monotonic()
-    assert client.terminate('unload') is True
+    assert client.terminate('shutdown') is True
     thread.join(WAIT_S)
     assert not thread.is_alive()
-    assert isinstance(outcome['exc'], ModelLoadError)
+    assert isinstance(out['exc'], (ModelLoadError, HelperRestartedError))
     assert time.monotonic() - started < 15
-    assert all(p.poll() is not None for p in client.spawned) and not client.is_busy()
+    until(lambda: all(p.poll() is not None for p in client.spawned) and not client.is_busy())
 
 
 def test_terminate_without_a_helper_returns_false(client):
@@ -671,7 +729,7 @@ def test_chatty_helper_is_killed_at_the_hard_timeout_of_the_whole_request(client
     with pytest.raises(HelperCrashedError) as err:
         list(segs)
     text = str(err.value)
-    assert 'hard timeout' in text and '2 seconds' in text and 'no progress' not in text
+    assert 'hard timeout' in text and 'of 2s' in text and 'no progress' not in text
     assert not isinstance(err.value, HelperRestartedError)
     assert not any(word in text.lower() for word in BANNED)
     assert time.monotonic() - started < 6
@@ -690,7 +748,7 @@ def test_client_uses_the_real_hard_timeout_setting(client, monkeypatch, tmp_path
         started = time.monotonic()
         with pytest.raises(HelperCrashedError) as err:
             decode(client, info, hang=True)
-        assert '2 seconds' in str(err.value) and time.monotonic() - started < 6
+        assert 'of 2s' in str(err.value) and time.monotonic() - started < 6
     finally:
         processing_timeouts.invalidate_cache()
 
@@ -841,7 +899,7 @@ def test_a_crash_is_reported_as_a_crash_even_if_another_thread_retires_the_helpe
     assert not isinstance(outcome['exc'], HelperRestartedError)
 
 
-def test_terminate_returns_promptly_while_prepare_is_slow_and_the_loader_never_spawns(client):
+def _load_with_slow_prepare(client):
     gate, entered, outcome = threading.Event(), threading.Event(), {}
 
     def prepare():
@@ -851,16 +909,34 @@ def test_terminate_returns_promptly_while_prepare_is_slow_and_the_loader_never_s
 
     def loader():
         try:
-            client.ensure_loaded('local', requested(), prepare=prepare)
+            outcome['info'] = client.ensure_loaded('local', requested(), prepare=prepare)
         except Exception as exc:
             outcome['exc'] = exc
 
     thread = threading.Thread(target=loader)
     thread.start()
+    assert entered.wait(WAIT_S)
+    return thread, gate, outcome
+
+
+def test_unload_while_prepare_is_slow_is_a_no_op_and_the_loader_still_spawns(client):
+    thread, gate, outcome = _load_with_slow_prepare(client)
     try:
-        assert entered.wait(WAIT_S)
         started = time.monotonic()
-        client.terminate('unload')
+        assert client.terminate('unload') is False
+        assert time.monotonic() - started < 1.0
+    finally:
+        gate.set()
+    thread.join(WAIT_S)
+    assert not thread.is_alive() and 'exc' not in outcome
+    assert outcome['info'].fresh and len(client.spawned) == 1 and client.is_loaded('local')
+
+
+def test_shutdown_while_prepare_is_slow_stops_the_loader_before_it_spawns(client):
+    thread, gate, outcome = _load_with_slow_prepare(client)
+    try:
+        started = time.monotonic()
+        client.terminate('shutdown')
         assert time.monotonic() - started < 1.0
     finally:
         gate.set()
@@ -871,21 +947,34 @@ def test_terminate_returns_promptly_while_prepare_is_slow_and_the_loader_never_s
     assert load(client).fresh
 
 
-def test_terminate_during_the_load_tail_discards_the_helper_it_just_loaded(client, monkeypatch):
+def _terminate_at_the_load_tail(client, monkeypatch, reason):
     real = client._start_and_load
+    seen = []
 
     def load_then_terminate(*args, **kwargs):
         info = real(*args, **kwargs)
-        thread = threading.Thread(target=client.terminate)
+        thread = threading.Thread(target=lambda: seen.append(client.terminate(reason)))
         thread.start()
         thread.join(5)
         return info
 
     monkeypatch.setattr(client, '_start_and_load', load_then_terminate)
+    return seen
+
+
+def test_unload_at_the_load_tail_is_a_no_op(client, monkeypatch):
+    seen = _terminate_at_the_load_tail(client, monkeypatch, 'unload')
+    assert load(client).fresh and seen == [False]
+    assert client.is_loaded('local') and client.spawned[0].poll() is None
+
+
+def test_shutdown_at_the_load_tail_discards_the_helper_it_just_loaded(client, monkeypatch):
+    seen = _terminate_at_the_load_tail(client, monkeypatch, 'shutdown')
     with pytest.raises(HelperRestartedError):
         load(client)
+    assert seen == [True]
     assert client.spawned[0].poll() is not None and client.loaded_backend() is None
-    monkeypatch.undo()
+    monkeypatch.delattr(client, '_start_and_load')
     assert load(client).fresh
 
 
@@ -927,3 +1016,275 @@ def test_terminate_completes_while_the_writer_is_blocked_on_a_helper_that_stoppe
         assert helper_obj.proc.poll() is not None
     finally:
         _reap(client)
+
+
+def test_unload_during_a_slow_decode_lets_it_finish_then_stops_the_process(client):
+    info = load(client)
+    proc = client.spawned[0]
+    thread, out, started = slow_decode(client, info, segments=20, delay_s=0.05)
+    wait_started(started, out)
+    began = time.monotonic()
+    assert client.terminate('unload') is True
+    assert time.monotonic() - began < 0.5
+    thread.join(WAIT_S)
+    assert out['value'] == ['hello'] * 20
+    until(lambda: proc.poll() is not None)
+    until(lambda: proc not in subprocess_registry._processes and not client.is_busy())
+
+
+def test_values_during_a_drain(client):
+    info = load(client)
+    thread, out, started = slow_decode(client, info, segments=20, delay_s=0.05)
+    wait_started(started, out)
+    assert client.is_loaded('local') and client.holds('local', requested()) and client.is_busy()
+    assert client.terminate('unload') is True
+    assert not client.is_loaded('local') and not client.holds('local', requested())
+    assert client.loaded_backend() is None and client.current_model() is None
+    assert client.is_busy()
+    thread.join(WAIT_S)
+    assert out['value'] == ['hello'] * 20
+    until(lambda: client._current() is None)
+    assert not client.is_busy() and client.terminate('unload') is False
+
+
+def test_config_change_during_a_slow_decode_waits_for_it_and_never_overlaps(client):
+    info = load(client)
+    first = client.spawned[0]
+    thread, out, started = slow_decode(client, info, segments=20, delay_s=0.05)
+    wait_started(started, out)
+    with LiveSampler(client) as sampler:
+        loader, loaded = run_in_thread(lambda: load(client, beam=5))
+        thread.join(WAIT_S)
+        loader.join(WAIT_S)
+    assert out['value'] == ['hello'] * 20
+    new = loaded['value']
+    assert new.fresh and new.generation != info.generation
+    assert loaded['at'] >= out['at'] and first.poll() is not None
+    assert sampler.max_alive == 1 and sampler.max_registered == 1
+    assert [s.text for s in decode(client, new, segments=2)[0]] == ['hello'] * 2
+
+
+def test_backend_switch_during_a_decode_waits_for_it_and_never_overlaps(client):
+    info = load(client)
+    first = client.spawned[0]
+    thread, out, started = slow_decode(client, info, segments=20, delay_s=0.05)
+    wait_started(started, out)
+    with LiveSampler(client) as sampler:
+        loader, loaded = run_in_thread(lambda: client.ensure_loaded(
+            'parakeet', {'device': 'cpu', 'model_dir': '/m', 'quantization': 'int8'}))
+        thread.join(WAIT_S)
+        loader.join(WAIT_S)
+    assert out['value'] == ['hello'] * 20
+    assert loaded['value'].fresh and loaded['at'] >= out['at'] and first.poll() is not None
+    assert sampler.max_alive == 1 and sampler.max_registered == 1
+    assert [s['text'] for s in client.decode_parakeet('/x', 'en', 1, 'cpu')] == ['hello']
+
+
+def test_a_decode_that_fails_and_unloads_does_not_disturb_the_other_decode(client):
+    info = load(client)
+    thread, out, started = slow_decode(client, info, segments=20, delay_s=0.05)
+    wait_started(started, out)
+
+    def failing():
+        try:
+            decode(client, info, error='other')
+        except RuntimeError:
+            client.terminate('unload')
+            return 'unloaded'
+
+    other, failed = run_in_thread(failing)
+    other.join(WAIT_S)
+    thread.join(WAIT_S)
+    assert failed['value'] == 'unloaded'
+    assert out['value'] == ['hello'] * 20
+
+
+def test_a_stale_whisper_proxy_reloads_and_resubmits_once_the_old_helper_drains(client):
+    info = load(client)
+    first = client.spawned[0]
+    proxy = HelperPipeline(client, info.generation, reload=lambda: load(client).generation)
+    thread, out, started = slow_decode(client, info, segments=20, delay_s=0.05)
+    wait_started(started, out)
+    assert client.terminate('unload') is True
+    segs, hinfo = proxy.transcribe('/x', None, fake={'segments': 2})
+    assert [s.text for s in segs] == ['hello'] * 2
+    thread.join(WAIT_S)
+    assert out['value'] == ['hello'] * 20
+    assert len(client.spawned) == 2 and first.poll() is not None
+
+
+def test_a_stale_whisper_proxy_gives_up_after_three_attempts(client):
+    info = load(client)
+    reloads = []
+
+    def reload():
+        reloads.append(1)
+        fresh = load(client)
+        client.terminate('unload')
+        return fresh.generation
+
+    proxy = HelperPipeline(client, info.generation, reload=reload)
+    client.terminate('unload')
+    with pytest.raises(HelperRestartedError):
+        proxy.transcribe('/x', None, fake={'segments': 1})
+    assert len(reloads) == 2
+
+
+def test_a_stale_proxy_without_a_reload_raises_restarted(client):
+    info = load(client)
+    client.terminate('unload')
+    with pytest.raises(HelperRestartedError):
+        HelperPipeline(client, info.generation).transcribe('/x', None)
+
+
+def test_a_retiring_helper_that_hangs_is_killed_at_the_hard_deadline_and_the_loader_proceeds(client, monkeypatch):
+    monkeypatch.setattr(helper, 'get_hard_timeout', lambda: 2)
+    info = load(client)
+    first = client.spawned[0]
+    thread, out = run_in_thread(lambda: list(decode(client, info, hang=True)[0]))
+    until(lambda: in_flight(client))
+    assert client.terminate('unload') is True
+    began = time.monotonic()
+    new = load(client, beam=5)
+    thread.join(WAIT_S)
+    assert isinstance(out['exc'], HelperCrashedError) and not isinstance(out['exc'], HelperRestartedError)
+    assert new.fresh and first.poll() is not None
+    assert 1.0 < time.monotonic() - began < 10
+
+
+def test_the_loader_enforces_the_hard_deadline_for_a_request_nobody_is_reading(client, monkeypatch):
+    monkeypatch.setattr(helper, 'get_hard_timeout', lambda: 2)
+    load(client)
+    first = client.spawned[0]
+    fields = {'op': 'decode', 'mode': 'whisper_batched', 'audio_path': '/x', 'language': None,
+              'options': {'fake': {'hang': True}}}
+    client._submit(client._current(), 'decode', fields)
+    assert client.terminate('unload') is True
+    began = time.monotonic()
+    new = load(client, beam=5)
+    assert new.fresh and first.poll() is not None
+    assert 1.0 < time.monotonic() - began < 10
+
+
+def test_a_retiring_helper_that_crashes_fails_its_decode_and_the_loader_proceeds(client):
+    info = load(client)
+    first = client.spawned[0]
+    thread, out = run_in_thread(
+        lambda: list(decode(client, info, segments=5, delay_s=0.1, exit_code=9, after=2)[0]))
+    until(lambda: in_flight(client))
+    assert client.terminate('unload') is True
+    new = load(client, beam=5)
+    thread.join(WAIT_S)
+    assert isinstance(out['exc'], HelperCrashedError) and not isinstance(out['exc'], HelperRestartedError)
+    assert out['exc'].returncode == 9
+    assert new.fresh and first.poll() is not None
+
+
+def test_cancel_while_waiting_for_a_drain_raises_the_cancel_and_the_decode_finishes(client, cancel_context):
+    info = load(client)
+    first = client.spawned[0]
+    thread, out, started = slow_decode(client, info, segments=30, delay_s=0.05)
+    wait_started(started, out)
+    assert client.terminate('unload') is True
+    timer = threading.Timer(0.4, lambda: cancel_context.update(armed=True))
+    timer.start()
+    try:
+        with pytest.raises(UserCancelled):
+            load(client, beam=5)
+    finally:
+        timer.cancel()
+        cancel_context['armed'] = False
+    thread.join(WAIT_S)
+    assert out['value'] == ['hello'] * 30
+    until(lambda: first.poll() is not None)
+
+
+def test_shutdown_kills_a_decode_in_flight_at_once(client):
+    info = load(client)
+    thread, out, started = slow_decode(client, info, segments=200, delay_s=0.05)
+    wait_started(started, out)
+    began = time.monotonic()
+    assert client.terminate('shutdown') is True
+    thread.join(5)
+    assert isinstance(out['exc'], HelperCrashedError) and not isinstance(out['exc'], HelperRestartedError)
+    assert time.monotonic() - began < 3
+    until(lambda: client.spawned[0].poll() is not None)
+
+
+def test_terminate_all_during_a_drain_fails_the_decode_as_a_crash(client):
+    info = load(client)
+    proc = client.spawned[0]
+    thread, out, started = slow_decode(client, info, segments=200, delay_s=0.05)
+    wait_started(started, out)
+    assert client.terminate('unload') is True
+    subprocess_registry.terminate_all(timeout=5)
+    thread.join(WAIT_S)
+    assert isinstance(out['exc'], HelperCrashedError) and not isinstance(out['exc'], HelperRestartedError)
+    until(lambda: proc.poll() is not None and proc not in subprocess_registry._processes)
+
+
+def test_two_threads_terminating_a_draining_helper_stop_it_once(client, monkeypatch):
+    unregistered = []
+    real = subprocess_registry.unregister
+    monkeypatch.setattr(subprocess_registry, 'unregister', lambda proc: unregistered.append(proc) or real(proc))
+    info = load(client)
+    proc = client.spawned[0]
+    thread, out, started = slow_decode(client, info, segments=20, delay_s=0.05)
+    wait_started(started, out)
+    results = []
+    callers = [threading.Thread(target=lambda: results.append(client.terminate('unload'))) for _ in range(2)]
+    for caller in callers:
+        caller.start()
+    for caller in callers:
+        caller.join(WAIT_S)
+    thread.join(WAIT_S)
+    assert results == [True, True] and out['value'] == ['hello'] * 20
+    until(lambda: proc.poll() is not None and proc in unregistered)
+    assert unregistered.count(proc) == 1
+
+
+def test_a_decode_that_ends_with_an_error_while_the_helper_retires_still_drains_it(client):
+    info = load(client)
+    proc = client.spawned[0]
+    thread, out = run_in_thread(lambda: decode(client, info, error='other'))
+    until(lambda: in_flight(client) or 'exc' in out)
+    client.terminate('unload')
+    thread.join(WAIT_S)
+    assert isinstance(out['exc'], RuntimeError) and not isinstance(out['exc'], HelperCrashedError)
+    until(lambda: proc.poll() is not None)
+    assert load(client).fresh
+
+
+def _documented_messages():
+    """Every text the client can put in an error, from its source and from its formatters."""
+    tree = ast.parse(Path(helper.__file__).read_text())
+    carriers = {'HelperCrashedError', 'HelperRestartedError', 'ModelLoadError', '_kill'}
+    texts = set()
+    for call in ast.walk(tree):
+        if not isinstance(call, ast.Call):
+            continue
+        func = call.func
+        if (func.id if isinstance(func, ast.Name) else getattr(func, 'attr', None)) not in carriers:
+            continue
+        for node in (n for arg in call.args for n in ast.walk(arg)):
+            if isinstance(node, ast.JoinedStr):
+                texts.add(''.join(p.value if isinstance(p, ast.Constant) else '14400' for p in node.values))
+            elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+                texts.add(node.value)
+    for code in (None, 1, 2, 3, 7, 9, 137, 139, 255, -1, -6, -9, -11, -15):
+        texts.add(helper._describe_exit(code))
+    for limit in (2, 60, 7200, 14400, 86400, 1e6):
+        texts.add(helper._hard_timeout_message(limit))
+        texts.add(helper._start_timeout_message(limit))
+    return sorted(texts)
+
+
+def test_every_client_message_is_transient_and_never_reads_as_out_of_memory():
+    messages = _documented_messages()
+    assert len(messages) > 15
+    for message in messages:
+        lowered = message.lower()
+        assert not any(word in lowered for word in ('cuda', 'out of memory', 'oom')), message
+        for exc in (HelperCrashedError(message), HelperRestartedError(message), ModelLoadError(message)):
+            assert is_transient_error(exc) is True, message
+        assert is_transient_error(RuntimeError(message)) is True, message
