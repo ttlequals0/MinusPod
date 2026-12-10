@@ -33,6 +33,20 @@ class ModelLoadError(RuntimeError):
     """The local Whisper model could not be allocated on the GPU at any precision."""
 
 
+class HelperCrashedError(RuntimeError):
+    """The transcription helper process died or stopped answering."""
+
+    def __init__(self, message: str, returncode: int | None = None,
+                 stderr_tail: list[str] | None = None):
+        super().__init__(message)
+        self.returncode = returncode
+        self.stderr_tail = stderr_tail if stderr_tail is not None else []
+
+
+class HelperRestartedError(HelperCrashedError):
+    """The helper was replaced while this request or proxy still pointed at the old one."""
+
+
 class AudioExtractionError(Exception):
     """ffmpeg could not extract or decode audio chunks from the source file.
 
