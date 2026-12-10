@@ -35,6 +35,10 @@ class FakeBackend:
         model = req.get('model', 'ok')
         if model == 'fail-load':
             raise protocol.BackendError('load', 'fake load failure', 'RuntimeError')
+        if model == 'file-error-load':
+            raise protocol.BackendError('load', 'fake model file error', 'RuntimeError', model_file_error=True)
+        if model == 'other-load':
+            raise protocol.BackendError('other', 'CUDA error: fake other load failure', 'RuntimeError')
         if model == 'oom-load':
             raise protocol.BackendError('oom', protocol.LOAD_OOM_MESSAGE, 'RuntimeError')
         if model == 'unavailable-load':
@@ -56,12 +60,20 @@ class FakeBackend:
 
     def decode(self, req, emit, cancelled):
         fake = (req.get('options') or {}).get('fake') or {}
+        language = req.get('language')
+        if isinstance(language, str) and language.startswith('fake:'):
+            fake = json.loads(language[5:])
         text = fake.get('text', 'hello')
         if fake.get('noise'):
             print('noise from print')
             os.write(1, b'noise from os.write\n')
         if fake.get('protocol_garbage'):
             os.write(PROTO_FD, b'this is not json\n')
+        if fake.get('stderr_text'):
+            sys.stderr.write(fake['stderr_text'] + '\n')
+            sys.stderr.flush()
+        if fake.get('stray_frame'):
+            os.write(PROTO_FD, protocol.encode_frame({'id': 987654, 'ev': 'segment', **_segment(0, 'stray')}))
         if fake.get('log'):
             logging.getLogger('helper.fake').warning(fake['log'])
         if fake.get('log_exception'):
@@ -92,6 +104,7 @@ class FakeBackend:
         if fake.get('report'):
             report = {k: os.environ.get(k) for k in ENV_KEYS}
             report['fds'] = _fd_targets()
+            emit({'ev': 'info', 'language': 'en', 'language_probability': 0.99})
             emit({'ev': 'segment', **_segment(0, json.dumps(report))})
             emit({'ev': 'done'})
             return
@@ -100,6 +113,8 @@ class FakeBackend:
             for i in range(windows):
                 if cancelled() and not fake.get('ignore_cancel'):
                     raise protocol.Cancelled()
+                if fake.get('delay_s'):
+                    time.sleep(fake['delay_s'])
                 emit({'ev': 'progress', 'done_s': (i + 1) * 30.0, 'total_s': windows * 30.0})
             emit({'ev': 'result', 'segments': [_segment(i, text) for i in range(windows)]})
             return

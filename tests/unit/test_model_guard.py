@@ -51,6 +51,25 @@ def guard_run(tmp_path_factory):
     body += "\ndef test_clean():\n    pass\n"
     (root / 'test_cases.py').write_text(body)
     (root / 'test_bound.py').write_text(_module_bound_names())
+    (root / 'test_spawn.py').write_text(textwrap.dedent('''
+        import pytest
+        from transcriber.helper import HelperClient
+        def test_unmarked_spawn():
+            try:
+                HelperClient()._spawn()
+            except Exception:
+                pass
+        @pytest.mark.helper_spawn
+        def test_marked_spawn_is_left_alone():
+            assert HelperClient._spawn.__name__ == '_spawn'
+        @pytest.mark.helper_spawn
+        def test_marked_spawn_keeps_other_boundaries():
+            from faster_whisper import WhisperModel
+            try:
+                WhisperModel('tiny')
+            except Exception:
+                pass
+    '''))
     proc = subprocess.run(
         [sys.executable, '-m', 'pytest', str(root), '-q', '-p', 'no:cacheprovider', '-rA'],
         capture_output=True, text=True, cwd=root, timeout=180,
@@ -73,3 +92,17 @@ def test_guard_fails_a_name_bound_in_a_module(guard_run):
 def test_guard_leaves_a_clean_test_alone(guard_run):
     assert 'PASSED test_cases.py::test_clean' in guard_run
     assert not any('test_cases.py::test_clean' in ln for ln in guard_run.splitlines() if ln.startswith('ERROR'))
+
+
+def test_spawn_boundary_blocks_a_real_helper_without_the_marker(guard_run):
+    lines = [ln for ln in guard_run.splitlines() if ln.startswith('ERROR') and 'test_spawn.py::test_unmarked_spawn' in ln]
+    assert lines, guard_run
+    assert 'reached transcriber.helper.HelperClient._spawn' in lines[0]
+    assert 'PASSED test_spawn.py::test_marked_spawn_is_left_alone' in guard_run
+
+
+def test_helper_spawn_marker_keeps_every_other_boundary(guard_run):
+    lines = [ln for ln in guard_run.splitlines()
+             if ln.startswith('ERROR') and 'test_spawn.py::test_marked_spawn_keeps_other_boundaries' in ln]
+    assert lines, guard_run
+    assert 'faster_whisper.WhisperModel' in lines[0] and 'HelperClient._spawn' not in lines[0]

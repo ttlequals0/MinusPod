@@ -1,0 +1,878 @@
+import gc
+import json
+import logging
+import os
+import signal
+import sys
+import threading
+import time
+from pathlib import Path
+
+import pytest
+
+import processing_timeouts
+import run_context
+import transcriber
+from transcriber import helper
+from transcriber.helper import HelperClient
+from transcribe_helper import protocol
+from utils import subprocess_registry
+from utils.errors import (
+    HelperCrashedError, HelperRestartedError, LocalTranscriptionUnavailableError, ModelLoadError)
+from utils.log_format import QueryStringRedactingFilter
+
+pytestmark = pytest.mark.helper_spawn
+
+ROOT = Path(__file__).resolve().parents[2]
+SRC = ROOT / 'src'
+FAKE_MAIN = ROOT / 'tests' / 'helper_fake_main.py'
+WAIT_S = 30.0
+BANNED = ('cuda', 'out of memory', 'oom')
+FAKE_PREFIX = 'fake:'
+IGNORING_CHILD = ("import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+                  "while True: time.sleep(0.2)\n")
+
+
+ORIGINAL_POLL_S = helper.CONSUMER_POLL_SECONDS
+
+
+class UserCancelled(Exception):
+    pass
+
+
+def until(condition, timeout=WAIT_S):
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        if condition():
+            return
+        time.sleep(0.02)
+    raise AssertionError('condition never became true')
+
+
+@pytest.fixture(autouse=True)
+def fast_timings(monkeypatch):
+    monkeypatch.setattr(helper, 'CONSUMER_POLL_SECONDS', 0.2)
+    monkeypatch.setattr(helper, 'CANCEL_GRACE_S', 3.0)
+    monkeypatch.setattr(helper, 'EXIT_WAIT_S', 3.0)
+    monkeypatch.setattr(helper, 'TERM_WAIT_S', 1.0)
+    monkeypatch.setattr(helper, 'get_hard_timeout', lambda: 7200)
+
+
+def _make_client(command=None):
+    client = HelperClient(command=command or [sys.executable, '-u', str(FAKE_MAIN)], src_dir=str(SRC))
+    client.spawned = []
+    real = client._spawn
+
+    def spawn():
+        proc = real()
+        client.spawned.append(proc)
+        return proc
+
+    client._spawn = spawn
+    return client
+
+
+def _reap(client):
+    try:
+        client.terminate()
+    finally:
+        for proc in client.spawned:
+            if proc.poll() is None:
+                proc.kill()
+            proc.wait(timeout=10)
+
+
+@pytest.fixture
+def client():
+    c = _make_client()
+    yield c
+    _reap(c)
+
+
+@pytest.fixture
+def cancel_context():
+    state = {'armed': False}
+    ctx = run_context.begin('feed', 'ep1')
+
+    def check():
+        if state['armed']:
+            raise UserCancelled()
+
+    ctx.llm_cancel_check = check
+    ctx.llm_cancel_exceptions = (UserCancelled,)
+    yield state
+    run_context.end(ctx)
+
+
+def requested(model='ok', **extra):
+    return {'model': model, 'device': 'cpu', 'compute_type': 'int8', 'cpu_threads': 2, **extra}
+
+
+def load(client, model='ok', **extra):
+    return client.ensure_loaded('local', requested(model, **extra), {'fallback_cpu_threads': 1})
+
+
+def decode(client, info, **fake):
+    return client.decode_whisper('whisper_batched', '/x', None, {'fake': fake}, info.generation)
+
+
+def segment_values(i):
+    start = i * 0.1 + 0.2
+    return start, start + 0.1
+
+
+def test_ensure_loaded_spawns_once_and_reuses(client):
+    first = load(client)
+    second = load(client)
+    assert (first.fresh, second.fresh) == (True, False)
+    assert len(client.spawned) == 1
+    assert first.generation == second.generation
+    assert client.holds('local', requested()) and client.is_loaded('local')
+    assert client.loaded_backend() == 'local' and client.current_model() == 'ok'
+    assert not client.is_busy()
+
+
+def test_config_change_restarts_and_never_overlaps(client):
+    inner = client._spawn
+    alive_at_spawn = []
+
+    def spawn():
+        alive_at_spawn.append([p.poll() is None for p in client.spawned])
+        return inner()
+
+    client._spawn = spawn
+    first = load(client)
+    second = load(client, device='cpu', beam=5)
+    assert second.fresh and second.generation != first.generation
+    assert alive_at_spawn == [[], [False]]
+    assert len(client.spawned) == 2
+
+
+def test_force_restarts(client):
+    first = load(client)
+    second = client.ensure_loaded('local', requested(), {'fallback_cpu_threads': 1}, force=True)
+    assert second.fresh and second.generation != first.generation
+    assert client.spawned[0].poll() is not None
+
+
+def test_effective_config_after_fallback_does_not_loop(client):
+    req = requested('fallback-load', device='cuda')
+    first = client.ensure_loaded('local', req, {'fallback_cpu_threads': 3})
+    assert first.fallback and first.device == 'cpu'
+    assert client.stored_config()['device'] == 'cpu' and client.stored_config()['cpu_threads'] == 3
+    second = client.ensure_loaded('local', req, {'fallback_cpu_threads': 3})
+    assert second.fresh is False and len(client.spawned) == 1
+
+
+def test_prepare_runs_only_when_spawning(client):
+    calls = []
+
+    def prepare():
+        calls.append(1)
+        return {'model_dir': '/x'}
+
+    client.ensure_loaded('local', requested(), prepare=prepare)
+    client.ensure_loaded('local', requested(), prepare=prepare)
+    assert len(calls) == 1
+    client.ensure_loaded('local', requested(beam=2), prepare=prepare)
+    assert len(calls) == 2
+
+
+def test_prepare_failure_leaves_no_helper(client):
+    load(client)
+
+    def prepare():
+        raise RuntimeError('no model files')
+
+    with pytest.raises(RuntimeError, match='no model files'):
+        client.ensure_loaded('local', requested(beam=2), prepare=prepare)
+    assert client.loaded_backend() is None and not client.is_busy()
+    assert client.spawned[0].poll() is not None and len(client.spawned) == 1
+
+
+def test_decode_whisper_streams_segments_with_info_first(client):
+    info = load(client)
+    segs, hinfo = decode(client, info, segments=3)
+    assert (hinfo.language, hinfo.language_probability) == ('en', 0.99)
+    out = list(segs)
+    assert [s.text for s in out] == ['hello'] * 3
+    assert out[1].words[0].word == 'hello' and out[1].words[0].start == out[1].start
+    assert not client.is_busy()
+
+
+def test_segment_fidelity_through_the_client(client):
+    info = load(client)
+    text = 'héllo – ✓   line\r\nbreak'
+    segs, _ = decode(client, info, segments=3, text=text)
+    out = list(segs)
+    for i, seg in enumerate(out):
+        start, end = segment_values(i)
+        assert (seg.start, seg.end, seg.text) == (start, end, text)
+        assert (seg.words[0].start, seg.words[0].end) == (start, end)
+    assert out[1].start == 0.1 + 0.2
+
+
+def test_decode_parakeet_returns_segments_and_reports_progress(client):
+    client.ensure_loaded('parakeet', {'device': 'cpu', 'model_dir': '/m', 'quantization': 'int8'})
+    seen = []
+    result = client.decode_parakeet('/x', 'en', 2, 'cpu', on_progress=lambda done, total: seen.append((done, total)))
+    assert [s['text'] for s in result] == ['hello']
+    assert seen == [(30.0, 30.0)]
+
+
+def test_two_threads_decode_concurrently_and_get_their_own_segments(client):
+    info = load(client)
+    results = {}
+
+    def run(name):
+        segs, _ = decode(client, info, segments=20, delay_s=0.01, text=name)
+        results[name] = [s.text for s in segs]
+
+    threads = [threading.Thread(target=run, args=(n,)) for n in ('A', 'B')]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(WAIT_S)
+        assert not t.is_alive()
+    assert results == {'A': ['A'] * 20, 'B': ['B'] * 20}
+
+
+@pytest.mark.parametrize('kind', ['oom', 'other'])
+def test_decode_oom_and_other_keep_the_original_text(client, kind):
+    info = load(client)
+    with pytest.raises(RuntimeError) as err:
+        decode(client, info, error=kind)
+    assert not isinstance(err.value, (ModelLoadError, HelperCrashedError))
+    assert str(err.value) == f'fake {kind}' and err.value.exc_type == 'FakeError'
+
+
+def test_decode_unavailable_and_load_kind(client):
+    info = load(client)
+    with pytest.raises(LocalTranscriptionUnavailableError):
+        decode(client, info, error='unavailable')
+    with pytest.raises(RuntimeError) as err:
+        decode(client, info, error='load')
+    assert not isinstance(err.value, ModelLoadError)
+
+
+def test_cancelled_frame_without_a_cancel_is_a_crash_not_a_user_cancel(client):
+    info = load(client)
+    with pytest.raises(HelperCrashedError):
+        decode(client, info, error='cancelled')
+
+
+@pytest.mark.parametrize('model,message,file_error', [
+    ('fail-load', 'fake load failure', False),
+    ('file-error-load', 'fake model file error', True),
+    ('oom-load', protocol.LOAD_OOM_MESSAGE, False),
+])
+def test_load_errors_map_to_model_load_error(client, model, message, file_error):
+    with pytest.raises(ModelLoadError) as err:
+        load(client, model)
+    assert str(err.value) == message and err.value.model_file_error is file_error
+    assert not client.is_busy() and client.loaded_backend() is None
+
+
+def test_load_unavailable_and_other(client):
+    with pytest.raises(LocalTranscriptionUnavailableError):
+        load(client, 'unavailable-load')
+    with pytest.raises(RuntimeError) as err:
+        load(client, 'other-load')
+    assert not isinstance(err.value, ModelLoadError)
+    assert str(err.value) == 'CUDA error: fake other load failure' and err.value.exc_type == 'RuntimeError'
+    assert client.spawned[-1].poll() is not None
+
+
+@pytest.mark.parametrize('fake', [{'stray_frame': True}, {'protocol_garbage': True}])
+def test_bad_stdout_frames_kill_the_helper_as_a_crash(client, fake):
+    info = load(client)
+    with pytest.raises(HelperCrashedError) as err:
+        segs, _ = decode(client, info, **fake)
+        list(segs)
+    assert not isinstance(err.value, HelperRestartedError)
+    until(lambda: client.spawned[0].poll() is not None)
+    assert load(client).fresh
+
+
+def test_crash_mid_decode_raises_helper_crashed_and_next_call_recovers(client):
+    info = load(client)
+    segs, _ = decode(client, info, segments=5, exit_code=9, after=1)
+    with pytest.raises(HelperCrashedError) as err:
+        list(segs)
+    assert 'exited with code 9' in str(err.value) and err.value.returncode == 9
+    again = load(client)
+    assert again.fresh and client.spawned[1].pid != client.spawned[0].pid
+    assert [s.text for s in decode(client, again, segments=2)[0]] == ['hello'] * 2
+
+
+def test_helper_killed_between_operations_is_replaced(client):
+    info = load(client)
+    os.kill(client.spawned[0].pid, signal.SIGKILL)
+    until(lambda: not client.holds('local', requested()))
+    with pytest.raises(HelperCrashedError) as err:
+        decode(client, info)
+    assert 'SIGKILL' in str(err.value)
+    again = load(client)
+    assert again.fresh and len(client.spawned) == 2
+
+
+def test_exit_during_load_is_a_model_load_error(client):
+    with pytest.raises(ModelLoadError) as err:
+        load(client, 'crash-on-load')
+    assert 'code 3' in str(err.value)
+    assert not client.is_busy()
+
+
+def test_spawn_failure_is_a_model_load_error():
+    client = _make_client(['/nonexistent/helper-binary'])
+    try:
+        with pytest.raises(ModelLoadError):
+            load(client)
+        assert not client.is_busy() and client.loaded_backend() is None
+    finally:
+        _reap(client)
+
+
+def test_reader_thread_failure_wakes_the_consumer(client, monkeypatch):
+    def broken(stream):
+        raise RuntimeError('reader bug')
+
+    monkeypatch.setattr(helper.protocol, 'read_frame', broken)
+    with pytest.raises(ModelLoadError):
+        load(client)
+    assert not client.is_busy()
+
+
+def test_crash_message_never_triggers_the_oom_classifiers(client, caplog):
+    info = load(client)
+    caplog.set_level(logging.WARNING, logger='transcriber.helper')
+    segs, _ = decode(client, info, segments=3, exit_code=7, after=1, stderr_text='CUDA error: out of memory oom')
+    with pytest.raises(HelperCrashedError) as err:
+        list(segs)
+    text = str(err.value).lower()
+    assert not any(word in text for word in BANNED)
+    assert any('out of memory oom' in line for line in err.value.stderr_tail)
+    assert any(r.levelno == logging.WARNING and 'out of memory oom' in r.getMessage() for r in caplog.records)
+
+
+def test_user_cancel_reaches_the_helper_and_reraises_the_run_exception(client, cancel_context):
+    info = load(client)
+    pid = client.spawned[0].pid
+    segs, _ = decode(client, info, segments=50, delay_s=0.5)
+    cancel_context['armed'] = True
+    with pytest.raises(UserCancelled):
+        list(segs)
+    cancel_context['armed'] = False
+    assert client.spawned[0].pid == pid and client.spawned[0].poll() is None
+    assert load(client).fresh is False
+    assert not client.is_busy()
+    assert len(list(decode(client, info, segments=2)[0])) == 2
+
+
+def test_helper_that_ignores_cancel_is_killed_after_the_grace_and_next_decode_restarts(client, cancel_context, monkeypatch):
+    monkeypatch.setattr(helper, 'CANCEL_GRACE_S', 0.5)
+    info = load(client)
+    segs, _ = decode(client, info, segments=100, delay_s=0.3, ignore_cancel=True)
+    cancel_context['armed'] = True
+    with pytest.raises(UserCancelled):
+        list(segs)
+    cancel_context['armed'] = False
+    assert client.spawned[0].poll() is not None
+    again = load(client)
+    assert again.fresh and len(list(decode(client, again, segments=2)[0])) == 2
+
+
+def test_cancel_during_load_kills_the_helper_at_once(client, cancel_context):
+    cancel_context['armed'] = True
+    started = time.monotonic()
+    with pytest.raises(UserCancelled):
+        load(client, 'hang-load')
+    assert time.monotonic() - started < 10
+    assert client.spawned[0].poll() is not None and not client.is_busy()
+
+
+def test_consumer_kills_a_silent_helper_at_the_hard_timeout(client, monkeypatch):
+    monkeypatch.setattr(helper, 'get_hard_timeout', lambda: 2)
+    info = load(client)
+    started = time.monotonic()
+    with pytest.raises(HelperCrashedError) as err:
+        decode(client, info, hang=True)
+    assert '2 seconds' in str(err.value) and not isinstance(err.value, HelperRestartedError)
+    assert time.monotonic() - started < 6
+    assert client.spawned[0].poll() is not None
+    again = load(client)
+    assert again.fresh and len(list(decode(client, again, segments=1)[0])) == 1
+
+
+def test_startup_deadline_applies_to_a_helper_that_never_answers_ping(monkeypatch):
+    monkeypatch.setattr(helper, 'START_DEADLINE_S', 1.0)
+    client = _make_client([sys.executable, '-u', '-c', IGNORING_CHILD])
+    try:
+        with pytest.raises(ModelLoadError, match='did not start'):
+            load(client)
+        assert client.spawned[0].poll() is not None
+    finally:
+        _reap(client)
+
+
+def test_closing_the_generator_early_cancels_the_request(client):
+    info = load(client)
+    pid = client.spawned[0].pid
+    segs, _ = decode(client, info, segments=200, delay_s=0.05)
+    assert next(segs).text == 'hello'
+    segs.close()
+    assert client.spawned[0].poll() is None and client.spawned[0].pid == pid
+    never_started, _ = decode(client, info, segments=200, delay_s=0.05)
+    never_started.close()
+    assert not client._helper.pending
+    assert len(list(decode(client, info, segments=2)[0])) == 2
+
+
+def test_abandoning_the_generator_cancels_the_request(client):
+    info = load(client)
+    segs, _ = decode(client, info, segments=200, delay_s=0.05)
+    next(segs)
+    del segs
+    gc.collect()
+    assert not client._helper.pending and client.spawned[0].poll() is None
+    assert len(list(decode(client, info, segments=2)[0])) == 2
+
+
+def test_consumer_poll_matches_the_transcriber_interval():
+    assert ORIGINAL_POLL_S == transcriber.CANCEL_CHECK_INTERVAL_SECONDS
+
+
+def test_helper_cancelling_on_its_own_is_a_crash(client):
+    info = load(client)
+    segs, _ = decode(client, info, segments=100, delay_s=0.1)
+    next(segs)
+    os.kill(client.spawned[0].pid, signal.SIGTERM)
+    with pytest.raises(HelperCrashedError):
+        list(segs)
+
+
+def test_terminate_fails_other_requests_and_stale_proxies_never_reach_a_new_helper(client):
+    info = load(client)
+    segs, _ = decode(client, info, segments=200, delay_s=0.05)
+    assert next(segs).text == 'hello'
+    outcome = {}
+
+    def consume():
+        try:
+            for _ in segs:
+                pass
+        except Exception as exc:
+            outcome['exc'] = exc
+            outcome['at'] = time.monotonic()
+
+    thread = threading.Thread(target=consume)
+    thread.start()
+    started = time.monotonic()
+    assert client.terminate('oom') is True
+    thread.join(WAIT_S)
+    assert not thread.is_alive()
+    assert isinstance(outcome['exc'], HelperRestartedError)
+    assert outcome['at'] - started < 3
+    assert not any(word in str(outcome['exc']).lower() for word in BANNED)
+    fresh = load(client)
+    assert fresh.fresh and fresh.generation != info.generation
+    sent = []
+    real_send = client._send
+    client._send = lambda h, frame, data=None: sent.append(frame) or real_send(h, frame, data)
+    with pytest.raises(HelperRestartedError) as err:
+        decode(client, info)
+    assert not any(word in str(err.value).lower() for word in BANNED)
+    assert sent == []
+    until(lambda: sum(p.poll() is None for p in client.spawned) == 1)
+    assert [s.text for s in decode(client, fresh, segments=1)[0]] == ['hello']
+
+
+def test_terminate_during_a_load_wakes_the_loading_thread(client):
+    outcome = {}
+
+    def loader():
+        try:
+            load(client, 'slow-load', load_s=20)
+        except Exception as exc:
+            outcome['exc'] = exc
+
+    thread = threading.Thread(target=loader)
+    thread.start()
+    until(lambda: client.is_busy() and not client.is_loaded('local'))
+    started = time.monotonic()
+    assert client.terminate('unload') is True
+    thread.join(WAIT_S)
+    assert not thread.is_alive()
+    assert isinstance(outcome['exc'], ModelLoadError)
+    assert time.monotonic() - started < 15
+    assert all(p.poll() is not None for p in client.spawned) and not client.is_busy()
+
+
+def test_terminate_without_a_helper_returns_false(client):
+    assert client.terminate() is False
+
+
+def test_terminate_ladder_escalates(monkeypatch):
+    monkeypatch.setattr(helper, 'EXIT_WAIT_S', 0.3)
+    monkeypatch.setattr(helper, 'TERM_WAIT_S', 0.3)
+    client = _make_client([sys.executable, '-u', '-c', IGNORING_CHILD])
+    try:
+        proc = client._start_helper().proc
+        assert proc in subprocess_registry._processes
+        assert client.terminate('unload') is True
+        assert proc.returncode == -signal.SIGKILL
+        assert proc.stdin.closed and proc.stdout.closed and proc.stderr.closed
+        assert proc not in subprocess_registry._processes
+    finally:
+        _reap(client)
+
+
+def test_terminate_all_reaches_the_helper(client):
+    load(client)
+    proc = client.spawned[0]
+    subprocess_registry.terminate_all(timeout=5)
+    assert proc.poll() is not None
+
+
+def test_stdin_close_ends_the_child(client):
+    load(client)
+    proc = client.spawned[0]
+    proc.stdin.close()
+    assert proc.wait(timeout=10) is not None
+
+
+@pytest.mark.skipif(not os.path.isdir('/proc/self/fd'), reason='needs /proc')
+def test_child_inherits_no_extra_file_descriptors(client, tmp_path):
+    leaked = tmp_path / 'leader.lock'
+    fd = os.open(leaked, os.O_CREAT | os.O_RDWR)
+    os.set_inheritable(fd, True)
+    try:
+        info = load(client)
+        segs, _ = decode(client, info, report=True)
+        report = json.loads(list(segs)[0].text)
+    finally:
+        os.close(fd)
+    assert set(report['fds']) <= {'0', '1', '2', '3'}
+    assert str(leaked) not in report['fds'].values()
+
+
+def test_environment_reaches_the_child(client, monkeypatch):
+    for key in ('LD_LIBRARY_PATH', 'HF_HOME', 'HUGGINGFACE_HUB_CACHE', 'XDG_CACHE_HOME', 'ORT_LOG_LEVEL'):
+        monkeypatch.setenv(key, os.environ.get(key) or f'/set/{key}')
+    monkeypatch.setenv('PYTHONPATH', '/nonexistent')
+    info = load(client)
+    segs, _ = decode(client, info, report=True)
+    report = json.loads(list(segs)[0].text)
+    for key in ('LD_LIBRARY_PATH', 'HF_HOME', 'HUGGINGFACE_HUB_CACHE', 'XDG_CACHE_HOME', 'ORT_LOG_LEVEL'):
+        assert report[key] == os.environ[key]
+    assert report['PYTHONPATH'] == str(SRC)
+
+
+def test_forwarded_log_lines_reach_the_parent_logger_with_redaction(client, caplog):
+    records = []
+
+    class Collect(logging.Handler):
+        def emit(self, record):
+            records.append(record.getMessage())
+
+    handler = Collect()
+    handler.addFilter(QueryStringRedactingFilter())
+    fake_logger = logging.getLogger('helper.fake')
+    fake_logger.addHandler(handler)
+    caplog.set_level(logging.WARNING, logger='transcriber.helper')
+    try:
+        info = load(client)
+        segs, _ = decode(client, info, segments=1, noise=True, log='fetch https://x.test/f?key=secret done',
+                         log_exception='it broke')
+        list(segs)
+        client.terminate()
+    finally:
+        fake_logger.removeHandler(handler)
+    assert any('x.test' in m and 'secret' not in m for m in records)
+    broke = [m for m in records if m.startswith('it broke')]
+    assert len(broke) == 1 and 'Traceback' in broke[0] and 'ValueError: boom' in broke[0]
+    assert any(r.name == 'transcriber.helper' and r.levelno == logging.WARNING
+               and 'noise from print' in r.getMessage() for r in caplog.records)
+
+
+def parakeet_language(**fake):
+    return FAKE_PREFIX + json.dumps(fake)
+
+
+def test_cancel_reaches_a_helper_that_streams_faster_than_the_poll(client, cancel_context):
+    info = load(client)
+    segs, _ = decode(client, info, segments=400, delay_s=0.01)
+    count = 0
+    with pytest.raises(UserCancelled):
+        for _ in segs:
+            count += 1
+            if count == 5:
+                cancel_context['armed'] = True
+    cancel_context['armed'] = False
+    assert count < 100
+
+
+def test_cancel_reaches_a_parakeet_helper_that_sends_many_progress_frames(client, cancel_context):
+    client.ensure_loaded('parakeet', {'device': 'cpu', 'model_dir': '/m', 'quantization': 'int8'})
+    seen = []
+
+    def progress(done, total):
+        seen.append(done)
+        if len(seen) == 5:
+            cancel_context['armed'] = True
+
+    with pytest.raises(UserCancelled):
+        client.decode_parakeet('/x', parakeet_language(windows=400, delay_s=0.01), 2, 'cpu', on_progress=progress)
+    cancel_context['armed'] = False
+    assert len(seen) < 100
+
+
+def test_chatty_helper_is_killed_at_the_hard_timeout_of_the_whole_request(client, monkeypatch):
+    monkeypatch.setattr(helper, 'get_hard_timeout', lambda: 2)
+    info = load(client)
+    started = time.monotonic()
+    segs, _ = decode(client, info, segments=1000, delay_s=0.01)
+    with pytest.raises(HelperCrashedError) as err:
+        list(segs)
+    text = str(err.value)
+    assert 'hard timeout' in text and '2 seconds' in text and 'no progress' not in text
+    assert not isinstance(err.value, HelperRestartedError)
+    assert not any(word in text.lower() for word in BANNED)
+    assert time.monotonic() - started < 6
+    assert client.spawned[0].poll() is not None
+
+
+def test_client_uses_the_real_hard_timeout_setting(client, monkeypatch, tmp_path):
+    from database import Database
+    monkeypatch.setattr(helper, 'get_hard_timeout', processing_timeouts.get_hard_timeout)
+    monkeypatch.setenv('DATA_DIR', str(tmp_path))
+    monkeypatch.setattr(Database, '_instance', None)
+    Database().set_setting('processing_hard_timeout_seconds', '2')
+    processing_timeouts.invalidate_cache()
+    try:
+        info = load(client)
+        started = time.monotonic()
+        with pytest.raises(HelperCrashedError) as err:
+            decode(client, info, hang=True)
+        assert '2 seconds' in str(err.value) and time.monotonic() - started < 6
+    finally:
+        processing_timeouts.invalidate_cache()
+
+
+@pytest.mark.parametrize('method', ['whisper', 'parakeet'])
+def test_unencodable_request_leaves_nothing_pending(client, method):
+    if method == 'whisper':
+        info = load(client)
+        with pytest.raises(TypeError):
+            client.decode_whisper('whisper_batched', '/x', None, {'bad': object()}, info.generation)
+    else:
+        client.ensure_loaded('parakeet', {'device': 'cpu', 'model_dir': '/m', 'quantization': 'int8'})
+        with pytest.raises(TypeError):
+            client.decode_parakeet('/x', None, object(), 'cpu')
+    assert not client.is_busy() and not client._helper.pending
+
+
+def _drop_while_holding_write_lock(helper_obj, holder):
+    done = threading.Event()
+
+    def drop():
+        with helper_obj.write_lock:
+            holder.clear()
+            gc.collect()
+        done.set()
+
+    thread = threading.Thread(target=drop, daemon=True)
+    thread.start()
+    return done, thread
+
+
+def test_dropping_a_stream_on_a_thread_holding_the_write_lock_does_not_deadlock(client):
+    info = load(client)
+    pid = client.spawned[0].pid
+    holder = [decode(client, info, segments=200, delay_s=0.05)[0]]
+    done, thread = _drop_while_holding_write_lock(client._current(), holder)
+    assert done.wait(5), 'dropping the stream blocked'
+    thread.join(5)
+    until(lambda: not client._helper.pending)
+    assert client.spawned[0].pid == pid and client.spawned[0].poll() is None
+    assert len(list(decode(client, info, segments=2)[0])) == 2
+
+
+def test_dropping_a_stream_never_waits_for_the_cancel_grace(client, monkeypatch):
+    monkeypatch.setattr(helper, 'CANCEL_GRACE_S', 2.0)
+    info = load(client)
+    holder = [decode(client, info, segments=100, delay_s=0.3, ignore_cancel=True)[0]]
+    started = time.monotonic()
+    holder.clear()
+    gc.collect()
+    assert time.monotonic() - started < 0.5
+
+
+def test_abandoned_stream_whose_helper_ignores_cancel_gets_the_helper_killed(client, monkeypatch):
+    monkeypatch.setattr(helper, 'CANCEL_GRACE_S', 0.5)
+    info = load(client)
+    holder = [decode(client, info, segments=100, delay_s=0.3, ignore_cancel=True)[0]]
+    holder.clear()
+    gc.collect()
+    until(lambda: client.spawned[0].poll() is not None, timeout=10)
+    assert load(client).fresh
+
+
+def test_close_from_the_reader_thread_does_not_block(client, monkeypatch):
+    monkeypatch.setattr(helper, 'CANCEL_GRACE_S', 5.0)
+    info = load(client)
+    segs, _ = decode(client, info, segments=100, delay_s=0.3, ignore_cancel=True)
+    helper_obj = client._current()
+    outcome = {}
+    real_route = client._route
+
+    def route(h, frame):
+        if frame.get('ev') == 'segment' and not outcome:
+            started = time.monotonic()
+            segs.close()
+            outcome['took'] = time.monotonic() - started
+        return real_route(h, frame)
+
+    monkeypatch.setattr(client, '_route', route)
+    until(lambda: 'took' in outcome, timeout=10)
+    assert outcome['took'] < 1.0
+    assert helper_obj is client._current()
+
+
+def test_stderr_reader_survives_a_line_that_breaks_the_log_parser(client):
+    info = load(client)
+    helper_obj = client._current()
+    list(decode(client, info, segments=1, stderr_text='@log ' + '[' * 20000)[0])
+    list(decode(client, info, segments=1, stderr_text='after the bad line')[0])
+    until(lambda: 'after the bad line' in helper_obj.stderr_tail)
+    assert helper_obj.threads[1].is_alive()
+
+
+def test_over_long_stderr_line_is_one_truncated_plain_line_never_a_log_fragment(client, caplog):
+    caplog.set_level(logging.WARNING)
+    info = load(client)
+    helper_obj = client._current()
+    fragment = '@log {"level": 30, "logger": "bogus.frag", "msg": "hi"}'
+    list(decode(client, info, segments=1, stderr_text='x' * helper.STDERR_READ_MAX + fragment)[0])
+    list(decode(client, info, segments=1, stderr_text='marker line')[0])
+    until(lambda: 'marker line' in helper_obj.stderr_tail)
+    long_lines = [line for line in helper_obj.stderr_tail if line.startswith('xxxx')]
+    assert len(long_lines) == 1 and len(long_lines[0]) <= helper.STDERR_LINE_MAX
+    assert not any(line.startswith('@log') for line in helper_obj.stderr_tail)
+    assert not any(r.name == 'bogus.frag' for r in caplog.records)
+
+
+def test_a_crash_is_reported_as_a_crash_even_if_another_thread_retires_the_helper_first(client, monkeypatch):
+    info = load(client)
+    real = HelperClient._fail_pending
+
+    def slow_fail_pending(helper_obj):
+        if threading.current_thread().name == 'transcription-helper-io':
+            time.sleep(0.5)
+        real(helper_obj)
+
+    monkeypatch.setattr(HelperClient, '_fail_pending', staticmethod(slow_fail_pending))
+    segs, _ = decode(client, info, segments=5, delay_s=0.2, exit_code=9, after=1)
+    outcome = {}
+
+    def consume():
+        try:
+            list(segs)
+        except Exception as exc:
+            outcome['exc'] = exc
+
+    thread = threading.Thread(target=consume)
+    thread.start()
+    until(lambda: client.spawned[0].poll() is not None)
+    load(client, beam=5)
+    thread.join(WAIT_S)
+    assert isinstance(outcome['exc'], HelperCrashedError)
+    assert not isinstance(outcome['exc'], HelperRestartedError)
+
+
+def test_terminate_returns_promptly_while_prepare_is_slow_and_the_loader_never_spawns(client):
+    gate, entered, outcome = threading.Event(), threading.Event(), {}
+
+    def prepare():
+        entered.set()
+        gate.wait(WAIT_S)
+        return {}
+
+    def loader():
+        try:
+            client.ensure_loaded('local', requested(), prepare=prepare)
+        except Exception as exc:
+            outcome['exc'] = exc
+
+    thread = threading.Thread(target=loader)
+    thread.start()
+    try:
+        assert entered.wait(WAIT_S)
+        started = time.monotonic()
+        client.terminate('unload')
+        assert time.monotonic() - started < 1.0
+    finally:
+        gate.set()
+    thread.join(WAIT_S)
+    assert not thread.is_alive()
+    assert isinstance(outcome['exc'], HelperRestartedError)
+    assert client.spawned == []
+    assert load(client).fresh
+
+
+def test_terminate_during_the_load_tail_discards_the_helper_it_just_loaded(client, monkeypatch):
+    real = client._start_and_load
+
+    def load_then_terminate(*args, **kwargs):
+        info = real(*args, **kwargs)
+        thread = threading.Thread(target=client.terminate)
+        thread.start()
+        thread.join(5)
+        return info
+
+    monkeypatch.setattr(client, '_start_and_load', load_then_terminate)
+    with pytest.raises(HelperRestartedError):
+        load(client)
+    assert client.spawned[0].poll() is not None and client.loaded_backend() is None
+    monkeypatch.undo()
+    assert load(client).fresh
+
+
+def test_failed_thread_start_after_popen_kills_waits_and_unregisters(client, monkeypatch):
+    real_start = threading.Thread.start
+
+    def start(self):
+        if self.name == 'transcription-helper-io' and self._target == client._read_stdout:
+            raise RuntimeError("can't start new thread")
+        return real_start(self)
+
+    monkeypatch.setattr(threading.Thread, 'start', start)
+    with pytest.raises(ModelLoadError):
+        load(client)
+    proc = client.spawned[0]
+    assert proc.returncode is not None
+    assert proc not in subprocess_registry._processes
+    assert proc.stdin.closed and proc.stdout.closed and proc.stderr.closed
+
+
+def test_terminate_completes_while_the_writer_is_blocked_on_a_helper_that_stopped_reading(monkeypatch):
+    monkeypatch.setattr(helper, 'EXIT_WAIT_S', 0.3)
+    monkeypatch.setattr(helper, 'TERM_WAIT_S', 0.3)
+    client = _make_client([sys.executable, '-u', '-c', IGNORING_CHILD])
+    try:
+        helper_obj = client._start_helper()
+        writer = threading.Thread(
+            target=lambda: client._send(helper_obj, {'op': 'decode', 'id': 1, 'blob': 'x' * 400000}), daemon=True)
+        writer.start()
+        until(lambda: helper_obj.write_lock.locked())
+        time.sleep(0.3)
+        started = time.monotonic()
+        done = threading.Event()
+        threading.Thread(target=lambda: (client.terminate('unload'), done.set()), daemon=True).start()
+        assert done.wait(8), 'terminate blocked behind the stdin writer'
+        assert time.monotonic() - started < 8
+        writer.join(5)
+        assert not writer.is_alive()
+        assert helper_obj.proc.poll() is not None
+    finally:
+        _reap(client)

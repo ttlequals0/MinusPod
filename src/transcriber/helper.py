@@ -1,0 +1,681 @@
+"""Parent-side client for the transcription helper process."""
+import dataclasses
+import itertools
+import json
+import logging
+import os
+import queue
+import signal
+import subprocess
+import sys
+import threading
+import time
+from collections import deque
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass
+
+import run_context
+from processing_timeouts import get_hard_timeout
+from transcribe_helper import protocol
+from utils import subprocess_registry
+from utils.errors import (
+    HelperCrashedError, HelperRestartedError, LocalTranscriptionUnavailableError, ModelLoadError)
+
+logger = logging.getLogger(__name__)
+
+SRC_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+START_DEADLINE_S = 60.0
+CONSUMER_POLL_SECONDS = 2.0
+CANCEL_GRACE_S = 5.0
+EXIT_WAIT_S = 5.0
+TERM_WAIT_S = 5.0
+READER_JOIN_S = 2.0
+STDERR_TAIL_LINES = 20
+STDERR_LINE_MAX = 500
+STDERR_READ_MAX = 64 * 1024
+
+_TERMINAL = ('loaded', 'done', 'result', 'error', 'pong')
+_STARTUP = ('ping', 'load')
+_EXIT = object()
+
+
+@dataclass
+class LoadedInfo:
+    backend: str
+    device: str
+    compute_type: str | None
+    model: str | None
+    fallback: dict | None
+    providers: list[str] | None
+    fresh: bool
+    generation: int
+
+
+@dataclass
+class HelperWord:
+    word: str
+    start: float
+    end: float
+
+
+@dataclass
+class HelperSegment:
+    start: float
+    end: float
+    text: str
+    words: list[HelperWord]
+
+
+@dataclass
+class HelperInfo:
+    language: str | None
+    language_probability: float | None
+
+
+class _Request:
+    def __init__(self, rid: int, kind: str):
+        self.id = rid
+        self.kind = kind
+        self.queue = queue.SimpleQueue()
+        self.started = time.monotonic()
+        self.checked = self.started
+        self.abandoned = False
+
+
+class _Helper:
+    def __init__(self, proc: subprocess.Popen, generation: int):
+        self.proc = proc
+        self.gen = generation
+        self.mu = threading.Lock()
+        self.write_lock = threading.Lock()
+        self.pending: dict[int, _Request] = {}
+        self.retired: str | None = None
+        self.crashed = False
+        self.dead = False
+        self.failure: str | None = None
+        self.crash_logged = False
+        self.stderr_tail = deque(maxlen=STDERR_TAIL_LINES)
+        self.threads: list[threading.Thread] = []
+        self.loaded = False
+        self.backend: str | None = None
+        self.requested: dict | None = None
+        self.stored_config: dict | None = None
+        self.info: LoadedInfo | None = None
+
+
+def _raise_for_error(frame: dict, op: str) -> None:
+    kind = frame.get('kind')
+    message = frame.get('message') or ''
+    exc_type = frame.get('exc_type')
+    if kind == 'unavailable':
+        raise LocalTranscriptionUnavailableError(message)
+    if kind == 'cancelled':
+        # a cancel the parent did not ask for; the run's own cancel is re-raised by the consumer wait
+        raise HelperCrashedError('transcription helper cancelled the request on its own')
+    if op == 'load' and kind in ('load', 'oom'):
+        exc = ModelLoadError(message)
+        exc.model_file_error = bool(frame.get('model_file_error')) and kind == 'load'
+    else:
+        exc = RuntimeError(message)
+    exc.exc_type = exc_type
+    raise exc
+
+
+def _describe_exit(returncode: int | None) -> str:
+    if returncode is None:
+        return 'transcription helper closed its output unexpectedly'
+    if returncode < 0:
+        try:
+            name = signal.Signals(-returncode).name
+        except ValueError:
+            name = f'signal {-returncode}'
+        return f'transcription helper was killed by signal {name}'
+    return f'transcription helper exited with code {returncode}'
+
+
+class _SegmentStream:
+    """Iterator over one decode request; closing or dropping it cancels the request."""
+
+    def __init__(self, client: 'HelperClient', helper: _Helper, request: _Request):
+        self._client = client
+        self._helper = helper
+        self._request = request
+        self._done = False
+
+    def __iter__(self) -> Iterator[HelperSegment]:
+        return self
+
+    def __next__(self) -> HelperSegment:
+        while True:
+            if self._done:
+                raise StopIteration
+            try:
+                frame = self._client._wait_frame(self._helper, self._request)
+            except BaseException:
+                self._done = True
+                raise
+            ev = frame['ev']
+            if ev == 'segment':
+                words = [HelperWord(w['word'], w['start'], w['end']) for w in frame.get('words') or []]
+                return HelperSegment(frame['start'], frame['end'], frame['text'], words)
+            if ev == 'done':
+                self._done = True
+                raise StopIteration
+            if ev == 'error':
+                self._done = True
+                _raise_for_error(frame, 'decode')
+
+    def close(self) -> None:
+        if self._done:
+            return
+        self._done = True
+        if self._client._on_helper_thread(self._helper):
+            self._client._abandon(self._helper, self._request)
+        else:
+            self._client._cancel_request(self._helper, self._request)
+
+    def __del__(self):
+        # the collector may run this on a thread holding a client lock: no locks, no waiting
+        try:
+            if not self._done:
+                self._done = True
+                self._client._abandon(self._helper, self._request)
+        except Exception:
+            pass
+
+
+class HelperClient:
+    def __init__(self, command: list[str] | None = None, src_dir: str | None = None):
+        self._command = command or [sys.executable, '-u', '-m', 'transcribe_helper']
+        self._src_dir = src_dir or SRC_DIR
+        self._lock = threading.Lock()
+        self._state = threading.Lock()
+        self._helper: _Helper | None = None
+        self._generations = itertools.count(1)
+        self._ids = itertools.count(1)
+        self._epoch = 0
+
+    def _spawn(self) -> subprocess.Popen:
+        proc = subprocess.Popen(
+            self._command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            close_fds=True, cwd=self._src_dir, env={**os.environ, 'PYTHONPATH': self._src_dir})
+        subprocess_registry.register(proc)
+        return proc
+
+    def _start_helper(self) -> _Helper:
+        try:
+            proc = self._spawn()
+        except OSError as exc:
+            raise ModelLoadError(f'transcription helper could not be started: {exc}') from exc
+        helper = _Helper(proc, next(self._generations))
+        try:
+            for target in (self._read_stdout, self._read_stderr):
+                thread = threading.Thread(target=target, args=(helper,), daemon=True, name='transcription-helper-io')
+                thread.start()
+                helper.threads.append(thread)
+        except BaseException as exc:
+            self._dispose(helper)
+            raise ModelLoadError(f'transcription helper could not be started: {exc}') from exc
+        with self._state:
+            self._helper = helper
+        return helper
+
+    def _dispose(self, helper: _Helper) -> None:
+        self._signal(helper.proc, signal.SIGKILL)
+        self._fail_pending(helper)
+        self._wait_exit(helper.proc, TERM_WAIT_S)
+        for thread in helper.threads:
+            thread.join(timeout=READER_JOIN_S)
+        self._close_pipes(helper)
+        subprocess_registry.unregister(helper.proc)
+
+    def _on_helper_thread(self, helper: _Helper) -> bool:
+        return threading.current_thread() in helper.threads
+
+    def _current(self) -> _Helper | None:
+        with self._state:
+            return self._helper
+
+    @staticmethod
+    def _alive(helper: _Helper) -> bool:
+        return not helper.dead and helper.proc.poll() is None
+
+    def _holds(self, helper: _Helper, backend: str, requested: dict) -> bool:
+        return (self._alive(helper) and helper.loaded and helper.backend == backend
+                and helper.requested == requested)
+
+    def holds(self, backend: str, requested: dict) -> bool:
+        helper = self._current()
+        return helper is not None and self._holds(helper, backend, requested)
+
+    def loaded_backend(self) -> str | None:
+        helper = self._current()
+        return helper.backend if helper is not None and self._alive(helper) and helper.loaded else None
+
+    def current_model(self) -> str | None:
+        helper = self._current()
+        if helper is None or not self._alive(helper) or not helper.loaded:
+            return None
+        return helper.info.model
+
+    def stored_config(self) -> dict | None:
+        helper = self._current()
+        if helper is None or not helper.loaded:
+            return None
+        return dict(helper.stored_config)
+
+    def is_loaded(self, backend: str) -> bool:
+        return self.loaded_backend() == backend
+
+    def is_busy(self) -> bool:
+        helper = self._current()
+        return helper is not None and self._alive(helper) and (not helper.loaded or bool(helper.pending))
+
+    def ensure_loaded(self, backend: str, requested: dict, request_extra: dict | None = None,
+                      prepare: Callable[[], dict] | None = None, force: bool = False) -> LoadedInfo:
+        with self._state:
+            epoch = self._epoch
+        with self._lock:
+            self._raise_if_terminated(epoch)
+            helper = self._current()
+            if helper is not None:
+                if not force and self._holds(helper, backend, requested):
+                    return dataclasses.replace(helper.info, fresh=False)
+                self._discard(helper, 'restart')
+            prepared = prepare() if prepare is not None else {}
+            self._raise_if_terminated(epoch)
+            helper = self._start_helper()
+            try:
+                self._raise_if_terminated(epoch)
+                info = self._start_and_load(helper, backend, requested, {**(request_extra or {}), **prepared})
+                self._raise_if_terminated(epoch)
+                return info
+            except BaseException:
+                self._discard(helper, 'failed')
+                raise
+
+    def _raise_if_terminated(self, epoch: int) -> None:
+        with self._state:
+            terminated = self._epoch != epoch
+        if terminated:
+            raise HelperRestartedError('transcription helper was stopped while it was loading')
+
+    def _start_and_load(self, helper: _Helper, backend: str, requested: dict, extra: dict) -> LoadedInfo:
+        started = time.monotonic()
+        ping = self._submit(helper, 'ping', {'op': 'ping'})
+        self._wait_frame(helper, ping)
+        logger.info(f"transcription helper answered after {time.monotonic() - started:.2f}s")
+        fields = {**requested, **extra}
+        request = self._submit(helper, 'load', {**fields, 'op': 'load', 'backend': backend})
+        frame = self._wait_frame(helper, request)
+        if frame['ev'] == 'error':
+            _raise_for_error(frame, 'load')
+        fallback = frame.get('fallback')
+        stored = dict(requested)
+        if fallback:
+            stored = {**requested, 'device': frame.get('device'),
+                      'cpu_threads': fields.get('fallback_cpu_threads', requested.get('cpu_threads'))}
+        helper.info = LoadedInfo(
+            backend=backend, device=frame.get('device'), compute_type=frame.get('compute_type'),
+            model=requested.get('model'), fallback=fallback, providers=frame.get('providers'),
+            fresh=True, generation=helper.gen)
+        helper.backend = backend
+        helper.requested = dict(requested)
+        helper.stored_config = stored
+        helper.loaded = True
+        return helper.info
+
+    def decode_whisper(self, mode: str, path: str, language: str | None, options: dict,
+                       generation: int) -> tuple[Iterator[HelperSegment], HelperInfo]:
+        helper = self._current()
+        if helper is None or helper.gen != generation or not helper.loaded:
+            raise HelperRestartedError('transcription helper was replaced since the model was loaded')
+        request = self._submit(helper, 'decode', {'op': 'decode', 'mode': mode, 'audio_path': path,
+                                                  'language': language, 'options': options})
+        frame = self._wait_frame(helper, request)
+        if frame['ev'] == 'error':
+            _raise_for_error(frame, 'decode')
+        if frame['ev'] != 'info':
+            self._kill(helper, 'transcription helper sent an unexpected frame')
+            raise HelperCrashedError('transcription helper sent an unexpected frame')
+        info = HelperInfo(frame.get('language'), frame.get('language_probability'))
+        return _SegmentStream(self, helper, request), info
+
+    def decode_parakeet(self, path: str, language: str | None, workers: int, device: str,
+                        on_progress: Callable[[float, float], None] | None = None) -> list[dict]:
+        helper = self._current()
+        if helper is None or not helper.loaded or helper.backend != 'parakeet':
+            raise HelperRestartedError('transcription helper has no Parakeet model loaded')
+        request = self._submit(helper, 'decode', {
+            'op': 'decode', 'mode': 'parakeet', 'audio_path': path, 'language': language,
+            'options': {'workers': workers, 'device': device}})
+        while True:
+            frame = self._wait_frame(helper, request)
+            ev = frame['ev']
+            if ev == 'progress' and on_progress is not None:
+                try:
+                    on_progress(frame['done_s'], frame['total_s'])
+                except BaseException:
+                    self._cancel_request(helper, request)
+                    raise
+            elif ev == 'result':
+                return frame['segments']
+            elif ev == 'error':
+                _raise_for_error(frame, 'decode')
+
+    def terminate(self, reason: str = 'unload') -> bool:
+        with self._state:
+            self._epoch += 1
+        if not self._lock.acquire(blocking=False):
+            # a loader holds the client lock; it sees the new epoch and stops, so do not wait out its load
+            helper = self._current()
+            if helper is not None and not helper.loaded:
+                self._retire(helper, reason)
+                self._signal(helper.proc, signal.SIGKILL)
+                return True
+            return False
+        try:
+            with self._state:
+                helper, self._helper = self._helper, None
+            if helper is None:
+                return False
+            self._shutdown(helper, reason)
+            return True
+        finally:
+            self._lock.release()
+
+    def _discard(self, helper: _Helper, reason: str) -> None:
+        with self._state:
+            if self._helper is helper:
+                self._helper = None
+        self._shutdown(helper, reason)
+
+    @staticmethod
+    def _signal(proc: subprocess.Popen, sig: int) -> None:
+        try:
+            proc.send_signal(sig)
+        except (ProcessLookupError, OSError):
+            pass
+
+    @staticmethod
+    def _wait_exit(proc: subprocess.Popen, timeout: float) -> bool:
+        try:
+            proc.wait(timeout=timeout)
+            return True
+        except subprocess.TimeoutExpired:
+            return False
+
+    def _shutdown(self, helper: _Helper, reason: str) -> None:
+        logger.info(f"stopping transcription helper pid={helper.proc.pid} ({reason})")
+        self._retire(helper, reason)
+        proc = helper.proc
+        if proc.poll() is None:
+            self._send_exit(helper)
+            if not self._wait_exit(proc, EXIT_WAIT_S):
+                self._signal(proc, signal.SIGTERM)
+                if not self._wait_exit(proc, TERM_WAIT_S):
+                    self._signal(proc, signal.SIGKILL)
+                    if not self._wait_exit(proc, TERM_WAIT_S):
+                        logger.error(f"transcription helper pid={proc.pid} did not exit after SIGKILL")
+        for thread in helper.threads:
+            thread.join(timeout=READER_JOIN_S)
+        self._close_pipes(helper)
+        subprocess_registry.unregister(proc)
+
+    def _send_exit(self, helper: _Helper) -> None:
+        # off-thread: a helper that stopped reading blocks the write and holds write_lock
+        frame = {'op': 'exit', 'id': next(self._ids)}
+        try:
+            threading.Thread(target=self._send, args=(helper, frame), daemon=True,
+                             name='transcription-helper-exit').start()
+        except RuntimeError:
+            pass
+
+    @staticmethod
+    def _close_pipes(helper: _Helper) -> None:
+        proc = helper.proc
+        # closing a stream a reader still blocks on would deadlock on the buffer lock
+        alive = [t.is_alive() for t in helper.threads] + [False, False]
+        # the process is dead, so a blocked writer has failed and released write_lock
+        locked = helper.write_lock.acquire(timeout=READER_JOIN_S)
+        try:
+            for stream, closable in ((proc.stdin, locked), (proc.stdout, not alive[0]), (proc.stderr, not alive[1])):
+                if closable:
+                    try:
+                        stream.close()
+                    except (OSError, ValueError):
+                        pass
+        finally:
+            if locked:
+                helper.write_lock.release()
+
+    def _retire(self, helper: _Helper, reason: str) -> None:
+        with helper.mu:
+            if helper.retired is None:
+                # a process already gone before the retire is a crash, whoever notices first
+                helper.crashed = helper.crashed or helper.proc.poll() is not None
+                helper.retired = reason
+        self._fail_pending(helper)
+
+    @staticmethod
+    def _fail_pending(helper: _Helper) -> None:
+        with helper.mu:
+            if helper.retired is None:
+                helper.crashed = True
+            helper.dead = True
+            waiting = list(helper.pending.values())
+            helper.pending.clear()
+            for request in waiting:
+                request.queue.put(_EXIT)
+
+    def _kill(self, helper: _Helper, failure: str | None = None) -> None:
+        with helper.mu:
+            if failure and helper.failure is None:
+                helper.failure = failure
+        self._signal(helper.proc, signal.SIGKILL)
+        self._fail_pending(helper)
+        if not self._wait_exit(helper.proc, TERM_WAIT_S):
+            logger.error(f"transcription helper pid={helper.proc.pid} did not exit after SIGKILL")
+
+    def _submit(self, helper: _Helper, kind: str, fields: dict) -> _Request:
+        rid = next(self._ids)
+        frame = {**fields, 'id': rid}
+        data = protocol.encode_frame(frame)
+        request = _Request(rid, kind)
+        with helper.mu:
+            if helper.retired is not None or helper.dead:
+                request.queue.put(_EXIT)
+                return request
+            helper.pending[rid] = request
+        self._send(helper, frame, data)
+        return request
+
+    def _send(self, helper: _Helper, frame: dict, data: bytes | None = None) -> bool:
+        data = data if data is not None else protocol.encode_frame(frame)
+        try:
+            with helper.write_lock:
+                helper.proc.stdin.write(data)
+                helper.proc.stdin.flush()
+            return True
+        except (OSError, ValueError):
+            self._kill(helper)
+            return False
+
+    def _read_stdout(self, helper: _Helper) -> None:
+        try:
+            while True:
+                frame = protocol.read_frame(helper.proc.stdout)
+                if frame is None:
+                    break
+                protocol.validate_response(frame)
+                if not self._route(helper, frame):
+                    break
+        except protocol.ProtocolError as exc:
+            logger.warning(f"transcription helper protocol error: {exc}")
+            self._kill(helper, 'transcription helper sent an invalid frame')
+        except Exception:
+            logger.exception('transcription helper output could not be read')
+            self._kill(helper, 'transcription helper output could not be read')
+        finally:
+            self._fail_pending(helper)
+
+    def _route(self, helper: _Helper, frame: dict) -> bool:
+        with helper.mu:
+            request = helper.pending.get(frame.get('id'))
+            if request is not None:
+                terminal = frame['ev'] in _TERMINAL
+                if terminal:
+                    del helper.pending[request.id]
+                # an abandoned request keeps only its terminal frame, which its cancel waiter watches for
+                if terminal or not request.abandoned:
+                    request.queue.put(frame)
+                return True
+            # requests failed by a restart or kill have no queue left; their late frames are dropped
+            if helper.dead or helper.retired is not None:
+                return True
+        self._kill(helper, 'transcription helper sent a frame for an unknown request')
+        return False
+
+    def _read_stderr(self, helper: _Helper) -> None:
+        stream = helper.proc.stderr
+        try:
+            while True:
+                raw = stream.readline(STDERR_READ_MAX)
+                if not raw:
+                    break
+                overlong = len(raw) >= STDERR_READ_MAX and not raw.endswith(b'\n')
+                more = overlong
+                while more:
+                    rest = stream.readline(STDERR_READ_MAX)
+                    more = bool(rest) and not rest.endswith(b'\n')
+                try:
+                    self._on_stderr_line(helper, raw.decode('utf-8', 'replace').rstrip('\r\n'), plain=overlong)
+                except Exception:
+                    logger.exception('transcription helper stderr line could not be handled')
+        except (OSError, ValueError):
+            pass
+
+    @staticmethod
+    def _on_stderr_line(helper: _Helper, line: str, plain: bool = False) -> None:
+        if line.startswith('@log ') and not plain:
+            try:
+                record = json.loads(line[5:])
+                level, name, msg = int(record['level']), str(record['logger']), str(record['msg'])
+            except (ValueError, TypeError, KeyError, RecursionError):
+                pass
+            else:
+                logging.getLogger(name).log(level, msg)
+                return
+        line = line[:STDERR_LINE_MAX]
+        helper.stderr_tail.append(line)
+        logger.warning(f"transcription helper stderr: {line}")
+
+    def _wait_frame(self, helper: _Helper, request: _Request) -> dict:
+        while True:
+            try:
+                frame = request.queue.get(timeout=CONSUMER_POLL_SECONDS)
+            except queue.Empty:
+                frame = None
+            if frame is _EXIT:
+                raise self._exit_error(helper, request)
+            now = time.monotonic()
+            # a chatty helper never times out the queue, so the checks also run on elapsed time
+            terminal = frame is not None and frame['ev'] in _TERMINAL
+            if not terminal and (frame is None or now - request.checked >= CONSUMER_POLL_SECONDS):
+                request.checked = now
+                self._check(helper, request)
+            if frame is not None:
+                return frame
+            frame = self._on_idle(helper, request)
+            if frame is not None:
+                return frame
+
+    def _check(self, helper: _Helper, request: _Request) -> None:
+        try:
+            run_context.raise_if_cancelled()
+        except Exception:
+            self._cancel_request(helper, request)
+            raise
+        limit = START_DEADLINE_S if request.kind == 'ping' else get_hard_timeout()
+        if time.monotonic() - request.started > limit:
+            if request.kind == 'ping':
+                message = f'transcription helper did not start within {limit:g} seconds'
+            else:
+                message = f'transcription helper request stopped at the processing hard timeout of {limit:g} seconds'
+            self._kill(helper, message)
+            raise self._exit_error(helper, request)
+
+    def _on_idle(self, helper: _Helper, request: _Request):
+        if helper.proc.poll() is None:
+            return None
+        # let the reader hand over frames the helper wrote before it exited
+        helper.threads[0].join(timeout=READER_JOIN_S)
+        try:
+            frame = request.queue.get_nowait()
+        except queue.Empty:
+            raise self._exit_error(helper, request) from None
+        if frame is _EXIT:
+            raise self._exit_error(helper, request)
+        return frame
+
+    def _cancel_request(self, helper: _Helper, request: _Request) -> None:
+        if request.kind in _STARTUP:
+            self._kill(helper)
+            return
+        with helper.mu:
+            live = request.id in helper.pending
+        if not live:
+            return
+        if self._send(helper, {'op': 'cancel', 'id': next(self._ids), 'target': request.id}):
+            deadline = time.monotonic() + CANCEL_GRACE_S
+            while True:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                try:
+                    frame = request.queue.get(timeout=remaining)
+                except queue.Empty:
+                    break
+                if frame is _EXIT or frame.get('ev') in _TERMINAL:
+                    return
+        self._kill(helper)
+
+    def _abandon(self, helper: _Helper, request: _Request) -> None:
+        """Cancel a request nobody reads any more without blocking or taking a lock on the caller."""
+        request.abandoned = True
+        if helper.dead:
+            return
+        try:
+            threading.Thread(target=self._cancel_request, args=(helper, request), daemon=True,
+                             name='transcription-helper-cancel').start()
+        except RuntimeError:
+            pass
+
+    def _exit_error(self, helper: _Helper, request: _Request) -> Exception:
+        if not self._wait_exit(helper.proc, READER_JOIN_S):
+            self._kill(helper)
+        helper.threads[1].join(timeout=READER_JOIN_S)
+        returncode = helper.proc.returncode
+        tail = list(helper.stderr_tail)
+        failure = helper.failure
+        message = failure or _describe_exit(returncode)
+        restarted = helper.retired is not None and failure is None and not helper.crashed
+        if request.kind in _STARTUP:
+            exc = ModelLoadError(message)
+            exc.returncode, exc.stderr_tail = returncode, tail
+            return exc
+        if restarted:
+            return HelperRestartedError('transcription helper was restarted by another request', returncode, tail)
+        with helper.mu:
+            first = not helper.crash_logged
+            helper.crash_logged = True
+        if first:
+            logger.warning(f"{message}; stderr tail: {' | '.join(tail)}")
+        return HelperCrashedError(message, returncode, tail)
+
+
+_client = HelperClient()
+
+
+def get_client() -> HelperClient:
+    return _client
