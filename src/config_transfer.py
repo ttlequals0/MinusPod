@@ -36,7 +36,7 @@ from db_backup_service import (
 )
 from database.ad_scope import UnknownPlatform, validate_platform_override
 from database.podcasts import FEED_TYPES, MAX_NETWORK_ID_CHARS, normalize_network_id
-from database.settings import SETTINGS_REGISTRY, registry_current_value, registry_default
+from database.settings import SETTINGS_REGISTRY, registry_default
 from systemone.tuning import (
     LEGACY_REVIEW_FIELDS, SystemOneSettingsError, drop_legacy_review_fields, merge_profile,
     profile_from_snapshot,
@@ -942,28 +942,40 @@ def _normalize_import_settings(settings, db=None):
     return normalized
 
 
+def _decode_json_list(value):
+    """A stored JSON-string list as a list; anything else unchanged."""
+    if not isinstance(value, str):
+        return value
+    try:
+        return json.loads(value)
+    except ValueError:
+        return value
+
+
 def _normalize_gpodder_settings(settings, db):
     """Apply the gPodder settings route's rules to imported values; invalid ones reject the file."""
     checks = (('gpodder_server_url', gpodder_sync.server_url_text),
               ('gpodder_username', gpodder_sync.username_text),
-              ('gpodder_device_id', gpodder_sync.device_id_text))
-    try:
-        for key, check in checks:
-            if key in settings:
-                settings[key] = check(settings[key], key)
-        if 'gpodder_target_devices' in settings:
-            own = settings.get('gpodder_device_id') or (
-                registry_current_value(db, 'gpodder_device_id') if db is not None else registry_default('gpodder_device_id'))
-            devices = settings['gpodder_target_devices']
-            if isinstance(devices, str):
-                try:
-                    devices = json.loads(devices)
-                except ValueError:
-                    pass
-            settings['gpodder_target_devices'] = gpodder_sync.target_devices_text(
-                devices, own, 'gpodder_target_devices')
-    except ValueError as exc:
-        raise ConfigTransferError(str(exc)) from None
+              ('gpodder_device_id', gpodder_sync.device_id_text),
+              ('gpodder_target_devices', lambda value: gpodder_sync.target_devices_text(
+                  _decode_json_list(value), gpodder_sync.own_device(db, settings.get('gpodder_device_id')))))
+    for key, check in checks:
+        if key in settings:
+            try:
+                settings[key] = check(settings[key])
+            except ValueError as exc:
+                raise ConfigTransferError(gpodder_sync.field_error(key, exc)) from None
+
+
+def _apply_gpodder_side_effects(db, conn, settings, before, warnings):
+    """After a gPodder import: drop a password that no longer matches the account, then wake the sync."""
+    if gpodder_sync.saved_account(db) != before and not (settings.get('gpodder_password') or '').strip():
+        if db.get_setting('gpodder_password'):
+            warnings.append(GPODDER_PASSWORD_REMOVED)
+        db.clear_secret('gpodder_password')
+        db.set_setting('gpodder_enabled', 'false', is_default=False)
+    db.clear_setting('gpodder_next_attempt_at')
+    db.bump_gpodder_change(conn)
 
 
 def _stored_source(row):
@@ -1475,7 +1487,8 @@ def apply_config(db, document, scope, selected_feeds, preview_token):
                     'typesafe_api_key': 'typesafe',
                     'systemone_api_key': 'systemone-compatible',
                 }
-                gpodder_account = gpodder_sync.saved_account(db)
+                gpodder_account = (gpodder_sync.saved_account(db)
+                                   if any(key.startswith('gpodder_') for key in settings) else None)
                 for key, value in settings.items():
                     if key in phase_applied_setting_keys:
                         continue
@@ -1504,14 +1517,8 @@ def apply_config(db, document, scope, selected_feeds, preview_token):
                         db.set_setting(key, _setting_for_key(key, value), is_default=False)
                         if key == 'community_snapshots_keep':
                             db.prune_community_snapshots()
-                if any(key.startswith('gpodder_') for key in settings):
-                    if gpodder_sync.saved_account(db) != gpodder_account and not (settings.get('gpodder_password') or '').strip():
-                        if db.get_setting('gpodder_password'):
-                            gpodder_warnings.append(GPODDER_PASSWORD_REMOVED)
-                        db.clear_secret('gpodder_password')
-                        db.set_setting('gpodder_enabled', 'false', is_default=False)
-                    db.clear_setting('gpodder_next_attempt_at')
-                    db.bump_gpodder_change(conn)
+                if gpodder_account is not None:
+                    _apply_gpodder_side_effects(db, conn, settings, gpodder_account, gpodder_warnings)
                 if fx_rate is not None:
                     for key, value in {
                         'provider_budget_display_currency': fx_rate.currency,

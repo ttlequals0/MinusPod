@@ -21,7 +21,7 @@ export const DEFAULT_ALLOW = [
   '/settings/community-sync/instance-id',
   // mounted only when AdSieve is enabled, and the demo reports it as not chosen
   '/community-patterns/network-stats',
-  // listed from the gPodder server only on Refresh list, and the demo never has sync configured
+  // fetched only on Refresh list; the demo has no sync configured
   '/settings/gpodder/devices',
 ];
 

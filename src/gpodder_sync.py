@@ -10,7 +10,8 @@ from urllib.parse import urlsplit
 import gpodder_client
 from community_hold import backoff_delay
 from database.settings import (
-    GPODDER_MAX_TARGET_DEVICES, SETTINGS_REGISTRY, registry_bool, registry_current_value, registry_int,
+    GPODDER_MAX_TARGET_DEVICES, SETTINGS_REGISTRY, registry_bool, registry_current_value, registry_default,
+    registry_int,
 )
 from feed_build_support import active_feed_key
 from utils.opml import modified_feed_url
@@ -38,39 +39,54 @@ USERNAME_MAX = 256
 DEVICE_ID_RULE = '1 to 64 letters, digits, underscores, dots or hyphens'
 
 
-def server_url_text(value, label: str = 'serverUrl') -> str:
+class UrlReasonError(ValueError):
+    """A server URL rejected with the client's reason text."""
+
+
+def field_error(label: str, exc: ValueError) -> str:
+    """Caller-side message: the field or key name followed by the validator's reason."""
+    return f'{label}: {exc}' if isinstance(exc, UrlReasonError) else f'{label} {exc}'
+
+
+def own_device(db, value) -> str:
+    """The device id in force: the supplied one, else the saved one (default when no db)."""
+    return value or (registry_current_value(db, 'gpodder_device_id') if db is not None
+                     else registry_default('gpodder_device_id'))
+
+
+def server_url_text(value) -> str:
     """Normalised storage text for a server URL ('' stays empty); ValueError when invalid."""
     if not isinstance(value, str):
-        raise ValueError(f'{label} must be a string')
+        raise ValueError('must be a string')
     value = value.strip()
     reason = gpodder_client.valid_gpodder_server_url(value) if value else None
     if reason:
-        raise ValueError(f'{label}: {reason}')
+        raise UrlReasonError(reason)
     return gpodder_client.normalize_server_url(value) if value else ''
 
 
-def username_text(value, label: str = 'username') -> str:
+def username_text(value) -> str:
     if not isinstance(value, str) or ':' in value:
-        raise ValueError(f'{label} must be a string without a colon')
+        raise ValueError('must be a string without a colon')
     if len(value.strip()) > USERNAME_MAX:
-        raise ValueError(f'{label} can be at most {USERNAME_MAX} characters')
+        raise ValueError(f'can be at most {USERNAME_MAX} characters')
     return value.strip()
 
 
-def device_id_text(value, label: str = 'deviceId') -> str:
+def device_id_text(value) -> str:
     if not isinstance(value, str) or not SETTINGS_REGISTRY['gpodder_device_id'].validator(value):
-        raise ValueError(f'{label} must be {DEVICE_ID_RULE}')
+        raise ValueError(f'must be {DEVICE_ID_RULE}')
     return value
 
 
-def target_devices_text(value, own_device: str, label: str = 'targetDevices') -> str:
+def target_devices_text(value, own_device: str) -> str:
     """JSON storage text for the target list: duplicates and the own device dropped, capped."""
     valid_id = SETTINGS_REGISTRY['gpodder_device_id'].validator
     if not isinstance(value, list) or not all(isinstance(d, str) and valid_id(d) for d in value):
-        raise ValueError(f'{label} must be a list of device ids, each {DEVICE_ID_RULE}')
+        raise ValueError(f'must be a list of device ids, each {DEVICE_ID_RULE}')
     devices = [d for d in dict.fromkeys(value) if d != own_device]
     if len(devices) > GPODDER_MAX_TARGET_DEVICES:
-        raise ValueError(f'{label} can hold at most {GPODDER_MAX_TARGET_DEVICES} devices.')
+        raise ValueError(f'can hold at most {GPODDER_MAX_TARGET_DEVICES} devices.')
     return json.dumps(devices)
 
 

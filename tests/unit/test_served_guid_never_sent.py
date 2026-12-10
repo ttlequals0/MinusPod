@@ -41,10 +41,11 @@ class Wire:
 
     def _send(self, method, url, kw):
         raw = kw.get('data')
+        text = raw.decode('utf-8') if raw else None
         assert 'json' not in kw
         self.calls.append({'method': method, 'url': url, 'headers': dict(kw.get('headers') or {}),
-                           'params': kw.get('params'), 'raw': raw.decode('utf-8') if raw else None,
-                           'json': json.loads(raw.decode('utf-8')) if raw else None})
+                           'params': kw.get('params'), 'raw': text,
+                           'json': json.loads(text) if raw else None})
         path = urlsplit(url).path
         if method == 'POST' and path == '/v1/patterns':
             return FakeResponse(201, {'result': 'created', 'community_id': CID})

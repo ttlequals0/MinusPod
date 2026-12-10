@@ -94,10 +94,9 @@ def _validate_field(db, data: dict, name: str, key: str, kind: str) -> str:
             return gpodder_sync.username_text(value)
         if kind == 'device':
             return gpodder_sync.device_id_text(value)
-        own = data['deviceId'] if isinstance(data.get('deviceId'), str) else registry_current_value(db, 'gpodder_device_id')
-        return gpodder_sync.target_devices_text(value, own)
+        return gpodder_sync.target_devices_text(value, gpodder_sync.own_device(db, data.get('deviceId')))
     except ValueError as exc:
-        raise _Invalid(str(exc)) from None
+        raise _Invalid(gpodder_sync.field_error(name, exc)) from None
 
 
 def _validate(db, data: dict) -> tuple[list[tuple[str, str]], str | None]:

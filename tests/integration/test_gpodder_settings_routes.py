@@ -97,6 +97,7 @@ def test_put_empty_url_clears_and_enabled_with_empty_url_is_saved(app_client, db
     ({'username': 5}, 'username'),
     ({'password': 5}, 'password'),
     ({'targetDevices': 'phone'}, 'targetDevices'),
+    ({'targetDevices': '["phone"]'}, 'targetDevices'),
     ({'targetDevices': ['ok', 'bad id!']}, 'targetDevices'),
     ({'deviceId': 5}, 'deviceId'),
     ({'enabled': 'yes'}, 'enabled'),
