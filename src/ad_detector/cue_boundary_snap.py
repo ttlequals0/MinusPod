@@ -133,14 +133,18 @@ def cue_snap_edge_limit(record: dict, edge: str) -> float | None:
     return None if value is None else value + offset
 
 
+def cue_start_edge(cue, removed: bool) -> float:
+    """Start edge that keeps a cue out of the ad, or inside it when the cue is removed."""
+    return max(0.0, cue.start - SNAP_GAP_SECONDS) if removed else cue.end + SNAP_GAP_SECONDS
+
+
 def _start_proposal(cue, original_start: float, ad_end: float,
                     max_shift_s: float, cues, min_confidence) -> float | None:
     """Proposed start for an accepted start cue, else None."""
     if cue is None:
         return None
     removed = cue_removal_enabled(cue.details)
-    proposed = (max(0.0, cue.start - SNAP_GAP_SECONDS) if removed
-                else cue.end + SNAP_GAP_SECONDS)
+    proposed = cue_start_edge(cue, removed)
     shift = abs(proposed - original_start)
     # Removing the cue moves the edge to its far side, so widen the
     # cap by the cue's own length or a long sting gets rejected (#832).

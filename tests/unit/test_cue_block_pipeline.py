@@ -61,8 +61,7 @@ def test_knob_off_leaves_markers_and_storage_untouched(monkeypatch, storage):
     cut = _markers()
     masters = [dict(m) for m in cut]
     before = copy.deepcopy((cut, masters))
-    out = cuts._anchor_cue_blocks('s', 'ep', 1, cut, masters, _analysis(), [])
-    assert out is cut
+    assert cuts._anchor_cue_blocks('s', 'ep', 1, cut, masters, _analysis(), []) is None
     assert (cut, masters) == before
     storage.save_combined_ads.assert_not_called()
     assert processing.db.snapped == []
@@ -88,3 +87,10 @@ def test_knob_on_without_audio_analysis_is_a_noop(monkeypatch, storage):
     before = copy.deepcopy(cut)
     cuts._anchor_cue_blocks('s', 'ep', 1, cut, list(cut), None, [])
     assert cut == before
+
+
+def test_knob_on_without_cues_skips_settings_and_storage(monkeypatch, storage):
+    monkeypatch.setattr(processing, 'db', None)
+    cut = _markers()
+    assert cuts._anchor_cue_blocks('s', 'ep', 1, cut, list(cut), AudioAnalysisResult(), []) is None
+    storage.save_combined_ads.assert_not_called()

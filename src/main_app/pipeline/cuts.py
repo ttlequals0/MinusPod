@@ -368,29 +368,30 @@ def _anchor_cue_blocks(slug, episode_id, podcast_id, ads_to_remove, all_ads_with
                        audio_analysis_result, protected):
     """Start cuts at ad-break cues and join the gaps after them, mirroring the edits onto the saved markers."""
     if not ads_to_remove or not audio_analysis_result:
-        return ads_to_remove
+        return
+    cues = audio_analysis_result.get_signals_by_type('audio_cue')
+    if not cues:
+        return
     settings = resolve_feed_cue_settings(db, podcast_id)
     if settings['block_reach'] <= 0:
-        return ads_to_remove
-    cues = audio_analysis_result.get_signals_by_type('audio_cue')
+        return
     masters = {id(ad): _find_master(all_ads_with_validation, ad) for ad in ads_to_remove}
     blocks = anchor_cue_blocks(ads_to_remove, cues, settings, protected)
     if not blocks:
-        return ads_to_remove
+        return
     for block in blocks:
         for ad in block['markers']:
             master = masters.get(id(ad))
             if master is not None and master is not ad:
                 sync_block_edit(ad, master)
     snapped = [(b['cue'].details.get('template_id'), b['cue'].start)
-               for b in blocks if b['new_start'] != b['old_start']]
+               for b in blocks if b['anchored']]
     if snapped and podcast_id is not None:
         try:
             db.mark_cue_detections_snapped(podcast_id, episode_id, snapped)
         except Exception as e:
             audio_logger.warning(f"[{slug}:{episode_id}] Cue block telemetry skipped: {e}")
     storage.save_combined_ads(slug, episode_id, all_ads_with_validation)
-    return ads_to_remove
 
 
 def _complete_cut_tails(slug, episode_id, ads_to_remove, all_ads_with_validation,

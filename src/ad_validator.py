@@ -155,15 +155,23 @@ def user_trimmed_keep_ranges(corrections: list[dict]) -> list[dict]:
     return [{'start': lo, 'end': hi} for lo, hi in merge_runs(protected)]
 
 
+def _apply_hold(ad: dict, reason: str) -> str:
+    """Set held_for_review state on the ad and return its hold flag text."""
+    ad['held_for_review'] = True
+    ad['hold_reason'] = reason
+    ensure_hold_id(ad)
+    return f"INFO: Held for review ({reason})"
+
+
 def _audio_changed_hold(start: float, end: float) -> dict:
     """A held marker for confirmed audio saved against an earlier download."""
+    flags: list[str] = []
     marker = {'start': start, 'end': end, 'detection_stage': 'manual', 'confidence': 1.0,
               'reason': 'User-confirmed ad from an earlier download; audio has changed',
-              'held_for_review': True, 'hold_reason': HOLD_REASON_CONFIRM_AUDIO_CHANGED,
               'was_cut': False, '_skip_pattern_learning': True,
               'validation': {'decision': Decision.REVIEW.value, 'adjusted_confidence': 1.0,
-                             'flags': [f"INFO: Held for review ({HOLD_REASON_CONFIRM_AUDIO_CHANGED})"]}}
-    ensure_hold_id(marker)
+                             'flags': flags}}
+    flags.append(_apply_hold(marker, HOLD_REASON_CONFIRM_AUDIO_CHANGED))
     return marker
 
 
@@ -2063,10 +2071,7 @@ class AdValidator:
 
     def _mark_held(self, ad: dict, flags: list[str], reason: str) -> None:
         """Set held_for_review state on the ad dict and append a flag entry."""
-        ad['held_for_review'] = True
-        ad['hold_reason'] = reason
-        ensure_hold_id(ad)
-        flags.append(f"INFO: Held for review ({reason})")
+        flags.append(_apply_hold(ad, reason))
         # Split remainders keep the same hold_reason; tag the log line only.
         log_reason = reason
         if ad.get('_estimated_remainder'):

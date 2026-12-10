@@ -1,7 +1,7 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
 import { settingsFixture } from './fixtures/settings-page';
 import { shoot } from './fixtures/shots';
-import { sharedStub } from './fixtures/stubs';
+import { emailSettings, gpodderSettings, processingTimeouts, sharedStub, youtubeSettings } from './fixtures/stubs';
 
 const HELP = 'When an ad-break cue is followed by ads within this many seconds, the cut starts at the cue and gaps between those ads are cut too. 0 turns it off.';
 
@@ -33,26 +33,11 @@ async function mockApi(page: Page, patches: Record<string, unknown>[]) {
     else if (p.endsWith('/episodes')) body = { episodes: [], total: 0 };
     else if (p === '/settings') body = { ...settingsFixture(), audioCueDetectionEnabled: { value: true, isDefault: false } };
     else if (p === '/settings/whisper-models') body = { models: [] };
-    else if (p === '/settings/processing-timeouts') body = { softTimeoutSeconds: 3600, hardTimeoutSeconds: 7200, defaults: { softTimeoutSeconds: 3600, hardTimeoutSeconds: 7200 }, limits: { softMin: 300, hardMax: 86400 } };
+    else if (p === '/settings/processing-timeouts') body = processingTimeouts;
     else if (p === '/system/updates') body = { current: { version: '2.104.16' }, stable: null, edge: null, channel: 'stable', updateAvailable: false };
-    else if (p === '/settings/youtube') body = {
-      enabled: false, apiKeyConfigured: false, processDelayMinutes: 0, sbProbeAttempts: 6, sbProbeIntervalMinutes: 30,
-      sbWatchIntervalHours: 12, sbWatchMaxDays: 7, llmFallback: true, ceilingLlmFallback: true, captionsAsTranscript: false,
-      hidePrivate: true, transcribeFallback: false, proxyUrl: '', ytdlpExtraArgs: '',
-      ytdlp: { autoUpdate: true, version: '2026.10.15', lastUpdateAt: null, lastCheckAt: null, lastError: null, runtimePath: '', bakedVersion: '2026.09.01' },
-      cookies: { set: false, lines: 0, updatedAt: null },
-      bounds: { processDelayMinutes: [0, 1440], sbProbeAttempts: [1, 48], sbProbeIntervalMinutes: [5, 720], sbWatchIntervalHours: [1, 168], sbWatchMaxDays: [1, 90] },
-    };
-    else if (p === '/settings/gpodder') body = {
-      enabled: false, serverUrl: '', username: '', deviceId: 'minuspod', targetDevices: [], syncSubscribed: true, syncYoutube: true,
-      syncLocal: false, syncRecents: false, replaceOriginals: false, settleSeconds: 30, fullCheckHours: 24, passwordConfigured: false,
-      feedAuthEnabled: false, status: { state: 'off', blockedReason: null, lastSuccessAt: null, lastError: null, nextAttemptAt: null, pushed: {} },
-      defaults: { enabled: false, serverUrl: '', username: '', deviceId: 'minuspod', targetDevices: [], syncSubscribed: true, syncYoutube: true, syncLocal: false, syncRecents: false, replaceOriginals: false, settleSeconds: 30, fullCheckHours: 24 },
-    };
-    else if (p === '/settings/notifications/email') body = {
-      enabled: false, events: [], smtpHost: '', smtpPort: 587, smtpSecurity: 'starttls', smtpUsername: '',
-      smtpPasswordConfigured: false, fromAddress: '', recipients: '',
-    };
+    else if (p === '/settings/youtube') body = youtubeSettings;
+    else if (p === '/settings/gpodder') body = gpodderSettings;
+    else if (p === '/settings/notifications/email') body = emailSettings;
     else if (p === '/settings/update-check') body = { enabled: true, channel: 'stable' };
     else if (p === '/settings/webhooks') body = { webhooks: [] };
     else if (p === '/auth/tokens') body = { tokens: [] };
@@ -66,15 +51,17 @@ async function mockApi(page: Page, patches: Record<string, unknown>[]) {
 const noOverflow = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
 
-async function centre(page: Page, name: string | RegExp) {
-  const input = page.getByRole('spinbutton', { name });
-  for (let i = 0; i < 4; i++) {
-    await input.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
-    await page.waitForTimeout(400);
-  }
+async function checkReachInput(page: Page, shotName: string) {
+  const input = page.getByRole('spinbutton', { name: 'Block reach (seconds)' });
+  await input.scrollIntoViewIfNeeded();
   const top = await input.evaluate((el) => el.getBoundingClientRect().top);
   expect(top).toBeGreaterThan(0);
   expect(top).toBeLessThan(await page.evaluate(() => window.innerHeight));
+  const coarse = await page.evaluate(() => window.matchMedia('(pointer: coarse)').matches);
+  const box = (await input.boundingBox())!;
+  if (coarse) expect(box.height).toBeGreaterThanOrEqual(44);
+  expect(await noOverflow(page)).toBe(true);
+  await shoot(page, shotName);
 }
 
 test('the feed cue tuning override row saves block reach', async ({ page }, info) => {
@@ -85,13 +72,7 @@ test('the feed cue tuning override row saves block reach', async ({ page }, info
   const input = page.getByRole('spinbutton', { name: 'Block reach (seconds)' });
   await expect(input).toHaveValue('120');
   await expect(page.getByText(HELP, { exact: false }).first()).toBeVisible();
-  await centre(page, 'Block reach (seconds)');
-  const coarse = await page.evaluate(() => window.matchMedia('(pointer: coarse)').matches);
-  const box = (await input.boundingBox())!;
-  console.log(`[${info.project.name}] block reach input ${box.width} x ${box.height} CSS px, coarse=${coarse}`);
-  if (coarse) expect(box.height).toBeGreaterThanOrEqual(44);
-  expect(await noOverflow(page)).toBe(true);
-  await shoot(page, `feed-${info.project.name}`);
+  await checkReachInput(page, `feed-${info.project.name}`);
 
   await input.fill('0');
   await input.blur();
@@ -109,11 +90,5 @@ test('the global audio cue section lists block reach under ad cutting', async ({
   const input = page.getByRole('spinbutton', { name: 'Block reach (seconds)' });
   await expect(input).toBeVisible();
   await expect(page.getByText(HELP, { exact: true })).toBeVisible();
-  await centre(page, 'Block reach (seconds)');
-  const coarse = await page.evaluate(() => window.matchMedia('(pointer: coarse)').matches);
-  const box = (await input.boundingBox())!;
-  console.log(`[${info.project.name}] global input ${box.width} x ${box.height} CSS px, coarse=${coarse}`);
-  if (coarse) expect(box.height).toBeGreaterThanOrEqual(44);
-  expect(await noOverflow(page)).toBe(true);
-  await shoot(page, `global-${info.project.name}`);
+  await checkReachInput(page, `global-${info.project.name}`);
 });

@@ -1,6 +1,7 @@
 import { test, expect, type Locator, type Page, type Route } from '@playwright/test';
 import { mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import { processingTimeouts } from './fixtures/stubs';
 
 // Screenshots are written only when MINUSPOD_SHOTS names a directory.
 const SHOTS = process.env.MINUSPOD_SHOTS;
@@ -80,7 +81,7 @@ async function mockApi(page: Page, state: State) {
     if (p === '/auth/status') body = { passwordSet: true, authenticated: true };
     else if (p === '/settings') body = settings;
     else if (p === '/settings/whisper-models') body = { models: WHISPER_MODELS };
-    else if (p === '/settings/processing-timeouts') body = { softTimeoutSeconds: 3600, hardTimeoutSeconds: 7200, defaults: { softTimeoutSeconds: 3600, hardTimeoutSeconds: 7200 }, limits: { softMin: 300, hardMax: 86400 } };
+    else if (p === '/settings/processing-timeouts') body = processingTimeouts;
     if (body === undefined) return route.fulfill({ status: 404, contentType: 'application/json', body: '{"error":"not mocked"}' });
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
   });

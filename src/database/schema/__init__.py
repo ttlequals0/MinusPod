@@ -1952,7 +1952,6 @@ class SchemaMixin(DeferredUpgradeMixin):
         # 2.97.32: tag pass-2 auto-filed confirms by origin; runs after the
         # sponsor FK rebuild so the column exists in its final table.
         self._backfill_correction_origin(conn)
-        # The column exists from the migration list above; fill it from each episode's current original duration.
         self._backfill_correction_audio_duration(conn)
         # 2.97.37: the backfill above once stored 'differential' for 2.63.2-2.67.0 snippets.
         self._repair_differential_source_hold_reason(conn)

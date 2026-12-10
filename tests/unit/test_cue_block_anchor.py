@@ -1,4 +1,5 @@
 """Unit tests for cue block anchoring: cuts start at an ad-break cue and gaps between the ads that follow close."""
+import copy
 import os
 import tempfile
 
@@ -8,7 +9,7 @@ os.environ.setdefault('SECRET_KEY', 'test-secret')
 import pytest
 
 from ad_detector.cue_block_anchor import (
-    ANCHOR_FLAG, JOIN_FLAG, anchor_cue_blocks, sync_block_edit,
+    ANCHOR_FLAG, JOIN_FLAG, _SYNC_KEYS, anchor_cue_blocks, sync_block_edit,
 )
 from ad_detector.cue_boundary_snap import SNAP_GAP_SECONDS, cue_snap_edge_limit
 from audio_analysis.base import AudioSegmentSignal
@@ -45,7 +46,7 @@ def test_disabled_at_zero_reach():
 def test_start_anchored_at_cue_start_when_cutting_matches():
     ads = [_ad(100.0, 160.0)]
     out = anchor_cue_blocks(ads, [_cue(60.0, 68.0)], SETTINGS)
-    assert len(out) == 1 and out[0]['gaps_joined'] == 0
+    assert len(out) == 1 and out[0]['gaps_joined'] == 0 and out[0]['anchored'] is True
     assert ads[0]['start'] == pytest.approx(60.0 - SNAP_GAP_SECONDS)
     record = ads[0]['cue_snap']['start']
     assert record['block_anchor'] is True and record['original'] == 100.0
@@ -90,22 +91,21 @@ def test_reach_is_measured_from_cue_end():
     assert ads[0]['start'] == 248.5
 
 
-@pytest.mark.parametrize('cue', [
-    _cue(60.0, 68.0, conf=0.79),
-    _cue(60.0, 68.0, role='end'),
-    _cue(60.0, 68.0, role='non_ad', cue_type='show_intro'),
-    AudioSegmentSignal(60.0, 68.0, 'audio_cue', 0.95, {'source': 'spectral'}),
+@pytest.mark.parametrize('cue, anchors', [
+    (_cue(60.0, 68.0, role='start', cue_type='ad_break_start'), True),
+    (_cue(60.0, 68.0, conf=0.79), False),
+    (_cue(60.0, 68.0, role='end'), False),
+    (_cue(60.0, 68.0, role='non_ad', cue_type='show_intro'), False),
+    (AudioSegmentSignal(60.0, 68.0, 'audio_cue', 0.95, {'source': 'spectral'}), False),
 ])
-def test_ineligible_cues_are_ignored(cue):
+def test_cue_eligibility(cue, anchors):
     ads = [_ad(100.0, 160.0)]
-    assert anchor_cue_blocks(ads, [cue], SETTINGS) == []
-    assert _spans(ads) == [(100.0, 160.0)]
-
-
-def test_start_role_cue_is_eligible():
-    ads = [_ad(100.0, 160.0)]
-    anchor_cue_blocks(ads, [_cue(60.0, 68.0, role='start', cue_type='ad_break_start')], SETTINGS)
-    assert ads[0]['start'] < 60.0
+    out = anchor_cue_blocks(ads, [cue], SETTINGS)
+    if anchors:
+        assert ads[0]['start'] < 60.0
+    else:
+        assert out == []
+        assert _spans(ads) == [(100.0, 160.0)]
 
 
 def test_gap_within_reach_joined_and_beyond_reach_not():
@@ -139,7 +139,8 @@ def test_measured_episode_becomes_one_continuous_cut():
 def test_cue_inside_a_marker_only_joins():
     ads = [_ad(60.0, 100.0, detection_stage='cue_match'), _ad(150.0, 200.0)]
     out = anchor_cue_blocks(ads, [_cue(60.0, 68.0)], SETTINGS)
-    assert len(out) == 1 and out[0]['old_start'] == out[0]['new_start'] == 60.0
+    assert len(out) == 1 and out[0]['anchored'] is False
+    assert out[0]['old_start'] == out[0]['new_start'] == 60.0
     assert _spans(ads) == [(60.0, 150.0), (150.0, 200.0)]
     assert 'cue_snap' not in ads[0]
 
@@ -162,25 +163,19 @@ def test_protected_span_between_cue_and_marker_blocks_anchor(barrier):
     assert _spans(ads) == [(100.0, 160.0)]
 
 
-def test_protected_span_in_gap_stops_join():
-    ads = [_ad(100.0, 160.0), _ad(250.0, 300.0), _ad(330.0, 380.0)]
-    anchor_cue_blocks(ads, [_cue(60.0, 68.0)], SETTINGS,
-                      protected=[{'start': 270.0 + 30.0, 'end': 325.0}])
-    assert _spans(ads) == [(pytest.approx(59.95), 250.0), (250.0, 300.0), (330.0, 380.0)]
-
-
-def test_keep_like_marker_in_gap_stops_join():
-    keep = _ad(170.0, 240.0, action_applied='keep', was_cut=False)
-    ads = [_ad(100.0, 160.0), keep, _ad(250.0, 300.0)]
-    anchor_cue_blocks(ads, [_cue(60.0, 68.0)], SETTINGS)
-    assert _spans(ads) == [(pytest.approx(59.95), 160.0), (170.0, 240.0), (250.0, 300.0)]
-
-
-def test_reviewer_rejected_marker_in_gap_stops_join():
-    rejected = _ad(170.0, 240.0, reviewer_verdict='reject', source='reviewer', was_cut=False)
-    ads = [_ad(100.0, 160.0), rejected, _ad(250.0, 300.0)]
-    anchor_cue_blocks(ads, [_cue(60.0, 68.0)], SETTINGS)
-    assert ads[0]['end'] == 160.0 and ads[2]['start'] == 250.0
+@pytest.mark.parametrize('between, protected', [
+    ([_ad(250.0, 300.0), _ad(330.0, 380.0)], [{'start': 300.0, 'end': 325.0}]),
+    ([_ad(170.0, 240.0, action_applied='keep', was_cut=False), _ad(250.0, 300.0)], []),
+    ([_ad(170.0, 240.0, reviewer_verdict='reject', source='reviewer', was_cut=False),
+      _ad(250.0, 300.0)], []),
+], ids=['protected_span', 'keep_like_marker', 'reviewer_rejected_marker'])
+def test_barrier_in_gap_stops_join(between, protected):
+    ads = [_ad(100.0, 160.0), *between]
+    before = _spans(ads[1:])
+    anchor_cue_blocks(ads, [_cue(60.0, 68.0)], SETTINGS, protected=protected)
+    assert _spans(ads[1:]) == before
+    first_end = 250.0 if protected else 160.0
+    assert _spans(ads[:1]) == [(pytest.approx(59.95), first_end)]
 
 
 def test_confident_show_cue_stops_anchor_and_join():
@@ -294,3 +289,18 @@ def test_anchor_never_moves_a_start_later():
     ad = _ad(62.0, 160.0)
     anchor_cue_blocks([ad], [_cue(60.0, 68.0)], {**SETTINGS, 'cut_matches': False})
     assert ad['start'] == 62.0
+
+
+def test_sync_keys_cover_every_field_a_block_edit_writes():
+    cases = [([_ad(100.0, 160.0), _ad(250.0, 300.0)], _cue(60.0, 68.0)),
+             ([_ad(60.0, 100.0), _ad(150.0, 200.0)], _cue(60.0, 68.0))]
+    rich = dict(quote_aligned_start=True, quote_start=100.0, quote_aligned_end=True, quote_end=160.0,
+                word_timed_start=100.0, word_timed_end=160.0, reviewer_locked_start=100.0,
+                reviewer_locked_end=160.0, end_extended_by_content=True, tail_splice_snap={'x': 1})
+    for ads, cue in cases:
+        ads[0].update(rich)
+        before = [copy.deepcopy(a) for a in ads]
+        anchor_cue_blocks(ads, [cue], SETTINGS)
+        for old, new in zip(before, ads, strict=True):
+            touched = {k for k in set(old) | set(new) if old.get(k) != new.get(k)}
+            assert touched - {'validation'} <= set(_SYNC_KEYS)

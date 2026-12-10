@@ -982,7 +982,7 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
 
             # After every sweep and approval so none can pull the block edges back; saved markers follow.
             if not sponsorblock_only:
-                ads_to_remove = cuts._anchor_cue_blocks(
+                cuts._anchor_cue_blocks(
                     slug, episode_id, podcast_id, ads_to_remove, all_ads_with_validation,
                     audio_analysis_result,
                     [*pass1_hard, *pass1_reviewer_rejects, *trim_ranges])

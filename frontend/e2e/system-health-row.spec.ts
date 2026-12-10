@@ -2,7 +2,7 @@ import { test, expect, type Page, type Route } from '@playwright/test';
 import { settingsFixture } from './fixtures/settings-page';
 import { setTextScale } from './fixtures/text-scale';
 import { SHOTS, shoot as capture } from './fixtures/shots';
-import { sharedStub } from './fixtures/stubs';
+import { sharedStub, processingTimeouts } from './fixtures/stubs';
 
 const WIDTHS = [320, 390, 768, 1280, 1440];
 
@@ -27,7 +27,7 @@ async function mockApi(page: Page, patternServer: unknown) {
     let body: unknown;
     if (p === '/settings') body = settingsFixture();
     else if (p === '/settings/whisper-models') body = { models: [] };
-    else if (p === '/settings/processing-timeouts') body = { softTimeoutSeconds: 3600, hardTimeoutSeconds: 7200, defaults: { softTimeoutSeconds: 3600, hardTimeoutSeconds: 7200 }, limits: { softMin: 300, hardMax: 86400 } };
+    else if (p === '/settings/processing-timeouts') body = processingTimeouts;
     else if (p === '/settings/webhooks') body = { webhooks: [] };
     else if (p === '/auth/tokens') body = { tokens: [] };
     else if (p === '/system/status') body = status(patternServer);

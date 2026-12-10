@@ -17,9 +17,9 @@ from config import (
     is_template_cue,
 )
 from ad_detector.cue_boundary_snap import (
-    SNAP_GAP_SECONDS,
     _cue_role,
     cue_removal_enabled,
+    cue_start_edge,
     show_cue_overlapping,
     snap_record,
 )
@@ -30,6 +30,7 @@ from utils.markers import (
     invalidate_tail_provenance,
     invalidate_word_timed_edges,
     is_reviewer_rejected,
+    overlaps_any_span,
 )
 
 logger = logging.getLogger('podcast.claude.cue_block')
@@ -44,10 +45,6 @@ _SYNC_KEYS = (
     'quote_aligned_start', 'quote_start', 'quote_aligned_end', 'quote_end',
     'word_timed_start', 'word_timed_end', 'reviewer_locked_start', 'reviewer_locked_end',
 )
-
-
-def _span(item) -> tuple[float, float]:
-    return float(item['start']), float(item['end'])
 
 
 def _eligible(marker: dict) -> bool:
@@ -69,8 +66,13 @@ def _add_flag(marker: dict, note: str) -> None:
         flags.append(note)
 
 
-def _overlaps(spans, lo: float, hi: float) -> bool:
-    return any(s < hi - EDGE_TOLERANCE and e > lo + EDGE_TOLERANCE for s, e in spans)
+def _finish_edit(marker: dict, flag: str) -> None:
+    """Drop edge provenance the edit made stale and mark the marker as block-edited."""
+    invalidate_quote_alignment(marker)
+    invalidate_word_timed_edges(marker)
+    drop_stale_reviewer_locks(marker)
+    marker['_skip_pattern_learning'] = True
+    _add_flag(marker, flag)
 
 
 def sync_block_edit(source: dict, target: dict) -> None:
@@ -93,24 +95,15 @@ def _move_start(marker: dict, proposed: float, cue, removed: bool) -> None:
     record['remove_with_ad'] = removed
     record['block_anchor'] = True
     marker['cue_snap'] = {**(marker.get('cue_snap') or {}), 'start': record}
-    invalidate_quote_alignment(marker)
-    invalidate_word_timed_edges(marker)
-    drop_stale_reviewer_locks(marker)
-    marker['_skip_pattern_learning'] = True
-    _add_flag(marker, ANCHOR_FLAG)
+    _finish_edit(marker, ANCHOR_FLAG)
 
 
-def _extend_end(marker: dict, new_end: float, cue) -> None:
+def _extend_end(marker: dict, new_end: float) -> None:
     block = marker.setdefault('cue_block', {})
     block.setdefault('original_end', float(marker['end']))
-    block['cue_start'] = round(float(cue.start), 3)
     invalidate_tail_provenance(marker, new_end)
     marker['end'] = round(new_end, 3)
-    invalidate_quote_alignment(marker)
-    invalidate_word_timed_edges(marker)
-    drop_stale_reviewer_locks(marker)
-    marker['_skip_pattern_learning'] = True
-    _add_flag(marker, JOIN_FLAG)
+    _finish_edit(marker, JOIN_FLAG)
 
 
 def anchor_cue_blocks(markers: list[dict], cues: list, settings: dict,
@@ -136,14 +129,14 @@ def anchor_cue_blocks(markers: list[dict], cues: list, settings: dict,
 
     cut = sorted((m for m in markers if _eligible(m)), key=lambda m: m['start'])
     # Ineligible markers in the list (kept, rejected) are barriers; a held one is not.
-    barriers = [_span(p) for p in protected]
-    barriers += [_span(m) for m in markers
-                 if not _eligible(m) and not is_pending_review(m)]
+    barriers = [*protected, *(m for m in markers
+                              if not _eligible(m) and not is_pending_review(m))]
 
     def blocked(lo: float, hi: float, origin) -> bool:
         if hi - lo <= EDGE_TOLERANCE:
             return False
-        if _overlaps(barriers, lo, hi) or show_cue_overlapping(cues, lo, hi, min_confidence):
+        if (overlaps_any_span(barriers, lo + EDGE_TOLERANCE, hi - EDGE_TOLERANCE)
+                or show_cue_overlapping(cues, lo, hi, min_confidence)):
             return True
         # A new cue ends this block or starts another; a duplicate match of the origin does not.
         return any(c is not origin and c.end > lo and c.start < hi
@@ -157,7 +150,7 @@ def anchor_cue_blocks(markers: list[dict], cues: list, settings: dict,
         changed: list[dict] = []
         if host is not None:
             tail = host
-            old_start = new_start = float(host['start'])
+            removed = False
         else:
             tail = next((m for m in cut if m['start'] > cue.start), None)
             if (tail is None or tail['start'] - cue.end > reach or _immovable(tail)
@@ -167,14 +160,13 @@ def anchor_cue_blocks(markers: list[dict], cues: list, settings: dict,
             removed = (cue_removal_enabled(details)
                        and cue_cuts_matches(details.get('cue_type', AUDIO_CUE_TYPE_DEFAULT),
                                             details.get('cut_matches'), cut_default))
-            proposed = (max(0.0, cue.start - SNAP_GAP_SECONDS) if removed
-                        else cue.end + SNAP_GAP_SECONDS)
-            old_start = float(tail['start'])
-            new_start = old_start
-            if proposed < old_start - 0.01:
-                _move_start(tail, proposed, cue, removed)
-                new_start = tail['start']
-                changed.append(tail)
+        first = tail
+        old_start = float(first['start'])
+        proposed = cue_start_edge(cue, removed)
+        anchored = host is None and proposed < old_start - 0.01
+        if anchored:
+            _move_start(first, proposed, cue, removed)
+            changed.append(first)
 
         gaps = 0
         cur_end = float(tail['end'])
@@ -186,17 +178,17 @@ def anchor_cue_blocks(markers: list[dict], cues: list, settings: dict,
             if gap > EDGE_TOLERANCE:
                 if (gap > reach or _immovable(tail) or blocked(cur_end, nxt['start'], cue)):
                     break
-                _extend_end(tail, nxt['start'], cue)
-                if not any(tail is m for m in changed):
+                _extend_end(tail, nxt['start'])
+                if not (anchored and tail is first):
                     changed.append(tail)
                 gaps += 1
             cur_end = float(nxt['end'])
             tail = nxt
 
         if changed:
-            summary = {'cue': cue, 'old_start': old_start, 'new_start': new_start,
-                       'gaps_joined': gaps, 'markers': changed}
-            blocks.append(summary)
+            new_start = float(first['start'])
+            blocks.append({'cue': cue, 'anchored': anchored, 'old_start': old_start,
+                           'new_start': new_start, 'gaps_joined': gaps, 'markers': changed})
             logger.info(
                 f"Cue block: cue {cue.start:.1f}s, start {old_start:.1f}s -> "
                 f"{new_start:.1f}s, {gaps} gap(s) joined")

@@ -606,23 +606,19 @@ class PatternMixin:
         cross-episode FP matching.
         """
         conn = self.get_connection()
-        audio_duration = None
-        if podcast_id is not None and episode_id:
-            row = conn.execute(
-                "SELECT original_duration FROM episodes WHERE podcast_id = ? AND episode_id = ?",
-                (podcast_id, episode_id)).fetchone()
-            audio_duration = row['original_duration'] if row and (row['original_duration'] or 0) > 0 else None
         cursor = conn.execute(
             """INSERT INTO pattern_corrections
                (pattern_id, episode_id, podcast_title, episode_title, correction_type,
                 original_bounds, corrected_bounds, text_snippet, sponsor_id, podcast_id,
                 source_hold_reason, origin, hold_id, addressing_mode, audio_duration)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                       (SELECT original_duration FROM episodes
+                        WHERE podcast_id = ? AND episode_id = ? AND original_duration > 0))""",
             (pattern_id, episode_id, podcast_title, episode_title, correction_type,
              json.dumps(original_bounds) if original_bounds else None,
              json.dumps(corrected_bounds) if corrected_bounds else None,
              text_snippet, sponsor_id, podcast_id, source_hold_reason, origin, hold_id,
-             addressing_mode, audio_duration)
+             addressing_mode, podcast_id, episode_id)
         )
         conn.commit()
         return cursor.lastrowid
