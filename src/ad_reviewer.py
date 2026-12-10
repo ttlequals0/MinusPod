@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from typing import Literal
 from collections.abc import Callable
 
-from cancel import CANCEL_EXCEPTIONS
+from cancel import STOP_EXCEPTIONS
 from config import (
     AD_CATEGORIES,
     CUE_MATCH_STAGE,
@@ -1399,7 +1399,7 @@ class AdReviewer:
                 accepted_ads, resurrection_eligible, segments,
                 episode_meta, pass_num, pass_model, pass_provider,
             )
-        except (ProviderRateLimitedError, *CANCEL_EXCEPTIONS):
+        except (ProviderRateLimitedError, *STOP_EXCEPTIONS):
             raise
         except Exception as e:
             logger.error(
@@ -1735,7 +1735,7 @@ class AdReviewer:
                 idx = futures[fut]
                 try:
                     ordered[idx] = fut.result()
-                except CANCEL_EXCEPTIONS:
+                except STOP_EXCEPTIONS:
                     for pending in futures:
                         pending.cancel()
                     raise
@@ -2228,7 +2228,7 @@ class AdReviewer:
                     model, 'trim_recovery', TRIM_RECOVERY_JSON_SCHEMA,
                     'Ad sub-span inside the original candidate.', provider=provider),
             )
-        except CANCEL_EXCEPTIONS:
+        except STOP_EXCEPTIONS:
             raise
         except Exception as e:
             # call_llm never raises by contract; belt-and-braces so a bug

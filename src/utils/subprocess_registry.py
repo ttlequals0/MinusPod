@@ -21,7 +21,8 @@ import run_context
 logger = logging.getLogger(__name__)
 
 _lock = threading.Lock()
-_processes: set[subprocess.Popen] = set()
+# Child -> owning run id; None for shared processes such as the transcription helper.
+_processes: dict[subprocess.Popen, str | None] = {}
 
 
 def _is_ffmpeg_command(args) -> bool:
@@ -38,14 +39,14 @@ def _record_ffmpeg_elapsed(started: float | None) -> None:
     run_context.record_ffmpeg_elapsed(time.monotonic() - started)
 
 
-def register(proc: subprocess.Popen) -> None:
+def register(proc: subprocess.Popen, run_id: str | None = None) -> None:
     with _lock:
-        _processes.add(proc)
+        _processes[proc] = run_id
 
 
 def unregister(proc: subprocess.Popen) -> None:
     with _lock:
-        _processes.discard(proc)
+        _processes.pop(proc, None)
 
 
 def terminate_all(timeout: float = 5.0) -> None:
@@ -57,6 +58,20 @@ def terminate_all(timeout: float = 5.0) -> None:
         return
 
     logger.warning("subprocess_registry: terminating %d tracked processes", len(victims))
+    _terminate(victims, timeout)
+
+
+def terminate_run(run_id: str, timeout: float = 5.0) -> int:
+    """SIGTERM then SIGKILL the live children tagged with run_id; returns how many were signalled."""
+    with _lock:
+        victims = [p for p, owner in _processes.items() if owner == run_id and p.poll() is None]
+    if victims:
+        logger.warning("subprocess_registry: terminating %d child(ren) of run %s", len(victims), run_id)
+        _terminate(victims, timeout)
+    return len(victims)
+
+
+def _terminate(victims: list, timeout: float) -> None:
     for proc in victims:
         if proc.poll() is None:
             try:
@@ -86,7 +101,7 @@ def tracked_popen(*args, **kwargs) -> Iterator[subprocess.Popen]:
     command = args[0] if args else kwargs.get('args')
     started = time.monotonic() if _is_ffmpeg_command(command) else None
     proc = subprocess.Popen(*args, **kwargs)
-    register(proc)
+    register(proc, run_id=run_context.current_run_id())
     try:
         yield proc
     finally:
@@ -133,7 +148,7 @@ def tracked_run(
         stderr=stderr,
         **kwargs,
     )
-    register(proc)
+    register(proc, run_id=run_context.current_run_id())
     try:
         try:
             stdout_data, stderr_data = proc.communicate(input=input, timeout=timeout)

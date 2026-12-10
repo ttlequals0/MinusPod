@@ -35,7 +35,7 @@ from whisper_pool import get_pool
 # Singletons are bound in main_app/__init__.py before this submodule
 # is loaded by the explicit `from main_app.background import ...` at
 # the bottom of that file, so the apparent circular import is safe.
-from main_app import db, storage, shutdown_event
+from main_app import db, hard_timeout, storage, shutdown_event
 from main_app.pipeline.admission import _active_phases_for_admission, _admission_gates, _required_providers_for_admission, _resolve_route_snapshot
 import recents_feed
 
@@ -43,6 +43,7 @@ refresh_logger = logging.getLogger('podcast.refresh')
 audio_logger = logging.getLogger('podcast.audio')
 
 IDLE_WAIT_SECONDS = 5.0
+WAITER_POLL_SECONDS = 10
 # Idle wait while a hold blocks every pending row: the scan reads up to
 # BLOCKED_SCAN_MAX_ROWS, so repeating it on the short tick is wasted work.
 HELD_IDLE_WAIT_SECONDS = 30.0
@@ -549,11 +550,9 @@ def _wait_for_claimed_episode(queue_id: int, slug: str, episode_id: str) -> None
     from processing_queue import ProcessingQueue
     from rate_limit_hold import any_hold_active
     try:
-        # Wait for processing to complete (poll status).
-        # Cap at the hard timeout so this waiter outlives a slow
-        # but successful job when the user has raised the limit.
-        from processing_timeouts import get_hard_timeout
-        max_wait = get_hard_timeout()
+        # Follow the run until it ends. The hard timeout enforcer ends a hung
+        # run (failing the episode and freeing the slot), so no cap here: a
+        # waiter that gave up first would requeue a row the enforcer is about to fail.
         waited = 0
         queue = ProcessingQueue()
         # Consecutive polls where the row says processing but no
@@ -561,9 +560,9 @@ def _wait_for_claimed_episode(queue_id: int, slug: str, episode_id: str) -> None
         # that just finished write its status first.
         orphan_polls = 0
         deleted = False
-        while waited < max_wait and not shutdown_event.is_set():
-            shutdown_event.wait(timeout=10)
-            waited += 10
+        while not shutdown_event.is_set():
+            shutdown_event.wait(timeout=WAITER_POLL_SECONDS)
+            waited += WAITER_POLL_SECONDS
             episode = db.get_episode_state(slug, episode_id)
             if episode is None:
                 deleted = True
@@ -752,6 +751,7 @@ def background_queue_processor():
                     _run_maintenance_tick(registry)
 
                 transcriber_local.unload_whisper_if_idle()
+                hard_timeout.enforce_if_due()
 
                 # Provider health probe (#806): own interval, independent of the
                 # maintenance cadence above.
@@ -859,6 +859,7 @@ def background_queue_processor():
                     while run.is_alive():
                         run.join(timeout=IDLE_WAIT_SECONDS)
                         transcriber_local.unload_whisper_if_idle()
+                        hard_timeout.enforce_if_due()
 
             except Exception as e:
                 refresh_logger.error(f"Queue processor error: {e}")

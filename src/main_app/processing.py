@@ -11,7 +11,7 @@ from ad_validator import user_trimmed_keep_ranges
 import audio_peaks
 from audio_processor import AudioProcessor
 from cancel import (
-    CANCEL_EXCEPTIONS, ProcessingCancelled, ProcessingOwnershipLost, _check_cancel,
+    STOP_EXCEPTIONS, ProcessingCancelled, ProcessingHardTimeout, ProcessingOwnershipLost, _check_cancel,
     _cancel_events, _cancel_events_lock,
 )
 
@@ -68,6 +68,7 @@ from utils.memory import trim_idle_memory
 audio_logger = logging.getLogger('podcast.audio')
 
 from main_app.episode_context import EpisodeContext
+from main_app import hard_timeout
 from main_app.pipeline import common, transcribe, signals, detect, review, cuts, keep_rules, verify, publish, finalize, admission, failure, recut
 from main_app.pipeline import sponsorblock as sb_stage
 # Stage modules resolve every singleton through this module (pipeline.shared).
@@ -174,11 +175,24 @@ def _trim_when_drained(queue):
         audio_logger.debug("Idle memory trim check failed: %s", exc)
 
 
+def _remove_partial_output(slug, episode_id, run_id, queue, episode_at_start):
+    """Remove a stopped run's partial replacement; returns (still_owned, replacement_published)."""
+    try:
+        podcast_row = db.get_podcast_row(slug)
+        return _cleanup_cancelled_processing_output(
+            slug, episode_id, run_id, queue, episode_at_start,
+            keep_original=not has_upstream_audio(podcast_row))
+    except Exception as cleanup_err:
+        audio_logger.warning(f"[{slug}:{episode_id}] Failed to clean up partial file: {cleanup_err}")
+        return queue.owns(run_id, allow_cancel_requested=True), False
+
+
 def _process_episode_background(slug, episode_id, original_url, title, podcast_name, description, artwork_url, published_at=None, cancel_event=None, run_id=None):
     """Background thread wrapper for process_episode with queue management."""
     ctx = run_context.begin(slug, episode_id, run_id=run_id)
     ctx.llm_cancel_check = lambda: _check_cancel(cancel_event, slug, episode_id, run_id)
-    ctx.llm_cancel_exceptions = CANCEL_EXCEPTIONS
+    ctx.llm_cancel_exceptions = STOP_EXCEPTIONS
+    ctx.arm_deadline()
     queue = ProcessingQueue()
     start_time = time.time()
     # The run log is bracketed here, not inside process_episode: the fallback
@@ -193,22 +207,33 @@ def _process_episode_background(slug, episode_id, original_url, title, podcast_n
             process_episode(slug, episode_id, original_url, title, podcast_name,
                             description, artwork_url, published_at,
                             cancel_event=cancel_event, run_id=run_id)
+    except ProcessingHardTimeout as exc:
+        ctx.disarm_deadline()
+        db.clear_leaked_transaction(audio_logger, 'episode processing (hard timeout)')
+        if queue.owns(run_id, allow_cancel_requested=True):
+            audio_logger.error(f"[{slug}:{episode_id}] {exc}; cleaning up partial files")
+            _, replacement_published = _remove_partial_output(
+                slug, episode_id, run_id, queue, episode_at_start)
+            if replacement_published:
+                audio_logger.warning(
+                    f"[{slug}:{episode_id}] The replacement was already published; leaving the episode as is")
+            else:
+                try:
+                    failure._handle_processing_failure(
+                        slug, episode_id, title, podcast_name,
+                        db.get_episode(slug, episode_id), exc, start_time)
+                except Exception as handler_err:
+                    audio_logger.error(f"[{slug}:{episode_id}] Failed to handle failure: {handler_err}")
+        else:
+            audio_logger.error(f"[{slug}:{episode_id}] Stopping without publishing: {exc}")
     except ProcessingCancelled:
         # Clear any transaction the aborted run left open so the status
         # reset below writes on a clean connection (issue #566).
         db.clear_leaked_transaction(audio_logger, 'episode processing (cancel)')
         if queue.owns(run_id, allow_cancel_requested=True):
             audio_logger.info(f"[{slug}:{episode_id}] Cancelled - cleaning up partial files")
-            try:
-                podcast_row = db.get_podcast_row(slug)
-                still_owned, replacement_published = (
-                    _cleanup_cancelled_processing_output(
-                        slug, episode_id, run_id, queue, episode_at_start,
-                        keep_original=not has_upstream_audio(podcast_row)))
-            except Exception as cleanup_err:
-                audio_logger.warning(f"[{slug}:{episode_id}] Failed to clean up partial file: {cleanup_err}")
-                still_owned = queue.owns(run_id, allow_cancel_requested=True)
-                replacement_published = False
+            still_owned, replacement_published = _remove_partial_output(
+                slug, episode_id, run_id, queue, episode_at_start)
             try:
                 if still_owned and queue.owns(run_id, allow_cancel_requested=True):
                     if not replacement_published:
@@ -276,7 +301,7 @@ def start_background_processing(slug, episode_id, original_url, title, podcast_n
     get_pool().refresh()
 
     # Check if already processing this episode
-    if queue.is_processing(slug, episode_id):
+    if queue.is_processing(slug, episode_id) or hard_timeout.has_live_orphan(slug, episode_id):
         return False, "already_processing"
 
     # Only the background leader runs episodes, so every per-run state and
@@ -1354,9 +1379,13 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
                     audio_logger.warning(
                         f"[{slug}:{episode_id}] Failed to remove the unpublished render: {e}")
 
-    except ProcessingCancelled:
+    except (ProcessingCancelled, ProcessingHardTimeout):
         if not markers_published:
             recut._restore_saved_markers(slug, episode_id, episode_data)
+        _settle_provider_reservations()
+        raise
+    except ProcessingOwnershipLost:
+        # A run that lost its slot must not write markers a newer run may own.
         _settle_provider_reservations()
         raise
     except Exception as e:

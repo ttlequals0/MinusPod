@@ -12,6 +12,7 @@ from contextlib import ExitStack
 from dataclasses import dataclass
 from pathlib import Path
 
+import run_context
 from config import FFMPEG_LONG_TIMEOUT, FFPROBE_TIMEOUT
 from utils.audio import get_audio_duration
 from utils import subprocess_registry
@@ -356,7 +357,7 @@ class _PcmPipe:
         self.proc = subprocess.Popen(
             _decode_command(path),
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        subprocess_registry.register(self.proc)
+        subprocess_registry.register(self.proc, run_id=run_context.current_run_id())
         self.stderr = b''
         self.drain = threading.Thread(target=self._drain_stderr, daemon=True)
         self.drain.start()

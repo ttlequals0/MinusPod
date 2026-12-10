@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from typing import NamedTuple
 
 from audio_enforcer import AudioEnforcer
-from cancel import CANCEL_EXCEPTIONS, _check_cancel
+from cancel import STOP_EXCEPTIONS, _check_cancel
 from llm_client import (
     get_llm_client, get_api_key, route_has_credential, LLMClient,
     is_connectivity_error, is_retryable_error, is_not_found_error,
@@ -1585,7 +1585,7 @@ class AdDetector:
             percent = progress_base + int((done / total) * progress_range)
             try:
                 progress_callback(f"detecting:{done}/{total}", percent)
-            except CANCEL_EXCEPTIONS:
+            except STOP_EXCEPTIONS:
                 raise
             except Exception as e:
                 logger.warning(f"progress_callback raised: {e}")
@@ -1631,7 +1631,7 @@ class AdDetector:
                 try:
                     ordered[i] = fut.result()
                     _report_progress()
-                except CANCEL_EXCEPTIONS:
+                except STOP_EXCEPTIONS:
                     stop_event.set()
                     for pending in futures:
                         pending.cancel()
@@ -1726,7 +1726,7 @@ class AdDetector:
                 for fut in as_completed(futures):
                     try:
                         _handle(futures[fut], fut.result)
-                    except CANCEL_EXCEPTIONS:
+                    except STOP_EXCEPTIONS:
                         for pending in futures:
                             pending.cancel()
                         raise
@@ -2259,7 +2259,7 @@ class AdDetector:
                 "windows_failure_classes": window_losses,
             }
 
-        except CANCEL_EXCEPTIONS:
+        except STOP_EXCEPTIONS:
             raise
         except Exception as e:
             logger.error(f"[{slug}:{episode_id}] Ad detection failed: {e}")
@@ -2720,7 +2720,7 @@ class AdDetector:
                         result = {"ads": inverted, "status": "success",
                                   "raw_response": "", "prompt": "keep-content inversion",
                                   "model": model}
-                except CANCEL_EXCEPTIONS:
+                except STOP_EXCEPTIONS:
                     raise
                 except Exception as e:
                     logger.warning(f"[{slug}:{episode_id}] keep-content errored, "
@@ -3824,7 +3824,7 @@ class AdDetector:
                 "windows_failure_classes": window_losses,
             }
 
-        except CANCEL_EXCEPTIONS:
+        except STOP_EXCEPTIONS:
             raise
         except Exception as e:
             logger.error(f"[{slug}:{episode_id}] Verification detection failed: {e}")

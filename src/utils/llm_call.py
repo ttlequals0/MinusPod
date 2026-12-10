@@ -809,11 +809,11 @@ def _failover_route(phase: str, provider_key: str, credential_slot: str, model: 
 def _failover_result_error(fo_error, original_error):
     """Keep the original error unless the standby rejected the request shape (400/422)
     or returned a run-control outcome (hold, cancel, account change)."""
-    from cancel import ProcessingCancelled
+    from cancel import ProcessingCancelled, ProcessingHardTimeout
     if fo_error is None or fo_error is original_error:
         return original_error
     if isinstance(fo_error, (ProviderRateLimitedError, ProviderAccountChangedError,
-                             ProcessingCancelled)):
+                             ProcessingCancelled, ProcessingHardTimeout)):
         wins = True
     else:
         wins = (getattr(fo_error, 'status_code', None) in (400, 422)
@@ -989,10 +989,9 @@ def call_llm(
                 except ReasoningExhaustedError as e:
                     error = e
                 except Exception as retry_error:
-                    from cancel import ProcessingCancelled, ProcessingOwnershipLost
+                    from cancel import STOP_EXCEPTIONS
                     if partial is None or isinstance(
-                            retry_error, (ProcessingCancelled, ProcessingOwnershipLost,
-                                          ProviderAccountChangedError)):
+                            retry_error, (*STOP_EXCEPTIONS, ProviderAccountChangedError)):
                         raise
                     logger.warning(
                         f"[{slug}:{episode_id}] {call_label} retry failed ({retry_error}); "

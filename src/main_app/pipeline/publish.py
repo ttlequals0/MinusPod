@@ -10,9 +10,7 @@ from ad_chapters import (
 )
 
 from audio_processor import get_replacement_duration
-from cancel import (
-    ProcessingCancelled, ProcessingOwnershipLost,
-)
+from cancel import STOP_EXCEPTIONS
 
 from utils.audio import get_audio_duration
 from utils.time import (
@@ -708,8 +706,7 @@ def _generate_assets(slug, episode_id, segments, all_cuts, episode_description,
                         chapters = None
                         chapters_gen.chapters_degraded = True
                         chapters_gen.chapters_degradation_reason = hold_message(hold_until, e)
-                    except (ProviderAccountChangedError, ProcessingCancelled,
-                            ProcessingOwnershipLost):
+                    except (ProviderAccountChangedError, *STOP_EXCEPTIONS):
                         raise
                     except Exception:
                         audio_logger.exception(
@@ -740,7 +737,7 @@ def _generate_assets(slug, episode_id, segments, all_cuts, episode_description,
                             slug, episode_id, chapters or {'version': '1.2.0'}, merged,
                             all_cuts, audio_path, audio_duration, True,
                             f"Generated {len(topic)} chapters", pending_assets=pending_assets)
-    except (ProviderAccountChangedError, ProcessingCancelled, ProcessingOwnershipLost, ChapterTagError):
+    except (ProviderAccountChangedError, *STOP_EXCEPTIONS, ChapterTagError):
         publish_assets = False
         raise
     except Exception as e:

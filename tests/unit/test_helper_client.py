@@ -14,6 +14,7 @@ import pytest
 from tests.app_bootstrap import bootstrap
 bootstrap('helper_client_')
 
+import cancel
 import processing_timeouts
 import run_context
 import transcriber
@@ -475,6 +476,25 @@ def test_user_cancel_reaches_the_helper_and_reraises_the_run_exception(client, c
     assert load(client).fresh is False
     assert not client.is_busy()
     assert len(list(decode(client, info, segments=2)[0])) == 2
+
+
+def test_run_deadline_surfaces_as_the_timeout_not_a_helper_crash(client, monkeypatch):
+    monkeypatch.setattr(processing_timeouts, 'get_hard_timeout', lambda: 100)
+    ctx = run_context.begin('feed', 'ep1')
+    ctx.llm_cancel_check = lambda: cancel._check_cancel(None, 'feed', 'ep1')
+    ctx.llm_cancel_exceptions = cancel.STOP_EXCEPTIONS
+    ctx.arm_deadline()
+    try:
+        info = load(client)
+        pid = client.spawned[0].pid
+        segs, _ = decode(client, info, segments=50, delay_s=0.5)
+        ctx.started_at = time.monotonic() - 500
+        with pytest.raises(cancel.ProcessingHardTimeout, match='hard timeout of 100s'):
+            list(segs)
+    finally:
+        run_context.end(ctx)
+    assert client.spawned[0].pid == pid and client.spawned[0].poll() is None
+    assert not client.is_busy()
 
 
 def test_helper_that_ignores_cancel_is_killed_after_the_grace_and_next_decode_restarts(client, cancel_context, monkeypatch):

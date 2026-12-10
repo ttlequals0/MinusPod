@@ -3,6 +3,7 @@ import logging
 import threading
 import time
 
+import processing_timeouts
 import run_context
 from processing_queue import ProcessingQueue
 
@@ -23,7 +24,16 @@ class ProcessingOwnershipLost(Exception):
     """Raised when a worker cannot prove that it still owns its run."""
 
 
+class ProcessingHardTimeout(TimeoutError):
+    """Raised when a run outlives the hard timeout; a failure, not a cancel."""
+
+    def __init__(self, limit):
+        super().__init__(f"Processing stopped at the hard timeout of {limit}s")
+
+
 CANCEL_EXCEPTIONS = (ProcessingCancelled, ProcessingOwnershipLost)
+# Re-raise untouched at sites that must not swallow a run stop; CANCEL_EXCEPTIONS means the user cancelled.
+STOP_EXCEPTIONS = CANCEL_EXCEPTIONS + (ProcessingHardTimeout,)
 
 
 def _check_cancel(cancel_event, slug, episode_id, run_id=None):
@@ -43,6 +53,17 @@ def _check_cancel(cancel_event, slug, episode_id, run_id=None):
         if state != 'running':
             raise ProcessingOwnershipLost(
                 f"Processing ownership lost for {slug}:{episode_id} ({run_id})")
+    _check_deadline(run_id)
+
+
+def _check_deadline(run_id):
+    """Raise once the calling run is older than the hard timeout; after the cancel checks so they win."""
+    ctx = run_context.current()
+    if ctx is None or not ctx.deadline_armed or (run_id and ctx.run_id != run_id):
+        return
+    limit = processing_timeouts.get_hard_timeout()
+    if time.monotonic() - ctx.started_at >= limit:
+        raise ProcessingHardTimeout(limit)
 
 
 def request_cancellation(slug, episode_id, *, expected_run_id=None) -> str | None:

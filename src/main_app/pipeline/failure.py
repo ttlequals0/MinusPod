@@ -88,27 +88,34 @@ def _requeue_episode_after_hold(db, slug, episode_id, episode_title,
 
 
 def _handle_processing_failure(slug, episode_id, episode_title, podcast_name,
-                                episode_data, error, start_time, run_stats=None):
-    """Handle processing failure: GPU cleanup, retry logic, error recording."""
+                                episode_data, error, start_time, run_stats=None,
+                                release_gpu=True):
+    """Handle processing failure: GPU cleanup, retry logic, error recording.
+
+    release_gpu=False skips unloading models, for a caller that is not the run's own thread.
+    """
+    ctx = run_context.current()
+    if ctx is not None:
+        ctx.disarm_deadline()  # the run is already failing; its ownership checks below must not raise the timeout
     common._require_publication_owner(slug, episode_id)
     processing_time = time.time() - start_time
     error_text = str(error)
 
-    try:
-        from transcriber.local import _unload_local_models
-        from utils.gpu import clear_gpu_memory
-        clear_gpu_memory()
-        _unload_local_models()
-        audio_logger.info(f"[{slug}:{episode_id}] Cleaned up GPU memory after failure")
-    except Exception as cleanup_err:
-        audio_logger.warning(f"[{slug}:{episode_id}] Failed to clean up GPU memory: {cleanup_err}")
+    if release_gpu:
+        try:
+            from transcriber.local import _unload_local_models
+            from utils.gpu import clear_gpu_memory
+            clear_gpu_memory()
+            _unload_local_models()
+            audio_logger.info(f"[{slug}:{episode_id}] Cleaned up GPU memory after failure")
+        except Exception as cleanup_err:
+            audio_logger.warning(f"[{slug}:{episode_id}] Failed to clean up GPU memory: {cleanup_err}")
 
     common._publish_status('fail_job', slug, episode_id)
 
     # Provider account change: this run's routes were frozen against a replaced
     # account, so its endpoint and the slot's current key no longer match.
     # Requeue and drop the frozen routes; the next attempt re-resolves.
-    ctx = run_context.current()
     account_changed = isinstance(error, ProviderAccountChangedError) or bool(
         admission._stale_snapshot_phases(ctx.route_snapshot if ctx else None))
     if account_changed:

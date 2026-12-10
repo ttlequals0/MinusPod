@@ -2,8 +2,9 @@
 
 Two in-flight thresholds:
 - soft (default 3600s): status_service clears the current_job and stale queue entries.
-- hard (default 7200s): processing_queue force-releases the lock, even if held
-  by a stuck thread of this process.
+- hard (default 7200s): a run older than this stops at its next cancel check and fails as a
+  transient error. If its thread never reaches one, main_app.hard_timeout kills the run's child
+  processes and, after a grace period, takes back its slot (the thread itself cannot be killed).
 
 Precedence: DB setting > env var > default. DB values apply without a restart;
 a short TTL cache keeps hot paths off the DB.

@@ -25,7 +25,7 @@ from llm_client import (
     get_llm_client, get_api_key, LLMClient,
     LLMDisabledError, OllamaContextOverflowError, ProviderAccountChangedError, ProviderRateLimitedError,
 )
-from cancel import ProcessingCancelled, ProcessingOwnershipLost
+from cancel import STOP_EXCEPTIONS
 from llm_route import client_for_route, live_route_params
 from run_context import route_for_phase
 from utils.llm_call import call_llm
@@ -555,7 +555,7 @@ class ChaptersGenerator:
             self._model_not_configured_message = CHAPTERS_AI_UNAVAILABLE
             return None
         except (ProviderRateLimitedError, ProviderAccountChangedError, LLMDisabledError,
-                ProcessingCancelled, ProcessingOwnershipLost):
+                *STOP_EXCEPTIONS):
             raise
         except Exception as e:
             logger.error(f"Failed to detect topic boundaries: {e}")
@@ -629,7 +629,7 @@ class ChaptersGenerator:
             self._title_generation_failed = True
             return self._apply_generic_titles(chapters)
         except (ProviderRateLimitedError, ProviderAccountChangedError, LLMDisabledError,
-                ProcessingCancelled, ProcessingOwnershipLost):
+                *STOP_EXCEPTIONS):
             raise
         except Exception as e:
             logger.error(f"Failed to generate chapter titles: {e}")
@@ -941,7 +941,7 @@ class ChaptersGenerator:
             self._model_not_configured_message = CHAPTERS_AI_UNAVAILABLE
             return None
         except (ProviderRateLimitedError, ProviderAccountChangedError, LLMDisabledError,
-                ProcessingCancelled, ProcessingOwnershipLost):
+                *STOP_EXCEPTIONS):
             raise
         except Exception as e:
             logger.warning(f"Show-notes call failed: {e}")
