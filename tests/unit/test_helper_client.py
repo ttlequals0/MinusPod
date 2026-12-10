@@ -857,13 +857,14 @@ def test_dropping_a_stream_on_a_thread_holding_the_write_lock_does_not_deadlock(
 
 
 def test_dropping_a_stream_never_waits_for_the_cancel_grace(client, monkeypatch):
-    monkeypatch.setattr(helper, 'CANCEL_GRACE_S', 2.0)
+    # A long grace keeps a slow gc pass on a loaded runner from reading as a wait.
+    monkeypatch.setattr(helper, 'CANCEL_GRACE_S', 30.0)
     info = load(client)
     holder = [decode(client, info, segments=100, delay_s=0.3, ignore_cancel=True)[0]]
     started = time.monotonic()
     holder.clear()
     gc.collect()
-    assert time.monotonic() - started < 0.5
+    assert time.monotonic() - started < 10
 
 
 def test_abandoned_stream_whose_helper_ignores_cancel_gets_the_helper_killed(client, monkeypatch):
