@@ -740,7 +740,8 @@ export interface AdSegment {
     | 'cue_low_confidence'
     | 'no_transcript_evidence'
     | 'transcript_differential_unreviewed'
-    | 'transcript_loop';
+    | 'transcript_loop'
+    | 'confirm_audio_changed';
   // Set when processing closed this hold automatically (holdForReview off); the audio was left in.
   autoClosed?: boolean;
   closedHoldReason?: string | null;

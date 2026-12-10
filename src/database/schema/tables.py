@@ -510,7 +510,8 @@ TABLE_DDL['pattern_corrections'] = """CREATE TABLE IF NOT EXISTS pattern_correct
     fp_suppressed INTEGER DEFAULT 0,
     origin TEXT NOT NULL DEFAULT 'user',
     hold_id TEXT,
-    addressing_mode TEXT
+    addressing_mode TEXT,
+    audio_duration REAL
 )"""
 
 TABLE_DDL['processing_runs'] = """CREATE TABLE IF NOT EXISTS processing_runs (

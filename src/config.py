@@ -107,6 +107,10 @@ HOLD_REASON_NO_TRANSCRIPT_EVIDENCE = 'no_transcript_evidence'
 HOLD_REASON_TRANSCRIPT_LOOP = 'transcript_loop'
 # An upstream-transcript-differential gap the LLM did not corroborate (2.98.0).
 HOLD_REASON_TRANSCRIPT_DIFFERENTIAL = 'transcript_differential_unreviewed'
+# A saved user confirm made against a download whose length differs from the current audio.
+HOLD_REASON_CONFIRM_AUDIO_CHANGED = 'confirm_audio_changed'
+# Original durations further apart than this are different audio files, so a saved confirm's timestamps no longer apply.
+CONFIRM_AUDIO_DURATION_TOLERANCE_SECONDS = 1.0
 # Candidate-only holds whose rejected text must not seed cross-episode false-positive matching.
 SNIPPET_EXCLUDED_HOLD_REASONS = frozenset({
     HOLD_REASON_DIFFERENTIAL_UNCORROBORATED, HOLD_REASON_TRANSCRIPT_DIFFERENTIAL,

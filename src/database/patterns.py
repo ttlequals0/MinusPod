@@ -606,17 +606,23 @@ class PatternMixin:
         cross-episode FP matching.
         """
         conn = self.get_connection()
+        audio_duration = None
+        if podcast_id is not None and episode_id:
+            row = conn.execute(
+                "SELECT original_duration FROM episodes WHERE podcast_id = ? AND episode_id = ?",
+                (podcast_id, episode_id)).fetchone()
+            audio_duration = row['original_duration'] if row and (row['original_duration'] or 0) > 0 else None
         cursor = conn.execute(
             """INSERT INTO pattern_corrections
                (pattern_id, episode_id, podcast_title, episode_title, correction_type,
                 original_bounds, corrected_bounds, text_snippet, sponsor_id, podcast_id,
-                source_hold_reason, origin, hold_id, addressing_mode)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                source_hold_reason, origin, hold_id, addressing_mode, audio_duration)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (pattern_id, episode_id, podcast_title, episode_title, correction_type,
              json.dumps(original_bounds) if original_bounds else None,
              json.dumps(corrected_bounds) if corrected_bounds else None,
              text_snippet, sponsor_id, podcast_id, source_hold_reason, origin, hold_id,
-             addressing_mode)
+             addressing_mode, audio_duration)
         )
         conn.commit()
         return cursor.lastrowid
@@ -997,7 +1003,7 @@ class PatternMixin:
         conn = self.get_connection()
         cursor = conn.execute(
             """SELECT correction_type, original_bounds, corrected_bounds,
-                      origin, source_hold_reason, hold_id
+                      origin, source_hold_reason, hold_id, audio_duration
                FROM pattern_corrections
                WHERE podcast_id = ? AND episode_id = ?
                  AND correction_type IN ('confirm', 'boundary_adjustment')
@@ -1015,6 +1021,8 @@ class PatternMixin:
                 if confirmed_span:
                     bounds['confirmed_span'] = confirmed_span
                 bounds['correction_type'] = row['correction_type']
+                if row['audio_duration'] is not None:
+                    bounds['audio_duration'] = row['audio_duration']
                 if row['origin'] == CORRECTION_ORIGIN_AUTO_PASS2:
                     bounds['auto_filed'] = True
                     if row['source_hold_reason']:

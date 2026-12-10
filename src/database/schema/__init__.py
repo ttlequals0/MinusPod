@@ -921,6 +921,8 @@ class SchemaMixin(DeferredUpgradeMixin):
             # 2.97.34: the hold an auto-filed confirm released; older rows group by bounds.
             ('hold_id', 'TEXT'),
             ('addressing_mode', 'TEXT'),
+            # Original audio duration (s) when the correction was saved; tells a later run the audio changed.
+            ('audio_duration', 'REAL'),
         ]
         for col, definition in pcorr_migrations:
             self._add_column_if_missing(conn, 'pattern_corrections', col, definition, pcorr_cols)
@@ -1949,6 +1951,8 @@ class SchemaMixin(DeferredUpgradeMixin):
         # 2.97.32: tag pass-2 auto-filed confirms by origin; runs after the
         # sponsor FK rebuild so the column exists in its final table.
         self._backfill_correction_origin(conn)
+        # The column exists from the migration list above; fill it from each episode's current original duration.
+        self._backfill_correction_audio_duration(conn)
         # 2.97.37: the backfill above once stored 'differential' for 2.63.2-2.67.0 snippets.
         self._repair_differential_source_hold_reason(conn)
 
@@ -4749,6 +4753,23 @@ class SchemaMixin(DeferredUpgradeMixin):
             conn.rollback()
             logger.warning(f"Migration: duplicate ad-marker collapse failed: {e}")
 
+    def _backfill_correction_audio_duration(self, conn):
+        """One-shot: stamp corrections with their episode's current original duration where unknown."""
+        gate = 'pattern_corrections_audio_duration_backfill_once'
+        if (not self._table_exists(conn, 'episodes')
+                or conn.execute("SELECT 1 FROM schema_migrations WHERE name = ?", (gate,)).fetchone()):
+            return
+        conn.execute(
+            "UPDATE pattern_corrections SET audio_duration = ("
+            "SELECT e.original_duration FROM episodes e "
+            "WHERE e.podcast_id = pattern_corrections.podcast_id "
+            "AND e.episode_id = pattern_corrections.episode_id "
+            "AND e.original_duration > 0) "
+            "WHERE audio_duration IS NULL AND podcast_id IS NOT NULL AND episode_id IS NOT NULL"
+        )
+        conn.execute("INSERT INTO schema_migrations (name) VALUES (?)", (gate,))
+        conn.commit()
+
     def _backfill_correction_origin(self, conn):
         """One-shot: set origin and source_hold_reason on confirms filed with the pass-2 snippet."""
         gate = 'backfill_correction_origin_once'
@@ -5145,7 +5166,8 @@ class SchemaMixin(DeferredUpgradeMixin):
                     fp_suppressed INTEGER DEFAULT 0,
                     origin TEXT NOT NULL DEFAULT 'user',
                     hold_id TEXT,
-                    addressing_mode TEXT
+                    addressing_mode TEXT,
+                    audio_duration REAL
                 )
             """)
             new_pc_cols = [
