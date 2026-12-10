@@ -8,10 +8,12 @@ unavailable, (d) bound concurrent local CUDA transcriptions so two runs cannot d
 """
 
 import json
+import sys
 import tempfile
 import threading
 import time
 import weakref
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -25,7 +27,9 @@ import main_app.processing as processing  # noqa: E402
 from main_app.pipeline import common, finalize, failure
 import transcriber as transcriber_mod  # noqa: E402
 from transcriber import Transcriber, local  # noqa: E402
+from transcriber.helper import HelperClient  # noqa: E402
 from main_app.pipeline.common import is_transient_error
+from transcribe_helper.protocol import LOAD_OOM_MESSAGE  # noqa: E402
 from utils.errors import ModelLoadError  # noqa: E402
 from utils.limiter import ResizableLimiter  # noqa: E402
 
@@ -208,41 +212,43 @@ def test_chunked_cuda_exhaustion_preserves_permanent_error(monkeypatch):
 LOAD_OOM = 'CUDA failed with error out of memory'
 
 
-def _load_model(monkeypatch, compute_type='auto', error=LOAD_OOM):
-    """Run get_instance on CUDA with every WhisperModel construction raising error."""
-    monkeypatch.setenv('WHISPER_DEVICE', 'cuda')
-    singleton = transcriber_mod.local.WhisperModelSingleton
-    for attr in ('_instance', '_base_model', '_current_model_name'):
-        monkeypatch.setattr(singleton, attr, None)
-    attempts = []
-
-    def fake_model(*args, **kwargs):
-        attempts.append(kwargs['compute_type'])
-        raise RuntimeError(error)
-
-    with patch('transcriber.settings._get_whisper_settings', return_value={'backend': 'local'}), \
-            patch('transcriber.settings._get_whisper_compute_type', return_value=compute_type), \
-            patch('transcriber.local.ctranslate2.get_cuda_device_count', return_value=1), \
-            patch('transcriber.local.WhisperModel', side_effect=fake_model), \
-            patch('transcriber.local.clear_gpu_memory'), \
-            patch.object(singleton, 'get_configured_model', return_value='small'):
-        singleton.get_instance()
-    return attempts
-
-
-@pytest.mark.parametrize('compute_type', ['auto', 'int8_float16'])
-def test_model_load_oom_raises_a_transient_load_error(monkeypatch, compute_type):
-    with pytest.raises(ModelLoadError) as exc_info:
-        _load_model(monkeypatch, compute_type)
-    message = str(exc_info.value).lower()
+def test_model_load_oom_error_is_transient_and_avoids_the_oom_words():
+    error = ModelLoadError(LOAD_OOM_MESSAGE)
+    message = str(error).lower()
     assert 'cuda' not in message and 'oom' not in message and 'memory' not in message
-    assert LOAD_OOM in str(exc_info.value.__cause__)
+    assert is_transient_error(error) is True
+
+
+@pytest.fixture
+def fake_helper_client():
+    root = Path(__file__).resolve().parents[2]
+    client = HelperClient(command=[sys.executable, '-u', str(root / 'tests' / 'helper_fake_main.py')],
+                          src_dir=str(root / 'src'))
+    yield client
+    client.terminate()
+
+
+def _load_through_helper(client, model):
+    return client.ensure_loaded('local', {'model': model, 'device': 'cuda', 'compute_type': 'auto',
+                                          'cpu_threads': 0}, {'device_auto': False})
+
+
+@pytest.mark.helper_spawn
+def test_load_oom_through_the_helper_is_a_transient_load_error(fake_helper_client):
+    with pytest.raises(ModelLoadError) as exc_info:
+        _load_through_helper(fake_helper_client, 'oom-load')
+    message = str(exc_info.value).lower()
+    assert str(exc_info.value) == LOAD_OOM_MESSAGE
+    assert 'cuda' not in message and 'oom' not in message and 'memory' not in message
+    # The original exception cannot cross the process boundary, so there is no __cause__ to carry.
+    assert exc_info.value.__cause__ is None and exc_info.value.exc_type == 'RuntimeError'
     assert is_transient_error(exc_info.value) is True
 
 
-def test_model_load_failure_other_than_oom_keeps_its_error(monkeypatch):
-    with pytest.raises(RuntimeError, match='unsupported') as exc_info:
-        _load_model(monkeypatch, error='unsupported on this GPU')
+@pytest.mark.helper_spawn
+def test_load_failure_other_than_oom_through_the_helper_keeps_its_error(fake_helper_client):
+    with pytest.raises(RuntimeError, match='fake other load failure') as exc_info:
+        _load_through_helper(fake_helper_client, 'other-load')
     assert not isinstance(exc_info.value, ModelLoadError)
 
 

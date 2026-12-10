@@ -152,12 +152,13 @@ class _Server:
     def error(self, rid, exc: Exception, loading: bool) -> None:
         err = _classify(exc, loading)
         self.send(self.error_frame(rid, err.kind, err.message,
-                                   err.exc_type or type(exc).__name__, err.model_file_error))
+                                   err.exc_type or type(exc).__name__, err.model_file_error,
+                                   err.auto_cuda_failed))
 
     @staticmethod
-    def error_frame(rid, kind, message, exc_type, model_file_error=False) -> dict:
-        return {'id': rid, 'ev': 'error', 'kind': kind, 'message': message,
-                'exc_type': exc_type, 'model_file_error': model_file_error}
+    def error_frame(rid, kind, message, exc_type, model_file_error=False, auto_cuda_failed=False) -> dict:
+        return {'id': rid, 'ev': 'error', 'kind': kind, 'message': message, 'exc_type': exc_type,
+                'model_file_error': model_file_error, 'auto_cuda_failed': auto_cuda_failed}
 
     def load(self, req: dict) -> None:
         if self.backend is not None:

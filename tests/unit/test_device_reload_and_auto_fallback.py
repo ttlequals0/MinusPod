@@ -1,4 +1,4 @@
-"""A saved Device change reaches both local backends in any process, and auto falls back to CPU."""
+"""A saved Device change reaches the Parakeet backend in any process, and auto falls back to CPU."""
 import logging
 import types
 
@@ -9,24 +9,7 @@ bootstrap('device_reload_')
 
 import config
 import parakeet_transcriber as pt
-import transcriber
-from transcriber import local
 from utils.errors import ModelLoadError
-
-Singleton = local.WhisperModelSingleton
-
-
-class _FakeWhisper:
-    attempts = []
-
-    def __init__(self, model, device, compute_type):
-        _FakeWhisper.attempts.append((device, compute_type))
-        if device == 'cuda' and _FakeWhisper.cuda_broken:
-            raise RuntimeError('CUDA driver version is insufficient')
-        self.device = device
-
-
-_FakeWhisper.cuda_broken = False
 
 
 @pytest.fixture
@@ -39,72 +22,6 @@ def stored(monkeypatch):
     config.reset_auto_cuda_failure()
     yield value
     config.reset_auto_cuda_failure()
-
-
-@pytest.fixture
-def whisper(monkeypatch, stored):
-    _FakeWhisper.attempts = []
-    _FakeWhisper.cuda_broken = False
-    monkeypatch.setattr(local, 'WhisperModel', _FakeWhisper)
-    monkeypatch.setattr(local, 'BatchedInferencePipeline', lambda model: ('pipeline', model))
-    monkeypatch.setattr(local, 'ctranslate2', types.SimpleNamespace(get_cuda_device_count=lambda: 1))
-    monkeypatch.setattr(local, '_LOCAL_IMPORT_ERROR', None)
-    monkeypatch.setattr(local, 'clear_gpu_memory', lambda: None)
-    monkeypatch.setattr(local, 'get_gpu_memory_info', lambda: None)
-    monkeypatch.setattr(Singleton, 'get_configured_model', classmethod(lambda cls: 'small'))
-    monkeypatch.setattr(transcriber.settings, '_get_whisper_compute_type', lambda: 'auto')
-    Singleton.unload_model()
-    yield
-    Singleton.unload_model()
-
-
-def test_whisper_picks_up_a_device_change_saved_elsewhere(whisper, stored):
-    first = Singleton.get_instance()[0]
-    stored['device'] = 'cuda'
-    second = Singleton.get_instance()[0]
-    assert (first.device, second.device) == ('cpu', 'cuda')
-
-
-def test_whisper_transcription_in_progress_keeps_its_model(whisper, stored):
-    with config.pinned_whisper_device():
-        first = Singleton.get_instance()[0]
-        stored['device'] = 'cuda'
-        assert Singleton.get_instance()[0] is first
-    assert Singleton.get_instance()[0] is not first
-
-
-def test_whisper_auto_falls_back_to_cpu_once_and_remembers(whisper, stored, caplog):
-    stored['device'] = 'auto'
-    _FakeWhisper.cuda_broken = True
-    with caplog.at_level(logging.WARNING, logger='transcriber'):
-        model = Singleton.get_instance()[0]
-    assert model.device == 'cpu'
-    assert sum('Device auto: the CUDA load failed' in r.getMessage() for r in caplog.records) == 1
-    cuda_attempts = [a for a in _FakeWhisper.attempts if a[0] == 'cuda']
-    assert config.resolve_whisper_device() == 'cpu'
-    Singleton.unload_model()
-    assert Singleton.get_instance()[0].device == 'cpu'
-    assert [a for a in _FakeWhisper.attempts if a[0] == 'cuda'] == cuda_attempts
-    Singleton.mark_for_reload()
-    assert config.resolve_whisper_device() == 'cuda'
-
-
-def test_whisper_explicit_cuda_still_fails_loudly(whisper, stored):
-    stored['device'] = 'cuda'
-    _FakeWhisper.cuda_broken = True
-    with pytest.raises(RuntimeError):
-        Singleton.get_instance()
-    assert not config._auto_cuda_failed.is_set()
-
-
-def test_whisper_auto_fallback_repins_a_running_transcription(whisper, stored):
-    stored['device'] = 'auto'
-    _FakeWhisper.cuda_broken = True
-    with config.pinned_whisper_device() as pinned:
-        assert pinned == 'cuda'
-        first = Singleton.get_instance()[0]
-        assert config.resolve_whisper_device() == 'cpu'
-        assert Singleton.get_instance()[0] is first
 
 
 @pytest.fixture

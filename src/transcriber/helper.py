@@ -98,8 +98,7 @@ class _Helper:
         self.threads: list[threading.Thread] = []
         self.loaded = False
         self.backend: str | None = None
-        self.requested: dict | None = None
-        self.stored_config: dict | None = None
+        self.held: dict | None = None
         self.info: LoadedInfo | None = None
 
 
@@ -107,6 +106,7 @@ def _raise_for_error(frame: dict, op: str) -> None:
     kind = frame.get('kind')
     message = frame.get('message') or ''
     exc_type = frame.get('exc_type')
+    auto_cuda_failed = bool(frame.get('auto_cuda_failed')) and op == 'load'
     if kind == 'unavailable':
         raise LocalTranscriptionUnavailableError(message)
     if kind == 'cancelled':
@@ -118,6 +118,7 @@ def _raise_for_error(frame: dict, op: str) -> None:
     else:
         exc = RuntimeError(message)
     exc.exc_type = exc_type
+    exc.auto_cuda_failed = auto_cuda_failed
     raise exc
 
 
@@ -241,8 +242,7 @@ class HelperClient:
         return not helper.dead and helper.proc.poll() is None
 
     def _holds(self, helper: _Helper, backend: str, requested: dict) -> bool:
-        return (self._alive(helper) and helper.loaded and helper.backend == backend
-                and helper.requested == requested)
+        return self._alive(helper) and helper.loaded and helper.backend == backend and requested == helper.held
 
     def holds(self, backend: str, requested: dict) -> bool:
         helper = self._current()
@@ -262,7 +262,7 @@ class HelperClient:
         helper = self._current()
         if helper is None or not helper.loaded:
             return None
-        return dict(helper.stored_config)
+        return dict(helper.held)
 
     def is_loaded(self, backend: str) -> bool:
         return self.loaded_backend() == backend
@@ -311,17 +311,17 @@ class HelperClient:
         if frame['ev'] == 'error':
             _raise_for_error(frame, 'load')
         fallback = frame.get('fallback')
-        stored = dict(requested)
-        if fallback:
-            stored = {**requested, 'device': frame.get('device'),
-                      'cpu_threads': fields.get('fallback_cpu_threads', requested.get('cpu_threads'))}
+        held = dict(requested)
+        # Only an auto device re-requests the CPU it fell back to; an explicit device keeps its own request.
+        if fallback and fields.get('device_auto'):
+            held = {**requested, 'device': frame.get('device'),
+                    'cpu_threads': fields.get('fallback_cpu_threads', requested.get('cpu_threads'))}
         helper.info = LoadedInfo(
             backend=backend, device=frame.get('device'), compute_type=frame.get('compute_type'),
             model=requested.get('model'), fallback=fallback, providers=frame.get('providers'),
             fresh=True, generation=helper.gen)
         helper.backend = backend
-        helper.requested = dict(requested)
-        helper.stored_config = stored
+        helper.held = held
         helper.loaded = True
         return helper.info
 
@@ -672,6 +672,24 @@ class HelperClient:
         if first:
             logger.warning(f"{message}; stderr tail: {' | '.join(tail)}")
         return HelperCrashedError(message, returncode, tail)
+
+
+class HelperPipeline:
+    """Stand-in for a faster-whisper batched pipeline, bound to one helper generation."""
+    mode = 'whisper_batched'
+
+    def __init__(self, client: HelperClient, generation: int):
+        self._client = client
+        self._generation = generation
+
+    def transcribe(self, path: str, language: str | None = None,
+                   **options) -> tuple[Iterator[HelperSegment], HelperInfo]:
+        return self._client.decode_whisper(self.mode, path, language, options, self._generation)
+
+
+class HelperModel(HelperPipeline):
+    """Stand-in for the sequential faster-whisper model."""
+    mode = 'whisper_sequential'
 
 
 _client = HelperClient()

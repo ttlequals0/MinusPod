@@ -1,6 +1,6 @@
 """Local transcription backend: availability, GPU admission, model unload and health."""
 
-import io
+import importlib.util
 import json
 import logging
 import tempfile
@@ -11,7 +11,7 @@ from contextlib import contextmanager
 from datetime import timedelta
 import database
 import run_context
-from utils.errors import LocalTranscriptionUnavailableError, ModelLoadError
+from utils.errors import LocalTranscriptionUnavailableError
 from utils.time import parse_iso_utc, utc_now, utc_now_iso
 from utils.limiter import ResizableLimiter
 from utils.gpu import clear_gpu_memory, get_gpu_device_name, get_gpu_memory_info
@@ -21,33 +21,35 @@ from config import (
     LOCAL_MODEL_IDLE_UNLOAD_SECONDS_MIN,
     WHISPER_BACKEND_LOCAL,
     WHISPER_BACKEND_PARAKEET,
-    WHISPER_COMPUTE_TYPE_FALLBACK_CHAIN,
     get_env_backed_int,
     note_auto_cuda_failure,
     reset_auto_cuda_failure,
     resolve_whisper_device,
     whisper_device_is_auto,
 )
-from transcriber import common, settings
-# Remote-only installs do not ship the local stack; keep the module importable
-# so WHISPER_BACKEND=openai-api still works without it (#795).
-try:
-    import ctranslate2
-    from faster_whisper import WhisperModel, BatchedInferencePipeline
-    _LOCAL_IMPORT_ERROR: ImportError | None = None
-except ImportError as e:
-    ctranslate2 = WhisperModel = BatchedInferencePipeline = None
-    _LOCAL_IMPORT_ERROR = e
+from transcriber import common, helper, settings
+from transcriber.helper import HelperModel, HelperPipeline
+
+# Remote-only installs do not ship the local stack, so only its presence is checked (#795).
+_WHISPER_PACKAGES = ('ctranslate2', 'faster_whisper')
 
 logger = logging.getLogger('transcriber')
+
+
+def _package_missing(name: str) -> bool:
+    try:
+        return importlib.util.find_spec(name) is None
+    except (ImportError, ValueError):
+        return True
 
 
 def _local_unavailable_message(backend: str) -> str:
     if backend == WHISPER_BACKEND_PARAKEET:
         return parakeet_transcriber.parakeet_unavailable_message()
+    missing = ', '.join(name for name in _WHISPER_PACKAGES if _package_missing(name))
     return (
         f"Local Whisper backend needs faster-whisper and ctranslate2 "
-        f"({_LOCAL_IMPORT_ERROR}); install them or set WHISPER_BACKEND=openai-api "
+        f"(missing: {missing or 'none'}); install them or set WHISPER_BACKEND=openai-api "
         f"with WHISPER_API_BASE_URL and WHISPER_API_KEY"
     )
 
@@ -55,7 +57,7 @@ def _local_unavailable_message(backend: str) -> str:
 def local_transcription_available(backend: str) -> bool:
     if backend == WHISPER_BACKEND_PARAKEET:
         return parakeet_transcriber.parakeet_available()
-    return _LOCAL_IMPORT_ERROR is None
+    return not any(_package_missing(name) for name in _WHISPER_PACKAGES)
 
 
 def _require_local_transcription(backend: str) -> None:
@@ -150,8 +152,9 @@ def _unload_local_models() -> bool:
     unloaded = False
     for singleton in (WhisperModelSingleton, ParakeetModelSingleton):
         if singleton.is_loaded():
-            singleton.unload_model()
-            unloaded = True
+            # Parakeet's unload returns None; only an explicit False means the model stayed loaded.
+            if singleton.unload_model() is not False:
+                unloaded = True
     return unloaded
 
 
@@ -297,9 +300,12 @@ def probe_local_transcription(request_config: dict) -> dict:
                     parakeet_transcriber.decode(probe_wav.name, 'en')
             else:
                 model, _pipeline = WhisperModelSingleton.get_instance(load_config=load_config)
-                segments, _info = model.transcribe(
-                    io.BytesIO(common.probe_wav_bytes()), language='en', beam_size=1, vad_filter=False)
-                list(segments)
+                with tempfile.NamedTemporaryFile(suffix='.wav') as probe_wav:
+                    probe_wav.write(common.probe_wav_bytes())
+                    probe_wav.flush()
+                    segments, _info = model.transcribe(
+                        probe_wav.name, language='en', beam_size=1, vad_filter=False)
+                    list(segments)
         except Exception as exc:
             logger.warning('Local recovery decode failed: %s', exc)
             return {'reachable': False, 'status': None, 'detail': f'Local decode failed: {type(exc).__name__}'}
@@ -310,20 +316,8 @@ def probe_local_transcription(request_config: dict) -> dict:
                               'observed_at': utc_now().isoformat().replace('+00:00', 'Z')}}
 
 
-def _raise_if_load_oom(err: Exception) -> None:
-    """Re-raise a GPU allocation failure at model load as ModelLoadError."""
-    if 'out of memory' in str(err).lower():
-        # Worded without the OOM terms so string classifiers do not read it as permanent.
-        raise ModelLoadError(
-            'Whisper model could not be loaded on the GPU at any precision') from err
-
-
 class WhisperModelSingleton:
-    _instance = None
-    _base_model = None
-    _current_model_name = None
     _needs_reload = False
-    _load_config = None
 
     @classmethod
     def get_configured_model(cls) -> str:
@@ -350,63 +344,32 @@ class WhisperModelSingleton:
         logger.info("Whisper model marked for reload")
 
     @classmethod
-    def unload_model(cls):
-        """Unload the current model and free GPU memory.
+    def unload_model(cls) -> bool:
+        """Stop the helper holding the Whisper model, which frees its GPU memory; False if it could not.
 
-        Frees ~5-6GB before memory-intensive steps like diarization; the model
-        lazy-reloads on the next request.
+        The model lazy-reloads on the next request.
         """
-        if cls._instance is not None or cls._base_model is not None:
-            logger.info(f"Unloading Whisper model: {cls._current_model_name}")
-            cls._instance = None
-            cls._base_model = None
-            cls._current_model_name = None
-            cls._needs_reload = False
-            cls._load_config = None
-
+        client = helper.get_client()
+        unloaded = False
+        if client.is_loaded(WHISPER_BACKEND_LOCAL):
+            logger.info(f"Unloading Whisper model: {client.current_model()}")
+            if not client.terminate():
+                # A loader holds the client; it stops on its own and the model stays reported as loaded.
+                return False
             clear_gpu_memory()
             logger.info("Local models unloaded")
+            unloaded = True
+        cls._needs_reload = False
+        return unloaded
 
     @classmethod
     def is_loaded(cls) -> bool:
-        return cls._instance is not None or cls._base_model is not None
+        return helper.get_client().is_loaded(WHISPER_BACKEND_LOCAL)
 
     @classmethod
-    def _create_base_model(cls, model_size, device, compute_type, cpu_threads=0):
-        """Load the base model, retrying float16 failures down the compute-type chain; returns (model, compute_type)."""
-        # CTranslate2 float16 needs compute capability >= 7.0 (Pascal, Maxwell and
-        # Jetson TX2 raise at init). Fall back only from float16; any other
-        # explicit choice that fails is a config error, so re-raise.
-        # Only CPU loads take cpu_threads; 0 leaves the engine default untouched.
-        extra = {'cpu_threads': cpu_threads} if device == "cpu" and cpu_threads > 0 else {}
-        try:
-            return WhisperModel(model_size, device=device, compute_type=compute_type, **extra), compute_type
-        except Exception as init_err:
-            if device == "cuda" and compute_type == "float16":
-                last_err = init_err
-                for fallback in WHISPER_COMPUTE_TYPE_FALLBACK_CHAIN:
-                    logger.warning(
-                        f"Whisper float16 init failed on CUDA: {last_err}; "
-                        f"retrying with {fallback}"
-                    )
-                    # Reclaim VRAM from any partial allocation before retry.
-                    clear_gpu_memory()
-                    try:
-                        return WhisperModel(model_size, device=device, compute_type=fallback), fallback
-                    except Exception as retry_err:
-                        last_err = retry_err
-                _raise_if_load_oom(last_err)
-                # Preserve the original float16 failure as __cause__ so
-                # operators can see the root cause, not just the last
-                # fallback attempt's error.
-                raise last_err from init_err
-            if device == "cuda":
-                _raise_if_load_oom(init_err)
-            raise
-
-    @classmethod
-    def get_instance(cls, *, load_config: dict | None = None) -> tuple[WhisperModel, BatchedInferencePipeline]:
+    def get_instance(cls, *, load_config: dict | None = None) -> tuple[HelperModel, HelperPipeline]:
         """Return the local model and pipeline, reloading for a captured probe config when needed."""
+        _require_local_transcription(WHISPER_BACKEND_LOCAL)
         if load_config:
             requested_config = load_config
         else:
@@ -416,84 +379,40 @@ class WhisperModelSingleton:
                 'compute_type': settings._get_whisper_compute_type(),
                 # Threads only matter on the CPU; keeping them out of the config avoids a pointless GPU reload.
                 'cpu_threads': settings._get_whisper_cpu_threads() if device == 'cpu' else 0}
-        if cls._instance is not None and (cls._needs_reload or cls._load_config != requested_config):
-            cls.unload_model()
-
-        if cls._instance is None:
-            _require_local_transcription(WHISPER_BACKEND_LOCAL)
-            model_size = requested_config['model']
-            device = requested_config['device']
-            configured_compute_type = requested_config['compute_type']
-            cpu_threads = requested_config.get('cpu_threads', 0)
-
-            # Resolve device and the compute type 'auto' falls back to.
-            if device == "cuda":
-                cuda_device_count = ctranslate2.get_cuda_device_count()
-                if cuda_device_count > 0:
-                    logger.info(f"CUDA available: {cuda_device_count} device(s) detected")
-                    auto_compute_type = "float16"
-                else:
-                    logger.warning("CUDA requested but not available, falling back to CPU")
-                    device = "cpu"
-                    cpu_threads = settings._get_whisper_cpu_threads()
-                    if whisper_device_is_auto():
-                        note_auto_cuda_failure()
-                        requested_config = {**requested_config, 'device': device, 'cpu_threads': cpu_threads}
-                    auto_compute_type = "int8"
-            else:
-                auto_compute_type = "int8"
-
-            compute_type = (
-                auto_compute_type if configured_compute_type == "auto"
-                else configured_compute_type
-            )
-            logger.info(f"Initializing Whisper model: {model_size} on {device} with {compute_type}")
-
-            try:
-                cls._base_model, compute_type = cls._create_base_model(
-                    model_size, device, compute_type, cpu_threads)
-            except Exception as load_err:
-                if device != "cuda" or not whisper_device_is_auto():
-                    raise
-                logger.warning(f"Device auto: the CUDA load failed ({load_err}); using the CPU")
+        device_auto = whisper_device_is_auto()
+        force, cls._needs_reload = cls._needs_reload, False
+        try:
+            info = helper.get_client().ensure_loaded(
+                WHISPER_BACKEND_LOCAL, requested_config,
+                {'device_auto': device_auto, 'fallback_cpu_threads': settings._get_whisper_cpu_threads()},
+                force=force)
+        except Exception as exc:
+            # A CUDA failure followed by a failed CPU retry still steers the next auto attempt to the CPU.
+            if device_auto and getattr(exc, 'auto_cuda_failed', False):
                 note_auto_cuda_failure()
-                device = "cpu"
-                cpu_threads = settings._get_whisper_cpu_threads()
-                requested_config = {**requested_config, 'device': device, 'cpu_threads': cpu_threads}
-                compute_type = "int8" if configured_compute_type in ("auto", "float16", "int8_float16") else configured_compute_type
-                cls._base_model, compute_type = cls._create_base_model(
-                    model_size, device, compute_type, cpu_threads)
-
-            # Initialize batched pipeline
-            cls._instance = BatchedInferencePipeline(
-                cls._base_model
-            )
-            cls._current_model_name = model_size
-            cls._load_config = requested_config
-            cls._needs_reload = False
-            logger.info(
-                f"Whisper model '{model_size}' and batched pipeline initialized "
-                f"(device={device}, compute_type={compute_type})"
-            )
-
-            # Log actual GPU memory usage after model load
+            raise
+        if info.fresh:
+            # An explicit device setting that falls back to the CPU stays un-noted, as before.
+            if info.fallback and device_auto:
+                note_auto_cuda_failure()
             mem_info = get_gpu_memory_info()
             if mem_info:
                 used_gb = mem_info['used'] / (1024 ** 3)
                 total_gb = mem_info['total'] / (1024 ** 3)
                 logger.info(f"GPU memory after model load: {used_gb:.2f}GB used of {total_gb:.2f}GB")
-
-        return cls._base_model, cls._instance
+        client = helper.get_client()
+        return HelperModel(client, info.generation), HelperPipeline(client, info.generation)
 
     @classmethod
-    def get_batched_pipeline(cls) -> BatchedInferencePipeline:
+    def get_batched_pipeline(cls) -> HelperPipeline:
         """Return the pipeline after validating the current requested configuration."""
         return cls.get_instance()[1]
 
     @classmethod
     def get_current_model_name(cls) -> str | None:
         """Get the name of the currently loaded model."""
-        return cls._current_model_name
+        client = helper.get_client()
+        return client.current_model() if client.is_loaded(WHISPER_BACKEND_LOCAL) else None
 
 
 # Batch size tiers based on audio duration (in seconds)

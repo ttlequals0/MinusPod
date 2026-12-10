@@ -167,6 +167,12 @@ def test_load_error_kinds(helper):
     assert h2.load('unavailable-load')['kind'] == 'unavailable'
 
 
+def test_error_frames_carry_the_auto_cuda_failed_flag(helper):
+    h = helper()
+    assert h.load('cpu-retry-failed-load')['auto_cuda_failed'] is True
+    assert helper().load('fail-load')['auto_cuda_failed'] is False
+
+
 def test_fallback_load_reports_effective_values(helper):
     frame = helper().load('fallback-load')
     assert frame['device'] == 'cpu'
@@ -342,7 +348,10 @@ def test_string_ids_are_accepted(helper):
 
 def test_oversize_line_exits_two(helper):
     h = helper()
-    h.send_raw(b'x' * (protocol.FRAME_CAP_BYTES + 1))
+    try:
+        h.send_raw(b'x' * (protocol.FRAME_CAP_BYTES + 1))
+    except BrokenPipeError:
+        pass  # the helper exits once it has read past the cap, possibly mid-write
     assert h.wait_exit(WAIT_S) == 2
 
 

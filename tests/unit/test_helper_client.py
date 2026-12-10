@@ -157,11 +157,46 @@ def test_force_restarts(client):
 
 def test_effective_config_after_fallback_does_not_loop(client):
     req = requested('fallback-load', device='cuda')
-    first = client.ensure_loaded('local', req, {'fallback_cpu_threads': 3})
+    extra = {'device_auto': True, 'fallback_cpu_threads': 3}
+    first = client.ensure_loaded('local', req, extra)
     assert first.fallback and first.device == 'cpu'
     assert client.stored_config()['device'] == 'cpu' and client.stored_config()['cpu_threads'] == 3
-    second = client.ensure_loaded('local', req, {'fallback_cpu_threads': 3})
+    second = client.ensure_loaded('local', {**req, 'device': 'cpu', 'cpu_threads': 3}, extra)
     assert second.fresh is False and len(client.spawned) == 1
+
+
+def test_explicit_cuda_without_a_device_is_reused_on_the_same_request(client):
+    req = requested('fallback-load', device='cuda')
+    extra = {'device_auto': False, 'fallback_cpu_threads': 3}
+    first = client.ensure_loaded('local', req, extra)
+    assert first.fallback and client.holds('local', req)
+    assert client.ensure_loaded('local', req, extra).fresh is False and len(client.spawned) == 1
+
+
+def test_auto_fallback_then_an_explicit_cuda_request_restarts(client):
+    cuda = requested('fallback-load', device='cuda')
+    first = client.ensure_loaded('local', cuda, {'device_auto': True, 'fallback_cpu_threads': 3})
+    assert first.fallback and client.holds('local', {**cuda, 'device': 'cpu', 'cpu_threads': 3})
+    assert not client.holds('local', cuda)
+    second = client.ensure_loaded('local', cuda, {'device_auto': False, 'fallback_cpu_threads': 3})
+    assert second.fresh and second.generation != first.generation and len(client.spawned) == 2
+
+
+def test_auto_fallback_then_the_same_auto_request_resolved_to_cpu_is_reused(client):
+    cuda = requested('fallback-load', device='cuda')
+    extra = {'device_auto': True, 'fallback_cpu_threads': 3}
+    first = client.ensure_loaded('local', cuda, extra)
+    second = client.ensure_loaded('local', {**cuda, 'device': 'cpu', 'cpu_threads': 3}, extra)
+    assert second.fresh is False and second.generation == first.generation and len(client.spawned) == 1
+
+
+def test_failed_cpu_retry_flag_reaches_the_raised_load_error(client):
+    with pytest.raises(RuntimeError, match='fake cpu retry failure') as err:
+        load(client, 'cpu-retry-failed-load', device='cuda', device_auto=True)
+    assert err.value.auto_cuda_failed is True
+    with pytest.raises(ModelLoadError) as plain:
+        load(client, 'fail-load')
+    assert plain.value.auto_cuda_failed is False
 
 
 def test_prepare_runs_only_when_spawning(client):
@@ -434,7 +469,8 @@ def test_abandoning_the_generator_cancels_the_request(client):
     next(segs)
     del segs
     gc.collect()
-    assert not client._helper.pending and client.spawned[0].poll() is None
+    until(lambda: not client._helper.pending)
+    assert client.spawned[0].poll() is None
     assert len(list(decode(client, info, segments=2)[0])) == 2
 
 
@@ -759,6 +795,21 @@ def test_over_long_stderr_line_is_one_truncated_plain_line_never_a_log_fragment(
     long_lines = [line for line in helper_obj.stderr_tail if line.startswith('xxxx')]
     assert len(long_lines) == 1 and len(long_lines[0]) <= helper.STDERR_LINE_MAX
     assert not any(line.startswith('@log') for line in helper_obj.stderr_tail)
+    assert not any(r.name == 'bogus.frag' for r in caplog.records)
+
+
+def test_over_long_log_looking_line_is_plain_text_never_a_record(client, caplog):
+    caplog.set_level(logging.WARNING)
+    info = load(client)
+    helper_obj = client._current()
+    head, tail = '@log {"level": 30, "logger": "bogus.frag", "msg": "', '"}'
+    # the first read chunk is a complete valid record; the line only ends past the cap
+    record = head + 'a' * (helper.STDERR_READ_MAX - len(head) - len(tail)) + tail
+    assert len(record) == helper.STDERR_READ_MAX
+    list(decode(client, info, segments=1, stderr_text=record + 'more text after the record')[0])
+    list(decode(client, info, segments=1, stderr_text='marker line')[0])
+    until(lambda: 'marker line' in helper_obj.stderr_tail)
+    assert any(line.startswith(head) and len(line) <= helper.STDERR_LINE_MAX for line in helper_obj.stderr_tail)
     assert not any(r.name == 'bogus.frag' for r in caplog.records)
 
 

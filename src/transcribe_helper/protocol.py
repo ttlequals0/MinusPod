@@ -21,12 +21,13 @@ class Cancelled(Exception):
 
 class BackendError(Exception):
     def __init__(self, kind: str, message: str, exc_type: str | None = None,
-                 model_file_error: bool = False):
+                 model_file_error: bool = False, auto_cuda_failed: bool = False):
         super().__init__(message)
         self.kind = kind
         self.message = message
         self.exc_type = exc_type
         self.model_file_error = model_file_error
+        self.auto_cuda_failed = auto_cuda_failed
 
 
 def encode_frame(frame: dict) -> bytes:

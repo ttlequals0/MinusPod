@@ -41,6 +41,8 @@ class FakeBackend:
             raise protocol.BackendError('other', 'CUDA error: fake other load failure', 'RuntimeError')
         if model == 'oom-load':
             raise protocol.BackendError('oom', protocol.LOAD_OOM_MESSAGE, 'RuntimeError')
+        if model == 'cpu-retry-failed-load':
+            raise protocol.BackendError('other', 'fake cpu retry failure', 'RuntimeError', auto_cuda_failed=True)
         if model == 'unavailable-load':
             raise protocol.BackendError('unavailable', 'fake unavailable', 'ImportError')
         if model == 'crash-on-load':

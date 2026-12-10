@@ -58,7 +58,7 @@ class WhisperBackend:
     def load(self, req: dict) -> dict:
         try:
             self._resolve_libraries()
-        except ImportError as exc:
+        except (ImportError, OSError) as exc:
             raise BackendError('unavailable', str(exc), type(exc).__name__) from exc
         try:
             return self._load(req)
@@ -104,8 +104,13 @@ class WhisperBackend:
             fallback = {'from': 'cuda', 'reason': 'cuda_load_failed'}
             compute_type = ('int8' if configured_compute_type in ('auto', 'float16', 'int8_float16')
                             else configured_compute_type)
-            self._model, compute_type = self._create_base_model(
-                model_size, device, compute_type, fallback_cpu_threads)
+            try:
+                self._model, compute_type = self._create_base_model(
+                    model_size, device, compute_type, fallback_cpu_threads)
+            except Exception as cpu_err:
+                # The parent must know the CUDA failure happened even though the CPU retry failed too.
+                raise BackendError('other', str(cpu_err), type(cpu_err).__name__,
+                                   auto_cuda_failed=True) from cpu_err
 
         self._pipeline = self._pipeline_cls(self._model)
         logger.info(f"Whisper model '{model_size}' and batched pipeline initialized "

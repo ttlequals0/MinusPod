@@ -5,7 +5,7 @@ import types
 import numpy as np
 import pytest
 
-from transcribe_helper import protocol
+from transcribe_helper import protocol, whisper_backend
 from transcribe_helper.whisper_backend import WhisperBackend
 
 
@@ -112,6 +112,23 @@ def test_auto_cuda_load_failure_retries_on_cpu():
     assert info['device'] == 'cpu'
 
 
+def test_auto_cuda_failure_with_a_failed_cpu_retry_is_flagged():
+    FakeWhisper.fail = lambda kw: RuntimeError(f"boom {kw['device']}")
+    with pytest.raises(protocol.BackendError) as ei:
+        _backend().load(_req(device='cuda', compute_type='int8', device_auto=True))
+    assert ei.value.auto_cuda_failed is True
+    assert (ei.value.kind, ei.value.message, ei.value.exc_type) == ('other', 'boom cpu', 'RuntimeError')
+    assert [c['device'] for c in FakeWhisper.calls] == ['cuda', 'cpu']
+
+
+def test_failures_without_a_cuda_then_cpu_sequence_are_not_flagged():
+    FakeWhisper.fail = lambda kw: RuntimeError('boom')
+    for req in (_req(device='cuda', compute_type='int8', device_auto=False), _req(device='cpu')):
+        with pytest.raises(protocol.BackendError) as ei:
+            _backend().load(req)
+        assert ei.value.auto_cuda_failed is False
+
+
 def test_explicit_cuda_load_failure_does_not_fall_back():
     FakeWhisper.fail = lambda kw: RuntimeError('boom')
     with pytest.raises(protocol.BackendError) as ei:
@@ -122,12 +139,43 @@ def test_explicit_cuda_load_failure_does_not_fall_back():
     assert all(c['device'] == 'cuda' for c in FakeWhisper.calls)
 
 
-def test_float16_failure_walks_the_chain_and_reports_the_type():
+def test_cuda_auto_resolves_to_float16_and_loads_in_one_attempt():
+    info = _backend(cuda_count=1).load(_req(device='cuda', compute_type='auto'))
+    assert len(FakeWhisper.calls) == 1
+    assert FakeWhisper.calls[0]['compute_type'] == 'float16' and FakeWhisper.calls[0]['device'] == 'cuda'
+    assert (info['device'], info['compute_type'], info['fallback']) == ('cuda', 'float16', None)
+
+
+def test_cpu_auto_resolves_to_int8_without_a_fallback_attempt():
+    info = _backend().load(_req(device='cpu', compute_type='auto'))
+    assert len(FakeWhisper.calls) == 1
+    assert FakeWhisper.calls[0]['compute_type'] == 'int8' and FakeWhisper.calls[0]['device'] == 'cpu'
+    assert (info['device'], info['compute_type'], info['fallback']) == ('cpu', 'int8', None)
+
+
+@pytest.mark.parametrize('configured', ['auto', 'float16'])
+def test_float16_failure_falls_back_to_int8_float16_first(configured):
+    FakeWhisper.fail = lambda kw: RuntimeError('no fp16 support') if kw['compute_type'] == 'float16' else None
+    info = _backend().load(_req(device='cuda', compute_type=configured))
+    assert [c['compute_type'] for c in FakeWhisper.calls] == ['float16', 'int8_float16']
+    assert info['compute_type'] == 'int8_float16' and info['fallback'] is None
+
+
+@pytest.mark.parametrize('configured', ['auto', 'float16'])
+def test_float16_failure_walks_the_chain_and_reports_the_type(configured):
     FakeWhisper.fail = lambda kw: RuntimeError('no f16') if kw['compute_type'] in ('float16', 'int8_float16') else None
-    info = _backend().load(_req(device='cuda', compute_type='float16'))
+    info = _backend().load(_req(device='cuda', compute_type=configured))
     assert [c['compute_type'] for c in FakeWhisper.calls] == ['float16', 'int8_float16', 'int8']
     assert info['compute_type'] == 'int8'
     assert info['fallback'] is None
+
+
+def test_explicit_non_float16_cuda_failure_makes_one_attempt_and_keeps_the_text():
+    FakeWhisper.fail = lambda kw: RuntimeError('unsupported')
+    with pytest.raises(protocol.BackendError) as ei:
+        _backend().load(_req(device='cuda', compute_type='int8_float16'))
+    assert [c['compute_type'] for c in FakeWhisper.calls] == ['int8_float16']
+    assert (ei.value.kind, ei.value.message, ei.value.exc_type) == ('other', 'unsupported', 'RuntimeError')
 
 
 def test_load_oom_is_reported_with_the_canonical_wording():
@@ -137,6 +185,20 @@ def test_load_oom_is_reported_with_the_canonical_wording():
     assert ei.value.kind == 'oom'
     assert ei.value.message == protocol.LOAD_OOM_MESSAGE
     assert 'out of memory' not in ei.value.message.lower()
+
+
+@pytest.mark.parametrize('module', ['ctranslate2', 'faster_whisper'])
+def test_library_broken_at_import_is_unavailable(monkeypatch, module):
+    def broken(name):
+        if name == module:
+            raise OSError('libcudnn.so.9: cannot open shared object file')
+        return types.SimpleNamespace(get_cuda_device_count=lambda: 0, WhisperModel=FakeWhisper,
+                                     BatchedInferencePipeline=FakePipeline)
+    monkeypatch.setattr(whisper_backend.importlib, 'import_module', broken)
+    with pytest.raises(protocol.BackendError) as ei:
+        WhisperBackend().load(_req())
+    assert ei.value.kind == 'unavailable'
+    assert ei.value.exc_type == 'OSError' and 'libcudnn' in ei.value.message
 
 
 def test_missing_library_is_unavailable(monkeypatch):
@@ -310,14 +372,15 @@ def test_explicit_cuda_oom_raises_oom_with_the_canonical_wording():
     assert all(c['device'] == 'cuda' for c in FakeWhisper.calls)
 
 
-def test_whole_float16_chain_failing_raises_the_last_error_text():
+@pytest.mark.parametrize('configured', ['auto', 'float16'])
+def test_whole_float16_chain_failing_raises_the_last_error_text(configured):
     FakeWhisper.fail = lambda kw: RuntimeError(f"fail {kw['compute_type']}")
     with pytest.raises(protocol.BackendError) as ei:
-        _backend().load(_req(device='cuda', compute_type='float16'))
+        _backend().load(_req(device='cuda', compute_type=configured))
     types_tried = [c['compute_type'] for c in FakeWhisper.calls]
-    assert types_tried[0] == 'float16' and len(types_tried) > 1
+    assert types_tried == ['float16', 'int8_float16', 'int8', 'float32']
     assert ei.value.kind == 'other'
-    assert ei.value.message == f'fail {types_tried[-1]}'
+    assert ei.value.message == 'fail float32'
     assert ei.value.exc_type == 'RuntimeError'
     assert str(ei.value.__cause__.__cause__) == 'fail float16'
 

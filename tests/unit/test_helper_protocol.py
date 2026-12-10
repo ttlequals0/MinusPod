@@ -60,6 +60,10 @@ def test_backend_error_carries_fields():
     assert (err.kind, err.message, err.exc_type, err.model_file_error) == (
         'oom', 'CUDA out of memory', 'RuntimeError', True)
     assert BackendError('other', 'x').exc_type is None
+    assert BackendError('other', 'x').auto_cuda_failed is False
+    assert BackendError('other', 'x', auto_cuda_failed=True).auto_cuda_failed is True
+    frame = {'id': 1, 'ev': 'error', 'kind': 'other', 'message': 'x', 'auto_cuda_failed': True}
+    assert validate_response(frame)['auto_cuda_failed'] is True
 
 
 def test_helper_errors_are_runtime_errors():
