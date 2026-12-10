@@ -21,10 +21,7 @@ def _settings(backend):
 
 @pytest.fixture
 def missing_stack(monkeypatch):
-    monkeypatch.setattr(transcriber.local, '_LOCAL_IMPORT_ERROR',
-                        ImportError('No module named faster_whisper'))
-    # A model another test already loaded would be served before the guard runs.
-    monkeypatch.setattr(transcriber.local.WhisperModelSingleton, '_instance', None)
+    monkeypatch.setattr(transcriber.local, '_package_missing', lambda name: name == 'faster_whisper')
 
 
 def test_module_imports_without_local_packages():
@@ -32,10 +29,20 @@ def test_module_imports_without_local_packages():
         "import sys; sys.path.insert(0, 'src');"
         "sys.modules['faster_whisper'] = None; sys.modules['ctranslate2'] = None;"
         "import transcriber;"
-        "assert transcriber.local._LOCAL_IMPORT_ERROR is not None;"
-        "assert transcriber.local.ctranslate2 is None;"
-        "assert transcriber.local.WhisperModel is None;"
-        "assert transcriber.local.BatchedInferencePipeline is None"
+        "assert transcriber.local.local_transcription_available('local') is False;"
+        "assert not hasattr(transcriber.local, 'WhisperModel')"
+    )
+    result = subprocess.run([sys.executable, '-c', script], cwd=REPO_ROOT,
+                            capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+
+
+def test_importing_the_parent_loads_no_model_library():
+    script = (
+        "import sys; sys.path.insert(0, 'src');"
+        "import transcriber, transcriber.local;"
+        "bad = {'ctranslate2', 'faster_whisper', 'onnxruntime', 'onnx_asr'} & set(sys.modules);"
+        "assert not bad, bad"
     )
     result = subprocess.run([sys.executable, '-c', script], cwd=REPO_ROOT,
                             capture_output=True, text=True)
@@ -48,7 +55,7 @@ def test_local_transcribe_raises_actionable_error(missing_stack):
         with pytest.raises(LocalTranscriptionUnavailableError) as exc:
             transcriber.Transcriber().transcribe('/nonexistent.mp3')
     assert 'WHISPER_BACKEND=openai-api' in str(exc.value)
-    assert 'No module named faster_whisper' in str(exc.value)
+    assert 'faster_whisper' in str(exc.value)
 
 
 def test_local_transcribe_chunked_raises_actionable_error(missing_stack):

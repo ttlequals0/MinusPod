@@ -2,21 +2,42 @@
 import argparse
 import gzip
 import hashlib
+import http.client
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
+import time
+import urllib.error
 import urllib.request
+from collections import deque
 from pathlib import Path
 
 
 INPUTS = Path(__file__).resolve().parent / 'media-security'
 WORK = Path('/work/media-security')
 OUTPUT = Path('/out')
+TEST_LOG_TAIL_LINES = 400
+TEST_SECTION = re.compile(r'^(={20,} \d+/\d+ ={20,})$', re.M)
+PASSED_RESULT = re.compile(r'^result:\s+exit status (0|77)\s*$', re.M)
+RETRYABLE_STATUSES = frozenset({403, 408, 429})
+RETRY_AFTER_CAP_SECONDS = 120
 
 
-def run(command, cwd=None, log=None, env=None):
+def print_test_logs(root):
+    # Meson keeps failing-test output only in testlog.txt, not in the build log.
+    for testlog in sorted(Path(root).rglob('meson-logs/testlog.txt')):
+        text = testlog.read_text(errors='replace')
+        parts = TEST_SECTION.split(text)
+        failed = [header + '\n' + body for header, body in zip(parts[1::2], parts[2::2], strict=True) if not PASSED_RESULT.search(body)]
+        lines = list(deque(''.join(failed or [text]).splitlines(), maxlen=TEST_LOG_TAIL_LINES))
+        print(f'--- {testlog} (last {len(lines)} lines of {"failing tests" if failed else "log"}) ---')
+        print('\n'.join(lines), flush=True)
+
+
+def run(command, cwd=None, log=None, env=None, test_logs=None):
     print(' '.join(map(str, command)), flush=True)
     if log is None:
         subprocess.run(command, cwd=cwd, env=env, check=True)
@@ -27,15 +48,42 @@ def run(command, cwd=None, log=None, env=None):
         with log.open(errors='replace') as handle:
             shutil.copyfileobj(handle, sys.stdout)
         sys.stdout.flush()
+        if test_logs is not None:
+            print_test_logs(test_logs)
         result.check_returncode()
+
+
+def is_retryable(error):
+    if not isinstance(error, urllib.error.HTTPError):
+        return True
+    return error.code in RETRYABLE_STATUSES or error.code >= 500
+
+
+def retry_delay(error, attempt):
+    value = (getattr(error, 'headers', None) or {}).get('Retry-After', '')
+    if value.isascii() and value.isdigit():
+        return min(int(value), RETRY_AFTER_CAP_SECONDS)
+    return 10 * attempt
+
+
+def download(url, attempts=5):
+    # Hosts answer 403/429/5xx to shared runner IPs; the SHA-256 check makes a retry safe.
+    for attempt in range(1, attempts + 1):
+        try:
+            with urllib.request.urlopen(url, timeout=60) as response:
+                return response.read()
+        except (OSError, http.client.HTTPException) as error:
+            if attempt == attempts or not is_retryable(error):
+                raise RuntimeError(f'Download failed for {url}: {error}') from error
+            print(f'Download of {url} failed ({error}); retry {attempt}/{attempts - 1}', flush=True)
+            time.sleep(retry_delay(error, attempt))
 
 
 def fetch(entry, directory, inputs):
     if 'path' in entry:
         data = (inputs / entry['path']).read_bytes()
     else:
-        with urllib.request.urlopen(entry['url'], timeout=60) as response:
-            data = response.read()
+        data = download(entry['url'])
     if hashlib.sha256(data).hexdigest() != entry['sha256']:
         raise ValueError(f"Checksum mismatch: {entry['file']}")
     target = directory / entry['file']
@@ -110,7 +158,7 @@ def main(inputs, prepare_only=False):
         package_env = env | {'DEB_BUILD_PROFILES': ' '.join(package.get('build_profiles', []))}
         build_flag = {'native': '-B', 'binary': '-b'}[package.get('build_mode', 'native')]
         run(['dpkg-buildpackage', build_flag, '-uc', '-us', '-jauto'], cwd=source, env=package_env,
-            log=provenance / 'logs' / f"{package['name']}.log")
+            log=provenance / 'logs' / f"{package['name']}.log", test_logs=source / 'debian')
         expected = set(package['runtime_packages'])
         found = set()
         for archive in parent.glob('*.deb'):

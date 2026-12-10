@@ -2567,6 +2567,7 @@ def _clear_deletion_fence(db, podcast_id) -> None:
         conn = db.get_connection()
         conn.execute('UPDATE podcasts SET deletion_requested_at = NULL WHERE id = ?',
                      (podcast_id,))
+        db.bump_gpodder_change(conn)  # a pass inside the window dropped the feed's URL
         conn.commit()
     except Exception:
         logger.exception(f"Could not clear the deletion marker for podcast {podcast_id}")

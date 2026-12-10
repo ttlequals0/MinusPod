@@ -509,6 +509,17 @@ def test_regenerate_key_rotates_and_409_when_disabled(client, db):
         '/api/v1/settings/feed-auth/regenerate-key').status_code == 409
 
 
+def test_feed_auth_toggle_and_regenerate_bump_gpodder_counter(client, db):
+    _set_auth(db, False, key='')
+    before = db.get_setting_int('gpodder_change_seq')
+    assert client.put('/api/v1/settings/ad-detection', json={'feedAuthEnabled': True}).status_code == 200
+    assert db.get_setting_int('gpodder_change_seq') == before + 1
+    assert client.post('/api/v1/settings/feed-auth/regenerate-key').status_code == 200
+    assert db.get_setting_int('gpodder_change_seq') == before + 2
+    assert client.put('/api/v1/settings/ad-detection', json={'feedAuthEnabled': True}).status_code == 200
+    assert db.get_setting_int('gpodder_change_seq') == before + 2
+
+
 def test_feeds_regenerate_endpoint(client, db):
     _set_auth(db, True)
     _seed_feed(db, 'auth-feed', key=None)

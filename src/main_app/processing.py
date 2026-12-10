@@ -11,7 +11,7 @@ from ad_validator import user_trimmed_keep_ranges
 import audio_peaks
 from audio_processor import AudioProcessor
 from cancel import (
-    CANCEL_EXCEPTIONS, ProcessingCancelled, ProcessingOwnershipLost, _check_cancel,
+    STOP_EXCEPTIONS, ProcessingCancelled, ProcessingHardTimeout, ProcessingOwnershipLost, _check_cancel,
     _cancel_events, _cancel_events_lock,
 )
 
@@ -39,7 +39,7 @@ from config import (
     coerce_bool_setting,
 )
 
-from database.podcasts import display_dai_platform, has_upstream_audio, is_youtube_feed
+from database.podcasts import display_dai_platform, is_youtube_feed
 from llm_client import (
     start_episode_token_tracking, get_effective_provider, llm_disabled,
 )
@@ -58,106 +58,23 @@ from reprocess_modes import (
 )
 
 from utils.constants import (
-    CANCELED_ERROR_MESSAGE, EpisodeStatus, REPROCESS_SOURCE_POLICY,
+    EpisodeStatus, REPROCESS_SOURCE_POLICY,
 )
 
-from utils.episode_paths import episode_relative_path, published_episode_version
 from utils.gpu import get_available_memory_gb
 from utils.memory import trim_idle_memory
 
 audio_logger = logging.getLogger('podcast.audio')
 
 from main_app.episode_context import EpisodeContext
-from main_app.pipeline import common, transcribe, signals, detect, review, cuts, keep_rules, verify, publish, finalize, admission, failure, recut
+from main_app import hard_timeout
+from main_app.pipeline import cancel_outcome, common, transcribe, signals, detect, review, cuts, keep_rules, verify, publish, finalize, admission, failure, recut
 from main_app.pipeline import sponsorblock as sb_stage
 # Stage modules resolve every singleton through this module (pipeline.shared).
 from main_app import (db, storage, transcriber, ad_detector, audio_processor,
                       status_service, shutdown_event)
 # Patch surface: tests rebind processing.<name>; pipeline.shared proxies read it here.
 from main_app import audio_analyzer, sponsor_service, pattern_service  # noqa: F401
-
-
-def _cleanup_cancelled_processing_output(slug, episode_id, run_id, queue,
-                                         episode_at_start, keep_original):
-    """Return whether the run remains owned and its replacement is published."""
-    if not queue.owns(run_id, allow_cancel_requested=True):
-        return False, False
-
-    current_episode = db.get_episode(slug, episode_id)
-    if current_episode is None:
-        return False, False
-
-    rows = (episode_at_start or {}, current_episode)
-    versions = []
-    for row in rows:
-        if row.get('processed_file'):
-            version = published_episode_version(row)
-            if version is None:
-                audio_logger.warning(
-                    f"[{slug}:{episode_id}] Skipping cancelled-output cleanup: "
-                    "processed-file metadata is invalid"
-                )
-                return queue.owns(run_id, allow_cancel_requested=True), False
-            versions.append(version)
-        else:
-            versions.append(None)
-
-    previous_version, current_version = versions
-    if previous_version is not None and not current_episode.get('processed_file'):
-        audio_logger.warning(
-            f"[{slug}:{episode_id}] Skipping cancelled-output cleanup: "
-            "published-file metadata disappeared during the run"
-        )
-        return queue.owns(run_id, allow_cancel_requested=True), False
-
-    replacement_version = transcribe._next_processed_version(episode_at_start or {})
-    replacement_rel = episode_relative_path(episode_id, replacement_version)
-    if (current_version == replacement_version
-            and current_episode.get('processed_file') == replacement_rel):
-        return True, True
-
-    if (current_version is not None
-            and current_version not in {previous_version, replacement_version}):
-        audio_logger.warning(
-            f"[{slug}:{episode_id}] Skipping cancelled-output cleanup: "
-            "published version changed during the run"
-        )
-        return queue.owns(run_id, allow_cancel_requested=True), False
-
-    if previous_version is None and current_version is None:
-        rows_never_published = all(
-            not row.get('processed_file')
-            and not row.get('processed_at')
-            and row.get('status') != EpisodeStatus.PROCESSED.value
-            and (row.get('processed_version') is None
-                 or (type(row.get('processed_version')) is int
-                     and row.get('processed_version') == 0))
-            for row in rows
-        )
-        if not rows_never_published:
-            audio_logger.warning(
-                f"[{slug}:{episode_id}] Skipping cancelled-output cleanup: "
-                "publication metadata is incomplete"
-            )
-            return queue.owns(run_id, allow_cancel_requested=True), False
-        storage.delete_processed_file(
-            slug, episode_id, keep_original=keep_original,
-            can_delete=lambda: queue.owns(
-                run_id, allow_cancel_requested=True),
-        )
-        return queue.owns(run_id, allow_cancel_requested=True), False
-
-    replacement_path = storage.get_episode_path(
-        slug, episode_id, version=replacement_version)
-    if replacement_path.exists():
-        if not queue.owns(run_id, allow_cancel_requested=True):
-            return False, False
-        replacement_path.unlink()
-        audio_logger.info(
-            f"[{slug}:{episode_id}] Removed cancelled replacement audio: "
-            f"{replacement_path.name}"
-        )
-    return True, False
 
 
 _trim_lock = threading.Lock()
@@ -178,7 +95,8 @@ def _process_episode_background(slug, episode_id, original_url, title, podcast_n
     """Background thread wrapper for process_episode with queue management."""
     ctx = run_context.begin(slug, episode_id, run_id=run_id)
     ctx.llm_cancel_check = lambda: _check_cancel(cancel_event, slug, episode_id, run_id)
-    ctx.llm_cancel_exceptions = CANCEL_EXCEPTIONS
+    ctx.llm_cancel_exceptions = STOP_EXCEPTIONS
+    ctx.arm_deadline()
     queue = ProcessingQueue()
     start_time = time.time()
     # The run log is bracketed here, not inside process_episode: the fallback
@@ -187,38 +105,33 @@ def _process_episode_background(slug, episode_id, original_url, title, podcast_n
     recorder = finalize._start_run_log(slug, episode_id)
     episode_at_start = None
     try:
-        episode_at_start = db.get_episode(slug, episode_id)
+        episode_at_start = ctx.episode_at_start = db.get_episode(slug, episode_id)
         # Both detection passes read the active pattern catalog once per run.
         with pattern_catalog_scope():
             process_episode(slug, episode_id, original_url, title, podcast_name,
                             description, artwork_url, published_at,
                             cancel_event=cancel_event, run_id=run_id)
-    except ProcessingCancelled:
-        # Clear any transaction the aborted run left open so the status
-        # reset below writes on a clean connection (issue #566).
-        db.clear_leaked_transaction(audio_logger, 'episode processing (cancel)')
+    except ProcessingHardTimeout as exc:
+        ctx.disarm_deadline()
+        db.clear_leaked_transaction(audio_logger, 'episode processing (hard timeout)')
         if queue.owns(run_id, allow_cancel_requested=True):
-            audio_logger.info(f"[{slug}:{episode_id}] Cancelled - cleaning up partial files")
-            try:
-                podcast_row = db.get_podcast_row(slug)
-                still_owned, replacement_published = (
-                    _cleanup_cancelled_processing_output(
-                        slug, episode_id, run_id, queue, episode_at_start,
-                        keep_original=not has_upstream_audio(podcast_row)))
-            except Exception as cleanup_err:
-                audio_logger.warning(f"[{slug}:{episode_id}] Failed to clean up partial file: {cleanup_err}")
-                still_owned = queue.owns(run_id, allow_cancel_requested=True)
-                replacement_published = False
-            try:
-                if still_owned and queue.owns(run_id, allow_cancel_requested=True):
-                    if not replacement_published:
-                        db.upsert_episode(
-                            slug, episode_id, status=EpisodeStatus.PENDING.value,
-                            error_message=CANCELED_ERROR_MESSAGE,
-                            rate_limited_since=None)
-                    status_service.complete_job(slug, episode_id, run_id=run_id)
-            except Exception as db_err:
-                audio_logger.warning(f"[{slug}:{episode_id}] Failed to reset status after cancel: {db_err}")
+            audio_logger.error(f"[{slug}:{episode_id}] {exc}; cleaning up partial files")
+            _, replacement_published = cancel_outcome.remove_partial_output(
+                slug, episode_id, run_id, queue, episode_at_start)
+            if replacement_published:
+                audio_logger.warning(
+                    f"[{slug}:{episode_id}] The replacement was already published; leaving the episode as is")
+            else:
+                try:
+                    failure._handle_processing_failure(
+                        slug, episode_id, title, podcast_name,
+                        db.get_episode(slug, episode_id), exc, start_time)
+                except Exception as handler_err:
+                    audio_logger.error(f"[{slug}:{episode_id}] Failed to handle failure: {handler_err}")
+        else:
+            audio_logger.error(f"[{slug}:{episode_id}] Stopping without publishing: {exc}")
+    except ProcessingCancelled:
+        cancel_outcome.finish_cancelled(slug, episode_id, run_id, queue, episode_at_start)
     except ProcessingOwnershipLost as exc:
         audio_logger.error("[%s:%s] Stopping without publishing: %s", slug, episode_id, exc)
     except Exception as e:
@@ -233,6 +146,9 @@ def _process_episode_background(slug, episode_id, original_url, title, podcast_n
             episode_data = db.get_episode(slug, episode_id)
             failure._handle_processing_failure(slug, episode_id, title, podcast_name,
                                        episode_data, e, start_time)
+        except ProcessingCancelled:
+            # The failure handler's ownership check saw the cancel: a child killed by it is a cancel, not a failure.
+            cancel_outcome.finish_cancelled(slug, episode_id, run_id, queue, episode_at_start)
         except Exception as handler_err:
             audio_logger.error(f"[{slug}:{episode_id}] Failed to handle failure: {handler_err}")
     finally:
@@ -276,7 +192,7 @@ def start_background_processing(slug, episode_id, original_url, title, podcast_n
     get_pool().refresh()
 
     # Check if already processing this episode
-    if queue.is_processing(slug, episode_id):
+    if queue.is_processing(slug, episode_id) or hard_timeout.has_live_orphan(slug, episode_id):
         return False, "already_processing"
 
     # Only the background leader runs episodes, so every per-run state and
@@ -1354,9 +1270,13 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
                     audio_logger.warning(
                         f"[{slug}:{episode_id}] Failed to remove the unpublished render: {e}")
 
-    except ProcessingCancelled:
+    except (ProcessingCancelled, ProcessingHardTimeout):
         if not markers_published:
             recut._restore_saved_markers(slug, episode_id, episode_data)
+        _settle_provider_reservations()
+        raise
+    except ProcessingOwnershipLost:
+        # A run that lost its slot must not write markers a newer run may own.
         _settle_provider_reservations()
         raise
     except Exception as e:

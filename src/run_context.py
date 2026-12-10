@@ -184,9 +184,22 @@ class RunContext:
         self._failover_account_id = None
         self.llm_cancel_check = lambda: None
         self.llm_cancel_exceptions = ()
+        self.thread = threading.current_thread()
+        # Monotonic start for the hard timeout; only a run that armed it is bound by it.
+        self.started_at = time.monotonic()
+        self.deadline_armed = False
+        # Episode row before the run started; the cancel outcome compares it with the published one.
+        self.episode_at_start = None
         self._thinking_notices = {}
         self._thinking_notice_lock = threading.Lock()
         self.stage_detail_at = float('-inf')
+
+    def arm_deadline(self) -> None:
+        self.deadline_armed = True
+
+    def disarm_deadline(self) -> None:
+        """Stop the deadline raising, so failure bookkeeping can pass its own ownership checks."""
+        self.deadline_armed = False
 
     def note_llm_failover(self, phase: str, invoking_pass: int | None, original_slot: str | None = None) -> None:
         route = (self.route_snapshot or {}).get(phase, {})
@@ -271,6 +284,33 @@ def end(ctx: RunContext) -> None:
 def current() -> RunContext | None:
     with _lock:
         return _by_thread.get(threading.get_ident())
+
+
+def current_run_id() -> str | None:
+    return getattr(current(), 'run_id', None)
+
+
+def find_run(run_id: str) -> RunContext | None:
+    """The context bound to a run on any thread, or None once its thread has ended."""
+    with _lock:
+        return next((c for c in _by_thread.values() if c.run_id == run_id), None)
+
+
+@contextmanager
+def bound_to(ctx: RunContext):
+    """Bind ctx to the calling thread, for bookkeeping done on a run's behalf."""
+    ident = threading.get_ident()
+    with _lock:
+        previous = _by_thread.get(ident)
+        _by_thread[ident] = ctx
+    try:
+        yield ctx
+    finally:
+        with _lock:
+            if previous is None:
+                _by_thread.pop(ident, None)
+            else:
+                _by_thread[ident] = previous
 
 
 def raise_if_cancelled() -> None:

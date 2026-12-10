@@ -14,6 +14,7 @@ from urllib.parse import urlsplit
 
 import community_consent
 import email_service
+import gpodder_sync
 import webhook_service
 from config import (
     FETCHED_RETENTION_GRACE_DAYS_MAX, FETCHED_RETENTION_GRACE_DAYS_MIN,
@@ -56,6 +57,9 @@ from utils.time import utc_now_iso
 from utils.validation import is_dangerous_slug, is_valid_slug
 from utils.feed_guid import compute_feed_guid
 
+GPODDER_PASSWORD_REMOVED = (
+    'The gPodder server or username changed without a password, so the saved password was removed. '
+    'Enter it again in Settings.')
 FORMAT = 'minuspod-runtime-config'
 FORMAT_VERSION = 1
 MAX_CONFIG_REQUEST_BYTES = 10 * 1024 * 1024
@@ -69,6 +73,10 @@ EXCLUDED_SETTINGS = frozenset({
     'community_sync_retry_at', 'community_ad_scopes_version', 'community_sync_languages',
     'community_server_reachable', 'community_server_checked_at', 'community_server_contract', 'community_server_contract_checked_at',
     'community_server_hold_until', 'community_server_hold_since', 'community_server_changed',
+    # gPodder run state belongs to this instance
+    'gpodder_change_seq', 'gpodder_changed_at', 'gpodder_synced_seq', 'gpodder_identity',
+    'gpodder_last_success_at', 'gpodder_last_error', 'gpodder_attempts',
+    'gpodder_next_attempt_at', 'gpodder_device_registered', 'gpodder_last_check_at',
     # model fields to restore after none are tied to this instance's accounts
     'llm_pre_none_identity',
     # yt-dlp runtime status is instance state, not configuration
@@ -837,8 +845,8 @@ def _validate_feed_value(slug, key, value):
 
 
 def _setting_for_key(key, value):
-    # Sync is retired: an imported true must not switch a future client on.
-    return 'false' if key == 'community_sync_enabled' else _setting_to_storage(value)
+    # An imported true must not switch a client on: community sync is retired, gPodder pushes only when enabled here.
+    return 'false' if key in ('community_sync_enabled', 'gpodder_enabled') else _setting_to_storage(value)
 
 
 def _setting_to_storage(value):
@@ -925,12 +933,49 @@ def _normalize_import_settings(settings, db=None):
     if 'provider_budget_display_currency' in normalized:
         normalized['provider_budget_display_currency'] = normalized[
             'provider_budget_display_currency'].upper()
+    _normalize_gpodder_settings(normalized, db)
     if 'podping_nodes' in normalized:
         try:
             normalized['podping_nodes'] = normalize_podping_nodes(normalized['podping_nodes'], check_hosts=True)
         except ValueError as exc:
             raise ConfigTransferError(f'podping_nodes is invalid: {exc}') from None
     return normalized
+
+
+def _decode_json_list(value):
+    """A stored JSON-string list as a list; anything else unchanged."""
+    if not isinstance(value, str):
+        return value
+    try:
+        return json.loads(value)
+    except ValueError:
+        return value
+
+
+def _normalize_gpodder_settings(settings, db):
+    """Apply the gPodder settings route's rules to imported values; invalid ones reject the file."""
+    checks = (('gpodder_server_url', gpodder_sync.server_url_text),
+              ('gpodder_username', gpodder_sync.username_text),
+              ('gpodder_device_id', gpodder_sync.device_id_text),
+              ('gpodder_target_devices', lambda value: gpodder_sync.target_devices_text(
+                  _decode_json_list(value), gpodder_sync.own_device(db, settings.get('gpodder_device_id')))))
+    for key, check in checks:
+        if key in settings:
+            try:
+                settings[key] = check(settings[key])
+            except ValueError as exc:
+                raise ConfigTransferError(gpodder_sync.field_error(key, exc)) from None
+
+
+def _apply_gpodder_side_effects(db, conn, settings, before, warnings):
+    """After a gPodder import: drop a password that no longer matches the account, then wake the sync."""
+    if gpodder_sync.saved_account(db) != before and not (settings.get('gpodder_password') or '').strip():
+        if db.get_setting('gpodder_password'):
+            warnings.append(GPODDER_PASSWORD_REMOVED)
+        db.clear_secret('gpodder_password')
+        db.set_setting('gpodder_enabled', 'false', is_default=False)
+    db.clear_setting('gpodder_next_attempt_at')
+    db.bump_gpodder_change(conn)
 
 
 def _stored_source(row):
@@ -1404,6 +1449,7 @@ def apply_config(db, document, scope, selected_feeds, preview_token):
     added_feeds = []
     priority_changes = []
     refresh_slugs = set()
+    gpodder_warnings = []
     rss_fields = {
         'max_episodes', 'only_expose_processed_episodes', 'title_override',
         'description_override',
@@ -1441,6 +1487,8 @@ def apply_config(db, document, scope, selected_feeds, preview_token):
                     'typesafe_api_key': 'typesafe',
                     'systemone_api_key': 'systemone-compatible',
                 }
+                gpodder_account = (gpodder_sync.saved_account(db)
+                                   if any(key.startswith('gpodder_') for key in settings) else None)
                 for key, value in settings.items():
                     if key in phase_applied_setting_keys:
                         continue
@@ -1469,6 +1517,8 @@ def apply_config(db, document, scope, selected_feeds, preview_token):
                         db.set_setting(key, _setting_for_key(key, value), is_default=False)
                         if key == 'community_snapshots_keep':
                             db.prune_community_snapshots()
+                if gpodder_account is not None:
+                    _apply_gpodder_side_effects(db, conn, settings, gpodder_account, gpodder_warnings)
                 if fx_rate is not None:
                     for key, value in {
                         'provider_budget_display_currency': fx_rate.currency,
@@ -1579,6 +1629,9 @@ def apply_config(db, document, scope, selected_feeds, preview_token):
         ad_detection.finish_settings_payload_after_commit(db, changed_stages, previous_calibration)
     warnings = _after_feed_commit(
         db, changed_feeds + added_feeds, priority_changes, refresh_slugs)
+    warnings.extend(gpodder_warnings)
+    if settings.get('gpodder_enabled') in (True, 'true'):
+        warnings.append('gPodder sync was imported turned off. Turn it on in Settings when this instance should push its feeds.')
     return {'message': 'Configuration imported', 'addedFeeds': added_feeds,
             'updatedFeeds': changed_feeds, 'warnings': warnings}
 

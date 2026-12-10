@@ -41,7 +41,7 @@ function renderSection(
     onConnectionTest: noop, whisperLanguage: 'en', onWhisperLanguageChange: noop,
     whisperDevice: 'cpu', onWhisperDeviceChange: noop, whisperDeviceCudaAvailable: false,
     whisperComputeType: 'auto', onWhisperComputeTypeChange: noop,
-    localModelIdleUnloadSeconds: 300, onLocalModelIdleUnloadSecondsChange: noop,
+    localModelIdleUnloadSeconds: 1800, onLocalModelIdleUnloadSecondsChange: noop,
     transcribeMaxChunkSeconds: 600, onTranscribeMaxChunkSecondsChange: noop,
     transcribeConcurrentChunks: 4, onTranscribeConcurrentChunksChange: noop,
     whisperCpuThreads: 0, onWhisperCpuThreadsChange: noop, whisperCpuThreadsApplies: true,
@@ -258,11 +258,11 @@ describe('TranscriptionSection idle unload', () => {
 
   it('commits a new value for the local backends', () => {
     const onChange = vi.fn();
-    renderSection({ whisperBackend: 'local', localModelIdleUnloadSeconds: 300, onLocalModelIdleUnloadSecondsChange: onChange });
+    renderSection({ whisperBackend: 'local', localModelIdleUnloadSeconds: 1800, onLocalModelIdleUnloadSecondsChange: onChange });
     const input = screen.getByLabelText('Unload idle model after (seconds)') as HTMLInputElement;
-    expect(input.value).toBe('300');
+    expect(input.value).toBe('1800');
     expect(input.getAttribute('aria-describedby')).toBe('localModelIdleUnloadSeconds-help');
-    expect(document.getElementById('localModelIdleUnloadSeconds-help')?.textContent).toMatch(/Default 300\.$/);
+    expect(document.getElementById('localModelIdleUnloadSeconds-help')?.textContent).toMatch(/Default 1800\.$/);
     fireEvent.change(input, { target: { value: '60' } });
     fireEvent.blur(input);
     expect(onChange).toHaveBeenCalledWith(60);

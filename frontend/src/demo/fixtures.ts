@@ -92,6 +92,8 @@ const emptyTable: Array<[RegExp, unknown]> = [
   [/^\/stats\/adsieve$/, { consent: null, enabled: false, contributing: false, adsCut: 0, secondsSaved: 0, patternMatchedAds: 0, topSponsors: [], patternsHeld: 0, patternsByCategory: [], patternsMatched: 0, patternsNeverMatched: 0, upvotesSent: 0, downvotesSent: 0, downvoteReasons: [], contributed: { created: 0, variant: 0, duplicate: 0, rejected: 0 }, protectedPatterns: 0, editedPatterns: 0, removedAfterKeeping: 0, since: null }],
   [/^\/community-patterns\/network-sponsors$/, { status: 'sync_off', fetchedAt: null, sponsors: [] }],
   [/^\/community-patterns\/network-stats$/, { status: 'sync_off', fetchedAt: null, stats: null }],
+  [/^\/settings\/gpodder\/devices$/, { devices: [] }],
+  [/^\/settings\/gpodder$/, { enabled: false, serverUrl: '', username: '', passwordConfigured: false, deviceId: 'minuspod', targetDevices: [], syncSubscribed: true, syncYoutube: true, syncLocal: false, syncRecents: false, replaceOriginals: false, settleSeconds: 30, fullCheckHours: 24, feedAuthEnabled: false, status: { state: 'off', blockedReason: null, lastSuccessAt: null, lastError: null, nextAttemptAt: null, pushed: {} }, defaults: { enabled: false, serverUrl: '', username: '', deviceId: 'minuspod', targetDevices: [], syncSubscribed: true, syncYoutube: true, syncLocal: false, syncRecents: false, replaceOriginals: false, settleSeconds: 30, fullCheckHours: 24 } }],
   [/^\/stats\/by-day$/, { days: [] }],
   [/^\/stats\/by-podcast$/, { podcasts: [] }],
   [/^\/stats\/(model-usage|episode-costs)$/, costs],

@@ -161,7 +161,7 @@ SEED_SNAPSHOT = {
     'community_sync_frequency': 'daily',
     'whisper_api_timeout_seconds': '600',
     'transcribe_max_chunk_seconds': '600',
-    'local_model_idle_unload_seconds': '300',
+    'local_model_idle_unload_seconds': '1800',
     'whisper_pool_enabled': 'false',
     'whisper_pool_max_requests': '4',
     'whisper_pool_max_episodes': '1',
@@ -191,6 +191,18 @@ SEED_SNAPSHOT = {
     'failover_recovery_probes': '3',
     'local_upload_max_mb': '1024',
     'whisper_max_attempts': '2',
+    'gpodder_enabled': 'false',
+    'gpodder_server_url': '',
+    'gpodder_username': '',
+    'gpodder_device_id': 'minuspod',
+    'gpodder_target_devices': '[]',
+    'gpodder_sync_subscribed': 'true',
+    'gpodder_sync_youtube': 'true',
+    'gpodder_sync_local': 'false',
+    'gpodder_sync_recents': 'false',
+    'gpodder_replace_originals': 'false',
+    'gpodder_settle_seconds': '30',
+    'gpodder_full_check_hours': '24',
     'youtube_enabled': 'false',
     'youtube_process_delay_minutes': '60',
     'youtube_sb_probe_attempts': '6',
@@ -436,7 +448,7 @@ class TestResetSetting:
             'silence_snap_noise_db': '-50.0',
             'pricing_source_mode': 'auto',
             'transcribe_max_chunk_seconds': '600',
-            'local_model_idle_unload_seconds': '300',
+            'local_model_idle_unload_seconds': '1800',
         }
         for key, value in expected.items():
             temp_db.set_setting(key, 'customized', is_default=False)
@@ -522,7 +534,7 @@ class TestGetDefaults:
             'maxRssBytes': 209715200,
             'maxAudioDownloadMb': 500,
             'transcribeMaxChunkSeconds': 600,
-            'localModelIdleUnloadSeconds': 300,
+            'localModelIdleUnloadSeconds': 1800,
             'transcribeConcurrentChunks': 4,
             'transcribeChunkOverlapSeconds': 30,
             'parakeetCpuWorkers': 1,
@@ -631,12 +643,13 @@ class TestShippedPromptsTrackTheDefault:
             assert SETTINGS_REGISTRY[key].refresh_default, key
 
     def test_nothing_else_is_refreshable(self):
-        """A user-visible tunable must not be silently reset on upgrade."""
+        """Only shipped prompts and the idle-unload default track the shipped value."""
         from database.settings import SETTINGS_REGISTRY
         refreshable = {k for k, s in SETTINGS_REGISTRY.items() if s.refresh_default}
         assert refreshable == {'system_prompt', 'verification_prompt',
                                'review_prompt', 'resurrect_prompt',
-                               'chapter_prompt', 'pattern_cleanup_prompt'}
+                               'chapter_prompt', 'pattern_cleanup_prompt',
+                               'local_model_idle_unload_seconds'}
 
     def test_refreshable_defaults_report_current_text(self):
         from database.settings import iter_refreshable_defaults

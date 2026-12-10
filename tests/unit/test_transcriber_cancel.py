@@ -6,16 +6,23 @@ during the decode was honoured only after the whole episode was transcribed (min
 on CPU). The outer `except Exception` also turned a cancel into a `None` result.
 """
 
+import sys
+import threading
+import time
+from pathlib import Path
+
 import pytest
 
 from tests.app_bootstrap import bootstrap
 
 _test_data_dir = bootstrap('transcriber_cancel_test_')
 
+import parakeet_transcriber  # noqa: E402
 import run_context  # noqa: E402
 import transcriber as transcriber_mod  # noqa: E402
 from cancel import ProcessingCancelled, ProcessingOwnershipLost  # noqa: E402
-from transcriber import Transcriber  # noqa: E402
+from transcriber import Transcriber, helper, local  # noqa: E402
+from transcriber.helper import HelperClient  # noqa: E402
 
 
 class _Segment:
@@ -318,3 +325,52 @@ def test_api_chunk_plan_publishes_completed_chunks(monkeypatch, run_ctx, detail_
 
     assert [(c[2], c[3], c[4]) for c in detail_calls.calls] == [
         (1, 3, 'chunks'), (2, 3, 'chunks'), (3, 3, 'chunks')]
+
+
+@pytest.fixture
+def live_parakeet(monkeypatch, tmp_path):
+    root = Path(__file__).resolve().parents[2]
+    monkeypatch.setenv('HELPER_FAKE_STATE', str(tmp_path))
+    monkeypatch.setenv('HF_HOME', str(tmp_path))
+    monkeypatch.setenv('WHISPER_DEVICE', 'cpu')
+    monkeypatch.setattr(helper, 'CONSUMER_POLL_SECONDS', 0.2)
+    monkeypatch.setattr(helper, 'CANCEL_GRACE_S', 3.0)
+    client = HelperClient(command=[sys.executable, '-u', str(root / 'tests' / 'helper_fake_main.py')],
+                          src_dir=str(root / 'src'))
+    monkeypatch.setattr(helper, '_client', client)
+    monkeypatch.setattr(local, 'local_transcription_available', lambda backend: True)
+    monkeypatch.setattr(transcriber_mod.settings, 'parakeet_cpu_workers', lambda: 1)
+    monkeypatch.setattr(parakeet_transcriber, '_restore_backup', lambda model_dir: None)
+    monkeypatch.setattr(parakeet_transcriber, '_fetch_model_files', lambda model_dir, quantization: (True, False))
+    monkeypatch.setattr(parakeet_transcriber, '_start_recheck', lambda model_dir, quantization: None)
+    monkeypatch.setattr(Transcriber, 'get_audio_duration', lambda self, path: 60.0)
+    monkeypatch.setattr(Transcriber, 'preprocess_audio', lambda self, path: None)
+    yield tmp_path
+    client.terminate('shutdown')
+
+
+@pytest.mark.helper_spawn
+def test_parakeet_cancel_stops_between_windows(live_parakeet, run_ctx):
+    windows = live_parakeet / 'windows'
+    total = 40
+
+    def cancel_after_two_windows():
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            if windows.exists() and windows.stat().st_size >= 2:
+                run_ctx['cancelled_after'] = 0
+                return
+
+    watcher = threading.Thread(target=cancel_after_two_windows, daemon=True)
+    watcher.start()
+    language = 'fake:{"windows": %d, "delay_s": 0.1}' % total
+    with pytest.raises(ProcessingCancelled):
+        Transcriber()._transcribe('/x.wav', language_override=language,
+                                  whisper_settings={'backend': 'parakeet', 'language': 'en', 'is_failover': False})
+    watcher.join(30)
+    until_idle = time.monotonic() + 30
+    while helper.get_client().is_busy() and time.monotonic() < until_idle:
+        time.sleep(0.02)
+    processed = windows.stat().st_size
+    assert 2 <= processed < total
+    assert helper.get_client().is_loaded('parakeet')

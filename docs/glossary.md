@@ -159,11 +159,15 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 **First pass (Pass 1)** - The main detection run over the freshly transcribed episode: patterns, cross-fetch, and the LLM reading the transcript in windows. [How It Works](how-it-works.md#how-it-works)
 
+**Full check (gPodder sync)** - The comparison of every feed MinusPod serves with what it has pushed, run every set number of hours even when no change was recorded. 0 turns it off. [gPodder Sync > When it runs](gpodder-sync.md#when-it-runs)
+
 **Full sync (AdSieve)** - A sync that reads the whole catalog and removes patterns the server no longer lists. The first sync, a category, language or server URL change, Remove all and a stale position each cause one. It skips removals that would delete more than half of your unprotected AdSieve patterns. [AdSieve (Beta) > Receiving patterns](adsieve.md#receiving-patterns)
 
 ## G
 
 **Geo lookup** - An off-by-default option that sends public client IPs from download history to the ipwho.is service over HTTPS to show a city, region and country. Private and shared-address-space IPs are never sent. [Download History > Privacy](download-history.md#privacy)
+
+**gPodder sync** - An option that pushes the feed URLs MinusPod serves to a gPodder server (oPodSync, gpodder.net or Podfetch) as subscriptions, so podcast apps that sync with it pick them up. One way, off by default. [gPodder Sync](gpodder-sync.md)
 
 ## H
 
@@ -247,7 +251,7 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 **Prompt caching** - Reusing a static prompt prefix across LLM calls. MinusPod requests a 5-minute cache for Anthropic system prompts and records cache reads and writes inside input-token usage for every provider. Cached input on OpenAI-compatible and OpenRouter calls bills at the model's cache read rate when one is known. [LLM Providers > Prompt caching](llm-providers.md#prompt-caching)
 
-**Parakeet** - NVIDIA Parakeet TDT 0.6B v3, the recommended local transcription backend. It runs in-process through ONNX Runtime and is selected with `WHISPER_BACKEND=parakeet`. [Transcription > Parakeet](transcription.md#parakeet)
+**Parakeet** - NVIDIA Parakeet TDT 0.6B v3, the recommended local transcription backend. It runs through ONNX Runtime in the transcription helper process and is selected with `WHISPER_BACKEND=parakeet`. [Transcription > Parakeet](transcription.md#parakeet)
 
 **Partial detection** - An episode published from pattern and cross-fetch cuts alone after the AI detection pass failed. Shows an amber badge and a Re-run detection banner on the episode page; one automatic low-priority re-detect is also queued. [How It Works > Partial Detection](how-it-works.md#partial-detection)
 
@@ -409,6 +413,8 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 **Transcription backend** - The engine that turns audio into timed words: faster-whisper, Parakeet, or a remote OpenAI-compatible API. Chosen by `WHISPER_BACKEND` or in Settings > Transcription. [Transcription](transcription.md)
 
+**Transcription helper** - The separate process, `python -m transcribe_helper`, that holds the local transcription model and decodes. It exits when the idle model unloads. [Transcription > The transcription helper process](transcription.md#the-transcription-helper-process)
+
 ## U
 
 **Upvote (AdSieve)** - The vote that says an AdSieve pattern works. Confirming an ad match that came from an AdSieve pattern sends one, and so does a thumbs up on an episode that confirms it. A duplicate submission counts as one. Needs Receive and contribute. [AdSieve (Beta) > Voting](adsieve.md#voting)
@@ -434,6 +440,8 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 **Version pause (AdSieve)** - The pause on submitting and voting when the server reports an API version, its contract version, that this MinusPod does not expect. Patterns still sync, queued items wait, and they send once the versions match. [AdSieve (Beta) > The send queue and the rate limit](adsieve.md#the-send-queue-and-the-rate-limit)
 
 ## W
+
+**Wait after a change (gPodder sync)** - The quiet time, 30 seconds by default, between the last feed change and the upload, so a bulk import is one upload. Range 0 to 600. [gPodder Sync > When it runs](gpodder-sync.md#when-it-runs)
 
 **Waiting for review (pattern)** - The state of a newly learned pattern queued for its automatic Pattern Cleanup review. It is left out of text and audio matching, scope promotion and AdSieve sharing until the review has run, for at most 24 hours. A badge on the Patterns page shows it. [Pattern Cleanup > Fix new patterns automatically](pattern-cleanup.md#fix-new-patterns-automatically)
 

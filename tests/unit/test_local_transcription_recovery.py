@@ -1,5 +1,4 @@
 """Local recovery requires idle diagnostic decoding of the original configuration."""
-import io
 import json
 import threading
 from datetime import datetime, timezone
@@ -12,6 +11,8 @@ bootstrap('local_recovery_test_')
 
 import run_context
 import transcriber
+from transcriber import helper
+from transcriber.helper import LoadedInfo
 from utils.limiter import ResizableLimiter
 
 local_state_reader = transcriber.local._latest_local_outcome
@@ -22,7 +23,7 @@ CONFIG = {'local_model': 'original-model', 'device': 'cpu', 'compute_type': 'int
 
 @pytest.fixture(autouse=True)
 def local_state(monkeypatch):
-    monkeypatch.setattr(transcriber.local, '_LOCAL_IMPORT_ERROR', None)
+    monkeypatch.setattr(transcriber.local, '_package_missing', lambda name: False)
     monkeypatch.setattr(transcriber.local, '_last_local_transcription_outcome', None)
     monkeypatch.setattr(transcriber.local, '_latest_local_outcome', lambda device, backend: None)
     monkeypatch.setattr(transcriber.local, '_local_decode_count', 0)
@@ -47,7 +48,9 @@ def test_original_recovery_decodes_after_standby_success_without_persisting_evid
         'outcome': 'success', 'model': 'standby-model', 'device': device})
     consumed = []
     def decode(audio, **kwargs):
-        assert isinstance(audio, io.BytesIO) and audio.read(4) == b'RIFF'
+        assert audio.endswith('.wav')
+        with open(audio, 'rb') as probe:
+            assert probe.read(4) == b'RIFF'
         def segments():
             consumed.append(True)
             yield object()
@@ -78,18 +81,23 @@ def test_lazy_decode_failure_does_not_clear_local_failure(monkeypatch):
         assert free
 
 
+class _RecordingClient:
+    def __init__(self):
+        self.requests = []
+
+    def ensure_loaded(self, backend, requested, request_extra=None, prepare=None, force=False):
+        self.requests.append(requested)
+        return LoadedInfo(backend=backend, device=requested['device'], compute_type=requested['compute_type'],
+                          model=requested['model'], fallback=None, providers=None, fresh=False, generation=1)
+
+
 def test_matching_loaded_configuration_is_reused(monkeypatch):
-    singleton = transcriber.local.WhisperModelSingleton
-    base, pipeline = object(), object()
-    monkeypatch.setattr(singleton, '_base_model', base)
-    monkeypatch.setattr(singleton, '_instance', pipeline)
-    monkeypatch.setattr(singleton, '_needs_reload', False)
-    monkeypatch.setattr(singleton, '_load_config', {
-        'model': 'original-model', 'device': 'cpu', 'compute_type': 'int8'})
-    constructor = MagicMock()
-    monkeypatch.setattr(transcriber.local, 'WhisperModel', constructor)
-    assert singleton.get_instance(load_config=dict(singleton._load_config)) == (base, pipeline)
-    constructor.assert_not_called()
+    client = _RecordingClient()
+    monkeypatch.setattr(helper, '_client', client)
+    config = {'model': 'original-model', 'device': 'cpu', 'compute_type': 'int8'}
+    model, pipeline = transcriber.local.WhisperModelSingleton.get_instance(load_config=dict(config))
+    assert client.requests == [config]
+    assert model._generation == pipeline._generation == 1
 
 
 def test_cpu_decodes_remain_concurrent_and_idle_unload_skips_them(monkeypatch):
@@ -166,7 +174,7 @@ def test_probe_exclusivity_delays_new_decode_until_released():
 
 
 def test_missing_optional_stack_cannot_report_recovery(monkeypatch):
-    monkeypatch.setattr(transcriber.local, '_LOCAL_IMPORT_ERROR', ImportError('not installed'))
+    monkeypatch.setattr(transcriber.local, '_package_missing', lambda name: True)
     result = transcriber.local.probe_local_transcription(CONFIG)
     assert result['reachable'] is False and 'local_outcome' not in result
 
@@ -174,29 +182,16 @@ def test_missing_optional_stack_cannot_report_recovery(monkeypatch):
 @pytest.mark.parametrize('entrypoint', ['get_instance', 'get_batched_pipeline'])
 @pytest.mark.parametrize('changed', [{'device': 'cpu', 'compute_type': 'float32'},
                                     {'device': 'cuda', 'compute_type': 'int8'}])
-def test_normal_load_replaces_stale_captured_device_or_compute(monkeypatch, changed, entrypoint):
+def test_normal_load_requests_the_current_device_and_compute(monkeypatch, changed, entrypoint):
     singleton = transcriber.local.WhisperModelSingleton
-    old = {'model': 'original-model', 'device': 'cpu', 'compute_type': 'int8'}
-    monkeypatch.setattr(singleton, '_base_model', object())
-    monkeypatch.setattr(singleton, '_instance', object())
-    monkeypatch.setattr(singleton, '_load_config', old)
+    client = _RecordingClient()
+    monkeypatch.setattr(helper, '_client', client)
     monkeypatch.setattr(singleton, '_needs_reload', False)
-    monkeypatch.setattr(singleton, 'get_configured_model', lambda: old['model'])
+    monkeypatch.setattr(singleton, 'get_configured_model', lambda: 'original-model')
     monkeypatch.setattr(transcriber.local, 'resolve_whisper_device', lambda: changed['device'])
     monkeypatch.setattr(transcriber.settings, '_get_whisper_compute_type', lambda: changed['compute_type'])
-    def unload():
-        singleton._instance = None
-        singleton._base_model = None
-    unload_mock = MagicMock(side_effect=unload)
-    monkeypatch.setattr(singleton, 'unload_model', unload_mock)
-    constructor = MagicMock()
-    monkeypatch.setattr(transcriber.local, 'WhisperModel', constructor)
-    monkeypatch.setattr(transcriber.local, 'BatchedInferencePipeline', MagicMock())
-    monkeypatch.setattr(transcriber.local.ctranslate2, 'get_cuda_device_count', lambda: 0)
     getattr(singleton, entrypoint)()
-    unload_mock.assert_called_once()
-    assert singleton._load_config == {**old, **changed, 'cpu_threads': 0}
-    assert constructor.call_args.kwargs['compute_type'] == changed['compute_type']
+    assert client.requests == [{'model': 'original-model', **changed, 'cpu_threads': 0}]
 
 
 def test_real_failure_after_diagnostic_success_in_same_second_wins(monkeypatch):

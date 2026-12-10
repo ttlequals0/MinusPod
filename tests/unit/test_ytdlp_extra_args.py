@@ -1,5 +1,7 @@
 import os
 import sys
+import threading
+import time
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -7,6 +9,8 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', 'src'))
 
+import run_context  # noqa: E402
+from utils import subprocess_registry  # noqa: E402
 from youtube import ytdlp  # noqa: E402
 
 
@@ -63,7 +67,7 @@ def _run(stored, url='', **kwargs):
     db.get_setting.side_effect = lambda k: {'youtube_ytdlp_extra_args': stored, 'youtube_proxy_url': url}.get(k)
     with patch.object(ytdlp, 'ensure_runtime_binary', return_value=Path('/bin/yt-dlp')), \
             patch.object(ytdlp, '_ensured_path', None), \
-            patch.object(ytdlp.subprocess, 'run') as run:
+            patch.object(subprocess_registry, 'tracked_run') as run:
         ytdlp.run(['--dump-single-json', 'u'], timeout=5, storage=MagicMock(), db=db, **kwargs)
     return run.call_args[0][0]
 
@@ -161,7 +165,7 @@ def test_run_scrubs_proxy_credentials_from_output():
     db.get_setting.side_effect = lambda k: {'youtube_proxy_url': 'http://u:SECRET@p:1'}.get(k)
     done = MagicMock(stdout='out http://u:SECRET@p:1', stderr='ERROR: via http://u:SECRET@p:1 SECRET')
     with patch.object(ytdlp, 'ensure_runtime_binary', return_value=Path('/bin/yt-dlp')), \
-            patch.object(ytdlp, '_ensured_path', None), patch.object(ytdlp.subprocess, 'run', return_value=done):
+            patch.object(ytdlp, '_ensured_path', None), patch.object(subprocess_registry, 'tracked_run', return_value=done):
         result = ytdlp.run(['x'], timeout=5, storage=MagicMock(), db=db)
     assert 'SECRET' not in result.stdout and 'SECRET' not in result.stderr
     assert 'u:***@p:1' in result.stderr
@@ -227,3 +231,29 @@ def test_run_adds_lang_after_proxy_and_extras():
     assert cmd == ['/bin/yt-dlp', '--proxy', 'http://p:1', '--extractor-args', 'youtube:player_client=web;lang=de',
                    '--dump-single-json', 'u']
     assert _run('', lang='de') == ['/bin/yt-dlp', '--extractor-args', 'youtube:lang=de', '--dump-single-json', 'u']
+
+
+def test_run_child_is_tagged_with_the_run_and_stopped_by_terminate_run():
+    db = MagicMock()
+    db.get_setting.return_value = None
+    out = {}
+
+    def worker():
+        ctx = run_context.begin('feed', 'ep-ytdlp', run_id='run-ytdlp')
+        out['run_id'] = ctx.run_id
+        try:
+            with patch.dict('sys.modules', {'main_app': MagicMock()}), \
+                    patch.object(ytdlp, 'ensure_runtime_binary', return_value=Path('/bin/sleep')), \
+                    patch.object(ytdlp, '_ensured_path', None):
+                out['result'] = ytdlp.run(['20'], timeout=30, storage=MagicMock(), db=db)
+        finally:
+            run_context.end(ctx)
+
+    thread = threading.Thread(target=worker)
+    thread.start()
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline and not subprocess_registry.terminate_run(out.get('run_id') or 'none', timeout=2):
+        time.sleep(0.05)
+    thread.join(10)
+    assert not thread.is_alive()
+    assert out['result'].returncode != 0

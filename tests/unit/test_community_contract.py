@@ -36,16 +36,16 @@ def test_contract_rule(server, pin, expected):
     assert contract.contract_compatible(server, pin) is expected
 
 
-@pytest.mark.parametrize('stored, paused', [('0.18.0', False), ('0.19.3', False), ('0.17.0', True), ('1.0.0', True)])
+@pytest.mark.parametrize('stored, paused', [('0.19.0', False), ('0.19.3', False), ('0.17.0', True), ('1.0.0', True)])
 def test_writes_pause_only_for_an_older_minor_or_another_major(db, stored, paused):
     contract.store_contract(db, stored)
     assert contract.writes_paused(db) is paused
 
 
-def test_the_pin_is_0_18_0_so_a_server_on_0_18_0_is_compatible_and_0_17_2_is_not():
-    assert PINNED_CONTRACT_VERSION == '0.18.0'
+def test_the_pin_is_0_19_0_so_a_server_on_0_19_0_is_compatible_and_0_18_9_is_not():
+    assert PINNED_CONTRACT_VERSION == '0.19.0'
     assert contract.contract_compatible(HEALTH['contract_version'], PINNED_CONTRACT_VERSION) is True
-    assert contract.contract_compatible('0.17.2', PINNED_CONTRACT_VERSION) is False
+    assert contract.contract_compatible('0.18.9', PINNED_CONTRACT_VERSION) is False
 
 
 @pytest.mark.parametrize('server, pinned', [('0.16.0', '0.16.1'), ('0.16.1', '0.16.0')])
@@ -216,7 +216,7 @@ def test_status_block_reports_the_pause(db):
     block = community_status.status_block(db)
     assert block['writesPaused'] is False and block['contractCompatible'] is None
     community_status.reset_cache()
-    contract.store_contract(db, '0.18.3')
+    contract.store_contract(db, '0.19.3')
     block = community_status.status_block(db)
     assert block['writesPaused'] is False and block['contractCompatible'] is True
 

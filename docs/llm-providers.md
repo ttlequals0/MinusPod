@@ -36,7 +36,7 @@ To run the LLM on your own GPU through Ollama, size the card for the detection m
 
 The verification and chapter models are smaller and load one at a time, so they do not add to that figure. These sizes come from author testing, not a benchmark. The full tables are in [Local Ollama Models](#local-ollama-models-by-vram-tier).
 
-Local transcription on the same card needs room too: about 2 GB for faster-whisper `small` and 5 to 6 GB for `large-v3` ([Memory Requirements](installation.md#memory-requirements)). The transcription model stays loaded for 5 minutes after its last use by default, so budget for both at once, or transcribe on the CPU or a remote backend.
+Local transcription on the same card needs room too: about 2 GB for faster-whisper `small` and 5 to 6 GB for `large-v3` ([Memory Requirements](installation.md#memory-requirements)). The transcription model stays loaded for 30 minutes after its last use by default, so budget for both at once, or transcribe on the CPU or a remote backend.
 
 Video walkthrough: two provider slots, a model per stage, failover, and the spend ledger from provider down to a single episode. The portrait cut and the file are in [Videos](videos/README.md).
 

@@ -3,8 +3,10 @@ import logging
 import threading
 import time
 
+import processing_timeouts
 import run_context
 from processing_queue import ProcessingQueue
+from utils import subprocess_registry
 
 logger = logging.getLogger('podcast.audio')
 
@@ -23,7 +25,16 @@ class ProcessingOwnershipLost(Exception):
     """Raised when a worker cannot prove that it still owns its run."""
 
 
+class ProcessingHardTimeout(TimeoutError):
+    """Raised when a run outlives the hard timeout; a failure, not a cancel."""
+
+    def __init__(self, limit):
+        super().__init__(f"Processing stopped at the hard timeout of {limit}s")
+
+
 CANCEL_EXCEPTIONS = (ProcessingCancelled, ProcessingOwnershipLost)
+# Re-raise untouched where a run stop must not be swallowed.
+STOP_EXCEPTIONS = CANCEL_EXCEPTIONS + (ProcessingHardTimeout,)
 
 
 def _check_cancel(cancel_event, slug, episode_id, run_id=None):
@@ -31,8 +42,9 @@ def _check_cancel(cancel_event, slug, episode_id, run_id=None):
     if cancel_event and cancel_event.is_set():
         logger.info(f"[{slug}:{episode_id}] Processing cancelled by user")
         raise ProcessingCancelled()
+    ctx = run_context.current()
     if run_id is None:
-        run_id = getattr(run_context.current(), 'run_id', None)
+        run_id = getattr(ctx, 'run_id', None)
     if run_id:
         state = ProcessingQueue().poll(run_id)
         if state == 'cancel_requested':
@@ -43,6 +55,16 @@ def _check_cancel(cancel_event, slug, episode_id, run_id=None):
         if state != 'running':
             raise ProcessingOwnershipLost(
                 f"Processing ownership lost for {slug}:{episode_id} ({run_id})")
+    _check_deadline(run_id, ctx)
+
+
+def _check_deadline(run_id, ctx):
+    """Raise once the calling run is past the hard timeout; after the cancel checks so they win."""
+    if ctx is None or not ctx.deadline_armed or (run_id and ctx.run_id != run_id):
+        return
+    past, limit = processing_timeouts.past_hard_timeout(time.monotonic() - ctx.started_at)
+    if past:
+        raise ProcessingHardTimeout(limit)
 
 
 def request_cancellation(slug, episode_id, *, expected_run_id=None) -> str | None:
@@ -70,6 +92,8 @@ def request_cancellation(slug, episode_id, *, expected_run_id=None) -> str | Non
             event = _cancel_events.get(run_id)
         if event:
             event.set()
+            # Only the owning process has the event; kill the run's children so the cancel does not wait on a tool.
+            subprocess_registry.terminate_run(run_id)
         return run_id
     return None
 

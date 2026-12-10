@@ -29,6 +29,7 @@ import AppearanceSection from './settings/AppearanceSection';
 import DateTimeSection from './settings/DateTimeSection';
 import PodcastIndexSection from './settings/PodcastIndexSection';
 import YouTubeSection from './settings/YouTubeSection';
+import GpodderSyncSection from './settings/GpodderSyncSection';
 import { useDebouncedValue } from '../hooks/useDebouncedValue';
 import LLMProviderSection from './settings/LLMProviderSection';
 import { ACCOUNT_PREFLIGHT_DEBOUNCE_MS, accountChangeNote, affectedRunsKey, cancelRunIds } from './settings/accountSwitch';
@@ -433,7 +434,7 @@ function Settings() {
   const [whisperLanguage, setWhisperLanguage] = useState('');
   const [whisperComputeType, setWhisperComputeType] = useState('');
   const [whisperDevice, setWhisperDevice] = useState('');
-  const [localModelIdleUnloadSeconds, setLocalModelIdleUnloadSeconds] = useState(300);
+  const [localModelIdleUnloadSeconds, setLocalModelIdleUnloadSeconds] = useState(1800);
   const [transcribeMaxChunkSeconds, setTranscribeMaxChunkSeconds] = useState(600);
   const [transcribeConcurrentChunks, setTranscribeConcurrentChunks] = useState(4);
   const [transcribeChunkOverlapSeconds, setTranscribeChunkOverlapSeconds] = useState(30);
@@ -1005,7 +1006,7 @@ function Settings() {
     { key: 'whisperLanguage', kind: 'str', useDefault: true, value: whisperLanguage, set: setWhisperLanguage },
     { key: 'whisperDevice', kind: 'str', useDefault: true, value: whisperDevice, set: setWhisperDevice },
     { key: 'whisperComputeType', kind: 'str', useDefault: true, value: whisperComputeType, set: setWhisperComputeType },
-    { key: 'localModelIdleUnloadSeconds', kind: 'val', useDefault: true, literal: 300, value: localModelIdleUnloadSeconds, set: setLocalModelIdleUnloadSeconds },
+    { key: 'localModelIdleUnloadSeconds', kind: 'val', useDefault: true, literal: 1800, value: localModelIdleUnloadSeconds, set: setLocalModelIdleUnloadSeconds },
     { key: 'transcribeMaxChunkSeconds', kind: 'val', useDefault: true, literal: 600, value: transcribeMaxChunkSeconds, set: setTranscribeMaxChunkSeconds },
     { key: 'transcribeConcurrentChunks', kind: 'val', useDefault: true, literal: 4, value: transcribeConcurrentChunks, set: setTranscribeConcurrentChunks },
     { key: 'gpuTranscribeMaxConcurrent', kind: 'val', useDefault: true, literal: 1, value: gpuTranscribeMaxConcurrent, set: setGpuTranscribeMaxConcurrent },
@@ -1601,6 +1602,10 @@ function Settings() {
         differentialFetchMode={(settings?.differentialFetchMode?.value ?? settings?.defaults?.differentialFetchMode ?? 'auto') as 'auto' | 'on' | 'off'}
         onDifferentialFetchModeChange={(v) => tunableMutation.mutate({ differentialFetchMode: v })}
       />
+
+      <SettingsGroupHeader title="Integrations" />
+
+      <GpodderSyncSection />
       </SettingsCategoryPanel>
 
       <SettingsCategoryPanel category="ai" activeCategory={activeCategory}>

@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from typing import NamedTuple
 
 from audio_enforcer import AudioEnforcer
-from cancel import CANCEL_EXCEPTIONS, _check_cancel
+from cancel import STOP_EXCEPTIONS, _check_cancel
 from llm_client import (
     get_llm_client, get_api_key, route_has_credential, LLMClient,
     is_connectivity_error, is_retryable_error, is_not_found_error,
@@ -1585,7 +1585,7 @@ class AdDetector:
             percent = progress_base + int((done / total) * progress_range)
             try:
                 progress_callback(f"detecting:{done}/{total}", percent)
-            except CANCEL_EXCEPTIONS:
+            except STOP_EXCEPTIONS:
                 raise
             except Exception as e:
                 logger.warning(f"progress_callback raised: {e}")
@@ -1631,7 +1631,7 @@ class AdDetector:
                 try:
                     ordered[i] = fut.result()
                     _report_progress()
-                except CANCEL_EXCEPTIONS:
+                except STOP_EXCEPTIONS:
                     stop_event.set()
                     for pending in futures:
                         pending.cancel()
@@ -1726,7 +1726,7 @@ class AdDetector:
                 for fut in as_completed(futures):
                     try:
                         _handle(futures[fut], fut.result)
-                    except CANCEL_EXCEPTIONS:
+                    except STOP_EXCEPTIONS:
                         for pending in futures:
                             pending.cancel()
                         raise
@@ -2259,7 +2259,7 @@ class AdDetector:
                 "windows_failure_classes": window_losses,
             }
 
-        except CANCEL_EXCEPTIONS:
+        except STOP_EXCEPTIONS:
             raise
         except Exception as e:
             logger.error(f"[{slug}:{episode_id}] Ad detection failed: {e}")
@@ -2582,6 +2582,9 @@ class AdDetector:
         _check_cancel(cancel_event, slug, episode_id)
 
         # Stage 2: Text Pattern Matching (skip if skip_patterns=True)
+        pattern_language = None
+        if self.text_pattern_matcher and (not skip_patterns or false_positive_texts):
+            pattern_language = get_pattern_language(self.db, slug=slug)
         if not skip_patterns and self.text_pattern_matcher:
             try:
                 logger.info(f"[{slug}:{episode_id}] Stage 2: Text pattern matching")
@@ -2589,7 +2592,7 @@ class AdDetector:
                     drop_loop_cues(segments, find_loop_runs(segments) if loop_runs is None else loop_runs),
                     podcast_id=podcast_id,
                     network_id=network_id,
-                    language=get_pattern_language(self.db, slug=slug),
+                    language=pattern_language,
                     dai_platform=dai_platform,
                 )
 
@@ -2717,7 +2720,7 @@ class AdDetector:
                         result = {"ads": inverted, "status": "success",
                                   "raw_response": "", "prompt": "keep-content inversion",
                                   "model": model}
-                except CANCEL_EXCEPTIONS:
+                except STOP_EXCEPTIONS:
                     raise
                 except Exception as e:
                     logger.warning(f"[{slug}:{episode_id}] keep-content errored, "
@@ -2828,7 +2831,7 @@ class AdDetector:
                     ad_text = self._get_segment_text(segments, portion['start'], portion['end'])
                     if ad_text and len(ad_text) >= 50:
                         is_fp, similarity = self.text_pattern_matcher.matches_false_positive(
-                            ad_text, false_positive_texts
+                            ad_text, false_positive_texts, language=pattern_language
                         )
                         if is_fp:
                             logger.info(f"[{slug}:{episode_id}] Skipping portion "
@@ -3821,7 +3824,7 @@ class AdDetector:
                 "windows_failure_classes": window_losses,
             }
 
-        except CANCEL_EXCEPTIONS:
+        except STOP_EXCEPTIONS:
             raise
         except Exception as e:
             logger.error(f"[{slug}:{episode_id}] Verification detection failed: {e}")

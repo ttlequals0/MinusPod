@@ -1833,7 +1833,7 @@ CHUNK_DEFAULT_DURATION_SECONDS = 1800  # Default if memory detection fails (30 m
 API_CHUNK_DURATION_SECONDS = 600
 
 # Seconds without a local decode before the model is unloaded; the runtime setting overrides the default.
-LOCAL_MODEL_IDLE_UNLOAD_SECONDS_DEFAULT = 300
+LOCAL_MODEL_IDLE_UNLOAD_SECONDS_DEFAULT = 1800
 LOCAL_MODEL_IDLE_UNLOAD_SECONDS_MIN = 10
 LOCAL_MODEL_IDLE_UNLOAD_SECONDS_MAX = 3600
 

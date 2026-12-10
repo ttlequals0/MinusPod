@@ -30,8 +30,8 @@
 ARG BASE_APP_IMAGE=ubuntu:26.04
 
 # Patched packages image, pinned by digest; scripts/bump_security_packages.sh rewrites both lines.
-# patch-inputs-hash: ead31e68c4aa2083
-ARG SECURITY_PACKAGES_IMAGE=ttlequals0/minuspod-security-packages@sha256:be1f2a9c54983591033f7c1e2e1576132124b1b14afd88f7c9b3f8280e61675b
+# patch-inputs-hash: 884c631bb4380cd7
+ARG SECURITY_PACKAGES_IMAGE=ttlequals0/minuspod-security-packages@sha256:934589c00f47f3d136a22db6873728f87467869be62ae8888cf02c40293b8d06
 # SECURITY_SRC=stub uses stock Ubuntu packages (local use only).
 ARG SECURITY_SRC=image
 
@@ -95,6 +95,8 @@ RUN : "$MINUSPOD_VERSION" && apt-get update && apt-get install -y --no-install-r
     && apt-get upgrade -y \
     # CVE-2026-18374 fix ships in Ubuntu glibc 2.43-2ubuntu2.7
     && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libc6)" ge 2.43-2ubuntu2.7 \
+    # CVE-2026-18477 and CVE-2026-18508 fixes ship in Ubuntu tar 1.35+dfsg-4ubuntu0.5
+    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' tar)" ge 1.35+dfsg-4ubuntu0.5 \
     && rm -rf /usr/lib/python3/dist-packages/cryptography* \
               /usr/lib/python3/dist-packages/PyJWT* \
               /usr/lib/python3/dist-packages/jwt* \

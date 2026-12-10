@@ -616,7 +616,7 @@ Reprocessing an episode queues a new job, so it also uses the values saved when 
 | Whisper pool: max requests to backend | Re-read on every queue pass, and each transcription request checks the capacity set at the last refresh (a save, a job start or the queue's pass). Only while the pool is on with a remote backend. | Changes how many requests the running job can have in flight. A request already in flight is not cut off. |
 | Provider budgets | When the job reserves budget, just before its first model step. | A change made before that step applies. After it, the job keeps its reservation. |
 | Request and token caps | Before a job starts, and before every model request. | Applies to the running job's next request. |
-| Processing timeouts (soft and hard) | Soft limit: whenever the status list is refreshed. Hard limit: once, when auto-process starts waiting for a job. | Neither stops a running job. The soft limit only clears the job from the status display if no worker owns it, and drops waiting entries older than the limit from the status list; the hard limit only ends how long auto-process waits and the job carries on. |
+| Processing timeouts (soft and hard) | Soft limit: whenever the status list is refreshed. Hard limit: at every cancel check of a running job. | The soft limit does not stop a running job: it logs a warning for a live run whose heartbeat is that old, clears the job from the status display if no worker owns it, and drops waiting entries older than the limit from the status list. The hard limit stops a running job, including one already running when you change it. The run is checked against the current value at each cancel check and fails at the next check once it is older than the limit. See [Processing timeouts](transcription.md#processing-timeouts). |
 
 ### Switching the provider account
 
@@ -883,7 +883,7 @@ Outside the window no new run starts. That covers automatic processing, Reproces
 
 Approving or rejecting a held ad still works outside the window, because it recuts the retained original without starting a processing run. The operator pause on new processing comes first: while it is on, nothing starts even inside the window.
 
-While the window is closed and nothing is running, the local transcription model is unloaded once it has been idle for the configured time (default 300 seconds), the same timeout described in [Transcription](transcription.md).
+While the window is closed and nothing is running, the local transcription model is unloaded once it has been idle for the configured time (default 1800 seconds), the same timeout described in [Transcription](transcription.md).
 
 When episodes are waiting, the Queue page shows a Queue hold box that says processing is outside its schedule and when it resumes. A waiting row reads "Held: outside the processing schedule. Resumes" followed by the time. The status bar shows "Outside schedule until" and the same time.
 

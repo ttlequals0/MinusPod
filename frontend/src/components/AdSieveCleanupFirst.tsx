@@ -2,7 +2,7 @@ import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } fr
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   approveCleanupSuggestion, getPatternCleanupStatus, getPatternCleanupSuggestions, patternCleanupQueryKey,
-  PATTERN_CLEANUP_SELECTION_LIMIT, rejectCleanupSuggestion, runPatternCleanup,
+  PATTERN_CLEANUP_SELECTION_LIMIT, rejectCleanupSuggestion, runPatternCleanup, undoCleanupSuggestion,
   type PatternCleanupSelection, type PatternCleanupSuggestion,
 } from '../api/patternCleanup';
 import { ADSIEVE_POLL_MS } from '../api/community';
@@ -28,6 +28,11 @@ const STOPPED_REASON: Record<NonNullable<PatternCleanupSelection['reason']>, str
   interrupted: 'The server restarted.',
   error: 'An unexpected error stopped it.',
 };
+const DECISIONS = {
+  approve: { run: approveCleanupSuggestion, error: 'Could not apply the suggestion.' },
+  reject: { run: rejectCleanupSuggestion, error: 'Could not apply the suggestion.' },
+  undo: { run: undoCleanupSuggestion, error: 'Could not undo the suggestion.' },
+} as const;
 const BUSY_TEXT = 'A cleanup run is still in progress. Wait for it to finish or send without it.';
 const STATUS_KEY = [...patternCleanupQueryKey, 'selection-status'] as const;
 const ATTACH_KEY = [...patternCleanupQueryKey, 'selection-attach'] as const;
@@ -55,6 +60,8 @@ export function AdSieveCleanupFirst({ ids, onDone, onPendingChange, disabled, tr
   const [runId, setRunId] = useState<number | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
+  // The server's answer per suggestion decided here: an approved one stays listed so it can be undone.
+  const [decided, setDecided] = useState<Map<number, PatternCleanupSuggestion>>(() => new Map());
   const failures = useRef(0);
   // The last progress value seen and the poll that first showed it; undefined until the first poll of a run.
   const lastProgress = useRef<{ done: number | null | undefined; at: number }>({ done: undefined, at: 0 });
@@ -81,6 +88,7 @@ export function AdSieveCleanupFirst({ ids, onDone, onPendingChange, disabled, tr
     lastProgress.current = { done: undefined, at: 0 };
     setStartedAt(Date.now());
     setNotice(null);
+    setDecided(new Map());
   };
 
   // A refused start while this dialog's own run is still going (after a give-up) resumes watching it. A run the dialog cannot
@@ -190,18 +198,27 @@ export function AdSieveCleanupFirst({ ids, onDone, onPendingChange, disabled, tr
   });
 
   const decide = useMutation({
-    mutationFn: ({ id, action }: { id: number; action: 'approve' | 'reject' }) =>
-      (action === 'approve' ? approveCleanupSuggestion : rejectCleanupSuggestion)(id),
-    onSuccess: () => {
+    mutationFn: async ({ s, action }: { s: PatternCleanupSuggestion; action: 'approve' | 'reject' | 'undo' }) => {
+      return { s, action, res: await DECISIONS[action].run(s.id) };
+    },
+    onSuccess: ({ s, res }) => {
       setNotice(null);
-      queryClient.invalidateQueries({ queryKey: patternCleanupQueryKey });
+      setDecided((prev) => new Map(prev).set(s.id, res));
+      // The list keeps its rows: a decided one stays on screen from `decided`, not from a refetch.
+      queryClient.invalidateQueries({ queryKey: patternCleanupQueryKey, predicate: (q) => q.queryKey[SUGGESTIONS_KEY.length - 1] !== SUGGESTIONS_KEY[SUGGESTIONS_KEY.length - 1] });
       queryClient.invalidateQueries({ queryKey: ['patterns'] });
     },
-    onError: (err) => {
-      setNotice(getErrorMessage(err, 'Could not apply the suggestion.'));
+    onError: (err, { action }) => {
+      setNotice(getErrorMessage(err, DECISIONS[action].error));
       queryClient.invalidateQueries({ queryKey: patternCleanupQueryKey });
     },
   });
+  const open = mine.filter((s) => !decided.has(s.id));
+  const kept = mine.flatMap((s) => {
+    const d = decided.get(s.id);
+    return d && d.status !== 'rejected' ? [{ ...s, ...d }] : [];
+  });
+  const listed = [...open, ...kept];
 
   // Without a trailing action there is no row to share, so the children render bare.
   const Row = trailing ? ActionRow : Fragment;
@@ -251,18 +268,22 @@ export function AdSieveCleanupFirst({ ids, onDone, onPendingChange, disabled, tr
       {failed && <p className="text-sm text-destructive" role="alert">{status?.lastSummary?.error ?? 'The cleanup review failed.'}</p>}
       {finished && isFetching && <p className="text-sm text-muted-foreground" role="status">Loading suggestions...</p>}
       {suggestionsError && <p className="text-sm text-destructive" role="alert">Could not load cleanup suggestions.</p>}
-      {finished && !failed && !stopped && !isFetching && !suggestionsError && mine.length === 0 && (
+      {finished && !failed && !stopped && !isFetching && !suggestionsError && mine.length === 0 && decided.size === 0 && (
         <p className="text-sm text-muted-foreground" role="status">No changes suggested for these patterns.</p>
       )}
-      {mine.length > 0 && (
+      {(listed.length > 0 || decided.size > 0) && (
         <>
-          <p className="text-sm">{plural(mine.length, 'suggestion')} to decide.</p>
-          <div role="list" className="space-y-2 max-h-64 overflow-y-auto">
-            {mine.map((s) => (
-              <SuggestionCard key={s.id} s={s} selected={false} busy={decide.isPending || checking}
-                onAction={(action) => { if (action !== 'undo') decide.mutate({ id: s.id, action }); }} />
-            ))}
-          </div>
+          <p className="text-sm">
+            {open.length > 0 ? `${plural(open.length, 'suggestion')} to decide.` : 'Suggestions decided.'}
+          </p>
+          {listed.length > 0 && (
+            <div role="list" className="space-y-2 max-h-64 overflow-y-auto">
+              {listed.map((s) => (
+                <SuggestionCard key={s.id} s={s} selected={false} busy={decide.isPending || checking}
+                  onAction={(action) => decide.mutate({ s, action })} />
+              ))}
+            </div>
+          )}
         </>
       )}
       {notice && <p className="text-xs text-destructive" role="alert">{notice}</p>}

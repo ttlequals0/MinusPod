@@ -12,7 +12,12 @@ _BOUNDARIES = (
     ('huggingface_hub', 'hf_hub_download'),
     ('huggingface_hub', 'HfApi.model_info'),
     ('onnx_asr', 'load_model'),
+    ('transcriber.helper', 'HelperClient._spawn'),
 )
+_SPAWN_BOUNDARY = ('transcriber.helper', 'HelperClient._spawn')
+
+# Project modules are never imported by the fixture itself; a boundary here applies once a test imported it.
+_ONLY_IF_IMPORTED = ('transcriber.helper',)
 
 
 def _blocker(name, hits):
@@ -24,6 +29,8 @@ def _blocker(name, hits):
 
 
 def _resolve(module_name, dotted):
+    if module_name in _ONLY_IF_IMPORTED and module_name not in sys.modules:
+        return None
     try:
         owner = importlib.import_module(module_name)
     except ImportError:
@@ -41,7 +48,10 @@ def _resolve(module_name, dotted):
 def _no_real_model_loads(monkeypatch, request):
     """Fail the test that reaches a Whisper or Parakeet model load or a Hugging Face Hub fetch."""
     hits = []
+    spawn_allowed = request.node.get_closest_marker('helper_spawn') is not None
     for module_name, dotted in _BOUNDARIES:
+        if spawn_allowed and (module_name, dotted) == _SPAWN_BOUNDARY:
+            continue
         resolved = _resolve(module_name, dotted)
         if resolved is None:
             continue

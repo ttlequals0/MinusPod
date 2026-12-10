@@ -8727,7 +8727,7 @@ paths:
                     unloaded from the GPU (issue #1041). Applies even while episodes
                     are still in other stages; the model reloads on the next
                     transcription. Takes effect without a restart.
-                  example: 300
+                  example: 1800
                 transcribeMaxChunkSeconds:
                   type: integer
                   minimum: 1
@@ -11734,6 +11734,180 @@ paths:
           description: Error "configured" when an ID is already stored, or "provider_crypto_unavailable" when secret encryption is unavailable
         '429':
           $ref: '#/components/responses/RateLimited'
+  /settings/gpodder:
+    get:
+      tags:
+        - Settings
+      summary: Get gPodder sync settings
+      description: >-
+        Connection, device and feed-kind settings for pushing feed URLs to a gPodder-compatible
+        sync server, with the current sync status and the default values. The password is
+        write-only and reported as passwordConfigured.
+      operationId: getGpodderSettings
+      responses:
+        '200':
+          description: gPodder sync settings
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GpodderSettings'
+    put:
+      tags:
+        - Settings
+      summary: Update gPodder sync settings
+      description: >-
+        Accepts any subset of the fields. Every value is validated before any is written. An
+        empty serverUrl clears it; a non-empty one must be https, or http on a local or
+        private-network host. password set to an empty string or null clears the stored
+        password, and an empty serverUrl clears it too. A save makes the next sync run at once.
+        Returns 400 when serverUrl or username changes to a different non-empty value without a
+        non-empty password in the same request, and when targetDevices holds more than 20
+        devices after duplicates and the own device are dropped. Returns 409 when a password is
+        supplied but secret encryption is unavailable.
+      operationId: updateGpodderSettings
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GpodderSettingsUpdate'
+            example:
+              enabled: true
+              serverUrl: https://sync.example.com
+              username: alice
+              password: example-password
+              deviceId: minuspod
+              targetDevices: [phone]
+              settleSeconds: 30
+      responses:
+        '200':
+          description: gPodder sync settings after the update
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GpodderSettings'
+        '400':
+          description: A field is invalid; the error names it
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '409':
+          description: The password cannot be stored because secret encryption is unavailable
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+  /settings/gpodder/test:
+    post:
+      tags:
+        - Settings
+      summary: Test the saved gPodder server credentials
+      description: >-
+        Lists the account's devices with the saved server URL, username and password, so a pass
+        means the account can be used. Save form drafts first. Always HTTP 200; read ok. A 3xx
+        answer is not followed and is reported as not ok with a detail asking for the final URL.
+      operationId: testGpodderConnection
+      responses:
+        '200':
+          description: Probe result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionTestResult'
+              example:
+                ok: true
+                reachable: true
+                status: 200
+                detail: Connected. The server accepted the credentials.
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /settings/gpodder/devices:
+    get:
+      tags:
+        - Settings
+      summary: List the devices on the gPodder server
+      description: >-
+        Devices registered for the saved account, for choosing which lists to push to. A 3xx answer
+        from the server is not followed and returns 502. Rate limited to 10 per minute.
+      operationId: listGpodderDevices
+      responses:
+        '200':
+          description: Devices on the server
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [devices]
+                properties:
+                  devices:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, caption, type]
+                      properties:
+                        id: { type: string }
+                        caption: { type: string }
+                        type: { type: string }
+              example:
+                devices:
+                  - { id: phone, caption: Phone, type: mobile }
+        '400':
+          description: The server URL, username or password is not saved
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '502':
+          description: The server refused the credentials or could not be reached
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+  /settings/gpodder/sync:
+    post:
+      tags:
+        - Settings
+      summary: Run a gPodder sync now
+      description: >-
+        Pushes the feed URL changes to every target device. When sync is off or blocked the
+        call returns 200 with ran false and the reason in detail.
+      operationId: syncGpodderNow
+      responses:
+        '200':
+          description: Result of the run
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ran, ok, detail, devices]
+                properties:
+                  ran: { type: boolean }
+                  ok: { type: boolean }
+                  detail:
+                    type: string
+                    description: "'ok' on success, else the reason code, such as disabled, not_configured, credentials_refused, server_redirected or server_unreachable."
+                  devices:
+                    type: object
+                    description: Per device id outcome of the run; empty when nothing ran.
+                    additionalProperties:
+                      type: object
+                      required: [added, removed, error]
+                      properties:
+                        added: { type: integer }
+                        removed: { type: integer }
+                        error: { type: [string, 'null'] }
+              example:
+                ran: true
+                ok: true
+                detail: ok
+                devices:
+                  minuspod: { added: 2, removed: 0, error: null }
+        '409':
+          description: A sync is already running
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429':
+          $ref: '#/components/responses/RateLimited'
   /settings/youtube/reset:
     post:
       tags:
@@ -13029,6 +13203,13 @@ paths:
                           enum: [new, variant, duplicate]
                         communityId: {type: [string, 'null']}
                         similarity: {type: [number, 'null']}
+                        matchPatternId:
+                          type: integer
+                          description: Local id of the AdSieve row a variant or duplicate matched; absent for new.
+                        matchSponsor: {type: [string, 'null']}
+                        matchExcerpt:
+                          type: string
+                          description: The matched row's text on one line, at most 120 characters, ending in "..." when cut.
                   tiers:
                     type: array
                     description: >-
@@ -13899,6 +14080,22 @@ paths:
                         result:
                           type: [object, 'null']
                           additionalProperties: true
+                          properties:
+                            dropped_variants:
+                              type: array
+                              description: >-
+                                Variants AdSieve did not keep from a created, variant or duplicate answer;
+                                empty when none were dropped.
+                              items:
+                                type: object
+                                properties:
+                                  side: { type: string, enum: [intro, outro] }
+                                  index:
+                                    type: integer
+                                    description: Position in the submitted list, from 0.
+                                  reason:
+                                    type: string
+                                    description: One of duplicate, too_short, no_words, too_few_words or no_overlap.
                         lastError: { type: [string, 'null'] }
                         nextAttemptAt: { type: [string, 'null'] }
         '400':
@@ -15484,6 +15681,84 @@ components:
           type: integer
         updatedAt:
           type: [string, 'null']
+    GpodderSettingsUpdate:
+      type: object
+      properties:
+        enabled: { type: boolean }
+        serverUrl:
+          type: string
+          description: Empty clears it. Else https, or http on a local or private-network host, with no credentials, query or fragment.
+          example: https://sync.example.com
+        username: { type: string, maxLength: 256, description: 'No colon.', example: alice }
+        password:
+          type: [string, 'null']
+          description: Write-only. Empty or null clears it.
+        deviceId: { type: string, pattern: '^[\w.-]{1,64}$', example: minuspod }
+        targetDevices:
+          type: array
+          items: { type: string, pattern: '^[\w.-]{1,64}$' }
+          maxItems: 20
+          description: Other device lists to push to besides deviceId. Duplicates and deviceId are dropped on save.
+          example: [phone]
+        syncSubscribed: { type: boolean }
+        syncYoutube: { type: boolean }
+        syncLocal: { type: boolean }
+        syncRecents: { type: boolean }
+        replaceOriginals: { type: boolean, description: Best effort. The original feed is removed only when the server holds exactly the same URL. }
+        settleSeconds: { type: integer, minimum: 0, maximum: 600 }
+        fullCheckHours: { type: integer, minimum: 0, maximum: 168, description: '0 turns the periodic full check off.' }
+    GpodderSettings:
+      type: object
+      required: [enabled, serverUrl, username, passwordConfigured, deviceId, targetDevices, syncSubscribed, syncYoutube, syncLocal, syncRecents, replaceOriginals, settleSeconds, fullCheckHours, feedAuthEnabled, status, defaults]
+      properties:
+        enabled: { type: boolean }
+        serverUrl: { type: string }
+        username: { type: string }
+        passwordConfigured: { type: boolean, readOnly: true }
+        deviceId: { type: string }
+        targetDevices: { type: array, items: { type: string } }
+        syncSubscribed: { type: boolean }
+        syncYoutube: { type: boolean }
+        syncLocal: { type: boolean }
+        syncRecents: { type: boolean }
+        replaceOriginals: { type: boolean }
+        settleSeconds: { type: integer }
+        fullCheckHours: { type: integer }
+        feedAuthEnabled:
+          type: boolean
+          readOnly: true
+          description: Whether authenticated feeds are on. Each pushed URL then contains the feed key.
+        status:
+          type: object
+          readOnly: true
+          properties:
+            state: { type: string, enum: ['off', blocked, error, pending, idle] }
+            blockedReason:
+              type: [string, 'null']
+              description: One of not_configured, password_unreadable, invalid_server_url, base_url_unset or base_url_loopback.
+            lastSuccessAt: { type: [string, 'null'] }
+            lastError: { type: [string, 'null'] }
+            nextAttemptAt: { type: [string, 'null'] }
+            pushed:
+              type: object
+              additionalProperties: true
+        defaults:
+          type: object
+          readOnly: true
+          description: Default values of the writable fields.
+          properties:
+            serverUrl: { type: string }
+            username: { type: string }
+            deviceId: { type: string }
+            targetDevices: { type: array, items: { type: string } }
+            enabled: { type: boolean }
+            syncSubscribed: { type: boolean }
+            syncYoutube: { type: boolean }
+            syncLocal: { type: boolean }
+            syncRecents: { type: boolean }
+            replaceOriginals: { type: boolean }
+            settleSeconds: { type: integer }
+            fullCheckHours: { type: integer }
     YoutubeSettings:
       type: object
       properties:

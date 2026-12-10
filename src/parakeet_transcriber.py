@@ -1,4 +1,4 @@
-"""In-process NVIDIA Parakeet TDT transcription through onnx-asr (#834)."""
+"""NVIDIA Parakeet TDT transcription through onnx-asr (#834): model files and the facade over the helper process."""
 import contextlib
 import errno
 import fcntl
@@ -15,8 +15,7 @@ import threading
 import time
 import unicodedata
 import wave
-from concurrent.futures import ThreadPoolExecutor
-from functools import partial
+from collections.abc import Callable
 
 import numpy as np
 
@@ -24,10 +23,11 @@ from config import (
     PARAKEET_MODEL_DISK_MARGIN_BYTES, PARAKEET_MODEL_DOWNLOAD_WARN_SECONDS, PARAKEET_MODEL_NAME, PARAKEET_MODEL_PROBE_TIMEOUT_SECONDS,
     PARAKEET_MODEL_RECHECK_SECONDS, PARAKEET_MODEL_REPO, PARAKEET_MODEL_RETRY_SECONDS,
     PARAKEET_CPU_WORKER_EXTRA_RAM_GB, PARAKEET_OVERLAP_S, PARAKEET_SEGMENT_MAX_S, PARAKEET_SEGMENT_PAUSE_S, PARAKEET_TOKEN_STEP_S,
-    PARAKEET_WINDOW_S, PARAKEET_WORD_MAX_S, note_auto_cuda_failure, reset_auto_cuda_failure, resolve_whisper_device,
+    PARAKEET_WORD_MAX_S, note_auto_cuda_failure, reset_auto_cuda_failure, resolve_whisper_device,
     whisper_device_is_auto,
 )
 from utils.errors import ModelLoadError
+from utils.reload_flag import ReloadFlagMixin
 
 logger = logging.getLogger('podcast.parakeet')
 
@@ -437,104 +437,94 @@ def _start_recheck(model_dir, quantization):
         logger.warning("Could not start the Parakeet model check (%s)", type(e).__name__)
 
 
-def _warn_on_cpu_fallback(model, device):
-    """Warn when a cuda load runs on the CPU provider; severity 3 hides ORT's own fallback warning."""
-    if device != 'cuda':
-        return
-    try:
-        providers = model.asr._encoder.get_providers()
-        if 'CUDAExecutionProvider' not in providers:
-            logger.warning("Parakeet is running on %s, not CUDAExecutionProvider; transcription will be slow",
-                           ", ".join(providers))
-    except Exception as e:
-        logger.debug("Could not read the Parakeet execution providers: %s", e)
+def _helper_client():
+    # A top-level import is a cycle (transcriber imports this module) and would pull database into the helper.
+    from transcriber import helper
+    return helper.get_client()
 
 
-class ParakeetModelSingleton:
-    """Process-wide onnx-asr model, loaded lazily."""
-    _instance = None
+def _retry_restarted(call, reload):
+    # Function-level for the same reason as _helper_client.
+    from transcriber import helper
+    return helper.retry_restarted(call, reload)
+
+
+def _hold_cancellable(lock):
+    # Function-level for the same reason as _helper_client.
+    from transcriber import helper
+    return helper.hold_cancellable(lock)
+
+
+class ParakeetModelSingleton(ReloadFlagMixin):
+    """Parent-side handle on the Parakeet model held by the transcription helper."""
     _lock = threading.Lock()
+    _flag_lock = threading.Lock()
     _needs_reload = False
-    _loaded_device = None
+    _reload_marks = 0
 
     @classmethod
     def get_instance(cls):
-        with cls._lock:
+        with _hold_cancellable(cls._lock):
+            client = _helper_client()
             device = resolve_whisper_device()
-            # Compared per process, so a Device change saved by another worker is picked up here too.
-            device_changed = cls._loaded_device is not None and cls._loaded_device != device
-            if cls._instance is not None and not cls._needs_reload and not device_changed:
-                return cls._instance
-            cls._instance = None
-            cls._needs_reload = False
+            force = cls._take_reload()
             try:
-                model, recheck, model_dir, quantization = cls._load(device)
+                return cls._load(client, device, force)
             except ModelLoadError as err:
                 if device != 'cuda' or not whisper_device_is_auto():
                     raise
                 logger.warning("Device auto: the CUDA load failed (%s); using the CPU", err)
                 note_auto_cuda_failure()
-                device = 'cpu'
-                model, recheck, model_dir, quantization = cls._load(device)
-            cls._instance = model
-            cls._loaded_device = device
-            if recheck:
-                _start_recheck(model_dir, quantization)
-            return model
+                return cls._load(client, 'cpu', False)
 
     @classmethod
-    def _load(cls, device):
-        """Load the model for `device`; returns (model, recheck flag, model dir, quantization)."""
+    def _load(cls, client, device, force):
+        """Fetch the files here, then have the helper load them; returns its LoadedInfo."""
+        quantization = None if device == 'cuda' else 'int8'
+        model_dir = os.path.join(os.environ.get('HF_HOME', '/app/data/.cache'), 'parakeet', PARAKEET_MODEL_NAME)
+        fetched = {}
+
+        def prepare():
+            try:
+                _restore_backup(model_dir)
+                # Shared lock: an update swaps the directory only while no process is reading it.
+                with _flock(model_dir, '.lock', fcntl.LOCK_SH):
+                    fetched['recorded'], fetched['recheck'] = _fetch_model_files(model_dir, quantization)
+            except Exception as e:
+                raise ModelLoadError(str(e)) from e
+            return {'model_dir': model_dir, 'quantization': quantization}
+
         try:
-            import onnx_asr
-            import onnxruntime
-            if device == 'cuda':
-                if hasattr(onnxruntime, 'preload_dlls'):
-                    onnxruntime.preload_dlls()
-                providers = ['CUDAExecutionProvider', 'CPUExecutionProvider']
-                quantization = None
-            else:
-                providers = ['CPUExecutionProvider']
-                quantization = 'int8'
-            # Plain directory: ORT 1.24 rejects external weights behind hub-cache symlinks.
-            model_dir = os.path.join(
-                os.environ.get('HF_HOME', '/app/data/.cache'), 'parakeet', PARAKEET_MODEL_NAME)
-            _restore_backup(model_dir)
-            # Shared lock: an update swaps the directory only while no process is reading it.
-            with _flock(model_dir, '.lock', fcntl.LOCK_SH):
-                recorded, recheck = _fetch_model_files(model_dir, quantization)
-                # ERROR keeps real failures, drops session warnings; the import-time discovery line stays.
-                if hasattr(onnxruntime, 'set_default_logger_severity'):
-                    onnxruntime.set_default_logger_severity(3)
-                try:
-                    model = onnx_asr.load_model(
-                        PARAKEET_MODEL_NAME, path=model_dir, quantization=quantization,
-                        providers=providers).with_timestamps()
-                except Exception as e:
-                    if recorded and _model_file_error(e):
-                        _discard_record(model_dir, quantization)
-                    raise
-            _warn_on_cpu_fallback(model, device)
-        except Exception as e:
-            raise ModelLoadError(str(e)) from e
-        logger.info("Loaded Parakeet %s on %s (providers=%s)",
-                    PARAKEET_MODEL_NAME, device, providers)
-        return model, recheck, model_dir, quantization
+            info = client.ensure_loaded('parakeet', {'device': device}, {'device': device}, prepare, force=force)
+        except ModelLoadError as err:
+            if fetched.get('recorded') and getattr(err, 'model_file_error', False):
+                _discard_record(model_dir, quantization)
+            raise
+        if info.fresh and fetched.get('recheck'):
+            _start_recheck(model_dir, quantization)
+        return info
 
     @classmethod
-    def unload_model(cls):
-        with cls._lock:
-            cls._instance = None
-            cls._needs_reload = False
-            cls._loaded_device = None
+    def unload_model(cls) -> bool:
+        """Retire the helper holding the Parakeet model once its decodes end; False if it could not."""
+        client = _helper_client()
+        marks = cls._marks_so_far()
+        unloaded = False
+        if client.is_loaded('parakeet'):
+            if not client.terminate():
+                # A load is in flight and produces a fresh model; this unload does nothing.
+                return False
+            unloaded = True
+        cls._clear_reload_unless_marked(marks)
+        return unloaded
 
     @classmethod
     def is_loaded(cls) -> bool:
-        return cls._instance is not None
+        return _helper_client().is_loaded('parakeet')
 
     @classmethod
     def mark_for_reload(cls):
-        cls._needs_reload = True
+        cls._mark_reload()
         reset_auto_cuda_failure()
 
 
@@ -683,10 +673,10 @@ _logged_workers = 1
 _logged_workers_lock = threading.Lock()
 
 
-def _decode_workers(requested):
+def _decode_workers(requested, device):
     """Window decodes to run at once: the setting on CPU, one on CUDA; logs the RAM estimate when it changes."""
     global _logged_workers
-    workers = 1 if resolve_whisper_device() == 'cuda' else max(1, int(requested))
+    workers = 1 if device == 'cuda' else max(1, int(requested))
     with _logged_workers_lock:
         changed = workers != _logged_workers
         _logged_workers = workers
@@ -704,23 +694,19 @@ def _decode_window(model, samples, rate, window):
     return core_lo, core_hi, words_from_tokens(result.tokens, result.timestamps, start)
 
 
-def decode(wav_path, language, workers=1):
-    """Transcribe a preprocessed WAV into segments shaped like faster-whisper output; workers is the CPU window concurrency."""
-    samples, rate = read_wav_float32(wav_path)
-    total_s = len(samples) / rate
-    model = ParakeetModelSingleton.get_instance()
-    plan = plan_windows(total_s, PARAKEET_WINDOW_S, PARAKEET_OVERLAP_S)
-    decode_one = partial(_decode_window, model, samples, rate)
-    workers = min(_decode_workers(workers), len(plan))
-    if workers > 1:
-        # Threads share one ONNX model (encoder and decoder sessions); map keeps window order for the merge.
-        with ThreadPoolExecutor(max_workers=workers, thread_name_prefix='parakeet-window') as pool:
-            decoded = list(pool.map(decode_one, plan))
-    else:
-        decoded = [decode_one(window) for window in plan]
-    words = _merge_windows(decoded)
-    if language in _ENGLISH:
-        words, dropped = drop_non_latin_words(words)
-        if dropped:
-            logger.info("Parakeet dropped %d non-Latin words", dropped)
-    return group_segments(words)
+def decode(wav_path: str, language: str | None, workers: int = 1,
+           on_progress: Callable[[float, float], None] | None = None) -> list[dict]:
+    """Transcribe a preprocessed WAV in the helper; workers is the CPU window concurrency."""
+    client = _helper_client()
+
+    def attempt():
+        info = ParakeetModelSingleton.get_instance()
+        # Resolved after the load: an auto fallback to the CPU changes it.
+        device = resolve_whisper_device()
+        # A silent ORT fallback to the CPU provider must not pin the helper to one worker.
+        if device == 'cuda' and info.providers is not None and 'CUDAExecutionProvider' not in info.providers:
+            device = 'cpu'
+        return client.decode_parakeet(wav_path, language, workers, device, on_progress)
+
+    # The next attempt reloads through get_instance, so there is nothing to reload in between.
+    return _retry_restarted(attempt, lambda: None)

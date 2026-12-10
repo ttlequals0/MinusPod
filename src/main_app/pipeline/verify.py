@@ -40,7 +40,7 @@ from llm_capabilities import (
     clear_fallback,
 )
 
-from cancel import CANCEL_EXCEPTIONS
+from cancel import STOP_EXCEPTIONS
 from llm_client import ProviderRateLimitedError
 
 from utils.constants import canonical_sponsor
@@ -1311,7 +1311,7 @@ def _run_verification_pass(ctx, processed_path, pass1_cuts,
         ledger.emit(slug, episode_id, run_stats)
 
         verification_ok = not crosspass_rerender_failed
-    except (ProviderRateLimitedError, ModelLoadError, *CANCEL_EXCEPTIONS):
+    except (ProviderRateLimitedError, ModelLoadError, *STOP_EXCEPTIONS):
         # The run-level handler must see these: re-queue and redo the run, not finalize unverified.
         raise
     except Exception as e:

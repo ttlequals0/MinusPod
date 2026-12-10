@@ -355,6 +355,23 @@ class ProcessingQueue:
             logger.warning("Could not read owned processing runs: %s", exc)
             return None
 
+    def owned_running_runs(self) -> list[dict] | None:
+        """This process's active runs (running or cancel_requested) with state and database age in seconds; None when unreadable."""
+        owner_pid, owner_start = self._owner_identity()
+        try:
+            rows = self._database().get_connection().execute(
+                "SELECT r.run_id, p.slug, r.episode_id, r.state, "
+                "strftime('%s', 'now') - strftime('%s', r.started_at) AS age "
+                "FROM processing_runs r JOIN podcasts p ON p.id = r.podcast_id "
+                "WHERE r.owner_pid = ? AND r.owner_pid_start IS ? AND r.state IN ('running', 'cancel_requested')",
+                (owner_pid, owner_start),
+            ).fetchall()
+            return [{'run_id': r['run_id'], 'slug': r['slug'], 'episode_id': r['episode_id'],
+                     'state': r['state'], 'age': float(r['age'] or 0)} for r in rows]
+        except Exception as exc:
+            logger.warning("Could not read owned running runs: %s", exc)
+            return None
+
     def is_processing(self, slug: str, episode_id: str) -> bool:
         return self.active_run_id(slug, episode_id) is not None
 

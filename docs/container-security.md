@@ -10,10 +10,10 @@ Additional manifests under `scripts/core-security/`, `scripts/misc-security/`, `
 | --- | --- |
 | PCRE2 | Build upstream 10.49 with Ubuntu's package recipe and 8-, 16-, and 32-bit tests. This includes newer arm64 JIT fixes and Unicode 17 data; Unicode matching can differ from 10.46. |
 | GLib and cJSON | Backport destination-replacement symlink protection and escaped JSON Pointer decoding. GLib's library and architecture-independent data package ship together. |
-| p11-kit, tar, and bubblewrap | Apply the pinned security backports or upstream release recorded in the auxiliary manifest. Bubblewrap's source recipe comes from the official Debian archive. |
+| p11-kit and bubblewrap | Apply the pinned security backport or upstream release recorded in the auxiliary manifest. Bubblewrap's source recipe comes from the official Debian archive. |
 | Cairo and x264 | Backport glyph-buffer overflow checks and encoder-open failure cleanup. The Cairo change does not fix the older Cairo CVEs still reported by the vendor tracker. |
 
-The runtime image contains each family's manifest, package checksums, build script, build logs, and complete patched source trees under `/usr/share/minuspod/<family>-security/`. Source trees include the package recipe, applied patches, and license files. Installed packages retain their copyright notices. Package versions have a `+minuspod1` suffix to identify local builds. Archive and patch SHA-256 values are verified; this does not authenticate source signatures. The glibc fix for CVE-2026-18374 comes from Ubuntu, so the image build and `scripts/check_image_runtime.py` enforce libc6 2.43-2ubuntu2.7 as the minimum version.
+The runtime image contains each family's manifest, package checksums, build script, build logs, and complete patched source trees under `/usr/share/minuspod/<family>-security/`. Source trees include the package recipe, applied patches, and license files. Installed packages retain their copyright notices. Package versions have a `+minuspod1` suffix to identify local builds. Archive and patch SHA-256 values are verified; this does not authenticate source signatures. The glibc fix for CVE-2026-18374 comes from Ubuntu, so the image build and `scripts/check_image_runtime.py` enforce libc6 2.43-2ubuntu2.7 as the minimum version. Ubuntu's tar 1.35+dfsg-4ubuntu0.5 carries the fixes for CVE-2026-18477 and CVE-2026-18508, so tar is not patched and the same checks enforce it as the minimum version.
 
 ## Published security packages image
 
@@ -25,7 +25,7 @@ Then run `scripts/bump_security_packages.sh`, which pins the manifest digest in 
 
 The hash is a change detector for the patch inputs. The digest is the pin, because the Ubuntu base and build dependencies are not frozen by the hash.
 
-Patched packages no longer rebuild on every release. To rebuild on demand, run the workflow with the `force` input and re-pin.
+Patched packages do not rebuild on every release. To rebuild on demand, run the workflow with the `force` input and re-pin.
 
 ### Keeping the packages current
 
@@ -58,7 +58,7 @@ Both images install a pinned yt-dlp and a pinned Deno for [YouTube feeds](youtub
 
 1. Check the installed Ubuntu package versions and official upstream advisories. Prefer a public Ubuntu security update when it contains the required fixes.
 2. Update the pinned source and patch entries. Review each patch against the Ubuntu source, including patches already applied by Ubuntu. Preserve attribution when porting upstream lines into local patch files.
-3. Let the security-packages workflow run on the PR and review the logs under the provenance directories. Package recipes run their configured tests; failures stop the build. GLib and auxiliary packages build as an unprivileged user so permission tests exercise normal access rules. Then run `scripts/bump_security_packages.sh` and commit the Dockerfile pin changes.
+3. Let the security-packages workflow run on the PR and review the logs under the provenance directories. Package recipes run their configured tests; failures stop the build. When a package build fails, the build output includes the failing tests' sections of each Meson `testlog.txt`, or its last 400 lines when none is found. The test's own output is then visible without reproducing the build. GLib and auxiliary packages build as an unprivileged user so permission tests exercise normal access rules. Then run `scripts/bump_security_packages.sh` and commit the Dockerfile pin changes.
 4. Build both image variants. Run `scripts/check_image_runtime.py` against each final image as UID 1000. It requires every security provenance family, checks installed versions, exercises native PCRE2 JIT and libc conversion, and verifies media decoding, stream copy, metadata, Chromaprint, and Python imports. Check application startup and health separately. The CPU workflow runs these checks on native amd64 and arm64 runners before publishing the manifest.
 5. Scan each completed image for vulnerabilities and secrets. Compare vendor findings with the applied source patches, and document residual findings before publication.
 

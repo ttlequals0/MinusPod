@@ -14,6 +14,7 @@ import geo_lookup
 import run_context
 import run_log
 from community_sync_engine import community_sync_tick
+from gpodder_sync import gpodder_tick
 from config import (
     resolve_download_history_retention_days,
     DEFER_SERVICE_LLM, DEFER_SERVICE_WHISPER,
@@ -34,7 +35,7 @@ from whisper_pool import get_pool
 # Singletons are bound in main_app/__init__.py before this submodule
 # is loaded by the explicit `from main_app.background import ...` at
 # the bottom of that file, so the apparent circular import is safe.
-from main_app import db, storage, shutdown_event
+from main_app import db, hard_timeout, storage, shutdown_event
 from main_app.pipeline.admission import _active_phases_for_admission, _admission_gates, _required_providers_for_admission, _resolve_route_snapshot
 import recents_feed
 
@@ -42,6 +43,7 @@ refresh_logger = logging.getLogger('podcast.refresh')
 audio_logger = logging.getLogger('podcast.audio')
 
 IDLE_WAIT_SECONDS = 5.0
+WAITER_POLL_SECONDS = 10
 # Idle wait while a hold blocks every pending row: the scan reads up to
 # BLOCKED_SCAN_MAX_ROWS, so repeating it on the short tick is wasted work.
 HELD_IDLE_WAIT_SECONDS = 30.0
@@ -385,6 +387,7 @@ def background_rss_refresh():
         _run_tick(new_pattern_cleanup_tick, 'new_pattern_cleanup_tick')
         _run_tick(community_sync_tick, 'community_sync_tick')
         _run_tick(community_outbox.outbox_tick, 'community_outbox_tick')
+        _run_tick(gpodder_tick, 'gpodder_tick')
         _run_tick(metadata_backfill_tick, 'youtube_metadata_backfill_tick')
         _run_tick(ytdlp_update_tick, 'youtube_ytdlp_update_tick')
         # Guard point for issue #566: a tick that swallowed a write failure
@@ -547,11 +550,7 @@ def _wait_for_claimed_episode(queue_id: int, slug: str, episode_id: str) -> None
     from processing_queue import ProcessingQueue
     from rate_limit_hold import any_hold_active
     try:
-        # Wait for processing to complete (poll status).
-        # Cap at the hard timeout so this waiter outlives a slow
-        # but successful job when the user has raised the limit.
-        from processing_timeouts import get_hard_timeout
-        max_wait = get_hard_timeout()
+        # No cap: the hard timeout enforcer fails a hung run, and giving up first would requeue a row it is about to fail.
         waited = 0
         queue = ProcessingQueue()
         # Consecutive polls where the row says processing but no
@@ -559,9 +558,9 @@ def _wait_for_claimed_episode(queue_id: int, slug: str, episode_id: str) -> None
         # that just finished write its status first.
         orphan_polls = 0
         deleted = False
-        while waited < max_wait and not shutdown_event.is_set():
-            shutdown_event.wait(timeout=10)
-            waited += 10
+        while not shutdown_event.is_set():
+            shutdown_event.wait(timeout=WAITER_POLL_SECONDS)
+            waited += WAITER_POLL_SECONDS
             episode = db.get_episode_state(slug, episode_id)
             if episode is None:
                 deleted = True
@@ -750,6 +749,7 @@ def background_queue_processor():
                     _run_maintenance_tick(registry)
 
                 transcriber_local.unload_whisper_if_idle()
+                hard_timeout.enforce_if_due()
 
                 # Provider health probe (#806): own interval, independent of the
                 # maintenance cadence above.
@@ -857,6 +857,7 @@ def background_queue_processor():
                     while run.is_alive():
                         run.join(timeout=IDLE_WAIT_SECONDS)
                         transcriber_local.unload_whisper_if_idle()
+                        hard_timeout.enforce_if_due()
 
             except Exception as e:
                 refresh_logger.error(f"Queue processor error: {e}")

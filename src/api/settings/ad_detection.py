@@ -869,6 +869,7 @@ def _apply_processing_flags(db, data):
                 logger.info("Generated feed auth key")
             value = 'true' if enabled else 'false'
             db.set_setting('feed_auth_enabled', value, is_default=False)
+            db.bump_gpodder_change()
             # Clear conditional-GET validators so the scheduled refresher
             # cannot 304-skip re-rendering served feeds with the new state.
             common.after_commit(db.clear_all_podcast_etags)

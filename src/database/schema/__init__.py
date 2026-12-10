@@ -279,6 +279,7 @@ class SchemaMixin(DeferredUpgradeMixin):
         'pattern_cut_log',
         'community_activity',
         'community_sponsors',
+        'gpodder_pushed',
     )
 
     def _create_new_tables_only(self, conn):
@@ -5367,7 +5368,7 @@ class SchemaMixin(DeferredUpgradeMixin):
         logger.info("JSON to SQLite migration completed")
 
     def _refresh_shipped_prompt_defaults(self, conn: 'sqlite3.Connection'):
-        """Re-point untouched prompt rows at the text this version ships.
+        """Re-point untouched rows at the default this version ships.
 
         Seeding only inserted, so installs kept their original prompt and missed
         later improvements. A user-edited row (is_default = 0) is left alone.

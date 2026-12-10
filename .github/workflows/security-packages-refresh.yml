@@ -33,24 +33,20 @@ jobs:
       - name: Rebuild the image
         run: |
           set -euo pipefail
-          latest() {
-            gh run list --workflow=security-packages.yml --branch main --event workflow_dispatch --limit 1 --json databaseId --jq '.[0].databaseId // ""'
-          }
-          before=$(latest)
-          gh workflow run security-packages.yml --ref main -f force=true
+          key="refresh-${{ github.run_id }}-${{ github.run_attempt }}"
+          gh workflow run security-packages.yml --ref main -f force=true -f run_key="$key"
           id=""
-          for _ in $(seq 1 18); do
+          for _ in $(seq 1 30); do
             sleep 10
-            id=$(latest)
-            if [ -n "$id" ] && [ "$id" != "$before" ]; then
-              break
-            fi
-            id=""
+            id=$(gh run list --workflow=security-packages.yml --event workflow_dispatch --limit 30 --json databaseId,displayTitle \
+              --jq "[.[] | select(.displayTitle | contains(\"$key\"))] | .[0].databaseId // \"\"") || id=""
+            [ -n "$id" ] && break
           done
           if [ -z "$id" ]; then
-            echo "::error::The dispatched security-packages run did not appear within 3 minutes"
+            echo "::error::The dispatched security-packages run did not appear within 5 minutes"
             exit 1
           fi
+          echo "Watching run $id"
           gh run watch "$id" --exit-status --interval 60
 
       - name: Re-pin and open a PR

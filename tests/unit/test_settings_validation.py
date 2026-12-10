@@ -2016,7 +2016,7 @@ class TestLocalModelIdleUnloadSetting:
 
     def test_get_returns_default(self, client):
         body = json.loads(client.get('/api/v1/settings').data)
-        assert body['localModelIdleUnloadSeconds']['value'] == 300
+        assert body['localModelIdleUnloadSeconds']['value'] == 1800
 
     def test_bounds_are_accepted(self, client):
         for ok in (10, 3600):
@@ -2039,7 +2039,7 @@ class TestLocalModelIdleUnloadSetting:
         self._put(client, {'localModelIdleUnloadSeconds': 600})
         assert database.Database().reset_setting('local_model_idle_unload_seconds') is True
         body = json.loads(client.get('/api/v1/settings').data)
-        assert body['localModelIdleUnloadSeconds']['value'] == 300
+        assert body['localModelIdleUnloadSeconds']['value'] == 1800
 
 
 class TestLowAdYieldAction:

@@ -15,7 +15,7 @@ from rapidfuzz import fuzz
 
 from text_pattern_matcher import (
     _split_sentences, _extract_intro_phrase, _extract_outro_phrase,
-    TextPatternMatcher, AdPattern, TextMatch, MAX_MATCH_DURATION, max_read_length,
+    TextPatternMatcher, AdPattern, TextMatch, _TfidfIndex, MAX_MATCH_DURATION, max_read_length,
     MIN_TEXT_LENGTH, FUZZY_DISCRIMINATIVE_LENGTH, required_fuzzy_score,
 )
 from utils.pattern_catalog import pattern_catalog_scope
@@ -200,9 +200,6 @@ class TestScanForBoundary:
     def _make_matcher(self):
         matcher = TextPatternMatcher.__new__(TextPatternMatcher)
         matcher._patterns = []
-        matcher._pattern_vectors = None
-        matcher._vectorizer = None
-        matcher._pattern_buckets = {}
         return matcher
 
     def test_scan_for_outro_returns_end_time(self):
@@ -342,9 +339,6 @@ def _make_bare_matcher():
     matcher = TextPatternMatcher.__new__(TextPatternMatcher)
     matcher.db = None
     matcher._patterns = []
-    matcher._pattern_vectors = None
-    matcher._vectorizer = None
-    matcher._pattern_buckets = {}
     return matcher
 
 
@@ -578,7 +572,6 @@ class TestScoreWindowsBatched:
             ngram_range=(1, 3), min_df=1, stop_words='english', lowercase=True
         )
         vectorizer.fit([ad_copy, other_copy])
-        matcher._vectorizer = vectorizer
         matcher._initialized = True
 
         patterns = [
@@ -598,19 +591,19 @@ class TestScoreWindowsBatched:
         full_text = filler + ad_copy + " " + filler
         segments = [{'start': 0.0, 'end': 600.0}]
         segment_map = [(0, len(full_text), 0)]
-        return matcher, patterns, target_vectors, full_text, segments, segment_map
+        return matcher, vectorizer, patterns, target_vectors, full_text, segments, segment_map
 
     def test_batched_scores_equal_per_window(self):
         from sklearn.metrics.pairwise import cosine_similarity
         import numpy as np
 
-        (matcher, patterns, target_vectors, full_text,
+        (matcher, vectorizer, patterns, target_vectors, full_text,
          segments, segment_map) = self._make_matcher_and_patterns()
         window_size, step_size = 180, 60
 
         matches = []
         matcher._score_windows(full_text, segment_map, segments, matches,
-                               patterns, target_vectors,
+                               patterns, target_vectors, vectorizer,
                                window_size, step_size)
 
         # Reference: the old per-window loop, one transform per window.
@@ -624,7 +617,7 @@ class TestScoreWindowsBatched:
                 continue
             batched_texts.append(window_text)
             sims = cosine_similarity(
-                matcher._vectorizer.transform([window_text]), target_vectors
+                vectorizer.transform([window_text]), target_vectors
             )[0]
             per_window_rows.append(sims)
             best_idx = int(np.argmax(sims))
@@ -635,7 +628,7 @@ class TestScoreWindowsBatched:
         # The vectorizer treats documents independently: the batched matrix
         # must be numerically identical to stacked per-window transforms.
         batched_sims = cosine_similarity(
-            matcher._vectorizer.transform(batched_texts), target_vectors
+            vectorizer.transform(batched_texts), target_vectors
         )
         assert np.array_equal(batched_sims, np.vstack(per_window_rows))
 
@@ -782,16 +775,16 @@ def test_active_pattern_changes_refresh_matcher_without_restart(temp_db):
     matcher = TextPatternMatcher(db=temp_db)
 
     assert any(m.pattern_id == pattern_id for m in matcher.find_matches(segments))
-    vectors = matcher._pattern_vectors
+    indexes = matcher._indexes
     temp_db.increment_pattern_match(pattern_id)
     matcher.find_matches(segments)
-    assert matcher._pattern_vectors is vectors
+    assert matcher._indexes is indexes
 
     with sqlite3.connect(temp_db.db_path) as other_worker:
         other_worker.execute(
             'UPDATE ad_patterns SET is_active = 0 WHERE id = ?', (pattern_id,))
     assert matcher.find_matches(segments) == []
-    assert matcher._pattern_vectors is None
+    assert matcher._indexes == {}
 
     temp_db.update_ad_pattern(pattern_id, is_active=1)
     assert any(m.pattern_id == pattern_id for m in matcher.find_matches(segments))
@@ -1045,9 +1038,7 @@ class TestRefineBoundariesWholeSpan:
 
     def _matcher(self):
         matcher = TextPatternMatcher.__new__(TextPatternMatcher)
-        matcher._vectorizer = None
-        matcher._pattern_vectors = None
-        matcher._pattern_row_index = {}
+        matcher._indexes = {}
         return matcher
 
     def _build(self, intro_at=(185,), outro_at=(310,), first=120, last=320):
@@ -1158,10 +1149,8 @@ class TestRefineBoundariesWholeSpan:
         vec = TfidfVectorizer(ngram_range=(1, 3), min_df=1, stop_words='english', lowercase=True)
         template = self.AD_LINE
         vec.fit([template, "completely different words about gardening and cooking"])
-        matcher._vectorizer = vec
         if with_vectors:
-            matcher._pattern_vectors = vec.transform([template])
-            matcher._pattern_row_index = {1: 0}
+            matcher._indexes = {(True, False): _TfidfIndex(vec, vec.transform([template]), {1: 0}, {})}
         return matcher
 
     def _tail_segments(self, tail_text):

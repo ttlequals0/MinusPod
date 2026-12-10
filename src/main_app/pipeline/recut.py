@@ -6,9 +6,7 @@ import os
 import shutil
 from audio_processor import AudioProcessor
 from database.podcasts import is_youtube_feed
-from cancel import (
-    ProcessingCancelled, _check_cancel,
-)
+from cancel import ProcessingCancelled, ProcessingHardTimeout, _check_cancel
 
 from utils.audio import get_audio_codec
 from utils.markers import (EDGE_TOLERANCE, clip_merge_spans, covering_confirm, finalize_holds,
@@ -387,7 +385,7 @@ def _passthrough_episode(slug, episode_id, episode_url, episode_title,
                            hold_for_approval=hold_for_approval, podcast_row=podcast)
         common._publish_status('complete_job', slug, episode_id)
 
-    except ProcessingCancelled:
+    except (ProcessingCancelled, ProcessingHardTimeout):
         raise
     except Exception as e:
         failure._handle_processing_failure(slug, episode_id, episode_title, podcast_name,
@@ -619,7 +617,7 @@ def _recut_episode(slug, episode_id, episode_title, podcast_name,
         common._publish_status('complete_job', slug, episode_id)
         return True
 
-    except ProcessingCancelled:
+    except (ProcessingCancelled, ProcessingHardTimeout):
         raise
     except Exception as e:
         if markers_saved:

@@ -31,7 +31,7 @@ def db(app_client):
 @pytest.fixture
 def synced(db):
     db.set_setting('community_consent', 'receive', is_default=False)
-    community_contract.store_contract(db, '0.18.0')
+    community_contract.store_contract(db, '0.19.0')
     community_network.refresh(db, Client())
     return db
 

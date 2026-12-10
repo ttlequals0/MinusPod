@@ -87,6 +87,8 @@ def _snapshot(db):
     out = {}
     for table in tables:
         for row in conn.execute(f'SELECT rowid AS rid, * FROM "{table}"'):  # noqa: S608
+            if table == 'settings' and row['key'].startswith('gpodder_'):
+                continue  # gpodder_changed_at is a clock value, not error text
             for key in row.keys():
                 if key != 'rid':
                     out[(table, row['rid'], key)] = row[key]

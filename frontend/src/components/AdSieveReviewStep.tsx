@@ -2,11 +2,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ADSIEVE_BATCH_LIMIT, ADSIEVE_POLL_MS, getCommunityOutbox, invalidateCommunitySync, submitCommunityPatterns,
-  type OutboxItem, type SubmitItem, type SubmitOutcome,
+  type DroppedVariant, type OutboxItem, type SubmitItem, type SubmitOutcome,
 } from '../api/community';
 import {
-  TIER_LABEL,
-  type AdPattern, type BundlePreview, type PatternOverride, type PatternOverrides, type ShareTier, type SubmissionBody,
+  getPattern, TIER_LABEL,
+  type AdPattern, type BundlePreview, type BundlePreviewDedupe, type PatternOverride, type PatternOverrides, type ShareTier, type SubmissionBody,
 } from '../api/patterns';
 import { invalidatePatternLists } from '../api/patternQueries';
 import { getErrorMessage } from '../api/client';
@@ -20,7 +20,7 @@ import { btnBase, btnOutline, btnPrimary } from './buttonStyles';
 import { useAdSieveWriteBlock } from './AdSieveWriteNotice';
 import { useCommunitySyncStatus } from '../hooks/useCommunitySyncStatus';
 import { focusRing, selectBase } from './fieldStyles';
-import { formatDateTime, plural, sentenceCase } from '../utils/format';
+import { formatDateTime, formatPercent, plural, sentenceCase } from '../utils/format';
 import { usePlatformNames } from '../hooks/usePlatformNames';
 import { patternSubjectName, segmentCategoryLabel } from '../utils/segmentCategory';
 
@@ -45,7 +45,48 @@ export const BAND_LABEL = {
   duplicate: 'Already in AdSieve, counts as an upvote',
 } as const;
 
-interface ResultView { label: string; tone: 'success' | 'blue' | 'warning' | 'destructive' | 'secondary'; detail?: string[] }
+const DROPPED_REASON: Record<string, string> = {
+  duplicate: 'It is an exact copy of another variant.',
+  too_short: 'It is too short to match on.',
+  no_words: 'It has no words.',
+  too_few_words: 'It has too few words.',
+  no_overlap: 'It shares no words with the pattern text.',
+};
+
+interface ResultView {
+  label: string; tone: 'success' | 'blue' | 'warning' | 'destructive' | 'secondary'; detail?: string[]; dropped?: DroppedVariant[];
+}
+
+export function droppedVariantText(d: DroppedVariant): string {
+  return `${d.side === 'intro' ? 'Intro' : 'Outro'} variant ${d.index + 1}: ${DROPPED_REASON[d.reason] ?? 'It was not kept.'}`;
+}
+
+// The AdSieve pattern a 75%+ match points at, named from the preview; older queued data has only the id.
+function DedupeMatch({ dedupe, onOpenPattern }: { dedupe: BundlePreviewDedupe; onOpenPattern?: (pattern: AdPattern) => void }) {
+  const { communityId, similarity, matchPatternId, matchSponsor, matchExcerpt } = dedupe;
+  const named = matchPatternId !== undefined;
+  const open = useMutation({ mutationFn: (id: number) => getPattern(id), onSuccess: (row) => onOpenPattern?.(row) });
+  return (
+    <div className="text-xs space-y-1" data-testid="dedupe-match">
+      <p className="break-words">
+        <span className="text-muted-foreground">Matches </span>
+        {named ? <span className="font-medium">{matchSponsor ?? '(no sponsor)'}</span>
+          : <code className="rounded bg-muted px-1 py-0.5 text-[0.85em] break-all">{communityId}</code>}
+        {similarity != null && <span className="text-muted-foreground">, {formatPercent(similarity)} similar</span>}
+        {named && onOpenPattern && (
+          <>
+            {' '}
+            <button type="button" className={`underline ${focusRing} pointer-coarse:min-h-11`} disabled={open.isPending}
+              onClick={() => open.mutate(matchPatternId)}>
+              View pattern
+            </button>
+          </>
+        )}
+      </p>
+      {matchExcerpt && <p className="text-muted-foreground break-words">&quot;{matchExcerpt}&quot;</p>}
+    </div>
+  );
+}
 
 // What the operator reads for one pattern once it was sent, or is waiting to be.
 export function submissionResultView(outcome: SubmitOutcome | undefined, item: OutboxItem | undefined): ResultView {
@@ -66,12 +107,13 @@ export function submissionResultView(outcome: SubmitOutcome | undefined, item: O
     const reasons = (item.result?.reasons ?? []).map((r) => r.message);
     return { label: 'Rejected', tone: 'destructive', detail: reasons.length ? reasons : [item.lastError ?? 'AdSieve rejected it.'] };
   }
+  const dropped = item.result?.dropped_variants?.length ? item.result.dropped_variants : undefined;
   if (item.result?.rechecked === 'duplicate' || item.result?.result === 'duplicate') {
-    return { label: 'Counted as an upvote', tone: 'blue' };
+    return { label: 'Counted as an upvote', tone: 'blue', dropped };
   }
   return item.result?.result === 'variant'
-    ? { label: 'Variant published', tone: 'success' }
-    : { label: 'Published', tone: 'success' };
+    ? { label: 'Variant published', tone: 'success', dropped }
+    : { label: 'Published', tone: 'success', dropped };
 }
 
 export function SendList({ body }: { body: SubmissionBody }) {
@@ -434,7 +476,8 @@ export function AdSieveReviewStep({
           const info = tierInfo.get(id);
           const pattern = patterns.get(id);
           const variantOf = info?.variantOf;
-          const band = bands.get(id)?.band ?? 'new';
+          const dedupe = bands.get(id);
+          const band = dedupe?.band ?? 'new';
           const result = outcomes ? submissionResultView(outcomes.get(id), byOutbox.get(outcomes.get(id)?.outboxId ?? -1)) : null;
           const allowed = info?.allowed ?? [body.tier];
           return (
@@ -456,6 +499,9 @@ export function AdSieveReviewStep({
                 </p>
               )}
               <p className="text-xs text-muted-foreground">{variantOf ? 'Variant of the original' : BAND_LABEL[band]}</p>
+              {!variantOf && band !== 'new' && dedupe?.communityId && (
+                <DedupeMatch dedupe={dedupe} onOpenPattern={onOpenPattern} />
+              )}
               <p className="text-xs whitespace-pre-wrap break-words max-h-32 overflow-y-auto rounded bg-muted/40 p-2" tabIndex={0}>
                 {body.text_template}
               </p>
@@ -464,6 +510,14 @@ export function AdSieveReviewStep({
                 <ul className="text-xs text-muted-foreground list-disc pl-5">
                   {result.detail.map((d, i) => <li key={i}>{d}</li>)}
                 </ul>
+              )}
+              {result?.dropped && (
+                <div className="text-xs space-y-1" data-testid="dropped-variants">
+                  <p className="font-medium">{plural(result.dropped.length, 'variant')} not kept by AdSieve</p>
+                  <ul className="text-muted-foreground list-disc pl-5">
+                    {result.dropped.map((d) => <li key={`${d.side}-${d.index}`}>{droppedVariantText(d)}</li>)}
+                  </ul>
+                </div>
               )}
               {!done && (
                 <>

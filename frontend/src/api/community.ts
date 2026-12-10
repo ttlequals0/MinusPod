@@ -179,12 +179,22 @@ export async function submitCommunityPatterns(items: SubmitItem[]): Promise<Subm
   });
 }
 
+// A variant AdSieve did not keep: its side, its position in the submitted list (from 0) and why.
+export interface DroppedVariant {
+  side: 'intro' | 'outro';
+  index: number;
+  reason: 'duplicate' | 'too_short' | 'no_words' | 'too_few_words' | 'no_overlap' | string;
+}
+
 export interface OutboxItem {
   id: number;
   kind: 'submit' | 'vote';
   patternId: number | null;
   status: 'pending' | 'sending' | 'done' | 'failed';
-  result: { result?: string; reasons?: Array<{ code: string; message: string }>; rechecked?: string } | null;
+  result: {
+    result?: string; reasons?: Array<{ code: string; message: string }>; rechecked?: string;
+    dropped_variants?: DroppedVariant[];
+  } | null;
   lastError: string | null;
   nextAttemptAt: string | null;
 }

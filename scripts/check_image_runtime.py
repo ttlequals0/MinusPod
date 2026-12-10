@@ -12,6 +12,8 @@ from pathlib import Path
 
 # CVE-2026-18374 (fopen ccs= overflow) is fixed in this Ubuntu glibc.
 MIN_LIBC6 = '2.43-2ubuntu2.7'
+# CVE-2026-18477 and CVE-2026-18508 are fixed in this Ubuntu tar.
+MIN_TAR = '1.35+dfsg-4ubuntu0.5'
 
 
 def run(*args):
@@ -26,6 +28,8 @@ options = parser.parse_args()
 assert os.getuid() == 1000
 installed_libc6 = run('dpkg-query', '-W', '-f=${Version}', 'libc6')
 subprocess.run(['dpkg', '--compare-versions', installed_libc6, 'ge', MIN_LIBC6], check=True)
+installed_tar = run('dpkg-query', '-W', '-f=${Version}', 'tar')
+subprocess.run(['dpkg', '--compare-versions', installed_tar, 'ge', MIN_TAR], check=True)
 provenance = {}
 for record in sorted(Path('/usr/share/minuspod').glob('*-security/built-packages.json')):
     run('/opt/venv/bin/python', str(record.parent / 'build_media_security_packages.py'), '--verify-installed')
@@ -36,6 +40,11 @@ versions = {}
 for name in modules:
     module = importlib.import_module(name)
     versions[name] = getattr(module, '__version__', 'imported')
+helper_check = subprocess.run(
+    ['/opt/venv/bin/python', '-m', 'transcribe_helper', '--check'], check=True, text=True,
+    capture_output=True, cwd='/app/src', env={**os.environ, 'PYTHONPATH': '/app/src'})
+helper_versions = json.loads(helper_check.stdout.strip().splitlines()[-1])
+assert set(helper_versions) == {'ctranslate2', 'faster_whisper', 'onnxruntime', 'onnx_asr'}, helper_versions
 for library in ['libc.so.6', 'libp11-kit.so.0', 'libXrender.so.1', 'libpcre2-8.so.0', 'libglib-2.0.so.0', 'libgobject-2.0.so.0', 'libgio-2.0.so.0', 'libcjson.so.1', 'libcjson_utils.so.1', 'libcairo.so.2', 'libcairo-gobject.so.2', 'libx264.so.165', 'libavcodec.so.62', 'libavformat.so.62', 'libavfilter.so.11', 'libavdevice.so.62', 'libavutil.so.60', 'libswresample.so.6', 'libswscale.so.9', 'libass.so.9', 'libsrt-gnutls.so.1.5', 'libsndfile.so.1']:
     ctypes.CDLL(library)
 for binary in ['/usr/bin/ffmpeg', '/usr/bin/ffprobe', '/usr/bin/fpcalc']:
@@ -134,4 +143,4 @@ with tempfile.TemporaryDirectory() as directory:
     samples = (ctypes.c_short * 48000)()
     assert sndfile.sf_readf_short(handle, samples, 48000) == 48000
     assert sndfile.sf_close(handle) == 0
-print(json.dumps({'uid': os.getuid(), 'imports': versions, 'audio_formats': ['MP3', 'AAC', 'Opus', 'FLAC', 'PCM'], 'stream_copy': 'passed', 'metadata': 'passed', 'fpcalc': 'passed', 'shared_libraries': 'passed', 'installed_provenance': {name: len(records) for name, records in provenance.items()}, 'nss_threads_subprocess': 'passed', 'glibc_utf8_conversion': 'passed', 'pcre2_native_jit': 'passed', 'h264_encode_decode': 'passed', 'cairo_render': 'passed'}, indent=2))
+print(json.dumps({'uid': os.getuid(), 'imports': versions, 'transcription_helper': helper_versions, 'audio_formats': ['MP3', 'AAC', 'Opus', 'FLAC', 'PCM'], 'stream_copy': 'passed', 'metadata': 'passed', 'fpcalc': 'passed', 'shared_libraries': 'passed', 'installed_provenance': {name: len(records) for name, records in provenance.items()}, 'nss_threads_subprocess': 'passed', 'glibc_utf8_conversion': 'passed', 'pcre2_native_jit': 'passed', 'h264_encode_decode': 'passed', 'cairo_render': 'passed'}, indent=2))

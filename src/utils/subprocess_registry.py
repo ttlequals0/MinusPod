@@ -21,7 +21,8 @@ import run_context
 logger = logging.getLogger(__name__)
 
 _lock = threading.Lock()
-_processes: set[subprocess.Popen] = set()
+# Child -> owning run id; None for shared processes such as the transcription helper.
+_processes: dict[subprocess.Popen, str | None] = {}
 
 
 def _is_ffmpeg_command(args) -> bool:
@@ -38,14 +39,14 @@ def _record_ffmpeg_elapsed(started: float | None) -> None:
     run_context.record_ffmpeg_elapsed(time.monotonic() - started)
 
 
-def register(proc: subprocess.Popen) -> None:
+def register(proc: subprocess.Popen, run_id: str | None = None) -> None:
     with _lock:
-        _processes.add(proc)
+        _processes[proc] = run_id
 
 
 def unregister(proc: subprocess.Popen) -> None:
     with _lock:
-        _processes.discard(proc)
+        _processes.pop(proc, None)
 
 
 def terminate_all(timeout: float = 5.0) -> None:
@@ -57,28 +58,57 @@ def terminate_all(timeout: float = 5.0) -> None:
         return
 
     logger.warning("subprocess_registry: terminating %d tracked processes", len(victims))
+    _terminate(victims, timeout)
+
+
+def terminate_run(run_id: str, timeout: float = 5.0) -> int:
+    """SIGTERM then SIGKILL the live children tagged with run_id; returns how many were signalled."""
+    with _lock:
+        victims = [p for p, owner in _processes.items() if owner == run_id and p.poll() is None]
+    if victims:
+        logger.warning("subprocess_registry: terminating %d child(ren) of run %s", len(victims), run_id)
+        _terminate(victims, timeout)
+    return len(victims)
+
+
+def signal_process(proc: subprocess.Popen, sig: int) -> None:
+    """Send sig; a process that is already gone is not an error."""
+    try:
+        proc.send_signal(sig)
+    except ProcessLookupError:
+        pass
+    except OSError as exc:
+        logger.warning("subprocess_registry: signal %s failed pid=%s: %s", sig, proc.pid, exc)
+
+
+def _escalate(proc: subprocess.Popen, term_wait: float, kill_wait: float) -> bool:
+    """Wait term_wait for a signalled process, then SIGKILL it and wait kill_wait; True once it has exited."""
+    try:
+        proc.wait(timeout=term_wait)
+        return True
+    except subprocess.TimeoutExpired:
+        logger.warning("subprocess_registry: SIGKILL pid=%s after %.1fs", proc.pid, term_wait)
+    signal_process(proc, signal.SIGKILL)
+    try:
+        proc.wait(timeout=kill_wait)
+        return True
+    except subprocess.TimeoutExpired:
+        return False
+
+
+def terminate_process(proc: subprocess.Popen, term_wait: float, kill_wait: float = 0.0) -> bool:
+    """SIGTERM, wait term_wait, then SIGKILL and wait kill_wait; True once the process has exited."""
+    signal_process(proc, signal.SIGTERM)
+    return _escalate(proc, term_wait, kill_wait)
+
+
+def _terminate(victims: list, timeout: float) -> None:
     for proc in victims:
         if proc.poll() is None:
-            try:
-                proc.send_signal(signal.SIGTERM)
-            except ProcessLookupError:
-                pass
-            except OSError as exc:
-                logger.warning("subprocess_registry: SIGTERM failed pid=%s: %s", proc.pid, exc)
-
+            signal_process(proc, signal.SIGTERM)
     deadline = time.monotonic() + timeout
     for proc in victims:
-        remaining = max(0.0, deadline - time.monotonic())
-        try:
-            proc.wait(timeout=remaining)
-        except subprocess.TimeoutExpired:
-            logger.warning("subprocess_registry: SIGKILL pid=%s after %.1fs", proc.pid, timeout)
-            try:
-                proc.kill()
-            except ProcessLookupError:
-                pass
-            except OSError as exc:
-                logger.warning("subprocess_registry: SIGKILL failed pid=%s: %s", proc.pid, exc)
+        _escalate(proc, max(0.0, deadline - time.monotonic()), 0.0)
 
 
 @contextmanager
@@ -86,7 +116,7 @@ def tracked_popen(*args, **kwargs) -> Iterator[subprocess.Popen]:
     command = args[0] if args else kwargs.get('args')
     started = time.monotonic() if _is_ffmpeg_command(command) else None
     proc = subprocess.Popen(*args, **kwargs)
-    register(proc)
+    register(proc, run_id=run_context.current_run_id())
     try:
         yield proc
     finally:
@@ -133,7 +163,7 @@ def tracked_run(
         stderr=stderr,
         **kwargs,
     )
-    register(proc)
+    register(proc, run_id=run_context.current_run_id())
     try:
         try:
             stdout_data, stderr_data = proc.communicate(input=input, timeout=timeout)

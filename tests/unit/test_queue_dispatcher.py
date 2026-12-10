@@ -279,6 +279,8 @@ def test_graceful_shutdown_stops_admission_and_drains(monkeypatch):
     owned = iter([['run-1'], []])
     monkeypatch.setattr(
         main_app.processing_queue, 'owned_active_run_ids', lambda: next(owned, []))
+    # The real shutdown closes the module-level helper client; keep that off later tests.
+    monkeypatch.setattr(main_app.transcription_helper, '_client', MagicMock())
 
     with patch.object(main_app, 'terminate_all') as terminate_all, \
             pytest.raises(SystemExit):

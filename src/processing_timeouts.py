@@ -2,8 +2,9 @@
 
 Two in-flight thresholds:
 - soft (default 3600s): status_service clears the current_job and stale queue entries.
-- hard (default 7200s): processing_queue force-releases the lock, even if held
-  by a stuck thread of this process.
+- hard (default 7200s): a run older than this stops at its next cancel check and fails as a
+  transient error. If its thread never reaches one, main_app.hard_timeout kills the run's child
+  processes and, after a grace period, takes back its slot (the thread itself cannot be killed).
 
 Precedence: DB setting > env var > default. DB values apply without a restart;
 a short TTL cache keeps hot paths off the DB.
@@ -77,6 +78,12 @@ def get_soft_timeout() -> int:
 
 def get_hard_timeout() -> int:
     return _resolve(_HARD_KEY, _HARD_ENV, DEFAULT_HARD_SECONDS)
+
+
+def past_hard_timeout(elapsed: float) -> tuple[bool, int]:
+    """Whether a run or request that has run for `elapsed` seconds is at the hard timeout, with the limit."""
+    limit = get_hard_timeout()
+    return elapsed >= limit, limit
 
 
 def invalidate_cache() -> None:

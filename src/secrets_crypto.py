@@ -55,6 +55,7 @@ SECRET_SETTING_KEYS = frozenset(
         "youtube_sb_user_id_generated",
         "email_smtp_password",
         "community_instance_id",
+        "gpodder_password",
     }
 )
 

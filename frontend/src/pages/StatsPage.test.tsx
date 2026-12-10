@@ -1304,7 +1304,7 @@ describe('StatsPage AdSieve section', () => {
           { date: '2026-12-02', patterns: 1 }, { date: '2026-12-03', patterns: 3 }, { date: '2026-12-04', patterns: 2 },
           { date: '2026-12-05', patterns: 5 },
         ],
-        latestChange: { seq: 99, at: '2026-12-05T09:15:00Z' }, serverVersion: '0.7.0', contractVersion: '0.18.0',
+        latestChange: { seq: 99, at: '2026-12-05T09:15:00Z' }, serverVersion: '0.7.0', contractVersion: '0.19.0',
       },
     };
     const group = async () => {

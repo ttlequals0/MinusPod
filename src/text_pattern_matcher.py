@@ -1,13 +1,19 @@
 """Text Pattern Matcher: TF-IDF (trigrams) content matching plus RapidFuzz intro/outro
 phrase detection, for host-read ads that follow similar but not identical scripts.
 """
+import contextlib
+import fcntl
+import functools
+import hashlib
 import logging
 import math
+import os
 import re
 import threading
 import time
 from dataclasses import dataclass, field, replace
 import json
+from pathlib import Path
 
 from rapidfuzz import fuzz
 
@@ -46,9 +52,12 @@ from utils.constants import (
 from utils.pattern_scope import pattern_passes_scope
 from utils.language import get_pattern_language
 from utils.markers import labels_compatible, member_label, positive_duration
+from utils.atomic_json import write_bytes_atomic
 from utils.pattern_catalog import scoped_catalog
 from utils.pattern_merge import split_origin
+from utils.pattern_tiers import SHOW_ONLY_CATEGORIES
 from utils.pattern_similarity import similarity, canonicalize_for_dedupe
+from utils.shared_rules import _is_english, names_in_text
 from utils.time import overlap_seconds, parse_iso_utc, utc_now_iso
 
 logger = logging.getLogger('podcast.textmatch')
@@ -65,12 +74,16 @@ def _recency_key(pattern: dict) -> tuple:
             created is None, -(created.timestamp() if created else 0), -pattern['id'])
 
 
+def is_synced_row(pattern: dict) -> bool:
+    """A community row the operator has not protected from sync."""
+    return pattern.get('source') == 'community' and not pattern.get('protected_from_sync')
+
+
 def cap_synced_patterns(patterns: list[dict], keep_id: int | None = None) -> list[dict]:
     """Keep the best SYNCED_PATTERNS_PER_SPONSOR synced patterns per sponsor and language (the language filter runs later); keep_id is never dropped."""
     groups: dict = {}
     for pattern in patterns:
-        if (pattern.get('source') != 'community' or pattern.get('protected_from_sync')
-                or not pattern.get('sponsor_id')):
+        if not is_synced_row(pattern) or not pattern.get('sponsor_id'):
             continue
         groups.setdefault((pattern['sponsor_id'], pattern.get('source_language')), []).append(pattern)
     dropped = {id(p) for group in groups.values()
@@ -736,6 +749,7 @@ class AdPattern:
     source_language: str | None = None  # ISO 639-1 code of the transcript the pattern was learned from (#252)
     category: str | None = None  # Segment category (#565); None on a legacy/unmigrated row
     created_by: str | None = None  # 'user', 'auto', 'community'; feeds is_defined_pattern
+    synced: bool = False  # community row not protected from sync; scored in its own TF-IDF space
 
     def __post_init__(self):
         self.avg_duration = positive_duration(self.avg_duration)
@@ -745,9 +759,159 @@ class AdPattern:
         return is_defined_pattern({'created_by': self.created_by, 'source': self.source})
 
 
+INDEX_CACHE_FORMAT = 2
+INDEX_CACHE_PATH = Path('.cache') / 'text-matcher' / 'tfidf-index.npz'
+INDEX_CACHE_LOCK_WAIT_S = 120.0
+
+
+@dataclass
+class _TfidfIndex:
+    """One fitted vectorizer and the vectors of the patterns scored with it."""
+    vectorizer: object
+    vectors: object  # CSR, one row per templated pattern
+    row_index: dict  # pattern id -> row
+    buckets: dict    # window size -> array of rows (each pattern in its single closest bucket)
+    members: list = field(default_factory=list)  # patterns in row order
+
+
+def _group_key(pattern: AdPattern) -> tuple[bool, bool]:
+    """(English stop words, synced): each group gets its own weights, so a synced catalog cannot move a local score."""
+    return _is_english(pattern.source_language), pattern.synced
+
+
+def _new_vectorizer(english: bool):
+    from sklearn.feature_extraction.text import TfidfVectorizer
+    return TfidfVectorizer(ngram_range=(1, 3), min_df=1, lowercase=True,
+                           stop_words='english' if english else None)
+
+
+def _assemble_index(vectorizer, vectors, members: list[AdPattern]) -> _TfidfIndex:
+    """Row index and per-window-size row buckets over fitted vectors."""
+    import numpy as np
+    sizes: dict = {}
+    for row, pattern in enumerate(members):
+        tlen = len(pattern.text_template)
+        size = min(WINDOW_SIZES, key=lambda ws: abs(ws - tlen))
+        if abs(tlen - size) <= size * WINDOW_SIZE_TOLERANCE:
+            sizes.setdefault(size, []).append(row)
+    return _TfidfIndex(
+        vectorizer, vectors, {p.id: row for row, p in enumerate(members)},
+        {size: np.array(rows, dtype=np.int64) for size, rows in sizes.items()}, members)
+
+
+def _fit_index(key: tuple[bool, bool], members: list[AdPattern]) -> _TfidfIndex:
+    vectorizer = _new_vectorizer(key[0])
+    templates = [p.text_template for p in members]
+    # The base vocabulary keeps ad words in the vocabulary even when no pattern uses them.
+    vectorizer.fit(templates + [' '.join(BASE_AD_VOCABULARY)])
+    return _assemble_index(vectorizer, vectorizer.transform(templates), members)
+
+
+def _cache_key(snapshot) -> dict:
+    """What a saved index must match: one digest of the loaded catalog and index constants, plus format and sklearn."""
+    import sklearn
+    digest = hashlib.sha256(repr((BASE_AD_VOCABULARY, WINDOW_SIZES, WINDOW_SIZE_TOLERANCE, snapshot)).encode())
+    return {'format': INDEX_CACHE_FORMAT, 'sklearn': sklearn.__version__, 'digest': digest.hexdigest()}
+
+
+def _write_index_cache(path: Path, key: dict, indexes: dict) -> bool:
+    """Save the fitted indexes as numpy arrays and one JSON blob (no pickle); False when the write failed."""
+    import numpy as np
+    arrays, groups = {}, []
+    for i, (group, index) in enumerate(indexes.items()):
+        vectors = index.vectors.tocsr()
+        arrays.update({f'{i}_data': vectors.data, f'{i}_indices': vectors.indices,
+                       f'{i}_indptr': vectors.indptr, f'{i}_idf': index.vectorizer.idf_})
+        groups.append({'key': list(group), 'shape': list(vectors.shape), 'ids': [p.id for p in index.members],
+                       'vocab': {t: int(n) for t, n in index.vectorizer.vocabulary_.items()}})
+    arrays['meta'] = np.frombuffer(json.dumps({**key, 'groups': groups}).encode(), dtype=np.uint8)
+    return write_bytes_atomic(path, lambda f: np.savez(f, **arrays))
+
+
+def _read_index_cache(path: Path, key: dict, groups: dict) -> dict | None:
+    """The cached indexes when the file matches `key` and the pattern ids of every group, else None."""
+    import numpy as np
+    from scipy import sparse
+    with np.load(path, allow_pickle=False) as archive:
+        meta = json.loads(archive['meta'].tobytes())
+        if any(meta.get(k) != v for k, v in key.items()) or len(meta['groups']) != len(groups):
+            return None
+        indexes = {}
+        for i, group in enumerate(meta['groups']):
+            group_key = tuple(group['key'])
+            members = groups.get(group_key)
+            if members is None or group['ids'] != [p.id for p in members]:
+                return None
+            vectors = sparse.csr_matrix(
+                (archive[f'{i}_data'], archive[f'{i}_indices'], archive[f'{i}_indptr']),
+                shape=tuple(group['shape']))
+            idf = archive[f'{i}_idf']
+            if vectors.shape != (len(members), len(group['vocab'])) or len(idf) != len(group['vocab']):
+                return None
+            vectorizer = _new_vectorizer(group_key[0])
+            vectorizer.vocabulary_ = group['vocab']
+            vectorizer.idf_ = idf
+            indexes[group_key] = _assemble_index(vectorizer, vectors, members)
+    return indexes
+
+
+@contextlib.contextmanager
+def _index_cache_lock(path: Path):
+    """Hold an exclusive lock beside the cache so one worker fits while the rest wait; yields False if it cannot be taken."""
+    fd = None
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fd = os.open(path.with_suffix('.lock'), os.O_CREAT | os.O_RDWR, 0o600)
+        deadline = time.monotonic() + INDEX_CACHE_LOCK_WAIT_S
+        while True:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    raise TimeoutError('index cache lock wait expired') from None
+                time.sleep(0.05)
+    except Exception as e:
+        logger.warning(f"Text matcher index cache lock unavailable; fitting without the cache: {e}")
+        if fd is not None:
+            os.close(fd)
+        yield False
+        return
+    try:
+        yield True
+    finally:
+        os.close(fd)
+
+
+def _joined_word_runs(lowered: str) -> set[str]:
+    """Runs of 2 to 5 consecutive words joined without spaces, so 'zip recruiter' yields 'ziprecruiter'."""
+    words = re.findall(r'\w+', lowered)
+    return {''.join(words[i:i + n]) for n in range(2, 6) for i in range(len(words) - n + 1)}
+
+
+def _sponsor_named(candidates, text: str, lowered: str, joined_runs) -> bool:
+    """Whether any candidate name is in the text as a whole word, or as the same letters split across whole words.
+
+    `joined_runs` is a memoized callable, so the word runs are built only when a direct check fails.
+    """
+    hits = [c for c in candidates if not c.isascii() or c in lowered]
+    if hits and names_in_text(hits, text):
+        return True
+    joined = None
+    for squashed in {re.sub(r'\s+', '', c) for c in candidates} - {''}:
+        if joined is None:
+            joined = joined_runs()
+        if squashed in joined:
+            return True
+    return False
+
+
 class TextPatternMatcher:
     """Text pattern matching for repeated ad reads: TF-IDF cosine similarity, RapidFuzz
     intro/outro phrases and sponsor keyword spotting."""
+
+    # (transcript, {(window size, step): windows}); replaced whole when the transcript changes.
+    _window_cache = (None, {})
 
     def __init__(self, db=None, sponsor_service=None):
         """Args: db (loads patterns), sponsor_service (sponsor name lookups)."""
@@ -755,13 +919,9 @@ class TextPatternMatcher:
         self._match_lock = threading.RLock()
         self._aligned_cache: dict[int, list | None] = {}
         self.sponsor_service = sponsor_service
-        self._vectorizer = None
-        self._pattern_vectors = None
-        # id -> row index in _pattern_vectors, so any pattern subset can reuse
-        # the load-time vectors without re-running the vectorizer.
-        self._pattern_row_index = {}
+        # One fitted index per (English stop words, synced) group; see _group_key.
+        self._indexes: dict[tuple[bool, bool], _TfidfIndex] = {}
         self._patterns: list[AdPattern] = []
-        self._pattern_buckets = {}
         self._initialized = False
         self._pattern_snapshot = None
         # Catalog version the loaded patterns were read at; None forces a read.
@@ -770,20 +930,12 @@ class TextPatternMatcher:
         self._catalog_exempt = None
 
     def _ensure_initialized(self):
-        """Lazy initialization of TF-IDF vectorizer."""
+        """Lazy initialization: check scikit-learn is present, then load the patterns."""
         if self._initialized:
             return
 
         try:
-            from sklearn.feature_extraction.text import TfidfVectorizer
-
-            # Initialize vectorizer with trigrams for better matching
-            self._vectorizer = TfidfVectorizer(
-                ngram_range=(1, 3),
-                min_df=1,
-                stop_words='english',
-                lowercase=True
-            )
+            import sklearn  # noqa: F401
             self._initialized = True
 
             # Load patterns if database available
@@ -798,7 +950,7 @@ class TextPatternMatcher:
         """Check if text pattern matching is available."""
         with self._match_lock:
             self._ensure_initialized()
-            return self._initialized and self._vectorizer is not None
+            return self._initialized
 
     @staticmethod
     def _matching_pattern_snapshot(patterns):
@@ -808,7 +960,7 @@ class TextPatternMatcher:
             'sponsor_id', 'sponsor', 'scope', 'podcast_id', 'network_id', 'dai_platform',
             'avg_duration', 'source', 'source_language', 'category',
             'sponsor_segment_category', 'sponsor_active',
-            'created_by',
+            'created_by', 'protected_from_sync',
         )
         return tuple(sorted(tuple(p.get(field) for field in fields)
                             for p in patterns))
@@ -833,9 +985,7 @@ class TextPatternMatcher:
                 patterns = cap_synced_patterns(rows)
                 self._log_capped(len(rows) - len(patterns))
             self._patterns = []
-            self._pattern_vectors = None
-            self._pattern_row_index = {}
-            self._pattern_buckets = {}
+            self._indexes = {}
 
             unreadable = []
             for p in patterns:
@@ -863,6 +1013,7 @@ class TextPatternMatcher:
                     # The sponsor's operator-set category outranks the stored one.
                     category=p.get('sponsor_segment_category') or p.get('category'),
                     created_by=p.get('created_by'),
+                    synced=is_synced_row(p),
                 ))
             if unreadable:
                 logger.warning(
@@ -870,54 +1021,44 @@ class TextPatternMatcher:
                     f"JSON list (ids {unreadable}): they do not match, and a global one blocks a "
                     f"new promotion of its sponsor until it is fixed or deleted")
 
-            # Build TF-IDF vectors for pattern templates
-            if self._patterns:
-                templates = [p.text_template for p in self._patterns if p.text_template]
-                if templates:
-                    # Include base vocabulary terms to ensure ad-related words are recognized
-                    # even if they don't appear in existing patterns
-                    base_text = ' '.join(BASE_AD_VOCABULARY)
-                    all_texts = templates + [base_text]
-                    if self._vectorizer is None:
-                        self._ensure_initialized()
-                    if self._vectorizer is not None:
-                        self._vectorizer.fit(all_texts)
-                        # Now transform only the patterns (not the base vocabulary)
-                        self._pattern_vectors = self._vectorizer.transform(templates)
-                        # Row i corresponds to the i-th templated pattern; map
-                        # id -> row so subsets reuse these vectors (no per-call
-                        # re-transform).
-                        self._pattern_row_index = {
-                            p.id: i for i, p in enumerate(
-                                p for p in self._patterns if p.text_template
-                            )
-                        }
-                        logger.info(f"Loaded {len(self._patterns)} text patterns")
+            snapshot = self._matching_pattern_snapshot(patterns)
+            groups: dict = {}
+            for pattern in self._patterns:
+                if pattern.text_template:
+                    groups.setdefault(_group_key(pattern), []).append(pattern)
+            if groups:
+                self._indexes = self._cached_indexes(snapshot, groups)
+                logger.info(f"Loaded {len(self._patterns)} text patterns")
 
-                        # Build per-bucket TF-IDF vectors for proportional window matching
-                        # Each pattern goes into its single closest bucket only
-                        self._pattern_buckets = {}
-                        for pattern in self._patterns:
-                            if not pattern.text_template:
-                                continue
-                            tlen = len(pattern.text_template)
-                            closest_size = min(WINDOW_SIZES, key=lambda ws: abs(ws - tlen))
-                            if abs(tlen - closest_size) <= closest_size * WINDOW_SIZE_TOLERANCE:
-                                self._pattern_buckets.setdefault(
-                                    closest_size, {'patterns': [], 'vectors': None}
-                                )
-                                self._pattern_buckets[closest_size]['patterns'].append(pattern)
-                        for bucket in self._pattern_buckets.values():
-                            bucket_templates = [p.text_template for p in bucket['patterns']]
-                            bucket['vectors'] = self._vectorizer.transform(bucket_templates)
-                    else:
-                        logger.warning("Vectorizer unavailable, patterns loaded without TF-IDF indexing")
-
-            self._pattern_snapshot = self._matching_pattern_snapshot(patterns)
+            self._pattern_snapshot = snapshot
             return True
         except Exception as e:
             logger.error(f"Failed to load patterns: {e}")
             return False
+
+    def _index_cache_path(self) -> Path:
+        return Path(self.db.data_dir) / INDEX_CACHE_PATH
+
+    def _cached_indexes(self, snapshot, groups: dict) -> dict:
+        """The fitted indexes for `groups`: from the cache file when it matches this catalog, else fitted and saved."""
+        path = self._index_cache_path()
+        key = _cache_key(snapshot)
+        with _index_cache_lock(path) as locked:
+            if locked:
+                try:
+                    cached = _read_index_cache(path, key, groups)
+                except FileNotFoundError:
+                    cached = None
+                except Exception as e:
+                    logger.warning(f"Text matcher index cache unreadable; refitting: {e}")
+                    cached = None
+                if cached is not None:
+                    logger.info("Loaded the text matcher index from the cache")
+                    return cached
+            indexes = {group: _fit_index(group, members) for group, members in groups.items()}
+            if locked and not _write_index_cache(path, key, indexes):
+                logger.warning("Text matcher index cache not saved")
+            return indexes
 
     def find_matches(
         self,
@@ -1126,61 +1267,34 @@ class TextPatternMatcher:
         """Find matches using TF-IDF content similarity."""
         matches = []
 
-        if self._pattern_vectors is None or self._pattern_vectors.shape[0] == 0:
-            return matches
-
-        # Score only the filtered subset: the buckets and self._pattern_vectors cover
-        # ALL patterns, so using them directly lets wrong-scope/language patterns match
-        # and misaligns the filtered `patterns` list with the vector matrix.
+        # The indexes cover ALL patterns; score only the applicable subset so wrong-scope or
+        # wrong-language patterns cannot match and the pattern list stays aligned with each matrix.
         applicable_ids = {p.id for p in patterns}
-
         try:
-            if self._pattern_buckets:
+            for index in self._indexes.values():
                 bucketed_ids = set()
-                for window_size, bucket in self._pattern_buckets.items():
-                    idxs = [
-                        i for i, p in enumerate(bucket['patterns'])
-                        if p.id in applicable_ids
-                    ]
-                    if not idxs:
+                for window_size, rows in index.buckets.items():
+                    rows = [row for row in rows.tolist() if index.members[row].id in applicable_ids]
+                    if not rows:
                         continue
-                    sub_patterns = [bucket['patterns'][i] for i in idxs]
+                    sub_patterns = [index.members[row] for row in rows]
                     bucketed_ids.update(p.id for p in sub_patterns)
-                    sub_vectors = bucket['vectors'][idxs]
-                    step_size = window_size // 3
                     self._score_windows(
                         full_text, segment_map, segments, matches,
-                        sub_patterns, sub_vectors,
-                        window_size, step_size
+                        sub_patterns, index.vectors[rows], index.vectorizer,
+                        window_size, window_size // 3
                     )
-                # Score applicable patterns that fell outside every window bucket
-                # (e.g. templates shorter than ~200 chars) so they still get
-                # TF-IDF content matching instead of phrase matching only.
+                # Applicable patterns outside every window bucket (e.g. templates shorter than
+                # ~200 chars) still get TF-IDF matching, from the vectors computed at load.
                 leftover = [
                     p for p in patterns
-                    if p.text_template and p.id not in bucketed_ids
-                    and p.id in self._pattern_row_index
+                    if p.id in index.row_index and p.id not in bucketed_ids
                 ]
                 if leftover:
-                    # Reuse the vectors computed at load (row-indexed) instead of
-                    # re-running the vectorizer on these templates every call.
-                    rows = [self._pattern_row_index[p.id] for p in leftover]
+                    rows = [index.row_index[p.id] for p in leftover]
                     self._score_windows(
                         full_text, segment_map, segments, matches,
-                        leftover, self._pattern_vectors[rows],
-                        1500, 500
-                    )
-            else:
-                # Fallback: rebuild aligned vectors for just the applicable
-                # patterns so the list and matrix stay in lockstep.
-                tmpl_patterns = [p for p in patterns if p.text_template]
-                if tmpl_patterns and self._vectorizer is not None:
-                    sub_vectors = self._vectorizer.transform(
-                        [p.text_template for p in tmpl_patterns]
-                    )
-                    self._score_windows(
-                        full_text, segment_map, segments, matches,
-                        tmpl_patterns, sub_vectors,
+                        leftover, index.vectors[rows], index.vectorizer,
                         1500, 500
                     )
 
@@ -1192,8 +1306,32 @@ class TextPatternMatcher:
 
         return matches
 
+    def _window_texts(self, full_text, window_size, step_size):
+        """(bounds, texts) of the sliding windows long enough to score, built once per transcript and size."""
+        if self._window_cache[0] is not full_text:
+            self._window_cache = (full_text, {})
+        cache = self._window_cache[1]
+        if (window_size, step_size) not in cache:
+            cache[(window_size, step_size)] = self._build_windows(full_text, window_size, step_size)
+        return cache[(window_size, step_size)]
+
+    @staticmethod
+    def _build_windows(full_text, window_size, step_size):
+        window_bounds = []
+        window_texts = []
+        for start_pos in range(0, len(full_text) - MIN_TEXT_LENGTH, step_size):
+            end_pos = min(start_pos + window_size, len(full_text))
+            window_text = full_text[start_pos:end_pos]
+
+            if len(window_text.strip()) < MIN_TEXT_LENGTH:
+                continue
+
+            window_bounds.append((start_pos, end_pos))
+            window_texts.append(window_text)
+        return window_bounds, window_texts
+
     def _score_windows(self, full_text, segment_map, segments, matches,
-                       target_patterns, target_vectors, window_size, step_size):
+                       target_patterns, target_vectors, vectorizer, window_size, step_size):
         """Score sliding windows against a set of pattern vectors.
 
         Windows go through one batched transform; scores match per-window ones since
@@ -1242,23 +1380,13 @@ class TextPatternMatcher:
                         end_unplaced=True,
                     ))
 
-        window_bounds = []
-        window_texts = []
-        for start_pos in range(0, len(full_text) - MIN_TEXT_LENGTH, step_size):
-            end_pos = min(start_pos + window_size, len(full_text))
-            window_text = full_text[start_pos:end_pos]
-
-            if len(window_text.strip()) < MIN_TEXT_LENGTH:
-                continue
-
-            window_bounds.append((start_pos, end_pos))
-            window_texts.append(window_text)
+        window_bounds, window_texts = self._window_texts(full_text, window_size, step_size)
 
         if not window_texts:
             return
 
         try:
-            window_matrix = self._vectorizer.transform(window_texts)
+            window_matrix = vectorizer.transform(window_texts)
         except Exception as e:
             # A fitted TfidfVectorizer cannot fail per-document, so a batch
             # failure would hit every window individually too; skip scoring.
@@ -1280,6 +1408,29 @@ class TextPatternMatcher:
             return found[phrase_lower]
         return find
 
+    @staticmethod
+    def _sponsor_gated(pattern: AdPattern) -> bool:
+        """Whether the fuzzy phrase search needs the pattern's sponsor in the transcript; sponsorless patterns never do."""
+        return bool(pattern.sponsor) and pattern.category not in SHOW_ONLY_CATEGORIES \
+            and not is_non_brand_name(pattern.sponsor)
+
+    def _named_sponsors(self, full_text: str, lowered: str, gated: list[AdPattern]) -> set[str]:
+        """Sponsors of the gated patterns whose name or alias the transcript says as a whole word."""
+        sponsors = {p.sponsor for p in gated}
+        if not sponsors:
+            return sponsors
+        rows = {}
+        try:
+            if self.db:
+                rows = {row['name']: row for row in self.db.get_known_sponsors(active_only=False)}
+        except Exception as e:
+            logger.warning(f"Sponsor names unavailable; searching every phrase: {e}")
+            return sponsors
+        joined = functools.cache(lambda: _joined_word_runs(lowered))
+        return {sponsor for sponsor in sponsors
+                if _sponsor_named(brand_match_candidates(rows.get(sponsor) or {'name': sponsor}),
+                                  full_text, lowered, joined)}
+
     def _find_phrase_matches(
         self,
         full_text: str,
@@ -1293,8 +1444,13 @@ class TextPatternMatcher:
         try:
             full_text_lower = full_text.lower()
             find = self._phrase_search(full_text_lower)
+            gated = [p for p in patterns if self._sponsor_gated(p)]
+            gated_ids = {p.id for p in gated}
+            named = self._named_sponsors(full_text, full_text_lower, gated)
 
             for pattern in patterns:
+                if pattern.id in gated_ids and pattern.sponsor not in named:
+                    continue
                 # Check intro phrases
                 for intro in pattern.intro_variants:
                     if len(intro) < MIN_FUZZY_VARIANT_CHARS:
@@ -1827,8 +1983,8 @@ class TextPatternMatcher:
         if not times:
             return None
         pick = max if outro else min
-        if (self._vectorizer is None or self._pattern_vectors is None
-                or pattern.id not in self._pattern_row_index):
+        index = self._indexes.get(_group_key(pattern))
+        if index is None or pattern.id not in index.row_index:
             return pick(times)
         inner = sorted((t for t in times if (t <= match.end if outro else t >= match.start)),
                        reverse=not outro)
@@ -1850,9 +2006,10 @@ class TextPatternMatcher:
         result = [False] * len(spans)  # empty residual: nothing left to match, accept the trim
         if not live:
             return result
-        row = self._pattern_row_index[pattern.id]
-        scores = self._vectorizer.transform([texts[i] for i in live]).dot(
-            self._pattern_vectors[row].T).toarray().ravel()
+        index = self._indexes[_group_key(pattern)]
+        row = index.row_index[pattern.id]
+        scores = index.vectorizer.transform([texts[i] for i in live]).dot(
+            index.vectors[row].T).toarray().ravel()
         for i, score in zip(live, scores, strict=True):
             if score >= TFIDF_THRESHOLD:
                 logger.debug(
@@ -2548,12 +2705,14 @@ class TextPatternMatcher:
         self,
         text: str,
         false_positive_texts: list[str],
-        threshold: float = 0.75
+        threshold: float = 0.75,
+        language: str | None = None,
     ) -> tuple[bool, float]:
         """Check if text is similar to any false positive.
 
         TF-IDF cosine similarity against previously rejected segment texts;
-        threshold is the minimum score for a match. Returns (is_match, highest_score).
+        threshold is the minimum score for a match; English stop words only for English
+        (or no) language. Returns (is_match, highest_score).
         """
         if not text or not false_positive_texts or len(text) < MIN_TEXT_LENGTH:
             return False, 0.0
@@ -2564,7 +2723,8 @@ class TextPatternMatcher:
 
             # Fit on false positive texts + the candidate
             all_texts = false_positive_texts + [text]
-            vectorizer = TfidfVectorizer(ngram_range=(1, 3), stop_words='english')
+            vectorizer = TfidfVectorizer(ngram_range=(1, 3),
+                                         stop_words='english' if _is_english(language) else None)
             vectors = vectorizer.fit_transform(all_texts)
 
             # Compare candidate (last) against all false positives
