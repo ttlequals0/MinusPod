@@ -100,6 +100,7 @@ def test_yt_metadata_at_column_on_fresh_and_migrated_db(db, tmp_path):
     cols = {r['name'] for r in db.get_connection().execute("PRAGMA table_info(episodes)")}
     assert 'yt_metadata_at' in cols
     conn = db.get_connection()
+    conn.execute("DROP INDEX idx_episodes_yt_metadata_pending")
     conn.execute("ALTER TABLE episodes DROP COLUMN yt_metadata_at")
     conn.commit()
     db._add_column_if_missing(conn, 'episodes', 'yt_metadata_at', 'TEXT', db._get_table_columns(conn, 'episodes'))
@@ -116,6 +117,27 @@ def test_missing_metadata_selection(db):
     rows = db.get_youtube_episodes_missing_metadata(10)
     assert sorted(r['episode_id'] for r in rows) == ['e1', 'e2']
     assert rows[0]['slug'] == 'yt-show'
+
+
+def test_missing_metadata_selection_order_and_limit(db):
+    db.create_podcast('yt-show', 'youtube://playlist/PL1', feed_type='youtube')
+    db.create_podcast('rss-show', 'https://example.com/feed.xml')
+    for eid, published in (('e1', '2026-01-01T00:00:00Z'), ('e2', '2026-03-01T00:00:00Z'),
+                           ('e3', '2026-02-01T00:00:00Z'), ('e4', '2026-04-01T00:00:00Z')):
+        db.upsert_episode('yt-show', eid, original_url='u', published_at=published)
+    db.upsert_episode('yt-show', 'e4', yt_metadata_at='2026-10-30T00:00:00Z')
+    db.upsert_episode('rss-show', 'e5', original_url='u', published_at='2026-05-01T00:00:00Z')
+    assert [r['episode_id'] for r in db.get_youtube_episodes_missing_metadata(10)] == ['e2', 'e3', 'e1']
+    assert [r['episode_id'] for r in db.get_youtube_episodes_missing_metadata(2)] == ['e2', 'e3']
+
+
+def test_missing_metadata_query_uses_the_pending_index(db):
+    import inspect
+    from database import youtube
+    sql = inspect.getsource(youtube.YouTubeMixin.get_youtube_episodes_missing_metadata).split('"""')[1]
+    plan = ' '.join(r[3] for r in db.get_connection().execute('EXPLAIN QUERY PLAN ' + sql, (10,)))
+    assert 'idx_episodes_yt_metadata_pending' in plan
+    assert 'idx_episodes_published' not in plan
 
 
 def test_sb_waiting_index_is_created_on_upgrade_without_losing_rows(tmp_path):

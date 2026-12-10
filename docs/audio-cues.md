@@ -75,6 +75,17 @@ Show intro, show outro, and content-transition cues remain programme audio. A tr
 
 API metadata, creation, and updates use `removeWithAd` (boolean). Cue-template export and import preserve it; an older imported template without the field defaults to true.
 
+### Block reach
+
+Some breaks open with a bumper cue, then run several reads with host lead-ins and promos between them. The detector may find only the reads, so the cut starts late and leaves the gaps in the audio. **Block reach** (`audioCueBlockReachSeconds`, per feed `cueBlockReachOverride`, 0 to 600 seconds, default 0 = off) fixes that after review has finished.
+
+- **Anchor.** An ad-break cue (role `boundary` or `start`) at or above the snap confidence floor anchors the first cut that begins within the reach of the cue's end. That cut's start moves back to the cue. The start lands 0.05 seconds before the cue when the cue is cut with the ad (template or feed **Cut matched cue audio**, and **Remove cue with ad**), else 0.05 seconds after it. A cue already inside a cut only joins gaps.
+- **Join.** From the anchored cut, each following cut that starts within the reach of the block's end is joined: the earlier cut's end runs to the next cut's start. Cuts stay separate markers, so sponsor and category attribution is kept, and the cut step merges them into one removed span.
+- **Stops.** A block never crosses kept audio, a false-positive correction, a saved trim, a standing reviewer reject, a confident show intro or outro cue, or another ad-break or end cue. A marker held for review is a stop as well, so audio waiting on review is never cut by a block. A cut approved by hand keeps its edges.
+- **Learning.** Patterns are learned from the original read only. The marker keeps its pre-block edges (`cue_snap.start.original`, `cue_block.original_end`), so the added audio never becomes a sponsor's pattern text or fingerprint, including when you confirm the marker by hand. An edge you edit afterwards is used as you set it.
+
+A moved start is stored as a cue snap with `block_anchor` set, so the cue reports a `snap` outcome and shows the "Cue snapped" badge. An extended end keeps its earlier value in `cue_block.original_end` and the new one in `cue_block.extended_end`. A recut keeps the saved block.
+
 ### Silence snap
 
 DAI-inserted ads are usually bracketed by short silences the platform injects at
@@ -300,6 +311,7 @@ Uses accepted cues to snap ad edges or build ads from cue pairs.
   snap the boundary.
 - **Snap lag window (s)** - how far after an ad edge a cue may sit and still snap
   the boundary.
+- **Block reach (s)** - see [Block reach](#block-reach). 0 (default) turns it off.
 - **Silence threshold (dBFS)** - audio quieter than this counts as silence for
   silence snap (-90 to -20, default -50). Applies only on feeds with the
   per-feed **Snap cuts to silence** toggle enabled. Raise it if the feed's
@@ -413,7 +425,7 @@ Per-feed controls sit on the feed detail page under Feed settings:
   0.30 to 0.99. Empty means use the global Template match score. A per-template
   value takes precedence over this. The `Suggest threshold` action in Test on
   episode can write this override for you via its Apply to this feed button.
-- **Cue tuning overrides** (collapsible) - per-feed overrides for eight advanced
+- **Cue tuning overrides** (collapsible) - per-feed overrides for nine advanced
   knobs. Empty for any field means inherit the global value:
   - **Create ads from cue pairs** (`cueCreateFromPairsOverride`) - tri-state: on, off, or
     inherit global.
@@ -425,6 +437,7 @@ Per-feed controls sit on the feed detail page under Feed settings:
   - **Snap confidence** (`cueSnapConfidenceOverride`) - 0-1.
   - **Snap lead** (`cueSnapLeadOverride`) - seconds.
   - **Snap lag** (`cueSnapLagOverride`) - seconds.
+  - **Block reach** (`cueBlockReachOverride`) - seconds, 0 to 600.
 - **Snap cuts to silence** (`silenceSnapEnabled`) - off by default. See
   [Silence snap](#silence-snap).
 - **Snap to content transitions** (`transitionSnapEnabled`) - off by default.

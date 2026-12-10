@@ -1411,6 +1411,13 @@ paths:
                   minimum: 0.5
                   maximum: 30.0
                   description: Per-feed snap lag window (seconds) after an ad edge. null inherits the global audio_cue_snap_lag_seconds setting.
+                cueBlockReachOverride:
+                  type:
+                    - number
+                    - 'null'
+                  minimum: 0.0
+                  maximum: 600.0
+                  description: Per-feed cue block reach (seconds). When an ad-break cue is followed by ads within this reach, the cut starts at the cue and gaps between those ads are cut too. 0 turns it off. null inherits the global audio_cue_block_reach_seconds setting.
                 silenceSnapEnabled:
                   type:
                     - boolean
@@ -7700,7 +7707,7 @@ paths:
             no filter.
           schema:
             type: string
-            enum: [max_duration, no_cue_evidence, uncorroborated_tail, reviewer_contradiction, reviewer_boundary_conflict, reviewer_inconclusive_bounds, estimated_pattern_bounds, reviewer_reject_conflict, reviewer_failed, no_splice_evidence, verification_miss, verification_kept_conflict, differential_uncorroborated, large_vad_gap_extension, cue_template_unproven, cue_low_confidence, no_transcript_evidence, transcript_differential_unreviewed, transcript_loop]
+            enum: [max_duration, no_cue_evidence, uncorroborated_tail, reviewer_contradiction, reviewer_boundary_conflict, reviewer_inconclusive_bounds, estimated_pattern_bounds, reviewer_reject_conflict, reviewer_failed, no_splice_evidence, verification_miss, verification_kept_conflict, differential_uncorroborated, large_vad_gap_extension, cue_template_unproven, cue_low_confidence, no_transcript_evidence, transcript_differential_unreviewed, transcript_loop, confirm_audio_changed]
       responses:
         '200':
           description: Paginated detection list
@@ -8836,6 +8843,12 @@ paths:
                   example: 4.0
                   minimum: 0.5
                   maximum: 30
+                audioCueBlockReachSeconds:
+                  type: number
+                  description: Cue block reach. When an ad-break cue is followed by ads within this many seconds, the cut starts at the cue and gaps between those ads are cut too (default 0, off).
+                  example: 0
+                  minimum: 0
+                  maximum: 600
                 audioCueCaptureMinSeconds:
                   type: number
                   description: Shortest cue a user may bracket (default 0.2s).
@@ -17945,6 +17958,13 @@ components:
           minimum: 0.5
           maximum: 30.0
           description: Per-feed snap lag window (seconds) after an ad edge. null inherits the global audio_cue_snap_lag_seconds setting.
+        cueBlockReachOverride:
+          type:
+            - number
+            - 'null'
+          minimum: 0.0
+          maximum: 600.0
+          description: Per-feed cue block reach (seconds). When an ad-break cue is followed by ads within this reach, the cut starts at the cue and gaps between those ads are cut too. 0 turns it off. null inherits the global audio_cue_block_reach_seconds setting.
         silenceSnapEnabled:
           type:
             - boolean
@@ -19745,7 +19765,7 @@ components:
                 type: number
         hold_reason:
           type: [string, 'null']
-          enum: [max_duration, no_cue_evidence, uncorroborated_tail, reviewer_contradiction, reviewer_boundary_conflict, reviewer_inconclusive_bounds, estimated_pattern_bounds, reviewer_reject_conflict, reviewer_failed, no_splice_evidence, verification_miss, verification_kept_conflict, differential_uncorroborated, large_vad_gap_extension, cue_template_unproven, cue_low_confidence, no_transcript_evidence, transcript_differential_unreviewed, transcript_loop, null]
+          enum: [max_duration, no_cue_evidence, uncorroborated_tail, reviewer_contradiction, reviewer_boundary_conflict, reviewer_inconclusive_bounds, estimated_pattern_bounds, reviewer_reject_conflict, reviewer_failed, no_splice_evidence, verification_miss, verification_kept_conflict, differential_uncorroborated, large_vad_gap_extension, cue_template_unproven, cue_low_confidence, no_transcript_evidence, transcript_differential_unreviewed, transcript_loop, confirm_audio_changed, null]
           description: Why the marker requires review. reviewer_boundary_conflict means a reviewer proposal crossed protected merged-ad evidence; reviewer_reject_conflict means the reviewer rejected a span backed by measured evidence or a confirmed sponsor, and pass 2 may release it when the transcript had no words in the span (reviewer_saw_no_text); reviewer_failed means the review call failed and no independent evidence backs the bounds.
         reviewer_reasoning:
           type: [string, 'null']
@@ -19951,7 +19971,7 @@ components:
         holdReason:
           type: [string, 'null']
           description: Why the detection is held for review; null unless status is pending
-          enum: [max_duration, no_cue_evidence, uncorroborated_tail, reviewer_contradiction, reviewer_boundary_conflict, reviewer_inconclusive_bounds, estimated_pattern_bounds, reviewer_reject_conflict, reviewer_failed, no_splice_evidence, verification_miss, verification_kept_conflict, differential_uncorroborated, large_vad_gap_extension, cue_template_unproven, cue_low_confidence, no_transcript_evidence, transcript_differential_unreviewed, transcript_loop, null]
+          enum: [max_duration, no_cue_evidence, uncorroborated_tail, reviewer_contradiction, reviewer_boundary_conflict, reviewer_inconclusive_bounds, estimated_pattern_bounds, reviewer_reject_conflict, reviewer_failed, no_splice_evidence, verification_miss, verification_kept_conflict, differential_uncorroborated, large_vad_gap_extension, cue_template_unproven, cue_low_confidence, no_transcript_evidence, transcript_differential_unreviewed, transcript_loop, confirm_audio_changed, null]
         autoClosed:
           type: boolean
           description: True when holdForReview was off and the pipeline closed the hold itself. The status is rejected, the resolution stays unresolved, and no correction is recorded.
@@ -20561,6 +20581,14 @@ components:
         audioCueSnapLagSeconds:
           type: object
           description: How far past the ad edge a cue may sit to be eligible for snapping, seconds (default 4.0).
+          properties:
+            value:
+              type: number
+            isDefault:
+              type: boolean
+        audioCueBlockReachSeconds:
+          type: object
+          description: Cue block reach, seconds; 0 turns it off (default 0).
           properties:
             value:
               type: number

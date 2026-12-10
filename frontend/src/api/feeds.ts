@@ -479,7 +479,7 @@ type FeedPatchKey =
   | 'queueOrder' | 'lowAdYieldAction' | 'episodeLogs' | 'cueTemplateScoreOverride'
   | 'cueCreateFromPairsOverride' | 'cueCutMatchesOverride' | 'cuePairMinBreakOverride'
   | 'cuePairMaxBreakOverride' | 'cuePairMaxBreakFractionOverride' | 'cueSnapConfidenceOverride'
-  | 'cueSnapLeadOverride' | 'cueSnapLagOverride' | 'silenceSnapEnabled' | 'spliceVetoEnabled'
+  | 'cueSnapLeadOverride' | 'cueSnapLagOverride' | 'cueBlockReachOverride' | 'silenceSnapEnabled' | 'spliceVetoEnabled'
   | 'transitionSnapEnabled' | 'maxAdDurationOverride' | 'youtubeIncludeShorts'
   | 'ytProcessDelayMinutesOverride' | 'ytProbeAttemptsOverride' | 'ytProbeIntervalMinutesOverride'
   | 'ytLlmFallbackOverride' | 'ytCeilingLlmFallbackOverride' | 'ytLlmOnTopOverride' | 'ytCaptionsOverride' | 'ytHidePrivateOverride'

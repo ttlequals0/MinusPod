@@ -1,7 +1,7 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
 import { settingsFixture } from './fixtures/settings-page';
 import { shoot } from './fixtures/shots';
-import { sharedStub } from './fixtures/stubs';
+import { sharedStub, processingTimeouts } from './fixtures/stubs';
 
 const KEY_WARNING = /Authenticated feeds are on\. Each pushed URL contains your feed key/;
 const defaults = {
@@ -29,7 +29,7 @@ async function mockApi(page: Page, gpodder: Record<string, unknown>, extraSettin
     else if (p === '/settings/gpodder/devices') body = devices;
     else if (p === '/settings/gpodder/sync') body = { ran: true, ok: true, detail: 'ok', devices: { phone: { added: 3, removed: 1, error: null }, laptop: { added: 2, removed: 0, error: null } } };
     else if (p === '/settings/whisper-models') body = { models: [] };
-    else if (p === '/settings/processing-timeouts') body = { softTimeoutSeconds: 3600, hardTimeoutSeconds: 7200, defaults: { softTimeoutSeconds: 3600, hardTimeoutSeconds: 7200 }, limits: { softMin: 300, hardMax: 86400 } };
+    else if (p === '/settings/processing-timeouts') body = processingTimeouts;
     else if (p === '/settings/webhooks') body = { webhooks: [] };
     else if (p === '/auth/tokens') body = { tokens: [] };
     else if (p === '/feeds') body = { feeds: [{ slug: 'example-podcast', title: 'Example Podcast' }], lastRefreshCompletedAt: null };

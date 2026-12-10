@@ -57,6 +57,7 @@ from config import (
     log_download_query_enabled,
     HOLE_RETRANSCRIBE_MAX_HOLES, HOLE_RETRANSCRIBE_MAX_SECONDS, HOLE_RETRANSCRIBE_QUIET_DB,
     HOLE_LANGUAGE_RETRY_MAX_WORDS_PER_SECOND, HOLE_LANGUAGE_MIN_PROBABILITY,
+    HOLE_LANGUAGE_RETRY_MIN_WORD_RATIO,
 )
 
 # Suppress ONNX Runtime warnings before importing faster_whisper
@@ -491,7 +492,7 @@ class Transcriber:
     def _retry_with_language_detection(self, chunk_path: str, language_override: str | None,
                                        pinned: list[dict], span_s: float, label: str
                                        ) -> tuple[list[dict], str | None]:
-        """Re-decode a sparse pinned-language span with detection; (segments, language) when it beats the pinned decode."""
+        """Re-decode a sparse pinned-language span with detection; (segments, language) when it detects another language with enough words."""
         whisper_settings = settings.active_whisper_settings()
         pinned_language = settings._effective_language(language_override, whisper_settings)
         pinned_words = _word_count(pinned)
@@ -514,7 +515,8 @@ class Transcriber:
         retried_words = _word_count(retried)
         accepted = bool(language and language != primary_language_subtag(pinned_language)
                         and (probability is None or probability >= HOLE_LANGUAGE_MIN_PROBABILITY)
-                        and retried_words > pinned_words)
+                        and retried_words > 0
+                        and retried_words >= pinned_words * HOLE_LANGUAGE_RETRY_MIN_WORD_RATIO)
         logger.info(f"{prefix}{label} retry with language detection {'accepted' if accepted else 'rejected'}: "
                     f"{language or 'no language'} "
                     f"(probability {'n/a' if probability is None else f'{probability:.2f}'}), "

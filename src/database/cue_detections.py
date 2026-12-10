@@ -77,6 +77,20 @@ class CueDetectionMixin:
                 )
         return len(records)
 
+    def mark_cue_detections_snapped(self, podcast_id: int, episode_id: str,
+                                    cues) -> int:
+        """Flip unused cue rows to 'snap' for (template_id, start_s) pairs a later stage acted on."""
+        updated = 0
+        with self.transaction() as conn:
+            for template_id, start_s in cues:
+                updated += conn.execute(
+                    """UPDATE cue_detections SET outcome = 'snap', unused_reason = NULL
+                       WHERE podcast_id = ? AND episode_id = ? AND template_id IS ?
+                         AND start_s = ? AND outcome = 'none'""",
+                    (podcast_id, episode_id, template_id, round(float(start_s), 3)),
+                ).rowcount
+        return updated
+
     def list_cue_detections_for_episode(self, podcast_id: int,
                                         episode_id: str) -> list[dict]:
         """All recorded cue detections for a feed+episode, earliest first."""

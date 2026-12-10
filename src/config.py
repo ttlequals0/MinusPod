@@ -107,6 +107,10 @@ HOLD_REASON_NO_TRANSCRIPT_EVIDENCE = 'no_transcript_evidence'
 HOLD_REASON_TRANSCRIPT_LOOP = 'transcript_loop'
 # An upstream-transcript-differential gap the LLM did not corroborate (2.98.0).
 HOLD_REASON_TRANSCRIPT_DIFFERENTIAL = 'transcript_differential_unreviewed'
+# A saved user confirm made against a download whose length differs from the current audio.
+HOLD_REASON_CONFIRM_AUDIO_CHANGED = 'confirm_audio_changed'
+# Original durations further apart than this are different audio files, so a saved confirm's timestamps no longer apply.
+CONFIRM_AUDIO_DURATION_TOLERANCE_SECONDS = 1.0
 # Candidate-only holds whose rejected text must not seed cross-episode false-positive matching.
 SNIPPET_EXCLUDED_HOLD_REASONS = frozenset({
     HOLD_REASON_DIFFERENTIAL_UNCORROBORATED, HOLD_REASON_TRANSCRIPT_DIFFERENTIAL,
@@ -780,6 +784,7 @@ AUDIO_CUE_FORMANT_ATTEN_DB = 0.0
 AUDIO_CUE_SNAP_LEAD_SECONDS = 10.0      # Fallback; live value from audio_cue_snap_lead_seconds
 AUDIO_CUE_SNAP_LAG_SECONDS = 4.0       # Fallback; live value from audio_cue_snap_lag_seconds
 AUDIO_CUE_SNAP_CONFIDENCE = 0.80        # Min cue confidence to move an ad edge
+AUDIO_CUE_BLOCK_REACH_SECONDS = 0.0     # Cue block reach; 0 = off, live value from audio_cue_block_reach_seconds
 AUDIO_CUE_CAPTURE_MIN_SECONDS = 0.20    # Shortest cue a user may bracket (match-reliability floor)
 AUDIO_CUE_CAPTURE_MAX_SECONDS = 10.0    # Longest cue a user may bracket
 AUDIO_CUE_CAPTURE_MAX_INTRO_SECONDS = 60.0  # Longest show-intro stinger a user may bracket
@@ -836,6 +841,8 @@ HOLE_RETRANSCRIBE_QUIET_DB = -45.0
 # Pinned-language hole decodes below this word rate are retried with detection, kept at this probability or better.
 HOLE_LANGUAGE_RETRY_MAX_WORDS_PER_SECOND = 0.5
 HOLE_LANGUAGE_MIN_PROBABILITY = 0.8
+# A retried decode needs at least this share of the pinned word count: a pinned decode of foreign speech is often a short translation.
+HOLE_LANGUAGE_RETRY_MIN_WORD_RATIO = 0.5
 # A run of other-language segments shorter than this is not a break (foreign-language ads, hole retry).
 LANGUAGE_RUN_MIN_SECONDS = 5.0
 # A stretch this long with no transcribed speech is audio the reviewer cannot
@@ -1283,6 +1290,7 @@ _CUE_FLOAT_KNOBS = [
     ('cue_snap_confidence_override',      'audio_cue_snap_confidence',         AUDIO_CUE_SNAP_CONFIDENCE,           'snap_confidence'),
     ('cue_snap_lead_override',            'audio_cue_snap_lead_seconds',       AUDIO_CUE_SNAP_LEAD_SECONDS,         'snap_lead'),
     ('cue_snap_lag_override',             'audio_cue_snap_lag_seconds',        AUDIO_CUE_SNAP_LAG_SECONDS,          'snap_lag'),
+    ('cue_block_reach_override',          'audio_cue_block_reach_seconds',     AUDIO_CUE_BLOCK_REACH_SECONDS,       'block_reach'),
 ]
 
 

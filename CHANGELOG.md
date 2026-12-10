@@ -10,8 +10,18 @@ release notes.
 
 ## [2.104.17] - 2026-12-10
 
+### Added
+
+- Block reach, a new audio cue setting (Settings > Detection, and per feed under the feed's cue settings; `audioCueBlockReachSeconds` and `cueBlockReachOverride` in the API). It is for shows whose ad break opens with a bumper sound and then runs several reads with host banter and promos between them. When an ad-break cue is followed by a cut within the set number of seconds, the cut starts at the cue. Gaps between the cuts that follow are cut too. The range is 0 to 600 seconds, and the default of 0 leaves it off. A block stops at kept audio, a rejected or trimmed span, a marker held for review, a show intro or outro cue, and another ad-break cue. Patterns are still learned from the original read only. See [Audio cues](docs/audio-cues.md#block-reach).
+
+### Changed
+
+- With a pinned transcription language, a sparse hole is decoded again with language detection. That second decode is now accepted when it is in another language and has at least half as many words as the pinned one. It used to need more words than the pinned decode, so a real foreign-language ad was rejected at 3 words against 4 when the pinned decode was a short translation.
+
 ### Fixed
 
+- A confirmed ad saved against an earlier download is no longer cut at its old position after the episode is downloaded again with a different ad layout. Each correction now records the length of the audio it was made on. When the audio is more than 1 second longer or shorter, the part of the confirmed span that no detection covers is held for review as "Audio changed since confirm". Corrections saved before this version are stamped with the episode's current length, so one that was already out of date cannot be told apart. A new layout with the same total length is not detected.
+- The YouTube metadata backfill check no longer reads every episode row when nothing is waiting. It runs every 10 minutes and took 5.7 seconds once on a library of about 17,700 episodes. A new index limits it to YouTube episodes that still need metadata.
 - Lines the transcription helper writes to its error output are logged without terminal color codes. ONNX Runtime colors its warnings, and those codes appeared in the log as raw escape characters.
 
 ## [2.104.16] - 2026-12-09

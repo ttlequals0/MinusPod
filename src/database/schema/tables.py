@@ -106,6 +106,7 @@ TABLE_DDL['podcasts'] = """CREATE TABLE IF NOT EXISTS podcasts (
     cue_snap_confidence_override REAL,
     cue_snap_lead_override REAL,
     cue_snap_lag_override REAL,
+    cue_block_reach_override REAL,
     -- Boundary-snap opt-in flags (NULL/0 = off, 1 = on; no global to inherit)
     silence_snap_enabled INTEGER,
     transition_snap_enabled INTEGER,
@@ -510,7 +511,8 @@ TABLE_DDL['pattern_corrections'] = """CREATE TABLE IF NOT EXISTS pattern_correct
     fp_suppressed INTEGER DEFAULT 0,
     origin TEXT NOT NULL DEFAULT 'user',
     hold_id TEXT,
-    addressing_mode TEXT
+    addressing_mode TEXT,
+    audio_duration REAL
 )"""
 
 TABLE_DDL['processing_runs'] = """CREATE TABLE IF NOT EXISTS processing_runs (

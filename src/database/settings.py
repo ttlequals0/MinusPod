@@ -45,7 +45,7 @@ from config import (
     AUDIO_CUE_MIN_CONFIDENCE, AUDIO_CUE_TEMPLATE_SCORE,
     AUDIO_CUE_FORMANT_ATTEN_DB,
     AUDIO_CUE_SNAP_CONFIDENCE, AUDIO_CUE_SNAP_LEAD_SECONDS,
-    AUDIO_CUE_SNAP_LAG_SECONDS,
+    AUDIO_CUE_SNAP_LAG_SECONDS, AUDIO_CUE_BLOCK_REACH_SECONDS,
     AUDIO_CUE_CAPTURE_MIN_SECONDS, AUDIO_CUE_CAPTURE_MAX_SECONDS,
     AUDIO_CUE_CAPTURE_MAX_INTRO_SECONDS, AUDIO_CUE_CAPTURE_MAX_OUTRO_SECONDS,
     AUDIO_CUE_PAIR_CONFIDENCE, AUDIO_CUE_PAIR_MIN_BREAK_SECONDS,
@@ -1110,6 +1110,9 @@ SETTINGS_REGISTRY: dict[str, SettingSpec] = {
     'audio_cue_snap_lag_seconds': SettingSpec(
         default=str(AUDIO_CUE_SNAP_LAG_SECONDS), in_ad_reset=True,
         payload_key='audioCueSnapLagSeconds', payload_kind='float'),
+    'audio_cue_block_reach_seconds': SettingSpec(
+        default=str(AUDIO_CUE_BLOCK_REACH_SECONDS), in_ad_reset=True,
+        payload_key='audioCueBlockReachSeconds', payload_kind='float'),
     'audio_cue_capture_min_seconds': SettingSpec(
         default=str(AUDIO_CUE_CAPTURE_MIN_SECONDS), in_ad_reset=True,
         payload_key='audioCueCaptureMinSeconds', payload_kind='float'),

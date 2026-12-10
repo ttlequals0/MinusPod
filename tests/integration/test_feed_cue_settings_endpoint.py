@@ -217,6 +217,36 @@ def test_patch_snap_lag_null_clears(app_client, seeded_feed, _auth):
     assert r.get_json()['cueSnapLagOverride'] is None
 
 
+# cueBlockReachOverride
+
+def test_patch_block_reach_valid_and_zero(app_client, seeded_feed, _auth):
+    slug = seeded_feed['slug']
+    hdr = _csrf(app_client)
+    for value in (180.0, 0.0, 600.0):
+        r = app_client.patch(f'/api/v1/feeds/{slug}',
+                             json={'cueBlockReachOverride': value}, headers=hdr)
+        assert r.status_code == 200
+        assert r.get_json()['cueBlockReachOverride'] == pytest.approx(value)
+
+
+@pytest.mark.parametrize('value', [-1.0, 600.5, True])
+def test_patch_block_reach_rejects_out_of_range(app_client, seeded_feed, _auth, value):
+    slug = seeded_feed['slug']
+    hdr = _csrf(app_client)
+    r = app_client.patch(f'/api/v1/feeds/{slug}',
+                         json={'cueBlockReachOverride': value}, headers=hdr)
+    assert r.status_code == 400
+
+
+def test_patch_block_reach_null_clears(app_client, seeded_feed, _auth):
+    slug = seeded_feed['slug']
+    hdr = _csrf(app_client)
+    app_client.patch(f'/api/v1/feeds/{slug}', json={'cueBlockReachOverride': 120.0}, headers=hdr)
+    r = app_client.patch(f'/api/v1/feeds/{slug}', json={'cueBlockReachOverride': None}, headers=hdr)
+    assert r.status_code == 200
+    assert r.get_json()['cueBlockReachOverride'] is None
+
+
 # GET round-trip
 
 def test_get_round_trip_all_fields(app_client, seeded_feed, _auth):
@@ -230,6 +260,7 @@ def test_get_round_trip_all_fields(app_client, seeded_feed, _auth):
         'cueSnapConfidenceOverride': 0.72,
         'cueSnapLeadOverride': 8.0,
         'cueSnapLagOverride': 3.5,
+        'cueBlockReachOverride': 150.0,
     }, headers=hdr)
     body = app_client.get(f'/api/v1/feeds/{slug}').get_json()
     assert body['cueCreateFromPairsOverride'] is True
@@ -239,6 +270,7 @@ def test_get_round_trip_all_fields(app_client, seeded_feed, _auth):
     assert body['cueSnapConfidenceOverride'] == pytest.approx(0.72)
     assert body['cueSnapLeadOverride'] == pytest.approx(8.0)
     assert body['cueSnapLagOverride'] == pytest.approx(3.5)
+    assert body['cueBlockReachOverride'] == pytest.approx(150.0)
 
 
 # NaN / inf / bool rejection (findings 2 and 3)

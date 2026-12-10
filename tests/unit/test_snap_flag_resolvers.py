@@ -28,6 +28,7 @@ class _DB:
             'cue_snap_confidence_override': None,
             'cue_snap_lead_override': None,
             'cue_snap_lag_override': None,
+            'cue_block_reach_override': None,
             'silence_snap_enabled': self._silence,
             'transition_snap_enabled': self._transition,
         }

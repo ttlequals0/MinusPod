@@ -75,6 +75,7 @@ def _build_settings_payload():
         AUDIO_CUE_PROMINENCE_DB, AUDIO_CUE_MIN_CONFIDENCE,
         AUDIO_CUE_TEMPLATE_SCORE, AUDIO_CUE_SNAP_CONFIDENCE,
         AUDIO_CUE_SNAP_LEAD_SECONDS, AUDIO_CUE_SNAP_LAG_SECONDS,
+        AUDIO_CUE_BLOCK_REACH_SECONDS,
         AUDIO_CUE_FORMANT_ATTEN_DB,
         AUDIO_CUE_CAPTURE_MIN_SECONDS, AUDIO_CUE_CAPTURE_MAX_SECONDS,
         AUDIO_CUE_CAPTURE_MAX_INTRO_SECONDS, AUDIO_CUE_CAPTURE_MAX_OUTRO_SECONDS,
@@ -589,6 +590,7 @@ def _build_settings_payload():
     audio_cue_snap_conf = _cue_num('audio_cue_snap_confidence', AUDIO_CUE_SNAP_CONFIDENCE)
     audio_cue_snap_lead = _cue_num('audio_cue_snap_lead_seconds', AUDIO_CUE_SNAP_LEAD_SECONDS)
     audio_cue_snap_lag = _cue_num('audio_cue_snap_lag_seconds', AUDIO_CUE_SNAP_LAG_SECONDS)
+    audio_cue_block_reach = _cue_num('audio_cue_block_reach_seconds', AUDIO_CUE_BLOCK_REACH_SECONDS)
     audio_cue_capture_min = _cue_num('audio_cue_capture_min_seconds', AUDIO_CUE_CAPTURE_MIN_SECONDS)
     audio_cue_capture_max = _cue_num('audio_cue_capture_max_seconds', AUDIO_CUE_CAPTURE_MAX_SECONDS)
     audio_cue_capture_max_intro = _cue_num('audio_cue_capture_max_intro_seconds', AUDIO_CUE_CAPTURE_MAX_INTRO_SECONDS)
@@ -831,6 +833,7 @@ def _build_settings_payload():
         'audioCueSnapConfidence': _sv('audio_cue_snap_confidence', audio_cue_snap_conf),
         'audioCueSnapLeadSeconds': _sv('audio_cue_snap_lead_seconds', audio_cue_snap_lead),
         'audioCueSnapLagSeconds': _sv('audio_cue_snap_lag_seconds', audio_cue_snap_lag),
+        'audioCueBlockReachSeconds': _sv('audio_cue_block_reach_seconds', audio_cue_block_reach),
         'audioCueCaptureMinSeconds': _sv('audio_cue_capture_min_seconds', audio_cue_capture_min),
         'audioCueCaptureMaxSeconds': _sv('audio_cue_capture_max_seconds', audio_cue_capture_max),
         'audioCueCaptureMaxIntroSeconds': _sv('audio_cue_capture_max_intro_seconds', audio_cue_capture_max_intro),

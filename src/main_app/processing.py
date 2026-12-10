@@ -980,6 +980,13 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
             ads_to_remove = detect._clamp_short_asks(
                 ads_to_remove, segments, masters=all_ads_with_validation)
 
+            # After every sweep and approval so none can pull the block edges back; saved markers follow.
+            if not sponsorblock_only:
+                cuts._anchor_cue_blocks(
+                    slug, episode_id, podcast_id, ads_to_remove, all_ads_with_validation,
+                    audio_analysis_result,
+                    [*pass1_hard, *pass1_reviewer_rejects, *trim_ranges])
+
             ads_to_remove = keep_rules._stamp_and_carve_cuts(
                 slug, episode_id, ads_to_remove, all_ads_with_validation,
                 segment_actions, keep_ads)

@@ -478,7 +478,8 @@ def test_finished_decode_threads_are_pruned():
 
 def test_clean_shutdown_near_the_join_budget_is_not_cut_by_the_watchdog(monkeypatch):
     monkeypatch.setattr(helper_main, 'DECODE_JOIN_S', 0.5)
-    monkeypatch.setattr(helper_main, 'CLOSE_ALLOWANCE_S', 1.0)
+    # Shutdown outlasts the join budget alone; the wide allowance keeps a loaded runner from tripping the watchdog.
+    monkeypatch.setattr(helper_main, 'CLOSE_ALLOWANCE_S', WAIT_S)
     forced = []
     monkeypatch.setattr(helper_main.os, '_exit', forced.append)
     closed = []

@@ -21,7 +21,8 @@ from config import (
     HOLD_REASON_UNCORROBORATED_TAIL,
     HOLD_REASON_DIFFERENTIAL_UNCORROBORATED,
     HOLD_REASON_TRANSCRIPT_DIFFERENTIAL,
-    HOLD_REASON_ESTIMATED_PATTERN,
+    HOLD_REASON_ESTIMATED_PATTERN, HOLD_REASON_CONFIRM_AUDIO_CHANGED,
+    CONFIRM_AUDIO_DURATION_TOLERANCE_SECONDS,
     SPLICE_CORROBORATION_WINDOW_SECONDS,
     CORRECTION_MATCH_MIN_COVERAGE,
     is_cue_backed, is_template_cue, AUDIO_CUE_ROLE_NON_AD,
@@ -154,6 +155,26 @@ def user_trimmed_keep_ranges(corrections: list[dict]) -> list[dict]:
     return [{'start': lo, 'end': hi} for lo, hi in merge_runs(protected)]
 
 
+def _apply_hold(ad: dict, reason: str) -> str:
+    """Set held_for_review state on the ad and return its hold flag text."""
+    ad['held_for_review'] = True
+    ad['hold_reason'] = reason
+    ensure_hold_id(ad)
+    return f"INFO: Held for review ({reason})"
+
+
+def _audio_changed_hold(start: float, end: float) -> dict:
+    """A held marker for confirmed audio saved against an earlier download."""
+    flags: list[str] = []
+    marker = {'start': start, 'end': end, 'detection_stage': 'manual', 'confidence': 1.0,
+              'reason': 'User-confirmed ad from an earlier download; audio has changed',
+              'was_cut': False, '_skip_pattern_learning': True,
+              'validation': {'decision': Decision.REVIEW.value, 'adjusted_confidence': 1.0,
+                             'flags': flags}}
+    flags.append(_apply_hold(marker, HOLD_REASON_CONFIRM_AUDIO_CHANGED))
+    return marker
+
+
 def restore_uncovered_confirmed_spans(ads_to_remove, all_ads, confirmed, false_positives,
                                       trim_ranges, episode_duration,
                                       exclude_start_seconds=0.0):
@@ -164,6 +185,7 @@ def restore_uncovered_confirmed_spans(ads_to_remove, all_ads, confirmed, false_p
                 + [(m['start'], m['end']) for m in all_ads
                    if is_keep_like(m.get('action_applied'))])
     restored = []
+    marker_count = len(all_ads)
     for corr in confirmed or []:
         # Restoring is a user-authority action; pass-2 auto-approvals do not qualify.
         if corr.get('correction_type') != 'confirm' or corr.get('auto_filed'):
@@ -177,10 +199,19 @@ def restore_uncovered_confirmed_spans(ads_to_remove, all_ads, confirmed, false_p
         if any(overlap_ratio(start, end, span_start, span_end) >= CORRECTION_MATCH_MIN_COVERAGE
                for start, end in fp_spans):
             continue
+        saved_duration = finite_number(corr.get('audio_duration'))
+        audio_changed = (saved_duration is not None and saved_duration > 0 and episode_duration > 0
+                         and abs(saved_duration - episode_duration) > CONFIRM_AUDIO_DURATION_TOLERANCE_SECONDS)
         for lo, hi in subtract_spans([(span_start, span_end)], claimed + barriers):
             # The per-feed opening exclusion clips a saved confirm.
             lo = max(lo, exclude_start_seconds)
             if hi - lo < MERGE_GAP_SECONDS:
+                continue
+            if audio_changed:
+                if find_marker_in_list(all_ads, lo, hi) is None:
+                    all_ads.append(_audio_changed_hold(lo, hi))
+                    logger.info(f"Held confirmed span {lo:.1f}s-{hi:.1f}s: saved against a "
+                                f"{saved_duration:.1f}s download, audio is now {episode_duration:.1f}s")
                 continue
             validation = {
                 'decision': Decision.ACCEPT.value, 'adjusted_confidence': 1.0,
@@ -227,9 +258,10 @@ def restore_uncovered_confirmed_spans(ads_to_remove, all_ads, confirmed, false_p
                 all_ads[:] = [m for m in all_ads if id(m) not in dropped] + carved
             logger.info(
                 f"Restored confirmed span {lo:.1f}s-{hi:.1f}s (no surviving candidate)")
+    if len(all_ads) != marker_count or restored:
+        all_ads.sort(key=lambda ad: ad['start'])
     if not restored:
         return ads_to_remove
-    all_ads.sort(key=lambda ad: ad['start'])
     return sorted(ads_to_remove + restored, key=lambda ad: ad['start'])
 
 
@@ -2039,10 +2071,7 @@ class AdValidator:
 
     def _mark_held(self, ad: dict, flags: list[str], reason: str) -> None:
         """Set held_for_review state on the ad dict and append a flag entry."""
-        ad['held_for_review'] = True
-        ad['hold_reason'] = reason
-        ensure_hold_id(ad)
-        flags.append(f"INFO: Held for review ({reason})")
+        flags.append(_apply_hold(ad, reason))
         # Split remainders keep the same hold_reason; tag the log line only.
         log_reason = reason
         if ad.get('_estimated_remainder'):

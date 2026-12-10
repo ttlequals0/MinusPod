@@ -138,6 +138,7 @@ export interface Feed {
   cueSnapConfidenceOverride?: number | null;
   cueSnapLeadOverride?: number | null;
   cueSnapLagOverride?: number | null;
+  cueBlockReachOverride?: number | null;
   silenceSnapEnabled?: boolean | null;
   spliceVetoEnabled?: boolean | null;
   transitionSnapEnabled?: boolean | null;
@@ -740,7 +741,8 @@ export interface AdSegment {
     | 'cue_low_confidence'
     | 'no_transcript_evidence'
     | 'transcript_differential_unreviewed'
-    | 'transcript_loop';
+    | 'transcript_loop'
+    | 'confirm_audio_changed';
   // Set when processing closed this hold automatically (holdForReview off); the audio was left in.
   autoClosed?: boolean;
   closedHoldReason?: string | null;
@@ -1063,6 +1065,7 @@ export interface Settings {
   audioCueSnapConfidence: SettingValueNumber;
   audioCueSnapLeadSeconds: SettingValueNumber;
   audioCueSnapLagSeconds: SettingValueNumber;
+  audioCueBlockReachSeconds: SettingValueNumber;
   audioCueCaptureMinSeconds: SettingValueNumber;
   audioCueCaptureMaxSeconds: SettingValueNumber;
   audioCueCaptureMaxIntroSeconds: SettingValueNumber;
@@ -1311,6 +1314,7 @@ export interface Settings {
     audioCueSnapConfidence: number;
     audioCueSnapLeadSeconds: number;
     audioCueSnapLagSeconds: number;
+    audioCueBlockReachSeconds: number;
     audioCueCaptureMinSeconds: number;
     audioCueCaptureMaxSeconds: number;
     audioCueCaptureMaxIntroSeconds: number;
@@ -1462,6 +1466,7 @@ export interface UpdateSettingsPayload {
   audioCueSnapConfidence?: number;
   audioCueSnapLeadSeconds?: number;
   audioCueSnapLagSeconds?: number;
+  audioCueBlockReachSeconds?: number;
   audioCueCaptureMinSeconds?: number;
   audioCueCaptureMaxSeconds?: number;
   audioCueCaptureMaxIntroSeconds?: number;

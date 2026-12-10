@@ -1732,6 +1732,7 @@ def _audio_cue_writes(db, data):
         ('audioCueSnapConfidence', 'audio_cue_snap_confidence', 0.0, 1.0),
         ('audioCueSnapLeadSeconds', 'audio_cue_snap_lead_seconds', 0.5, 30.0),
         ('audioCueSnapLagSeconds', 'audio_cue_snap_lag_seconds', 0.5, 30.0),
+        ('audioCueBlockReachSeconds', 'audio_cue_block_reach_seconds', 0.0, 600.0),
         ('audioCueCaptureMinSeconds', 'audio_cue_capture_min_seconds', 0.05, 10.0),
         ('audioCueCaptureMaxSeconds', 'audio_cue_capture_max_seconds', 0.05, 30.0),
         ('audioCueCaptureMaxIntroSeconds', 'audio_cue_capture_max_intro_seconds', 0.05, 120.0),

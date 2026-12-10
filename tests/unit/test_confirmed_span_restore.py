@@ -310,3 +310,55 @@ def test_full_run_and_recut_agree_on_reviewer_reject_barriers(monkeypatch, tmp_p
         return sorted((b['start'], b['end']) for b in barriers)
     assert spans(full) == [(100.0, 110.0), (145.0, 175.0), (175.0, 200.0)]
     assert spans(recut.kwargs['hard_barriers']) == spans(full)
+
+
+def _confirm_at(audio_duration):
+    return dict(CONFIRM, audio_duration=audio_duration)
+
+
+def test_confirm_from_the_same_audio_still_restores_as_a_cut():
+    result = _restore([], [], [_confirm_at(DURATION)])
+    assert [(a['start'], a['end']) for a in result] == [(120.0, 160.0)]
+
+
+def test_confirm_within_the_duration_tolerance_restores_as_a_cut():
+    result = _restore([], [], [_confirm_at(DURATION + 0.5)])
+    assert [(a['start'], a['end']) for a in result] == [(120.0, 160.0)]
+
+
+def test_confirm_with_unknown_duration_restores_as_a_cut():
+    assert len(_restore([], [], [_confirm_at(None)])) == 1
+    assert len(_restore([], [], [_confirm_at(DURATION + 50.0)], duration=0.0)) == 1
+
+
+def test_confirm_from_different_audio_is_held_not_cut():
+    markers = []
+    result = _restore([], markers, [_confirm_at(DURATION + 50.0)])
+    assert result == []
+    assert len(markers) == 1
+    held = markers[0]
+    assert (held['start'], held['end']) == (120.0, 160.0)
+    assert held['held_for_review'] is True and held['was_cut'] is False
+    assert held['hold_reason'] == 'confirm_audio_changed'
+    assert held['hold_id']
+    assert held['reason'] == 'User-confirmed ad from an earlier download; audio has changed'
+    assert is_pending_review(held)
+
+
+def test_changed_audio_hold_is_not_duplicated_and_leaves_an_existing_marker_alone():
+    markers = []
+    confirmed = [_confirm_at(DURATION + 50.0)]
+    _restore([], markers, confirmed)
+    _restore([], markers, confirmed)
+    assert len(markers) == 1
+    existing = _ad(120.0, 160.0, 'claude', was_cut=False, held_for_review=True, hold_reason='estimated')
+    markers = [existing]
+    assert _restore([], markers, confirmed) == []
+    assert markers == [existing] and existing['hold_reason'] == 'estimated' and not existing['was_cut']
+
+
+def test_changed_audio_confirm_does_not_hold_what_a_surviving_cut_covers():
+    cut = _ad(120.0, 160.0, was_cut=True)
+    markers = [cut]
+    assert _restore([cut], markers, [_confirm_at(DURATION + 50.0)]) == [cut]
+    assert markers == [cut]

@@ -21,13 +21,14 @@ from utils.time import (
     merge_cut_spans, overlap_ratio, overlap_seconds,
     ranges_overlap,
 )
+from ad_detector.cue_block_anchor import anchor_cue_blocks, sync_block_edit
 from ad_detector.cue_boundary_snap import MIN_CUE_CONFIDENCE_FOR_SNAP
 from utils.transcript_edges import TranscriptIndex, dai_slot_resume
 
 from config import (
     MIN_AD_DURATION, MIN_AD_DURATION_FOR_REMOVAL,
     CORRECTION_MATCH_MIN_COVERAGE,
-    is_known_ad, is_pending_review, resolve_silence_snap_tunables,
+    is_known_ad, is_pending_review, resolve_feed_cue_settings, resolve_silence_snap_tunables,
     TERMINAL_SNAP_WINDOW_SECONDS,
 )
 
@@ -361,6 +362,36 @@ def _snap_terminal_starts(slug, episode_id, ads_to_remove, all_ads_with_validati
         return ads_to_remove
     storage.save_combined_ads(slug, episode_id, all_ads_with_validation)
     return snapped
+
+
+def _anchor_cue_blocks(slug, episode_id, podcast_id, ads_to_remove, all_ads_with_validation,
+                       audio_analysis_result, protected):
+    """Start cuts at ad-break cues and join the gaps after them, mirroring the edits onto the saved markers."""
+    if not ads_to_remove or not audio_analysis_result:
+        return
+    cues = audio_analysis_result.get_signals_by_type('audio_cue')
+    if not cues:
+        return
+    settings = resolve_feed_cue_settings(db, podcast_id)
+    if settings['block_reach'] <= 0:
+        return
+    masters = {id(ad): _find_master(all_ads_with_validation, ad) for ad in ads_to_remove}
+    blocks = anchor_cue_blocks(ads_to_remove, cues, settings, protected)
+    if not blocks:
+        return
+    for block in blocks:
+        for ad in block['markers']:
+            master = masters.get(id(ad))
+            if master is not None and master is not ad:
+                sync_block_edit(ad, master)
+    snapped = [(b['cue'].details.get('template_id'), b['cue'].start)
+               for b in blocks if b['anchored']]
+    if snapped and podcast_id is not None:
+        try:
+            db.mark_cue_detections_snapped(podcast_id, episode_id, snapped)
+        except Exception as e:
+            audio_logger.warning(f"[{slug}:{episode_id}] Cue block telemetry skipped: {e}")
+    storage.save_combined_ads(slug, episode_id, all_ads_with_validation)
 
 
 def _complete_cut_tails(slug, episode_id, ads_to_remove, all_ads_with_validation,

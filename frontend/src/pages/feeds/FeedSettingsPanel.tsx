@@ -43,6 +43,7 @@ type RetentionMode = 'global' | 'archive' | 'custom';
 import { badgeBase, tint } from '../../components/badgeStyles';
 import { inheritLabel } from '../../utils/inheritLabel';
 import { isSystemOneChapterRoute } from '../settings/systemoneWarnings';
+import { BLOCK_REACH_HELP } from '../settings/AudioCueDetectionSection';
 import { isLlmEnabled } from '../../hooks/useLlmEnabled';
 import { GENERATE_AS_AUTO_NOTE, LlmDisabledNote, LlmGate } from '../settings/LlmGate';
 import { KEEP_CONTENT_DISABLED_NOTE, PROCESSING_MODE_LABELS, PROCESSING_MODE_ORDER, processingModeHint } from './processingMode';
@@ -255,6 +256,7 @@ function FeedSettingsPanel({ feed, slug }: Props) {
   const snapConfField = useDraftField(feed, (f) => s(f.cueSnapConfidenceOverride));
   const snapLeadField = useDraftField(feed, (f) => s(f.cueSnapLeadOverride));
   const snapLagField = useDraftField(feed, (f) => s(f.cueSnapLagOverride));
+  const blockReachField = useDraftField(feed, (f) => s(f.cueBlockReachOverride));
   const maxAdDurField = useDraftField(feed, (f) => s(f.maxAdDurationOverride));
   const maxAdDurRejectField = useDraftField(feed, (f) => s(f.maxAdDurationRejectOverride));
   const introExclusionField = useDraftField(feed, (f) => s(f.adDetectionExcludeStartOverride));
@@ -1843,6 +1845,12 @@ function FeedSettingsPanel({ feed, slug }: Props) {
                 disabled={updateMutation.isPending}
                 onBlur={() => commitFloat(snapLagField, feed.cueSnapLagOverride,
                   'cueSnapLagOverride', 0.5, 30)} />
+              <CueOverrideRow label="Block reach (seconds)" min={0} max={600} step={1}
+                value={blockReachField.value} setValue={blockReachField.setValue} feedValue={feed.cueBlockReachOverride}
+                hint={`${BLOCK_REACH_HELP} Empty uses the global value.`}
+                disabled={updateMutation.isPending}
+                onBlur={() => commitFloat(blockReachField, feed.cueBlockReachOverride,
+                  'cueBlockReachOverride', 0, 600)} />
             </div>
           </CollapsibleSection>
 

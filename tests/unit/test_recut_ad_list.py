@@ -1817,3 +1817,25 @@ def test_apply_boundary_adjustments_applies_a_span_inside_the_held_window(
     _pin_corrections(monkeypatch, [_boundary_adjustment(120.0, 437.0, 100.0, 480.0)])
     recut._apply_boundary_adjustments('slug', 'ep', ads, episode={'original_duration': 3600.0})
     assert (ads[0]['start'], ads[0]['end']) == (100.0, 480.0)
+
+
+def _block_markers():
+    """Saved markers of one cue block: the first starts at the cue, its end runs to the next read."""
+    anchored = {'start': 1699.95, 'end': 2055.0, 'confidence': 0.95, 'reason': 'Acme read',
+                'detection_stage': 'claude', 'was_cut': True, '_skip_pattern_learning': True,
+                'cue_snap': {'start': {'original': 1771.8, 'cue_start': 1700.3, 'cue_end': 1708.9,
+                                       'shift_seconds': -71.85, 'template_id': 7,
+                                       'remove_with_ad': True, 'block_anchor': True}},
+                'cue_block': {'original_end': 1911.3, 'cue_start': 1700.3}}
+    return [anchored, {**_cut(2055.0, 2169.8), 'reason': 'Beta promo'}]
+
+
+@pytest.mark.parametrize('overrides', [None, {'max_ad_duration_override': 240.0}])
+def test_recut_keeps_a_saved_cue_block_cut(monkeypatch, overrides):
+    _stub_recut_db(monkeypatch, _block_markers(), overrides=overrides)
+    ads_to_remove, all_ads, *_ = recut._build_recut_ad_list(
+        'slug', 'ep', [], 3600.0, '', 0.80,
+        corrections=_user_corrections('slug', 'ep'))
+    # The validator merges the touching markers into one cut that still spans the whole block.
+    assert _spans(ads_to_remove) == {(1699.95, 2169.8)}
+    assert all(not a.get('held_for_review') and a.get('was_cut') for a in all_ads)
