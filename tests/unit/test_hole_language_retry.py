@@ -99,6 +99,30 @@ def test_retry_with_fewer_words_is_rejected(tmp_path):
     assert 'retry_language' not in segs[0]
 
 
+def _words(n, end=20.0):
+    return [{'start': 0.0, 'end': end, 'text': ' '.join(['mot'] * n), 'words': []}]
+
+
+def test_retry_with_slightly_fewer_words_in_another_language_is_accepted(tmp_path):
+    (segs, _), _, _ = _span(tmp_path, _words(4, 24.0), (_words(3, 24.0), ('fr', 0.9)))
+    assert segs[0]['retry_language'] == 'fr'
+
+
+def test_retry_with_far_fewer_words_is_rejected(tmp_path):
+    (segs, _), _, _ = _span(tmp_path, _words(4, 24.0), (_words(1, 24.0), ('fr', 0.9)))
+    assert 'retry_language' not in segs[0]
+
+
+def test_retry_with_no_words_is_rejected(tmp_path):
+    (segs, _), _, _ = _span(tmp_path, _words(4, 24.0), ([], ('fr', 0.9)))
+    assert 'retry_language' not in segs[0]
+
+
+def test_one_retried_word_against_no_pinned_words_is_accepted(tmp_path):
+    (segs, _), _, _ = _span(tmp_path, [], (_words(1, 24.0), ('fr', 0.9)))
+    assert segs[0]['retry_language'] == 'fr'
+
+
 def test_auto_language_never_retries(tmp_path):
     for kwargs in ({'language': 'auto'}, {'language': 'en', 'language_override': 'auto'}):
         (segs, reason), _, retry = _span(tmp_path, [], (FOREIGN, ('fr', 0.9)), **kwargs)

@@ -836,6 +836,8 @@ HOLE_RETRANSCRIBE_QUIET_DB = -45.0
 # Pinned-language hole decodes below this word rate are retried with detection, kept at this probability or better.
 HOLE_LANGUAGE_RETRY_MAX_WORDS_PER_SECOND = 0.5
 HOLE_LANGUAGE_MIN_PROBABILITY = 0.8
+# A retried decode needs at least this share of the pinned word count: a pinned decode of foreign speech is often a short translation.
+HOLE_LANGUAGE_RETRY_MIN_WORD_RATIO = 0.5
 # A run of other-language segments shorter than this is not a break (foreign-language ads, hole retry).
 LANGUAGE_RUN_MIN_SECONDS = 5.0
 # A stretch this long with no transcribed speech is audio the reviewer cannot
