@@ -20,7 +20,7 @@ from user_agent import download_user_agent
 import utils.audio
 from utils.errors import (
     ServiceUnavailableError, AudioTooLargeError, AudioExtractionError,
-    AudioExtractionTimeout, ModelLoadError,
+    AudioExtractionTimeout, HelperCrashedError, ModelLoadError, mentions_memory_failure,
     TranscriptionRejectedError,
 )
 from utils.segments import normalize_segments
@@ -415,7 +415,7 @@ class Transcriber:
             common.unlink_quiet(flac_path)
 
     def _record_local_stats(self, outcome, batch_size, retry_count, device, model,
-                            backend, error=None) -> None:
+                            backend, error=None, helper_failure=False) -> None:
         """Store and persist the outcome of a local batched transcription."""
         stats = {
             'outcome': outcome,
@@ -429,6 +429,7 @@ class Transcriber:
         }
         if error is not None:
             stats['error'] = error[:500]
+            stats['helper_failure'] = helper_failure
         self.last_transcription_stats = stats
         local._record_local_transcription_outcome(stats)
 
@@ -1104,10 +1105,9 @@ class Transcriber:
                 except Exception as inner_e:
                     if run_context.is_cancellation(inner_e):
                         raise
-                    error_str = str(inner_e).lower()
-                    is_oom = 'out of memory' in error_str
+                    is_oom = mentions_memory_failure(inner_e, 'out of memory')
 
-                    if ('cuda' in error_str or is_oom) and retry_count < max_retries - 1:
+                    if (is_oom or mentions_memory_failure(inner_e, 'cuda')) and retry_count < max_retries - 1:
                         retry_count += 1
                         if is_oom:
                             old_batch_size = batch_size
@@ -1139,7 +1139,8 @@ class Transcriber:
             logger.error(f"Transcription failed: {e}")
             self._record_local_stats('failed', batch_size, retry_count, device,
                                      current_model, error=redact_exc(e),
-                                     backend=whisper_settings['backend'])
+                                     backend=whisper_settings['backend'],
+                                     helper_failure=isinstance(e, HelperCrashedError))
             # Clean up GPU memory on ANY failure to prevent memory leaks
             # This is critical for OOM recovery - free memory before retry
             try:
@@ -1532,8 +1533,7 @@ class Transcriber:
             except Exception as e:
                 if run_context.is_cancellation(e):
                     raise
-                error_str = str(e).lower()
-                if 'out of memory' in error_str or 'oom' in error_str or 'cuda' in error_str:
+                if mentions_memory_failure(e, 'out of memory', 'oom', 'cuda'):
                     logger.warning(f"OOM during regular transcription, falling back to chunked: {e}")
                     # Reduce chunk size for chunked attempt
                     chunk_duration = max(CHUNK_MIN_DURATION_SECONDS, chunk_duration // 2)
@@ -1634,8 +1634,9 @@ class Transcriber:
                         _progress_window.reset(window_token)
 
                     if chunk_segments is None:
-                        error = (self.last_transcription_stats or {}).get('error', '')
-                        if 'cuda' in error.lower() or 'out of memory' in error.lower():
+                        stats = self.last_transcription_stats or {}
+                        error = stats.get('error', '')
+                        if not stats.get('helper_failure') and ('cuda' in error.lower() or 'out of memory' in error.lower()):
                             raise RuntimeError(
                                 f"Local CUDA transcription failed: {error}")
                         failed_chunks.append((chunk_start, chunk_end_with_overlap))
@@ -1691,8 +1692,7 @@ class Transcriber:
                 except Exception as e:
                     if run_context.is_cancellation(e):
                         raise
-                    error_str = str(e).lower()
-                    is_oom = 'out of memory' in error_str or 'oom' in error_str or 'cuda' in error_str
+                    is_oom = mentions_memory_failure(e, 'out of memory', 'oom', 'cuda')
 
                     if is_oom and oom_retry_count < max_oom_retries:
                         oom_retry_count += 1

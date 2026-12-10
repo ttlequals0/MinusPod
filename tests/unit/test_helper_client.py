@@ -1,4 +1,3 @@
-import ast
 import gc
 import json
 import logging
@@ -15,6 +14,7 @@ from tests.app_bootstrap import bootstrap
 bootstrap('helper_client_')
 
 import cancel
+from cancel import ProcessingHardTimeout
 import processing_timeouts
 import run_context
 import transcriber
@@ -24,16 +24,18 @@ from transcriber.helper import HelperClient, HelperPipeline
 from transcribe_helper import protocol
 from utils import subprocess_registry
 from utils.errors import (
-    HelperCrashedError, HelperRestartedError, LocalTranscriptionUnavailableError, ModelLoadError)
-from utils.log_format import QueryStringRedactingFilter
+    HelperCrashedError, HelperRestartedError, LocalTranscriptionUnavailableError, ModelLoadError,
+    mentions_memory_failure)
+from utils.log_format import QueryStringRedactingFilter, SingleLineFormatter
 
 pytestmark = pytest.mark.helper_spawn
+
+REAL_HARD_TIMEOUT = processing_timeouts.get_hard_timeout
 
 ROOT = Path(__file__).resolve().parents[2]
 SRC = ROOT / 'src'
 FAKE_MAIN = ROOT / 'tests' / 'helper_fake_main.py'
 WAIT_S = 30.0
-BANNED = ('cuda', 'out of memory', 'oom')
 FAKE_PREFIX = 'fake:'
 IGNORING_CHILD = ("import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
                   "while True: time.sleep(0.2)\n")
@@ -61,7 +63,7 @@ def fast_timings(monkeypatch):
     monkeypatch.setattr(helper, 'CANCEL_GRACE_S', 3.0)
     monkeypatch.setattr(helper, 'EXIT_WAIT_S', 3.0)
     monkeypatch.setattr(helper, 'TERM_WAIT_S', 1.0)
-    monkeypatch.setattr(helper, 'get_hard_timeout', lambda: 7200)
+    monkeypatch.setattr(processing_timeouts, 'get_hard_timeout', lambda: 7200)
 
 
 def _make_client(command=None):
@@ -233,7 +235,8 @@ def test_effective_config_after_fallback_does_not_loop(client):
     extra = {'device_auto': True, 'fallback_cpu_threads': 3}
     first = client.ensure_loaded('local', req, extra)
     assert first.fallback and first.device == 'cpu'
-    assert client.stored_config()['device'] == 'cpu' and client.stored_config()['cpu_threads'] == 3
+    held = client._current().held
+    assert held['device'] == 'cpu' and held['cpu_threads'] == 3
     second = client.ensure_loaded('local', {**req, 'device': 'cpu', 'cpu_threads': 3}, extra)
     assert second.fresh is False and len(client.spawned) == 1
 
@@ -311,7 +314,7 @@ def test_decode_whisper_streams_segments_with_info_first(client):
 
 def test_segment_fidelity_through_the_client(client):
     info = load(client)
-    text = 'héllo – ✓   line\r\nbreak'
+    text = 'h\u00e9llo \u2013 \u2713 \u2028 line\r\nbreak'
     segs, _ = decode(client, info, segments=3, text=text)
     out = list(segs)
     for i, seg in enumerate(out):
@@ -458,8 +461,7 @@ def test_crash_message_never_triggers_the_oom_classifiers(client, caplog):
     segs, _ = decode(client, info, segments=3, exit_code=7, after=1, stderr_text='CUDA error: out of memory oom')
     with pytest.raises(HelperCrashedError) as err:
         list(segs)
-    text = str(err.value).lower()
-    assert not any(word in text for word in BANNED)
+    assert is_transient_error(err.value)
     assert any('out of memory oom' in line for line in err.value.stderr_tail)
     assert any(r.levelno == logging.WARNING and 'out of memory oom' in r.getMessage() for r in caplog.records)
 
@@ -520,7 +522,7 @@ def test_cancel_during_load_kills_the_helper_at_once(client, cancel_context):
 
 
 def test_consumer_kills_a_silent_helper_at_the_hard_timeout(client, monkeypatch):
-    monkeypatch.setattr(helper, 'get_hard_timeout', lambda: 2)
+    monkeypatch.setattr(processing_timeouts, 'get_hard_timeout', lambda: 2)
     info = load(client)
     started = time.monotonic()
     with pytest.raises(HelperCrashedError) as err:
@@ -596,7 +598,7 @@ def test_unload_lets_the_other_request_finish_and_a_stale_handle_never_reaches_a
     client._send = lambda h, frame, data=None: sent.append(frame) or real_send(h, frame, data)
     with pytest.raises(HelperRestartedError) as err:
         decode(client, info)
-    assert not any(word in str(err.value).lower() for word in BANNED)
+    assert is_transient_error(err.value)
     assert sent == []
     until(lambda: sum(p.poll() is None for p in client.spawned) == 1)
     assert [s.text for s in decode(client, fresh, segments=1)[0]] == ['hello']
@@ -712,6 +714,34 @@ def test_forwarded_log_lines_reach_the_parent_logger_with_redaction(client, capl
                and 'noise from print' in r.getMessage() for r in caplog.records)
 
 
+def test_every_helper_log_path_is_scrubbed_like_a_direct_log_line(client, caplog):
+    lines = []
+
+    class Collect(logging.Handler):
+        def emit(self, record):
+            lines.append(self.format(record))
+
+    handler = Collect()
+    handler.setFormatter(SingleLineFormatter('%(name)s %(message)s'))
+    handler.addFilter(QueryStringRedactingFilter())
+    root = logging.getLogger()
+    root.addHandler(handler)
+    caplog.set_level(logging.INFO)
+    try:
+        info = load(client)
+        segs, _ = decode(client, info, segments=3, exit_code=7, after=1, log='fetch https://x.test/f?key=SECRET1 done',
+                         stderr_text='plain https://y.test/g?token=SECRET2 done')
+        with pytest.raises(HelperCrashedError):
+            list(segs)
+        logging.getLogger('direct.check').warning('fetch https://x.test/f?key=SECRET3 done')
+    finally:
+        root.removeHandler(handler)
+    text = '\n'.join(lines)
+    assert 'SECRET' not in text
+    for needle in ('x.test', 'y.test', 'stderr tail'):
+        assert needle in text
+
+
 def parakeet_language(**fake):
     return FAKE_PREFIX + json.dumps(fake)
 
@@ -745,7 +775,7 @@ def test_cancel_reaches_a_parakeet_helper_that_sends_many_progress_frames(client
 
 
 def test_chatty_helper_is_killed_at_the_hard_timeout_of_the_whole_request(client, monkeypatch):
-    monkeypatch.setattr(helper, 'get_hard_timeout', lambda: 2)
+    monkeypatch.setattr(processing_timeouts, 'get_hard_timeout', lambda: 2)
     info = load(client)
     started = time.monotonic()
     segs, _ = decode(client, info, segments=1000, delay_s=0.01)
@@ -754,14 +784,14 @@ def test_chatty_helper_is_killed_at_the_hard_timeout_of_the_whole_request(client
     text = str(err.value)
     assert 'hard timeout' in text and 'of 2s' in text and 'no progress' not in text
     assert not isinstance(err.value, HelperRestartedError)
-    assert not any(word in text.lower() for word in BANNED)
+    assert is_transient_error(err.value)
     assert time.monotonic() - started < 6
     assert client.spawned[0].poll() is not None
 
 
 def test_client_uses_the_real_hard_timeout_setting(client, monkeypatch, tmp_path):
     from database import Database
-    monkeypatch.setattr(helper, 'get_hard_timeout', processing_timeouts.get_hard_timeout)
+    monkeypatch.setattr(processing_timeouts, 'get_hard_timeout', REAL_HARD_TIMEOUT)
     monkeypatch.setenv('DATA_DIR', str(tmp_path))
     monkeypatch.setattr(Database, '_instance', None)
     Database().set_setting('processing_hard_timeout_seconds', '2')
@@ -1164,7 +1194,7 @@ def test_a_stale_proxy_without_a_reload_raises_restarted(client):
 
 
 def test_a_retiring_helper_that_hangs_is_killed_at_the_hard_deadline_and_the_loader_proceeds(client, monkeypatch):
-    monkeypatch.setattr(helper, 'get_hard_timeout', lambda: 2)
+    monkeypatch.setattr(processing_timeouts, 'get_hard_timeout', lambda: 2)
     info = load(client)
     first = client.spawned[0]
     thread, out = run_in_thread(lambda: list(decode(client, info, hang=True)[0]))
@@ -1179,7 +1209,7 @@ def test_a_retiring_helper_that_hangs_is_killed_at_the_hard_deadline_and_the_loa
 
 
 def test_the_loader_enforces_the_hard_deadline_for_a_request_nobody_is_reading(client, monkeypatch):
-    monkeypatch.setattr(helper, 'get_hard_timeout', lambda: 2)
+    monkeypatch.setattr(processing_timeouts, 'get_hard_timeout', lambda: 2)
     load(client)
     first = client.spawned[0]
     fields = {'op': 'decode', 'mode': 'whisper_batched', 'audio_path': '/x', 'language': None,
@@ -1281,39 +1311,19 @@ def test_a_decode_that_ends_with_an_error_while_the_helper_retires_still_drains_
     assert load(client).fresh
 
 
-def _documented_messages():
-    """Every text the client can put in an error, from its source and from its formatters."""
-    tree = ast.parse(Path(helper.__file__).read_text())
-    carriers = {'HelperCrashedError', 'HelperRestartedError', 'ModelLoadError', '_kill'}
-    texts = set()
-    for call in ast.walk(tree):
-        if not isinstance(call, ast.Call):
-            continue
-        func = call.func
-        if (func.id if isinstance(func, ast.Name) else getattr(func, 'attr', None)) not in carriers:
-            continue
-        for node in (n for arg in call.args for n in ast.walk(arg)):
-            if isinstance(node, ast.JoinedStr):
-                texts.add(''.join(p.value if isinstance(p, ast.Constant) else '14400' for p in node.values))
-            elif isinstance(node, ast.Constant) and isinstance(node.value, str):
-                texts.add(node.value)
-    for code in (None, 1, 2, 3, 7, 9, 137, 139, 255, -1, -6, -9, -11, -15):
-        texts.add(helper._describe_exit(code))
-    for limit in (2, 60, 7200, 14400, 86400, 1e6):
-        texts.add(helper._hard_timeout_message(limit))
-        texts.add(helper._start_timeout_message(limit))
-    return sorted(texts)
+HOSTILE_TEXT = 'killed: out of memory in cuda, oom, status 400 '
 
 
-def test_every_client_message_is_transient_and_never_reads_as_out_of_memory():
-    messages = _documented_messages()
-    assert len(messages) > 15
-    for message in messages:
-        lowered = message.lower()
-        assert not any(word in lowered for word in ('cuda', 'out of memory', 'oom')), message
-        for exc in (HelperCrashedError(message), HelperRestartedError(message), ModelLoadError(message)):
-            assert is_transient_error(exc) is True, message
-        assert is_transient_error(RuntimeError(message)) is True, message
+@pytest.mark.parametrize('exc_type', [HelperCrashedError, HelperRestartedError])
+def test_a_helper_failure_is_transient_and_never_a_memory_error_whatever_its_text(exc_type):
+    exc = exc_type(HOSTILE_TEXT)
+    assert is_transient_error(exc) is True
+    assert mentions_memory_failure(exc, 'out of memory', 'oom', 'cuda', 'killed') is False
+    assert mentions_memory_failure(RuntimeError(HOSTILE_TEXT), 'out of memory') is True
+
+
+def test_the_hard_timeout_is_transient_by_type():
+    assert is_transient_error(ProcessingHardTimeout(7200)) is True
 
 
 def cancellable_thread(fn, flag):
@@ -1396,10 +1406,11 @@ def test_giving_up_a_stream_the_helper_ignores_spares_the_other_decode(client, m
 def test_two_cancelled_requests_on_a_helper_that_ignores_cancel_kill_it_once(client, monkeypatch):
     monkeypatch.setattr(helper, 'CANCEL_GRACE_S', 0.5)
     kills = []
-    real_signal = client._signal
+    real_signal = subprocess_registry.signal_process
     # a send that fails on the dead pipe calls _kill again; only a signal reaching a live process counts
-    client._signal = lambda proc, sig: (kills.append(sig) if sig == signal.SIGKILL and proc.poll() is None else None,
-                                        real_signal(proc, sig))
+    monkeypatch.setattr(subprocess_registry, 'signal_process',
+                        lambda proc, sig: (kills.append(sig) if sig == signal.SIGKILL and proc.poll() is None else None,
+                                           real_signal(proc, sig)))
     info = load(client)
     flag = threading.Event()
     started = [threading.Event(), threading.Event()]
@@ -1420,11 +1431,12 @@ def test_two_cancelled_requests_on_a_helper_that_ignores_cancel_kill_it_once(cli
     until(lambda: client.spawned[0].poll() is not None)
 
 
-def test_a_second_kill_of_the_same_helper_sends_no_second_sigkill(client):
+def test_a_second_kill_of_the_same_helper_sends_no_second_sigkill(client, monkeypatch):
     # the exit-frame write failing on the dying pipe calls _kill again before the process is reaped
     sent = []
-    real_signal = client._signal
-    client._signal = lambda proc, sig: (sent.append(sig), real_signal(proc, sig))
+    real_signal = subprocess_registry.signal_process
+    monkeypatch.setattr(subprocess_registry, 'signal_process',
+                        lambda proc, sig: (sent.append(sig), real_signal(proc, sig)))
     load(client)
     live = client._current()
     client._kill(live)
@@ -1448,7 +1460,7 @@ def test_unload_of_an_idle_helper_returns_at_once_and_the_stop_runs_off_thread(m
         _reap(client)
 
 
-def test_a_drain_thread_that_cannot_start_stops_the_helper_inline_and_warns_once(client, monkeypatch, caplog):
+def test_a_drain_thread_that_cannot_start_stops_the_helper_inline_and_warns_each_time(client, monkeypatch, caplog):
     real_start = threading.Thread.start
 
     def start(self):
@@ -1463,7 +1475,7 @@ def test_a_drain_thread_that_cannot_start_stops_the_helper_inline_and_warns_once
             proc = client.spawned[-1]
             assert client.terminate('unload') is True
             assert proc.poll() is not None
-    assert sum('drain thread' in r.getMessage() for r in caplog.records) == 1
+    assert sum('drain thread' in r.getMessage() for r in caplog.records) >= 2
 
 
 def test_shutdown_during_a_drain_wait_leaves_no_helper_and_the_waiter_raises(client):

@@ -21,6 +21,7 @@ from main_app import background, hard_timeout, processing
 from main_app.pipeline import finalize
 from processing_queue import ProcessingQueue
 from utils import subprocess_registry
+from utils.episode_paths import episode_relative_path
 from whisper_pool import WhisperPool
 
 SLUG = 'enforcer-feed'
@@ -479,6 +480,21 @@ class TestCancelRequestedRuns:
         # a cancel pressed after the force-release changes nothing
         assert request_cancellation(SLUG, EPISODE_ID) is None
         assert _row(run_id) == 'interrupted'
+
+    def test_a_published_replacement_is_not_reset_to_pending_by_the_enforcer(
+            self, db, short, blocker, monkeypatch):
+        assert _start(db, EPISODE_ID, blocker.stuck, monkeypatch) == (True, 'started')
+        assert blocker.entered.wait(WAIT)
+        run_id = ProcessingQueue().active_run_id(SLUG, EPISODE_ID)
+        db.upsert_episode(SLUG, EPISODE_ID, processed_file=episode_relative_path(EPISODE_ID, 0),
+                          processed_version=0, status='processing')
+        assert request_cancellation(SLUG, EPISODE_ID) == run_id
+        _age_run(run_id, 2.0)
+        assert hard_timeout.enforce_hard_timeouts() == 1
+        assert _row(run_id) == 'interrupted'
+        episode = db.get_episode(SLUG, EPISODE_ID)
+        assert (episode['status'], episode['error_message']) != ('pending', 'Canceled by user')
+        assert episode['processed_file'] == episode_relative_path(EPISODE_ID, 0)
 
     def test_a_cancel_requested_run_that_stops_by_itself_is_left_alone(
             self, db, short, blocker, monkeypatch):

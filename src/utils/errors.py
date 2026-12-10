@@ -47,6 +47,14 @@ class HelperRestartedError(HelperCrashedError):
     """The helper was replaced while this request or proxy still pointed at the old one."""
 
 
+def mentions_memory_failure(exc: BaseException, *needles: str) -> bool:
+    """Substring test on an error's text; a helper failure is never a memory error whatever its text says."""
+    if isinstance(exc, HelperCrashedError):
+        return False
+    text = str(exc).lower()
+    return any(needle in text for needle in needles)
+
+
 class AudioExtractionError(Exception):
     """ffmpeg could not extract or decode audio chunks from the source file.
 

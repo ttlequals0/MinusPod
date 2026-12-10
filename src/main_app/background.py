@@ -550,9 +550,7 @@ def _wait_for_claimed_episode(queue_id: int, slug: str, episode_id: str) -> None
     from processing_queue import ProcessingQueue
     from rate_limit_hold import any_hold_active
     try:
-        # Follow the run until it ends. The hard timeout enforcer ends a hung
-        # run (failing the episode and freeing the slot), so no cap here: a
-        # waiter that gave up first would requeue a row the enforcer is about to fail.
+        # No cap: the hard timeout enforcer fails a hung run, and giving up first would requeue a row it is about to fail.
         waited = 0
         queue = ProcessingQueue()
         # Consecutive polls where the row says processing but no

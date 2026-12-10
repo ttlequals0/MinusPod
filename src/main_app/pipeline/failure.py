@@ -90,10 +90,7 @@ def _requeue_episode_after_hold(db, slug, episode_id, episode_title,
 def _handle_processing_failure(slug, episode_id, episode_title, podcast_name,
                                 episode_data, error, start_time, run_stats=None,
                                 release_gpu=True):
-    """Handle processing failure: GPU cleanup, retry logic, error recording.
-
-    release_gpu=False skips unloading models, for a caller that is not the run's own thread.
-    """
+    """Handle processing failure: GPU cleanup, retry logic, error recording (release_gpu=False for a caller off the run's thread)."""
     ctx = run_context.current()
     if ctx is not None:
         ctx.disarm_deadline()  # the run is already failing; its ownership checks below must not raise the timeout

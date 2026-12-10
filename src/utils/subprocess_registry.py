@@ -71,29 +71,44 @@ def terminate_run(run_id: str, timeout: float = 5.0) -> int:
     return len(victims)
 
 
+def signal_process(proc: subprocess.Popen, sig: int) -> None:
+    """Send sig; a process that is already gone is not an error."""
+    try:
+        proc.send_signal(sig)
+    except ProcessLookupError:
+        pass
+    except OSError as exc:
+        logger.warning("subprocess_registry: signal %s failed pid=%s: %s", sig, proc.pid, exc)
+
+
+def _escalate(proc: subprocess.Popen, term_wait: float, kill_wait: float) -> bool:
+    """Wait term_wait for a signalled process, then SIGKILL it and wait kill_wait; True once it has exited."""
+    try:
+        proc.wait(timeout=term_wait)
+        return True
+    except subprocess.TimeoutExpired:
+        logger.warning("subprocess_registry: SIGKILL pid=%s after %.1fs", proc.pid, term_wait)
+    signal_process(proc, signal.SIGKILL)
+    try:
+        proc.wait(timeout=kill_wait)
+        return True
+    except subprocess.TimeoutExpired:
+        return False
+
+
+def terminate_process(proc: subprocess.Popen, term_wait: float, kill_wait: float = 0.0) -> bool:
+    """SIGTERM, wait term_wait, then SIGKILL and wait kill_wait; True once the process has exited."""
+    signal_process(proc, signal.SIGTERM)
+    return _escalate(proc, term_wait, kill_wait)
+
+
 def _terminate(victims: list, timeout: float) -> None:
     for proc in victims:
         if proc.poll() is None:
-            try:
-                proc.send_signal(signal.SIGTERM)
-            except ProcessLookupError:
-                pass
-            except OSError as exc:
-                logger.warning("subprocess_registry: SIGTERM failed pid=%s: %s", proc.pid, exc)
-
+            signal_process(proc, signal.SIGTERM)
     deadline = time.monotonic() + timeout
     for proc in victims:
-        remaining = max(0.0, deadline - time.monotonic())
-        try:
-            proc.wait(timeout=remaining)
-        except subprocess.TimeoutExpired:
-            logger.warning("subprocess_registry: SIGKILL pid=%s after %.1fs", proc.pid, timeout)
-            try:
-                proc.kill()
-            except ProcessLookupError:
-                pass
-            except OSError as exc:
-                logger.warning("subprocess_registry: SIGKILL failed pid=%s: %s", proc.pid, exc)
+        _escalate(proc, max(0.0, deadline - time.monotonic()), 0.0)
 
 
 @contextmanager

@@ -291,6 +291,7 @@ def run(args: list[str], *, timeout: int, cwd=None, storage=None, db=None,
     """Run yt-dlp; `lang` (from youtube_lang) asks YouTube for titles, descriptions and chapters in that language."""
     # Lazy import: main_app imports this package at startup.
     from main_app import db as app_db, storage as app_storage
+    from utils.subprocess_registry import tracked_run
     storage = storage or app_storage
     db = db or app_db
     if _ensured_path is not None and _ensured_path == runtime_path(storage) and _ensured_path.exists():
@@ -301,8 +302,8 @@ def run(args: list[str], *, timeout: int, cwd=None, storage=None, db=None,
     leading = [*(['--proxy', proxy_url] if proxy_url else []), *(_configured_extra_args(db) if extra_args else [])]
     leading = with_lang(leading, lang)
     try:
-        result = subprocess.run([str(binary), *leading, *args], capture_output=True, text=True,
-                                timeout=timeout, cwd=cwd)
+        result = tracked_run([str(binary), *leading, *args], capture_output=True, text=True,
+                             timeout=timeout, cwd=cwd)
     except FileNotFoundError as exc:
         raise YtDlpNotInstalled(str(exc)) from exc
     if proxy_url:

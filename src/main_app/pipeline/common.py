@@ -8,7 +8,7 @@ import tempfile
 from contextlib import contextmanager
 import requests
 import requests.exceptions
-from cancel import _check_cancel
+from cancel import ProcessingHardTimeout, _check_cancel
 
 from config import (
     MIN_CUT_CONFIDENCE, ALLOWED_AUDIO_BITRATES, ALLOWED_AUDIO_ENCODER_COMPRESSION_LEVELS,
@@ -22,7 +22,7 @@ from llm_client import (
 import run_context
 from transcriber import CDN_REFUSED_PREFIX
 from utils.errors import (
-    AudioNotReadyError, AudioTooLargeError,
+    AudioNotReadyError, AudioTooLargeError, HelperCrashedError,
     LocalTranscriptionUnavailableError, ModelLoadError, ServiceUnavailableError,
     TranscriptionRejectedError, YouTubeAccessBlockedError, YouTubeVideoUnavailableError,
 )
@@ -119,6 +119,10 @@ def is_transient_error(error: Exception) -> bool:
     Delegates LLM API classification to llm_client.is_retryable_error(), then
     checks network, OOM, CDN and audio-format errors.
     """
+    # Typed before any message pattern: their text may mention words the patterns read as permanent.
+    if isinstance(error, (ProcessingHardTimeout, HelperCrashedError)):
+        return True
+
     # Unconfigured model is operator-fixable but never self-resolves on retry.
     if isinstance(error, ModelNotConfiguredError):
         return False

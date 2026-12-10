@@ -188,6 +188,8 @@ class RunContext:
         # Monotonic start for the hard timeout; only a run that armed it is bound by it.
         self.started_at = time.monotonic()
         self.deadline_armed = False
+        # Episode row before the run started; the cancel outcome compares it with the published one.
+        self.episode_at_start = None
         self._thinking_notices = {}
         self._thinking_notice_lock = threading.Lock()
         self.stage_detail_at = float('-inf')

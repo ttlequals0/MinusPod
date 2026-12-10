@@ -30,7 +30,7 @@ from transcriber import Transcriber, local  # noqa: E402
 from transcriber.helper import HelperClient  # noqa: E402
 from main_app.pipeline.common import is_transient_error
 from transcribe_helper.protocol import LOAD_OOM_MESSAGE  # noqa: E402
-from utils.errors import ModelLoadError  # noqa: E402
+from utils.errors import HelperCrashedError, ModelLoadError  # noqa: E402
 from utils.limiter import ResizableLimiter  # noqa: E402
 
 
@@ -285,6 +285,13 @@ def _chunked(transcribe):
 def test_chunked_model_load_failure_is_raised_without_shrinking_chunks():
     transcribe = MagicMock(side_effect=ModelLoadError('Whisper model could not be loaded'))
     with pytest.raises(ModelLoadError):
+        _chunked(transcribe)
+    assert transcribe.call_count == 1
+
+
+def test_chunked_helper_crash_is_not_read_as_out_of_memory():
+    transcribe = MagicMock(side_effect=HelperCrashedError('killed: out of memory in cuda'))
+    with pytest.raises(HelperCrashedError):
         _chunked(transcribe)
     assert transcribe.call_count == 1
 

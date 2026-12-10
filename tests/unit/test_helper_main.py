@@ -192,7 +192,7 @@ def test_decode_before_load_is_an_error(helper):
 
 
 def test_hostile_text_survives_the_pipe(loaded):
-    text = 'a\rb c\nd\ud800e 日本'
+    text = 'a\rb\u2028c\nd\ud800e \u65e5\u672c'
     segs = [f for f in loaded.decode(text=text) if f['ev'] == 'segment']
     assert len(segs) == 3
     for i, seg in enumerate(segs):

@@ -11,7 +11,7 @@ bootstrap('run_route_snapshot_test_')
 import run_context
 from database import Database
 from main_app import processing
-from main_app.pipeline import common, finalize, admission, failure
+from main_app.pipeline import cancel_outcome, common, finalize, admission, failure
 from main_app.pipeline import publish
 from main_app.pipeline import failure as failure_stage
 from llm_client import ProviderAccountChangedError, ProviderRateLimitedError
@@ -237,7 +237,7 @@ def test_cancellation_writes_no_history_row(temp_db, monkeypatch, dispatched):
     monkeypatch.setattr(finalize, '_finalize_run_log', lambda *a: None)
     monkeypatch.setattr(processing, 'ProcessingQueue', MagicMock())
     monkeypatch.setattr(processing, 'status_service', MagicMock())
-    monkeypatch.setattr(processing, '_cleanup_cancelled_processing_output', lambda *a, **k: (True, False))
+    monkeypatch.setattr(cancel_outcome, 'cleanup_cancelled_output', lambda *a, **k: (True, False))
     def cancel(*args, **kwargs):
         ctx = run_context.current()
         ctx.set_route_snapshot({'detection': {'credential_slot': 'primary'}})

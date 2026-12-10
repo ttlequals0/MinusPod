@@ -16,14 +16,14 @@ from utils.errors import HelperCrashedError, HelperRestartedError, ModelLoadErro
 
 
 def test_round_trip_keeps_floats_and_unicode():
-    frame = {'id': 1, 'ev': 'segment', 'start': 0.1 + 0.2, 'end': 1e-9, 'text': 'café 日本'}
+    frame = {'id': 1, 'ev': 'segment', 'start': 0.1 + 0.2, 'end': 1e-9, 'text': 'caf\u00e9 \u65e5\u672c'}
     out = decode_frame(encode_frame(frame))
     assert out == frame
     assert out['start'] == 0.30000000000000004
 
 
 def test_hostile_text_is_one_line_and_equal():
-    frame = {'id': 2, 'ev': 'segment', 'text': 'a\rb c\nd\ud800e',
+    frame = {'id': 2, 'ev': 'segment', 'text': 'a\rb\u2028c\nd\ud800e',
              'words': [{'word': '\n', 'start': 0.0, 'end': 1.0}]}
     raw = encode_frame(frame)
     assert raw.count(b'\n') == 1 and raw.endswith(b'\n')

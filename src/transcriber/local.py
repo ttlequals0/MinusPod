@@ -1,5 +1,6 @@
 """Local transcription backend: availability, GPU admission, model unload and health."""
 
+import functools
 import importlib.util
 import json
 import logging
@@ -16,7 +17,8 @@ from utils.time import parse_iso_utc, utc_now, utc_now_iso
 from utils.limiter import ResizableLimiter
 from utils.gpu import clear_gpu_memory, get_gpu_device_name, get_gpu_memory_info
 import parakeet_transcriber
-from parakeet_transcriber import ParakeetModelSingleton, ReloadFlagMixin
+from parakeet_transcriber import ParakeetModelSingleton
+from utils.reload_flag import ReloadFlagMixin
 from config import (
     LOCAL_MODEL_IDLE_UNLOAD_SECONDS_MIN,
     WHISPER_BACKEND_LOCAL,
@@ -36,6 +38,7 @@ _WHISPER_PACKAGES = ('ctranslate2', 'faster_whisper')
 logger = logging.getLogger('transcriber')
 
 
+@functools.cache
 def _package_missing(name: str) -> bool:
     try:
         return importlib.util.find_spec(name) is None
@@ -350,10 +353,7 @@ class WhisperModelSingleton(ReloadFlagMixin):
 
     @classmethod
     def unload_model(cls) -> bool:
-        """Retire the helper holding the Whisper model once its decodes end; False if it could not.
-
-        The model lazy-reloads on the next request.
-        """
+        """Retire the helper holding the Whisper model once its decodes end; False if it could not."""
         client = helper.get_client()
         marks = cls._marks_so_far()
         unloaded = False
@@ -376,6 +376,7 @@ class WhisperModelSingleton(ReloadFlagMixin):
     def get_instance(cls, *, load_config: dict | None = None) -> tuple[HelperModel, HelperPipeline]:
         """Return the local model and pipeline, reloading for a captured probe config when needed."""
         _require_local_transcription(WHISPER_BACKEND_LOCAL)
+        cpu_threads = settings._get_whisper_cpu_threads()
         if load_config:
             requested_config = load_config
         else:
@@ -384,10 +385,10 @@ class WhisperModelSingleton(ReloadFlagMixin):
                 'model': cls.get_configured_model(), 'device': device,
                 'compute_type': settings._get_whisper_compute_type(),
                 # Threads only matter on the CPU; keeping them out of the config avoids a pointless GPU reload.
-                'cpu_threads': settings._get_whisper_cpu_threads() if device == 'cpu' else 0}
+                'cpu_threads': cpu_threads if device == 'cpu' else 0}
         device_auto = whisper_device_is_auto()
         force = cls._take_reload()
-        load_extra = {'device_auto': device_auto, 'fallback_cpu_threads': settings._get_whisper_cpu_threads()}
+        load_extra = {'device_auto': device_auto, 'fallback_cpu_threads': cpu_threads}
         try:
             info = helper.get_client().ensure_loaded(WHISPER_BACKEND_LOCAL, requested_config, load_extra, force=force)
         except Exception as exc:

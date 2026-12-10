@@ -33,7 +33,7 @@ class ProcessingHardTimeout(TimeoutError):
 
 
 CANCEL_EXCEPTIONS = (ProcessingCancelled, ProcessingOwnershipLost)
-# Re-raise untouched at sites that must not swallow a run stop; CANCEL_EXCEPTIONS means the user cancelled.
+# Re-raise untouched where a run stop must not be swallowed.
 STOP_EXCEPTIONS = CANCEL_EXCEPTIONS + (ProcessingHardTimeout,)
 
 
@@ -42,8 +42,9 @@ def _check_cancel(cancel_event, slug, episode_id, run_id=None):
     if cancel_event and cancel_event.is_set():
         logger.info(f"[{slug}:{episode_id}] Processing cancelled by user")
         raise ProcessingCancelled()
+    ctx = run_context.current()
     if run_id is None:
-        run_id = getattr(run_context.current(), 'run_id', None)
+        run_id = getattr(ctx, 'run_id', None)
     if run_id:
         state = ProcessingQueue().poll(run_id)
         if state == 'cancel_requested':
@@ -54,16 +55,15 @@ def _check_cancel(cancel_event, slug, episode_id, run_id=None):
         if state != 'running':
             raise ProcessingOwnershipLost(
                 f"Processing ownership lost for {slug}:{episode_id} ({run_id})")
-    _check_deadline(run_id)
+    _check_deadline(run_id, ctx)
 
 
-def _check_deadline(run_id):
-    """Raise once the calling run is older than the hard timeout; after the cancel checks so they win."""
-    ctx = run_context.current()
+def _check_deadline(run_id, ctx):
+    """Raise once the calling run is past the hard timeout; after the cancel checks so they win."""
     if ctx is None or not ctx.deadline_armed or (run_id and ctx.run_id != run_id):
         return
-    limit = processing_timeouts.get_hard_timeout()
-    if time.monotonic() - ctx.started_at >= limit:
+    past, limit = processing_timeouts.past_hard_timeout(time.monotonic() - ctx.started_at)
+    if past:
         raise ProcessingHardTimeout(limit)
 
 

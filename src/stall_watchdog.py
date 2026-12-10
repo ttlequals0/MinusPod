@@ -14,15 +14,23 @@ TICK_SECONDS = 1.0
 STALL_SECONDS = 5.0
 
 
+def stack_position(frame, depth=1):
+    """The innermost `depth` frames as 'file:line name', innermost first."""
+    parts = []
+    while frame is not None and len(parts) < depth:
+        code = frame.f_code
+        parts.append(f"{code.co_filename.rsplit('/', 1)[-1]}:{frame.f_lineno} {code.co_name}")
+        frame = frame.f_back
+    return ' <- '.join(parts)
+
+
 def _thread_positions(skip_ident):
     names = {t.ident: t.name for t in threading.enumerate()}
     lines = []
     for ident, frame in sys._current_frames().items():
         if ident == skip_ident:
             continue
-        lines.append(f"{names.get(ident, ident)} at "
-                     f"{frame.f_code.co_filename.rsplit('/', 1)[-1]}:{frame.f_lineno} "
-                     f"{frame.f_code.co_name}")
+        lines.append(f"{names.get(ident, ident)} at {stack_position(frame)}")
     return '; '.join(lines)
 
 

@@ -26,7 +26,8 @@ from config import (
     PARAKEET_WORD_MAX_S, note_auto_cuda_failure, reset_auto_cuda_failure, resolve_whisper_device,
     whisper_device_is_auto,
 )
-from utils.errors import HelperRestartedError, ModelLoadError
+from utils.errors import ModelLoadError
+from utils.reload_flag import ReloadFlagMixin
 
 logger = logging.getLogger('podcast.parakeet')
 
@@ -442,41 +443,16 @@ def _helper_client():
     return helper.get_client()
 
 
+def _retry_restarted(call, reload):
+    # Function-level for the same reason as _helper_client.
+    from transcriber import helper
+    return helper.retry_restarted(call, reload)
+
+
 def _hold_cancellable(lock):
     # Function-level for the same reason as _helper_client.
     from transcriber import helper
     return helper.hold_cancellable(lock)
-
-
-class ReloadFlagMixin:
-    """Reload flag whose read-and-clear and mark counter are atomic; a subclass declares the three fields."""
-    _flag_lock: threading.Lock
-    _needs_reload: bool
-    _reload_marks: int
-
-    @classmethod
-    def _take_reload(cls) -> bool:
-        with cls._flag_lock:
-            force, cls._needs_reload = cls._needs_reload, False
-        return force
-
-    @classmethod
-    def _mark_reload(cls) -> None:
-        with cls._flag_lock:
-            cls._needs_reload = True
-            cls._reload_marks += 1
-
-    @classmethod
-    def _marks_so_far(cls) -> int:
-        with cls._flag_lock:
-            return cls._reload_marks
-
-    @classmethod
-    def _clear_reload_unless_marked(cls, marks: int) -> None:
-        # A mark made since `marks` is for a model that may still be loading, so it stays.
-        with cls._flag_lock:
-            if cls._reload_marks == marks:
-                cls._needs_reload = False
 
 
 class ParakeetModelSingleton(ReloadFlagMixin):
@@ -718,20 +694,16 @@ def _decode_window(model, samples, rate, window):
     return core_lo, core_hi, words_from_tokens(result.tokens, result.timestamps, start)
 
 
-_DECODE_ATTEMPTS = 3
-
-
 def decode(wav_path: str, language: str | None, workers: int = 1,
            on_progress: Callable[[float, float], None] | None = None) -> list[dict]:
     """Transcribe a preprocessed WAV in the helper; workers is the CPU window concurrency."""
     client = _helper_client()
-    for attempt in range(_DECODE_ATTEMPTS):
+
+    def attempt():
         ParakeetModelSingleton.get_instance()
         # Resolved after the load: an auto fallback to the CPU changes it.
         device = resolve_whisper_device()
-        try:
-            return client.decode_parakeet(wav_path, language, workers, device, on_progress)
-        except HelperRestartedError:
-            # Raised only before anything was sent, so loading again and resubmitting is safe.
-            if attempt == _DECODE_ATTEMPTS - 1:
-                raise
+        return client.decode_parakeet(wav_path, language, workers, device, on_progress)
+
+    # The next attempt reloads through get_instance, so there is nothing to reload in between.
+    return _retry_restarted(attempt, lambda: None)

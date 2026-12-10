@@ -80,6 +80,12 @@ def get_hard_timeout() -> int:
     return _resolve(_HARD_KEY, _HARD_ENV, DEFAULT_HARD_SECONDS)
 
 
+def past_hard_timeout(elapsed: float) -> tuple[bool, int]:
+    """Whether a run or request that has run for `elapsed` seconds is at the hard timeout, with the limit."""
+    limit = get_hard_timeout()
+    return elapsed >= limit, limit
+
+
 def invalidate_cache() -> None:
     with _cache_lock:
         _cache.clear()

@@ -60,7 +60,7 @@ class _FakeModel:
         self.calls.append(len(chunk) / sample_rate)
         if len(self.calls) == 1:
             return _Result([M + 'one', M + 'edge'], [1.0, 28.5])
-        return _Result([M + 'edge', M + 'two.', M + 'при'], [0.5, 2.0, 2.5])
+        return _Result([M + 'edge', M + 'two.', M + '\u043f\u0440\u0438'], [0.5, 2.0, 2.5])
 
 
 def test_decode_dedupes_overlap_and_offsets(tmp_path):
@@ -78,8 +78,8 @@ def test_decode_keeps_non_latin_for_auto(tmp_path):
     path = tmp_path / 'd.wav'
     _write_wav(path, 3.0)
     model = types.SimpleNamespace(
-        recognize=lambda chunk, sample_rate: _Result([M + 'при'], [0.1]))
-    assert _decode(model, path, 'auto')[0]['text'] == 'при'
+        recognize=lambda chunk, sample_rate: _Result([M + '\u043f\u0440\u0438'], [0.1]))
+    assert _decode(model, path, 'auto')[0]['text'] == '\u043f\u0440\u0438'
     assert _decode(model, path, 'en') == []
 
 
@@ -144,7 +144,7 @@ class _SeamModel:
         start = round(float(chunk[0]) * 32768 / 100)
         toks, stamps = [M + f'a{start}'], [1.0]
         if self.foreign:
-            toks.append(M + 'при')
+            toks.append(M + '\u043f\u0440\u0438')
             stamps.append(5.0)
         if self.seam:
             if start:
@@ -201,10 +201,10 @@ def test_equality_cases_exercise_dedupe_and_the_script_filter(tmp_path):
     assert len(_flat_words(_decode(seam, path))) < len(_naive_words(seam, path))
     foreign = _SeamModel(foreign=True)
     naive = _naive_words(foreign, path)
-    assert any(w['word'] == 'при' for w in naive)
-    assert 'при' not in _flat_words(_decode(foreign, path, language='en'))
-    assert 'при' not in _flat_words(_decode(foreign, path, language=None))
-    assert _flat_words(_decode(foreign, path, language='auto')).count('при') > 0
+    assert any(w['word'] == '\u043f\u0440\u0438' for w in naive)
+    assert '\u043f\u0440\u0438' not in _flat_words(_decode(foreign, path, language='en'))
+    assert '\u043f\u0440\u0438' not in _flat_words(_decode(foreign, path, language=None))
+    assert _flat_words(_decode(foreign, path, language='auto')).count('\u043f\u0440\u0438') > 0
 
 
 def test_decode_windows_output_survives_the_json_pipe_unchanged(tmp_path):

@@ -102,7 +102,7 @@ class _Server:
 
     def watchdog(self) -> None:
         self.stopping.wait()
-        # a load holding the GIL in native code cannot run this either; the parent escalates to SIGKILL
+        # A load holding the GIL in native code cannot run this; the parent escalates to SIGKILL.
         if not self.finished.wait(DECODE_JOIN_S):
             sys.stderr.flush()
             os._exit(self.exit_code)

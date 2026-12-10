@@ -14,6 +14,7 @@ from tests.app_bootstrap import bootstrap
 bootstrap('helper_lifetime_')
 
 import main_app
+import processing_timeouts
 import parakeet_transcriber as pt
 import run_context
 import transcriber as transcriber_mod
@@ -55,7 +56,7 @@ def live(monkeypatch, tmp_path):
     monkeypatch.setattr(helper, 'CANCEL_GRACE_S', 3.0)
     monkeypatch.setattr(helper, 'EXIT_WAIT_S', 3.0)
     monkeypatch.setattr(helper, 'TERM_WAIT_S', 1.0)
-    monkeypatch.setattr(helper, 'get_hard_timeout', lambda: 7200)
+    monkeypatch.setattr(processing_timeouts, 'get_hard_timeout', lambda: 7200)
     client = HelperClient(command=[sys.executable, '-u', str(FAKE_MAIN)], src_dir=str(ROOT / 'src'))
     env = types.SimpleNamespace(client=client, spawned=[], alive_at_spawn=[], model='ok', compute='int8')
     real_spawn = client._spawn
@@ -118,7 +119,7 @@ def test_oom_ladder_restarts_the_helper_with_a_fresh_process_and_halves_the_batc
 
 
 def test_hard_timeout_ends_a_hung_decode_through_the_transcriber(live, monkeypatch):
-    monkeypatch.setattr(helper, 'get_hard_timeout', lambda: 1)
+    monkeypatch.setattr(processing_timeouts, 'get_hard_timeout', lambda: 1)
     unloads = []
     real_unload = local._unload_local_models
     monkeypatch.setattr(local, '_unload_local_models', lambda: unloads.append(1) or real_unload())
