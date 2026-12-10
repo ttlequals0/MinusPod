@@ -1,7 +1,4 @@
-"""Anchor a cut at an ad-break cue and join the gaps between the ads that follow it.
-
-Markers stay separate so attribution is kept; touching spans merge at cut time. Pure: no DB, LLM or IO.
-"""
+"""Anchor a cut at an ad-break cue and join the gaps between the ads that follow it."""
 from __future__ import annotations
 
 import copy
@@ -40,7 +37,7 @@ JOIN_FLAG = 'INFO: Gap to the next ad cut (block reach)'
 
 # Marker keys a block edit writes or drops; copied onto the saved marker that mirrors a cut.
 _SYNC_KEYS = (
-    'start', 'end', 'cue_snap', 'cue_block', '_skip_pattern_learning',
+    'start', 'end', 'cue_snap', 'cue_block',
     'end_extended_by_content', 'tail_splice_snap',
     'quote_aligned_start', 'quote_start', 'quote_aligned_end', 'quote_end',
     'word_timed_start', 'word_timed_end', 'reviewer_locked_start', 'reviewer_locked_end',
@@ -71,7 +68,6 @@ def _finish_edit(marker: dict, flag: str) -> None:
     invalidate_quote_alignment(marker)
     invalidate_word_timed_edges(marker)
     drop_stale_reviewer_locks(marker)
-    marker['_skip_pattern_learning'] = True
     _add_flag(marker, flag)
 
 
@@ -103,18 +99,13 @@ def _extend_end(marker: dict, new_end: float) -> None:
     block.setdefault('original_end', float(marker['end']))
     invalidate_tail_provenance(marker, new_end)
     marker['end'] = round(new_end, 3)
+    block['extended_end'] = marker['end']
     _finish_edit(marker, JOIN_FLAG)
 
 
 def anchor_cue_blocks(markers: list[dict], cues: list, settings: dict,
                       protected=()) -> list[dict]:
-    """Anchor cuts at ad-break cues and join the gaps after them, in place.
-
-    ``settings`` carries the resolved ``block_reach``, ``snap_confidence`` and ``cut_matches``;
-    ``protected`` is spans (dicts with start/end) a block never crosses: kept audio, user rejects
-    and trims, standing reviewer rejects. Returns one summary dict per changed block, each with the
-    changed ``markers``, so the caller can mirror them onto saved masters.
-    """
+    """Anchor cuts at ad-break cues and join the gaps after them, in place; one summary per changed block."""
     reach = float(settings.get('block_reach') or 0.0)
     if reach <= 0 or not markers or not cues:
         return []
@@ -128,9 +119,8 @@ def anchor_cue_blocks(markers: list[dict], cues: list, settings: dict,
                  if _cue_role(c) in AUDIO_CUE_START_EDGE_ROLES + AUDIO_CUE_END_EDGE_ROLES]
 
     cut = sorted((m for m in markers if _eligible(m)), key=lambda m: m['start'])
-    # Ineligible markers in the list (kept, rejected) are barriers; a held one is not.
-    barriers = [*protected, *(m for m in markers
-                              if not _eligible(m) and not is_pending_review(m))]
+    # Every ineligible marker (kept, rejected, held) is a barrier; a held span's audio awaits review.
+    barriers = [*protected, *(m for m in markers if not _eligible(m))]
 
     def blocked(lo: float, hi: float, origin) -> bool:
         if hi - lo <= EDGE_TOLERANCE:

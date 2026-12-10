@@ -1147,9 +1147,28 @@ def note_fold(target: dict, other: dict) -> None:
         note_merged_members(target, other)
 
 
+def _pre_block_bounds(ad: dict) -> tuple[float, float]:
+    """The marker's edges before a cue block moved or extended them; an edge edited since stays as is."""
+    lo, hi = ad['start'], ad['end']
+    record = (ad.get('cue_snap') or {}).get('start')
+    if isinstance(record, dict) and record.get('block_anchor'):
+        original = record.get('original')
+        shift = record.get('shift_seconds')
+        if (original is not None and shift is not None
+                and abs(lo - (original + shift)) <= EDGE_TOLERANCE):
+            lo = max(lo, original)
+    block = ad.get('cue_block')
+    if isinstance(block, dict):
+        original, extended = block.get('original_end'), block.get('extended_end')
+        if (original is not None and extended is not None
+                and abs(hi - extended) <= EDGE_TOLERANCE):
+            hi = min(hi, original)
+    return (lo, hi) if hi > lo else (ad['start'], ad['end'])
+
+
 def learning_bounds(ad: dict) -> tuple[float, float]:
-    """The measured extent: the bounds minus absorbed silence at either edge."""
-    start, end = ad['start'], ad['end']
+    """The measured extent: the pre-block bounds minus absorbed silence at either edge."""
+    start, end = _pre_block_bounds(ad)
     spans = silent_absorbed_spans(ad)
     lo, hi = start, end
     for a, b in sorted(spans):

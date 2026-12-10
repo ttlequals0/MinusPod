@@ -1,5 +1,6 @@
 """Unit tests for cue block anchoring: cuts start at an ad-break cue and gaps between the ads that follow close."""
 import copy
+import json
 import os
 import tempfile
 
@@ -14,6 +15,7 @@ from ad_detector.cue_block_anchor import (
 from ad_detector.cue_boundary_snap import SNAP_GAP_SECONDS, cue_snap_edge_limit
 from audio_analysis.base import AudioSegmentSignal
 from audio_processor import AudioProcessor
+from utils.markers import learning_bounds, parse_ad_markers
 from utils.time import merge_cut_spans
 
 SETTINGS = {'block_reach': 180.0, 'snap_confidence': 0.8, 'cut_matches': True}
@@ -51,7 +53,7 @@ def test_start_anchored_at_cue_start_when_cutting_matches():
     record = ads[0]['cue_snap']['start']
     assert record['block_anchor'] is True and record['original'] == 100.0
     assert record['remove_with_ad'] is True and record['template_id'] == 7
-    assert ads[0]['_skip_pattern_learning'] is True
+    assert '_skip_pattern_learning' not in ads[0]
     assert ANCHOR_FLAG in ads[0]['validation']['flags']
     assert cue_snap_edge_limit(record, 'start') == pytest.approx(60.0 - SNAP_GAP_SECONDS)
 
@@ -225,13 +227,22 @@ def test_duplicate_match_of_the_same_cue_does_not_stop():
     assert ads[0]['start'] == pytest.approx(59.95)
 
 
-def test_held_marker_in_gap_is_untouched_and_not_a_stop():
+def test_held_marker_in_gap_is_untouched_and_stops_the_join():
     held = _ad(170.0, 240.0, held_for_review=True, was_cut=False)
     ads = [_ad(100.0, 160.0), held, _ad(250.0, 300.0)]
     anchor_cue_blocks(ads, [_cue(60.0, 68.0)], SETTINGS)
     assert (held['start'], held['end']) == (170.0, 240.0)
     assert 'cue_snap' not in held and 'cue_block' not in held
-    assert ads[0]['end'] == 250.0
+    assert ads[0]['end'] == 160.0
+    assert (ads[2]['start'], ads[2]['end']) == (250.0, 300.0)
+
+
+def test_held_marker_between_cue_and_first_cut_blocks_the_anchor():
+    held = _ad(80.0, 95.0, held_for_review=True, was_cut=False)
+    ads = [held, _ad(100.0, 160.0)]
+    out = anchor_cue_blocks(ads, [_cue(60.0, 68.0)], SETTINGS)
+    assert out == []
+    assert (ads[1]['start'], ads[1]['end']) == (100.0, 160.0)
 
 
 def test_held_marker_is_never_the_anchor_target():
@@ -274,7 +285,7 @@ def test_sync_copies_the_edit_onto_a_separate_master():
     assert (master['start'], master['end']) == (cut['start'], cut['end'])
     assert master['cue_snap']['start']['block_anchor'] is True
     assert master['cue_snap'] is not cut['cue_snap']
-    assert master['_skip_pattern_learning'] is True
+    assert '_skip_pattern_learning' not in master
     assert 'reviewer_locked_start' not in master
     assert {ANCHOR_FLAG, JOIN_FLAG} <= set(master['validation']['flags'])
 
@@ -304,3 +315,38 @@ def test_sync_keys_cover_every_field_a_block_edit_writes():
         for old, new in zip(before, ads, strict=True):
             touched = {k for k in set(old) | set(new) if old.get(k) != new.get(k)}
             assert touched - {'validation'} <= set(_SYNC_KEYS)
+
+
+def test_learning_bounds_use_the_original_read():
+    anchored = [_ad(100.0, 160.0)]
+    anchor_cue_blocks(anchored, [_cue(60.0, 68.0)], SETTINGS)
+    assert learning_bounds(anchored[0]) == (100.0, 160.0)
+
+    extended = [_ad(60.0, 100.0), _ad(150.0, 200.0)]
+    anchor_cue_blocks(extended, [_cue(60.0, 68.0)], SETTINGS)
+    assert extended[0]['end'] == 150.0
+    assert learning_bounds(extended[0]) == (60.0, 100.0)
+
+    both = [_ad(100.0, 160.0), _ad(250.0, 300.0)]
+    anchor_cue_blocks(both, [_cue(60.0, 68.0)], SETTINGS)
+    assert (both[0]['start'], both[0]['end']) == (pytest.approx(59.95), 250.0)
+    assert learning_bounds(both[0]) == (100.0, 160.0)
+
+
+def test_learning_bounds_survive_the_saved_json_round_trip():
+    ads = [_ad(100.0, 160.0), _ad(250.0, 300.0)]
+    anchor_cue_blocks(ads, [_cue(60.0, 68.0)], SETTINGS)
+    loaded = parse_ad_markers(json.dumps(ads))
+    assert learning_bounds(loaded[0]) == (100.0, 160.0)
+
+
+def test_learning_bounds_ignore_the_record_once_an_edge_was_edited():
+    ads = [_ad(100.0, 160.0), _ad(250.0, 300.0)]
+    anchor_cue_blocks(ads, [_cue(60.0, 68.0)], SETTINGS)
+    ads[0]['start'], ads[0]['end'] = 120.0, 240.0
+    assert learning_bounds(ads[0]) == (120.0, 240.0)
+
+
+def test_learning_bounds_unchanged_without_a_block_record():
+    ad = _ad(100.0, 160.0, cue_snap={'start': {'original': 110.0, 'shift_seconds': -10.0}})
+    assert learning_bounds(ad) == (100.0, 160.0)

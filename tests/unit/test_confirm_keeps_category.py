@@ -70,6 +70,19 @@ def test_confirm_passes_marker_category(client, category, expected):
     assert learn.call_args.kwargs['category'] == expected
 
 
+def test_confirm_of_a_block_marker_learns_the_original_read(client):
+    marker = {'start': 0.0, 'end': 30.0, 'confidence': 0.9,
+              'cue_snap': {'start': {'original': 5.0, 'shift_seconds': -5.0, 'block_anchor': True}},
+              'cue_block': {'original_end': 25.0, 'extended_end': 30.0}}
+    db = _mock_db([marker])
+    with patch('pattern_service.TextPatternMatcher') as matcher:
+        learn = matcher.return_value.create_patterns_from_ad
+        learn.return_value = []
+        resp = _post(client, db, {'type': 'confirm', 'original_ad': {'start': 0.0, 'end': 30.0, 'sponsor': SPONSOR}})
+    assert resp.status_code == 200
+    assert learn.call_args.args[1:3] == (5.0, 25.0)
+
+
 def test_confirm_without_a_matching_marker_passes_none(client):
     db = _mock_db([{'start': 500.0, 'end': 560.0, 'category': 'interaction'}])
     with patch('pattern_service.TextPatternMatcher') as matcher:

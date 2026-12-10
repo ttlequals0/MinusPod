@@ -81,10 +81,10 @@ Some breaks open with a bumper cue, then run several reads with host lead-ins an
 
 - **Anchor.** An ad-break cue (role `boundary` or `start`) at or above the snap confidence floor moves the start of the first cut that begins within the reach of the cue's end back to the cue. The start lands 0.05 seconds before the cue when the cue is cut with the ad (template or feed **Cut matched cue audio**, and **Remove cue with ad**), else 0.05 seconds after it. A cue already inside a cut only joins gaps.
 - **Join.** From the anchored cut, each following cut that starts within the reach of the block's end is joined: the earlier cut's end runs to the next cut's start. Cuts stay separate markers, so sponsor and category attribution is kept, and the cut step merges them into one removed span.
-- **Stops.** A block never crosses kept audio, a false-positive correction, a saved trim, a standing reviewer reject, a confident show intro or outro cue, or another ad-break or end cue. A cut approved by hand keeps its edges, and a marker held for review inside a gap is left as it is.
-- **Learning.** A cut a block moved or extended is not used to learn patterns, so the added audio never becomes a sponsor's pattern text or fingerprint.
+- **Stops.** A block never crosses kept audio, a false-positive correction, a saved trim, a standing reviewer reject, a confident show intro or outro cue, or another ad-break or end cue. A marker held for review is a stop as well, so audio waiting on review is never cut by a block. A cut approved by hand keeps its edges.
+- **Learning.** Patterns are learned from the original read, not the span a block added. The marker keeps its pre-block edges (`cue_snap.start.original`, `cue_block.original_end`), so the added audio never becomes a sponsor's pattern text or fingerprint, including when you confirm the marker by hand. An edge you edit afterwards is used as you set it.
 
-A moved start is stored as a cue snap with `block_anchor` set, so the cue reports a `snap` outcome and shows the "Cue snapped" badge. An extended end keeps its earlier value in `cue_block.original_end`. A recut keeps the saved block.
+A moved start is stored as a cue snap with `block_anchor` set, so the cue reports a `snap` outcome and shows the "Cue snapped" badge. An extended end keeps its earlier value in `cue_block.original_end` and the new one in `cue_block.extended_end`. A recut keeps the saved block.
 
 ### Silence snap
 
