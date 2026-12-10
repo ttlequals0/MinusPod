@@ -1540,6 +1540,8 @@ class SchemaMixin(DeferredUpgradeMixin):
             'CREATE INDEX IF NOT EXISTS idx_episodes_podcast_status ON episodes(podcast_id, status)',
             # Published date for sorting recent episodes
             'CREATE INDEX IF NOT EXISTS idx_episodes_published ON episodes(published_at DESC)',
+            # Pending YouTube metadata backfill: lets the 10-minute poll skip every stamped episode
+            'CREATE INDEX IF NOT EXISTS idx_episodes_yt_metadata_pending ON episodes(podcast_id, published_at DESC, id DESC) WHERE yt_metadata_at IS NULL',
             # Recents feed: status filter plus publish-date order
             'CREATE INDEX IF NOT EXISTS idx_episodes_status_published ON episodes(status, published_at DESC, id DESC)',
             # Pattern corrections queries
