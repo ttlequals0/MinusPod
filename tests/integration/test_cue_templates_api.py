@@ -371,6 +371,25 @@ def test_settings_validation_for_new_keys(app_client):
     db.reset_setting('audio_cue_template_score')
 
 
+def test_block_reach_setting_round_trip_and_range(app_client):
+    from tests.integration.openapi_conformance import assert_response_conforms
+    hdr = _csrf(app_client)
+    for bad in (-1, 601):
+        assert app_client.put('/api/v1/settings/ad-detection',
+                              json={'audioCueBlockReachSeconds': bad},
+                              headers=hdr).status_code == 400
+    ok = app_client.put('/api/v1/settings/ad-detection',
+                        json={'audioCueBlockReachSeconds': 180}, headers=hdr)
+    assert ok.status_code == 200
+    resp = app_client.get('/api/v1/settings')
+    assert_response_conforms('get', '/settings', resp)
+    assert resp.get_json()['audioCueBlockReachSeconds'] == {'value': 180.0, 'isDefault': False}
+    from api import get_database
+    get_database().reset_setting('audio_cue_block_reach_seconds')
+    default = app_client.get('/api/v1/settings').get_json()['audioCueBlockReachSeconds']
+    assert default == {'value': 0.0, 'isDefault': True}
+
+
 def test_xep_intro_max_duration_from_db(app_client, seeded, monkeypatch):
     """DB setting audio_cue_capture_max_intro_seconds flows into discover_cross_episode_cues as intro_max_duration."""
     import audio_fingerprinter as afp_module

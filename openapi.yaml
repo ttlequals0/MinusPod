@@ -1411,6 +1411,13 @@ paths:
                   minimum: 0.5
                   maximum: 30.0
                   description: Per-feed snap lag window (seconds) after an ad edge. null inherits the global audio_cue_snap_lag_seconds setting.
+                cueBlockReachOverride:
+                  type:
+                    - number
+                    - 'null'
+                  minimum: 0.0
+                  maximum: 600.0
+                  description: Per-feed cue block reach (seconds). When an ad-break cue is followed by ads within this reach, the cut starts at the cue and gaps between those ads are cut too. 0 turns it off. null inherits the global audio_cue_block_reach_seconds setting.
                 silenceSnapEnabled:
                   type:
                     - boolean
@@ -8836,6 +8843,12 @@ paths:
                   example: 4.0
                   minimum: 0.5
                   maximum: 30
+                audioCueBlockReachSeconds:
+                  type: number
+                  description: Cue block reach. When an ad-break cue is followed by ads within this many seconds, the cut starts at the cue and gaps between those ads are cut too (default 0, off).
+                  example: 0
+                  minimum: 0
+                  maximum: 600
                 audioCueCaptureMinSeconds:
                   type: number
                   description: Shortest cue a user may bracket (default 0.2s).
@@ -17945,6 +17958,13 @@ components:
           minimum: 0.5
           maximum: 30.0
           description: Per-feed snap lag window (seconds) after an ad edge. null inherits the global audio_cue_snap_lag_seconds setting.
+        cueBlockReachOverride:
+          type:
+            - number
+            - 'null'
+          minimum: 0.0
+          maximum: 600.0
+          description: Per-feed cue block reach (seconds). When an ad-break cue is followed by ads within this reach, the cut starts at the cue and gaps between those ads are cut too. 0 turns it off. null inherits the global audio_cue_block_reach_seconds setting.
         silenceSnapEnabled:
           type:
             - boolean
@@ -20561,6 +20581,14 @@ components:
         audioCueSnapLagSeconds:
           type: object
           description: How far past the ad edge a cue may sit to be eligible for snapping, seconds (default 4.0).
+          properties:
+            value:
+              type: number
+            isDefault:
+              type: boolean
+        audioCueBlockReachSeconds:
+          type: object
+          description: Cue block reach, seconds; 0 turns it off (default 0).
           properties:
             value:
               type: number

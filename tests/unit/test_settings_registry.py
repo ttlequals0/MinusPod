@@ -261,7 +261,8 @@ EXPECTED_AD_RESET_KEYS = {
     'audio_cue_formant_atten_db', 'audio_cue_create_from_pairs',
     'audio_cue_cut_matches',
     'audio_cue_snap_confidence', 'audio_cue_snap_lead_seconds',
-    'audio_cue_snap_lag_seconds', 'audio_cue_capture_min_seconds',
+    'audio_cue_snap_lag_seconds', 'audio_cue_block_reach_seconds',
+    'audio_cue_capture_min_seconds',
     'audio_cue_capture_max_seconds', 'audio_cue_capture_max_intro_seconds',
     'audio_cue_capture_max_outro_seconds', 'audio_cue_pair_confidence',
     'audio_cue_pair_min_break_seconds', 'audio_cue_pair_max_break_seconds',
@@ -575,7 +576,7 @@ class TestGetDefaults:
             spec.payload_key for spec in SETTINGS_REGISTRY.values()
             if spec.payload_key
         }
-        assert len(payload_keys) == 207
+        assert len(payload_keys) == 208
         assert 'systemoneBaseUrl' in payload_keys
         assert 'failoverWhisperMaxAttempts' in payload_keys
         assert 'audioCuePairOrientWindowSeconds' not in payload_keys

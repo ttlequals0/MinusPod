@@ -10,6 +10,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', 'src'))
 from config import (
     resolve_feed_cue_settings,
     AUDIO_CUE_SNAP_CONFIDENCE,
+    AUDIO_CUE_BLOCK_REACH_SECONDS,
     AUDIO_CUE_PAIR_MIN_BREAK_SECONDS,
     AUDIO_CUE_PAIR_MAX_BREAK_SECONDS,
     AUDIO_CUE_PAIR_MAX_BREAK_FRACTION,
@@ -40,6 +41,7 @@ class _DB:
             'cue_snap_confidence_override': self._overrides.get('cue_snap_confidence_override'),
             'cue_snap_lead_override': self._overrides.get('cue_snap_lead_override'),
             'cue_snap_lag_override': self._overrides.get('cue_snap_lag_override'),
+            'cue_block_reach_override': self._overrides.get('cue_block_reach_override'),
         }
 
     def get_setting_bool(self, key, default=False):
@@ -121,6 +123,23 @@ def test_snap_lag_override_wins():
     assert resolve_feed_cue_settings(db, 1)['snap_lag'] == 2.0
 
 
+def test_block_reach_override_wins():
+    db = _DB(overrides={'cue_block_reach_override': 180.0},
+             global_vals={'audio_cue_block_reach_seconds': 60.0})
+    assert resolve_feed_cue_settings(db, 1)['block_reach'] == 180.0
+
+
+def test_block_reach_zero_override_turns_feed_off():
+    db = _DB(overrides={'cue_block_reach_override': 0.0},
+             global_vals={'audio_cue_block_reach_seconds': 60.0})
+    assert resolve_feed_cue_settings(db, 1)['block_reach'] == 0.0
+
+
+def test_null_block_reach_uses_global():
+    db = _DB(global_vals={'audio_cue_block_reach_seconds': 90.0})
+    assert resolve_feed_cue_settings(db, 1)['block_reach'] == 90.0
+
+
 # NULL override falls back to global
 
 def test_null_override_uses_global_create_from_pairs():
@@ -153,6 +172,7 @@ def test_all_null_uses_code_defaults():
     assert result['snap_confidence'] == AUDIO_CUE_SNAP_CONFIDENCE
     assert result['snap_lead'] == DEFAULT_SNAP_LEAD_SECONDS
     assert result['snap_lag'] == DEFAULT_SNAP_LAG_SECONDS
+    assert result['block_reach'] == AUDIO_CUE_BLOCK_REACH_SECONDS == 0.0
 
 
 # Single getter call
@@ -186,6 +206,7 @@ def test_override_error_still_uses_globals():
             'audio_cue_snap_confidence': 0.77,
             'audio_cue_snap_lead_seconds': 3.5,
             'audio_cue_snap_lag_seconds': 1.5,
+            'audio_cue_block_reach_seconds': 120.0,
             'audio_cue_pair_min_break_seconds': 12.0,
             'audio_cue_pair_max_break_seconds': 200.0,
             'audio_cue_pair_max_break_fraction': 0.4,
@@ -196,6 +217,7 @@ def test_override_error_still_uses_globals():
     assert result['snap_confidence'] == 0.77
     assert result['snap_lead'] == 3.5
     assert result['snap_lag'] == 1.5
+    assert result['block_reach'] == 120.0
     assert result['pair_min_break'] == 12.0
 
 
@@ -231,3 +253,12 @@ def test_cut_matches_inherits_global_and_defaults_off():
     db = _DB(global_vals={'audio_cue_cut_matches': True})
     assert resolve_feed_cue_settings(db, 1)['cut_matches'] is True
     assert resolve_feed_cue_settings(None, 1)['cut_matches'] is False
+
+
+def test_block_reach_override_column_round_trips_through_the_database(temp_db):
+    pid = temp_db.create_podcast('feed', 'http://x/rss', 'Feed')
+    assert temp_db.get_podcast_cue_settings_overrides(pid)['cue_block_reach_override'] is None
+    temp_db.update_podcast('feed', cue_block_reach_override=150.0)
+    assert resolve_feed_cue_settings(temp_db, pid)['block_reach'] == 150.0
+    temp_db.update_podcast('feed', cue_block_reach_override=None)
+    assert resolve_feed_cue_settings(temp_db, pid)['block_reach'] == 0.0

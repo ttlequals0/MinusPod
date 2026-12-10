@@ -434,6 +434,7 @@ class PodcastMixin:
         'cue_snap_confidence_override',
         'cue_snap_lead_override',
         'cue_snap_lag_override',
+        'cue_block_reach_override',
     )
 
     # Boundary-snap opt-in flags (NULL/0 = off, 1 = on; no global to inherit).

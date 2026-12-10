@@ -700,6 +700,7 @@ class SchemaMixin(DeferredUpgradeMixin):
             ('cue_snap_confidence_override', 'REAL'),
             ('cue_snap_lead_override', 'REAL'),
             ('cue_snap_lag_override', 'REAL'),
+            ('cue_block_reach_override', 'REAL'),
             ('silence_snap_enabled', 'INTEGER'),
             ('transition_snap_enabled', 'INTEGER'),
             # Layer 3 cross-fetch differential opt-in

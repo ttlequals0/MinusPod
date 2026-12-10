@@ -579,6 +579,7 @@ _CUE_FLOAT_OVERRIDE_FIELDS = [
     ('cueSnapConfidenceOverride',      'cue_snap_confidence_override',         0.0, 1.0),
     ('cueSnapLeadOverride',            'cue_snap_lead_override',               0.5, 30.0),
     ('cueSnapLagOverride',             'cue_snap_lag_override',                0.5, 30.0),
+    ('cueBlockReachOverride',          'cue_block_reach_override',             0.0, 600.0),
     ('maxAdDurationOverride',          'max_ad_duration_override',             1.0, 3600.0),
     ('adDetectionExcludeStartOverride', 'ad_detection_exclude_start_override', 0.0, 600.0),
     ('maxAdDurationRejectOverride',    'max_ad_duration_reject_override',      30.0, 3600.0),

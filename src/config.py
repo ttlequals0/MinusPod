@@ -784,6 +784,7 @@ AUDIO_CUE_FORMANT_ATTEN_DB = 0.0
 AUDIO_CUE_SNAP_LEAD_SECONDS = 10.0      # Fallback; live value from audio_cue_snap_lead_seconds
 AUDIO_CUE_SNAP_LAG_SECONDS = 4.0       # Fallback; live value from audio_cue_snap_lag_seconds
 AUDIO_CUE_SNAP_CONFIDENCE = 0.80        # Min cue confidence to move an ad edge
+AUDIO_CUE_BLOCK_REACH_SECONDS = 0.0     # Cue block reach; 0 = off, live value from audio_cue_block_reach_seconds
 AUDIO_CUE_CAPTURE_MIN_SECONDS = 0.20    # Shortest cue a user may bracket (match-reliability floor)
 AUDIO_CUE_CAPTURE_MAX_SECONDS = 10.0    # Longest cue a user may bracket
 AUDIO_CUE_CAPTURE_MAX_INTRO_SECONDS = 60.0  # Longest show-intro stinger a user may bracket
@@ -1289,6 +1290,7 @@ _CUE_FLOAT_KNOBS = [
     ('cue_snap_confidence_override',      'audio_cue_snap_confidence',         AUDIO_CUE_SNAP_CONFIDENCE,           'snap_confidence'),
     ('cue_snap_lead_override',            'audio_cue_snap_lead_seconds',       AUDIO_CUE_SNAP_LEAD_SECONDS,         'snap_lead'),
     ('cue_snap_lag_override',             'audio_cue_snap_lag_seconds',        AUDIO_CUE_SNAP_LAG_SECONDS,          'snap_lag'),
+    ('cue_block_reach_override',          'audio_cue_block_reach_seconds',     AUDIO_CUE_BLOCK_REACH_SECONDS,       'block_reach'),
 ]
 
 

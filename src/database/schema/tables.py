@@ -106,6 +106,7 @@ TABLE_DDL['podcasts'] = """CREATE TABLE IF NOT EXISTS podcasts (
     cue_snap_confidence_override REAL,
     cue_snap_lead_override REAL,
     cue_snap_lag_override REAL,
+    cue_block_reach_override REAL,
     -- Boundary-snap opt-in flags (NULL/0 = off, 1 = on; no global to inherit)
     silence_snap_enabled INTEGER,
     transition_snap_enabled INTEGER,

@@ -39,6 +39,7 @@ class _StubDB:
             'cue_snap_confidence_override': None,
             'cue_snap_lead_override': None,
             'cue_snap_lag_override': None,
+            'cue_block_reach_override': None,
         }
 
     def get_setting_bool(self, key, default=False):
