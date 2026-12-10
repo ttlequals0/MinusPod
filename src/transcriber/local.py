@@ -16,7 +16,7 @@ from utils.time import parse_iso_utc, utc_now, utc_now_iso
 from utils.limiter import ResizableLimiter
 from utils.gpu import clear_gpu_memory, get_gpu_device_name, get_gpu_memory_info
 import parakeet_transcriber
-from parakeet_transcriber import ParakeetModelSingleton
+from parakeet_transcriber import ParakeetModelSingleton, ReloadFlagMixin
 from config import (
     LOCAL_MODEL_IDLE_UNLOAD_SECONDS_MIN,
     WHISPER_BACKEND_LOCAL,
@@ -86,7 +86,8 @@ _last_local_decode_at = time.monotonic()
 def _local_decode_activity():
     global _local_decode_count, _last_local_decode_at
     with _local_activity:
-        _local_activity.wait_for(lambda: not _local_probe_active)
+        while not _local_activity.wait_for(lambda: not _local_probe_active, helper.CONSUMER_POLL_SECONDS):
+            run_context.raise_if_cancelled()
         _local_decode_count += 1
     try:
         yield
@@ -318,8 +319,10 @@ def probe_local_transcription(request_config: dict) -> dict:
                               'observed_at': utc_now().isoformat().replace('+00:00', 'Z')}}
 
 
-class WhisperModelSingleton:
+class WhisperModelSingleton(ReloadFlagMixin):
+    _flag_lock = threading.Lock()
     _needs_reload = False
+    _reload_marks = 0
 
     @classmethod
     def get_configured_model(cls) -> str:
@@ -341,7 +344,7 @@ class WhisperModelSingleton:
     @classmethod
     def mark_for_reload(cls):
         """Mark the model for reload on next use."""
-        cls._needs_reload = True
+        cls._mark_reload()
         reset_auto_cuda_failure()
         logger.info("Whisper model marked for reload")
 
@@ -352,6 +355,7 @@ class WhisperModelSingleton:
         The model lazy-reloads on the next request.
         """
         client = helper.get_client()
+        marks = cls._marks_so_far()
         unloaded = False
         if client.is_loaded(WHISPER_BACKEND_LOCAL):
             logger.info(f"Unloading Whisper model: {client.current_model()}")
@@ -361,7 +365,7 @@ class WhisperModelSingleton:
             clear_gpu_memory()
             logger.info("Local models unloaded")
             unloaded = True
-        cls._needs_reload = False
+        cls._clear_reload_unless_marked(marks)
         return unloaded
 
     @classmethod
@@ -382,7 +386,7 @@ class WhisperModelSingleton:
                 # Threads only matter on the CPU; keeping them out of the config avoids a pointless GPU reload.
                 'cpu_threads': settings._get_whisper_cpu_threads() if device == 'cpu' else 0}
         device_auto = whisper_device_is_auto()
-        force, cls._needs_reload = cls._needs_reload, False
+        force = cls._take_reload()
         load_extra = {'device_auto': device_auto, 'fallback_cpu_threads': settings._get_whisper_cpu_threads()}
         try:
             info = helper.get_client().ensure_loaded(WHISPER_BACKEND_LOCAL, requested_config, load_extra, force=force)

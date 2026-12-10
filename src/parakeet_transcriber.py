@@ -442,7 +442,44 @@ def _helper_client():
     return helper.get_client()
 
 
-class ParakeetModelSingleton:
+def _hold_cancellable(lock):
+    # Function-level for the same reason as _helper_client.
+    from transcriber import helper
+    return helper.hold_cancellable(lock)
+
+
+class ReloadFlagMixin:
+    """Reload flag whose read-and-clear and mark counter are atomic; a subclass declares the three fields."""
+    _flag_lock: threading.Lock
+    _needs_reload: bool
+    _reload_marks: int
+
+    @classmethod
+    def _take_reload(cls) -> bool:
+        with cls._flag_lock:
+            force, cls._needs_reload = cls._needs_reload, False
+        return force
+
+    @classmethod
+    def _mark_reload(cls) -> None:
+        with cls._flag_lock:
+            cls._needs_reload = True
+            cls._reload_marks += 1
+
+    @classmethod
+    def _marks_so_far(cls) -> int:
+        with cls._flag_lock:
+            return cls._reload_marks
+
+    @classmethod
+    def _clear_reload_unless_marked(cls, marks: int) -> None:
+        # A mark made since `marks` is for a model that may still be loading, so it stays.
+        with cls._flag_lock:
+            if cls._reload_marks == marks:
+                cls._needs_reload = False
+
+
+class ParakeetModelSingleton(ReloadFlagMixin):
     """Parent-side handle on the Parakeet model held by the transcription helper."""
     _lock = threading.Lock()
     _flag_lock = threading.Lock()
@@ -451,11 +488,10 @@ class ParakeetModelSingleton:
 
     @classmethod
     def get_instance(cls):
-        with cls._lock:
+        with _hold_cancellable(cls._lock):
             client = _helper_client()
             device = resolve_whisper_device()
-            with cls._flag_lock:
-                force, cls._needs_reload = cls._needs_reload, False
+            force = cls._take_reload()
             try:
                 return cls._load(client, device, force)
             except ModelLoadError as err:
@@ -496,18 +532,14 @@ class ParakeetModelSingleton:
     def unload_model(cls) -> bool:
         """Retire the helper holding the Parakeet model once its decodes end; False if it could not."""
         client = _helper_client()
-        with cls._flag_lock:
-            marks = cls._reload_marks
+        marks = cls._marks_so_far()
         unloaded = False
         if client.is_loaded('parakeet'):
             if not client.terminate():
                 # A load is in flight and produces a fresh model; this unload does nothing.
                 return False
             unloaded = True
-        with cls._flag_lock:
-            # A reload marked while this ran is for a model that may still be loading, so it stays.
-            if cls._reload_marks == marks:
-                cls._needs_reload = False
+        cls._clear_reload_unless_marked(marks)
         return unloaded
 
     @classmethod
@@ -516,9 +548,7 @@ class ParakeetModelSingleton:
 
     @classmethod
     def mark_for_reload(cls):
-        with cls._flag_lock:
-            cls._needs_reload = True
-            cls._reload_marks += 1
+        cls._mark_reload()
         reset_auto_cuda_failure()
 
 

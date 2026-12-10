@@ -294,7 +294,8 @@ def test_prepare_failure_leaves_no_helper(client):
     with pytest.raises(RuntimeError, match='no model files'):
         client.ensure_loaded('local', requested(beam=2), prepare=prepare)
     assert client.loaded_backend() is None and not client.is_busy()
-    assert client.spawned[0].poll() is not None and len(client.spawned) == 1
+    until(lambda: client.spawned[0].poll() is not None)
+    assert len(client.spawned) == 1
 
 
 def test_decode_whisper_streams_segments_with_info_first(client):
@@ -614,6 +615,7 @@ def test_terminate_ladder_escalates(monkeypatch):
         proc = client._start_helper().proc
         assert proc in subprocess_registry._processes
         assert client.terminate('unload') is True
+        until(lambda: client._current() is None)
         assert proc.returncode == -signal.SIGKILL
         assert proc.stdin.closed and proc.stdout.closed and proc.stderr.closed
         assert proc not in subprocess_registry._processes
@@ -680,6 +682,7 @@ def test_forwarded_log_lines_reach_the_parent_logger_with_redaction(client, capl
                          log_exception='it broke')
         list(segs)
         client.terminate()
+        until(lambda: client._current() is None)
     finally:
         fake_logger.removeHandler(handler)
     assert any('x.test' in m and 'secret' not in m for m in records)
@@ -944,7 +947,8 @@ def test_shutdown_while_prepare_is_slow_stops_the_loader_before_it_spawns(client
     assert not thread.is_alive()
     assert isinstance(outcome['exc'], HelperRestartedError)
     assert client.spawned == []
-    assert load(client).fresh
+    with pytest.raises(HelperRestartedError):
+        load(client)
 
 
 def _terminate_at_the_load_tail(client, monkeypatch, reason):
@@ -975,7 +979,9 @@ def test_shutdown_at_the_load_tail_discards_the_helper_it_just_loaded(client, mo
     assert seen == [True]
     assert client.spawned[0].poll() is not None and client.loaded_backend() is None
     monkeypatch.delattr(client, '_start_and_load')
-    assert load(client).fresh
+    with pytest.raises(HelperRestartedError):
+        load(client)
+    assert len(client.spawned) == 1
 
 
 def test_failed_thread_start_after_popen_kills_waits_and_unregisters(client, monkeypatch):
@@ -1288,3 +1294,189 @@ def test_every_client_message_is_transient_and_never_reads_as_out_of_memory():
         for exc in (HelperCrashedError(message), HelperRestartedError(message), ModelLoadError(message)):
             assert is_transient_error(exc) is True, message
         assert is_transient_error(RuntimeError(message)) is True, message
+
+
+def cancellable_thread(fn, flag):
+    """Run fn on its own thread inside a run whose cancel check raises once flag is set."""
+    def run():
+        ctx = run_context.begin('feed', 'ep-thread')
+
+        def check():
+            if flag.is_set():
+                raise UserCancelled()
+
+        ctx.llm_cancel_check = check
+        ctx.llm_cancel_exceptions = (UserCancelled,)
+        try:
+            return fn()
+        finally:
+            run_context.end(ctx)
+
+    return run_in_thread(run)
+
+
+def test_a_cancelled_loader_waiting_for_the_client_lock_raises_within_two_polls(client):
+    holder, held = run_in_thread(lambda: load(client, 'slow-load', load_s=6))
+    until(lambda: client.is_busy() and not client.is_loaded('local'))
+    flag = threading.Event()
+    waiter, out = cancellable_thread(lambda: load(client, 'ok2'), flag)
+    began = time.monotonic()
+    flag.set()
+    waiter.join(WAIT_S)
+    assert isinstance(out['exc'], UserCancelled)
+    assert out['at'] - began < 2 * helper.CONSUMER_POLL_SECONDS + 1.2
+    holder.join(WAIT_S)
+    assert held['value'].fresh and client.is_loaded('local') and len(client.spawned) == 1
+
+
+def test_cancel_with_another_live_decode_spares_it_and_the_helper(client, monkeypatch):
+    monkeypatch.setattr(helper, 'CANCEL_GRACE_S', 0.5)
+    info = load(client)
+    flag = threading.Event()
+    started = threading.Event()
+
+    def cancelled_run():
+        segs, _ = decode(client, info, segments=40, delay_s=0.1, ignore_cancel=True)
+        for _seg in segs:
+            started.set()
+
+    a_thread, a_out = cancellable_thread(cancelled_run, flag)
+    wait_started(started, a_out)
+    b_thread, b_out, b_started = slow_decode(client, info, segments=60, delay_s=0.05)
+    wait_started(b_started, b_out)
+    flag.set()
+    a_thread.join(WAIT_S)
+    assert isinstance(a_out['exc'], UserCancelled)
+    assert not b_out and client.spawned[0].poll() is None
+    b_thread.join(WAIT_S)
+    assert b_out['value'] == ['hello'] * 60
+    assert len(client.spawned) == 1 and client.spawned[0].poll() is None
+    until(lambda: not in_flight(client))
+    assert len(list(decode(client, info, segments=2)[0])) == 2
+
+
+@pytest.mark.parametrize('how', ['close', 'drop'])
+def test_giving_up_a_stream_the_helper_ignores_spares_the_other_decode(client, monkeypatch, how):
+    monkeypatch.setattr(helper, 'CANCEL_GRACE_S', 0.5)
+    info = load(client)
+    segs, _ = decode(client, info, segments=40, delay_s=0.1, ignore_cancel=True)
+    next(segs)
+    b_thread, b_out, b_started = slow_decode(client, info, segments=60, delay_s=0.05)
+    wait_started(b_started, b_out)
+    if how == 'close':
+        segs.close()
+    else:
+        del segs
+        gc.collect()
+    b_thread.join(WAIT_S)
+    assert b_out['value'] == ['hello'] * 60
+    assert len(client.spawned) == 1 and client.spawned[0].poll() is None
+
+
+def test_two_cancelled_requests_on_a_helper_that_ignores_cancel_kill_it_once(client, monkeypatch):
+    monkeypatch.setattr(helper, 'CANCEL_GRACE_S', 0.5)
+    kills = []
+    real_signal = client._signal
+    # a send that fails on the dead pipe calls _kill again; only a signal reaching a live process counts
+    client._signal = lambda proc, sig: (kills.append(sig) if sig == signal.SIGKILL and proc.poll() is None else None,
+                                        real_signal(proc, sig))
+    info = load(client)
+    flag = threading.Event()
+    started = [threading.Event(), threading.Event()]
+
+    def run(index):
+        segs, _ = decode(client, info, segments=100, delay_s=0.1, ignore_cancel=True)
+        for _seg in segs:
+            started[index].set()
+
+    runs = [cancellable_thread(lambda i=i: run(i), flag) for i in range(2)]
+    for index, (_thread, out) in enumerate(runs):
+        wait_started(started[index], out)
+    flag.set()
+    for thread, out in runs:
+        thread.join(WAIT_S)
+        assert isinstance(out['exc'], UserCancelled)
+    assert len(kills) == 1
+    until(lambda: client.spawned[0].poll() is not None)
+
+
+def test_unload_of_an_idle_helper_returns_at_once_and_the_stop_runs_off_thread(monkeypatch):
+    monkeypatch.setattr(helper, 'EXIT_WAIT_S', 1.0)
+    monkeypatch.setattr(helper, 'TERM_WAIT_S', 1.0)
+    client = _make_client([sys.executable, '-u', '-c', IGNORING_CHILD])
+    try:
+        proc = client._start_helper().proc
+        began = time.monotonic()
+        assert client.terminate('unload') is True
+        assert time.monotonic() - began < 0.5
+        assert not client.is_loaded('local') and client._lock.acquire(blocking=False)
+        client._lock.release()
+        until(lambda: proc.returncode == -signal.SIGKILL and client._current() is None)
+    finally:
+        _reap(client)
+
+
+def test_a_drain_thread_that_cannot_start_stops_the_helper_inline_and_warns_once(client, monkeypatch, caplog):
+    real_start = threading.Thread.start
+
+    def start(self):
+        if self.name == 'transcription-helper-drain':
+            raise RuntimeError("can't start new thread")
+        return real_start(self)
+
+    monkeypatch.setattr(threading.Thread, 'start', start)
+    with caplog.at_level(logging.WARNING, logger='transcriber.helper'):
+        for _ in range(2):
+            load(client)
+            proc = client.spawned[-1]
+            assert client.terminate('unload') is True
+            assert proc.poll() is not None
+    assert sum('drain thread' in r.getMessage() for r in caplog.records) == 1
+
+
+def test_shutdown_during_a_drain_wait_leaves_no_helper_and_the_waiter_raises(client):
+    info = load(client)
+    thread, out, started = slow_decode(client, info, segments=200, delay_s=0.05)
+    wait_started(started, out)
+    waiter, waiting = run_in_thread(lambda: load(client, 'ok2'))
+    until(lambda: client._current() is not None and client._current().retiring == 'restart')
+    assert client.terminate('shutdown') is True
+    waiter.join(WAIT_S)
+    assert isinstance(waiting['exc'], HelperRestartedError)
+    thread.join(WAIT_S)
+    assert len(client.spawned) == 1
+    until(lambda: client.spawned[0].poll() is not None and client._current() is None)
+
+
+def test_shutdown_with_no_helper_is_a_no_op_that_creates_nothing_and_stays_final(client):
+    assert client.terminate('shutdown') is False
+    assert client.spawned == [] and client._current() is None
+    with pytest.raises(HelperRestartedError):
+        load(client)
+    assert client.spawned == []
+
+
+def test_the_registry_after_the_client_shutdown_cannot_cause_a_respawn(client):
+    info = load(client)
+    thread, out, started = slow_decode(client, info, segments=200, delay_s=0.05)
+    wait_started(started, out)
+    waiter, waiting = run_in_thread(lambda: load(client, 'ok2'))
+    until(lambda: client._current() is not None and client._current().retiring == 'restart')
+    client.terminate('shutdown')
+    subprocess_registry.terminate_all(timeout=5)
+    waiter.join(WAIT_S)
+    assert isinstance(waiting['exc'], HelperRestartedError)
+    with pytest.raises(HelperRestartedError):
+        load(client, 'ok3')
+    assert len(client.spawned) == 1
+
+
+def test_an_abandoned_stream_on_a_retiring_helper_ends_the_request_promptly(client):
+    info = load(client)
+    proc = client.spawned[0]
+    segs, _ = decode(client, info, segments=200, delay_s=0.05)
+    next(segs)
+    assert client.terminate('unload') is True
+    del segs
+    gc.collect()
+    until(lambda: proc.poll() is not None, timeout=5)

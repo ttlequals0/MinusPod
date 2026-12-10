@@ -120,7 +120,7 @@ from maintenance_lock import acquire_runtime_lock
 from storage import Storage
 from diagnostic_log import install as install_diagnostic_log
 from rss_parser import RSSParser
-from transcriber import Transcriber
+from transcriber import Transcriber, helper as transcription_helper
 from ad_detector import AdDetector
 from audio_processor import AudioProcessor
 from database import Database
@@ -376,6 +376,12 @@ def graceful_shutdown(signum, frame):
             logger.info("Released background leader lock")
         except Exception as exc:
             logger.warning("Failed to release background leader lock: %s", exc)
+
+    # Final at the client first, so a loader waiting on the helper cannot spawn a new one while the registry kills it.
+    try:
+        transcription_helper.get_client().terminate('shutdown')
+    except Exception as exc:
+        logger.warning("transcription helper shutdown failed: %s", exc)
 
     try:
         terminate_all(timeout=5.0)

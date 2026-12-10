@@ -13,6 +13,8 @@ from pathlib import Path
 import pytest
 
 import parakeet_transcriber as pt
+import run_context
+from transcriber import helper
 from transcriber.helper import HelperClient
 from utils.errors import HelperRestartedError, ModelLoadError
 
@@ -316,6 +318,51 @@ def test_unload_without_a_loaded_model_keeps_a_mark_for_reload_that_arrives_duri
     fake.client.is_loaded = is_loaded_while_marked
     assert Singleton.unload_model() is False
     assert Singleton._needs_reload is True
+
+
+class UserCancelled(Exception):
+    pass
+
+
+def test_a_cancelled_loader_waiting_for_the_class_lock_raises_within_two_polls(fake, monkeypatch):
+    monkeypatch.setattr(helper, 'CONSUMER_POLL_SECONDS', 0.2)
+    entered, release = threading.Event(), threading.Event()
+    real_load = fake.client.ensure_loaded
+
+    def blocked_load(*args, **kwargs):
+        entered.set()
+        release.wait(30)
+        return real_load(*args, **kwargs)
+
+    fake.client.ensure_loaded = blocked_load
+    held = {}
+    holder = threading.Thread(target=lambda: held.update(info=Singleton.get_instance()), daemon=True)
+    holder.start()
+    assert entered.wait(10)
+    cancelled = threading.Event()
+    out = {}
+
+    def waiter():
+        ctx = run_context.begin('feed', 'ep')
+        ctx.llm_cancel_check = lambda: cancelled.is_set() and (_ for _ in ()).throw(UserCancelled())
+        ctx.llm_cancel_exceptions = (UserCancelled,)
+        try:
+            Singleton.get_instance()
+        except BaseException as exc:
+            out['exc'] = exc
+        out['at'] = time.monotonic()
+        run_context.end(ctx)
+
+    thread = threading.Thread(target=waiter, daemon=True)
+    thread.start()
+    began = time.monotonic()
+    cancelled.set()
+    thread.join(10)
+    release.set()
+    holder.join(10)
+    assert isinstance(out['exc'], UserCancelled)
+    assert out['at'] - began < 2 * 0.2 + 1.2
+    assert held['info'].fresh
 
 
 LIVE_WAIT_S = 30.0

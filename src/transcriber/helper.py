@@ -12,6 +12,7 @@ import threading
 import time
 from collections import deque
 from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 
 import run_context
@@ -128,6 +129,17 @@ def _raise_for_error(frame: dict, op: str) -> None:
     raise exc
 
 
+@contextmanager
+def hold_cancellable(lock: threading.Lock):
+    """Hold lock; a waiter re-raises the run's cancel between attempts instead of blocking."""
+    while not lock.acquire(timeout=CONSUMER_POLL_SECONDS):
+        run_context.raise_if_cancelled()
+    try:
+        yield
+    finally:
+        lock.release()
+
+
 def _describe_exit(returncode: int | None) -> str:
     if returncode is None:
         return 'transcription helper closed its output unexpectedly'
@@ -143,6 +155,9 @@ def _describe_exit(returncode: int | None) -> str:
 # Error texts must avoid "killed", "oom", "cuda" and a number before a space ("400 "): the classifiers read those as permanent.
 def _hard_timeout_message(limit: float) -> str:
     return f'transcription helper request stopped at the processing hard timeout of {limit:g}s'
+
+
+_SHUT_DOWN_MESSAGE = 'transcription helper was shut down'
 
 
 def _start_timeout_message(limit: float) -> str:
@@ -210,6 +225,8 @@ class HelperClient:
         self._generations = itertools.count(1)
         self._ids = itertools.count(1)
         self._epoch = 0
+        self._closed = False
+        self._thread_warned = False
 
     def _spawn(self) -> subprocess.Popen:
         proc = subprocess.Popen(
@@ -219,6 +236,7 @@ class HelperClient:
         return proc
 
     def _start_helper(self) -> _Helper:
+        self._raise_if_closed()
         try:
             proc = self._spawn()
         except OSError as exc:
@@ -233,7 +251,12 @@ class HelperClient:
             self._dispose(helper)
             raise ModelLoadError(f'transcription helper could not be started: {exc}') from exc
         with self._state:
-            self._helper = helper
+            closed = self._closed
+            if not closed:
+                self._helper = helper
+        if closed:
+            self._dispose(helper)
+            raise HelperRestartedError(_SHUT_DOWN_MESSAGE)
         return helper
 
     def _dispose(self, helper: _Helper) -> None:
@@ -293,7 +316,7 @@ class HelperClient:
                       prepare: Callable[[], dict] | None = None, force: bool = False) -> LoadedInfo:
         with self._state:
             epoch = self._epoch
-        with self._lock:
+        with hold_cancellable(self._lock):
             self._raise_if_terminated(epoch)
             old = self._current()
             if old is not None:
@@ -316,9 +339,15 @@ class HelperClient:
 
     def _raise_if_terminated(self, epoch: int) -> None:
         with self._state:
-            terminated = self._epoch != epoch
+            terminated = self._closed or self._epoch != epoch
         if terminated:
             raise HelperRestartedError('transcription helper was stopped while it was loading')
+
+    def _raise_if_closed(self) -> None:
+        with self._state:
+            closed = self._closed
+        if closed:
+            raise HelperRestartedError(_SHUT_DOWN_MESSAGE)
 
     def _start_and_load(self, helper: _Helper, backend: str, requested: dict, extra: dict) -> LoadedInfo:
         started = time.monotonic()
@@ -384,7 +413,7 @@ class HelperClient:
                 _raise_for_error(frame, 'decode')
 
     def terminate(self, reason: str = 'unload') -> bool:
-        """Retire the helper: an unload drains in-flight decodes first, a shutdown kills at once.
+        """Retire the helper: an unload drains in-flight decodes first and stops off-thread, a shutdown kills at once and is final.
 
         Returns False when there was nothing to stop or a load is in flight (that load produces a fresh model).
         """
@@ -404,6 +433,7 @@ class HelperClient:
     def _shutdown_now(self) -> bool:
         with self._state:
             self._epoch += 1
+            self._closed = True
         helper = self._current()
         if helper is None:
             return False
@@ -415,12 +445,12 @@ class HelperClient:
         return True
 
     def _begin_drain(self, helper: _Helper, reason: str) -> None:
-        """Refuse new requests; the helper stops now if idle, else when its last request ends."""
+        """Refuse new requests; the drain thread stops the helper now if idle, else when its last request ends."""
         with helper.mu:
             if helper.retiring is None:
                 helper.retiring = reason
-            idle = not helper.pending
-        if idle:
+            idle = not helper.pending and not helper.stopping
+        if idle and not self._hand_off_stop(helper, reason):
             self._stop(helper, reason)
 
     def _stop(self, helper: _Helper, reason: str) -> None:
@@ -441,17 +471,26 @@ class HelperClient:
                     self._helper = None
             helper.reaped.set()
 
+    def _hand_off_stop(self, helper: _Helper, reason: str) -> bool:
+        """Start the thread that stops the helper; False when no thread could be started."""
+        try:
+            threading.Thread(target=self._stop, args=(helper, reason), daemon=True,
+                             name='transcription-helper-drain').start()
+            return True
+        except RuntimeError:
+            with self._state:
+                warn, self._thread_warned = not self._thread_warned, True
+            if warn:
+                logger.warning('transcription helper drain thread could not start; stopping without it')
+            return False
+
     def _spawn_stop_if_drained(self, helper: _Helper) -> None:
         """Called from the reader thread, which cannot join itself, so a retiring helper is stopped elsewhere."""
         with helper.mu:
             reason = helper.retiring
             due = reason is not None and not helper.pending and not helper.stopping
         if due:
-            try:
-                threading.Thread(target=self._stop, args=(helper, reason), daemon=True,
-                                 name='transcription-helper-drain').start()
-            except RuntimeError:
-                pass
+            self._hand_off_stop(helper, reason)
 
     def _await_reaped(self, helper: _Helper) -> None:
         """Wait for a retiring helper's process to be gone; its own requests bound the wait."""
@@ -459,9 +498,11 @@ class HelperClient:
             run_context.raise_if_cancelled()
             with helper.mu:
                 reason = helper.retiring
+                stopping = helper.stopping
                 oldest = min((r.started for r in helper.pending.values()), default=None)
             if oldest is None:
-                self._stop(helper, reason or 'restart')
+                if not stopping:
+                    self._stop(helper, reason or 'restart')
                 continue
             limit = get_hard_timeout()
             if time.monotonic() - oldest > limit:
@@ -721,7 +762,20 @@ class HelperClient:
                     break
                 if frame is _EXIT or frame.get('ev') in _TERMINAL:
                     return
-        self._kill(helper)
+        self._give_up(helper, request)
+
+    def _give_up(self, helper: _Helper, request: _Request) -> None:
+        """The helper ignored the cancel: leave it to finish when other work is live, else kill it."""
+        with helper.mu:
+            request.abandoned = True
+            others = any(r is not request and not r.abandoned for r in helper.pending.values())
+            if helper.dead:
+                return
+            if not others and helper.retiring is None:
+                # a request submitted after this point is refused, not killed with the helper
+                helper.retiring = 'cancel'
+        if not others:
+            self._kill(helper)
 
     def _abandon(self, helper: _Helper, request: _Request) -> None:
         """Cancel a request nobody reads any more without blocking or taking a lock on the caller."""

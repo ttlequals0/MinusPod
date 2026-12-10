@@ -23,6 +23,25 @@ def _fd_targets():
     return targets
 
 
+def _state_path(name):
+    return os.path.join(os.environ['HELPER_FAKE_STATE'], name)
+
+
+def _first_call_ever():
+    # one token file shared by every helper process of a test, so a restart sees the failure already spent
+    try:
+        os.close(os.open(_state_path('fail_once'), os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+        return True
+    except FileExistsError:
+        return False
+
+
+def _log_window():
+    if os.environ.get('HELPER_FAKE_STATE'):
+        with open(_state_path('windows'), 'ab') as f:
+            f.write(b'w')
+
+
 def _segment(i, text):
     start = i * 0.1 + 0.2
     end = start + 0.1
@@ -67,6 +86,8 @@ class FakeBackend:
         if isinstance(language, str) and language.startswith('fake:'):
             fake = json.loads(language[5:])
         text = fake.get('text', 'hello')
+        if fake.get('echo_batch'):
+            text = str((req.get('options') or {}).get('batch_size'))
         if fake.get('noise'):
             print('noise from print')
             os.write(1, b'noise from os.write\n')
@@ -102,8 +123,10 @@ class FakeBackend:
         if fake.get('hang'):
             while True:
                 time.sleep(60)
+        if fake.get('fail_once') and _first_call_ever():
+            raise protocol.BackendError(fake['fail_once'], fake.get('error_text', f"fake {fake['fail_once']}"), 'FakeError')
         if fake.get('error'):
-            raise protocol.BackendError(fake['error'], f"fake {fake['error']}", 'FakeError')
+            raise protocol.BackendError(fake['error'], fake.get('error_text', f"fake {fake['error']}"), 'FakeError')
         if fake.get('report'):
             report = {k: os.environ.get(k) for k in ENV_KEYS}
             report['fds'] = _fd_targets()
@@ -129,6 +152,7 @@ class FakeBackend:
                 if fake.get('delay_s'):
                     time.sleep(fake['delay_s'])
                 emit({'ev': 'progress', 'done_s': (i + 1) * 30.0, 'total_s': windows * 30.0})
+                _log_window()
             emit({'ev': 'result', 'segments': [_segment(i, text) for i in range(windows)]})
             return
         emit({'ev': 'info', 'language': 'en', 'language_probability': 0.99})

@@ -1,6 +1,7 @@
 """WhisperModelSingleton asks the helper client for the model and hands back proxies."""
 import logging
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -419,3 +420,60 @@ def test_live_decode_through_the_facade_and_a_stale_proxy_reloads_after_an_unloa
     segments, _ = pipeline.transcribe('x.wav', language='en', batch_size=8)
     assert len(list(segments)) == 3
     assert live_client._current().proc.pid != pid and Singleton.is_loaded()
+
+
+def test_unload_model_keeps_a_mark_for_reload_that_arrives_during_it(fake):
+    fake.backend = 'local'
+    real_terminate = fake.terminate
+
+    def terminate_while_marked(reason='unload'):
+        Singleton.mark_for_reload()
+        return real_terminate(reason)
+
+    fake.terminate = terminate_while_marked
+    assert Singleton.unload_model() is True
+    assert Singleton._needs_reload is True
+
+
+def test_unload_without_a_loaded_model_keeps_a_mark_for_reload_that_arrives_during_it(fake):
+    real_is_loaded = fake.is_loaded
+
+    def is_loaded_while_marked(backend):
+        Singleton.mark_for_reload()
+        return real_is_loaded(backend)
+
+    fake.is_loaded = is_loaded_while_marked
+    assert Singleton.unload_model() is False
+    assert Singleton._needs_reload is True
+
+
+class UserCancelled(Exception):
+    pass
+
+
+def test_a_cancelled_decode_waiting_for_a_probe_raises_within_two_polls(monkeypatch):
+    monkeypatch.setattr(helper, 'CONSUMER_POLL_SECONDS', 0.2)
+    monkeypatch.setattr(local, '_local_probe_active', True)
+    cancelled = threading.Event()
+    out = {}
+
+    def waiter():
+        ctx = run_context.begin('feed', 'ep')
+        ctx.llm_cancel_check = lambda: cancelled.is_set() and (_ for _ in ()).throw(UserCancelled())
+        ctx.llm_cancel_exceptions = (UserCancelled,)
+        try:
+            with local._local_decode_activity():
+                pass
+        except BaseException as exc:
+            out['exc'] = exc
+        out['at'] = time.monotonic()
+        run_context.end(ctx)
+
+    thread = threading.Thread(target=waiter, daemon=True)
+    thread.start()
+    began = time.monotonic()
+    cancelled.set()
+    thread.join(10)
+    assert isinstance(out['exc'], UserCancelled)
+    assert out['at'] - began < 2 * 0.2 + 1.2
+    assert local._local_decode_count == 0
