@@ -683,10 +683,10 @@ _logged_workers = 1
 _logged_workers_lock = threading.Lock()
 
 
-def _decode_workers(requested):
+def _decode_workers(requested, device):
     """Window decodes to run at once: the setting on CPU, one on CUDA; logs the RAM estimate when it changes."""
     global _logged_workers
-    workers = 1 if resolve_whisper_device() == 'cuda' else max(1, int(requested))
+    workers = 1 if device == 'cuda' else max(1, int(requested))
     with _logged_workers_lock:
         changed = workers != _logged_workers
         _logged_workers = workers
@@ -711,7 +711,7 @@ def decode(wav_path, language, workers=1):
     model = ParakeetModelSingleton.get_instance()
     plan = plan_windows(total_s, PARAKEET_WINDOW_S, PARAKEET_OVERLAP_S)
     decode_one = partial(_decode_window, model, samples, rate)
-    workers = min(_decode_workers(workers), len(plan))
+    workers = min(_decode_workers(workers, resolve_whisper_device()), len(plan))
     if workers > 1:
         # Threads share one ONNX model (encoder and decoder sessions); map keeps window order for the merge.
         with ThreadPoolExecutor(max_workers=workers, thread_name_prefix='parakeet-window') as pool:

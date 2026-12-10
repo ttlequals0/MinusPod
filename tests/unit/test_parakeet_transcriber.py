@@ -1416,13 +1416,12 @@ def test_decode_window_memory_error_propagates_as_memory_error(tmp_path, monkeyp
         pt.decode(path, 'en', workers=workers)
 
 
-def test_concurrent_decodes_log_the_worker_change_once(monkeypatch, caplog, _workers_log):
-    monkeypatch.setattr(pt, 'resolve_whisper_device', lambda: 'cpu')
+def test_concurrent_decodes_log_the_worker_change_once(caplog, _workers_log):
     barrier = threading.Barrier(8)
 
     def call():
         barrier.wait()
-        pt._decode_workers(4)
+        pt._decode_workers(4, 'cpu')
 
     threads = [threading.Thread(target=call) for _ in range(8)]
     with caplog.at_level('INFO', logger=pt.logger.name):

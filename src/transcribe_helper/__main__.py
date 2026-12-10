@@ -1,0 +1,276 @@
+"""Entry point of the transcription helper process."""
+import faulthandler
+import gc
+import json
+import logging
+import os
+import queue
+import signal
+import sys
+import threading
+import time
+import traceback
+
+from transcribe_helper import protocol
+
+DECODE_JOIN_S = 5.0
+_STOP = object()
+_TERMINAL = ('done', 'result', 'error')
+
+
+def default_backends() -> dict:
+    from transcribe_helper.parakeet_backend import ParakeetBackend
+    from transcribe_helper.whisper_backend import WhisperBackend
+    return {'local': WhisperBackend, 'parakeet': ParakeetBackend}
+
+
+def _check() -> int:
+    versions = {}
+    for key, module in (('ctranslate2', 'ctranslate2'), ('faster_whisper', 'faster_whisper'),
+                        ('onnxruntime', 'onnxruntime'), ('onnx_asr', 'onnx_asr')):
+        try:
+            mod = __import__(module)
+        except Exception as exc:
+            print(f'transcribe_helper --check failed: {module}: {exc}', file=sys.stderr)
+            return 1
+        versions[key] = getattr(mod, '__version__', 'imported')
+    print(json.dumps(versions))
+    return 0
+
+
+class _LogHandler(logging.Handler):
+    def __init__(self, stream):
+        super().__init__()
+        self._stream = stream
+
+    def emit(self, record):
+        try:
+            msg = record.getMessage()
+            if record.exc_info:
+                msg += '\n' + logging.Formatter().formatException(record.exc_info)
+            payload = json.dumps({'level': record.levelno, 'logger': record.name, 'msg': msg})
+            self._stream.write(f'@log {payload}\n')
+            self._stream.flush()
+        except Exception:
+            pass
+
+
+def _classify(exc: Exception, loading: bool) -> protocol.BackendError:
+    if isinstance(exc, protocol.BackendError):
+        return exc
+    text = str(exc)
+    if isinstance(exc, ImportError):
+        kind = 'unavailable'
+    elif isinstance(exc, MemoryError) or 'out of memory' in text.lower():
+        kind = 'oom'
+    else:
+        kind = 'load' if loading else 'other'
+    return protocol.BackendError(kind, text, type(exc).__name__)
+
+
+def _is_id(value) -> bool:
+    return isinstance(value, (int, str)) and not isinstance(value, bool)
+
+
+def _validate(req: dict) -> None:
+    if not _is_id(req.get('id')):
+        raise protocol.ProtocolError('request id is missing or not an int or str')
+    if not isinstance(req.get('op'), str):
+        raise protocol.ProtocolError('request op is missing or not a string')
+    if req['op'] == 'cancel' and not _is_id(req.get('target')):
+        raise protocol.ProtocolError('cancel target is missing or not an int or str')
+
+
+class _Server:
+    def __init__(self, backends: dict, proto):
+        self.backends = backends
+        self.proto = proto
+        self.requests = queue.SimpleQueue()
+        self.write_lock = threading.Lock()
+        self.cancel_lock = threading.Lock()
+        self.cancels = {}
+        self.threads = []
+        self.backend = None
+        self.exit_code = 0
+        self.broken = False
+        self.stopping = threading.Event()
+        self.finished = threading.Event()
+
+    def request_stop(self) -> None:
+        self.requests.put(_STOP)
+        self.stopping.set()
+
+    def watchdog(self) -> None:
+        self.stopping.wait()
+        # a load holding the GIL in native code cannot run this either; the parent escalates to SIGKILL
+        if not self.finished.wait(DECODE_JOIN_S):
+            sys.stderr.flush()
+            os._exit(self.exit_code)
+
+    def send(self, frame: dict) -> None:
+        data = memoryview(protocol.encode_frame(frame))
+        with self.write_lock:
+            if self.broken:
+                return
+            try:
+                while data:
+                    data = data[self.proto.write(data):]
+            except (BrokenPipeError, OSError):
+                self.broken = True
+                self.request_stop()
+
+    def read_stdin(self) -> None:
+        try:
+            while True:
+                req = protocol.read_frame(sys.stdin.buffer)
+                if req is None:
+                    break
+                _validate(req)
+                if req['op'] == 'cancel':
+                    with self.cancel_lock:
+                        event = self.cancels.get(req['target'])
+                    if event is not None:
+                        event.set()
+                    continue
+                if req['op'] == 'ping':
+                    self.send({'id': req['id'], 'ev': 'pong'})
+                    continue
+                if req['op'] == 'decode':
+                    with self.cancel_lock:
+                        self.cancels[req['id']] = threading.Event()
+                self.requests.put(req)
+                if req['op'] == 'exit':
+                    break
+        except protocol.ProtocolError as exc:
+            print(f'transcribe_helper protocol error: {exc}', file=sys.stderr)
+            self.exit_code = 2
+        except Exception:
+            traceback.print_exc()
+            self.exit_code = 2
+        self.request_stop()
+
+    def error(self, rid, exc: Exception, loading: bool) -> None:
+        err = _classify(exc, loading)
+        self.send(self.error_frame(rid, err.kind, err.message,
+                                   err.exc_type or type(exc).__name__, err.model_file_error))
+
+    @staticmethod
+    def error_frame(rid, kind, message, exc_type, model_file_error=False) -> dict:
+        return {'id': rid, 'ev': 'error', 'kind': kind, 'message': message,
+                'exc_type': exc_type, 'model_file_error': model_file_error}
+
+    def load(self, req: dict) -> None:
+        if self.backend is not None:
+            self.send(self.error_frame(req['id'], 'other', 'helper already loaded', 'ProtocolError'))
+            return
+        name = req.get('backend')
+        if name not in self.backends:
+            self.send(self.error_frame(req['id'], 'other', f'unknown backend: {name}', 'ProtocolError'))
+            return
+        try:
+            backend = self.backends[name]()
+            info = backend.load(req)
+        except Exception as exc:
+            self.error(req['id'], exc, True)
+            return
+        self.backend = backend
+        self.send({'id': req['id'], 'ev': 'loaded', **info})
+
+    def decode(self, req: dict) -> None:
+        rid = req['id']
+        event = self.cancels[rid]
+        terminal = False
+        lock = threading.Lock()
+
+        def emit(frame):
+            nonlocal terminal
+            with lock:
+                if terminal:
+                    return
+                terminal = frame.get('ev') in _TERMINAL
+                self.send({**frame, 'id': rid})
+
+        def fail(kind, message, exc_type):
+            emit(self.error_frame(rid, kind, message, exc_type))
+
+        try:
+            if self.backend is None:
+                raise protocol.BackendError('other', 'helper is not loaded', 'ProtocolError')
+            self.backend.decode(req, emit, event.is_set)
+            fail('other', 'backend returned without a terminal frame', 'ProtocolError')
+        except protocol.Cancelled:
+            fail('cancelled', 'cancelled', 'Cancelled')
+        except Exception as exc:
+            err = _classify(exc, False)
+            fail(err.kind, err.message, err.exc_type or type(exc).__name__)
+        finally:
+            with self.cancel_lock:
+                self.cancels.pop(rid, None)
+                if threading.current_thread() in self.threads:
+                    self.threads.remove(threading.current_thread())
+            gc.collect()
+
+    def handle(self, req: dict) -> None:
+        op = req['op']
+        if op == 'load':
+            self.load(req)
+        elif op == 'decode':
+            thread = threading.Thread(target=self.decode, args=(req,), daemon=True)
+            with self.cancel_lock:
+                self.threads.append(thread)
+            thread.start()
+        else:
+            self.send(self.error_frame(req['id'], 'other', f'unsupported op: {op}', 'ProtocolError'))
+
+    def shutdown(self) -> None:
+        with self.cancel_lock:
+            for event in self.cancels.values():
+                event.set()
+            threads = list(self.threads)
+        deadline = time.monotonic() + DECODE_JOIN_S
+        for thread in threads:
+            thread.join(timeout=max(0.0, deadline - time.monotonic()))
+        if self.backend is not None:
+            try:
+                self.backend.close()
+            except Exception:
+                pass
+        gc.collect()
+
+    def serve(self) -> int:
+        threading.Thread(target=self.read_stdin, daemon=True).start()
+        threading.Thread(target=self.watchdog, daemon=True).start()
+        while True:
+            req = self.requests.get()
+            if req is _STOP or req['op'] == 'exit':
+                break
+            try:
+                self.handle(req)
+            except Exception as exc:
+                self.error(req['id'], exc, False)
+        self.stopping.set()
+        self.shutdown()
+        self.finished.set()
+        return self.exit_code
+
+
+def main(backends: dict | None = None, argv: list[str] | None = None) -> int:
+    if argv == ['--check']:
+        return _check()
+    # fd 1 becomes stderr before anything else so library output cannot reach the protocol
+    proto = os.fdopen(os.dup(1), 'wb', buffering=0)
+    os.dup2(2, 1)
+    sys.stdout = sys.stderr
+    server = _Server(backends if backends is not None else default_backends(), proto)
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+    signal.signal(signal.SIGTERM, lambda *_: server.request_stop())
+    logging.getLogger().addHandler(_LogHandler(sys.stderr))
+    logging.getLogger().setLevel(logging.INFO)
+    faulthandler.enable()
+    return server.serve()
+
+
+if __name__ == '__main__':
+    code = main(argv=sys.argv[1:])
+    sys.stdout.flush()
+    os._exit(code)
