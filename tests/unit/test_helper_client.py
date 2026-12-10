@@ -1420,6 +1420,18 @@ def test_two_cancelled_requests_on_a_helper_that_ignores_cancel_kill_it_once(cli
     until(lambda: client.spawned[0].poll() is not None)
 
 
+def test_a_second_kill_of_the_same_helper_sends_no_second_sigkill(client):
+    # the exit-frame write failing on the dying pipe calls _kill again before the process is reaped
+    sent = []
+    real_signal = client._signal
+    client._signal = lambda proc, sig: (sent.append(sig), real_signal(proc, sig))
+    load(client)
+    live = client._current()
+    client._kill(live)
+    client._kill(live)
+    assert sent == [signal.SIGKILL]
+
+
 def test_unload_of_an_idle_helper_returns_at_once_and_the_stop_runs_off_thread(monkeypatch):
     monkeypatch.setattr(helper, 'EXIT_WAIT_S', 1.0)
     monkeypatch.setattr(helper, 'TERM_WAIT_S', 1.0)

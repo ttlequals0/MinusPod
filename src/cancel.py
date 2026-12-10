@@ -6,6 +6,7 @@ import time
 import processing_timeouts
 import run_context
 from processing_queue import ProcessingQueue
+from utils import subprocess_registry
 
 logger = logging.getLogger('podcast.audio')
 
@@ -91,6 +92,8 @@ def request_cancellation(slug, episode_id, *, expected_run_id=None) -> str | Non
             event = _cancel_events.get(run_id)
         if event:
             event.set()
+            # Only the owning process has the event; kill the run's children so the cancel does not wait on a tool.
+            subprocess_registry.terminate_run(run_id)
         return run_id
     return None
 

@@ -16,7 +16,7 @@ bootstrap('hard_timeout_enforcer_')
 
 import processing_timeouts
 import run_context
-from cancel import ProcessingOwnershipLost, _check_cancel
+from cancel import ProcessingCancelled, ProcessingOwnershipLost, _check_cancel, request_cancellation
 from main_app import background, hard_timeout, processing
 from main_app.pipeline import finalize
 from processing_queue import ProcessingQueue
@@ -431,6 +431,146 @@ class TestEnforcer:
         assert hard_timeout.enforce_hard_timeouts() == 1
         assert _row(run_id) == 'interrupted'
         assert db.get_episode(SLUG, EPISODE_ID)['error_message'] == MESSAGE
+
+
+def _history_rows():
+    return processing.db.get_connection().execute(
+        "SELECT COUNT(*) FROM processing_history WHERE podcast_slug = ?", (SLUG,)).fetchone()[0]
+
+
+def _cross_worker_cancel(run_id):
+    """Set the durable cancel state without the local event, as another gunicorn worker does."""
+    conn = ProcessingQueue()._database().get_connection()
+    conn.execute("UPDATE processing_runs SET state = 'cancel_requested' WHERE run_id = ?", (run_id,))
+    conn.commit()
+
+
+class TestCancelRequestedRuns:
+    def test_a_stuck_cancel_requested_run_is_released_after_the_grace_with_the_cancel_outcome(
+            self, db, short, blocker, monkeypatch, caplog):
+        assert _start(db, EPISODE_ID, blocker.stuck, monkeypatch) == (True, 'started')
+        assert blocker.entered.wait(WAIT)
+        run_id = ProcessingQueue().active_run_id(SLUG, EPISODE_ID)
+        db.upsert_episode(SLUG, EPISODE_ID, retry_count=0)
+        history_before = _history_rows()
+        assert request_cancellation(SLUG, EPISODE_ID) == run_id
+        assert _row(run_id) == 'cancel_requested'
+
+        _age_run(run_id, 1.2)
+        assert hard_timeout.enforce_hard_timeouts() == 0
+        assert _row(run_id) == 'cancel_requested'
+
+        _age_run(run_id, 2.0)
+        with caplog.at_level(logging.ERROR):
+            assert hard_timeout.enforce_hard_timeouts() == 1
+
+        assert _row(run_id) == 'interrupted'
+        episode = db.get_episode(SLUG, EPISODE_ID)
+        assert (episode['status'], episode['retry_count'], episode['error_message']) == (
+            'pending', 0, 'Canceled by user')
+        assert _history_rows() == history_before
+        assert ProcessingQueue().slot_count() == 0
+        errors = [r.getMessage() for r in caplog.records if r.levelno >= logging.ERROR]
+        assert len(errors) == 1 and 'block_here' in errors[0]
+        assert processing.start_background_processing(
+            SLUG, EPISODE_ID, 'https://example.com/e.mp3', 'E', 'Enforcer', None, None
+        ) == (False, 'already_processing')
+
+        # a cancel pressed after the force-release changes nothing
+        assert request_cancellation(SLUG, EPISODE_ID) is None
+        assert _row(run_id) == 'interrupted'
+
+    def test_a_cancel_requested_run_that_stops_by_itself_is_left_alone(
+            self, db, short, blocker, monkeypatch):
+        assert _start(db, EPISODE_ID, blocker.stuck, monkeypatch) == (True, 'started')
+        assert blocker.entered.wait(WAIT)
+        run_id = ProcessingQueue().active_run_id(SLUG, EPISODE_ID)
+        assert request_cancellation(SLUG, EPISODE_ID) == run_id
+        _age_run(run_id, 1.2)
+        assert hard_timeout.enforce_hard_timeouts() == 0
+        blocker.release.set()
+        _wait_gone(run_id)
+        assert hard_timeout.enforce_hard_timeouts() == 0
+        assert blocker.outcome == [ProcessingCancelled]
+        assert _row(run_id) == 'interrupted'
+        episode = db.get_episode(SLUG, EPISODE_ID)
+        assert (episode['status'], episode['error_message']) == ('pending', 'Canceled by user')
+
+    def test_acts_once_per_cancel_requested_run(self, db, short, blocker, monkeypatch, children):
+        assert _start(db, EPISODE_ID, blocker.stuck, monkeypatch) == (True, 'started')
+        assert blocker.entered.wait(WAIT)
+        run_id = ProcessingQueue().active_run_id(SLUG, EPISODE_ID)
+        child = _sleeper(run_id, children)
+        kills = []
+        real = subprocess_registry.terminate_run
+        history_before = _history_rows()
+        assert request_cancellation(SLUG, EPISODE_ID) == run_id
+        with patch.object(subprocess_registry, 'terminate_run',
+                          side_effect=lambda rid, **k: (kills.append(rid), real(rid, **k))[1]):
+            _age_run(run_id, 1.2)
+            hard_timeout.enforce_hard_timeouts()
+            hard_timeout.enforce_hard_timeouts()
+            _age_run(run_id, 2.0)
+            assert hard_timeout.enforce_hard_timeouts() == 1
+            assert hard_timeout.enforce_hard_timeouts() == 0
+        # once for the cancel, once for the hard timeout, never per pass
+        assert kills == [run_id, run_id]
+        subprocess_registry.unregister(child)
+        assert _history_rows() == history_before
+
+
+class TestCancelKillsChildren:
+    def test_a_cancel_kills_the_runs_child_and_the_episode_ends_cancelled_not_failed(
+            self, db, short, monkeypatch, children):
+        entered = threading.Event()
+        survivor = _sleeper('other-run', children)
+
+        def body(*args, **kwargs):
+            child = _sleeper(run_context.current().run_id, children)
+            entered.set()
+            try:
+                child.wait(timeout=60)
+            finally:
+                subprocess_registry.unregister(child)
+            raise RuntimeError('ffmpeg exited with -15')
+
+        db.upsert_episode(SLUG, EPISODE_ID, retry_count=0)
+        assert _start(db, EPISODE_ID, body, monkeypatch) == (True, 'started')
+        assert entered.wait(WAIT)
+        run_id = ProcessingQueue().active_run_id(SLUG, EPISODE_ID)
+        history_before = _history_rows()
+        mine = children[-1]
+        assert request_cancellation(SLUG, EPISODE_ID) == run_id
+        assert mine.poll() is not None
+        assert survivor.poll() is None
+        _wait_gone(run_id)
+        episode = db.get_episode(SLUG, EPISODE_ID)
+        assert (episode['status'], episode['retry_count'], episode['error_message']) == (
+            'pending', 0, 'Canceled by user')
+        assert _row(run_id) == 'interrupted'
+        assert _history_rows() == history_before
+        subprocess_registry.unregister(survivor)
+
+    def test_a_cross_worker_cancel_gets_its_child_killed_on_the_next_pass_once(
+            self, db, short, blocker, monkeypatch, children):
+        assert _start(db, EPISODE_ID, blocker.stuck, monkeypatch) == (True, 'started')
+        assert blocker.entered.wait(WAIT)
+        run_id = ProcessingQueue().active_run_id(SLUG, EPISODE_ID)
+        mine = _sleeper(run_id, children)
+        other = _sleeper('other-run', children)
+        _cross_worker_cancel(run_id)
+        assert mine.poll() is None
+        kills = []
+        real = subprocess_registry.terminate_run
+        with patch.object(subprocess_registry, 'terminate_run',
+                          side_effect=lambda rid, **k: (kills.append(rid), real(rid, **k))[1]):
+            assert hard_timeout.enforce_hard_timeouts() == 0
+            assert mine.poll() is not None
+            assert other.poll() is None
+            assert hard_timeout.enforce_hard_timeouts() == 0
+        assert kills == [run_id]
+        subprocess_registry.unregister(mine)
+        subprocess_registry.unregister(other)
 
 
 class _FastEvent(threading.Event):

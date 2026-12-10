@@ -13,7 +13,8 @@ from processing_queue import ProcessingQueue
 from utils import subprocess_registry
 
 from main_app.pipeline import failure
-from main_app.pipeline.shared import db
+from main_app.pipeline.shared import db, status_service
+from utils.constants import CANCELED_ERROR_MESSAGE, EpisodeStatus
 
 logger = logging.getLogger('podcast.audio')
 
@@ -25,6 +26,8 @@ STACK_FRAMES = 6
 _lock = threading.Lock()
 _last_pass = float('-inf')
 _signalled: set[str] = set()
+# Cancel-requested runs whose children were already killed, so a cancel from another worker is acted on once.
+_cancel_killed: set[str] = set()
 # Runs whose slot was taken back while their thread lives: (slug, episode_id) -> thread.
 _orphans: dict[tuple[str, str], threading.Thread] = {}
 
@@ -34,6 +37,7 @@ def reset() -> None:
     with _lock:
         _last_pass = float('-inf')
         _signalled.clear()
+        _cancel_killed.clear()
         _orphans.clear()
 
 
@@ -74,7 +78,7 @@ def _stack_of(thread: threading.Thread | None) -> str:
 
 
 def enforce_hard_timeouts() -> int:
-    """Kill the children of runs past the hard timeout, then take back slots still held after the grace.
+    """Kill the children of cancelled runs, and of runs past the hard timeout, then take back slots held after the grace.
 
     Returns how many runs were force-released.
     """
@@ -84,9 +88,12 @@ def enforce_hard_timeouts() -> int:
         return 0
     limit = processing_timeouts.get_hard_timeout()
     with _lock:
-        _signalled.intersection_update(r['run_id'] for r in runs)
+        live = {r['run_id'] for r in runs}
+        _signalled.intersection_update(live)
+        _cancel_killed.intersection_update(live)
     released = 0
     for row in runs:
+        _kill_cancelled_children(row)
         ctx = run_context.find_run(row['run_id'])
         age = time.monotonic() - ctx.started_at if ctx is not None else row['age']
         if age < limit:
@@ -104,8 +111,21 @@ def enforce_hard_timeouts() -> int:
     return released
 
 
+def _kill_cancelled_children(row: dict) -> None:
+    """Kill the children of a run cancelled through another worker, once; its own thread sees the cancel only at its next check."""
+    if row['state'] != 'cancel_requested':
+        return
+    with _lock:
+        if row['run_id'] in _cancel_killed:
+            return
+        _cancel_killed.add(row['run_id'])
+    killed = subprocess_registry.terminate_run(row['run_id'])
+    logger.info("[%s:%s] Cancel requested; stopped %d child process(es)", row['slug'], row['episode_id'], killed)
+
+
 def _force_release(queue: ProcessingQueue, row: dict, ctx, age: float, limit: int) -> int:
     run_id, slug, episode_id = row['run_id'], row['slug'], row['episode_id']
+    cancelled = row['state'] == 'cancel_requested'
     thread = ctx.thread if ctx is not None else None
     logger.error(
         "[%s:%s] Run %s is still running at run age %.0fs, %ss past the %ss hard timeout; releasing its "
@@ -118,10 +138,26 @@ def _force_release(queue: ProcessingQueue, row: dict, ctx, age: float, limit: in
             with _lock:
                 _orphans[(slug, episode_id)] = thread
     try:
-        _record_failure(row, ctx, age, limit)
+        if cancelled:
+            _record_cancel(row)
+        else:
+            _record_failure(row, ctx, age, limit)
     except Exception as exc:
-        logger.error("[%s:%s] Could not record the hard timeout failure: %s", slug, episode_id, exc)
+        logger.error("[%s:%s] Could not record the hard timeout %s: %s", slug, episode_id,
+                     'cancel' if cancelled else 'failure', exc)
     return 1 if queue.release(run_id, terminal_state='interrupted') else 0
+
+
+def _record_cancel(row: dict) -> None:
+    """Leave the episode as a completed cancel does; the stuck thread's files are not touched."""
+    slug, episode_id = row['slug'], row['episode_id']
+    db.clear_leaked_transaction(logger, 'hard timeout enforcement')
+    episode = db.get_episode(slug, episode_id) or {}
+    # A run that already published is left alone, as in the cancel handler.
+    if episode.get('status') == EpisodeStatus.PROCESSING.value:
+        db.upsert_episode(slug, episode_id, status=EpisodeStatus.PENDING.value,
+                          error_message=CANCELED_ERROR_MESSAGE, rate_limited_since=None)
+    status_service.complete_job(slug, episode_id, run_id=row['run_id'])
 
 
 def _record_failure(row: dict, ctx, age: float, limit: int) -> None:

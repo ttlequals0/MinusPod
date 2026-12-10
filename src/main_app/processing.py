@@ -187,6 +187,27 @@ def _remove_partial_output(slug, episode_id, run_id, queue, episode_at_start):
         return queue.owns(run_id, allow_cancel_requested=True), False
 
 
+def _finish_cancelled(slug, episode_id, run_id, queue, episode_at_start):
+    """Clean up a cancelled run's partial output and return the episode to pending."""
+    # Clear any transaction the aborted run left open so the status
+    # reset below writes on a clean connection (issue #566).
+    db.clear_leaked_transaction(audio_logger, 'episode processing (cancel)')
+    if queue.owns(run_id, allow_cancel_requested=True):
+        audio_logger.info(f"[{slug}:{episode_id}] Cancelled - cleaning up partial files")
+        still_owned, replacement_published = _remove_partial_output(
+            slug, episode_id, run_id, queue, episode_at_start)
+        try:
+            if still_owned and queue.owns(run_id, allow_cancel_requested=True):
+                if not replacement_published:
+                    db.upsert_episode(
+                        slug, episode_id, status=EpisodeStatus.PENDING.value,
+                        error_message=CANCELED_ERROR_MESSAGE,
+                        rate_limited_since=None)
+                status_service.complete_job(slug, episode_id, run_id=run_id)
+        except Exception as db_err:
+            audio_logger.warning(f"[{slug}:{episode_id}] Failed to reset status after cancel: {db_err}")
+
+
 def _process_episode_background(slug, episode_id, original_url, title, podcast_name, description, artwork_url, published_at=None, cancel_event=None, run_id=None):
     """Background thread wrapper for process_episode with queue management."""
     ctx = run_context.begin(slug, episode_id, run_id=run_id)
@@ -227,23 +248,7 @@ def _process_episode_background(slug, episode_id, original_url, title, podcast_n
         else:
             audio_logger.error(f"[{slug}:{episode_id}] Stopping without publishing: {exc}")
     except ProcessingCancelled:
-        # Clear any transaction the aborted run left open so the status
-        # reset below writes on a clean connection (issue #566).
-        db.clear_leaked_transaction(audio_logger, 'episode processing (cancel)')
-        if queue.owns(run_id, allow_cancel_requested=True):
-            audio_logger.info(f"[{slug}:{episode_id}] Cancelled - cleaning up partial files")
-            still_owned, replacement_published = _remove_partial_output(
-                slug, episode_id, run_id, queue, episode_at_start)
-            try:
-                if still_owned and queue.owns(run_id, allow_cancel_requested=True):
-                    if not replacement_published:
-                        db.upsert_episode(
-                            slug, episode_id, status=EpisodeStatus.PENDING.value,
-                            error_message=CANCELED_ERROR_MESSAGE,
-                            rate_limited_since=None)
-                    status_service.complete_job(slug, episode_id, run_id=run_id)
-            except Exception as db_err:
-                audio_logger.warning(f"[{slug}:{episode_id}] Failed to reset status after cancel: {db_err}")
+        _finish_cancelled(slug, episode_id, run_id, queue, episode_at_start)
     except ProcessingOwnershipLost as exc:
         audio_logger.error("[%s:%s] Stopping without publishing: %s", slug, episode_id, exc)
     except Exception as e:
@@ -258,6 +263,9 @@ def _process_episode_background(slug, episode_id, original_url, title, podcast_n
             episode_data = db.get_episode(slug, episode_id)
             failure._handle_processing_failure(slug, episode_id, title, podcast_name,
                                        episode_data, e, start_time)
+        except ProcessingCancelled:
+            # The failure handler's ownership check saw the cancel: a child killed by it is a cancel, not a failure.
+            _finish_cancelled(slug, episode_id, run_id, queue, episode_at_start)
         except Exception as handler_err:
             audio_logger.error(f"[{slug}:{episode_id}] Failed to handle failure: {handler_err}")
     finally:

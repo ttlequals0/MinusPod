@@ -99,6 +99,7 @@ class _Helper:
         self.retired: str | None = None
         self.crashed = False
         self.dead = False
+        self.kill_sent = False
         self.failure: str | None = None
         self.crash_logged = False
         self.stderr_tail = deque(maxlen=STDERR_TAIL_LINES)
@@ -591,7 +592,11 @@ class HelperClient:
         with helper.mu:
             if failure and helper.failure is None:
                 helper.failure = failure
-        self._signal(helper.proc, signal.SIGKILL)
+            first = not helper.kill_sent
+            helper.kill_sent = True
+        # a late exit-frame write failing on the dying pipe must not signal a process that is already dying
+        if first:
+            self._signal(helper.proc, signal.SIGKILL)
         self._fail_pending(helper)
         if not self._wait_exit(helper.proc, TERM_WAIT_S):
             logger.error(f"transcription helper pid={helper.proc.pid} did not exit after SIGKILL")
