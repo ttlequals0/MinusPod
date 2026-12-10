@@ -37,8 +37,9 @@ SRC = ROOT / 'src'
 FAKE_MAIN = ROOT / 'tests' / 'helper_fake_main.py'
 WAIT_S = 30.0
 FAKE_PREFIX = 'fake:'
+# Bounded so a child orphaned by a killed test run still exits on its own.
 IGNORING_CHILD = ("import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
-                  "while True: time.sleep(0.2)\n")
+                  "for _ in range(300): time.sleep(0.2)\n")
 
 
 ORIGINAL_POLL_S = helper.CONSUMER_POLL_SECONDS
@@ -93,6 +94,14 @@ def _reap(client):
 @pytest.fixture
 def client():
     c = _make_client()
+    yield c
+    _reap(c)
+
+
+@pytest.fixture
+def ignoring_client():
+    """A client whose helper ignores SIGTERM; the finalizer kills and reaps it on every path."""
+    c = _make_client([sys.executable, '-u', '-c', IGNORING_CHILD])
     yield c
     _reap(c)
 
@@ -466,6 +475,16 @@ def test_crash_message_never_triggers_the_oom_classifiers(client, caplog):
     assert any(r.levelno == logging.WARNING and 'out of memory oom' in r.getMessage() for r in caplog.records)
 
 
+def test_crash_stderr_tail_on_the_exception_is_redacted(client):
+    info = load(client)
+    segs, _ = decode(client, info, segments=3, exit_code=7, after=1,
+                     stderr_text='fetch https://example.com/a.mp3?token=SECRETVALUE failed')
+    with pytest.raises(HelperCrashedError) as err:
+        list(segs)
+    assert any('example.com/a.mp3' in line for line in err.value.stderr_tail)
+    assert not any('SECRETVALUE' in line for line in err.value.stderr_tail)
+
+
 def test_user_cancel_reaches_the_helper_and_reraises_the_run_exception(client, cancel_context):
     info = load(client)
     pid = client.spawned[0].pid
@@ -534,15 +553,11 @@ def test_consumer_kills_a_silent_helper_at_the_hard_timeout(client, monkeypatch)
     assert again.fresh and len(list(decode(client, again, segments=1)[0])) == 1
 
 
-def test_startup_deadline_applies_to_a_helper_that_never_answers_ping(monkeypatch):
+def test_startup_deadline_applies_to_a_helper_that_never_answers_ping(monkeypatch, ignoring_client):
     monkeypatch.setattr(helper, 'START_DEADLINE_S', 1.0)
-    client = _make_client([sys.executable, '-u', '-c', IGNORING_CHILD])
-    try:
-        with pytest.raises(ModelLoadError, match='did not start'):
-            load(client)
-        assert client.spawned[0].poll() is not None
-    finally:
-        _reap(client)
+    with pytest.raises(ModelLoadError, match='did not start'):
+        load(ignoring_client)
+    assert ignoring_client.spawned[0].poll() is not None
 
 
 def test_closing_the_generator_early_cancels_the_request(client):
@@ -629,20 +644,16 @@ def test_terminate_without_a_helper_returns_false(client):
     assert client.terminate() is False
 
 
-def test_terminate_ladder_escalates(monkeypatch):
+def test_terminate_ladder_escalates(monkeypatch, ignoring_client):
     monkeypatch.setattr(helper, 'EXIT_WAIT_S', 0.3)
     monkeypatch.setattr(helper, 'TERM_WAIT_S', 0.3)
-    client = _make_client([sys.executable, '-u', '-c', IGNORING_CHILD])
-    try:
-        proc = client._start_helper().proc
-        assert proc in subprocess_registry._processes
-        assert client.terminate('unload') is True
-        until(lambda: client._current() is None)
-        assert proc.returncode == -signal.SIGKILL
-        assert proc.stdin.closed and proc.stdout.closed and proc.stderr.closed
-        assert proc not in subprocess_registry._processes
-    finally:
-        _reap(client)
+    proc = ignoring_client._start_helper().proc
+    assert proc in subprocess_registry._processes
+    assert ignoring_client.terminate('unload') is True
+    until(lambda: ignoring_client._current() is None)
+    assert proc.returncode == -signal.SIGKILL
+    assert proc.stdin.closed and proc.stdout.closed and proc.stderr.closed
+    assert proc not in subprocess_registry._processes
 
 
 def test_terminate_all_reaches_the_helper(client):
@@ -1051,27 +1062,23 @@ def test_failed_thread_start_after_popen_kills_waits_and_unregisters(client, mon
     assert proc.stdin.closed and proc.stdout.closed and proc.stderr.closed
 
 
-def test_terminate_completes_while_the_writer_is_blocked_on_a_helper_that_stopped_reading(monkeypatch):
+def test_terminate_completes_while_the_writer_is_blocked_on_a_helper_that_stopped_reading(monkeypatch, ignoring_client):
     monkeypatch.setattr(helper, 'EXIT_WAIT_S', 0.3)
     monkeypatch.setattr(helper, 'TERM_WAIT_S', 0.3)
-    client = _make_client([sys.executable, '-u', '-c', IGNORING_CHILD])
-    try:
-        helper_obj = client._start_helper()
-        writer = threading.Thread(
-            target=lambda: client._send(helper_obj, {'op': 'decode', 'id': 1, 'blob': 'x' * 400000}), daemon=True)
-        writer.start()
-        until(lambda: helper_obj.write_lock.locked())
-        time.sleep(0.3)
-        started = time.monotonic()
-        done = threading.Event()
-        threading.Thread(target=lambda: (client.terminate('unload'), done.set()), daemon=True).start()
-        assert done.wait(8), 'terminate blocked behind the stdin writer'
-        assert time.monotonic() - started < 8
-        writer.join(5)
-        assert not writer.is_alive()
-        assert helper_obj.proc.poll() is not None
-    finally:
-        _reap(client)
+    helper_obj = ignoring_client._start_helper()
+    writer = threading.Thread(
+        target=lambda: ignoring_client._send(helper_obj, {'op': 'decode', 'id': 1, 'blob': 'x' * 400000}), daemon=True)
+    writer.start()
+    until(lambda: helper_obj.write_lock.locked())
+    time.sleep(0.3)
+    started = time.monotonic()
+    done = threading.Event()
+    threading.Thread(target=lambda: (ignoring_client.terminate('unload'), done.set()), daemon=True).start()
+    assert done.wait(8), 'terminate blocked behind the stdin writer'
+    assert time.monotonic() - started < 8
+    writer.join(5)
+    assert not writer.is_alive()
+    assert helper_obj.proc.poll() is not None
 
 
 def test_unload_during_a_slow_decode_lets_it_finish_then_stops_the_process(client):
@@ -1444,20 +1451,16 @@ def test_a_second_kill_of_the_same_helper_sends_no_second_sigkill(client, monkey
     assert sent == [signal.SIGKILL]
 
 
-def test_unload_of_an_idle_helper_returns_at_once_and_the_stop_runs_off_thread(monkeypatch):
+def test_unload_of_an_idle_helper_returns_at_once_and_the_stop_runs_off_thread(monkeypatch, ignoring_client):
     monkeypatch.setattr(helper, 'EXIT_WAIT_S', 1.0)
     monkeypatch.setattr(helper, 'TERM_WAIT_S', 1.0)
-    client = _make_client([sys.executable, '-u', '-c', IGNORING_CHILD])
-    try:
-        proc = client._start_helper().proc
-        began = time.monotonic()
-        assert client.terminate('unload') is True
-        assert time.monotonic() - began < 0.5
-        assert not client.is_loaded('local') and client._lock.acquire(blocking=False)
-        client._lock.release()
-        until(lambda: proc.returncode == -signal.SIGKILL and client._current() is None)
-    finally:
-        _reap(client)
+    proc = ignoring_client._start_helper().proc
+    began = time.monotonic()
+    assert ignoring_client.terminate('unload') is True
+    assert time.monotonic() - began < 0.5
+    assert not ignoring_client.is_loaded('local') and ignoring_client._lock.acquire(blocking=False)
+    ignoring_client._lock.release()
+    until(lambda: proc.returncode == -signal.SIGKILL and ignoring_client._current() is None)
 
 
 def test_a_drain_thread_that_cannot_start_stops_the_helper_inline_and_warns_each_time(client, monkeypatch, caplog):

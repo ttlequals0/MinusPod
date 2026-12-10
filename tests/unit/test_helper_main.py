@@ -474,3 +474,28 @@ def test_finished_decode_threads_are_pruned():
     while server.threads and time.monotonic() < deadline:
         time.sleep(0.02)
     assert server.threads == []
+
+
+def test_clean_shutdown_near_the_join_budget_is_not_cut_by_the_watchdog(monkeypatch):
+    monkeypatch.setattr(helper_main, 'DECODE_JOIN_S', 0.5)
+    monkeypatch.setattr(helper_main, 'CLOSE_ALLOWANCE_S', 1.0)
+    forced = []
+    monkeypatch.setattr(helper_main.os, '_exit', forced.append)
+    closed = []
+
+    class Backend:
+        def close(self):
+            time.sleep(0.3)
+            closed.append(1)
+
+    server = helper_main._Server({}, io.BytesIO())
+    server.backend = Backend()
+    server.threads.append(threading.Thread(target=time.sleep, args=(0.45,)))
+    server.threads[0].start()
+    watchdog = threading.Thread(target=server.watchdog, daemon=True)
+    watchdog.start()
+    server.stopping.set()
+    server.shutdown()
+    server.finished.set()
+    watchdog.join(timeout=WAIT_S)
+    assert closed == [1] and forced == []

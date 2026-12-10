@@ -14,6 +14,8 @@ import traceback
 from transcribe_helper import protocol
 
 DECODE_JOIN_S = 5.0
+# Close time on top of the join; DECODE_JOIN_S + this stays under the parent's 10 s SIGTERM+SIGKILL ladder.
+CLOSE_ALLOWANCE_S = 2.0
 _STOP = object()
 _TERMINAL = ('done', 'result', 'error')
 
@@ -103,7 +105,7 @@ class _Server:
     def watchdog(self) -> None:
         self.stopping.wait()
         # A load holding the GIL in native code cannot run this; the parent escalates to SIGKILL.
-        if not self.finished.wait(DECODE_JOIN_S):
+        if not self.finished.wait(DECODE_JOIN_S + CLOSE_ALLOWANCE_S):
             sys.stderr.flush()
             os._exit(self.exit_code)
 

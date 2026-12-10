@@ -700,9 +700,12 @@ def decode(wav_path: str, language: str | None, workers: int = 1,
     client = _helper_client()
 
     def attempt():
-        ParakeetModelSingleton.get_instance()
+        info = ParakeetModelSingleton.get_instance()
         # Resolved after the load: an auto fallback to the CPU changes it.
         device = resolve_whisper_device()
+        # A silent ORT fallback to the CPU provider must not pin the helper to one worker.
+        if device == 'cuda' and info.providers is not None and 'CUDAExecutionProvider' not in info.providers:
+            device = 'cpu'
         return client.decode_parakeet(wav_path, language, workers, device, on_progress)
 
     # The next attempt reloads through get_instance, so there is nothing to reload in between.

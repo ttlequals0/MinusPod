@@ -156,7 +156,7 @@ def _unload_local_models() -> bool:
     unloaded = False
     for singleton in (WhisperModelSingleton, ParakeetModelSingleton):
         if singleton.is_loaded():
-            # Parakeet's unload returns None; only an explicit False means the model stayed loaded.
+            # Both unloads return bool; test doubles return None, so only an explicit False means it stayed loaded.
             if singleton.unload_model() is not False:
                 unloaded = True
     return unloaded

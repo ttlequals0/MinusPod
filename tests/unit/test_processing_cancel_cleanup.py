@@ -8,7 +8,7 @@ from tests.app_bootstrap import bootstrap
 bootstrap('processing_cancel_cleanup_')
 
 from main_app import processing
-from main_app.pipeline import transcribe, finalize
+from main_app.pipeline import cancel_outcome, transcribe, finalize
 from utils.episode_paths import episode_relative_path
 
 SLUG = 'processing-cancel-cleanup'
@@ -271,3 +271,31 @@ def test_cancel_starts_the_rate_limit_clock_over(db):
     episode = db.get_episode(SLUG, EPISODE_ID)
     assert episode['status'] == 'failed'
     assert episode['rate_limited_since'] and episode['rate_limited_since'] > '2021'
+
+
+def _finish_without_snapshot(db):
+    queue = MagicMock()
+    queue.owns.return_value = True
+    with patch.object(cancel_outcome.status_service, 'complete_job'):
+        cancel_outcome.finish_cancelled(SLUG, EPISODE_ID, 'run-1', queue, None, remove_files=False)
+    return db.get_episode(SLUG, EPISODE_ID)
+
+
+def test_no_snapshot_first_run_still_processing_goes_back_to_pending(db):
+    db.upsert_episode(SLUG, EPISODE_ID, status='processing')
+    assert _finish_without_snapshot(db)['status'] == 'pending'
+
+
+def test_no_snapshot_reprocess_still_processing_goes_back_to_pending(db):
+    # The old file at version 0 matches the empty snapshot's next version; it is not the replacement.
+    db.upsert_episode(SLUG, EPISODE_ID, status='processing',
+                      processed_file=episode_relative_path(EPISODE_ID, 0), processed_version=0,
+                      reprocess_requested_at='2026-10-05T00:00:00Z')
+    episode = _finish_without_snapshot(db)
+    assert (episode['status'], episode['error_message']) == ('pending', 'Canceled by user')
+
+
+def test_no_snapshot_episode_no_longer_processing_is_left_alone(db):
+    db.upsert_episode(SLUG, EPISODE_ID, status='processed',
+                      processed_file=episode_relative_path(EPISODE_ID, 1), processed_version=1)
+    assert _finish_without_snapshot(db)['status'] == 'processed'

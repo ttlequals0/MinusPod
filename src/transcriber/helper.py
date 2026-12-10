@@ -20,6 +20,7 @@ import run_context
 import processing_timeouts
 from transcribe_helper import protocol
 from utils import subprocess_registry
+from utils.http import redact_log_text
 from utils.errors import (
     HelperCrashedError, HelperRestartedError, LocalTranscriptionUnavailableError, ModelLoadError)
 
@@ -778,7 +779,7 @@ class HelperClient:
             self._kill(helper)
         helper.threads[1].join(timeout=READER_JOIN_S)
         returncode = helper.proc.returncode
-        tail = list(helper.stderr_tail)
+        tail = [redact_log_text(line) for line in helper.stderr_tail]  # the exception outlives the log scrub
         failure = helper.failure
         message = failure or _describe_exit(returncode)
         if request.kind in _STARTUP:

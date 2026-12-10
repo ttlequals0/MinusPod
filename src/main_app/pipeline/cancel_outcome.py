@@ -123,7 +123,12 @@ def finish_cancelled(slug, episode_id, run_id, queue, episode_at_start, remove_f
         still_owned, published = remove_partial_output(slug, episode_id, run_id, queue, episode_at_start)
     else:
         current = db.get_episode(slug, episode_id)
-        still_owned, published = True, bool(current) and replacement_published(episode_id, episode_at_start, current)
+        if episode_at_start is None:
+            # No start snapshot to compare: reset only an episode still processing, else treat it as settled.
+            published = not current or current.get('status') != EpisodeStatus.PROCESSING.value
+        else:
+            published = bool(current) and replacement_published(episode_id, episode_at_start, current)
+        still_owned = True
     try:
         if still_owned and queue.owns(run_id, allow_cancel_requested=True):
             if not published:

@@ -22,8 +22,8 @@ Singleton = pt.ParakeetModelSingleton
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def loaded_info(fresh=True, device='cpu'):
-    return types.SimpleNamespace(backend='parakeet', device=device, fresh=fresh, generation=1)
+def loaded_info(fresh=True, device='cpu', providers=None):
+    return types.SimpleNamespace(backend='parakeet', device=device, fresh=fresh, generation=1, providers=providers)
 
 
 class FakeClient:
@@ -35,19 +35,20 @@ class FakeClient:
         self.held = None
         self.outcomes = []
         self.terminate_result = True
+        self.providers = None
         self.segments = [{'start': 0.0, 'end': 1.0, 'text': 'hi', 'words': []}]
 
     def ensure_loaded(self, backend, requested, request_extra=None, prepare=None, force=False):
         self.loads.append({'backend': backend, 'requested': requested, 'extra': request_extra, 'force': force})
         if self.held == (backend, requested) and not force:
-            return loaded_info(fresh=False)
+            return loaded_info(fresh=False, providers=self.providers)
         self.held = None
         self.prepared.append(prepare() if prepare else {})
         outcome = self.outcomes.pop(0) if self.outcomes else None
         if outcome is not None:
             raise outcome
         self.held = (backend, dict(requested))
-        return loaded_info(device=requested['device'])
+        return loaded_info(device=requested['device'], providers=self.providers)
 
     def decode_parakeet(self, path, language, workers, device, on_progress=None):
         self.decodes.append((path, language, workers, device, on_progress))
@@ -261,6 +262,18 @@ def test_decode_calls_the_client_with_device_and_workers(fake):
     assert pt.decode('p.wav', 'en', 3) == fake.client.segments
     assert len(fake.client.loads) == 1
     assert fake.client.decodes == [('p.wav', 'en', 3, 'cuda', None)]
+
+
+@pytest.mark.parametrize('providers,expected', [
+    (['CPUExecutionProvider'], 'cpu'),
+    (['CUDAExecutionProvider', 'CPUExecutionProvider'], 'cuda'),
+    (None, 'cuda'),
+])
+def test_decode_device_follows_the_providers_the_encoder_really_uses(fake, providers, expected):
+    fake.device = 'cuda'
+    fake.client.providers = providers
+    pt.decode('p.wav', 'en', 3)
+    assert fake.client.decodes == [('p.wav', 'en', 3, expected, None)]
 
 
 def test_decode_defaults_to_one_worker(fake):
