@@ -68,7 +68,7 @@ never load a model each on the same GPU.
 
 The pool only activates on the remote Whisper API backend. Turning it on while
 transcription runs locally leaves it inactive, because the local model runs
-in-process and several episodes would contend for the same GPU. An inactive
+in one helper process and several episodes would contend for the same GPU. An inactive
 pool reports a per-episode limit of 1 whatever the setting says, so the queue
 keeps running one episode at a time.
 

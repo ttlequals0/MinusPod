@@ -1,6 +1,6 @@
 # Transcription helper process: design
 
-PR #1188. Status: not built yet. Planned for 2.104.16. Amends the
+PR #1188. Status: built in 2.104.16. Amends the
 [Parakeet backend](2026-10-11-parakeet-backend-design.md) design, which loads
 the model in-process.
 
@@ -110,8 +110,8 @@ A was chosen; B, C and D were ruled out for those reasons.
    library output (see "Protocol").
 6. Cancellation is driven by the parent, which owns the database; the helper
    only checks a flag.
-7. Any reload restarts the helper. The helper loads exactly once in its life.
-8. Idle unload terminates the helper.
+7. Any reload replaces the helper: the old one drains and exits, then a new one starts. The helper loads exactly once in its life.
+8. Idle unload retires the helper after its running decodes end.
 9. No setting and no in-process fallback.
 10. Probes go through the helper, and no module in the parent imports a model
     library at import time.
@@ -187,7 +187,7 @@ Requests (parent to helper), each with `id`:
 
 | op | Fields | Notes |
 |---|---|---|
-| `load` | `backend` (`local` or `parakeet`), `model`, `device`, `compute_type`, `cpu_threads`, `fallback_cpu_threads`, `device_auto`, `model_dir`, `quantization`, `parakeet_workers` | Once per helper life. A second `load` is a protocol error |
+| `load` | `backend` (`local` or `parakeet`), `model`, `device`, `compute_type`, `cpu_threads`, `fallback_cpu_threads`, `device_auto`, `model_dir`, `quantization` | Once per helper life. A second `load` is answered with an `error` frame. Parakeet takes `device`, `model_dir` and `quantization`; its `workers` count travels in each `decode` |
 | `decode` | `mode` (`whisper_batched`, `whisper_sequential`, `parakeet`), `audio_path`, `language` (null means auto), `options` | `options` for Whisper: `beam_size`, `batch_size`, `word_timestamps`, `vad_filter`, `vad_parameters`, `clip_timestamps`. For Parakeet: `workers`, `device` |
 | `cancel` | `target` (request id) | Sets that request's flag; no reply of its own |
 | `ping` | none | Answered with `pong`; used by start-up and tests, not by liveness |
@@ -203,7 +203,7 @@ Responses (helper to parent), each with the `id` of its request:
 | `progress` | `done_s`, `total_s` | Parakeet, one per finished 30 second window |
 | `result` | `segments` | Parakeet only; the full grouped list |
 | `done` | none | Whisper stream complete |
-| `error` | `kind`, `message`, `exc_type`, `model_file_error` | `kind`: `oom`, `load`, `unavailable`, `cancelled`, `other` |
+| `error` | `kind`, `message`, `exc_type`, `model_file_error`, `auto_cuda_failed` | `kind`: `oom`, `load`, `unavailable`, `cancelled`, `other`. `auto_cuda_failed` is set when an auto device load failed on CUDA and then on the CPU too |
 | `pong` | none | |
 
 `error.message` is the original exception text. The parent re-raises it with
@@ -241,14 +241,17 @@ redaction applies.
   generator of simple objects with `.start`, `.end`, `.text` and `.words`
   (each with `.word`, `.start`, `.end`), and an `info` with `.language` and
   `.language_probability`. Closing the generator early sends `cancel`.
-- `decode_parakeet(path, language, workers)`: returns the segment list.
-- `terminate()`: see "Process lifetime".
+- `decode_parakeet(path, language, workers, device, on_progress)`: returns the segment list; `on_progress` receives each window's progress frame.
+- `terminate(reason)`: see "Process lifetime".
 
 A reader thread per helper parses stdout lines and puts each frame on the
 queue of its request id. A consumer waits on its queue with a timeout of
-`CANCEL_CHECK_INTERVAL_SECONDS` (2.0 s, `transcriber/__init__.py:70`); on each
-timeout it runs `run_context.raise_if_cancelled()` and checks that the helper
-process is alive. If the helper exits, the reader thread posts an exit
+`CONSUMER_POLL_SECONDS` (2.0 s, `transcriber/helper.py`); on each
+timeout, and on elapsed time when frames arrive faster than that, it runs
+`run_context.raise_if_cancelled()`, checks the run deadline through the same
+call, and checks that the helper process is alive. A request older than the
+processing hard timeout (or 60 seconds for the start-up `ping`) kills the
+helper, so one request cannot outlive the cap. If the helper exits, the reader thread posts an exit
 sentinel to every pending queue.
 
 Keeping the proxy shape means the Whisper decode loop in
@@ -335,12 +338,15 @@ Parakeet CPU log line. Nothing else survives a helper restart.
   yields after each batch, so this is no coarser than the current check) and
   before each Parakeet 30 second window, including windows queued in the CPU
   thread pool.
-- If the helper has not answered within a grace period, the parent kills it
-  (SIGKILL) and the next decode starts a new one. The proposed grace
-  is 5 seconds, the same as `terminate_all`. A decode inside onnxruntime `run`
+- If the helper has not answered within the grace period (5 seconds) and the
+  cancelled request is the only work in flight, the parent kills it (SIGKILL)
+  and the next decode starts a new one. When other requests are live, the
+  cancelled one is abandoned and the helper keeps running for the others. A decode inside onnxruntime `run`
   or ctranslate2 cannot be interrupted, so the bound is one window or batch
   decode time plus the grace; the real figure is not measured and is an
-  acceptance item.
+  acceptance item. The processing hard timeout uses the same path: the run's
+  deadline is checked inside the shared cancel check, so the consumer's
+  2 second wake-up raises it.
 - During a model load the helper's reader thread cannot run when the load
   holds the GIL (the very behaviour that motivates this spec), so a cancel
   that arrives during a load is not read until the load ends. The parent does
@@ -351,23 +357,29 @@ Parakeet CPU log line. Nothing else survives a helper restart.
 | Event | Parent action |
 |---|---|
 | `error.kind = oom` on a decode | Raise with the original text. The existing handlers halve the batch size, call `unload_model()` (which terminates the helper), reload (new helper, clean VRAM) and retry; after three tries the chunk loop halves the chunk size |
-| `error.kind = oom` on `load` | `ModelLoadError` with the existing "could not be loaded on the GPU at any precision" wording (`_raise_if_load_oom`), unchanged |
-| `error.kind = load` | `ModelLoadError`; the failover trigger and local-transcription outcome apply as today. For a Parakeet file error (`model_file_error`), the parent calls `_discard_record` as `_load` does now |
+| `error.kind = oom` on `load` | Only a Whisper CUDA load that runs out of memory: `ModelLoadError` with the "could not be loaded on the GPU at any precision" wording. Any other Whisper load failure keeps its own text and type |
+| `error.kind = load` | Parakeet load failure: `ModelLoadError`; the failover trigger and local-transcription outcome apply as today. For a Parakeet file error (`model_file_error`), the parent calls `_discard_record` as `_load` does now |
 | `error.kind = unavailable` | `LocalTranscriptionUnavailableError` |
-| Helper exits during a decode | The pending requests raise `HelperCrashedError(RuntimeError)` with the exit code or signal and the last stderr lines. A chunk fails like any other non-OOM chunk error: `_transcribe` records `failed`, calls `_unload_local_models()`, returns None, and the chunk loop tolerates it up to its existing limit. The next chunk starts a new helper |
+| Helper exits during a decode | The pending requests raise `HelperCrashedError(RuntimeError)` with the exit code or signal and the last 20 stderr lines (each cut to 500 characters), which go to the log, not the message. A chunk fails like any other non-OOM chunk error: `_transcribe` records `failed`, calls `_unload_local_models()`, returns None, and the chunk loop tolerates it up to its existing limit. The next chunk starts a new helper |
 | Helper exits during `load`, or cannot be spawned | `ModelLoadError`. There is no automatic retry loop; the next transcription tries once more, as a failed in-process load does today |
 | Protocol error (bad JSON, oversized frame, unknown id) | Kill the helper, same as a crash |
 
-A crash message contains no CUDA wording, so it does not take the "CUDA error,
-retry at the same batch size" branch.
+The failure classifier reads the exception type, not its text, before any
+message pattern: `HelperCrashedError` and the hard-timeout error are transient,
+and `ModelLoadError` is transient. Crash, timeout and shutdown messages
+therefore need no careful wording. A helper that crashes on every attempt ends
+`permanently_failed` at `MAX_EPISODE_RETRIES` (4 failed attempts).
 
 ### Process lifetime
 
 - Idle unload: `unload_whisper_if_idle` decides as today, under
   `_idle_local_probe`, which holds every admission permit and refuses while a
-  decode is active. It then calls `terminate()`: send `exit`, wait 5 seconds,
+  decode is active. It then calls `terminate('unload')`, which returns at once
+  and marks the helper retiring. The helper takes no new request; when its last
+  running request ends, a separate thread stops it: send `exit`, wait 5 seconds,
   SIGTERM, wait 5 seconds, SIGKILL; reap the process; close the pipes.
-  GPU memory is released when the process is gone.
+  GPU memory is released when the process is gone. `terminate` returns False
+  without effect when a load is in flight.
 - The idle unload must not end a helper that is still loading or downloading.
   A helper counts as busy from spawn until its `loaded` reply and during
   every in-flight request, and `unload_whisper_if_idle` refuses while it is
@@ -379,7 +391,9 @@ retry at the same batch size" branch.
   shows a load path outside them. A spawned helper that has not sent
   `loaded` is not `is_loaded()`, so the unload also skips it
   (`local.py:160`).
-- Graceful shutdown: the registry's `terminate_all` sends SIGTERM and then
+- Graceful shutdown: the app's shutdown calls `terminate('shutdown')`, which
+  kills the helper at once and is final: the client refuses every later load
+  and decode. The registry's `terminate_all` also sends SIGTERM and then
   SIGKILL after its timeout. The helper exits on SIGTERM.
 - Parent death: a gunicorn timeout kill is SIGKILL, which skips
   `terminate_all`. The helper therefore exits when stdin reaches end of file
@@ -387,8 +401,13 @@ retry at the same batch size" branch.
   starts its own helper; for a few seconds an old helper may still be
   releasing memory.
 - Reload and the overlap window: the parent never starts a second helper while
-  one is alive. A restart waits for the previous process to be reaped before
-  spawning, so two models are never resident at once.
+  one is alive. A reload, device change or model switch marks the old helper
+  retiring and waits for it to be reaped before spawning, so two models are
+  never resident at once. Running decodes finish first. A caller holding a
+  handle to the old helper is resubmitted up to 3 times against the new one.
+  The helper is killed at once only for the hard deadline, a crash, a protocol
+  error, a cancel that is the only work in flight and does not stop within the
+  grace, and shutdown.
 - Start cost: a helper start pays interpreter start, the library imports and
   the model load. The imports alone were 0.8 s warm in the CPU venv; the
   total in the images is not measured.
@@ -464,11 +483,11 @@ none of `onnxruntime`, `onnx_asr`, `faster_whisper`, `ctranslate2` is in
 | Failure | Result |
 |---|---|
 | Helper binary or module missing from the image | Start fails with `ModelLoadError` naming the module; caught by the image check and the integration test |
-| Helper killed by the kernel for host memory | Treated as a crash: the chunk fails, the next one starts a new helper. The crash message names signal 9 |
+| Helper killed by the kernel for host memory | Treated as a crash: the chunk fails, the next one starts a new helper. The crash message names signal SIGKILL |
 | CUDA OOM during decode | Retry ladder, with a fresh process after each halving |
 | CUDA OOM during load | `ModelLoadError`, failover applies |
-| Helper hangs in a decode | Cancel and the processing timeouts end the run through `raise_if_cancelled`; the parent kills the helper. Whether the hard timeout reaches `raise_if_cancelled` while a consumer waits is not verified |
-| Idle unload during an in-flight probe or decode | Cannot happen: `_idle_local_probe` refuses while a decode runs |
+| Helper hangs in a decode | Cancel and the processing hard timeout end the run through the shared cancel check, which the consumer runs every 2 seconds; the parent kills the helper. Each request is also capped at the hard timeout |
+| Idle unload during an in-flight probe or decode | Cannot happen: `_idle_local_probe` refuses while a decode runs, and the unload drains running requests anyway |
 | Two web workers and one leader change | The old leader's helper exits on EOF; the new leader starts its own |
 | Stdout noise from a library | Goes to stderr; logged at WARNING |
 | Interrupted Parakeet update | Parent state is untouched by helper restarts; `_restore_backup` and `.staging` cleanup behave as today |
@@ -610,19 +629,27 @@ New tests:
 
 ## Left to the builder
 
-- Exact constants: start deadline, the cancel grace (5 s proposed), the
-  terminate waits (5 s each proposed), the frame size cap (64 MB proposed),
-  the number of stderr lines kept for a crash message.
-- Whether the helper process is spawned in parallel with the Parakeet file
-  check to hide start time.
-- Proxy class internals and the `HelperCrashedError` home (`utils/errors.py`
-  beside `ModelLoadError` is the natural place).
-- Naming of the `--check` flag.
-- Confirm from the code that the processing hard timeout and a user cancel
-  both reach the consumer's 2 second wake-up
-  (`run_context.raise_if_cancelled`), and add a test for the hard-timeout
-  case. If the hard timeout does not go through `raise_if_cancelled`, the
-  consumer must check it too.
-- A test that a faster-whisper first-run download inside the helper survives the idle timer.
 - Measuring everything listed as not measured, and putting the numbers in the
   PR body and `docs/installation.md`.
+- A test that a faster-whisper first-run download inside the helper survives
+  the idle timer.
+
+## Changes made while building
+
+- Constants: start deadline 60 seconds (the `ping` only), cancel grace 5
+  seconds, terminate waits 5 seconds each, frame cap 64 MB, 20 stderr lines
+  kept. `HelperCrashedError` and `HelperRestartedError` live in
+  `utils/errors.py` beside `ModelLoadError`. The flag is `--check`. The helper
+  starts after the Parakeet file check, not in parallel with it.
+- Hard timeout: the client enforces a whole-request cap, and the run deadline
+  goes through the shared cancel check, so both reach the consumer's 2 second
+  wake-up. The run itself is stopped at the hard timeout and a stuck one is
+  released 120 seconds later; see
+  [Processing timeouts](../transcription.md#processing-timeouts).
+- Process registry: children are tagged with their run, and one exit ladder
+  (SIGTERM, wait, SIGKILL) serves cancel, hard timeout and shutdown. The helper
+  has its own shutdown watchdog that exits after 7 seconds (5 second decode
+  join plus 2 second close allowance), inside the parent's 10 second
+  SIGTERM-then-SIGKILL escalation.
+- The Parakeet CPU retry after a failed auto CUDA load is driven by the
+  parent.

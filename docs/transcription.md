@@ -7,6 +7,7 @@
 ## Contents
 
 - [Choosing between Whisper and Parakeet](#choosing-between-whisper-and-parakeet)
+- [The transcription helper process](#the-transcription-helper-process)
 - [Whisper (faster-whisper)](#whisper-faster-whisper)
   - [GPU compute type](#gpu-compute-type)
 - [Parakeet](#parakeet)
@@ -34,7 +35,7 @@ MinusPod has three transcription backends. Pick one with `WHISPER_BACKEND` or in
 
 Every backend runs without a GPU.
 
-A local model, from either local backend, unloads after sitting idle for the time set in Settings > Transcription ("Unload idle model after", 10 to 3600 seconds, default 1800). A model load pauses the worker doing the load for a few seconds. A longer idle time makes that rarer but holds GPU memory longer. The timer does not wait for the queue to empty, so GPU memory is freed even while an episode is still in detection or rendering. The model loads again on the next transcription. The dispatcher checks every 5 seconds while an episode is processing and every 30 seconds while the queue is empty, so the unload can come that much later than the configured time.
+A local model, from either local backend, unloads after sitting idle for the time set in Settings > Transcription ("Unload idle model after", 10 to 3600 seconds, default 1800). A model load takes a few seconds and runs in the [helper process](#the-transcription-helper-process), so the web server keeps answering. A longer idle time means fewer reloads but holds GPU memory longer. The timer does not wait for the queue to empty, so GPU memory is freed even while an episode is still in detection or rendering. The model loads again on the next transcription, which waits for the helper to start and load it. The dispatcher checks every 5 seconds while an episode is processing and every 30 seconds while the queue is empty, so the unload can come that much later than the configured time.
 
 ## Choosing between Whisper and Parakeet
 
@@ -46,6 +47,19 @@ Measured on a Tesla T4 across three episodes:
 - Fillers: Parakeet keeps "uh" and "um" in the transcript.
 
 Parakeet is the recommended local backend: a smaller model (0.6B parameters against 1.55B for Whisper large-v3) that transcribes faster with matching detection results. `WHISPER_BACKEND` still defaults to `local`, so an existing install keeps its transcriber until you set `WHISPER_BACKEND=parakeet` or pick it in Settings > Transcription > Backend. Stay on faster-whisper for shows where sponsor names and promo codes drive detection and normalization rules do not cover them. Use the remote API backend when the host has no usable GPU.
+
+## The transcription helper process
+
+Both local backends run their model in a separate helper process, `python -m transcribe_helper`, not inside the web worker. Loading an ONNX Runtime session holds the Python interpreter lock for the whole load, about 6 to 7 seconds on a GPU host. Inside the worker that froze every request thread. In the helper it does not.
+
+- **One per instance.** The helper starts on the first local transcription and stays while the model is loaded. `ps` and `docker top` show one extra `python -m transcribe_helper` process then. The remote API backend never starts it.
+- **Memory.** The helper holds the model's RAM and GPU memory, not the web worker. Idle RAM for the helper with the libraries imported and no model loaded was measured at 83 MB on one CPU test machine. It has not been measured in the GPU image or on arm64, or with a model loaded, so plan for the model sizes in [Installation](installation.md#memory-requirements).
+- **Idle unload.** When the idle unload fires, the helper exits and its GPU memory is freed at that point. The next transcription starts a new helper and loads the model again.
+- **Reloads wait for running work.** An unload, a reload, a device change or a model switch lets running transcriptions finish, then stops the helper. It does not interrupt them. A new helper starts only after the old one is gone, so two models are never in memory at once.
+- **Cancel.** A cancel stops a Parakeet transcription between 30 second windows and a Whisper transcription between segments. A decode inside the model library cannot be interrupted, so the stop comes after the current window or batch. If the helper does not stop within 5 seconds and nothing else is running on it, it is killed and the next transcription starts a new one. The run's own ffmpeg, ffprobe and yt-dlp processes are stopped at once, and a cancel made through another web worker is picked up within 15 seconds.
+- **Crash.** If the helper exits during a transcription, that chunk or episode fails with a message giving the exit code or signal, and the helper's last log lines go to the app log. The next transcription starts a fresh helper, and the episode is retried under the normal retry limit of 4 failed attempts, after which it stays failed. There is no fallback that loads the model in the web worker.
+- **Unchanged.** Same transcripts, same settings, no new setting or environment variable. The helper never reads the database. Parakeet model downloads and checks still run in the web worker before the helper loads the files.
+- **Shutdown.** Stopping the app ends the helper, and a helper that loses its parent exits on its own.
 
 ## Whisper (faster-whisper)
 
@@ -277,10 +291,14 @@ faster-whisper and remote transcription requests default to English. Parakeet de
 
 Two timeouts for long-running jobs, both in Settings > Transcription:
 
-- Soft timeout (default 60 minutes): when stale display entries can clear after SQLite confirms no live run owns them. A live owner is warned about, not evicted.
-- Hard timeout (default 120 minutes): how long the automatic queue waiter follows a started run before returning its queue row to pending for a later check. It does not let another worker publish over a live owner. Must be greater than the soft timeout.
+- Soft timeout (default 60 minutes): a status entry older than this clears from the status display once SQLite confirms no live run owns it, and waiting entries older than it drop from the status list. A live run whose heartbeat is that old is logged as a warning. It never stops a run.
+- Hard timeout (default 120 minutes): the longest a run may take. Must be greater than the soft timeout.
 
-Long CPU runs can reach these limits. The log names the setting to raise. Values live in the database and take effect immediately; `PROCESSING_SOFT_TIMEOUT` and `PROCESSING_HARD_TIMEOUT` only seed fresh installs.
+A run older than the hard timeout stops at its next check. The episode is marked failed with `Processing stopped at the hard timeout of <N>s` and counts one retry, partial output is removed, and the slot is freed. A user cancel that arrives first still counts as a cancel. If the processed audio was already published when the timeout is reached, the episode keeps it and is not marked failed. The run's own ffmpeg, ffprobe and yt-dlp processes are stopped at the timeout, checked every 15 seconds. If the run has not ended 120 seconds later, MinusPod releases its slot anyway and logs an error with the stuck thread's stack. That one episode cannot be restarted until the app restarts, and a start attempt answers `already_processing`.
+
+A cancelled run that never stops is released the same way, after the hard timeout plus 120 seconds. Its episode goes back to pending, no retry is counted, and the stuck thread's stack is logged as an error. That episode cannot be restarted until the app restarts either. A request to the transcription helper is also capped at the hard timeout, and the helper is stopped when it is exceeded.
+
+Long CPU runs can reach these limits. The log names the setting to raise. Values live in the database and take effect immediately, including for jobs already running; `PROCESSING_SOFT_TIMEOUT` and `PROCESSING_HARD_TIMEOUT` only seed fresh installs.
 
 ---
 

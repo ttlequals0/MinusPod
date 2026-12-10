@@ -8,7 +8,7 @@ Start with the [project README](../README.md) for a quick install, then use thes
 - [Docker Desktop on Windows and macOS](docker-desktop.md) - step-by-step setup with the CPU image, phone access, updates, optional NVIDIA GPU
 - [Environment Variables](environment-variables.md) - every env var, grouped by use
 - [LLM Providers](llm-providers.md) - Claude Code wrapper, Ollama (local/cloud), OpenRouter, recommended models, pricing, and [running without an LLM](llm-providers.md#running-without-an-llm)
-- [Transcription](transcription.md) - Parakeet (recommended) and faster-whisper backends, choosing between them, GPU compute types, remote APIs (whisper.cpp, Groq, OpenAI, OpenRouter), language, timeouts
+- [Transcription](transcription.md) - Parakeet (recommended) and faster-whisper backends, choosing between them, GPU compute types, remote APIs (whisper.cpp, Groq, OpenAI, OpenRouter), language, the transcription helper process, timeouts
 - [Finding Feeds & Usage](feeds-and-usage.md) - podcast search, finding RSS feeds, Audiobookshelf
 - [Web Interface](web-interface.md) - the management UI, ad editor workflow, screenshots
 - [How It Works & Detection Pipeline](how-it-works.md) - the transcription -> detection -> cut pipeline, verification pass, sliding windows, processing queue, validation, pattern learning, audio analysis

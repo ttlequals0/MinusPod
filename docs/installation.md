@@ -38,6 +38,8 @@ A GPU is recommended but not required. The CPU image and [remote backends](trans
 | large-v3 | ~5-6 GB |
 | turbo | ~5 GB |
 
+**Local model memory:** The local model's RAM and VRAM belong to the [transcription helper process](transcription.md#the-transcription-helper-process), not the web worker. The helper's own overhead has not been measured in the GPU image.
+
 **System RAM:** Existing whole-application planning allowances follow. These are not backend-specific benchmark results; audio processing and other services also need memory.
 
 | Episode Length | RAM Required |

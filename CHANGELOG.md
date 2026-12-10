@@ -8,6 +8,26 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
+## [2.104.16] - 2026-12-09
+
+### Changed
+
+- The local transcription model, faster-whisper or Parakeet, now runs in its own helper process (`python -m transcribe_helper`) instead of inside the web worker. One helper runs per instance. It starts with the first local transcription, holds the model's RAM and GPU memory, and exits when the model unloads. So `ps` and `docker top` show one more process while a model is loaded, and GPU memory is freed when it exits. Transcripts, settings and the API are unchanged, and there is no new setting. The first transcription after an idle unload waits for the helper to start and load the model.
+- An unload, a reload, a device change or a model switch now waits for running transcriptions to finish instead of interrupting them.
+- A cancel stops a Parakeet transcription between its 30 second windows, and a Whisper transcription between segments. A Parakeet transcription used to stop only between chunks.
+- If the helper crashes, the chunk or episode fails with a message that gives the exit code or signal, and the next transcription starts a new helper. The episode is retried under the normal retry limit of 4 attempts.
+- A cancel now stops the run's ffmpeg, ffprobe and yt-dlp processes at once instead of waiting for them to finish. A cancel made through another web worker is picked up within 15 seconds.
+- The image check now runs the helper's self-check, so an image whose speech libraries fail to import is caught before release.
+
+### Fixed
+
+- Loading the local transcription model no longer freezes the web server. Creating an ONNX Runtime session holds the Python interpreter lock for the whole load, about 6 to 7 seconds on a GPU host. That stopped every request thread in the worker doing the load. The load now happens in the helper process.
+- The processing hard timeout (default 7200 seconds, Settings > Transcription) is enforced again. Since 2.96.22 it did not stop a run: it only limited how long the automatic queue waiter followed one. A run older than the timeout now stops at its next check, and the episode is marked failed with `Processing stopped at the hard timeout of <N>s`. That counts as one retry. Partial output is removed and the slot is freed. A changed setting applies to jobs already running, and a user cancel that arrives first still counts as a cancel.
+- At the hard timeout the run's own ffmpeg, ffprobe and yt-dlp processes are stopped. If the run still has not ended 120 seconds later, its slot is released anyway and an error with the stuck thread's stack is logged. That one episode cannot be restarted until the app restarts, and a start attempt answers `already_processing`.
+- A cancelled run that never stops is released after the hard timeout plus 120 seconds. The episode goes back to pending, no retry is counted, and an error with the stuck thread's stack is logged. That episode cannot be restarted until the app restarts.
+- Parakeet decoding on the CPU uses the configured CPU worker count when the GPU is selected but the runtime falls back to the CPU provider without an error. It used one worker.
+- The automatic queue waiter no longer gives up on a run at the hard timeout and returns its queue row to pending while the run is still going. It follows the run until it ends, and the hard timeout ends the run.
+
 ## [2.104.15] - 2026-12-09
 
 ### Added
