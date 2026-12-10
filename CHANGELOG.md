@@ -8,6 +8,12 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
+## [2.104.17] - 2026-12-10
+
+### Fixed
+
+- Lines the transcription helper writes to its error output are logged without terminal color codes. ONNX Runtime colors its warnings, and those codes appeared in the log as raw escape characters.
+
 ## [2.104.16] - 2026-12-09
 
 ### Changed

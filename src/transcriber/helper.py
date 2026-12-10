@@ -5,6 +5,7 @@ import json
 import logging
 import os
 import queue
+import re
 import signal
 import subprocess
 import sys
@@ -38,6 +39,7 @@ READER_JOIN_S = 2.0
 STDERR_TAIL_LINES = 20
 STDERR_LINE_MAX = 500
 STDERR_READ_MAX = 64 * 1024
+ANSI_CSI_RE = re.compile(r'\x1b\[[0-9;?]*[ -/]*[@-~]')
 MAX_ATTEMPTS = 3
 
 _TERMINAL = ('loaded', 'done', 'result', 'error', 'pong')
@@ -675,7 +677,7 @@ class HelperClient:
             else:
                 logging.getLogger(name).log(level, msg)
                 return
-        line = line[:STDERR_LINE_MAX]
+        line = ANSI_CSI_RE.sub('', line)[:STDERR_LINE_MAX]
         helper.stderr_tail.append(line)
         logger.warning(f"transcription helper stderr: {line}")
 

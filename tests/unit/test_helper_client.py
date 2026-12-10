@@ -907,6 +907,18 @@ def test_stderr_reader_survives_a_line_that_breaks_the_log_parser(client):
     assert helper_obj.threads[1].is_alive()
 
 
+def test_ansi_escapes_are_stripped_from_stderr_log_and_tail(client, caplog):
+    caplog.set_level(logging.WARNING)
+    info = load(client)
+    helper_obj = client._current()
+    clean = '2026 [W:onnxruntime] GPU device discovery failed'
+    list(decode(client, info, segments=1, stderr_text='\x1b[0;93m' + clean + '\x1b[m')[0])
+    until(lambda: any(r.levelno == logging.WARNING
+                      and r.getMessage() == f'transcription helper stderr: {clean}'
+                      for r in caplog.records))
+    assert clean in helper_obj.stderr_tail
+
+
 def test_over_long_stderr_line_is_one_truncated_plain_line_never_a_log_fragment(client, caplog):
     caplog.set_level(logging.WARNING)
     info = load(client)
