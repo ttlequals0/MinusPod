@@ -8,6 +8,12 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
+## [Unreleased]
+
+### Added
+
+- The LLM providers guide gains an Atlara setup section. Atlara is an OpenAI-compatible API (`https://api.atlara.ai/v1`) and runs through the existing `openai-compatible` provider, so no code changes.
+
 ## [2.104.17] - 2026-12-10
 
 ### Added
