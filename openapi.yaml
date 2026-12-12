@@ -735,6 +735,9 @@ paths:
                 audioMp3StreamCopyOverride:
                   type: [boolean, 'null']
                   description: Override MP3 stream copy for this feed; null inherits the global choice.
+                audioNormalizeOverride:
+                  type: [boolean, 'null']
+                  description: Override audio leveling for this feed; null inherits the global audioNormalizeEnabled setting, true forces it on, false forces it off. The intensity stays global. Applies from the next episode processed; processed episodes are not changed.
                 keepOriginalAudioOverride:
                   type:
                     - boolean
@@ -1536,6 +1539,9 @@ paths:
                 audioMp3StreamCopyOverride:
                   type: [boolean, 'null']
                   description: Override MP3 stream copy for this feed; null inherits the global choice.
+                audioNormalizeOverride:
+                  type: [boolean, 'null']
+                  description: Override audio leveling for this feed; null inherits the global audioNormalizeEnabled setting, true forces it on, false forces it off. The intensity stays global. Applies from the next episode processed; processed episodes are not changed.
                 keepOriginalAudioOverride:
                   type:
                     - boolean
@@ -9573,7 +9579,7 @@ paths:
                 reviewProvider:
                   type: string
                   description: |
-                    Routing slot for the reviewer pass. `same_as_pass` (default) inherits
+                    Routing slot for the reviewer pass, chosen under Settings > AI models. `same_as_pass` (default) inherits
                     both the provider and model of whichever pass is being reviewed.
                     `primary` or `secondary` runs the reviewer on that slot instead and
                     enables reviewModel; secondary falls back to primary when it is
@@ -18251,6 +18257,9 @@ components:
         audioMp3StreamCopyOverride:
           type: [boolean, 'null']
           description: Override MP3 stream copy for this feed; null inherits the global choice.
+        audioNormalizeOverride:
+          type: [boolean, 'null']
+          description: Override audio leveling for this feed; null inherits the global audioNormalizeEnabled setting, true forces it on, false forces it off. The intensity stays global. Applies from the next episode processed; processed episodes are not changed.
         keepOriginalAudioOverride:
           type:
             - boolean
@@ -20334,7 +20343,7 @@ components:
               type: boolean
         enableAdReview:
           type: object
-          description: Opt-in LLM ad reviewer. Default false.
+          description: LLM ad reviewer. On by default for a new install; an install upgraded from a release where it was off keeps that stored value. Not touched by settings reset.
           properties:
             value:
               type: boolean

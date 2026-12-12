@@ -162,6 +162,7 @@ TABLE_DDL['podcasts'] = """CREATE TABLE IF NOT EXISTS podcasts (
     keep_original_audio_override INTEGER,
     audio_replacement_sound_override INTEGER,
     audio_mp3_stream_copy_override INTEGER,
+    audio_normalize_override INTEGER,
     max_episodes INTEGER,
     only_expose_processed_episodes INTEGER,
     require_manual_approval INTEGER,

@@ -14,7 +14,7 @@ import { getErrorMessage } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { SkeletonRows } from '../components/Skeleton';
 import type { AffectedRunsAction, BadgePosition, EpisodeLogLevel, LowAdYieldAction, LlmProvider, ModelPricingOverride, ProviderSlot, SystemStatus, WhisperBackend, WhisperApiConfig, UpdateSettingsPayload, Settings as SettingsShape } from '../api/types';
-import { AUTO_PROCESS_WINDOW, LLM_PROVIDERS, SAME_AS_PASS, SLOT_PRIMARY, SLOT_SECONDARY } from '../api/types';
+import { AUTO_PROCESS_WINDOW, LLM_PROVIDERS, LLM_PROVIDER_LABELS, SAME_AS_PASS, SLOT_PRIMARY, SLOT_SECONDARY } from '../api/types';
 
 import SystemStatusSection from './settings/SystemStatusSection';
 import StorageRetentionSection from './settings/StorageRetentionSection';
@@ -81,7 +81,7 @@ import OutboundRequestsSection from './settings/OutboundRequestsSection';
 import SearchableSectionGroup from '../components/SearchableSectionGroup';
 import { useSettingsSearch } from '../context/SettingsSearchContext';
 import { SettingsSectionTargetContext } from '../context/SettingsSectionTargetContext';
-import { reconcileStageSlotsForSecondaryToggle } from './settings/settingsUtils';
+import { describeReviewRoute, reconcileStageSlotsForSecondaryToggle } from './settings/settingsUtils';
 import { btnLg, btnPrimary, touchTarget } from '../components/buttonStyles';
 import { focusRing } from '../components/fieldStyles';
 import { limitsOf } from '../utils/settingLimits';
@@ -89,6 +89,7 @@ import { pageHeader, pageTitle, pageDescription } from '../components/pageStyles
 import { apiUrl, uiUrl } from '../urlPrefix';
 import { IS_DEMO } from '../demo/flag';
 import { isLlmEnabled } from '../hooks/useLlmEnabled';
+import { reviewerCanRun } from '../hooks/reviewerRecommended';
 
 // External doc links stay link-styled so they read as clickable; touchTarget keeps the phone hit box.
 const docsLink = `${touchTarget} gap-1 text-sm text-primary hover:underline whitespace-nowrap ${focusRing}`;
@@ -1351,12 +1352,9 @@ function Settings() {
     { provider: effectiveDetectionProvider, slot: detectionSlot },
     { provider: effectiveVerificationProvider, slot: verificationSlot },
     { provider: effectiveChaptersProvider, slot: chaptersSlot },
+    // same_as_pass borrows detection's catalog, which is already listed above.
+    ...(effectiveReviewProvider ? [{ provider: effectiveReviewProvider, slot: reviewSlot }] : []),
   ]);
-  const reviewRefresh = useModelsRefresh([effectiveReviewProvider
-    ? { provider: effectiveReviewProvider, slot: reviewSlot }
-    // same_as_pass borrows detection's catalog, so that is the key to
-    // rebuild and invalidate; the review slot's own key has no subscriber.
-    : { provider: effectiveDetectionProvider, slot: detectionSlot }]);
 
   const modelPricingMutation = useMutation({
     mutationFn: ({ modelId, override }: {
@@ -1680,6 +1678,16 @@ function Settings() {
         verificationCatalog={verificationCatalog}
         chaptersCatalog={chaptersCatalog}
         modelsRefresh={stagesRefresh}
+        review={{
+          enabled: reviewer.enabled,
+          provider: reviewer.provider,
+          model: reviewer.model,
+          catalog: reviewCatalog,
+          onProviderChange: (slot) => handleReviewerChange({ ...reviewer, provider: slot }),
+          onModelChange: (model) => setReviewer((prev) => ({ ...prev, model })),
+          primaryIsSystemOne: isSystemOneRoute(llmProvider, ''),
+          secondaryIsSystemOne: isSystemOneRoute(secondaryProvider, ''),
+        }}
         selectedModel={selectedModel}
         verificationModel={verificationModel}
         chaptersModel={chaptersModel}
@@ -1917,13 +1925,10 @@ function Settings() {
         reviewer={reviewer}
         onChange={handleReviewerChange}
         needsLlm={settings?.reviewerNeedsLlm ?? false}
-        primaryIsSystemOne={isSystemOneRoute(llmProvider, '')}
-        secondaryIsSystemOne={isSystemOneRoute(secondaryProvider, '')}
+        reviewerCanRun={reviewerCanRun(settings)}
+        runsOn={describeReviewRoute(reviewProviders, reviewModels, LLM_PROVIDER_LABELS)}
         onResetPrompts={() => resetPromptsMutation.mutate()}
         resetIsPending={resetPromptsMutation.isPending}
-        secondaryProviderEnabled={secondaryProviderEnabled}
-        catalog={reviewCatalog}
-        modelsRefresh={reviewRefresh}
         reviewPromptIsDefault={settings?.reviewPrompt.isDefault}
         resurrectPromptIsDefault={settings?.resurrectPrompt.isDefault}
         onResetReviewPrompt={() => resetPromptMutation.mutate('review')}

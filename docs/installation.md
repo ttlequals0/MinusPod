@@ -6,6 +6,7 @@
 
 ## Contents
 
+- [Choose a setup](#choose-a-setup)
 - [Requirements](#requirements)
 - [Parakeet sizing](#parakeet-sizing)
 - [Checking resource use](#checking-resource-use)
@@ -15,6 +16,13 @@
 - [Without an LLM](#without-an-llm)
 - [YouTube only, without transcription or AI](#youtube-only-without-transcription-or-ai)
 - [Intel hybrid CPU tuning (optional)](#intel-hybrid-cpu-tuning-optional)
+
+## Choose a setup
+
+- With an LLM (recommended for regular podcast feeds): the LLM reads the transcript and finds ads on any show from the first episode. The [ad reviewer](configuration.md#ad-reviewer) is on by default for new installs. It checks each proposed cut once and fixes boundaries. An upgraded install keeps its old setting, so turn it on under Settings if it is off.
+- Without an LLM (provider None): MinusPod only cuts ads it already knows or that something else marks. Learned text patterns and audio fingerprints (made when you mark, confirm or adjust ads), AdSieve patterns and, on YouTube feeds, SponsorBlock marks cut on their own. Audio cues only snap edges and back up other detections. The cross-fetch differential cuts only when another detector or a matched cue agrees, and holds the region for review otherwise. It fits a YouTube-only instance, an instance that already has patterns for its shows, or a setup where zero LLM cost matters more than coverage.
+
+A fresh install without an LLM will usually finish a regular podcast episode with zero ads found. That means no known pattern matched, so use an LLM provider (a small hosted model or local Ollama both work, see [Recommended models](llm-providers.md#recommended-models)) or mark ads by hand to teach it. More in [Running without an LLM](llm-providers.md#running-without-an-llm).
 
 ## Requirements
 
@@ -135,7 +143,7 @@ The CPU image transcribes locally with `faster-whisper` or Parakeet. For Parakee
 
 ### Without an LLM
 
-To run with no model, set `LLM_PROVIDER=none` in `.env` (or choose None under Settings > AI and processing > LLM Provider) and leave the provider keys out. Transcription still runs. Ads are found by text patterns, audio fingerprints, audio cues, the cross-fetch differential and, on YouTube feeds, SponsorBlock marks.
+To run with no model, set `LLM_PROVIDER=none` in `.env` (or choose None under Settings > AI and processing > LLM Provider) and leave the provider keys out. Transcription still runs. Text patterns, audio fingerprints and, on YouTube feeds, SponsorBlock marks cut on their own. Audio cues snap edges and back up other detections. A cross-fetch differential region is held for review unless another detector or a matched cue agrees.
 
 A fresh install on None finds little or nothing on a regular podcast feed until you mark ads with Add ad, or confirm or adjust a marker. Those actions save patterns and audio fingerprints that cut the same ad in later episodes (confirm and adjust need word times for a span inside a transcript segment, see the link below). SponsorBlock marks cover YouTube feeds only. See [Running without an LLM](llm-providers.md#running-without-an-llm) for how fingerprints are made and what is switched off.
 

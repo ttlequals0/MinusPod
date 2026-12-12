@@ -91,6 +91,13 @@ describe('patternSubjectName', () => {
     expect(patternSubjectName(undefined, 'self_promo')).toBe('Self-promo');
   });
 
+  it('names an unnamed SponsorBlock sponsor pattern Sponsor read, and only that source', () => {
+    expect(patternSubjectName(null, 'sponsor', 'sponsorblock')).toBe('Sponsor read');
+    expect(patternSubjectName('Acme', 'sponsor', 'sponsorblock')).toBe('Acme');
+    expect(patternSubjectName(null, 'sponsor', 'local')).toBeNull();
+    expect(patternSubjectName(null, 'cross_promo', 'sponsorblock')).toBeNull();
+  });
+
   it('returns null for a nameless pattern that needs a name', () => {
     expect(patternSubjectName(null, 'sponsor')).toBeNull();
     expect(patternSubjectName('', 'cross_promo')).toBeNull();

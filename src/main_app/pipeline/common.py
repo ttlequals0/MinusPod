@@ -96,6 +96,46 @@ def resolve_audio_encode_settings() -> tuple[str, str]:
     return bitrate, compression_level
 
 
+
+def resolve_output_settings(slug, podcast=None):
+    """AudioProcessor kwargs for one feed plus whether leveling is on; the full pipeline and recut both use it."""
+    bitrate, compression_level = resolve_audio_encode_settings()
+    audio_output = db.resolve_audio_output(slug, podcast=podcast)
+    normalize_enabled = db.resolve_audio_normalize(slug, podcast=podcast)
+    if normalize_enabled:
+        audio_output['mp3_stream_copy_enabled'] = False
+    return dict(bitrate=bitrate, compression_level=compression_level, **audio_output), normalize_enabled
+
+
+def apply_loudness_leveling(slug, episode_id, processor, enabled, processed_path,
+                            run_stats=None, cancel_event=None):
+    """Optional second ffmpeg pass on the final cut audio; a failed pass keeps the un-normalized file."""
+    if not enabled:
+        if run_stats is not None:
+            run_stats['normalization_skipped'] = True
+        _check_cancel(cancel_event, slug, episode_id)
+        return processed_path
+    if run_stats is not None:
+        run_stats['normalization_skipped'] = False
+    intensity = db.get_setting('audio_normalize_intensity') or 'normal'
+    with _measure_run_stage('normalization'):
+        normalized_path = processor.normalize_audio(processed_path, intensity=intensity)
+    if normalized_path:
+        if os.path.exists(processed_path):
+            try:
+                os.unlink(processed_path)
+            except OSError as e:
+                audio_logger.warning(
+                    f"[{slug}:{episode_id}] Failed to remove pre-normalize file: {e}")
+        processed_path = normalized_path
+        audio_logger.info(f"[{slug}:{episode_id}] Applied audio normalization ({intensity})")
+    else:
+        audio_logger.warning(
+            f"[{slug}:{episode_id}] Normalize pass failed, keeping un-normalized output")
+    _check_cancel(cancel_event, slug, episode_id)
+    return processed_path
+
+
 _CDN_TRANSIENT_PATTERNS = (
     'cdn not ready', 'cdn timeout', 'cdn server error', 'cdn check failed', 'cdn blocked',
 )

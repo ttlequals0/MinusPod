@@ -1451,6 +1451,16 @@ function FeedSettingsPanel({ feed, slug }: Props) {
               >
                 Tries compatible MP3 cuts; otherwise re-encodes.
               </GlobalOverrideRow>
+              <GlobalOverrideRow
+                label="Audio leveling"
+                ariaLabel="Audio leveling"
+                value={feed.audioNormalizeOverride == null ? null : feed.audioNormalizeOverride ? 'on' : 'off'}
+                globalOn={settingsReady ? settings.audioNormalizeEnabled?.value ?? false : undefined}
+                disabled={updateMutation.isPending}
+                onChange={(value) => updateMutation.mutate({ audioNormalizeOverride: value === null ? null : value === 'on' })}
+              >
+                Evens out quiet and loud passages. Intensity stays global.
+              </GlobalOverrideRow>
               {/* Hide unprocessed episodes from the served feed. Meaningless for a
                   local feed: nothing is served until it finishes processing. */}
               {!isLocal && (

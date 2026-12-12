@@ -3211,3 +3211,40 @@ describe('EpisodeDetail section tabs and player time-saved pill', () => {
     expect(screen.queryByRole('tablist', { name: 'Episode sections' })).toBeNull();
   });
 });
+
+describe('Zero-ads note without an LLM', () => {
+  const zeroAds = (over: Partial<EpisodeDetailType> = {}) =>
+    makeEpisode({ pendingReviewMarkers: [], adMarkers: [], transcript: 'hello', ...over });
+
+  it('shows when the instance has no LLM and a regular episode found nothing', async () => {
+    vi.mocked(getSettings).mockResolvedValue({ llmProvider: { value: 'none' }, llmEnabled: false } as Settings);
+    renderDetail(zeroAds());
+    const note = await screen.findByTestId('no-llm-zero-ads');
+    expect(note.textContent).toContain('No known pattern matched');
+    expect(within(note).getByRole('link').getAttribute('href')).toContain('#running-without-an-llm');
+  });
+
+  it('is absent when an LLM is configured', async () => {
+    renderDetail(zeroAds());
+    await screen.findByText('No ads detected');
+    expect(screen.queryByTestId('no-llm-zero-ads')).toBeNull();
+  });
+
+  it('is absent on a YouTube feed', async () => {
+    vi.mocked(getSettings).mockResolvedValue({ llmProvider: { value: 'none' }, llmEnabled: false } as Settings);
+    (getEpisode as ReturnType<typeof vi.fn>).mockResolvedValue(zeroAds());
+    (getFeed as ReturnType<typeof vi.fn>).mockResolvedValue({ slug: 'test-feed', title: 'Feed', artworkUrl: null, feedType: 'youtube' });
+    render(<QueryClientProvider client={makeClient()}><EpisodeDetail /></QueryClientProvider>);
+    await screen.findByText('No ads detected');
+    await waitFor(() => expect(getSettings).toHaveBeenCalled());
+    expect(screen.queryByTestId('no-llm-zero-ads')).toBeNull();
+  });
+
+  it('is absent while the episode is processing', async () => {
+    vi.mocked(getSettings).mockResolvedValue({ llmProvider: { value: 'none' }, llmEnabled: false } as Settings);
+    renderDetail(zeroAds({ status: 'processing' }));
+    await screen.findByText('Test Episode');
+    await waitFor(() => expect(getSettings).toHaveBeenCalled());
+    expect(screen.queryByTestId('no-llm-zero-ads')).toBeNull();
+  });
+});

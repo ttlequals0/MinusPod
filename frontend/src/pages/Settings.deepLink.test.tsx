@@ -9,6 +9,7 @@ import { makeFailoverTarget } from '../test/failover';
 
 const nav = vi.hoisted(() => ({ hash: '' }));
 vi.mock('react-router', () => ({
+  Link: ({ to, children, ...rest }: { to: string; children: React.ReactNode }) => <a href={to} {...rest}>{children}</a>,
   useLocation: () => ({ hash: nav.hash, pathname: '/settings', search: '', key: nav.hash }),
 }));
 

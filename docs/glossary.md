@@ -35,7 +35,7 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 **Ad Review** - The Patterns page tab that lists every detection across all feeds so you can confirm or reject them in one place, with a play button for the flagged audio. [Web Interface > Ad Review tab](web-interface.md#ad-review-tab)
 
-**Ad Reviewer** - An optional second LLM that double-checks each planned cut before it happens and can confirm, adjust, reject, or resurrect a detection. Off by default. It needs an LLM provider; System One and TypeSafe are not supported for it. [Configuration > Ad Reviewer](configuration.md#ad-reviewer)
+**Ad Reviewer** - A second LLM stage that double-checks each planned cut before it happens and can confirm, adjust, reject, or resurrect a detection. On by default for new installs; upgraded installs keep their previous setting. It needs an LLM provider; System One and TypeSafe are not supported for it. [Configuration > Ad Reviewer](configuration.md#ad-reviewer)
 
 **Addressing mode** - How the LLM names an ad's position: `timestamps` (it invents start and end times) or `segment_ids` (it names numbered transcript lines that MinusPod maps to exact times). The Ad addressing mode setting is experimental and `random` draws one per run. Each LLM-detected marker records the mode it was detected under (`addressing_mode`) and the model's raw bounds (`llm_start`, `llm_end`). The stats API compares reviewer verdicts, correction rates and snap distance per mode. [Configuration > Ad Addressing Mode](configuration.md#ad-addressing-mode)
 

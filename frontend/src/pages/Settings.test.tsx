@@ -20,6 +20,7 @@ function resetButtonFor(label: string) {
 }
 
 vi.mock('react-router', () => ({
+  Link: ({ to, children, ...rest }: { to: string; children: React.ReactNode }) => <a href={to} {...rest}>{children}</a>,
   useLocation: () => ({ hash: '', pathname: '/settings', search: '' }),
 }));
 

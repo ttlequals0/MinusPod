@@ -23,7 +23,7 @@ This guide runs MinusPod on a Windows or Mac computer with Docker Desktop. You d
 - At least 8 GB of RAM. This is the application minimum in [Installation](installation.md#requirements). Longer episodes need more.
 - One of these for ad detection:
   - An API key from Anthropic or [OpenRouter](https://openrouter.ai).
-  - No LLM at all. Set `LLM_PROVIDER=none` in the `.env` file below. A fresh install then finds little on a regular podcast feed until you mark ads yourself. See [Without an LLM](installation.md#without-an-llm).
+  - No LLM at all. Set `LLM_PROVIDER=none` in the `.env` file below. A fresh install then finds little on a regular podcast feed until you mark ads yourself, so choose a provider unless you only follow YouTube feeds. See [Choose a setup](installation.md#choose-a-setup) and [Without an LLM](installation.md#without-an-llm).
 
 ## Install Docker Desktop
 

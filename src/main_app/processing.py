@@ -900,7 +900,7 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
             _check_cancel(cancel_event, slug, episode_id)
 
             # Model-free runs (cue_only, SponsorBlock-only, provider none) skip the reviewer.
-            # Otherwise a no-op when enable_ad_review is off (the default).
+            # Otherwise a no-op when enable_ad_review is off.
             ads_to_remove = detect._exclude_opening_ads(ads_to_remove, opening_exclusion_seconds)
             all_ads_with_validation = detect._exclude_opening_ads(all_ads_with_validation, opening_exclusion_seconds)
 
@@ -1004,12 +1004,9 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
                             "pass1:processing", 80)
             audio_logger.info(f"[{slug}:{episode_id}] Starting FFMPEG processing ({len(ads_to_remove)} ads to remove)")
 
-            bitrate, compression_level = common.resolve_audio_encode_settings()
-            audio_output = db.resolve_audio_output(slug, podcast=podcast_settings)
-            if (db.get_setting('audio_normalize_enabled') or 'false').lower() == 'true':
-                audio_output['mp3_stream_copy_enabled'] = False
-            local_audio_processor = AudioProcessor(
-                bitrate=bitrate, compression_level=compression_level, **audio_output)
+            output_settings, normalize_enabled = common.resolve_output_settings(
+                slug, podcast_settings)
+            local_audio_processor = AudioProcessor(**output_settings)
 
             # process_episode returns the cuts ffmpeg actually applied (merged,
             # <10s-filtered, end-trimmed); verification mapping and assets must use
@@ -1090,33 +1087,9 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
             # Stage 6b: Optional loudness normalization (second ffmpeg pass), applied
             # only to the final settled output so the cut path (filter_complex) and
             # the ad-detection analyzers see uncompressed dynamics.
-            normalize_raw = db.get_setting('audio_normalize_enabled')
-            if (normalize_raw or 'false').lower() == 'true':
-                run_stats['normalization_skipped'] = False
-                intensity = db.get_setting('audio_normalize_intensity') or 'normal'
-                with common._measure_run_stage('normalization'):
-                    normalized_path = local_audio_processor.normalize_audio(
-                        processed_path, intensity=intensity,
-                    )
-                if normalized_path:
-                    if os.path.exists(processed_path):
-                        try:
-                            os.unlink(processed_path)
-                        except OSError as e:
-                            audio_logger.warning(
-                                f"[{slug}:{episode_id}] Failed to remove pre-normalize file: {e}"
-                            )
-                    processed_path = normalized_path
-                    audio_logger.info(
-                        f"[{slug}:{episode_id}] Applied audio normalization ({intensity})"
-                    )
-                else:
-                    audio_logger.warning(
-                        f"[{slug}:{episode_id}] Normalize pass failed, keeping un-normalized output"
-                    )
-            else:
-                run_stats['normalization_skipped'] = True
-            _check_cancel(cancel_event, slug, episode_id)
+            processed_path = common.apply_loudness_leveling(
+                slug, episode_id, local_audio_processor, normalize_enabled,
+                processed_path, run_stats=run_stats, cancel_event=cancel_event)
 
             # Merge pass 2 ads into the combined UI list. v_ads_held (held and
             # category-kept originals) merge too so every uncut pass-2 marker survives

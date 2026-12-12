@@ -490,9 +490,9 @@ class TestProviderScopedAdmission:
 
     def test_disabled_reviewer_provider_does_not_count_toward_admission(
             self, monkeypatch, seeded_episode):
-        """enable_ad_review is off by default: a held review_provider must
-        not refuse a run that will never actually call the reviewer."""
-        assert db.get_setting('enable_ad_review') in (None, '', 'false')
+        """With the reviewer off, a held review_provider must not refuse a run
+        that will never actually call the reviewer."""
+        db.set_setting('enable_ad_review', 'false', is_default=False)
         future = (datetime.now(timezone.utc) + timedelta(hours=1)).strftime('%Y-%m-%dT%H:%M:%SZ')
         record_hold_until(db, 'provider-a', future)
         snapshot = _phase_snapshot(detection='provider-b', review='provider-a',

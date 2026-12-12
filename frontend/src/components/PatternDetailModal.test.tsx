@@ -139,6 +139,12 @@ describe('Sponsor field', () => {
     expect(screen.queryByText('None, a show-level pattern')).toBeNull();
   });
 
+  it('shows Sponsor read for an unnamed SponsorBlock sponsor pattern', () => {
+    renderModal(makePattern({ sponsor: null, category: 'sponsor', source: 'sponsorblock' }));
+    expect(screen.getByText('Sponsor read')).toBeDefined();
+    expect(screen.queryByText('(Unknown)')).toBeNull();
+  });
+
   it('shows Unknown for a sponsor-less pattern with no category', () => {
     renderModal(makePattern({ sponsor: null, category: undefined }));
     expect(screen.getByText('(Unknown)')).toBeDefined();

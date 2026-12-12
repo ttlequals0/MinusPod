@@ -183,7 +183,7 @@ export function SuggestionCard({ s, selected, onSelect, onAction, busy }: {
           <div className="flex flex-wrap items-center gap-2">
             <span className={`${badgeBase} ${kindCls}`}>{kindLabel}</span>
             <span className="text-sm font-medium text-foreground min-w-0 break-words">
-              {patternSubjectName(sponsor, s.before?.category) ?? '(Unknown)'}
+              {patternSubjectName(sponsor, s.before?.category, pattern?.source) ?? '(Unknown)'}
             </span>
             {pattern && (
               <ScopeBadge

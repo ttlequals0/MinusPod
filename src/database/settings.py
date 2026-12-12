@@ -482,7 +482,7 @@ SETTINGS_REGISTRY: dict[str, SettingSpec] = {
 
     # Ad reviewer (seeded; only the prompts are resettable)
     'enable_ad_review': SettingSpec(
-        default='false', seeded=True, resettable=False,
+        default='true', seeded=True, resettable=False,
         payload_key='enableAdReview', payload_kind='bool'),
     'review_model': SettingSpec(
         default='same_as_pass', seeded=True, resettable=False,

@@ -828,6 +828,7 @@ class SchemaMixin(DeferredUpgradeMixin):
             ('keep_original_audio_override', 'INTEGER'),
             ('audio_replacement_sound_override', 'INTEGER'),
             ('audio_mp3_stream_copy_override', 'INTEGER'),
+            ('audio_normalize_override', 'INTEGER'),
             # Local feeds: 'subscribed' (upstream RSS) or 'local' (imported
             # archive with no upstream). Immutable after creation.
             ('feed_type', "TEXT NOT NULL DEFAULT 'subscribed'"),
@@ -1910,7 +1911,6 @@ class SchemaMixin(DeferredUpgradeMixin):
         try:
             from database import DEFAULT_REVIEW_PROMPT, DEFAULT_RESURRECT_PROMPT
             ad_reviewer_seeds = [
-                ('enable_ad_review', 'false'),
                 ('review_model', 'same_as_pass'),
                 ('review_max_boundary_shift', '60'),
                 ('review_prompt', DEFAULT_REVIEW_PROMPT),
@@ -2826,6 +2826,8 @@ class SchemaMixin(DeferredUpgradeMixin):
 
         self._run_reviewer_systemone_reset(conn)
 
+        self._run_enable_ad_review_default(conn)
+
         self._run_trim_pattern_network_ids(conn)
 
         self._run_clear_non_positive_pattern_durations(conn)
@@ -3043,6 +3045,25 @@ class SchemaMixin(DeferredUpgradeMixin):
         except Exception as e:
             conn.rollback()
             logger.error(f"Reviewer System One reset failed, retrying on the next start: {e}")
+
+    def _run_enable_ad_review_default(self, conn, gate='enable_ad_review_default_on_v1'):
+        """One-shot: new installs get the reviewer on; an existing install keeps its effective value, written as a stored one; never raises."""
+        try:
+            if conn.execute("SELECT 1 FROM schema_migrations WHERE name = ?", (gate,)).fetchone():
+                return
+            if getattr(self, '_fresh_schema', False):
+                conn.execute(
+                    "INSERT INTO settings (key, value, is_default) VALUES ('enable_ad_review', ?, 1) "
+                    "ON CONFLICT(key) DO NOTHING", (registry_default('enable_ad_review'),))
+            else:
+                conn.execute(
+                    "INSERT INTO settings (key, value, is_default) VALUES ('enable_ad_review', 'false', 0) "
+                    "ON CONFLICT(key) DO UPDATE SET is_default = 0")
+            conn.execute("INSERT OR IGNORE INTO schema_migrations (name) VALUES (?)", (gate,))
+            conn.commit()
+        except Exception as e:
+            conn.rollback()
+            logger.error(f"Ad reviewer default step failed, retrying on the next start: {e}")
 
     def _run_fetch_tracking_baseline(self, conn, gate='fetch_tracking_baseline_v1'):
         """One-shot: stamp existing feeds as requested now and mark already-downloaded episodes fetched; never raises."""

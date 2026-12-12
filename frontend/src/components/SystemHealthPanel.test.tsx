@@ -6,15 +6,18 @@ import type { SystemStatus } from '../api/types';
 import SystemHealthPanel, { rollupHealth } from './SystemHealthPanel';
 import { btnBase } from './buttonStyles';
 import { badgeBase } from './badgeStyles';
+import { shouldRecommendReviewer } from '../hooks/reviewerRecommended';
+import type { Settings } from '../api/types';
 import { makeFailoverProbe, makeFailoverTarget } from '../test/failover';
 
 const requestPodpingCheck = vi.hoisted(() => vi.fn());
 const getSystemStatus = vi.hoisted(() => vi.fn());
+const getSettings = vi.hoisted(() => vi.fn());
 
 const getFeedProblems = vi.hoisted(() => vi.fn());
 const retryCommunityHold = vi.hoisted(() => vi.fn());
 
-vi.mock('../api/settings', () => ({ requestPodpingCheck, getSystemStatus }));
+vi.mock('../api/settings', () => ({ requestPodpingCheck, getSystemStatus, getSettings }));
 vi.mock('../api/community', async (importActual) => ({
   ...(await importActual<typeof import('../api/community')>()),
   retryCommunityHold,
@@ -644,5 +647,35 @@ describe('SystemHealthPanel: server check', () => {
     expect(screen.queryByRole('button', { name: 'Retry now' })).toBeNull();
     expect(screen.getByText(/Reachable, checked/)).toBeDefined();
     expect(screen.getByText(/Last sync/)).toBeDefined();
+  });
+});
+
+describe('Ad reviewer row', () => {
+  const llm = (over: Record<string, unknown> = {}) => ({
+    llmEnabled: true, llmProvider: { value: 'anthropic' }, enableAdReview: { value: false }, ...over,
+  }) as unknown as Settings;
+
+  it('recommends the reviewer only with an LLM that can run it and the reviewer off', () => {
+    expect(shouldRecommendReviewer(llm())).toBe(true);
+    expect(shouldRecommendReviewer(llm({ enableAdReview: { value: true } }))).toBe(false);
+    expect(shouldRecommendReviewer(llm({ llmEnabled: false, llmProvider: { value: 'none' } }))).toBe(false);
+    expect(shouldRecommendReviewer(llm({ llmProvider: { value: 'typesafe' } }))).toBe(false);
+    expect(shouldRecommendReviewer(undefined)).toBe(false);
+  });
+
+  it('shows a neutral row that leaves the health badge alone', async () => {
+    getSettings.mockResolvedValue(llm());
+    render(<SystemHealthPanel status={status({})} sectionVisible />);
+    fireEvent.click(screen.getByText('System health'));
+    expect(await screen.findByText('off (recommended)')).toBeDefined();
+    expect(screen.getByText('Healthy')).toBeDefined();
+  });
+
+  it('is absent when the reviewer is on', async () => {
+    getSettings.mockResolvedValue(llm({ enableAdReview: { value: true } }));
+    render(<SystemHealthPanel status={status({})} sectionVisible />);
+    fireEvent.click(screen.getByText('System health'));
+    await waitFor(() => expect(getSettings).toHaveBeenCalled());
+    expect(screen.queryByText('off (recommended)')).toBeNull();
   });
 });

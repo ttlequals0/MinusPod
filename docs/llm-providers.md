@@ -13,7 +13,6 @@
 - [Using OpenRouter](#using-openrouter)
 - [Using MartLLM](#using-martllm)
 - [Using LLMTR](#using-llmtr)
-- [Using Atlara](#using-atlara)
 - [Using System One](#using-system-one)
 - [Running without an LLM](#running-without-an-llm)
 - [Per-Stage Providers](#per-stage-providers)
@@ -200,7 +199,7 @@ Easier task. Looks for remnants in already-cut audio. Speed matters more than ra
 
 ##### Ad Reviewer
 
-The reviewer is opt-in, so it has no table. It judges each proposed cut once, so run it on the strongest model you can load, at least the one you chose for pass 1. See [Per-Stage Providers](#per-stage-providers).
+The reviewer has no table. It judges each proposed cut once, so run it on the strongest model you can load, at least the one you chose for pass 1. See [Per-Stage Providers](#per-stage-providers).
 
 ##### Chapters
 
@@ -345,38 +344,6 @@ MinusPod uses the chat completions API, so pick a model whose `supported_endpoin
 
 When `OPENAI_BASE_URL` points at `llmtr.com`, MinusPod reads per-token input, output and cache-read rates from LLMTR's own `/v1/models` list (the same format as OpenRouter's), with LiteLLM filling any gaps. The rates are whatever that list reports. If the list cannot be fetched, LiteLLM pricing is used alone. An operator override still wins; see [LLM Pricing](#llm-pricing).
 
-## Using Atlara
-
-[Atlara](https://atlara.ai) is a prepaid OpenAI-compatible API at `https://api.atlara.ai/v1`. One API key reaches open models (DeepSeek, GLM, Qwen) and Claude, GPT and Gemini. It runs through the `openai-compatible` provider; no extra code path is involved. Configure transcription separately (see [Transcription](transcription.md)).
-
-### Setup
-
-1. Create an API key at [cloud.atlara.ai](https://cloud.atlara.ai)
-2. Add these to your `.env`, then start with `docker-compose.yml` (GPU) or `docker-compose.cpu.yml` (no GPU):
-
-```bash
-LLM_PROVIDER=openai-compatible
-OPENAI_BASE_URL=https://api.atlara.ai/v1
-OPENAI_API_KEY=your-atlara-key
-```
-
-Enter the same values under Settings > AI and transcription > LLM provider by choosing OpenAI Compatible. **Test connection** works against `https://api.atlara.ai/v1/models`, which needs the key, so save the key and base URL before testing.
-
-### Model Selection
-
-The model dropdown lists the models available to your key. Model IDs are case-sensitive, for example:
-
-- `DeepSeek-V4.1-Flash`
-- `GLM-5.3`
-- `qwen/qwen3.8-27b`
-- `claude-haiku-5.5`
-
-The full list is at [atlara.ai/models](https://atlara.ai/models), and the API reference at [cloud.atlara.ai/docs](https://cloud.atlara.ai/docs). Any ID can also be seeded with `OPENAI_MODEL`.
-
-### Pricing
-
-Atlara's `/v1/models` list carries no prices, so cost tracking uses LiteLLM pricing where it knows the model ID; an operator override still wins. See [LLM Pricing](#llm-pricing).
-
 ## Using System One
 
 Select TypeSafe or System One compatible under Settings > AI and transcription > LLM provider. Each slot keeps its own credentials, endpoint, and tuning profiles. TypeSafe uses a fixed endpoint. Compatible endpoints require their own base URL; `OPENAI_BASE_URL` is not reused. See [System One](system-one.md) for setup and manual migration from the Jev proxy.
@@ -395,15 +362,23 @@ System One preserves caller prompts, policy, and context in its structured quest
 
 ## Running without an LLM
 
+| Setup | What finds ads | Good fit |
+|-------|----------------|----------|
+| With an LLM (recommended) | The LLM reads the transcript and finds ads on any show from the first episode. The [ad reviewer](configuration.md#ad-reviewer) is on by default for new installs; an upgraded install can turn it on under Settings. | Regular podcast feeds |
+| Without an LLM (provider None) | Only ads MinusPod already knows or that something else marks: learned text patterns and audio fingerprints, AdSieve patterns and SponsorBlock marks on YouTube feeds. Audio cues and the cross-fetch differential only back up other detections. | A YouTube-only instance, an instance that already has patterns for its shows, or zero LLM cost over coverage |
+
+A fresh install on None will usually finish a regular podcast episode with zero ads found. That is expected: no known pattern matched. Add an LLM provider (a small hosted model or local Ollama both work, see [Recommended Models](#recommended-models)) or mark ads by hand to teach it.
+
 An LLM is optional. Set the provider to **None** under Settings > AI and transcription > LLM provider, or start with `LLM_PROVIDER=none`. No API key, base URL or model is needed, and an episode is not marked failed or degraded because no model is set.
 
 Without saved patterns or fingerprints, text and audio matching cannot find ads. Other model-free detectors still run. To teach pattern matching an ad, use Add ad in the ad editor, or confirm or adjust a detected marker (see User Corrections in [How It Works](how-it-works.md#pattern-learning)). Each saves a text pattern and, when the episode's original is retained, an audio fingerprint, so the next episode with the same ad is cut with no model. Confirm and adjust learn from the episode's word-timed transcript: on a transcript without word times (YouTube captions, a whisper API that returns none) they learn an edge segment whole but keep the pattern's times inside your span, and an episode without a stored transcript learns nothing. Fingerprints also come from Add audio to pattern on a text-pattern detection, from SponsorBlock marks on YouTube feeds, and from detections made before you switched to None. Synced community patterns add text patterns but no fingerprints. See [Audio fingerprints](how-it-works.md#audio-fingerprints).
 
-Ads are then found by the detectors that need no model:
+Ads are then cut by the detectors that need no model:
 
-- Text patterns and audio fingerprints, the main detectors on a regular feed (see [Audio fingerprints](how-it-works.md#audio-fingerprints)), and audio cues
-- The cross-fetch differential. A region is cut when another detector agrees and held for review otherwise.
+- Text patterns (learned and AdSieve) and audio fingerprints, the main detectors on a regular feed (see [Audio fingerprints](how-it-works.md#audio-fingerprints))
 - SponsorBlock marks, on YouTube feeds only. There is no LLM fallback when a video has no marks.
+
+Two more signals help but do not cut by themselves. Audio cues snap the edges of a detection and back up another detector (the opt-in cue-only feed preset is the exception). The cross-fetch differential cuts a region only when another detector or a matched cue agrees, and holds it for review otherwise.
 
 Transcription still runs, because text patterns need the transcript. Hold rules, cuts and publishing run unchanged. The ad reviewer is skipped, so holds that depend on a reviewer verdict, such as the reviewer boundary conflict, do not occur. An episode with no detections publishes uncut, or waits for review when manual approval is on for the feed or globally.
 
@@ -422,7 +397,7 @@ Three routes answer 409 with the code `llm_disabled`: `POST /api/v1/feeds/<slug>
 
 Retry ad detection and Reprocess still work. They rerun the model-free detectors, so a newly added pattern is applied to an episode already processed. Retry ad detection reruns audio fingerprints and text patterns. Reprocess reruns the whole standard pipeline without the model calls.
 
-On regular feeds, text and audio matching recognize saved patterns and do not learn recurring ads on their own. Audio cues and cross-fetch comparison can detect ads without a saved pattern.
+On regular feeds, text and audio matching recognize saved patterns and do not learn recurring ads on their own. Audio cues and cross-fetch comparison can flag a region without a saved pattern, but a cut still needs another detector or a matched cue to back it.
 
 Saved API keys and model choices are kept when you switch to None. When you switch to another provider, a stage keeps its model if its provider account is the one it used before None. Otherwise its model field is cleared. If the install started on None, only the stages that use the primary provider are cleared. None cannot be the secondary provider or the failover provider.
 
@@ -434,7 +409,7 @@ MinusPod supports up to two full provider configurations: Provider A, and one op
 - **Verification Provider** - `Same as detection` (default), `Default (Provider A)`, or `Provider B`. Pointing it at the other slot is useful for cost control (a cheap pass-2 sanity check) or comparing two providers' output on the same episode.
 - **Chapters Provider** - `Same as detection` (default), `Default (Provider A)`, or `Provider B`, independent of the other two.
 
-The Ad reviewer section (Settings > Detection) has its own slot selector, described in [Ad Reviewer](configuration.md#ad-reviewer). It lists only LLM providers and models. `Same as pass` inherits the provider and model of the pass being reviewed. `Provider A` or `Provider B` runs the reviewer on that slot instead and enables the Review Model selector for its catalog. If you enable the reviewer, give it a more capable model than detection and verification. Those passes run over every window of every episode and dominate token volume, while the reviewer judges each proposed cut once and decides its boundaries and holds. Pick a slot and a model; `Same as pass` would reuse the cheaper model.
+The same AI models section lists the ad reviewer's provider and model after verification, described in [Ad Reviewer](configuration.md#ad-reviewer). The selectors are disabled while the reviewer is off; turn it on under Settings > Detection > Ad reviewer, which shows a read-only "Runs on" line linking back here. They list only LLM providers and models. `Same as pass` inherits the provider and model of the pass being reviewed. `Provider A` or `Provider B` runs the reviewer on that slot instead and enables the Ad reviewer model selector for its catalog. Give the reviewer a more capable model than detection and verification. Those passes run over every window of every episode and dominate token volume, while the reviewer judges each proposed cut once and decides its boundaries and holds. Pick a slot and a model; `Same as pass` would reuse the cheaper model.
 
 [Pattern Cleanup](pattern-cleanup.md), under Settings > Detection > Pattern cleanup, also has its own provider and model selectors. Each can inherit detection's choice. Use a higher-quality model there: an approved pattern affects matches in many later episodes.
 

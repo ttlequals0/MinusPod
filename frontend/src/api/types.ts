@@ -181,6 +181,7 @@ export interface Feed {
   keepOriginalAudioOverride?: boolean | null;
   audioReplacementSoundOverride?: boolean | null;
   audioMp3StreamCopyOverride?: boolean | null;
+  audioNormalizeOverride?: boolean | null;
   // Per-feed episode title blacklist: fnmatch glob patterns matched against
   // episode titles. A match is never queued or JIT-processed.
   titleSkipPatterns?: string[];

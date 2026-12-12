@@ -21,7 +21,8 @@ import SponsorBlockVoteButtons from '../components/SponsorBlockVoteButtons';
 import { useSponsorBlockVoteOffer } from '../hooks/useSponsorBlockVoteOffer';
 import { APPROVAL_INVALIDATE_KEYS, getSettings } from '../api/settings';
 import { LLM_DISABLED_REASON, isLlmDisabledError } from './settings/LlmGate';
-import { isLlmEnabled } from '../hooks/useLlmEnabled';
+import { isLlmEnabled, useLlmEnabled } from '../hooks/useLlmEnabled';
+import { NO_LLM_DOCS_URL } from '../components/InfoNotice';
 import { isSystemOneChapterRoute } from './settings/systemoneWarnings';
 import { getErrorMessage, jobStateOf } from '../api/client';
 import { SegmentCategoryBadge, KeptBadge, ShortAskBadge } from '../components/SegmentCategoryBadge';
@@ -514,6 +515,7 @@ function EpisodeDetail() {
   });
   const unsupportedChapterRoute = isSystemOneChapterRoute(settings);
   const llmDisabled = !isLlmEnabled(settings);
+  const instanceHasLlm = useLlmEnabled();
   const chapterRouteWarning = 'System One cannot generate chapters. Select a chat provider and model.';
   const chapterActionTooltip = chapterSettingsError ? 'Load chapter settings before regenerating chapters.'
     : chapterSettingsPending ? 'Loading chapter settings...'
@@ -1655,6 +1657,19 @@ function EpisodeDetail() {
                 <p className="text-sm text-muted-foreground">
                   Spotted an ad the detector missed? Mark it manually so the pattern matcher learns it.
                 </p>
+                {!instanceHasLlm && feed?.feedType !== 'youtube' && (episode.pendingReviewMarkers?.length ?? 0) === 0 && (
+                  <p data-testid="no-llm-zero-ads" className="mt-2 text-sm text-muted-foreground">
+                    No known pattern matched, and this instance runs without an LLM.{' '}
+                    <a
+                      href={NO_LLM_DOCS_URL}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className={`${touchTarget} text-primary-on-tint underline ${focusRing}`}
+                    >
+                      Running without an LLM
+                    </a>
+                  </p>
+                )}
               </div>
               <button
                 type="button"

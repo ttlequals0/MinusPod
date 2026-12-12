@@ -403,7 +403,9 @@ function PatternDetailModal({ pattern, onClose, onSave }: PatternDetailModalProp
                 Sponsor
               </div>
               <div className="text-foreground">
-                {pattern.sponsor || (patternSubjectName(null, pattern.category) ? 'None, a show-level pattern' : '(Unknown)')}
+                {pattern.sponsor
+                  || (pattern.source === 'sponsorblock' && patternSubjectName(null, pattern.category, pattern.source))
+                  || (patternSubjectName(null, pattern.category) ? 'None, a show-level pattern' : '(Unknown)')}
               </div>
             </div>
 

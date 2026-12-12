@@ -61,3 +61,17 @@ export function formatModelLabel(model: ClaudeModel): string {
   }
   return model.name;
 }
+
+// One line naming where the reviewer runs; the two passes differ only when both inherit.
+export function describeReviewRoute(
+  providers: string[],
+  models: string[],
+  labels: Record<string, string>,
+): string {
+  const one = (provider: string, model: string) =>
+    `${labels[provider] ?? (provider || 'no provider')} ${model || '(no model chosen)'}`;
+  const [p0, p1 = p0] = providers;
+  const [m0, m1 = m0] = models;
+  if (p0 === p1 && m0 === m1) return one(p0, m0);
+  return `${one(p0, m0)} for detection, ${one(p1, m1)} for verification`;
+}

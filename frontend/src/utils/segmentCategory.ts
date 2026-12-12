@@ -46,8 +46,10 @@ const SHOW_TIER_CATEGORIES: readonly string[] = ['intro', 'outro', 'recap', 'int
 const UNNAMED_CATEGORIES: readonly string[] = ['self_promo'];
 
 // Name a pattern goes by: its sponsor, else the category label when that category has no sponsor by design, else null.
-export function patternSubjectName(sponsor?: string | null, category?: string | null): string | null {
+// A SponsorBlock sponsor mark carries no sponsor name, so it goes by the label its episode marker shows.
+export function patternSubjectName(sponsor?: string | null, category?: string | null, source?: string | null): string | null {
   if (sponsor) return sponsor;
+  if (source === 'sponsorblock' && category === 'sponsor') return 'Sponsor read';
   return category && (SHOW_TIER_CATEGORIES.includes(category) || UNNAMED_CATEGORIES.includes(category))
     ? segmentCategoryLabel(category) : null;
 }

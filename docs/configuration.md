@@ -52,6 +52,8 @@ A new episode is auto-queued only if it was published within the auto-process wi
 
 Audio Leveling evens out quiet and loud passages in the processed audio. It runs an additional ffmpeg pass using the `dynaudnorm` filter after ad removal, with Gentle, Normal, Aggressive, Extreme, and Maximum intensity presets. The additional pass adds processing time; it does not change detection or ad-cut boundaries.
 
+A feed can override the on/off choice in Feed settings > Audio leveling: Use global setting (the default), On or Off. The intensity preset stays global. A change applies to episodes processed afterward and to any later recut or reprocess, which reads the current settings; other episodes keep their audio. A recut starts from the retained original, so leveling is never applied twice. API: `audioNormalizeEnabled` and `audioNormalizeIntensity` on `PUT /api/v1/settings/ad-detection`, and `audioNormalizeOverride` (`true`, `false` or `null` to inherit) on `POST /api/v1/feeds` and `PATCH /api/v1/feeds/{slug}`. It is also in the config export and import.
+
 ### Ad Detection Settings
 
 Customize ad detection in Settings:
@@ -91,9 +93,11 @@ All four default on. API: `PUT /api/v1/settings/ad-detection` with `seedSponsors
 
 ### Ad Reviewer
 
-The ad reviewer is an opt-in third LLM stage that sits between detection and audio cutting. After pass 1 detection (and again after pass 2), the reviewer takes each candidate ad along with 60 seconds of transcript on either side. It decides one of three things: confirm the detection as is, adjust the start or end timestamps within a configured cap, or reject the segment as a false positive. The reviewer also gets a second look at validator-rejected detections whose confidence sits within 20 percentage points of your `min_cut_confidence` slider, and may resurrect them as real ads.
+The ad reviewer is a third LLM stage that sits between detection and audio cutting. After pass 1 detection (and again after pass 2), the reviewer takes each candidate ad along with 60 seconds of transcript on either side. It decides one of three things: confirm the detection as is, adjust the start or end timestamps within a configured cap, or reject the segment as a false positive. The reviewer also gets a second look at validator-rejected detections whose confidence sits within 20 percentage points of your `min_cut_confidence` slider, and may resurrect them as real ads.
 
-When to enable it:
+It is on by default for new installs. An install that upgraded from a release where it was off keeps it off until you turn it on under Settings > Detection > Ad reviewer. With the LLM provider set to None, or when the review route resolves to System One, it does not run and costs nothing. Settings reset leaves this switch as you set it.
+
+When it helps most:
 
 - Comedy and fiction podcasts that include in-bit fake sponsor reads (the torture test for this feature)
 - News shows that read sponsor-adjacent copy editorially without it actually being an ad break
@@ -102,14 +106,15 @@ When to enable it:
 
 Cost is one extra LLM call per detected ad, and one extra call per rejected detection in the resurrection band.
 
-Run the reviewer on a more capable model than detection and verification. Those two passes read every window of every episode and account for most of the token volume, so they can run on cheaper models. The reviewer sees only the candidate ads and their surrounding transcript, judges each proposed cut once, and decides its boundaries and holds, so a stronger model there costs little extra. To do this, set Review provider to `Provider A` or `Provider B` (not `Same as pass`) and choose the model under Review model.
+Run the reviewer on a more capable model than detection and verification. Those two passes read every window of every episode and account for most of the token volume, so they can run on cheaper models. The reviewer sees only the candidate ads and their surrounding transcript, judges each proposed cut once, and decides its boundaries and holds, so a stronger model there costs little extra. To do this, set Ad reviewer provider to `Provider A` or `Provider B` (not `Same as pass`) and choose the model under Ad reviewer model, both in Settings > AI and transcription > AI models next to the detection and verification models.
 
-Settings live under Settings > Detection > Ad reviewer:
+The switch and behavior settings live under Settings > Detection > Ad reviewer. The provider and model are chosen under Settings > AI and transcription > AI models:
 
-- **Enable ad reviewer** - master toggle, off by default
-- **LLM provider required** - System One and TypeSafe are not supported for the reviewer as of 2.103.1. A review provider or model that routes to System One is refused with a 400 when saved. If `Same as pass` or a slot still resolves to System One, the reviewer does not run and a notice appears here (`reviewerNeedsLlm` in `GET /api/v1/settings`); choose an LLM provider
-- **Review provider** - `Same as pass` (default) runs the reviewer on whichever provider and model resolved the pass it is reviewing, and ignores the review model setting below. Pick `Provider A` or `Provider B` to run the reviewer on that slot instead, such as detection on Provider A with review on a more capable model from a Provider B account
-- **Review model** - only used when Review provider is not `Same as pass`. `Same as pass model` reuses the pass-1 detection model on pass-1 review and the verification model on pass-2 review. You can override to a single specific model for both reviewer passes (for example, run pass-1 detection on a smaller cheap model and run reviewer on a larger model that is better at boundary work)
+- **Enable ad reviewer** - master toggle, on by default for new installs
+- **LLM provider required** - System One and TypeSafe are not supported for the reviewer as of 2.103.1. A review provider or model that routes to System One is refused with a 400 when saved. If `Same as pass` or a slot still resolves to System One, the reviewer does not run and a notice appears here (`reviewerNeedsLlm` in `GET /api/v1/settings`); choose an LLM provider under AI models
+- **Ad reviewer provider** (AI models) - `Same as pass` (default) runs the reviewer on whichever provider and model resolved the pass it is reviewing, and ignores the review model setting below. Pick `Provider A` or `Provider B` to run the reviewer on that slot instead, such as detection on Provider A with review on a more capable model from a Provider B account
+- **Ad reviewer model** (AI models) - only used when Ad reviewer provider is not `Same as pass`. `Same as pass model` reuses the pass-1 detection model on pass-1 review and the verification model on pass-2 review. You can override to a single specific model for both reviewer passes (for example, run pass-1 detection on a smaller cheap model and run reviewer on a larger model that is better at boundary work)
+- **Runs on** (read-only) - the provider and model the reviewer resolves to, with a link to AI models
 - **Max boundary shift** - caps how far the reviewer can move start or end timestamps when it chooses adjust. Default 60 seconds. Enforced in code regardless of what the prompt says
 - **Review prompt** - system prompt for the confirm/adjust/reject reviewer
 - **Resurrect prompt** - system prompt for the resurrect/reject reviewer over rejected detections
@@ -608,7 +613,7 @@ Reprocessing an episode queues a new job, so it also uses the values saved when 
 | Detection rules and thresholds, global and per feed: max ad duration, splice check, opening exclusion, boundary and cue snapping | When each validation or snapping step runs. The verification pass builds its own. | Later steps use the new value, so the first pass and the verification pass can apply different rules. Unlike the feed settings above, these feed overrides are not held from job start. |
 | Ad reviewer on or off | When each review run starts. | Applies to a run that has not started yet. |
 | Output audio: bitrate, compression, MP3 stream copy | When cutting starts. | A change made during cutting waits for the next job. |
-| Loudness normalization | When cutting starts (to decide stream copy) and again after verification (to decide whether to normalize). | A change between the two reads can skip normalization or apply it to stream-copied audio. |
+| Loudness normalization, global and per-feed override | Once, when cutting starts. It decides both stream copy and the normalize pass after verification. | None. The intensity preset is read again when the normalize pass runs. |
 | Chapters on or off, chapter prompt, ad-chapter settings, segment actions as the chapter step uses them | When chapters are generated, at the end of the job. The chapter step reads segment actions again, so it can differ from the map the cuts used. | Applies if the job has not reached that step. The chapters model is fixed at job start. |
 | Chapter tunables: target length, window, maximum boundaries, minimum duration | Once when chapter generation starts, within about 5 seconds of the save. | Applies if the job has not reached that step. |
 | Chapter title language | When chapters are generated. It follows the feed's language override, else the Whisper language setting. | Can differ from the language the transcript was made in if that setting changed mid-job. |

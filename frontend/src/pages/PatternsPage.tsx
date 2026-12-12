@@ -534,12 +534,12 @@ function PatternsPage() {
             </div>
             <button
               type="button"
-              aria-label={`View pattern ${pattern.id}: ${patternSubjectName(pattern.sponsor, pattern.category) ?? 'Unknown sponsor'}`}
+              aria-label={`View pattern ${pattern.id}: ${patternSubjectName(pattern.sponsor, pattern.category, pattern.source) ?? 'Unknown sponsor'}`}
               className={`${tableLink} mt-2 block w-full truncate text-left text-sm font-medium`}
               title={pattern.sponsor || undefined}
               onClick={(e) => { e.stopPropagation(); setSelectedPattern(pattern); }}
             >
-              {patternSubjectName(pattern.sponsor, pattern.category) ?? '(Unknown)'}
+              {patternSubjectName(pattern.sponsor, pattern.category, pattern.source) ?? '(Unknown)'}
             </button>
             <div className="mt-1 min-h-4 truncate text-xs text-muted-foreground" title={pattern.text_template || undefined}>
               {pattern.text_template && `${pattern.text_template.substring(0, 80)}...`}
@@ -649,12 +649,12 @@ function PatternsPage() {
                   <td className={`${tdCompact} text-sm overflow-hidden`}>
                     <button
                       type="button"
-                      aria-label={`View pattern ${pattern.id}: ${patternSubjectName(pattern.sponsor, pattern.category) ?? 'Unknown sponsor'}`}
+                      aria-label={`View pattern ${pattern.id}: ${patternSubjectName(pattern.sponsor, pattern.category, pattern.source) ?? 'Unknown sponsor'}`}
                       title={pattern.sponsor || undefined}
                       className={`${tableLink} max-w-full text-left text-sm font-medium truncate`}
                       onClick={(e) => { e.stopPropagation(); setSelectedPattern(pattern); }}
                     >
-                      {patternSubjectName(pattern.sponsor, pattern.category) ?? '(Unknown)'}
+                      {patternSubjectName(pattern.sponsor, pattern.category, pattern.source) ?? '(Unknown)'}
                     </button>
                     {pattern.text_template && (
                       <div className="text-xs text-muted-foreground truncate" title={pattern.text_template}>

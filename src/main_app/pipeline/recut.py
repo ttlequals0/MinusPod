@@ -457,6 +457,7 @@ def _recut_episode(slug, episode_id, episode_title, podcast_name,
     Markers saved before a later failure are restored from entry."""
 
     work_path = None
+    processed_path = None
     markers_saved = False
     episode_data = db.get_episode(slug, episode_id)
 
@@ -482,12 +483,8 @@ def _recut_episode(slug, episode_id, episode_title, podcast_name,
         if not segments and (episode_data or {}).get('has_transcript'):
             raise Exception("No saved transcript segments; cannot recut")
 
-        bitrate, compression_level = common.resolve_audio_encode_settings()
-        audio_output = db.resolve_audio_output(slug, podcast=podcast_row)
-        if (db.get_setting('audio_normalize_enabled') or 'false').lower() == 'true':
-            audio_output['mp3_stream_copy_enabled'] = False
-        local_audio_processor = AudioProcessor(
-            bitrate=bitrate, compression_level=compression_level, **audio_output)
+        output_settings, normalize_enabled = common.resolve_output_settings(slug, podcast_row)
+        local_audio_processor = AudioProcessor(**output_settings)
         original_duration = (local_audio_processor.get_audio_duration(work_path)
                              or (segments[-1]['end'] if segments else 0))
         min_cut_confidence = common.get_min_cut_confidence()
@@ -545,6 +542,9 @@ def _recut_episode(slug, episode_id, episode_title, podcast_name,
         if not result:
             raise Exception("FFMPEG processing failed during recut")
         processed_path, applied_cuts = result
+        processed_path = common.apply_loudness_leveling(
+            slug, episode_id, local_audio_processor, normalize_enabled,
+            processed_path, run_stats=run_stats, cancel_event=cancel_event)
 
         # Marker state and counts come from the render before anything is published.
         rendered_cuts = len(cuts._finalize_cut_state(
@@ -633,8 +633,9 @@ def _recut_episode(slug, episode_id, episode_title, podcast_name,
             audio_logger.exception(f"[{slug}:{episode_id}] Recut failed: {e}")
         return False
     finally:
-        if work_path and os.path.exists(work_path):
-            try:
-                os.unlink(work_path)
-            except OSError:
-                pass
+        for leftover in (work_path, processed_path):
+            if leftover and os.path.exists(leftover):
+                try:
+                    os.unlink(leftover)
+                except OSError:
+                    pass

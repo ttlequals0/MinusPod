@@ -3,16 +3,12 @@ import ConfirmResetButton from './ConfirmResetButton';
 import ToggleSwitch from '../../components/ToggleSwitch';
 import PromptField from './PromptField';
 import NumberInput from '../../components/NumberInput';
-import CatalogStatus from '../../components/CatalogStatus';
-import RefreshModelsButton from './RefreshModelsButton';
-import type { ModelsRefresh } from '../../hooks/useModelsRefresh';
-import { formatModelLabel } from './settingsUtils';
-import type { ModelCatalog } from '../../hooks/useModelCatalog';
-import { SAME_AS_PASS, SLOT_LABELS, SLOT_PRIMARY, SLOT_SECONDARY } from '../../api/types';
-import { selectBase, labelBase } from '../../components/fieldStyles';
+import { Link } from 'react-router';
+import { labelBase, focusRing } from '../../components/fieldStyles';
+import { touchTarget } from '../../components/buttonStyles';
 import { LlmGate } from './LlmGate';
-import { isSystemOneRoute } from './systemoneWarnings';
 import { useLlmEnabled } from '../../hooks/useLlmEnabled';
+import { InfoNotice, REVIEWER_DOCS_URL } from '../../components/InfoNotice';
 
 export interface ReviewerState {
   enabled: boolean;
@@ -35,21 +31,15 @@ interface AdReviewerSectionProps {
   onChange: (next: ReviewerState) => void;
   onResetPrompts: () => void;
   resetIsPending: boolean;
-  catalog?: ModelCatalog;
-  // Re-fetches the review provider's model catalog (e.g. after changing the
-  // secondary provider or its key), so the dropdown is not stuck on a cache.
-  // Its error replaces the generic catalog line.
-  modelsRefresh?: ModelsRefresh;
-  // Shows the Secondary option on the review provider select; a value stored
-  // before the secondary provider was turned off still renders, marked off.
-  secondaryProviderEnabled?: boolean;
+  // Resolved provider and model the reviewer runs on, chosen under AI models.
+  runsOn: string;
   // Per-prompt reset (issue #626); the override fields have no button of
   // their own since resetting the base prompt clears its override too.
   reviewPromptIsDefault?: boolean;
   // The API says the review stage resolves to System One, so the reviewer cannot run.
   needsLlm?: boolean;
-  primaryIsSystemOne?: boolean;
-  secondaryIsSystemOne?: boolean;
+  // An LLM is configured on a route the reviewer can run on; the Recommended notice needs it.
+  reviewerCanRun?: boolean;
   resurrectPromptIsDefault?: boolean;
   onResetReviewPrompt?: () => void;
   onResetResurrectPrompt?: () => void;
@@ -60,49 +50,39 @@ function AdReviewerSection({
   onChange,
   onResetPrompts,
   resetIsPending,
-  catalog,
-  modelsRefresh,
-  secondaryProviderEnabled = false,
+  runsOn,
   reviewPromptIsDefault,
   needsLlm = false,
-  primaryIsSystemOne = false,
-  secondaryIsSystemOne = false,
+  reviewerCanRun = false,
   resurrectPromptIsDefault,
   onResetReviewPrompt,
   onResetResurrectPrompt,
 }: AdReviewerSectionProps) {
   const llmEnabled = useLlmEnabled();
+  const recommend = reviewerCanRun && !reviewer.enabled && !needsLlm;
   const update = <K extends keyof ReviewerState>(key: K, value: ReviewerState[K]) =>
     onChange({ ...reviewer, [key]: value });
-
-  // A review saved on the secondary slot keeps that value once the secondary
-  // provider is off; hiding it would read as Same as pass, which it is not.
-  const strandedOnSecondary = reviewer.provider === SLOT_SECONDARY && !secondaryProviderEnabled;
-
-  const models = (catalog?.models ?? []).filter((m) => !isSystemOneRoute('', m.id));
-  // Without an option of its own, a stored model the catalog lacks (proxy,
-  // private deployment, stale provider tag) displays as "Same as pass model".
-  const modelIsOrphan =
-    llmEnabled &&
-    Boolean(reviewer.model) &&
-    reviewer.model !== SAME_AS_PASS &&
-    !models.some((m) => m.id === reviewer.model);
-  const reviewModelMissing = llmEnabled && reviewer.provider !== SAME_AS_PASS && !reviewer.model;
 
   return (
     <CollapsibleSection
       title="Ad reviewer"
-      subtitle="Reviews each detected ad and decides confirm, adjust, or reject before the cut. Off by default."
+      subtitle="Reviews each detected ad and decides confirm, adjust, or reject before the cut. On by default for new installs."
+      anchorId="ad-reviewer"
     >
       <LlmGate
         disabled={!llmEnabled}
         id="ad-reviewer"
         className="space-y-6 max-sm:[&_input]:min-h-11 max-sm:[&_select]:min-h-11 max-sm:[&_button]:min-h-11"
       >
+        {recommend && (
+          <InfoNotice testId="ad-reviewer-recommended" docsHref={REVIEWER_DOCS_URL} docsLabel="About the ad reviewer">
+            <strong className="font-medium">Recommended.</strong> Turn on the ad reviewer. It checks each proposed cut once and fixes boundaries, and works best on a more capable model than detection.
+          </InfoNotice>
+        )}
         {reviewer.enabled && needsLlm && (
-          <div role="status" className="rounded-lg border border-warning/30 bg-warning/10 p-3 text-sm text-warning">
-            The reviewer needs an LLM provider. System One cannot review detections.
-          </div>
+          <InfoNotice testId="ad-reviewer-needs-llm">
+            The reviewer is on but does not run while detection uses System One, which cannot review. Pick a chat provider under AI models to use it.
+          </InfoNotice>
         )}
         {/* Reviewer behavior */}
         <div className="space-y-6">
@@ -122,91 +102,10 @@ function AdReviewerSection({
             </p>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label htmlFor="reviewProvider" className={labelBase}>
-                Review provider
-              </label>
-              <select
-                id="reviewProvider"
-                value={reviewer.provider}
-                onChange={(e) => update('provider', e.target.value)}
-                className={`w-full ${selectBase}`}
-                aria-describedby="reviewProvider-help"
-              >
-                <option value={SAME_AS_PASS}>Same as pass</option>
-                <option value={SLOT_PRIMARY} disabled={primaryIsSystemOne}>
-                  {SLOT_LABELS.primary}{primaryIsSystemOne ? ' (System One)' : ''}
-                </option>
-                {secondaryProviderEnabled && (
-                  <option value={SLOT_SECONDARY} disabled={secondaryIsSystemOne}>
-                    {SLOT_LABELS.secondary}{secondaryIsSystemOne ? ' (System One)' : ''}
-                  </option>
-                )}
-                {strandedOnSecondary && (
-                  <option value={SLOT_SECONDARY}>{SLOT_LABELS.secondary} (off)</option>
-                )}
-              </select>
-              {strandedOnSecondary && (
-                <p className="mt-1 text-sm text-warning">
-                  {SLOT_LABELS.secondary} is off, so the reviewer runs on {SLOT_LABELS.primary}.
-                </p>
-              )}
-              <p id="reviewProvider-help" className="mt-1 text-sm text-muted-foreground">
-                "Same as pass" runs the reviewer on whichever provider and model detected or verified the ad. Pick a provider to run the reviewer somewhere else.
-              </p>
-            </div>
-
-            <div>
-              <div className="flex items-center justify-between mb-2">
-                <label htmlFor="reviewModel" className={labelBase}>
-                  Review model
-                </label>
-                {modelsRefresh && reviewer.provider !== SAME_AS_PASS && (
-                  <RefreshModelsButton
-                    variant="link"
-                    onClick={modelsRefresh.refresh}
-                    isPending={modelsRefresh.isPending}
-                  />
-                )}
-              </div>
-              <select
-                id="reviewModel"
-                value={reviewer.model}
-                onChange={(e) => update('model', e.target.value)}
-                disabled={reviewer.provider === SAME_AS_PASS}
-                aria-invalid={reviewModelMissing || undefined}
-                aria-describedby={reviewModelMissing ? 'reviewModel-required-message' : undefined}
-                className={`w-full ${selectBase} disabled:opacity-50`}
-              >
-                {reviewModelMissing && <option value="">Choose a model</option>}
-                <option value={SAME_AS_PASS}>Same as pass model</option>
-                {modelIsOrphan && (
-                  <option value={reviewer.model}>{reviewer.model} (current, not in catalog)</option>
-                )}
-                {models.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {formatModelLabel(m)}
-                  </option>
-                ))}
-              </select>
-              <CatalogStatus
-                loading={catalog?.isLoading}
-                error={catalog?.isError}
-                refreshError={modelsRefresh?.error ?? null}
-              />
-              {reviewModelMissing && (
-                <p id="reviewModel-required-message" className="mt-1 text-sm text-destructive" role="status">
-                  Choose a model for the selected review provider.
-                </p>
-              )}
-              <p className="mt-1 text-sm text-muted-foreground">
-                {reviewer.provider === SAME_AS_PASS
-                  ? 'Ignored while the review provider is "Same as pass": the model comes from the pass too.'
-                  : '"Same as pass model" reuses each pass\'s own model for its review. Pick a specific model to use one for both passes instead.'}
-              </p>
-            </div>
-          </div>
+          <p className="text-sm text-muted-foreground" data-testid="ad-reviewer-runs-on">
+            Runs on: <span className="text-foreground">{runsOn}</span>.{' '}
+            <Link to="#ai-models" className={`${touchTarget} text-primary hover:underline ${focusRing}`}>Change in AI models</Link>
+          </p>
 
           <div>
             <label htmlFor="reviewMaxBoundaryShift" className={labelBase}>

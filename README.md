@@ -61,6 +61,13 @@ https://github.com/user-attachments/assets/cf3d38d7-3df6-4e8d-bac1-c5dd720dc4b6
 
 The full pipeline, including the verification pass, sliding windows, pattern learning, and audio analysis, is in [How it works](https://docs.minuspod.app/how-it-works/).
 
+## Choose a setup
+
+- With an LLM (recommended for regular podcast feeds): the LLM reads the transcript and finds ads on any show from the first episode. The [ad reviewer](https://docs.minuspod.app/configuration/#ad-reviewer) is on by default for new installs. It checks each proposed cut once and fixes boundaries. An upgraded install keeps its old setting, so turn it on under Settings if it is off.
+- Without an LLM (provider None): MinusPod only cuts ads it already knows or that something else marks. Learned text patterns and audio fingerprints (made when you mark, confirm or adjust ads), AdSieve patterns and, on YouTube feeds, SponsorBlock marks cut on their own. Audio cues only snap edges and back up other detections. The cross-fetch differential cuts only when another detector or a matched cue agrees, and holds the region for review otherwise. It fits a YouTube-only instance, an instance that already has patterns for its shows, or a setup where zero LLM cost matters more than coverage.
+
+A fresh install without an LLM will usually finish a regular podcast episode with zero ads found. That means no known pattern matched, so use an LLM provider (a small hosted model or local Ollama both work, see [Recommended models](https://docs.minuspod.app/llm-providers/#recommended-models)) or mark ads by hand to teach it. More in [Running without an LLM](https://docs.minuspod.app/llm-providers/#running-without-an-llm).
+
 ## Requirements
 
 - Docker on an amd64 or arm64 host. An NVIDIA GPU speeds up local transcription but is not required. On an Apple silicon Mac the CPU image runs natively as arm64, but Docker cannot pass the Mac GPU to a container, so transcription runs on the CPU.

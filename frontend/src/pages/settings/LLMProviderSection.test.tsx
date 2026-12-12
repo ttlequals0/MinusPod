@@ -401,3 +401,17 @@ describe('LLMProviderSection: None provider', () => {
     expect(screen.getByText('Auto picks by provider. Choose Free only if your endpoint serves free local models.')).toBeDefined();
   });
 });
+
+describe('LLMProviderSection: no-LLM notice', () => {
+  it('explains the limits and links the docs when the provider is None', () => {
+    renderSection({ llmProvider: 'none' });
+    const note = screen.getByTestId('no-llm-notice');
+    expect(note.textContent).toContain('MinusPod only cuts ads it already knows');
+    expect(note.querySelector('a')?.getAttribute('href')).toContain('#running-without-an-llm');
+  });
+
+  it('is absent for a real provider', () => {
+    renderSection({ llmProvider: 'anthropic' });
+    expect(screen.queryByTestId('no-llm-notice')).toBeNull();
+  });
+});
