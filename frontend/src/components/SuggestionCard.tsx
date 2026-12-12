@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { ArrowRight } from 'lucide-react';
 import { AUDIO_OFF_TEXT } from '../api/patternCleanup';
+import { isSponsorBlockPattern } from '../api/patterns';
 import type {
   CategoryPayload, CleanupKind, CleanupStatus, FlagPayload, PatternCleanupSuggestion, RenamePayload, RetirePayload,
   SplitPayload, TrimPayload, UnnamedSponsorPayload,
@@ -8,6 +9,7 @@ import type {
 import Checkbox from './Checkbox';
 import { ActiveBadge } from './ActiveBadge';
 import { ScopeBadge } from './ScopeBadge';
+import { PatternSourceBadge } from './PatternSourceBadge';
 import { TrimDiff } from './TrimDiff';
 import { SponsorRename } from './SponsorRename';
 import { btnPrimary, btnOutline } from './buttonStyles';
@@ -15,7 +17,7 @@ import { badgeBase, tint } from './badgeStyles';
 import { suggestionActionBtn as actionBtn } from './rowActionStyles';
 import { DemoDisabled } from './DemoDisabled';
 import { formatDate, formatPercent, plural } from '../utils/format';
-import { SEGMENT_CATEGORY_LABELS, type SegmentCategory } from '../utils/segmentCategory';
+import { SEGMENT_CATEGORY_LABELS, patternSubjectName, type SegmentCategory } from '../utils/segmentCategory';
 
 export const STATUS_BADGE: Record<Exclude<CleanupStatus, 'pending'>, [string, string]> = {
   approved: ['Approved', tint.success],
@@ -181,7 +183,7 @@ export function SuggestionCard({ s, selected, onSelect, onAction, busy }: {
           <div className="flex flex-wrap items-center gap-2">
             <span className={`${badgeBase} ${kindCls}`}>{kindLabel}</span>
             <span className="text-sm font-medium text-foreground min-w-0 break-words">
-              {sponsor || '(Unknown)'}
+              {patternSubjectName(sponsor, s.before?.category) ?? '(Unknown)'}
             </span>
             {pattern && (
               <ScopeBadge
@@ -193,6 +195,7 @@ export function SuggestionCard({ s, selected, onSelect, onAction, busy }: {
                 truncate
               />
             )}
+            {pattern && isSponsorBlockPattern(pattern) && <PatternSourceBadge pattern={{ source: pattern.source }} />}
             {pattern && !pattern.isActive && <ActiveBadge active={false} />}
             {s.status !== 'pending' && (
               <span className={`${badgeBase} ${STATUS_BADGE[s.status][1]}`}>

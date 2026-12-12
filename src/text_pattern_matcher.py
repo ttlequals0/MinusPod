@@ -55,6 +55,7 @@ from utils.markers import labels_compatible, member_label, positive_duration
 from utils.atomic_json import write_bytes_atomic
 from utils.pattern_catalog import scoped_catalog
 from utils.pattern_merge import split_origin
+from utils.community_tags import PATTERN_SOURCE_LOCAL
 from utils.pattern_tiers import SHOW_ONLY_CATEGORIES
 from utils.pattern_similarity import similarity, canonicalize_for_dedupe
 from utils.shared_rules import _is_english, names_in_text
@@ -2210,6 +2211,8 @@ class TextPatternMatcher:
         keep_disabled_off: bool = False,
         queue_cleanup: bool = False,
         user_confirmed: bool = False,
+        source: str = PATTERN_SOURCE_LOCAL,
+        allow_unnamed: bool = False,
     ) -> list[dict]:
         """Learn from a detected span, splitting it when it holds several ads.
 
@@ -2224,6 +2227,8 @@ class TextPatternMatcher:
         queue_cleanup: queue each newly inserted pattern for its automatic cleanup review; the caller checked it can run.
         user_confirmed: a person confirmed the span. An edge segment without word times is then learned whole, with
             times kept inside the span; otherwise it is dropped and the times follow the segments kept.
+        source: stored on every created pattern (a SponsorBlock read stays sponsorblock).
+        allow_unnamed: with no sponsor, learn one whole sponsorless pattern of the span's category; never split.
         """
         if not self.db:
             return []
@@ -2244,6 +2249,7 @@ class TextPatternMatcher:
                 episode_id=episode_id, category=piece_category,
                 from_split=from_split, ad_text=piece_text, brand_rows=rows,
                 sponsor_from_reviewer=vouched, keep_disabled_off=keep_disabled_off,
+                source=source, allow_unnamed=allow_unnamed,
                 cleanup_dividers=[t for t in dividers if piece_start < t < piece_end] if queue_cleanup else None)
             return ([{'id': pattern_id, 'start': piece_start, 'end': piece_end}]
                     if pattern_id else [])
@@ -2309,6 +2315,9 @@ class TextPatternMatcher:
                 piece = trimmed(start, end, sponsor, cut_down, repeated)
                 return create(piece[0], piece[1], sponsor, piece_text=piece[2]) if piece else []
             return create(start, end, sponsor, piece_text=ad_text)
+        if allow_unnamed and not sponsor:
+            logger.info(f"Not learning unnamed span {start:.1f}-{end:.1f}s: it needs splitting")
+            return []
 
         spans = timed_spans_from_segments(learning_segments, start, end)
         times = [c['time'] for c in build_split_candidates(
@@ -2399,6 +2408,8 @@ class TextPatternMatcher:
         sponsor_from_reviewer: bool = False,
         keep_disabled_off: bool = False,
         cleanup_dividers: list[float] | None = None,
+        source: str = PATTERN_SOURCE_LOCAL,
+        allow_unnamed: bool = False,
     ) -> int | None:
         """Create an ad pattern from a detected ad segment; returns its ID, or None if rejected.
 
@@ -2411,33 +2422,38 @@ class TextPatternMatcher:
             sponsor_from_reviewer: A person typed the sponsor; skips the brand evidence gate only.
             keep_disabled_off: A near-duplicate of a disabled own pattern declines instead of adding an
                 active copy. Review corrections set it; the pipeline does not.
+            source: The pattern source stored on a new row.
+            allow_unnamed: No sponsor is needed; the sponsor-name gates are skipped and the row is sponsorless.
             cleanup_dividers: Queue a newly inserted row for its automatic cleanup review, storing these merge-member
                 and DAI times (possibly none) for it; None leaves the row unqueued.
         """
         if not self.db:
             return None
 
-        # Validate sponsor name before creating pattern
-        if not sponsor or len(sponsor.strip()) < 2:
-            logger.warning(f"Rejecting pattern: invalid sponsor name '{sponsor}'")
-            return None
+        if allow_unnamed and not sponsor:
+            sponsor = None
+        else:
+            # Validate sponsor name before creating pattern
+            if not sponsor or len(sponsor.strip()) < 2:
+                logger.warning(f"Rejecting pattern: invalid sponsor name '{sponsor}'")
+                return None
 
-        sponsor_lower = sponsor.lower().strip()
-        if sponsor_lower in self.INVALID_SPONSORS:
-            logger.warning(f"Rejecting pattern: generic/invalid sponsor '{sponsor}'")
-            return None
-        # Segment, structure, and show-name labels arrive here as sponsors when
-        # the model has no advertiser to name. podcast_id is the feed slug, and
-        # names_the_show compares with separators stripped, so it matches.
-        clean_sponsor = sanitize_sponsor_label(sponsor, show_name=podcast_id)
-        if clean_sponsor is None:
-            logger.warning(
-                f"Rejecting pattern: '{sponsor}' is a segment or structure "
-                f"name, not an advertiser")
-            return None
-        # The normalized label is what is stored: a lead-in the model left on
-        # ("Sponsored by Acme") would otherwise become the pattern's brand.
-        sponsor = clean_sponsor
+            sponsor_lower = sponsor.lower().strip()
+            if sponsor_lower in self.INVALID_SPONSORS:
+                logger.warning(f"Rejecting pattern: generic/invalid sponsor '{sponsor}'")
+                return None
+            # Segment, structure, and show-name labels arrive here as sponsors when
+            # the model has no advertiser to name. podcast_id is the feed slug, and
+            # names_the_show compares with separators stripped, so it matches.
+            clean_sponsor = sanitize_sponsor_label(sponsor, show_name=podcast_id)
+            if clean_sponsor is None:
+                logger.warning(
+                    f"Rejecting pattern: '{sponsor}' is a segment or structure "
+                    f"name, not an advertiser")
+                return None
+            # The normalized label is what is stored: a lead-in the model left on
+            # ("Sponsored by Acme") would otherwise become the pattern's brand.
+            sponsor = clean_sponsor
 
         # Reject contaminated multi-ad spans (upper) and short spans (lower): real
         # sponsor reads almost never fit in under 15 seconds (an 8 s span was the
@@ -2540,7 +2556,7 @@ class TextPatternMatcher:
 
         # A bare dictionary word read as a brand would become a sponsor row that
         # later matches ordinary speech.
-        if not sponsor_from_reviewer and self.unbacked_new_brand(sponsor, ad_text):
+        if sponsor and not sponsor_from_reviewer and self.unbacked_new_brand(sponsor, ad_text):
             logger.warning(
                 f"Rejecting pattern: '{sponsor}' is a new single-word sponsor with no "
                 f"domain or promo code in the text backing it as a brand")
@@ -2590,8 +2606,8 @@ class TextPatternMatcher:
                 get_or_create_known_sponsor(self.db, sponsor) if sponsor else None
             )
             # The operator's per-sponsor category outranks the detector's label.
-            category = segment_category_for(
-                sponsor, self.db.get_sponsor_segment_categories()) or category
+            category = (segment_category_for(sponsor, self.db.get_sponsor_segment_categories())
+                        if sponsor else None) or category
             pattern_id = self.db.create_ad_pattern(
                 scope=scope,
                 text_template=ad_text,
@@ -2606,9 +2622,10 @@ class TextPatternMatcher:
                 category=category if category in SEGMENT_CATEGORIES else None,
                 cleanup_queued=None if cleanup_dividers is None else int(time.time()),
                 cleanup_hard_times=None if cleanup_dividers is None else json.dumps(cleanup_dividers),
+                source=source,
             )
 
-            logger.info(f"Created text pattern {pattern_id} for sponsor: {sponsor}")
+            logger.info(f"Created text pattern {pattern_id} for sponsor: {sponsor or category}")
 
             # Reload patterns
             self._load_patterns()

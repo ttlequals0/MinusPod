@@ -617,6 +617,44 @@ def test_build_recut_ad_list_keeps_manual_add(monkeypatch):
     assert {a['start'] for a in ads_to_remove} == {120.0}
 
 
+def _sb_mark(start, end, uuid):
+    return {'start': start, 'end': end, 'category': 'sponsor', 'confidence': 1.0, 'source': 'sponsorblock',
+            'sb_uuid': uuid, 'sb_action': 'skip', 'sb_votes': 2, 'sb_locked': False,
+            'reason': 'SponsorBlock sponsor', 'sponsor': 'Sponsor read', 'detection_stage': 'sponsorblock',
+            'was_cut': True}
+
+
+def _pin_recut_db(monkeypatch, ads, fp=()):
+    monkeypatch.setattr(processing.db, 'get_episode', lambda s, e: {'ad_markers_json': json.dumps(ads)})
+    monkeypatch.setattr(processing.db, 'get_podcast_by_slug', lambda slug: {'id': 42})
+    monkeypatch.setattr(processing.db, 'get_podcast_row', lambda slug: {'id': 42})
+    monkeypatch.setattr(processing.db, 'get_episode_corrections', lambda podcast_id, eid: [])
+    monkeypatch.setattr(processing.db, 'get_false_positive_corrections', lambda podcast_id, eid: list(fp))
+    monkeypatch.setattr(processing.db, 'get_confirmed_corrections', lambda podcast_id, eid: [])
+
+
+def test_build_recut_ad_list_adds_extra_markers_and_keeps_existing_llm_cuts(monkeypatch):
+    llm = {'start': 30.0, 'end': 90.0, 'confidence': 0.95, 'sponsor': 'A', 'reason': 'ad read for A',
+           'detection_stage': 'claude', 'was_cut': True}
+    _pin_recut_db(monkeypatch, [llm])
+    segments = [{'start': 30.0, 'end': 90.0, 'text': 'sponsor a'}, {'start': 200.0, 'end': 230.0, 'text': 'sb'}]
+    ads_to_remove, all_ads, *_ = recut._build_recut_ad_list(
+        'slug', 'ep', segments, 600.0, '', 0.80, corrections=_user_corrections('slug', 'ep'),
+        extra_markers=[_sb_mark(200.0, 230.0, 'u2')])
+    assert {a['start'] for a in ads_to_remove} == {30.0, 200.0}
+    assert {a.get('sb_uuid') for a in all_ads} == {None, 'u2'}
+
+
+def test_build_recut_ad_list_does_not_cut_an_extra_marker_over_a_rejected_span(monkeypatch):
+    _pin_recut_db(monkeypatch, [{'start': 30.0, 'end': 90.0, 'confidence': 0.95, 'sponsor': 'A',
+                                 'reason': 'ad read for A'}], fp=[{'start': 200.0, 'end': 230.0}])
+    segments = [{'start': 30.0, 'end': 90.0, 'text': 'sponsor a'}, {'start': 200.0, 'end': 230.0, 'text': 'sb'}]
+    ads_to_remove, *_ = recut._build_recut_ad_list(
+        'slug', 'ep', segments, 600.0, '', 0.80, corrections=_user_corrections('slug', 'ep'),
+        extra_markers=[_sb_mark(200.0, 230.0, 'u2')])
+    assert {a['start'] for a in ads_to_remove} == {30.0}
+
+
 def test_build_recut_ad_list_empty_when_no_markers(monkeypatch):
     monkeypatch.setattr(processing.db, 'get_episode', lambda s, e: {'ad_markers_json': None})
     assert recut._build_recut_ad_list('slug', 'ep', [], 600.0, '', 0.80, corrections=_user_corrections('slug', 'ep')) == ([], [], [], [])

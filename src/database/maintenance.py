@@ -11,7 +11,7 @@ from config import (
     resolve_unfetched_retention_days,
 )
 from database.fingerprint_cleanup import delete_pattern_dependents, move_matches
-from utils.community_tags import own_source_sql
+from utils.community_tags import PATTERN_SOURCE_SPONSORBLOCK, own_source_sql
 from utils.sql import chunked
 from utils.time import ISO_FORMAT, utc_now
 
@@ -325,7 +325,7 @@ class MaintenanceMixin:
         """Remove duplicate patterns, merging stats into the highest-tier survivor.
 
         Duplicates share text_template, podcast_id and own-or-community, regardless of sponsor; an own
-        (local or imported) row and a community row are never duplicates of each other.
+        (local, imported or sponsorblock) row and a community row are never duplicates of each other.
         Precedence: active over disabled (a switched-off row must not delete the
         live one), then user or community over auto-learned, then confirmation
         count. A duplicate's audio fingerprint and match history move to the
@@ -352,7 +352,7 @@ class MaintenanceMixin:
             # Find the pattern to keep. Active first, or a switched-off row would
             # delete the live one and take its stats; then tier, then confirmations.
             patterns_cursor = conn.execute(
-                f'''SELECT ap.id, ap.sponsor_id, ks.name AS sponsor,
+                f'''SELECT ap.id, ap.sponsor_id, ap.source, ks.name AS sponsor,
                           ap.confirmation_count, ap.false_positive_count, ap.audio_removed,
                           COALESCE(ap.is_active, 1) AS is_active
                     FROM ad_patterns ap
@@ -391,9 +391,11 @@ class MaintenanceMixin:
             # Update the kept pattern with merged stats
             conn.execute(
                 '''UPDATE ad_patterns
-                   SET confirmation_count = ?, false_positive_count = ?, sponsor_id = ?
+                   SET confirmation_count = ?, false_positive_count = ?, sponsor_id = ?,
+                       source = CASE WHEN ? THEN 'sponsorblock' ELSE source END
                    WHERE id = ?''',
-                [total_confirmations, total_false_positives, final_sponsor_id, keep_id]
+                [total_confirmations, total_false_positives, final_sponsor_id,
+                 any(p['source'] == PATTERN_SOURCE_SPONSORBLOCK for p in patterns), keep_id]
             )
 
             # Update corrections to point to the kept pattern

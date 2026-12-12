@@ -26,6 +26,7 @@ const {
   mockGetLlmStats,
   mockGetAudioMatchingStats,
   mockGetAdSieveStats,
+  mockGetSponsorBlockStats,
   mockGetNetworkStats,
   ADSIEVE_STATS,
   mockGetSettings,
@@ -143,6 +144,11 @@ const {
   return {
     ADSIEVE_STATS: adsieveStats,
     mockGetAdSieveStats: vi.fn().mockResolvedValue(adsieveStats),
+    mockGetSponsorBlockStats: vi.fn().mockResolvedValue({
+      votingEnabled: true, voteBlockReason: null, hasData: true, episodesWithMarks: 41, segmentsUsed: 97, secondsRemoved: 300,
+      segmentsByCategory: [{ category: 'sponsor', segments: 97, seconds: 300 }], episodesWaiting: 11, episodesWatching: 12,
+      episodesExhausted: 13, submissions: { submitted: 21, duplicate: 1, failed: 0 }, votes: { up: 51, down: 1, failed: 0 },
+    }),
     mockGetNetworkStats: vi.fn().mockResolvedValue({ status: 'sync_off', fetchedAt: null, stats: null }),
     DASHBOARD: dashboard,
     REVIEWER_STATS: reviewerStats,
@@ -193,6 +199,7 @@ vi.mock('../api/stats', () => ({
   getLlmStats: (...args: unknown[]) => mockGetLlmStats(...args),
   getAudioMatchingStats: (...args: unknown[]) => mockGetAudioMatchingStats(...args),
   getAdSieveStats: (...args: unknown[]) => mockGetAdSieveStats(...args),
+  getSponsorBlockStats: (...args: unknown[]) => mockGetSponsorBlockStats(...args),
 }));
 vi.mock('../api/communityNetwork', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../api/communityNetwork')>()),
@@ -1370,6 +1377,13 @@ describe('StatsPage AdSieve section', () => {
   it('adds AdSieve to the section links', async () => {
     renderPage();
     expect((await screen.findByRole('link', { name: 'AdSieve' })).getAttribute('href')).toBe('#stats-adsieve');
+  });
+
+  it('adds SponsorBlock to the section links and renders its counters', async () => {
+    renderPage();
+    expect((await screen.findByRole('link', { name: 'SponsorBlock' })).getAttribute('href')).toBe('#stats-sponsorblock');
+    expect(await screen.findByText('Segments cut')).toBeTruthy();
+    expect(mockGetSponsorBlockStats).toHaveBeenCalled();
   });
 });
 

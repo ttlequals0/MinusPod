@@ -3,7 +3,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import {
   ADSIEVE_POLL_MS, getCommunityOutbox, invalidateCommunitySync, submitCommunityPatterns, type OutboxItem,
 } from '../api/community';
-import { TIER_LABEL, previewExportBundle, type AdPattern, type PatternOverride, type ShareTier } from '../api/patterns';
+import { TIER_LABEL, isSponsorBlockPattern, previewExportBundle, type AdPattern, type PatternOverride, type ShareTier } from '../api/patterns';
 import { invalidatePatternLists } from '../api/patternQueries';
 import { getErrorMessage } from '../api/client';
 import { useCommunitySyncStatus } from '../hooks/useCommunitySyncStatus';
@@ -39,6 +39,7 @@ function isWaiting(item: OutboxItem | undefined): boolean {
 
 // The Share tab only makes sense for a pattern this instance may send: its own, or an AdSieve pattern it edited.
 export function canSharePattern(p: Pick<AdPattern, 'source' | 'adsieveEditState'>): boolean {
+  if (isSponsorBlockPattern(p)) return false;
   return p.source !== 'community' || p.adsieveEditState === 'edited';
 }
 

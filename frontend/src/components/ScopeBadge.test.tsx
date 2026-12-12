@@ -56,6 +56,14 @@ describe('PatternSourceBadge', () => {
     expect(chip.tagName).toBe('SPAN');
   });
 
+  it('shows SponsorBlock as a static chip, not AdSieve', () => {
+    render(<PatternSourceBadge pattern={{ source: 'sponsorblock', community_id: null }} />);
+    const chip = screen.getByText('SponsorBlock');
+    expect(chip.closest('button')).toBeNull();
+    expect(screen.queryByText('AdSieve')).toBeNull();
+    expect(screen.getByTitle('Learned from SponsorBlock data')).toBeTruthy();
+  });
+
   it.each([['imported', 'Imported'], ['local', 'Local'], [undefined, 'Local']] as const)('shows %s as %s', (source, text) => {
     render(<PatternSourceBadge pattern={{ source, community_id: null }} />);
     expect(screen.getByText(text).closest('button')).toBeNull();

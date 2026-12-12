@@ -8,6 +8,24 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
+## [2.104.18] - 2026-12-12
+
+### Added
+
+- On a YouTube episode, each ad that came from SponsorBlock has upvote and downvote buttons. It is off by default: turn on **Allow SponsorBlock votes** in Settings > YouTube (`sbVoteEnabled`). Votes are sent to the SponsorBlock server with your SponsorBlock user ID. Segments this instance submitted cannot be voted on. API: `POST /api/v1/feeds/{slug}/episodes/{id}/sponsorblock/vote`. See [YouTube feeds](docs/youtube-feeds.md).
+- With voting on, a thumbs up on a YouTube episode upvotes its SponsorBlock segments, and so does Confirm on a single SponsorBlock segment. The votes are sent in the background. Rejecting a SponsorBlock segment offers a downvote, and nothing is downvoted automatically.
+- After a YouTube episode is cut from SponsorBlock marks, MinusPod keeps checking SponsorBlock for that video. When a new segment appears, it recuts the episode from the retained original audio, with no LLM run and no new download. A video's later ad reads are often marked after the first check. Checks run at the watch interval (6 hours by default) until the watch ceiling (7 days after publishing). A failed recut leaves the episode published as it was, and an episode with no retained original is not recut. It is on by default: turn it off with **Re-check SponsorBlock after the first cut** in Settings > YouTube (`sbRecheckEnabled`). Pass-through feeds are not re-checked.
+- A SponsorBlock section on the Stats page: episodes cut from SponsorBlock marks, segments used and time removed, segments by category, episodes still waiting for marks, segments submitted and votes cast. API: `GET /api/v1/stats/sponsorblock`.
+
+### Changed
+
+- Ayu is the default theme in a browser that has no saved theme. A saved choice is kept, and Slate is still in the picker.
+- The docs now recommend running the ad reviewer on a more capable model than detection and verification, and have a Pocket Casts section that covers authenticated feeds and transcripts. The AdSieve docs state that AdSieve is not affiliated with SponsorBlock.
+
+### Fixed
+
+- A YouTube channel that only has live streams no longer fails every refresh with "The playlist does not exist". With Shorts off, a channel with no long-form uploads list now lists its finished live streams. (#1192)
+
 ## [2.104.17] - 2026-12-10
 
 ### Added

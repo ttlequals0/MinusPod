@@ -76,6 +76,7 @@ describe('canSharePattern', () => {
     expect(canSharePattern({ source: 'imported' })).toBe(true);
     expect(canSharePattern({ source: 'community', adsieveEditState: 'edited' })).toBe(true);
     expect(canSharePattern({ source: 'community', adsieveEditState: 'unedited' })).toBe(false);
+    expect(canSharePattern({ source: 'sponsorblock' })).toBe(false);
   });
 });
 

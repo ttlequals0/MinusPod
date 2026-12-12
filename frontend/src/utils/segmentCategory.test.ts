@@ -87,10 +87,13 @@ describe('patternSubjectName', () => {
     }
   });
 
+  it('names a sponsorless self-promotion pattern by its category', () => {
+    expect(patternSubjectName(undefined, 'self_promo')).toBe('Self-promo');
+  });
+
   it('returns null for a nameless pattern that needs a name', () => {
     expect(patternSubjectName(null, 'sponsor')).toBeNull();
     expect(patternSubjectName('', 'cross_promo')).toBeNull();
-    expect(patternSubjectName(undefined, 'self_promo')).toBeNull();
     expect(patternSubjectName(null, undefined)).toBeNull();
     expect(patternSubjectName(null, 'something_new')).toBeNull();
   });

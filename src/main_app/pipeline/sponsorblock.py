@@ -4,17 +4,18 @@ import logging
 import os
 import shutil
 import tempfile
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import timedelta
 
 from main_app.pipeline import common, keep_rules
 from main_app.pipeline.shared import audio_processor, db, sponsor_service, storage
 from reprocess_modes import FORCE_TRANSCRIBE_MODES
 from utils.errors import YouTubeAccessBlockedError, YouTubeVideoUnavailableError
+from utils.json_fields import load_json_list
 from utils.language import get_pattern_language
 from utils.markers import parse_ad_markers
 from utils.time import overlap_ratio, utc_now, utc_now_iso
-from youtube import captions, download, metadata, sponsorblock, ytdlp
+from youtube import captions, download, metadata, sponsorblock, watch, ytdlp
 from youtube import settings as yt_settings
 from youtube.settings import YouTubeSettings, llm_on_top
 
@@ -38,6 +39,7 @@ class YouTubeRun:
     note: str | None
     mode: str
     resolved: YouTubeSettings
+    seen_uuids: list = field(default_factory=list)
 
 
 def _retry_at(episode_data, resolved) -> str:
@@ -213,7 +215,8 @@ def acquire(slug, episode_id, episode_url, podcast, episode_data, reprocess_mode
         raise
     audio_logger.info(f"[{slug}:{episode_id}] SponsorBlock: {len(markers)} segment(s), mode={mode}, "
                       f"captions={'yes' if segments else 'no'}")
-    return YouTubeRun(audio_path, segments, markers, note, mode, resolved)
+    seen = sorted({seg['UUID'] for seg in marks or [] if seg.get('UUID')})
+    return YouTubeRun(audio_path, segments, markers, note, mode, resolved, seen)
 
 
 def _covered_by(ad, marks) -> bool:
@@ -251,9 +254,14 @@ def after_success(slug, episode_id, run: YouTubeRun, episode_data=None):
             state = prior
         else:
             state = 'llm'
+        next_check = (watch.recheck_at(episode_data or {}, run.resolved, utc_now())
+                      if state == 'done' else None)
         db.update_episode_sponsorblock(
-            slug, episode_id, sb_state=state, sb_next_check_at=None, sb_last_error=None,
-            sb_segment_uuids=json.dumps(sponsorblock.uuid_set(run.markers)), sb_note=run.note)
+            slug, episode_id, sb_state=state, sb_next_check_at=next_check, sb_last_error=None,
+            sb_segment_uuids=json.dumps(sponsorblock.uuid_set(run.markers)), sb_note=run.note,
+            sb_seen_uuids=json.dumps(sorted(
+                set(load_json_list((episode_data or {}).get('sb_seen_uuids'))) | set(run.seen_uuids)
+                | set(sponsorblock.uuid_set(run.markers)))))
         _cache_thumbnail(slug, episode_id, (episode_data or {}).get('artwork_url'))
     except Exception as exc:
         # The episode is already served; a failed settle must not mark it failed.
@@ -284,3 +292,30 @@ def stamp_recut(slug, episode_id):
         return
     stored = [m for m in (parse_ad_markers(row.get('ad_markers_json')) or []) if m.get('source') == 'sponsorblock']
     db.update_episode_sponsorblock(slug, episode_id, sb_segment_uuids=json.dumps(sponsorblock.uuid_set(stored)))
+
+
+def recut_ready(slug, episode_id) -> bool:
+    """Whether a recut can run for this episode: retained original, saved segments, stored markers."""
+    episode = db.get_episode(slug, episode_id) or {}
+    if not storage.get_original_path(slug, episode_id).exists() or not episode.get('ad_markers_json'):
+        return False
+    return not (episode.get('has_transcript') and not db.get_original_segments(slug, episode_id))
+
+
+def take_recheck_markers(episode_data) -> list | None:
+    """The new SponsorBlock markers a re-check left for the next recut, or None."""
+    markers = parse_ad_markers((episode_data or {}).get('sb_recut_markers'))
+    return markers or None
+
+
+def finish_recheck(slug, episode_id):
+    """Drop the markers the recut has now applied or abandoned."""
+    db.update_episode_sponsorblock(slug, episode_id, sb_recut_markers=None)
+
+
+def settle_failed_recheck(slug, episode_id, episode_data):
+    """A failed re-check recut leaves the episode served as it was: no retry count, no failed status."""
+    db.upsert_episode(slug, episode_id, status=(episode_data or {}).get('status') or 'processed',
+                      error_message=None, reprocess_mode=None, reprocess_requested_at=None)
+    finish_recheck(slug, episode_id)
+    common._publish_status('fail_job', slug, episode_id)

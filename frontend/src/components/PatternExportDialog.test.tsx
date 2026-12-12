@@ -80,6 +80,21 @@ describe('PatternExportDialog untrusted markup', () => {
     expect(screen.getByText('Synced sponsor')).toBeDefined();
   });
 
+  it('leaves SponsorBlock patterns out of the AdSieve check and says how many', async () => {
+    render(<PatternExportDialog open patterns={[
+      { ...pattern, id: 4, source: 'local', sponsor: 'Local sponsor' },
+      { ...pattern, id: 5, source: 'sponsorblock', sponsor: 'Learned sponsor' },
+      { ...pattern, id: 6, source: 'sponsorblock', sponsor: 'Other learned' },
+    ]} onClose={() => {}} />);
+    await userEvent.click(screen.getByRole('radio', { name: /Check readiness/ }));
+    expect(screen.getByText('Local sponsor')).toBeDefined();
+    expect(screen.queryByText('Learned sponsor')).toBeNull();
+    expect(screen.getByTestId('sponsorblock-skipped').textContent).toBe('2 patterns learned from SponsorBlock data left out, which cannot be shared to AdSieve.');
+    await userEvent.click(screen.getByRole('radio', { name: /Download as JSON/ }));
+    expect(screen.getByText('Learned sponsor')).toBeDefined();
+    expect(screen.queryByTestId('sponsorblock-skipped')).toBeNull();
+  });
+
   it('lists an edited AdSieve pattern for readiness without a sponsor edit button', async () => {
     render(<PatternExportDialog open patterns={[
       { ...pattern, id: 4, source: 'community', sponsor: 'Edited sponsor', adsieveEditState: 'edited' },

@@ -3,6 +3,7 @@ import json
 
 import community_outbox
 from community_export import REASON_OMITTED, REASON_OMITTED_DEFAULT, check_readiness
+from utils.community_tags import PATTERN_SOURCE_SPONSORBLOCK, REASON_SPONSORBLOCK
 from community_submit import BAND_DUPLICATE, body_from_payload, record_confirmed_existing
 from community_votes import cast_vote
 from pattern_cleanup import unused_days_setting
@@ -64,6 +65,9 @@ def queue_items(db, items: list[dict], hold_until: str | None = None) -> list[di
     result = check_readiness([i['id'] for i in items], db, overrides=overrides,
                              unused_days=unused_days_setting(db), tier_choices=tier_choices, band=True)
     refused = {r['id']: r['reasons'] for r in result.rejected}
+    held_back = db.get_ad_patterns_by_ids([i['id'] for i in items])
+    refused.update({pid: [REASON_SPONSORBLOCK] for pid, row in held_back.items()
+                    if row.get('source') == PATTERN_SOURCE_SPONSORBLOCK})
     refused.update({o['id']: [REASON_OMITTED.get(o['reason'], REASON_OMITTED_DEFAULT)] for o in result.omitted})
     ready_ids = [i['id'] for i in items if i['id'] not in refused]
     payloads = dict(zip(ready_ids, result.ready, strict=True))

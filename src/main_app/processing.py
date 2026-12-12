@@ -58,7 +58,7 @@ from reprocess_modes import (
 )
 
 from utils.constants import (
-    EpisodeStatus, REPROCESS_SOURCE_POLICY,
+    EpisodeStatus, REPROCESS_SOURCE_POLICY, REPROCESS_SOURCE_SB_RECHECK,
 )
 
 from utils.gpu import get_available_memory_gb
@@ -332,10 +332,18 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
     # detections, no download/transcribe/detect/LLM. Branches before the full
     # pipeline; preconditions are enforced by the reprocess API.
     if reprocess_mode == 'recut':
+        # A SponsorBlock re-check recut adds the new marks and, on failure, leaves the served episode as it was.
+        sb_markers = sb_stage.take_recheck_markers(episode_data)
+        own_failure = (episode_data or {}).get('reprocess_source') != REPROCESS_SOURCE_SB_RECHECK
         recut_ok = recut._recut_episode(slug, episode_id, episode_title, podcast_name,
-                              episode_description, start_time, cancel_event)
+                              episode_description, start_time, cancel_event,
+                              owns_failure=own_failure, extra_markers=sb_markers)
         if recut_ok:
             sb_stage.stamp_recut(slug, episode_id)
+        if sb_markers or not own_failure:
+            sb_stage.finish_recheck(slug, episode_id)
+        if not recut_ok and not own_failure:
+            sb_stage.settle_failed_recheck(slug, episode_id, episode_data)
         return recut_ok
 
     podcast_settings = db.get_podcast_by_slug(slug)

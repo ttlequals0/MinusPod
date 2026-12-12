@@ -137,7 +137,8 @@ def _split_recut_counts(total_cut, verification_count):
 def _build_recut_ad_list(slug, episode_id, segments, episode_duration,
                           episode_description, min_cut_confidence,
                           podcast_id=None, segment_actions=None, *, corrections,
-                          episode_row=None, podcast_row=None, hold_for_review=None):
+                          episode_row=None, podcast_row=None, hold_for_review=None,
+                          extra_markers=None):
     """Build the cut list for a recut from stored detections plus the user's edits.
 
     No re-detection: manual adds already live in ad_markers_json, boundary
@@ -150,7 +151,8 @@ def _build_recut_ad_list(slug, episode_id, segments, episode_duration,
 
     episode = (episode_row if episode_row is not None
                else db.get_episode(slug, episode_id)) or {}
-    all_ads = parse_ad_markers(episode.get('ad_markers_json')) or []
+    all_ads = [*(parse_ad_markers(episode.get('ad_markers_json')) or []),
+               *(dict(m) for m in extra_markers or ())]
     podcast_row = podcast_row or db.get_podcast_by_slug(slug)
     all_ads = detect.reconcile_description_chapter(
         all_ads, episode_description, episode_duration,
@@ -434,7 +436,7 @@ def _recut_episode(slug, episode_id, episode_title, podcast_name,
                     episode_description, start_time, cancel_event=None,
                     run_stats=None, verification_count=0,
                     audio_cue_detections=0, owns_failure=True, progress=None,
-                    podcast_row=None, hold_for_approval=False):
+                    podcast_row=None, hold_for_approval=False, extra_markers=None):
     """Recut mode (#422): re-cut the retained original from current ad detections.
 
     Re-times the saved transcript; no download, transcription, detection, LLM or
@@ -448,6 +450,7 @@ def _recut_episode(slug, episode_id, episode_title, podcast_name,
     history row, so a folded approval recut keeps the run's stats.
     podcast_row is the caller's already-fetched podcasts row.
     hold_for_approval=True keeps an in-run recut under the manual-approval rule.
+    extra_markers are added to the stored markers for this cut and saved with them on success.
     owns_failure=False leaves the failure to the caller. ``progress`` is a dict
     the recut stamps 'mutated' on before it overwrites the episode's audio, so a
     caller that falls back knows whether anything it would finalize is intact.
@@ -507,6 +510,7 @@ def _recut_episode(slug, episode_id, episode_title, podcast_name,
             podcast_id=recut_podcast_id, segment_actions=segment_actions,
             corrections=corrections, episode_row=episode_data,
             podcast_row=podcast_row, hold_for_review=hold_for_review,
+            extra_markers=extra_markers,
         )
         # A user confirm cuts its own interval inside a reviewer reject.
         reject_spans = reject_barriers(reviewer_rejects, corrections[1])

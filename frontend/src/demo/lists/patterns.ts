@@ -1,7 +1,7 @@
 import type { AdPattern } from '../../api/patterns';
 import type { ListHandler } from './index';
 
-const SOURCES = ['local', 'community', 'imported'];
+const SOURCES = ['local', 'community', 'imported', 'sponsorblock'];
 
 // Ports list_patterns (api/patterns.py).
 export const patternsHandler: ListHandler = async (url, load) => {

@@ -13,7 +13,7 @@ import community_submit
 import community_sync_engine
 from community_submit import BAND_DUPLICATE, BAND_VARIANT, RESULT_REJECTED, SUBMIT_RESULTS, dedupe, load_candidates
 from database.error_text import redact_error
-from utils.community_tags import PATTERN_SOURCE_COMMUNITY
+from utils.community_tags import PATTERN_SOURCE_COMMUNITY, PATTERN_SOURCE_SPONSORBLOCK, REJECT_SPONSORBLOCK
 from utils.time import iso_after, utc_now_iso
 
 logger = logging.getLogger('podcast.community_outbox')
@@ -89,6 +89,12 @@ def _send(client, base: str, instance_id: str, row: dict) -> community_client.Re
     # Rows queued by an older build still carry the retired sponsor_tags key, which the server rejects.
     body.pop('sponsor_tags', None)
     return client.submit_pattern(base, instance_id, body)
+
+
+def _is_sponsorblock_pattern(db, row: dict) -> bool:
+    """True when a queued submission's pattern is SponsorBlock-learned, which never leaves the instance."""
+    pattern = db.get_ad_pattern_by_id(row['pattern_id']) if row.get('pattern_id') else None
+    return pattern is not None and pattern.get('source') == PATTERN_SOURCE_SPONSORBLOCK
 
 
 def _recheck_submit(db, row: dict, candidates: dict) -> tuple[dict, str | None]:
@@ -178,6 +184,10 @@ def drain(db, *, client=community_client) -> dict:
                 break
             row, rechecked, sending = rows[0], None, False
             try:
+                if row['kind'] == 'submit' and _is_sponsorblock_pattern(db, row):
+                    db.finish_outbox(row['id'], 'failed', error=REJECT_SPONSORBLOCK)
+                    summary['failed'] += 1
+                    continue
                 if row['kind'] == 'submit':
                     if not synced:
                         community_sync_engine.sync_inline(db, client=client)

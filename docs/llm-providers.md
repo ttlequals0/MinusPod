@@ -197,6 +197,10 @@ Easier task. Looks for remnants in already-cut audio. Speed matters more than ra
 | 16GB | `mistral-nemo:12b` | Q4_K_M | Excellent JSON reliability, fast inference. |
 | 24GB | `qwen3:14b` | Q5_K_M | Overkill for verification but uses available VRAM productively. |
 
+##### Ad Reviewer
+
+The reviewer is opt-in, so it has no table. It judges each proposed cut once, so run it on the strongest model you can load, at least the one you chose for pass 1. See [Per-Stage Providers](#per-stage-providers).
+
 ##### Chapters
 
 Simplest task. Summarization only, no structured detection. Minimize VRAM usage and latency.
@@ -397,7 +401,7 @@ MinusPod supports up to two full provider configurations: Provider A, and one op
 - **Verification Provider** - `Same as detection` (default), `Default (Provider A)`, or `Provider B`. Pointing it at the other slot is useful for cost control (a cheap pass-2 sanity check) or comparing two providers' output on the same episode.
 - **Chapters Provider** - `Same as detection` (default), `Default (Provider A)`, or `Provider B`, independent of the other two.
 
-The Ad reviewer section (Settings > Detection) has its own slot selector, described in [Ad Reviewer](configuration.md#ad-reviewer). It lists only LLM providers and models. `Same as pass` inherits the provider and model of the pass being reviewed. `Provider A` or `Provider B` runs the reviewer on that slot instead and enables the Review Model selector for its catalog.
+The Ad reviewer section (Settings > Detection) has its own slot selector, described in [Ad Reviewer](configuration.md#ad-reviewer). It lists only LLM providers and models. `Same as pass` inherits the provider and model of the pass being reviewed. `Provider A` or `Provider B` runs the reviewer on that slot instead and enables the Review Model selector for its catalog. If you enable the reviewer, give it a more capable model than detection and verification. Those passes run over every window of every episode and dominate token volume, while the reviewer judges each proposed cut once and decides its boundaries and holds. Pick a slot and a model; `Same as pass` would reuse the cheaper model.
 
 [Pattern Cleanup](pattern-cleanup.md), under Settings > Detection > Pattern cleanup, also has its own provider and model selectors. Each can inherit detection's choice. Use a higher-quality model there: an approved pattern affects matches in many later episodes.
 

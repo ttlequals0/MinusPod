@@ -20,11 +20,12 @@ from database.fingerprint_cleanup import delete_pattern_dependents
 from database.fingerprint_matches import fingerprint_member_pattern_ids
 from database.podcasts import MAX_NETWORK_ID_CHARS
 from utils.markers import (
-    clip_merge_spans, find_marker_in_list, held_review_window, learning_bounds, parse_ad_markers,
+    clip_merge_spans, find_marker_in_list, held_review_window, learned_pattern_source, learning_bounds,
+    parse_ad_markers,
     recorded_member_spans, restore_merge_spans, spans_match, stash_merge_spans)
 from utils.correction_guard import MIN_CORRECTION_SPAN_S
 from utils.time import utc_now_iso, utc_now, parse_iso_datetime
-from utils.community_tags import PATTERN_SOURCE_COMMUNITY, PATTERN_SOURCE_LOCAL
+from utils.community_tags import PATTERN_SOURCE_COMMUNITY, PATTERN_SOURCE_LOCAL, PATTERN_SOURCE_SPONSORBLOCK
 from utils.constants import EpisodeStatus, canonical_sponsor_key
 from utils.int_ids import coerce_int_ids
 from utils.json_fields import decode_json_list
@@ -36,11 +37,12 @@ from community_votes import VoteError, cast_vote, downvote_offer, upvote_confirm
 from pattern_cleanup import unused_days_setting
 from sponsor_normalize import find_known_sponsor, get_or_create_known_sponsor
 from pattern_service import PatternService, compute_pattern_trust
+from youtube import sponsorblock_vote as sbv
 from pattern_variants import derive_intro_outro, merge_variants
 from pattern_clusters import merge_suggestions
 from split_planning import build_split_pieces
 from utils.pattern_edit import edit_state
-from utils.pattern_merge import is_own, merge_refusal, source_of
+from utils.pattern_merge import is_own, merge_refusal, merged_source, source_of
 from utils.pattern_tiers import TIER_NAMES
 from utils.pattern_scope import PATTERN_SCOPES, network_for_network_scope
 from utils.pattern_similarity import VARIANT_THRESHOLD, canonicalize_for_dedupe, similarity
@@ -78,7 +80,7 @@ SLOW_CONFIRM_S = 1.0
 @log_request
 def list_patterns():
     """List ad patterns. Query: scope (all|global|network|platform|podcast, default all), podcast_id,
-    network_id, active_only (bool; 'active' is a legacy alias), source (local|community|imported).
+    network_id, active_only (bool; 'active' is a legacy alias), source (local|community|imported|sponsorblock).
     """
     from utils.community_tags import PATTERN_SOURCES
     db = get_database()
@@ -648,6 +650,7 @@ def merge_patterns():
                 false_positive_count=total_false_positives,
                 intro_variants=intro_variants,
                 outro_variants=outro_variants,
+                **({'source': tainted} if (tainted := merged_source(*all_patterns)) else {}),
             )
 
             placeholders = ','.join('?' * len(merge_id_list))
@@ -1239,6 +1242,7 @@ def _transcript_text_for_span(db, slug, episode_id, start, end, label):
 
 def _learn_from_transcript_text(
     pattern_service, slug, episode_id, start, end, text, sponsor, label, *, category, sponsor_from_reviewer, ad,
+    source=PATTERN_SOURCE_LOCAL,
 ):
     """Learn one pattern from transcript text when no segments are stored; several ads are declined, not split."""
     refusal = pattern_service.text_pattern_matcher().single_read_refusal(ad, sponsor, start, end)
@@ -1252,7 +1256,7 @@ def _learn_from_transcript_text(
     pattern_id = pattern_service.text_pattern_matcher().create_pattern_from_ad(
         [], start, end, sponsor=sponsor, scope='podcast', podcast_id=slug, episode_id=episode_id,
         category=category, ad_text=text, sponsor_from_reviewer=sponsor_from_reviewer,
-        keep_disabled_off=True)
+        keep_disabled_off=True, source=source)
     if not pattern_id:
         logger.info(f"No pattern created for {label} ad in {slug}/{episode_id} "
                     f"({start:.1f}-{end:.1f}): pattern learning declined the span (reason above)")
@@ -1307,7 +1311,8 @@ def _learn_new_patterns(
     if span_text is not None:
         return _learn_from_transcript_text(
             pattern_service, slug, episode_id, start, end, span_text, sponsor, label,
-            category=_marker_category(marker), sponsor_from_reviewer=bool(sponsor_override), ad=ad)
+            category=_marker_category(marker), sponsor_from_reviewer=bool(sponsor_override), ad=ad,
+            source=learned_pattern_source(marker))
 
     learn_start, learn_end = learning_bounds(ad)
     try:
@@ -1315,7 +1320,7 @@ def _learn_new_patterns(
             segments, learn_start, learn_end, sponsor=sponsor, scope='podcast',
             podcast_id=slug, episode_id=episode_id, category=_marker_category(marker),
             ad=ad, sponsor_from_reviewer=bool(sponsor_override), keep_disabled_off=True,
-            user_confirmed=True,
+            user_confirmed=True, source=learned_pattern_source(marker),
         )
     except Exception as e:
         logger.warning(f"Pattern learning failed for {label} ad in {slug}/{episode_id}: {e}")
@@ -1523,6 +1528,7 @@ def _handle_confirm_correction(
     )
 
     _upvote_confirmed_pattern(db, marker_pattern_id)
+    sbv.start_auto_upvote(db, slug, episode_id, (original_start, original_end))
     return json_response({'message': 'Correction recorded', 'pattern_id': pattern_id,
                           **fingerprint_response_fields(outcomes)})
 
@@ -1600,7 +1606,7 @@ def _handle_reject_correction(db, slug, episode_id, original_ad, addressing_mode
     _reject_fingerprint_matches(
         db, reviewed_pattern_ids, slug, episode_id, original_start, original_end)
 
-    return json_response({'message': 'False positive recorded'})
+    return json_response(_with_vote_offers(db, slug, episode_id, original_ad, {'message': 'False positive recorded'}))
 
 
 def _matches_held_marker(m, start, end, tol):
@@ -1974,16 +1980,20 @@ def _with_marker_state(db, slug, episode_id, response, spans, recut_pending=True
     return json_response(body, response.status_code)
 
 
-def _with_downvote_offer(db, original_ad, response):
-    """Offer a downvote on a false positive of an AdSieve pattern. Never fails the correction."""
-    try:
-        offer = downvote_offer(db, original_ad.get('pattern_id'))
-        body = response.get_json(silent=True)
-        if offer is not None and isinstance(body, dict):
-            return json_response({**body, 'adsieveVoteOffer': offer}, response.status_code)
-    except Exception as exc:  # noqa: BLE001 - a vote must never fail the correction
-        logger.warning('AdSieve vote offer after a correction failed: %s', type(exc).__name__)
-    return response
+def _with_vote_offers(db, slug, episode_id, original_ad, payload):
+    """Add the AdSieve and SponsorBlock downvote offers to a reject payload. Never fails the correction."""
+    offers = (('adsieveVoteOffer', lambda: downvote_offer(db, original_ad.get('pattern_id'))),
+              ('sponsorblockVoteOffer', lambda: sbv.downvote_offer(
+                  db, slug, episode_id, original_ad.get('start'), original_ad.get('end'))))
+    for key, build in offers:
+        try:
+            offer = build()
+        except Exception as exc:  # noqa: BLE001 - a vote must never fail the correction
+            logger.warning('%s after a correction failed: %s', key, type(exc).__name__)
+            continue
+        if offer is not None:
+            payload[key] = offer
+    return payload
 
 
 @api.route('/episodes/<slug>/<episode_id>/corrections', methods=['POST'])
@@ -2085,8 +2095,6 @@ def submit_correction(slug, episode_id):
                        or _decision_needs_recut(db, slug, episode_id))
         if needs_recut:
             db.mark_episode_pending_recut(slug, episode_id)
-        if correction_type == 'reject':
-            response = _with_downvote_offer(db, original_ad, response)
         if correction_type in ('confirm', 'reject', 'adjust', 'recategorize'):
             spans = [(original_start, original_end)]
             try:
@@ -2144,6 +2152,7 @@ def export_patterns():
             'false_positive_count': pattern.get('false_positive_count', 0),
             'is_active': bool(pattern.get('is_active', True)),
             'created_at': pattern.get('created_at'),
+            'source': pattern.get('source') or PATTERN_SOURCE_LOCAL,
         }
         # Unset stays absent (issue #565). An explicit null re-imports as a
         # present-and-None category, which _row_with_category exists to prevent.
@@ -2221,6 +2230,11 @@ def _validate_import_items(db, patterns):
 
 
 _IMPORT_TEXT_FIELDS = ('text_template', 'network_id', 'podcast_id', 'dai_platform')
+def _import_source(pattern_data: dict) -> str:
+    """sponsorblock survives an import; any other source (or an unknown one) imports as local, as before."""
+    return PATTERN_SOURCE_SPONSORBLOCK if pattern_data.get('source') == PATTERN_SOURCE_SPONSORBLOCK else PATTERN_SOURCE_LOCAL
+
+
 _IMPORT_LIST_FIELDS = ('intro_variants', 'outro_variants')
 
 
@@ -2300,6 +2314,8 @@ def _upsert_import_pattern(db, conn, pattern_data, existing, mode):
         stored['category'] = existing.get('category')
         updates = {k: pattern_data.get(k) for k in stored
                    if pattern_data.get(k) and pattern_data.get(k) != stored[k]}
+        if _import_source(pattern_data) == PATTERN_SOURCE_SPONSORBLOCK and existing.get('source') != PATTERN_SOURCE_SPONSORBLOCK:
+            updates['source'] = PATTERN_SOURCE_SPONSORBLOCK
         if updates:
             db._update_ad_pattern_conn(conn, existing['id'], **updates)
             return 'updated'
@@ -2316,6 +2332,7 @@ def _upsert_import_pattern(db, conn, pattern_data, existing, mode):
         intro_variants=pattern_data.get('intro_variants'),
         outro_variants=pattern_data.get('outro_variants'),
         category=pattern_data.get('category'),
+        source=_import_source(pattern_data),
     )
     return 'imported'
 

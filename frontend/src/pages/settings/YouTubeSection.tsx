@@ -241,7 +241,7 @@ function YouTubeSection() {
           </div>
 
           <div className="pt-3 border-t border-border space-y-2">
-            <h4 className={subHeading}>SponsorBlock submissions</h4>
+            <h4 className={subHeading}>SponsorBlock submissions and votes</h4>
             <label className="flex items-center gap-3 cursor-pointer min-h-11">
               <ToggleSwitch
                 checked={data.sbSubmitEnabled}
@@ -254,8 +254,23 @@ function YouTubeSection() {
             <p id="yt-sb-submit-help" className="text-sm text-muted-foreground">
               Lets you send sponsor and self promotion cuts to SponsorBlock from an episode page after reviewing each segment. MinusPod never submits on its own. Submissions carry this user ID&apos;s reputation.
             </p>
+            <label className="flex items-center gap-3 cursor-pointer min-h-11">
+              <ToggleSwitch
+                checked={data.sbVoteEnabled}
+                onChange={(sbVoteEnabled) => saveSettings.mutate({ sbVoteEnabled })}
+                disabled={settingsBusy}
+                ariaLabel="Allow SponsorBlock votes"
+              />
+              <span className="text-sm font-medium text-foreground">Allow SponsorBlock votes</span>
+            </label>
+            <p id="yt-sb-vote-help" className="text-sm text-muted-foreground">
+              Shows vote buttons on SponsorBlock segments in the episode ad editor. A thumbs up on an episode, or Confirm on a SponsorBlock segment, also upvotes the segments it covers. Votes are sent to the SponsorBlock server with this user ID. Segments you submitted are never voted on.
+            </p>
             {data.sbSubmitEnabled && !data.sbUserIdConfigured && (
               <p role="alert" className="text-sm text-warning">Submissions are enabled but no SponsorBlock private user ID is saved. The submit button stays unavailable until one is.</p>
+            )}
+            {data.sbVoteEnabled && !data.sbUserIdConfigured && (
+              <p role="alert" className="text-sm text-warning">Voting is enabled but no SponsorBlock private user ID is saved. No vote is sent until one is.</p>
             )}
             <label htmlFor={generated ? undefined : 'yt-sb-user-id'} className={labelBase}>SponsorBlock private user ID</label>
             {!generated && (
@@ -379,6 +394,20 @@ function YouTubeSection() {
               <p className="text-xs text-muted-foreground">
                 Off serves an episode with no marks as published once the watch ceiling passes.
                 {!data.ceilingLlmFallbackApplies && ' This has no effect while the fallback above is on.'}
+              </p>
+            </div>
+            <div className="space-y-1">
+              <label className="flex items-center gap-3 cursor-pointer">
+                <ToggleSwitch
+                  checked={data.sbRecheckEnabled}
+                  onChange={(sbRecheckEnabled) => saveSettings.mutate({ sbRecheckEnabled })}
+                  disabled={settingsBusy}
+                  ariaLabel="Re-check SponsorBlock after the first cut"
+                />
+                <span className="text-sm text-foreground">Re-check SponsorBlock after the first cut</span>
+              </label>
+              <p className="text-xs text-muted-foreground">
+                A new segment found before the watch ceiling is cut into the episode.
               </p>
             </div>
             <label className="flex items-center gap-3 cursor-pointer">

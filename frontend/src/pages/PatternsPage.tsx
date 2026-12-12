@@ -54,7 +54,7 @@ import { DemoDisabled } from '../components/DemoDisabled';
 
 type ScopeFilter = 'all' | 'global' | 'network' | 'platform' | 'podcast';
 type OriginFilter = 'all' | 'auto' | 'user';
-type SourceFilter = 'all' | 'local' | 'community' | 'imported';
+type SourceFilter = 'all' | 'local' | 'community' | 'imported' | 'sponsorblock';
 type PatternsTab = 'patterns' | 'ad-review' | 'detected-ads' | 'cleanup' | 'sponsors';
 const OTHER_TABS: readonly string[] = ['ad-review', 'detected-ads', 'cleanup', 'sponsors'];
 const SORT_FIELDS: readonly (keyof AdPattern)[] = [
@@ -67,7 +67,7 @@ const SCOPE_FILTERS = Object.keys(SCOPE_LABELS) as ScopeFilter[];
 const ORIGIN_FILTERS: readonly OriginFilter[] = ['all', 'auto', 'user'];
 type AudioFilter = 'all' | 'has' | 'on' | 'off' | 'none';
 const AUDIO_FILTERS: readonly AudioFilter[] = ['all', 'has', 'on', 'off', 'none'];
-const SOURCE_FILTERS: readonly SourceFilter[] = ['all', 'local', 'community', 'imported'];
+const SOURCE_FILTERS: readonly SourceFilter[] = ['all', 'local', 'community', 'imported', 'sponsorblock'];
 
 // Page, filters, search and sort live in the URL so Back and reload return to the same place.
 const PATTERN_PARAM_DEFAULTS = {
@@ -76,7 +76,7 @@ const PATTERN_PARAM_DEFAULTS = {
 
 // Column widths in px, Sponsor (index 3) unsized so it takes the spare width. Sortable headers
 // leave room for label, sort arrow and padding; the table's min-w is these plus about 96px for Sponsor.
-const COLUMN_WIDTHS = ['w-[60px]', 'w-[156px]', 'w-[84px]', '', 'w-[166px]', 'w-[80px]', 'w-[92px]', 'w-[96px]', 'w-[88px]', 'w-[112px]', 'w-[72px]', 'w-20'];
+const COLUMN_WIDTHS = ['w-[60px]', 'w-[156px]', 'w-[112px]', '', 'w-[166px]', 'w-[76px]', 'w-[84px]', 'w-[96px]', 'w-[88px]', 'w-[104px]', 'w-[72px]', 'w-20'];
 
 const PatternExportDialog = lazy(() => import('../components/PatternExportDialog').then(
   (module) => ({ default: module.PatternExportDialog }),
@@ -442,6 +442,7 @@ function PatternsPage() {
               <option value="local">Local</option>
               <option value="community">AdSieve</option>
               <option value="imported">Imported</option>
+              <option value="sponsorblock">SponsorBlock</option>
             </select>
           </div>
 

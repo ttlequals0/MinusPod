@@ -102,11 +102,13 @@ When to enable it:
 
 Cost is one extra LLM call per detected ad, and one extra call per rejected detection in the resurrection band.
 
+Run the reviewer on a more capable model than detection and verification. Those two passes read every window of every episode and account for most of the token volume, so they can run on cheaper models. The reviewer sees only the candidate ads and their surrounding transcript, judges each proposed cut once, and decides its boundaries and holds, so a stronger model there costs little extra. To do this, set Review provider to `Provider A` or `Provider B` (not `Same as pass`) and choose the model under Review model.
+
 Settings live under Settings > Detection > Ad reviewer:
 
 - **Enable ad reviewer** - master toggle, off by default
 - **LLM provider required** - System One and TypeSafe are not supported for the reviewer as of 2.103.1. A review provider or model that routes to System One is refused with a 400 when saved. If `Same as pass` or a slot still resolves to System One, the reviewer does not run and a notice appears here (`reviewerNeedsLlm` in `GET /api/v1/settings`); choose an LLM provider
-- **Review provider** - `Same as pass` (default) runs the reviewer on whichever provider and model resolved the pass it is reviewing, and ignores the review model setting below. Pick `Provider A` or `Provider B` to run the reviewer on that slot instead, such as detection on Provider A with review on a cheaper Provider B account
+- **Review provider** - `Same as pass` (default) runs the reviewer on whichever provider and model resolved the pass it is reviewing, and ignores the review model setting below. Pick `Provider A` or `Provider B` to run the reviewer on that slot instead, such as detection on Provider A with review on a more capable model from a Provider B account
 - **Review model** - only used when Review provider is not `Same as pass`. `Same as pass model` reuses the pass-1 detection model on pass-1 review and the verification model on pass-2 review. You can override to a single specific model for both reviewer passes (for example, run pass-1 detection on a smaller cheap model and run reviewer on a larger model that is better at boundary work)
 - **Max boundary shift** - caps how far the reviewer can move start or end timestamps when it chooses adjust. Default 60 seconds. Enforced in code regardless of what the prompt says
 - **Review prompt** - system prompt for the confirm/adjust/reject reviewer
@@ -516,6 +518,8 @@ Settings > YouTube configures [YouTube feeds](youtube-feeds.md). The feature is 
 | Hide private and deleted episodes (`hidePrivate`) | on | on or off | Skip playlist entries the listing cannot see; turn off when the cookies account can watch them |
 | Transcribe when captions are missing (`transcribeFallback`) | off | on or off | Run the configured transcriber for videos with no captions; off keeps such videos on SponsorBlock marks only |
 | Update yt-dlp daily (`ytdlpAutoUpdate`) | on | on or off | Daily self-update of the data-volume copy |
+| Allow SponsorBlock votes (`sbVoteEnabled`) | off | on or off | Lets you vote on SponsorBlock segments, and upvotes them when you thumbs-up an episode or confirm a segment. Votes are sent to the SponsorBlock server with your SponsorBlock user ID. See [YouTube Feeds](youtube-feeds.md) |
+| Re-check SponsorBlock after the first cut (`sbRecheckEnabled`) | on | on or off | Looks up a cut episode again at the watch interval until the watch ceiling, and recuts it from the retained original when SponsorBlock lists a segment it has not seen |
 | Proxy URL (`proxyUrl`) | empty | up to 500 characters, http, https, socks4, socks5 or socks5h | Routes yt-dlp and YouTube Data API requests through a proxy |
 | Extra yt-dlp arguments (`ytdlpExtraArgs`) | empty | up to 1000 characters | Added before MinusPod's own options on every yt-dlp call; unsafe options are rejected |
 

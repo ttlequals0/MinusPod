@@ -3,7 +3,7 @@ import { Plus } from 'lucide-react';
 import { useDraftClose } from '../hooks/useDraftClose';
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AdPattern, isAdSievePattern, updatePattern, deletePattern, splitPattern, describePatternAudioOutcome } from '../api/patterns';
+import { AdPattern, isAdSievePattern, isSponsorBlockPattern, updatePattern, deletePattern, splitPattern, describePatternAudioOutcome } from '../api/patterns';
 import { getSponsors, addSponsor } from '../api/sponsors';
 import { getErrorMessage } from '../api/client';
 import { ScopeBadge } from './ScopeBadge';
@@ -271,6 +271,10 @@ function PatternDetailModal({ pattern, onClose, onSave }: PatternDetailModalProp
             AdSieve ID: <span className="break-all">{pattern.community_id}</span>
             {pattern.protected_from_sync && <> <span className="whitespace-nowrap">(protected from sync)</span></>}
           </p>
+        )}
+
+        {isSponsorBlockPattern(pattern) && (
+          <p className="text-xs text-muted-foreground">Learned from SponsorBlock data, which cannot be shared to AdSieve.</p>
         )}
 
         {isVotable(pattern) && (

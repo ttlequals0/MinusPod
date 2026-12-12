@@ -1,9 +1,8 @@
 import { useState } from 'react';
-import { ThumbsDown, ThumbsUp } from 'lucide-react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ConfirmModal } from './Modal';
-import { DemoDisabled } from './DemoDisabled';
-import { btnBase, btnDestructive, btnOutline, btnSuccess, touchTarget } from './buttonStyles';
+import { VoteThumbs } from './VoteThumbs';
+import { btnBase, touchTarget } from './buttonStyles';
 import { selectBase, labelBase } from './fieldStyles';
 import { tableActionBtn } from './rowActionStyles';
 import { getErrorMessage } from '../api/client';
@@ -32,7 +31,6 @@ interface Props {
   pattern: VotePattern;
   // card: icon buttons beside Protect; table: compact row actions; dialog: labelled buttons.
   variant: 'card' | 'table' | 'dialog';
-  onVoted?: (pattern: AdPattern) => void;
 }
 
 export function isVotable(pattern: Pick<AdPattern, 'source' | 'community_id'>): boolean {
@@ -40,7 +38,7 @@ export function isVotable(pattern: Pick<AdPattern, 'source' | 'community_id'>): 
 }
 
 // The pattern's own vote is the pressed button; a downvote asks for a reason first because it switches the pattern off.
-function AdSieveVoteButtons({ pattern, variant, onVoted }: Props) {
+function AdSieveVoteButtons({ pattern, variant }: Props) {
   const queryClient = useQueryClient();
   const { canContribute: allowed, isPending: checking, isError: checkFailed } = useCommunitySyncStatus();
   const [asking, setAsking] = useState(false);
@@ -50,11 +48,10 @@ function AdSieveVoteButtons({ pattern, variant, onVoted }: Props) {
   const vote = useMutation({
     mutationFn: (args: { vote: 'up' | 'down' | 'undo'; reason?: CommunityVoteReason }) =>
       voteOnPattern(pattern.id, args.vote, args.reason),
-    onSuccess: (updated) => {
+    onSuccess: () => {
       setAsking(false);
       setError(null);
       invalidatePatternLists(queryClient);
-      onVoted?.(updated);
     },
     onError: (e: unknown) => setError(getErrorMessage(e, 'Could not send the vote.')),
   });
@@ -79,32 +76,19 @@ function AdSieveVoteButtons({ pattern, variant, onVoted }: Props) {
     if (current === kind) return kind === 'up' ? 'You upvoted this pattern. Press to undo.' : 'You downvoted this pattern. Press to undo.';
     return kind === 'up' ? 'Upvote this AdSieve pattern' : 'Downvote this AdSieve pattern';
   };
-  const tone = (kind: 'up' | 'down') => (current !== kind ? btnOutline : kind === 'up' ? btnSuccess : btnDestructive);
 
   return (
     <div className="flex shrink-0 flex-col items-end gap-1" onClick={(e) => e.stopPropagation()}>
-      <div role="group" aria-label={`Your vote on ${label}`} className="flex items-center gap-1.5">
-        {(['up', 'down'] as const).map((kind) => {
-          const Icon = kind === 'up' ? ThumbsUp : ThumbsDown;
-          const text = kind === 'up' ? 'Upvote' : 'Downvote';
-          return (
-            <DemoDisabled key={kind}>
-              <button
-                type="button"
-                aria-pressed={current === kind}
-                aria-label={showText ? undefined : `${text} ${label}`}
-                title={buttonTitle(kind)}
-                disabled={!allowed || busy}
-                onClick={() => press(kind)}
-                className={`${size} ${tone(kind)}`}
-              >
-                <Icon className={`h-4 w-4 shrink-0 ${current === kind ? 'fill-current' : ''}`} aria-hidden="true" />
-                {showText && text}
-              </button>
-            </DemoDisabled>
-          );
-        })}
-      </div>
+      <VoteThumbs
+        groupLabel={`Your vote on ${label}`}
+        current={current}
+        sizeClass={size}
+        disabled={!allowed || busy}
+        text={showText ? { up: 'Upvote', down: 'Downvote' } : undefined}
+        ariaLabel={(kind) => `${kind === 'up' ? 'Upvote' : 'Downvote'} ${label}`}
+        title={buttonTitle}
+        onPress={press}
+      />
       {error && !asking && <p role="alert" className="max-w-[16rem] text-right text-xs text-destructive">{error}</p>}
       {!allowed && showText && <p className="text-xs text-muted-foreground">{offTitle}</p>}
       {asking && (

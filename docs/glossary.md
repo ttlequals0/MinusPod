@@ -363,7 +363,7 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 **Sliding windows** - Long transcripts are fed to the LLM in overlapping chunks so nothing is missed at chunk edges; the Windows column in Processing stats counts these. [How It Works > Sliding Window Processing](how-it-works.md#sliding-window-processing)
 
-**Source chip (AdSieve)** - The chip on every pattern that names where it came from: Local for one you made, Imported for one you imported, AdSieve for one from the server. The Source filter uses the same three. [AdSieve (Beta) > On the Patterns page](adsieve.md#on-the-patterns-page)
+**Source chip (AdSieve)** - The chip on every pattern that names where it came from: Local for one you made, Imported for one you imported, SponsorBlock for one learned from SponsorBlock data (never shared to AdSieve), AdSieve for one from the server. The Source filter uses the same four. [AdSieve (Beta) > On the Patterns page](adsieve.md#on-the-patterns-page)
 
 **Splice check** - The rule that holds a long cut for review unless the audio shows an edit point near its edges. Feeds whose ads are never joined into the audio can turn it off on their own settings page. [Configuration > Splice check](configuration.md#splice-check)
 

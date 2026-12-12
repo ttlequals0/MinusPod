@@ -27,6 +27,9 @@ from utils.pattern_tiers import (
 from utils.shared_rules import names_in_text
 from utils.community_tags import (
     CANONICAL_MONTHS,
+    PATTERN_SOURCE_SPONSORBLOCK,
+    REASON_SPONSORBLOCK,
+    REJECT_SPONSORBLOCK,
     CONSUMER_EMAIL_DOMAINS,
     EMAIL_REGEX,
     PHONE_REGEX,
@@ -608,6 +611,9 @@ def check_readiness(
         pattern = patterns_by_id.get(pid)
         if not pattern:
             reject(pid, None, ['pattern not found'], REJECT_NOT_FOUND)
+            continue
+        if pattern.get('source') == PATTERN_SOURCE_SPONSORBLOCK:
+            reject(pid, pattern, [REASON_SPONSORBLOCK], REJECT_SPONSORBLOCK)
             continue
         adsieve = not is_own(pattern)
         if adsieve:

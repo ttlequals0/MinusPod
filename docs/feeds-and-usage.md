@@ -83,7 +83,27 @@ Feed URLs must use port 80, 443, 8080 or 8443, otherwise the add fails with "Blo
 
 Both variables apply to feed source URLs only (adding, editing, importing and refreshing a feed, and redirects from them). Episode audio and artwork URLs found inside a feed stay on the strict check. Neither variable can be changed from the UI.
 
-## Served feeds are marked private
+## Pocket Casts
+
+Pocket Casts fetches feeds from its own servers and keeps what it fetched for each feed URL.
+
+### Recommended setup
+
+Turn on **Authenticated feeds** (Settings > Data and security > Authenticated feeds, described in [Security, Storage & Custom Assets](security-and-storage.md#authenticated-feeds-optional)) and subscribe with the keyed feed URL. A keyed URL is one only your instance's subscribers use, and the key rides on the RSS, MP3, transcript, chapter and artwork URLs, so every request Pocket Casts makes for the show is authenticated. It is also a URL Pocket Casts has not fetched before, so it sidesteps the stale copy described under [Served feeds are marked private](#served-feeds-are-marked-private).
+
+If a WAF rule on the feed host filters by user agent, it must accept the Pocket Casts user agent. See the [Cloudflare WAF example](security-and-storage.md).
+
+### Pocket Casts transcripts
+
+MinusPod adds the `podcast:transcript` tag to an episode only once a transcript exists for it, and that happens after the episode is processed. It also needs **Generate VTT Transcripts** turned on (see [Transcripts](#transcripts) above). Until then the served feed carries no transcript URL for the episode, and a publisher's transcript is never passed through on a processed episode, because its timestamps would not match the cut audio. A pass-through episode is the exception: MinusPod imports a timed upstream transcript and serves it from its own URL. See [Podcasting 2.0](podcasting-2.0.md#regenerated-for-the-processed-audio).
+
+An episode Pocket Casts read before it was processed therefore has no transcript from the feed until Pocket Casts reads the feed again. For such an episode the app may show its own transcript option, which can need a Pocket Casts subscription, while other episodes of the same podcast show the feed's transcript. If an episode still shows no feed transcript after it is processed, use the `?fresh=1` workaround below.
+
+### Check the feed
+
+Open the served feed URL and look for `<podcast:transcript ...>` inside the episode's `<item>`, then open the `url` it names. If the tag is there and the URL opens, the feed is correct for that episode.
+
+### Served feeds are marked private
 
 Pocket Casts matches an added feed to a public listing when the Title,
 Author, Website URL and Thumbnail URL match, then shows the public show's

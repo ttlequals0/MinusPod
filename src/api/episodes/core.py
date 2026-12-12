@@ -27,6 +27,7 @@ from utils.constants import EpisodeStatus
 from utils.episode_paths import episode_public_url
 import episode_runs
 from api.episodes import common
+from youtube import sponsorblock_vote as sbv
 
 logger = logging.getLogger('podcast.api')
 
@@ -233,6 +234,7 @@ def _sponsorblock_json(ep):
         'note': ep.get('sb_note'),
         'lastError': redact_error(ep.get('sb_last_error')),
         'submissions': load_json_list(ep.get('sb_submissions')),
+        'votes': sbv.votes_cast(ep),
     }
 
 
@@ -377,8 +379,15 @@ def get_episode(slug, episode_id):
         except (json.JSONDecodeError, TypeError, KeyError):
             pass
 
-    add_pattern_audio_state(
-        db, [*ad_markers, *rejected_ad_markers, *pending_review_markers, *kept_markers], 'pattern_id')
+    all_buckets = [*ad_markers, *rejected_ad_markers, *pending_review_markers, *kept_markers]
+    sb_markers = [m for m in all_buckets if sbv.is_sponsorblock_marker(m)] if is_youtube_feed(podcast) else []
+    if sb_markers:
+        own, votes = sbv.own_uuids(episode), sbv.votes_cast(episode)
+        for marker in sb_markers:
+            marker['sbVote'] = votes.get(marker['sb_uuid'])
+            marker['sbOwn'] = marker['sb_uuid'] in own
+
+    add_pattern_audio_state(db, all_buckets, 'pattern_id')
 
     # Cross-fetch differential result (Layer 3); null until a differential
     # run has stored one.
@@ -401,6 +410,9 @@ def get_episode(slug, episode_id):
         block_reason = common.sponsorblock_block_reason(db, podcast, episode)
         base['sponsorBlock']['submitAllowed'] = block_reason is None
         base['sponsorBlock']['submitBlockReason'] = block_reason
+        vote_reason = sbv.eligibility(db, episode)
+        base['sponsorBlock']['voteAllowed'] = vote_reason is None
+        base['sponsorBlock']['voteBlockReason'] = vote_reason
     # Separate from description: the local-episode editor round-trips that
     # field, and the block must never be written back (#720).
     base['chapterNotes'] = (format_chapter_block(episode.get('chapters_json'))

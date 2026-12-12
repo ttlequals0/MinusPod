@@ -31,7 +31,7 @@ vi.mock('../../api/youtube', () => ({
 }));
 
 const base: YouTubeSettings = {
-  enabled: false, apiKeyConfigured: false, sbSubmitEnabled: false, sbUserIdConfigured: false, sbUserIdGenerated: false, processDelayMinutes: 60, sbProbeAttempts: 6,
+  enabled: false, apiKeyConfigured: false, sbSubmitEnabled: false, sbVoteEnabled: false, sbRecheckEnabled: true, sbUserIdConfigured: false, sbUserIdGenerated: false, processDelayMinutes: 60, sbProbeAttempts: 6,
   sbProbeIntervalMinutes: 30, sbWatchIntervalHours: 6, sbWatchMaxDays: 7, llmFallback: true, ceilingLlmFallback: true, ceilingLlmFallbackApplies: false,
   captionsAsTranscript: true, hidePrivate: true, transcribeFallback: false, ytdlpExtraArgs: '', proxyUrl: '',
   ytdlp: { autoUpdate: true, version: '2026.10.26', lastUpdateAt: null, lastCheckAt: null, lastError: null,
@@ -149,6 +149,15 @@ describe('YouTubeSection', () => {
     renderSection();
     await userEvent.click(await screen.findByRole('switch', { name: 'Allow SponsorBlock submissions' }));
     await waitFor(() => expect(mockUpdate).toHaveBeenCalledWith({ sbSubmitEnabled: true }));
+  });
+
+  it('saves the SponsorBlock re-check toggle', async () => {
+    mockUpdate.mockResolvedValue({ ...base, sbRecheckEnabled: false });
+    renderSection();
+    const toggle = await screen.findByRole('switch', { name: 'Re-check SponsorBlock after the first cut' });
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
+    await userEvent.click(toggle);
+    await waitFor(() => expect(mockUpdate).toHaveBeenCalledWith({ sbRecheckEnabled: false }));
   });
 
   it('saves and clears the SponsorBlock user ID', async () => {

@@ -352,6 +352,7 @@ DEMO_SETTINGS_EXCLUDE: frozenset[str] = frozenset({
     'log_download_query', 'max_artwork_bytes', 'max_rss_bytes',
     'max_audio_download_mb', 'youtube_sb_watch_interval_hours',
     'youtube_sb_watch_max_days', 'youtube_sb_submit_enabled',
+    'youtube_sb_vote_enabled', 'youtube_sb_recheck_enabled',
     'youtube_ytdlp_version', 'youtube_ytdlp_last_update_at',
     'youtube_ytdlp_last_check_at', 'youtube_ytdlp_last_error',
     'provider_requests_per_min', 'provider_requests_per_day',

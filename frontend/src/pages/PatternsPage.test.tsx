@@ -255,6 +255,17 @@ describe('PatternsPage tabs', () => {
     }
   });
 
+  it('offers a SponsorBlock source filter, shows its chip and no AdSieve controls', async () => {
+    mockGetPatterns.mockResolvedValueOnce([{ ...basePattern, id: 21, sponsor: 'Acme', source: 'sponsorblock' }]);
+    renderPage();
+    const card = (await screen.findAllByRole('button', { name: /View pattern 21:/ }))[0].parentElement as HTMLElement;
+    expect(within(card).getByText('SponsorBlock')).toBeTruthy();
+    expect(within(card).queryByRole('button', { name: /Protect|Upvote|Downvote/ })).toBeNull();
+    const select = screen.getByLabelText('Source') as HTMLSelectElement;
+    expect(Array.from(select.options).map((o) => o.textContent)).toContain('SponsorBlock');
+    expect(Array.from(select.options).some((o) => o.value === 'sponsorblock')).toBe(true);
+  });
+
   it('shows a Stale badge on a stale community pattern', async () => {
     mockGetPatterns.mockResolvedValueOnce([
       {

@@ -1,4 +1,9 @@
-import type { Episode } from '../api/types';
+import type { Episode, SbVoteBlockReason } from '../api/types';
+
+export const SB_VOTE_REASON_TEXT: Record<SbVoteBlockReason, string> = {
+  disabled: 'SponsorBlock voting is off. Turn it on in Settings under YouTube.',
+  no_user_id: 'Save a SponsorBlock user ID in Settings under YouTube first.',
+};
 
 function relativeTime(iso: string | null, now: number): string {
   const ms = iso ? Date.parse(iso) - now : 0;
@@ -45,6 +50,7 @@ export function sponsorBlockLabel(
       break;
     case 'done':
       label = `SponsorBlock: ${sb.segmentCount} segment${sb.segmentCount === 1 ? '' : 's'}`;
+      if (sb.nextCheckAt) label += `, next re-check ${relativeTime(sb.nextCheckAt, now)}`;
       break;
     case 'exhausted':
       if (flags.includes('passthrough')) return null;

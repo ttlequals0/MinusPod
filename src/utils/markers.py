@@ -13,6 +13,7 @@ from config import (CORRECTION_MATCH_MIN_COVERAGE, CUE_MATCH_STAGE, HOLD_REASON_
                     HOLD_REASON_CUE_TEMPLATE_UNPROVEN, HOLD_REASON_NO_CUE, MERGE_GAP_THRESHOLD,
                     REVIEWER_HOLD_REASONS, pass2_may_release,
                     is_keep_like, is_pending_review, repair_segment_category)
+from utils.community_tags import PATTERN_SOURCE_LOCAL, PATTERN_SOURCE_SPONSORBLOCK
 from utils.constants import EpisodeStatus
 from utils.correction_guard import MIN_CORRECTION_SPAN_S
 from utils.time import overlap_ratio
@@ -46,6 +47,17 @@ def invalidate_tail_provenance(marker: dict, new_end: float) -> None:
     if marker.get('end') != new_end:
         marker.pop('end_extended_by_content', None)
         marker.pop('tail_splice_snap', None)
+
+
+def is_sponsorblock_marker(marker: dict | None) -> bool:
+    """True for a marker the SponsorBlock lookup produced."""
+    marker = marker or {}
+    return marker.get('source') == 'sponsorblock' or marker.get('detection_stage') == 'sponsorblock'
+
+
+def learned_pattern_source(marker: dict | None) -> str:
+    """The ad_patterns.source for a pattern learned from this marker."""
+    return PATTERN_SOURCE_SPONSORBLOCK if is_sponsorblock_marker(marker) else PATTERN_SOURCE_LOCAL
 
 
 def finite_number(value) -> float | None:

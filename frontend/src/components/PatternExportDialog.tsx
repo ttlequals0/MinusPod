@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { AdPattern, BundlePreview, PatternOverride, PatternOverrides } from '../api/patterns';
 import {
-  TIER_LABEL, isAdSievePattern, isEditedAdSieve, previewExportBundle,
+  TIER_LABEL, isAdSievePattern, isEditedAdSieve, isSponsorBlockPattern, previewExportBundle,
 } from '../api/patterns';
 import { startCommunitySync } from '../api/community';
 import { useCommunitySyncStatus } from '../hooks/useCommunitySyncStatus';
@@ -75,11 +75,12 @@ function PatternExportDialogImpl({ patterns, onClose, onOpenPattern, initialDest
   // Own patterns, and AdSieve patterns the operator edited: those go out as variants of their original.
   const visiblePatterns = useMemo(
     () => destination === 'community'
-      ? patterns.filter((p) => !isAdSievePattern(p) || isEditedAdSieve(p))
+      ? patterns.filter((p) => !isSponsorBlockPattern(p) && (!isAdSievePattern(p) || isEditedAdSieve(p)))
       : patterns,
     [patterns, destination],
   );
-  const hiddenAdSieve = destination === 'community' ? patterns.length - visiblePatterns.length : 0;
+  const skippedSponsorBlock = destination === 'community' ? patterns.filter(isSponsorBlockPattern).length : 0;
+  const hiddenAdSieve = destination === 'community' ? patterns.length - visiblePatterns.length - skippedSponsorBlock : 0;
 
   const effectiveSelection = useMemo(() => {
     const visibleIds = new Set(visiblePatterns.map((p) => p.id));
@@ -378,6 +379,11 @@ function PatternExportDialogImpl({ patterns, onClose, onOpenPattern, initialDest
             {hiddenAdSieve > 0 && (
               <p className="text-xs text-muted-foreground px-2 pb-2">
                 Unchanged AdSieve patterns are left out; edit one to submit it as a variant.
+              </p>
+            )}
+            {skippedSponsorBlock > 0 && (
+              <p data-testid="sponsorblock-skipped" className="text-xs text-muted-foreground px-2 pb-2">
+                {skippedSponsorBlock} {skippedSponsorBlock === 1 ? 'pattern' : 'patterns'} learned from SponsorBlock data left out, which cannot be shared to AdSieve.
               </p>
             )}
             <ul className="space-y-1">

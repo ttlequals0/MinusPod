@@ -188,6 +188,25 @@ export interface AdSieveStats {
   since: string | null;
 }
 
+export interface SponsorBlockStats {
+  votingEnabled: boolean;
+  voteBlockReason: 'disabled' | 'no_user_id' | null;
+  hasData: boolean;
+  episodesWithMarks: number;
+  segmentsUsed: number;
+  secondsRemoved: number;
+  segmentsByCategory: { category: string; segments: number; seconds: number }[];
+  episodesWaiting: number;
+  episodesWatching: number;
+  episodesExhausted: number;
+  submissions: { submitted: number; duplicate: number; failed: number };
+  votes: { up: number; down: number; failed: number };
+}
+
+export async function getSponsorBlockStats(): Promise<SponsorBlockStats> {
+  return apiRequest<SponsorBlockStats>('/stats/sponsorblock');
+}
+
 export async function getAdSieveStats(): Promise<AdSieveStats> {
   return apiRequest<AdSieveStats>('/stats/adsieve');
 }

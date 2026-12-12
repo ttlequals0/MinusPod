@@ -42,11 +42,14 @@ export function segmentCategoryLabel(category?: string | null): string {
 
 // Mirrors SHOW_TIER_CATEGORIES in src/community_export.py: these name the show, so a pattern needs no sponsor.
 const SHOW_TIER_CATEGORIES: readonly string[] = ['intro', 'outro', 'recap', 'interaction'];
+// A self-promotion pattern has no sponsor to name, so it goes by its category too.
+const UNNAMED_CATEGORIES: readonly string[] = ['self_promo'];
 
 // Name a pattern goes by: its sponsor, else the category label when that category has no sponsor by design, else null.
 export function patternSubjectName(sponsor?: string | null, category?: string | null): string | null {
   if (sponsor) return sponsor;
-  return category && SHOW_TIER_CATEGORIES.includes(category) ? segmentCategoryLabel(category) : null;
+  return category && (SHOW_TIER_CATEGORIES.includes(category) || UNNAMED_CATEGORIES.includes(category))
+    ? segmentCategoryLabel(category) : null;
 }
 
 // Sponsor, uncategorized and unknown categories all count as an ad.

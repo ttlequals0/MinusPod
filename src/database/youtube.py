@@ -1,9 +1,15 @@
 """YouTube feed and SponsorBlock state queries."""
+import json
+from datetime import timedelta
+
 from database.error_text import redact_error
+from utils.json_fields import load_json_dict
+from utils.time import parse_iso_utc
 
 SB_COLUMNS = frozenset({
     'youtube_video_id', 'sb_state', 'sb_next_check_at', 'sb_attempts',
-    'sb_segment_uuids', 'sb_last_error', 'sb_note', 'sb_submissions',
+    'sb_segment_uuids', 'sb_last_error', 'sb_note', 'sb_submissions', 'sb_votes_cast',
+    'sb_seen_uuids', 'sb_recut_markers',
 })
 
 
@@ -13,7 +19,52 @@ def _check_sb_columns(fields) -> None:
         raise ValueError(f"not a SponsorBlock column: {', '.join(sorted(unknown))}")
 
 
+def arm_done_rechecks(conn, now, interval_hours: int, max_days: int) -> int:
+    """Arm a re-check for cut episodes still inside the watch window, spread across one interval."""
+    spread = max(1, interval_hours * 60)
+    rows = conn.execute(
+        """SELECT e.id, e.published_at, e.created_at FROM episodes e JOIN podcasts p ON p.id = e.podcast_id
+           WHERE e.sb_state = 'done' AND e.sb_next_check_at IS NULL AND p.feed_type = 'youtube'
+                 AND e.status = 'processed' AND e.reprocess_mode IS NULL AND e.pending_recut_at IS NULL
+                 AND NOT COALESCE(e.passthrough_enabled, 0) AND NOT COALESCE(p.passthrough_enabled, 0)""").fetchall()
+    armed = 0
+    for row in rows:
+        anchor = parse_iso_utc(row['published_at']) or parse_iso_utc(row['created_at'])
+        if anchor is None or now >= anchor + timedelta(days=max_days):
+            continue
+        due = (now + timedelta(minutes=row['id'] % spread)).isoformat()
+        conn.execute("UPDATE episodes SET sb_next_check_at = ? WHERE id = ?", (due, row['id']))
+        armed += 1
+    conn.commit()
+    return armed
+
+
 class YouTubeMixin:
+    def arm_sponsorblock_rechecks(self, now, interval_hours: int, max_days: int) -> int:
+        return arm_done_rechecks(self.get_connection(), now, interval_hours, max_days)
+
+    def settle_sponsorblock_recheck(self, db_id: int, expected_next_check_at: str | None, **fields) -> bool:
+        """Write a re-check outcome only while the row still holds the check time the caller read; False when another worker settled it first."""
+        _check_sb_columns(fields)
+        if 'sb_last_error' in fields:
+            fields = {**fields, 'sb_last_error': redact_error(fields['sb_last_error'])}
+        assignments = ', '.join(f"{col} = ?" for col in fields)
+        conn = self.get_connection()
+        cur = conn.execute(
+            f"UPDATE episodes SET {assignments}, "  # noqa: S608
+            "updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ? AND sb_next_check_at IS ?",
+            (*fields.values(), db_id, expected_next_check_at))
+        conn.commit()
+        return cur.rowcount > 0
+
+    def disarm_sponsorblock_rechecks(self) -> int:
+        """Stop re-checking cut episodes (the setting went off)."""
+        conn = self.get_connection()
+        cur = conn.execute("UPDATE episodes SET sb_next_check_at = NULL "
+                           "WHERE sb_state = 'done' AND sb_next_check_at IS NOT NULL")
+        conn.commit()
+        return cur.rowcount
+
     def update_episode_sponsorblock(self, slug: str, episode_id: str, **fields) -> bool:
         _check_sb_columns(fields)
         if not fields:
@@ -36,6 +87,18 @@ class YouTubeMixin:
             "updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?",
             (*fields.values(), db_id))
         conn.commit()
+        return True
+
+    def record_sponsorblock_vote(self, slug: str, episode_id: str, uuid: str, record: dict) -> bool:
+        """Store a vote record under its segment UUID, replacing an earlier one; the read and write share one transaction."""
+        db_id = self._get_episode_db_id(slug, episode_id)
+        if not db_id:
+            return False
+        with self.transaction(immediate=True) as conn:
+            row = conn.execute("SELECT sb_votes_cast FROM episodes WHERE id = ?", (db_id,)).fetchone()
+            votes = load_json_dict(row[0] if row else None)
+            votes[uuid] = record
+            conn.execute("UPDATE episodes SET sb_votes_cast = ? WHERE id = ?", (json.dumps(votes), db_id))
         return True
 
     def schedule_sponsorblock_wait(self, slug: str, episode_id: str, due_iso: str) -> bool:
@@ -82,14 +145,14 @@ class YouTubeMixin:
         cursor = self.get_connection().execute(
             """SELECT e.id, e.episode_id, e.title, e.original_url, e.published_at, e.description,
                       e.status, e.youtube_video_id, e.sb_state, e.sb_attempts,
-                      e.sb_next_check_at, e.podcast_id,
+                      e.sb_next_check_at, e.sb_seen_uuids, e.reprocess_mode, e.pending_recut_at, e.podcast_id,
                       e.original_duration, e.created_at, e.passthrough_enabled, e.sb_note, p.slug
                FROM episodes e JOIN podcasts p ON p.id = e.podcast_id
                WHERE p.feed_type = 'youtube' AND e.sb_next_check_at IS NOT NULL
                      AND e.sb_next_check_at <= ?
-               -- pass-through rows first: they need no SponsorBlock, so a backlog must not crowd them out
+               -- pass-through rows first (they need no SponsorBlock), re-checks of cut episodes last
                ORDER BY (COALESCE(e.passthrough_enabled, 0) OR COALESCE(p.passthrough_enabled, 0)) DESC,
-                        e.sb_next_check_at ASC LIMIT ?""",
+                        e.sb_state = 'done' ASC, e.sb_next_check_at ASC LIMIT ?""",
             (now_iso, limit))
         return [dict(row) for row in cursor.fetchall()]
 

@@ -12,6 +12,8 @@ describe('sponsorBlockLabel', () => {
       .toBe('Watching SponsorBlock, next check in 6 h');
     expect(sponsorBlockLabel({ ...base, state: 'done', attempts: 1, segmentCount: 4 }, 6, now))
       .toBe('SponsorBlock: 4 segments');
+    expect(sponsorBlockLabel({ ...base, state: 'done', attempts: 1, segmentCount: 2, nextCheckAt: '2026-10-29T18:00:00Z' }, 6, now))
+      .toBe('SponsorBlock: 2 segments, next re-check in 6 h');
     expect(sponsorBlockLabel({ ...base, state: 'exhausted', attempts: 6 }, 6, now))
       .toBe('SponsorBlock timed out, processed with LLM');
     expect(sponsorBlockLabel({ ...base, state: 'exhausted', attempts: 0, note: 'passthrough' }, 6, now)).toBeNull();

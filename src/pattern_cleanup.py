@@ -93,6 +93,8 @@ TRIM_MIN_FRACTION = 0.10
 # Alignment edges can wobble by a character at word boundaries.
 OVERLAP_TOLERANCE_CHARS = 2
 HIGH_FP_MIN = 2
+# A sponsorless pattern of these categories is asked for its sponsor name.
+NAMEABLE_CATEGORIES = ('sponsor', 'self_promo')
 _MODEL_INPUT_FIELDS = (
     'text_template', 'sponsor_id', 'sponsor', 'category', 'intro_variants', 'outro_variants', 'is_active',
 )
@@ -565,6 +567,9 @@ def _user_prompt(pattern: dict, context: str | None) -> str:
     body = (f"Sponsor on record: {sponsor or 'unknown'}\n"
             f"Category on record: {pattern.get('category') or 'uncategorized'}\n\n"
             f"Pattern text:\n<<<\n{pattern.get('text_template') or ''}\n>>>\n\n")
+    if not sponsor and pattern.get('category') in NAMEABLE_CATEGORIES:
+        body += ('No sponsor is on record. If the text names the advertiser or the show being promoted, '
+                 'use action "rename" and return that name as sponsor.\n\n')
     if context:
         return body + f"Transcript context:\n<<<\n{context}\n>>>"
     return body + "No transcript context is available; judge from the pattern text alone."
@@ -1220,6 +1225,16 @@ def _auto_applicable(suggestion: dict) -> bool:
             and not any('category' in item or (kind == 'trim' and item.get('sponsor')) for item in items))
 
 
+def _names_registry_sponsor(db, pattern: dict, suggestion: dict) -> bool:
+    """A new pattern's naming rename whose proposed sponsor is already in the registry; any other name waits for a person."""
+    payload = suggestion.get('payload') or {}
+    if (suggestion.get('run_trigger') != NEW_PATTERNS_TRIGGER or suggestion['kind'] != 'rename'
+            or pattern.get('sponsor_id') is not None or 'category' in payload):
+        return False
+    name = (payload.get('sponsor') or '').strip().lower()
+    return bool(name) and name in registry_name_set(SponsorService(db).get_sponsors())
+
+
 def _sponsor_gate(db):
     """A check, built once per pass, that a piece sponsor passes the learning gates (no own-domain exemption)."""
     rows = SponsorService(db).get_sponsors()
@@ -1267,7 +1282,8 @@ def _reviewed_as_is(pattern: dict) -> bool:
 def _apply_auto(db, pattern: dict, suggestion: dict, sponsor_ok) -> int:
     """Apply a new pattern's verdict unless it must wait for a person; 1 when applied."""
     try:
-        refusal, placed = _auto_refusal(db, pattern, suggestion, sponsor_ok)
+        refusal, placed = (None, None) if suggestion['kind'] == 'rename' else _auto_refusal(
+            db, pattern, suggestion, sponsor_ok)
         if refusal:
             logger.info("pattern_cleanup: pattern %s verdict left for a person: %s", pattern['id'], refusal)
             return 0
@@ -1290,7 +1306,7 @@ def _settle_new_pattern(db, pattern: dict, sponsor_ok) -> int:
         return 0
     pending = _pending_pattern_suggestions(db.get_connection(), pattern['id'])
     applied = 0
-    if len(pending) == 1 and _auto_applicable(pending[0]):
+    if len(pending) == 1 and (_auto_applicable(pending[0]) or _names_registry_sponsor(db, current, pending[0])):
         if _busy_slots() > 0:
             logger.debug("pattern_cleanup: auto-apply on pattern %s deferred, an episode is processing",
                          pattern['id'])

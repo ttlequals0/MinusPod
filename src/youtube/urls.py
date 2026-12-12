@@ -79,5 +79,7 @@ def watch_url(video_id: str) -> str:
     return f'https://www.youtube.com/watch?v={video_id}'
 
 
-def uploads_playlist(channel_id: str, include_shorts: bool) -> str:
-    return ('UU' if include_shorts else 'UULF') + channel_id[2:]
+def channel_playlists(channel_id: str, include_shorts: bool) -> list[str]:
+    """Candidate upload playlists in listing order; long-form uploads and past live streams are separate."""
+    tail = channel_id[2:]
+    return ['UU' + tail] if include_shorts else ['UULF' + tail, 'UULV' + tail]

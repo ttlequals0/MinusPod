@@ -5,7 +5,8 @@ import StatTile from './StatTile';
 import { Skeleton } from './Skeleton';
 import QueryError from './QueryError';
 import { NetworkStatusNote } from './NetworkStatusNote';
-import { subHeading } from './pageStyles';
+import { TILE_GRID } from './pageStyles';
+import { BreakdownList, Group, type BreakdownItem } from './StatsParts';
 import { VOTE_REASON_LABELS } from './AdSieveVoteButtons';
 import type { AdSieveStats } from '../api/stats';
 import { getNetworkStats, NETWORK_STATS_KEY } from '../api/communityNetwork';
@@ -15,7 +16,6 @@ import { formatDateShort, formatDateTime, formatDateTimeParts, formatElapsed, fo
 import { SEGMENT_CATEGORY_LABELS } from '../utils/segmentCategory';
 
 const SETTINGS_LINK = '/settings#adsieve';
-const TILE_GRID = 'grid grid-cols-1 sm:grid-cols-3 gap-3';
 const NETWORK_GRID = 'grid grid-cols-2 lg:grid-cols-3 gap-3';
 
 function labelFor(labels: Record<string, string>, key: string, fallback = key): string {
@@ -25,39 +25,10 @@ function labelFor(labels: Record<string, string>, key: string, fallback = key): 
 const categoryLabel = (category: string | null) =>
   category ? labelFor(SEGMENT_CATEGORY_LABELS, category) : 'Uncategorized';
 
-// Bars scale to the largest row; the count is also text so touch users never rely on the bar.
-function BreakdownList({ label, items }: { label: string; items: { key: string; label: string; value: number; text: string }[] }) {
-  const max = Math.max(1, ...items.map((i) => i.value));
-  return (
-    <ul aria-label={label} className="space-y-2">
-      {items.map((item) => (
-        <li key={item.key}>
-          <div className="flex items-baseline justify-between gap-3 text-sm">
-            <span className="min-w-0 break-words text-foreground">{item.label}</span>
-            <span className="shrink-0 tabular-nums text-muted-foreground">{item.text}</span>
-          </div>
-          <div aria-hidden="true" className="mt-1 h-1.5 overflow-hidden rounded-full bg-muted">
-            <div className="h-full rounded-full bg-primary" style={{ width: `${(item.value / max) * 100}%` }} />
-          </div>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-function Group({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <div className="space-y-3">
-      <h3 className={subHeading}>{title}</h3>
-      {children}
-    </div>
-  );
-}
-
 const byCount = (counts: Record<string, number>) => Object.entries(counts).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
 
 // A titled breakdown; renders nothing when the server sent no rows.
-function BreakdownSection({ title, label, items }: { title: string; label: string; items: { key: string; label: string; value: number; text: string }[] }) {
+function BreakdownSection({ title, label, items }: { title: string; label: string; items: BreakdownItem[] }) {
   if (items.length === 0) return null;
   return (
     <div className="space-y-2">

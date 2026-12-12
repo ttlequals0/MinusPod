@@ -462,6 +462,12 @@ def is_pending_review(marker) -> bool:
     return bool(marker.get('held_for_review')) and not marker.get('was_cut', True)
 
 
+def is_cut_marker(marker) -> bool:
+    """A marker whose span was removed from the audio: cut, not keep-like and not pending review."""
+    return (marker.get('was_cut') is True and not is_keep_like(marker.get('action_applied'))
+            and not is_pending_review(marker))
+
+
 def is_queued(pattern) -> bool:
     """A learned pattern waiting for its automatic cleanup review, so it takes no part in matching or sharing."""
     return bool(pattern and pattern.get('cleanup_queued'))

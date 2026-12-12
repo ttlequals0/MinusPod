@@ -1,7 +1,7 @@
 """Local AdSieve statistics: cut ads by pattern source at cut time and the vote and contribution ledger."""
 import logging
 
-from config import is_keep_like, is_pending_review
+from config import is_cut_marker
 from utils.community_tags import PATTERN_SOURCE_COMMUNITY
 from utils.markers import PATTERN_MEMBER_STAGES, finite_number, recorded_member_spans
 from utils.pattern_edit import edit_state
@@ -25,15 +25,11 @@ def marker_pattern_ids(marker: dict) -> list[int]:
     return list(dict.fromkeys(i for i in ids if isinstance(i, int) and not isinstance(i, bool)))
 
 
-def _is_cut(marker: dict) -> bool:
-    return marker.get('was_cut') is True and not is_keep_like(marker.get('action_applied')) and not is_pending_review(marker)
-
-
 def _cut_spans(markers: list[dict]) -> list[tuple[float, float, dict, list[int]]]:
     """(start, end, marker, pattern ids) per cut marker with a usable span and at least one pattern behind it."""
     spans = []
     for marker in markers:
-        if not isinstance(marker, dict) or not _is_cut(marker):
+        if not isinstance(marker, dict) or not is_cut_marker(marker):
             continue
         start, end = finite_number(marker.get('start')), finite_number(marker.get('end'))
         ids = marker_pattern_ids(marker)

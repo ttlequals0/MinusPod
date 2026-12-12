@@ -243,6 +243,25 @@ def test_sb_submit_defaults_to_off_and_toggles(app_client):
         db.set_setting('youtube_sb_submit_enabled', 'false', is_default=False)
 
 
+def test_sb_recheck_defaults_on_and_toggles_arming(app_client):
+    from api import get_database
+    from youtube.settings import load_global
+    db = get_database()
+    _authed(app_client)
+    assert app_client.get('/api/v1/settings/youtube').get_json()['sbRecheckEnabled'] is True
+    try:
+        resp = app_client.put('/api/v1/settings/youtube', json={'sbRecheckEnabled': False},
+                              headers=_csrf_headers(app_client))
+        assert resp.get_json()['sbRecheckEnabled'] is False and load_global(db).sb_recheck_enabled is False
+        assert app_client.put('/api/v1/settings/youtube', json={'sbRecheckEnabled': 1},
+                              headers=_csrf_headers(app_client)).status_code == 400
+        resp = app_client.put('/api/v1/settings/youtube', json={'sbRecheckEnabled': True},
+                              headers=_csrf_headers(app_client))
+        assert resp.get_json()['sbRecheckEnabled'] is True
+    finally:
+        db.set_setting('youtube_sb_recheck_enabled', 'true', is_default=False)
+
+
 def test_put_sb_flag_and_user_id_round_trip(app_client, monkeypatch):
     import secrets_crypto
     monkeypatch.setenv('MINUSPOD_MASTER_PASSPHRASE', 'test-pass-youtube')

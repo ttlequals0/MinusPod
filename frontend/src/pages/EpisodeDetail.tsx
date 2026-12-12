@@ -16,6 +16,9 @@ import { submitCorrection } from '../api/patterns';
 import { invalidatePatternLists } from '../api/patternQueries';
 import { useAdSieveVoteOffer } from '../hooks/useAdSieveVoteOffer';
 import AdSieveDownvoteOffer from '../components/AdSieveDownvoteOffer';
+import SponsorBlockDownvoteOffer from '../components/SponsorBlockDownvoteOffer';
+import SponsorBlockVoteButtons from '../components/SponsorBlockVoteButtons';
+import { useSponsorBlockVoteOffer } from '../hooks/useSponsorBlockVoteOffer';
 import { APPROVAL_INVALIDATE_KEYS, getSettings } from '../api/settings';
 import { LLM_DISABLED_REASON, isLlmDisabledError } from './settings/LlmGate';
 import { isLlmEnabled } from '../hooks/useLlmEnabled';
@@ -453,6 +456,7 @@ function EpisodeDetail() {
   // own message is shown verbatim.
   const [correctionError, setCorrectionError] = useState<string | null>(null);
   const voteOffer = useAdSieveVoteOffer();
+  const sbVoteOffer = useSponsorBlockVoteOffer();
   const [downloadError, setDownloadError] = useState<string | null>(null);
   const [editorSelectedAdIndex, setEditorSelectedAdIndex] = useState(0);
   // Held/rejected row currently open in the standalone waveform editor
@@ -653,6 +657,7 @@ function EpisodeDetail() {
     },
     onSuccess: (data, correction) => {
       voteOffer.capture(data);
+      sbVoteOffer.capture(data);
       invalidatePatternLists(queryClient);
       setSaveStatus('success');
       setTimeout(() => setSaveStatus('idle'), 2000);
@@ -1100,6 +1105,17 @@ function EpisodeDetail() {
         </p>
       )}
       <CarvedFromHint segment={segment} />
+      {segment.source === 'sponsorblock' && segment.sb_uuid && !segment.sbOwn && slug && (
+        <div className="mt-2 flex justify-end">
+          <SponsorBlockVoteButtons
+            slug={slug}
+            episodeId={episode.id}
+            uuid={segment.sb_uuid}
+            vote={segment.sbVote}
+            blockReason={episode.sponsorBlock?.voteBlockReason}
+          />
+        </div>
+      )}
       {segment.reviewer_verdict && segment.reviewer_reasoning && (
         <ExpandableText
           label="reviewer note"
@@ -1280,6 +1296,9 @@ function EpisodeDetail() {
       </div>
 
       {voteOffer.offer && <AdSieveDownvoteOffer offer={voteOffer.offer} onDone={voteOffer.clear} />}
+      {sbVoteOffer.offer && slug && episodeId && (
+        <SponsorBlockDownvoteOffer slug={slug} episodeId={episodeId} offer={sbVoteOffer.offer} onDone={sbVoteOffer.clear} />
+      )}
 
       {correctionError && (
         <div className="mb-4 p-3 rounded-lg bg-destructive/10 text-destructive text-sm flex items-center justify-between gap-3">

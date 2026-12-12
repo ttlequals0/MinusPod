@@ -16,6 +16,7 @@ import episode_runs
 # the totals are summed from rather than re-deriving the rule.
 from database.stats import _day_window, _ledger_row_is_billable
 from utils.time import parse_iso_utc, resolve_display_timezone
+from youtube import sponsorblock_vote as sbv
 
 logger = logging.getLogger('podcast.api')
 
@@ -221,6 +222,19 @@ def get_adsieve_stats():
     return json_response({
         'consent': community_consent.get_consent(db), 'enabled': receiving, 'contributing': contributing,
         **db.get_community_stats(receiving, contributing),
+    })
+
+
+@api.route('/stats/sponsorblock', methods=['GET'])
+@log_request
+def get_sponsorblock_stats():
+    """What SponsorBlock did on this instance, from stored episode data only; sends nothing."""
+    db = get_database()
+    reason = sbv.block_reason(db)
+    return json_response({
+        'votingEnabled': reason is None,
+        'voteBlockReason': reason,
+        **db.get_sponsorblock_stats(),
     })
 
 

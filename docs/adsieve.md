@@ -38,13 +38,15 @@ More shared patterns means more ads matched without a model, which could lower
 LLM costs. MinusPod can already run
 [without an LLM](llm-providers.md#running-without-an-llm).
 
+AdSieve is a separate project with its own server and data. It is not affiliated with, endorsed by, or connected to SponsorBlock, and it does not use or contribute to SponsorBlock's database. MinusPod's SponsorBlock support for YouTube feeds is a separate feature that talks to the SponsorBlock server directly.
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/adsieve-overview-dark.svg">
   <img alt="Several MinusPod instances submit approved patterns up to the AdSieve server and sync AdSieve patterns back down, while your own patterns stay on each instance" src="images/adsieve-overview-light.svg">
 </picture>
 
-Each pattern on the Patterns page shows its source as a chip: Local, Imported
-or AdSieve. See [On the Patterns page](#on-the-patterns-page).
+Each pattern on the Patterns page shows its source as a chip: Local, Imported,
+SponsorBlock or AdSieve. See [On the Patterns page](#on-the-patterns-page).
 
 ## Your choice
 
@@ -87,6 +89,7 @@ These are never sent:
 - Podcast titles, except where one appears inside pattern text you chose to
   submit.
 - Local pattern IDs.
+- Patterns learned from SponsorBlock data (source `sponsorblock`). That data is licensed CC BY-NC-SA 4.0, so the readiness check refuses these patterns, they are never queued, and the sender fails one that reaches it anyway. Pattern Cleanup sends their text to the LLM provider you configured, not to AdSieve.
 
 Text is cleaned on your instance, checked again by the server, and checked a
 third time on your instance before an incoming pattern is stored.
@@ -301,8 +304,8 @@ or unreachable server does not make a vote fail.
 
 ## On the Patterns page
 
-- Each pattern shows a source chip: Local, Imported or AdSieve. The Source
-  filter lists All, Local, AdSieve and Imported. The desktop table has a Source
+- Each pattern shows a source chip: Local, Imported, SponsorBlock or AdSieve. The Source
+  filter lists All, Local, AdSieve, Imported and SponsorBlock. A SponsorBlock pattern has no Share or vote control, and bulk Share skips it and counts it as not ready. The desktop table has a Source
   column.
 - State badges sit beside the chip: Edited for an AdSieve pattern you changed,
   a removal badge when AdSieve removed a pattern that you protected or edited,
@@ -492,7 +495,7 @@ catalog.
 ## Your own patterns are protected
 
 A sync can only change patterns whose source is AdSieve, and the database refuses
-any sync write to your own patterns, learned or imported. The two are never
+any sync write to your own patterns, learned, imported or learned from SponsorBlock. The two are never
 merged: deduplication, promotion, merge suggestions, learning and file import keep
 them apart. Protect from sync keeps an AdSieve pattern's text and variants. A
 pattern you submitted that comes back from the server is skipped, so it never

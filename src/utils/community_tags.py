@@ -19,6 +19,10 @@ ADSIEVE_BATCH_LIMIT = 50  # patterns per submission or selected cleanup run; the
 PATTERN_SOURCE_LOCAL = 'local'
 PATTERN_SOURCE_COMMUNITY = 'community'
 PATTERN_SOURCE_IMPORTED = 'imported'
+# Learned from SponsorBlock data (CC BY-NC-SA 4.0): an own source that never leaves for AdSieve.
+PATTERN_SOURCE_SPONSORBLOCK = 'sponsorblock'
+REJECT_SPONSORBLOCK = 'sponsorblock_source'
+REASON_SPONSORBLOCK = 'Learned from SponsorBlock data, which cannot be shared to AdSieve.'
 
 # disabled_reason values a community sync writes itself.
 DISABLED_TIER_UNPLACEABLE = 'tier_unplaceable'
@@ -47,12 +51,12 @@ CONSENTS = (CONSENT_NEITHER, CONSENT_RECEIVE, CONSENT_CONTRIBUTE)
 SYNC_FREQUENCIES = ('daily', 'weekly')
 PINNED_CONTRACT_VERSION = '0.19.0'
 PATTERN_SOURCES: frozenset[str] = frozenset({
-    PATTERN_SOURCE_LOCAL, PATTERN_SOURCE_COMMUNITY, PATTERN_SOURCE_IMPORTED,
+    PATTERN_SOURCE_LOCAL, PATTERN_SOURCE_COMMUNITY, PATTERN_SOURCE_IMPORTED, PATTERN_SOURCE_SPONSORBLOCK,
 })
 
 
 def own_source_sql(alias: str = '') -> str:
-    """SQL test for the operator's own pattern (local or imported): every source except community."""
+    """SQL test for the operator's own pattern (local, imported or sponsorblock): every source except community."""
     return f"{alias + '.' if alias else ''}source != '{PATTERN_SOURCE_COMMUNITY}'"
 
 
