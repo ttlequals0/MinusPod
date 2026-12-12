@@ -19,7 +19,7 @@ https://github.com/user-attachments/assets/2078724e-ca79-4368-a901-3817f9a0d213
 ## Features
 
 **Ad detection**
-- An LLM finds ads in the transcript, a second pass verifies the cut, and an optional reviewer (it needs an LLM provider) confirms or adjusts each boundary. [How it works](https://docs.minuspod.app/how-it-works/)
+- An LLM finds ads in the transcript, a second pass verifies the cut, and a reviewer (on by default for new installs, it needs an LLM provider) confirms or adjusts each boundary. [How it works](https://docs.minuspod.app/how-it-works/)
 - Audio evidence backs the transcript: loudness and DAI transitions, a cross-fetch diff against a second download, per-feed jingle cues, and the publisher's own transcript. [Audio cues](https://docs.minuspod.app/audio-cues/), [Transcript differential](https://docs.minuspod.app/transcript-differential/)
 - Each detection gets a category (sponsor, cross-promo, self-promo, intro/outro) and a per-feed action: remove, beep, keep, or mark as a skippable chapter
 - Low-confidence cuts wait in a review queue with a waveform editor; your corrections become cross-episode patterns so repeat sponsors are caught without another LLM call
@@ -28,7 +28,7 @@ https://github.com/user-attachments/assets/2078724e-ca79-4368-a901-3817f9a0d213
 **Transcription and LLMs**
 - Transcribe locally with faster-whisper or NVIDIA Parakeet on GPU or CPU, or remotely through whisper.cpp, Groq, OpenAI, or OpenVINO. [Transcription](https://docs.minuspod.app/transcription/)
 - Anthropic, OpenRouter, Ollama, System One, or any OpenAI-compatible endpoint, switchable at runtime with per-stage models and editable prompts. [LLM providers](https://docs.minuspod.app/llm-providers/)
-- Or no LLM at all. With the provider set to None, MinusPod uses audio cues, fingerprints, text patterns, the cross-fetch differential and SponsorBlock. A fresh install finds little on a regular podcast feed until you mark ads. [Running without an LLM](https://docs.minuspod.app/llm-providers/#running-without-an-llm)
+- Or no LLM at all. With the provider set to None, MinusPod cuts only ads it already knows: learned text patterns and audio fingerprints, AdSieve patterns, and SponsorBlock marks on YouTube. Audio cues and the cross-fetch differential back those up and do not cut on their own. A fresh install finds little on a regular podcast feed until you mark ads. [Running without an LLM](https://docs.minuspod.app/llm-providers/#running-without-an-llm)
 - A/B routing between two providers, [failover](https://docs.minuspod.app/failover/) to a standby, rate-limit holds, a weekly processing schedule, and an offline queue for self-hosted endpoints
 
 **Patterns and sponsors**
@@ -37,7 +37,7 @@ https://github.com/user-attachments/assets/2078724e-ca79-4368-a901-3817f9a0d213
 - Scheduled [Pattern Cleanup](https://docs.minuspod.app/pattern-cleanup/) suggests trims, splits, and retirements, with approval and undo, and can fix new patterns automatically
 
 **Publishing**
-- Re-cut RSS feeds per podcast with versioned audio, a replacement sound at each cut, loudness leveling, and lossless MP3 stream copy where the cut allows
+- Re-cut RSS feeds per podcast with versioned audio, a replacement sound at each cut, loudness leveling (global or per feed), and lossless MP3 stream copy where the cut allows
 - [Podcasting 2.0](https://docs.minuspod.app/podcasting-2.0/) tags regenerated: transcripts, chapters, AI-content disclosure, value-for-value passed through
 - Feeds refresh at a pace that follows how each one publishes, and the Podping listener refreshes a feed seconds after the host announces an episode
 - OPML import and export, podcast search from Add feed, an optional cover-art badge, a combined Recents feed, and [local feeds](https://docs.minuspod.app/local-feeds/) built from your own audio files
@@ -45,7 +45,7 @@ https://github.com/user-attachments/assets/2078724e-ca79-4368-a901-3817f9a0d213
 
 **YouTube**
 - Turn a YouTube playlist or channel into a podcast feed: audio through yt-dlp, the video's captions as the transcript, chapters, artwork and descriptions. [YouTube feeds](https://docs.minuspod.app/youtube-feeds/)
-- Community [SponsorBlock](https://sponsor.ajay.app/) marks are cut as given and learned as patterns. The LLM steps in only when a video has no marks, or on top of them per feed. Off by default.
+- Community [SponsorBlock](https://sponsor.ajay.app/) marks are cut as given and learned as patterns that stay on your instance. MinusPod re-checks a video for new marks after the first cut, and you can vote on the segments it used. The LLM steps in only when a video has no marks, or on top of them per feed. Off by default.
 
 **Web UI and administration**
 - Feed, episode, queue, search, pattern, sponsor, history, stats, and settings views. Installs as an app on iOS, Android, macOS, and Windows. [Web interface](https://docs.minuspod.app/web-interface/)
