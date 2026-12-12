@@ -20,8 +20,8 @@
 - [Screenshots](#screenshots)
 
 Some shows play a short non-spoken cue, a chime or stinger, right before or after
-an ad break. The transcript cannot capture it, so detection lands a beat late. A
-cue never marks an ad on its own: the model must still find ad content in the
+an ad break. The transcript cannot capture it, so detection lands a beat late.
+A cue never marks an ad on its own: the model must still find ad content in the
 transcript, and the cue only sharpens an ad's boundaries. The one exception is
 the opt-in cue-pair setting below, which can propose a missed break for the
 reviewer to evaluate.
@@ -31,8 +31,7 @@ Audio Cue Detection. It applies only to episodes processed after you enable it.
 
 **Cross-fetch differential detection is significantly more accurate on feeds
 with cue templates configured.** See
-[Cross-Fetch Differential](how-it-works.md#cross-fetch-differential) for how
-the two stages combine.
+[Cross-Fetch Differential](how-it-works.md#cross-fetch-differential).
 
 Finding a cue on one episode, templates and their health on the feed, the cross-episode scan, cuts that snapped to a cue, and the settings. Portrait cut and the file itself in [Videos](videos/README.md).
 
@@ -43,33 +42,31 @@ https://github.com/user-attachments/assets/7d1ed38b-ae71-446b-8605-f9040fc4914c
 There are two ways to find a cue, both gated by the master toggle:
 
 - **Per-feed templates (recommended).** You mark the exact sound once on a recent
-  episode. The server stores an MFCC fingerprint and a normalized
-  cross-correlation matcher finds that same sound on every other episode of the
+  episode, and the server finds that same sound on every other episode of the
   feed. A template can move an ad's edges. When a feed has at least one enabled
-  template, the matcher is used for that feed instead of the spectral fallback.
+  template, it is used instead of the spectral fallback.
 - **Spectral fallback.** When a feed has no templates and the experiment is on,
   an extra ffmpeg pass band-passes the audio to the cue's frequency band and
   flags brief loudness bursts that stand out from the in-band speech baseline.
-  Each burst is handed to the detector as an `audio_cue` signal, the same way
-  volume changes and DAI transitions already are. The spectral path is evidence
-  only; it never moves an edge.
+  Each burst is handed to the detector as an `audio_cue` signal. The spectral
+  path is evidence only; it never moves an edge.
 
 After detection, a boundary-snap pass moves the start and end of a detected ad to
 the nearest high-confidence cue, capped by the reviewer's Max boundary shift, so
-the cut lands on the chime rather than a beat into or out of the spoken read. A
-text pattern ad whose outro phrase pulled the end inside the matched read may
-also snap to an end cue anywhere between that end and the match boundary, past
-the shift cap, since the matched text already covered the cue. An ad whose edge
-was moved this way shows a "Cue snapped" badge in the detected-ads list on the
-episode page.
+the cut lands on the chime. A text pattern ad whose outro phrase pulled the end
+inside the matched read may also snap to an end cue anywhere between that end and
+the match boundary, past the shift cap. An ad whose edge was moved this way shows
+a "Cue snapped" badge in the detected-ads list on the episode page.
 
 ### Remove cue with ad
 
 Ad-break templates have **Remove cue with ad** enabled by default. Turn it off in the capture dialog or template list to keep that cue with the programme.
 
-When enabled, an ad starts 0.05 seconds before its opening cue and ends 0.05 seconds after its closing cue. The reviewer's maximum boundary shift applies to the edge actually used, including the cue's full length. A cue beyond that cap leaves the edge unchanged.
+When enabled:
 
-Cue-pair cuts include each cue whose removal option is enabled. Their maximum duration and episode-fraction guards include those cue spans. The minimum break still measures the gap between cues.
+- An ad starts 0.05 seconds before its opening cue and ends 0.05 seconds after its closing cue.
+- The reviewer's maximum boundary shift applies to the edge actually used, including the cue's full length. A cue beyond that cap leaves the edge unchanged.
+- Cue-pair cuts include each cue whose removal option is enabled, and their maximum duration and episode-fraction guards count those cue spans. The minimum break still measures the gap between cues.
 
 Show intro, show outro, and content-transition cues remain programme audio. A transition cue enabled for snapping keeps its cue span outside the cut. Saved manual trims and protected content still take precedence.
 
@@ -77,43 +74,39 @@ API metadata, creation, and updates use `removeWithAd` (boolean). Cue-template e
 
 ### Block reach
 
-Some breaks open with a bumper cue, then run several reads with host lead-ins and promos between them. The detector may find only the reads, so the cut starts late and leaves the gaps in the audio. **Block reach** (`audioCueBlockReachSeconds`, per feed `cueBlockReachOverride`, 0 to 600 seconds, default 0 = off) fixes that after review has finished.
+Some breaks open with a bumper cue, then run several reads with host lead-ins and promos between them. The detector may find only the reads, so the cut starts late and leaves the gaps. **Block reach** (`audioCueBlockReachSeconds`, per feed `cueBlockReachOverride`, 0 to 600 seconds, default 0 = off) fixes that after review has finished.
 
 - **Anchor.** An ad-break cue (role `boundary` or `start`) at or above the snap confidence floor anchors the first cut that begins within the reach of the cue's end. That cut's start moves back to the cue. The start lands 0.05 seconds before the cue when the cue is cut with the ad (template or feed **Cut matched cue audio**, and **Remove cue with ad**), else 0.05 seconds after it. A cue already inside a cut only joins gaps.
 - **Join.** From the anchored cut, each following cut that starts within the reach of the block's end is joined: the earlier cut's end runs to the next cut's start. Cuts stay separate markers, so sponsor and category attribution is kept, and the cut step merges them into one removed span.
 - **Stops.** A block never crosses kept audio, a false-positive correction, a saved trim, a standing reviewer reject, a confident show intro or outro cue, or another ad-break or end cue. A marker held for review is a stop as well, so audio waiting on review is never cut by a block. A cut approved by hand keeps its edges.
-- **Learning.** Patterns are learned from the original read only. The marker keeps its pre-block edges (`cue_snap.start.original`, `cue_block.original_end`), so the added audio never becomes a sponsor's pattern text or fingerprint, including when you confirm the marker by hand. An edge you edit afterwards is used as you set it.
+- **Learning.** Patterns are learned from the original read only. The marker keeps its pre-block edges (`cue_snap.start.original`, `cue_block.original_end`), so the added audio never becomes pattern text or a fingerprint, including when you confirm the marker by hand. An edge you edit afterwards is used as you set it.
 
 A moved start is stored as a cue snap with `block_anchor` set, so the cue reports a `snap` outcome and shows the "Cue snapped" badge. An extended end keeps its earlier value in `cue_block.original_end` and the new one in `cue_block.extended_end`. A recut keeps the saved block.
 
 ### Silence snap
 
-DAI-inserted ads are usually bracketed by short silences the platform injects at
-the splice point. After cue snap runs, a second pass moves any remaining edge to
-the midpoint of the nearest qualifying silence span.
+DAI-inserted ads are usually bracketed by short silences at the splice point.
+After cue snap runs, a second pass moves any remaining edge to the midpoint of
+the nearest qualifying silence span. An edge already moved by cue snap is skipped.
 
 Silence snap is per-feed and off by default. Enable it with the **Snap cuts to
-silence** toggle in Feed settings on the feed detail page. Any edge already moved
-by cue snap is skipped.
+silence** toggle in Feed settings on the feed detail page. Use it on feeds with
+dynamically inserted ads and audible silence gaps at the splice points, and leave
+it off where the host pauses mid-read. The "Silence snapped" badge in the
+detected-ads list shows it working.
 
-Three tunables (silence threshold, minimum duration, and snap max distance)
-shape the detector; their ranges and defaults are listed under
-[Ad cutting](#ad-cutting) below.
+Three tunables (silence threshold, minimum duration, and snap max distance) shape
+the detector; their ranges and defaults are under [Ad cutting](#ad-cutting).
 
-Two guards are always active: a snap that would shrink an ad below the removal
-minimum is reverted, and a snap that would close the gap to a neighboring ad
-below the merge threshold is rejected.
+Two guards are always active:
 
-Enable it on feeds with dynamically inserted ads and audible silence gaps at the
-splice points; the "Silence snapped" badge in the detected-ads list on the
-episode page shows it working. Leave it off on feeds where the host pauses
-mid-read.
+- A snap that would shrink an ad below the removal minimum is reverted.
+- A snap that would close the gap to a neighboring ad below the merge threshold is rejected.
 
 ## Cue types
 
-You pick a type from a fixed dropdown rather than typing a label, so the model
-always sees a consistent phrase. The type also decides which edge the cue may
-move:
+You pick a type from a fixed dropdown, so the model always sees a consistent
+phrase. The type also decides which edge the cue may move:
 
 - **Ad-break boundary (both ends)** - the same sound plays entering and leaving
   the break. Snaps either edge of a detected ad. This is the default.
@@ -126,10 +119,9 @@ move:
 - **Content transition (may or may not be an ad)** - a recurring segment-break
   sound that may or may not sit next to an ad. Never cut on its own; the model is
   told a transition happens there, not an ad boundary. With the per-feed **Snap
-  to content transitions** toggle enabled in Feed settings, a matched transition
-  cue may move a detected ad's edges the same way a boundary cue does. Enable it
-  only after Test on episode confirms the template matches accurately on this
-  feed.
+  to content transitions** toggle on, a matched transition cue may move a detected
+  ad's edges like a boundary cue. Enable it only after Test on episode confirms
+  the template matches accurately on this feed.
 
 ## Marking a cue
 
@@ -138,15 +130,14 @@ that only lists episodes with their original audio still retained, since a cue
 can sit inside a removed ad.
 
 The mark dialog uses the same waveform as the ad editor to bracket the cue
-(0.2 to 10 seconds by default, up to 60 for a show intro or outro). The Snap to onset assist nudges an edge to
-the nearest sharp amplitude rise so a short ding is easy to bracket tightly; turn
-it off for a ramped sound with no clean attack. Pick a cue type, then Save, or
-Save and preview to see every place the cue matches on that episode before it
-goes live.
+(0.2 to 10 seconds by default, up to 60 for a show intro or outro). The Snap to
+onset assist nudges an edge to the nearest sharp amplitude rise; turn it off for a
+ramped sound with no clean attack. Pick a cue type, then Save, or Save and preview
+to see every place the cue matches on that episode before it goes live.
 
 ## Finding cues automatically
 
-MinusPod can find candidate cues for you. On the episode page, expand Audio Cues and click **Find audio cues** (it needs
+On the episode page, expand Audio Cues and click **Find audio cues** (it needs
 the episode's retained original audio). The scan decodes the whole episode in the
 background, so it can take a minute on a long episode. It returns two kinds of
 candidate:
@@ -155,18 +146,16 @@ candidate:
   bracketing each break).
 - **Intros and outros** shared with other episodes of the same feed.
 
-The recurring-sting pass drops candidates that read as speech, so it surfaces
-musical stings rather than repeated talk; the intro and outro pass keeps spoken
-candidates, since a show's open is often spoken. Each candidate shows its
-timestamp range and a kind label, with
-a Play button to hear just that span and a **Make template** button that opens
-the mark dialog seeded with the candidate's bounds and a suggested type. You
-review and save it like any hand-marked cue. The scan never creates a template on its own.
+The recurring-sting pass drops candidates that read as speech. The intro and
+outro pass keeps spoken candidates, since a show's open is often spoken. Each
+candidate shows its timestamp range and a kind label, a Play button to hear just
+that span, and a **Make template** button that opens the mark dialog seeded with
+the candidate's bounds and a suggested type. You review and save it like any
+hand-marked cue. The scan never creates a template on its own.
 
-**Dismiss** on a candidate stores that sound's
-fingerprint, and every later scan in the feed suppresses matching candidates in
-any episode. Dismissed sounds move to a collapsed **Dismissed** list with a
-per-entry Undo. Episodes scanned before a
+**Dismiss** on a candidate stores that sound's fingerprint, and every later scan
+in the feed suppresses matching candidates in any episode. Dismissed sounds move
+to a collapsed **Dismissed** list with a per-entry Undo. Episodes scanned before a
 dismissal keep showing the sound until you hit **Rescan** on their results.
 
 ## Finding cues across episodes
@@ -176,12 +165,11 @@ full-body cross-episode scan. Pick two to five episodes from the feed; all must
 have retained original audio. The first episode in the list sets the coordinate
 frame: returned candidate timestamps are in that episode's timeline.
 
-The scan fingerprints every episode in the background. Full-duration decoding is
-slow for long episodes. When done, it reports segments that recur across the
-supplied episodes. Each candidate shows its start/end in the
-target episode and how many supplied episodes share it. A **Make template**
-button opens the mark dialog seeded with those bounds, the same as the
-per-episode find-audio-cues flow.
+The scan fingerprints every episode in the background, which is slow for long
+episodes, then reports segments that recur across the supplied episodes. Each
+candidate shows its start/end in the target episode and how many supplied
+episodes share it. **Make template** opens the mark dialog seeded with those
+bounds, as in the per-episode flow.
 
 API: `POST /api/v1/feeds/{slug}/cue-cross-episode-scan`. Supply `episodeIds`
 (2-5) and poll with the same body. Returns `status` (scanning / ready / error)
@@ -189,39 +177,30 @@ and, when ready, a `candidates` array. Pass `rescan: true` to force a fresh run.
 
 ## Managing cues
 
-Saved cues are listed with enable checkboxes. Change type swaps a cue's type in
-place. Test on episode runs every enabled cue against any episode and reports
-each cue's peak match score, which is the value to tune Template match score
-against in Settings. Each template row has a Threshold button that sets a
-per-template match score (0.30 to 0.99); leave it empty to inherit the per-feed
-or global threshold. Values below 0.30 are rejected because noise commonly
-scores in the 0.33-0.50 range and a sub-floor threshold would surface noise hits
-as cue matches. Export downloads a cue as a portable file (a lossless audio
-clip plus a manifest) to share with another install; Import loads one back. On a
-feed that belongs to a network, Promote to network applies a cue to every show on
-that network. Saving a non-ad cue type (intro, outro, or content transition)
-asks for confirmation, since those types never cut. A promoted template follows
-the owning feed's network setting: if that feed's network changes later, the
-template moves with it, and if the feed leaves every network it demotes back
-to podcast-only instead of staying pinned to a network it no longer belongs to.
+Saved cues are listed with enable checkboxes.
+
+- Change type swaps a cue's type in place. Saving a non-ad type (intro, outro, or content transition) asks for confirmation, since those types never cut.
+- Test on episode runs every enabled cue against any episode and reports each cue's peak match score, the value to tune Template match score against in Settings.
+- Threshold on a template row sets a per-template match score (0.30 to 0.99). Leave it empty to inherit the per-feed or global threshold. Values below 0.30 are rejected because noise commonly scores in the 0.33-0.50 range.
+- Export downloads a cue as a portable file (a lossless audio clip plus a manifest) to share with another install. Import loads one back.
+- On a feed that belongs to a network, Promote to network applies a cue to every show on that network. A promoted template follows the owning feed's network: it moves if that network changes, and demotes to podcast-only if the feed leaves every network.
 
 ### Optimizing the cue window
 
 If a saved template matches inconsistently, the **Optimize window** row action
-can help. It sweeps an 11x11 grid of start/end trims (0.1 s steps, up to 0.5 s
-each way) and finds the window with the best mean peak-correlation score across
-the source episode and up to four siblings. Results are cached per template and
-invalidated whenever the window changes.
+sweeps an 11x11 grid of start/end trims (0.1 s steps, up to 0.5 s each way) and
+finds the window with the best mean peak-correlation score across the source
+episode and up to four siblings. Results are cached per template and invalidated
+whenever the window changes.
 
-When the scan finishes, the row shows an inline before/after panel with the
-current and proposed bounds, mean scores, and per-episode peaks. **Apply** moves
-the window: the server re-extracts the stored audio blobs from the retained
-source original. If the current window already scores highest, the panel says so
-and skips the Apply button.
+When the scan finishes, the row shows a before/after panel with the current and
+proposed bounds, mean scores, and per-episode peaks. **Apply** moves the window by
+re-extracting the stored audio from the retained source original. If the current
+window already scores highest, the panel says so and skips Apply.
 
-If the source episode's original audio has aged out, the optimizer returns a
-409. The Apply step also returns 409 if the original disappeared between scan
-and apply; the inline panel shows the error.
+If the source episode's original audio has aged out, the optimizer returns a 409.
+Apply also returns 409 if the original disappeared between scan and apply, and the
+panel shows the error.
 
 API: `POST /api/v1/feeds/{slug}/cue-templates/{templateId}/optimize-window`.
 Returns `status` (scanning / ready / error) and, when ready, `proposedStartS`,
@@ -235,12 +214,12 @@ original; returns 409 when the original is gone.
 ## Cue matches on an episode
 
 When a feed has cue templates, the episode page shows where each enabled cue
-matched, so you can confirm the matcher is keying on the right sound before you
-rely on it to snap boundaries.
+matched, so you can confirm the matcher is keying on the right sound before it
+snaps boundaries.
 
 Confirming or rejecting matches also feeds tuning. Reviewed scores sharpen the
-`Suggest threshold` sweep: rejections raise the proposed floor, confirmations
-cap it, and a clean gap between the two places the suggestion directly. Once a
+`Suggest threshold` sweep: rejections raise the proposed floor, confirmations cap
+it, and a clean gap between the two places the suggestion directly. Once a
 template collects three or more rejections above the current threshold, the
 templates panel shows a hint chip: **Raise threshold** when the rejections sit
 just above it, **Re-capture cue** when they spread across the score range.
@@ -249,9 +228,9 @@ Verdicts tune suggestions only; they never add or remove ads.
 ## Settings
 
 Settings live under Settings > Experiments > Audio Cue Detection. They are
-database settings configured in the UI and at `GET/PUT /api/v1/settings`; none of
-them has an environment variable. The group headings below match the three cards
-that appear in the UI when the toggle is on.
+database settings configured in the UI and at `GET/PUT /api/v1/settings`; none has
+an environment variable. The group headings below match the three cards shown when
+the toggle is on.
 
 - **Enable audio cue detection** - master toggle, off by default. Turns on
   whichever mode applies to the feed.
@@ -293,11 +272,10 @@ Scores saved cue templates against new episodes.
   every template for that run, and the `Suggest threshold` sweep strips them so
   it can measure the full score distribution.
 
-- **Voiceover attenuation (dB)** - off by default. When a cue is a music bed
-  under a per-episode voiceover (the jingle is constant, the read varies), this
-  attenuates the 800-3400 Hz speech band during matching so the cue keys on the
-  bed. Only that band is touched, so bass beds and high chimes are unaffected;
-  try 9-12 dB if a music-bed cue matches inconsistently.
+- **Voiceover attenuation (dB)** - off by default. For a cue that is a music bed
+  under a per-episode voiceover, this attenuates the 800-3400 Hz speech band
+  during matching so the cue keys on the bed. Bass beds and high chimes are
+  unaffected. Try 9-12 dB if a music-bed cue matches inconsistently.
 
 ### Ad cutting
 
@@ -335,8 +313,8 @@ Uses accepted cues to snap ad edges or build ads from cue pairs.
   high-confidence cues bracket a plausible break the model missed, synthesize a
   cue-only ad for that span. The reviewer still evaluates it. This relaxes the
   "cue is supporting evidence only" rule, so leave it off until you trust the
-  matcher on a feed. The UI labels this and the cue-only preset as experimental,
-  since both can cut audio on cue evidence the LLM never reviewed.
+  matcher on a feed. This setting and the cue-only preset can cut audio on cue
+  evidence the LLM never reviewed.
 - **Cut matched cue audio** - off by default. Cuts every match of a cue
   template on its own, with no ad next to it. See Cut matched audio below.
 
@@ -368,12 +346,11 @@ an episode with the "Re-detect ads" mode returns a 409 on a `cue_only` feed,
 since there is no detection LLM call to rerun.
 
 Turning the mode on requires at least one enabled **Ad-break start** template
-and one enabled **Ad-break end** template on the feed; the select disables
-the option, and the API rejects the PATCH with a 400, until both exist. An
-**Ad-break boundary (both ends)** template alone is not enough: that cue type
-plays at both edges of a break, and with no model reading the transcript, two
-boundary hits around show content could pair into a false cut. A start cue and
-an end cue only pair across an actual break.
+and one enabled **Ad-break end** template on the feed. Until both exist, the
+select disables the option and the API rejects the PATCH with a 400. An
+**Ad-break boundary (both ends)** template alone is not enough: with no model
+reading the transcript, two boundary hits around show content could pair into a
+false cut.
 
 **Safety policy.** The per-feed **Cue-only safety** select controls how much
 a new or shaky template is trusted:
@@ -386,32 +363,27 @@ a new or shaky template is trusted:
   immediately, but a pair scoring below 0.90 confidence is still held, with
   the `cue_low_confidence` reason.
 
-**Bootstrap workflow.** Cue templates can only be marked from an episode's
-retained original audio, so a brand-new feed needs a few processed episodes
-before you can mark the start and end cues. Run several episodes in **Skip
-ad detection** mode (or standard mode) first, mark the cues once you have
-retained originals to pick from, then switch the feed to `cue_only`.
-Importing templates exported from another install (see Managing cues above)
-works too, and skips the wait for local originals entirely.
+**Bootstrap workflow.** Cues can only be marked from an episode's retained
+original audio, so a brand-new feed needs a few processed episodes first. Run
+several episodes in **Skip ad detection** mode (or standard mode), mark the cues,
+then switch the feed to `cue_only`. Importing templates exported from another
+install (see Managing cues above) skips the wait.
 
 **Drift detection.** The Audio Cue Templates panel shows each template's last
 match and a "quiet" badge once it goes quiet: matched before, but zero
 above-threshold matches in the feed's last 5 telemetry-recorded episodes. A
-`cue_only` run also fires the `Cue Template Quiet` webhook and email event
-while a previously-matching enabled template stays quiet, rate-limited to
-one alert per template every 5 minutes, so a publisher swapping their
-stinger does not silently stop cutting ads. See
-[API & Webhooks > Events](api-and-webhooks.md#events).
+`cue_only` run also fires the `Cue Template Quiet` webhook and email event while a
+previously-matching enabled template stays quiet, at most one alert per template
+every 5 minutes. See [API & Webhooks > Events](api-and-webhooks.md#events).
 
 **Transcription toggle.** The per-feed **Skip transcription** toggle (under
 `cue_only`; Standard and Keep content feeds can use it with a Chapter trim
-rule, see [Chapter trim](configuration.md#chapter-trim)) skips the Whisper pass entirely. Generated
-chapters stop, and those episodes lose transcript search and VTT subtitles.
-Publisher chapters still work: both embedded ID3 chapters and linked
+rule, see [Chapter trim](configuration.md#chapter-trim)) skips the Whisper pass
+entirely. Generated chapters stop, and those episodes lose transcript search and
+VTT subtitles. Publisher chapters still work: embedded ID3 chapters and linked
 Podcasting 2.0 JSON chapters are remapped onto the cut audio using the cue
-timestamps, with no transcript needed. Runs are labeled "(cue-only)" in the
-episode's run list, and also "(no transcript)" when transcription is
-skipped.
+timestamps. Runs are labeled "(cue-only)" in the episode's run list, and also
+"(no transcript)" when transcription is skipped.
 
 ## Per-feed overrides
 
@@ -448,15 +420,13 @@ processed after the change.
 
 ## Requirements and notes
 
-Marking a cue requires the source episode's retained original audio, because a
-cue can sit inside a removed ad. `keep_original_audio` is on by default. If you set a shorter `original_retention_days` than `retention_days`,
+Marking a cue requires the source episode's retained original audio. `keep_original_audio` is on by default. If you set a shorter `original_retention_days` than `retention_days`,
 originals age out earlier and those episodes drop out of the cue picker even
 though the processed audio remains. Each template stores its own raw audio, so a
 saved cue keeps working after its source episode's original is gone.
 
 The Stats page shows an Avg Audio Cues card and a Total Audio Cues figure. Both
-read zero until the experiment is enabled. Detection quality depends on the show,
-so start with one whose cue is clear.
+read zero until the experiment is enabled. Start with a show whose cue is clear.
 
 ## Screenshots
 

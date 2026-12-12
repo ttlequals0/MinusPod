@@ -16,7 +16,7 @@
 
 ## Status
 
-This is a community-contributed setup, written and tested by @no84by on one AMD Radeon RX 7900 XTX (gfx1100). The project's CI does not build or test it, and the Dockerfile below is specific to that GPU family. Treat it as a starting point and expect to adjust `AMDGPU_TARGETS` and the device paths for your card. The contributor ported the setup from [no84by/MinusPod](https://github.com/no84by/MinusPod/tree/amd-whisper-rocmm).
+This is a community-contributed setup, written and tested by @no84by on one AMD Radeon RX 7900 XTX (gfx1100), ported from [no84by/MinusPod](https://github.com/no84by/MinusPod/tree/amd-whisper-rocmm). CI does not build or test it, and the Dockerfile is specific to that GPU family. Treat it as a starting point and adjust `AMDGPU_TARGETS` and the device paths for your card.
 
 The contributor found CPU transcription usually enough. Add ROCm only when throughput or concurrency (many files at once) becomes a problem. Numbers are in [CPU benchmark](#cpu-benchmark).
 
@@ -24,12 +24,12 @@ The contributor found CPU transcription usually enough. Add ROCm only when throu
 
 - whisper.cpp's official images are CUDA-only, so this builds whisper.cpp against AMD HIP/ROCm (`-DGGML_HIP=1 -DAMDGPU_TARGETS=gfx1100`).
 - The resulting `whisper-server` runs in its own container with `/dev/kfd` and the render node passed through.
-- MinusPod talks to it as a remote OpenAI-compatible Whisper backend, the same way it does for the [NVIDIA whisper.cpp setup](transcription.md#whispercpp-with-docker-nvidia-gpu). The GPU work happens inside the whisper container, so MinusPod runs with `WHISPER_DEVICE=cpu`.
+- MinusPod talks to it as a remote OpenAI-compatible Whisper backend, as in the [NVIDIA whisper.cpp setup](transcription.md#whispercpp-with-docker-nvidia-gpu). The GPU work happens in the whisper container, so MinusPod runs with `WHISPER_DEVICE=cpu`.
 - whisper.cpp's server is unauthenticated. Keep it on a private container network and do not publish its port to the host.
 
 ## 1. Build the image
 
-Save as `Dockerfile.amd`. Change `AMDGPU_TARGETS` to match your card; the base image, whisper.cpp tag and GPU target are the contributor's.
+Save as `Dockerfile.amd`. Change `AMDGPU_TARGETS` to match your card.
 
 ```dockerfile
 FROM rocm/rocm:7.1.1 AS build
@@ -83,18 +83,18 @@ CMD ["--host","0.0.0.0","--port","8765","--model","/models/ggml-large-v3-turbo-q
      "--dtw","large.v3.turbo","--no-flash-attn"]
 ```
 
-Download the model the contributor used, large-v3-turbo q5_0 (574 MB, no login needed), into `./models`:
+Download the large-v3-turbo q5_0 model (574 MB, no login needed) into `./models`:
 
 ```bash
 mkdir -p models && cd models && curl -LO \
   https://huggingface.co/crash-sv/scribe-whisper-turbo-ggml/resolve/main/ggml-large-v3-turbo-q5_0.bin && cd ..
 ```
 
-The file's sha256 is `394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2`. As with the NVIDIA setup, `--no-flash-attn` is required alongside `--dtw`; see the note under [whisper.cpp with Docker](transcription.md#whispercpp-with-docker-nvidia-gpu).
+The file's sha256 is `394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2`. As with the NVIDIA setup, `--dtw` requires `--no-flash-attn`; see the note under [whisper.cpp with Docker](transcription.md#whispercpp-with-docker-nvidia-gpu).
 
 ## 2. Run the server
 
-Save as `docker-compose.whisper.amd.yml` next to the Dockerfile and the `models` directory. The contributor ran it with podman; Docker works the same way.
+Save as `docker-compose.whisper.amd.yml` next to the Dockerfile and the `models` directory. The contributor used podman; Docker works the same way.
 
 ```yaml
 services:
@@ -146,11 +146,20 @@ WHISPER_API_BASE_URL=http://whisper-server:8765/v1
 WHISPER_DEVICE=cpu          # the GPU work happens inside the whisper container
 ```
 
-MinusPod and `whisper-server` must be able to resolve each other. Add `networks: [podcast-net]` to the MinusPod service, and declare the same `podcast-net` network (named `minuspod-podcast-net` above) in its compose file as an external network. MinusPod's own compose files have no shared network block, so this join is a manual step. If the two run on separate hosts, use the host address and a published port instead, and restrict who can reach it.
+MinusPod and `whisper-server` must be able to resolve each other. MinusPod's own compose files have no shared network block, so join them manually:
+
+- Add `networks: [podcast-net]` to the MinusPod service.
+- Declare `podcast-net` (named `minuspod-podcast-net` above) in its compose file as an external network.
+- If the two run on separate hosts, use the host address and a published port instead, and restrict who can reach it.
 
 ## CPU benchmark
 
-Measured by the contributor on 2026-11-01 on an AMD Ryzen 9 7950X3D (16 cores, 32 threads; `libggml-cpu` built with native AVX512, VNNI and BF16, `GGML_NATIVE=ON`). whisper.cpp was rebuilt with `-DWHISPER_BUILD_CLI=ON`, because the shipped `main` binary is only a deprecation shim (it prints a warning, exits 1 and does no work). The real CLI is `whisper-cli`. Model: large-v3-turbo q5_0 (574 MB) from the download above, checksum verified. Test input: a 900 s (15 min) 16 kHz mono WAV. `-ng` disables the GPU (the `ngl 0` equivalent), and the `-t` thread count is decisive.
+Measured by the contributor on 2026-11-01 on an AMD Ryzen 9 7950X3D (16 cores, 32 threads; `libggml-cpu` built with native AVX512, VNNI and BF16, `GGML_NATIVE=ON`).
+
+- Build: whisper.cpp rebuilt with `-DWHISPER_BUILD_CLI=ON`. The shipped `main` binary is only a deprecation shim that exits 1 and does no work; the real CLI is `whisper-cli`.
+- Model: large-v3-turbo q5_0 (574 MB) from the download above, checksum verified.
+- Input: a 900 s (15 min) 16 kHz mono WAV.
+- Flags: `-ng` disables the GPU (the `ngl 0` equivalent). The `-t` thread count is decisive.
 
 | threads | 45 s clip wall | RTF |
 |---|---|---|
@@ -162,10 +171,10 @@ Measured by the contributor on 2026-11-01 on an AMD Ryzen 9 7950X3D (16 cores, 3
 
 The full 900 s clip at `-t 16` took 144 s, which is 6.25x real time. The transcript was clean and accurate, with the language auto-detected as `en`.
 
-On that host a 90 min podcast transcribes in about 16 min wall time at `-t 16`, comfortably inside an overnight or scheduled-worker window, so CPU transcription was adequate. Use `-t 16` on that CPU, never `-t 32`, which thrashes. Results on other hardware will differ.
+On that host a 90 min podcast transcribes in about 16 min at `-t 16`, so CPU transcription was adequate. Use `-t 16` on that CPU, never `-t 32`, which thrashes. Results on other hardware will differ.
 
 ## Notes
 
 - ROCm 7 supports gfx1100 natively. Set `HSA_OVERRIDE_GFX_VERSION=11.0.0` only if the server does not see the card.
-- The GPU can be faster than CPU, but a persistent whisper daemon on a GPU shared with other workloads can wedge HIP and force a reset that affects those workloads. The contributor chose CPU for that reason on a shared host.
+- The GPU can be faster than CPU, but a persistent whisper daemon on a GPU shared with other workloads can wedge HIP and force a reset that affects them. The contributor chose CPU for that reason on a shared host.
 - If you only need CPU transcription, the bundled backend (`WHISPER_BACKEND=local` on the CPU image) needs no separate server.

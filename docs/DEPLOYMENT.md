@@ -26,16 +26,19 @@ Running MinusPod in production. For first-time install see [Installation](instal
 
 - Docker (NVIDIA runtime for GPU image; not required for the CPU image)
 - 8 GB RAM minimum; 16 GB+ recommended for `medium` / `large-v3` faster-whisper models or long episodes
-- CUDA-capable GPU with NVIDIA driver 525 or newer (GPU image only; CPU image runs without one). An older driver surfaces as a CUDA init error on the first transcription. Whisper (CTranslate2) runs on Maxwell (GTX 9xx) through Blackwell (RTX 50xx). Parakeet (ONNX Runtime) runs on Maxwell through Blackwell, with RTX 50-series confirmed on one card, an RTX 5070 (#990). The GPU image pins cuDNN 9.10.2, the last release that supports cards older than Turing, so pre-Turing cards keep GPU Parakeet only while the image stays on that cuDNN line.
+- CUDA-capable GPU with NVIDIA driver 525 or newer (GPU image only; the CPU image needs none). An older driver surfaces as a CUDA init error on the first transcription.
+  - Whisper (CTranslate2) runs on Maxwell (GTX 9xx) through Blackwell (RTX 50xx).
+  - Parakeet (ONNX Runtime) runs on Maxwell through Blackwell, with RTX 50-series confirmed on one card, an RTX 5070 (#990).
+  - The GPU image pins cuDNN 9.10.2, the last release that supports cards older than Turing. Pre-Turing cards keep GPU Parakeet only while the image stays on that cuDNN line.
 - An LLM API key (Anthropic, OpenRouter, OpenAI-compatible, or an Ollama instance), or `LLM_PROVIDER=none` to run without an LLM ([details](llm-providers.md#running-without-an-llm))
 
 The GPU image is `ttlequals0/minuspod:<version>` and `:latest`. The CPU image is `ttlequals0/minuspod:<version>-cpu` and `:cpu`. See [Installation](installation.md) for variant selection.
 
 ## Supported topology
 
-The supported topology is one MinusPod container with multiple gunicorn workers and one local persistent `data` volume. SQLite coordinates those workers. Put remote transcription replicas behind their own endpoint for more transcription capacity.
+The supported topology is one MinusPod container with multiple gunicorn workers and one local persistent `data` volume. For more transcription capacity, put remote transcription replicas behind their own endpoint.
 
-Multiple MinusPod containers or hosts sharing the same SQLite database and data directory are not supported. Redis can share rate limits across workers or hosts, but it does not make the application database, process ownership records, or file operations safe for multiple app containers.
+Multiple MinusPod containers or hosts sharing the same SQLite database and data directory are not supported. Redis can share rate limits across workers or hosts, but it does not make the database, process ownership records, or file operations safe for multiple app containers.
 
 ## Minimum production environment
 
@@ -47,11 +50,15 @@ Set these three on day one:
 | `BASE_URL` | Public URL embedded in generated RSS feeds |
 | `MINUSPOD_MASTER_PASSPHRASE` | Encrypts provider keys and downloadable backups at rest. Store it separately from the backup. |
 
-Behind a reverse proxy or Cloudflare tunnel, also set `MINUSPOD_TRUSTED_PROXY_COUNT=1` (higher for multi-hop chains); see [Client IP for login lockout](security-and-storage.md#client-ip-for-login-lockout). Set `MINUSPOD_TRUSTED_PROXIES` to the proxy's address (default: loopback and private ranges), and set `MINUSPOD_BIND_ADDRESS=127.0.0.1` when the proxy is the only entry point.
+Behind a reverse proxy or Cloudflare tunnel, also set:
+
+- `MINUSPOD_TRUSTED_PROXY_COUNT=1` (higher for multi-hop chains); see [Client IP for login lockout](security-and-storage.md#client-ip-for-login-lockout).
+- `MINUSPOD_TRUSTED_PROXIES` to the proxy's address (default: loopback and private ranges).
+- `MINUSPOD_BIND_ADDRESS=127.0.0.1` when the proxy is the only entry point.
 
 ## Sub-path hosting
 
-To serve MinusPod at `https://host/minuspod/` instead of the host root, set `MINUSPOD_URL_PREFIX=/minuspod` and make `BASE_URL` end with the same prefix, for example `BASE_URL=https://host/minuspod`. The UI is then at `/minuspod/ui/`, the API at `/minuspod/api/v1/`, and feeds at `/minuspod/<slug>`. One image serves any prefix; there is no rebuild.
+To serve MinusPod at `https://host/minuspod/` instead of the host root, set `MINUSPOD_URL_PREFIX=/minuspod` and make `BASE_URL` end with the same prefix, for example `BASE_URL=https://host/minuspod`. The UI is then at `/minuspod/ui/`, the API at `/minuspod/api/v1/`, and feeds at `/minuspod/<slug>`. No rebuild is needed.
 
 The app works whether or not the proxy strips the prefix. Apache, forwarding the prefix unchanged:
 
@@ -92,7 +99,7 @@ curl http://localhost:8000/api/v1/health
 }
 ```
 
-A non-200 response or `"status": "degraded"` means one of the checks failed; inspect the container logs to find which. With `LLM_PROVIDER=none`, health does not report a missing model as a problem.
+A non-200 response or `"status": "degraded"` means a check failed; inspect the container logs to find which. With `LLM_PROVIDER=none`, a missing model is not reported as a problem.
 
 ## Common issues
 
@@ -116,7 +123,7 @@ curl -b cookies.txt -H "X-CSRF-Token: $CSRF" -X POST \
 docker-compose restart
 ```
 
-Cancellation is durable across gunicorn workers. A request can return HTTP 202 while the owner reaches its next cancellation check. The episode resets after that worker stops. If it dies, the next startup or admission pass marks the run interrupted and returns the episode and queue row to pending without using a retry attempt.
+Cancellation works across gunicorn workers. A request can return HTTP 202 while the owner reaches its next cancellation check, and the episode resets once that worker stops. If the worker dies, the next startup or admission pass marks the run interrupted and returns the episode and queue row to pending without using a retry attempt.
 
 ### Out of memory
 
@@ -124,14 +131,14 @@ First distinguish exhausted system RAM from CUDA VRAM using container logs, `doc
 
 | Backend | Action |
 | --- | --- |
-| faster-whisper | Reduce the model size in Settings > Transcription. `WHISPER_MODEL` seeds unset settings; editing it does not replace a saved choice. |
+| faster-whisper | Reduce the model size in Settings > AI and transcription > Transcription. `WHISPER_MODEL` seeds unset settings; editing it does not replace a saved choice. |
 | Parakeet | The model size is fixed. `WHISPER_MODEL=tiny` and Whisper compute-type changes have no effect. Free memory used by other workloads, use the CPU image with `WHISPER_DEVICE=cpu`, or select a remote transcriber. |
 | Remote API | Check memory on the transcription server as well as MinusPod. Reduce request/episode concurrency in the Whisper Pool settings when enabled. |
 | Any backend | Increase the container memory limit only if the host has capacity. Include audio buffers and any local LLM in the budget. |
 
 See [Installation > Parakeet sizing](installation.md#parakeet-sizing) and [resource measurement](installation.md#checking-resource-use) for capacity guidance. Episode duration alone does not establish peak memory.
 
-A worker killed by the kernel's OOM handler is recovered at the next restart or maintenance pass. A failed full/LLM reprocess preserves the episode's previous results.
+A worker killed by the kernel's OOM handler is recovered at the next restart or maintenance pass. A failed full/LLM reprocess keeps the episode's previous results.
 
 ### Claude API errors
 
@@ -153,7 +160,7 @@ If GPU not available, set `WHISPER_DEVICE=cpu` (slower but works).
 
 ## Backup and recovery
 
-Scheduled backups are under Settings > Data and security > Scheduled backups and are off by default. They create private, plaintext SQLite snapshots. A destination inside a directory MinusPod serves over HTTP is refused when saved and on every run; Back up now then answers 409 with the reason. The API path below creates an encrypted envelope when a master passphrase is configured.
+Scheduled backups are under Settings > Data and security > Scheduled backups and are off by default. They create private, plaintext SQLite snapshots. A destination inside a directory MinusPod serves over HTTP is refused when saved and on every run, and Back up now answers 409 with the reason. The API path below creates an encrypted envelope when a master passphrase is configured.
 
 ### On-demand SQLite backup (API)
 
@@ -164,7 +171,7 @@ curl -sS -b cookies.txt \
   http://localhost:8000/api/v1/system/backup
 ```
 
-When `MINUSPOD_MASTER_PASSPHRASE` is set, new downloads use the self-contained, authenticated `MPBK02` envelope and require the passphrase that created them. Legacy `MPBK01` downloads also require an intact database from the same instance for its KDF salt. See the authoritative [restore and passphrase rotation procedure](security-and-storage.md#restore-and-passphrase-rotation). Append `?encrypted=false` only when another protection layer covers the plaintext file. A script can send an [API token](api-and-webhooks.md#api-tokens) instead of the cookie; a token can download encrypted backups only.
+When `MINUSPOD_MASTER_PASSPHRASE` is set, new downloads use the self-contained `MPBK02` envelope and require the passphrase that created them. Legacy `MPBK01` downloads also require an intact database from the same instance. See [restore and passphrase rotation](security-and-storage.md#restore-and-passphrase-rotation). Append `?encrypted=false` only when another protection layer covers the plaintext file. A script can send an [API token](api-and-webhooks.md#api-tokens) instead of the cookie; a token can download encrypted backups only.
 
 ### Manual filesystem backup
 
@@ -184,9 +191,9 @@ Stop the service with `docker-compose stop`, then follow [Restore and passphrase
 
 ## SQLite diagnostics
 
-Settings > Data and security > Database stats shows journal mode, busy timeout, database and WAL sizes, free pages, slow statements, long transactions, and commit timing. Instrumentation counters cover the responding worker process and reset when it restarts.
+Settings > Data and security > Database stats shows journal mode, busy timeout, database and WAL sizes, free pages, slow statements, long transactions, and commit timing. Counters cover the responding worker process and reset when it restarts.
 
-Run a passive checkpoint from that panel or with `POST /api/v1/system/database/checkpoint`. A successful response reports `logPages`, `checkpointedPages`, and `durationMs`. HTTP 409 with `busy: true` means active readers prevented a complete checkpoint; it does not corrupt or discard the WAL.
+Run a passive checkpoint from that panel or with `POST /api/v1/system/database/checkpoint`. A successful response reports `logPages`, `checkpointedPages`, and `durationMs`. HTTP 409 with `busy: true` means active readers prevented a complete checkpoint; the WAL is not corrupted or discarded.
 
 ## Updating
 
@@ -202,11 +209,11 @@ docker-compose -f docker-compose.cpu.yml up -d
 
 Database migrations run automatically on startup. Take a backup (see above) before pulling a major version.
 
-Rolling back to 2.101.34 is not supported, but it does not corrupt data. If the LLM provider was set to None, set a real provider before rolling back, because the older version does not know `none` and falls back to the Anthropic client. Match history and waveform peaks files written by the newer version are ignored by the older one.
+Rolling back to 2.101.34 is not supported, but it does not corrupt data. If the LLM provider was set to None, set a real provider before rolling back: the older version does not know `none` and falls back to the Anthropic client. The older version ignores match history and waveform peaks files written by the newer one.
 
-The shipped Compose files allow 360 seconds for container shutdown. Keep `MINUSPOD_STOP_GRACE_PERIOD` longer than `GUNICORN_GRACEFUL_TIMEOUT` (330 seconds), which in turn must outlast `MINUSPOD_SHUTDOWN_DRAIN_SECONDS` (300 seconds). Shutdown stops new admission and gives active processing that drain window before workers exit. Interrupted work remains pending for recovery.
+The shipped Compose files allow 360 seconds for container shutdown. Keep `MINUSPOD_STOP_GRACE_PERIOD` longer than `GUNICORN_GRACEFUL_TIMEOUT` (330 seconds), which must outlast `MINUSPOD_SHUTDOWN_DRAIN_SECONDS` (300 seconds). Shutdown stops new admission and gives active processing that drain window before workers exit. Interrupted work remains pending for recovery.
 
-Portainer and similar stack managers keep a saved Compose definition. Pulling a repository file or image does not update it. When an upgrade changes settings such as `stop_grace_period`, copy the change into the live stack before redeploying.
+Portainer and similar stack managers keep a saved Compose definition that pulling a repository file or image does not update. When an upgrade changes settings such as `stop_grace_period`, copy the change into the live stack before redeploying.
 
 ## Logs
 
@@ -233,7 +240,7 @@ For remote access without port forwarding, set `TUNNEL_TOKEN` and `MINUSPOD_TRUS
 
 ### Upload size behind a proxy
 
-MinusPod's own limit is the Max upload size setting (default 1024 MB; see [Local upload size limit](configuration.md#local-upload-size-limit)). A proxy in front of it can reject a larger upload first, and that rejection never reaches MinusPod.
+MinusPod's own limit is the Max upload size setting (default 1024 MB; see [Local upload size limit](configuration.md#local-upload-size-limit)). A proxy in front of it can reject a larger upload first, before it reaches MinusPod.
 
 - Cloudflare caps request bodies at 100 MB on the Free, Pro and Business plans and returns its own 413. Uploads larger than that need a direct route: a VPN, a LAN address, or an Enterprise plan.
 - nginx defaults `client_max_body_size` to 1 MB. Match it to the MinusPod setting:
@@ -255,7 +262,7 @@ location / {
 - `SESSION_COOKIE_SECURE=auto` follows `BASE_URL`. Set it explicitly only for an unusual proxy setup.
 - RSS URLs are public by default. Authenticated Feeds adds an existing global credential or a revocable key scoped to one feed. Treat every credential-bearing URL like a password.
 - Cloudflare Tunnel or a VPN is recommended for remote access. Direct port-forwarding works but skips Cloudflare's WAF.
-- The compose file runs the container with `no-new-privileges` and `cap_drop: ALL`, then adds back only the capabilities the entrypoint needs to drop root and fix volume ownership (`SETUID`, `SETGID`, `CHOWN`, `DAC_OVERRIDE`, `FOWNER`). Keep the `cap_add` block as-is: removing it leaves a bare `cap_drop: ALL`, which crash-loops the container before gunicorn starts. The same block is mirrored in `docker-compose.cpu.yml`.
+- The compose file runs the container with `no-new-privileges` and `cap_drop: ALL`, then adds back only the capabilities the entrypoint needs to drop root and fix volume ownership (`SETUID`, `SETGID`, `CHOWN`, `DAC_OVERRIDE`, `FOWNER`). Keep the `cap_add` block: removing it leaves a bare `cap_drop: ALL`, which crash-loops the container before gunicorn starts. `docker-compose.cpu.yml` has the same block.
 
 ---
 

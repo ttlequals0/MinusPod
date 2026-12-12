@@ -14,7 +14,7 @@ MinusPod has a built-in podcast search on the Add Feed page. It uses Apple's iTu
 
 ![Podcast search on the Add Feed page, Dracula dark theme](images/podcast-search-dark.png)
 
-You can also find RSS feeds manually:
+To find RSS feeds manually:
 
 1. **Podcast website** - Look for "RSS" link in footer or subscription options
 2. **Apple Podcasts** - Search on [podcastindex.org](https://podcastindex.org) using the Apple Podcasts URL
@@ -58,7 +58,8 @@ publisher's original audio, disable those timed interactions until the player
 has a matching transcript or a time mapping. Do not use the cut transcript's
 timestamps to locate ads in the original audio.
 
-See [Podcasting 2.0](podcasting-2.0.md#regenerated-for-the-processed-audio)
+This uses MinusPod's existing RSS and WebVTT interfaces; no server patch is
+needed. See [Podcasting 2.0](podcasting-2.0.md#regenerated-for-the-processed-audio)
 for how transcripts are adjusted after cuts.
 
 ### Audiobookshelf
@@ -73,9 +74,9 @@ This is a comma-separated list of domains excluded from Audiobookshelf's SSRF fi
 
 ### Feeds on a private or LAN host
 
-MinusPod validates feed source URLs and blocks private/loopback/LAN addresses by default (SSRF protection). If a feed source is on a private address (a LAN Audiobookshelf server or a self-hosted feed), you have two options:
+MinusPod blocks private, loopback and LAN feed source addresses by default (SSRF protection). If a feed source is on a private address (a LAN Audiobookshelf server or a self-hosted feed), there are two options:
 
-- Recommended: list only the hosts you need in `MINUSPOD_PRIVATE_FEED_HOSTS`, a comma-separated mix of hostnames, IP addresses and CIDR ranges, for example `MINUSPOD_PRIVATE_FEED_HOSTS=nas.lan,192.168.1.0/24`. A hostname entry allows that exact name (case-insensitive) on any private address. An IP or CIDR entry allows any hostname that resolves entirely inside the range. Loopback, link-local, unspecified and cloud metadata addresses are allowed only by an exact single-address entry (a bare IP, `/32` or `/128`): never by a hostname, and never by a wider range such as `127.0.0.0/8`, `169.254.0.0/16` or `fd00::/8`. Other private hosts stay blocked.
+- Recommended: list only the hosts you need in `MINUSPOD_PRIVATE_FEED_HOSTS`, a comma-separated mix of hostnames, IP addresses and CIDR ranges, for example `MINUSPOD_PRIVATE_FEED_HOSTS=nas.lan,192.168.1.0/24`. A hostname entry allows that exact name (case-insensitive) on any private address. An IP or CIDR entry allows any hostname that resolves entirely inside the range. Loopback, link-local, unspecified and cloud metadata addresses are allowed only by an exact single-address entry (a bare IP, `/32` or `/128`), never by a hostname or a wider range such as `127.0.0.0/8`, `169.254.0.0/16` or `fd00::/8`. Other private hosts stay blocked.
 - All or nothing: `MINUSPOD_ALLOW_PRIVATE_FEED_HOSTS=true` allows every private feed source address and skips the port check.
 
 Feed URLs must use port 80, 443, 8080 or 8443, otherwise the add fails with "Blocked port". To use another port on a listed host, add it to the entry as `host:port`, for example `MINUSPOD_PRIVATE_FEED_HOSTS=nas.lan:8000,192.168.1.7:3000,[fd00::5]:3000`. The entry also allows that host on the default ports, opens only that exact port, and applies to a hostname or a single IP, not a CIDR range.
@@ -92,9 +93,12 @@ If a WAF rule on the feed host filters by user agent, it must accept the Pocket 
 
 ### Pocket Casts transcripts
 
-MinusPod adds the `podcast:transcript` tag to an episode only once a transcript exists for it, and that happens after the episode is processed. It also needs **Generate VTT Transcripts** turned on (see [Transcripts](#transcripts) above). Until then the served feed carries no transcript URL for the episode, and a publisher's transcript is never passed through on a processed episode, because its timestamps would not match the cut audio. A pass-through episode is the exception: MinusPod imports a timed upstream transcript and serves it from its own URL. See [Podcasting 2.0](podcasting-2.0.md#regenerated-for-the-processed-audio).
+MinusPod adds the `podcast:transcript` tag to an episode only after it is processed and a transcript exists. **Generate VTT Transcripts** must also be on (see [Transcripts](#transcripts) above). Until then the served feed carries no transcript URL for the episode.
 
-An episode Pocket Casts read before it was processed therefore has no transcript from the feed until Pocket Casts reads the feed again. For such an episode the app may show its own transcript option, which can need a Pocket Casts subscription, while other episodes of the same podcast show the feed's transcript. If an episode still shows no feed transcript after it is processed, use the `?fresh=1` workaround below.
+- A publisher's transcript is never passed through on a processed episode, because its timestamps would not match the cut audio.
+- A pass-through episode is the exception: MinusPod imports a timed upstream transcript and serves it from its own URL. See [Podcasting 2.0](podcasting-2.0.md#regenerated-for-the-processed-audio).
+
+An episode Pocket Casts read before it was processed has no feed transcript until the app reads the feed again. The app may show its own transcript option for it, which can need a Pocket Casts subscription. If an episode still shows no feed transcript after it is processed, use the `?fresh=1` workaround below.
 
 ### Check the feed
 
@@ -118,10 +122,9 @@ feed and add it again.
 Pocket Casts fetches feeds from its own servers and keeps what it fetched for a
 feed URL. If you first added a URL while it returned the wrong content (a wrong
 address, the private tag off, or ads not yet removed), removing and re-adding
-the same URL can keep showing the old copy. Adding the feed
-again under a URL Pocket Casts has not seen works around it. Append a query string such
-as `?fresh=1`, or `&fresh=1` after an existing `?key=`. MinusPod ignores unknown
-query parameters and serves the same feed.
+that URL can keep showing the old copy.
+
+To work around it, add the feed under a URL Pocket Casts has not seen: append `?fresh=1`, or `&fresh=1` after an existing `?key=`. MinusPod ignores unknown query parameters and serves the same feed.
 
 ## Episode type
 

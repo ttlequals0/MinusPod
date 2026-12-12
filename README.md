@@ -26,9 +26,9 @@ https://github.com/user-attachments/assets/2078724e-ca79-4368-a901-3817f9a0d213
 - Five per-feed [processing modes](https://docs.minuspod.app/workflows/), from full detection to pass-through
 
 **Transcription and LLMs**
-- Transcribe locally with faster-whisper or NVIDIA Parakeet on GPU or CPU, or remotely through whisper.cpp, Groq, OpenAI, or OpenVINO. [Transcription](https://docs.minuspod.app/transcription/)
+- Transcribe locally with faster-whisper (the default) or NVIDIA Parakeet (the recommended local backend) on GPU or CPU, or remotely through whisper.cpp, Groq, OpenAI, or OpenVINO. [Transcription](https://docs.minuspod.app/transcription/)
 - Anthropic, OpenRouter, Ollama, System One, or any OpenAI-compatible endpoint, switchable at runtime with per-stage models and editable prompts. [LLM providers](https://docs.minuspod.app/llm-providers/)
-- Or no LLM at all. With the provider set to None, MinusPod cuts only ads it already knows: learned patterns, AdSieve patterns, and SponsorBlock marks on YouTube. A fresh install finds little on a regular podcast feed until you mark ads. [Running without an LLM](https://docs.minuspod.app/llm-providers/#running-without-an-llm)
+- Or no LLM at all. With the provider set to None, MinusPod cuts only ads it already knows: learned patterns, AdSieve patterns, and SponsorBlock marks on YouTube. [Running without an LLM](https://docs.minuspod.app/llm-providers/#running-without-an-llm)
 - A/B routing between two providers, [failover](https://docs.minuspod.app/failover/) to a standby, rate-limit holds, a weekly processing schedule, and an offline queue for self-hosted endpoints
 
 **Patterns and sponsors**
@@ -64,15 +64,19 @@ The full pipeline, including the verification pass, sliding windows, pattern lea
 
 ## Choose a setup
 
-- With an LLM (recommended for regular podcast feeds): the LLM reads the transcript and finds ads on any show from the first episode. The [ad reviewer](https://docs.minuspod.app/configuration/#ad-reviewer) is on by default for new installs. It checks each proposed cut once and fixes boundaries. An upgraded install keeps its old setting, so turn it on under Settings if it is off.
-- Without an LLM (provider None): MinusPod only cuts ads it already knows or that something else marks. Learned text patterns and audio fingerprints (made when you mark, confirm or adjust ads), AdSieve patterns and, on YouTube feeds, SponsorBlock marks cut on their own. Audio cues only snap edges and back up other detections. The cross-fetch differential cuts only when another detector or a matched cue agrees, and holds the region for review otherwise. It fits a YouTube-only instance, an instance that already has patterns for its shows, or a setup where zero LLM cost matters more than coverage.
+- With an LLM (recommended for regular podcast feeds): the LLM reads the transcript and finds ads on any show from the first episode. The [ad reviewer](https://docs.minuspod.app/configuration/#ad-reviewer) is on by default for new installs and checks each proposed cut once. An upgraded install keeps its old setting, so turn the reviewer on under Settings if it is off.
+- Without an LLM (provider None): MinusPod cuts only ads it already knows or that something else marks.
+  - Learned text patterns and audio fingerprints (made when you mark, confirm or adjust ads), AdSieve patterns and, on YouTube feeds, SponsorBlock marks cut on their own.
+  - Audio cues only snap edges and back up other detections.
+  - The cross-fetch differential cuts only when another detector or a matched cue agrees, and otherwise holds the region for review.
+  - Fits a YouTube-only instance, an instance that already has patterns for its shows, or a setup where zero LLM cost matters more than coverage.
 
 A fresh install without an LLM usually finishes a regular podcast episode with zero ads found, because no known pattern matched. Use an LLM provider (a small hosted model or local Ollama both work, see [Recommended models](https://docs.minuspod.app/llm-providers/#recommended-models)) or mark ads by hand to teach it. More in [Running without an LLM](https://docs.minuspod.app/llm-providers/#running-without-an-llm).
 
 ## Requirements
 
-- Docker on an amd64 or arm64 host. An NVIDIA GPU speeds up local transcription but is not required. On an Apple silicon Mac the CPU image runs natively as arm64, but Docker cannot pass the Mac GPU to a container, so transcription runs on the CPU.
-- An LLM: an Anthropic or [OpenRouter](https://openrouter.ai) API key, [Ollama](https://ollama.com) for local inference, a System One credential, or any OpenAI-compatible endpoint. An LLM is optional. Set `LLM_PROVIDER=none` to run without one, as described in [Running without an LLM](https://docs.minuspod.app/llm-providers/#running-without-an-llm). Without an LLM, SponsorBlock covers YouTube feeds only.
+- Docker on an amd64 or arm64 host. An NVIDIA GPU speeds up local transcription but is not required. On an Apple silicon Mac the CPU image runs natively as arm64, and transcription runs on the CPU because Docker cannot pass the Mac GPU to a container.
+- An LLM: an Anthropic or [OpenRouter](https://openrouter.ai) API key, [Ollama](https://ollama.com) for local inference, a System One credential, or any OpenAI-compatible endpoint. An LLM is optional: set `LLM_PROVIDER=none` to run without one ([Running without an LLM](https://docs.minuspod.app/llm-providers/#running-without-an-llm)). Without an LLM, SponsorBlock covers YouTube feeds only.
 
 Whisper and Parakeet sizing and RAM/VRAM figures are in [Installation](https://docs.minuspod.app/installation/#memory-requirements).
 
@@ -99,13 +103,17 @@ docker compose up -d                              # NVIDIA GPU image
 docker compose -f docker-compose.cpu.yml up -d    # CPU image, no GPU needed
 ```
 
-Open `http://localhost:8000/ui/`, set an application password, and add a feed. The GPU image is amd64 with the NVIDIA container runtime; the CPU image runs natively on amd64 and arm64. On Apple silicon Macs, use the CPU image and set `WHISPER_BACKEND=openai-api` for faster transcription (see [Transcription](https://docs.minuspod.app/transcription/)). Both read the same `.env` and `data/` directory. On Windows or macOS with Docker Desktop, follow the [Docker Desktop guide](https://docs.minuspod.app/docker-desktop/) for step-by-step commands.
+Open `http://localhost:8000/ui/`, set an application password, and add a feed.
+
+- The GPU image is amd64 and needs the NVIDIA container runtime. The CPU image runs natively on amd64 and arm64. Both read the same `.env` and `data/` directory.
+- On Apple silicon Macs, use the CPU image and set `WHISPER_BACKEND=openai-api` for faster transcription (see [Transcription](https://docs.minuspod.app/transcription/)).
+- On Windows or macOS with Docker Desktop, follow the [Docker Desktop guide](https://docs.minuspod.app/docker-desktop/).
 
 Adding the first podcast on a phone, from the search to playing it in a podcast app:
 
 https://github.com/user-attachments/assets/8a997cba-20a1-40aa-b437-058d57306f45
 
-`MINUSPOD_MASTER_PASSPHRASE` encrypts provider keys at rest, so set it before you store any. Remote first-time setup, public processing, and the slower `stable` release channel are covered in [Installation](https://docs.minuspod.app/installation/#quick-start).
+`MINUSPOD_MASTER_PASSPHRASE` encrypts provider keys at rest, so set it before you store any. Remote first-time setup, public processing, and the slower `stable` release channel are in [Installation](https://docs.minuspod.app/installation/#quick-start).
 
 ## Documentation
 

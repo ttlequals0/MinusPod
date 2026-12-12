@@ -16,9 +16,9 @@ MinusPod ships on two channels from the same version line.
 | Stable  | `stable` (GPU), `stable-cpu` (CPU multi-arch) | An edge release that has soaked in production and been promoted |
 
 Every release is tagged `v<version>` and published as a GitHub
-pre-release whose notes cover every CHANGELOG.md section shipped since
-the previous release. That is usually one section; when a PR bumped the
-version more than once before merging, the notes roll up all of them. The [releases page](https://github.com/ttlequals0/MinusPod/releases)
+pre-release. Its notes cover every CHANGELOG.md section shipped since
+the previous release, which is more than one when a PR bumped the
+version several times. The [releases page](https://github.com/ttlequals0/MinusPod/releases)
 shows the full stream. Stable releases are the non-pre-release entries and
 carry curated, operator-facing notes.
 
@@ -42,13 +42,12 @@ carry curated, operator-facing notes.
    (`.github/workflows/release-tags.yml`), which moves `latest` to the
    new GPU image and `cpu` to the new CPU image (waiting up to 10
    minutes for the CPU build to finish). The workflow skips itself when
-   the published release is not the newest one, so retroactively
-   publishing an old version never moves the edge tags backwards.
+   the published release is not the newest one, so publishing an old
+   version never moves the edge tags backwards.
 
 The GPU image is amd64-only. The CPU workflow publishes one manifest for
-amd64 and arm64 on native GitHub runners. Use `promote_cpu_tag=true` only
-for a manual, out-of-band move of `:cpu`; the normal release flow moves it
-from the published pre-release.
+amd64 and arm64. Use `promote_cpu_tag=true` only for a manual move of
+`:cpu`; the normal release flow moves it from the published pre-release.
 
 ## Promotion to stable (maintainer)
 
@@ -67,23 +66,19 @@ against it.
 
 ## Container smoke check (before pushing a built image)
 
-The test suite runs with the repo root on `PYTHONPATH`, but gunicorn's
-boot path inside the container only has `/app/src` on `sys.path` (see
-`gunicorn.conf.py`). A module-level import that only resolves with the
-repo root on the path passes the test suite but crash-loops every
-worker in the container. `tests/unit/test_container_import_paths.py`
-catches this in CI by reproducing the narrower boot path in a
-subprocess. The check below confirms it on the real image.
-
-After building an image locally and before pushing it, run:
+Inside the container, gunicorn's boot path has only `/app/src` on
+`sys.path` (see `gunicorn.conf.py`), while the test suite also has the repo
+root. A module-level import that needs the repo root passes the tests but
+crash-loops every worker. `tests/unit/test_container_import_paths.py`
+catches this in CI. After building an image locally and before pushing it,
+confirm it on the real image:
 
 ```
 docker run --rm --entrypoint python <image> -c "import sys; sys.path.insert(0,'/app/src'); import database, main_app"
 ```
 
 If this fails, do not push the image. The cause is almost always a
-module-level import that only resolves when the repo root is on
-`sys.path`. Fix it before rebuilding.
+module-level import that needs the repo root on `sys.path`. Fix it before rebuilding.
 
 ## Comparing the old and new audio matcher
 
@@ -100,26 +95,23 @@ PYTHONPATH=src .venv/bin/python scripts/compare_fingerprint_matchers.py \
   --out /path/outside/the/repo/report [--limit 50] [--podcast example-podcast] [--redact]
 ```
 
-The database is opened read-only and the script never uses the network.
-It refuses a database inside the live data directory and an output
-directory inside the repo. Episode fingerprints are cached under the
-output directory, so reruns are fast. The report names podcast slugs and
-episode ids, so keep it out of public issues and PRs, or pass `--redact`
-to replace slugs, episode ids and sponsors with stable hashes.
+- The database is opened read-only and the script never uses the network.
+- It refuses a database inside the live data directory and an output directory inside the repo.
+- Episode fingerprints are cached under the output directory, so reruns are fast.
+- The report names podcast slugs and episode ids. Keep it out of public issues and PRs, or pass `--redact` to replace slugs, episode ids and sponsors with stable hashes.
 
 The exit code is the release gate: 0 passes, 2 fails, 1 means an error.
 
-The gate fails when the new matcher loses a match the old matcher
-made in scope with an old score of 0.70 or more, and `explain_match`
-does not name a rejecting gate for it. It also fails if a kept remainder
-lies outside the span of the match it was clipped from. A remainder is
-the part of a match that is kept after a stronger match takes the rest,
-and the report gives their number and total length. A loss that does name
-a gate (coverage, evidence, similarity, contrast, not distinctive) does
-not fail the run but appears in the report for the maintainer to judge. A lost match that another pattern's new
-match covers by more than half is listed as superseded and does not block.
-Old matches scoring 0.65 to 0.70 that were lost are listed with a blank
-verdict column and never block.
+The gate fails when either of these holds:
+
+- The new matcher loses an in-scope match the old matcher made with an old score of 0.70 or more, and `explain_match` names no rejecting gate for it.
+- A kept remainder lies outside the span of the match it was clipped from. A remainder is the part of a match kept after a stronger match takes the rest; the report gives their number and total length.
+
+These do not block:
+
+- A loss that names a gate (coverage, evidence, similarity, contrast, not distinctive) appears in the report for the maintainer to judge.
+- A lost match that another pattern's new match covers by more than half is listed as superseded.
+- Lost old matches scoring 0.65 to 0.70 are listed with a blank verdict column.
 
 The remaining sections never change the exit code. They list:
 
