@@ -18,8 +18,8 @@ logger = logging.getLogger(__name__)
 
 BATCH = 50
 MAX_BACKOFF = timedelta(hours=24)
-TERMINAL = ('llm', 'exhausted', 'done')
 # Terminal, but a cut episode keeps being re-checked until the watch ceiling.
+TERMINAL = ('llm', 'exhausted', 'done')
 IN_FLIGHT = ('pending', 'processing')
 RETRY_SOON = sponsorblock.RETRY_SOON
 # An existing marker covering this share of a new segment already decides that span.
@@ -133,7 +133,7 @@ def _recheck_candidates(db, row, marks, new_uuids) -> list[dict]:
     if not found:
         return []
     rejected = db.get_false_positive_corrections(row['podcast_id'], row['episode_id'])
-    existing = parse_ad_markers((db.get_episode(row['slug'], row['episode_id']) or {}).get('ad_markers_json')) or []
+    existing = parse_ad_markers(db.get_episode_ad_markers_json(row['id'])) or []
     out = []
     for m in found:
         if overlaps_any_span(rejected, m['start'], m['end']):
@@ -145,11 +145,6 @@ def _recheck_candidates(db, row, marks, new_uuids) -> list[dict]:
     return out
 
 
-def _recut_ready(slug, episode_id) -> bool:
-    from main_app.pipeline import sponsorblock as sb_stage
-    return sb_stage.recut_ready(slug, episode_id)
-
-
 def _queue_recheck_recut(db, row, podcast):
     """Queue a recut that adds the stored new markers; the served episode stays published until it starts."""
     db.upsert_episode(row['slug'], row['episode_id'], reprocess_mode='recut', reprocess_requested_at=utc_now_iso(),
@@ -157,9 +152,34 @@ def _queue_recheck_recut(db, row, podcast):
     try:
         queue_for_processing(db, row, podcast)
     except Exception:
-        db.upsert_episode(row['slug'], row['episode_id'], reprocess_mode=None, reprocess_requested_at=None)
-        db.update_episode_sponsorblock_by_pk(row['id'], sb_recut_markers=None)
+        db.upsert_episode(row['slug'], row['episode_id'], reprocess_mode=None, reprocess_requested_at=None,
+                          reprocess_source=None)
+        db.release_recheck_markers(row['slug'], row['episode_id'])
         raise
+
+
+def _recheck_outcome(db, row, marks, next_at):
+    """The row fields to settle after a re-check, plus the markers to cut and the new and fetched UUID sets."""
+    # Lazy: main_app builds Storage on import.
+    from main_app.pipeline import sponsorblock as sb_stage
+    slug, episode_id = row['slug'], row['episode_id']
+    fetched = {seg['UUID'] for seg in marks if seg.get('UUID')}
+    stored = row.get('sb_seen_uuids')
+    seen = set(load_json_list(stored))
+    new = fetched - seen
+    fields = {'sb_next_check_at': next_at, 'sb_last_error': None}
+    markers = []
+    if new:
+        fields['sb_seen_uuids'] = json.dumps(sorted(seen | fetched))
+        if stored is not None and row.get('original_duration'):
+            markers = _recheck_candidates(db, row, marks, new)
+    if markers and not sb_stage.recut_ready(slug, episode_id):
+        logger.info(f"[{slug}:{episode_id}] SponsorBlock re-check: {len(new)} new segment(s), no retained "
+                    f"original to recut; recorded as seen")
+        markers = []
+    if markers:
+        fields['sb_recut_markers'] = json.dumps(markers)
+    return fields, markers, new, fetched
 
 
 def _recheck_row(db, row, podcast, resolved, now) -> bool:
@@ -181,22 +201,7 @@ def _recheck_row(db, row, podcast, resolved, now) -> bool:
         db.settle_sponsorblock_recheck(pk, expected, sb_next_check_at=(now + gap).isoformat(),
                                        sb_last_error='SponsorBlock request failed')
         return True
-    fetched = {seg['UUID'] for seg in marks if seg.get('UUID')}
-    stored = row.get('sb_seen_uuids')
-    seen = set(load_json_list(stored))
-    new = fetched - seen
-    fields = {'sb_next_check_at': next_at, 'sb_last_error': None}
-    markers = []
-    if new:
-        fields['sb_seen_uuids'] = json.dumps(sorted(seen | fetched))
-        if stored is not None and row.get('original_duration'):
-            markers = _recheck_candidates(db, row, marks, new)
-    if markers and not _recut_ready(slug, episode_id):
-        logger.info(f"[{slug}:{episode_id}] SponsorBlock re-check: {len(new)} new segment(s), no retained "
-                    f"original to recut; recorded as seen")
-        markers = []
-    if markers:
-        fields['sb_recut_markers'] = json.dumps(markers)
+    fields, markers, new, fetched = _recheck_outcome(db, row, marks, next_at)
     if not db.settle_sponsorblock_recheck(pk, expected, **fields):
         return False
     if markers:

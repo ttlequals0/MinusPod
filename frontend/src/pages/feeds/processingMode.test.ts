@@ -10,7 +10,7 @@ describe('processingModeHint', () => {
   it('describes model-free detection for Standard under None without repeating the reason', () => {
     const hint = processingModeHint('standard', false);
     expect(hint.text).toBe(
-      'Detects ads with text patterns, audio fingerprints, audio cues and cross-fetch comparison, and cuts them out. The default for most feeds.',
+      'Cuts ads found by text patterns, audio fingerprints and SponsorBlock marks. Audio cues and cross-fetch comparison only assist. The default for most feeds.',
     );
     expect(hint.text).not.toContain('LLM provider');
   });

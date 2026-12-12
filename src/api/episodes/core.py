@@ -380,7 +380,7 @@ def get_episode(slug, episode_id):
             pass
 
     all_buckets = [*ad_markers, *rejected_ad_markers, *pending_review_markers, *kept_markers]
-    sb_markers = [m for m in all_buckets if sbv.is_sponsorblock_marker(m)] if is_youtube_feed(podcast) else []
+    sb_markers = [m for m in all_buckets if sbv.has_sb_uuid(m)] if is_youtube_feed(podcast) else []
     if sb_markers:
         own, votes = sbv.own_uuids(episode), sbv.votes_cast(episode)
         for marker in sb_markers:

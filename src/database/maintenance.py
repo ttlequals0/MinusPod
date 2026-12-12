@@ -11,7 +11,8 @@ from config import (
     resolve_unfetched_retention_days,
 )
 from database.fingerprint_cleanup import delete_pattern_dependents, move_matches
-from utils.community_tags import PATTERN_SOURCE_SPONSORBLOCK, own_source_sql
+from utils.community_tags import own_source_sql
+from utils.pattern_merge import is_local_only
 from utils.sql import chunked
 from utils.time import ISO_FORMAT, utc_now
 
@@ -395,7 +396,7 @@ class MaintenanceMixin:
                        source = CASE WHEN ? THEN 'sponsorblock' ELSE source END
                    WHERE id = ?''',
                 [total_confirmations, total_false_positives, final_sponsor_id,
-                 any(p['source'] == PATTERN_SOURCE_SPONSORBLOCK for p in patterns), keep_id]
+                 any(is_local_only(dict(p)) for p in patterns), keep_id]
             )
 
             # Update corrections to point to the kept pattern

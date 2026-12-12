@@ -70,13 +70,12 @@ from database.fingerprint_cleanup import delete_matches_for_missing_episodes
 from database.fingerprint_matches import BACKFILL_GATE, OUT_OF_SCOPE_LOG_CAP
 from database.schema.deferred import DeferredUpgradeMixin
 from utils.platform_hosts import platform_for_urls
-from database.ad_scope import AD_SCOPE_VERSION_SQL, PLATFORM_SCOPE_GATE, seed_ad_scope_tables_once
+from database.ad_scope import AD_SCOPE_VERSION_SQL, PLATFORM_SCOPE_GATE, SPONSORBLOCK_SOURCE_GATE, seed_ad_scope_tables_once
 from database.patterns import PATTERN_CATALOG_VERSION_SQL, _parse_bounds
 from database.podcasts import normalize_network_id
 from database.community_stats import COMMUNITY_ACTIVITY_GATE
 
-SPONSORBLOCK_SOURCE_GATE = 'ad_patterns_sponsorblock_source_v1'
-from database.settings import HOLD_FOR_REVIEW_UPGRADE_MARKER, migration_recorded as _migration_done, registry_default
+from database.settings import ENABLE_AD_REVIEW_GATE, HOLD_FOR_REVIEW_UPGRADE_MARKER, migration_recorded as _migration_done, registry_default
 from database.search import (
     SEARCH_CHANGE_JOURNAL_DDL,
     SEARCH_CHANGE_TRIGGERS_SQL,
@@ -2878,25 +2877,7 @@ class SchemaMixin(DeferredUpgradeMixin):
     def _run_ad_patterns_sponsorblock_source(self, conn, gate=SPONSORBLOCK_SOURCE_GATE):
         """One-shot: rebuild ad_patterns so its source CHECK allows 'sponsorblock', then retag provable
         SponsorBlock-learned rows; never raises, rolls back and retries on the next start."""
-        try:
-            if _migration_done(conn, gate):
-                return
-            table_sql = conn.execute(
-                "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'ad_patterns'").fetchone()
-            if table_sql is None:
-                return
-        except Exception as e:
-            conn.rollback()
-            logger.error(f"ad_patterns sponsorblock source check failed, retrying on the next start: {e}")
-            return
-        conn.commit()
-        conn.execute('PRAGMA foreign_keys = OFF')
-        try:
-            conn.execute('BEGIN IMMEDIATE')
-            started = time.monotonic()
-            copied = 0
-            if "'sponsorblock'" not in (table_sql['sql'] or ''):
-                copied = self._rebuild_ad_patterns(conn)
+        def retag(conn):
             try:
                 ids, left = sponsorblock_backfill_candidates(conn)
             except sqlite3.Error as e:
@@ -2907,59 +2888,51 @@ class SchemaMixin(DeferredUpgradeMixin):
                 conn.execute(
                     f"UPDATE ad_patterns SET source = 'sponsorblock' WHERE source = 'local' "  # noqa: S608
                     f"AND id IN ({', '.join('?' * len(chunk))})", chunk)
-            conn.execute("INSERT INTO schema_migrations (name) VALUES (?)", (gate,))
-            conn.commit()
-            logger.info(f"Migration: ad_patterns sponsorblock source ({copied} rows rebuilt, {len(ids)} retagged, "
-                        f"{left} learned YouTube-feed patterns left as they were, {time.monotonic() - started:.2f}s)")
-        except Exception as e:
-            conn.rollback()
-            if getattr(e, 'sqlite_errorcode', None) == sqlite3.SQLITE_FULL or 'disk is full' in str(e).lower():
-                logger.error(
-                    "The ad_patterns upgrade ran out of free disk space and was rolled back; no data "
-                    "changed. Free enough disk space for a second copy of the patterns table and restart. "
-                    f"The SponsorBlock pattern source stays unavailable until then: {e}")
-            else:
-                logger.error(f"ad_patterns sponsorblock source rebuild failed and was rolled back, "
-                             f"retrying on the next start: {e}")
-        finally:
-            conn.execute('PRAGMA foreign_keys = ON')
+            return f"{len(ids)} retagged, {left} learned YouTube-feed patterns left as they were"
+        self._run_ad_patterns_rebuild(conn, gate, 'sponsorblock source', "'sponsorblock'", after=retag)
 
     def _run_ad_patterns_platform_scope(self, conn, gate=PLATFORM_SCOPE_GATE):
         """One-shot: rebuild ad_patterns so its scope CHECK allows 'platform'; never raises."""
+        self._run_ad_patterns_rebuild(conn, gate, 'platform scope', "'platform'", record_if_present=True)
+
+    def _run_ad_patterns_rebuild(self, conn, gate, label, marker, after=None, record_if_present=False):
+        """Gated ad_patterns rebuild for a CHECK change; after(conn) runs in the same transaction. Never raises."""
         try:
-            if conn.execute("SELECT 1 FROM schema_migrations WHERE name = ?", (gate,)).fetchone():
+            if _migration_done(conn, gate):
                 return
             table_sql = conn.execute(
                 "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'ad_patterns'").fetchone()
             if table_sql is None:
                 return
-            if "'platform'" in (table_sql['sql'] or ''):
+            present = marker in (table_sql['sql'] or '')
+            if present and record_if_present:
                 conn.execute("INSERT OR IGNORE INTO schema_migrations (name) VALUES (?)", (gate,))
                 conn.commit()
                 return
         except Exception as e:
             conn.rollback()
-            logger.error(f"ad_patterns platform scope check failed, retrying on the next start: {e}")
+            logger.error(f"ad_patterns {label} check failed, retrying on the next start: {e}")
             return
         conn.commit()
         conn.execute('PRAGMA foreign_keys = OFF')
         try:
             conn.execute('BEGIN IMMEDIATE')
             started = time.monotonic()
-            copied = self._rebuild_ad_patterns(conn)
+            copied = 0 if present else self._rebuild_ad_patterns(conn)
+            detail = after(conn) if after else None
             conn.execute("INSERT INTO schema_migrations (name) VALUES (?)", (gate,))
             conn.commit()
-            logger.info(f"Migration: rebuilt ad_patterns for platform scope ({copied} rows, "
-                        f"{time.monotonic() - started:.2f}s)")
+            logger.info(f"Migration: ad_patterns {label} ({copied} rows rebuilt"
+                        f"{', ' + detail if detail else ''}, {time.monotonic() - started:.2f}s)")
         except Exception as e:
             conn.rollback()
             if getattr(e, 'sqlite_errorcode', None) == sqlite3.SQLITE_FULL or 'disk is full' in str(e).lower():
                 logger.error(
                     "The ad_patterns upgrade ran out of free disk space and was rolled back; no data "
                     "changed. Free enough disk space for a second copy of the patterns table and restart. "
-                    f"Platform scope stays unavailable until then: {e}")
+                    f"The {label} stays unavailable until then: {e}")
             else:
-                logger.error(f"ad_patterns platform scope rebuild failed and was rolled back, "
+                logger.error(f"ad_patterns {label} rebuild failed and was rolled back, "
                              f"retrying on the next start: {e}")
         finally:
             conn.execute('PRAGMA foreign_keys = ON')
@@ -3046,10 +3019,10 @@ class SchemaMixin(DeferredUpgradeMixin):
             conn.rollback()
             logger.error(f"Reviewer System One reset failed, retrying on the next start: {e}")
 
-    def _run_enable_ad_review_default(self, conn, gate='enable_ad_review_default_on_v1'):
+    def _run_enable_ad_review_default(self, conn, gate=ENABLE_AD_REVIEW_GATE):
         """One-shot: new installs get the reviewer on; an existing install keeps its effective value, written as a stored one; never raises."""
         try:
-            if conn.execute("SELECT 1 FROM schema_migrations WHERE name = ?", (gate,)).fetchone():
+            if _migration_done(conn, gate):
                 return
             if getattr(self, '_fresh_schema', False):
                 conn.execute(

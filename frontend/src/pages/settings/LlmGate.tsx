@@ -9,7 +9,7 @@ export function isLlmDisabledError(e: unknown): boolean {
   return e instanceof ApiError && e.status === 409 && getApiErrorCode(e) === 'llm_disabled';
 }
 
-export const NONE_SAVED_NOTE = `${LLM_DISABLED_REASON} No model calls are made. Ads are found by text patterns, audio fingerprints, audio cues and cross-fetch comparison. Text and audio matching need saved patterns. Mark ads to add them.`;
+export const NONE_SAVED_NOTE = `${LLM_DISABLED_REASON} No model calls are made. Ads are cut by text patterns, audio fingerprints and SponsorBlock marks on YouTube feeds. Audio cues and cross-fetch comparison only assist. Text and audio matching need saved patterns. Mark ads to add them.`;
 
 export const GENERATE_AS_AUTO_NOTE = `${LLM_DISABLED_REASON} Always generate behaves like Auto.`;
 

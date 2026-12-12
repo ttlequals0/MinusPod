@@ -2,6 +2,8 @@
 import json
 import logging
 
+from utils.markers import is_sponsorblock_marker
+
 logger = logging.getLogger('podcast.database')
 
 SPAN_TOLERANCE_S = 1.5
@@ -22,10 +24,6 @@ _CANDIDATES_SQL = """
     ORDER BY ap.id"""
 
 
-def _is_sponsorblock(marker: dict) -> bool:
-    return marker.get('source') == 'sponsorblock' or marker.get('detection_stage') == 'sponsorblock'
-
-
 def _span_is_sponsorblock(markers: list, start: float, end: float) -> bool:
     """True when a SponsorBlock marker holds the span and no other detector's marker overlaps it."""
     held = False
@@ -36,7 +34,7 @@ def _span_is_sponsorblock(markers: list, start: float, end: float) -> bool:
             lo, hi = float(marker['start']), float(marker['end'])
         except (KeyError, TypeError, ValueError):
             continue
-        if _is_sponsorblock(marker):
+        if is_sponsorblock_marker(marker):
             held = held or (lo - SPAN_TOLERANCE_S <= start and end <= hi + SPAN_TOLERANCE_S)
         elif min(hi, end) - max(lo, start) > OTHER_STAGE_OVERLAP_S:
             return False

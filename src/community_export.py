@@ -20,14 +20,13 @@ from utils.constants import canonical_sponsor_key, names_the_show
 from utils.language import get_pattern_language
 from utils.json_fields import decode_json_list
 from utils.pattern_edit import edit_state
-from utils.pattern_merge import is_own
+from utils.pattern_merge import is_local_only, is_own
 from utils.pattern_tiers import (
     SCOPE_TO_TIER, TIER_ALL, TIER_ID_FIELDS, TierResult, feed_facts, pattern_tiers, tier_id,
 )
 from utils.shared_rules import names_in_text
 from utils.community_tags import (
     CANONICAL_MONTHS,
-    PATTERN_SOURCE_SPONSORBLOCK,
     REASON_SPONSORBLOCK,
     REJECT_SPONSORBLOCK,
     CONSUMER_EMAIL_DOMAINS,
@@ -612,7 +611,7 @@ def check_readiness(
         if not pattern:
             reject(pid, None, ['pattern not found'], REJECT_NOT_FOUND)
             continue
-        if pattern.get('source') == PATTERN_SOURCE_SPONSORBLOCK:
+        if is_local_only(pattern):
             reject(pid, pattern, [REASON_SPONSORBLOCK], REJECT_SPONSORBLOCK)
             continue
         adsieve = not is_own(pattern)

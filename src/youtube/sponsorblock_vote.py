@@ -8,7 +8,7 @@ import requests
 from config import is_cut_marker
 from utils.app_version import app_user_agent
 from utils.json_fields import load_json_dict, load_json_list
-from utils.markers import find_marker_in_list, parse_ad_markers
+from utils.markers import find_marker_in_list, is_sponsorblock_marker, parse_ad_markers
 from utils.safe_http import URLTrust, safe_post
 from utils.time import utc_now_iso
 from youtube import settings as yt_settings
@@ -45,13 +45,13 @@ def own_uuids(episode: dict) -> set[str]:
             if isinstance(r, dict) and r.get('uuid')}
 
 
-def is_sponsorblock_marker(marker: dict) -> bool:
-    """A marker that came from SponsorBlock and carries a segment UUID."""
-    return marker.get('source') == 'sponsorblock' and bool(marker.get('sb_uuid'))
+def has_sb_uuid(marker: dict) -> bool:
+    """A SponsorBlock marker that carries a segment UUID."""
+    return is_sponsorblock_marker(marker) and bool(marker.get('sb_uuid'))
 
 
 def sponsorblock_markers(episode: dict) -> list[dict]:
-    return [m for m in parse_ad_markers(episode.get('ad_markers_json')) or [] if is_sponsorblock_marker(m)]
+    return [m for m in parse_ad_markers(episode.get('ad_markers_json')) or [] if has_sb_uuid(m)]
 
 
 def eligibility(db, episode: dict | None, uuid: str | None = None, user_id: str | None = None) -> str | None:
@@ -85,7 +85,7 @@ def downvote_offer(db, slug: str, episode_id: str, start, end) -> dict | None:
     """What the UI needs to offer a downvote on a rejected SponsorBlock segment at a span, or None."""
     episode = db.get_episode(slug, episode_id) or {}
     marker = find_marker_in_list(parse_ad_markers(episode.get('ad_markers_json')), start, end)
-    if not marker or not is_sponsorblock_marker(marker) or eligibility(db, episode, marker['sb_uuid']):
+    if not marker or not has_sb_uuid(marker) or eligibility(db, episode, marker['sb_uuid']):
         return None
     if (votes_cast(episode).get(marker['sb_uuid']) or {}).get('vote') == 'down':
         return None
@@ -150,7 +150,7 @@ def _auto_upvote(db, slug: str, episode_id: str, span: tuple | None, key: str) -
             uuids = cut_uuids(episode)
         else:
             marker = find_marker_in_list(parse_ad_markers(episode.get('ad_markers_json')), *span)
-            uuids = [marker['sb_uuid']] if marker and is_sponsorblock_marker(marker) else []
+            uuids = [marker['sb_uuid']] if marker and has_sb_uuid(marker) else []
         user_id = yt_settings.sb_user_id(db)
         for uuid in uuids:
             try:

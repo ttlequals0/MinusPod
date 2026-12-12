@@ -13,7 +13,8 @@ import community_submit
 import community_sync_engine
 from community_submit import BAND_DUPLICATE, BAND_VARIANT, RESULT_REJECTED, SUBMIT_RESULTS, dedupe, load_candidates
 from database.error_text import redact_error
-from utils.community_tags import PATTERN_SOURCE_COMMUNITY, PATTERN_SOURCE_SPONSORBLOCK, REJECT_SPONSORBLOCK
+from utils.community_tags import PATTERN_SOURCE_COMMUNITY, REJECT_SPONSORBLOCK
+from utils.pattern_merge import is_local_only
 from utils.time import iso_after, utc_now_iso
 
 logger = logging.getLogger('podcast.community_outbox')
@@ -94,7 +95,7 @@ def _send(client, base: str, instance_id: str, row: dict) -> community_client.Re
 def _is_sponsorblock_pattern(db, row: dict) -> bool:
     """True when a queued submission's pattern is SponsorBlock-learned, which never leaves the instance."""
     pattern = db.get_ad_pattern_by_id(row['pattern_id']) if row.get('pattern_id') else None
-    return pattern is not None and pattern.get('source') == PATTERN_SOURCE_SPONSORBLOCK
+    return pattern is not None and is_local_only(pattern)
 
 
 def _recheck_submit(db, row: dict, candidates: dict) -> tuple[dict, str | None]:

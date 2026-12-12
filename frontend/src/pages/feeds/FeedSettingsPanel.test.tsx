@@ -2172,7 +2172,7 @@ describe('FeedSettingsPanel under LLM provider None', () => {
     const select = screen.getByLabelText('Processing mode:') as HTMLSelectElement;
     await waitFor(() => expect((within(select).getByRole('option', { name: /Keep content only/ }) as HTMLOptionElement).disabled).toBe(true));
     const text = select.getAttribute('aria-describedby')!.split(' ').map((id) => document.getElementById(id)?.textContent).join('|');
-    expect(text).toContain('Detects ads with text patterns, audio fingerprints, audio cues and cross-fetch comparison');
+    expect(text).toContain('Cuts ads found by text patterns, audio fingerprints and SponsorBlock marks');
     expect(text.match(/LLM provider is set to None/g)).toHaveLength(1);
     expect(text).toContain('Keep content only is unavailable. LLM provider is set to None.');
   });

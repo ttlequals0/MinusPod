@@ -27,6 +27,7 @@ MAX_SCOPE_NAME = 80
 MAX_SCOPE_SIGNATURES = 20
 MAX_SIGNATURE_CHARS = 100
 PLATFORM_SCOPE_GATE = 'ad_patterns_platform_scope_v1'
+SPONSORBLOCK_SOURCE_GATE = 'ad_patterns_sponsorblock_source_v1'
 _platform_scope_ready: set[str] = set()
 _cache: dict[tuple[str, str], tuple[int, list[dict]]] = {}
 _cache_lock = threading.Lock()

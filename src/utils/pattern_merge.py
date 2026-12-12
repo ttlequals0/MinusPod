@@ -11,6 +11,11 @@ def is_own(pattern: dict) -> bool:
     return source_of(pattern) != PATTERN_SOURCE_COMMUNITY
 
 
+def is_local_only(pattern: dict) -> bool:
+    """A pattern that may never leave the instance: learned from SponsorBlock marks."""
+    return source_of(pattern) == PATTERN_SOURCE_SPONSORBLOCK
+
+
 def merge_refusal(*patterns: dict) -> str | None:
     """Why these rows cannot be merged, or None. A protected community row is still community."""
     if len({is_own(p) for p in patterns}) > 1:
@@ -18,9 +23,9 @@ def merge_refusal(*patterns: dict) -> str | None:
     return None
 
 
-def merged_source(*patterns: dict) -> str | None:
-    """The source a merge result must carry: sponsorblock when any member has it (it is sticky), else None."""
-    return PATTERN_SOURCE_SPONSORBLOCK if any(source_of(p) == PATTERN_SOURCE_SPONSORBLOCK for p in patterns) else None
+def merged_source(*patterns: dict, default: str = PATTERN_SOURCE_LOCAL) -> str:
+    """The source a merge result carries: sponsorblock when any member has it (it is sticky), else default."""
+    return PATTERN_SOURCE_SPONSORBLOCK if any(source_of(p) == PATTERN_SOURCE_SPONSORBLOCK for p in patterns) else default
 
 
 def split_origin(parent: dict) -> tuple[dict, dict]:

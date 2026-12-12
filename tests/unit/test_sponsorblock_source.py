@@ -392,5 +392,6 @@ def test_pattern_source_helpers_treat_sponsorblock_as_own():
     assert SB in PATTERN_SOURCES and own_source_sql() == "source != 'community'"
     assert is_own({'source': SB}) and merge_refusal({'source': SB}, {'source': 'local'}) is None
     assert merge_refusal({'source': SB}, {'source': 'community'})
-    assert merged_source({'source': 'local'}, {'source': SB}) == SB and merged_source({'source': 'local'}) is None
+    assert merged_source({'source': 'local'}, {'source': SB}) == SB and merged_source({'source': 'local'}) == 'local'
+    assert merged_source({'source': 'imported'}, default='imported') == 'imported'
     assert split_origin({'source': SB})[0]['source'] == SB

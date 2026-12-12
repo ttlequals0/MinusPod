@@ -340,10 +340,13 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
                               owns_failure=own_failure, extra_markers=sb_markers)
         if recut_ok:
             sb_stage.stamp_recut(slug, episode_id)
-        if sb_markers or not own_failure:
-            sb_stage.finish_recheck(slug, episode_id)
-        if not recut_ok and not own_failure:
+        if recut_ok:
+            if sb_markers or not own_failure:
+                sb_stage.finish_recheck(slug, episode_id)
+        elif not own_failure:
             sb_stage.settle_failed_recheck(slug, episode_id, episode_data)
+        elif sb_markers:
+            sb_stage.release_recheck_markers(slug, episode_id)
         return recut_ok
 
     podcast_settings = db.get_podcast_by_slug(slug)

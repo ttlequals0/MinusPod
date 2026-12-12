@@ -42,7 +42,7 @@ from pattern_variants import derive_intro_outro, merge_variants
 from pattern_clusters import merge_suggestions
 from split_planning import build_split_pieces
 from utils.pattern_edit import edit_state
-from utils.pattern_merge import is_own, merge_refusal, merged_source, source_of
+from utils.pattern_merge import is_local_only, is_own, merge_refusal, merged_source, source_of
 from utils.pattern_tiers import TIER_NAMES
 from utils.pattern_scope import PATTERN_SCOPES, network_for_network_scope
 from utils.pattern_similarity import VARIANT_THRESHOLD, canonicalize_for_dedupe, similarity
@@ -650,7 +650,7 @@ def merge_patterns():
                 false_positive_count=total_false_positives,
                 intro_variants=intro_variants,
                 outro_variants=outro_variants,
-                **({'source': tainted} if (tainted := merged_source(*all_patterns)) else {}),
+                source=merged_source(*all_patterns, default=source_of(keep_pattern)),
             )
 
             placeholders = ','.join('?' * len(merge_id_list))
@@ -2232,7 +2232,7 @@ def _validate_import_items(db, patterns):
 _IMPORT_TEXT_FIELDS = ('text_template', 'network_id', 'podcast_id', 'dai_platform')
 def _import_source(pattern_data: dict) -> str:
     """sponsorblock survives an import; any other source (or an unknown one) imports as local, as before."""
-    return PATTERN_SOURCE_SPONSORBLOCK if pattern_data.get('source') == PATTERN_SOURCE_SPONSORBLOCK else PATTERN_SOURCE_LOCAL
+    return PATTERN_SOURCE_SPONSORBLOCK if is_local_only(pattern_data) else PATTERN_SOURCE_LOCAL
 
 
 _IMPORT_LIST_FIELDS = ('intro_variants', 'outro_variants')
@@ -2314,7 +2314,7 @@ def _upsert_import_pattern(db, conn, pattern_data, existing, mode):
         stored['category'] = existing.get('category')
         updates = {k: pattern_data.get(k) for k in stored
                    if pattern_data.get(k) and pattern_data.get(k) != stored[k]}
-        if _import_source(pattern_data) == PATTERN_SOURCE_SPONSORBLOCK and existing.get('source') != PATTERN_SOURCE_SPONSORBLOCK:
+        if is_local_only(pattern_data) and not is_local_only(existing):
             updates['source'] = PATTERN_SOURCE_SPONSORBLOCK
         if updates:
             db._update_ad_pattern_conn(conn, existing['id'], **updates)

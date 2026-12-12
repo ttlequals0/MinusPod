@@ -8,6 +8,7 @@ import pytest
 from tests.app_bootstrap import bootstrap
 
 _test_data_dir = bootstrap('youtube_watch_test_')
+from main_app.pipeline import sponsorblock as sb_stage  # noqa: E402
 from youtube import watch  # noqa: E402
 from youtube.settings import YouTubeSettings  # noqa: E402
 
@@ -411,14 +412,14 @@ def _done_row(episode_id='a1', **over):
 def _recheck(monkeypatch, row, segments, settings=SETTINGS, *, rejected=(), existing=(), ready=True, podcast=None):
     queued = _patch_tick(monkeypatch)
     monkeypatch.setattr(watch.yt_settings, 'resolve_feed', lambda db, podcast, base=None: settings)
-    monkeypatch.setattr(watch, '_recut_ready', lambda slug, episode_id: ready)
+    monkeypatch.setattr(sb_stage, 'recut_ready', lambda slug, episode_id: ready)
     fetched = []
     monkeypatch.setattr(watch.sponsorblock, 'fetch_segments', lambda vid: fetched.append(vid) or segments)
     db = _tick_db([row])
     if podcast:
         db.get_podcast_by_slug.return_value = podcast
     db.get_false_positive_corrections.return_value = list(rejected)
-    db.get_episode.return_value = {'ad_markers_json': json.dumps(list(existing))}
+    db.get_episode_ad_markers_json.return_value = json.dumps(list(existing))
     watch.sponsorblock_tick(db)
     return db, queued, fetched
 
@@ -555,17 +556,19 @@ def test_recheck_unreachable_sponsorblock_leaves_the_row_for_the_next_pass(monke
     db.settle_sponsorblock_recheck.assert_not_called()
 
 
-def test_recheck_a_queue_failure_still_leaves_the_row_rearmed_and_the_segment_seen(monkeypatch):
+def test_recheck_a_queue_failure_rearms_the_row_and_releases_the_markers(monkeypatch):
     _patch_tick(monkeypatch)
-    monkeypatch.setattr(watch, '_recut_ready', lambda slug, episode_id: True)
+    monkeypatch.setattr(sb_stage, 'recut_ready', lambda slug, episode_id: True)
     monkeypatch.setattr(watch.sponsorblock, 'fetch_segments', lambda vid: NEW)
     monkeypatch.setattr(watch, 'queue_for_processing', lambda *a: (_ for _ in ()).throw(RuntimeError('boom')))
     db = _tick_db([_done_row()])
     db.get_false_positive_corrections.return_value = []
-    db.get_episode.return_value = {'ad_markers_json': '[]'}
+    db.get_episode_ad_markers_json.return_value = '[]'
     watch.sponsorblock_tick(db)
-    assert _settled(db).kwargs['sb_next_check_at'] and 'u2' in _settled(db).kwargs['sb_seen_uuids']
+    assert _settled(db).kwargs['sb_next_check_at']
     assert db.upsert_episode.call_args.kwargs['reprocess_mode'] is None
+    assert db.upsert_episode.call_args.kwargs['reprocess_source'] is None
+    db.release_recheck_markers.assert_called_once_with('example-podcast', 'a1')
 
 
 @pytest.fixture
@@ -633,3 +636,34 @@ def test_upgrade_migration_seeds_seen_from_the_cut_set_and_arms_once(real_db):
     real_db.update_episode_sponsorblock('yt-show', 'a1b2c3d4e5f6', sb_next_check_at=None)
     real_db._run_sponsorblock_arm_done_rechecks(conn)
     assert real_db.get_episode('yt-show', 'a1b2c3d4e5f6')['sb_next_check_at'] is None
+
+
+def _seed_recheck(db, markers, seen):
+    _cut_episode(db, 'a1b2c3d4e5f6', NOW - timedelta(days=1), sb_next_check_at='2026-10-29T10:00:00+00:00',
+                 sb_seen_uuids=json.dumps(seen), sb_recut_markers=json.dumps(markers))
+
+
+def test_release_unsees_only_the_pending_marker_uuids(real_db):
+    _seed_recheck(real_db, [{'sb_uuid': 'u2'}], ['u1', 'u2', 'declined'])
+    assert real_db.release_recheck_markers('yt-show', 'a1b2c3d4e5f6')
+    row = real_db.get_episode('yt-show', 'a1b2c3d4e5f6')
+    assert json.loads(row['sb_seen_uuids']) == ['u1', 'declined'] and row['sb_recut_markers'] is None
+
+
+def test_failed_recut_then_next_check_cuts_the_segment_again(real_db, monkeypatch):
+    _seed_recheck(real_db, [{'sb_uuid': 'u2'}], ['u1', 'u2', 'declined'])
+    monkeypatch.setattr(sb_stage, 'db', real_db)
+    monkeypatch.setattr(sb_stage.common, '_publish_status', lambda *a: None)
+    sb_stage.settle_failed_recheck('yt-show', 'a1b2c3d4e5f6', {'status': 'processed'})
+    queued = []
+    monkeypatch.setattr(watch, 'queue_for_processing', lambda db, row, podcast: queued.append(row['episode_id']))
+    monkeypatch.setattr(sb_stage, 'recut_ready', lambda slug, episode_id: True)
+    monkeypatch.setattr(watch.sponsorblock, 'fetch_segments', lambda vid: NEW)
+    monkeypatch.setattr(watch, 'utc_now', lambda: NOW)
+    row = real_db.get_due_sponsorblock_episodes('2026-10-29T12:00:00+00:00', 5)[0]
+    row.update(youtube_video_id='vida1', original_duration=100.0)
+    watch._recheck_row(real_db, row, {'slug': 'yt-show', 'title': 'Show', 'queue_priority': None}, SETTINGS, NOW)
+    assert queued == ['a1b2c3d4e5f6']
+    stored = real_db.get_episode('yt-show', 'a1b2c3d4e5f6')
+    assert [m['sb_uuid'] for m in json.loads(stored['sb_recut_markers'])] == ['u2']
+    assert 'declined' in json.loads(stored['sb_seen_uuids'])

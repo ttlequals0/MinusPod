@@ -1398,6 +1398,7 @@ def iter_refreshable_defaults():
 
 
 HOLD_FOR_REVIEW_UPGRADE_MARKER = 'hold_for_review_default_upgrade'
+ENABLE_AD_REVIEW_GATE = 'enable_ad_review_default_on_v1'
 
 
 def migration_recorded(conn, name: str) -> bool:

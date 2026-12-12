@@ -3,7 +3,7 @@ import json
 from datetime import timedelta
 
 from database.error_text import redact_error
-from utils.json_fields import load_json_dict
+from utils.json_fields import load_json_dict, load_json_list
 from utils.time import parse_iso_utc
 
 SB_COLUMNS = frozenset({
@@ -27,16 +27,15 @@ def arm_done_rechecks(conn, now, interval_hours: int, max_days: int) -> int:
            WHERE e.sb_state = 'done' AND e.sb_next_check_at IS NULL AND p.feed_type = 'youtube'
                  AND e.status = 'processed' AND e.reprocess_mode IS NULL AND e.pending_recut_at IS NULL
                  AND NOT COALESCE(e.passthrough_enabled, 0) AND NOT COALESCE(p.passthrough_enabled, 0)""").fetchall()
-    armed = 0
+    updates = []
     for row in rows:
         anchor = parse_iso_utc(row['published_at']) or parse_iso_utc(row['created_at'])
         if anchor is None or now >= anchor + timedelta(days=max_days):
             continue
-        due = (now + timedelta(minutes=row['id'] % spread)).isoformat()
-        conn.execute("UPDATE episodes SET sb_next_check_at = ? WHERE id = ?", (due, row['id']))
-        armed += 1
+        updates.append(((now + timedelta(minutes=row['id'] % spread)).isoformat(), row['id']))
+    conn.executemany("UPDATE episodes SET sb_next_check_at = ? WHERE id = ?", updates)
     conn.commit()
-    return armed
+    return len(updates)
 
 
 class YouTubeMixin:
@@ -99,6 +98,28 @@ class YouTubeMixin:
             votes = load_json_dict(row[0] if row else None)
             votes[uuid] = record
             conn.execute("UPDATE episodes SET sb_votes_cast = ? WHERE id = ?", (json.dumps(votes), db_id))
+        return True
+
+    def get_episode_ad_markers_json(self, db_id: int) -> str | None:
+        """Just the stored markers column of one episode."""
+        row = self.get_connection().execute(
+            "SELECT ad_markers_json FROM episode_details WHERE episode_id = ?", (db_id,)).fetchone()
+        return row[0] if row else None
+
+    def release_recheck_markers(self, slug: str, episode_id: str) -> bool:
+        """Clear the pending re-check markers and un-see exactly their UUIDs so the next check cuts them; one transaction."""
+        db_id = self._get_episode_db_id(slug, episode_id)
+        if not db_id:
+            return False
+        with self.transaction(immediate=True) as conn:
+            row = conn.execute("SELECT sb_seen_uuids, sb_recut_markers FROM episodes WHERE id = ?",
+                               (db_id,)).fetchone()
+            pending = {m.get('sb_uuid') for m in load_json_list(row[1] if row else None) if isinstance(m, dict)}
+            seen = load_json_list(row[0] if row else None)
+            kept = [u for u in seen if u not in pending]
+            conn.execute("UPDATE episodes SET sb_recut_markers = NULL, sb_seen_uuids = ?, "
+                         "updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?",
+                         (json.dumps(kept) if row and row[0] is not None else None, db_id))
         return True
 
     def schedule_sponsorblock_wait(self, slug: str, episode_id: str, due_iso: str) -> bool:

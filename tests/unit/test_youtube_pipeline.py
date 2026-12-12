@@ -732,11 +732,13 @@ def test_a_manual_recut_keeps_its_own_failure_handling():
 
 
 def test_settle_failed_recheck_restores_status_and_clears_the_stamps():
-    with patch.object(sb_stage, 'db') as db, patch.object(sb_stage.common, '_publish_status'):
+    with patch.object(sb_stage, 'db') as db, patch.object(sb_stage.common, '_publish_status') as publish:
         sb_stage.settle_failed_recheck('yt-feed', 'ep1', {'status': 'processed'})
     kwargs = db.upsert_episode.call_args.kwargs
     assert kwargs['status'] == 'processed' and kwargs['reprocess_mode'] is None and kwargs['error_message'] is None
-    assert db.update_episode_sponsorblock.call_args.kwargs == {'sb_recut_markers': None}
+    assert kwargs['reprocess_source'] is None
+    db.release_recheck_markers.assert_called_once_with('yt-feed', 'ep1')
+    publish.assert_called_once_with('complete_job', 'yt-feed', 'ep1')
 
 
 def test_after_success_arms_the_recheck_only_inside_the_window():

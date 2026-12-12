@@ -2391,6 +2391,30 @@ class TextPatternMatcher:
             return 'intro and outro come from different reads and cannot be divided without timing'
         return None
 
+    def _clean_sponsor(self, sponsor: str | None, podcast_id: str) -> str | None:
+        """The stored form of a sponsor name, or None (logged) when it cannot name a pattern."""
+        # Validate sponsor name before creating pattern
+        if not sponsor or len(sponsor.strip()) < 2:
+            logger.warning(f"Rejecting pattern: invalid sponsor name '{sponsor}'")
+            return None
+
+        sponsor_lower = sponsor.lower().strip()
+        if sponsor_lower in self.INVALID_SPONSORS:
+            logger.warning(f"Rejecting pattern: generic/invalid sponsor '{sponsor}'")
+            return None
+        # Segment, structure, and show-name labels arrive here as sponsors when
+        # the model has no advertiser to name. podcast_id is the feed slug, and
+        # names_the_show compares with separators stripped, so it matches.
+        clean_sponsor = sanitize_sponsor_label(sponsor, show_name=podcast_id)
+        if clean_sponsor is None:
+            logger.warning(
+                f"Rejecting pattern: '{sponsor}' is a segment or structure "
+                f"name, not an advertiser")
+            return None
+        # The normalized label is what is stored: a lead-in the model left on
+        # ("Sponsored by Acme") would otherwise become the pattern's brand.
+        return clean_sponsor
+
     def create_pattern_from_ad(
         self,
         segments: list[dict],
@@ -2433,27 +2457,9 @@ class TextPatternMatcher:
         if allow_unnamed and not sponsor:
             sponsor = None
         else:
-            # Validate sponsor name before creating pattern
-            if not sponsor or len(sponsor.strip()) < 2:
-                logger.warning(f"Rejecting pattern: invalid sponsor name '{sponsor}'")
+            sponsor = self._clean_sponsor(sponsor, podcast_id)
+            if sponsor is None:
                 return None
-
-            sponsor_lower = sponsor.lower().strip()
-            if sponsor_lower in self.INVALID_SPONSORS:
-                logger.warning(f"Rejecting pattern: generic/invalid sponsor '{sponsor}'")
-                return None
-            # Segment, structure, and show-name labels arrive here as sponsors when
-            # the model has no advertiser to name. podcast_id is the feed slug, and
-            # names_the_show compares with separators stripped, so it matches.
-            clean_sponsor = sanitize_sponsor_label(sponsor, show_name=podcast_id)
-            if clean_sponsor is None:
-                logger.warning(
-                    f"Rejecting pattern: '{sponsor}' is a segment or structure "
-                    f"name, not an advertiser")
-                return None
-            # The normalized label is what is stored: a lead-in the model left on
-            # ("Sponsored by Acme") would otherwise become the pattern's brand.
-            sponsor = clean_sponsor
 
         # Reject contaminated multi-ad spans (upper) and short spans (lower): real
         # sponsor reads almost never fit in under 15 seconds (an 8 s span was the

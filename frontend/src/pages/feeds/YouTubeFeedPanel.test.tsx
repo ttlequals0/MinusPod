@@ -282,6 +282,6 @@ describe('YouTubeFeedPanel under LLM provider None', () => {
     expect(fallback.disabled).toBe(false);
     expect((screen.getByLabelText('Pass 1 detection') as HTMLSelectElement).disabled).toBe(false);
     const help = document.getElementById(fallback.getAttribute('aria-describedby')!);
-    expect(help?.textContent).toContain('text patterns, audio fingerprints and audio cues');
+    expect(help?.textContent).toContain('text patterns, audio fingerprints and SponsorBlock marks');
   });
 });

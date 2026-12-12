@@ -313,9 +313,16 @@ def finish_recheck(slug, episode_id):
     db.update_episode_sponsorblock(slug, episode_id, sb_recut_markers=None)
 
 
+def release_recheck_markers(slug, episode_id):
+    """Abandon unapplied markers and un-see their UUIDs so the next scheduled check retries them."""
+    db.release_recheck_markers(slug, episode_id)
+
+
 def settle_failed_recheck(slug, episode_id, episode_data):
     """A failed re-check recut leaves the episode served as it was: no retry count, no failed status."""
     db.upsert_episode(slug, episode_id, status=(episode_data or {}).get('status') or 'processed',
-                      error_message=None, reprocess_mode=None, reprocess_requested_at=None)
-    finish_recheck(slug, episode_id)
-    common._publish_status('fail_job', slug, episode_id)
+                      error_message=None, reprocess_mode=None, reprocess_requested_at=None,
+                      reprocess_source=None)
+    release_recheck_markers(slug, episode_id)
+    # complete_job only clears the job; fail_job is reserved for runs that actually failed.
+    common._publish_status('complete_job', slug, episode_id)
