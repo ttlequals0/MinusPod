@@ -24,7 +24,7 @@ The docker-compose includes an optional Cloudflare tunnel service for secure rem
 
 ### Before enabling the tunnel profile
 
-The tunnel exposes the admin interface to the public internet. Without all of these set, anyone who reaches the tunnel URL can hit unauthenticated paths and attempt to log in:
+The tunnel exposes the admin interface to the public internet. Unless all of these are set, anyone who reaches the tunnel URL can hit unauthenticated paths and attempt to log in:
 
 1. Set a password via Settings > Data and security > Security.
 2. `SESSION_COOKIE_SECURE=true` (the default).
@@ -34,7 +34,7 @@ The tunnel exposes the admin interface to the public internet. Without all of th
 
 ### Client IP for login lockout
 
-The login lockout feature (5 fails / 15 min / 15 min block) keys on `request.remote_addr`. Depending on how traffic reaches the container, that address may or may not be the real client:
+The login lockout (5 fails / 15 min / 15 min block) keys on `request.remote_addr`, which is the real client only in some setups:
 
 - Direct exposure (no proxy, ports published): `remote_addr` is the client. No config needed.
 - Docker with published ports and no reverse proxy: `remote_addr` is the Docker bridge gateway; lockout will not fire. A startup WARN surfaces this. Deploy behind a proxy or switch to `network_mode: host`.
@@ -44,12 +44,12 @@ The login lockout feature (5 fails / 15 min / 15 min block) keys on `request.rem
 
 **What happens if you leave `MINUSPOD_TRUSTED_PROXY_COUNT=0` on a proxy-fronted deployment:**
 
-1. **Login lockout never fires.** Every failed login appears to come from the proxy's IP, which is private or loopback (Cloudflare tunnel loopback, Docker bridge gateway, nginx on `127.0.0.1`, ...). The lockout excludes private IPs on purpose so NAT neighbors can't DoS each other, so it never triggers. Attackers can brute-force with no rate limit.
+1. **Login lockout never fires.** Every failed login appears to come from the proxy's IP, which is private or loopback (Cloudflare tunnel loopback, Docker bridge gateway, nginx on `127.0.0.1`, ...). The lockout excludes private IPs on purpose so NAT neighbors can't DoS each other. Attackers can brute-force with no rate limit.
 2. **Per-IP rate limits degrade to per-proxy.** `POST /feeds` (3/min), `POST /system/cleanup` (1/h), `DELETE /system/queue` (6/h), and the rest all key on the proxy as one client. One user can exhaust them for everyone; an attacker can't.
-3. **Audit logs carry the wrong IP.** Every `[ip]` bracket in the access log is the proxy hop. Forensics are much harder.
+3. **Audit logs carry the wrong IP.** Every `[ip]` bracket in the access log is the proxy hop, which makes forensics much harder.
 4. **Auth-failure webhooks carry the wrong IP** in the `clientIp` field, so any Auth Failure alerting points at the proxy.
 
-Startup logs a WARN (`Running in a container without MINUSPOD_TRUSTED_PROXY_COUNT set ...`) when the variable is unset. If you're behind a reverse proxy and the WARN still fires after a deploy, your lockout and rate limits are not working.
+Startup logs a WARN (`Running in a container without MINUSPOD_TRUSTED_PROXY_COUNT set ...`) when the variable is unset. If you're behind a reverse proxy and the WARN still fires, your lockout and rate limits are not working.
 
 ### API tokens
 
@@ -77,7 +77,7 @@ Operator checklist:
 
 MinusPod ships the rest by default: CSRF, login lockout, SSRF guards, artwork magic-number validation, XXE defense, baseline security headers, non-root container, rate limits on destructive endpoints. See [`CHANGELOG.md`](../CHANGELOG.md) for the full list.
 
-Compose requires a password before normal API use. Initial loopback setup needs no token; remote setup needs `MINUSPOD_SETUP_TOKEN` in the `X-MinusPod-Setup-Token` header. When the variable is set, the token is required for first-time setup even if `MINUSPOD_REQUIRE_AUTH` is off; direct loopback still needs none. Later changes use the current password instead of CSRF. A normal session lasts 24 hours from its last use by default, and a sign-in that ticks "Remember me" lasts 30 days from its last use. Set both lengths in Settings > Data and security > Security. Each use restarts the period. Leave "Remember me" unticked on a shared device, which would stay signed in for the whole window. Setting or changing a password revokes older sessions and signs the caller into a new one. Removing it revokes every session, including the caller's. Signing out clears the session in this browser only, and a copied cookie stays usable until its idle limit. Changing the password signs out every device and every copy of a cookie. Raising a session length can make a session that passed the old limit valid again while it is inside the new one.
+Compose requires a password before normal API use. Initial loopback setup needs no token; remote setup needs `MINUSPOD_SETUP_TOKEN` in the `X-MinusPod-Setup-Token` header. When the variable is set, the token is required for first-time setup even if `MINUSPOD_REQUIRE_AUTH` is off; direct loopback still needs none. Later changes use the current password instead of CSRF. A normal session lasts 24 hours from its last use by default, and a sign-in that ticks "Remember me" lasts 30 days from its last use. Set both lengths in Settings > Data and security > Security. Leave "Remember me" unticked on a shared device, which would stay signed in for the whole window. Setting or changing a password revokes older sessions and signs the caller into a new one. Removing it revokes every session, including the caller's. Signing out clears the session in this browser only, and a copied cookie stays usable until its idle limit. Changing the password signs out every device and every copy of a cookie. Raising a session length can make a session that passed the old limit valid again while it is inside the new one.
 
 **Cloudflare WAF example.** Allow only Pocket Casts on the feed host, block admin paths:
 
@@ -89,7 +89,7 @@ Swap the User-Agent pattern for your app (`*Overcast*`, `*Castro*`, `*AntennaPod
 
 ### Cloudflare caching
 
-Cloudflare caches by file extension by default, and `.mp3` is on its default list. Feed XML is not cached by default, but a "Cache Everything" rule caches it. MinusPod sends `Cache-Control: private, no-cache` on feeds, chapters and transcripts, so Cloudflare does not store them. Feeds and the OPML export also send an `ETag` and answer a matching `If-None-Match` with 304, so a proxy must pass `If-None-Match` and `ETag` through unchanged. Episode audio is sent with `no-cache`, so Cloudflare may store a copy but checks with your server before each reuse. An Edge TTL override, or a rule that ignores cache-control, replaces the header and can serve a stale feed or old audio after a reprocess. Do not add one for the feed host. If a zone-wide rule of that kind already exists, add a Cache Rule that bypasses cache for the feed host (hostname equals `feed.example.com`, action Bypass cache).
+Cloudflare caches `.mp3` by default. Feed XML is not cached by default, but a "Cache Everything" rule caches it. MinusPod sends `Cache-Control: private, no-cache` on feeds, chapters and transcripts, so Cloudflare does not store them. Feeds and the OPML export also send an `ETag` and answer a matching `If-None-Match` with 304, so a proxy must pass `If-None-Match` and `ETag` through unchanged. Episode audio is sent with `no-cache`, so Cloudflare may store a copy but checks with your server before each reuse. An Edge TTL override, or a rule that ignores cache-control, replaces the header and can serve a stale feed or old audio after a reprocess. Do not add one for the feed host. If a zone-wide rule of that kind already exists, add a Cache Rule that bypasses cache for the feed host (hostname equals `feed.example.com`, action Bypass cache).
 
 ### Backup destination
 
@@ -97,7 +97,7 @@ A database copy holds the signing key and password hash, so the scheduled backup
 
 ### Outbound request safety
 
-Every outbound fetch MinusPod makes itself (RSS sources, enclosures, artwork,
+Every outbound fetch MinusPod makes (RSS sources, enclosures, artwork,
 webhooks) runs through one SSRF-checked path. Operator-typed targets may point
 at loopback or LAN addresses; URLs taken out of feed content may not, and cloud
 metadata and link-local addresses are refused at both tiers. Redirects are
@@ -132,11 +132,11 @@ The default `memory-threadsafe://` backend tracks limits inside each worker. Wit
 
 ### Request correlation
 
-Every response carries an `X-Request-ID` header. If you supply one on the request (up to 128 chars), it's preserved; otherwise a 16-char hex value is generated. When reporting a bug, including the `X-Request-ID` from the affected response lets you find the matching log lines with one `grep`. Aggregated log viewers can filter by the `request_id` field on the JSON log records.
+Every response carries an `X-Request-ID` header. A value you supply on the request (up to 128 chars) is preserved; otherwise a 16-char hex value is generated. The `X-Request-ID` from an affected response finds the matching log lines with one `grep`, and log viewers can filter by the `request_id` field on the JSON log records.
 
 ### Authenticated feeds (optional)
 
-By default the feed URLs are open: anyone who learns them can read your RSS and download episodes, and a request for an unprocessed episode kicks off transcription. If your server is reachable from the internet, that can get expensive.
+By default the feed URLs are open: anyone who learns them can read your RSS and download episodes, and a request for an unprocessed episode starts transcription. On an internet-reachable server that can get expensive.
 
 Settings > Data and security > Authenticated feeds locks this down. Existing global keys remain valid until you rotate them. A feed's settings page has a Security section that creates a credential scoped to that feed, labels it for a device or subscriber, and revokes it without changing any other subscription. The same section lists every subscriber feed across all podcasts with its label and feed, and creates or revokes them too. Who fetched what is shown in [Download History](download-history.md).
 
@@ -198,7 +198,7 @@ Encrypted downloads use the versioned `MPBK02` envelope. Its authenticated heade
 
 ### Scheduled database backups
 
-Scheduled backups copy the SQLite database to a directory you choose, on a cron schedule you control, so you can recover after a bad upgrade or a lost volume. The feature is off by default. Configure it in **Settings > Data and security > Scheduled backups**, or via `GET/PUT /api/v1/settings/db-backup`. There is also a "Back up now" button (`POST /api/v1/system/db-backup/run`) that runs one immediately whether or not scheduling is on.
+Scheduled backups copy the SQLite database to a directory you choose, on a cron schedule you control, for recovery after a bad upgrade or a lost volume. The feature is off by default. Configure it in **Settings > Data and security > Scheduled backups**, or via `GET/PUT /api/v1/settings/db-backup`. There is also a "Back up now" button (`POST /api/v1/system/db-backup/run`) that runs one immediately whether or not scheduling is on.
 
 The copies are written with SQLite's online backup API, so they stay consistent even while the app is running, and the snapshot is a single file with no `-wal` or `-shm` sidecars. Keep count controls the filenames:
 
@@ -242,7 +242,7 @@ MINUSPOD_MASTER_PASSPHRASE=your-passphrase \
     python scripts/decrypt_backup.py /path/to/backup.db.enc /path/to/backup.db
 ```
 
-Runs from inside the container or any host with the repo checked out and `cryptography` installed. `MPBK02` stores its own salt. For a legacy `MPBK01` backup, pass `--salt-db` to `scripts/decrypt_backup_standalone.py` with an intact database from the same instance.
+It runs inside the container or on any host with the repo checked out and `cryptography` installed. `MPBK02` stores its own salt. For a legacy `MPBK01` backup, pass `--salt-db` to `scripts/decrypt_backup_standalone.py` with an intact database from the same instance.
 
 Unencrypted `.db` files are regular SQLite databases. Restore them with `sqlite3` or by copying into place on a stopped instance.
 
@@ -260,7 +260,7 @@ A pattern import refuses a row whose text or sponsor name carries hostile charac
 
 ## Custom assets (optional)
 
-By default, a short audio marker is played where ads were removed. You can customize this by providing your own replacement audio:
+A short audio marker plays where ads were removed. To use your own replacement audio:
 
 1. Create an `assets` directory next to your docker-compose.yml
 2. Place your custom `replace.mp3` file in the assets directory

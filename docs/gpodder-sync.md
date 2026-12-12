@@ -24,7 +24,7 @@ Push the feeds MinusPod serves to a gPodder server, so podcast apps that sync wi
 
 ## What it does
 
-MinusPod adds the URL of each feed it serves to the gPodder server as a subscription, and removes it when you delete the feed. The direction is one way: MinusPod to the server. Nothing is imported from the server. Sync is off by default.
+MinusPod adds the URL of each feed it serves to the gPodder server as a subscription, and removes it when you delete the feed. Sync is one way, from MinusPod to the server, and is off by default.
 
 The settings and actions are also in the REST API; see [API & Webhooks](api-and-webhooks.md).
 
@@ -42,7 +42,7 @@ The settings and actions are also in the REST API; see [API & Webhooks](api-and-
 
 ## Which servers
 
-MinusPod speaks the gPodder API used by gpodder.net, oPodSync and Podfetch. It was run against oPodSync and Podfetch in local containers (add, delete, feed key change, the replace switch, a wrong password and per-device behaviour). gpodder.net itself was checked only against its API documentation and server source.
+MinusPod speaks the gPodder API used by gpodder.net, oPodSync and Podfetch. It was tested against oPodSync and Podfetch in local containers (add, delete, feed key change, the replace switch, a wrong password and per-device behaviour). gpodder.net was checked only against its API documentation and server source.
 
 | Server | Subscription list | What to do |
 |---|---|---|
@@ -105,7 +105,7 @@ An idle instance makes no requests. A pass runs when something changed:
 - the gPodder settings are saved
 - MinusPod starts (this also covers a database restore and a `BASE_URL` change)
 
-A pass starts after the wait time with no further change, so importing 50 feeds is one upload. MinusPod looks for changes once a minute, so allow up to a minute more. A **full check** also compares everything on a schedule, to catch drift. **Sync now** runs a pass at once and ignores both timings.
+A pass starts after the wait time with no further change, so importing 50 feeds is one upload. Changes are checked once a minute, so allow up to a minute more. A **full check** also compares everything on a schedule, to catch drift. **Sync now** runs a pass at once and ignores both timings.
 
 | Setting | Default | Range | Meaning |
 |---|---|---|---|

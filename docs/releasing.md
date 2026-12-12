@@ -17,9 +17,8 @@ MinusPod ships on two channels from the same version line.
 
 Every release is tagged `v<version>` and published as a GitHub
 pre-release whose notes cover every CHANGELOG.md section shipped since
-the previous release. Usually that is one section; when a PR bumped the
-version more than once before merging, the notes roll up all of its
-sections. The [releases page](https://github.com/ttlequals0/MinusPod/releases)
+the previous release. That is usually one section; when a PR bumped the
+version more than once before merging, the notes roll up all of them. The [releases page](https://github.com/ttlequals0/MinusPod/releases)
 shows the full stream. Stable releases are the non-pre-release entries and
 carry curated, operator-facing notes.
 
@@ -74,8 +73,7 @@ boot path inside the container only has `/app/src` on `sys.path` (see
 repo root on the path passes the test suite but crash-loops every
 worker in the container. `tests/unit/test_container_import_paths.py`
 catches this in CI by reproducing the narrower boot path in a
-subprocess. A build-time check on the real image confirms that gunicorn
-actually boots in the built image.
+subprocess. The check below confirms it on the real image.
 
 After building an image locally and before pushing it, run:
 
@@ -83,9 +81,9 @@ After building an image locally and before pushing it, run:
 docker run --rm --entrypoint python <image> -c "import sys; sys.path.insert(0,'/app/src'); import database, main_app"
 ```
 
-If this fails, do not push the image. Investigate the import error (it
-is almost always a module-level import that only resolves when the
-repo root is on `sys.path`) and fix it before rebuilding.
+If this fails, do not push the image. The cause is almost always a
+module-level import that only resolves when the repo root is on
+`sys.path`. Fix it before rebuilding.
 
 ## Comparing the old and new audio matcher
 
@@ -105,7 +103,7 @@ PYTHONPATH=src .venv/bin/python scripts/compare_fingerprint_matchers.py \
 The database is opened read-only and the script never uses the network.
 It refuses a database inside the live data directory and an output
 directory inside the repo. Episode fingerprints are cached under the
-output directory, so a rerun is fast. The report names podcast slugs and
+output directory, so reruns are fast. The report names podcast slugs and
 episode ids, so keep it out of public issues and PRs, or pass `--redact`
 to replace slugs, episode ids and sponsors with stable hashes.
 
@@ -118,8 +116,7 @@ lies outside the span of the match it was clipped from. A remainder is
 the part of a match that is kept after a stronger match takes the rest,
 and the report gives their number and total length. A loss that does name
 a gate (coverage, evidence, similarity, contrast, not distinctive) does
-not fail the run but appears in the report, and the maintainer decides
-whether that reason is acceptable. A lost match that another pattern's new
+not fail the run but appears in the report for the maintainer to judge. A lost match that another pattern's new
 match covers by more than half is listed as superseded and does not block.
 Old matches scoring 0.65 to 0.70 that were lost are listed with a blank
 verdict column and never block.

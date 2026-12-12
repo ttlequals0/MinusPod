@@ -40,7 +40,7 @@ https://github.com/user-attachments/assets/7d1ed38b-ae71-446b-8605-f9040fc4914c
 
 ## How it finds the cue
 
-There are two ways to find a cue, both gated by the master toggle.
+There are two ways to find a cue, both gated by the master toggle:
 
 - **Per-feed templates (recommended).** You mark the exact sound once on a recent
   episode. The server stores an MFCC fingerprint and a normalized
@@ -146,10 +146,9 @@ goes live.
 
 ## Finding cues automatically
 
-Instead of hunting for the sound by ear, let MinusPod find candidates for you.
-On the episode page, expand Audio Cues and click **Find audio cues** (it needs
+MinusPod can find candidate cues for you. On the episode page, expand Audio Cues and click **Find audio cues** (it needs
 the episode's retained original audio). The scan decodes the whole episode in the
-background, so it can take a minute on a long episode, and returns two kinds of
+background, so it can take a minute on a long episode. It returns two kinds of
 candidate:
 
 - **Recurring stings** that repeat within the episode (the same short sound
@@ -162,13 +161,12 @@ candidates, since a show's open is often spoken. Each candidate shows its
 timestamp range and a kind label, with
 a Play button to hear just that span and a **Make template** button that opens
 the mark dialog seeded with the candidate's bounds and a suggested type. You
-review and save it like any hand-marked cue. The scan suggests; it never creates
-a template on its own.
+review and save it like any hand-marked cue. The scan never creates a template on its own.
 
-A **Dismiss** button on each candidate handles the junk. It stores that sound's
+**Dismiss** on a candidate stores that sound's
 fingerprint, and every later scan in the feed suppresses matching candidates in
 any episode. Dismissed sounds move to a collapsed **Dismissed** list with a
-per-entry Undo, so nothing is silently hidden. Episodes scanned before a
+per-entry Undo. Episodes scanned before a
 dismissal keep showing the sound until you hit **Rescan** on their results.
 
 ## Finding cues across episodes
@@ -179,8 +177,8 @@ have retained original audio. The first episode in the list sets the coordinate
 frame: returned candidate timestamps are in that episode's timeline.
 
 The scan fingerprints every episode in the background. Full-duration decoding is
-slow, so expect a wait for long episodes. Once done, it reports segments that
-recur across the supplied episodes. Each candidate shows its start/end in the
+slow for long episodes. When done, it reports segments that recur across the
+supplied episodes. Each candidate shows its start/end in the
 target episode and how many supplied episodes share it. A **Make template**
 button opens the mark dialog seeded with those bounds, the same as the
 per-episode find-audio-cues flow.
@@ -373,11 +371,9 @@ Turning the mode on requires at least one enabled **Ad-break start** template
 and one enabled **Ad-break end** template on the feed; the select disables
 the option, and the API rejects the PATCH with a 400, until both exist. An
 **Ad-break boundary (both ends)** template alone is not enough: that cue type
-plays at both edges of a break, so without the model reading the transcript
-to confirm ad content in between, two boundary hits on either side of a
-stretch of show content could pair into a false cut. Requiring one start-role
-and one end-role template rules that out, since a start cue and an end cue
-only pair across an actual break.
+plays at both edges of a break, and with no model reading the transcript, two
+boundary hits around show content could pair into a false cut. A start cue and
+an end cue only pair across an actual break.
 
 **Safety policy.** The per-feed **Cue-only safety** select controls how much
 a new or shaky template is trusted:

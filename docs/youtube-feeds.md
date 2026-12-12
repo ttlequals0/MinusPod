@@ -34,20 +34,20 @@ https://github.com/user-attachments/assets/bf8b49e9-f884-4e58-8b18-816354eb839b
 
 A YouTube feed is a podcast feed MinusPod builds from a YouTube playlist or channel. MinusPod lists the videos, downloads their audio with yt-dlp, removes sponsor segments, and serves the result as RSS like any other feed. Use it for a show that only exists on YouTube.
 
-YouTube's terms of service restrict downloading. This feature is for personal use with content you are allowed to keep; check the terms for your situation before enabling it. It is off by default.
+YouTube's terms of service restrict downloading. This feature is for personal use with content you are allowed to keep; check the terms before enabling it. It is off by default.
 
 Like a [local feed](local-feeds.md), there is no podcast RSS upstream. MinusPod lists videos itself, on the normal feed refresh schedule, and serves every discovered video as an episode.
 
 ## What decides the cuts
 
-Cuts on a YouTube feed come from SponsorBlock, a community database of timestamps for sponsor reads, self-promotion, intros and similar spans. The trust model differs from the LLM pipeline, so read this before enabling the feature.
+Cuts on a YouTube feed come from SponsorBlock, a community database of timestamps for sponsor reads, self-promotion, intros and similar spans. The trust model differs from the LLM pipeline.
 
 - Community marks drive the cuts. By default MinusPod cuts where SponsorBlock says to cut, without asking the LLM.
 - Learned patterns (audio fingerprints and text patterns) always run, including when marks exist. Cuts are the marks plus any validated pattern hits, and MinusPod learns new patterns from the marks it cuts.
 - The LLM runs only when an episode has no marks or Pass 1 detection is on. **Full reprocess** and **Re-detect ads** on an episode force pass 1 for that run.
 - Marks are read until the episode is processed. After the first cut MinusPod looks them up again until the watch ceiling and recuts the episode for a new segment (see Re-check after the cut). **Reprocess** fetches fresh marks.
 - Marks are filtered before use. A mark with a negative vote total is dropped unless a SponsorBlock moderator locked it. Marks of unknown category are dropped. If a mark declares a video duration that differs from the downloaded audio by more than 2 seconds, all marks for that video are ignored. A mark whose end is not after its start is dropped.
-- A short watch ceiling limits how long MinusPod waits for marks to appear.
+- The watch ceiling limits how long MinusPod waits for marks to appear.
 
 To turn the behavior down, use any of these:
 
@@ -69,7 +69,7 @@ Open Settings > YouTube. To run YouTube feeds with no LLM provider or GPU, see [
 
 To create a key, open the Google Cloud console, create a project, enable the YouTube Data API v3, and create an API key. Restrict the key to that one API. MinusPod sends it in the `X-Goog-Api-Key` header, never in a URL, and stores it encrypted. The key is write-only: the API reports `apiKeyConfigured` and never returns the value. Saving a key requires secret encryption to be available.
 
-Without a key, yt-dlp listings carry no episode descriptions and only a date for the publish time. MinusPod fills the description and exact publish time from the video's metadata when the episode is downloaded, and a background backfill does the same for up to 10 episodes per refresh pass without downloading. With a key, the Data API supplies descriptions when episodes are discovered.
+Without a key, yt-dlp listings carry no episode descriptions and only a date for the publish time. MinusPod fills both from the video's metadata when the episode is downloaded, and a background backfill does the same for up to 10 episodes per refresh pass without downloading. With a key, the Data API supplies descriptions when episodes are discovered.
 
 ## Adding a playlist or channel
 
@@ -99,7 +99,7 @@ A playlist feed reads the whole playlist, sorts it by publish date, and keeps th
 
 ## How processing works
 
-A YouTube episode does not process the moment it is discovered. MinusPod gives the SponsorBlock community time to mark it first.
+A YouTube episode does not process the moment it is discovered, so the SponsorBlock community has time to mark it first.
 
 1. **Delay.** The episode waits **Processing delay (minutes)** (default 60, range 0 to 1440) counted from the video's publish time; 0 means as soon as discovered. A video already older than the delay is checked on the next watcher pass. Without a Data API key a listing can carry only the upload date, and the delay then counts from midnight UTC on that date.
 2. **Probe loop.** MinusPod asks SponsorBlock for marks up to **SponsorBlock probe attempts** times (default 6, range 0 to 48), **Probe interval (minutes)** apart (default 30, range 5 to 1440). The first attempt that finds marks queues the episode.
@@ -109,7 +109,7 @@ A YouTube episode does not process the moment it is discovered. MinusPod gives t
 
 A failed SponsorBlock lookup is retried at the state's normal interval, capped at 24 hours. If a queued episode reaches the pipeline and no usable marks are left, or the lookup fails, the run steps aside instead of failing. The episode goes back to waiting and the watcher checks again.
 
-**Re-check after the cut.** SponsorBlock can get a second segment after the first cut. While **Re-check SponsorBlock after the first cut** is on (default), MinusPod looks up a cut episode again every **Watch interval (hours)** until the **Watch ceiling (days)**, counted from the publish date. Each segment ID is acted on once per episode. A new one that passes the usual mark filters is added to the episode's markers, and the episode is recut from the retained original. That runs no download, transcription or LLM pass, keeps the existing cuts and your corrections, and publishes a new version of the audio with the transcript timing and chapters remapped to it. A segment inside a span you rejected, or already covered by an existing marker, is skipped. With no retained original there is no recut, and the new segments are only recorded as seen. An episode that is processing, has a recut waiting, is on a pass-through feed or is on a feed with auto-process off is not looked up, and a lookup that fails waits for the next interval. If the recut fails, the episode stays published as it was. Reprocess re-arms the re-check while the episode is inside the window, and turning the setting on arms episodes processed earlier that are still inside it.
+**Re-check after the cut.** SponsorBlock can get a second segment after the first cut. While **Re-check SponsorBlock after the first cut** is on (default), MinusPod looks up a cut episode again every **Watch interval (hours)** until the **Watch ceiling (days)**, counted from the publish date. Each segment ID is acted on once per episode. A new one that passes the usual mark filters is added to the episode's markers, and the episode is recut from the retained original. That runs no download, transcription or LLM pass, keeps the existing cuts and your corrections, and publishes a new version of the audio with the transcript timing and chapters remapped to it. A segment inside a span you rejected, or already covered by an existing marker, is skipped. With no retained original there is no recut, and the new segments are only recorded as seen. An episode is not looked up while it is processing, has a recut waiting, or is on a pass-through feed or a feed with auto-process off. A lookup that fails waits for the next interval. If the recut fails, the episode stays published as it was. Reprocess re-arms the re-check while the episode is inside the window, and turning the setting on arms episodes processed earlier that are still inside it.
 
 The served feed lists every discovered episode, up to the feed's episode cap, with its upload date. The first play of an unprocessed episode starts processing, and the app retries until the cut is ready. Turn on "Only expose processed episodes" for the feed to list finished episodes only.
 
@@ -178,11 +178,11 @@ When a SponsorBlock lookup fails, the watcher marks the API as down and checks i
 
 ## Submitting confirmed ads to SponsorBlock
 
-MinusPod can help you send the ads it cut back to SponsorBlock, but only by hand. SponsorBlock's rules forbid automated submissions, so MinusPod never submits on its own. A person reviews each segment and chooses to send it.
+MinusPod can help you send the ads it cut back to SponsorBlock, but only by hand. SponsorBlock's rules forbid automated submissions, so MinusPod never submits on its own: a person reviews each segment and chooses to send it.
 
 Turn on **Allow SponsorBlock submissions** in Settings > YouTube and enter your SponsorBlock user ID. It is off by default. The ID is stored encrypted and hidden by default; **Show** reveals it and **Copy** copies it. Each submission carries the reputation of that ID, so use an account you are willing to be judged by.
 
-You do not need the SponsorBlock browser extension. Choose **Generate** beside the field and MinusPod makes a random ID and stores it. Use **Show** and **Copy** any time to read the stored ID. Pasting it into the extension under Options, Import lets you see your submissions there. Generate only works while no ID is stored, and a generated ID cannot be cleared or replaced. **Clear user ID** only applies to an ID you pasted yourself. A new ID has no reputation, so its first segments stay hidden from other users until they are upvoted.
+The SponsorBlock browser extension is not required. Choose **Generate** beside the field and MinusPod makes a random ID and stores it. Use **Show** and **Copy** any time to read the stored ID. Pasting it into the extension under Options, Import lets you see your submissions there. Generate only works while no ID is stored, and a generated ID cannot be cleared or replaced. **Clear user ID** only applies to an ID you pasted yourself. A new ID has no reputation, so its first segments stay hidden from other users until they are upvoted.
 
 On the episode page of a YouTube episode, open the SponsorBlock review. Every box starts unchecked. Each segment has a play button so you can listen to the span before ticking it. Tick the segments you have checked against the video, then choose **Submit**. A request sends at most 20 segments. Submission waits until SponsorBlock has confirmed the video has no community marks.
 
@@ -227,7 +227,7 @@ Some videos need a signed-in session, for example to pass a bot check or an age 
 
 ## yt-dlp
 
-yt-dlp changes often because YouTube does. MinusPod keeps up in four layers.
+yt-dlp changes often because YouTube does. MinusPod keeps it current in these layers.
 
 - **Baked floor.** Both images ship a pinned yt-dlp (the version in `ytdlp-version.txt`) and the Deno runtime it needs for YouTube.
 - **Data-volume copy.** On first use MinusPod copies the baked binary into the data volume and runs that copy. A newer baked version replaces an older copy after an image upgrade. If the copy cannot execute, MinusPod uses the image copy and shows an error under Settings > YouTube.
@@ -270,7 +270,7 @@ YouTube feeds are skipped in `mode=original` because the source is not an RSS UR
 
 ## Licensing
 
-SponsorBlock data is licensed CC BY-NC-SA 4.0. Markers that come from it are tagged `sponsorblock`. Patterns learned from them get the source `sponsorblock`, shown as a SponsorBlock badge and a Source filter option on the Patterns page. A cut sponsor or self-promotion mark is learned even when no sponsor name is found: the pattern has no sponsor, takes its category as its name, and Pattern Cleanup can propose the sponsor from its text. Intro, outro, recap and interaction marks are not learned. A `sponsorblock` pattern is never shared to AdSieve: the readiness check refuses it, it cannot be queued or sent, and the Patterns page offers no Share or vote control for it. It keeps that source through merge, split, promotion, cleanup and import, and a pattern file export carries it. MinusPod identifies itself to the SponsorBlock API with a `MinusPod/<version>` client name and looks marks up by a 4-character hash prefix of the video id, so the service does not see which video you asked about.
+MinusPod is an independent project and is not affiliated with or endorsed by SponsorBlock. SponsorBlock data is licensed CC BY-NC-SA 4.0. Markers that come from it are tagged `sponsorblock`. Patterns learned from them get the source `sponsorblock`, shown as a SponsorBlock badge and a Source filter option on the Patterns page. A cut sponsor or self-promotion mark is learned even when no sponsor name is found: the pattern has no sponsor, takes its category as its name, and Pattern Cleanup can propose the sponsor from its text. Intro, outro, recap and interaction marks are not learned. A `sponsorblock` pattern is never shared to AdSieve: the readiness check refuses it, it cannot be queued or sent, and the Patterns page offers no Share or vote control for it. It keeps that source through merge, split, promotion, cleanup and import, and a pattern file export carries it. MinusPod identifies itself to the SponsorBlock API with a `MinusPod/<version>` client name and looks marks up by a 4-character hash prefix of the video id, so the service does not see which video you asked about.
 
 ## Troubleshooting
 

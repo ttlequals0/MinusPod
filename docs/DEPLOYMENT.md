@@ -20,7 +20,7 @@
 - [Upload size behind a proxy](#upload-size-behind-a-proxy)
 - [Security notes](#security-notes)
 
-This page covers running MinusPod in production: health monitoring, backups, updates, and the common operational issues. For first-time install see [Installation](installation.md); for the complete environment variable reference see [Environment Variables](environment-variables.md).
+Running MinusPod in production. For first-time install see [Installation](installation.md); for every environment variable see [Environment Variables](environment-variables.md).
 
 ## Prerequisites
 
@@ -39,7 +39,7 @@ Multiple MinusPod containers or hosts sharing the same SQLite database and data 
 
 ## Minimum production environment
 
-The full reference is in [Environment Variables](environment-variables.md). The three worth setting on day one:
+Set these three on day one:
 
 | Variable | Why |
 |----------|-----|
@@ -53,7 +53,7 @@ Behind a reverse proxy or Cloudflare tunnel, also set `MINUSPOD_TRUSTED_PROXY_CO
 
 To serve MinusPod at `https://host/minuspod/` instead of the host root, set `MINUSPOD_URL_PREFIX=/minuspod` and make `BASE_URL` end with the same prefix, for example `BASE_URL=https://host/minuspod`. The UI is then at `/minuspod/ui/`, the API at `/minuspod/api/v1/`, and feeds at `/minuspod/<slug>`. One image serves any prefix; there is no rebuild.
 
-The app accepts the prefix whether or not the proxy strips it. Apache, forwarding the prefix unchanged:
+The app works whether or not the proxy strips the prefix. Apache, forwarding the prefix unchanged:
 
 ```apache
 ProxyPass /minuspod/ http://127.0.0.1:8000/minuspod/
@@ -225,7 +225,7 @@ docker compose logs --tail 100 minuspod
 
 Use the [installation sizing tables](installation.md#memory-requirements) as the capacity reference. Whisper estimates do not apply to Parakeet or a separate transcription server, and model disk size is not runtime memory use.
 
-Measure cold startup and a complete episode with [the resource-check procedure](installation.md#checking-resource-use), including other GPU users and local LLMs.
+Measure cold startup and a complete episode with [the resource-check procedure](installation.md#checking-resource-use), counting other GPU users and local LLMs.
 
 ## Cloudflare tunnel (optional)
 

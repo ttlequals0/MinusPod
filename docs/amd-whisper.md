@@ -18,7 +18,7 @@
 
 This is a community-contributed setup, written and tested by @no84by on one AMD Radeon RX 7900 XTX (gfx1100). The project's CI does not build or test it, and the Dockerfile below is specific to that GPU family. Treat it as a starting point and expect to adjust `AMDGPU_TARGETS` and the device paths for your card. The contributor ported the setup from [no84by/MinusPod](https://github.com/no84by/MinusPod/tree/amd-whisper-rocmm).
 
-The contributor found CPU transcription usually enough. Add ROCm only when throughput or concurrency (many files at once) becomes a problem. See [CPU benchmark](#cpu-benchmark) for the numbers.
+The contributor found CPU transcription usually enough. Add ROCm only when throughput or concurrency (many files at once) becomes a problem. Numbers are in [CPU benchmark](#cpu-benchmark).
 
 ## How it fits together
 
@@ -29,7 +29,7 @@ The contributor found CPU transcription usually enough. Add ROCm only when throu
 
 ## 1. Build the image
 
-Save as `Dockerfile.amd`. The base image, whisper.cpp tag and GPU target are the contributor's; change `AMDGPU_TARGETS` to match your card.
+Save as `Dockerfile.amd`. Change `AMDGPU_TARGETS` to match your card; the base image, whisper.cpp tag and GPU target are the contributor's.
 
 ```dockerfile
 FROM rocm/rocm:7.1.1 AS build
@@ -150,7 +150,7 @@ MinusPod and `whisper-server` must be able to resolve each other. Add `networks:
 
 ## CPU benchmark
 
-Measured by the contributor on 2026-11-01 on an AMD Ryzen 9 7950X3D (16 cores, 32 threads; `libggml-cpu` built with native AVX512, VNNI and BF16, `GGML_NATIVE=ON`). whisper.cpp was rebuilt with `-DWHISPER_BUILD_CLI=ON`: the shipped `main` binary is only a deprecation shim (it prints a warning, exits 1 and does no work), and the real CLI is `whisper-cli`. Model: large-v3-turbo q5_0 (574 MB) from the download above, checksum verified. Test input: a 900 s (15 min) 16 kHz mono WAV. `-ng` disables the GPU (the `ngl 0` equivalent), and the `-t` thread count is decisive.
+Measured by the contributor on 2026-11-01 on an AMD Ryzen 9 7950X3D (16 cores, 32 threads; `libggml-cpu` built with native AVX512, VNNI and BF16, `GGML_NATIVE=ON`). whisper.cpp was rebuilt with `-DWHISPER_BUILD_CLI=ON`, because the shipped `main` binary is only a deprecation shim (it prints a warning, exits 1 and does no work). The real CLI is `whisper-cli`. Model: large-v3-turbo q5_0 (574 MB) from the download above, checksum verified. Test input: a 900 s (15 min) 16 kHz mono WAV. `-ng` disables the GPU (the `ngl 0` equivalent), and the `-t` thread count is decisive.
 
 | threads | 45 s clip wall | RTF |
 |---|---|---|
@@ -160,9 +160,9 @@ Measured by the contributor on 2026-11-01 on an AMD Ryzen 9 7950X3D (16 cores, 3
 | **16** | **8 s** | **5.6x** (peak) |
 | 32 | 120 s | 0.3x (oversubscription collapse) |
 
-The full 900 s clip at `-t 16` took 144 s, which is 6.25x real time. The transcript was clean and accurate, and the language was auto-detected as `en`.
+The full 900 s clip at `-t 16` took 144 s, which is 6.25x real time. The transcript was clean and accurate, with the language auto-detected as `en`.
 
-On that host a 90 min podcast transcribes in about 16 min wall time at `-t 16`, comfortably inside an overnight or scheduled-worker window, so CPU transcription was adequate. Use `-t 16` on that CPU and never `-t 32`, which thrashes. Results on other hardware will differ.
+On that host a 90 min podcast transcribes in about 16 min wall time at `-t 16`, comfortably inside an overnight or scheduled-worker window, so CPU transcription was adequate. Use `-t 16` on that CPU, never `-t 32`, which thrashes. Results on other hardware will differ.
 
 ## Notes
 

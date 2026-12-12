@@ -50,15 +50,15 @@ behind that address.
 </picture>
 
 The diagram shows four concurrent episodes as an example.
-Concurrency is configurable: `WHISPER_POOL_MAX_EPISODES` accepts 1 to 16 and
-defaults to 1, and out-of-range values are clamped rather than rejected. A
-separate cap, `WHISPER_POOL_MAX_REQUESTS` (1 to 64, default 4), limits how
-many transcription requests are in flight at once.
+`WHISPER_POOL_MAX_EPISODES` accepts 1 to 16 and defaults to 1; out-of-range
+values are clamped rather than rejected. A separate cap,
+`WHISPER_POOL_MAX_REQUESTS` (1 to 64, default 4), limits how many
+transcription requests are in flight at once.
 
-By default one episode runs at a time. Turn on the Whisper pool and raise its
-per-episode limit to transcribe several at once; the rest wait in the queue and
-start as slots free. Each running episode still flows through the same pipeline
-once its transcript is ready. The pool is off by default.
+The pool is off by default, so one episode runs at a time. Turn it on and raise
+its per-episode limit to transcribe several at once; the rest wait in the queue
+and start as slots free. Each running episode flows through the same pipeline
+once its transcript is ready.
 
 Whatever the backend, only the background leader worker runs episodes. A
 reprocess or play request that lands on another gunicorn worker is queued and
@@ -68,9 +68,8 @@ never load a model each on the same GPU.
 
 The pool only activates on the remote Whisper API backend. Turning it on while
 transcription runs locally leaves it inactive, because the local model runs
-in one helper process and several episodes would contend for the same GPU. An inactive
-pool reports a per-episode limit of 1 whatever the setting says, so the queue
-keeps running one episode at a time.
+in one helper process and several episodes would contend for the same GPU. An
+inactive pool reports a per-episode limit of 1 whatever the setting says.
 
 ---
 
@@ -106,7 +105,7 @@ The run completes as a normal run. It is not degraded and does not count toward 
   <img alt="Six stages from top to bottom: discover, serve, wait, cut, transcript and serve the cut. Beside the wait stage, marks found are queued and no marks leads to an LLM fallback or watch window. A background backfill fills descriptions and times" src="images/wf-youtube-light.svg">
 </picture>
 
-A YouTube feed has no upstream RSS, so MinusPod builds the episode list itself and waits for community SponsorBlock marks before it cuts. Detail for every step is in [YouTube Feeds](youtube-feeds.md).
+A YouTube feed has no upstream RSS, so MinusPod builds the episode list itself and waits for community SponsorBlock marks before it cuts. Each step is detailed in [YouTube Feeds](youtube-feeds.md).
 
 - **Discovery.** On the normal feed refresh schedule MinusPod lists the playlist, channel or single video. It uses the YouTube Data API when a key is set and yt-dlp otherwise. Private and deleted entries are hidden.
 - **Serving.** The served feed lists every discovered episode with its upload date. Nothing is processed at discovery: the first play of an unprocessed episode starts processing, and the podcast app is told to retry until the cut is ready.
@@ -129,8 +128,7 @@ Global settings live in Settings > YouTube. The delay, probe, fallback, ceiling,
 Four of the five cost nothing. Fingerprints, learned scripts and the two-copy
 comparison are gathered before the model reads the transcript, and go into its
 prompt as hints. Audio signals are measured then too, but only promote or extend
-a cut after detection runs. Whatever a source proposes still has to clear the
-gate.
+a cut after detection runs. Every proposal still has to clear the gate.
 
 System One scores a window as one request with one question per line; see the diagram below and [System One](system-one.md#how-detection-is-scored).
 
@@ -147,8 +145,8 @@ One mode per feed. Changing it does not change the published address. A single
 episode can also be set to pass-through on its own, which overrides the feed
 mode for that episode only: it skips transcription, detection, and editing.
 The audio may still be transcoded for serving, so pass-through means no ad
-removal rather than byte-identical audio. Set it from the episode page's Reprocess menu, or
-select episodes on the feed page and use the bulk pass-through action.
+removal, not byte-identical audio. Set it from the episode page's Reprocess
+menu, or select episodes on the feed page and use the bulk pass-through action.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/wf-modes-dark.svg">

@@ -25,7 +25,7 @@ Failover is a standby account that takes over when a configured provider fails:
 
 There is one shared LLM failover provider, used by whichever of Provider A or Provider B is in trouble, and one failover transcriber. Each has its own type, endpoint, key, timeout, retries, and (for the LLM side) its own models per pipeline stage.
 
-Failover is different from the Provider A / Provider B slot a stage is configured to use (see [LLM Providers > Per-Stage Providers](llm-providers.md#per-stage-providers)). Picking Provider A or Provider B for a stage is routing, decided ahead of time and only re-evaluated when you change the setting. Failover moves work at runtime, without touching that setting, and moves it back once the active account is healthy again.
+Failover differs from the Provider A / Provider B slot a stage uses (see [LLM Providers > Per-Stage Providers](llm-providers.md#per-stage-providers)). That choice is routing, decided ahead of time and changed only when you change the setting. Failover moves work at runtime without touching that setting, and moves it back once the original account is healthy again.
 
 ## What triggers it
 
@@ -43,7 +43,7 @@ Failover is different from the Provider A / Provider B slot a stage is configure
 
 A rate limit or daily quota never moves LLM work to the failover provider. If the failover provider itself returns a rate limit while it is in use, the [Rate-Limit Hold](configuration.md#rate-limit-hold) pauses only the failover account.
 
-The transcriber side uses the same shape: connection errors and 5xx-equivalent backend outages trigger failover, and so do 401/402/403/404 and exhausted 429 retries from an API backend (`TranscriptionRejectedError`), exhausted HTTP 408 timeout retries, and a local backend's model-load failure. Other 4xx responses from an API backend are left alone. Unlike the LLM side, a transcription 429 that outlasts its retry deadline does switch to the failover transcriber, because transcription has no rate-limit hold to wait it out.
+The transcriber side works the same way. Failover triggers on connection errors, 5xx-equivalent backend outages, 401/402/403/404 and exhausted 429 retries from an API backend (`TranscriptionRejectedError`), exhausted HTTP 408 timeout retries, and a local backend's model-load failure. Other 4xx responses from an API backend are left alone. Unlike the LLM side, a transcription 429 that outlasts its retry deadline does switch to the failover transcriber, because transcription has no rate-limit hold to wait it out.
 
 ## What happens mid-run
 
@@ -51,11 +51,11 @@ The transcriber side uses the same shape: connection errors and 5xx-equivalent b
 
 The run retains its original per-phase Provider A/B routes. Cancelling failover or recovering the original provider restores those routes for subsequent calls. Processing history marks a completed or failed run that actually dispatched to the failover provider, even if recovery happens before the run ends. Deferred, held, cancelled, and requeued runs write no history row; their failover requests stay in the per-run usage ledger.
 
-**Transcription.** The behavior differs by whether the failover transcriber is the same kind of backend as the active one:
+**Transcription.** Behavior depends on whether the failover transcriber is the same kind of backend as the active one:
 
 - **API to API**: only the chunks that have not finished yet rerun on the failover settings; chunks the first pass already finished are kept.
 - **Any switch with a local backend on either side** (local to local, local to API, or API to local): the partial results from the first pass are discarded and the whole episode reruns on the failover backend.
-- **Short episodes** that never reach the chunk plan (single-shot transcription) switch the same way: the failed attempt reruns on the failover config, either as a single call (same backend type) or by rerunning the whole episode through the other backend's chunking path.
+- **Short episodes** that never reach the chunk plan (single-shot transcription) rerun the failed attempt on the failover config, as a single call (same backend type) or through the other backend's chunking path (whole episode).
 
 If the failover attempt also fails, its error determines offline-queue deferral or the normal failure/retry path. Deferred episodes resume when the endpoints required by their current processing mode and phase routes are healthy, including an active failover endpoint. An unused provider does not block them.
 
@@ -65,7 +65,7 @@ A background tick checks enabled targets at the configured **Probe interval** (`
 
 - LLM probes require a successful response with a valid model catalog or provider-specific key metadata. Malformed responses, authentication failures, timeouts, and throttling do not count as healthy. An OpenAI-compatible or Ollama endpoint must answer `GET /models` with a `data` list, the same requirement as model discovery and Test Connection; an endpoint without one probes unhealthy and fails over after two probes. Anthropic and OpenRouter with no API key read as **Not configured** and are not contacted. An HTTP 429 on an LLM probe counts as reachable but throttled, not a failure, and changes neither the healthy nor the failed streak.
 - API transcriber probes request `/models`. A 2xx response counts as reachable, as do HTTP 404 and 405 because many transcription servers do not expose that route or only accept POST there. Other errors do not count as healthy.
-- Routine local checks verify that the Whisper stack is available. After a local model or runtime failure, recovery requires a successful diagnostic decode using the original model, device, and compute type, normalized the same way the transcriber loads them. The decode runs only on the background worker's own thread, never inline in a web request, even one handled by the same process as the background worker; **Probe now** from the web UI hands it to that worker and shows the last stored result until it runs. A probe that finds local processing busy leaves the healthy and failed counts unchanged, and a failover-model decode does not invalidate a probe of the original model. When the failover transcriber is also local with a different model, each recovery probe loads the original model between episodes, so expect one extra model load per probe interval until recovery.
+- Routine local checks verify that the Whisper stack is available. After a local model or runtime failure, recovery requires a successful diagnostic decode using the original model, device, and compute type, normalized the same way the transcriber loads them. The decode runs only on the background worker's own thread, never inline in a web request, even one handled by the same process; **Probe now** from the web UI hands it to that worker and shows the last stored result until it runs. A probe that finds local processing busy leaves the healthy and failed counts unchanged, and a failover-model decode does not invalidate a probe of the original model. When the failover transcriber is also local with a different model, each recovery probe loads the original model between episodes, so expect one extra model load per probe interval until recovery.
 
 Two consecutive failed probes of an original provider trigger automatic failover. Recovery requires **N consecutive healthy probes** of that provider (**Recovery probes**, `failoverRecoveryProbes`, 1-10, default 3). Results from before the failover or from an obsolete provider configuration cannot recover it. A manual failover stays active until cancelled.
 
@@ -105,7 +105,7 @@ Triggering `llm-b` while Provider B is disabled returns `409 failover_target_dis
 
 `POST /failover/probe` also re-drives any deferred episodes right away when a probe records a target's recovery, instead of waiting for the next maintenance tick.
 
-`POST /api/v1/settings/providers/failover/test-connection` and `POST /api/v1/settings/providers/failover-whisper/test-connection` validate the saved (or not-yet-saved, via the request body) failover configuration before you rely on it, the same way the existing Provider B and Whisper test-connection routes do. See [API & Webhooks](api-and-webhooks.md#api) for the full route list, including `GET /api/v1/settings/models?slot=failover` for the failover model catalog.
+`POST /api/v1/settings/providers/failover/test-connection` and `POST /api/v1/settings/providers/failover-whisper/test-connection` validate the saved (or not-yet-saved, via the request body) failover configuration, like the Provider B and Whisper test-connection routes. See [API & Webhooks](api-and-webhooks.md#api) for the full route list, including `GET /api/v1/settings/models?slot=failover` for the failover model catalog.
 
 ## Configuration reference
 
@@ -160,13 +160,13 @@ Every numeric field above must be a JSON integer, or `null`/omitted where blank 
 | `Failover Triggered` | A target switched to its failover configuration, automatically or by hand |
 | `Failover Cancelled` | A target switched back to its own configuration |
 
-Both carry `target` (`llm-a`, `llm-b`, or `transcriber`), `source` (`auto`, `probe`, or `manual`), and `reason` (free text, empty on a manual cancel), and are never deduplicated: each state change sends exactly one event, because failover transitions are rare and a repeated action does not record a new one. See [API & Webhooks > Events](api-and-webhooks.md#events) for the full payload shape.
+Both carry `target` (`llm-a`, `llm-b`, or `transcriber`), `source` (`auto`, `probe`, or `manual`), and `reason` (free text, empty on a manual cancel), and are never deduplicated: each state change sends exactly one event, and a repeated action records none. See [API & Webhooks > Events](api-and-webhooks.md#events) for the full payload shape.
 
 ## Per-provider timeouts and retries
 
 Provider A, Provider B, and the LLM failover provider each have their own timeout and max-retries setting; keys, defaults, and the effect of 0 are in [Configuration > Per-provider timeout and retries](configuration.md#per-provider-timeout-and-retries). A stage that fails over mid-run uses the failover provider's own timeout and retry count on the extra attempt, not Provider A's or Provider B's.
 
-The failover transcriber inherits `whisperMaxAttempts` unless `failoverWhisperMaxAttempts` is set (Settings > AI and processing > Failover, even when the active transcriber runs locally). Both are described in the same Configuration section.
+The failover transcriber inherits `whisperMaxAttempts` unless `failoverWhisperMaxAttempts` is set (Settings > AI and processing > Failover, even when the active transcriber runs locally). Both are described in the same section.
 
 ---
 

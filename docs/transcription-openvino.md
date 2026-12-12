@@ -13,9 +13,9 @@
 - [4. Point MinusPod at it](#4-point-minuspod-at-it)
 - [5. Verify the GPU is doing the work](#5-verify-the-gpu-is-doing-the-work)
 
-This guide offloads Whisper transcription to an Intel GPU using [OpenVINO Model Server](https://docs.openvino.ai/2025/model-server/ovms_what_is_openvino_model_server.html) (OVMS) running alongside the MinusPod CPU image. MinusPod talks to it as a remote OpenAI-compatible Whisper backend, so the heavy transcription work runs on the GPU instead of pinning every CPU core.
+This guide offloads Whisper transcription to an Intel GPU using [OpenVINO Model Server](https://docs.openvino.ai/2025/model-server/ovms_what_is_openvino_model_server.html) (OVMS) running alongside the MinusPod CPU image. MinusPod talks to it as a remote OpenAI-compatible Whisper backend, so transcription runs on the GPU instead of pinning every CPU core.
 
-It applies to the **CPU image** on an Intel host with a capable integrated or discrete GPU (roughly 6th-gen / 2015 and newer; 11th-gen and newer perform best). It does not apply to the NVIDIA GPU image, which already uses local CUDA. There is no local OpenVINO device path inside MinusPod itself; OVMS runs as a separate container and MinusPod reaches it over HTTP.
+It applies to the **CPU image** on an Intel host with a capable integrated or discrete GPU (roughly 6th-gen / 2015 and newer; 11th-gen and newer perform best). It does not apply to the NVIDIA GPU image, which already uses local CUDA. MinusPod has no local OpenVINO device path: OVMS runs as a separate container and MinusPod reaches it over HTTP.
 
 This setup was contributed and tested on Intel hardware by @upmcplanetracker in [issue #364](https://github.com/ttlequals0/MinusPod/issues/364).
 
@@ -54,14 +54,14 @@ Add a transcriber service next to your existing `minuspod` service in `docker-co
 
 **Container name.** `network_mode: "container:minuspod"` resolves by container name, and the shipped `docker-compose.cpu.yml` does not set one (Compose auto-generates something like `<project>-minuspod-1`). Add `container_name: minuspod` to the `minuspod` service so the reference resolves, or use one of the [other networking options](#other-networking-options) below.
 
-**GPU access.** The OVMS image ships a built-in `ovms` user (UID and GID 5000), and running the sidecar as that user keeps root out of the container while still reaching the GPU. This setup was tested with GPU transcriptions in issue #558. The bind-mounted model directory has to be readable by UID 5000, so run the pull step below with the same `--user 5000:5000`. If the container cannot open `/dev/dri` on your host, add the host's `render` group:
+**GPU access.** The OVMS image ships a built-in `ovms` user (UID and GID 5000). Running the sidecar as that user keeps root out of the container while still reaching the GPU, as tested with GPU transcriptions in issue #558. The bind-mounted model directory has to be readable by UID 5000, so run the pull step below with the same `--user 5000:5000`. If the container cannot open `/dev/dri` on your host, add the host's `render` group:
 
 ```yaml
     group_add:
       - "993"   # GID from: getent group render | cut -d: -f3
 ```
 
-If there is no `render` group, use the device's own group: `stat -c "%g" /dev/dri/render* | head -n1`. Root (`user: "0:0"`) still works as a fallback when permissions fight you, and matches the original setup from issue #364, but it gives the container more access than it needs.
+If there is no `render` group, use the device's own group: `stat -c "%g" /dev/dri/render* | head -n1`. Root (`user: "0:0"`) works as a fallback and matches the original setup from issue #364, but it gives the container more access than it needs.
 
 **Startup order.** Because the transcriber joins MinusPod's network namespace, MinusPod has to come up first. `depends_on` handles ordering; `restart: on-failure` covers the case where the transcriber starts before MinusPod has bound its socket.
 
@@ -80,7 +80,7 @@ Both MinusPod (gunicorn) and OVMS default to port 8000. In a shared network name
 
 ## 3. Pull the model and enable word timestamps
 
-OVMS can auto-download a model on startup, but that mode rewrites your config on every boot. To keep word timestamps locked on, pull the model once, then serve it through a fixed config that points at a custom graph.
+OVMS can auto-download a model on startup, but that mode rewrites the config on every boot. To keep word timestamps on, pull the model once, then serve it through a fixed config that points at a custom graph.
 
 ### Step 1: pull the model once
 
@@ -164,7 +164,7 @@ node {
 }
 ```
 
-`models_path` points at the weights `--pull` downloaded in Step 1. Because the server runs with `--config_path`, it reads this graph verbatim and skips the auto-download wrapper.
+`models_path` points at the weights `--pull` downloaded in Step 1. The server runs with `--config_path`, so it reads this graph verbatim and skips the auto-download wrapper.
 
 ### Step 4: start the transcriber
 
@@ -199,7 +199,7 @@ sudo apt update && sudo apt install intel-gpu-tools
 sudo dnf install intel-gpu-tools
 ```
 
-Run `sudo intel_gpu_top`, then reprocess an episode from the MinusPod dashboard. You will see a short `ffmpeg` CPU spike while the audio is sliced, then the `ovms` process drives the Render/3D engine toward 80-100%. That confirms the Intel GPU is running the Whisper passes with word timestamps, not the CPU.
+Run `sudo intel_gpu_top`, then reprocess an episode from the MinusPod dashboard. A short `ffmpeg` CPU spike appears while the audio is sliced, then the `ovms` process drives the Render/3D engine toward 80-100%. That confirms the Intel GPU, not the CPU, is running the Whisper passes with word timestamps.
 
 ---
 

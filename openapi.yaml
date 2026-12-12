@@ -20111,6 +20111,31 @@ components:
               type: string
               enum: [transition_pair, template_cue, volume_anomaly, splice_evidence, dai_differential, none]
               description: Audio evidence found at the edges of a long cut detected from the transcript, or none. Set only on those cuts, in the first pass.
+        sbVote:
+          type: [object, 'null']
+          description: Recorded vote for this SponsorBlock segment. Null or absent when no vote was cast. Only on SponsorBlock markers of YouTube feeds.
+          properties:
+            vote:
+              type: string
+              enum: [up, down]
+            status:
+              type: string
+              enum: [sent, failed]
+            httpStatus:
+              type: [integer, 'null']
+              description: HTTP status from SponsorBlock, null when the request failed before a response
+            detail:
+              type: [string, 'null']
+              description: Failure detail, null when the vote was sent
+            at:
+              type: string
+              description: UTC ISO timestamp of the vote attempt
+            origin:
+              type: string
+              enum: [manual, auto]
+        sbOwn:
+          type: boolean
+          description: True when this instance submitted the segment, so it cannot be voted on. Only on SponsorBlock markers of YouTube feeds.
 
     ReviewDetection:
       type: object

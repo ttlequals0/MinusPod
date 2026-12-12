@@ -4,7 +4,7 @@
 
 ---
 
-This guide runs MinusPod on a Windows or Mac computer with Docker Desktop. You do not need to know Docker. You copy a few commands and open a web page.
+This guide runs MinusPod on a Windows or Mac computer with Docker Desktop. No Docker knowledge is needed: copy a few commands and open a web page.
 
 ## Contents
 
@@ -45,9 +45,9 @@ Both commands print a version. If either fails, Docker Desktop is not running ye
 
 ## Set up the folder and start MinusPod
 
-Use the CPU image. It runs on Windows and on both kinds of Mac. On Apple Silicon it runs natively as arm64. Docker Desktop on a Mac cannot pass the Mac GPU to a container, so transcription runs on the CPU there. For faster transcription, point MinusPod at a remote Whisper server with `WHISPER_BACKEND=openai-api`. See [Remote Whisper APIs](transcription.md#remote-whisper-apis).
+Use the CPU image. It runs on Windows and on both kinds of Mac, natively as arm64 on Apple Silicon. Docker Desktop on a Mac cannot pass the Mac GPU to a container, so transcription runs on the CPU there. For faster transcription, point MinusPod at a remote Whisper server with `WHISPER_BACKEND=openai-api`. See [Remote Whisper APIs](transcription.md#remote-whisper-apis).
 
-The setup makes a folder, a settings file named `.env`, a `data` folder for everything MinusPod stores, and downloads the compose file that tells Docker how to run MinusPod.
+The setup makes a folder, a settings file named `.env` and a `data` folder for everything MinusPod stores, then downloads the compose file that tells Docker how to run MinusPod.
 
 Replace `your-key-here` with your API key. Replace `long-random-string-you-will-not-lose` with a long random phrase of your own and keep a copy somewhere safe. It encrypts the provider keys you save in MinusPod, and restoring an encrypted backup needs the same phrase. For no LLM, remove the `ANTHROPIC_API_KEY` and `OPENAI_MODEL` lines and add `LLM_PROVIDER=none`.
 
@@ -101,7 +101,7 @@ curl -fsSLO https://raw.githubusercontent.com/ttlequals0/MinusPod/main/docker-co
 docker compose -f docker-compose.cpu.yml up -d
 ```
 
-The first start downloads the image, which is around 3 GB. Wait for the command to finish, then give MinusPod a minute to become ready.
+The first start downloads the image, around 3 GB. Wait for the command to finish, then give MinusPod a minute to become ready.
 
 ## Open MinusPod and add a feed
 
@@ -127,7 +127,7 @@ docker compose -f docker-compose.cpu.yml up -d
 
 4. Copy the feed address again from the web page and add it to the podcast app. Feeds you copied before use the old address.
 
-Your router may give the computer a new address after a restart. If the feeds stop working, reserve a fixed address for the computer in your router. Changing `BASE_URL` later can make subscribers see a feed as new ([Deployment](DEPLOYMENT.md#sub-path-hosting)).
+If feeds stop working after a restart, the router may have given the computer a new address. Reserve a fixed address for it in the router. Changing `BASE_URL` later can make subscribers see a feed as new ([Deployment](DEPLOYMENT.md#sub-path-hosting)).
 
 The port is open to your whole network by default, so set the application password. Read [Security and storage](security-and-storage.md) before you reach MinusPod from outside your home.
 

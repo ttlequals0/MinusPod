@@ -22,7 +22,7 @@
 - With an LLM (recommended for regular podcast feeds): the LLM reads the transcript and finds ads on any show from the first episode. The [ad reviewer](configuration.md#ad-reviewer) is on by default for new installs. It checks each proposed cut once and fixes boundaries. An upgraded install keeps its old setting, so turn it on under Settings if it is off.
 - Without an LLM (provider None): MinusPod only cuts ads it already knows or that something else marks. Learned text patterns and audio fingerprints (made when you mark, confirm or adjust ads), AdSieve patterns and, on YouTube feeds, SponsorBlock marks cut on their own. Audio cues only snap edges and back up other detections. The cross-fetch differential cuts only when another detector or a matched cue agrees, and holds the region for review otherwise. It fits a YouTube-only instance, an instance that already has patterns for its shows, or a setup where zero LLM cost matters more than coverage.
 
-A fresh install without an LLM will usually finish a regular podcast episode with zero ads found. That means no known pattern matched, so use an LLM provider (a small hosted model or local Ollama both work, see [Recommended models](llm-providers.md#recommended-models)) or mark ads by hand to teach it. More in [Running without an LLM](llm-providers.md#running-without-an-llm).
+A fresh install without an LLM usually finishes a regular podcast episode with zero ads found, because no known pattern matched. Use an LLM provider (a small hosted model or local Ollama both work, see [Recommended models](llm-providers.md#recommended-models)) or mark ads by hand to teach it. More in [Running without an LLM](llm-providers.md#running-without-an-llm).
 
 ## Requirements
 
@@ -48,7 +48,7 @@ A GPU is recommended but not required. The CPU image and [remote backends](trans
 
 **Local model memory:** The local model's RAM and VRAM belong to the [transcription helper process](transcription.md#the-transcription-helper-process), not the web worker. The helper's own overhead has not been measured in the GPU image.
 
-**System RAM:** Existing whole-application planning allowances follow. These are not backend-specific benchmark results; audio processing and other services also need memory.
+**System RAM:** Whole-application planning allowances, not backend-specific benchmarks. Audio processing and other services also need memory.
 
 | Episode Length | RAM Required |
 |----------------|-------------|
@@ -68,9 +68,9 @@ Parakeet uses one fixed model, `nemo-parakeet-tdt-0.6b-v3`. There is no `tiny`/`
 
 Download sizes total the files selected by [MinusPod's loader](../src/parakeet_transcriber.py), including vocabulary and configuration. They come from the [ONNX model file listing](https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx/tree/8f23f0c03c8761650bdb5b40aaf3e40d2c15f1ce), checked on 2026-10-16. GB here means 1,000,000,000 bytes.
 
-These downloads are disk requirements, not RAM or VRAM minima. Runtime tensors, CUDA workspaces, audio buffers, and concurrent services need additional memory. Measure the ONNX Runtime peak ([Checking resource use](#checking-resource-use)) before choosing a GPU or setting a memory limit.
+These downloads are disk requirements, not RAM or VRAM minima. Runtime tensors, CUDA workspaces, audio buffers, and concurrent services need more memory. Measure the ONNX Runtime peak ([Checking resource use](#checking-resource-use)) before choosing a GPU or setting a memory limit.
 
-The cache lives at `$HF_HOME/parakeet/nemo-parakeet-tdt-0.6b-v3`, normally `/app/data/.cache/parakeet/nemo-parakeet-tdt-0.6b-v3`. Keep it on the persistent data volume. Switching between CPU and CUDA downloads another weight set; retaining both uses about 3.220 GB before download metadata or temporary files. Allow additional disk space for those files, episode audio, and backups.
+The cache lives at `$HF_HOME/parakeet/nemo-parakeet-tdt-0.6b-v3`, normally `/app/data/.cache/parakeet/nemo-parakeet-tdt-0.6b-v3`. Keep it on the persistent data volume. Switching between CPU and CUDA downloads another weight set; keeping both uses about 3.220 GB before download metadata or temporary files. Allow extra disk for those files, episode audio, and backups.
 
 Inference uses 30-second windows with 2-second overlap. This bounds each model call, not the entire application's RAM use: the decoder also holds its input WAV and transcript data. See [Parakeet setup](transcription.md#parakeet) for device settings, offline use, and limitations.
 
@@ -129,7 +129,7 @@ Remove the token after setup. For why Compose requires a password and how `MINUS
 
 ### CPU-only image (no GPU)
 
-No NVIDIA GPU? Pull the CPU variant. It drops the bundled NVIDIA/CUDA Python wheels; the image is around 3 GB instead of ~12 GB. The CPU image is published as a multi-arch manifest covering `linux/amd64` and `linux/arm64`, so Docker on the puller's machine picks the right architecture automatically. The GPU image stays amd64-only. On an Apple silicon Mac the CPU image runs natively as arm64. The Mac GPU is not used inside Docker, so use `WHISPER_BACKEND=openai-api` for faster transcription.
+The CPU variant drops the bundled NVIDIA/CUDA Python wheels; the image is around 3 GB instead of ~12 GB. The CPU image is published as a multi-arch manifest covering `linux/amd64` and `linux/arm64`, so Docker on the puller's machine picks the right architecture automatically. The GPU image stays amd64-only. On an Apple silicon Mac the CPU image runs natively as arm64. The Mac GPU is not used inside Docker, so use `WHISPER_BACKEND=openai-api` for faster transcription.
 
 Reuse the same `.env` and `data/` directory as the Quick Start, then:
 
@@ -174,7 +174,7 @@ For the full list of settings, see [YouTube Feeds](youtube-feeds.md).
 
 ### Intel hybrid CPU tuning (optional)
 
-Modern Intel CPUs (12th gen and newer) split their cores into fast P-cores and slow E-cores. The thread pool behind `faster-whisper` is not aware of that split, so on a hybrid chip the work can land on the slow E-cores and thrash the shared cache. Capping the thread count and keeping the work on the P-cores can make a big difference: one user reported a 30-minute episode dropping from roughly 20 minutes to under a minute on an i7-13620H. More threads is not automatically faster, so match the count to your hardware rather than maxing it.
+Intel CPUs from 12th gen on split their cores into fast P-cores and slow E-cores. The thread pool behind `faster-whisper` ignores that split, so on a hybrid chip work can land on the slow E-cores and thrash the shared cache. Capping the thread count and keeping the work on the P-cores can help a lot: one user reported a 30-minute episode dropping from roughly 20 minutes to under a minute on an i7-13620H. More threads is not automatically faster, so match the count to your hardware.
 
 Two knobs, smallest change first:
 
@@ -198,14 +198,14 @@ Two knobs, smallest change first:
    CPUSetCPUs=0-11
    ```
 
-   If you would rather bind threads than restrict the cgroup, `OMP_PROC_BIND=close` with `OMP_PLACES=cores` does the same job.
+   To bind threads instead of restricting the cgroup, use `OMP_PROC_BIND=close` with `OMP_PLACES=cores`.
 
-Match `OMP_NUM_THREADS` and the cpuset range to your own chip; the values above are for a 6 P-core part with 12 P-threads. The payoff depends on the CPU and model size. For sustained transcription, a remote Whisper API is still the better answer.
+Match `OMP_NUM_THREADS` and the cpuset range to your own chip; the values above are for a 6 P-core part with 12 P-threads. The payoff depends on the CPU and model size. For sustained transcription, a remote Whisper API is still better.
 
 <details>
 <summary>Build the CPU image locally</summary>
 
-If you are modifying `Dockerfile.cpu` or want to compile from source, uncomment the `build:` block in `docker-compose.cpu.yml` and run with `--build`:
+To modify `Dockerfile.cpu` or compile from source, uncomment the `build:` block in `docker-compose.cpu.yml` and run with `--build`:
 
 ```bash
 docker compose -f docker-compose.cpu.yml up -d --build

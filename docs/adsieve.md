@@ -35,7 +35,7 @@ are no longer supported. Patterns from AdSieve are AdSieve patterns. Patterns
 you made or imported are your own patterns.
 
 More shared patterns means more ads matched without a model, which could lower
-LLM costs. MinusPod can already run
+LLM costs. MinusPod can run
 [without an LLM](llm-providers.md#running-without-an-llm).
 
 AdSieve is a separate project with its own server and data. It is not affiliated with, endorsed by, or connected to SponsorBlock, and it does not use or contribute to SponsorBlock's database. MinusPod's SponsorBlock support for YouTube feeds is a separate feature that talks to the SponsorBlock server directly.
@@ -185,7 +185,7 @@ AdSieve patterns.
 With either receiving choice, each sync also copies two read-only items. The sponsor list holds each sponsor the server has an accepted pattern for (name, aliases, pattern count, built-in seed list flag). The network totals cover patterns, sponsors, shows, active users and patterns added per day. A submitter is any instance that has sent a pattern or a vote. An active user is a submitter who has, or ever had, an accepted pattern or a kept vote.
 
 - They are for display and the export check only. Detection, matching, Pattern Cleanup and your known sponsors never read them. The list is kept in its own table and shown as plain text.
-- They are fetched after a completed sync, at most once an hour per server, so Sync now follows the same window. A failed or cancelled sync does not fetch them, a failed fetch is tried again at the next sync and never fails the sync. Changing the server URL hides the stored copy until the next sync fetches from the new server.
+- They are fetched after a completed sync, at most once an hour per server, so Sync now follows the same window. A failed or cancelled sync does not fetch them. A failed fetch is tried again at the next sync and never fails the sync. Changing the server URL hides the stored copy until the next sync fetches from the new server.
 - A new list replaces the old one whole, only after it passes validation: at most 2000 sponsors, names up to 60 characters, up to 20 aliases each. A failed, malformed or oversized answer leaves the previous list in place.
 - Nothing is requested with Neither. The per-day list in the totals is the server's last seven UTC days, oldest first, kept as sent; an answer with a malformed day is not stored.
 - The Patterns export check uses the list. A sponsor on it (by name or alias, ignoring case) is not reported as new. When your spelling differs from the network's or is close to it, the warning carries the network's spelling as a suggestion.
@@ -263,7 +263,7 @@ pause. The row is not part of the overall health badge.
   send, or until the panel is opened.
 - The status read waits at most 5 seconds. A slower check finishes in the
   background and the next read shows it. The check has one 4 second limit for
-  connecting, headers and body; a body that arrives in drips can overshoot it by
+  connecting, headers and body. A body that arrives in drips can overshoot it by
   one more 4 second wait, and a DNS lookup has no timeout of its own. A sync
   request waits up to 20 seconds per socket operation and 60 seconds in all, so a
   slow server can read as timed out here and as reachable after a sync.
@@ -418,7 +418,7 @@ The steps of the bulk flow:
 3. Review the cleaned text, variants and other fields, the duplicate comparison
    and the sharing tier. The narrowest tier is preselected. You can edit the
    sponsor for this submission only. A pattern that matches an AdSieve pattern at
-   95 percent or more (a duplicate) or at 75 to 94 percent (a variant) names the
+   95 percent or more (a duplicate, counted as an upvote instead of a submission) or at 75 to 94 percent (a variant) names the
    pattern it matched: sponsor, a short excerpt, the similarity and a View pattern
    link. Queued data from an older version shows the pattern's ID instead.
 4. Review with cleanup first asks your Pattern Cleanup model to review the
@@ -448,9 +448,6 @@ sent in the background, and System health shows how many wait. If MinusPod canno
 check the results, the step says so and the rows are still sent.
 
 A pattern sends at most 5 intro and 5 outro variants.
-
-The comparison uses two bands: 95 percent or more counts as an upvote instead of
-a submission, and 75 percent or more is sent as a variant.
 
 An AdSieve pattern you have not edited is never submitted. An edited one can be
 submitted as a variant of the original, keeping its sponsor and language; an edit
@@ -555,7 +552,7 @@ pattern with more is still read (see Size rules).
 
 ## Retired settings and endpoints
 
-- The `community_sync_cron` setting is retired. The sync schedule is now the
+- The `community_sync_cron` setting is retired. The sync schedule is the
   Sync setting, daily or weekly (`frequency` in the API). A config import that
   carries `community_sync_cron` lists it as skipped and changes nothing.
 - `PUT /api/v1/settings/community-sync` refuses `cron` and `enabled`. Use

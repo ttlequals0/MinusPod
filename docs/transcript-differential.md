@@ -22,12 +22,11 @@ transcript of the downloaded audio against that publisher transcript: any
 block of speech in the Whisper transcript that the publisher's copy omits is
 a candidate ad.
 
-This is an additional evidence signal on top of the detector, not a
-replacement for it. It never cuts on its own: a gap it finds either
-corroborates a detection another stage already made, or becomes a new
-held-for-review marker for a human to confirm. It is best effort, so a fetch
-or parsing failure never fails the run; the episode processes as if the stage
-had not run.
+This is an extra evidence signal on top of the detector. It never cuts on
+its own: a gap it finds either corroborates a detection another stage already
+made, or becomes a new held-for-review marker for a human to confirm. It is
+best effort, so a fetch or parsing failure never fails the run; the episode
+processes as if the stage had not run.
 
 Pass-through episodes skip the diff: MinusPod stores the upstream transcript as the episode transcript instead.
 
@@ -62,8 +61,6 @@ summarized differently. A gap with that signature is marked
 it, or found in an untimed transcript, still counts as evidence but at the
 default confidence.
 
-The alignment only ever reads text; it never changes what gets cut by itself.
-
 ## How a gap is used
 
 Each gap becomes a held marker: category `sponsor`, confidence 0.6 (0.75 when
@@ -85,10 +82,9 @@ reason `transcript_differential_unreviewed`. It never auto-cuts.
   episode's Held for Review list, with the hold reason above, until you
   confirm or reject it.
 - Rejecting a held gap marker clears it from that episode without seeding a
-  cross-episode false-positive match: the span is real show content the
-  publisher's transcript happened to omit, not a confirmed false positive from
-  a real detector, so it should not suppress a genuine future catch on another
-  episode.
+  cross-episode false-positive match. The span is real show content the
+  publisher's transcript omitted, not a false positive from a real detector,
+  so it should not suppress a genuine catch on another episode.
 
 The stage runs after transcription and before detection on every run that
 performs detection, including a re-detection. A re-detection normally
@@ -122,9 +118,8 @@ schemas are in [openapi.yaml](../openapi.yaml).
 
 ## Limits
 
-- Only the Whisper transcript is diffed; there is no attempt to use the
-  publisher's transcript as a replacement for Whisper, and it is never served
-  to subscribers.
+- The publisher's transcript is never used as a replacement for Whisper, and
+  it is never served to subscribers.
 - No speaker diarization: cues and words are compared as plain text.
 - The stage runs at processing time or at a re-detection. If a publisher
   posts their ad-free transcript after MinusPod already processed the

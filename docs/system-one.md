@@ -2,7 +2,7 @@
 
 [< Docs index](README.md) | [LLM providers](llm-providers.md) | [Project README](../README.md)
 
-MinusPod includes a native System One adapter for ad detection and verification. The ad category pass within detection is supported. Chapter generation and Pattern Cleanup are unsupported on System One routes.
+MinusPod has a native System One adapter for ad detection and verification, including the ad category pass. Chapter generation and Pattern Cleanup are unsupported on System One routes.
 
 System One and TypeSafe are not supported for the ad reviewer as of 2.103.1. The reviewer needs an LLM provider. If it would run on System One, it does not run, and Settings > Detection > Ad reviewer shows a notice.
 
@@ -15,11 +15,11 @@ Open Settings > AI and transcription > LLM provider to choose a provider for eac
 | TypeSafe | Fixed TypeSafe System One endpoint | Provider A: `TYPESAFE_API_KEY` or its saved TypeSafe key. Provider B: its saved slot key. |
 | System One compatible | `<base-url>/systemone` | Provider A: `SYSTEMONE_API_KEY` or its saved compatible key. Provider B: its saved slot key. |
 
-System One compatible model discovery uses `<base-url>/models`. Provider A uses its saved compatible base URL or `SYSTEMONE_BASE_URL`; Provider B uses its saved slot base URL. A compatible base URL is required and does not inherit `OPENAI_BASE_URL`. TypeSafe uses its fixed endpoint and does not need a configurable base URL. The slots have separate credentials and endpoints. Pick a model from the provider's catalog or enter an ID that endpoint supports.
+System One compatible model discovery uses `<base-url>/models`. Provider A uses its saved compatible base URL or `SYSTEMONE_BASE_URL`; Provider B uses its saved slot base URL. A compatible base URL is required and does not inherit `OPENAI_BASE_URL`. TypeSafe uses its fixed endpoint and needs no base URL. The slots have separate credentials and endpoints. Pick a model from the provider's catalog or enter an ID that endpoint supports.
 
 Test and Test connection check the model catalog and need no stage model. Success confirms only the catalog connection, and a public catalog may accept any key. Automatic inference health checks still need a model selected for a supported stage on that slot.
 
-The existing `openai-compatible` route remains supported for explicitly recognized Jev model IDs: `jev-latest`, `jev-preview`, and `typesafe/jev`. MinusPod does not infer System One behavior from an unknown model name. Existing installations that route one of these IDs through an OpenAI-compatible proxy can keep that detection route. The proxy does not make chapters or Pattern Cleanup supported.
+The existing `openai-compatible` route remains supported for explicitly recognized Jev model IDs: `jev-latest`, `jev-preview`, and `typesafe/jev`. MinusPod does not infer System One behavior from an unknown model name. The proxy does not make chapters or Pattern Cleanup supported.
 
 ## Supported phases
 
@@ -38,7 +38,7 @@ TypeSafe and System One compatible providers are never offered as a chat failove
 
 ## How detection is scored
 
-One detection window becomes one System One request. The whole window transcript is the shared state and there is one yes or no question per transcript line, so the per-question context is the window, not the question count. Questions per API request only decides how many questions share a request; every batch carries the same state. Windows overlap by the detection overlap setting, and the overlap is scored twice.
+One detection window becomes one System One request. The whole window transcript is the shared state and there is one yes or no question per transcript line, so the per-question context is the window, not the question count. Questions per API request only decides how many questions share a request. Windows overlap by the detection overlap setting, and the overlap is scored twice.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/wf-systemone-dark.svg">
@@ -49,7 +49,7 @@ One detection window becomes one System One request. The whole window transcript
 
 System One tuning is stored independently for each credential slot and provider type: Provider A TypeSafe, Provider A System One compatible, Provider B TypeSafe, and Provider B System One compatible. Switching providers or slots keeps each profile. Profiles also remain in configuration exports. Importing an older export merges only fields it contains, preserving newer values already saved at the destination. The removed reviewer tuning fields in older exports are ignored. Reset profile restores that profile's defaults.
 
-Open System One tuneables under Settings > AI and transcription. It shows one profile for the selected slot's current native provider type. When both slots use native providers, the Provider selector switches between Provider A and Provider B. Changing a slot's provider type preserves the other profile's saved values and unsaved edits. A saved native Provider B profile remains editable while Provider B is disabled.
+Open System One tuneables under Settings > AI and transcription. It shows one profile for the selected slot's current native provider type. When both slots use native providers, the Provider selector switches between Provider A and Provider B. Changing a slot's provider type preserves the other profile's saved values and unsaved edits. A saved native Provider B profile stays editable while Provider B is disabled.
 
 | Setting | TypeSafe default | Compatible default | Meaning |
 | --- | ---: | ---: | --- |
@@ -59,7 +59,7 @@ Open System One tuneables under Settings > AI and transcription. It shows one pr
 | Neighboring segments for category context | 2 | 2 | Transcript segments included on either side for category classification. |
 | Default ad category | Sponsor | Sponsor | Category used when the category pass is disabled. |
 | Logical request deadline | 75 seconds | 75 seconds | One total budget for all stages of a logical adapter call. Each HTTP request also has the common slot timeout. The deadline applies per request and overrides a longer provider timeout. Local prefill on a 16k context can exceed 75 seconds, so raise it for slow local backends. |
-| Questions per API request | No limit | No limit | Optional protocol cap. Requests are split in order when a cap is set. Detection sends one question per transcript segment in a window, so uncapped requests can carry several hundred questions. Some third-party endpoints reject large requests (Bespoke Labs Nimble accepts 64); set the cap below that limit. This changes how many questions share one request, not the per-question context, which is the whole detection window. |
+| Questions per API request | No limit | No limit | Optional protocol cap. Requests are split in order when a cap is set. Detection sends one question per transcript segment in a window, so uncapped requests can carry several hundred questions. Some third-party endpoints reject large requests (Bespoke Labs Nimble accepts 64); set the cap below that limit. |
 | Prompt token budget | No limit | No limit | Optional budget in estimated tokens (4 characters per token) for one detection request. A window that estimates above it is split into the smallest number of equal parts that fit, each part is sent on its own, and the answers are merged. Set it a little under the model's context, for example about 7000 for an 8k model. Blank sends each window whole. The category pass is not split. |
 | Request size limit | No limit | No limit | Optional serialized JSON request-body cap. |
 | Maximum Choice options | 255 | No limit | TypeSafe's fixed limit is 255; compatible endpoints can use an operator-set limit. |
@@ -76,13 +76,13 @@ TypeSafe's known Jev price is $0.042 USD per 1 million input tokens, with free o
 
 ## Statistics
 
-The Stats page separates logical System One calls from HTTP requests. A logical call may contain multiple detection or category requests. Logical diagnostics include the phase, outcome, and reason. Calls recorded by earlier versions, including reviewer calls, still count. The Average call time card displays milliseconds. Average logical time covers complete adapter calls, including local waits and retries; HTTP dispatch time sums actual request attempts. Token totals include reported values. Known costs include provider-reported amounts or estimates from known pricing. Missing or partially reported usage remains unknown. `GET /api/v1/stats/systemone` supports the Stats page filters: `from`, `to`, `podcastSlug`, `provider`, and `model`. Date filters select whole days of the `tz` query parameter's time zone (default UTC).
+The Stats page separates logical System One calls from HTTP requests. A logical call may contain several detection or category requests. Logical diagnostics include the phase, outcome, and reason. Calls recorded by earlier versions, including reviewer calls, still count. The Average call time card displays milliseconds. Average logical time covers complete adapter calls, including local waits and retries; HTTP dispatch time sums actual request attempts. Token totals include reported values. Known costs include provider-reported amounts or estimates from known pricing. Missing or partially reported usage remains unknown. `GET /api/v1/stats/systemone` supports the Stats page filters: `from`, `to`, `podcastSlug`, `provider`, and `model`. Date filters select whole days of the `tz` query parameter's time zone (default UTC).
 
 Pattern Cleanup statistics (`GET /api/v1/stats/cleanup`) are defined in [Pattern Cleanup > Statistics](pattern-cleanup.md#statistics).
 
 ## Migration and configuration backup
 
-If an installation currently calls the TypeSafe Jev proxy through `openai-compatible`, it can keep the route when its model is one of the recognized IDs above. To move to the built-in TypeSafe provider, select TypeSafe for the credential slot, save that slot's TypeSafe API key, then select the model offered by TypeSafe and route detection or verification to that slot. No `OPENAI_BASE_URL` value is reused as a System One compatible base URL.
+An installation that calls the TypeSafe Jev proxy through `openai-compatible` can keep that route when its model is one of the recognized IDs above. To move to the built-in TypeSafe provider, select TypeSafe for the credential slot, save that slot's TypeSafe API key, then select the model offered by TypeSafe and route detection or verification to that slot. No `OPENAI_BASE_URL` value is reused as a System One compatible base URL.
 
 A custom System One endpoint uses the System One compatible provider. Set its own base URL and key for the selected slot. The provider sends requests to `/systemone` and discovers models from `/models` under that base URL.
 

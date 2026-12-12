@@ -18,9 +18,9 @@
 - [OPML export](#opml-export)
 - [Reference](#reference)
 
-A local feed is a podcast feed MinusPod builds and serves from your own audio files instead of an upstream RSS feed. Use it to turn an archive of MP3s into a real, subscribable Podcasting 2.0 feed: upload or import episodes, MinusPod runs them through the same ad-removal pipeline as any subscribed feed (if there's anything to remove), and generates transcripts and chapters for them.
+A local feed is a podcast feed MinusPod builds and serves from your own audio files instead of an upstream RSS feed. Use it to turn an archive of MP3s into a subscribable Podcasting 2.0 feed: upload or import episodes, and MinusPod runs them through the same ad-removal pipeline as any subscribed feed and generates transcripts and chapters.
 
-There is no upstream for a local feed. MinusPod is the publisher, not a proxy. That changes a few things covered below: how episodes get added, what happens to your original files, and what parts of a normal feed's settings don't apply.
+There is no upstream for a local feed. MinusPod is the publisher, not a proxy, which changes how episodes get added, what happens to your original files, and which feed settings apply.
 
 Creating a feed from your own files, uploading an episode, running it through the pipeline and finding it next to your subscriptions. Portrait cut and the file itself in [Videos](videos/README.md).
 
@@ -42,9 +42,9 @@ https://github.com/user-attachments/assets/6b80eaea-275e-4d9b-bd96-295364e08c39
 }
 ```
 
-`title` is required; `slug` is derived from the title if you don't supply one. Pick the slug carefully: it's immutable after creation, same as for subscribed feeds, and it's also the name of the feed's import directory on disk (see below). Everything else is optional at creation time and editable afterward with `PATCH /api/v1/feeds/{slug}`.
+`title` is required; `slug` is derived from the title if you don't supply one. The slug is immutable after creation, as for subscribed feeds, and names the feed's import directory on disk (see below). Everything else is optional at creation and editable afterward with `PATCH /api/v1/feeds/{slug}`.
 
-A local feed has no artwork until you upload one. The feed still works without it, but most podcast apps and directories expect cover art, so upload one as soon as you can:
+A local feed has no artwork until you upload one. The feed works without it, but most podcast apps and directories expect cover art:
 
 ```
 POST /api/v1/feeds/{slug}/artwork
@@ -58,7 +58,7 @@ Multipart, field `file`, JPEG or PNG. If the image is under 1400x1400 the respon
 
 ## Adding episodes
 
-There are two ways to get episodes into a local feed: upload one at a time, or hand MinusPod a batch and let it work out the naming.
+Upload one episode at a time, or hand MinusPod a batch and let it work out the naming.
 
 ### Single-episode upload
 
@@ -68,7 +68,7 @@ POST /api/v1/feeds/{slug}/episodes
 
 Multipart form: `audio` (required, `.mp3` only, up to 1 GB), plus optional `title`, `season`, `episode`, `publishedAt`, `description`, and `artwork`. Season defaults to 1; episode defaults to one past the highest existing episode number in that season. The pair mints an episode id of the form `s01e05`, and MinusPod refuses to overwrite an id that already exists (409); use the bulk import path with `overwrite: true` for that.
 
-Once uploaded, edit an episode with `PATCH /api/v1/feeds/{slug}/episodes/{episodeId}` (title, description, season, episode, publishedAt, `p20`), several at once with `PATCH /api/v1/feeds/{slug}/episodes` (a JSON array of `{episodeId, ...}` edits, up to 500 per request, validated as a batch: one bad entry fails the whole request before anything is written), or delete one with `DELETE /api/v1/feeds/{slug}/episodes/{episodeId}`. Deleting removes the row and its files outright; there's no upstream feed to rediscover it from later, unlike deleting an episode on a subscribed feed. An episode currently processing can't be deleted (409) until it finishes or you cancel it.
+Once uploaded, edit an episode with `PATCH /api/v1/feeds/{slug}/episodes/{episodeId}` (title, description, season, episode, publishedAt, `p20`), several at once with `PATCH /api/v1/feeds/{slug}/episodes` (a JSON array of `{episodeId, ...}` edits, up to 500 per request, validated as a batch: one bad entry fails the whole request before anything is written), or delete one with `DELETE /api/v1/feeds/{slug}/episodes/{episodeId}`. Deleting removes the row and its files outright; unlike a subscribed feed, there is no upstream to rediscover it from. An episode currently processing can't be deleted (409) until it finishes or you cancel it.
 
 Uploads reserve the episode ID and destination before writing. A concurrent upload, import, processing run, or deletion cannot overwrite that target. If a worker dies while publishing, the next reservation pass removes its temporary file or restores the previous audio before releasing the target.
 
@@ -80,12 +80,12 @@ For a worked example of producing an import-ready archive, see [snarchiver](http
 
 **Where files come from**: two places, and you can use either or both in the same import.
 
-- **Staging area** (`<data>/import-staging/<slug>/`): files you `POST` to `/api/v1/feeds/{slug}/import/upload` (multipart, repeated `files` field, 409 while an import is already running). A finished commit sweeps this directory, but keeps what you may need to fix. Committed audio is already moved and its sidecars deleted, and files the plan rejected outright (bad naming, empty, a stray `.part`) are removed. A skipped or errored entry's audio and sidecars (typically a bad sidecar beside an otherwise-good mp3) stay, so you can fix the problem without re-uploading the audio. The directory is removed only once nothing preserved is left. The sweep runs only when the commit's `source` was `staging` or `both`; a `directory`-only commit never touches staging. `DELETE /api/v1/feeds/{slug}/import/staging` empties it on demand (409 while an import is running). The UI's "Choose files" button calls this before every new selection, so each pick stands on its own. The UI's Cancel button only drops the reviewed plan on your screen. When the last scan or run left a skipped or errored entry behind, the UI also offers "Add files to staged set" (upload more files, e.g. a corrected sidecar, without clearing staging) and "Rescan staged files" (re-read what's staged). Both skip the pre-clear, since they build on what survived.
+- **Staging area** (`<data>/import-staging/<slug>/`): files you `POST` to `/api/v1/feeds/{slug}/import/upload` (multipart, repeated `files` field, 409 while an import is already running). A finished commit sweeps this directory, but keeps what you may need to fix. Committed audio is already moved and its sidecars deleted, and files the plan rejected outright (bad naming, empty, a stray `.part`) are removed. A skipped or errored entry's audio and sidecars (typically a bad sidecar beside an otherwise-good mp3) stay, so you can fix the problem without re-uploading the audio. The directory is removed only once nothing preserved is left. The sweep runs only when the commit's `source` was `staging` or `both`; a `directory`-only commit never touches staging. `DELETE /api/v1/feeds/{slug}/import/staging` empties it on demand (409 while an import is running). The UI's "Choose files" button calls this before every new selection, so each pick stands on its own. The UI's Cancel button only drops the reviewed plan on your screen. When the last scan or run left a skipped or errored entry behind, the UI also offers "Add files to staged set" (upload more files, e.g. a corrected sidecar, without clearing staging) and "Rescan staged files" (re-read what's staged). Both skip the pre-clear.
 - **Import directory** (`<data>/import/<slug>/`): files you place there yourself, outside MinusPod. This is for archives already sitting on the same host or a mounted volume. MinusPod moves the audio file out of it on a successful commit and deletes that file's sidecars (`.txt`, `.json`, artwork) along with it; a rejected or errored file's sidecars are left in place so you can fix and re-scan them.
 
-Deleting the feed itself (`DELETE /api/v1/feeds/{slug}`) removes both of these directories along with everything still in them, sidecars included, since neither belongs anywhere once the feed is gone.
+Deleting the feed itself (`DELETE /api/v1/feeds/{slug}`) removes both directories and everything still in them, sidecars included.
 
-With the standard docker-compose setup (`- ./data:/app/data`), the import directory for a feed with slug `my-archive` is `./data/import/my-archive/` on the host, next to the compose file. No extra volume is needed. Copy an archive in and scan:
+With the standard docker-compose setup (`- ./data:/app/data`), the import directory for slug `my-archive` is `./data/import/my-archive/` on the host, next to the compose file. No extra volume is needed. Copy an archive in and scan:
 
 ```bash
 mkdir -p ./data/import/my-archive
@@ -117,7 +117,7 @@ services:
 
 Here `/mnt/data/import/slug1/` serves the feed with slug `slug1`, `/mnt/data/import/slug2/` serves `slug2`, and so on. Folder names must match feed slugs exactly. Keep a separate copy if the mounted folder is not meant to be consumed, and never mount it read-only.
 
-Either way, files must follow the naming scheme below before MinusPod will touch them.
+Files must follow the naming scheme below before MinusPod will touch them.
 
 #### Naming scheme
 
@@ -200,12 +200,12 @@ GET /api/v1/feeds/{slug}/import/status
 
 ## Processing behavior
 
-Whether an imported or uploaded episode gets queued for ad detection depends on one thing: was the feed empty before this batch landed.
+Whether an imported or uploaded episode is queued for ad detection depends on whether the feed was empty before the batch.
 
 - **Into an empty feed** (the very first import, populating an archive from scratch): nothing is queued, no matter what auto-process is set to. A hundred-episode backfill isn't "new content" in the sense auto-process exists for.
-- **Into a feed that already has episodes** (a later single upload, or a later import): each newly added episode enters the normal auto-process gate, same as a newly discovered episode on a subscribed feed, except there's no publish-date recency check (the auto-process window setting, `autoProcessMaxAgeHours`, does not apply). A backdated archive episode you just added is still new content to MinusPod even though its synthesized date is old.
+- **Into a feed that already has episodes** (a later single upload, or a later import): each newly added episode enters the normal auto-process gate, as on a subscribed feed, except there's no publish-date recency check (`autoProcessMaxAgeHours` does not apply). A backdated archive episode you just added still counts as new content.
 
-Either way, with auto-process off (or an episode that didn't get queued), the episode still processes on first play, via manual reprocess, or through the bulk episode actions, exactly like a subscribed feed.
+Either way, with auto-process off (or an episode that didn't get queued), the episode still processes on first play, via manual reprocess, or through the bulk episode actions, like a subscribed feed.
 
 Until an episode is processed, its enclosure URL is unversioned, which triggers just-in-time processing the first time a player requests it. Unlike a subscribed feed, where that wait (or a queue backlog, a retry cooldown, a permanent failure) returns a 503 or 410, a local feed serves the retained original right away instead, with range support, so a fresh archive isn't unlistenable behind a long queue. The episode page's own player does the same: while a local episode is unprocessed, it plays the retained original directly, labeled as such.
 
@@ -213,7 +213,7 @@ Until an episode is processed, its enclosure URL is unversioned, which triggers 
 
 Local feeds serve every episode by default: there's no upstream to page against, so the served RSS includes the whole archive. Set `maxEpisodes` (`PATCH /api/v1/feeds/{slug}`) to trim to the newest N instead; 0 or leaving it unset goes back to serving everything. There's no upper limit beyond a 10000-episode ceiling, well above what any archive needs (the same field stays clamped to 10-500 on subscribed feeds, which have an upstream to reconcile against).
 
-A 1000-episode archive runs roughly 1.5-2 MB of XML per request, and current podcast apps handle that fine. A handful of older or resource-constrained ones may not, so if a listener reports their app failing to load the feed, set a cap.
+A 1000-episode archive runs roughly 1.5-2 MB of XML per request, which current podcast apps handle. A few older or resource-constrained ones may not, so set a cap if a listener reports their app failing to load the feed.
 
 ## Episode artwork in the served feed
 

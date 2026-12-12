@@ -49,7 +49,7 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 **API token** - A long-lived `Authorization: Bearer mp_...` credential for scripts, created under Settings > Data and security > Security. It needs no CSRF header and has less authority than a session. [API & Webhooks > API tokens](api-and-webhooks.md#api-tokens)
 
-**Archive mode** - A per-feed retention setting that keeps every processed episode indefinitely, ignoring the global retention window and the "Clear all processed audio" action. Set it on shows you never want swept, such as ones that have stopped publishing. [Configuration > Per-feed retention](configuration.md#per-feed-retention)
+**Archive mode** - A per-feed retention setting that keeps every processed episode indefinitely, ignoring the global retention window and the "Clear all processed audio" action. Suits shows you never want swept, such as ones that stopped publishing. [Configuration > Per-feed retention](configuration.md#per-feed-retention)
 
 **Audio analysis** - A pre-detection pass over the audio itself (volume shifts, transitions, silence) whose signals feed the detector and validator. [How It Works > Audio Analysis](how-it-works.md#audio-analysis)
 
@@ -101,7 +101,7 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 ## D
 
-**DAI (dynamic ad insertion)** - Ads spliced into the audio by the publisher's server at download time, so every download can carry a different ad load. This is why the same episode can be 46 minutes one fetch and 55 the next. [How It Works > Cross-Fetch Differential](how-it-works.md#cross-fetch-differential)
+**DAI (dynamic ad insertion)** - Ads spliced into the audio by the publisher's server at download time, so every download can carry a different ad load. The same episode can run 46 minutes on one fetch and 55 on the next. [How It Works > Cross-Fetch Differential](how-it-works.md#cross-fetch-differential)
 
 **Defined pattern** - A user-created or AdSieve ad pattern. Its match always cuts the matched segment, overriding whatever action the segment's category resolves to. An auto-learned pattern is not defined and still respects segment actions. [How It Works > Pattern Learning](how-it-works.md#pattern-learning)
 
@@ -147,7 +147,7 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 **Feed problems** - The System health list of feeds whose refresh failed 3 times in a row, with a plain reason, the last success, the next retry and a Refresh now button. [Configuration > Feed Refresh and Podping](configuration.md#feed-refresh-and-podping)
 
-**Failover** - A standby LLM provider or transcriber that takes over a target (Provider A, Provider B, or the active transcriber) when it is unreachable, times out, or rejects the key, model, or billing. Switches back after enough consecutive healthy health-probe checks for an automatic switch, or on manual cancel for one triggered by hand. [Failover](failover.md)
+**Failover** - A standby LLM provider or transcriber that takes over a target (Provider A, Provider B, or the active transcriber) when it is unreachable, times out, or rejects the key, model, or billing. An automatic switch reverts after enough consecutive healthy health-probe checks; a manual one reverts on cancel. [Failover](failover.md)
 
 **False-positive text** - Transcript text stored from a confirmed "Mark as Not Ad" correction, matched against future episodes of the same podcast to suppress similar text automatically. [How It Works > Pattern Learning](how-it-works.md#pattern-learning)
 
@@ -205,7 +205,7 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 **Long-form playlist** - The channel uploads list without Shorts that a YouTube channel feed reads by default. Turn on Shorts for the feed to read the full list. [YouTube Feeds > Shorts and duration filters](youtube-feeds.md#shorts-and-duration-filters)
 
-**Low ad yield** - The amber episode badge shown when a run removed far less ad time than the feed's recent average and also under 35 percent of the low end of its recent episodes. A feed that mixes long and short ad loads therefore does not flag its ordinary short episodes. Usually a lightly filled DAI download, occasionally a missed ad worth a look. [Web Interface > Processing stats](web-interface.md#processing-stats)
+**Low ad yield** - The amber episode badge shown when a run removed far less ad time than the feed's recent average and also under 35 percent of the low end of its recent episodes. A feed that mixes long and short ad loads therefore does not flag its ordinary short episodes. Usually a lightly filled DAI download, occasionally a missed ad. [Web Interface > Processing stats](web-interface.md#processing-stats)
 
 ## M
 
@@ -239,7 +239,7 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 **Opening window exclusion** - A global or per-feed number of seconds at the start of an episode during which ad markers are ignored, so a show's opening cue is not cut as an ad. [Configuration > Detection Tuning](configuration.md#opening-window-exclusion)
 
-**Outbound Requests** - The settings section holding the two User-Agent strings MinusPod sends: one for audio, artwork, and chapters, one for RSS. Editable so a host that starts refusing ours can be worked around without a new release. [Configuration > Outbound Requests](configuration.md#outbound-requests)
+**Outbound Requests** - The settings section holding the two User-Agent strings MinusPod sends: one for audio, artwork, and chapters, one for RSS. Editable, so a host that starts refusing ours needs no new release. [Configuration > Outbound Requests](configuration.md#outbound-requests)
 
 ## P
 
@@ -257,9 +257,9 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 **Pass 1 detection (YouTube feeds)** - A per-feed switch that runs the LLM detector on a YouTube episode in addition to SponsorBlock, even when marks exist. Both sets of segments are cut. Without it, the LLM runs only on episodes with no marks, while learned patterns always run. Full reprocess and Re-detect ads force it for that run. [YouTube Feeds > What decides the cuts](youtube-feeds.md#what-decides-the-cuts)
 
-**Pass-through** - One of the five presets on the per-feed Processing mode select. It turns processing off entirely: episodes are downloaded and relayed with no transcription or ad removal, though the audio may be transcoded for serving. The feed URL stays the same, so switching to another mode resumes processing later without touching your podcast app. [Configuration > Pass-through mode](configuration.md#pass-through-mode)
+**Pass-through** - One of the five presets on the per-feed Processing mode select. It turns processing off entirely: episodes are downloaded and relayed with no transcription or ad removal, though the audio may be transcoded for serving. The feed URL stays the same, so switching modes later needs no change in your podcast app. [Configuration > Pass-through mode](configuration.md#pass-through-mode)
 
-**Pass-through, per-episode** - A flag on a single episode that runs pass-through for that episode alone, even when its feed is in a different processing mode. Useful for one episode a host serves through dynamic ad insertion that should skip ad removal without opting the whole feed out of it.
+**Pass-through, per-episode** - A flag on a single episode that runs pass-through for that episode alone, even when its feed is in a different processing mode. Useful for one dynamically inserted episode that should skip ad removal while the rest of the feed keeps it.
 
 **Pattern** - Anything MinusPod has learned from confirmed ads and reapplies to new episodes: text patterns from transcripts and audio fingerprints. Patterns catch repeat ads without spending LLM tokens. [How It Works > Pattern Learning](how-it-works.md#pattern-learning)
 
@@ -285,7 +285,7 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 ## Q
 
-**Queued** - An episode with an actual row in the processing queue, waiting its turn. Not every *pending* episode is queued: pending only means "not yet processed," while queued means work is scheduled to start. The episode API's `jobState` field reports this directly, rather than leaving callers to infer it from `status`. [How It Works > Processing Queue](how-it-works.md#processing-queue)
+**Queued** - An episode with an actual row in the processing queue, waiting its turn. A *pending* episode is only "not yet processed"; queued means work is scheduled to start. The episode API's `jobState` field reports this directly. [How It Works > Processing Queue](how-it-works.md#processing-queue)
 
 **Queue priority** - A per-feed High/Normal/Low processing-order preference, with automatic boosts for episodes published in the last 48 hours and for manual reprocesses. [Configuration > Queue priority](configuration.md#queue-priority)
 
@@ -333,7 +333,7 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 **Second scan** - See Verification pass.
 
-**Seed sponsors** - Four toggles, one per LLM pass (detection, verification, reviewer, resurrect), that control whether that pass is handed the known-sponsor list. All on by default; turning one off lets that pass judge each candidate without a prior nudge from sponsors seen before. [Configuration > Seed sponsors](configuration.md#seed-sponsors)
+**Seed sponsors** - Four toggles, one per LLM pass (detection, verification, reviewer, resurrect), that control whether that pass is handed the known-sponsor list. All on by default. [Configuration > Seed sponsors](configuration.md#seed-sponsors)
 
 **Send queue (AdSieve)** - The persistent queue that holds votes and submissions until a background sender delivers them. It retries failures, holds everything during a server rate limit, and is rechecked against consent and the server before each send. [AdSieve (Beta) > The send queue](adsieve.md#the-send-queue-and-the-rate-limit)
 

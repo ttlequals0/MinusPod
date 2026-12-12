@@ -4,7 +4,7 @@ Export global settings and feed configuration as JSON for import into the same o
 
 The JSON export contains configured provider and SMTP credentials, webhook secrets, the global feed-auth key, and private feed source URLs. Protect the file like a password store. The administrator sign-in password, subscriber keys, encryption salt, runtime state, and media assets are not included. Import re-encrypts provider and SMTP credentials with the destination installation's encryption key. An unreadable source credential or unavailable destination encryption prevents import.
 
-Import offers three scopes: global settings and feeds, global settings only, or feeds only. For feeds only, choose all feeds or a selection. It previews the selected changes before applying them. Import merges selected values, preserves omitted values and destination-only feeds, and never deletes feeds. Feed identity conflicts and invalid settings stop the import. A subscribed feed's source URL is trimmed, and any space, other whitespace or control character left inside it is percent-encoded (`f x.xml` becomes `f%20x.xml`). Everything else, including the host name and existing escapes, is kept as written, so a URL that an older version stored with a space still imports.
+Import offers three scopes: global settings and feeds, global settings only, or feeds only. For feeds only, choose all feeds or a selection. The selected changes are previewed before they are applied. Import merges selected values, preserves omitted values and destination-only feeds, and never deletes feeds. Feed identity conflicts and invalid settings stop the import. A subscribed feed's source URL is trimmed, and any space, other whitespace or control character left inside it is percent-encoded (`f x.xml` becomes `f%20x.xml`). Everything else, including the host name and existing escapes, is kept as written, so a URL that an older version stored with a space still imports.
 
 The preview becomes stale if a destination setting in the import or selected feed configuration changes, or another import completes. Create a new preview before applying.
 
@@ -20,11 +20,11 @@ System One tuning profiles are imported as partial field updates. Fields absent 
 
 `pattern_cleanup_model` has three states: null inherits the detection model, an empty string means the model was explicitly cleared and must be selected before a run, and a nonempty string selects that model. Stage tunables export their effective values, using null only when the effective value is null. Nullable feed overrides can still inherit global defaults. Credentials set through environment variables may remain active after a database credential is cleared.
 
-Configuration import and export do not copy files that a setting may reference, such as locally stored media. Preview and import do not dispatch test webhooks or email notifications.
+Neither import nor export copies files that a setting may reference, such as locally stored media. Preview and import do not dispatch test webhooks or email notifications.
 
 Audio output choices include their nullable feed overrides. Null resets a global
 choice to its default or clears a feed override back to inheritance. Omitted
-fields preserve the destination values, including imports from older exports.
+fields preserve the destination values, including in older exports.
 
 Feed duration limits export as `min_duration_seconds` and `max_duration_seconds`, in seconds. Null clears a limit; omitted fields preserve destination values. Import rejects nonfinite, negative, or reversed limits.
 
@@ -40,6 +40,6 @@ Open Settings > Data and security > Data management > Configuration import and e
 | `POST /api/v1/system/config-import/preview` | Validate and preview a document and selected scope |
 | `POST /api/v1/system/config-import` | Apply the same document and scope using its preview token |
 
-Both POST requests take `document` and `scope` (`everything`, `global`, or `feeds`). For `feeds`, pass `selectedFeeds` to choose specific feed slugs; omit it to select all feeds in the file. Apply also requires the `previewToken` returned by preview. Requests are limited to 10 MiB and require authentication and the usual CSRF header. An [API token](api-and-webhooks.md#api-tokens) can download the export but cannot preview or apply an import; those need a signed-in session. Export checks that the complete configuration fits an import request, including its selection and preview token. An oversized export fails explicitly; no feeds are omitted.
+Both POST requests take `document` and `scope` (`everything`, `global`, or `feeds`). For `feeds`, pass `selectedFeeds` to choose specific feed slugs; omit it to select all feeds in the file. Apply also requires the `previewToken` returned by preview. Requests are limited to 10 MiB and require authentication and the usual CSRF header. An [API token](api-and-webhooks.md#api-tokens) can download the export but cannot preview or apply an import; those need a signed-in session. Export checks that the complete configuration fits an import request, including its selection and preview token. An oversized export fails explicitly and omits no feeds.
 
-The existing `/api/v1/system/config-export` endpoint remains a redacted diagnostic export. Its output is not a configuration restore file.
+`/api/v1/system/config-export` remains a redacted diagnostic export and is not a configuration restore file.

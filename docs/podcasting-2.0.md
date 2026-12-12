@@ -23,15 +23,14 @@ MinusPod is not the podcast's publisher, so the Podcast Namespace (the
 `podcast:` tags often called "Podcasting 2.0") needs care: it is a proxy
 that rewrites someone else's feed.
 
-Almost none of this is configurable. Two things are: each feed can
-choose how its `podcast:chapters` tag is populated (see "Chapter
-modes" below), and Podping listening is an opt-in, instance-wide
-toggle (see "Podping" below). Everything else in this document is
-automatic for every feed MinusPod serves.
+Almost none of this is configurable. Each feed can choose how its
+`podcast:chapters` tag is populated (see "Chapter modes" below), and
+Podping listening is an opt-in, instance-wide toggle (see "Podping"
+below). Everything else here is automatic for every feed MinusPod serves.
 
-This document is about that proxy case: a feed MinusPod re-serves on
+This document covers the proxy case: a feed MinusPod re-serves on
 someone else's behalf. A [local feed](local-feeds.md) is different.
-MinusPod is the publisher there, not a proxy, so there is no upstream
+MinusPod is the publisher there, so there is no upstream
 tag to pass through, strip, or regenerate against. See
 [Local Feeds > Podcasting 2.0 fields](local-feeds.md#podcasting-20-fields)
 for what a local feed emits instead.
@@ -53,9 +52,6 @@ Every Podcast Namespace tag falls into one of four buckets:
    would break players. It is removed.
 4. **Always emit**: MinusPod adds the tag regardless of the upstream
    feed.
-
-Passing a stripped tag through would make the feed describe audio
-that no longer exists.
 
 ## What MinusPod supports
 
@@ -90,13 +86,13 @@ These remain accurate after ad removal and are copied verbatim:
 
 ### Regenerated for the processed audio
 
-MinusPod already produces these for the cut file. The upstream
-versions are discarded because their timestamps point into the
-original, uncut audio, and because subscribers to a MinusPod feed
-must never be sent to a publisher URL: the proxy serves everything
-or nothing. Until MinusPod finishes processing an episode, the served
-feed carries no transcript or chapter URL for it; the audio enclosure
-returns 503 with a JIT-triggered processing job behind it.
+MinusPod produces these for the cut file. The upstream versions are
+discarded because their timestamps point into the original, uncut audio,
+and because subscribers to a MinusPod feed must never be sent to a
+publisher URL: the proxy serves everything or nothing. Until MinusPod
+finishes processing an episode, the served feed carries no transcript or
+chapter URL for it; the audio enclosure returns 503 with a JIT-triggered
+processing job behind it.
 
 | Tag | Why it is regenerated |
 |---|---|
@@ -151,10 +147,6 @@ probing, no generation, and nothing saved, so those episodes carry no
 `podcast:chapters` tag. Episodes processed before the switch keep the
 chapters they already have until they are reprocessed.
 
-Auto is the default because it keeps the publisher's chapters
-whenever they hold up across the cut instead of replacing accurate
-ones with generated chapters.
-
 ### Chapters in episode descriptions
 
 Most apps only show `podcast:chapters` once playback starts. To make the
@@ -190,14 +182,12 @@ apps store show notes the first time they see an episode and never refresh
 them. Items the upstream feed lists but MinusPod has not discovered yet get no
 links. The rating link is a page address, not an API call, because podcast
 apps and link previews fetch URLs from show notes on their own. It needs a
-browser logged in to MinusPod and goes through the login page first when it is
-not. The links are built from `UI_BASE_URL`, or `BASE_URL` when that is unset.
+browser logged in to MinusPod, and goes through the login page first otherwise. The links are built from `UI_BASE_URL`, or `BASE_URL` when that is unset.
 Each feed can override the global value from its Feed Settings page
 (`reviewLinksInNotes`: `on`, `off`, or unset to follow the global setting).
 
 ### Ad chapters
 
-A segment kept in the audio by its category action still sits in the file.
 Set a category's segment action to **Mark** (Settings > Detection > Segment actions, or
 a feed's own override; see [Configuration > Segment
 categories](configuration.md#segment-categories)) and MinusPod adds a
@@ -253,9 +243,8 @@ refuse to play the episode.
 
 Podping is a Hive blockchain notification bus that podcast hosts use
 to announce "this feed just updated" the moment they publish, instead
-of waiting for aggregators to poll. MinusPod does one half of that:
-it can listen for these notifications about the feeds it re-serves,
-but it never sends any of its own.
+of waiting for aggregators to poll. MinusPod can listen for these
+notifications about the feeds it re-serves, but never sends its own.
 
 ### MinusPod listens (opt-in)
 
@@ -286,11 +275,11 @@ polling runs either way, so the worst a declaration can do is leave a
 feed on the schedule.
 
 No Hive account, keys, or wallet are required. The listener only
-reads the public chain; it never writes to it. Requests go to a small,
-built-in list of public Hive API nodes over outbound HTTPS, roughly
-two requests every 3 seconds while the toggle is on (a head poll plus
-a block fetch each tick). If a node is unreachable, the listener
-rotates to the next one and backs off.
+reads the public chain. Requests go to a small, built-in list of public
+Hive API nodes over outbound HTTPS, roughly two requests every 3
+seconds while the toggle is on (a head poll plus a block fetch each
+tick). If a node is unreachable, the listener rotates to the next one
+and backs off.
 
 Settings > System status lists each node's endpoint, latest HTTP status,
 and last successful response time. It identifies the node carrying listener
@@ -303,8 +292,8 @@ Podping is an accelerator, not a replacement for polling. The
 scheduled RSS refresh (see [How It Works > Processing
 Queue](how-it-works.md#processing-queue) and the [Feed Refresh and
 Podping](configuration.md#feed-refresh-and-podping) settings) keeps
-running unchanged, so a missed or delayed Podping notification costs
-nothing: the feed is picked up on its next regular poll either way.
+running unchanged, so a missed or delayed notification costs
+nothing: the feed is picked up on its next regular poll.
 
 Coverage depends on the host. Hosts sending Podping notifications
 include Spreaker, Buzzsprout, RSS.com, PodServe, Transistor, RedCircle,
@@ -343,32 +332,28 @@ announces.
 MinusPod does not send Podping notifications for the feeds it serves,
 and has no `podcast:podping` tag or setting to turn that on.
 
-MinusPod is a proxy that re-serves someone else's feed with ads
-removed, not the publisher. A served feed changes only when the
-upstream feed changes, and players already discover that on the
-upstream publisher's schedule, directly or through the upstream host's
-Podping notifications. Announcing a re-feed as a new publish event
-would tell the ecosystem about a private, ad-stripped derivative of
-content you do not own, which is not what Podping is for.
+MinusPod is a proxy, not the publisher. A served feed changes only
+when the upstream feed changes, and players already discover that on
+the upstream publisher's schedule, directly or through the upstream
+host's Podping notifications. Announcing a re-feed would tell the
+ecosystem about a private, ad-stripped derivative of content you do
+not own, which is not what Podping is for.
 
 ## Feed identity
 
 MinusPod mints its own `podcast:guid` rather than reusing the original
-feed's GUID.
+feed's GUID. The GUID is the stable identifier other tools use to
+recognize a feed, and a MinusPod feed is a modified derivative served at
+a different URL. Claiming the original's GUID could make aggregators
+treat the two feeds as one.
 
-The GUID is the stable identifier other tools use to recognize a feed.
-A MinusPod feed is a modified derivative served at a different URL. If
-it claimed the original's GUID, aggregators could treat the two feeds
-as the same feed, which they are not.
-
-The GUID is computed the way the
-[Podcast Namespace `guid` spec](https://podcasting2.org/docs/podcast-namespace/tags/guid)
-specifies: a deterministic UUIDv5 over the served feed URL, using the
+The GUID follows the
+[Podcast Namespace `guid` spec](https://podcasting2.org/docs/podcast-namespace/tags/guid):
+a deterministic UUIDv5 over the served feed URL, using the
 namespace's fixed constant. The same feed URL always produces the same
-GUID, so the identity is stable for as long as the feed is served at
-the same address. If you move MinusPod to a different domain, the
-served URL changes and so does the GUID, which is correct, because at
-that point it is genuinely a feed at a new address.
+GUID. If you move MinusPod to a different domain, the served URL
+changes and so does the GUID, which is correct because it is then a
+feed at a new address.
 
 ## Upstream namespace URIs
 
@@ -391,8 +376,7 @@ Passthrough tags are re-emitted under the canonical `podcast:` prefix.
 Every tag MinusPod adds is in the `podcast:` namespace. A player that
 does not understand a tag ignores it; the standard RSS and `itunes:`
 elements it relies on are untouched. A basic podcast app sees a normal
-feed and plays the audio. Podcasting 2.0 apps see the additional tags.
-Nothing about this support breaks older clients.
+feed and plays the audio, so older clients keep working.
 
 ## Example served feed
 

@@ -10,7 +10,7 @@ https://github.com/user-attachments/assets/8a997cba-20a1-40aa-b437-058d57306f45
 
 ## Finding Podcast RSS Feeds
 
-MinusPod includes a built-in podcast search on the Add Feed page. It works out of the box using Apple's iTunes directory, which needs no account or API key. To use [PodcastIndex.org](https://podcastindex.org) instead, pick it under Settings > Podcast search, get free API credentials at [api.podcastindex.org/signup](https://api.podcastindex.org/signup), and add them there. The **Test connection** button sends a signed one-result search to check the credentials. Installs that already had PodcastIndex credentials before the provider option existed keep using PodcastIndex until they choose otherwise.
+MinusPod has a built-in podcast search on the Add Feed page. It uses Apple's iTunes directory by default, which needs no account or API key. To use [PodcastIndex.org](https://podcastindex.org) instead, pick it under Settings > Podcast search, get free API credentials at [api.podcastindex.org/signup](https://api.podcastindex.org/signup), and add them there. The **Test connection** button sends a signed one-result search to check the credentials. Installs that already had PodcastIndex credentials before the provider option existed keep using PodcastIndex until they choose otherwise.
 
 ![Podcast search on the Add Feed page, Dracula dark theme](images/podcast-search-dark.png)
 
@@ -35,7 +35,7 @@ Add your modified feed URL to any podcast app:
 http://your-server:8000/your-feed-slug
 ```
 
-The feed URL is shown in the web UI and can be copied to clipboard.
+The web UI shows the feed URL and can copy it to the clipboard.
 
 ### Transcripts
 
@@ -58,8 +58,7 @@ publisher's original audio, disable those timed interactions until the player
 has a matching transcript or a time mapping. Do not use the cut transcript's
 timestamps to locate ads in the original audio.
 
-This uses MinusPod's existing RSS and WebVTT interfaces; no server patch is
-needed. See [Podcasting 2.0](podcasting-2.0.md#regenerated-for-the-processed-audio)
+See [Podcasting 2.0](podcasting-2.0.md#regenerated-for-the-processed-audio)
 for how transcripts are adjusted after cuts.
 
 ### Audiobookshelf
@@ -85,11 +84,9 @@ Both variables apply to feed source URLs only (adding, editing, importing and re
 
 ## Pocket Casts
 
-Pocket Casts fetches feeds from its own servers and keeps what it fetched for each feed URL.
-
 ### Recommended setup
 
-Turn on **Authenticated feeds** (Settings > Data and security > Authenticated feeds, described in [Security, Storage & Custom Assets](security-and-storage.md#authenticated-feeds-optional)) and subscribe with the keyed feed URL. A keyed URL is one only your instance's subscribers use, and the key rides on the RSS, MP3, transcript, chapter and artwork URLs, so every request Pocket Casts makes for the show is authenticated. It is also a URL Pocket Casts has not fetched before, so it sidesteps the stale copy described under [Served feeds are marked private](#served-feeds-are-marked-private).
+Turn on **Authenticated feeds** (Settings > Data and security > Authenticated feeds, described in [Security, Storage & Custom Assets](security-and-storage.md#authenticated-feeds-optional)) and subscribe with the keyed feed URL. A keyed URL is one only your instance's subscribers use. The key rides on the RSS, MP3, transcript, chapter and artwork URLs, so every request Pocket Casts makes for the show is authenticated. Pocket Casts has not fetched that URL before, so it sidesteps the stale copy described under [Served feeds are marked private](#served-feeds-are-marked-private).
 
 If a WAF rule on the feed host filters by user agent, it must accept the Pocket Casts user agent. See the [Cloudflare WAF example](security-and-storage.md).
 
@@ -137,7 +134,7 @@ that have dropped out of the source feed.
 
 Two read-only endpoints expose the LLM call ledger for cost tracking: `GET /api/v1/stats/model-usage` breaks down spend by provider and model, and `GET /api/v1/stats/episode-costs` breaks it down by episode instead. Both are paginated (`page`, `limit`), sortable (`sortBy`, `sortDir`), and filterable by date range (`from`, `to`, whole days of the optional `tz` time zone, default UTC), `podcastSlug`, `provider`, and `model`.
 
-Spend includes failed calls that were still billed by the provider, not just successful ones. A model's cost can be `unknown` if MinusPod has no pricing data for it; `model-usage` reports these separately as `unknownCostCount` rather than folding them into the total as zero. `episode-costs` distinguishes an episode's most recent processing run (`latestRunCostUsd`) from its lifetime total across every run (`cumulativeCostUsd`), which differ once an episode has been reprocessed.
+Spend includes failed calls that the provider still billed. A model's cost can be `unknown` if MinusPod has no pricing data for it; `model-usage` reports these separately as `unknownCostCount` rather than folding them into the total as zero. `episode-costs` distinguishes an episode's most recent processing run (`latestRunCostUsd`) from its lifetime total across every run (`cumulativeCostUsd`), which differ once an episode has been reprocessed.
 
 See `openapi.yaml` for full parameter and response details.
 

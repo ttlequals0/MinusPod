@@ -35,7 +35,7 @@ MinusPod has three transcription backends. Pick one with `WHISPER_BACKEND` or in
 
 Every backend runs without a GPU.
 
-A local model, from either local backend, unloads after sitting idle for the time set in Settings > Transcription ("Unload idle model after", 10 to 3600 seconds, default 1800). A model load takes a few seconds and runs in the [helper process](#the-transcription-helper-process), so the web server keeps answering. A longer idle time means fewer reloads but holds GPU memory longer. The timer does not wait for the queue to empty, so GPU memory is freed even while an episode is still in detection or rendering. The model loads again on the next transcription, which waits for the helper to start and load it. The dispatcher checks every 5 seconds while an episode is processing and every 30 seconds while the queue is empty, so the unload can come that much later than the configured time.
+A local model, from either local backend, unloads after sitting idle for the time set in Settings > Transcription ("Unload idle model after", 10 to 3600 seconds, default 1800). A model load takes a few seconds and runs in the [helper process](#the-transcription-helper-process), so the web server keeps answering. A longer idle time means fewer reloads but holds GPU memory longer. The timer does not wait for the queue to empty, so GPU memory is freed even while an episode is still in detection or rendering. The next transcription waits for the helper to start and load the model again. The dispatcher checks every 5 seconds while an episode is processing and every 30 seconds while the queue is empty, so the unload can come that much later than the configured time.
 
 ## Choosing between Whisper and Parakeet
 
@@ -46,11 +46,11 @@ Measured on a Tesla T4 across three episodes:
 - Names: Parakeet is weaker on sponsor names and promo codes, so transcript normalization rules (Settings > AI and transcription > Transcript normalization) matter more with it.
 - Fillers: Parakeet keeps "uh" and "um" in the transcript.
 
-Parakeet is the recommended local backend: a smaller model (0.6B parameters against 1.55B for Whisper large-v3) that transcribes faster with matching detection results. `WHISPER_BACKEND` still defaults to `local`, so an existing install keeps its transcriber until you set `WHISPER_BACKEND=parakeet` or pick it in Settings > Transcription > Backend. Stay on faster-whisper for shows where sponsor names and promo codes drive detection and normalization rules do not cover them. Use the remote API backend when the host has no usable GPU.
+Parakeet is the recommended local backend: a smaller model (0.6B parameters against 1.55B for Whisper large-v3) with faster transcription and matching detection results. `WHISPER_BACKEND` still defaults to `local`, so an existing install keeps its transcriber until you set `WHISPER_BACKEND=parakeet` or pick it in Settings > Transcription > Backend. Stay on faster-whisper for shows where sponsor names and promo codes drive detection and normalization rules do not cover them. Use the remote API backend when the host has no usable GPU.
 
 ## The transcription helper process
 
-Both local backends run their model in a separate helper process, `python -m transcribe_helper`, not inside the web worker. Loading an ONNX Runtime session holds the Python interpreter lock for the whole load, about 6 to 7 seconds on a GPU host. Inside the worker that froze every request thread. In the helper it does not.
+Both local backends run their model in a separate helper process, `python -m transcribe_helper`, not inside the web worker. Loading an ONNX Runtime session holds the Python interpreter lock for the whole load, about 6 to 7 seconds on a GPU host. Inside the worker that froze every request thread, which the helper avoids.
 
 - **One per instance.** The helper starts on the first local transcription and stays while the model is loaded. `ps` and `docker top` show one extra `python -m transcribe_helper` process then. The remote API backend never starts it.
 - **Memory.** The helper holds the model's RAM and GPU memory, not the web worker. Idle RAM for the helper with the libraries imported and no model loaded was measured at 83 MB on one CPU test machine. It has not been measured in the GPU image or on arm64, or with a model loaded, so plan for the model sizes in [Installation](installation.md#memory-requirements).
@@ -58,7 +58,7 @@ Both local backends run their model in a separate helper process, `python -m tra
 - **Reloads wait for running work.** An unload, a reload, a device change or a model switch lets running transcriptions finish, then stops the helper. It does not interrupt them. A new helper starts only after the old one is gone, so two models are never in memory at once.
 - **Cancel.** A cancel stops a Parakeet transcription between 30 second windows and a Whisper transcription between segments. A decode inside the model library cannot be interrupted, so the stop comes after the current window or batch. If the helper does not stop within 5 seconds and nothing else is running on it, it is killed and the next transcription starts a new one. The run's own ffmpeg, ffprobe and yt-dlp processes are stopped at once, and a cancel made through another web worker is picked up within 15 seconds.
 - **Crash.** If the helper exits during a transcription, that chunk or episode fails with a message giving the exit code or signal, and the helper's last log lines go to the app log. The next transcription starts a fresh helper, and the episode is retried under the normal retry limit of 4 failed attempts, after which it stays failed. There is no fallback that loads the model in the web worker.
-- **Unchanged.** Same transcripts, same settings, no new setting or environment variable. The helper never reads the database. Parakeet model downloads and checks still run in the web worker before the helper loads the files.
+- **Unchanged.** Transcripts and settings are the same, with no new setting or environment variable. The helper never reads the database. Parakeet model downloads and checks still run in the web worker before the helper loads the files.
 - **Shutdown.** Stopping the app ends the helper, and a helper that loses its parent exits on its own.
 
 ## Whisper (faster-whisper)
@@ -169,7 +169,7 @@ If MinusPod and whisper-server are on the same Docker network, use the container
 
 The `--dtw large.v3.turbo` flag enables word-level timestamps for precise ad boundary detection. `--no-flash-attn` is required alongside `--dtw` on every backend, CUDA and Apple Silicon (Metal) alike. Flash attention silently disables DTW (whisper.cpp logs `dtw_token_timestamps is not supported with flash_attn - disabling` at startup), causing word-level timestamps to be missing from the API response. On Metal it also produces zero-length and repeated segments, which show up as untranscribed holes MinusPod has to re-transcribe.
 
-`WHISPER_DEVICE=cpu` prevents MinusPod from attempting to initialize a local CUDA GPU. MinusPod already preprocesses audio to 16kHz mono WAV before sending it to the API, so the whisper.cpp `--convert` flag is not needed.
+`WHISPER_DEVICE=cpu` stops MinusPod from initializing a local CUDA GPU. MinusPod already preprocesses audio to 16kHz mono WAV before sending it to the API, so the whisper.cpp `--convert` flag is not needed.
 
 > **Warning:** If you add `--convert` for use with other clients, be aware that whisper.cpp writes temporary converted files to the current working directory. In Docker, the default CWD may not be writable, causing whisper.cpp to silently return empty transcription results (200 with 0 segments). Set `working_dir: /tmp` in your compose file or mount a writable volume if you need `--convert`.
 
@@ -209,7 +209,7 @@ whisper.cpp's official images are CUDA-only. A community-contributed guide build
 
 ### Testing a remote endpoint
 
-Most servers answer something on every path, but only one path accepts transcription requests, so the base URL path is easy to get wrong. The **Test connection** button under the API Base URL field (Settings > Transcription, with the backend set to Remote API) uploads a one-second generated audio sample using the same request the real pipeline sends, so a passing test means an actual episode upload will work. The values currently in the form are used, saved or not, so you can test a URL before committing it.
+Only one path on a server accepts transcription requests, so the base URL path is easy to get wrong. The **Test connection** button under the API Base URL field (Settings > Transcription, with the backend set to Remote API) uploads a one-second generated audio sample using the same request the real pipeline sends, so a passing test means an actual episode upload will work. The values currently in the form are used, saved or not, so you can test a URL before committing it.
 
 The result separates three situations:
 
@@ -217,7 +217,7 @@ The result separates three situations:
 - Reachable, but the request failed: something is listening, but either there is no transcription endpoint at that path (HTTP 404; OVMS only answers under its versioned base such as `/v3`), or the endpoint refused the request (wrong model name, missing API key). The message includes the server's response where it helps. A slow answer counts here too: if the connection succeeds but the server takes more than 30 seconds (common while a model cold-loads), the test says so rather than reporting the server as down.
 - Connected: the endpoint accepted the sample and returned a transcription result.
 
-The sample is uploaded in the same format a real episode would use: FLAC by default, or WAV when Skip FLAC compression is on. That means the test also catches a server that cannot decode FLAC before a full episode fails on it.
+The sample is uploaded in the format a real episode uses: FLAC by default, or WAV when Skip FLAC compression is on. The test therefore also catches a server that cannot decode FLAC before a full episode fails on it.
 
 A saved whisper API key is sent with the probe only when the URL being tested points at the same server as the saved base URL. The key is never sent to a URL you have not saved, so save both the key and the base URL before testing a keyed endpoint.
 
@@ -298,7 +298,7 @@ A run older than the hard timeout stops at its next check. The episode is marked
 
 A cancelled run that never stops is released the same way, after the hard timeout plus 120 seconds. Its episode goes back to pending, no retry is counted, and the stuck thread's stack is logged as an error. That episode cannot be restarted until the app restarts either. A request to the transcription helper is also capped at the hard timeout, and the helper is stopped when it is exceeded.
 
-Long CPU runs can reach these limits. The log names the setting to raise. Values live in the database and take effect immediately, including for jobs already running; `PROCESSING_SOFT_TIMEOUT` and `PROCESSING_HARD_TIMEOUT` only seed fresh installs.
+Long CPU runs can reach these limits, and the log names the setting to raise. Values live in the database and take effect immediately, including for jobs already running; `PROCESSING_SOFT_TIMEOUT` and `PROCESSING_HARD_TIMEOUT` only seed fresh installs.
 
 ---
 

@@ -28,7 +28,7 @@ https://github.com/user-attachments/assets/2078724e-ca79-4368-a901-3817f9a0d213
 **Transcription and LLMs**
 - Transcribe locally with faster-whisper or NVIDIA Parakeet on GPU or CPU, or remotely through whisper.cpp, Groq, OpenAI, or OpenVINO. [Transcription](https://docs.minuspod.app/transcription/)
 - Anthropic, OpenRouter, Ollama, System One, or any OpenAI-compatible endpoint, switchable at runtime with per-stage models and editable prompts. [LLM providers](https://docs.minuspod.app/llm-providers/)
-- Or no LLM at all. With the provider set to None, MinusPod cuts only ads it already knows: learned text patterns and audio fingerprints, AdSieve patterns, and SponsorBlock marks on YouTube. Audio cues and the cross-fetch differential back those up and do not cut on their own. A fresh install finds little on a regular podcast feed until you mark ads. [Running without an LLM](https://docs.minuspod.app/llm-providers/#running-without-an-llm)
+- Or no LLM at all. With the provider set to None, MinusPod cuts only ads it already knows: learned patterns, AdSieve patterns, and SponsorBlock marks on YouTube. A fresh install finds little on a regular podcast feed until you mark ads. [Running without an LLM](https://docs.minuspod.app/llm-providers/#running-without-an-llm)
 - A/B routing between two providers, [failover](https://docs.minuspod.app/failover/) to a standby, rate-limit holds, a weekly processing schedule, and an offline queue for self-hosted endpoints
 
 **Patterns and sponsors**
@@ -46,6 +46,7 @@ https://github.com/user-attachments/assets/2078724e-ca79-4368-a901-3817f9a0d213
 **YouTube**
 - Turn a YouTube playlist or channel into a podcast feed: audio through yt-dlp, the video's captions as the transcript, chapters, artwork and descriptions. [YouTube feeds](https://docs.minuspod.app/youtube-feeds/)
 - Community [SponsorBlock](https://sponsor.ajay.app/) marks are cut as given and learned as patterns that stay on your instance. MinusPod re-checks a video for new marks after the first cut, and you can vote on the segments it used. The LLM steps in only when a video has no marks, or on top of them per feed. Off by default.
+- MinusPod and AdSieve are independent projects. Neither is affiliated with or endorsed by SponsorBlock. SponsorBlock data is licensed CC BY-NC-SA 4.0, so patterns learned from it stay on your instance and are never sent to AdSieve.
 
 **Web UI and administration**
 - Feed, episode, queue, search, pattern, sponsor, history, stats, and settings views. Installs as an app on iOS, Android, macOS, and Windows. [Web interface](https://docs.minuspod.app/web-interface/)
@@ -66,7 +67,7 @@ The full pipeline, including the verification pass, sliding windows, pattern lea
 - With an LLM (recommended for regular podcast feeds): the LLM reads the transcript and finds ads on any show from the first episode. The [ad reviewer](https://docs.minuspod.app/configuration/#ad-reviewer) is on by default for new installs. It checks each proposed cut once and fixes boundaries. An upgraded install keeps its old setting, so turn it on under Settings if it is off.
 - Without an LLM (provider None): MinusPod only cuts ads it already knows or that something else marks. Learned text patterns and audio fingerprints (made when you mark, confirm or adjust ads), AdSieve patterns and, on YouTube feeds, SponsorBlock marks cut on their own. Audio cues only snap edges and back up other detections. The cross-fetch differential cuts only when another detector or a matched cue agrees, and holds the region for review otherwise. It fits a YouTube-only instance, an instance that already has patterns for its shows, or a setup where zero LLM cost matters more than coverage.
 
-A fresh install without an LLM will usually finish a regular podcast episode with zero ads found. That means no known pattern matched, so use an LLM provider (a small hosted model or local Ollama both work, see [Recommended models](https://docs.minuspod.app/llm-providers/#recommended-models)) or mark ads by hand to teach it. More in [Running without an LLM](https://docs.minuspod.app/llm-providers/#running-without-an-llm).
+A fresh install without an LLM usually finishes a regular podcast episode with zero ads found, because no known pattern matched. Use an LLM provider (a small hosted model or local Ollama both work, see [Recommended models](https://docs.minuspod.app/llm-providers/#recommended-models)) or mark ads by hand to teach it. More in [Running without an LLM](https://docs.minuspod.app/llm-providers/#running-without-an-llm).
 
 ## Requirements
 

@@ -38,7 +38,7 @@ The verification and chapter models are smaller and load one at a time, so they 
 
 Local transcription on the same card needs room too: about 2 GB for faster-whisper `small` and 5 to 6 GB for `large-v3` ([Memory Requirements](installation.md#memory-requirements)). The transcription model stays loaded for 30 minutes after its last use by default, so budget for both at once, or transcribe on the CPU or a remote backend.
 
-Video walkthrough: two provider slots, a model per stage, failover, and the spend ledger from provider down to a single episode. The portrait cut and the file are in [Videos](videos/README.md).
+Video walkthrough: two provider slots, a model per stage, failover, and the spend ledger. The portrait cut and the file are in [Videos](videos/README.md).
 
 https://github.com/user-attachments/assets/87741bcb-35b4-4712-9f91-36207a697cd5
 
@@ -62,7 +62,7 @@ Input token totals include cache reads and writes. Processing history reports th
 
 ## Using Claude Code Wrapper (Max Subscription)
 
-The [Claude Code OpenAI Wrapper](https://github.com/ttlequals0/claude-code-openai-wrapper) lets you run on a Claude Max subscription instead of API credits.
+The [Claude Code OpenAI Wrapper](https://github.com/ttlequals0/claude-code-openai-wrapper) runs MinusPod on a Claude Max subscription instead of API credits.
 
 **Quick Start:**
 
@@ -90,7 +90,7 @@ The [Claude Code OpenAI Wrapper](https://github.com/ttlequals0/claude-code-opena
 
 **Other OpenAI-Compatible Endpoints:**
 
-The `openai-compatible` provider can work with other endpoints by configuring `OPENAI_BASE_URL` and `OPENAI_API_KEY` accordingly. Select models under Settings > AI and transcription > AI models, or use `OPENAI_MODEL` to seed unset model settings.
+The `openai-compatible` provider works with other endpoints through `OPENAI_BASE_URL` and `OPENAI_API_KEY`. Select models under Settings > AI and transcription > AI models, or use `OPENAI_MODEL` to seed unset model settings.
 
 **Example `.env` for OpenAI-compatible mode:**
 
@@ -111,17 +111,17 @@ BASE_URL=http://localhost:8000
 [Ollama](https://ollama.com) is an alternative to the Anthropic API. MinusPod supports both flavors:
 
 - **Local** (`http://host:11434`): no auth, no API costs, nothing leaves the machine.
-- **Cloud** (`https://ollama.com/api`): same OpenAI-compatible endpoints, with `Authorization: Bearer <key>` on every request. Free tier works for this pipeline. Grab a key at [ollama.com/settings/keys](https://ollama.com/settings/keys).
+- **Cloud** (`https://ollama.com/api`): same OpenAI-compatible endpoints, with `Authorization: Bearer <key>` on every request. The free tier works for this pipeline. Get a key at [ollama.com/settings/keys](https://ollama.com/settings/keys).
 
-Configuration is identical either way: pick `Ollama` in Settings > AI and transcription > LLM provider, set the Base URL, and (for Cloud) paste the key. The key is stored encrypted. Leave it blank for local.
+Configuration is the same either way: pick `Ollama` in Settings > AI and transcription > LLM provider, set the Base URL, and (for Cloud) paste the key. The key is stored encrypted. Leave it blank for local.
 
-A **Test connection** button sits under the Base URL field for the Ollama and OpenAI Compatible providers. It hits the same `/models` route MinusPod uses to discover models (with the same automatic `/v1` suffix for Ollama), works without an API key, and tells you whether the failure is an unreachable host, a wrong path, or a rejected key. You can test a URL before saving it; a saved API key is only sent when the tested URL matches the saved one.
+A **Test connection** button sits under the Base URL field for the Ollama and OpenAI Compatible providers. It hits the same `/models` route MinusPod uses to discover models (with the same automatic `/v1` suffix for Ollama), works without an API key, and reports whether the failure is an unreachable host, a wrong path, or a rejected key. You can test a URL before saving it; a saved API key is only sent when the tested URL matches the saved one.
 
 Anthropic and OpenRouter get the same button. Their endpoints are fixed, so the test checks whether this container can reach the provider and, if not, whether the cause is the network or the saved key.
 
 ### Heads up about Ollama Cloud model selection
 
-Ollama Cloud's `/v1/models` advertises the full Ollama library, including previews and local-only tags that Cloud won't actually route. The dropdown shows whatever the endpoint returns, so entries like `gemma4:31b`, `kimi-k2:1t`, and `gpt-oss:120b` can appear but 404 when called.
+Ollama Cloud's `/v1/models` advertises the full Ollama library, including previews and local-only tags that Cloud does not route. Entries like `gemma4:31b`, `kimi-k2:1t`, and `gpt-oss:120b` can appear in the dropdown but 404 when called.
 
 If an episode processes with zero ads and the logs show `{"type":"error","error":{"type":"not_found_error"}}`, the model isn't really on Cloud. The reliable list is at [ollama.com/search?c=cloud](https://ollama.com/search?c=cloud). Cross-check the base name (before the `:`) before saving.
 
@@ -150,9 +150,9 @@ The `OPENAI_API_KEY` variable is not required for Ollama. Token counts will stil
 
 #### Cloud LLMs (benchmark-tested)
 
-These come from the [offline LLM benchmark](../benchmarks/llm/) included in this repo. The benchmark runs each candidate model against a corpus of human-verified episodes and scores accuracy (F0.5 and F1 at IoU >= 0.5), JSON compliance, latency, and per-episode cost. Full per-model breakdown (precision, recall, boundary accuracy, calibration, latency tail, token efficiency, cross-model agreement) is in [`benchmarks/llm/results/report.md`](../benchmarks/llm/results/report.md). Want to expand the corpus or test more models? See [`benchmarks/llm/CONTRIBUTING.md`](../benchmarks/llm/CONTRIBUTING.md).
+These come from the [offline LLM benchmark](../benchmarks/llm/) in this repo. It runs each candidate model against a corpus of human-verified episodes and scores accuracy (F0.5 and F1 at IoU >= 0.5), JSON compliance, latency, and per-episode cost. The full per-model breakdown (precision, recall, boundary accuracy, calibration, latency tail, token efficiency, cross-model agreement) is in [`benchmarks/llm/results/report.md`](../benchmarks/llm/results/report.md). To expand the corpus or test more models, see [`benchmarks/llm/CONTRIBUTING.md`](../benchmarks/llm/CONTRIBUTING.md).
 
-The report ranks by F0.5, which weights precision twice as heavily as recall. The pipeline cuts the segments it flags, so a false positive (cutting real content) is a worse failure than a missed ad. F1 is shown next to it.
+The report ranks by F0.5, which weights precision twice as heavily as recall. The pipeline cuts the segments it flags, so a false positive (cutting real content) is worse than a missed ad. F1 is shown next to it.
 
 | Use case | Model | F0.5 | F1 | Cost / episode | Why |
 |---|---|---:|---:|---:|---|
@@ -219,7 +219,7 @@ Simplest task. Summarization only, no structured detection. Minimize VRAM usage 
 
 ### Cloud vs. Local: What Changes
 
-The LLM only sees host-read ads that blend into content, new sponsors not yet in the pattern database, and ambiguous mid-rolls without promo codes or URLs. Everything else (audio fingerprinting, text pattern matching, pre/post-roll heuristics, audio-signal enforcement) runs without an LLM and catches a substantial share of ads regardless of model.
+The LLM matters for host-read ads that blend into content, new sponsors not yet in the pattern database, and ambiguous mid-rolls without promo codes or URLs. Everything else (audio fingerprinting, text pattern matching, pre/post-roll heuristics, audio-signal enforcement) runs without an LLM and catches a substantial share of ads regardless of model.
 
 | Content type | Cloud-vs-local impact |
 |---|---|
@@ -228,19 +228,19 @@ The LLM only sees host-read ads that blend into content, new sponsors not yet in
 | Network-inserted brand-tagline ads (no promo code, no URL) | Moderate: these are usually under 30 seconds, and short ads are the weakest detection bucket for most models in the cloud benchmark, so don't expect local to outperform |
 | New sponsors not in the pattern database | Moderate: depends heavily on model capability |
 
-`qwen3:14b` locally is fine for standard sponsor reads. The gap to cloud-frontier shows up on conversational ad reads that lack clear transitions. To measure the gap on your own content, capture the episode (see [`benchmarks/llm/`](../benchmarks/llm/)) and compare predictions against your verified ground truth.
+`qwen3:14b` locally is fine for standard sponsor reads. The gap to cloud-frontier shows up on conversational ad reads that lack clear transitions. To measure it on your own content, capture the episode (see [`benchmarks/llm/`](../benchmarks/llm/)) and compare predictions against your verified ground truth.
 
 ---
 
 ### JSON Reliability Risks
 
-MinusPod's ad detection pipeline requires models to return structured JSON. The Anthropic API enforces this reliably. With Ollama or any open-weights serving, enforcement is model-dependent and failures are more likely.
+Ad detection requires models to return structured JSON. The Anthropic API enforces this reliably. With Ollama or any open-weights serving, enforcement is model-dependent and failures are more likely.
 
 Failure modes:
 
 - **Malformed JSON**: missing brackets, trailing commas, unquoted keys. The parser tries direct parse, then markdown-fence extraction, then regex scan. Structurally broken JSON falls through all three.
 - **Truncated output**: models under memory pressure or processing long transcript windows can cut off mid-response, leaving valid-looking but incomplete JSON.
-- **Preamble text**: some models prefix their JSON with conversational text ("Sure, here are the ads I found:"). The parser usually strips this, but it adds fragility.
+- **Preamble text**: some models prefix their JSON with conversational text ("Sure, here are the ads I found:"). The parser usually strips this.
 
 When a window fails to parse, those ads are silently missed. No UI error; the episode processes normally with gaps in detection coverage.
 
@@ -253,7 +253,7 @@ Reducing the risk for local runs:
 - Don't run other GPU workloads concurrently; memory pressure increases truncation risk
 - Watch the `extraction_method` field in processing logs
 
-Healthy run signal: `extraction_method` reads `json_array_direct` for most calls. Fallback methods (`markdown_code_block`, `regex_*`) mean the model isn't returning clean JSON. Frequent fallback in production means you should upgrade the model.
+A healthy run reads `json_array_direct` in `extraction_method` for most calls. Fallback methods (`markdown_code_block`, `regex_*`) mean the model is not returning clean JSON; if they are frequent, upgrade the model.
 
 ## Using OpenRouter
 
@@ -281,9 +281,9 @@ Any [OpenRouter model ID](https://openrouter.ai/models) works:
 - `openrouter/free`: router alias that picks a free model per request
 - `openrouter/auto`: router alias that picks the best model for the prompt
 
-The `openrouter/free` and `openrouter/auto` aliases are not in OpenRouter's `/api/v1/models` list, so MinusPod adds them to the dropdown for you. Other unlisted model IDs can be typed straight into any model field (the "Type a model ID" link next to each dropdown), or seeded with `OPENAI_MODEL`.
+The `openrouter/free` and `openrouter/auto` aliases are not in OpenRouter's `/api/v1/models` list, so MinusPod adds them to the dropdown. Other unlisted model IDs can be typed straight into any model field (the "Type a model ID" link next to each dropdown), or seeded with `OPENAI_MODEL`.
 
-All of these can be changed at runtime from the Settings UI. No container restart needed.
+All of these can be changed at runtime from the Settings UI, with no container restart.
 
 ## Using MartLLM
 
@@ -319,7 +319,7 @@ When `OPENAI_BASE_URL` points at `api.martllm.com`, MinusPod reads per-token inp
 
 ## Using LLMTR
 
-[LLMTR](https://llmtr.com) is a prepaid OpenAI-compatible API that reaches Claude, GPT, Gemini, DeepSeek, Qwen and other models with one API key. It runs through the `openai-compatible` provider; no extra code path is involved. Configure transcription separately (see [Transcription](transcription.md)).
+[LLMTR](https://llmtr.com) is a prepaid OpenAI-compatible API that reaches Claude, GPT, Gemini, DeepSeek, Qwen and other models with one API key. It runs through the `openai-compatible` provider. Configure transcription separately (see [Transcription](transcription.md)).
 
 ### Setup
 
@@ -367,7 +367,7 @@ System One preserves caller prompts, policy, and context in its structured quest
 | With an LLM (recommended) | The LLM reads the transcript and finds ads on any show from the first episode. The [ad reviewer](configuration.md#ad-reviewer) is on by default for new installs; an upgraded install can turn it on under Settings. | Regular podcast feeds |
 | Without an LLM (provider None) | Only ads MinusPod already knows or that something else marks: learned text patterns and audio fingerprints, AdSieve patterns and SponsorBlock marks on YouTube feeds. Audio cues and the cross-fetch differential only back up other detections. | A YouTube-only instance, an instance that already has patterns for its shows, or zero LLM cost over coverage |
 
-A fresh install on None will usually finish a regular podcast episode with zero ads found. That is expected: no known pattern matched. Add an LLM provider (a small hosted model or local Ollama both work, see [Recommended Models](#recommended-models)) or mark ads by hand to teach it.
+A fresh install on None will usually finish a regular podcast episode with zero ads found, because no known pattern matched. Add an LLM provider (a small hosted model or local Ollama both work, see [Recommended Models](#recommended-models)) or mark ads by hand to teach it.
 
 An LLM is optional. Set the provider to **None** under Settings > AI and transcription > LLM provider, or start with `LLM_PROVIDER=none`. No API key, base URL or model is needed, and an episode is not marked failed or degraded because no model is set.
 
@@ -409,7 +409,7 @@ MinusPod supports up to two full provider configurations: Provider A, and one op
 - **Verification Provider** - `Same as detection` (default), `Default (Provider A)`, or `Provider B`. Pointing it at the other slot is useful for cost control (a cheap pass-2 sanity check) or comparing two providers' output on the same episode.
 - **Chapters Provider** - `Same as detection` (default), `Default (Provider A)`, or `Provider B`, independent of the other two.
 
-The same AI models section lists the ad reviewer's provider and model after verification, described in [Ad Reviewer](configuration.md#ad-reviewer). The selectors are disabled while the reviewer is off; turn it on under Settings > Detection > Ad reviewer, which shows a read-only "Runs on" line linking back here. They list only LLM providers and models. `Same as pass` inherits the provider and model of the pass being reviewed. `Provider A` or `Provider B` runs the reviewer on that slot instead and enables the Ad reviewer model selector for its catalog. Give the reviewer a more capable model than detection and verification. Those passes run over every window of every episode and dominate token volume, while the reviewer judges each proposed cut once and decides its boundaries and holds. Pick a slot and a model; `Same as pass` would reuse the cheaper model.
+The same AI models section lists the ad reviewer's provider and model after verification, described in [Ad Reviewer](configuration.md#ad-reviewer). The selectors are disabled while the reviewer is off; turn it on under Settings > Detection > Ad reviewer, which shows a read-only "Runs on" line linking back here. They list only LLM providers and models. `Same as pass` inherits the provider and model of the pass being reviewed. `Provider A` or `Provider B` runs the reviewer on that slot instead and enables the Ad reviewer model selector for its catalog. Give the reviewer a more capable model than detection and verification. Those passes run over every window of every episode and dominate token volume, while the reviewer judges each proposed cut once and decides its boundaries and holds. Pick a slot and a model, because `Same as pass` reuses the cheaper model.
 
 [Pattern Cleanup](pattern-cleanup.md), under Settings > Detection > Pattern cleanup, also has its own provider and model selectors. Each can inherit detection's choice. Use a higher-quality model there: an approved pattern affects matches in many later episodes.
 
@@ -474,7 +474,7 @@ If the pricing fetch fails on startup and the database has no pricing data, Minu
 
 ### Pricing accuracy
 
-Pricing comes from third-party sources and may lag provider announcements. MinusPod's cost tracking is an estimate. Check your provider's billing dashboard for authoritative figures.
+Pricing comes from third-party sources and may lag provider announcements, so cost tracking is an estimate. Check your provider's billing dashboard for authoritative figures.
 
 ## Reviewer Calibration Self-Test
 
@@ -488,7 +488,7 @@ PYTHONPATH=src python -m tools.reviewer_calibration
 
 It prints a pipe-delimited table (case id, expected label, verdict, agreement) followed by a summary line with the model, provider, agreement fraction, and structured fraction. The command exits 1 when agreement falls below 0.75, so it can gate a CI or release check.
 
-Agreement below 0.75 means the reviewer is disagreeing with the expected keep/drop call on 2 or more of the 8 corpus cases. Treat it as a signal to check the model's quality for this stage, not a hard failure: the corpus is small and phrasing conventions differ between models. A low or dropping structured fraction on a model that used to report it consistently means the model has stopped emitting the `is_ad` field, which weakens the reviewer's contradiction guard.
+Agreement below 0.75 means the reviewer disagrees with the expected keep/drop call on 2 or more of the 8 corpus cases. Treat it as a signal to check the model's quality for this stage, not a hard failure: the corpus is small and phrasing conventions differ between models. A low or dropping structured fraction on a model that used to report it consistently means the model has stopped emitting the `is_ad` field, which weakens the reviewer's contradiction guard.
 
 The self-test also runs automatically in a background thread whenever the reviewer model setting (`reviewModel`) changes via the Settings API, and stores its result under the `reviewer_calibration_last` setting. A failed or slow calibration run never blocks the settings save. Set `reviewer_calibration_on_change` to `false` (or the `REVIEWER_CALIBRATION_ON_CHANGE` environment variable) to disable the auto-run. Each auto-run costs 8 LLM calls, one per corpus case. Calibration runs go through the production reviewer, so they emit reviewer telemetry log lines tagged `slug=reviewer-calibration`; exclude that slug from reviewer metric queries so corpus cases do not skew real verdict counts.
 

@@ -1,7 +1,6 @@
 # Contributing
 
-Thanks for helping improve MinusPod. Bug reports, feature requests, and pull
-requests are welcome. For a larger change, open an issue first so the approach
+Bug reports, feature requests, and pull requests are welcome. For a larger change, open an issue first so the approach
 can be discussed before implementation.
 
 ## Development prerequisites
@@ -9,11 +8,10 @@ can be discussed before implementation.
 - **OS:** Linux is the primary development and CI environment. macOS can be
   used for development if the native audio dependencies below are available.
   On Windows, use WSL2 with a Linux distribution.
-- **Python:** Python 3.12. This is the version used by CI and the container
-  image.
+- **Python:** Python 3.12, the version used by CI and the container image.
 - **uv:** Recommended for creating the virtual environment and installing
   Python dependencies. `pip` can be used instead.
-- **Node.js and npm:** Node.js 22 and its bundled npm are used by CI for the
+- **Node.js and npm:** Node.js 22 and its bundled npm, as used by CI for the
   frontend.
 - **SQLite:** The application uses SQLite through Python's standard-library
   `sqlite3` module; a separate SQLite server is not needed. The `sqlite3`
@@ -25,9 +23,9 @@ can be discussed before implementation.
   the system (commonly provided by a `chromaprint` or `libchromaprint` package).
 - **Git:** Needed to check out the repository and prepare changes.
 
-Some audio or transcription workflows may require additional resources, such
-as model downloads or an LLM provider. The test suite is primarily local and
-does not require live provider credentials.
+Some audio or transcription workflows need extra resources, such as model
+downloads or an LLM provider. The test suite is primarily local and does not
+require live provider credentials.
 
 ## Set up the Python environment
 
@@ -101,8 +99,7 @@ To build the application container from the repository root:
 docker build -t minuspod:dev .
 ```
 
-The Docker build includes the frontend build and packages the Python
-application with its runtime dependencies. For container configuration and
+The Docker build includes the frontend build. For container configuration and
 running the service, see the [installation guide](installation.md).
 
 ## Run tests and checks
@@ -115,7 +112,7 @@ missing):
 python -m pytest tests/ -v
 ```
 
-> Note: `tests/conftest.py` adds `src/` to `sys.path`, so `PYTHONPATH=src`
+> `tests/conftest.py` adds `src/` to `sys.path`, so `PYTHONPATH=src`
 is not needed for `pytest`.
 
 Run a specific test file or directory by replacing `tests/` with its path, for

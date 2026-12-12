@@ -30,7 +30,7 @@ https://github.com/user-attachments/assets/d6091622-53ba-4856-985d-7b46c9a8e3f5
 
 A learned pattern is captured straight from a transcript. It often carries a few words of host banter or show content stitched onto the sponsor read, or merges two sponsors read back to back into one pattern. Pattern Cleanup runs an LLM over your learned pattern library and proposes trims, splits, sponsor renames, category corrections, or retirement for patterns that have stopped matching.
 
-Review suggestions in the Cleanup tab on the Patterns page. An approved change keeps the pattern's prior state, so it can be undone later. Nothing in the pipeline reads a suggestion before you act on it.
+Review suggestions in the Cleanup tab on the Patterns page. An approved change keeps the pattern's prior state, so it can be undone later. The pipeline does not read a suggestion before you act on it.
 
 ## Scope: learned patterns only
 
@@ -48,7 +48,7 @@ Settings > Detection > Pattern cleanup has:
 
 - **Enable scheduled cleanup** - turns the cron schedule on or off. Run now works either way.
 - **Schedule** - a 5-field cron expression, interpreted as UTC. Default `0 4 * * 0` (weekly, Sunday 04:00).
-- **Cleanup Provider** / **Cleanup Model** - which credential slot and model review the patterns. Left blank, both inherit the detection stage's slot and model. A System One route is not supported: enabling cleanup or starting a run is blocked until you choose a chat provider and model. The UI recommends picking a higher-quality model here than you use for everyday detection. Cleanup runs far less often than detection, so the extra cost per call buys more reliable trims and splits.
+- **Cleanup Provider** / **Cleanup Model** - which credential slot and model review the patterns. Left blank, both inherit the detection stage's slot and model. A System One route is not supported: enabling cleanup or starting a run is blocked until you choose a chat provider and model. The UI recommends a higher-quality model than you use for everyday detection, since cleanup runs far less often and the extra cost buys more reliable trims and splits.
 - **Patterns per run** - how many patterns one run sends to the model, 1 to 200, default 25. Patterns never reviewed go first, then patterns whose reviews failed. Statistics checks cover all active learned patterns without model calls.
 - **Retire after (days unused)** - how long without a match before cleanup suggests retiring a pattern, 7 to 3650 days, default 90.
 
@@ -57,7 +57,7 @@ all use the saved provider, model, and batch size.
 
 Turning the schedule on never starts a run right away. The next run waits for the first cron slot after that moment and the Last run time is unchanged. **Run now** always starts a run right away, subject to the usual lock (see below).
 
-A run starts in a background thread and the API call returns once it is queued. The Settings card polls while a run is in progress and updates the last-run line (reviewed, suggested, skipped, and any error) once it finishes. Only one run can hold the lock at a time; starting another while one is active returns an in-progress error instead of queueing a second run.
+A run starts in a background thread and the API call returns once it is queued. The Settings card polls while a run is in progress and updates the last-run line (reviewed, suggested, skipped, and any error) when it finishes. Only one run can hold the lock at a time; starting another returns an in-progress error.
 
 Cleanup follows the selected provider's failover state between model calls.
 Cancelling failover or recovering the original provider takes effect on the
@@ -79,13 +79,13 @@ Off by default. The **Fix new patterns automatically** switch in the Pattern cle
 - **Matching**: a pattern waiting for its review (`cleanup_queued` in the patterns API) shows a "Waiting for review" badge on the Patterns page (cards, table and the pattern detail dialog), and its audio section says the pattern is waiting for review and disables adding audio from a source. It does not match by text or audio, is not promoted to a wider scope, is not offered for AdSieve sharing and does not count as a known sponsor. The ad is still found by normal detection, as before the pattern existed. The pattern still counts for the duplicate check, so several episodes in a backlog learn it once. It matches again as soon as it leaves the queue: kept, trimmed, split (the parent is turned off and the children are never queued), parked after three unusable answers, or the queue emptied because the feature was switched off. A failed model call keeps it queued, so an outage of the cleanup provider delays new patterns while detection is unaffected. A pattern waits at most 24 hours: after that it is released unreviewed, matches like any pattern learned with the feature off, and scheduled cleanup reviews it later. The queue is also emptied when the LLM provider is set to `none` or the cleanup route becomes unsupported.
 - **Failures**: when the model call fails or the provider rate limits, the pass stops and the pattern stays queued; the next pass starts at least 10 minutes after the failed one began. An answer that cannot be used, or a failure after the model answered, counts as a failed review, as in any run. After three in a row the pattern leaves the queue and is parked until you force a recheck. A suggestion that can no longer be applied (the pattern changed, for example) is logged and left as it is.
 - **Priority**: an episode never waits on the pass. The pass holds no lock or write transaction that episodes use while a model call or audio rebuild runs, and it sends one request per pattern with no retries and no switch to a standby provider. A failed or rate-limited call neither pauses the queue nor changes which provider the next episode uses. The requests still count toward any manual request cap. A model call already running when an episode starts ends within 60 seconds, and a timeout counts as a failed call. An audio rebuild already running is not interrupted. A trim or split that was ready to apply at that moment is applied on the next pass without another model call.
-- **Running episodes**: an episode already being processed keeps the patterns it loaded; the next one uses the changed patterns.
+- **Running episodes**: an episode already being processed keeps the patterns it loaded. The next one uses the changed patterns.
 
 These passes are recorded as runs with the trigger `new_patterns`. They stay out of the run list, `lastRun`, `lastSummary` and the weekly schedule; `GET /patterns/cleanup/runs?trigger=new_patterns` lists them.
 
 ## How suggestions are produced
 
-Each run checks active learned patterns for three conditions without calling the model:
+Each run checks active learned patterns for three conditions without calling the model.
 
 - **Retire**: the pattern has had no match in longer than the configured unused-days window (or never matched). It is also old enough that it is not a freshly learned pattern waiting for its first match.
 - **Flag**: the pattern already has a high false-positive rate relative to its confirmations.
@@ -100,7 +100,7 @@ positive, a new match followed by another unused period, changed pattern text,
 a changed retirement threshold, or a changed sponsor can produce a new suggestion. Improving
 confirmation counts alone does not repeat a dismissed false-positive flag.
 
-For patterns due for model review, it then asks the model to review the text.
+For patterns due for model review, the run then asks the model to review the text.
 When the episode the pattern was learned from still has its original
 transcript retained, the prompt includes about 45 seconds of transcript on
 each side of the pattern's location, with the pattern's own span marked.
@@ -120,7 +120,7 @@ The model's answer goes through a validation gate before anything is stored:
 
 A pattern is parked after three failed reviews in a row across runs, whether the gate rejected the answer or the call itself failed. Later runs skip it until you force a recheck. A failed pattern also moves to the back of the queue, so it cannot hold up the rest of the batch. Three failed review calls in a row within one run stop that run as failed, since that usually means the provider or model setting is wrong.
 
-The sponsor check verifies that the name occurs in the retained text. It cannot distinguish an advertisement from a passing mention, so inspect the kept text before approving.
+The sponsor check verifies only that the name occurs in the retained text. It cannot tell an advertisement from a passing mention, so inspect the kept text before approving.
 
 ## Suggestion kinds
 
@@ -134,7 +134,7 @@ The sponsor check verifies that the name occurs in the retained text. It cannot 
 | Unnamed sponsor | The pattern's sponsor never appears in its own text | Clears the sponsor link (`sponsor_id` becomes empty). The pattern stays active and keeps matching |
 | Flag | High false-positive rate, or content the model judges contaminated beyond a trim | Deactivates the pattern (or applies a trim, when the model's recommendation is a trim rather than disabling) |
 
-Each card shows the suggestion's confidence and reasons. Statistics-only suggestions are generated without a model call.
+Each card shows the suggestion's confidence and reasons.
 
 A trim or sponsor rename can include a category correction in the same suggestion. Split pieces can carry separate category corrections. A category-only suggestion appears when no other model change is proposed. Every category change still requires approval.
 
@@ -210,7 +210,7 @@ Checks count run/pattern pairs; distinct checks count unique patterns in the sel
 
 Accepted includes actions later reverted. Applied means currently approved, and the accepted and applied columns overlap. Reverted counts approved actions later undone.
 
-Pending actions await a decision. Approved actions are applied. Rejected actions were declined, while undone actions were approved and later reverted. Superseded counts pending actions replaced by a later proposal; those records retain their rejected status and a superseded timestamp. Deleting a pattern preserves its action counts in a compact history record without retaining its text or suggestion payload.
+Pending actions await a decision. Approved actions are applied. Rejected actions were declined. Undone actions were approved and later reverted. Superseded counts pending actions replaced by a later proposal; those records retain their rejected status and a superseded timestamp. Deleting a pattern preserves its action counts in a compact history record without retaining its text or suggestion payload.
 
 See [System One statistics](system-one.md#statistics) for logical calls, HTTP attempts, diagnostics, and usage accounting.
 
