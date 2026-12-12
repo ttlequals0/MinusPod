@@ -13,6 +13,7 @@
 - [Using OpenRouter](#using-openrouter)
 - [Using MartLLM](#using-martllm)
 - [Using LLMTR](#using-llmtr)
+- [Using Atlara](#using-atlara)
 - [Using System One](#using-system-one)
 - [Running without an LLM](#running-without-an-llm)
 - [Per-Stage Providers](#per-stage-providers)
@@ -343,6 +344,38 @@ MinusPod uses the chat completions API, so pick a model whose `supported_endpoin
 ### Pricing
 
 When `OPENAI_BASE_URL` points at `llmtr.com`, MinusPod reads per-token input, output and cache-read rates from LLMTR's own `/v1/models` list (the same format as OpenRouter's), with LiteLLM filling any gaps. The rates are whatever that list reports. If the list cannot be fetched, LiteLLM pricing is used alone. An operator override still wins; see [LLM Pricing](#llm-pricing).
+
+## Using Atlara
+
+[Atlara](https://atlara.ai) is a prepaid OpenAI-compatible API at `https://api.atlara.ai/v1`. One API key reaches open models (DeepSeek, GLM, Qwen) and Claude, GPT and Gemini. It runs through the `openai-compatible` provider; no extra code path is involved. Configure transcription separately (see [Transcription](transcription.md)).
+
+### Setup
+
+1. Create an API key at [cloud.atlara.ai](https://cloud.atlara.ai)
+2. Add these to your `.env`, then start with `docker-compose.yml` (GPU) or `docker-compose.cpu.yml` (no GPU):
+
+```bash
+LLM_PROVIDER=openai-compatible
+OPENAI_BASE_URL=https://api.atlara.ai/v1
+OPENAI_API_KEY=your-atlara-key
+```
+
+Enter the same values under Settings > AI and transcription > LLM provider by choosing OpenAI Compatible. **Test connection** works against `https://api.atlara.ai/v1/models`, which needs the key, so save the key and base URL before testing.
+
+### Model Selection
+
+The model dropdown lists the models available to your key. Model IDs are case-sensitive, for example:
+
+- `DeepSeek-V4.1-Flash`
+- `GLM-5.3`
+- `qwen/qwen3.8-27b`
+- `claude-haiku-5.5`
+
+The full list is at [atlara.ai/models](https://atlara.ai/models), and the API reference at [cloud.atlara.ai/docs](https://cloud.atlara.ai/docs). Any ID can also be seeded with `OPENAI_MODEL`.
+
+### Pricing
+
+Atlara's `/v1/models` list carries no prices, so cost tracking uses LiteLLM pricing where it knows the model ID; an operator override still wins. See [LLM Pricing](#llm-pricing).
 
 ## Using System One
 
