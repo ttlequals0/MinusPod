@@ -105,10 +105,12 @@ test.describe('SponsorBlock vote buttons', () => {
   test('voting off shows disabled buttons with the reason', async ({ page }, info) => {
     await mockApi(page, episode('disabled'), []);
     await page.goto(`feeds/${SLUG}/episodes/${EPISODE_ID}`);
-    const up = page.getByRole('button', { name: 'Upvote this segment' }).first();
-    await expect(up).toBeDisabled();
-    await expect(up).toHaveAttribute('title', /voting is off/);
-    await up.scrollIntoViewIfNeeded();
+    const notice = page.getByText(/SponsorBlock voting is off/);
+    await expect(notice).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Enable in YouTube settings' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Upvote this segment' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Downvote this segment' })).toHaveCount(0);
+    await notice.scrollIntoViewIfNeeded();
     expect(await noOverflow(page)).toBe(true);
     await shoot(page, `sb-vote-off-${info.project.name}`, 'sb-votes');
   });

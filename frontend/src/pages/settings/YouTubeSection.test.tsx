@@ -186,6 +186,14 @@ describe('YouTubeSection', () => {
     expect(screen.queryByText(/no sponsorblock private user id/i)).toBeNull();
   });
 
+  it('combines the warning when both submissions and voting are enabled without a user ID', async () => {
+    renderSection({ ...base, sbSubmitEnabled: true, sbVoteEnabled: true, sbUserIdConfigured: false });
+    const alerts = await screen.findAllByRole('alert');
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0].textContent).toContain('Submissions and voting are enabled, but no SponsorBlock private user ID is saved. Save or generate one below to enable them.');
+    expect(screen.getByText(/on the episode page under Detected ads/)).toBeDefined();
+  });
+
   it('saves cookies and shows the status', async () => {
     mockSaveCookies.mockResolvedValue({ set: true, lines: 12, updatedAt: '2026-10-29T10:00:00Z' });
     renderSection();

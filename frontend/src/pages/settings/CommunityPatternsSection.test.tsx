@@ -278,12 +278,15 @@ describe('CommunityPatternsSection instance ID', () => {
     consent: 'contribute', enabled: true, instanceIdSet: true, publicSubmitterId: 'ab'.repeat(32),
   });
 
-  it('keeps the private ID hidden until asked, then reveals it', async () => {
+  it('keeps the private ID hidden until asked, then reveals it, and labels both IDs', async () => {
     mockGet.mockResolvedValue(settings());
     mockReveal.mockResolvedValue({ instanceId: 'cd'.repeat(32) });
     const user = userEvent.setup();
     renderSection();
     expect(await screen.findByTestId('public-submitter-id')).toBeDefined();
+    expect(screen.getByRole('button', { name: 'Copy public ID' })).toBeDefined();
+    expect(screen.getByText('Private instance ID')).toBeDefined();
+    expect(screen.getByTestId('instance-id-value').textContent).toBe('\u2022'.repeat(24));
     expect(screen.queryByText('cd'.repeat(32))).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Show' }));
     expect(await screen.findByText('cd'.repeat(32))).toBeDefined();
@@ -319,11 +322,12 @@ describe('CommunityPatternsSection instance ID', () => {
 });
 
 describe('CommunityPatternsSection Remove all', () => {
-  it('says the patterns come back when receiving', async () => {
+  it('opens a ConfirmModal saying the patterns come back when receiving', async () => {
     mockGet.mockResolvedValue(makeSettings({ consent: 'receive', enabled: true, nextSyncAt: '2030-01-02T03:04:00Z' }));
     const user = userEvent.setup();
     renderSection();
     await user.click(await screen.findByRole('button', { name: 'Remove all AdSieve patterns' }));
+    expect(screen.getByRole('dialog', { name: 'Remove all AdSieve patterns?' })).toBeDefined();
     expect(screen.getByTestId('purge-comes-back').textContent)
       .toMatch(/^The next sync downloads the current AdSieve patterns again, /);
   });
@@ -333,6 +337,7 @@ describe('CommunityPatternsSection Remove all', () => {
     const user = userEvent.setup();
     renderSection();
     await user.click(await screen.findByRole('button', { name: 'Remove all AdSieve patterns' }));
+    expect(screen.getByRole('dialog', { name: 'Remove all AdSieve patterns?' })).toBeDefined();
     expect(screen.getByTestId('purge-comes-back').textContent)
       .toBe('Receiving is off, so they do not come back until you turn it on.');
   });
@@ -345,6 +350,19 @@ describe('CommunityPatternsSection Remove all', () => {
     await user.click(await screen.findByRole('button', { name: 'Remove all AdSieve patterns' }));
     await user.click(screen.getByRole('button', { name: 'Remove all patterns' }));
     expect(await screen.findByText(/Removed 3 AdSieve patterns\. They come back at the next sync/)).toBeDefined();
+    expect(screen.queryByRole('dialog', { name: 'Remove all AdSieve patterns?' })).toBeNull();
+  });
+
+  it('warns when all categories are unchecked while dirty and shows inline Saved feedback', async () => {
+    mockGet.mockResolvedValue(makeSettings({ consent: 'receive', enabled: true, categories: ['sponsor'] }));
+    const user = userEvent.setup();
+    renderSection();
+    await user.click(await screen.findByRole('checkbox', { name: /Sponsor/ }));
+    expect(screen.getByText('Select at least one category.')).toBeDefined();
+    await user.click(screen.getByRole('checkbox', { name: /Intro/ }));
+    expect(screen.queryByText('Select at least one category.')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Save categories' }));
+    expect(await screen.findByText('Saved')).toBeDefined();
   });
 });
 

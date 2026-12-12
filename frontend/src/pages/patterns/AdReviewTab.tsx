@@ -27,6 +27,7 @@ import {
 import { DETECTION_REVIEWERS, DETECTION_SORTS, DetectionFilterBar } from './DetectionFilterBar';
 import { useDetectionCorrections } from './useDetectionCorrections';
 import AdSieveDownvoteOffer from '../../components/AdSieveDownvoteOffer';
+import SponsorBlockDownvoteOffer from '../../components/SponsorBlockDownvoteOffer';
 import { PendingRecutsBar } from './PendingRecutsBar';
 import { adReviewProps, splitTarget } from './detectionModalProps';
 import { sortFeeds } from '../../utils/feedSort';
@@ -72,7 +73,7 @@ export default function AdReviewTab() {
   const [closeResult, setCloseResult] = useState<string | null>(null);
 
   const {
-    approve, dismiss, recategorize, adjust, busy, actionError, voteOffer,
+    approve, dismiss, recategorize, adjust, busy, actionError, voteOffer, sbVoteOffer,
   } = useDetectionCorrections({
     stopAudition: audition.stop,
     onSettled: () => setEditing(null),
@@ -210,6 +211,14 @@ export default function AdReviewTab() {
         <div className="text-destructive text-sm mb-3">{actionError}</div>
       )}
       {voteOffer.offer && <AdSieveDownvoteOffer offer={voteOffer.offer} onDone={voteOffer.clear} />}
+      {sbVoteOffer.offer && sbVoteOffer.slug && sbVoteOffer.episodeId && (
+        <SponsorBlockDownvoteOffer
+          slug={sbVoteOffer.slug}
+          episodeId={sbVoteOffer.episodeId}
+          offer={sbVoteOffer.offer}
+          onDone={sbVoteOffer.clear}
+        />
+      )}
       {isLoading && <SkeletonRows count={6} />}
       {error && (
         <div className="text-destructive text-sm">

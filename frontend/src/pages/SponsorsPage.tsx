@@ -167,6 +167,7 @@ export function SponsorsSection() {
   const networkNote = noteStatus && noteStatus !== 'ok' ? noteStatus : null;
   const listHidden = source === 'adsieve' && networkState !== 'ok';
   const total = sorted.length;
+  const emptyMessage = rows.length > 0 ? 'No sponsors match these filters.' : 'No sponsors yet.';
   const adsieveOnly = sorted.filter((r) => r.local === null).length;
   let countText = `${total} sponsors`;
   if (source === 'adsieve') countText = `${total} AdSieve sponsors`;
@@ -232,7 +233,7 @@ export function SponsorsSection() {
           {row.segmentCategory && <SegmentCategoryBadge category={row.segmentCategory} />}
         </div>
       </td>
-      <td className="px-2 py-3 whitespace-nowrap text-sm text-foreground" title={row.local ? undefined : 'Patterns on the AdSieve network'}>{row.patterns}</td>
+      <td className="px-2 py-3 whitespace-nowrap text-right text-sm tabular-nums text-foreground" title={row.local ? undefined : 'Patterns on the AdSieve network'}>{row.patterns}</td>
       <td className={`${tdMuted} whitespace-nowrap`}>{formatDate(row.createdAt)}</td>
       <td className={`${tdMuted} whitespace-nowrap`}>{formatDate(row.lastMatchedAt)}</td>
       <td className="px-2 py-3 whitespace-nowrap text-xs">
@@ -321,7 +322,7 @@ export function SponsorsSection() {
           <div className={`xl:hidden ${cardGrid} gap-y-0 mb-1`}>
             {paginated.map(card)}
             {paginated.length === 0 && (
-              <div className={`${rowCard} mb-3 min-[600px]:col-span-2 p-8 text-center text-muted-foreground`}>No sponsors yet.</div>
+              <div className={`${rowCard} mb-3 min-[600px]:col-span-2 p-8 text-center text-muted-foreground`}>{emptyMessage}</div>
             )}
           </div>
 
@@ -343,7 +344,7 @@ export function SponsorsSection() {
                     <SortHeader field="name" label="Name" sortField={sortField} sortDirection={sortDirection} onSort={handleSort} />
                     <th className={th}>Aliases</th>
                     <SortHeader field="category" label="Category" sortField={sortField} sortDirection={sortDirection} onSort={handleSort} />
-                    <SortHeader field="pattern_count" label="Patterns" className="px-2" sortField={sortField} sortDirection={sortDirection} onSort={handleSort} />
+                    <SortHeader field="pattern_count" label="Patterns" align="right" className="px-2" sortField={sortField} sortDirection={sortDirection} onSort={handleSort} />
                     <SortHeader field="created_at" label="Created" sortField={sortField} sortDirection={sortDirection} onSort={handleSort} />
                     <SortHeader field="last_matched_at" label="Last matched" sortField={sortField} sortDirection={sortDirection} onSort={handleSort} />
                     <th className={`${thBase} px-2 text-left`}>Actions</th>
@@ -352,7 +353,7 @@ export function SponsorsSection() {
                 <tbody className={tableBody}>
                   {paginated.map(tableRowFor)}
                   {paginated.length === 0 && (
-                    <tr><td colSpan={7} className={tdEmpty}>No sponsors yet.</td></tr>
+                    <tr><td colSpan={7} className={tdEmpty}>{emptyMessage}</td></tr>
                   )}
                 </tbody>
               </table>

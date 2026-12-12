@@ -21,6 +21,7 @@ import {
 } from '../utils/segmentCategory';
 import { btnBase, btnPrimary, btnOutline, btnDestructive, btnDestructiveOutline } from './buttonStyles';
 import { focusRing, inputBase, labelBase, selectBase, textareaBase } from './fieldStyles';
+import { subCard } from './pageStyles';
 import StatTile from './StatTile';
 import { DemoDisabled } from './DemoDisabled';
 import PatternAudioSection from './PatternAudioSection';
@@ -28,7 +29,7 @@ import PageTabs from './PageTabs';
 import { AdSieveSharePanel, canSharePattern } from './AdSieveSharePanel';
 import { useCommunitySyncStatus } from '../hooks/useCommunitySyncStatus';
 import AdSieveVoteButtons, { isVotable } from './AdSieveVoteButtons';
-import { AdSieveStateBadges } from './AdSieveStateBadges';
+import { AdSieveStateBadges, hasAdSieveStateBadges } from './AdSieveStateBadges';
 import { formatDateTimeSeconds } from '../utils/format';
 
 type DialogTab = 'details' | 'audio' | 'share';
@@ -277,8 +278,8 @@ function PatternDetailModal({ pattern, onClose, onSave }: PatternDetailModalProp
           <p className="text-xs text-muted-foreground">Learned from SponsorBlock data, which cannot be shared to AdSieve.</p>
         )}
 
-        {isVotable(pattern) && (
-          <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+        {isVotable(pattern) ? (
+          <div className={`${subCard} p-3 flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3`}>
             <div className="min-w-0 space-y-1">
               <p className="text-sm font-medium text-foreground">Your vote on AdSieve</p>
               <p className="text-xs text-muted-foreground">
@@ -286,9 +287,15 @@ function PatternDetailModal({ pattern, onClose, onSave }: PatternDetailModalProp
                   : pattern.community_vote === 'down' ? 'You downvoted this pattern, so it stays off here.'
                     : 'You have not voted on this pattern.'}
               </p>
-              <div className="flex flex-wrap items-center gap-1"><AdSieveStateBadges pattern={pattern} /></div>
+              {hasAdSieveStateBadges(pattern) && (
+                <div className="flex flex-wrap items-center gap-1"><AdSieveStateBadges pattern={pattern} /></div>
+              )}
             </div>
             <AdSieveVoteButtons pattern={pattern} variant="dialog" />
+          </div>
+        ) : hasAdSieveStateBadges(pattern) && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <AdSieveStateBadges pattern={pattern} />
           </div>
         )}
 

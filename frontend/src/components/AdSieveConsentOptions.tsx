@@ -37,7 +37,7 @@ interface Props {
 // Native radios stretched over their row, so the whole row is the 44 px target.
 function AdSieveConsentOptions({ name, value, onChange, cryptoReady, disabled = false }: Props) {
   return (
-    <div role="radiogroup" aria-label="AdSieve sharing" className="space-y-1">
+    <div role="radiogroup" aria-label="AdSieve sharing" className="space-y-2">
       {CONSENT_OPTIONS.map((option) => {
         const blocked = option.value === 'contribute' && !cryptoReady;
         const off = disabled || blocked;
@@ -45,7 +45,9 @@ function AdSieveConsentOptions({ name, value, onChange, cryptoReady, disabled = 
         return (
           <label
             key={option.value}
-            className={`relative flex items-start gap-3 rounded px-1 py-2 pointer-coarse:min-h-11 ${off ? 'opacity-60' : 'cursor-pointer hover:bg-accent/40'}`}
+            className={`relative flex items-start gap-3 rounded-lg border px-3 py-2.5 transition-colors pointer-coarse:min-h-11 ${
+              selected ? 'border-primary bg-primary/5' : 'border-border'
+            } ${off ? 'opacity-60' : `cursor-pointer${selected ? '' : ' hover:bg-accent/40'}`}`}
           >
             <input
               type="radio"

@@ -194,10 +194,34 @@ async function mockPages(page: Page) {
     } else if (p === '/settings/gpodder') body = gpodderSettings;
     else if (p === '/settings/email') body = emailSettings;
     else if (p === '/settings/processing-timeouts') body = processingTimeouts;
-    else if (p === '/stats/sponsorblock') {
+    else if (p === '/stats/adsieve') {
+      body = {
+        consent: 'contribute', enabled: true, contributing: true, adsCut: 84, secondsSaved: 5280, patternMatchedAds: 210,
+        topSponsors: [{ sponsor: 'Acme', ads: 31 }, { sponsor: 'Globex', ads: 22 }, { sponsor: 'Initech', ads: 15 }, { sponsor: 'Widgetco', ads: 9 }],
+        patternsHeld: 1420, patternsByCategory: [{ category: 'sponsor', patterns: 1080 }, { category: 'intro', patterns: 210 }, { category: 'outro', patterns: 90 }, { category: 'cross_promo', patterns: 40 }],
+        patternsMatched: 164, patternsNeverMatched: 1256, upvotesSent: 19, downvotesSent: 3,
+        downvoteReasons: [{ reason: 'not_an_ad', votes: 2 }, { reason: 'wrong_sponsor', votes: 1 }],
+        contributed: { created: 6, variant: 3, duplicate: 4, rejected: 1 }, protectedPatterns: 8, editedPatterns: 3, removedAfterKeeping: 1,
+        since: iso(-86_400_000 * 30),
+      };
+    } else if (p === '/community-patterns/network-stats') {
+      body = {
+        status: 'ok', fetchedAt: iso(-1_800_000),
+        stats: {
+          patterns: 12450, byTier: { all: 8900, network: 3100, ad_platform: 450 },
+          byCategory: { sponsor: 10200, intro: 1400, outro: 550, cross_promo: 300 },
+          sponsors: 812, shows: 640, activeUsers: 120,
+          addedPerDay: Array.from({ length: 7 }, (_, i) => ({
+            date: new Date(now - (6 - i) * 86_400_000).toISOString().slice(0, 10),
+            patterns: [14, 9, 22, 11, 18, 15, 24][i],
+          })),
+          latestChange: { seq: 142, at: iso(-3_600_000) }, serverVersion: '0.7.0', contractVersion: '0.19.0',
+        },
+      };
+    } else if (p === '/stats/sponsorblock') {
       body = {
         votingEnabled: true, voteBlockReason: null, hasData: true, episodesWithMarks: 12, segmentsUsed: 31, secondsRemoved: 2460,
-        segmentsByCategory: [{ category: 'sponsor', segments: 22, seconds: 1800 }, { category: 'selfpromo', segments: 9, seconds: 660 }],
+        segmentsByCategory: [{ category: 'sponsor', segments: 22, seconds: 1800 }, { category: 'self_promo', segments: 9, seconds: 660 }],
         episodesWaiting: 1, episodesWatching: 2, episodesExhausted: 0,
         submissions: { submitted: 3, duplicate: 1, failed: 0 }, votes: { up: 14, down: 2, failed: 0 },
       };

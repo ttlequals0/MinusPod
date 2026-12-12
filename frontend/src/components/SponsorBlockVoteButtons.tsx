@@ -46,25 +46,28 @@ function SponsorBlockVoteButtons({ slug, episodeId, uuid, vote, blockReason }: P
   };
 
   return (
-    <div className="flex shrink-0 flex-col items-end gap-1">
-      <VoteThumbs
-        groupLabel="Your vote on this SponsorBlock segment"
-        current={current}
-        sizeClass={`${btnBase} ${touchTarget} px-2.5`}
-        disabled={!allowed || busy}
-        lockPressed
-        ariaLabel={(kind) => (kind === 'up' ? 'Upvote this segment' : 'Downvote this segment')}
-        title={title}
-        onPress={(kind) => {
-          setError(null);
-          if (kind === 'up') send.mutate('up');
-          else setAsking(true);
-        }}
-      />
+    <div className="flex w-full sm:w-auto shrink-0 flex-col items-stretch sm:items-end gap-1">
+      <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2 w-full sm:w-auto">
+        <span className="text-xs text-muted-foreground">SponsorBlock vote</span>
+        <VoteThumbs
+          groupLabel="Your vote on this SponsorBlock segment"
+          current={current}
+          sizeClass={`${btnBase} ${touchTarget} px-2.5`}
+          disabled={!allowed || busy}
+          lockPressed
+          ariaLabel={(kind) => (kind === 'up' ? 'Upvote this segment' : 'Downvote this segment')}
+          title={title}
+          onPress={(kind) => {
+            setError(null);
+            if (kind === 'up') send.mutate('up');
+            else setAsking(true);
+          }}
+        />
+      </div>
       {vote?.status === 'failed' && !error && (
-        <p className="max-w-[16rem] text-right text-xs text-muted-foreground">The last vote was not sent. Press to retry.</p>
+        <p className="sm:max-w-[16rem] text-left sm:text-right text-xs text-muted-foreground">The last vote was not sent. Press to retry.</p>
       )}
-      {error && !asking && <p role="alert" className="max-w-[16rem] text-right text-xs text-destructive">{error}</p>}
+      {error && !asking && <p role="alert" className="sm:max-w-[16rem] text-left sm:text-right text-xs text-destructive">{error}</p>}
       {asking && (
         <ConfirmModal
           title="Downvote this segment?"

@@ -20,8 +20,8 @@ import {
   type YouTubeSettingsUpdate,
 } from '../../api/youtube';
 import { btnBase, btnGhost, btnSecondary, touchTarget } from '../../components/buttonStyles';
-import { inputBase, labelBase, textareaBase } from '../../components/fieldStyles';
-import { subHeading } from '../../components/pageStyles';
+import { inputBase, labelBase, textareaBase, underToggle } from '../../components/fieldStyles';
+import { subCard, subHeading } from '../../components/pageStyles';
 import { formatDateTime } from '../../utils/format';
 import { useDisplayPrefs } from '../../utils/displayPrefs';
 import SavedBadge from './SavedBadge';
@@ -185,7 +185,7 @@ function YouTubeSection() {
               />
               <span className="text-sm font-medium text-foreground">Enable YouTube feeds</span>
             </label>
-            <p className="text-sm text-muted-foreground">
+            <p className={`text-sm text-muted-foreground ${underToggle}`}>
               Turns YouTube videos, playlists and channels into podcast feeds with yt-dlp.
             </p>
             {settingsError && !settingsError.field && <p role="alert" className="text-sm text-destructive">{settingsError.message}</p>}
@@ -251,7 +251,7 @@ function YouTubeSection() {
               />
               <span className="text-sm font-medium text-foreground">Allow SponsorBlock submissions</span>
             </label>
-            <p id="yt-sb-submit-help" className="text-sm text-muted-foreground">
+            <p id="yt-sb-submit-help" className={`text-sm text-muted-foreground ${underToggle}`}>
               Lets you send sponsor and self promotion cuts to SponsorBlock from an episode page after reviewing each segment. MinusPod never submits on its own. Submissions carry this user ID&apos;s reputation.
             </p>
             <label className="flex items-center gap-3 cursor-pointer min-h-11">
@@ -263,15 +263,18 @@ function YouTubeSection() {
               />
               <span className="text-sm font-medium text-foreground">Allow SponsorBlock votes</span>
             </label>
-            <p id="yt-sb-vote-help" className="text-sm text-muted-foreground">
-              Shows vote buttons on SponsorBlock segments in the episode ad editor. A thumbs up on an episode, or Confirm on a SponsorBlock segment, also upvotes the segments it covers. Votes are sent to the SponsorBlock server with this user ID. Segments you submitted are never voted on.
+            <p id="yt-sb-vote-help" className={`text-sm text-muted-foreground ${underToggle}`}>
+              Shows vote buttons on SponsorBlock segments on the episode page under Detected ads. A thumbs up on an episode, or Confirm on a SponsorBlock segment, also upvotes the segments it covers. Votes are sent to the SponsorBlock server with this user ID. Segments you submitted are never voted on.
             </p>
-            {data.sbSubmitEnabled && !data.sbUserIdConfigured && (
+            {!data.sbUserIdConfigured && data.sbSubmitEnabled && data.sbVoteEnabled ? (
+              <p role="alert" className="text-sm text-warning">
+                Submissions and voting are enabled, but no SponsorBlock private user ID is saved. Save or generate one below to enable them.
+              </p>
+            ) : !data.sbUserIdConfigured && data.sbSubmitEnabled ? (
               <p role="alert" className="text-sm text-warning">Submissions are enabled but no SponsorBlock private user ID is saved. The submit button stays unavailable until one is.</p>
-            )}
-            {data.sbVoteEnabled && !data.sbUserIdConfigured && (
+            ) : !data.sbUserIdConfigured && data.sbVoteEnabled ? (
               <p role="alert" className="text-sm text-warning">Voting is enabled but no SponsorBlock private user ID is saved. No vote is sent until one is.</p>
-            )}
+            ) : null}
             <label htmlFor={generated ? undefined : 'yt-sb-user-id'} className={labelBase}>SponsorBlock private user ID</label>
             {!generated && (
               <>
@@ -321,17 +324,20 @@ function YouTubeSection() {
             )}
             {idError && <p id="yt-sb-user-id-error" role="alert" className="text-sm text-destructive">{idError}</p>}
             {data.sbUserIdConfigured && (
-              <div className="space-y-1">
+              <div className={`${subCard} p-3 space-y-2`}>
+                {!generated && (
+                  <span className="block text-xs font-medium text-muted-foreground">Stored private user ID</span>
+                )}
                 <div className="flex flex-wrap items-center gap-2">
                   <code
                     data-testid="sb-user-id-value"
-                    className={`${inputBase} min-w-0 flex-1 basis-64 max-w-md break-all font-mono h-auto ${revealed ? 'select-all' : 'tracking-widest'}`}
+                    className={`${inputBase} min-w-0 flex-1 basis-full sm:basis-64 max-w-md break-all font-mono h-auto ${revealed ? 'select-all' : 'tracking-widest'}`}
                   >
                     {shownId ?? '\u2022'.repeat(24)}
                   </code>
                   <button
                     type="button"
-                    className={`${btnBase} ${btnGhost} ${touchTarget} shrink-0`}
+                    className={`${btnBase} ${btnSecondary} ${touchTarget} min-w-0 flex-1 justify-center sm:flex-none`}
                     aria-pressed={revealed}
                     disabled={idBusy}
                     onClick={() => (revealed ? hideId() : showId.mutate())}
@@ -340,7 +346,13 @@ function YouTubeSection() {
                     {revealed ? 'Hide' : 'Show'}
                   </button>
                   {revealed && (
-                    <CopyButton text={shownId} label="Copy" className={`${touchTarget} px-3 py-1.5 text-sm shrink-0`} labelClassName="text-sm" />
+                    <CopyButton
+                      text={shownId}
+                      label="Copy"
+                      variant="secondary"
+                      className={`${touchTarget} px-3 py-1.5 text-sm min-w-0 flex-1 justify-center sm:flex-none`}
+                      labelClassName="text-sm"
+                    />
                   )}
                 </div>
                 {revealed && (
@@ -391,7 +403,7 @@ function YouTubeSection() {
                 />
                 <span className="text-sm text-foreground">Run the LLM pipeline when the watch ceiling passes</span>
               </label>
-              <p className="text-xs text-muted-foreground">
+              <p className={`text-sm text-muted-foreground ${underToggle}`}>
                 Off serves an episode with no marks as published once the watch ceiling passes.
                 {!data.ceilingLlmFallbackApplies && ' This has no effect while the fallback above is on.'}
               </p>
@@ -406,7 +418,7 @@ function YouTubeSection() {
                 />
                 <span className="text-sm text-foreground">Re-check SponsorBlock after the first cut</span>
               </label>
-              <p className="text-xs text-muted-foreground">
+              <p className={`text-sm text-muted-foreground ${underToggle}`}>
                 A new segment found before the watch ceiling is cut into the episode.
               </p>
             </div>

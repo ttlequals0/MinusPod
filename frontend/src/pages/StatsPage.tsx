@@ -1558,7 +1558,7 @@ export default function StatsPage() {
           What AdSieve patterns did on this instance. These numbers ignore the filters above.
         </p>
         <StatTilesState what="AdSieve stats" loading={adsieveLoading} error={adsieveError}
-          onRetry={() => { void refetchAdsieve(); }} tiles={3} grid="grid grid-cols-2 sm:grid-cols-3 gap-3" />
+          onRetry={() => { void refetchAdsieve(); }} tiles={3} grid="grid grid-cols-2 lg:grid-cols-3 gap-3 [&>*:last-child]:max-lg:col-span-2" />
         {adsieveStats && !adsieveError && <AdSieveStatsPanel stats={adsieveStats} />}
       </div>
 
@@ -1568,7 +1568,7 @@ export default function StatsPage() {
           What SponsorBlock marks did on this instance. These numbers ignore the filters above.
         </p>
         <StatTilesState what="SponsorBlock stats" loading={sbLoading} error={sbError}
-          onRetry={() => { void refetchSb(); }} tiles={3} grid="grid grid-cols-2 sm:grid-cols-3 gap-3" />
+          onRetry={() => { void refetchSb(); }} tiles={3} grid="grid grid-cols-2 lg:grid-cols-3 gap-3 [&>*:last-child]:max-lg:col-span-2" />
         {sbStats && !sbError && <SponsorBlockStatsPanel stats={sbStats} />}
       </div>
 

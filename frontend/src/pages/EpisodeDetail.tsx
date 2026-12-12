@@ -948,11 +948,22 @@ function EpisodeDetail() {
   const audioUrl = mediaUrl({ kind: 'audio', url: episode.processedUrl ?? `${URL_PREFIX}/episodes/${slug}/${episode.id}.mp3` });
 
   const shortAskCount = (episode.adMarkers ?? []).filter((m) => m.short_ask === true).length;
+  const hasVotableSponsorBlock = (episode.adMarkers ?? []).some((m) => m.source === 'sponsorblock' && !!m.sb_uuid && !m.sbOwn);
+  const sbVoteBlock = episode.sponsorBlock?.voteBlockReason ?? null;
 
   const renderAdMarkerCard = (segment: AdSegment, index: number) => {
     const correction = getAdCorrection(segment.start, segment.end);
     const result = correctionResultText(correction);
     const recutPending = correction?.correction_type === 'false_positive';
+    const sbVoteButtons = segment.source === 'sponsorblock' && segment.sb_uuid && !segment.sbOwn && slug && sbVoteBlock !== 'disabled' ? (
+      <SponsorBlockVoteButtons
+        slug={slug}
+        episodeId={episode.id}
+        uuid={segment.sb_uuid}
+        vote={segment.sbVote}
+        blockReason={sbVoteBlock}
+      />
+    ) : null;
     return (
     <div
       key={index}
@@ -1092,7 +1103,18 @@ function EpisodeDetail() {
         </div>
       )}
       {/* Detector's note, labelled "Match:" so reviewer-edited text is not read as a sponsor claim. */}
-      {segment.reason && (
+      {segment.reason && sbVoteButtons ? (
+        <div className="mt-2 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+          <ExpandableText
+            label="match"
+            className="text-sm text-muted-foreground min-w-0 sm:flex-1"
+          >
+            <span className="font-medium">Match:</span>{' '}
+            <PatternLink reason={segment.reason} />
+          </ExpandableText>
+          {sbVoteButtons}
+        </div>
+      ) : segment.reason ? (
         <ExpandableText
           label="match"
           className="text-sm text-muted-foreground mt-2"
@@ -1100,22 +1122,16 @@ function EpisodeDetail() {
           <span className="font-medium">Match:</span>{' '}
           <PatternLink reason={segment.reason} />
         </ExpandableText>
-      )}
+      ) : null}
       {segment.reviewer_verdict === 'adjust' && (
         <p className="text-sm text-c-teal mt-1 font-mono">
           Reviewer: {formatTimestamp(segment.start)} - {formatTimestamp(segment.end)}
         </p>
       )}
       <CarvedFromHint segment={segment} />
-      {segment.source === 'sponsorblock' && segment.sb_uuid && !segment.sbOwn && slug && (
+      {!segment.reason && sbVoteButtons && (
         <div className="mt-2 flex justify-end">
-          <SponsorBlockVoteButtons
-            slug={slug}
-            episodeId={episode.id}
-            uuid={segment.sb_uuid}
-            vote={segment.sbVote}
-            blockReason={episode.sponsorBlock?.voteBlockReason}
-          />
+          {sbVoteButtons}
         </div>
       )}
       {segment.reviewer_verdict && segment.reviewer_reasoning && (
@@ -1246,9 +1262,11 @@ function EpisodeDetail() {
         rating={episode.rating}
         requestedRating={parseRateParam(urlParams.read('rate'))}
         onRequestedRatingHandled={clearRateParam}
+        upvotesSponsorBlock={!!episode.sponsorBlock?.voteAllowed && hasVotableSponsorBlock}
       />
       {episode.sponsorBlock && (
         <div className="pt-4 border-t border-border">
+          <h3 className={`${subHeading} mb-2`}>SponsorBlock</h3>
           <SponsorBlockSubmit
             slug={slug}
             episodeId={episodeId}
@@ -1871,6 +1889,23 @@ function EpisodeDetail() {
               </div>
             )}
           </div>
+
+          {hasVotableSponsorBlock && sbVoteBlock === 'disabled' && (
+            <p className="text-xs text-muted-foreground mb-3">
+              SponsorBlock voting is off.{' '}
+              <Link to="/settings#youtube" className={`text-primary underline underline-offset-2 ${focusRing}`}>
+                Enable in YouTube settings
+              </Link>.
+            </p>
+          )}
+          {hasVotableSponsorBlock && sbVoteBlock === 'no_user_id' && (
+            <p className="text-xs text-warning mb-3">
+              SponsorBlock voting needs a private user ID.{' '}
+              <Link to="/settings#youtube" className={`text-primary underline underline-offset-2 ${focusRing}`}>
+                Open YouTube settings
+              </Link>.
+            </p>
+          )}
 
           {/* AdEditor for reviewing/editing ad detections. The Processed/Original toggle and "Add ad" button live
               inside the modal header so they stay reachable once the editor is open. */}

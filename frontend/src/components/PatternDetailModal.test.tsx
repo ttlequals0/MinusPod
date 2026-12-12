@@ -183,6 +183,14 @@ describe('AdSieve vote block', () => {
     expect(screen.queryByText('Your vote on AdSieve')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Upvote' })).toBeNull();
   });
+
+  it('shows AdSieve state badges on Details for a submitted or rejected local pattern', () => {
+    renderModal(makePattern({ source: 'local', community_submit_result: 'created' }));
+    expect(screen.getByText('Submitted')).toBeDefined();
+    cleanup();
+    renderModal(makePattern({ source: 'local', community_submit_result: 'rejected' }));
+    expect(screen.getByText('Rejected by AdSieve')).toBeDefined();
+  });
 });
 
 describe('Split button', () => {

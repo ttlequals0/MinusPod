@@ -28,9 +28,10 @@ interface EpisodeRatingProps {
   /** From a feed link (?rate=); applied once on mount. */
   requestedRating?: RatingValue;
   onRequestedRatingHandled?: () => void;
+  upvotesSponsorBlock?: boolean;
 }
 
-function EpisodeRating({ slug, episodeId, rating, requestedRating, onRequestedRatingHandled }: EpisodeRatingProps) {
+function EpisodeRating({ slug, episodeId, rating, requestedRating, onRequestedRatingHandled, upvotesSponsorBlock }: EpisodeRatingProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const requestHandled = useRef(false);
   const scrollToMessage = useRef(false);
@@ -158,6 +159,7 @@ function EpisodeRating({ slug, episodeId, rating, requestedRating, onRequestedRa
       </div>
       <p className="text-sm text-muted-foreground">
         Thumbs up confirms every cut segment in this episode and dismisses any held ones. Thumbs down is kept as feedback, with an optional comment.
+        {upvotesSponsorBlock && " Also upvotes this episode's SponsorBlock segments."}
       </p>
       <div role="radiogroup" aria-labelledby="episode-rating-title" className="flex flex-wrap items-center gap-2">
         {CHOICES.map(({ value: v, label, Icon }) => {

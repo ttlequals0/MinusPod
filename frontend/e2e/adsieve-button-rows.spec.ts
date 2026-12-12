@@ -220,10 +220,10 @@ for (const { width, scale } of CASES) {
       await mockApi(page, { consent: 'contribute', paused: true });
       await page.goto('patterns');
       await page.getByRole('button', { name: 'Share to AdSieve' }).click();
-      const dialog = page.getByRole('dialog', { name: 'Export patterns' });
+      const dialog = page.getByRole('dialog', { name: 'Share to AdSieve' });
       await expect(dialog.getByText('2', { exact: true }).first()).toBeVisible();
       await expect(dialog.getByRole('button', { name: 'Submit to AdSieve' })).toBeVisible();
-      await expectSingleRow([dialog.getByRole('button', { name: 'Back' }), dialog.getByRole('button', { name: 'Close', exact: true }), dialog.getByRole('button', { name: 'Submit to AdSieve' })], { label: 'readiness footer' });
+      await expectSingleRow([dialog.getByRole('button', { name: 'Back' }), dialog.getByRole('button', { name: 'Submit to AdSieve' })], { label: 'readiness footer' });
       await shoot(page, `bulk-readiness-${width}-${scale}`);
       await dialog.getByRole('button', { name: 'Submit to AdSieve' }).click();
       await expect(dialog.getByText(/Submitting and voting are paused/)).toBeVisible({ timeout: 20_000 });
@@ -243,7 +243,7 @@ for (const { width, scale } of CASES) {
       });
       await page.goto('patterns');
       await page.getByRole('button', { name: 'Share to AdSieve' }).click();
-      const dialog = page.getByRole('dialog', { name: 'Export patterns' });
+      const dialog = page.getByRole('dialog', { name: 'Share to AdSieve' });
       await dialog.getByRole('button', { name: 'Submit to AdSieve' }).click();
       const card = dialog.getByLabel('Pattern 1');
       await expect(card.getByText('check the sponsor')).toBeVisible();
@@ -302,10 +302,11 @@ for (const { width, scale } of CASES) {
       await shoot(page, `settings-restore-${width}-${scale}`);
       await restore.getByRole('button', { name: 'Cancel' }).click();
       await card.getByRole('button', { name: 'Remove all AdSieve patterns' }).click();
-      const removeAll = card.getByRole('button', { name: 'Remove all patterns' });
-      await removeAll.scrollIntoViewIfNeeded();
-      await expectSingleRow([removeAll, card.getByRole('button', { name: 'Cancel' })], { label: 'remove all confirmation' });
+      const removeDialog = page.getByRole('dialog', { name: 'Remove all AdSieve patterns?' });
+      await expect(removeDialog).toBeVisible();
+      await expectSingleRow([removeDialog.getByRole('button', { name: 'Cancel' }), removeDialog.getByRole('button', { name: 'Remove all patterns' })], { label: 'remove all confirmation' });
       await shoot(page, `settings-remove-${width}-${scale}`);
+      await removeDialog.getByRole('button', { name: 'Cancel' }).click();
       await expectNoWrappedGroups(card, 'settings AdSieve card');
     });
 
@@ -314,7 +315,7 @@ for (const { width, scale } of CASES) {
       await mockApi(page, { consent: 'contribute' });
       await page.goto('patterns');
       await page.getByRole('button', { name: 'Export', exact: true }).click();
-      const dialog = page.getByRole('dialog', { name: 'Export patterns' });
+      const dialog = page.getByRole('dialog', { name: /^(Export patterns|Share to AdSieve)$/ });
       await dialog.getByRole('radio', { name: /Check readiness/ }).check({ force: true });
       await expectSingleRow([dialog.getByRole('button', { name: 'Cancel' }), dialog.getByRole('button', { name: 'Check readiness', exact: true })], { label: 'export select footer' });
       await shoot(page, `export-select-${width}-${scale}`);

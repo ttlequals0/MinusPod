@@ -68,7 +68,7 @@ for (const width of WIDTHS) {
         await mockApi(page);
         await page.goto('patterns');
         await page.getByRole('button', { name: /^Export/ }).locator('visible=true').first().click();
-        const dialog = page.getByRole('dialog', { name: 'Export patterns' });
+        const dialog = page.getByRole('dialog', { name: /^(Export patterns|Share to AdSieve)$/ });
         await dialog.getByRole('radio', { name: /Check readiness/ }).check({ force: true });
         await dialog.getByRole('button', { name: 'Check readiness' }).click();
         await dialog.getByRole('button', { name: 'Submit to AdSieve' }).click();

@@ -95,7 +95,7 @@ async function scrollToList(page: Page) {
 async function openReview(page: Page) {
   await page.goto('patterns');
   await page.getByRole('button', { name: /^Export/ }).locator('visible=true').first().click();
-  const dialog = page.getByRole('dialog', { name: 'Export patterns' });
+  const dialog = page.getByRole('dialog', { name: /^(Export patterns|Share to AdSieve)$/ });
   await dialog.getByRole('radio', { name: /Check readiness/ }).check({ force: true });
   await dialog.getByRole('button', { name: 'Check readiness' }).click();
   await dialog.getByRole('button', { name: 'Submit to AdSieve' }).click();
@@ -192,7 +192,7 @@ test.describe('Stats Network group', () => {
   test('shows one line instead of tiles when the totals are off', async ({ page }) => {
     await mockApi(page, { statsStatus: 'sync_off' });
     await openNetworkStats(page);
-    await expect(page.locator('#stats-adsieve').getByText(/AdSieve sync is off, so the network totals is not available/)).toBeVisible();
+    await expect(page.locator('#stats-adsieve').getByText(/AdSieve sync is off, so the network totals are not available/)).toBeVisible();
     await expect(page.getByText('Ads cut by AdSieve patterns')).toBeVisible();
   });
 });

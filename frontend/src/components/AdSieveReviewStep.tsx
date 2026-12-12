@@ -67,23 +67,26 @@ function DedupeMatch({ dedupe, onOpenPattern }: { dedupe: BundlePreviewDedupe; o
   const named = matchPatternId !== undefined;
   const open = useMutation({ mutationFn: (id: number) => getPattern(id), onSuccess: (row) => onOpenPattern?.(row) });
   return (
-    <div className="text-xs space-y-1" data-testid="dedupe-match">
-      <p className="break-words">
-        <span className="text-muted-foreground">Matches </span>
-        {named ? <span className="font-medium">{matchSponsor ?? '(no sponsor)'}</span>
-          : <code className="rounded bg-muted px-1 py-0.5 text-[0.85em] break-all">{communityId}</code>}
-        {similarity != null && <span className="text-muted-foreground">, {formatPercent(similarity)} similar</span>}
+    <div className="rounded-md border border-border bg-muted/40 p-2.5 space-y-1.5" data-testid="dedupe-match">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="min-w-0 text-xs break-words">
+          <span className="text-muted-foreground">Matches </span>
+          {named ? <span className="font-medium text-foreground">{matchSponsor ?? '(no sponsor)'}</span>
+            : <code className="rounded bg-muted px-1 py-0.5 text-[0.85em] break-all">{communityId}</code>}
+          {similarity != null && <span className="text-muted-foreground">, {formatPercent(similarity)} similar</span>}
+        </p>
         {named && onOpenPattern && (
-          <>
-            {' '}
-            <button type="button" className={`underline ${focusRing} pointer-coarse:min-h-11`} disabled={open.isPending}
-              onClick={() => open.mutate(matchPatternId)}>
-              View pattern
-            </button>
-          </>
+          <button
+            type="button"
+            className={`${btnBase} ${btnOutline} text-xs shrink-0`}
+            disabled={open.isPending}
+            onClick={() => open.mutate(matchPatternId)}
+          >
+            View pattern
+          </button>
         )}
-      </p>
-      {matchExcerpt && <p className="text-muted-foreground break-words">&quot;{matchExcerpt}&quot;</p>}
+      </div>
+      {matchExcerpt && <p className="text-xs text-muted-foreground break-words">&quot;{matchExcerpt}&quot;</p>}
     </div>
   );
 }
@@ -392,7 +395,7 @@ export function AdSieveReviewStep({
   const queuedCount = done && rateLimited && held ? held.count : 0;
   return (
     <>
-      <div className="px-6 py-3 border-b border-border text-sm space-y-1">
+      <div className="px-4 py-2.5 sm:px-6 border-b border-border text-sm space-y-1">
         <p>
           {done
             ? (queuedCount > 0 ? `${plural(queuedCount, 'pattern')} waiting in the send queue. ${queuedCount === 1 ? 'It goes' : 'They go'} out after ${formatDateTime(held!.until)}.`
@@ -500,7 +503,10 @@ export function AdSieveReviewStep({
               )}
               <p className="text-xs text-muted-foreground">{variantOf ? 'Variant of the original' : BAND_LABEL[band]}</p>
               {!variantOf && band !== 'new' && dedupe?.communityId && (
-                <DedupeMatch dedupe={dedupe} onOpenPattern={onOpenPattern} />
+                <>
+                  <DedupeMatch dedupe={dedupe} onOpenPattern={onOpenPattern} />
+                  <p className="text-xs font-medium text-muted-foreground">Your pattern</p>
+                </>
               )}
               <p className="text-xs whitespace-pre-wrap break-words max-h-32 overflow-y-auto rounded bg-muted/40 p-2" tabIndex={0}>
                 {body.text_template}
@@ -524,31 +530,29 @@ export function AdSieveReviewStep({
                   <ReadinessWarnings warnings={warned.get(id) ?? []}
                     disabled={send.isPending || cleanupPending}
                     onUseSuggestion={variantOf ? undefined : (name) => { setEditing(id); onOverride(id, sponsorOverride(overrides[id], bodies.get(id)!.base, name)); }} />
-                  <div className="flex flex-wrap items-center gap-3">
-                    <label className="flex items-center gap-2 text-xs">
-                      <span>Share at</span>
-                      {variantOf || allowed.length < 2 ? (
-                        <span className="font-medium">{TIER_LABEL[body.tier]}</span>
-                      ) : (
-                        <select
-                          className={`${selectBase} max-w-[11rem]`}
-                          value={body.tier}
-                          onChange={(e) => onTier(id, e.target.value as ShareTier)}
-                          aria-label={`Share pattern ${id} at`}
-                          disabled={send.isPending || cleanupPending}
-                        >
-                          {allowed.map((t) => <option key={t} value={t}>{TIER_LABEL[t]}</option>)}
-                        </select>
+                  {!variantOf && (
+                    <div className="flex flex-wrap items-center gap-3">
+                      {allowed.length >= 2 && (
+                        <label className="flex items-center gap-2 text-xs">
+                          <span>Share at</span>
+                          <select
+                            className={`${selectBase} max-w-[11rem]`}
+                            value={body.tier}
+                            onChange={(e) => onTier(id, e.target.value as ShareTier)}
+                            aria-label={`Share pattern ${id} at`}
+                            disabled={send.isPending || cleanupPending}
+                          >
+                            {allowed.map((t) => <option key={t} value={t}>{TIER_LABEL[t]}</option>)}
+                          </select>
+                        </label>
                       )}
-                    </label>
-                    {body.tier === 'show' && !variantOf && (
-                      <span className="text-xs text-muted-foreground">Sharing at the show tier names the show to the server.</span>
-                    )}
-                    {!variantOf && (
+                      {body.tier === 'show' && (
+                        <span className="text-xs text-muted-foreground">Sharing at the show tier names the show to the server.</span>
+                      )}
                       <SponsorOverrideToggle open={editing === id} disabled={send.isPending || cleanupPending}
                         onToggle={() => setEditing((prev) => (prev === id ? null : id))} />
-                    )}
-                  </div>
+                    </div>
+                  )}
                   {editing === id && !variantOf && (
                     <SponsorOverrideEditor patternId={id} base={bodies.get(id)!.base} override={overrides[id]}
                       disabled={send.isPending || cleanupPending} onChange={(next) => onOverride(id, next)} />

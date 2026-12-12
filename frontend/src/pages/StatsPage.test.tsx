@@ -139,7 +139,7 @@ const {
     patternsHeld: 120, patternsByCategory: [{ category: 'sponsor', patterns: 90 }, { category: 'intro', patterns: 30 }],
     patternsMatched: 45, patternsNeverMatched: 60, upvotesSent: 9, downvotesSent: 2,
     downvoteReasons: [{ reason: 'not_an_ad', votes: 2 }], contributed: { created: 3, variant: 1, duplicate: 2, rejected: 1 },
-    protectedPatterns: 4, editedPatterns: 2, removedAfterKeeping: 1, since: '2026-12-01T00:00:00Z',
+    protectedPatterns: 14, editedPatterns: 2, removedAfterKeeping: 1, since: '2026-12-01T00:00:00Z',
   };
   return {
     ADSIEVE_STATS: adsieveStats,
@@ -1234,19 +1234,23 @@ describe('StatsPage AdSieve section', () => {
     const s = await section();
     expect(s.getByRole('heading', { level: 2, name: 'AdSieve (Beta)' })).toBeTruthy();
     const heads = (await s.findAllByRole('heading', { level: 3 })).map((h) => h.textContent);
-    expect(heads).toEqual(['What AdSieve did for you', 'Top sponsors matched', 'Patterns from AdSieve', 'Votes you sent',
-      'Patterns you contributed', 'Patterns you changed', 'Network']);
+    expect(heads).toEqual([
+      'What AdSieve did for you', 'Patterns from AdSieve', 'Top sponsors matched',
+      'Patterns synced by category', 'Votes you sent', 'Patterns you contributed',
+      'Patterns you changed', 'Network',
+    ]);
     const tile = (label: string | RegExp) => s.getByText(label).parentElement!.textContent;
-    expect(tile('Ads cut by AdSieve patterns')).toContain('12 ads');
-    expect(tile('Time saved')).toContain('25m 1s');
-    expect(tile('Share of pattern matches')).toContain('30%');
+    const metricVal = (label: string | RegExp) => s.getByText(label).nextElementSibling!.textContent;
+    expect(metricVal('Ads cut by AdSieve patterns')).toBe('12');
+    expect(metricVal('Time saved')).toBe('25m 1s');
+    expect(metricVal('Share of pattern matches')).toBe('30%');
     expect(tile('Share of pattern matches')).toContain('12 of 40 ads cut by a pattern');
-    expect(tile('Patterns synced')).toContain('120 patterns');
-    expect(tile(/^Matched since /)).toContain('45 patterns');
-    expect(tile('Never matched')).toContain('60 patterns');
-    expect(tile('Upvotes sent')).toContain('9 votes');
-    expect(tile('Counted as an upvote')).toContain('2 patterns');
-    expect(tile('Removed by the server since')).toContain('1 pattern');
+    expect(metricVal('Patterns synced')).toBe('120');
+    expect(metricVal(/^Matched since /)).toBe('45');
+    expect(metricVal('Never matched')).toBe('60');
+    expect(metricVal('Upvotes sent')).toBe('9');
+    expect(metricVal('Counted as an upvote')).toBe('2');
+    expect(metricVal('Removed by the server since')).toBe('1');
     expect(s.getByRole('list', { name: 'Top sponsors matched by AdSieve patterns' }).textContent).toContain('Acme7 ads');
     expect(s.getByRole('list', { name: 'Patterns synced by category' }).textContent).toContain('Sponsor90 patterns');
     expect(s.getByRole('list', { name: 'Downvote reasons' }).textContent).toContain('Not an ad2 votes');
@@ -1297,7 +1301,8 @@ describe('StatsPage AdSieve section', () => {
     expect(s.queryByText('Ads cut by AdSieve patterns')).toBeNull();
     mockGetAdSieveStats.mockResolvedValue(ADSIEVE_STATS);
     await userEvent.click(s.getByRole('button', { name: 'Retry AdSieve stats' }));
-    expect(await s.findByText('12 ads')).toBeTruthy();
+    expect(await s.findByText('Ads cut by AdSieve patterns')).toBeTruthy();
+    expect(s.getByText('Ads cut by AdSieve patterns').nextElementSibling!.textContent).toBe('12');
   });
 
   describe('Network group', () => {
@@ -1317,7 +1322,7 @@ describe('StatsPage AdSieve section', () => {
     const group = async () => {
       const s = await section();
       const heading = await s.findByRole('heading', { level: 3, name: 'Network' });
-      return within(heading.parentElement!);
+      return within(heading.parentElement!.parentElement!);
     };
 
     it('shows the whole-network totals, the 7 day sum, tiers, categories and the caption', async () => {
@@ -1337,6 +1342,7 @@ describe('StatsPage AdSieve section', () => {
       expect(g.getByRole('list', { name: 'AdSieve network patterns by tier' }).textContent).toContain('All9,000 patterns');
       expect(g.getByRole('list', { name: 'AdSieve network patterns by category' }).textContent).toContain('Sponsor10,000 patterns');
       expect(g.getByRole('list', { name: 'AdSieve network patterns by category' }).textContent).toContain('mystery345 patterns');
+      expect(g.getByTestId('bar-chart')).toBeTruthy();
       expect(g.getByRole('list', { name: 'Patterns added per day on the AdSieve network' }).querySelectorAll('li')).toHaveLength(7);
     });
 
@@ -1350,8 +1356,8 @@ describe('StatsPage AdSieve section', () => {
     });
 
     it.each([
-      ['sync_off', /AdSieve sync is off, so the network totals is not available/],
-      ['not_fetched', /network totals has not been fetched yet\. It arrives with the next sync/],
+      ['sync_off', /AdSieve sync is off, so the network totals are not available/],
+      ['not_fetched', /network totals have not been fetched yet\. They arrive with the next sync/],
     ])('shows one line for %s instead of tiles and keeps the rest of the card', async (status, text) => {
       mockGetNetworkStats.mockResolvedValue({ status, fetchedAt: null, stats: null });
       renderPage();
@@ -1367,7 +1373,7 @@ describe('StatsPage AdSieve section', () => {
       renderPage();
       const s = await section();
       expect(await s.findByText('Could not load the network totals: boom.')).toBeTruthy();
-      expect(s.getByText('12 ads')).toBeTruthy();
+      expect(s.getByText('Ads cut by AdSieve patterns').nextElementSibling!.textContent).toBe('12');
       mockGetNetworkStats.mockResolvedValue(NETWORK);
       await userEvent.click(s.getByRole('button', { name: 'Retry network totals' }));
       expect(await s.findByText('812')).toBeTruthy();

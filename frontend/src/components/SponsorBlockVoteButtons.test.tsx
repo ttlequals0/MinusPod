@@ -31,6 +31,11 @@ beforeEach(() => {
 });
 
 describe('SponsorBlockVoteButtons', () => {
+  it('renders the visible SponsorBlock vote label', () => {
+    wrap(buttons(null));
+    expect(screen.getByText('SponsorBlock vote')).not.toBeNull();
+  });
+
   it('sends an upvote at once', async () => {
     const user = userEvent.setup();
     wrap(buttons(null));

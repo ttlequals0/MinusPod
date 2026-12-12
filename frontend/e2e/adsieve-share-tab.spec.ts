@@ -103,7 +103,7 @@ for (const { width, scale } of CASES) {
         await expect(panel).toBeVisible();
         const send = dialog.getByRole('button', { name: 'Share to AdSieve' });
         if (scenario === 'submitted' || scenario === 'rejected') {
-          await expect(dialog.getByText(scenario === 'submitted' ? 'Submitted' : 'Rejected by AdSieve', { exact: true })).toBeVisible();
+          await expect(panel.getByText(scenario === 'submitted' ? 'Submitted' : 'Rejected by AdSieve', { exact: true })).toBeVisible();
           if (scenario === 'submitted') {
             await expect(send).toHaveCount(0);
             await expect(dialog.getByText('Sent ', { exact: false })).toBeVisible();

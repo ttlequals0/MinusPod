@@ -382,4 +382,50 @@ describe('PatternExportDialog untrusted markup', () => {
     await userEvent.keyboard('{Escape}');
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+
+  it('updates the modal header by phase, uses a 2-button readiness footer, and formats selection badges and templates', async () => {
+    const shortTemplate = 'Short ad text.';
+    mockPreview.mockResolvedValue({
+      ready: [3], ready_count: 1, warning_count: 0, rejected_count: 0, pattern_count: 1,
+      omitted_count: 0, omitted_reasons: { disabled: 0, unused: 0, submitted: 0 },
+      warnings: [], rejected: [],
+      tiers: [{ id: 3, allowed: ['all'], narrowest: 'all' }],
+      submissions: [{ id: 3, tier: 'all', body: { text_template: shortTemplate, sponsor: 'Acme', source_language: 'en', tier: 'all' } }],
+      dedupe: [{ id: 3, band: 'new', communityId: null, similarity: null }],
+    });
+    mockStartSync.mockResolvedValue({ started: true });
+    mockConsent.value = 'contribute';
+    render(<PatternExportDialog open patterns={[
+      { ...pattern, id: 3, sponsor: 'Acme', scope: 'global', text_template: shortTemplate },
+      { ...pattern, id: 4, source: 'community', sponsor: 'Edited sponsor', adsieveEditState: 'edited', text_template: 'y'.repeat(110) },
+    ]} onClose={() => {}} />);
+
+    expect(screen.getByRole('dialog', { name: 'Export patterns' })).toBeDefined();
+    expect(screen.getByText('Pick the patterns to download or check for AdSieve sharing.')).toBeDefined();
+    expect(screen.getByText(shortTemplate)).toBeDefined();
+    expect(screen.queryByText(`${shortTemplate}...`)).toBeNull();
+    expect(screen.getByText(`${'y'.repeat(100)}...`)).toBeDefined();
+
+    await userEvent.click(screen.getByRole('radio', { name: /Check readiness/ }));
+    expect(screen.getByRole('dialog', { name: 'Share to AdSieve' })).toBeDefined();
+    expect(screen.getByText('Pick the patterns to check for AdSieve sharing.')).toBeDefined();
+    expect(screen.getAllByText('Global')).toHaveLength(2);
+    expect(screen.getByText('AdSieve')).toBeDefined();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    await userEvent.type(screen.getByLabelText('Sponsor'), ' Inc');
+    expect(screen.getByText('Edited')).toBeDefined();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Check readiness' }));
+    expect(await screen.findByText('Review which patterns are ready before submitting.')).toBeDefined();
+    expect(screen.getByRole('button', { name: 'Back' })).toBeDefined();
+    expect(screen.getByRole('button', { name: 'Submit to AdSieve' })).toBeDefined();
+    expect(screen.queryByRole('button', { name: 'Close' })).toBeNull();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Submit to AdSieve' }));
+    expect(await screen.findByText('Updating the AdSieve catalog...')).toBeDefined();
+    await screen.findByRole('region', { name: 'Pattern 3' }, { timeout: 4000 });
+    expect(screen.queryByText('Review which patterns are ready before submitting.')).toBeNull();
+    expect(screen.queryByText('Updating the AdSieve catalog...')).toBeNull();
+  });
 });
