@@ -184,6 +184,8 @@ The [offline benchmark](../benchmarks/llm/) covers cloud-hosted models only. The
 
 Models load one at a time, so VRAM requirements are not additive between passes.
 
+Allow extra VRAM if you increase the context window. For example, [Qwen3 14B in Q4_K_M](https://nocthost.com/tools/llm-memory-calculator/qwen3-14b) is estimated to use about 11 GB at 4K context and about 17 GB at 40K.
+
 ##### Pass 1: First Pass Detection
 
 Hardest task. Contextual reasoning, host-read ads, new sponsors. Use your best model here.
