@@ -8,6 +8,19 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
+## [2.104.19] - 2026-12-12
+
+### Changed
+
+- The ad reviewer can trim an ad, and the boundary rules can then put some of that audio back. When they put back more than 10 seconds and at least 10 words, MinusPod now cuts only the part both agree on and holds the rest for review as a reviewer boundary conflict. Before, the wider span was cut with no hold. Verification never approves or releases one of these holds, so each waits for your decision. When the agreed part is under 10 seconds, the whole ad is held. Expect a few more holds on shows with long pre-rolls. (#1197)
+- Markers have a new field, `reviewer_overruled_trim`, set on these holds.
+
+### Fixed
+
+- On a long episode the cross-fetch comparison could run a dynamically inserted ad block well past the real end of the ads. A pre-roll then took the start of the show with it. The comparison used only the 400 longest pauses in the file as landmarks, which left minutes at a time with none. It now also keeps the longest pause in every 30 seconds. On three 170-minute test files the end of the block moved 58 to 105 seconds earlier, onto or near the real end of the ads. (#1197)
+- A heuristic pre-roll or post-roll guess no longer counts as independent evidence when verification decides whether to approve or release a hold. (#1197)
+- An approval that verification filed automatically is no longer treated as a user-approved span when the episode is reprocessed. It used to clamp the ad to that span and skip the reviewer on every later run. Your own confirmations work as before, and no stored correction is changed. (#1197)
+
 ## [2.104.18] - 2026-12-12
 
 ### Added

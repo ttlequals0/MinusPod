@@ -198,10 +198,14 @@ def auto_confirm_releases(corr: dict, hold_reason) -> bool:
     return bool(corr.get('auto_filed')) and corr.get('hold_reason') == hold_reason
 
 
+def user_confirms(confirmed: list[dict] | None) -> list[dict]:
+    """The confirms and boundary adjustments a user filed, without pass-2 auto-filed ones."""
+    return [c for c in confirmed or [] if not c.get('auto_filed')]
+
+
 def explicit_override(marker: dict, confirmed: list[dict]) -> bool:
     """Whether a user (not auto-filed) confirm or boundary adjustment covers the marker."""
-    return covering_confirm(marker['start'], marker['end'], confirmed,
-                            where=lambda c: not c.get('auto_filed')) is not None
+    return covering_confirm(marker['start'], marker['end'], user_confirms(confirmed)) is not None
 
 
 def reviewer_reject_stands(marker: dict, confirmed: list[dict]) -> bool:
@@ -211,7 +215,7 @@ def reviewer_reject_stands(marker: dict, confirmed: list[dict]) -> bool:
 
 def reject_barriers(markers: list[dict], confirmed: list[dict]) -> list[dict]:
     """Standing reviewer-reject spans minus every user (not auto-filed) confirm or adjustment interval."""
-    user = [(c.get('confirmed_span') or c) for c in confirmed or [] if not c.get('auto_filed')]
+    user = [(c.get('confirmed_span') or c) for c in user_confirms(confirmed)]
     rejects = [m for m in markers or [] if reviewer_reject_stands(m, confirmed)]
     return [{'start': lo, 'end': hi} for r in rejects
             for lo, hi in subtract_spans([(r['start'], r['end'])],
@@ -651,6 +655,9 @@ COARSE_MEMBER_STAGES = frozenset({
     # label's.
     'keep_content',
 })
+
+# Heuristic roll guesses: their far edge is an estimate, so they are no independent evidence of a span.
+ROLL_GUESS_STAGES = frozenset({'heuristic_preroll', 'heuristic_postroll'})
 
 MERGED_MEMBER_SPANS = 'merged_member_spans'
 # The marker's or member's own text-pattern span has an edge no phrase placed.
@@ -1190,6 +1197,12 @@ def learning_bounds(ad: dict) -> tuple[float, float]:
         if b >= hi - EDGE_TOLERANCE and a < hi:
             hi = a
     return (lo, hi) if hi > lo else (start, end)
+
+
+def is_roll_guess(ad: dict) -> bool:
+    """True when every stage behind a marker is a heuristic pre- or post-roll guess."""
+    stages = {m.get('stage') for m in member_spans(ad)} or {ad.get('detection_stage')}
+    return stages <= ROLL_GUESS_STAGES
 
 
 def carve_fragment(parent: dict, start: float, end: float) -> dict:

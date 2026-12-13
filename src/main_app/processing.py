@@ -714,6 +714,7 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
                 db, podcast_id)
             # Snapshot for this run: a correction saved mid-run applies on the next run.
             user_corrections = detect._load_user_corrections(slug, episode_id, db)
+            detection_corrections = detect._without_auto_filed(user_corrections)
             if detection_off:
                 # 'skip' mode: stages 3-4 never run, and stage 4 would still add roll and VAD-gap
                 # cuts on the empty list. Detection stats are not recorded.
@@ -732,7 +733,7 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
                     slug, episode_id, [], segments, audio_path,
                     episode_description, episode_duration, min_cut_confidence, podcast_name,
                     apply_heuristic_rolls=False, segment_actions=segment_actions,
-                    corrections=user_corrections, loop_runs=loop_runs,
+                    corrections=detection_corrections, loop_runs=loop_runs,
                     chapter_markers=chapter_trim_markers, hold_for_review=hold_for_review,
                     description_trim=((podcast_settings or {}).get('description_trim_pattern'),
                                       (podcast_settings or {}).get('description_trim_mode')))
@@ -872,7 +873,7 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
                         cue_unproven_template_ids=cue_unproven_ids,
                         apply_heuristic_rolls=not llm_off,
                         segment_actions=segment_actions,
-                        corrections=user_corrections, hold_for_review=hold_for_review,
+                        corrections=detection_corrections, hold_for_review=hold_for_review,
                         transcript_spans=transcript_spans,
                         description_trim=((podcast_settings or {}).get('description_trim_pattern'),
                                           (podcast_settings or {}).get('description_trim_mode')),

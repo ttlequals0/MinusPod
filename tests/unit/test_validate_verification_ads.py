@@ -1533,3 +1533,52 @@ def test_show_cue_only_analysis_neither_corroborates_nor_snaps():
     validator._audio_cue_cache = None
     assert validator._audio_corroboration_source(ad) is None
     assert validator._snap_split_edges(ad, 298.0, 360.0, []) == (298.0, 360.0, {})
+
+
+def _gate_one(hold, orig_ad):
+    """Gate one pass-2 ad that overlaps a pass-1 hold; returns (corroborated count, release candidates)."""
+    proc = [{'start': 0.0, 'end': 100.0, 'confidence': 0.95}]
+    *_rest, corroborated, candidates = _gate_verification_ads_by_confidence(
+        proc, [orig_ad], min_cut_confidence=0.8, pass1_held_markers=[hold])
+    return corroborated, candidates
+
+
+@pytest.mark.parametrize('stage', ['heuristic_preroll', 'heuristic_postroll'])
+def test_heuristic_roll_guess_neither_corroborates_nor_releases(stage):
+    hold = _hold(0.0, 100.0, 'reviewer_boundary_conflict')
+    orig = {'start': 0.0, 'end': 100.0, 'detection_stage': stage}
+    assert _gate_one(hold, orig) == (0, [])
+    assert not hold.get('pass2_corroborated')
+
+
+def test_roll_guess_member_alone_is_not_evidence_but_a_second_stage_is():
+    members = [{'start': 0.0, 'end': 100.0, 'stage': 'heuristic_preroll'}]
+    roll = {'start': 0.0, 'end': 100.0, 'merged_protected_start': 0.0, 'merged_protected_end': 100.0,
+            'merged_member_spans': members}
+    assert _gate_one(_hold(0.0, 100.0, 'reviewer_boundary_conflict'), roll) == (0, [])
+    mixed = dict(roll, merged_member_spans=[*members, {'start': 0.0, 'end': 100.0, 'stage': 'claude'}])
+    assert _gate_one(_hold(0.0, 100.0, 'reviewer_boundary_conflict'), mixed)[0] == 1
+
+
+def test_roll_guess_makes_no_release_candidate_on_a_releasable_hold():
+    def candidates(stage):
+        hold = dict(_hold(1000.0, 1100.0, 'no_splice_evidence'), sponsor='Acme')
+        orig = {'start': 1040.0, 'end': 1060.0, 'detection_stage': stage, 'sponsor': 'Acme'}
+        proc = [{'start': 1040.0, 'end': 1060.0, 'confidence': 0.95}]
+        return _gate_verification_ads_by_confidence(
+            proc, [orig], min_cut_confidence=0.8, pass1_held_markers=[hold])[-1]
+
+    assert candidates('claude')
+    assert candidates('heuristic_postroll') == []
+
+
+def test_other_stage_still_corroborates():
+    hold = _hold(0.0, 100.0, 'reviewer_boundary_conflict')
+    ad = {'start': 0.0, 'end': 100.0, 'detection_stage': 'claude'}
+    assert main_app.verification_reconciliation._corroborates_hold([hold], ad, 0.9, 0.8)
+
+
+def test_overruled_trim_hold_is_never_corroborated():
+    hold = dict(_hold(0.0, 100.0, 'reviewer_boundary_conflict'), reviewer_overruled_trim=True)
+    ad = {'start': 0.0, 'end': 100.0, 'detection_stage': 'claude'}
+    assert not main_app.verification_reconciliation._corroborates_hold([hold], ad, 0.9, 0.8)

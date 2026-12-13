@@ -661,3 +661,96 @@ def test_fetch_and_diff_time_budget_exceeded_is_nonfatal(tmp_path):
     assert 'budget' in result['error']
     assert mock_stream.call_args.kwargs['max_seconds'] == df.REFETCH_MAX_SECONDS
     assert not os.path.exists(os.path.join(str(tmp_path), 'refetch_audio'))
+
+
+def _marks_for(spans, duration_s=1000.0):
+    with patch.object(df, 'SilenceDetector') as det:
+        det.return_value.detect.return_value = spans
+        return df._silence_marks('x.mp3', duration_s)
+
+
+def _span(mid, dur):
+    return {'start': mid - dur / 2, 'end': mid + dur / 2, 'duration': dur}
+
+
+def _chatty_spans():
+    # 450 long pauses packed into the first 450 s, one short pause alone at 700 s.
+    spans = [_span(i + 0.5, 1.0 + i * 0.001) for i in range(450)]
+    spans.append(_span(700.0, 0.25))
+    return spans
+
+
+def test_silence_marks_keeps_lone_short_pause_in_dropped_stretch():
+    marks = _marks_for(_chatty_spans())
+    assert 700.0 in marks
+
+
+def test_silence_marks_every_populated_stretch_has_a_mark():
+    spans = _chatty_spans()
+    marks = _marks_for(spans)
+    stretches = {int(m // df.SILENCE_STRETCH_S) for m in marks[1:-1]}
+    expected = {int(((s['start'] + s['end']) / 2) // df.SILENCE_STRETCH_S) for s in spans}
+    assert expected <= stretches
+
+
+def test_silence_marks_small_file_keeps_every_pause():
+    spans = [_span(10.0 * (i + 1), 0.3) for i in range(df.MAX_SILENCE_MARKS)]
+    marks = _marks_for(spans, 5000.0)
+    assert marks == [0.0] + [s['start'] + 0.15 for s in spans] + [5000.0]
+
+
+def test_silence_marks_sorted_unique_with_edges():
+    marks = _marks_for(_chatty_spans())
+    assert marks[0] == 0.0 and marks[-1] == 1000.0
+    assert marks == sorted(set(marks))
+    assert len(marks) > df.MAX_SILENCE_MARKS + 2
+
+
+def _leading_trailing_diff(run_parts, ref_parts):
+    run_pcm, run_marks = _assemble(run_parts)
+    ref_pcm, ref_marks = _assemble(ref_parts)
+    return df._align_and_diff_pcm(run_pcm, ref_pcm, run_marks, ref_marks)
+
+
+def _multi_mark_segments():
+    return _blocks([('a', 6, 11, 220.0), ('b', 6, 12, 330.0), ('c', 6, 13, 440.0),
+                    ('d', 6, 14, 550.0), ('e', 6, 15, 660.0), ('f', 6, 16, 770.0),
+                    ('ref_ad', 5, 17, None)])
+
+
+def test_multi_mark_leading_ad_longer_than_refetch_is_all_differential():
+    seg = _multi_mark_segments()
+    sil = ('sil', 0.4)
+    result = _leading_trailing_diff(
+        [seg['a'], sil, seg['b'], sil, seg['c'], sil, seg['d'], sil, seg['e'], sil, seg['f']],
+        [seg['ref_ad'], sil, seg['d'], sil, seg['e'], sil, seg['f']])
+
+    regions = result['regions']
+    assert all(r['kind'] != 'unknown' for r in regions)
+    diffs = [r for r in regions if r['kind'] == 'differential']
+    assert diffs[0]['start_s'] == 0.0
+    assert round(max(r['end_s'] for r in diffs), 1) == 19.0
+
+
+def test_multi_mark_trailing_ad_longer_than_refetch_is_all_differential():
+    seg = _multi_mark_segments()
+    sil = ('sil', 0.4)
+    result = _leading_trailing_diff(
+        [seg['a'], sil, seg['b'], sil, seg['c'], sil, seg['d'], sil, seg['e'], sil, seg['f']],
+        [seg['a'], sil, seg['b'], sil, seg['c'], sil, seg['ref_ad']])
+
+    regions = result['regions']
+    assert all(r['kind'] != 'unknown' for r in regions)
+    diffs = [r for r in regions if r['kind'] == 'differential']
+    assert round(diffs[0]['start_s'], 1) == 19.0
+    assert round(diffs[-1]['end_s'], 1) == 38.0
+
+
+def test_multi_mark_identical_leading_audio_stays_identical():
+    seg = _multi_mark_segments()
+    sil = ('sil', 0.4)
+    parts = [seg['a'], sil, seg['b'], sil, seg['c'], sil, seg['d'], sil, seg['e']]
+    result = _leading_trailing_diff(parts, parts)
+
+    assert result['status'] == 'no_differential'
+    assert [r['kind'] for r in result['regions']] == ['identical']

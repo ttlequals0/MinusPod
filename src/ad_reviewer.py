@@ -34,6 +34,7 @@ from config import (
     measured_evidence,
     MIN_AD_DURATION_FOR_REMOVAL,
     MIN_CUT_CONFIDENCE,
+    OVERRULED_TRIM_KEY,
     resolve_max_boundary_shift,
 )
 from audio_enforcer import content_anchors
@@ -62,11 +63,11 @@ from utils.http import redact_log_text
 from utils.llm_call import call_llm, call_llm_for_window, schema_format_for
 from utils.llm_response import extract_json_ads_array, extract_json_object
 from utils.markers import (
-    COARSE_MEMBER_STAGES, EDGE_TOLERANCE, clip_merge_spans,
+    COARSE_MEMBER_STAGES, EDGE_TOLERANCE, carve_fragment, clip_merge_spans,
     dai_core_bounds, dai_core_spans, dai_probe_spans, edge_support,
     finite_number, hard_member_spans, hard_members, invalidate_tail_provenance,
     member_spans, precise_edge, reviewer_independent_spans, set_reviewer_locks, span_bounds, spans_match,
-    silent_absorbed_spans, subtract_spans, union_cover,
+    silent_absorbed_spans, subtract_spans, timed_span, union_cover,
 )
 from utils.prompt import (
     format_sponsor_block, render_prompt, apply_override, seed_sponsors_enabled,
@@ -451,7 +452,66 @@ def _boundary_conflict_hold(ad: dict, verdict: "ReviewVerdict") -> dict:
     held['reviewer_boundary_conflict'] = True
     held['reviewer_proposed_start'] = verdict.adjusted_start
     held['reviewer_proposed_end'] = verdict.adjusted_end
+    if verdict.overruled_trim:
+        held[OVERRULED_TRIM_KEY] = True
     return held
+
+
+# Audio the clamp rules put back past a reviewer's trim is held, not cut, above both of these.
+OVERRULED_HOLD_MIN_SECONDS = 10.0
+OVERRULED_HOLD_MIN_WORDS = 10
+
+
+def _words_in_span(segments, start: float, end: float) -> int:
+    """Transcript words in [start, end): timed words by midpoint, an untimed segment pro rata by overlap."""
+    total = 0
+    for seg in segments or []:
+        timed = [span for span in (timed_span(w) for w in seg.get('words') or []) if span]
+        if timed:
+            total += sum(1 for lo, hi in timed if start <= (lo + hi) / 2 < end)
+        else:
+            span = timed_span(seg)
+            if span and span[1] > span[0]:
+                overlap = max(0.0, min(span[1], end) - max(span[0], start))
+                total += round(len((seg.get('text') or '').split()) * overlap / (span[1] - span[0]))
+    return total
+
+
+def _overruled_spans(final: tuple, proposed: tuple, segments) -> tuple:
+    """Parts of the final span outside the reviewer's proposal, when they are big enough to hold."""
+    spans = [(a, b) for a, b in subtract_spans([final], [proposed]) if b - a > EDGE_TOLERANCE]
+    if sum(b - a for a, b in spans) <= OVERRULED_HOLD_MIN_SECONDS:
+        return ()
+    if sum(_words_in_span(segments, a, b) for a, b in spans) < OVERRULED_HOLD_MIN_WORDS:
+        return ()
+    return tuple(spans)
+
+
+def _split_overruled(proposed: tuple, final: tuple, original: tuple, segments, prefix: str):
+    """(bounds to cut, spans to hold, hold the whole span) when the clamp rules put back audio the reviewer trimmed."""
+    if not _clamp_overrode(*proposed, *original, *final):
+        return final, (), False
+    overruled = _overruled_spans(final, proposed, segments)
+    if not overruled:
+        return final, (), False
+    agreed = (max(final[0], proposed[0]), min(final[1], proposed[1]))
+    if agreed[1] - agreed[0] < MIN_AD_DURATION_FOR_REMOVAL:
+        # Nothing both sides agree on is worth cutting.
+        return final, (), True
+    logger.info(
+        f"{prefix} Reviewer adjust overruled by clamp rules: holding "
+        + ", ".join(f"{a:.1f}-{b:.1f}s ({b - a:.1f}s)" for a, b in overruled)
+        + f"; cutting the agreed {agreed[0]:.1f}-{agreed[1]:.1f}s")
+    return agreed, overruled, False
+
+
+def overruled_trim_holds(ad: dict, verdict: "ReviewVerdict") -> list[dict]:
+    """Held markers for the audio a reviewer trim excluded and the clamp rules put back."""
+    if (verdict.inconclusive_hold or verdict.boundary_conflict
+            or is_contradiction_hold(verdict.verdict, verdict.reasoning, verdict.structured_is_ad)):
+        return []
+    return [_boundary_conflict_hold(carve_fragment(ad, lo, hi), verdict)
+            for lo, hi in verdict.overruled_spans]
 
 
 def span_lacks_words(segments, start: float, end: float) -> bool:
@@ -969,6 +1029,9 @@ class ReviewVerdict:
     # Adjust edges the model gave as numbers that survived the clamp; later stages may not widen them.
     locked_edges: tuple = ()
     addressing_mode: str | None = None
+    # Audio the clamp rules put back after the reviewer trimmed it, held instead of cut; the flag covers a whole-span hold.
+    overruled_spans: tuple = ()
+    overruled_trim: bool = False
 
 
 @dataclass
@@ -1638,6 +1701,19 @@ class AdReviewer:
                         hard_barriers=episode_meta.get('hard_barriers'),
                         min_conf=min_conf,
                         audio_analysis=episode_meta.get('audio_analysis'))
+                    (new_start, new_end), overruled, whole_hold = _split_overruled(
+                        recovered, (new_start, new_end),
+                        (verdict.original_start, verdict.original_end), segments,
+                        f"[{episode_meta.get('slug')}:{episode_meta.get('episode_id')}] "
+                        f"@ {verdict.original_start:.1f}-{verdict.original_end:.1f}s")
+                    if whole_hold:
+                        verdict.verdict = "adjust"
+                        verdict.adjusted_start, verdict.adjusted_end = recovered
+                        verdict.boundary_conflict = verdict.overruled_trim = True
+                        result.held_by_boundary_conflict.append(
+                            _boundary_conflict_hold(updated_ad, verdict))
+                        continue
+                    verdict.overruled_spans, verdict.overruled_trim = overruled, bool(overruled)
                     if _bounds_unchanged(new_start, new_end,
                                          verdict.original_start,
                                          verdict.original_end):
@@ -1920,6 +1996,13 @@ class AdReviewer:
             new_start, new_end, original_start, original_end,
             clamped_start, clamped_end)
 
+        overruled, whole_hold = (), False
+        if pool == "accepted" and not boundary_conflict:
+            (clamped_start, clamped_end), overruled, whole_hold = _split_overruled(
+                (new_start, new_end), (clamped_start, clamped_end), (original_start, original_end),
+                segments, f"[{slug}:{episode_id}] @ {original_start:.1f}-{original_end:.1f}s")
+            boundary_conflict = whole_hold
+
         # Verdict is derived from the boundary delta, not from the LLM.
         delta_start = clamped_start - original_start
         delta_end = clamped_end - original_end
@@ -1957,6 +2040,7 @@ class AdReviewer:
                     model_used=model, latency_ms=latency_ms, success=True,
                     structured_is_ad=structured_is_ad,
                     boundary_conflict=True,
+                    overruled_trim=whole_hold,
                 ),
                 ad,
             )
@@ -1985,6 +2069,8 @@ class AdReviewer:
                     model_used=model, latency_ms=latency_ms, success=True,
                     structured_is_ad=structured_is_ad,
                     locked_edges=locked_edges,
+                    overruled_spans=overruled,
+                    overruled_trim=bool(overruled),
                 ),
                 updated,
             )

@@ -19989,6 +19989,9 @@ components:
         reviewer_saw_no_text:
           type: boolean
           description: Set on a reviewer_reject_conflict hold when the transcript had text but no words in the span, so pass 2 may release it.
+        reviewer_overruled_trim:
+          type: boolean
+          description: Set on a reviewer_boundary_conflict hold for audio the reviewer trimmed out but the boundary clamp rules put back; only an operator decision settles it, never a pass-2 re-detection.
         pass2_corroborated_span:
           type: object
           description: Part of the hold pass 2 attested as ad; the auto-approval confirm is trimmed to it.

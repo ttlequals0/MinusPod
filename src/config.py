@@ -351,6 +351,10 @@ PASS2_AUTOAPPROVE_HOLD_REASONS = frozenset({
 
 
 
+# Marker flag on a hold for audio a reviewer trim excluded but the clamp rules put back; only an operator settles it.
+OVERRULED_TRIM_KEY = 'reviewer_overruled_trim'
+
+
 def _is_wordless_reject_hold(hold: dict) -> bool:
     """A reviewer reject hold over a span the transcript had no words in: the reject judged no speech."""
     return (hold.get('hold_reason') == HOLD_REASON_REVIEWER_REJECT_CONFLICT
@@ -359,6 +363,8 @@ def _is_wordless_reject_hold(hold: dict) -> bool:
 
 def pass2_may_autoapprove(hold: dict) -> bool:
     """Whether a pass-2 re-detection may auto-approve this hold: the allowlist or a wordless reject."""
+    if hold.get(OVERRULED_TRIM_KEY):
+        return False
     return hold.get('hold_reason') in PASS2_AUTOAPPROVE_HOLD_REASONS or _is_wordless_reject_hold(hold)
 
 
@@ -373,6 +379,8 @@ PASS2_REVIEWED_RELEASE_HOLD_REASONS = PASS2_AUTOAPPROVE_HOLD_REASONS | frozenset
 
 def pass2_may_release(hold: dict) -> bool:
     """Whether a reviewed pass-2 subspan, or a pass-2 confirm on recut, may release this hold."""
+    if hold.get(OVERRULED_TRIM_KEY):
+        return False
     return hold.get('hold_reason') in PASS2_REVIEWED_RELEASE_HOLD_REASONS or _is_wordless_reject_hold(hold)
 
 # Of those, the reasons a pass-2 ad may only corroborate by covering the held span, never by agreeing with the
