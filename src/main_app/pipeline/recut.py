@@ -125,6 +125,15 @@ def _apply_boundary_adjustments(slug, episode_id, all_ads, episode=None,
         log_info(f"[{slug}:{episode_id}] Recut: applied {applied} boundary adjustment(s)")
 
 
+def _stored_silence_spans(slug, episode_id):
+    """Silence spans the last full run's analyzer stored (original coordinates), or None."""
+    try:
+        analysis = json.loads(db.get_episode_audio_analysis(slug, episode_id) or 'null')
+    except (TypeError, ValueError):
+        return None
+    return analysis.get('silence_spans') if isinstance(analysis, dict) else None
+
+
 def _split_recut_counts(total_cut, verification_count):
     """Split a recut's cut total into (first pass, verification).
 
@@ -436,7 +445,8 @@ def _recut_episode(slug, episode_id, episode_title, podcast_name,
                     episode_description, start_time, cancel_event=None,
                     run_stats=None, verification_count=0,
                     audio_cue_detections=0, owns_failure=True, progress=None,
-                    podcast_row=None, hold_for_approval=False, extra_markers=None):
+                    podcast_row=None, hold_for_approval=False, extra_markers=None,
+                    precise_cut_edges=False):
     """Recut mode (#422): re-cut the retained original from current ad detections.
 
     Re-times the saved transcript; no download, transcription, detection, LLM or
@@ -518,6 +528,13 @@ def _recut_episode(slug, episode_id, episode_title, podcast_name,
         ads_to_remove = keep_rules._stamp_and_carve_cuts(
             slug, episode_id, [ad for ad in ads_to_remove if id(ad) not in reject_ids],
             all_ads_with_validation, segment_actions, keep_ads)
+
+        ads_to_remove = cuts._snap_cut_edges_to_words(
+            slug, episode_id, ads_to_remove, all_ads_with_validation,
+            segments, work_path, original_duration,
+            silence_spans=(_stored_silence_spans(slug, episode_id)
+                           if precise_cut_edges else None),
+            precise_cut_edges=precise_cut_edges)
 
         audio_logger.info(
             f"[{slug}:{episode_id}] Recut: {len(ads_to_remove)} ad(s) to remove "

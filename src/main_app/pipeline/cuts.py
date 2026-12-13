@@ -2,6 +2,7 @@
 
 import logging
 from ad_detector import extend_ad_boundaries_by_content
+from ad_detector.silence_boundary_snap import snap_ad_boundaries_to_silence
 
 from ad_detector.boundaries import (
     snap_extended_ad_tails_to_splice,
@@ -10,6 +11,7 @@ from ad_detector.boundaries import (
 )
 
 from audio_processor import get_replacement_duration
+from utils.audio import ffmpeg_energy_reader
 from utils.markers import (EDGE_TOLERANCE, carve_fragment,
                            ensure_hold_id,
                            carve_partly_cut, is_carved,
@@ -487,6 +489,58 @@ def _snap_completed_cut_tails_to_splice(
     if changed:
         storage.save_combined_ads(slug, episode_id, all_ads_with_validation)
     return snapped
+
+
+def _snap_cut_edges_to_words(slug, episode_id, ads_to_remove, all_ads_with_validation,
+                             segments, audio_path, duration=None, energy_reader=None,
+                             silence_spans=None, silence_tunables=None, *, precise_cut_edges):
+    """With precise_cut_edges, put each cut edge in a pause beside a word boundary, never inside a word.
+    Off, a cut drops any edge_pause_s a flag-on run stored; a cut the snap changes is a new dict."""
+    if not ads_to_remove:
+        return ads_to_remove
+    if not precise_cut_edges:
+        if not any('edge_pause_s' in ad for ad in ads_to_remove):
+            return ads_to_remove
+        return [{k: v for k, v in ad.items() if k != 'edge_pause_s'} for ad in ads_to_remove]
+    if not segments or not (silence_spans or audio_path or energy_reader):
+        return ads_to_remove
+    reader = energy_reader or (ffmpeg_energy_reader(audio_path) if audio_path else None)
+    tunables = (silence_tunables if silence_tunables is not None
+                else resolve_silence_snap_tunables(db))
+    masters = all_ads_with_validation or []
+    neighbours = [*masters, *ads_to_remove]
+    result, changed = [], False
+    for ad in ads_to_remove:
+        updated = {k: v for k, v in ad.items() if k not in ('edge_snap', 'edge_pause_s')}
+        snap_ad_boundaries_to_silence(
+            [updated], silence_spans or [], tunables['max_distance_seconds'],
+            tunables['min_duration_seconds'], word_segments=segments, energy_reader=reader,
+            neighbours=[m for m in neighbours if m is not ad], duration=duration)
+        if 'edge_snap' not in updated:
+            result.append(ad)
+            continue
+        if updated['start'] > ad['start'] or updated['end'] < ad['end']:
+            clip_merge_spans(updated, updated['start'], updated['end'])
+        for edge in ('start', 'end'):
+            if f'reviewer_locked_{edge}' in updated:
+                updated[f'reviewer_locked_{edge}'] = updated[edge]
+        moved = (updated['start'], updated['end']) != (ad['start'], ad['end'])
+        if moved:
+            audio_logger.info(
+                f"[{slug}:{episode_id}] Word snap: cut {ad['start']:.2f}s-{ad['end']:.2f}s "
+                f"to {updated['start']:.2f}s-{updated['end']:.2f}s")
+        master = _find_master(masters, ad) if masters else None
+        if master is not None:
+            master.update({k: updated[k] for k in (
+                'start', 'end', 'edge_snap', 'edge_pause_s',
+                'reviewer_locked_start', 'reviewer_locked_end') if k in updated})
+            if moved:
+                clip_merge_spans(master, master['start'], master['end'])
+        changed = changed or master is not None
+        result.append(updated)
+    if changed:
+        storage.save_combined_ads(slug, episode_id, all_ads_with_validation)
+    return result
 
 
 def _finalize_user_confirmed_bounds(

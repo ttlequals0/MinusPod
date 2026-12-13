@@ -36,7 +36,7 @@ from config import (
     resolve_max_ad_duration_override,
     resolve_ad_detection_exclude_start_seconds,
     resolve_cue_gated_approval, resolve_feed_cue_settings, resolve_hold_for_review,
-    coerce_bool_setting,
+    coerce_bool_setting, resolve_precise_cut_edges,
 )
 
 from database.podcasts import display_dai_platform, is_youtube_feed
@@ -320,6 +320,9 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
 
     episode_data = db.get_episode(slug, episode_id)
     reprocess_mode = episode_data.get('reprocess_mode') if episode_data else None
+    # precise_cut_edges: read once per episode and passed down to the two snap
+    # stages, the sparse-hole retranscript and recut (they no longer read the DB).
+    precise_cut_edges = resolve_precise_cut_edges(db)
     # Only 'full' skips the learned-pattern DB. 'reprocess', 'llm' (#349) and the
     # default first run all keep patterns; any new mode keeps them unless added here.
     # Under none the patterns are the only detectors, so a full reprocess keeps them.
@@ -337,7 +340,8 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
         own_failure = (episode_data or {}).get('reprocess_source') != REPROCESS_SOURCE_SB_RECHECK
         recut_ok = recut._recut_episode(slug, episode_id, episode_title, podcast_name,
                               episode_description, start_time, cancel_event,
-                              owns_failure=own_failure, extra_markers=sb_markers)
+                              owns_failure=own_failure, extra_markers=sb_markers,
+                              precise_cut_edges=precise_cut_edges)
         if recut_ok:
             sb_stage.stamp_recut(slug, episode_id)
         if recut_ok:
@@ -565,7 +569,8 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
                 force_transcription=force_transcription,
                 outcome=transcribe_outcome,
                 preacquired_audio=yt_run.audio_path if yt_run else None,
-                preloaded_segments=yt_run.segments if yt_run else None)
+                preloaded_segments=yt_run.segments if yt_run else None,
+                sparse=precise_cut_edges)
         finally:
             # Recorded even when _download_and_transcribe raises (OOM exhaustion),
             # so the failure handler's history row keeps the batch/retry/device
@@ -696,6 +701,7 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
                 podcast_description=podcast_description,
                 detection_notes=detection_notes,
                 episode_description=episode_description,
+                precise_cut_edges=precise_cut_edges,
             )
 
             # ffprobe duration of the original audio: the single timebase for
@@ -971,6 +977,15 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
                     segments, audio_analysis_result, podcast_name=podcast_name
                 )
 
+                # precise_cut_edges: no edge lands inside a word (sentence or word boundary, then the pause).
+                ads_to_remove = cuts._snap_cut_edges_to_words(
+                    slug, episode_id, ads_to_remove, all_ads_with_validation,
+                    segments, audio_path, episode_duration,
+                    silence_spans=getattr(audio_analysis_result, 'silence_spans', None),
+                    silence_tunables=getattr(audio_analysis_result, 'silence_tunables', None),
+                    precise_cut_edges=precise_cut_edges
+                )
+
             # Human-approved trim bounds are the final boundary authority.
             # Run after every automated reviewer and tail mutation so neither
             # the audio cut nor its persisted marker can drift from approval.
@@ -1081,6 +1096,7 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
                     hold_for_review=hold_for_review,
                     pass1_reviewer_rejects=pass1_reviewer_rejects,
                     audio_analysis_result=audio_analysis_result,
+                    original_silence_spans=getattr(audio_analysis_result, 'silence_spans', None),
                 )
             # Detection-event accounting, not unique cues (issue #350): a cue
             # in a region pass 1 left in the audio is re-detected here and
@@ -1196,7 +1212,8 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
                                    owns_failure=False,
                                    progress=recut_progress,
                                    podcast_row=podcast_settings,
-                                   hold_for_approval=True):
+                                   hold_for_approval=True,
+                                   precise_cut_edges=precise_cut_edges):
                     markers_published = True
                     _reconcile_provider_actuals()
                     _fire_post_completion_actions()

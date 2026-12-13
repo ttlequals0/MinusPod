@@ -65,6 +65,8 @@ function Harness({ onCommit, overrides }: {
         onFeedItunesBlockChange={() => {}}
         requireManualApprovalDefault={false}
         onRequireManualApprovalDefaultChange={() => {}}
+        preciseCutEdges={false}
+        onPreciseCutEdgesChange={() => {}}
         heldWidenSeconds={0}
         onHeldWidenSecondsChange={() => {}}
         lowAdYieldAction="nothing"
@@ -115,6 +117,8 @@ function PodpingHarness({ onCommit }: { onCommit: (payload: PodpingState) => voi
         onFeedItunesBlockChange={() => {}}
         requireManualApprovalDefault={false}
         onRequireManualApprovalDefaultChange={() => {}}
+        preciseCutEdges={false}
+        onPreciseCutEdgesChange={() => {}}
         heldWidenSeconds={0}
         onHeldWidenSecondsChange={() => {}}
         lowAdYieldAction="nothing"
@@ -278,6 +282,8 @@ function LowAdYieldHarness({ onCommit }: { onCommit: (payload: LowAdYieldState) 
         onFeedItunesBlockChange={() => {}}
         requireManualApprovalDefault={false}
         onRequireManualApprovalDefaultChange={() => {}}
+        preciseCutEdges={false}
+        onPreciseCutEdgesChange={() => {}}
         heldWidenSeconds={0}
         onHeldWidenSecondsChange={() => {}}
         lowAdYieldAction={lowAdYieldAction}
@@ -355,6 +361,8 @@ function EpisodeLogHarness({ onCommit }: { onCommit: (payload: EpisodeLogState) 
         onFeedItunesBlockChange={() => {}}
         requireManualApprovalDefault={false}
         onRequireManualApprovalDefaultChange={() => {}}
+        preciseCutEdges={false}
+        onPreciseCutEdgesChange={() => {}}
         heldWidenSeconds={0}
         onHeldWidenSecondsChange={() => {}}
         lowAdYieldAction="nothing"
@@ -435,6 +443,8 @@ function TextRecurrenceHintsHarness({ onCommit }: { onCommit: (payload: TextRecu
         onFeedItunesBlockChange={() => {}}
         requireManualApprovalDefault={false}
         onRequireManualApprovalDefaultChange={() => {}}
+        preciseCutEdges={false}
+        onPreciseCutEdgesChange={() => {}}
         heldWidenSeconds={0}
         onHeldWidenSecondsChange={() => {}}
         lowAdYieldAction="nothing"
@@ -481,6 +491,24 @@ describe('GlobalDefaultsSection: Require manual approval toggle', () => {
     await userEvent.setup().click(toggle);
     expect(onChange).toHaveBeenCalledWith(true);
     expect(screen.getByText(/Episode review tab/)).toBeTruthy();
+  });
+});
+
+describe('GlobalDefaultsSection: Precise cut edges toggle', () => {
+  it('is off by default and reports the change when toggled', async () => {
+    const onChange = vi.fn();
+    render(<Harness onCommit={() => {}} overrides={{ preciseCutEdges: false, onPreciseCutEdgesChange: onChange }} />);
+    const toggle = screen.getByRole('switch', { name: 'Precise cut edges' });
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    await userEvent.setup().click(toggle);
+    expect(onChange).toHaveBeenCalledWith(true);
+    expect(screen.getByText(/near-empty/)).toBeTruthy();
+  });
+
+  it('reflects the prop value when on', () => {
+    render(<Harness onCommit={() => {}} overrides={{ preciseCutEdges: true }} />);
+    const toggle = screen.getByRole('switch', { name: 'Precise cut edges' });
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
   });
 });
 
