@@ -49,7 +49,7 @@ from llm_client import (
 )
 
 from utils.correction_guard import usable_confirmed_corrections
-from utils.markers import finite_number, held_review_window, parse_ad_markers
+from utils.markers import finite_number, held_review_window, parse_ad_markers, user_confirms
 from utils.errors import ServiceUnavailableError
 from utils.short_asks import is_clampable_short_ask, unflag
 from utils.time import format_duration
@@ -539,6 +539,12 @@ def _load_user_corrections(slug, episode_id, db, episode=None):
         audio_logger.info(f"[{slug}:{episode_id}] Loaded {len(confirmed_corrections)} confirmed corrections")
 
     return false_positive_corrections, confirmed_corrections
+
+
+def _without_auto_filed(corrections):
+    """Corrections with pass-2 auto-filed confirms dropped: a detection run takes no span or skip from them."""
+    false_positives, confirmed = corrections
+    return false_positives, user_confirms(confirmed)
 
 
 def _gate_validation_by_confidence(slug, episode_id, validation_ads, min_cut_confidence,

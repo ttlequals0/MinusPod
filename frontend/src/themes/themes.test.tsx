@@ -53,9 +53,9 @@ function cssVars(selector: string): Record<string, string> {
 }
 const DEFAULTS = { light: cssVars(':root'), dark: cssVars('.dark') };
 
-// c-blue/c-purple/c-teal are mode-driven only, so their hue and text always come
+// c-blue/c-purple/c-teal/c-pink are mode-driven only, so their hue and text always come
 // from index.css even when the surfaces under them are a theme's own.
-const CSS_HUES = ['c-blue', 'c-purple', 'c-teal'] as const;
+const CSS_HUES = ['c-blue', 'c-purple', 'c-teal', 'c-pink'] as const;
 const THEME_HUES = THEME_VAR_KEYS.filter((k) => k.endsWith('-on-tint'))
   .map((k) => k.replace('-on-tint', ''));
 // Chips with a solid fill instead of a tint.

@@ -117,6 +117,31 @@ def _is_truncation_error(exc) -> bool:
     return any(marker in str(exc).lower() for marker in _TRUNCATION_MARKERS)
 
 
+_ROOT_CLOSE = re.compile(r'</(?:rss|feed|rdf:RDF)\s*>\s*$', re.IGNORECASE)
+_ITEM_CLOSE = re.compile(r'</item\s*>')
+_ENTRY_CLOSE = re.compile(r'</entry\s*>')
+_RDF_ROOT = re.compile(r'<((?:[\w.-]+:)?RDF)[\s>]')
+# Complete sections, or an unterminated trailing one that runs to the end of the body.
+_CDATA_SECTION = re.compile(r'<!\[CDATA\[.*?(?:\]\]>|\Z)', re.DOTALL)
+
+
+def _has_forbidden_construct(header_bytes, log: bool = True) -> bool:
+    """True when the first 64 KB carries a DOCTYPE or ENTITY; logs it unless log is False."""
+    # 64 KB is cheap to lowercase and catches feeds with long comment or iTunes blocks
+    # before the DOCTYPE that a 4 KB window missed.
+    header = header_bytes[:65536].lower()
+    if b'<!doctype' not in header and b'<!entity' not in header:
+        return False
+    if log:
+        construct = 'DOCTYPE' if b'<!doctype' in header else 'ENTITY'
+        logger.warning(
+            "XML forbidden construct in feed: %s",
+            construct,
+            extra={'event': 'xml_forbidden_construct', 'construct': construct},
+        )
+    return True
+
+
 logger = logging.getLogger(__name__)
 
 # Per-host circuit breakers for upstream RSS feed fetching.
@@ -696,19 +721,7 @@ class RSSParser:
                 header_bytes = feed_content.encode('utf-8', errors='ignore')
             else:
                 header_bytes = feed_content
-            # 64 KB is cheap to lowercase and catches feeds with long comment or iTunes blocks
-            # before the DOCTYPE that a 4 KB window missed.
-            header = header_bytes[:65536].lower()
-            if b'<!doctype' in header or b'<!entity' in header:
-                construct = 'DOCTYPE' if b'<!doctype' in header else 'ENTITY'
-                logger.warning(
-                    "XML forbidden construct in feed: %s",
-                    construct,
-                    extra={
-                        'event': 'xml_forbidden_construct',
-                        'construct': construct,
-                    },
-                )
+            if _has_forbidden_construct(header_bytes):
                 return None
 
             # A file-like object stops feedparser treating the body as a URL or path to open.
@@ -734,6 +747,45 @@ class RSSParser:
             return feed
         except Exception as e:
             logger.error(f"Failed to parse RSS feed: {e}")
+            return None
+
+    def parse_truncated_feed(self, feed_content, source: str = None):
+        """(feed, document) of a truncated body's complete leading items, else None."""
+        try:
+            # Same bytes parse_feed hands feedparser: a str as UTF-8, bytes untouched (latin-1 is lossless).
+            if isinstance(feed_content, bytes):
+                text, codec = feed_content.decode('latin-1'), 'latin-1'
+            else:
+                text, codec = feed_content, 'utf-8'
+            if not text:
+                return None
+            # Closing tags inside CDATA are show notes, not structure.
+            masked = _CDATA_SECTION.sub(lambda m: ' ' * len(m.group()), text)
+            if _ROOT_CLOSE.search(masked):
+                return None
+            # parse_feed already logged a forbidden construct for this body.
+            if _has_forbidden_construct(text[:65536].encode(codec, errors='ignore'), log=False):
+                return None
+            rdf = _RDF_ROOT.search(masked[:65536])
+            ends = [m.end() for m in _ITEM_CLOSE.finditer(masked)]
+            closer = '</channel></rss>'
+            if rdf:
+                closer = f'</{rdf.group(1)}>'
+            if not ends:
+                ends = [m.end() for m in _ENTRY_CLOSE.finditer(masked)]
+                closer = '</feed>'
+            if not ends:
+                return None
+            # The cut-off last entry can lack its guid or enclosure, so keep only closed items.
+            document = text[:ends[-1]] + closer
+            payload = document.encode(codec)
+            feed = feedparser.parse(io.BytesIO(payload))
+            # Anything the masking missed (a comment, say) leaves a count mismatch or a malformed prefix.
+            if _is_truncation_error(feed.get('bozo_exception')) or len(feed.entries) != len(ends):
+                return None
+            return feed, (payload if isinstance(feed_content, bytes) else document)
+        except Exception as e:
+            logger.error("Failed to parse truncated RSS feed: source=%s err=%s", source or 'unknown', e)
             return None
 
     @staticmethod

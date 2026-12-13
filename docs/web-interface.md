@@ -158,7 +158,7 @@ The dashboard toolbar has a Podcasts / Episodes switch (an icon menu on mobile).
 
 The View menu sets how many episodes each podcast section shows, from 1 to 10, default 3. The browser remembers the chosen view and count.
 
-Episode rows show the same status badge, hold chip, and pass-through indicator as the feed page. Each row adds an Actions menu with Process or Reprocess and Full Analysis. For processed episodes that are not busy, Delete removes downloaded audio and resets the episode to Discovered, keeping its record and processing history. Original audio uploaded to local feeds is kept. The Recents feed is left out of the grouped view, since its episodes belong to the shows they came from.
+Episode rows show the same status badge, hold chip, and pass-through indicator as the feed page. Each row adds an Actions menu with Process or Reprocess and Full Analysis. For processed episodes that are not busy, Delete removes downloaded audio and resets the episode to Discovered, keeping its record and processing history. Such an episode shows an "Audio removed" chip next to its status. Its page explains that the audio was removed and that it is processed again when a podcast app requests it. Original audio uploaded to local feeds is kept. The Recents feed is left out of the grouped view, since its episodes belong to the shows they came from.
 
 The dashboard fetches one page of feeds at a time, sorted on the server before the page is cut. Changing the sort returns you to page one. Only the active view is fetched. Screens that need every feed, such as the podcast pickers on Stats, History and Patterns, keep their own unpaginated request.
 

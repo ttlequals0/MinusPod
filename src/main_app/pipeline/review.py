@@ -4,7 +4,7 @@ import logging
 from dataclasses import replace
 from ad_reviewer import (
     AdReviewer, abstain_hold_reason, is_contradiction_hold, mark_reviewer_hold,
-    split_resurrection_pool, stamp_reviewer_fields,
+    overruled_trim_holds, split_resurrection_pool, stamp_reviewer_fields,
 )
 
 import run_context
@@ -22,7 +22,7 @@ from utils.time import (
 
 from config import (
     MIN_AD_DURATION, MIN_CUT_CONFIDENCE, MERGE_GAP_SECONDS, HOLD_REASON_REVIEWER_CONTRADICTION,
-    HOLD_REASON_REVIEWER_BOUNDARY_CONFLICT, HOLD_REASON_TRANSCRIPT_DIFFERENTIAL,
+    HOLD_REASON_REVIEWER_BOUNDARY_CONFLICT, HOLD_REASON_TRANSCRIPT_DIFFERENTIAL, OVERRULED_TRIM_KEY,
     resolve_feed_cue_settings, resolve_max_boundary_shift,
 )
 
@@ -140,6 +140,12 @@ def _stopped_at_cuts(v, cuts, neighbours, cap, duration):
     return usable_reviewer_proposal(
         proposal, v.original_start, v.original_end, cap,
         held_window_blockers(neighbours, None, True), duration)
+
+
+def _outside_cuts(spans, cuts):
+    """The parts of spans no cut covers, without slivers of EDGE_TOLERANCE or less."""
+    return tuple(span for span in subtract_spans(spans, [(c['start'], c['end']) for c in cuts])
+                 if span[1] - span[0] > EDGE_TOLERANCE)
 
 
 def _apply_pass2_reviewer(ctx, v_ads_to_cut, v_ads_for_ui, v_ads_held,
@@ -317,7 +323,9 @@ def _apply_pass2_reviewer(ctx, v_ads_to_cut, v_ads_for_ui, v_ads_held,
             beep = get_replacement_duration()
             proc_ad['start'] = adjust_timestamp(adjusted_start, cuts, beep)
             proc_ad['end'] = adjust_timestamp(adjusted_end, cuts, beep)
-            _apply_reviewer_verdict_to_ad(ui_ad, v)
+            # Held parts stay clear of cuts pass 1 already made.
+            v = replace(v, overruled_spans=_outside_cuts(v.overruled_spans, cuts))
+            v_ads_held.extend(_apply_reviewer_verdict_to_ad(ui_ad, v))
             stamp_reviewer_fields(proc_ad, v)
             invalidate_tail_provenance(proc_ad, proc_ad['end'])
             continue
@@ -671,16 +679,21 @@ def _reviewer_will_run(db, pass_num, slug=None, episode_id=None) -> bool:
 
 
 def _apply_reviewer_verdict_to_ad(ad, v):
-    """Merge a single reviewer verdict into the master ad dict, in place."""
+    """Merge a single reviewer verdict into the master ad dict, in place.
+
+    Returns the extra holds for audio the clamp rules put back past a trim; built before the bounds move."""
+    extra_holds = overruled_trim_holds(ad, v)
     if v.inconclusive_hold:
         mark_reviewer_hold(ad, v, abstain_hold_reason(v))
-        return
+        return []
     if v.boundary_conflict:
         mark_reviewer_hold(ad, v, HOLD_REASON_REVIEWER_BOUNDARY_CONFLICT)
         ad['reviewer_boundary_conflict'] = True
         ad['reviewer_proposed_start'] = v.adjusted_start
         ad['reviewer_proposed_end'] = v.adjusted_end
-        return
+        if v.overruled_trim:
+            ad[OVERRULED_TRIM_KEY] = True
+        return []
     stamp_reviewer_fields(ad, v)
     if is_contradiction_hold(v.verdict, v.reasoning, v.structured_is_ad):
         # Contradiction guard (spec 1.4): hold for a human, never auto-reject.
@@ -698,7 +711,7 @@ def _apply_reviewer_verdict_to_ad(ad, v):
                 and v.adjusted_end is not None):
             ad['reviewer_proposed_start'] = v.adjusted_start
             ad['reviewer_proposed_end'] = v.adjusted_end
-        return
+        return []
     if v.verdict == 'adjust':
         ad['reviewer_moved'] = True
         ad['reviewer_original_start'] = v.original_start
@@ -721,6 +734,7 @@ def _apply_reviewer_verdict_to_ad(ad, v):
     elif v.verdict == 'resurrect':
         ad['was_cut'] = True
         ad['source'] = 'reviewer'
+    return extra_holds
 
 
 def _closest_unclaimed_marker(markers, start, end, claimed):
@@ -767,8 +781,8 @@ def _merge_reviewer_result(result, all_ads_with_validation):
 
     # Applied only once every claim is settled: an adjust verdict moves a
     # marker's bounds, and the tolerance pass reads those bounds live.
-    for v, ad in pairs:
-        _apply_reviewer_verdict_to_ad(ad, v)
+    overruled_holds = [hold for v, ad in pairs for hold in _apply_reviewer_verdict_to_ad(ad, v)]
+    all_ads_with_validation.extend(overruled_holds)
 
     for ad in result.resurrected:
         key = (ad.get('start'), ad.get('end'))

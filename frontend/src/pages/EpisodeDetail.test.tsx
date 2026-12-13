@@ -201,6 +201,39 @@ describe('Description and chapter notes', () => {
   });
 });
 
+describe('Audio removed', () => {
+  const purged: Partial<EpisodeDetailType> = {
+    status: 'discovered', processedAt: null, hasBeenProcessed: true, pendingReviewMarkers: [],
+  };
+
+  it('shows the chip and a readable reason naming the action label', async () => {
+    renderDetail(makeEpisode({ ...purged, audioRemoved: true }));
+    await screen.findByText('Audio removed');
+    expect(screen.getByText(/The processed audio was removed\. It is processed again when a podcast app requests it, or use Reprocess\./)).toBeTruthy();
+  });
+
+  it.each([['queued', false], ['processing', false], ['idle', true], [undefined, true]])(
+    'with jobState %s the chip and line show: %s', async (jobState, shown) => {
+      renderDetail(makeEpisode({ ...purged, audioRemoved: true, jobState } as Partial<EpisodeDetailType>));
+      await screen.findByText(/Discovered|Queued|Processing/i);
+      expect(screen.queryAllByText('Audio removed')).toHaveLength(shown ? 1 : 0);
+      expect(screen.queryAllByRole('note')).toHaveLength(shown ? 1 : 0);
+    });
+
+  it('puts the chip right after the status badge in the first metadata row', async () => {
+    renderDetail(makeEpisode({ ...purged, audioRemoved: true }));
+    const chip = (await screen.findByText('Audio removed')).parentElement as HTMLElement;
+    expect(chip.previousElementSibling?.textContent).toBe('Discovered');
+  });
+
+  it('shows neither when audioRemoved is false or absent', async () => {
+    renderDetail(makeEpisode({ ...purged, audioRemoved: false }));
+    await screen.findByText('Discovered');
+    expect(screen.queryByText('Audio removed')).toBeNull();
+    expect(screen.queryByText(/processed audio was removed/)).toBeNull();
+  });
+});
+
 describe('Held for review section: rendering', () => {
   beforeEach(() => {
     mockSubmitCorrection.mockReset();

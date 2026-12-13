@@ -98,7 +98,7 @@ Key endpoints:
 - Episode responses on YouTube feeds include `sponsorBlock` (`state`, `attempts`, `nextCheckAt`, `segmentCount`, `note`, `lastError`). It is `null` elsewhere.
   - Episode detail adds `submitAllowed` and `submitBlockReason` (why submission is blocked, `null` when allowed).
 - `GET /api/v1/podcast-search?q=query` - Search podcasts through the configured directory (Apple iTunes by default, or Podcast Index)
-- `GET /api/v1/feeds/{slug}/episodes` - List episodes with sorting, status, pagination and literal case-insensitive title `search`.
+- `GET /api/v1/feeds/{slug}/episodes` - List episodes with sorting, status, pagination and literal case-insensitive title `search`. Each row carries `audioRemoved`, true for a Discovered episode that was processed before and has no processed or original audio file left.
   - Search applies across the full feed before pagination. `jobState` reports live queue state.
   - `status=filtered` lists the episodes the feed's title, description and duration filters match. `total` counts them, and it combines with `search`, sorting, pagination and `selection=true`.
 - `GET /api/v1/feeds/{slug}/episodes?selection=true` - Return matching episode IDs and action eligibility without full episode rows, capped at 501 rows (`truncated` is `true` past that cap).

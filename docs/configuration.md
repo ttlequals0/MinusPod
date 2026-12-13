@@ -616,7 +616,7 @@ Global retention is in Settings > Data and security > Storage and retention and 
 - **Keep for N days** sets a window for this feed alone, for example short for a daily news show you never revisit, or long for a show you catch up on slowly.
 - **Archive, never delete** keeps every processed episode indefinitely. Use it for shows that have stopped publishing, where a swept episode is gone for good because the publisher's feed no longer carries it.
 
-An archived feed is also skipped by **Clear all processed audio** in Settings, which otherwise overrides the global retention window. A feed that inherits a globally disabled retention is still wiped by that action.
+An archived feed is also skipped by **Clear all processed audio** in Settings, which otherwise overrides the global retention window. A feed that inherits a globally disabled retention is still wiped by that action. An episode reset this way shows an "Audio removed" chip and is processed again when a podcast app requests it.
 
 Archive keeps the pre-cut original audio as well as the cut version. To archive a show without the uncut copies, set **Original audio** to "Discard the uncut copy" on the same page.
 
@@ -633,7 +633,7 @@ A podcast app that is offline for a while can come back to find episodes already
 A download is the first `GET` that serves the episode's processed audio.
 
 - Not counted: a `HEAD`, a same-origin request from the web UI's own player, a redirect to the original audio, and a "still processing" response.
-- When retention resets an episode to Discovered, or a reprocess, recut or regeneration produces new processed audio, its download time is cleared and the copy starts fresh.
+- When retention resets an episode to Discovered, or a reprocess, recut or regeneration produces new processed audio, its download time is cleared and the copy starts fresh. A reset episode shows an "Audio removed" chip and is processed again when a podcast app requests it.
 - Episodes kept this way still drop their pre-cut original on the **Retain original audio** schedule. Failed episodes are not kept longer.
 
 On upgrade, each processed episode's first download is filled in from [download history](download-history.md) where a record exists. An episode with no record counts as never downloaded. That includes episodes downloaded before download history existed, while it was off, or longer ago than it keeps rows (90 days by default).

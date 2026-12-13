@@ -14,6 +14,7 @@ export const tint = {
   blue: 'bg-c-blue/20 text-c-blue-on-tint',
   purple: 'bg-c-purple/20 text-c-purple-on-tint',
   teal: 'bg-c-teal/20 text-c-teal-on-tint',
+  pink: 'bg-c-pink/20 text-c-pink-on-tint',
   success: 'bg-success/20 text-success-on-tint',
   warning: 'bg-warning/20 text-warning-on-tint',
   destructive: 'bg-destructive/20 text-destructive-on-tint',

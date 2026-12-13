@@ -42,6 +42,7 @@ from utils.markers import (
     clip_merge_spans,
     COVERAGE_GAP_TOLERANCE,
     covering_confirm,
+    user_confirms,
     EDGE_TOLERANCE,
     dai_core_bounds,
     dai_core_spans,
@@ -186,9 +187,9 @@ def restore_uncovered_confirmed_spans(ads_to_remove, all_ads, confirmed, false_p
                    if is_keep_like(m.get('action_applied'))])
     restored = []
     marker_count = len(all_ads)
-    for corr in confirmed or []:
-        # Restoring is a user-authority action; pass-2 auto-approvals do not qualify.
-        if corr.get('correction_type') != 'confirm' or corr.get('auto_filed'):
+    # Restoring is a user-authority action; pass-2 auto-approvals do not qualify.
+    for corr in user_confirms(confirmed):
+        if corr.get('correction_type') != 'confirm':
             continue
         span = corr.get('confirmed_span') or corr
         span_start = max(0.0, span['start'])

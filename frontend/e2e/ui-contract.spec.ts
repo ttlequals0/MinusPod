@@ -241,3 +241,39 @@ test('episode and feed headers carry the halo and a soft frame, with no frames i
     for (const side of ['top', 'right', 'bottom', 'left']) expect(await style(el, `border-${side}-width`)).toBe('0px');
   }
 });
+
+test('Audio removed chip fits the episode row and the detail header with no sideways scroll', async ({ page }) => {
+  const feed = { slug: HERO_SLUG, title: 'Example Podcast', sourceUrl: 'https://example.com/rss', feedUrl: `https://example.com/feeds/${HERO_SLUG}`, feedType: 'subscribed', episodeCount: 1, processedCount: 1 };
+  const episode = {
+    id: HERO_EPISODE, title: 'Example episode', published: new Date().toISOString(), status: 'discovered', ad_count: 0, description: 'Short notes.',
+    duration: 3600, hasBeenProcessed: true, audioRemoved: true, adMarkers: [], rejectedAdMarkers: [], pendingReviewMarkers: [], keptMarkers: [], corrections: [],
+  };
+  await page.route('**/api/v1/**', (route) => {
+    const p = new URL(route.request().url()).pathname.replace(/^.*\/api\/v1/, '');
+    const bodies: Record<string, unknown> = {
+      '/auth/status': { passwordSet: true, authenticated: true },
+      '/feeds': { feeds: [feed], lastRefreshCompletedAt: null },
+      [`/feeds/${HERO_SLUG}`]: feed,
+      [`/feeds/${HERO_SLUG}/episodes`]: { episodes: [episode], total: 1, limit: 50, offset: 0 },
+      [`/feeds/${HERO_SLUG}/episodes/${HERO_EPISODE}`]: episode,
+    };
+    return p in bodies
+      ? route.fulfill({ contentType: 'application/json', body: JSON.stringify(bodies[p]) })
+      : route.fulfill({ status: 404, contentType: 'application/json', body: '{}' });
+  });
+  const noSideScroll = () => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
+
+  await page.goto(`feeds/${HERO_SLUG}`);
+  const chip = page.getByText('Audio removed', { exact: true });
+  await expect(chip).toBeVisible({ timeout: 15_000 });
+  const status = page.getByRole('link', { name: /Example episode/ }).locator('span', { hasText: 'Discovered' }).first();
+  const [chipBox, statusBox] = [(await chip.boundingBox())!, (await status.boundingBox())!];
+  expect(chipBox.x + chipBox.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+  expect(chipBox.x >= statusBox.x + statusBox.width || chipBox.y >= statusBox.y + statusBox.height).toBe(true);
+  expect(await noSideScroll()).toBe(true);
+
+  await page.goto(`feeds/${HERO_SLUG}/episodes/${HERO_EPISODE}`);
+  await expect(chip).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText(/The processed audio was removed\./)).toBeVisible();
+  expect(await noSideScroll()).toBe(true);
+});

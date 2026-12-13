@@ -3,6 +3,7 @@ import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import EpisodeList from './EpisodeList';
 import type { Episode } from '../api/types';
+import { tint } from './badgeStyles';
 
 describe('EpisodeList', () => {
   it('loads a row cover from the thumbnail address the API gave', () => {
@@ -103,6 +104,32 @@ describe('EpisodeList', () => {
     } as Episode;
     render(<MemoryRouter><EpisodeList feedSlug="show" episodes={[episode]} /></MemoryRouter>);
     expect(screen.queryByText('Pass-through')).toBeNull();
+  });
+
+  it('shows an Audio removed chip only when audioRemoved is true', () => {
+    const base = { published: '2026-09-10T00:00:00Z', status: 'discovered' };
+    const episodes = [
+      { ...base, id: 'ep20', title: 'Purged', hasBeenProcessed: true, audioRemoved: true },
+      { ...base, id: 'ep21', title: 'Fresh', audioRemoved: false },
+      { ...base, id: 'ep22', title: 'Older response' },
+    ] as Episode[];
+    render(<MemoryRouter><EpisodeList feedSlug="show" episodes={episodes} /></MemoryRouter>);
+    const chips = screen.getAllByText('Audio removed');
+    expect(chips).toHaveLength(1);
+    const badge = chips[0].parentElement as HTMLElement;
+    expect(badge.previousElementSibling?.textContent).toBe('Discovered');
+    expect(badge.className).toContain(tint.pink);
+  });
+
+  it.each([
+    ['queued', 0], ['processing', 0], ['submitting', 0], ['idle', 1], [undefined, 1],
+  ])('with jobState %s shows %i Audio removed chip(s)', (jobState, count) => {
+    const episode = {
+      id: 'ep23', title: 'Purged', published: '2026-09-10T00:00:00Z', status: 'discovered',
+      audioRemoved: true, jobState,
+    } as Episode;
+    render(<MemoryRouter><EpisodeList feedSlug="show" episodes={[episode]} /></MemoryRouter>);
+    expect(screen.queryAllByText('Audio removed')).toHaveLength(count);
   });
 
   it('shows a Filtered chip naming the matched filter', () => {

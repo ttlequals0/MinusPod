@@ -24,7 +24,7 @@ from config import (
 from database.settings import registry_get_default
 from utils.markers import (
     COVERAGE_GAP_TOLERANCE, EDGE_TOLERANCE, carve_fragment, dai_core_spans, measured_member_spans, merge_runs,
-    TimedWords, subtract_spans,
+    TimedWords, is_roll_guess, subtract_spans,
 )
 from utils.time import (
     adjust_timestamp, merge_cut_spans, overlap_ratio, overlap_seconds,
@@ -690,8 +690,10 @@ def _gate_verification_ads_by_confidence(verification_ads_processed,
             # A pass-2 cut overlapping a pass-1 held span would destroy the audio the
             # hold protects; drop it. The pass-1 marker already represents the region,
             # so no second held marker either (pending_review_count would double-count).
-            if _corroborates_hold(overlapping, orig_ad,
-                                   confidence, min_cut_confidence):
+            # A heuristic roll's far edge is a guess: no corroboration, no release candidate.
+            roll_guess = is_roll_guess(orig_ad)
+            if not roll_guess and _corroborates_hold(overlapping, orig_ad,
+                                                     confidence, min_cut_confidence):
                 hold = overlapping[0]
                 if not hold.get('pass2_corroborated'):
                     hold['pass2_corroborated'] = True
@@ -711,7 +713,7 @@ def _gate_verification_ads_by_confidence(verification_ads_processed,
                     f"for auto-approval")
             else:
                 sent = False
-                if confidence >= min_cut_confidence and not cue_gate_enabled:
+                if confidence >= min_cut_confidence and not cue_gate_enabled and not roll_guess:
                     for hold in overlapping:
                         sent |= _add_release_candidate(
                             release_by_hold, orig_ad, hold, overlapping,

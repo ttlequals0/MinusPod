@@ -70,6 +70,7 @@ import { StageBadge } from '../components/StageBadge';
 import ProcessingRunsTable from '../components/ProcessingRunsTable';
 import CostAmount from '../components/CostAmount';
 import EpisodePlayer from '../components/EpisodePlayer';
+import AudioRemovedBadge, { AudioRemovedNote, showAudioRemoved } from '../components/AudioRemovedBadge';
 import EpisodeLogsCard from '../components/EpisodeLogsCard';
 import { btnBase, btnDestructive, btnLg, btnPrimary, btnSecondary, touchTarget } from '../components/buttonStyles';
 import DropdownMenu, { type DropdownMenuItem } from '../components/DropdownMenu';
@@ -1181,6 +1182,7 @@ function EpisodeDetail() {
   // on every reprocess and would flip the label back to "Process".
   const neverProcessed = !(episode.hasBeenProcessed ?? !!episode.processedAt);
   const reprocessLabel = neverProcessed ? 'Process' : 'Reprocess';
+  const audioRemoved = showAudioRemoved(episode);
   // A trigger greyed out for minutes has to carry both its state and its why.
   const reprocessTriggerLabel = reprocessMutation.isPending ? `${reprocessLabel}ing...` : reprocessLabel;
   const reprocessTriggerTooltip = reprocessBlockedReason ?? `${reprocessLabel} this episode`;
@@ -1338,7 +1340,7 @@ function EpisodeDetail() {
           </div>
           <h1 className={`${pageTitle} min-w-0`}>{episode.title}</h1>
           <div className="col-span-2 sm:col-span-1 sm:col-start-2 flex flex-col gap-2 min-w-0 text-sm text-muted-foreground">
-            <div className="flex flex-nowrap items-center gap-2 max-[360px]:gap-1 max-[360px]:text-xs sm:gap-4">
+            <div className={`flex ${audioRemoved ? 'flex-wrap gap-y-1' : 'flex-nowrap'} items-center gap-2 max-[360px]:gap-1 max-[360px]:text-xs sm:gap-4`}>
               <span className="shrink-0">{formatDate(episode.published)}</span>
               {episode.status === 'completed' && episode.newDuration ? (
                 <span className="shrink-0">{formatDuration(episode.newDuration)}</span>
@@ -1351,6 +1353,7 @@ function EpisodeDetail() {
                 className={`shrink-0 max-[360px]:px-1.5 ${failureReason ? 'cursor-help' : ''}`.trim()}
                 title={failureReason}
               />
+              {audioRemoved && <AudioRemovedBadge className="shrink-0 max-[360px]:px-1.5" />}
               {episode.chaptersAvailable && (
                 <span className={`${badgeBase} ${tint.purple} shrink-0 max-[360px]:px-1.5`}>
                   Chapters
@@ -1628,6 +1631,8 @@ function EpisodeDetail() {
             />
           </div>
         )}
+
+        {audioRemoved && <AudioRemovedNote local={feed?.feedType === 'local'} actionLabel={reprocessLabel} />}
 
         {/* Local feeds keep the uploaded original before processing (hasOriginalAudio since 2.93.2), so preview it
             here. Gated to local feeds and non-completed status so the processed player stays the only one after a

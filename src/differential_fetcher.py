@@ -80,6 +80,8 @@ SILENCE_NOISE_DB = -35.0
 SILENCE_MIN_S = 0.2
 # Keep only the longest silences on very chatty files so the DP stays small.
 MAX_SILENCE_MARKS = 400
+# Also keep the longest silence per stretch of the file, so long files keep a landmark everywhere.
+SILENCE_STRETCH_S = 30.0
 # Interval tolerance for duration-matched chaining.
 CHAIN_TOLERANCE_S = 0.5
 # Normalized cross-correlation: reference length and search radius.
@@ -124,9 +126,15 @@ def _silence_marks(audio_path: str, duration_s: float) -> list:
     spans = SilenceDetector(
         noise_db=SILENCE_NOISE_DB, min_silence_s=SILENCE_MIN_S).detect(audio_path)
     if len(spans) > MAX_SILENCE_MARKS:
-        spans = sorted(spans, key=lambda s: s['duration'],
-                       reverse=True)[:MAX_SILENCE_MARKS]
-        spans.sort(key=lambda s: s['start'])
+        kept = sorted(spans, key=lambda s: s['duration'],
+                      reverse=True)[:MAX_SILENCE_MARKS]
+        longest = {}
+        for s in spans:
+            stretch = int((s['start'] + s['end']) / 2.0 // SILENCE_STRETCH_S)
+            if stretch not in longest or s['duration'] > longest[stretch]['duration']:
+                longest[stretch] = s
+        unique = {id(s): s for s in (*kept, *longest.values())}
+        spans = sorted(unique.values(), key=lambda s: s['start'])
     marks = [(s['start'] + s['end']) / 2.0 for s in spans]
     return [0.0] + marks + [duration_s]
 
@@ -361,8 +369,10 @@ def _align_and_diff_pcm(run_pcm: np.ndarray, ref_pcm: np.ndarray,
             upcoming = offsets[i]
         next_offset[i] = upcoming
 
-    # Both fetches usually share their first and last sample, so edge blocks
-    # also try the file-start and file-end alignments.
+    # Both fetches usually share their first and last sample, so unmatched blocks before the first and after
+    # the last chain match also try the file-start and file-end alignments (every block when nothing chains).
+    first_matched = matched_idx[0] if matched_idx else n_blocks
+    last_matched = matched_idx[-1] if matched_idx else -1
     end_offset = (len(ref_pcm) - len(run_pcm)) / PCM_RATE
     blocks = []
     last_offset = None
@@ -373,7 +383,7 @@ def _align_and_diff_pcm(run_pcm: np.ndarray, ref_pcm: np.ndarray,
             kind, corr = matched_result[i]
         else:
             anchor = _anchor_offset(anchor_pairs, start) if anchor_pairs else None
-            edge = (0.0 if i == 0 else None, end_offset if i == n_blocks - 1 else None)
+            edge = (0.0 if i < first_matched else None, end_offset if i > last_matched else None)
             candidates = _distinct_offsets((anchor, last_offset, next_offset[i], *edge))
             if not candidates:
                 kind, corr = 'unknown', None

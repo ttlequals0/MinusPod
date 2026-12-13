@@ -250,6 +250,7 @@ export interface EpisodeSummary {
   durationSkipped?: boolean;
   passthroughEnabled?: boolean | null;
   hasBeenProcessed?: boolean;
+  audioRemoved?: boolean;
 }
 
 export interface AdDistributionZone {
@@ -287,6 +288,8 @@ export interface Episode {
   // True once any run has finished processing this episode. Stable across a
   // later reprocess, so the Process/Reprocess label does not flip back.
   hasBeenProcessed?: boolean;
+  // Processed before and the audio was purged; the server derives it.
+  audioRemoved?: boolean;
   ad_count?: number;
   hasOriginalAudio?: boolean;
   pendingReviewCount?: number;

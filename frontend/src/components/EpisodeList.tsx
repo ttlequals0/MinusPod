@@ -10,6 +10,7 @@ import Checkbox from './Checkbox';
 import { isActionBlocked } from '../utils/processingStage';
 import { sponsorBlockLabel } from '../utils/sponsorBlock';
 import StatusBadge from './StatusBadge';
+import AudioRemovedBadge, { showAudioRemoved } from './AudioRemovedBadge';
 import { focusRing } from './fieldStyles';
 import { badgeBase, tint } from './badgeStyles';
 
@@ -188,6 +189,7 @@ function EpisodeRow({
               className={failureReason ? 'cursor-help' : undefined}
               title={failureReason}
             />
+            {showAudioRemoved(episode) && <AudioRemovedBadge />}
           </div>
         </div>
       </Link>

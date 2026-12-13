@@ -62,6 +62,7 @@ class RefreshCase(unittest.TestCase):
         self.addCleanup(patcher.stop)
         self.db = mocks['db']
         self.rss_parser = mocks['rss_parser']
+        self.rss_parser.parse_truncated_feed.return_value = None
         self.storage = mocks['storage']
 
     def _rows(self, **overrides):
