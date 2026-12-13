@@ -23,3 +23,4 @@ class EpisodeContext:
     podcast_description: str | None = None
     detection_notes: str | None = None
     episode_description: str | None = None
+    precise_cut_edges: bool = False

@@ -32,7 +32,7 @@ def _production_shape():
 
 
 def _repair(tmp_path, segments, decoded, volume=-20.0, min_s=8.0, skip=(),
-            retry=(None, None)):
+            retry=(None, None), sparse=False):
     """Run Transcriber.repair_gaps with extraction, volume and decode faked; returns
     (added, empty, decode mock, extracted chunks, volume probe mock)."""
     chunks = []
@@ -54,7 +54,7 @@ def _repair(tmp_path, segments, decoded, volume=-20.0, min_s=8.0, skip=(),
          patch.object(Transcriber, '_transcribe_sequential', decode), \
          patch.object(Transcriber, '_decode_sequential', return_value=retry):
         added, empty = Transcriber().repair_gaps(
-            '/audio.mp3', segments, min_s, None, skip=skip)
+            '/audio.mp3', segments, min_s, None, skip=skip, sparse=sparse)
     return added, empty, decode, chunks, probe
 
 

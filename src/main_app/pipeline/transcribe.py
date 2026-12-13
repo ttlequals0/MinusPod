@@ -54,22 +54,24 @@ def _retranscribe_tail_no_vad(slug, episode_id, audio_path, segments,
     return tail_segments or []
 
 
-def _retranscribe_holes_no_vad(audio_path, segments, language_override, tried=()):
+def _retranscribe_holes_no_vad(audio_path, segments, language_override, tried=(),
+                               *, sparse=False):
     """Re-decode holes the batched decoder skipped. Returns (added segments, empty holes)."""
     if len(segments) < 2:
         return [], []
     hole_min = max(common._setting_float(db, 'vad_gap_mid_min_seconds', 8.0),
                    UNREVIEWABLE_GAP_SECONDS)
+    # precise_cut_edges: a long line holding almost no words is re-decoded too.
     return transcriber.repair_gaps(audio_path, segments, hole_min, language_override,
-                                   skip=tried)
+                                   skip=tried, sparse=sparse)
 
 
 def _repair_transcript(slug, episode_id, audio_path, segments, language_override,
-                       tried=()):
+                       tried=(), *, sparse=False):
     """Hole then tail no-VAD repair. Returns (segments, added segments, empty holes)."""
     with common._measure_run_stage('transcription'):
         holes, empty = _retranscribe_holes_no_vad(
-            audio_path, segments, language_override, tried)
+            audio_path, segments, language_override, tried, sparse=sparse)
         if holes:
             segments = sorted(segments + holes, key=lambda seg: seg['start'])
         tail = _retranscribe_tail_no_vad(
@@ -194,7 +196,7 @@ def _download_and_transcribe(slug, episode_id, episode_url,
                               skip_transcription=False, podcast=None,
                               force_transcription=False, outcome=None,
                               preacquired_audio=None, preloaded_segments=None,
-                              chapter_trim_skip=False):
+                              chapter_trim_skip=False, *, sparse=False):
     """Pipeline stage: download audio and get/create transcript segments.
 
     ``skip_transcription``: cue_only preset opt-out; returns (audio_path, [])
@@ -211,6 +213,7 @@ def _download_and_transcribe(slug, episode_id, episode_url,
     ``preacquired_audio``: audio the caller already downloaded (YouTube).
     ``preloaded_segments``: caller-supplied transcript segments (YouTube captions).
     ``chapter_trim_skip``: on a publisher chapter match, skip Whisper and set ``outcome['chapter_trim_markers']``.
+    ``sparse``: precise_cut_edges pass-down; the hole repair re-decodes long, near-empty lines too.
 
     Returns (audio_path, segments) or raises on failure.
     """
@@ -270,10 +273,10 @@ def _download_and_transcribe(slug, episode_id, episode_url,
             language_override = get_feed_language_override(db, slug)
             segments, added, empty_holes = _repair_transcript(
                 slug, episode_id, audio_path, segments, language_override,
-                tried=db.get_repair_holes(slug, episode_id))
+                tried=db.get_repair_holes(slug, episode_id), sparse=sparse)
             db.add_repair_holes(slug, episode_id, empty_holes)
             if added:
-                # A repair only adds segments to the same transcription, so it
+                # A repair adds segments (and may swap a sparse one) of the same transcription, so it
                 # replaces the write-once originals and is not redone next time.
                 repaired_text = transcriber.segments_to_text(segments)
                 storage.save_transcript(slug, episode_id, repaired_text)
@@ -325,7 +328,7 @@ def _download_and_transcribe(slug, episode_id, episode_url,
             audio_logger.info(f"[{slug}:{episode_id}] Transcription complete: {len(segments)} segments, {duration_min:.1f} min")
 
             segments, _added, empty_holes = _repair_transcript(
-                slug, episode_id, audio_path, segments, language_override)
+                slug, episode_id, audio_path, segments, language_override, sparse=sparse)
 
         transcript_text = transcriber.segments_to_text(segments)
         if force_transcription:

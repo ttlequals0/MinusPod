@@ -231,6 +231,10 @@ The `reasoningFallbackLevel` setting chooses the level of the first retry:
 
 The setting is global and also applies to reviewer, chapter and verification calls.
 
+#### Precise cut edges
+
+Off by default, under Global defaults in Settings (`preciseCutEdges`). On, each cut edge is placed in the pause beside a nearby sentence or word boundary, near-empty transcript lines are re-decoded during hole repair, and the fade beside a snapped edge is shortened to the pause. It costs extra audio reads. Off, cut edges are placed exactly as without it.
+
 #### Env-var defaults
 
 Every tunable has a matching env var (`DETECTION_TEMPERATURE`, `VERIFICATION_MAX_TOKENS`, `REVIEWER_REASONING_LEVEL`, etc.). The env var supplies the default; a value saved in Settings wins. When the env var is set, the control names it. Full list in `.env.example`.

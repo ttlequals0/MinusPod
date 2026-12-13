@@ -123,6 +123,7 @@ SEED_SNAPSHOT = {
     'only_expose_processed_default': 'false',
     'feed_itunes_block': 'true',
     'require_manual_approval_default': 'false',
+    'precise_cut_edges': 'false',
     'whats_new_on_upgrade': 'true',
     'openai_base_url': 'http://localhost:8000/v1',
     'systemone_base_url': '',
@@ -308,6 +309,7 @@ NON_RESETTABLE_KEYS = (
     'max_feed_episodes', 'offline_queue_enabled', 'offline_queue_ttl_hours',
     'only_expose_processed_default', 'feed_itunes_block', 'omit_temperature',
     'require_manual_approval_default', 'whats_new_on_upgrade',
+    'precise_cut_edges',
     'podping_enabled', 'positional_prior_enabled',
     'processing_hard_timeout_seconds', 'processing_soft_timeout_seconds',
     'retention_days', 'review_max_boundary_shift', 'review_model',
@@ -578,7 +580,7 @@ class TestGetDefaults:
             spec.payload_key for spec in SETTINGS_REGISTRY.values()
             if spec.payload_key
         }
-        assert len(payload_keys) == 208
+        assert len(payload_keys) == 209
         assert 'systemoneBaseUrl' in payload_keys
         assert 'failoverWhisperMaxAttempts' in payload_keys
         assert 'audioCuePairOrientWindowSeconds' not in payload_keys
