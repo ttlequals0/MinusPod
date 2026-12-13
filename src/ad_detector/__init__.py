@@ -42,9 +42,11 @@ from utils.markers import (
     DAI_PROBE_SPANS,
     HAS_UNPLACED_PATTERN_MEMBER,
     PATTERN_EDGE_UNPLACED,
+    PATTERN_OPEN_EDGE,
     TRANSCRIPT_SPAN,
     carve_fragment,
     dai_probe_window,
+    drop_closed_open_edge,
     estimated_text_bounds,
     finite_number,
     inherit_edge,
@@ -774,8 +776,13 @@ def _with_category_span(entry: dict) -> dict:
     return entry
 
 
+# Users read "intro" and "outro" as the show's, so a phrase match names the ad's own lines.
+_EVIDENCE_KIND_WORDS = {'intro': 'opening line', 'outro': 'closing line'}
+
+
 def _pattern_match_evidence(match, kind: str) -> str:
     """Kind, quoted matched text, and score for the marker reason."""
+    kind = _EVIDENCE_KIND_WORDS.get(kind, kind)
     pct = f'{match.confidence:.0%}'
     matched = (getattr(match, 'matched_text', None) or '').strip()
     if matched:
@@ -2917,6 +2924,8 @@ class AdDetector:
         # Unmeasured whoever wrote the pattern, defined ones included: the validator holds it.
         if detection_stage == 'text_pattern' and span_estimated:
             entry['has_estimated_pattern_member'] = True
+        if detection_stage == 'text_pattern' and getattr(match, 'open_edge', None):
+            entry[PATTERN_OPEN_EDGE] = match.open_edge
         if getattr(match, 'edge_unplaced', False):
             entry[PATTERN_EDGE_UNPLACED] = True
             entry[HAS_UNPLACED_PATTERN_MEMBER] = True
@@ -3504,6 +3513,8 @@ class AdDetector:
                     last['span_estimated'] = current.get('span_estimated', False)
                     if current.get(PATTERN_EDGE_UNPLACED):
                         last[PATTERN_EDGE_UNPLACED] = True
+                    if current.get(PATTERN_OPEN_EDGE):
+                        last[PATTERN_OPEN_EDGE] = current[PATTERN_OPEN_EDGE]
                     for key in ('text_start', 'text_end'):
                         if key in current:
                             last[key] = current[key]
@@ -3573,6 +3584,7 @@ class AdDetector:
             marker.pop(_CATEGORY_SPAN, None)
             marker.pop(_LABEL_SPAN, None)
             marker.pop(_MEMBER_STAGES, None)
+            drop_closed_open_edge(marker)
 
         return merged
 

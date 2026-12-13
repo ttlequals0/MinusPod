@@ -22,7 +22,7 @@ describe('PatternLink', () => {
   });
 
   it('links a reference followed by the matched text', () => {
-    renderReason('Acme (pattern #12, outro "for a free trial" 86%)');
+    renderReason('Acme (pattern #12, closing line "for a free trial" 86%)');
     const link = screen.getByRole('link');
     expect(link.getAttribute('href')).toBe('/patterns?id=12');
     expect(link.textContent).toBe('pattern #12');
@@ -34,8 +34,8 @@ describe('PatternLink', () => {
   });
 
   it('keeps the surrounding text', () => {
-    const { container } = renderReason('Acme (pattern #12, outro "x" 86%)');
-    expect(container.textContent).toBe('Acme (pattern #12, outro "x" 86%)');
+    const { container } = renderReason('Acme (pattern #12, closing line "x" 86%)');
+    expect(container.textContent).toBe('Acme (pattern #12, closing line "x" 86%)');
   });
 
   it('links every reference in a merged reason', () => {

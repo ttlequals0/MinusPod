@@ -19919,6 +19919,10 @@ components:
           items:
             type: string
           description: Every detection stage that contributed to a merged marker. Absent on markers that were never merged and on markers saved before this field existed.
+        pattern_open_edge:
+          type: string
+          enum: [start, end]
+          description: Set on a text-pattern marker whose span is only the matched opening or closing line. Names the edge nothing placed (start for a closing-line match, end for an opening-line match). The marker is held as estimated_pattern_bounds until the reviewer places that edge. Absent otherwise and once the edge is placed.
         corroborated_by:
           type: string
           enum: [transition_pair, template_cue, volume_anomaly, splice_evidence, dai_differential, transcript_differential]

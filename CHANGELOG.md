@@ -8,6 +8,18 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
+## [2.104.21] - 2026-12-13
+
+### Changed
+
+- Marker reasons for a text pattern match now say "opening line" and "closing line" where they said "intro" and "outro". The old words meant the ad's own first and last line but read as the show's intro and outro.
+- Markers have a new field, `pattern_open_edge`, set to `start` or `end` on a text pattern match that found only one line of an ad.
+
+### Fixed
+
+- An ad could stay in the audio when a stored pattern matched only its closing line. This happens when a sponsor runs a new version of an ad that shares only the sign-off with the version the pattern was learned from. The match covered just those few seconds, and anything under 7 seconds was rejected as too short, whatever its confidence. In one case a 30-second ad was left in after its last 5.4 seconds matched at 90%. Such a match now goes to the ad reviewer. The reviewer is told that only the closing line (or only the opening line) matched, and it looks for the other end of the ad. If the result is at least 7 seconds long, the ad is cut. If the reviewer cannot place the other end, fails or is turned off, the match is held for review as "Unverified pattern bounds". A match below the cut threshold is still rejected.
+- When the reviewer extends one of these matches, it stops at any ad that is already being cut. Before, only kept segments and your own rejections stopped it.
+
 ## [2.104.20] - 2026-12-13
 
 ### Added

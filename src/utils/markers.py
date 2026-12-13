@@ -662,6 +662,8 @@ ROLL_GUESS_STAGES = frozenset({'heuristic_preroll', 'heuristic_postroll'})
 MERGED_MEMBER_SPANS = 'merged_member_spans'
 # The marker's or member's own text-pattern span has an edge no phrase placed.
 PATTERN_EDGE_UNPLACED = 'pattern_edge_unplaced'
+# A text-pattern span that is only the matched phrase: 'start' or 'end' names the edge nothing placed.
+PATTERN_OPEN_EDGE = 'pattern_open_edge'
 # Some folded member had an unplaced edge; survives every merge.
 HAS_UNPLACED_PATTERN_MEMBER = 'has_unplaced_pattern_member'
 # Stages whose member spans name the pattern that produced them.
@@ -673,7 +675,7 @@ MERGED_STAGES = 'merged_stages'
 _MEMBER_FIELDS = ('confidence', 'precise_start', 'precise_end',
                   'fingerprint_match_start', 'fingerprint_match_end',
                   'fingerprint_similarity', 'fingerprint_coverage',
-                  'span_estimated', PATTERN_EDGE_UNPLACED, 'pattern_id', 'sponsor', 'category')
+                  'span_estimated', PATTERN_EDGE_UNPLACED, PATTERN_OPEN_EDGE, 'pattern_id', 'sponsor', 'category')
 
 # Stages measured from audio or matched transcript text, not proposed by a model.
 # dai_differential is not one: a cross-fetch diff earns KeepDifferentialOverride
@@ -697,6 +699,20 @@ def _protected_bounds(marker: dict) -> tuple[float | None, float | None]:
     if marker.get('detection_stage') not in UNPROTECTED_MEMBER_STAGES:
         return marker['start'], marker['end']
     return None, None
+
+
+def drop_closed_open_edge(marker: dict) -> None:
+    """Clear PATTERN_OPEN_EDGE once a merge moved that edge past the matched phrase."""
+    edge = marker.get(PATTERN_OPEN_EDGE)
+    if not edge:
+        return
+    phrase = finite_number(marker.get('text_start' if edge == 'start' else 'text_end'))
+    value = finite_number(marker.get(edge))
+    if phrase is None or value is None:
+        return
+    moved = phrase - value if edge == 'start' else value - phrase
+    if moved > EDGE_TOLERANCE:
+        marker.pop(PATTERN_OPEN_EDGE)
 
 
 def estimated_text_bounds(marker: dict) -> tuple[float, float] | None:
@@ -831,6 +847,8 @@ def member_spans(marker: dict) -> list[dict]:
         member['span_estimated'] = True
     if stage == 'text_pattern' and marker.get(PATTERN_EDGE_UNPLACED):
         member[PATTERN_EDGE_UNPLACED] = True
+    if stage == 'text_pattern' and marker.get(PATTERN_OPEN_EDGE):
+        member[PATTERN_OPEN_EDGE] = marker[PATTERN_OPEN_EDGE]
     # Labels let pattern learning tell a self-promo intro from the sponsor read after it.
     sponsor = marker.get('sponsor')
     if isinstance(sponsor, str) and sponsor.strip():
