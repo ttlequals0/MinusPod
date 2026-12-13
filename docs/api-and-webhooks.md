@@ -479,6 +479,7 @@ Key endpoints:
     - `snipShortAsks` (`true`, `false` or `null`; `null` resets to the default, off): detects short host asks and sponsor thanks. Each flagged marker follows its category's action and carries `short_ask: true` in episode detail. The response echoes it when sent.
     - `holdForReview` (`true`, `false` or `null`; `null` resets to the default, off): whether uncertain detections are held for review. Upgraded installs start with `true`. The response echoes it when sent.
     - `heldWidenSeconds` (0 to 120 seconds, default 0): widens how far past the reviewed span a held ad's edges may be moved and makes an adjust approve the held ad at once. Global; a non-number is a 400.
+    - `preciseCutEdges` (boolean, default false): places each cut edge in the pause beside a nearby word boundary, re-decodes near-empty transcript lines during hole repair and shortens the fade to the pause. See [Precise cut edges](configuration.md#precise-cut-edges). Global; a non-boolean is a 400.
   - Feed refresh and retention:
     - `adaptiveRefreshEnabled` (boolean, default true) and `adaptiveRefreshMaxMinutes` (integer from `rssRefreshIntervalMinutes` to 1440, default 60) control adaptive per-feed refresh. See [Feed Refresh and Podping](configuration.md#feed-refresh-and-podping).
     - `dormantFeedDays` (integer, 0 to 3650, default 0 = off): pauses auto-processing for a feed no client has fetched in that many days. See [Dormant feeds](configuration.md#dormant-feeds).

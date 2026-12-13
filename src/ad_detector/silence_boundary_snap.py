@@ -19,7 +19,7 @@ import math
 import statistics
 
 from config import CUE_MATCH_STAGE, MIN_AD_DURATION_FOR_REMOVAL, MERGE_GAP_SECONDS
-from utils.markers import EDGE_TOLERANCE, finite_number, recorded_member_spans
+from utils.markers import EDGE_TOLERANCE, finite_number, recorded_member_spans, reviewer_edge_locked
 from utils.short_asks import (SHORT_ASK_EDGE_CAP_S, SHORT_ASK_MIN_S, SHORT_ASK_TIGHT_BELOW_S,
                                SHORT_ASK_TIGHT_EDGE_CAP_S)
 
@@ -376,13 +376,17 @@ def _snap_word_edge(edge: float, side: str, words: list[dict], *, spans=None,
         return placed[0], placed[1], True
     # No pause in the audio: only a word gap may move the edge, never a sentence start.
     gap = _word_gap_point(edge, side, words)
-    return (edge if gap is None else gap), None, False
+    if gap is None or abs(gap - edge) > max_move_s:
+        return edge, None, False
+    return gap, None, False
 
 
 def _word_snap_skip(ad: dict, side: str, edge: float, duration: float | None) -> str | None:
     """Why an edge keeps its place, or None. Cue and silence snap already placed theirs."""
     if (ad.get('validation') or {}).get('user_confirmed'):
         return 'user_confirmed'
+    if reviewer_edge_locked(ad, side):
+        return 'reviewer_locked'
     # Measured edges stay put: a cue-cut marker (as in boundaries._edge_locked) and a fingerprint match bound.
     if ad.get('detection_stage') == CUE_MATCH_STAGE:
         return 'cue_match'

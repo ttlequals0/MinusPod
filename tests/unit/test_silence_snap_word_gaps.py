@@ -73,7 +73,7 @@ def _snap(case, marker=None, **kw):
 
 
 def test_case4_start_snaps_to_pause_end():
-    case = _case('case4_example_cleanslate_sun.json')
+    case = _case('case4_example_acme_sun.json')
     lo, hi = case['expected']['expected_start_tolerance']
     update = _snap(case)
     assert lo <= update['start'] <= hi
@@ -90,7 +90,7 @@ def test_case1_splice_anchored_start_untouched():
 
 
 def test_case3_splice_end_untouched():
-    case = _case('case3_example_opal_tail_splice.json')
+    case = _case('case3_example_acme_tail_splice.json')
     marker = {**case['marker'], 'end': 1442.93, 'edge_splice_anchor': ['end']}
     update = _snap(case, marker)
     assert update is None or (update['end'] == 1442.93
@@ -121,7 +121,7 @@ def test_no_pause_moves_only_to_a_near_word_gap():
 
 
 def test_no_pause_edge_in_word_gap_stays():
-    # Probe from the review: the start sits in the gap after "text."; no audio evidence, no move.
+    # The start sits in the gap after "text."; no audio evidence, no move.
     words = _words(('end.', 99.0, 99.3), ('Ad', 100.5, 100.8), ('text.', 101.0, 101.3),
                    ('more', 103.0, 103.3))
     assert _edge(101.45, 'start', words, _flat([])) == (101.45, None, False)
@@ -146,26 +146,26 @@ def test_pause_placement_per_side():
 
 
 def test_dai_core_edge_untouched():
-    case = _case('case4_example_cleanslate_sun.json')
+    case = _case('case4_example_acme_sun.json')
     marker = {**case['marker'], 'dai_core_spans': [{'start': 1860.37, 'end': 1932.54}]}
     update = _snap(case, marker)
     assert update is None or update['start'] == 1860.37
 
 
 def test_user_confirmed_edge_untouched():
-    case = _case('case4_example_cleanslate_sun.json')
+    case = _case('case4_example_acme_sun.json')
     marker = {**case['marker'], 'validation': {'user_confirmed': True}}
     update = _snap(case, marker)
     assert update is None or update['start'] == 1860.37
 
 
 def test_cue_cut_marker_edges_untouched():
-    case = _case('case4_example_cleanslate_sun.json')
+    case = _case('case4_example_acme_sun.json')
     assert _snap(case, {**case['marker'], 'detection_stage': CUE_MATCH_STAGE}) is None
 
 
 def test_fingerprint_measured_edge_untouched_and_an_unmeasured_one_still_moves():
-    case = _case('case4_example_cleanslate_sun.json')
+    case = _case('case4_example_acme_sun.json')
     member = {'start': 1860.37, 'end': 1932.54, 'stage': 'fingerprint',
               'fingerprint_match_start': 1860.37, 'fingerprint_match_end': 1932.54}
     measured = {**case['marker'], 'merged_member_spans': case['marker']['merged_member_spans'] + [member]}
@@ -208,7 +208,7 @@ def test_never_crosses_neighbour_marker():
 
 
 def test_idempotent():
-    case = _case('case4_example_cleanslate_sun.json')
+    case = _case('case4_example_acme_sun.json')
     first = _snap(case)
     again = _snap(case, {**case['marker'], **first})
     assert again['start'] == pytest.approx(first['start'])
@@ -216,7 +216,7 @@ def test_idempotent():
 
 
 def test_cuts_helper_updates_the_master_and_returns_new_cuts(monkeypatch):
-    case = _case('case4_example_cleanslate_sun.json')
+    case = _case('case4_example_acme_sun.json')
     saved = []
     monkeypatch.setattr(cuts.storage, 'save_combined_ads', lambda *a: saved.append(a))
     master = dict(case['marker'])
@@ -245,7 +245,7 @@ def _analyzer_spans(case, noise_db=-50.0, min_s=0.3):
 
 
 def test_case4_analyzer_spans_place_the_start_without_reading_audio():
-    case = _case('case4_example_cleanslate_sun.json')
+    case = _case('case4_example_acme_sun.json')
     lo, hi = case['expected']['expected_start_tolerance']
 
     def no_read(a, b):
@@ -265,7 +265,7 @@ def test_spans_shorter_than_min_silence_are_not_pauses():
 
 @pytest.mark.parametrize('key', ['cue_snap', 'silence_snap'])
 def test_edge_placed_by_cue_or_silence_snap_is_skipped(key):
-    case = _case('case4_example_cleanslate_sun.json')
+    case = _case('case4_example_acme_sun.json')
     marker = {**case['marker'], key: {'start': {'snap_point': 1860.37}}}
     update = _snap(case, marker)
     assert update is None or update['start'] == 1860.37
@@ -287,7 +287,7 @@ def test_without_word_segments_nothing_word_related_is_recorded():
 
 
 def test_an_edge_with_no_span_near_it_reads_the_audio():
-    case = _case('case4_example_cleanslate_sun.json')
+    case = _case('case4_example_acme_sun.json')
     lo, hi = case['expected']['expected_start_tolerance']
     far = [{'start': 10.0, 'end': 10.5, 'duration': 0.5}]
     update = _marker_edges(case['marker'], case['segments'], _reader(case), spans=far)

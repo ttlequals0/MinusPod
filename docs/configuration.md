@@ -233,7 +233,7 @@ The setting is global and also applies to reviewer, chapter and verification cal
 
 #### Precise cut edges
 
-Off by default, under Global defaults in Settings (`preciseCutEdges`). On, each cut edge is placed in the pause beside a nearby sentence or word boundary, near-empty transcript lines are re-decoded during hole repair, and the fade beside a snapped edge is shortened to the pause. It costs extra audio reads. Off, cut edges are placed exactly as without it.
+Off by default, under Global defaults in Settings. API: `preciseCutEdges` on `PUT /api/v1/settings/ad-detection`. On, each cut edge is placed in the pause beside a nearby sentence or word boundary, near-empty transcript lines are re-decoded during hole repair, and the fade beside a snapped edge is shortened to the pause. It costs extra audio reads. Off, cut edges are placed exactly as without it.
 
 #### Env-var defaults
 

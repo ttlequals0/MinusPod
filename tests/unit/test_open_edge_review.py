@@ -247,6 +247,7 @@ def test_a_plain_reject_drops_the_validator_hold():
     review._apply_reviewer_verdict_to_ad(marker, _reject_verdict())
     assert marker['was_cut'] is False and not is_pending_review(marker)
     assert 'hold_reason' not in marker and marker['source'] == 'reviewer'
+    assert 'pattern_open_edge' not in marker
 
 
 def test_a_reject_the_floor_holds_stays_a_conflict_hold():

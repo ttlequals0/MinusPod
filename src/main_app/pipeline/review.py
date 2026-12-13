@@ -739,6 +739,7 @@ def _apply_reviewer_verdict_to_ad(ad, v):
             # Nothing outranks the reject: drop the validator's hold with it.
             ad['held_for_review'] = False
             ad.pop('hold_reason', None)
+            ad.pop(PATTERN_OPEN_EDGE, None)
     elif v.verdict == 'resurrect':
         ad['was_cut'] = True
         ad['source'] = 'reviewer'
