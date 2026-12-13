@@ -127,6 +127,7 @@ def test_adjust_to_the_full_ad_cuts_it(reviewer):
     flags = marker['validation']['flags']
     assert marker['validation']['decision'] == 'ACCEPT'
     assert not any(f.endswith('one edge unplaced') for f in flags)
+    assert not any(f.startswith('INFO: Held for review') for f in flags)
 
 
 def test_adjust_that_stays_too_short_is_held(reviewer):
@@ -248,6 +249,7 @@ def test_a_plain_reject_drops_the_validator_hold():
     assert marker['was_cut'] is False and not is_pending_review(marker)
     assert 'hold_reason' not in marker and marker['source'] == 'reviewer'
     assert 'pattern_open_edge' not in marker
+    assert not any(f.startswith('INFO: Held for review') for f in marker['validation']['flags'])
 
 
 def test_a_reject_the_floor_holds_stays_a_conflict_hold():

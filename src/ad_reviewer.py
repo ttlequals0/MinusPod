@@ -40,7 +40,7 @@ from config import (
     OVERRULED_TRIM_KEY,
     resolve_max_boundary_shift,
 )
-from ad_validator import ONE_EDGE_SHORT_TAIL, Decision
+from ad_validator import ONE_EDGE_SHORT_TAIL, Decision, hold_flag
 from audio_enforcer import content_anchors
 from ad_detector.boundaries import timed_line_segments
 from ad_detector.cue_boundary_snap import (
@@ -1410,13 +1410,21 @@ def _open_edge_framing(ad: dict, episode_meta: dict) -> str:
     return text
 
 
+def clear_open_edge_hold(ad: dict) -> None:
+    """Drop a one-edge match's validator hold, with the flag that announced it."""
+    ad.pop(PATTERN_OPEN_EDGE, None)
+    ad.pop('hold_reason', None)
+    ad['held_for_review'] = False
+    flags = (ad.get('validation') or {}).get('flags')
+    if flags:
+        flags[:] = [f for f in flags if f != hold_flag(HOLD_REASON_ESTIMATED_PATTERN)]
+
+
 def settle_open_edge(ad: dict) -> bool:
     """Release a reviewed one-edge match whose span reached the minimum ad length; False leaves it held."""
     if float(ad['end']) - float(ad['start']) < floor_for(ad, MIN_AD_DURATION):
         return False
-    ad.pop(PATTERN_OPEN_EDGE, None)
-    ad.pop('hold_reason', None)
-    ad['held_for_review'] = False
+    clear_open_edge_hold(ad)
     ad['was_cut'] = True
     validation = ad.setdefault('validation', {})
     validation['decision'] = Decision.ACCEPT.value

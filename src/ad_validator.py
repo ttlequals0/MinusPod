@@ -157,12 +157,16 @@ def user_trimmed_keep_ranges(corrections: list[dict]) -> list[dict]:
     return [{'start': lo, 'end': hi} for lo, hi in merge_runs(protected)]
 
 
+def hold_flag(reason: str) -> str:
+    return f"INFO: Held for review ({reason})"
+
+
 def _apply_hold(ad: dict, reason: str) -> str:
     """Set held_for_review state on the ad and return its hold flag text."""
     ad['held_for_review'] = True
     ad['hold_reason'] = reason
     ensure_hold_id(ad)
-    return f"INFO: Held for review ({reason})"
+    return hold_flag(reason)
 
 
 def _audio_changed_hold(start: float, end: float) -> dict:

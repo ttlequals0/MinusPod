@@ -3,7 +3,7 @@
 import logging
 from dataclasses import replace
 from ad_reviewer import (
-    AdReviewer, abstain_hold_reason, is_contradiction_hold, mark_reviewer_hold,
+    AdReviewer, abstain_hold_reason, clear_open_edge_hold, is_contradiction_hold, mark_reviewer_hold,
     overruled_trim_holds, settle_open_edge, split_open_edge_pool, split_resurrection_pool,
     stamp_reviewer_fields,
 )
@@ -737,9 +737,7 @@ def _apply_reviewer_verdict_to_ad(ad, v):
                 ad['reviewer_saw_no_text'] = True
         elif ad.get(PATTERN_OPEN_EDGE):
             # Nothing outranks the reject: drop the validator's hold with it.
-            ad['held_for_review'] = False
-            ad.pop('hold_reason', None)
-            ad.pop(PATTERN_OPEN_EDGE, None)
+            clear_open_edge_hold(ad)
     elif v.verdict == 'resurrect':
         ad['was_cut'] = True
         ad['source'] = 'reviewer'
