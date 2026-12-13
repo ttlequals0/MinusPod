@@ -179,6 +179,7 @@ Key endpoints:
     - Refused with nothing stored: span under 1 second (400), span longer than the confirmed maximum, 900 seconds by default (400), or a category that resolves to Keep or Mark for the feed (409).
     - Without a `category` it stores `sponsor` on the marker and the pattern. An unknown category is a 400.
     - Repeating a create for the same span (each edge within 0.5 s, while the added ad is still confirmed) adds no marker or correction rows and returns the same 200 body, with `fingerprintStored` false and `fingerprintSkippedReason` `fingerprint_exists`.
+- `DELETE /api/v1/episodes/{slug}/{episode_id}/corrections/{correction_id}` - Delete one correction row of that episode, whatever its origin. Patterns, fingerprints, audio and stored markers stay as they are; the next redetect or recut no longer sees the correction.
 - `GET /api/v1/patterns/corrections/unresolved` - List legacy corrections with no feed assignment and the evidence for safe candidates
 - `POST /api/v1/patterns/corrections/{id}/assign` - Assign one unresolved correction after `confirm: true`
 - `DELETE /api/v1/patterns/corrections/{id}` - Delete one unresolved correction without changing patterns, history, media, or feeds

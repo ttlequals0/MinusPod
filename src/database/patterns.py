@@ -865,6 +865,15 @@ class PatternMixin:
             )
             return 'deleted'
 
+    def delete_episode_correction(self, podcast_id: int, episode_id: str, correction_id: int) -> bool:
+        """Delete one correction row scoped to its feed and episode; False when none matched."""
+        with self.transaction(immediate=True) as conn:
+            cursor = conn.execute(
+                "DELETE FROM pattern_corrections WHERE id = ? AND podcast_id = ? AND episode_id = ?",
+                (correction_id, podcast_id, episode_id),
+            )
+            return cursor.rowcount == 1
+
     def bulk_assign_unresolved_corrections(self, correction_ids: list[int], slug: str) -> str:
         """Assign unresolved corrections only when one feed proves every episode."""
         placeholders = ','.join('?' for _ in correction_ids)

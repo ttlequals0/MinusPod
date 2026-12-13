@@ -8,6 +8,12 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
+## [2.104.22] - 2026-12-13
+
+### Added
+
+- `DELETE /api/v1/episodes/{slug}/{episode_id}/corrections/{correction_id}` removes one correction from an episode, so a confirm or rejection made by mistake can be taken back. Only the correction is removed. Patterns, fingerprints and audio stay as they are, and the change shows on the next redetect or recut.
+
 ## [2.104.21] - 2026-12-13
 
 ### Added

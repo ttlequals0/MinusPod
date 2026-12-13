@@ -63,6 +63,7 @@ TOKEN_ALLOWED = frozenset({
     'api.delete_replacement_audio',
     'api.delete_revoked_feed_subscriber_key',
     'api.delete_sponsor',
+    'api.delete_episode_correction',
     'api.delete_unresolved_correction',
     'api.delete_webhook',
     'api.delete_youtube_cookies',
