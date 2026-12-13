@@ -594,6 +594,7 @@ tint.primary     = bg-primary/20 text-primary-on-tint
 tint.blue        = bg-c-blue/20 text-c-blue-on-tint
 tint.purple      = bg-c-purple/20 text-c-purple-on-tint
 tint.teal        = bg-c-teal/20 text-c-teal-on-tint
+tint.pink        = bg-c-pink/20 text-c-pink-on-tint
 tint.success     = bg-success/20 text-success-on-tint
 tint.warning     = bg-warning/20 text-warning-on-tint
 tint.destructive = bg-destructive/20 text-destructive-on-tint</div>
@@ -2351,9 +2352,11 @@ class Component extends DCLogic {
     themeStyle['--c-purple'] = dk ? '#c084fc' : '#9333ea';
     themeStyle['--c-red'] = dk ? '#f87171' : '#dc2626';
     themeStyle['--c-teal'] = dk ? '#2dd4bf' : '#0f766e';
+    themeStyle['--c-pink'] = dk ? 'hsl(330 81% 70%)' : 'hsl(333 71% 45%)';
     themeStyle['--c-blue-on-tint'] = dk ? 'hsl(213.1 93.9% 91%)' : 'hsl(221.2 83.2% 37.5%)';
     themeStyle['--c-purple-on-tint'] = dk ? 'hsl(270 95.2% 93%)' : 'hsl(271.5 81.3% 38.5%)';
     themeStyle['--c-teal-on-tint'] = dk ? 'hsl(172.5 66% 92%)' : 'hsl(175.3 77.4% 18.5%)';
+    themeStyle['--c-pink-on-tint'] = dk ? 'hsl(330 81% 93%)' : 'hsl(333 71% 30%)';
     themeStyle.colorScheme = dk ? 'dark' : 'light';
 
     const sun = React.createElement('svg', { width: 20, height: 20, fill: 'none', viewBox: '0 0 24 24', stroke: 'currentColor', strokeWidth: 2 },

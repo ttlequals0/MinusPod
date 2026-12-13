@@ -316,6 +316,11 @@ def _episode_base_json(ep, *, slug=None, is_local=False, is_youtube=False, stora
         # Stable Process/Reprocess eligibility: a completed episode that is
         # queued again reverts to 'pending', so status alone flips the label.
         'hasBeenProcessed': bool(ep.get('has_been_processed')),
+        # Retention or Delete reset a processed episode and cleared both files; a local
+        # re-upload under the same id is discovered again but has its original back.
+        'audioRemoved': (ep['status'] == EpisodeStatus.DISCOVERED
+                         and bool(ep.get('has_been_processed'))
+                         and not ep.get('processed_file') and not ep.get('original_file')),
         'sponsorBlock': _sponsorblock_json(ep) if is_youtube else None,
         'rating': common.rating_json(ep),
     }

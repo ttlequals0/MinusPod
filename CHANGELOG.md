@@ -8,6 +8,16 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
+## [2.104.20] - 2026-12-13
+
+### Added
+
+- An episode that was processed before and no longer has its audio shows an "Audio removed" chip next to its Discovered status. The chip appears in episode lists, on the dashboard and on the episode page. Retention, Delete and "Clear all processed audio" all remove audio this way. The episode page also says that the audio is processed again when a podcast app requests it. The chip is hidden while the episode is queued or processing. API: episodes carry `audioRemoved`. (#1199)
+
+### Fixed
+
+- A feed document that the host cuts off partway no longer delays new episodes. MinusPod still rejects the document, keeps the stored episodes and retries. It now also takes new episodes from the complete items before the cut and queues them. Before, nothing was read from the document until the host served a whole one, which could take hours.
+
 ## [2.104.19] - 2026-12-12
 
 ### Changed

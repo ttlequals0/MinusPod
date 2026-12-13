@@ -18398,6 +18398,9 @@ components:
         hasBeenProcessed:
           type: boolean
           description: Same meaning as EpisodeSummary.hasBeenProcessed, so a grouped dashboard row can label its action button without a second request.
+        audioRemoved:
+          type: boolean
+          description: Same meaning as EpisodeSummary.audioRemoved, so a dashboard row can show the Audio removed chip.
         artworkUrl:
           type:
             - string
@@ -18581,6 +18584,9 @@ components:
         hasBeenProcessed:
           type: boolean
           description: True when this episode has a processed output on record, independent of its current status. A completed episode queued again reverts to status pending, so clients use this rather than status to choose between a Process and a Reprocess label.
+        audioRemoved:
+          type: boolean
+          description: True when the episode is discovered, has a completed run on record, and no processed or original audio file remains, which is what retention, Delete or Clear all processed audio leave behind. Such an episode is processed again when a podcast app requests it or Reprocess is used.
         artworkUrl:
           type: [string, 'null']
           description: Episode cover declared by the publisher. Null when the episode declares none, or when the URL is not https and would be blocked as mixed content; clients fall back to the feed artwork. A local feed has no publisher, so this instead falls back to /api/v1/feeds/{slug}/episodes/{episode_id}/artwork whenever the episode has a cached cover (an upload or embedded-artwork extraction), and stays null only when it has none.

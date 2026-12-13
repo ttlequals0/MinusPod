@@ -232,6 +232,23 @@ describe('DashboardEpisodeGroups: projection fields', () => {
     expect(screen.getByTitle('Transcription timed out')).toBeTruthy();
   });
 
+  it('shows the Audio removed chip on a dashboard row from the summary field', () => {
+    const purged = { ...feed, latestEpisodes: [
+      episodeSummary({ id: 'purged', status: 'discovered', hasBeenProcessed: true, audioRemoved: true }),
+      episodeSummary({ id: 'fresh', status: 'discovered', audioRemoved: false }),
+    ] };
+    renderGroups([purged]);
+    expect(screen.getAllByText('Audio removed')).toHaveLength(1);
+  });
+
+  it('hides the Audio removed chip on a dashboard row that is queued again', () => {
+    const queued = { ...feed, latestEpisodes: [
+      episodeSummary({ id: 'again', status: 'discovered', hasBeenProcessed: true, audioRemoved: true, jobState: 'queued' }),
+    ] };
+    renderGroups([queued]);
+    expect(screen.queryByText('Audio removed')).toBeNull();
+  });
+
   it('offers Process or Reprocess from hasBeenProcessed', async () => {
     const user = userEvent.setup();
     renderGroups([feed]);

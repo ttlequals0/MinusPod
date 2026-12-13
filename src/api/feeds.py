@@ -1165,6 +1165,7 @@ def _episode_summary_json(ep, *, slug, is_local, storage, job_states,
         'durationSkipped': base['durationSkipped'],
         'passthroughEnabled': base['passthroughEnabled'],
         'hasBeenProcessed': base['hasBeenProcessed'],
+        'audioRemoved': base['audioRemoved'],
         'description': truncate(description, 200) if description else None,
     }
 
