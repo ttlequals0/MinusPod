@@ -17,11 +17,11 @@ const DEFAULT_COPY: ReprocessMenuCopy = {
   },
   full: {
     subtitle: 'Skip patterns, AI only',
-    tooltip: 'Skip pattern DB, AI analyzes everything fresh',
+    tooltip: 'Skip patterns; AI analyzes everything fresh',
   },
   redetect: {
     subtitle: 'Keep transcript, re-cut',
-    tooltip: 'Re-run ad detection and re-cut using the existing transcript (skips re-transcription)',
+    tooltip: 'Re-detect ads and re-cut from the existing transcript',
   },
 };
 
@@ -32,7 +32,7 @@ const YOUTUBE_COPY: ReprocessMenuCopy = {
   },
   full: {
     subtitle: 'Marks, patterns + pass 1 LLM',
-    tooltip: 'Also run pass 1 LLM detection even though SponsorBlock has marks',
+    tooltip: 'Also run pass 1 LLM detection despite SponsorBlock marks',
   },
   redetect: {
     subtitle: 'Keep transcript, add pass 1 LLM',

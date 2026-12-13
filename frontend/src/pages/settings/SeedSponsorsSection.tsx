@@ -28,7 +28,7 @@ function SeedSponsorsSection({
   return (
     <CollapsibleSection
       title="Seed sponsors"
-      subtitle="Choose which prompts see the known-sponsor list. All on by default."
+      subtitle="Choose which prompts see the known-sponsor list."
     >
       <LlmGate disabled={!llmEnabled} id="seed-sponsors" className="space-y-6">
         <div>
@@ -69,7 +69,7 @@ function SeedSponsorsSection({
             <span className="text-sm font-medium text-foreground">Reviewer</span>
           </label>
           <p className="mt-2 text-sm text-muted-foreground">
-            Include the known-sponsor list when the reviewer checks each detection. Turning this off makes the reviewer an independent second opinion.
+            Includes the known-sponsor list in the reviewer's checks. Off makes it an independent second opinion.
           </p>
         </div>
 

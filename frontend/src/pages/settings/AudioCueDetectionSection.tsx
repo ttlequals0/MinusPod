@@ -7,7 +7,7 @@ import { labelBase, inputBase } from '../../components/fieldStyles';
 import { subHeading, subCard } from '../../components/pageStyles';
 
 export const BLOCK_REACH_HELP =
-  'When an ad-break cue is followed by ads within this many seconds, the cut starts at the cue and gaps between those ads are cut too. 0 turns it off.';
+  'If ads follow an ad-break cue within this many seconds, the cut starts at the cue and the gaps between them are cut. 0 turns it off.';
 
 export interface AudioCueState {
   enabled: boolean;
@@ -85,7 +85,7 @@ function AudioCueDetectionSection({ audioCue, onChange }: AudioCueDetectionSecti
   return (
     <CollapsibleSection
       title="Audio cue detection"
-      subtitle="Detects a short ding/stinger some shows play before an ad break and feeds it to the detector as a timing hint. Off by default."
+      subtitle="Detects the short ding or stinger some shows play before an ad break and passes it to the detector as a timing hint."
     >
       <div className="space-y-6">
         <div>
@@ -100,7 +100,7 @@ function AudioCueDetectionSection({ audioCue, onChange }: AudioCueDetectionSecti
             </span>
           </label>
           <p className="mt-2 text-sm text-muted-foreground ml-14">
-            Adds one ffmpeg pass per episode to find a recurring non-spoken cue. A cue sharpens the boundary of an ad another detector found. It marks ads on its own only when a template is set to cut or cue pairs create ads.
+            Adds one ffmpeg pass per episode to find a recurring cue that sharpens ad boundaries. Cues create ads only via cut templates or cue pairs.
           </p>
         </div>
 
@@ -143,7 +143,7 @@ function AudioCueDetectionSection({ audioCue, onChange }: AudioCueDetectionSecti
                     <span className="text-sm text-muted-foreground">Hz</span>
                   </div>
                   <p className="mt-2 text-sm text-muted-foreground">
-                    The band the cue lives in. Chimes and bells usually sit between roughly 1.5 and 8 kHz; widen or shift it if your show's cue is lower or higher. The low edge must be below the high edge.
+                    Frequency band to search. Chimes and bells usually sit between 1.5 and 8 kHz. The low edge must be below the high edge.
                   </p>
                 </div>
 
@@ -164,7 +164,7 @@ function AudioCueDetectionSection({ audioCue, onChange }: AudioCueDetectionSecti
                     <span className="text-sm text-muted-foreground">dB above baseline (1-40)</span>
                   </div>
                   <p className="mt-2 text-sm text-muted-foreground">
-                    How far above the in-band speech baseline a sound must rise to count as a cue. Lower catches quieter cues but adds false positives.
+                    How far above the speech baseline a sound must rise to count. Lower catches quieter cues with more false positives.
                   </p>
                 </div>
 
@@ -185,7 +185,7 @@ function AudioCueDetectionSection({ audioCue, onChange }: AudioCueDetectionSecti
                     <span className="text-sm text-muted-foreground">{formatPercent(audioCue.minConfidence)} (0% to 100%)</span>
                   </div>
                   <p className="mt-2 text-sm text-muted-foreground">
-                    Drop cues weaker than this. The model is never shown a cue below 80% confidence regardless of this value.
+                    Drop cues weaker than this. The model never sees a cue below 80% confidence regardless.
                   </p>
                 </div>
 
@@ -204,7 +204,7 @@ function AudioCueDetectionSection({ audioCue, onChange }: AudioCueDetectionSecti
               <div>
                 <h4 className={subHeading}>Matching templates</h4>
                 <p className="text-xs text-muted-foreground mt-0.5">
-                  Scores saved cue templates against new episodes. Minimum confidence (above) and template match score also gate which cues reach ad cutting.
+                  Scores saved cue templates against new episodes. Cues must also pass the minimum confidence above.
                 </p>
               </div>
               <div className="space-y-5">
@@ -225,14 +225,12 @@ function AudioCueDetectionSection({ audioCue, onChange }: AudioCueDetectionSecti
                     <span className="text-sm text-muted-foreground">{formatPercent(audioCue.templateScore)} (0% to 99%)</span>
                   </div>
                   <p className="mt-2 text-sm text-muted-foreground">
-                    Match score a marked cue must reach on another episode. Lower catches more
-                    and risks false matches. A cue still needs 80% confidence to affect a cut,
-                    so a lower value here only surfaces weaker cues in diagnostics.
+                    Match score a marked cue must reach on another episode. Lower catches more but risks false matches.
                   </p>
                 </div>
 
                 {numRow('formantAttenDb', 'audioCueFormantAttenDb', 'Voiceover attenuation (dB)', 0, 24, 1, 0,
-                  'When a saved cue is music under a voiceover that varies per episode, attenuate the 800-3400 Hz speech band so matching keys on the constant bed. 0 = off. Only that band is touched, so bass beds and high chimes are unaffected.')}
+                  'Attenuates the 800-3400 Hz speech band so matching keys on a music bed under a varying voiceover. 0 = off.')}
               </div>
             </div>
 
@@ -265,7 +263,7 @@ function AudioCueDetectionSection({ audioCue, onChange }: AudioCueDetectionSecti
                 {numRow('pairMaxBreakSeconds', 'audioCuePairMaxBreakSeconds', 'Cue-pair maximum break (s)', 1, 3600, 30, 480,
                   'Longest span between two cues that may form a synthesized ad.')}
                 {numRow('pairMaxBreakFraction', 'audioCuePairMaxBreakFraction', 'Cue-pair maximum break (fraction of episode)', 0, 1, 0.05, 0.5,
-                  'Reject a cue pair spanning more than this fraction of the episode. A short-episode backstop against a pair bracketing most of the show. 0 disables it.')}
+                  'Reject a cue pair spanning more than this fraction of the episode. 0 disables it.')}
 
                 <div>
                   <label className="flex items-center gap-3 cursor-pointer">
@@ -280,7 +278,7 @@ function AudioCueDetectionSection({ audioCue, onChange }: AudioCueDetectionSecti
                     <ExperimentalBadge />
                   </label>
                   <p className="mt-2 text-sm text-muted-foreground ml-14">
-                    When two high-confidence cues bracket a break the model missed, create a cue-only ad for the reviewer to check. Off by default - turn it on once you trust the matcher on this feed.
+                    When two high-confidence cues bracket a break the model missed, creates a cue-only ad for the reviewer to check.
                   </p>
                 </div>
 
@@ -296,7 +294,7 @@ function AudioCueDetectionSection({ audioCue, onChange }: AudioCueDetectionSecti
                     </span>
                   </label>
                   <p className="mt-2 text-sm text-muted-foreground ml-14">
-                    Cut every match of a cue template on its own, with no ad next to it. Each template and feed can override this. The feed's category action for the cue type decides the outcome.
+                    Cuts every cue template match on its own, with no ad next to it. The feed's category action for the cue type sets the outcome.
                   </p>
                 </div>
               </div>

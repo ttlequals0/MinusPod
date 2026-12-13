@@ -235,6 +235,8 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 **Offline queue** - An opt-in hold that parks an episode when the LLM provider or Whisper endpoint is unreachable, probes the service every few minutes, and re-queues the episode once it answers. It does not stop the queue: everything not waiting on that service keeps processing. [Configuration > Offline Queue](configuration.md#offline-queue)
 
+**One-line pattern match** - A text pattern match that found only an ad's opening or closing line, so the span is just that line. When it is too short to cut, it is held as "Unverified pattern bounds" and the Ad Reviewer looks for the other end. The marker carries `pattern_open_edge` (`start` or `end`) for the end not yet placed. [How It Works > Held for Review](how-it-works.md#held-for-review)
+
 **OPML** - A portable list of podcast subscriptions. Export all or selected feeds using their original URLs or MinusPod's ad-free URLs, then import the file into another podcast app. [Web Interface > OPML export](web-interface.md#opml-export)
 
 **Opening window exclusion** - A global or per-feed number of seconds at the start of an episode during which ad markers are ignored, so a show's opening cue is not cut as an ad. [Configuration > Detection Tuning](configuration.md#opening-window-exclusion)
@@ -266,6 +268,8 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 **Pattern Cleanup** - Reviews learned text patterns with an LLM and suggests trims, splits, sponsor corrections, category changes, and disabling unused or unreliable patterns. It supports scheduled and manual runs, with a separate provider and model choice. An optional switch also fixes new patterns automatically. [Pattern Cleanup](pattern-cleanup.md)
 
 **Podping** - An opt-in listener that watches the Hive blockchain for publish notifications and refreshes a matching feed immediately. The RPC server list is editable in settings and through the API; System Health shows the active node and checks every fallback every five minutes or on demand. Scheduled polling continues either way. [Podcasting 2.0 > Podping](podcasting-2.0.md#podping)
+
+**Precise cut edges** - A global setting (`preciseCutEdges`) that moves each cut edge up to 1.5 seconds into the nearest pause, so no cut splits a word. Edges you confirmed, edges the reviewer locked, cue cuts and fingerprint match edges stay where they are. See also Silence snap. [Configuration > Precise cut edges](configuration.md#precise-cut-edges)
 
 **Preparing stage** - The first stage a job shows in the status bar, before any download or transcription starts. A run that reuses a retained original, such as a local-feed reprocess or re-detect, stays in Preparing and never shows Downloading. [How It Works](how-it-works.md)
 
@@ -357,7 +361,7 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 **Short ask** - A 2 to 40 second host ask (subscribe, rate, the host's own promotion) or sponsor thank-you that the model flags when Detect short host asks and sponsor thanks is on. It keeps its segment category and follows that category's action. [Configuration > Segment categories](configuration.md#segment-categories)
 
-**Silence snap** - Nudging a cut boundary to the nearest silence so the edit lands between words instead of inside one. [Audio Cues > Silence snap](audio-cues.md#silence-snap)
+**Silence snap** - Nudging a cut boundary to the nearest silence so the edit lands between words instead of inside one. See Precise cut edges for the global setting that goes further. [Audio Cues > Silence snap](audio-cues.md#silence-snap)
 
 **Skipped pattern (AdSieve)** - A pattern the server sent that this MinusPod cannot accept. It is counted and not retried until the server changes it or a MinusPod update changes the rules that refused it. [AdSieve (Beta) > Receiving patterns](adsieve.md#receiving-patterns)
 
@@ -395,7 +399,7 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 ## T
 
-**Text pattern** - A learned chunk of ad transcript matched against new episodes by similarity. Deterministic: if the same ad copy appears, it hits. [How It Works > Pattern Learning](how-it-works.md#pattern-learning)
+**Text pattern** - A learned chunk of ad transcript matched against new episodes by similarity. Deterministic: if the same ad copy appears, it hits. See One-line pattern match for a hit on only one end of an ad. [How It Works > Pattern Learning](how-it-works.md#pattern-learning)
 
 **Text recurrence hint** - An optional signal that flags transcript spans repeating near-verbatim across a show's last two or more episodes (intros, credits, boilerplate) and passes them to pass 1 detection as a hint. Off by default, and never enough alone to cut anything. [Configuration > Text recurrence hints](configuration.md#text-recurrence-hints)
 

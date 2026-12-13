@@ -590,7 +590,7 @@ describe('Add audio to pattern from the source episode', () => {
     renderAudioModal(makePattern());
     const button = await screen.findByRole('button', { name: 'Add audio to pattern' }) as HTMLButtonElement;
     expect(button.disabled).toBe(true);
-    expect(button.getAttribute('aria-describedby')).toBe(screen.getByText(/No source audio is available/).id);
+    expect(button.getAttribute('aria-describedby')).toBe(screen.getByText(/No source audio\./).id);
     await userEvent.click(button);
     expect(mockGetEpisode).not.toHaveBeenCalled();
   });
@@ -602,7 +602,7 @@ describe('Add audio to pattern from the source episode', () => {
     expect(button.disabled).toBe(true);
     const reason = screen.getByText('Waiting for its automatic review. Add audio after Pattern Cleanup has reviewed this pattern.');
     expect(button.getAttribute('aria-describedby')).toBe(reason.id);
-    expect(screen.queryByText(/No source audio is available/)).toBeNull();
+    expect(screen.queryByText(/No source audio\./)).toBeNull();
   });
 });
 
@@ -799,7 +799,7 @@ describe('Audio tab reasons', () => {
   it('names the other route when no episode can source the audio', async () => {
     mockGetPatternAudio.mockResolvedValue({ ...NO_AUDIO, addSource: null });
     renderAudioModal(makePattern());
-    expect(await screen.findByText(/Use Add audio to pattern on a text pattern detection in the Detected ads tab or on the episode page/)).toBeDefined();
+    expect(await screen.findByText(/Use Add audio to pattern on a text pattern detection in Detected ads or on the episode page/)).toBeDefined();
   });
 
   it('does not give that reason when a source is offered', async () => {

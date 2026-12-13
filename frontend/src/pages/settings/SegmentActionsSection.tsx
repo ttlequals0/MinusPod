@@ -33,7 +33,7 @@ function SegmentActionsSection({
       <div className="space-y-6">
         <div>
           <p className="text-sm text-muted-foreground">
-            Choose what happens to each kind of detected segment. Remove cuts it out, Beep replaces it with a tone, Keep leaves it in. Mark leaves it in and adds a chapter a player can skip.
+            Remove cuts a segment, Beep replaces it with a tone, Keep leaves it, Mark leaves it and adds a skippable chapter.
           </p>
           <div className="mt-3 space-y-2">
             {SEGMENT_CATEGORIES.map((category) => (
@@ -81,7 +81,7 @@ function SegmentActionsSection({
             </span>
           </label>
           <p className="mt-2 text-sm text-muted-foreground">
-            Finds short host asks (subscribe, rate, the host's own promotion, sponsor thank-yous; 2-40 s). Each one follows the action set for its category. Off by default.
+            Finds short host asks (subscribe, rate, own promotion, sponsor thank-yous; 2-40 s). Each follows its category's action.
             Applies to feeds that have not set their own value.
           </p>
         </div>

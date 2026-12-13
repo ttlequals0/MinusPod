@@ -387,8 +387,8 @@ describe('AdDetectionSection: hold for review toggle', () => {
     render(<Harness onCommit={() => {}} />);
     const sw = screen.getByRole('switch', { name: 'Hold uncertain detections for review' });
     expect(sw.getAttribute('aria-checked')).toBe('false');
-    expect(screen.getByText(/uncertain detections wait in Ad review and stay in the audio until you approve them/)).toBeTruthy();
-    expect(screen.getByText(/they are left in and listed as Not cut, and a long ad the model is confident about is cut instead of held/)).toBeTruthy();
+    expect(screen.getByText(/Uncertain detections stay in the audio and wait in Ad review for approval/)).toBeTruthy();
+    expect(screen.getByText(/they are listed as Not cut/)).toBeTruthy();
   });
 
   it('turns on when clicked and is not gated by the LLM provider', async () => {

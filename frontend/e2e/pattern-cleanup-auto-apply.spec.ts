@@ -90,7 +90,7 @@ for (const width of WIDTHS) {
           // The help text sits under the nested switch label, past the parent's indent.
           if (width >= 640) {
             const parentHelp = (await page.getByText(/^Only learned patterns/).boundingBox())!;
-            const childHelp = (await page.getByText(/^Patterns learned while an episode/).boundingBox())!;
+            const childHelp = (await page.getByText(/^Trims or splits new patterns/).boundingBox())!;
             expect(childHelp.x).toBeGreaterThan(parentHelp.x);
           }
           await expectNoHorizontalScroll(page);

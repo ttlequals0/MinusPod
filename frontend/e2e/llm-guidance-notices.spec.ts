@@ -75,7 +75,7 @@ test('settings explain what running without an LLM means', async ({ page }, info
   await page.goto('settings');
   await page.getByRole('button', { name: /^AI and transcription/ }).click();
   const notice = page.getByTestId('no-llm-notice');
-  await expect(notice).toContainText('MinusPod only cuts ads it already knows');
+  await expect(notice).toContainText('No LLM: only ads MinusPod already knows are cut');
   await expect(notice.getByRole('link')).toHaveAttribute('href', /#running-without-an-llm$/);
   await checkNotice(page, notice, `no-llm-settings-${info.project.name}`);
   await expect(page.getByTestId('ad-reviewer-recommended')).toHaveCount(0);

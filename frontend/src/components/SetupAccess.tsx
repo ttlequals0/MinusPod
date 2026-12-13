@@ -10,7 +10,7 @@ const envName = 'font-mono text-xs bg-muted px-1 py-0.5 rounded';
 export function setupErrorMessage(err: unknown): string {
   if (err instanceof ApiError && err.status === 403) return 'That setup token is not correct.';
   if (err instanceof ApiError && err.status === 429) return `Too many attempts. Try again in ${formatLockoutWait(lockoutSeconds(err))}.`;
-  return getErrorMessage(err, 'Could not set the password. Please try again.');
+  return getErrorMessage(err, 'Could not set the password. Try again.');
 }
 
 export function SetupEnvName({ children }: { children: string }) {

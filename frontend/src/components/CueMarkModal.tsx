@@ -853,7 +853,7 @@ function CueMarkModal({
                 />
                 <span>
                   {cueType === 'content_transition'
-                    ? 'This marks a content transition: it is never cut on its own, and may or may not sit next to an ad.'
+                    ? 'A content transition is never cut on its own and may or may not sit next to an ad.'
                     : 'This is show content (intro or outro), not an ad. It will be marked non-ad and never cut.'}
                 </span>
               </label>
@@ -897,7 +897,7 @@ function CueMarkModal({
         )}
 
         <p className="text-xs text-muted-foreground mt-3 border-t border-border pt-3">
-          Matched by sound alone - if it also plays outside ad breaks, cuts can land wrong.
+          Matched by sound alone. If it also plays outside ad breaks, cuts can land wrong.
         </p>
         </div>
 

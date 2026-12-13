@@ -21,7 +21,7 @@ def _seg(start, end, text):
 
 
 def _case2_segments():
-    return json.loads((FIXTURE / 'case2_example_northguard_hole.json').read_text())['segments']
+    return json.loads((FIXTURE / 'case2_example_acme_hole.json').read_text())['segments']
 
 
 def _repair(tmp_path, segments, decoded, skip=()):
@@ -44,7 +44,7 @@ def _repair(tmp_path, segments, decoded, skip=()):
     return added, empty, decode, chunks
 
 
-RECOVERED = [_seg(0.0, 10.0, 'This episode is sponsored by NorthGuard. The quiet part about'),
+RECOVERED = [_seg(0.0, 10.0, 'This episode is sponsored by Acme. The quiet part about'),
              _seg(10.0, 20.0, 'quiet garden stories is that they sound like calm weather.')]
 
 
@@ -74,7 +74,7 @@ def test_repair_keeps_sparse_segment_when_not_denser(tmp_path):
     segments = _case2_segments()
     sparse = next(s for s in segments if s['start'] == 114.78)
     added, empty, _decode, _chunks = _repair(
-        tmp_path, segments, [_seg(0.0, 20.0, 'I am Alex Reeder')])
+        tmp_path, segments, [_seg(0.0, 20.0, 'I am Alex Doe')])
     assert added == []
     assert sparse in segments
     assert empty == [{'start': 114.78, 'end': 144.76, 'reason': 'not_denser'}]

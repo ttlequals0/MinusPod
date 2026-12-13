@@ -716,6 +716,8 @@ class TextMatch:
     span_estimated: bool = False
     # 'start' (intro) or 'end' (outro): the only edge grounded in matched text.
     length_anchor: str | None = None
+    # Edge neither phrase nor duration placed: 'start' (outro-only) or 'end' (intro-only).
+    open_edge: str | None = None
     # Real matched-text time bounds, for capping label reach when
     # span_estimated is True. None when not applicable.
     text_start: float | None = None
@@ -1474,6 +1476,7 @@ class TextPatternMatcher:
                         # Only the intro is grounded: the ad's length runs from its start.
                         end_time, span_estimated = scanned_end, False
                         length_anchor = 'start' if scanned_end is None else None
+                        open_edge = None
                         if end_time is None:
                             end_time = self._estimate_end_from_duration(pattern, start_time)
                             span_estimated = end_time is not None
@@ -1485,6 +1488,7 @@ class TextPatternMatcher:
                             if span_estimated is None:
                                 continue
                             end_time = intro_text_end
+                            open_edge = 'end'
 
                         matches.append(TextMatch(
                             pattern_id=pattern.id,
@@ -1500,6 +1504,7 @@ class TextPatternMatcher:
                             text_start=start_time,
                             text_end=intro_text_end if span_estimated else end_time,
                             length_anchor=length_anchor,
+                            open_edge=open_edge,
                         ))
 
                 # Check outro phrases
@@ -1523,6 +1528,7 @@ class TextPatternMatcher:
                         # Only the outro is grounded: the ad's length runs up to its end.
                         start_time, span_estimated = scanned_start, False
                         length_anchor = 'end' if scanned_start is None else None
+                        open_edge = None
                         if start_time is None:
                             start_time = self._estimate_start_from_duration(pattern, end_time)
                             span_estimated = start_time is not None
@@ -1534,6 +1540,7 @@ class TextPatternMatcher:
                             if span_estimated is None:
                                 continue
                             start_time = outro_text_start
+                            open_edge = 'start'
 
                         matches.append(TextMatch(
                             pattern_id=pattern.id,
@@ -1549,6 +1556,7 @@ class TextPatternMatcher:
                             text_start=outro_text_start if span_estimated else start_time,
                             text_end=end_time,
                             length_anchor=length_anchor,
+                            open_edge=open_edge,
                         ))
 
         except Exception as e:
@@ -1850,6 +1858,8 @@ class TextPatternMatcher:
                     # earlier intro start or the later outro end); otherwise no single edge.
                     length_anchor=(current.length_anchor
                                    if current.length_anchor == match.length_anchor else None),
+                    open_edge=(current.open_edge
+                               if current.open_edge == match.open_edge else None),
                     text_start=min(text_starts) if text_starts else None,
                     text_end=max(text_ends) if text_ends else None,
                     start_unplaced=start_unplaced,

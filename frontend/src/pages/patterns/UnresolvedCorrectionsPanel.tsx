@@ -172,7 +172,7 @@ function CorrectionRow({ correction, selected, onSelected }: CorrectionRowProps)
           onCancel={() => setConfirmDelete(false)}
           onConfirm={() => deleteMutation.mutate()}
         >
-          <p>This permanently removes this saved correction record. It does not change source patterns, media, or feeds.</p>
+          <p>Permanently removes this saved correction. Patterns, media and feeds are unchanged.</p>
         </ConfirmModal>
       )}
     </li>
@@ -271,7 +271,7 @@ export default function UnresolvedCorrectionsPanel() {
               ))}
             </ul>
             {bulkAction && <ConfirmModal title={bulkAction === 'assign' ? `Assign ${selectedLabel} to ${selectedFeed?.podcast_title || bulkSlug}?` : `Delete ${selectedLabel}?`} confirmLabel={bulkAction === 'assign' ? `Assign ${selectedLabel}` : `Delete ${selectedLabel}`} busyLabel={bulkAction === 'assign' ? 'Assigning...' : 'Deleting...'} pending={bulkMutation.isPending} onCancel={closeBulkAction} onConfirm={() => bulkMutation.mutate({ action: bulkAction, correctionIds: activeIds, slug: bulkAction === 'assign' ? bulkSlug : undefined })}>
-              <p>{bulkAction === 'assign' ? 'The selected corrections will be assigned to this feed.' : 'This permanently removes the selected unassigned corrections. Patterns, media, and feeds are unchanged.'}</p>
+              <p>{bulkAction === 'assign' ? 'The selected corrections will be assigned to this feed.' : 'Permanently removes the selected unassigned corrections. Patterns, media and feeds are unchanged.'}</p>
               {bulkMutation.error && <p role="alert" className="mt-3 text-sm text-destructive">{(bulkMutation.error as Error).message}</p>}
             </ConfirmModal>}
           </>)}

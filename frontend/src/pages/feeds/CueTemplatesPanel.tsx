@@ -549,7 +549,7 @@ function CueTemplatesPanel({ slug }: Props) {
                             />
                           </div>
                           <p id={`cut-matches-help-${t.id}`} className="text-xs text-muted-foreground">
-                            Cuts every match of this cue on its own. The feed's category action for the cue type decides remove, keep or mark.
+                            Cuts every match of this cue on its own. The feed's category action decides remove, keep or mark.
                           </p>
                         </div>
                       )}
@@ -664,8 +664,8 @@ function CueTemplatesPanel({ slug }: Props) {
           <div className="mt-4 pt-4 border-t border-border">
             <h4 className={`${subHeading} mb-1`}>Cue health</h4>
             <p className="text-xs text-muted-foreground mb-3">
-              How this feed's cues have done across processed episodes. Use it to
-              decide whether to turn on Create ads from cue pairs.
+              Cue results across processed episodes. Use it to decide on Create ads
+              from cue pairs.
             </p>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               {([

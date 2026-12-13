@@ -4051,6 +4051,39 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
 
+  /episodes/{slug}/{episode_id}/corrections/{correction_id}:
+    delete:
+      tags:
+        - Episodes
+      summary: Delete one episode correction
+      description: >-
+        Deletes one correction row that belongs to this feed and episode, whatever its origin.
+        It does not change patterns, confirmation counts, fingerprints, audio, processing history
+        or the stored markers, so the effect shows on the next redetect or recut, when the
+        validator no longer sees the correction.
+      operationId: deleteEpisodeCorrection
+      parameters:
+        - $ref: '#/components/parameters/slug'
+        - $ref: '#/components/parameters/episode_id'
+        - $ref: '#/components/parameters/correction_id'
+      responses:
+        '200':
+          description: Correction deleted
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [deleted, correctionId]
+                properties:
+                  deleted: { type: boolean, const: true }
+                  correctionId: { type: integer }
+        '404':
+          description: Feed, episode or correction not found for this episode
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
   /episodes/processing/cancel-all:
     post:
       tags:
@@ -19919,6 +19952,10 @@ components:
           items:
             type: string
           description: Every detection stage that contributed to a merged marker. Absent on markers that were never merged and on markers saved before this field existed.
+        pattern_open_edge:
+          type: string
+          enum: [start, end]
+          description: Set on a text-pattern marker whose span is only the matched opening or closing line. Names the edge nothing placed (start for a closing-line match, end for an opening-line match). The marker is held as estimated_pattern_bounds until the reviewer places that edge. Absent otherwise and once the edge is placed.
         corroborated_by:
           type: string
           enum: [transition_pair, template_cue, volume_anomaly, splice_evidence, dai_differential, transcript_differential]

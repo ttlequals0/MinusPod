@@ -26,3 +26,16 @@ def test_frames_are_rms_dbfs_and_drop_the_partial_tail(monkeypatch):
 def test_unreadable_audio_gives_none(monkeypatch):
     assert _reader(monkeypatch, [1] * 320, returncode=1)(0.0, 1.0) is None
     assert _reader(monkeypatch, [1] * 320)(1.0, 1.0) is None
+
+
+def test_a_timeout_gives_none_and_the_path_follows_dash_i(monkeypatch):
+    seen = []
+
+    def run(cmd, **kwargs):
+        seen.append((cmd, kwargs))
+        raise audio.subprocess.TimeoutExpired(cmd, 1)
+    monkeypatch.setattr(audio.subprocess_registry, 'tracked_run', run)
+    assert audio.ffmpeg_energy_reader('-evil.mp3')(0.0, 1.0) is None
+    cmd, kwargs = seen[0]
+    assert isinstance(cmd, list) and cmd[cmd.index('-i') + 1] == '-evil.mp3'
+    assert kwargs['timeout'] and not kwargs.get('shell')

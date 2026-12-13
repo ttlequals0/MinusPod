@@ -63,8 +63,7 @@ function AdChaptersBlock({
       <div>
         <p className="text-sm font-medium text-foreground">Ad chapters</p>
         <p className="mt-2 text-sm text-muted-foreground">
-          Publish segments left in the audio as their own chapters, so apps that
-          skip by chapter can jump past them. Needs Generate Chapters.
+          Adds chapters for segments left in the audio so apps can skip them. Needs Generate Chapters.
         </p>
         {disabled && (
           <p className="mt-2 text-sm text-muted-foreground">
@@ -86,8 +85,7 @@ function AdChaptersBlock({
         disabled={disabled}
         label="Include segments waiting for review"
       >
-        Held segments get a chapter too, titled with the waiting-for-review
-        format. Rejecting one removes its chapter.
+        Held segments get a chapter too. Rejecting one removes its chapter.
       </ToggleRow>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

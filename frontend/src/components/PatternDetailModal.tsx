@@ -361,8 +361,8 @@ function PatternDetailModal({ pattern, onClose, onSave }: PatternDetailModalProp
                 ))}
               </select>
               <p id="pattern-category-help" className="text-xs text-muted-foreground mt-1">
-                Each feed's segment actions decide what happens to matches in
-                this category. Uncategorized patterns count as Sponsor.
+                Each feed's segment actions decide what happens to matches.
+                Uncategorized patterns count as Sponsor.
               </p>
             </div>
 

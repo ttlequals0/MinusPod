@@ -72,7 +72,7 @@ describe('AdSieveVoteButtons', () => {
     await waitFor(() => expect((screen.getByRole('button', { name: 'Downvote Acme' }) as HTMLButtonElement).disabled).toBe(false));
     await user.click(screen.getByRole('button', { name: 'Downvote Acme' }));
     const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByText(/turns the pattern off on this instance/)).toBeDefined();
+    expect(within(dialog).getByText(/turns it off here/)).toBeDefined();
     expect(mockVote).not.toHaveBeenCalled();
     const reasons = within(dialog).getAllByRole('option').map((o) => (o as HTMLOptionElement).value);
     expect(reasons).toEqual(['false_positive', 'wrong_sponsor', 'not_an_ad', 'contaminated_text', 'other']);

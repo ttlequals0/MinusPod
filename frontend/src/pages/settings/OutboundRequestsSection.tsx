@@ -19,14 +19,14 @@ const FIELDS: { key: FieldKey; label: string; help: string }[] = [
   {
     key: 'downloadUserAgent',
     label: 'Audio, artwork, and chapters',
-    help: 'Sent when downloading media. Some hosts refuse browser identifiers '
-      + 'older than a version they consider current, which reads as a 403.',
+    help: 'Sent when downloading media. Some hosts return 403 for browser '
+      + 'identifiers older than a version they consider current.',
   },
   {
     key: 'feedUserAgent',
     label: 'RSS feeds',
     help: 'Sent when fetching feeds. Some hosts answer only a declared podcast '
-      + 'client, so keep this one an honest application identifier.',
+      + 'client, so keep it an honest application identifier.',
   },
 ];
 
@@ -104,8 +104,7 @@ function OutboundRequestsSection() {
             </span>
           </label>
           <p className="mt-2 text-sm text-muted-foreground">
-            Adds the query string to download logs, where a signed CDN token
-            usually sits. Leave it off unless you are debugging a refusal.
+            Includes the query string, which often holds a signed CDN token, in download logs. Enable only to debug a refusal.
           </p>
         </div>
 

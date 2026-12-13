@@ -15,7 +15,7 @@ SEGS = [
 
 
 def _fake_word_snap(ads, *args, **kwargs):
-    """The word snap moved the end into the pause after the sentence (3815.00, as on a recorded episode)."""
+    """The word snap moved the end into the pause after the sentence."""
     ads[0]['end'] = 3815.0
     ads[0]['edge_snap'] = {'end': {'acoustic': True}}
     ads[0]['edge_pause_s'] = {'end': 0.3}

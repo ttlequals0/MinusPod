@@ -1063,7 +1063,7 @@ function AdReviewModal({
                         : 'bg-background text-muted-foreground hover:bg-secondary'
                     } ${!hasOriginal ? 'opacity-40 cursor-not-allowed' : ''} ${focusRing}`}
                     title={hasOriginal
-                      ? 'Play the pre-cut audio at the ads original timestamps'
+                      ? "Play the pre-cut audio at the ad's original timestamps"
                       : 'Original audio not retained for this episode'}
                   >
                     Original

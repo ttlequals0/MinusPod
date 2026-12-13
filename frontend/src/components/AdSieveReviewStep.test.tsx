@@ -216,7 +216,7 @@ describe('AdSieveReviewStep', () => {
     mockSystem.mockResolvedValue({ patternServer: { holdUntil: '2999-01-01T12:00:00Z' } });
     renderStep();
     await userEvent.click(screen.getByRole('checkbox', { name: 'Send this pattern to AdSieve' }));
-    expect(await screen.findByText(/Patterns sent now wait in the send queue until the limit resets\./)).toBeDefined();
+    expect(await screen.findByText(/Patterns sent now wait in the send queue\./)).toBeDefined();
     expect(screen.getByRole('button', { name: 'Retry now' })).toBeDefined();
     expect((screen.getByRole('button', { name: 'Send 1 pattern' }) as HTMLButtonElement).disabled).toBe(false);
   });
@@ -236,7 +236,7 @@ describe('AdSieveReviewStep', () => {
     }) });
     for (const box of screen.getAllByRole('checkbox', { name: 'Send this pattern to AdSieve' })) await userEvent.click(box);
     await userEvent.click(screen.getByRole('button', { name: 'Send 2 patterns' }));
-    expect(await screen.findByText(/^1 pattern waiting in the send queue\. It goes out after /)).toBeDefined();
+    expect(await screen.findByText(/^1 pattern queued, sending after /)).toBeDefined();
     expect(screen.queryByText('Sent to AdSieve. Results appear here as they arrive.')).toBeNull();
     expect(screen.getByRole('button', { name: 'Retry now' })).toBeDefined();
     expect(screen.getByText('Too short.')).toBeDefined();
@@ -248,7 +248,7 @@ describe('AdSieveReviewStep', () => {
     await userEvent.click(screen.getByRole('checkbox', { name: 'Send this pattern to AdSieve' }));
     await userEvent.click(screen.getByRole('button', { name: 'Send 1 pattern' }));
     expect(await screen.findByText(/^Sent to AdSieve\./)).toBeDefined();
-    expect(screen.queryByText(/waiting in the send queue/)).toBeNull();
+    expect(screen.queryByText(/queued, sending after/)).toBeNull();
   });
 
   it('explains a version pause and a rate limit and keeps Send off', async () => {

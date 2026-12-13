@@ -191,7 +191,7 @@ describe('YouTubeSection', () => {
     const alerts = await screen.findAllByRole('alert');
     expect(alerts).toHaveLength(1);
     expect(alerts[0].textContent).toContain('Submissions and voting are enabled, but no SponsorBlock private user ID is saved. Save or generate one below to enable them.');
-    expect(screen.getByText(/on the episode page under Detected ads/)).toBeDefined();
+    expect(screen.getByText(/Adds vote buttons to SponsorBlock segments/)).toBeDefined();
   });
 
   it('saves cookies and shows the status', async () => {
@@ -262,7 +262,7 @@ describe('YouTubeSection', () => {
       expect(await screen.findByText(NEW_ID)).toBeDefined();
       expect(screen.getByRole('button', { name: 'Copy' })).toBeDefined();
       expect(screen.getByRole('button', { name: 'Hide' }).getAttribute('aria-pressed')).toBe('true');
-      expect(screen.getByText(/Keep this private\. Anyone with it can submit as you\./)).toBeDefined();
+      expect(screen.getByText(/Keep this private; anyone with it can submit as you\./)).toBeDefined();
       expect(screen.queryByRole('button', { name: 'Generate' })).toBeNull();
     });
 

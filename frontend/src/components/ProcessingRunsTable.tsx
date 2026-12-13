@@ -49,7 +49,7 @@ function rssDeltaNote(runs: EpisodeProcessingRun[], rssDuration?: number | null)
   const delta = downloaded - rssDuration;
   if (Math.abs(delta) < RSS_DELTA_NOTE_SECONDS) return null;
   const direction = delta > 0 ? 'longer' : 'shorter';
-  return `The latest downloaded copy is ${formatElapsed(Math.abs(delta))} ${direction} ` +
+  return `The latest download is ${formatElapsed(Math.abs(delta))} ${direction} ` +
     'than the duration the feed declares. Dynamically inserted ad loads vary per download.';
 }
 

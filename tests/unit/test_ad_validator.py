@@ -3923,3 +3923,61 @@ def test_segment_alignment_is_computed_once_per_segment_across_members(monkeypat
                {'start': 0.0, 'end': 60.0, 'span_estimated': True}]
     assert not any(validator._pattern_member_unmeasured(m) for m in members)
     assert sorted(calls) == sorted(f'segment {i}' for i in range(6))
+
+
+def _one_edge_marker(**extra):
+    """A closing-line-only pattern match: the span is just the phrase, the start is open."""
+    return {'start': 78.48, 'end': 83.84, 'confidence': 0.9, 'sponsor': 'Acme',
+            'reason': 'Acme (pattern #7, closing line "visit acme dot example" 81%)',
+            'detection_stage': 'text_pattern', 'pattern_id': 7,
+            'pattern_open_edge': 'start', **extra}
+
+
+def _validate_one(ad):
+    return AdValidator(3600.0, [], splice_veto_enabled=False).validate([ad]).ads[0]
+
+
+def test_short_one_edge_match_is_held_for_review_not_rejected():
+    ad = _validate_one(_one_edge_marker())
+    flags = ad['validation']['flags']
+    assert ad['validation']['decision'] == Decision.REVIEW.value
+    assert ad['held_for_review'] is True
+    assert ad['hold_reason'] == HOLD_REASON_ESTIMATED_PATTERN
+    assert not any(f.startswith('ERROR') for f in flags)
+    assert any('Very short' in f for f in flags)
+    assert ad['pattern_open_edge'] == 'start'
+
+
+def test_short_one_edge_match_below_the_cut_threshold_is_rejected():
+    ad = _validate_one(_one_edge_marker(confidence=0.6))
+    assert ad['validation']['adjusted_confidence'] == pytest.approx(0.7)
+    assert ad['validation']['decision'] == Decision.REJECT.value
+    assert not ad.get('held_for_review')
+
+
+def test_short_one_edge_match_with_a_second_error_is_rejected():
+    validator = AdValidator(3600.0, [], splice_veto_enabled=False,
+                            false_positive_corrections=[{'start': 78.0, 'end': 84.0}])
+    ad = validator.validate([_one_edge_marker(confidence=0.97)]).ads[0]
+    assert ad['validation']['decision'] == Decision.REJECT.value
+    assert not ad.get('held_for_review')
+
+
+def test_short_llm_marker_is_still_rejected():
+    ad = _validate_one({'start': 78.48, 'end': 83.84, 'confidence': 0.95,
+                        'reason': 'Acme sponsor read', 'sponsor': 'Acme',
+                        'detection_stage': 'claude'})
+    assert ad['validation']['decision'] == Decision.REJECT.value
+    assert not ad.get('held_for_review')
+
+
+def test_short_text_pattern_marker_without_an_open_edge_is_still_rejected():
+    marker = _one_edge_marker()
+    del marker['pattern_open_edge']
+    assert _validate_one(marker)['validation']['decision'] == Decision.REJECT.value
+
+
+def test_long_enough_one_edge_marker_is_judged_normally():
+    ad = _validate_one(_one_edge_marker(start=50.0, end=83.84))
+    assert ad['validation']['decision'] == Decision.ACCEPT.value
+    assert not ad.get('held_for_review')

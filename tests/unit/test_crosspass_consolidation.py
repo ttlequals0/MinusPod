@@ -5,6 +5,7 @@ from tests.app_bootstrap import bootstrap
 
 bootstrap('crosspass_consolidation_test_')
 
+from ad_detector.silence_boundary_snap import _word_snap_skip
 from main_app import processing
 from main_app.pipeline import verify
 from audio_processor import AudioProcessor
@@ -28,7 +29,6 @@ def test_crosspass_plan_joins_touching_and_filler_gap_cuts():
 
 
 def test_crosspass_merge_keeps_the_candidate_edge_protection():
-    from ad_detector.silence_boundary_snap import _word_snap_skip
     segs = [{'start': 0.0, 'end': 90.0, 'text': 'content'}]
     pass1 = [_cut(100.0, 150.0, replacement_duration=1.0, edge_splice_anchor=['start', 'end'])]
     candidate = _cut(150.0, 220.0, edge_splice_anchor=['end'], dai_core_spans=[{'start': 160.0, 'end': 220.0}],
@@ -47,7 +47,6 @@ def test_crosspass_merge_keeps_the_candidate_edge_protection():
 
 
 def test_crosspass_merge_carries_candidate_alignment_and_dai_core():
-    from ad_detector.silence_boundary_snap import _word_snap_skip
     segs = [{'start': 0.0, 'end': 90.0, 'text': 'content'}]
     candidate = _cut(150.0, 220.0, dai_core_spans=[{'start': 160.0, 'end': 220.0}])
     merged = verify._crosspass_cut_plan(

@@ -59,6 +59,7 @@ from utils.markers import (
     measured_member_spans,
     HAS_UNPLACED_PATTERN_MEMBER,
     PATTERN_EDGE_UNPLACED,
+    PATTERN_OPEN_EDGE,
     merge_runs,
     note_fold,
     overlaps_any_span,
@@ -156,12 +157,16 @@ def user_trimmed_keep_ranges(corrections: list[dict]) -> list[dict]:
     return [{'start': lo, 'end': hi} for lo, hi in merge_runs(protected)]
 
 
+def hold_flag(reason: str) -> str:
+    return f"INFO: Held for review ({reason})"
+
+
 def _apply_hold(ad: dict, reason: str) -> str:
     """Set held_for_review state on the ad and return its hold flag text."""
     ad['held_for_review'] = True
     ad['hold_reason'] = reason
     ensure_hold_id(ad)
-    return f"INFO: Held for review ({reason})"
+    return hold_flag(reason)
 
 
 def _audio_changed_hold(start: float, end: float) -> dict:
@@ -286,6 +291,10 @@ def _adopt_later_marker_end(target: dict, source: dict) -> None:
         snap = source['tail_splice_snap']
         target['tail_splice_snap'] = dict(snap) if isinstance(snap, dict) else snap
     drop_stale_reviewer_locks(target)
+
+
+# Ends the INFO flag on a too-short one-edge pattern match; the reviewer drops it once the edge is placed.
+ONE_EDGE_SHORT_TAIL = ', one edge unplaced'
 
 
 class Decision(Enum):
@@ -1238,6 +1247,8 @@ class AdValidator:
             # A stinger is short by nature; only a sliver is an error.
             if duration < CUE_MATCH_MIN_DURATION:
                 flags.append(f"ERROR: Very short ({duration:.1f}s)")
+        elif self._short_open_edge(ad, duration):
+            flags.append(f"INFO: Very short ({duration:.1f}s){ONE_EDGE_SHORT_TAIL}")
         elif duration < floor_for(ad, MIN_AD_DURATION):
             flags.append(f"ERROR: Very short ({duration:.1f}s)")
         elif duration < SHORT_AD_WARN:
@@ -1596,6 +1607,13 @@ class AdValidator:
             self._mark_held(ad, flags, HOLD_REASON_LARGE_VAD_GAP)
             return Decision.REVIEW
 
+        # A one-edge phrase match is not a complete ad: held for the reviewer's open edge, else rejected.
+        if decision != Decision.REJECT and self._short_open_edge(ad, duration):
+            if round(confidence, 3) < self.min_cut_confidence:
+                return Decision.REJECT
+            self._mark_held(ad, flags, HOLD_REASON_ESTIMATED_PATTERN)
+            return Decision.REVIEW
+
         if (decision != Decision.REJECT
                 and self._estimated_pattern_needs_hold(ad)):
             self._mark_held(ad, flags, HOLD_REASON_ESTIMATED_PATTERN)
@@ -1756,6 +1774,12 @@ class AdValidator:
         return bool(differential_region_overlapping(
             (self._audio_analysis or {}).get('dai_differential'), start, end,
             self.differential_corr_max))
+
+    @staticmethod
+    def _short_open_edge(ad: dict, duration: float) -> bool:
+        """A text-pattern span that is only one matched line and under the minimum ad length."""
+        return (ad.get('detection_stage') == 'text_pattern' and bool(ad.get(PATTERN_OPEN_EDGE))
+                and duration < floor_for(ad, MIN_AD_DURATION))
 
     @classmethod
     def _estimated_pattern_needs_hold(cls, ad: dict) -> bool:

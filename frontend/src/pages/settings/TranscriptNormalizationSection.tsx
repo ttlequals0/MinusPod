@@ -48,9 +48,7 @@ function TranscriptNormalizationSection() {
       onToggle={setOpen}
     >
       <p className="text-sm text-muted-foreground mb-4">
-        Fixes misheard words, recurring phrases, numbers, sponsor names, and
-        URLs. Sponsor matching sees the canonical spelling, so a name
-        transcribed three different ways still matches one pattern.
+        Fixes misheard words, phrases, numbers, sponsor names and URLs, so one sponsor pattern matches every variant.
       </p>
       {isLoading || !visible ? (
         <SkeletonRows count={4} />

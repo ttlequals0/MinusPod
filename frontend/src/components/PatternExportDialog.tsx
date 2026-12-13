@@ -327,7 +327,7 @@ function PatternExportDialogImpl({ patterns, onClose, onOpenPattern, initialDest
             <span>
               <span className="font-medium">Check readiness</span>
               <span className="block text-xs text-muted-foreground">
-                See which patterns pass the quality checks for sharing. Nothing is sent until you review and confirm.
+                See which patterns pass the sharing quality checks. Nothing is sent until you confirm.
               </span>
             </span>
           </label>

@@ -96,8 +96,7 @@ function ProcessingScheduleBlock({ active }: { active: boolean }) {
         <span className="text-sm font-medium text-foreground">Process on a schedule</span>
       </label>
       <p className="text-sm text-muted-foreground -mt-2">
-        Only start processing during a weekly window. Episodes already processing finish.
-        Everything else, including Play and Reprocess, waits in the queue for the next window.
+        Starts processing only in a weekly window. Running episodes finish; the rest, including Play and Reprocess, wait for the next window.
       </p>
 
       <div className="grid grid-cols-[repeat(2,minmax(0,8rem))] gap-3">

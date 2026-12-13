@@ -85,7 +85,7 @@ describe('AdSieveConsentDialog', () => {
     mockGet.mockResolvedValue(settings({ consentPromptMoved: true }));
     renderDialog();
     expect(await screen.findByRole('dialog', { name: 'AdSieve has a new server' })).toBeDefined();
-    expect(screen.getByText(/The patterns you already have stay and keep working/)).toBeDefined();
+    expect(screen.getByText(/Patterns you already have keep working/)).toBeDefined();
   });
 
   it('disables contribute without secret encryption', async () => {

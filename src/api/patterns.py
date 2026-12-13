@@ -2106,6 +2106,24 @@ def submit_correction(slug, episode_id):
     return response
 
 
+@api.route('/episodes/<slug>/<episode_id>/corrections/<int:correction_id>', methods=['DELETE'])
+@log_request
+def delete_episode_correction(slug, episode_id, correction_id):
+    """Delete one correction row of this episode.
+
+    Only the row goes: patterns, fingerprints, audio and stored markers are untouched, so the
+    effect shows on the next redetect or recut, when the validator no longer sees the correction.
+    """
+    db = get_database()
+    podcast = db.get_podcast_row(slug)
+    if not podcast or not db.get_episode(slug, episode_id):
+        return error_response('Episode not found', 404)
+    if not db.delete_episode_correction(podcast['id'], episode_id, correction_id):
+        return error_response('Correction not found', 404)
+    logger.info(f"CORRECTION: type=delete, episode={slug}/{episode_id}, correction_id={correction_id}")
+    return json_response({'deleted': True, 'correctionId': correction_id})
+
+
 # ========== Import/Export Endpoints ==========
 
 @api.route('/patterns/export', methods=['GET'])

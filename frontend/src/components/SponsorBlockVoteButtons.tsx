@@ -78,8 +78,8 @@ function SponsorBlockVoteButtons({ slug, episodeId, uuid, vote, blockReason }: P
           onConfirm={() => send.mutate('down')}
         >
           <p>
-            This tells SponsorBlock the segment is wrong. The vote is sent with your SponsorBlock user ID.
-            It does not change the audio here.
+            Tells SponsorBlock the segment is wrong, sent with your SponsorBlock user ID.
+            Audio here is unchanged.
           </p>
           {error && <p role="alert" className="text-destructive">{error}</p>}
         </ConfirmModal>

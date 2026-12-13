@@ -240,7 +240,7 @@ export function AdSieveCleanupFirst({ ids, onDone, onPendingChange, disabled, tr
           {trailing}
         </Row>
         <p className="text-xs text-muted-foreground">
-          Your cleanup model reads these patterns and suggests trims. You approve each one before anything is sent.
+          Your cleanup model suggests trims. You approve each one before anything is sent.
         </p>
         {ids.length > PATTERN_CLEANUP_SELECTION_LIMIT && (
           <p className="text-xs text-muted-foreground">Cleanup reviews up to {PATTERN_CLEANUP_SELECTION_LIMIT} patterns. Go back and select fewer.</p>

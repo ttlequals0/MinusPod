@@ -177,7 +177,7 @@ describe('CommunityPatternsSection consent', () => {
 
   it('warns that a server change discards unsent votes', async () => {
     renderSection();
-    expect(await screen.findByText(/discards votes and submissions that have not been sent/)).toBeDefined();
+    expect(await screen.findByText(/discards unsent votes and submissions/)).toBeDefined();
   });
 
   it('shows a rate limit hold from the system status', async () => {

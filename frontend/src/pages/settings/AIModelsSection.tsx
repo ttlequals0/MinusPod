@@ -178,7 +178,7 @@ function AIModelsSection({
             value={verificationModel}
             catalog={verificationCatalog}
             onChange={onVerificationModelChange}
-            description="Re-runs detection on processed audio to catch missed ads (can differ for cost optimization)"
+            description="Re-runs detection on processed audio to catch missed ads. Can use a cheaper model."
             aligned
           />
         </div>
@@ -199,7 +199,7 @@ function AIModelsSection({
             value={chaptersModel}
             catalog={chaptersCatalog}
             onChange={onChaptersModelChange}
-            description="Chapter title generation and topic detection (smaller/cheaper models work well)"
+            description="Generates chapter titles and detects topics. A smaller model works."
             aligned
           />
         </div>
@@ -217,7 +217,7 @@ function AIModelsSection({
             <div>
               <h4 className={subHeading}>Custom pricing</h4>
               <p className="mt-1 text-sm text-muted-foreground">
-                Set USD prices per 1 million tokens when the catalog price is missing or wrong. Leave input and output blank to use the catalog. The cached input price is optional. Enter 0 for a free model.
+                USD per 1 million tokens. Blank input and output use the catalog price; enter 0 for a free model.
               </p>
             </div>
             {configuredModelIds.map((modelId, index) => {

@@ -11,8 +11,8 @@ import pytest
 from main_app.pipeline import cuts
 
 FIXTURES = pathlib.Path(__file__).resolve().parents[1] / 'fixtures' / 'cut_edges'
-CASES = ('case1_acme_health_leadin.json', 'case3_example_opal_tail_splice.json',
-         'case4_example_cleanslate_sun.json')
+CASES = ('case1_acme_health_leadin.json', 'case3_example_acme_tail_splice.json',
+         'case4_example_acme_sun.json')
 
 
 def _load(path):

@@ -359,8 +359,8 @@ export default function SplitMarkerModal({ target, onClose, onSplit }: Props) {
           <>
             {data && data.candidates.length === 0 && dividers === null && (
               <p className="text-sm text-warning">
-                No sponsor transition found in this block. Add a divider where
-                you hear one ad end.
+                No sponsor transition found. Add a divider where one ad
+                ends.
               </p>
             )}
 

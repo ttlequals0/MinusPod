@@ -241,7 +241,7 @@ function GpodderForm({ data, save }: { data: GpodderSettings; save: SaveMutation
 
       {data.feedAuthEnabled && (
         <p role="alert" className={callout}>
-          Authenticated feeds are on. Each pushed URL contains your feed key, so the sync server and every synced app will hold it.
+          Authenticated feeds are on, so each pushed URL contains your feed key. The sync server and synced apps will hold it.
         </p>
       )}
       {blockedText && <p role="alert" className={callout}>{blockedText}</p>}
@@ -343,7 +343,7 @@ function GpodderForm({ data, save }: { data: GpodderSettings; save: SaveMutation
           />
           <span className="text-sm text-foreground">Remove the original feed when adding the MinusPod one</span>
         </label>
-        <p className="text-sm text-muted-foreground">Best effort. The original is removed only when the server holds exactly the same URL. On servers that keep one list per account, it is removed for every device.</p>
+        <p className="text-sm text-muted-foreground">Best effort: removed only when the server holds the identical URL, and for every device on servers with one list per account.</p>
       </div>
 
       <div className="pt-3 border-t border-border space-y-3">

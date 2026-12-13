@@ -214,7 +214,7 @@ function YouTubeFeedPanel({ feed, slug }: { feed: Feed; slug: string }) {
             title={demoTitle}
             onChange={setBool('ytHidePrivateOverride')}
           >
-            Hide private and deleted episodes. Off lists them, but they only download when the cookies account can watch them.
+            Hides private and deleted videos. Off lists them, but they only download if the cookies account can watch them.
           </GlobalOverrideRow>
           <GlobalOverrideRow
             label="Transcribe"
@@ -225,7 +225,7 @@ function YouTubeFeedPanel({ feed, slug }: { feed: Feed; slug: string }) {
             title={demoTitle}
             onChange={setBool('ytTranscribeOverride')}
           >
-            Run the configured transcriber for videos with no captions. Off keeps such videos on SponsorBlock marks only.
+            Transcribes videos with no captions. Off uses SponsorBlock marks only for them.
           </GlobalOverrideRow>
           <GlobalOverrideRow
             label="Shorts"

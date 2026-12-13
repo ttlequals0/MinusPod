@@ -508,22 +508,19 @@ def _snap_cut_edges_to_words(slug, episode_id, ads_to_remove, all_ads_with_valid
     tunables = (silence_tunables if silence_tunables is not None
                 else resolve_silence_snap_tunables(db))
     masters = all_ads_with_validation or []
-    neighbours = [*masters, *ads_to_remove]
+    pool = [*masters, *ads_to_remove]
     result, changed = [], False
-    for ad in ads_to_remove:
+    for index, ad in enumerate(ads_to_remove):
         updated = {k: v for k, v in ad.items() if k not in ('edge_snap', 'edge_pause_s')}
         snap_ad_boundaries_to_silence(
             [updated], silence_spans or [], tunables['max_distance_seconds'],
             tunables['min_duration_seconds'], word_segments=segments, energy_reader=reader,
-            neighbours=[m for m in neighbours if m is not ad], duration=duration)
+            neighbours=[m for m in pool if m is not ad], duration=duration)
         if 'edge_snap' not in updated:
             result.append(ad)
             continue
         if updated['start'] > ad['start'] or updated['end'] < ad['end']:
             clip_merge_spans(updated, updated['start'], updated['end'])
-        for edge in ('start', 'end'):
-            if f'reviewer_locked_{edge}' in updated:
-                updated[f'reviewer_locked_{edge}'] = updated[edge]
         moved = (updated['start'], updated['end']) != (ad['start'], ad['end'])
         if moved:
             audio_logger.info(
@@ -532,11 +529,11 @@ def _snap_cut_edges_to_words(slug, episode_id, ads_to_remove, all_ads_with_valid
         master = _find_master(masters, ad) if masters else None
         if master is not None:
             master.update({k: updated[k] for k in (
-                'start', 'end', 'edge_snap', 'edge_pause_s',
-                'reviewer_locked_start', 'reviewer_locked_end') if k in updated})
+                'start', 'end', 'edge_snap', 'edge_pause_s') if k in updated})
             if moved:
                 clip_merge_spans(master, master['start'], master['end'])
         changed = changed or master is not None
+        pool[len(masters) + index] = updated
         result.append(updated)
     if changed:
         storage.save_combined_ads(slug, episode_id, all_ads_with_validation)

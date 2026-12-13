@@ -842,7 +842,7 @@ function AddFeed() {
                 className={`${inputBase} w-full`}
               />
               <p id="slug-help" className="mt-1 text-sm text-muted-foreground">
-                Custom URL path for this feed. Only lowercase letters, numbers, and hyphens.
+                Custom URL path. Lowercase letters, numbers and hyphens only.
               </p>
             </div>
 
@@ -879,7 +879,7 @@ function AddFeed() {
                 className="w-full"
               />
               <p id="maxEpisodes-help" className="mt-1 text-sm text-muted-foreground">
-                Limits how many episodes are served to podcast clients. Max: 500.
+                Episodes served to podcast clients. Max 500.
               </p>
             </div>
 
@@ -894,7 +894,7 @@ function AddFeed() {
                 onChange={setOnlyExposeProcessedEpisodes}
               />
               <p id="onlyExposeProcessedEpisodes-help" className="mt-1 text-sm text-muted-foreground">
-                Hide upstream episodes until processing finishes. Global default uses the site-wide setting.
+                Hide upstream episodes until processing finishes.
               </p>
             </div>
 

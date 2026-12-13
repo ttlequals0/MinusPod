@@ -88,7 +88,7 @@ function StorageRetentionSection({
             <span className="text-sm text-muted-foreground">days</span>
           </div>
           <p className="mt-2 text-sm text-muted-foreground">
-            Processed audio files older than this will be deleted and episodes reset to Discovered. Episode records and processing history are always kept.
+            Processed audio files older than this are deleted and episodes reset to Discovered. Episode records and processing history are always kept.
           </p>
         </div>
 
@@ -113,7 +113,7 @@ function StorageRetentionSection({
             <span className="text-sm text-muted-foreground">days, 0 to turn off</span>
           </div>
           <p className="mt-2 text-sm text-muted-foreground">
-            Keeps a processed episode no podcast app has downloaded yet, in case the app is offline. Only takes effect when longer than the retention above.
+            Keeps processed episodes no app has downloaded yet, in case the app is offline. Applies only when longer than the retention above.
           </p>
 
           <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -182,7 +182,7 @@ function StorageRetentionSection({
           </p>
           {originalExceedsProcessed && (
             <p className="mt-1 text-sm text-destructive">
-              Cannot exceed processed retention ({retentionDays} {retentionDays === 1 ? 'day' : 'days'}). Will clamp on save.
+              Cannot exceed processed retention ({retentionDays} {retentionDays === 1 ? 'day' : 'days'}). Clamped on save.
             </p>
           )}
         </div>

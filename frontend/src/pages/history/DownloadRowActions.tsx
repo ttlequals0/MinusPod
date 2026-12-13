@@ -141,12 +141,12 @@ function DownloadRowActions({ row, blocked, triggerClassName = '' }: Props) {
           onCancel={close}
           onConfirm={() => blockMutation.mutate()}
         >
-          <p>This adds the following pattern to the JIT blocked user agents list:</p>
+          <p>Adds this pattern to the JIT blocked user agents list:</p>
           <p><code className="font-mono break-all">{pattern}</code></p>
           <p className="text-muted-foreground">
-            Matching clients requesting an episode that has not been processed yet are redirected
-            to the original audio instead of starting processing. Local feeds, processed episodes,
-            feed access and subscriber access are unaffected.
+            Matching clients requesting an unprocessed episode are redirected to the original
+            audio instead of starting processing. Local feeds, processed episodes, and feed or
+            subscriber access are unaffected.
           </p>
           {errorLine}
         </ConfirmModal>

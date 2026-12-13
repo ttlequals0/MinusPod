@@ -171,7 +171,7 @@ describe('SystemOneTunablesSection', () => {
     await user.click(screen.getByRole('button', { name: 'System One tuneables' }));
     const field = screen.getByLabelText('Maximum prompt tokens') as HTMLInputElement;
     expect(field.value).toBe('7000');
-    expect(screen.getByText(/Set this a little under the model's context/)).toBeTruthy();
+    expect(screen.getByText(/Set a little under the model's context/)).toBeTruthy();
     await user.clear(field);
     await user.click(screen.getByRole('button', { name: 'Save System One tuning' }));
     expect(onSave).toHaveBeenLastCalledWith({ systemOneTunables: { primary: { typesafe: { maxPromptTokens: null } } } });

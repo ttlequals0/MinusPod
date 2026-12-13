@@ -320,8 +320,7 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
 
     episode_data = db.get_episode(slug, episode_id)
     reprocess_mode = episode_data.get('reprocess_mode') if episode_data else None
-    # precise_cut_edges: read once per episode and passed down to the two snap
-    # stages, the sparse-hole retranscript and recut (they no longer read the DB).
+    # precise_cut_edges: read once per episode, passed to every snap, repair and recut stage.
     precise_cut_edges = resolve_precise_cut_edges(db)
     # Only 'full' skips the learned-pattern DB. 'reprocess', 'llm' (#349) and the
     # default first run all keep patterns; any new mode keeps them unless added here.

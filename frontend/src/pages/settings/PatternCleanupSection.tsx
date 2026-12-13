@@ -166,7 +166,7 @@ function PatternCleanupSection({
   return (
     <CollapsibleSection
       title="Pattern cleanup"
-      subtitle="Reviews learned patterns with an LLM and suggests trims, splits, renames and retirements for you to approve. New patterns can be trimmed or split automatically. Off by default."
+      subtitle="LLM review of learned patterns: suggests trims, splits, renames and retirements for you to approve."
       storageKey={STORAGE_KEY}
       anchorId="pattern-cleanup-section"
       onToggle={setOpen}
@@ -218,9 +218,7 @@ function PatternCleanupSection({
               </span>
             </label>
             <p className={`${underToggle} mt-2 text-sm text-muted-foreground ${autoApplyDim}`}>
-              Patterns learned while an episode is processed are checked in the background
-              afterwards. A trim or split is applied without asking and can be undone on the
-              Cleanup tab. It never delays an episode. Works only while scheduled cleanup is on.
+              Trims or splits new patterns in the background without asking; undo from the Cleanup tab. Needs scheduled cleanup on.
             </p>
           </div>
 

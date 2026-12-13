@@ -8,6 +8,37 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
+## [2.104.23] - 2026-12-13
+
+### Fixed
+
+- An ad found from a one-line pattern match no longer shows a "Held for review" note after the reviewer has cut or rejected it.
+- When the reviewer widens a cut, a one-line pattern match beside it now stops at the widened edge, so the two cuts cannot overlap.
+
+## [2.104.22] - 2026-12-13
+
+### Added
+
+- `DELETE /api/v1/episodes/{slug}/{episode_id}/corrections/{correction_id}` removes one correction from an episode, so a confirm or rejection made by mistake can be taken back. Only the correction is removed. Patterns, fingerprints and audio stay as they are, and the change shows on the next redetect or recut.
+
+## [2.104.21] - 2026-12-13
+
+### Added
+
+- Settings has a new switch under Global defaults, "Precise cut edges" (`preciseCutEdges`). It is off by default. When it is on, each cut edge moves into the pause beside the nearest sentence or word boundary, so a cut does not start or end inside a word. An edge moves at most 1.5 seconds, and the fade at that edge is kept inside the pause. A long transcript line that holds almost no words is also transcribed again, and the new text is used only when it has at least twice the words. Edges you confirmed and edges the reviewer locked are never moved. Neither are the start and end of the episode, cue cuts, fingerprint matches, dynamically inserted ad cores and splice edges. (#1202)
+
+### Changed
+
+- Marker reasons for a text pattern match now say "opening line" and "closing line" where they said "intro" and "outro". The old words meant the ad's own first and last line but read as the show's intro and outro.
+- Markers have a new field, `pattern_open_edge`, set to `start` or `end` on a text pattern match that found only one line of an ad.
+- Help text across Settings, feed settings and the episode pages is shorter. A toggle no longer states its default, and the detail about how a setting works is in the docs. No setting, label or button changed.
+- When cuts from the two passes merge into one, the merged cut keeps the edge protection of the cut whose edge it uses: splice anchors, cue snaps, transcript alignment and dynamically inserted ad cores. This applies whether or not "Precise cut edges" is on.
+
+### Fixed
+
+- An ad could stay in the audio when a stored pattern matched only its closing line. This happens when a sponsor runs a new version of an ad that shares only the sign-off with the version the pattern was learned from. The match covered just those few seconds, and anything under 7 seconds was rejected as too short, whatever its confidence. In one case a 30-second ad was left in after its last 5.4 seconds matched at 90%. Such a match now goes to the ad reviewer. The reviewer is told that only the closing line (or only the opening line) matched, and it looks for the other end of the ad. If the result is at least 7 seconds long, the ad is cut. If the reviewer cannot place the other end, fails or is turned off, the match is held for review as "Unverified pattern bounds". A match below the cut threshold is still rejected.
+- When the reviewer extends one of these matches, it stops at any ad that is already being cut. Before, only kept segments and your own rejections stopped it.
+
 ## [2.104.20] - 2026-12-13
 
 ### Added

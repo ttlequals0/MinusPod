@@ -61,7 +61,7 @@ function AdSieveConsentDialog({ enabled }: { enabled: boolean }) {
       <div className="space-y-3 p-4">
         <p className="text-sm text-foreground">
           {moved
-            ? 'Shared ad patterns now come from AdSieve, a separate server. The patterns you already have stay and keep working.'
+            ? 'Shared ad patterns come from AdSieve, a separate server. Patterns you already have keep working.'
             : 'AdSieve is a shared set of ad patterns that MinusPod users build together.'}
           {' '}Nothing is sent until you choose, and you can change this later in Settings.
         </p>

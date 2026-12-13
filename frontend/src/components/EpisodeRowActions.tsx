@@ -159,7 +159,7 @@ function EpisodeRowActions({
         >
           <div className="p-4">
             <p className="text-sm text-muted-foreground">
-              This deletes downloaded audio and resets the episode to Discovered. The episode and processing history remain. Originals uploaded to local feeds are kept.
+              Deletes downloaded audio and resets the episode to Discovered. History is kept, and originals uploaded to local feeds are kept.
             </p>
             {deleteError && <p role="alert" className="mt-3 text-sm text-destructive">{deleteError}</p>}
           </div>

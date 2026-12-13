@@ -1906,6 +1906,29 @@ class TestPhraseMatchWithoutDuration:
         assert (match.start, match.end, match.span_estimated) == (170.0, 200.0, True)
         assert match.length_anchor == 'end'
 
+    def test_intro_only_without_duration_leaves_the_end_open(self):
+        assert self._match(self.INTRO, None).open_edge == 'end'
+
+    def test_outro_only_without_duration_leaves_the_start_open(self):
+        assert self._match(self.OUTRO, None, intro=False).open_edge == 'start'
+
+    @pytest.mark.parametrize('intro', [True, False])
+    def test_a_stored_duration_leaves_no_edge_open(self, intro):
+        assert self._match(self.INTRO if intro else self.OUTRO, 30.0, intro=intro).open_edge is None
+
+    def test_both_phrases_leave_no_edge_open(self):
+        segments = [_worded(100.0, 103.0, self.INTRO), _worded(103.0, 125.0, self.TALK),
+                    _worded(125.0, 128.0, self.OUTRO), _worded(128.0, 300.0, self.TALK)]
+        full_text, segment_map = TextPatternMatcher._concat_segments(segments)
+        pattern = AdPattern(
+            id=7, text_template='x', sponsor='Acme', scope='podcast',
+            intro_variants=[self.INTRO], outro_variants=[self.OUTRO],
+            avg_duration=None, created_by='user')
+        matches = _make_bare_matcher()._find_phrase_matches(
+            full_text, segments, segment_map, [pattern])
+        assert matches
+        assert all(m.open_edge is None for m in matches)
+
     def test_zero_length_intro_segment_without_duration_is_dropped(self):
         """Text with no timing of its own maps to the transcript end; with no duration to bound
         it, that would run the match over the show talk after the read."""

@@ -180,7 +180,7 @@ function AwaitingApproval() {
     onSuccess: (result) => {
       setSelected(new Set());
       if (result.skipped > 0) {
-        setMessage(`${result.skipped} ${result.skipped === 1 ? 'episode was' : 'episodes were'} skipped because ${result.skipped === 1 ? 'it was' : 'they were'} no longer awaiting approval.`);
+        setMessage(`${result.skipped} skipped, no longer awaiting approval.`);
       }
       APPROVAL_INVALIDATE_KEYS.forEach((key) => void queryClient.invalidateQueries({ queryKey: [key] }));
     },

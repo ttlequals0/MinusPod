@@ -398,7 +398,7 @@ export function AdSieveReviewStep({
       <div className="px-4 py-2.5 sm:px-6 border-b border-border text-sm space-y-1">
         <p>
           {done
-            ? (queuedCount > 0 ? `${plural(queuedCount, 'pattern')} waiting in the send queue. ${queuedCount === 1 ? 'It goes' : 'They go'} out after ${formatDateTime(held!.until)}.`
+            ? (queuedCount > 0 ? `${plural(queuedCount, 'pattern')} queued, sending after ${formatDateTime(held!.until)}.`
               : pollStop === 'limit' ? POLL_LIMIT_TEXT
               : pollStop === 'error' ? 'Sent to AdSieve.' : 'Sent to AdSieve. Results appear here as they arrive.')
             : 'Review the pattern fields below. Votes and submissions also carry your instance ID. Confirm each pattern you want to submit.'}

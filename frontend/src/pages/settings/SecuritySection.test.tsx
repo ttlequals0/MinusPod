@@ -35,8 +35,8 @@ vi.mock('../../api/settings', () => ({
   updateSettings: (...args: unknown[]) => mockUpdateSettings(...args),
 }));
 
-const NO_PASSWORD_TEXT = /This instance has no password, so anyone with network access has full control/;
-const PASSPHRASE_TEXT = /The master passphrase encrypts stored API keys but does not restrict access to this app; anyone with network access still has full control\. Set a password below to protect it\./;
+const NO_PASSWORD_TEXT = /No password is set, so anyone with network access has full control/;
+const PASSPHRASE_TEXT = /The master passphrase encrypts stored API keys but does not limit access to the app\. Set a password below to protect it\./;
 
 function makeSettings(overrides: Partial<Settings> = {}): Settings {
   return {
@@ -254,7 +254,7 @@ describe('SecuritySection blocked user agents', () => {
     mockGetSettings.mockResolvedValue(makeSettings());
     renderSection({ isPasswordSet: true, cryptoReady: true });
 
-    expect(await screen.findByText(/case-insensitive, matches anywhere in the agent string/i)).toBeDefined();
+    expect(await screen.findByText(/case-insensitive; matches anywhere unless the pattern starts with \^/i)).toBeDefined();
   });
 });
 

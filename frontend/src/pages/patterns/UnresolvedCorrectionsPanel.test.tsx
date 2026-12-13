@@ -187,7 +187,7 @@ describe('UnresolvedCorrectionsPanel', () => {
     await userEvent.click(await screen.findByRole('button', { name: /Unassigned corrections/ }));
     await userEvent.click(screen.getAllByRole('button', { name: 'Delete' })[0]);
     const dialog = await screen.findByRole('dialog');
-    expect(dialog.textContent).toContain('does not change source patterns, media, or feeds');
+    expect(dialog.textContent).toContain('Patterns, media and feeds are unchanged');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Delete correction' }));
     await waitFor(() => expect(mockDelete).toHaveBeenCalledWith(17));
   });

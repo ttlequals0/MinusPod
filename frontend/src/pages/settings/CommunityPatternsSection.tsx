@@ -262,7 +262,7 @@ function CommunityPatternsSection() {
               </ConfirmModal>
             )}
             <p className="text-sm text-muted-foreground">
-              Changing the server discards votes and submissions that have not been sent, and downloads the patterns again.
+              Changing the server discards unsent votes and submissions and downloads the patterns again.
             </p>
           </div>
 

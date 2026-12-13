@@ -716,7 +716,7 @@ function LocalFeedPanel({ feed, slug }: Props) {
               label="Replace episodes that already exist"
             />
             <p className="mt-1 text-xs text-muted-foreground">
-              Off by default. When on, a scan matches existing episode IDs instead of rejecting them, and committing resets those episodes with the new files.
+              Existing episode IDs are matched instead of rejected, and committing resets them with the new files.
             </p>
           </div>
 

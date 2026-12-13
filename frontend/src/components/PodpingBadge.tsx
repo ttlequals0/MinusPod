@@ -9,9 +9,9 @@ interface PodpingBadgeProps {
 }
 
 const TITLES = {
-  received: 'This feed is refreshed by Podping instead of waiting for the next scheduled poll.',
+  received: 'This feed is refreshed by Podping instead of the next scheduled poll.',
   declared: 'This feed declares that it uses Podping, but no notification has arrived for it yet.',
-  never: 'No Podping has ever arrived for this feed, so it updates on the refresh schedule.',
+  never: 'No Podping received for this feed, so it updates on the refresh schedule.',
 };
 
 function PodpingBadge({ coverage, lastPodpingAt, compact, className }: PodpingBadgeProps) {

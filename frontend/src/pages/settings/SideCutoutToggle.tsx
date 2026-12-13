@@ -30,7 +30,7 @@ function SideCutoutToggle() {
         <span className="text-sm font-medium text-foreground">Use full width beside a side cutout</span>
       </label>
       <p className="mt-2 text-sm text-muted-foreground sm:ml-14">
-        On this device only. Page content extends into the area beside a camera or screen cutout. Turn it off if anything ends up hidden.
+        This device only. Extends page content beside a camera or screen cutout; turn off if anything is hidden.
       </p>
     </div>
   );

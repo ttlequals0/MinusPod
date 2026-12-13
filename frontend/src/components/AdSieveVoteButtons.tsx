@@ -101,8 +101,8 @@ function AdSieveVoteButtons({ pattern, variant }: Props) {
           onConfirm={() => vote.mutate({ vote: 'down', reason })}
         >
           <p>
-            This tells AdSieve the pattern is wrong. It also turns the pattern off on this instance, and it stays off
-            after later syncs. Undo the vote to turn it back on.
+            Tells AdSieve the pattern is wrong and turns it off here, including after syncs.
+            Undo the vote to turn it back on.
           </p>
           <div>
             <label htmlFor={`vote-reason-${pattern.id}`} className={labelBase}>Reason</label>

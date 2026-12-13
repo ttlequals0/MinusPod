@@ -645,9 +645,7 @@ SETTINGS_REGISTRY: dict[str, SettingSpec] = {
     'hold_for_review': SettingSpec(
         default='0', seeded=True, resettable=False,
         payload_key='holdForReview', payload_kind='bool'),
-    # Global default for precise cut edges: word-gap snap, sparse-hole repair,
-    # edge fade. Off reproduces the cut edges without them. Wired like
-    # heldWidenSeconds (#1024): a seeded Global default exposed as a payload key.
+    # Global default: word-gap snap, sparse-hole repair, edge fade. Off keeps cut edges as before.
     'precise_cut_edges': SettingSpec(
         default='false', seeded=True, resettable=False,
         payload_key='preciseCutEdges', payload_kind='bool'),

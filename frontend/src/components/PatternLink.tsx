@@ -9,7 +9,7 @@ interface PatternLinkProps {
 
 export default function PatternLink({ reason, className = '' }: PatternLinkProps) {
   // The id is not always followed by a closing paren: a pattern marker's
-  // reason carries the matched text after it, "(pattern #12, outro "...")".
+  // reason carries the matched text after it, "(pattern #12, closing line "...")".
   const patternRegex = /pattern #(\d+)/gi;
   const parts: (string | ReactElement)[] = [];
   let lastIndex = 0;

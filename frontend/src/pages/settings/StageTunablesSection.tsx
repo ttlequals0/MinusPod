@@ -338,7 +338,7 @@ function StageBlockEditor({
   const tempNotSent = omitTemperature || useAnthropic;
   let tempHelp = '0.0 = deterministic. Higher = more variation.';
   if (omitTemperature) tempHelp = 'Not sent: "Do not send temperature" is on.';
-  else if (useAnthropic) tempHelp = 'Not sent: the Anthropic API no longer accepts temperature.';
+  else if (useAnthropic) tempHelp = 'Not sent: the Anthropic API does not accept temperature.';
   else if (tempEnv) tempHelp = `Default from ${tempEnv}.`;
 
   const tempDraft = draft[block.temperatureKey] as number | null;
@@ -441,7 +441,7 @@ function StageBlockEditor({
           {levelEnv
             ? `Default from ${levelEnv}.`
             : useAnthropic
-              ? 'Blank uses the provider default. None disables thinking when supported; models that require thinking use low effort. Legacy models use the budget above.'
+              ? 'Blank uses the provider default. None disables thinking where allowed, otherwise low. Legacy models use the budget above.'
               : 'How hard the model thinks. Higher = slower but better.'}
         </p>
       </div>
@@ -493,7 +493,7 @@ function WindowConfigBlock({
           help={
             sizeEnv
               ? `Default from ${sizeEnv}.`
-              : '120 to 10800. Default 600 (10 min). A larger window fits more of the transcript into each model call, which helps low-request-rate providers (e.g. free tiers capped at a few requests per minute) stay under their limits.'
+              : '120 to 10800. Default 600 (10 min). Larger windows put more transcript in each call, easing request-rate limits on free tiers.'
           }
         />
 
@@ -538,8 +538,7 @@ function ConcurrencyConfigBlock({
       <div>
         <h4 className={subHeading}>Detection concurrency</h4>
         <p className="text-xs text-muted-foreground mt-0.5">
-          Run multiple transcript windows through the LLM at once. 1 means sequential (original
-          behavior). Higher values cut detection time but raise concurrent load on your LLM provider.
+          Transcript windows sent to the LLM at once. 1 is sequential. Higher cuts detection time but raises load on your provider.
         </p>
       </div>
 
@@ -625,9 +624,7 @@ function OmitTemperatureToggle({
         </span>
       </label>
       <p className={`${underToggle} mt-2 text-sm text-muted-foreground`}>
-        Some newer models reject the temperature parameter and fail the request. Turn
-        this on to leave it out of every LLM call. MinusPod already skips it for models
-        known to reject it, and Anthropic never receives it.
+        Omits temperature from every LLM call, for models that reject it. Anthropic never receives it.
       </p>
     </div>
   );

@@ -179,6 +179,7 @@ Key endpoints:
     - Refused with nothing stored: span under 1 second (400), span longer than the confirmed maximum, 900 seconds by default (400), or a category that resolves to Keep or Mark for the feed (409).
     - Without a `category` it stores `sponsor` on the marker and the pattern. An unknown category is a 400.
     - Repeating a create for the same span (each edge within 0.5 s, while the added ad is still confirmed) adds no marker or correction rows and returns the same 200 body, with `fingerprintStored` false and `fingerprintSkippedReason` `fingerprint_exists`.
+- `DELETE /api/v1/episodes/{slug}/{episode_id}/corrections/{correction_id}` - Delete one correction row of that episode, whatever its origin. Patterns, fingerprints, audio and stored markers stay as they are; the next redetect or recut no longer sees the correction.
 - `GET /api/v1/patterns/corrections/unresolved` - List legacy corrections with no feed assignment and the evidence for safe candidates
 - `POST /api/v1/patterns/corrections/{id}/assign` - Assign one unresolved correction after `confirm: true`
 - `DELETE /api/v1/patterns/corrections/{id}` - Delete one unresolved correction without changing patterns, history, media, or feeds
@@ -479,6 +480,7 @@ Key endpoints:
     - `snipShortAsks` (`true`, `false` or `null`; `null` resets to the default, off): detects short host asks and sponsor thanks. Each flagged marker follows its category's action and carries `short_ask: true` in episode detail. The response echoes it when sent.
     - `holdForReview` (`true`, `false` or `null`; `null` resets to the default, off): whether uncertain detections are held for review. Upgraded installs start with `true`. The response echoes it when sent.
     - `heldWidenSeconds` (0 to 120 seconds, default 0): widens how far past the reviewed span a held ad's edges may be moved and makes an adjust approve the held ad at once. Global; a non-number is a 400.
+    - `preciseCutEdges` (boolean, default false): places each cut edge in the pause beside a nearby word boundary, re-decodes near-empty transcript lines during hole repair and shortens the fade to the pause. See [Precise cut edges](configuration.md#precise-cut-edges). Global; a non-boolean is a 400.
   - Feed refresh and retention:
     - `adaptiveRefreshEnabled` (boolean, default true) and `adaptiveRefreshMaxMinutes` (integer from `rssRefreshIntervalMinutes` to 1440, default 60) control adaptive per-feed refresh. See [Feed Refresh and Podping](configuration.md#feed-refresh-and-podping).
     - `dormantFeedDays` (integer, 0 to 3650, default 0 = off): pauses auto-processing for a feed no client has fetched in that many days. See [Dormant feeds](configuration.md#dormant-feeds).

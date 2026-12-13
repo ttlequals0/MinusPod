@@ -101,7 +101,7 @@ describe('GpodderSyncSection', () => {
 
   it('shows the feed key warning only when authenticated feeds are on', async () => {
     const { unmount } = renderSection(withStatus({}, { feedAuthEnabled: true }));
-    expect(await screen.findByText(/Authenticated feeds are on\. Each pushed URL contains your feed key/)).toBeDefined();
+    expect(await screen.findByText(/Authenticated feeds are on, so each pushed URL contains your feed key/)).toBeDefined();
     unmount();
     renderSection();
     await screen.findByLabelText('Server URL');
@@ -314,7 +314,7 @@ describe('GpodderSyncSection', () => {
     const section = await screen.findByLabelText('Server URL');
     expect(section).toBeDefined();
     expect(screen.getByText('Some servers, such as gpodder.net, keep one list per device. Tick the devices your apps use.')).toBeDefined();
-    expect(screen.getByText('Best effort. The original is removed only when the server holds exactly the same URL. On servers that keep one list per account, it is removed for every device.')).toBeDefined();
+    expect(screen.getByText('Best effort: removed only when the server holds the identical URL, and for every device on servers with one list per account.')).toBeDefined();
     expect(screen.getByText('0 turns the full check off. Sync then runs only when a feed changes.')).toBeDefined();
     const tunables = within(screen.getByLabelText('Full check every (hours)').parentElement as HTMLElement);
     expect(tunables).toBeDefined();
