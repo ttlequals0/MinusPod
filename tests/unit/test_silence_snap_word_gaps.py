@@ -11,6 +11,7 @@ import pytest
 from ad_detector import silence_boundary_snap as snap
 from config import CUE_MATCH_STAGE
 from main_app.pipeline import cuts
+from tests.unit.word_snap_test_utils import _flat, _segments, _words
 
 FIXTURES = pathlib.Path(__file__).resolve().parents[1] / 'fixtures' / 'cut_edges'
 
@@ -29,29 +30,8 @@ def _reader(case):
     return read
 
 
-def _flat(pauses, level=-30.0, quiet=-60.0, lo=0.0, hi=400.0):
-    """Reader: speech level everywhere except the quiet (start, end) spans."""
-    def read(a, b):
-        a, b = max(a, lo), min(b, hi)
-        out = []
-        for i in range(round((b - a) / 0.01)):
-            t = a + i * 0.01
-            out.append(quiet if any(p <= t < q for p, q in pauses) else level)
-        return out
-    return read
-
-
 def _edge(edge, side, words, reader):
     return snap._snap_word_edge(edge, side, words, energy_reader=reader)
-
-
-def _words(*items):
-    return [{'word': w, 'start': s, 'end': e} for w, s, e in items]
-
-
-def _segments(words):
-    return [{'start': words[0]['start'], 'end': words[-1]['end'], 'text': ' '.join(
-        w['word'] for w in words), 'words': words}]
 
 
 def _marker_edges(marker, segments, reader, *, prior_end=None, next_start=None, duration=4000.0,

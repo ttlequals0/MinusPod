@@ -376,9 +376,8 @@ def _snap_word_edge(edge: float, side: str, words: list[dict], *, spans=None,
         return placed[0], placed[1], True
     # No pause in the audio: only a word gap may move the edge, never a sentence start.
     gap = _word_gap_point(edge, side, words)
-    if gap is None or abs(gap - edge) > max_move_s:
-        return edge, None, False
-    return gap, None, False
+    keep = gap is None or abs(gap - edge) > max_move_s
+    return (edge if keep else gap), None, False
 
 
 def _word_snap_skip(ad: dict, side: str, edge: float, duration: float | None) -> str | None:

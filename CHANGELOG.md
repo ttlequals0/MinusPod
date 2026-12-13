@@ -8,6 +8,13 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
+## [2.104.23] - 2026-12-13
+
+### Fixed
+
+- An ad found from a one-line pattern match no longer shows a "Held for review" note after the reviewer has cut or rejected it.
+- When the reviewer widens a cut, a one-line pattern match beside it now stops at the widened edge, so the two cuts cannot overlap.
+
 ## [2.104.22] - 2026-12-13
 
 ### Added

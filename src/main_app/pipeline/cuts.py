@@ -508,14 +508,14 @@ def _snap_cut_edges_to_words(slug, episode_id, ads_to_remove, all_ads_with_valid
     tunables = (silence_tunables if silence_tunables is not None
                 else resolve_silence_snap_tunables(db))
     masters = all_ads_with_validation or []
-    latest = list(ads_to_remove)
+    pool = [*masters, *ads_to_remove]
     result, changed = [], False
     for index, ad in enumerate(ads_to_remove):
         updated = {k: v for k, v in ad.items() if k not in ('edge_snap', 'edge_pause_s')}
         snap_ad_boundaries_to_silence(
             [updated], silence_spans or [], tunables['max_distance_seconds'],
             tunables['min_duration_seconds'], word_segments=segments, energy_reader=reader,
-            neighbours=[m for m in (*masters, *latest) if m is not ad], duration=duration)
+            neighbours=[m for m in pool if m is not ad], duration=duration)
         if 'edge_snap' not in updated:
             result.append(ad)
             continue
@@ -533,7 +533,7 @@ def _snap_cut_edges_to_words(slug, episode_id, ads_to_remove, all_ads_with_valid
             if moved:
                 clip_merge_spans(master, master['start'], master['end'])
         changed = changed or master is not None
-        latest[index] = updated
+        pool[len(masters) + index] = updated
         result.append(updated)
     if changed:
         storage.save_combined_ads(slug, episode_id, all_ads_with_validation)

@@ -1511,14 +1511,15 @@ class AdReviewer:
 
         accepted_ads are in the cut list (the reviewer may confirm, adjust or reject); resurrection_eligible were left
         out by the validator within the resurrection band (the reviewer may resurrect). segments share the ad
-        coordinate space. open_edge_ads are held one-edge pattern matches, reviewed like accepted ads but never cut here. pass_model / pass_provider apply when review_model / review_provider is ``same_as_pass``
+        coordinate space. pass_model / pass_provider apply when review_model / review_provider is ``same_as_pass``
         (omitted callers use the global effective provider). On catastrophic failure each accepted ad gets a
         synthetic failure verdict and the per-ad failure rule.
+        open_edge_ads are held one-edge pattern matches, reviewed like accepted ads but never cut here.
         """
         try:
             return self._review_inner(
                 accepted_ads, resurrection_eligible, segments,
-                episode_meta, pass_num, pass_model, pass_provider, open_edge_ads or [],
+                episode_meta, pass_num, pass_model, pass_provider, open_edge_ads,
             )
         except (ProviderRateLimitedError, *STOP_EXCEPTIONS):
             raise
@@ -1586,8 +1587,9 @@ class AdReviewer:
         pass_num: int,
         pass_model: str,
         pass_provider: str | None = None,
-        open_edge_ads: list[dict] = (),
+        open_edge_ads: list[dict] | None = None,
     ) -> ReviewResult:
+        open_edge_ads = open_edge_ads or []
         if not accepted_ads and not resurrection_eligible and not open_edge_ads:
             return ReviewResult()
 
@@ -1604,11 +1606,11 @@ class AdReviewer:
         result = ReviewResult(verdicts=[])
 
         parallel_ads = _resolve_reviewer_parallel_ads()
-        if parallel_ads > 1 and (len(accepted_ads) + len(resurrection_eligible)) > 1:
+        if parallel_ads > 1 and (len(accepted_ads) + len(open_edge_ads) + len(resurrection_eligible)) > 1:
             logger.info(
                 f"[{episode_meta.get('slug')}:{episode_meta.get('episode_id')}] "
                 f"Reviewer pass {pass_num} running "
-                f"{len(accepted_ads)}+{len(resurrection_eligible)} ads with "
+                f"{len(accepted_ads)}+{len(open_edge_ads)}+{len(resurrection_eligible)} ads with "
                 f"concurrency={parallel_ads}"
             )
 
@@ -1629,25 +1631,27 @@ class AdReviewer:
             max_shift=max_shift,
             max_workers=parallel_ads,
         )
-        # An open edge stops at cuts already accepted, as at kept audio.
-        open_meta = {**episode_meta, 'hard_barriers': [
-            *(episode_meta.get('hard_barriers') or []),
-            *({'start': ad['start'], 'end': ad['end']} for ad in accepted_ads)]}
-        open_results = self._run_review_batch(
-            open_edge_ads,
-            pool="accepted",
-            pass_num=pass_num,
-            segments=segments,
-            transcript_units=transcript_units,
-            episode_meta=open_meta,
-            system_prompt=review_prompt,
-            model=model,
-            max_shift=max_shift,
-            max_workers=parallel_ads,
-        )
-        for results, kept, barriers in (
-                (accepted_results, result.accepted_after_review, episode_meta.get('hard_barriers')),
-                (open_results, result.open_edge_reviewed, open_meta['hard_barriers'])):
+        def pools():
+            yield accepted_results, result.accepted_after_review, episode_meta.get('hard_barriers') or []
+            # An open edge stops at cuts already accepted, before and after their review, as at kept audio.
+            open_meta = {**episode_meta, 'hard_barriers': [
+                *(episode_meta.get('hard_barriers') or []),
+                *({'start': ad['start'], 'end': ad['end']}
+                  for ad in (*accepted_ads, *result.accepted_after_review))]}
+            yield self._run_review_batch(
+                open_edge_ads,
+                pool="accepted",
+                pass_num=pass_num,
+                segments=segments,
+                transcript_units=transcript_units,
+                episode_meta=open_meta,
+                system_prompt=review_prompt,
+                model=model,
+                max_shift=max_shift,
+                max_workers=parallel_ads,
+            ), result.open_edge_reviewed, open_meta['hard_barriers']
+
+        for results, kept, barriers in pools():
             for verdict, updated_ad in results:
                 # Skipped ads (see _skips_reviewer) keep their bounds and cut decision; no ReviewVerdict is made
                 # because ad_reviewer_log and totalReviews count LLM calls. validation.user_confirmed is the audit record.
@@ -1719,7 +1723,7 @@ class AdReviewer:
                             verdict.adjusted_start, verdict.adjusted_end = _hold_inward_limits(
                                 updated_ad, *recovered, verdict.original_start,
                                 verdict.original_end, transcript_units,
-                                barriers or [],
+                                barriers,
                                 episode_meta.get('audio_analysis'))
                     if (verdict.adjusted_start is not None
                             and verdict.adjusted_end is not None):

@@ -85,8 +85,8 @@ def test_open_edge_pool_selects_the_held_one_edge_match():
 
 
 def test_open_edge_pool_leaves_out_everything_else():
-    cuts, ads = _validated(_marker(), _marker(start=200.0, end=206.0, pattern_open_edge=None))
-    held, plain = ads
+    _, ads = _validated(_marker(), _marker(start=200.0, end=206.0, pattern_open_edge=None))
+    held = ads[0]
     assert split_open_edge_pool(ads) == [held]
     assert split_open_edge_pool([dict(held, hold_reason='no_cue_evidence')]) == []
     assert split_open_edge_pool([dict(held, was_cut=True)]) == []
@@ -182,10 +182,21 @@ def test_the_open_start_cannot_run_back_across_an_earlier_cut(reviewer):
                'was_cut': True, 'validation': {'user_confirmed': True}}
     cuts, ads = _validated(_marker())
     _answer(reviewer, _reply(40.0, 83.84))
-    new_cuts, markers = _run([earlier, *cuts], [earlier, *ads])
+    new_cuts, _ = _run([earlier, *cuts], [earlier, *ads])
     released = next(c for c in new_cuts if c is not earlier)
     assert (released['start'], released['end']) == (52.0, 83.84)
     assert (earlier['start'], earlier['end']) == (20.0, 52.0)
+
+
+def test_the_open_start_stops_at_an_earlier_cut_the_reviewer_just_widened(reviewer):
+    earlier = {'start': 20.0, 'end': 45.0, 'confidence': 0.95, 'detection_stage': 'claude',
+               'was_cut': True}
+    cuts, ads = _validated(_marker())
+    reviewer._llm_client.messages_create.side_effect = [
+        _resp(json.dumps([_reply(20.0, 52.0)])), _resp(json.dumps([_reply(40.0, 83.84)]))]
+    new_cuts, _ = _run([earlier, *cuts], [earlier, *ads])
+    spans = sorted((c['start'], c['end']) for c in new_cuts)
+    assert spans == [(20.0, 52.0), (52.0, 83.84)]
 
 
 def test_the_open_end_cannot_run_forward_across_a_later_cut(reviewer):

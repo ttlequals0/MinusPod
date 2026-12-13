@@ -66,15 +66,14 @@ def test_second_delete_is_404(client, seeded):
 
 @pytest.mark.parametrize('slug,episode_id', [
     (SLUG, OTHER_EPISODE_ID), (OTHER_SLUG, EPISODE_ID),
+    ('no-such-feed', EPISODE_ID), (SLUG, 'ffffffffffff'),
 ])
-def test_other_episode_or_feed_is_404_and_row_remains(client, seeded, slug, episode_id):
+def test_other_or_unknown_episode_or_feed_is_404_and_row_remains(client, seeded, slug, episode_id):
     db, _, _, cid = seeded
     assert client.delete(_url(slug, episode_id, cid)).status_code == 404
     assert _exists(db, cid)
 
 
-def test_unknown_id_slug_and_episode_are_404(client, seeded):
+def test_unknown_id_is_404(client, seeded):
     assert client.delete(_url(SLUG, EPISODE_ID, 99999)).status_code == 404
-    assert client.delete(_url('no-such-feed', EPISODE_ID, seeded[3])).status_code == 404
-    assert client.delete(_url(SLUG, 'ffffffffffff', seeded[3])).status_code == 404
     assert _exists(seeded[0], seeded[3])

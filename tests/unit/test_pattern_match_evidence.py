@@ -4,7 +4,7 @@ import os
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', 'src'))
 
-from ad_detector import _pattern_match_evidence
+from ad_detector import AdDetector, _pattern_match_evidence
 from text_pattern_matcher import TextMatch
 from utils.constants import PATTERN_EVIDENCE_MAX_CHARS
 
@@ -14,6 +14,12 @@ def _match(**kw):
                 sponsor='Squarespace', match_type='outro')
     base.update(kw)
     return TextMatch(**base)
+
+
+def _detector():
+    det = AdDetector.__new__(AdDetector)
+    det.pattern_service = None
+    return det
 
 
 class TestPatternMatchEvidence:
@@ -37,7 +43,6 @@ class TestPatternMatchEvidence:
         assert len(evidence) < PATTERN_EVIDENCE_MAX_CHARS + 30
         assert evidence.endswith('..." 86%')
 
-
     def test_names_an_intro_match_the_opening_line(self):
         assert _pattern_match_evidence(_match(), 'intro') == 'opening line 86%'
 
@@ -46,16 +51,10 @@ class TestPatternMatchEvidence:
 
 
 class TestReasonCarriesEvidence:
-    def _detector(self):
-        from ad_detector import AdDetector
-        det = AdDetector.__new__(AdDetector)
-        det.pattern_service = None
-        return det
-
     def test_sponsor_reason_names_the_matched_words(self):
         all_ads, regions = [], []
         match = _match(matched_text='if you know, you vrbo')
-        self._detector()._add_pattern_match(
+        _detector()._add_pattern_match(
             match, 'text_pattern', match.match_type, all_ads, regions,
             episode_id='ep1')
 
@@ -65,7 +64,7 @@ class TestReasonCarriesEvidence:
     def test_reason_without_a_sponsor_still_names_the_match(self):
         all_ads, regions = [], []
         match = _match(sponsor=None, matched_text='brought to you by')
-        self._detector()._add_pattern_match(
+        _detector()._add_pattern_match(
             match, 'text_pattern', match.match_type, all_ads, regions,
             episode_id='ep1')
 
@@ -77,7 +76,7 @@ class TestOpenEdgeMarker:
     def _marker(self, **kw):
         all_ads, regions = [], []
         match = _match(matched_text='visit acme', **kw)
-        TestReasonCarriesEvidence()._detector()._add_pattern_match(
+        _detector()._add_pattern_match(
             match, 'text_pattern', match.match_type, all_ads, regions, episode_id='ep1')
         return all_ads[0]
 
