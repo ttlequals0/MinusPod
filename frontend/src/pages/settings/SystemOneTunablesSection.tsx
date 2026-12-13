@@ -143,11 +143,11 @@ function SystemOneTunablesSection({ connections, profiles, defaults, isDefault, 
                 {field === 'maxChoiceOptions' && provider === 'typesafe' && <p className="mt-1 text-xs text-muted-foreground">TypeSafe has a fixed maximum of 255.</p>}
                 {nullable && <p className="mt-1 text-xs text-muted-foreground">
                   {field === 'maxQuestionsPerRequest'
-                    ? 'Blank removes the question-count limit. Some third-party endpoints reject large requests (Bespoke Labs Nimble accepts 64 questions); set this below that limit.'
+                    ? 'Blank removes the limit. Set below what the endpoint accepts (Bespoke Labs Nimble: 64 questions).'
                     : field === 'maxRequestBytes'
                       ? 'Blank removes the request-size limit.'
                       : field === 'maxPromptTokens'
-                        ? "Blank sends each detection window whole. Set this a little under the model's context (about 7000 for an 8k model) and windows that estimate above it are split before sending."
+                        ? "Blank sends each detection window whole. Set a little under the model's context (about 7000 for 8k); larger windows are split."
                         : 'Blank removes the Choice option limit.'}
                 </p>}
               </div>

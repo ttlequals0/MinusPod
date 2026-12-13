@@ -122,7 +122,7 @@ describe('Audio output choices', () => {
     await user.click(screen.getByRole('button', { name: 'Audio' }));
     const input = screen.getByLabelText('Max upload size (MB)') as HTMLInputElement;
     expect(input.value).toBe('1024');
-    expect(screen.getByText(/A reverse proxy or Cloudflare in front of the server may cap uploads lower/)).toBeDefined();
+    expect(screen.getByText(/A reverse proxy or Cloudflare may cap uploads lower/)).toBeDefined();
     await user.clear(input);
     await user.type(input, '2048');
     await user.tab();

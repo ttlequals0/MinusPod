@@ -34,7 +34,7 @@ describe('useAdSieveWriteBlock', () => {
     expect(result.current.blocked).toBe(false);
     render(<QueryClientProvider client={new QueryClient()}>{result.current.notice}</QueryClientProvider>);
     expect(screen.getByText(/AdSieve is rate limiting this instance until/)).toBeDefined();
-    expect(screen.getByText(/Patterns sent now wait in the send queue until the limit resets\./)).toBeDefined();
+    expect(screen.getByText(/Patterns sent now wait in the send queue\./)).toBeDefined();
     expect(screen.getByRole('button', { name: 'Retry now' })).toBeDefined();
   });
 });

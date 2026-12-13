@@ -247,7 +247,7 @@ describe('TranscriptionSection parakeet backend', () => {
     expect(screen.queryByLabelText('Whisper model')).toBeNull();
     expect(screen.queryByLabelText('API base URL')).toBeNull();
     expect(screen.queryByLabelText('GPU compute type')).toBeNull();
-    expect(screen.getByText(/The model downloads into the data directory on first use/)).toBeDefined();
+    expect(screen.getByText(/the model downloads on first use/)).toBeDefined();
   });
 });
 
@@ -262,7 +262,7 @@ describe('TranscriptionSection idle unload', () => {
     const input = screen.getByLabelText('Unload idle model after (seconds)') as HTMLInputElement;
     expect(input.value).toBe('1800');
     expect(input.getAttribute('aria-describedby')).toBe('localModelIdleUnloadSeconds-help');
-    expect(document.getElementById('localModelIdleUnloadSeconds-help')?.textContent).toMatch(/Default 1800\.$/);
+    expect(document.getElementById('localModelIdleUnloadSeconds-help')?.textContent).toMatch(/pausing that worker a few seconds\. Default 1800\.$/);
     fireEvent.change(input, { target: { value: '60' } });
     fireEvent.blur(input);
     expect(onChange).toHaveBeenCalledWith(60);
@@ -393,7 +393,7 @@ describe('TranscriptionSection CPU threads', () => {
     renderSection({ whisperBackend: 'local', whisperCpuThreads: 0, onWhisperCpuThreadsChange });
     const input = screen.getByLabelText('CPU threads') as HTMLInputElement;
     expect(input.value).toBe('0');
-    expect(screen.getByText(/0 uses the default of 4/)).toBeTruthy();
+    expect(screen.getByText(/0 uses 4\./)).toBeTruthy();
     fireEvent.change(input, { target: { value: '6' } });
     expect(onWhisperCpuThreadsChange).toHaveBeenLastCalledWith(6);
     fireEvent.change(input, { target: { value: '99' } });

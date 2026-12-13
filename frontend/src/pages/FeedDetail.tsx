@@ -1043,7 +1043,7 @@ function FeedDetail() {
           )}
         >
           <p className="p-4 text-sm text-muted-foreground">
-            This will delete processed audio files and reset selected episodes to discovered status. Episode records and processing history are preserved.
+            Deletes processed audio and resets the selected episodes to Discovered. Records and history are kept.
           </p>
         </Modal>
       )}

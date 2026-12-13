@@ -45,7 +45,7 @@ function CoverArtSection({
             </span>
           </label>
           <p className="mt-2 text-sm text-muted-foreground">
-            Adds a small MinusPod badge to a corner of each served feed's cover art, so the filtered version is easy to tell apart from the original in your podcast app. Off by default.
+            Adds a small MinusPod badge to a corner of each served feed's cover art so you can tell it from the original.
           </p>
         </div>
 
@@ -67,7 +67,7 @@ function CoverArtSection({
             <option value="top-left">Top left</option>
           </select>
           <p id="artworkBadgePosition-help" className="mt-2 text-sm text-muted-foreground">
-            Pick a corner that stays clear of the show's own logo. Existing covers keep the old corner until they re-render, so use Refresh all artwork below to rebuild them now.
+            Pick a corner clear of the show's logo. Existing covers keep the old corner until Refresh all artwork rebuilds them.
           </p>
         </div>
 
@@ -108,7 +108,7 @@ function CoverArtSection({
             {refreshArtworkPending ? 'Refreshing artwork...' : 'Refresh all artwork'}
           </button>
           <p className="mt-2 text-sm text-muted-foreground">
-            Re-pulls covers and rebuilds the served feeds so a badge change takes effect. Your podcast app still re-fetches on its own schedule.
+            Re-pulls covers and rebuilds served feeds so badge changes apply. Apps re-fetch on their own schedule.
           </p>
         </div>
       </div>

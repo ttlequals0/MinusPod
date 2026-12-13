@@ -381,7 +381,7 @@ describe('LLMProviderSection: None provider', () => {
   it('shows the saved-state note once the saved flag is off', () => {
     llmState.enabled = false;
     renderSection({ llmProvider: 'none' });
-    expect(screen.getByText(/No model calls are made\. Ads are cut by text patterns, audio fingerprints and SponsorBlock marks on YouTube feeds\. Audio cues and cross-fetch comparison only assist\. Text and audio matching need saved patterns\. Mark ads to add them\./)).toBeDefined();
+    expect(screen.getByText(/No model calls are made\. Ads are cut by saved patterns, audio fingerprints and SponsorBlock marks; mark ads to add patterns\./)).toBeDefined();
     expect(screen.queryByText('Save to turn off all model features.')).toBeNull();
     const fieldset = screen.getByLabelText('Pricing source').closest('fieldset')!;
     expect(document.getElementById(fieldset.getAttribute('aria-describedby')!)?.textContent).toContain('No model calls are made');
@@ -406,7 +406,7 @@ describe('LLMProviderSection: no-LLM notice', () => {
   it('explains the limits and links the docs when the provider is None', () => {
     renderSection({ llmProvider: 'none' });
     const note = screen.getByTestId('no-llm-notice');
-    expect(note.textContent).toContain('MinusPod only cuts ads it already knows');
+    expect(note.textContent).toContain('only ads MinusPod already knows are cut');
     expect(note.querySelector('a')?.getAttribute('href')).toContain('#running-without-an-llm');
   });
 

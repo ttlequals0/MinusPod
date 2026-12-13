@@ -163,8 +163,7 @@ function RateLimitFields({
         </div>
       </div>
       <p className="mt-1 text-sm text-muted-foreground">
-        0 means no limit. These throttle MinusPod to stay under this provider
-        account's request and token limits, useful for free tiers.
+        0 means no limit. Keeps requests under this account's rate limits, useful for free tiers.
       </p>
     </fieldset>
   );
@@ -290,7 +289,7 @@ function LLMProviderSection({
 
         {llmProvider === LLM_PROVIDERS.NONE && (
           <InfoNotice testId="no-llm-notice" docsHref={NO_LLM_DOCS_URL} docsLabel="Running without an LLM">
-            No LLM: MinusPod only cuts ads it already knows (learned and AdSieve patterns, audio cues, SponsorBlock on YouTube). A new install usually finds nothing on a regular podcast until you add an LLM provider or mark ads yourself.
+            No LLM: only ads MinusPod already knows are cut (patterns, audio cues, SponsorBlock on YouTube). Add a provider or mark ads to find more.
           </InfoNotice>
         )}
         {noneNote && (
@@ -371,7 +370,7 @@ function LLMProviderSection({
                 </span>
               </label>
               <p className={`${underToggle} mt-2 text-sm text-muted-foreground`}>
-                A second provider that detection, verification, chapters and the reviewer can each route to instead of {SLOT_LABELS.primary}. Both are peers. Use the Failover card below for automatic switching when one is down.
+                A second provider that detection, verification, chapters and the reviewer can each route to instead of {SLOT_LABELS.primary}. Use the Failover card below for automatic switching when one is down.
               </p>
             </div>
 

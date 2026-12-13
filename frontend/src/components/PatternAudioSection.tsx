@@ -23,7 +23,7 @@ import ToggleSwitch from './ToggleSwitch';
 import { subHeading } from './pageStyles';
 
 const WAITING_REASON = 'Waiting for its automatic review. Add audio after Pattern Cleanup has reviewed this pattern.';
-const NO_SOURCE_REASON = 'No source audio is available. Use Add audio to pattern on a text pattern detection in the Detected ads tab or on the episode page.';
+const NO_SOURCE_REASON = 'No source audio. Use Add audio to pattern on a text pattern detection in Detected ads or on the episode page.';
 
 function AddFromSource({ patternId, source, waiting, onAdded }: {
   patternId: number;

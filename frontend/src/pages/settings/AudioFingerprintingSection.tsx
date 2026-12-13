@@ -67,7 +67,7 @@ const FIELDS: FieldDef[] = [
   },
   {
     key: 'minCoverage', label: 'Minimum coverage', fraction: true,
-    help: 'Raising it requires more of the stored ad to be found when a match has under 20 s of evidence. Longer matches are accepted below it, and only the matched part is cut.',
+    help: 'Share of the stored ad that must be found when a match has under 20 s of evidence. Longer matches pass below it.',
   },
   {
     key: 'gapToleranceS', label: 'Gap tolerance (s)', fraction: false,
@@ -181,7 +181,7 @@ function AudioFingerprintingSection({ fingerprint, limits, onChange, onFieldIssu
             <span className="text-sm font-medium text-foreground">Enable audio fingerprinting</span>
           </label>
           <p className="mt-2 text-sm text-muted-foreground ml-14">
-            Matches new episodes against the audio of ads stored with a pattern. It works with any LLM provider, including None.
+            Matches new episodes against stored ad audio. Works with any LLM provider, including None.
           </p>
         </div>
         {FIELDS.map((def) => (

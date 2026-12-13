@@ -1464,7 +1464,7 @@ function Settings() {
         </p>
       </div>
 
-      <p className="text-sm text-muted-foreground">Unsaved settings use the Save changes bar. Sections with their own Save or Apply button save separately. Appearance changes apply immediately.</p>
+      <p className="text-sm text-muted-foreground">Changes save from the Save changes bar, except sections with their own Save or Apply button. Appearance applies immediately.</p>
 
       <SystemStatusSection
         status={status}

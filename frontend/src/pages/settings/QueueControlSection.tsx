@@ -331,9 +331,7 @@ function QueueHoldBlock<
             <span className="text-xs text-muted-foreground">hours</span>
           </div>
           <p className="text-xs text-muted-foreground">
-            Episodes still waiting after this long are marked failed and
-            logged. Applies to episodes already in the queue even if you
-            turn the toggle off.
+            Episodes still waiting after this long are marked failed and logged. Applies to queued episodes even with the toggle off.
           </p>
         </div>
       )}
@@ -456,7 +454,7 @@ function QueueControlSection({
       <div className="space-y-6">
         <div>
           <h3 className={`${subHeading} mb-1`}>Provider admission</h3>
-          <p className="text-sm text-muted-foreground mb-4">Limit concurrent provider requests and reserve a daily allowance before work starts. Final provider charges can exceed an estimate, so this is an admission limit rather than a guaranteed spending cap.</p>
+          <p className="text-sm text-muted-foreground mb-4">Limits concurrent provider requests and reserves a daily allowance before work starts. Final charges can exceed the estimate.</p>
           {providerBudget.data && <ProviderAdmissionForm value={providerBudget.data} />}
         </div>
 
@@ -610,7 +608,7 @@ function QueueControlSection({
                   retrying normally. Five rate-limit responses in a row with no
                   reset time pause that provider for 10 minutes, doubling each
                   time up to an hour. Play and Reprocess wait with the rest.
-                  Off by default. Turning the toggle off lifts an active pause.
+                  Turning the toggle off lifts an active pause.
                 </>
               ),
               status: (data) => {

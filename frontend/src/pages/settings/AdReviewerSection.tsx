@@ -66,7 +66,7 @@ function AdReviewerSection({
   return (
     <CollapsibleSection
       title="Ad reviewer"
-      subtitle="Reviews each detected ad and decides confirm, adjust, or reject before the cut. On by default for new installs."
+      subtitle="Reviews each detected ad and confirms, adjusts, or rejects it before the cut."
       anchorId="ad-reviewer"
     >
       <LlmGate
@@ -76,12 +76,12 @@ function AdReviewerSection({
       >
         {recommend && (
           <InfoNotice testId="ad-reviewer-recommended" docsHref={REVIEWER_DOCS_URL} docsLabel="About the ad reviewer">
-            <strong className="font-medium">Recommended.</strong> Turn on the ad reviewer. It checks each proposed cut once and fixes boundaries, and works best on a more capable model than detection.
+            <strong className="font-medium">Recommended.</strong> Turn on the ad reviewer to check each proposed cut and fix boundaries. Works best on a more capable model than detection.
           </InfoNotice>
         )}
         {reviewer.enabled && needsLlm && (
           <InfoNotice testId="ad-reviewer-needs-llm">
-            The reviewer is on but does not run while detection uses System One, which cannot review. Pick a chat provider under AI models to use it.
+            The reviewer is on but does not run while detection uses System One. Pick a chat provider under AI models.
           </InfoNotice>
         )}
         {/* Reviewer behavior */}
@@ -98,7 +98,7 @@ function AdReviewerSection({
               </span>
             </label>
             <p className="mt-2 text-sm text-muted-foreground ml-14">
-              Adds one LLM call per detected ad. Worth it on comedy, fiction, and sponsor-adjacent news podcasts where the detector struggles with editorial mentions.
+              Adds one LLM call per detected ad. Helps on comedy, fiction and news podcasts with editorial mentions.
             </p>
           </div>
 
@@ -125,7 +125,7 @@ function AdReviewerSection({
               <span className="text-sm text-muted-foreground">seconds (1-600)</span>
             </div>
             <p className="mt-2 text-sm text-muted-foreground">
-              Cap on how far the reviewer can move boundaries when it chooses adjust. Enforced in code, not just the prompt.
+              Caps how far the reviewer can move a boundary when it adjusts.
             </p>
           </div>
 
@@ -166,7 +166,7 @@ function AdReviewerSection({
               </span>
             </label>
             <p className="mt-2 text-sm text-muted-foreground ml-14">
-              When a reviewer trims an ad's boundaries by more than the threshold, the matching local pattern's text is re-extracted from the new bounds. AdSieve patterns are never rewritten automatically.
+              Re-extracts the matching local pattern when the reviewer trims an ad past the threshold. AdSieve patterns are never changed.
             </p>
           </div>
 
@@ -187,7 +187,7 @@ function AdReviewerSection({
                 <span className="text-sm text-muted-foreground">seconds (1-120)</span>
               </div>
               <p className="mt-2 text-sm text-muted-foreground">
-                Re-extract a pattern only when the reviewer trims at least this much off an ad. Smaller edits leave the saved pattern alone.
+                Smallest reviewer trim that re-extracts a pattern. Smaller edits leave it alone.
               </p>
             </div>
           )}

@@ -88,8 +88,7 @@ function ChapterGeometryBlock({
       <div>
         <h4 className={subHeading}>Chapter density</h4>
         <p className="text-xs text-muted-foreground mt-0.5">
-          How long a typical chapter runs, the shortest one kept, and how much
-          transcript each detection call sees. Applies on the next episode.
+          Typical chapter length, shortest chapter kept, and transcript per detection call. Applies on the next episode.
         </p>
       </div>
 
@@ -227,15 +226,12 @@ function Podcasting20Section({
 
         <ToggleRow checked={chaptersInNotes} onChange={onChaptersInNotesChange}
           label="List chapters in episode descriptions">
-          Append the chapter list (timestamp and title) to each episode&apos;s
-          description in the served feed and on the episode page, for apps
-          that only show chapters during playback. Feeds can override this.
+          Appends timestamps and titles to each episode description, for apps that show chapters only during playback. Feeds can override this.
         </ToggleRow>
 
         <ToggleRow checked={reviewLinksInNotes} onChange={onReviewLinksInNotesChange}
           label="Add review links to episode descriptions">
-          Links to the episode page and one-tap thumbs up and thumbs down ratings, shown to
-          anyone reading the feed. Feeds can override this.
+          Adds links to the episode page and thumbs up/down ratings, visible to anyone reading the feed. Feeds can override this.
         </ToggleRow>
 
         {geometry && (

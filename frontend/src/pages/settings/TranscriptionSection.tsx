@@ -234,7 +234,7 @@ function TranscriptionSection({
           </select>
           {whisperBackend === WHISPER_BACKENDS.PARAKEET && (
             <p className="mt-1 text-sm text-muted-foreground">
-              Runs in this container on the configured device. The model downloads into the data directory on first use. English transcripts drop words in other scripts.
+              Runs locally on the configured device; the model downloads on first use. English transcripts drop words in other scripts.
             </p>
           )}
         </div>
@@ -288,7 +288,7 @@ function TranscriptionSection({
               ))}
             </select>
             <p id="whisperModel-help" className="mt-1 text-sm text-muted-foreground">
-              Larger models produce better transcriptions but require more GPU memory
+              Larger models transcribe better but need more GPU memory
             </p>
             {whisperModels && (
               <div className="mt-3 text-xs text-muted-foreground">
@@ -333,7 +333,7 @@ function TranscriptionSection({
               helpId="whisperCpuThreads-help"
             />
             <p id="whisperCpuThreads-help" className="mt-1 text-sm text-muted-foreground">
-              Threads for local transcription on the CPU. 0 uses the default of 4. More threads can be faster on a machine with more cores, and slower when those cores are busy.
+              CPU threads for local transcription. 0 uses 4. More helps on machines with spare cores, and slows down when they are busy.
             </p>
           </div>
         )}
@@ -486,9 +486,7 @@ function TranscriptionSection({
                   <span className="text-sm text-muted-foreground">retries on a failed upload</span>
                 </div>
                 <p className="text-xs text-muted-foreground">
-                  Chunk size and overlap for the parallel API path. A chunk is sent as max plus
-                  overlap, so a 30s backend cap means 28 and 1. Zero segments on larger chunks
-                  means the request timed out.
+                  Chunk size and overlap for parallel API requests, sent as max plus overlap (30s cap: use 28 and 1). Zero segments means the request timed out.
                 </p>
               </div>
             </div>
@@ -506,8 +504,7 @@ function TranscriptionSection({
                 </span>
               </label>
               <p className="mt-2 text-sm text-muted-foreground">
-                Runs up to the number of episodes below at the same time, sharing one cap on
-                requests to the backend. Set the cap to what your backend accepts.
+                Runs up to the number of episodes below at once, sharing one request cap. Set the cap to what your backend accepts.
               </p>
               <div className="space-y-3 mt-3">
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -563,8 +560,7 @@ function TranscriptionSection({
             </span>
           </label>
           <p className="mt-1 text-sm text-muted-foreground">
-            Uploads the preprocessed WAV instead of re-encoding to FLAC. Applies to the API
-            backend only. Off by default so public endpoints stay under their upload limits.
+            Uploads the preprocessed WAV instead of re-encoding to FLAC. API backend only; leave off for public endpoints with upload limits.
           </p>
         </div>
 
@@ -638,7 +634,7 @@ function TranscriptionSection({
                 ariaDescribedBy="localModelIdleUnloadSeconds-help"
               />
               <p id="localModelIdleUnloadSeconds-help" className="mt-1 text-sm text-muted-foreground">
-                Frees GPU memory once no local transcription has run for this long, even while other stages of an episode are still working. The model loads again on the next transcription. A model load pauses the worker doing the load for a few seconds. A longer time makes that rarer but holds GPU memory longer. Default 1800.
+                Frees GPU memory after this long without local transcription. The next one reloads the model, pausing that worker a few seconds. Default 1800.
               </p>
             </div>
           )}
@@ -660,7 +656,7 @@ function TranscriptionSection({
               <option value="skip">Skip verification</option>
             </select>
             <p id="globalVerificationPass-help" className="mt-2 text-sm text-muted-foreground">
-              Verification transcribes the processed audio a second time and scans it for missed ads. Feeds can override this setting.
+              Re-transcribes the processed audio and scans it for missed ads. Feeds can override this.
             </p>
           </LlmGate>
 
@@ -684,7 +680,7 @@ function TranscriptionSection({
               unit="seconds"
             />
             <p id="tailRetranscribe-help" className="text-sm text-muted-foreground">
-              When the transcript stops before the audio ends, an untranscribed tail between the minimum and maximum is transcribed again without voice-activity filtering, so quiet ad breaks at the end still reach ad detection. The minimum must not exceed the maximum.
+              Re-transcribes an untranscribed tail in this range without voice-activity filtering, to catch quiet end ads. Minimum must not exceed maximum.
             </p>
           </div>
         </div>

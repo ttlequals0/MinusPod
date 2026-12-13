@@ -197,7 +197,7 @@ function AudioSection({
             <span className="text-sm text-muted-foreground">MB (minimum 1)</span>
           </div>
           <p className="mt-2 text-sm text-muted-foreground">
-            Largest audio file Add episode and Import accept. A reverse proxy or Cloudflare in front of the server may cap uploads lower.
+            Largest file Add episode and Import accept. A reverse proxy or Cloudflare may cap uploads lower.
           </p>
         </div>
       </div>

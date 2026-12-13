@@ -37,7 +37,7 @@ describe('SegmentActionsSection: category matrix', () => {
   it('describes what Mark does alongside Remove, Beep, and Keep', () => {
     render(<SegmentActionsHarness onCommit={() => {}} />);
     expect(screen.getByText(
-      'Mark leaves it in and adds a chapter a player can skip.',
+      'Mark leaves it and adds a skippable chapter.',
       { exact: false },
     )).toBeDefined();
   });

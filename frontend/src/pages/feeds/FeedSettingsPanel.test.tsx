@@ -435,7 +435,7 @@ describe('FeedSettingsPanel failed saves for queue controls', () => {
     expect(select.value).toBe('low');
     expect(select.getAttribute('aria-describedby')).toBe('feed-queue-priority-help feed-queue-priority-error');
     expect(document.getElementById('feed-queue-priority-error')).toBe(alert);
-    expect(document.getElementById('feed-queue-priority-help')?.textContent).toContain('High processes before');
+    expect(document.getElementById('feed-queue-priority-help')?.textContent).toContain('High runs before');
   });
 
   it('describes the select by the help text alone when there is no error', () => {
@@ -739,7 +739,7 @@ describe('FeedSettingsPanel segment action overrides (#565)', () => {
   it('describes what Mark does alongside Remove, Beep, and Keep', async () => {
     renderPanel(makeFeed());
     expect(await screen.findByText(
-      'Mark leaves it in and adds a chapter a player can skip.',
+      'Mark leaves it and adds a skippable chapter.',
       { exact: false },
     )).toBeDefined();
   });

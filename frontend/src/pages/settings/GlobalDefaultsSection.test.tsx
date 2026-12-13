@@ -207,7 +207,7 @@ describe('GlobalDefaultsSection: auto-process window', () => {
     expect(input.value).toBe('48');
     expect(input.min).toBe('1');
     expect(input.max).toBe('720');
-    expect(screen.getByText(/set it to cover the longest gap between runs/)).toBeDefined();
+    expect(screen.getByText(/Set it longer than the gap between runs/)).toBeDefined();
 
     const user = userEvent.setup();
     await user.clear(input);
@@ -234,7 +234,7 @@ describe('GlobalDefaultsSection: dormant feed days', () => {
     expect(input.value).toBe('0');
     expect(input.min).toBe('0');
     expect(input.max).toBe('3650');
-    expect(screen.getByText(/stops auto-processing new episodes/)).toBeDefined();
+    expect(screen.getByText(/pauses auto-processing until its next fetch/)).toBeDefined();
 
     const user = userEvent.setup();
     await user.clear(input);
@@ -502,7 +502,7 @@ describe('GlobalDefaultsSection: Precise cut edges toggle', () => {
     expect(toggle.getAttribute('aria-checked')).toBe('false');
     await userEvent.setup().click(toggle);
     expect(onChange).toHaveBeenCalledWith(true);
-    expect(screen.getByText(/near-empty/)).toBeTruthy();
+    expect(screen.getByText(/nearest pause/)).toBeTruthy();
   });
 
   it('reflects the prop value when on', () => {
@@ -521,7 +521,7 @@ describe('GlobalDefaultsSection: Widen held ads', () => {
     expect(input.max).toBe('120');
     const approval = screen.getByRole('switch', { name: 'Require manual approval' });
     expect(approval.compareDocumentPosition(input) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(screen.getByText(/makes Adjust approve the held ad at once\. Applies to all feeds\./)).toBeDefined();
+    expect(screen.getByText(/Above 0, Adjust approves the ad at once\./)).toBeDefined();
   });
 
   it('commits a typed value', async () => {
@@ -543,7 +543,7 @@ describe('GlobalDefaultsSection: Mark served feeds private toggle', () => {
     expect(toggle.getAttribute('aria-checked')).toBe('true');
     await userEvent.setup().click(toggle);
     expect(onChange).toHaveBeenCalledWith(false);
-    expect(screen.getByText(/need to be added again/)).toBeTruthy();
+    expect(screen.getByText(/must be re-added/)).toBeTruthy();
   });
 });
 

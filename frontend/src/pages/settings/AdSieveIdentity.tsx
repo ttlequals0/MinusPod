@@ -46,7 +46,7 @@ function AdSieveIdentity({ settings }: { settings: CommunitySyncSettings }) {
     <div className="pt-3 border-t border-border space-y-3">
       <h4 className={subHeading}>Instance ID</h4>
       <p className="text-sm text-muted-foreground">
-        This random ID identifies your votes and submissions. AdSieve receives it and stores only its hash, shown below.
+        Identifies your votes and submissions. AdSieve stores only its hash, shown below.
       </p>
       {settings.publicSubmitterId && (
         <div>
@@ -119,7 +119,7 @@ function AdSieveIdentity({ settings }: { settings: CommunitySyncSettings }) {
           </DemoDisabled>
         </div>
         {save.isSuccess && !error && <SavedBadge />}
-        <p className="text-sm text-muted-foreground">This replaces the current ID, and the old one cannot be recovered unless you copied it first. There is no button to make a new random ID.</p>
+        <p className="text-sm text-muted-foreground">This replaces the current ID. The old one cannot be recovered unless you copied it.</p>
       </div>
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
     </div>

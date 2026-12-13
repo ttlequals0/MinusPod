@@ -252,7 +252,7 @@ function YouTubeSection() {
               <span className="text-sm font-medium text-foreground">Allow SponsorBlock submissions</span>
             </label>
             <p id="yt-sb-submit-help" className={`text-sm text-muted-foreground ${underToggle}`}>
-              Lets you send sponsor and self promotion cuts to SponsorBlock from an episode page after reviewing each segment. MinusPod never submits on its own. Submissions carry this user ID&apos;s reputation.
+              Submit sponsor and self promotion cuts from an episode page after review. Never automatic; counts toward this user ID&apos;s reputation.
             </p>
             <label className="flex items-center gap-3 cursor-pointer min-h-11">
               <ToggleSwitch
@@ -264,7 +264,7 @@ function YouTubeSection() {
               <span className="text-sm font-medium text-foreground">Allow SponsorBlock votes</span>
             </label>
             <p id="yt-sb-vote-help" className={`text-sm text-muted-foreground ${underToggle}`}>
-              Shows vote buttons on SponsorBlock segments on the episode page under Detected ads. A thumbs up on an episode, or Confirm on a SponsorBlock segment, also upvotes the segments it covers. Votes are sent to the SponsorBlock server with this user ID. Segments you submitted are never voted on.
+              Adds vote buttons to SponsorBlock segments. Thumbs up or Confirm also upvotes the segments covered. Votes go to SponsorBlock with this user ID.
             </p>
             {!data.sbUserIdConfigured && data.sbSubmitEnabled && data.sbVoteEnabled ? (
               <p role="alert" className="text-sm text-warning">
@@ -357,7 +357,7 @@ function YouTubeSection() {
                 </div>
                 {revealed && (
                   <p className="text-sm text-muted-foreground">
-                    Keep this private. Anyone with it can submit as you. To see your submissions in the SponsorBlock extension, paste it under Options, Import.
+                    Keep this private; anyone with it can submit as you. Paste it in the SponsorBlock extension (Options, Import) to see your submissions.
                   </p>
                 )}
               </div>
@@ -581,7 +581,7 @@ function YouTubeSection() {
           <div className="pt-3 border-t border-border flex flex-wrap items-center gap-2">
             <ConfirmResetButton
               label="Reset to defaults"
-              confirmHint="Reset YouTube settings to their defaults, including the daily yt-dlp update toggle? The feature switch, Data API key, SponsorBlock user ID and cookies file are kept."
+              confirmHint="Reset YouTube settings to defaults, including the daily yt-dlp update toggle? The feature switch, Data API key, SponsorBlock user ID and cookies file are kept."
               isPending={resetAll.isPending}
               disabled={saveSettings.isPending}
               onConfirm={() => resetAll.mutate()}

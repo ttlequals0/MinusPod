@@ -3,7 +3,7 @@ import { settingsFixture } from './fixtures/settings-page';
 import { shoot } from './fixtures/shots';
 import { emailSettings, gpodderSettings, processingTimeouts, sharedStub, youtubeSettings } from './fixtures/stubs';
 
-const HELP = 'When an ad-break cue is followed by ads within this many seconds, the cut starts at the cue and gaps between those ads are cut too. 0 turns it off.';
+const HELP = 'If ads follow an ad-break cue within this many seconds, the cut starts at the cue and the gaps between them are cut. 0 turns it off.';
 
 const feed = {
   slug: 'example-podcast',

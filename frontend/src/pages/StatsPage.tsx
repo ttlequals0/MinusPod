@@ -1098,7 +1098,7 @@ export default function StatsPage() {
         <div id="stats-addressing" className={`scroll-mt-28 bg-card rounded-lg border border-border ${sectionPad} mb-6`}>
           <h2 className={`${cardTitle} mb-1`}>Addressing modes</h2>
           <p className="text-sm text-muted-foreground mb-4">
-            Contract compliance and ad yield per addressing mode. Random-mode runs count toward whichever mode was drawn. Yield is recorded from 2.92.0 on, so its sample can lag the compliance sample.
+            Contract compliance and ad yield per addressing mode. Random-mode runs count toward the mode drawn. Yield can have fewer samples than compliance.
           </p>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             {(['timestamps', 'segment_ids'] as const).map((mode) => {
@@ -1200,8 +1200,8 @@ export default function StatsPage() {
       <div id="stats-spend" className={`scroll-mt-28 bg-card rounded-lg border border-border ${sectionPad} mb-6`}>
         <h2 className={`${cardTitle} mb-1`}>Spend</h2>
         <p className="text-sm text-muted-foreground mb-4">
-          Spend by provider, model, and episode across LLM and System One calls, including failed or cancelled runs that incurred cost.
-          The filters below apply to spend, LLM calls, System One calls, and pattern cleanup activity. Dates select whole days in your browser's time zone.
+          Spend by provider, model and episode, including failed or cancelled runs.
+          Filters apply to spend, calls and pattern cleanup. Dates are whole days in your time zone.
         </p>
 
         <div className={`${filterGrid} lg:grid-cols-5 mb-3`}>

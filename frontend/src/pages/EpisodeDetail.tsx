@@ -1252,8 +1252,8 @@ function EpisodeDetail() {
   const verificationVerdict =
     episode.status === 'completed' && verificationAdsCut != null
       ? verificationAdsCut === 0
-        ? 'Verified: a second scan of the output audio found no remaining ads.'
-        : `Verified: a second scan of the output audio found ${verificationAdsCut} more ad${verificationAdsCut === 1 ? '' : 's'} and cut ${verificationAdsCut === 1 ? 'it' : 'them'}.`
+        ? 'Verified: a second scan found no remaining ads.'
+        : `Verified: a second scan found ${verificationAdsCut} more ad${verificationAdsCut === 1 ? '' : 's'} and cut ${verificationAdsCut === 1 ? 'it' : 'them'}.`
       : null;
 
   const ratingBlock = episode.status === 'completed' && slug && episodeId ? (
@@ -1382,7 +1382,7 @@ function EpisodeDetail() {
               {episode.lowAdYield && (
                 <span
                   className={`${badgeBase} ${tint.warning} cursor-help`}
-                  title={`This run removed ${formatDuration(episode.lowAdYield.removedSeconds)} of ads; this feed's recent episodes average ${formatDuration(episode.lowAdYield.feedAverageSeconds)}. The downloaded copy may have arrived with unfilled ad slots, or ads were missed.`}
+                  title={`This run removed ${formatDuration(episode.lowAdYield.removedSeconds)} of ads; this feed averages ${formatDuration(episode.lowAdYield.feedAverageSeconds)}. Ad slots may have been unfilled, or ads were missed.`}
                 >
                   Low ad yield
                 </span>
@@ -1409,11 +1409,11 @@ function EpisodeDetail() {
                   }`}
                   title={
                     episode.daiDifferential.status === 'ok'
-                      ? 'A second fetch of this episode differed from the first in the marked regions. The differing audio was dynamically inserted.'
+                      ? 'A second fetch differed from the first in the marked regions: dynamically inserted audio.'
                       : episode.daiDifferential.status === 'no_differential'
-                      ? 'A second fetch matched the first everywhere it was compared. No differing ad fill was caught; the feed can still carry dynamic ads.'
+                      ? 'A second fetch matched the first. No inserted ads were caught, but the feed can still carry them.'
                       : episode.daiDifferential.status === 'unreliable_reencode'
-                      ? 'The second fetch was re-encoded end to end, so alignment could not lock on and nearly the whole file read as differing. The result was discarded rather than cutting real content.'
+                      ? 'The second fetch was re-encoded, so nearly the whole file read as differing. The result was discarded to avoid cutting real content.'
                       : episode.daiDifferential.error || 'The second fetch or the comparison failed.'
                   }
                 >
@@ -1585,7 +1585,7 @@ function EpisodeDetail() {
           <div className="mt-4 pt-4">
             <div className="flex items-center justify-between gap-3 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-warning">
               <span>
-                The AI detection pass failed during processing. Ads were removed using pattern and cross-fetch evidence only, so some ads may remain.
+                AI detection failed. Ads were removed using pattern and cross-fetch evidence only, so some may remain.
               </span>
               <DemoDisabled>
                 <button
@@ -1678,7 +1678,7 @@ function EpisodeDetail() {
               <div className="min-w-0">
                 <h2 className={cardTitle}>No ads detected</h2>
                 <p className="text-sm text-muted-foreground">
-                  Spotted an ad the detector missed? Mark it manually so the pattern matcher learns it.
+                  Missed an ad? Mark it so the pattern matcher learns it.
                 </p>
                 {!instanceHasLlm && feed?.feedType !== 'youtube' && (episode.pendingReviewMarkers?.length ?? 0) === 0 && (
                   <p data-testid="no-llm-zero-ads" className="mt-2 text-sm text-muted-foreground">
@@ -2291,9 +2291,7 @@ function EpisodeDetail() {
             storageKey="episode-rejected-detections"
           >
           <p className="text-sm text-muted-foreground mb-4">
-            These detections were flagged but the audio was kept, either
-            because validation rejected them or because they were marked not
-            an ad.
+            Left in the audio: rejected by validation or marked not an ad.
           </p>
           <div className="space-y-3">
             {episode.rejectedAdMarkers.map((segment, index) => (

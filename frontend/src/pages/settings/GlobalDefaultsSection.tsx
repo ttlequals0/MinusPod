@@ -117,7 +117,7 @@ function GlobalDefaultsSection({
             </span>
           </label>
           <p className="mt-2 text-sm text-muted-foreground">
-            When a feed refresh discovers a new episode, queue it for processing automatically. Per-feed Auto-Process can override this.
+            Queues each newly discovered episode for processing. Per-feed Auto-Process can override this.
           </p>
         </div>
 
@@ -141,7 +141,7 @@ function GlobalDefaultsSection({
             <span className="text-sm text-muted-foreground">hours ({AUTO_PROCESS_WINDOW.min} to {AUTO_PROCESS_WINDOW.max})</span>
           </div>
           <p id="autoProcessMaxAgeHours-help" className="mt-2 text-sm text-muted-foreground">
-            Newly discovered episodes older than this are left as discovered until you process them. If this instance runs only now and then, set it to cover the longest gap between runs.
+            Newly discovered episodes older than this wait until you process them. Set it longer than the gap between runs.
           </p>
         </div>
 
@@ -163,7 +163,7 @@ function GlobalDefaultsSection({
             <span className="text-sm text-muted-foreground">days, 0 to turn off</span>
           </div>
           <p className="mt-2 text-sm text-muted-foreground">
-            A feed no podcast app has fetched for this many days is dormant and stops auto-processing new episodes. Episodes still process when played, and auto-process resumes on the next feed fetch. A feed with Auto-Process set to Enabled is never paused.
+            A feed no app has fetched for this many days is dormant and pauses auto-processing until its next fetch. Feeds set to Enabled are exempt.
           </p>
         </div>
 
@@ -196,7 +196,7 @@ function GlobalDefaultsSection({
             <span className="text-sm font-medium text-foreground">Adapt refresh to each feed</span>
           </label>
           <p className="mt-2 text-sm text-muted-foreground">
-            Adaptive refresh checks busy feeds often and quiet feeds less often, and backs off when a host is failing or asks us to wait. When off, every feed is checked on the interval above; a host's request to wait and failure backoff still apply.
+            Adaptive refresh checks busy feeds often and quiet feeds less often, and backs off when a host is failing or asks to wait. When off, every feed uses the interval above; host wait requests and failure backoff still apply.
           </p>
           {adaptiveRefreshEnabled && (
             <div className="mt-3">
@@ -266,7 +266,7 @@ function GlobalDefaultsSection({
             <span className="text-sm text-muted-foreground">episodes (10-500)</span>
           </div>
           <p className="mt-2 text-sm text-muted-foreground">
-            Caps how many recent episodes appear in each podcast's served RSS feed. Per-feed Max Episodes can override this.
+            Caps how many recent episodes appear in each served RSS feed. Per-feed Max Episodes can override this.
           </p>
         </div>
 
@@ -287,7 +287,7 @@ function GlobalDefaultsSection({
             ))}
           </select>
           <p id="lowAdYieldAction-help" className="mt-2 text-sm text-muted-foreground">
-            When an episode finishes with far less ad time removed than its feed usually yields, run this action automatically (once per episode).
+            When an episode finishes with far less ad time removed than its feed usually yields, runs this action once per episode.
           </p>
         </div>
 
@@ -312,8 +312,7 @@ function GlobalDefaultsSection({
             <span className="text-sm text-muted-foreground">days (0-365)</span>
           </div>
           <p id="episodeLogLevel-help" className="mt-2 text-sm text-muted-foreground">
-            Each run writes its pipeline log to disk, readable on the episode page. 0 keeps
-            nothing and deletes what is already stored. A feed can opt out in its own settings.
+            Keeps each run's pipeline log, shown on the episode page, for this many days. 0 keeps nothing and deletes stored logs.
           </p>
           <label
             htmlFor="episodeLogLevel"
@@ -332,8 +331,7 @@ function GlobalDefaultsSection({
             <option value="info">Info and above</option>
           </select>
           <p id="episodeLogLevel-help-2" className="mt-2 text-sm text-muted-foreground">
-            Run logs keep what the server already logs, so debug lines appear only when
-            LOG_LEVEL is debug too.
+            Run logs keep only what the server logs, so debug lines need LOG_LEVEL set to debug too.
           </p>
         </div>
 
@@ -350,7 +348,7 @@ function GlobalDefaultsSection({
             </span>
           </label>
           <p className="mt-2 text-sm text-muted-foreground">
-            Hides upstream episodes that haven't finished processing from served RSS feeds, so podcast apps don't auto-download an episode that would 503. Per-feed override is available on each feed's settings.
+            Hides unprocessed episodes from served RSS feeds so podcast apps don't auto-download one that would return a 503. Each feed can override this.
           </p>
         </div>
 
@@ -367,7 +365,7 @@ function GlobalDefaultsSection({
             </span>
           </label>
           <p className="mt-2 text-sm text-muted-foreground">
-            Adds itunes:block so app directories skip your feeds and Pocket Casts stops matching them to the public show. Feeds Pocket Casts already matched need to be added again.
+            Adds itunes:block so directories skip your feeds and Pocket Casts stops matching the public show. Feeds already matched must be re-added.
           </p>
         </div>
 
@@ -384,7 +382,7 @@ function GlobalDefaultsSection({
             </span>
           </label>
           <p className="mt-2 text-sm text-muted-foreground">
-            New episodes stay out of the served feed until you approve them on the episode page or the Queue's Episode review tab. A recut approves the episode. Per-feed override is available on each feed's settings.
+            New episodes stay out of the served feed until approved on the episode page or the Queue's Episode review tab. A recut approves the episode.
           </p>
         </div>
 
@@ -401,9 +399,7 @@ function GlobalDefaultsSection({
             </span>
           </label>
           <p className="mt-2 text-sm text-muted-foreground">
-            Off by default. Turn it on and each cut lands in the pause beside a word, near-empty
-            transcript lines are re-decoded, and the fade to the pause is shortened. Applies to all
-            feeds and costs extra audio reads.
+            Moves each cut edge up to 1.5 s into the nearest pause, so no cut splits a word.
           </p>
         </div>
 
@@ -426,7 +422,7 @@ function GlobalDefaultsSection({
             <span className="text-sm text-muted-foreground">seconds (0 to 120)</span>
           </div>
           <p id="heldWidenSeconds-help" className="mt-2 text-sm text-muted-foreground">
-            At 0, a held ad's edges stay within the reviewed span (plus or minus half a second). A higher value lets you move them that far outside it, stopping at neighbouring ads, and makes Adjust approve the held ad at once. Applies to all feeds.
+            How far a held ad's edges can move outside the reviewed span (0 keeps them within 0.5 s). Above 0, Adjust approves the ad at once.
           </p>
         </div>
 

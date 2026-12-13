@@ -119,7 +119,7 @@ for (const width of WIDTHS) {
       test('Send is enabled during a hold and the result says it is queued', async ({ page }) => {
         await mockApi(page, { hold: true, held: { count: 2, until: HOLD_UNTIL } });
         const dialog = await openReview(page);
-        const notice = dialog.getByText(/Patterns sent now wait in the send queue until the limit resets\./);
+        const notice = dialog.getByText(/Patterns sent now wait in the send queue\./);
         await expect(notice).toBeVisible({ timeout: 20_000 });
         for (const box of await dialog.getByRole('checkbox', { name: 'Send this pattern to AdSieve' }).all()) await box.check();
         const send = dialog.getByRole('button', { name: /^Send \d+ patterns?$/ });
@@ -136,7 +136,7 @@ for (const width of WIDTHS) {
         await page.evaluate(() => document.querySelector('[data-testid="adsieve-review-list"]')?.scrollTo(0, 0));
         await shot(page, 'send-enabled-during-hold');
         await send.click();
-        await expect(dialog.getByText(/^2 patterns waiting in the send queue\. They go out after /)).toBeVisible({ timeout: 20_000 });
+        await expect(dialog.getByText(/^2 patterns queued, sending after /)).toBeVisible({ timeout: 20_000 });
         await expect(retry).toBeVisible();
         await expect(dialog.getByText('The text is too short to share.')).toBeVisible();
         await expectNoHorizontalScroll(page);

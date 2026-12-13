@@ -126,7 +126,7 @@ function ConfigurationTransferSection() {
         Configuration import and export
       </h4>
       <p className="mt-1 text-xs text-muted-foreground">
-        Export or merge global settings and feed configuration as JSON. This does not transfer episodes, history, patterns, database contents, or media files.
+        Export or merge global settings and feed configuration as JSON. Episodes, patterns, history and media are not included.
       </p>
 
       <div className="mt-3 rounded-md border border-warning/40 bg-warning/10 p-3">
@@ -215,7 +215,7 @@ function ConfigurationTransferSection() {
               {preview.addedFeeds.map((slug) => <li key={`new-${slug}`}>New feed: {slug}</li>)}
               {preview.updatedFeeds.map((slug) => <li key={`updated-${slug}`}>Update feed: {slug}</li>)}
             </ul>
-            <p className="mt-1 text-xs text-muted-foreground">Selected values merge into this instance. Feeds and settings absent from the selection are preserved. Credential values are never shown in this preview.</p>
+            <p className="mt-1 text-xs text-muted-foreground">Selected values merge into this instance and nothing else is removed. Credential values are never shown here.</p>
             {preview.skippedUnknownSettings.length > 0 && <p className="mt-1 text-xs">Unknown settings skipped: {preview.skippedUnknownSettings.join(', ')}</p>}
             {preview.warnings.map((item) => <p key={item} className="mt-1 text-xs text-warning">{item}</p>)}
             <button

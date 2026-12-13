@@ -89,7 +89,7 @@ function AuthenticatedFeedsSection() {
             </span>
           </label>
           <p className="mt-2 text-sm text-muted-foreground">
-            When enabled, every feed and episode URL carries a private key, and requests without it are rejected with 401. Off by default.
+            Every feed and episode URL carries a private key. Requests without it get 401.
           </p>
           {toggleMutation.isError && (
             <p className="mt-2 text-sm text-destructive">
@@ -155,7 +155,7 @@ function AuthenticatedFeedsSection() {
             </div>
 
             <p className="text-sm text-muted-foreground">
-              After enabling or rotating the key, re-add the feeds in your podcast apps (or re-import the modified OPML export, which includes the key). Served feeds also self-update on their next authenticated fetch.
+              After enabling or rotating the key, re-add the feeds in your podcast apps or re-import the modified OPML export, which includes the key.
             </p>
           </div>
         )}

@@ -50,8 +50,7 @@ function PanelBody({ data }: { data: AdDistribution }) {
   if (episodesConsidered === 0) {
     return (
       <p className="text-sm text-muted-foreground">
-        No processed episodes yet. Once it has some, the chart shows where in
-        each episode ads have been cut.
+        No processed episodes yet. The chart will show where ads are cut.
       </p>
     );
   }
@@ -143,8 +142,8 @@ function PanelBody({ data }: { data: AdDistribution }) {
         </div>
       ) : (
         <p className="text-xs text-muted-foreground">
-          No consistent ad-break zone yet. Zones appear once enough recent
-          episodes put an ad at the same point.
+          No consistent ad-break zone yet. Zones appear once recent
+          episodes put ads at the same point.
         </p>
       )}
     </div>

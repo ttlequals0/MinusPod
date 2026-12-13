@@ -10,7 +10,7 @@ function PositionalPriorSection({ enabled, onChange }: PositionalPriorSectionPro
   return (
     <CollapsibleSection
       title="Learned ad positions"
-      subtitle="Learns where each show historically places ad breaks and uses it as a detection hint. Off by default."
+      subtitle="Learns where each show historically places ad breaks and uses it as a detection hint."
     >
       <div>
         <label className="flex items-center gap-3 cursor-pointer">
@@ -26,7 +26,7 @@ function PositionalPriorSection({ enabled, onChange }: PositionalPriorSectionPro
         <p className="mt-2 text-sm text-muted-foreground ml-14">
           Positions come from a feed's past cuts and your corrections. A feed needs at
           least 5 processed episodes before the hint kicks in. The hint never marks an
-          ad on its own. A detector must still find ad content in the episode.
+          ad on its own; a detector must still find one.
         </p>
       </div>
     </CollapsibleSection>

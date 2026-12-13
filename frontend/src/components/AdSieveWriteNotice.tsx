@@ -57,7 +57,7 @@ export function useAdSieveWriteBlock(sync: Pick<CommunitySyncStatus, 'writesPaus
       {paused && <WritesPausedNotice paused={paused} />}
       {rateLimited && (
         <div role="status" className="flex flex-wrap items-center gap-2 text-sm text-warning">
-          <p>AdSieve is rate limiting this instance until {formatDateTime(holdUntil)}. Patterns sent now wait in the send queue until the limit resets.</p>
+          <p>AdSieve is rate limiting this instance until {formatDateTime(holdUntil)}. Patterns sent now wait in the send queue.</p>
           <RetryHoldButton />
         </div>
       )}

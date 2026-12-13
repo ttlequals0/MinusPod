@@ -255,8 +255,8 @@ function SecuritySection({
         <div className="mb-4 p-3 rounded-lg bg-warning/10 border border-warning/20">
           <p className="text-sm text-warning">
             {cryptoReady
-              ? 'The master passphrase encrypts stored API keys but does not restrict access to this app; anyone with network access still has full control. Set a password below to protect it.'
-              : 'This instance has no password, so anyone with network access has full control: they can read everything, change settings, delete feeds, and download a complete database backup. Set a password below to protect it.'}
+              ? 'The master passphrase encrypts stored API keys but does not limit access to the app. Set a password below to protect it.'
+              : 'No password is set, so anyone with network access has full control, including settings, feeds and database backups. Set a password below.'}
           </p>
         </div>
       )}
@@ -422,7 +422,7 @@ function SecuritySection({
       <div className="mt-6 pt-6 border-t border-border">
         <h3 className={`${subHeading} mb-1`}>Agents that skip processing</h3>
         <p className="text-sm text-muted-foreground mb-4">
-          Agents listed here get the original audio instead of triggering processing. Case-insensitive, matches anywhere in the agent string. Start a pattern with ^ to match only the beginning, for example ^atc/.
+          Matching agents get the original audio and do not trigger processing. Case-insensitive; matches anywhere unless the pattern starts with ^.
         </p>
         <div className="mb-2 space-y-2">
           {blockedAgents.length === 0 ? (

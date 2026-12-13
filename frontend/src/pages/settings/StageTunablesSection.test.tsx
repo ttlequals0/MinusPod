@@ -212,7 +212,7 @@ describe('StageTunablesSection: per-stage effective provider', () => {
     render(<Harness llmProvider="anthropic" verificationProvider="ollama" />);
 
     const detection = stageCard('Ad detection (pass 1)');
-    const anthropicHelp = 'Not sent: the Anthropic API no longer accepts temperature.';
+    const anthropicHelp = 'Not sent: the Anthropic API does not accept temperature.';
     expect(within(detection).getByText(anthropicHelp)).toBeDefined();
     expect((within(detection).getByLabelText('Temperature') as HTMLInputElement).disabled).toBe(true);
 

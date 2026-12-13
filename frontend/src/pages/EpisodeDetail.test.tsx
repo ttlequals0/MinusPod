@@ -294,7 +294,7 @@ describe('Held for review section: rendering', () => {
     await waitFor(() => {
       expect(screen.getByTestId('held-for-review-section')).toBeDefined();
     });
-    const chip = screen.getByTitle('A standalone catch from the verification pass, held for a second opinion');
+    const chip = screen.getByTitle('Found only by the verification pass, held for a second opinion');
     expect(chip.textContent).toBe('Verification catch');
   });
 
@@ -312,7 +312,7 @@ describe('Held for review section: rendering', () => {
     await waitFor(() => {
       expect(screen.getByTestId('held-for-review-section')).toBeDefined();
     });
-    const chip = screen.getByTitle('Untranscribed audio exceeded the safe adjacency-only extension limit');
+    const chip = screen.getByTitle('Untranscribed audio exceeded the adjacency-only extension limit');
     expect(chip.textContent).toBe('VAD extension limit');
   });
 });
@@ -997,7 +997,7 @@ describe('Differential status and corroboration badges', () => {
     const section = within(screen.getByTestId('held-for-review-section'));
     expect(section.getByText('Transcript diff')).toBeDefined();
     const chip = section.getByTitle(
-      'This span is missing from the upstream transcript, and no other detector confirmed it is an ad.');
+      'Missing from the upstream transcript, and no other detector confirmed it is an ad.');
     expect(chip.textContent).toBe('Upstream transcript omits this span');
   });
 
@@ -1118,7 +1118,7 @@ describe('New hold reasons: tooltip titles', () => {
     }] }));
     await waitFor(() => expect(screen.getByText('Reviewer unavailable')).toBeDefined());
     expect(screen.getByTitle(
-      'The reviewer could not be reached and no independent evidence backs the bounds')).toBeDefined();
+      'Reviewer unreachable, and no independent evidence backs the bounds')).toBeDefined();
     expect(screen.getByText('Review unavailable: LLM call failed')).toBeDefined();
   });
 
@@ -1128,7 +1128,7 @@ describe('New hold reasons: tooltip titles', () => {
     }] }));
     await waitFor(() => expect(screen.getByText('Unverified pattern bounds')).toBeDefined());
     expect(screen.getByTitle(
-      'Text-pattern span whose phrases did not place its bounds, outside the measured ad bounds',
+      'Text-pattern bounds are estimated and lie outside the measured ad bounds',
     )).toBeDefined();
   });
 
@@ -1829,7 +1829,7 @@ describe('Partial detection (degraded pass-1)', () => {
       expect(screen.getByText('Partial detection')).toBeDefined();
     });
     expect(screen.getByText(
-      'The AI detection pass failed during processing. Ads were removed using pattern and cross-fetch evidence only, so some ads may remain.',
+      'AI detection failed. Ads were removed using pattern and cross-fetch evidence only, so some may remain.',
     )).toBeDefined();
   });
 
@@ -1839,7 +1839,7 @@ describe('Partial detection (degraded pass-1)', () => {
       expect(screen.getByText('Test Episode')).toBeDefined();
     });
     expect(screen.queryByText('Partial detection')).toBeNull();
-    expect(screen.queryByText(/AI detection pass failed/)).toBeNull();
+    expect(screen.queryByText(/AI detection failed/)).toBeNull();
   });
 
   it('the Re-detect ads button fires reprocess with mode llm', async () => {
@@ -2043,7 +2043,7 @@ describe('Thinking setting fallback', () => {
     }));
 
     expect(await screen.findByText(
-      'Verified: a second scan of the output audio found 2 more ads and cut them.',
+      'Verified: a second scan found 2 more ads and cut them.',
     )).toBeTruthy();
     expect((await screen.findByRole('status')).textContent).toContain(
       'The requested thinking setting was not accepted for ad detection. This run used provider defaults.',

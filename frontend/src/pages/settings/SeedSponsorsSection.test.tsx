@@ -76,7 +76,7 @@ describe('SeedSponsorsSection: rendering', () => {
     const user = userEvent.setup();
     await user.click(screen.getByText('Seed sponsors'));
     expect(
-      screen.getByText('Choose which prompts see the known-sponsor list. All on by default.'),
+      screen.getByText('Choose which prompts see the known-sponsor list.'),
     ).toBeTruthy();
   });
 

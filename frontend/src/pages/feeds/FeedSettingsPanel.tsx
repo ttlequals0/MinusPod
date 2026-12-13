@@ -751,8 +751,8 @@ function FeedSettingsPanel({ feed, slug }: Props) {
                       className={`w-full min-w-0 ${inputBase}`}
                     />
                     <p className="text-xs text-warning">
-                      Points this feed at a different source URL. Existing episodes are
-                      kept and matched by GUID; the feed refreshes right after saving.
+                      Changes the source URL. Existing episodes are kept and matched by
+                      GUID; the feed refreshes on save.
                     </p>
                     {sourceUrlError && (
                       <p className="text-xs text-destructive">{sourceUrlError}</p>
@@ -810,7 +810,7 @@ function FeedSettingsPanel({ feed, slug }: Props) {
           >
             <div className="space-y-3 pt-1">
               <p className="text-sm text-muted-foreground">
-                Create a separate feed URL for each subscriber of this podcast. Revoking one URL does not affect other subscribers.
+                A separate feed URL per subscriber. Revoking one leaves the others working.
               </p>
               <SubscriberKeysPanel slug={slug} />
             </div>
@@ -928,8 +928,8 @@ function FeedSettingsPanel({ feed, slug }: Props) {
                   </select>
                   {!cueOnlyEligible && (
                     <p className="text-xs text-muted-foreground">
-                      Cue-only needs one enabled ad-break start template and one enabled
-                      ad-break end template. Mark one of each below to turn it on.
+                      Cue-only needs an enabled ad-break start template and end template.
+                      Mark one of each below.
                     </p>
                   )}
                   <p id="processing-mode-help" className={`text-xs ${processingModeHint(processingMode, !llmDisabled).warning ? 'text-warning' : 'text-muted-foreground'}`}>
@@ -972,9 +972,8 @@ function FeedSettingsPanel({ feed, slug }: Props) {
                             <span>Skip transcription</span>
                           </label>
                           <p className="text-xs text-warning">
-                            Generated chapters stop. Chapters already published by the show
-                            still shift to match the cut audio. These episodes lose
-                            transcript search and subtitles.
+                            No generated chapters, transcript search or subtitles. The show's own
+                            chapters still shift to match the cut audio.
                           </p>
                         </div>
                       </div>
@@ -1003,8 +1002,8 @@ function FeedSettingsPanel({ feed, slug }: Props) {
                     <option value="low">Low</option>
                   </select>
                   <p id="feed-queue-priority-help" className="text-xs text-muted-foreground">
-                    High processes before other queued episodes. Low runs only when nothing else is waiting.
-                    New episodes and manual reprocesses get an automatic boost.
+                    High runs before other queued episodes; Low runs only when nothing else waits.
+                    New episodes and manual reprocesses get a boost.
                   </p>
                   {queuePriorityError && <p id="feed-queue-priority-error" role="alert" className="text-xs text-destructive">{queuePriorityError}</p>}
                 </div>
@@ -1060,7 +1059,7 @@ function FeedSettingsPanel({ feed, slug }: Props) {
                   </select>
                   <p className="text-xs text-muted-foreground">
                     When an episode finishes with far less ad time removed than this feed usually
-                    yields, run this action automatically (once per episode).
+                    yields, runs this action once per episode.
                   </p>
                 </div>
               </div>
@@ -1136,7 +1135,7 @@ function FeedSettingsPanel({ feed, slug }: Props) {
                 addButtonAriaLabel="Add description pattern"
                 inputAriaLabel="New description pattern"
                 placeholder="*This is a preview*"
-                hint="Match the whole description text, HTML removed, ignoring case. Use * as a wildcard, for example *This is a preview. To hear the entire episode*."
+                hint="Match the whole description text (HTML removed, case ignored). Use * as a wildcard, for example *This is a preview*."
                 disabled={updateMutation.isPending}
                 onAdd={(next, callbacks) => updateMutation.mutate({ descriptionSkipPatterns: next }, callbacks)}
                 onRemove={(next, callbacks) => updateMutation.mutate({ descriptionSkipPatterns: next }, callbacks)}
@@ -1283,7 +1282,7 @@ function FeedSettingsPanel({ feed, slug }: Props) {
                   aria-describedby="chapter-notes-help"
                 />
                 <p id="chapter-notes-help" className="flex justify-between gap-2 text-xs text-muted-foreground">
-                  <span>Sent with every chapter request for this feed, for example: Always make the listener donation and producer thank-you segment its own chapter titled Donations.</span>
+                  <span>Added to every chapter request for this feed.</span>
                   <span className="tabular-nums shrink-0">{chapterNotesField.value.length} / 1000</span>
                 </p>
                 <div className="flex items-center gap-2">
@@ -1336,8 +1335,8 @@ function FeedSettingsPanel({ feed, slug }: Props) {
                 disabled={updateMutation.isPending}
                 onChange={(chaptersInNotes) => updateMutation.mutate({ chaptersInNotes })}
               >
-                Append the chapter list to each episode&apos;s description in this
-                feed, so apps show it without starting playback.
+                Appends the chapter list to each episode&apos;s description, so apps
+                show it before playback.
               </GlobalOverrideRow>
 
               <GlobalOverrideRow
@@ -1348,8 +1347,8 @@ function FeedSettingsPanel({ feed, slug }: Props) {
                 disabled={updateMutation.isPending}
                 onChange={(reviewLinksInNotes) => updateMutation.mutate({ reviewLinksInNotes })}
               >
-                Add a link to the episode page and thumbs up and thumbs down links to the
-                description of each processed episode in this feed.
+                Add episode page, thumbs up and thumbs down links to each processed
+                episode's description.
               </GlobalOverrideRow>
 
             </div>
@@ -1394,7 +1393,7 @@ function FeedSettingsPanel({ feed, slug }: Props) {
                     <option value="to_next">Cut until the next chapter</option>
                   </select>
                   <p className="text-xs text-muted-foreground">
-                    Match the chapter title from the description&apos;s timestamp lines or the episode&apos;s chapters, ignoring case. Use * as a wildcard, for example *Throwback*.
+                    Matches chapter titles from description timestamps or episode chapters, ignoring case. Use * as a wildcard, for example *Throwback*.
                   </p>
                 </div>
               </div>
@@ -1517,9 +1516,8 @@ function FeedSettingsPanel({ feed, slug }: Props) {
                     <span>Serve MinusPod episode IDs</span>
                   </label>
                   <p className="text-xs text-warning">
-                    Uses MinusPod&apos;s own episode IDs as RSS GUIDs instead of the publisher&apos;s.
-                    Switching this on an existing feed makes subscribed apps treat every
-                    episode as new once. New feeds start with this on.
+                    Uses MinusPod episode IDs as RSS GUIDs. Switching on an existing feed
+                    makes subscribed apps treat every episode as new once.
                   </p>
                 </div>
               </div>
@@ -1544,8 +1542,8 @@ function FeedSettingsPanel({ feed, slug }: Props) {
                     <option value="off">Don't keep logs</option>
                   </select>
                   <p className="text-xs text-muted-foreground">
-                    Keep each run's pipeline log for this feed, readable on the episode page.
-                    Nothing is kept while the global retention is 0 days.
+                    Keeps each run's pipeline log, readable on the episode page.
+                    Nothing is kept while global retention is 0 days.
                   </p>
                 </div>
               </div>
@@ -1605,9 +1603,8 @@ function FeedSettingsPanel({ feed, slug }: Props) {
                     )}
                   </div>
                   <p className="text-xs text-muted-foreground">
-                    How long processed audio for this feed stays on disk. Archive keeps every
-                    episode indefinitely, and survives the "Clear all processed audio"
-                    action in Settings.
+                    How long processed audio stays on disk. Archive keeps it forever, even
+                    through Clear all processed audio.
                   </p>
                 </div>
               </div>
@@ -1639,8 +1636,8 @@ function FeedSettingsPanel({ feed, slug }: Props) {
                     )}
                   </div>
                   <p className="text-xs text-muted-foreground">
-                    Review mode in the ad editor plays the pre-cut audio. Discarding it roughly
-                    halves what this feed stores, starting with the next episode processed.
+                    Review mode in the ad editor plays the uncut copy. Discarding it roughly
+                    halves storage, from the next episode.
                   </p>
                 </div>
               </div>
@@ -1658,7 +1655,7 @@ function FeedSettingsPanel({ feed, slug }: Props) {
           >
             <div className="flex flex-col gap-3 pt-1">
               <p className="text-sm text-muted-foreground">
-                Choose what happens to each kind of detected segment. Remove cuts it out, Beep replaces it with a tone, Keep leaves it in. Mark leaves it in and adds a chapter a player can skip.
+                Remove cuts a segment, Beep replaces it with a tone, Keep leaves it, Mark leaves it and adds a skippable chapter.
               </p>
               <div className="space-y-2">
                 {SEGMENT_CATEGORIES.map((category) => {
@@ -1722,7 +1719,7 @@ function FeedSettingsPanel({ feed, slug }: Props) {
               <TriStateRow
                 divided
                 label="Short host asks"
-                description="Finds short host asks (subscribe, rate, the host's own promotion, sponsor thank-yous; 2-40 s). Each one follows the action set for its category."
+                description="Finds short host asks (subscribe, rate, own promotion, sponsor thank-yous; 2-40 s). Each follows its category's action."
                 ariaLabel="Detect short host asks and sponsor thanks"
                 value={feed.snipShortAsks}
                 onChange={(v) => updateMutation.mutate({ snipShortAsks: v })}
@@ -1966,7 +1963,7 @@ function FeedSettingsPanel({ feed, slug }: Props) {
                 disabled={updateMutation.isPending}
                 onBlur={() => commitFloat(maxAdDurField, feed.maxAdDurationOverride,
                   'maxAdDurationOverride', 1, 3600)}
-                description="Ads longer than this cap are held for review instead of cut. Also raises the longest single detection the model may report for this feed (the global Longest single LLM detection, default 7 minutes). Changes apply on the next reprocess." />
+                description="Ads longer than this are held for review instead of cut. Also raises the longest single LLM detection. Applies on the next reprocess." />
 
               {/* Length past which an ad needs a confirmed sponsor */}
               <CueOverrideRow label="Sponsor needed over" min={30} max={3600} step={1}
@@ -1976,7 +1973,7 @@ function FeedSettingsPanel({ feed, slug }: Props) {
                 disabled={updateMutation.isPending}
                 onBlur={() => commitFloat(maxAdDurRejectField, feed.maxAdDurationRejectOverride,
                   'maxAdDurationRejectOverride', 30, 3600)}
-                description="Ads longer than this need a confirmed sponsor. Also raises the longest single detection the LLM may report for this feed (the global Longest single LLM detection, default 7 minutes), so set it to the length of this show's longest continuous ad block." />
+                description="Ads longer than this need a confirmed sponsor. Also raises the longest single LLM detection; set it to the show's longest ad block." />
 
               {/* Hold for review: inherits the global holdForReview default. */}
               <TriStateRow
@@ -2011,8 +2008,7 @@ function FeedSettingsPanel({ feed, slug }: Props) {
                   </select>
                   <p className="text-xs text-muted-foreground">
                     Long cuts are held unless the audio shows an edit point at their
-                    edges. Turn it off when this feed's ads are correct but keep being
-                    held for no splice evidence.
+                    edges. Turn off if correct ads keep being held.
                   </p>
                 </div>
               </div>
@@ -2136,8 +2132,8 @@ function FeedSettingsPanel({ feed, slug }: Props) {
                     <option value="off">Off</option>
                   </select>
                   <p className="text-xs text-muted-foreground">
-                    When an episode links the publisher's own transcript, speech missing from it is
-                    flagged as a likely ad. Gaps no other detector confirms are held for review.
+                    Flags speech missing from the publisher's linked transcript as a likely ad.
+                    Gaps no other stage confirms are held for review.
                   </p>
                 </div>
               </div>
@@ -2157,7 +2153,7 @@ function FeedSettingsPanel({ feed, slug }: Props) {
           onCancel={() => setConfirmRerender(false)}
           onConfirm={() => { setConfirmRerender(false); rerenderMutation.mutate(); }}
         >
-          <p>Every processed episode of this feed is re-rendered using the current segment actions. Episodes without a retained original are skipped.</p>
+          <p>Re-renders this feed's processed episodes with the current segment actions. Episodes without a retained original are skipped.</p>
         </ConfirmModal>
       )}
     </div>

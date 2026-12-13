@@ -12,12 +12,13 @@ release notes.
 
 ### Added
 
-- Settings has a new switch under Global defaults, "Precise cut edges" (`preciseCutEdges`). It is off by default. When it is on, each cut edge moves into the pause beside the nearest sentence or word boundary, so a cut does not start or end inside a word. An edge moves at most 1.5 seconds, and the fade at that edge is kept inside the pause. A long transcript line that holds almost no words is also transcribed again, and the new text is used only when it has at least twice the words. Edges you confirmed and edges the reviewer locked are never moved. Neither are the start and end of the episode, cue cuts, fingerprint matches, dynamically inserted ad cores and splice edges. The setting adds short audio reads to each episode. (#1202)
+- Settings has a new switch under Global defaults, "Precise cut edges" (`preciseCutEdges`). It is off by default. When it is on, each cut edge moves into the pause beside the nearest sentence or word boundary, so a cut does not start or end inside a word. An edge moves at most 1.5 seconds, and the fade at that edge is kept inside the pause. A long transcript line that holds almost no words is also transcribed again, and the new text is used only when it has at least twice the words. Edges you confirmed and edges the reviewer locked are never moved. Neither are the start and end of the episode, cue cuts, fingerprint matches, dynamically inserted ad cores and splice edges. (#1202)
 
 ### Changed
 
 - Marker reasons for a text pattern match now say "opening line" and "closing line" where they said "intro" and "outro". The old words meant the ad's own first and last line but read as the show's intro and outro.
 - Markers have a new field, `pattern_open_edge`, set to `start` or `end` on a text pattern match that found only one line of an ad.
+- Help text across Settings, feed settings and the episode pages is shorter. A toggle no longer states its default, and the detail about how a setting works is in the docs. No setting, label or button changed.
 - When cuts from the two passes merge into one, the merged cut keeps the edge protection of the cut whose edge it uses: splice anchors, cue snaps, transcript alignment and dynamically inserted ad cores. This applies whether or not "Precise cut edges" is on.
 
 ### Fixed

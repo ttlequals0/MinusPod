@@ -143,8 +143,7 @@ function AdDetectionSection({
             <span>More conservative (95%)</span>
           </div>
           <p id="minCutConfidence-help" className="mt-3 text-sm text-muted-foreground">
-            How confident the system must be before removing an ad.
-            Lower values remove more potential ads but may include false positives.
+            Confidence needed before an ad is removed. Lower values remove more, with more false positives.
           </p>
         </div>
         {numRow(
@@ -172,8 +171,7 @@ function AdDetectionSection({
             ariaDescribedBy="minContentBetweenAdsSeconds-help"
           />
           <p id="minContentBetweenAdsSeconds-help" className="mt-2 text-sm text-muted-foreground">
-            Ads separated by less than this much speech merge into one cut. Above
-            it they stay separate, so the talking between them survives. 0 disables.
+            Ads separated by less than this much speech merge into one cut. 0 disables.
           </p>
         </div>
         <div>
@@ -232,7 +230,7 @@ function AdDetectionSection({
               ariaDescribedBy="maxLlmWindowAdSeconds-help"
             />
             <p id="maxLlmWindowAdSeconds-help" className="mt-2 text-sm text-muted-foreground">
-              A single ad the model reports longer than this is discarded within its detection window. A feed's max ad duration caps raise it for that feed.
+              An ad the model reports longer than this is discarded. A feed's max ad duration caps raise it for that feed.
             </p>
           </div>
         </LlmGate>
@@ -246,7 +244,7 @@ function AdDetectionSection({
             <span className="text-sm font-medium text-foreground">Hold uncertain detections for review</span>
           </label>
           <p className={`${underToggle} mt-2 text-sm text-muted-foreground`}>
-            When on, uncertain detections wait in Ad review and stay in the audio until you approve them. When off, they are left in and listed as Not cut, and a long ad the model is confident about is cut instead of held. Each feed can override this.
+            Uncertain detections stay in the audio and wait in Ad review for approval. When off, they are listed as Not cut.
           </p>
         </div>
         <div>
@@ -259,7 +257,7 @@ function AdDetectionSection({
             <span className="text-sm font-medium text-foreground">Hold long cuts without splice evidence</span>
           </label>
           <p className={`${underToggle} mt-2 text-sm text-muted-foreground`}>
-            A long cut found only in the transcript is held for review unless the audio shows an edit point at its edges. Each feed can override this.
+            A long cut found only in the transcript is held for review unless the audio shows an edit point at its edges.
           </p>
         </div>
         <div>
@@ -272,7 +270,7 @@ function AdDetectionSection({
             <span className="text-sm font-medium text-foreground">Run local audio analysis</span>
           </label>
           <p className={`${underToggle} mt-2 text-sm text-muted-foreground`}>
-            Off: no loudness, silence, cue or splice evidence, so boundaries rely on the transcript only. Saves CPU on small hosts. Cue-only feeds still analyse.
+            Off: boundaries rely on the transcript only, with no loudness, silence, cue or splice evidence. Saves CPU on small hosts.
           </p>
         </div>
         <div>
@@ -285,7 +283,7 @@ function AdDetectionSection({
             <span className="text-sm font-medium text-foreground">Collect splice evidence</span>
           </label>
           <p className={`${underToggle} mt-2 text-sm text-muted-foreground`}>
-            Off: no splice evidence, so long cuts are no longer held for missing edit points. Saves one full decode of the episode.
+            Off: long cuts are not held for missing edit points. Saves one full decode per episode.
           </p>
         </div>
         <div>
@@ -298,7 +296,7 @@ function AdDetectionSection({
             <span className="text-sm font-medium text-foreground">Compare with the publisher transcript</span>
           </label>
           <p className={`${underToggle} mt-2 text-sm text-muted-foreground`}>
-            When an episode links the publisher's own transcript and it leaves the ads out, speech missing from it backs up detected ads and flags missed ones for review. It never cuts on its own. Each feed can override this.
+            Flags speech missing from the publisher's linked transcript as a likely ad. Gaps no other stage confirms are held for review.
           </p>
         </div>
 
@@ -327,7 +325,7 @@ function AdDetectionSection({
                   <span className="text-sm font-medium text-foreground">Autocut</span>
                 </label>
                 <p className={`${underToggle} mt-2 text-sm text-muted-foreground`}>
-                  Cut a verification catch automatically once it reaches a set confidence, instead of holding it for review. Off by default. Catches then only ever hold or drop.
+                  Cuts a verification catch automatically at a set confidence instead of holding it for review.
                 </p>
                 {verificationMissAutocutMinConfidence > 0 && (
                   <div className={`${underToggle} mt-3`}>
@@ -350,7 +348,7 @@ function AdDetectionSection({
             {numRow(
               learningMinConfidenceLong, onLearningMinConfidenceLongChange,
               'learningMinConfidenceLong', 'Pattern-learning floor, long ads', 0.5, 1, 0.05, 0.92,
-              'Same floor for ads longer than 90 seconds. Higher by default, since a long span is costlier to learn wrong.',
+              'Same floor for ads longer than 90 seconds. Higher because a long span is costlier to learn wrong.',
             )}
 
             {numRow(
@@ -378,7 +376,7 @@ function AdDetectionSection({
             {numRow(
               differentialMeasuredCorrMax, onDifferentialMeasuredCorrMaxChange,
               'differentialMeasuredCorrMax', 'Correlation ceiling', 0, 1, 0.05, 0.6,
-              'A cross-fetch region only becomes a detection candidate when its measured correlation is at or below this value. A higher correlation means the two fetches matched too closely to be a real ad swap.',
+              'A cross-fetch region is a candidate only when its correlation is at or below this. Higher means the fetches match too closely.',
             )}
 
             <div>
@@ -401,7 +399,7 @@ function AdDetectionSection({
                 <span className="text-sm text-muted-foreground">0 to 120</span>
               </div>
               <p className="mt-2 text-sm text-muted-foreground">
-                An uncorroborated differential candidate shorter than this is dropped instead of held for review. Set to 0 to hold a candidate of any length.
+                An uncorroborated differential candidate shorter than this is dropped, not held for review. 0 holds any length.
               </p>
             </div>
 
@@ -415,7 +413,7 @@ function AdDetectionSection({
                 <span className="text-sm font-medium text-foreground">Cut inserted ads in kept categories</span>
               </label>
               <p className={`${underToggle} mt-2 text-sm text-muted-foreground`}>
-                Cut dynamically inserted ads even when their category is set to Keep. Turn off to let category actions control them.
+                Cuts dynamically inserted ads even when their category is Keep. Off lets category actions decide.
               </p>
             </div>
           </div>

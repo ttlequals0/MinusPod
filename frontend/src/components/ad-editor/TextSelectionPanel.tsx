@@ -460,7 +460,7 @@ function TextSelectionPanel({
       {/* Selection readout */}
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs">
         <span className="text-muted-foreground">
-          Original transcript - highlight the ad copy
+          Original transcript: highlight the ad copy
         </span>
         <span className="text-foreground tabular-nums">
           {hasSelection

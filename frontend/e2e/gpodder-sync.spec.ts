@@ -3,7 +3,7 @@ import { settingsFixture } from './fixtures/settings-page';
 import { shoot } from './fixtures/shots';
 import { sharedStub, processingTimeouts } from './fixtures/stubs';
 
-const KEY_WARNING = /Authenticated feeds are on\. Each pushed URL contains your feed key/;
+const KEY_WARNING = /Authenticated feeds are on, so each pushed URL contains your feed key/;
 const defaults = {
   enabled: false, serverUrl: '', username: '', deviceId: 'minuspod', targetDevices: [],
   syncSubscribed: true, syncYoutube: true, syncLocal: false, syncRecents: false, replaceOriginals: false,
@@ -82,7 +82,7 @@ test('configured and idle section with two devices', async ({ page }) => {
   await expect(section.getByRole('checkbox', { name: /minuspod\)/ })).toHaveCount(0);
   await expect(section.getByText('Last sync 2m ago, 42 feeds on 2 devices')).toBeVisible();
   await expect(section.getByText(KEY_WARNING)).toHaveCount(0);
-  await expect(section.getByText(/On servers that keep one list per account, it is removed for every device\./)).toBeVisible();
+  await expect(section.getByText(/for every device on servers with one list per account\./)).toBeVisible();
   expect(await noOverflow(page)).toBe(true);
   await expectTargets(page, section);
   await capture(page, section, 'a-configured-top');
