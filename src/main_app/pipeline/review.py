@@ -9,6 +9,7 @@ from ad_reviewer import (
 
 import run_context
 from audio_processor import get_replacement_duration
+from database.settings import registry_default
 from llm_route import review_route_is_systemone
 from utils.markers import (EDGE_TOLERANCE, UNPROTECTED_MEMBER_STAGES, carve_fragment,
                            clip_merge_spans, hard_member_spans, held_window_blockers,
@@ -639,11 +640,13 @@ def _hold_adjustments_crossing_final_holds(processed_ads, original_ads, held_ads
 
 
 def _ad_review_enabled(db) -> bool:
-    """Read the opt-in flag for the LLM ad reviewer."""
+    """Read the LLM ad reviewer flag; a missing row means the registry default."""
     try:
         value = db.get_setting('enable_ad_review')
     except Exception:
         return False
+    if value is None:
+        value = registry_default('enable_ad_review')
     return str(value or '').strip().lower() == 'true'
 
 
@@ -661,9 +664,9 @@ def _reviewer_will_run(db, pass_num, slug=None, episode_id=None) -> bool:
     if ctx is None or not ctx.reviewer_skip_logged:
         if ctx is not None:
             ctx.reviewer_skip_logged = True
-        audio_logger.warning(
-            f"[{slug}:{episode_id}] Reviewer skipped: the review provider is System One, "
-            "which cannot review. Choose an LLM provider under Settings > Ad reviewer.")
+        audio_logger.info(
+            f"[{slug}:{episode_id}] Reviewer skipped: System One cannot review. "
+            "Pick a different review provider under Settings > AI models to use it.")
     return False
 
 

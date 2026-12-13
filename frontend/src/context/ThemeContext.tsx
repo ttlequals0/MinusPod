@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState, ReactNode } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useState, ReactNode } from 'react';
 import { DEFAULT_THEME_ID, getThemeById, applyThemeVariables, clearThemeVariables } from '../themes';
 
 type Theme = 'light' | 'dark';
@@ -25,7 +25,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     return localStorage.getItem('themeId') || DEFAULT_THEME_ID;
   });
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const root = document.documentElement;
     if (theme === 'dark') {
       root.classList.add('dark');
@@ -39,7 +39,8 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     localStorage.setItem('themeId', themeId);
   }, [themeId]);
 
-  useEffect(() => {
+  // Layout effect so a non-CSS-default theme applies before first paint.
+  useLayoutEffect(() => {
     const pair = getThemeById(themeId) ?? getThemeById(DEFAULT_THEME_ID);
     if (!pair) {
       clearThemeVariables();

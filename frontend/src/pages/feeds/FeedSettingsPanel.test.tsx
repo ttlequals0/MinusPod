@@ -126,6 +126,7 @@ describe('Feed audio output inheritance', () => {
     mockGetSettings.mockResolvedValue({
       audioReplacementSoundEnabled: { value: false, isDefault: false },
       audioMp3StreamCopyEnabled: { value: true, isDefault: false },
+      audioNormalizeEnabled: { value: true, isDefault: false },
     });
     mockUpdateFeed.mockResolvedValue(makeFeed());
   });
@@ -150,6 +151,27 @@ describe('Feed audio output inheritance', () => {
     await waitFor(() => expect(mockUpdateFeed).toHaveBeenCalledWith('test-feed', { audioReplacementSoundOverride: null }));
     await user.selectOptions(screen.getByLabelText('MP3 stream copy'), '');
     await waitFor(() => expect(mockUpdateFeed).toHaveBeenCalledWith('test-feed', { audioMp3StreamCopyOverride: null }));
+  });
+});
+
+describe('FeedSettingsPanel audio leveling override', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockGetSettings.mockResolvedValue({ audioNormalizeEnabled: { value: true, isDefault: false } });
+    mockUpdateFeed.mockResolvedValue(makeFeed());
+  });
+
+  it('shows the global value and saves on, off and inherit', async () => {
+    const user = userEvent.setup();
+    renderPanel(makeFeed({ audioNormalizeOverride: null }));
+    const select = await screen.findByLabelText('Audio leveling');
+    await waitFor(() => expect(within(select).getByRole('option', { name: 'Use global (on)' })).toBeDefined());
+    await user.selectOptions(select, 'off');
+    await waitFor(() => expect(mockUpdateFeed).toHaveBeenCalledWith('test-feed', { audioNormalizeOverride: false }));
+    await user.selectOptions(select, 'on');
+    await waitFor(() => expect(mockUpdateFeed).toHaveBeenCalledWith('test-feed', { audioNormalizeOverride: true }));
+    await user.selectOptions(select, '');
+    await waitFor(() => expect(mockUpdateFeed).toHaveBeenCalledWith('test-feed', { audioNormalizeOverride: null }));
   });
 });
 
@@ -2150,7 +2172,7 @@ describe('FeedSettingsPanel under LLM provider None', () => {
     const select = screen.getByLabelText('Processing mode:') as HTMLSelectElement;
     await waitFor(() => expect((within(select).getByRole('option', { name: /Keep content only/ }) as HTMLOptionElement).disabled).toBe(true));
     const text = select.getAttribute('aria-describedby')!.split(' ').map((id) => document.getElementById(id)?.textContent).join('|');
-    expect(text).toContain('Detects ads with text patterns, audio fingerprints, audio cues and cross-fetch comparison');
+    expect(text).toContain('Cuts ads found by text patterns, audio fingerprints and SponsorBlock marks');
     expect(text.match(/LLM provider is set to None/g)).toHaveLength(1);
     expect(text).toContain('Keep content only is unavailable. LLM provider is set to None.');
   });

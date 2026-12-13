@@ -1,13 +1,14 @@
 import { Check, Copy } from 'lucide-react';
 import { copyText } from '../utils/clipboard';
 import { useTransientState } from '../hooks/useTransientState';
-import { btnGhost } from './buttonStyles';
+import { btnGhost, btnSecondary } from './buttonStyles';
 import { focusRing } from './fieldStyles';
 
 interface CopyButtonProps {
   text: string;
   label?: string;
   copiedLabel?: string;
+  variant?: 'ghost' | 'secondary';
   className?: string;
   copiedClassName?: string;
   labelClassName?: string;
@@ -18,6 +19,7 @@ function CopyButton({
   text,
   label = 'Copy URL',
   copiedLabel = 'Copied',
+  variant = 'ghost',
   className = '',
   copiedClassName = 'text-success',
   labelClassName = 'text-xs',
@@ -46,8 +48,8 @@ function CopyButton({
       onClick={handleCopy}
       className={`${baseClass} transition-colors ${
         copied
-          ? copiedClassName
-          : btnGhost
+          ? `${variant === 'secondary' ? 'bg-secondary ' : ''}${copiedClassName}`
+          : variant === 'secondary' ? btnSecondary : btnGhost
       } ${className} ${focusRing}`}
       title={failed ? 'Copy failed. Try again.' : copied ? copiedLabel : label}
       aria-label={failed ? 'Copy failed. Try again.' : copied ? copiedLabel : label}

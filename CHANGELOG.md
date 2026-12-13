@@ -8,11 +8,42 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
-## [Unreleased]
+## [2.104.18] - 2026-12-12
 
 ### Added
 
-- The LLM providers guide gains an Atlara setup section. Atlara is an OpenAI-compatible API (`https://api.atlara.ai/v1`) and runs through the existing `openai-compatible` provider, so no code changes.
+- On a YouTube episode, each ad that came from SponsorBlock has upvote and downvote buttons. It is off by default: turn on **Allow SponsorBlock votes** in Settings > YouTube (`sbVoteEnabled`). Votes are sent to the SponsorBlock server with your SponsorBlock user ID. Segments this instance submitted cannot be voted on. API: `POST /api/v1/feeds/{slug}/episodes/{id}/sponsorblock/vote`. See [YouTube feeds](docs/youtube-feeds.md).
+- With voting on, a thumbs up on a YouTube episode upvotes its SponsorBlock segments, and so does Confirm on a single SponsorBlock segment. The votes are sent in the background. Rejecting a SponsorBlock segment on the episode page, Detected ads tab or Ad review tab offers a downvote, and nothing is downvoted automatically.
+- After a YouTube episode is cut from SponsorBlock marks, MinusPod keeps checking SponsorBlock for that video. When a new segment appears, it recuts the episode from the retained original audio, with no LLM run and no new download. A video's later ad reads can be marked after the first check. Checks run at the watch interval (6 hours by default) until the watch ceiling (7 days after publishing). A failed recut leaves the episode published as it was and is tried again at the next check. An episode with no retained original is not recut. It is on by default: turn it off with **Re-check SponsorBlock after the first cut** in Settings > YouTube (`sbRecheckEnabled`). Pass-through feeds are not re-checked.
+- A SponsorBlock section on the Stats page: episodes cut from SponsorBlock marks, segments used and time removed, segments by category, episodes still waiting for marks, segments submitted and votes cast. API: `GET /api/v1/stats/sponsorblock`.
+- Patterns learned from SponsorBlock segments have their own source, `sponsorblock`, with a badge and a Source filter option on the Patterns page. They are never sent to AdSieve: SponsorBlock data is licensed CC BY-NC-SA 4.0, so these patterns stay on the instance that learned them. They have no Share control, Submit to AdSieve skips them, and the source is kept through merge, split, cleanup and import.
+- A SponsorBlock sponsor or self-promotion segment is now learned as a pattern even when no sponsor can be named from the captions. The pattern applies to that show only and is listed as "Sponsor read". Pattern Cleanup reviews these patterns like any other and proposes a sponsor name. With **Fix new patterns automatically** on, a proposed name is applied without asking only when it is already in your sponsor list.
+- Audio leveling can be set per feed: Use global, On or Off, under Feed settings (`audioNormalizeOverride`). The intensity stays global. (#1195)
+- Notices for running without an LLM. Settings shows one under the LLM provider when it is None, and a completed episode with no ads found says that no known pattern matched. The README, installation and LLM provider docs have a "Choose a setup" guide that says what this mode cuts and when to use it.
+- Settings recommends the ad reviewer when an LLM is configured and the reviewer is off. System health shows a neutral "Ad reviewer: off (recommended)" row that does not change the health badge.
+
+### Changed
+
+- The ad reviewer is on by default for new installs. An existing install keeps its current setting.
+- The ad reviewer's provider and model are now chosen under Settings > AI models, next to the detection and verification models. The Ad reviewer section keeps the switch and its other settings and shows which model it runs on.
+- When detection uses System One, the message that the ad reviewer does not run is now informational.
+- Ayu is the default theme in a browser that has no saved theme. A saved choice is kept, and Slate is still in the picker.
+- The pattern file export includes each pattern's source, and an import keeps `sponsorblock`.
+- The AdSieve section on the Stats page pairs related metrics side by side on desktop and uses two columns on phones instead of a long single-column list, and its network section shows patterns added per day as a bar chart.
+- The Submit to SponsorBlock dialog adds a Select all toggle when two or more segments can be sent, status badges for submitted, duplicate and rejected rows, and a retry button if loading fails.
+- In AdSieve sharing and Settings, the review step frames duplicate matches in their own card, Settings > AdSieve separates Public ID and Private instance ID with copy controls and confirms removing all patterns in a dialog, and Settings > YouTube aligns toggle descriptions and combines missing-ID warnings.
+- The docs recommend running the ad reviewer on a more capable model than detection and verification, and have a Pocket Casts section that covers authenticated feeds and transcripts. The AdSieve docs state that AdSieve is not affiliated with SponsorBlock.
+
+- Upgrade: the first start after upgrading rebuilds the patterns table once to allow the `sponsorblock` source. It needs free disk space for a second copy of the table. Every pattern and the rows that reference it are copied unchanged, and a failed rebuild rolls back and is retried on the next start.
+- Upgrade: during that rebuild, an existing automatically learned pattern is retagged as `sponsorblock` only when the stored data proves it came from a SponsorBlock segment. A pattern already submitted to AdSieve is left as it is.
+- Upgrade: YouTube episodes cut from SponsorBlock marks in the last 7 days start being re-checked, spread across one watch interval.
+
+### Fixed
+
+- A YouTube channel that only has live streams no longer fails every refresh with "The playlist does not exist". With Shorts off, a channel with no long-form uploads list now lists its finished live streams. (#1192)
+- A recut now applies audio leveling, so a leveled episode stays leveled after a correction, an approve and recut, or a pending recut. A recut uses the audio settings in force when it runs.
+- A pattern learned from a SponsorBlock segment could be submitted to AdSieve. It is now refused.
+- The YouTube feeds page said both that patterns are learned from SponsorBlock marks and that they never are. It now says they are learned and stay on the instance.
 
 ## [2.104.17] - 2026-12-10
 

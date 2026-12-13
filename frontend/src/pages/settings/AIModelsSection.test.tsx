@@ -6,7 +6,8 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import AIModelsSection from './AIModelsSection';
+import { MemoryRouter } from 'react-router';
+import AIModelsSection, { type ReviewStageControls } from './AIModelsSection';
 import type { ModelCatalog } from '../../hooks/useModelCatalog';
 import type { ClaudeModel } from '../../api/types';
 import { expectGatedByLlm, expectNotGatedByLlm } from '../../test/llmGate';
@@ -563,5 +564,84 @@ describe('AIModelsSection: unsaved pricing under None', () => {
     llmState.enabled = false;
     view.rerender(section());
     expect(hasUnsavedChanges()).toBe(false);
+  });
+});
+
+describe('AIModelsSection: ad reviewer stage', () => {
+  const reviewCatalog = catalog({ models: [
+    { id: 'claude-opus-5', name: 'Claude Opus 5' },
+    { id: 'jev-latest', name: 'Jev latest' },
+  ] });
+  function review(over: Partial<ReviewStageControls> = {}): ReviewStageControls {
+    return {
+      enabled: true, provider: 'same_as_pass', model: 'same_as_pass', catalog: reviewCatalog,
+      onProviderChange: vi.fn(), onModelChange: vi.fn(),
+      primaryIsSystemOne: false, secondaryIsSystemOne: false, ...over,
+    };
+  }
+  const renderReview = (r: ReviewStageControls, extra: Partial<Parameters<typeof AIModelsSection>[0]> = {}) =>
+    render(<MemoryRouter>{section({ review: r, ...extra })}</MemoryRouter>);
+
+  it('renders after verification with same-as-pass values and the cost guidance', () => {
+    renderReview(review());
+    const provider = screen.getByLabelText('Ad reviewer provider') as HTMLSelectElement;
+    const model = screen.getByLabelText('Ad reviewer model') as HTMLSelectElement;
+    expect(provider.value).toBe('same_as_pass');
+    expect(Array.from(provider.options).map((o) => o.textContent)).toEqual(['Same as pass', 'Provider A']);
+    expect(model.value).toBe('same_as_pass');
+    expect(model.disabled).toBe(true);
+    expect(screen.getByText(/works best on a more capable one/)).toBeDefined();
+    const verification = screen.getByLabelText('Verification model');
+    expect(verification.compareDocumentPosition(provider) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('adds Provider B when the secondary provider is on and reports changes', async () => {
+    const r = review();
+    renderReview(r, { secondaryProviderEnabled: true });
+    const provider = screen.getByLabelText('Ad reviewer provider') as HTMLSelectElement;
+    expect(Array.from(provider.options).map((o) => o.textContent)).toEqual(['Same as pass', 'Provider A', 'Provider B']);
+    await userEvent.setup().selectOptions(provider, 'secondary');
+    expect(r.onProviderChange).toHaveBeenCalledWith('secondary');
+  });
+
+  it('enables the model with an explicit provider, lists LLM models only and reports changes', async () => {
+    const r = review({ provider: 'primary' });
+    renderReview(r);
+    const model = screen.getByLabelText('Ad reviewer model') as HTMLSelectElement;
+    expect(model.closest('fieldset[disabled]')).toBeNull();
+    const ids = Array.from(model.options).map((o) => o.value);
+    expect(ids).toContain('claude-opus-5');
+    expect(ids).not.toContain('jev-latest');
+    await userEvent.setup().selectOptions(model, 'claude-opus-5');
+    expect(r.onModelChange).toHaveBeenCalledWith('claude-opus-5');
+  });
+
+  it('disables both controls with a link to Ad reviewer while the reviewer is off', () => {
+    renderReview(review({ enabled: false, provider: 'primary', model: 'claude-opus-5' }));
+    expect(screen.getByLabelText('Ad reviewer provider').closest('fieldset[disabled]')).not.toBeNull();
+    expect(screen.getByLabelText('Ad reviewer model').closest('fieldset[disabled]')).not.toBeNull();
+    expect(screen.getByTestId('review-stage-reason').textContent).toContain('Ad reviewer is off');
+    expect(screen.getByRole('link', { name: 'Open Ad reviewer' }).getAttribute('href')).toBe('/#ad-reviewer');
+    expect(screen.queryByText('Pick a model before processing episodes.')).toBeNull();
+  });
+
+  it('disables the stage when no provider can review (System One)', () => {
+    renderReview(review({ primaryIsSystemOne: true }));
+    expect(screen.getByLabelText('Ad reviewer provider').closest('fieldset[disabled]')).not.toBeNull();
+    expect(screen.getByTestId('review-stage-reason').textContent).toContain('System One');
+  });
+
+  it('keeps the picker usable and disables only the System One slot when another route exists', () => {
+    renderReview(review({ primaryIsSystemOne: true, secondaryIsSystemOne: false }), { secondaryProviderEnabled: true });
+    const provider = screen.getByLabelText('Ad reviewer provider') as HTMLSelectElement;
+    expect(provider.closest('fieldset[disabled]')).toBeNull();
+    expect((within(provider).getByRole('option', { name: /Provider A.*System One/ }) as HTMLOptionElement).disabled).toBe(true);
+    expect((within(provider).getByRole('option', { name: /Provider B/ }) as HTMLOptionElement).disabled).toBe(false);
+  });
+
+  it('is gated off with the other stages when the LLM provider is None', () => {
+    llmState.enabled = false;
+    renderReview(review());
+    expectGatedByLlm(screen.getByLabelText('Ad reviewer provider'));
   });
 });

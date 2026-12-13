@@ -333,6 +333,7 @@ describe('AdSieveReviewStep', () => {
     const match = await screen.findByTestId('dedupe-match');
     expect(match.textContent).toContain('Matches Acme, 97% similar');
     expect(match.textContent).toContain(`"${excerpt}"`);
+    expect(screen.getByText('Your pattern')).toBeDefined();
     await userEvent.click(within(match).getByRole('button', { name: 'View pattern' }));
     await waitFor(() => expect(onOpenPattern).toHaveBeenCalledWith(synced));
     expect(mockGetPattern).toHaveBeenCalledWith(40);
@@ -1249,5 +1250,16 @@ describe('review refresh ordering', () => {
     await act(async () => finish(preview()));
     expect(onPreview).not.toHaveBeenCalled();
     expect(result.current.refreshing).toBe(false);
+  });
+
+  it('omits the static Share at label when only one tier is allowed', () => {
+    renderStep({
+      preview: preview({
+        tiers: [{ id: 3, allowed: ['all'], narrowest: 'all' }],
+        submissions: [submissionEntry(3, 'all', body())],
+      }),
+    });
+    expect(screen.queryByText('Share at')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Edit sponsor' })).toBeDefined();
   });
 });

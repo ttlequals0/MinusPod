@@ -10,7 +10,7 @@ import {
 import {
   getDashboardStats, getStatsByDay, getStatsByPodcast, getReviewerStats, getAddressingStats, getCleanupStats,
   getModelUsageStats, getEpisodeCostStats, getEpisodeCostRuns, getLedgerFilterOptions,
-  getSpendAttempts, getSystemOneStats, getLlmStats, getAudioMatchingStats, getAdSieveStats, ModelUsageQueryParams, EpisodeCostQueryParams,
+  getSpendAttempts, getSystemOneStats, getLlmStats, getAudioMatchingStats, getAdSieveStats, getSponsorBlockStats, ModelUsageQueryParams, EpisodeCostQueryParams,
 } from '../api/stats';
 import ProcessingRunsTable from '../components/ProcessingRunsTable';
 import { getCueAggregateStats } from '../api/cueDetections';
@@ -32,6 +32,7 @@ import { ArrowDown, ArrowUp } from 'lucide-react';
 import { tabStrip, tabItem } from '../components/PageTabs';
 import StatTile from '../components/StatTile';
 import { AdSieveStatsPanel } from '../components/AdSieveStatsPanel';
+import { SponsorBlockStatsPanel } from '../components/SponsorBlockStatsPanel';
 import { btnBase, btnSecondary } from '../components/buttonStyles';
 import { badgeBase, tint } from '../components/badgeStyles';
 import { getErrorMessage } from '../api/client';
@@ -803,6 +804,10 @@ export default function StatsPage() {
     error: adsieveError, refetch: refetchAdsieve,
   } = useQuery({ queryKey: ['stats-adsieve'], queryFn: getAdSieveStats });
   const {
+    data: sbStats, isLoading: sbLoading,
+    error: sbError, refetch: refetchSb,
+  } = useQuery({ queryKey: ['stats-sponsorblock'], queryFn: getSponsorBlockStats });
+  const {
     data: systemOneStats, isLoading: systemOneLoading,
     error: systemOneError, refetch: refetchSystemOne,
   } = useQuery({
@@ -904,6 +909,7 @@ export default function StatsPage() {
     { id: 'stats-cleanup', label: 'Cleanup', show: true },
     { id: 'stats-audio-matching', label: 'Audio matching', show: true },
     { id: 'stats-adsieve', label: 'AdSieve', show: true },
+    { id: 'stats-sponsorblock', label: 'SponsorBlock', show: true },
     { id: 'stats-podcasts', label: 'Podcasts', show: sortedPodcasts.length > 0 },
   ].filter((entry) => entry.show);
 
@@ -1552,8 +1558,18 @@ export default function StatsPage() {
           What AdSieve patterns did on this instance. These numbers ignore the filters above.
         </p>
         <StatTilesState what="AdSieve stats" loading={adsieveLoading} error={adsieveError}
-          onRetry={() => { void refetchAdsieve(); }} tiles={3} grid="grid grid-cols-2 sm:grid-cols-3 gap-3" />
+          onRetry={() => { void refetchAdsieve(); }} tiles={3} grid="grid grid-cols-2 lg:grid-cols-3 gap-3 [&>*:last-child]:max-lg:col-span-2" />
         {adsieveStats && !adsieveError && <AdSieveStatsPanel stats={adsieveStats} />}
+      </div>
+
+      <div id="stats-sponsorblock" className={`scroll-mt-28 bg-card rounded-lg border border-border ${sectionPad} mb-6`}>
+        <h2 className={`${cardTitle} mb-1`}>SponsorBlock</h2>
+        <p className="text-sm text-muted-foreground mb-4">
+          What SponsorBlock marks did on this instance. These numbers ignore the filters above.
+        </p>
+        <StatTilesState what="SponsorBlock stats" loading={sbLoading} error={sbError}
+          onRetry={() => { void refetchSb(); }} tiles={3} grid="grid grid-cols-2 lg:grid-cols-3 gap-3 [&>*:last-child]:max-lg:col-span-2" />
+        {sbStats && !sbError && <SponsorBlockStatsPanel stats={sbStats} />}
       </div>
 
       {/* Podcast Stats Table */}

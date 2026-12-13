@@ -6,6 +6,7 @@ import { reprocessEpisode } from '../../api/feeds';
 import { submitCorrection, type PatternCorrection } from '../../api/patterns';
 import { invalidatePatternLists } from '../../api/patternQueries';
 import { useAdSieveVoteOffer } from '../../hooks/useAdSieveVoteOffer';
+import { useSponsorBlockVoteOffer } from '../../hooks/useSponsorBlockVoteOffer';
 
 // Refresh what a recut changes, then start it. Logs and resolves false when
 // the recut request fails; the caller picks how to surface that.
@@ -36,6 +37,8 @@ export function useDetectionCorrections({ stopAudition, onSettled }: Options) {
   const queryClient = useQueryClient();
   const [actionError, setActionError] = useState<string | null>(null);
   const voteOffer = useAdSieveVoteOffer();
+  const sbOffer = useSponsorBlockVoteOffer();
+  const [sbOfferTarget, setSbOfferTarget] = useState<{ slug: string; episodeId: string } | null>(null);
 
   // Fire-and-forget recut; a failure surfaces through actionError.
   const triggerRecut = (d: Pick<ReviewDetection, 'feedSlug' | 'episodeId'>) => {
@@ -55,8 +58,15 @@ export function useDetectionCorrections({ stopAudition, onSettled }: Options) {
       setActionError(null);
       stopAudition();
     },
-    onSuccess: (result) => {
+    onSuccess: (result, args) => {
       voteOffer.capture(result);
+      if (result?.sponsorblockVoteOffer) {
+        setSbOfferTarget({ slug: args.d.feedSlug, episodeId: args.d.episodeId });
+        sbOffer.capture(result);
+      } else {
+        sbOffer.clear();
+        setSbOfferTarget(null);
+      }
       invalidatePatternLists(queryClient);
       onSettled?.();
       // The server stamps the episode when a decision needs new audio; the
@@ -149,5 +159,14 @@ export function useDetectionCorrections({ stopAudition, onSettled }: Options) {
     actionError,
     setActionError,
     voteOffer,
+    sbVoteOffer: {
+      offer: sbOffer.offer,
+      slug: sbOfferTarget?.slug ?? null,
+      episodeId: sbOfferTarget?.episodeId ?? null,
+      clear: () => {
+        sbOffer.clear();
+        setSbOfferTarget(null);
+      },
+    },
   };
 }

@@ -336,4 +336,16 @@ describe('SponsorsPage Source filter', () => {
     expect(await screen.findByText('Could not load your sponsors.')).toBeTruthy();
     expect((await screen.findAllByText('Example Co')).length).toBeGreaterThan(0);
   });
+
+  it('distinguishes an empty sponsor list from an empty search filter and right-aligns Patterns', async () => {
+    mockGetSponsors.mockResolvedValue([]);
+    renderPage();
+    expect(await screen.findAllByText('No sponsors yet.')).toHaveLength(2);
+    cleanup();
+    mockGetSponsors.mockResolvedValue([local(1, 'Acme')]);
+    renderPage('/?q=nomatch');
+    expect(await screen.findAllByText('No sponsors match these filters.')).toHaveLength(2);
+    const header = screen.getByRole('columnheader', { name: /Patterns/ });
+    expect(header.className).toContain('text-right');
+  });
 });

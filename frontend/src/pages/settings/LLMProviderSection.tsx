@@ -13,6 +13,7 @@ import NumberInput from '../../components/NumberInput';
 import ToggleSwitch from '../../components/ToggleSwitch';
 import { selectBase, labelBase, underToggle } from '../../components/fieldStyles';
 import { LlmGate, NONE_SAVED_NOTE } from './LlmGate';
+import { InfoNotice, NO_LLM_DOCS_URL } from '../../components/InfoNotice';
 import { useLlmEnabled } from '../../hooks/useLlmEnabled';
 
 interface LLMProviderSectionProps {
@@ -287,6 +288,11 @@ function LLMProviderSection({
           )}
         />
 
+        {llmProvider === LLM_PROVIDERS.NONE && (
+          <InfoNotice testId="no-llm-notice" docsHref={NO_LLM_DOCS_URL} docsLabel="Running without an LLM">
+            No LLM: MinusPod only cuts ads it already knows (learned and AdSieve patterns, audio cues, SponsorBlock on YouTube). A new install usually finds nothing on a regular podcast until you add an LLM provider or mark ads yourself.
+          </InfoNotice>
+        )}
         {noneNote && (
           <p id="llm-provider-none-note" className="text-sm text-muted-foreground">{noneNote}</p>
         )}

@@ -127,7 +127,7 @@ function YouTubeFeedPanel({ feed, slug }: { feed: Feed; slug: string }) {
   const pending = mutation.isPending;
   const demoTitle = IS_DEMO ? DEMO_WRITE_TOOLTIP : undefined;
   const llmEnabled = useLlmEnabled();
-  const noModelNote = llmEnabled ? '' : ` ${LLM_DISABLED_REASON} Detection then uses text patterns, audio fingerprints and audio cues.`;
+  const noModelNote = llmEnabled ? '' : ` ${LLM_DISABLED_REASON} Detection then relies on text patterns, audio fingerprints and SponsorBlock marks.`;
 
   return (
     <div className="mb-6">

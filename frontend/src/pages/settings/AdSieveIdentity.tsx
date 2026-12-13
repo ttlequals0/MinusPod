@@ -7,9 +7,9 @@ import { getErrorMessage } from '../../api/client';
 import {
   getCommunityInstanceId, invalidateCommunitySync, updateCommunitySyncSettings, type CommunitySyncSettings,
 } from '../../api/community';
-import { btnBase, btnGhost, btnSecondary, touchTarget } from '../../components/buttonStyles';
+import { btnBase, btnSecondary, touchTarget } from '../../components/buttonStyles';
 import { inputBase, labelBase } from '../../components/fieldStyles';
-import { subHeading } from '../../components/pageStyles';
+import { subCard, subHeading } from '../../components/pageStyles';
 import SavedBadge from './SavedBadge';
 
 const ID_PATTERN = /^[0-9a-fA-F]{64}$/;
@@ -51,23 +51,33 @@ function AdSieveIdentity({ settings }: { settings: CommunitySyncSettings }) {
       {settings.publicSubmitterId && (
         <div>
           <span className={labelBase}>Public ID</span>
-          <code className="block break-all font-mono text-xs text-foreground" data-testid="public-submitter-id">
-            {settings.publicSubmitterId}
-          </code>
+          <div className={`${subCard} p-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2`}>
+            <code className="min-w-0 flex-1 break-all font-mono text-xs text-foreground" data-testid="public-submitter-id">
+              {settings.publicSubmitterId}
+            </code>
+            <CopyButton
+              text={settings.publicSubmitterId}
+              label="Copy public ID"
+              variant="secondary"
+              className={`${touchTarget} px-3 py-1.5 text-sm shrink-0 max-sm:w-full justify-center`}
+              labelClassName="text-sm"
+            />
+          </div>
         </div>
       )}
       {settings.instanceIdSet && (
         <div className="space-y-1">
+          <span className={labelBase}>Private instance ID</span>
           <div className="flex flex-wrap items-center gap-2">
             <code
               data-testid="instance-id-value"
               className={`${inputBase} min-w-0 flex-1 basis-full sm:basis-64 max-w-md break-all font-mono h-auto ${revealed ? 'select-all' : 'tracking-widest'}`}
             >
-              {shown ?? '*'.repeat(24)}
+              {shown ?? '\u2022'.repeat(24)}
             </code>
             <button
               type="button"
-              className={`${btnBase} ${btnGhost} ${touchTarget} min-w-0 flex-1 justify-center sm:flex-none`}
+              className={`${btnBase} ${btnSecondary} ${touchTarget} min-w-0 flex-1 justify-center sm:flex-none`}
               aria-pressed={revealed}
               disabled={reveal.isPending}
               onClick={() => (revealed ? setShown(null) : reveal.mutate())}
@@ -76,7 +86,7 @@ function AdSieveIdentity({ settings }: { settings: CommunitySyncSettings }) {
               {revealed ? 'Hide' : 'Show'}
             </button>
             {revealed && (
-              <CopyButton text={shown} label="Copy" className={`${touchTarget} px-3 py-1.5 text-sm min-w-0 flex-1 justify-center sm:flex-none`} labelClassName="text-sm" />
+              <CopyButton text={shown} label="Copy" variant="secondary" className={`${touchTarget} px-3 py-1.5 text-sm min-w-0 flex-1 justify-center sm:flex-none`} labelClassName="text-sm" />
             )}
           </div>
           <p className="text-sm text-muted-foreground">

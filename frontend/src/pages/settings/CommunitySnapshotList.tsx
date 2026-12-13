@@ -99,9 +99,11 @@ function CommunitySnapshotList() {
           </li>
         ))}
       </ul>
-      <p role="status" className={`text-sm break-words ${result?.ok === false ? 'text-destructive' : 'text-success'}`}>
-        {result?.text}
-      </p>
+      {result && (
+        <p role="status" className={`text-sm break-words ${result.ok ? 'text-success' : 'text-destructive'}`}>
+          {result.text}
+        </p>
+      )}
       {target && (
         <ConfirmModal
           title="Restore this snapshot?"

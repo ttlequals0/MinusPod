@@ -139,6 +139,12 @@ describe('Sponsor field', () => {
     expect(screen.queryByText('None, a show-level pattern')).toBeNull();
   });
 
+  it('shows Sponsor read for an unnamed SponsorBlock sponsor pattern', () => {
+    renderModal(makePattern({ sponsor: null, category: 'sponsor', source: 'sponsorblock' }));
+    expect(screen.getByText('Sponsor read')).toBeDefined();
+    expect(screen.queryByText('(Unknown)')).toBeNull();
+  });
+
   it('shows Unknown for a sponsor-less pattern with no category', () => {
     renderModal(makePattern({ sponsor: null, category: undefined }));
     expect(screen.getByText('(Unknown)')).toBeDefined();
@@ -176,6 +182,14 @@ describe('AdSieve vote block', () => {
     renderModal(makePattern({ source: 'local' }));
     expect(screen.queryByText('Your vote on AdSieve')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Upvote' })).toBeNull();
+  });
+
+  it('shows AdSieve state badges on Details for a submitted or rejected local pattern', () => {
+    renderModal(makePattern({ source: 'local', community_submit_result: 'created' }));
+    expect(screen.getByText('Submitted')).toBeDefined();
+    cleanup();
+    renderModal(makePattern({ source: 'local', community_submit_result: 'rejected' }));
+    expect(screen.getByText('Rejected by AdSieve')).toBeDefined();
   });
 });
 

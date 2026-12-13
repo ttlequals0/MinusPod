@@ -24,7 +24,7 @@ Push the feeds MinusPod serves to a gPodder server, so podcast apps that sync wi
 
 ## What it does
 
-MinusPod adds the URL of each feed it serves to the gPodder server as a subscription, and removes it when you delete the feed. The direction is one way: MinusPod to the server. Nothing is imported from the server. Sync is off by default.
+MinusPod adds the URL of each feed it serves to the gPodder server as a subscription, and removes it when you delete the feed. Sync is one way, from MinusPod to the server, and is off by default.
 
 The settings and actions are also in the REST API; see [API & Webhooks](api-and-webhooks.md).
 
@@ -42,7 +42,7 @@ The settings and actions are also in the REST API; see [API & Webhooks](api-and-
 
 ## Which servers
 
-MinusPod speaks the gPodder API used by gpodder.net, oPodSync and Podfetch. It was run against oPodSync and Podfetch in local containers (add, delete, feed key change, the replace switch, a wrong password and per-device behaviour). gpodder.net itself was checked only against its API documentation and server source.
+MinusPod speaks the gPodder API used by gpodder.net, oPodSync and Podfetch. It was tested against oPodSync and Podfetch in local containers. gpodder.net was checked only against its API documentation and server source.
 
 | Server | Subscription list | What to do |
 |---|---|---|
@@ -79,7 +79,7 @@ gpodder.net's operators say the service may be reduced or stopped, and that inac
 | Local | Off |
 | Recents | Off |
 
-The pushed URL is the MinusPod feed URL, the same one the OPML export gives. A feed waiting for deletion is not pushed. Turning a kind off removes its URLs from the server at the next pass.
+The pushed URL is the MinusPod feed URL, the same one the OPML export gives. A feed waiting for deletion is not pushed. Turning a kind off removes its URLs at the next pass.
 
 ## Authenticated feeds
 
@@ -105,14 +105,16 @@ An idle instance makes no requests. A pass runs when something changed:
 - the gPodder settings are saved
 - MinusPod starts (this also covers a database restore and a `BASE_URL` change)
 
-A pass starts after the wait time with no further change, so importing 50 feeds is one upload. MinusPod looks for changes once a minute, so allow up to a minute more. A **full check** also compares everything on a schedule, to catch drift. **Sync now** runs a pass at once and ignores both timings.
+A pass starts after the wait time with no further change, so importing 50 feeds is one upload. Changes are checked once a minute, so allow up to a minute more. A scheduled **full check** compares everything to catch drift. **Sync now** runs a pass at once and ignores both timings.
 
 | Setting | Default | Range | Meaning |
 |---|---|---|---|
 | Wait after a change (seconds) | 30 | 0 to 600 | Quiet time after a change before the upload |
 | Full check every (hours) | 24 | 0 to 168 | 0 turns the full check off, so sync runs only on a change |
 
-After a network error or a server error, MinusPod retries with a growing delay, up to 6 hours between tries, whether or not anything else changed. After a refused login, a redirect or an unreadable saved password it stops until the next change, a save or **Sync now**. A rejected request or a missing device for one target does not stop the others, and the full check tries that device again.
+- After a network error or a server error, MinusPod retries with a growing delay, up to 6 hours between tries, whether or not anything else changed.
+- After a refused login, a redirect or an unreadable saved password it stops until the next change, a save or **Sync now**.
+- A rejected request or a missing device for one target does not stop the others. The full check tries that device again.
 
 ## What it never does
 
@@ -126,7 +128,11 @@ After a network error or a server error, MinusPod retries with a growing delay, 
 
 Turning sync off stops it. What was already pushed stays on the server.
 
-Changing the server URL or the username starts fresh on the new account: MinusPod treats it as empty and pushes everything. The old account is left untouched. The password must be entered again in the same save, so a saved password cannot be sent to another server by changing the URL alone. Clearing the server URL also clears the saved password. A different spelling of the same URL (capitals, a trailing slash) is not a change.
+Changing the server URL or the username starts fresh on the new account: MinusPod treats it as empty and pushes everything. The old account is left untouched.
+
+- Enter the password again in the same save, so a saved password cannot be sent to another server by changing the URL alone.
+- Clearing the server URL also clears the saved password.
+- A different spelling of the same URL (capitals, a trailing slash) is not a change.
 
 A configuration import brings the gPodder settings in turned off. Turn sync on in Settings when the instance should push its feeds. If the imported server or username differs and the file holds no password, the saved password is removed.
 
@@ -154,7 +160,7 @@ The status line under the settings shows the last result.
 | Enter the password again to change the server or username. | The server URL or username was changed without the password in the same save. | Type the password and save. |
 | A sync is already running. | **Sync now** while another pass holds the lock. | Wait and try again. |
 
-After a database restore, the list MinusPod believes it pushed may not match the server. MinusPod cannot read the server's list and corrects only its own, so a subscription the server lost is added again, and one it still holds for a feed deleted since the backup is not removed. Remove it in your app.
+After a database restore, the list MinusPod believes it pushed may not match the server. MinusPod cannot read the server's list. It adds again a subscription the server lost, but does not remove one the server still holds for a feed deleted since the backup. Remove it in your app.
 
 ## Privacy
 

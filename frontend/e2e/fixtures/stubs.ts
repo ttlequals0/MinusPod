@@ -28,7 +28,7 @@ export function sharedStub(p: string, patternTotal = 1): unknown {
 export const processingTimeouts = { softTimeoutSeconds: 3600, hardTimeoutSeconds: 7200, defaults: { softTimeoutSeconds: 3600, hardTimeoutSeconds: 7200 }, limits: { softMin: 300, hardMax: 86400 } };
 
 export const youtubeSettings = {
-  enabled: false, apiKeyConfigured: false, processDelayMinutes: 0, sbProbeAttempts: 6, sbProbeIntervalMinutes: 30,
+  enabled: false, apiKeyConfigured: false, sbSubmitEnabled: false, sbVoteEnabled: false, sbRecheckEnabled: true, processDelayMinutes: 0, sbProbeAttempts: 6, sbProbeIntervalMinutes: 30,
   sbWatchIntervalHours: 12, sbWatchMaxDays: 7, llmFallback: true, ceilingLlmFallback: true, captionsAsTranscript: false,
   hidePrivate: true, transcribeFallback: false, proxyUrl: '', ytdlpExtraArgs: '',
   ytdlp: { autoUpdate: true, version: '2026.10.15', lastUpdateAt: null, lastCheckAt: null, lastError: null, runtimePath: '', bakedVersion: '2026.09.01' },

@@ -1,5 +1,5 @@
 import { apiFileRequest, apiRequest, buildQueryString } from './client';
-import { Feed, Episode, EpisodeDetail, BulkActionResult, AdDistribution, JobState, RunLogResponse, SbCandidatesResponse, SbSubmission, EpisodeRating, RatingValue, ProcessingMode, FeedProblemsResponse } from './types';
+import { Feed, Episode, EpisodeDetail, BulkActionResult, AdDistribution, JobState, RunLogResponse, SbCandidatesResponse, SbSubmission, SbVote, EpisodeRating, RatingValue, ProcessingMode, FeedProblemsResponse } from './types';
 import { apiUrl } from '../urlPrefix';
 import { mediaUrl } from '../utils/mediaUrl';
 import { IS_DEMO } from '../demo/flag';
@@ -488,6 +488,7 @@ type FeedPatchKey =
   | 'processingMode' | 'cueOnlySafety' | 'skipTranscription' | 'maxEpisodes'
   | 'onlyExposeProcessedEpisodes' | 'requireManualApproval' | 'retentionDaysOverride'
   | 'keepOriginalAudioOverride' | 'audioReplacementSoundOverride' | 'audioMp3StreamCopyOverride'
+  | 'audioNormalizeOverride'
   | 'titleSkipPatterns' | 'titleIncludePatterns' | 'descriptionSkipPatterns' | 'descriptionTrimPattern'
   | 'descriptionTrimMode' | 'titleSkipAction' | 'minDurationSeconds' | 'maxDurationSeconds'
   | 'segmentCategoryActions' | 'detectShowSegments' | 'snipShortAsks' | 'holdForReview' | 'ownEpisodeGuids' | 'skipSecondPass'
@@ -795,6 +796,15 @@ export async function clearImportStaging(slug: string): Promise<{ message: strin
 
 export async function getSponsorBlockCandidates(slug: string, episodeId: string): Promise<SbCandidatesResponse> {
   return apiRequest<SbCandidatesResponse>(`/feeds/${slug}/episodes/${episodeId}/sponsorblock/candidates`);
+}
+
+export async function voteOnSponsorBlockSegment(
+  slug: string, episodeId: string, uuid: string, vote: 'up' | 'down',
+): Promise<SbVote> {
+  return apiRequest<SbVote>(`/feeds/${slug}/episodes/${episodeId}/sponsorblock/vote`, {
+    method: 'POST',
+    body: { uuid, vote },
+  });
 }
 
 export async function submitSponsorBlock(

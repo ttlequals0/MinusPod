@@ -1,4 +1,5 @@
 """YouTube episodes through process_episode: SponsorBlock-only, LLM fallback, pass 1 detection, waiting."""
+import dataclasses
 import os
 import shutil
 import tempfile
@@ -553,7 +554,9 @@ def test_differential_fetch_skips_youtube_feeds():
         assert signals._run_differential_fetch('yt-feed', 'ep1', 'https://x', '/a.mp3', 7, podcast=PODCAST) is None
 
 
-def _after(run, episode_data=None):
+def _after(run, episode_data=None, **settings):
+    if settings:
+        run = dataclasses.replace(run, resolved=_settings(**settings))
     with patch.object(processing, 'db') as db:
         sb_stage.after_success('yt-feed', 'ep1', run, episode_data)
     return db.update_episode_sponsorblock.call_args
@@ -566,6 +569,7 @@ def _yt_run(mode, markers):
 def test_after_success_states():
     done = _after(_yt_run('sponsorblock', MARKERS))
     assert done.kwargs['sb_state'] == 'done' and done.kwargs['sb_next_check_at'] is None
+    assert done.kwargs['sb_seen_uuids'] == '["u1"]'
     assert done.kwargs['sb_last_error'] is None and done.kwargs['sb_segment_uuids'] == '["u1"]'
     top = _after(_yt_run('llm', MARKERS))
     assert top.kwargs['sb_state'] == 'done'
@@ -679,6 +683,77 @@ def test_deferral_keeps_probing_state_while_probing():
     assert db.update_episode_sponsorblock.call_args.kwargs['sb_state'] == 'probing'
 
 
+def test_recut_stamp_drops_the_uuids_of_rejected_segments_as_before():
+    import json
+    stored = json.dumps([{'start': 1.0, 'end': 2.0, 'source': 'llm'}])
+    with patch.object(sb_stage, 'db') as db:
+        db.get_episode.return_value = {'ad_markers_json': stored, 'youtube_video_id': 'vid1',
+                                       'sb_segment_uuids': '["u1"]', 'sb_seen_uuids': '["u1"]'}
+        sb_stage.stamp_recut('yt-feed', 'ep1')
+    assert db.update_episode_sponsorblock.call_args.kwargs == {'sb_segment_uuids': '[]'}
+
+
+def _recheck_recut(episode_row, recut_ok):
+    with patch.object(processing, 'db') as db, patch.object(processing, 'admission'), \
+            patch.object(processing.recut, '_recut_episode', return_value=recut_ok) as recut_call, \
+            patch.object(processing, 'sb_stage') as stage, patch.object(processing, 'failure') as fail, \
+            patch.object(processing, 'start_episode_token_tracking'):
+        db.get_episode.return_value = episode_row
+        stage.take_recheck_markers.return_value = [{'sb_uuid': 'u2'}]
+        ok = processing.process_episode('yt-feed', 'ep1', 'https://x', 'Ep', 'YT')
+    return ok, recut_call, stage, fail
+
+
+RECHECK_ROW = {'episode_id': 'ep1', 'status': 'processed', 'reprocess_mode': 'recut', 'reprocess_source': 'sb_recheck'}
+
+
+def test_recheck_recut_adds_the_markers_and_runs_no_download_or_llm():
+    ok, recut_call, stage, fail = _recheck_recut(RECHECK_ROW, True)
+    assert ok is True
+    assert recut_call.call_args.kwargs['extra_markers'] == [{'sb_uuid': 'u2'}]
+    assert recut_call.call_args.kwargs['owns_failure'] is False
+    stage.stamp_recut.assert_called_once()
+    stage.finish_recheck.assert_called_once()
+    stage.settle_failed_recheck.assert_not_called()
+
+
+def test_failed_recheck_recut_leaves_the_served_episode_alone():
+    ok, _, stage, fail = _recheck_recut(RECHECK_ROW, False)
+    assert ok is False
+    stage.settle_failed_recheck.assert_called_once()
+    stage.stamp_recut.assert_not_called()
+    fail._handle_processing_failure.assert_not_called()
+
+
+def test_a_manual_recut_keeps_its_own_failure_handling():
+    _, recut_call, stage, _ = _recheck_recut({**RECHECK_ROW, 'reprocess_source': None}, False)
+    assert recut_call.call_args.kwargs['owns_failure'] is True
+    stage.settle_failed_recheck.assert_not_called()
+
+
+def test_settle_failed_recheck_restores_status_and_clears_the_stamps():
+    with patch.object(sb_stage, 'db') as db, patch.object(sb_stage.common, '_publish_status') as publish:
+        sb_stage.settle_failed_recheck('yt-feed', 'ep1', {'status': 'processed'})
+    kwargs = db.upsert_episode.call_args.kwargs
+    assert kwargs['status'] == 'processed' and kwargs['reprocess_mode'] is None and kwargs['error_message'] is None
+    assert kwargs['reprocess_source'] is None
+    db.release_recheck_markers.assert_called_once_with('yt-feed', 'ep1')
+    publish.assert_called_once_with('complete_job', 'yt-feed', 'ep1')
+
+
+def test_after_success_arms_the_recheck_only_inside_the_window():
+    from datetime import datetime, timedelta, timezone
+    now = datetime.now(timezone.utc)
+    fresh = {'published_at': (now - timedelta(days=1)).isoformat()}
+    old = {'published_at': (now - timedelta(days=8)).isoformat()}
+    assert _after(_yt_run('sponsorblock', MARKERS), {}).kwargs['sb_next_check_at'] is None
+    armed = _after(_yt_run('sponsorblock', MARKERS), fresh).kwargs['sb_next_check_at']
+    assert timedelta(hours=5) < datetime.fromisoformat(armed) - now < timedelta(hours=7)
+    assert _after(_yt_run('sponsorblock', MARKERS), old).kwargs['sb_next_check_at'] is None
+    assert _after(_yt_run('sponsorblock', MARKERS), fresh, sb_recheck_enabled=False).kwargs['sb_next_check_at'] is None
+    assert _after(_yt_run('llm', []), {'sb_state': 'llm', **fresh}).kwargs['sb_next_check_at'] is None
+
+
 def test_deferral_leaves_an_exhausted_row_exhausted():
     db, _ = _handle_deferral({'status': 'pending', 'sb_state': 'exhausted'})
     assert db.update_episode_sponsorblock.call_args.kwargs['sb_state'] == 'exhausted'
@@ -731,12 +806,15 @@ def test_marks_are_named_from_caption_text_or_category_label():
     assert marks[2]['sponsor'] == 'Intro' and marks[2]['label_sponsor'] is True
 
 
-def test_label_sponsor_mark_is_not_a_learning_candidate():
+def test_label_sponsor_mark_is_a_learning_candidate_only_for_sponsor_and_self_promo():
     from ad_detector import AdDetector
     detector = AdDetector.__new__(AdDetector)
     detector.db = None
     sb = dict(MARKERS[0], category='self_promo', sponsor='Self promotion', label_sponsor=True)
-    assert not detector._ad_passes_learning_filters(sb, 0.8)
+    assert detector._ad_passes_learning_filters(sb, 0.8)
+    assert detector._ad_passes_learning_filters(dict(sb, category='sponsor'), 0.8)
+    for category in ('intro', 'outro', 'recap', 'interaction'):
+        assert not detector._ad_passes_learning_filters(dict(sb, category=category), 0.8)
     assert detector._ad_passes_learning_filters({k: v for k, v in sb.items() if k != 'label_sponsor'}, 0.8)
 
 
@@ -749,7 +827,7 @@ def test_episode_json_carries_sponsorblock_block_only_for_youtube():
     assert core._episode_base_json(ep)['sponsorBlock'] is None
     block = core._episode_base_json(ep, is_youtube=True)['sponsorBlock']
     assert block == {'state': 'done', 'attempts': 2, 'nextCheckAt': 'n', 'segmentCount': 2,
-                     'note': 'nt', 'lastError': None, 'submissions': []}
+                     'note': 'nt', 'lastError': None, 'submissions': [], 'votes': {}}
 
 
 class _Stop(Exception):

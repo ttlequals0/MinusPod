@@ -3,7 +3,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import {
   ADSIEVE_POLL_MS, getCommunityOutbox, invalidateCommunitySync, submitCommunityPatterns, type OutboxItem,
 } from '../api/community';
-import { TIER_LABEL, previewExportBundle, type AdPattern, type PatternOverride, type ShareTier } from '../api/patterns';
+import { TIER_LABEL, isSponsorBlockPattern, previewExportBundle, type AdPattern, type PatternOverride, type ShareTier } from '../api/patterns';
 import { invalidatePatternLists } from '../api/patternQueries';
 import { getErrorMessage } from '../api/client';
 import { useCommunitySyncStatus } from '../hooks/useCommunitySyncStatus';
@@ -39,6 +39,7 @@ function isWaiting(item: OutboxItem | undefined): boolean {
 
 // The Share tab only makes sense for a pattern this instance may send: its own, or an AdSieve pattern it edited.
 export function canSharePattern(p: Pick<AdPattern, 'source' | 'adsieveEditState'>): boolean {
+  if (isSponsorBlockPattern(p)) return false;
   return p.source !== 'community' || p.adsieveEditState === 'edited';
 }
 
@@ -176,7 +177,13 @@ export function AdSieveSharePanel({ pattern, active, unsaved }: Props) {
       {!alreadySent && (
         <>
           {!finished && <section aria-label="Readiness" className="space-y-2">
-            <h3 className={subHeading}>Readiness</h3>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className={subHeading}>Readiness</h3>
+              {ready && (
+                <Badge tone={warnings.length > 0 ? 'warning' : 'success'}>{warnings.length > 0 ? 'Ready with warnings' : 'Ready'}</Badge>
+              )}
+              {preview && !ready && <Badge tone="destructive">Not ready</Badge>}
+            </div>
             {check.isPending && (
               <div role="status" aria-label="Checking this pattern" aria-busy="true"><Skeleton className="h-10" /></div>
             )}
@@ -187,15 +194,11 @@ export function AdSieveSharePanel({ pattern, active, unsaved }: Props) {
               </div>
             )}
             {ready && (
-              <>
-                <Badge tone={warnings.length > 0 ? 'warning' : 'success'}>{warnings.length > 0 ? 'Ready with warnings' : 'Ready'}</Badge>
-                <ReadinessWarnings warnings={warnings} disabled={editBusy}
-                  onUseSuggestion={editable ? (name) => { setEditing(true); setOverride(sponsorOverride(override, submission!.base, name)); } : undefined} />
-              </>
+              <ReadinessWarnings warnings={warnings} disabled={editBusy}
+                onUseSuggestion={editable ? (name) => { setEditing(true); setOverride(sponsorOverride(override, submission!.base, name)); } : undefined} />
             )}
             {preview && !ready && (
               <>
-                <Badge tone="destructive">Not ready</Badge>
                 <ul className="text-sm text-muted-foreground list-disc pl-5">
                   {rejected
                     ? rejected.reasons.map((r) => <li key={r}>{r}</li>)
@@ -215,17 +218,18 @@ export function AdSieveSharePanel({ pattern, active, unsaved }: Props) {
                   {submission.body.text_template}
                 </p>
                 <SendList body={submission.body} />
+                {!finished && submission.tier === 'show' && !variantOf && allowed.length < 2 && (
+                  <p className="text-xs text-muted-foreground">Sharing at the show tier names the show to the server.</p>
+                )}
                 {!finished && <p className="text-xs text-muted-foreground">Sending also carries your instance ID.</p>}
                 {!finished && editable && editor}
               </section>
 
-              {!finished && <section aria-label="Sharing tier" className="space-y-2">
-                <h3 className={subHeading}>Share at</h3>
-                {variantOf || allowed.length < 2 ? (
-                  <p className="text-sm font-medium">{TIER_LABEL[submission.tier]}</p>
-                ) : (
+              {!finished && !variantOf && allowed.length >= 2 && (
+                <section aria-label="Sharing tier" className="space-y-2">
+                  <h3 className={subHeading}>Share at</h3>
                   <select
-                    className={`${selectBase} max-w-[11rem]`}
+                    className={`${selectBase} w-full sm:max-w-[11rem]`}
                     aria-label="Share at"
                     value={submission.tier}
                     onChange={(e) => setTier(e.target.value as ShareTier)}
@@ -233,11 +237,11 @@ export function AdSieveSharePanel({ pattern, active, unsaved }: Props) {
                   >
                     {allowed.map((t) => <option key={t} value={t}>{TIER_LABEL[t]}{t === info?.narrowest ? ' (narrowest)' : ''}</option>)}
                   </select>
-                )}
-                {submission.tier === 'show' && !variantOf && (
-                  <p className="text-xs text-muted-foreground">Sharing at the show tier names the show to the server.</p>
-                )}
-              </section>}
+                  {submission.tier === 'show' && (
+                    <p className="text-xs text-muted-foreground">Sharing at the show tier names the show to the server.</p>
+                  )}
+                </section>
+              )}
 
               {send.isError && <p role="alert" className="text-sm text-destructive">{getErrorMessage(send.error, 'Could not send.')}</p>}
               {!finished && (

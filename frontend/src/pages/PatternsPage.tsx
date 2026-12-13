@@ -7,6 +7,7 @@ import {
   getPatterns, getPattern, getPatternStats, AdPattern, updatePattern,
   protectPattern, unprotectPattern, isAdSievePattern,
 } from '../api/patterns';
+import { getErrorMessage } from '../api/client';
 import { PATTERNS_KEY } from '../api/patternQueries';
 import { useCommunitySyncStatus } from '../hooks/useCommunitySyncStatus';
 import PatternDetailModal from '../components/PatternDetailModal';
@@ -51,10 +52,11 @@ import { countPill, tint } from '../components/badgeStyles';
 import { pageHeader, pageTitle, pageDescription } from '../components/pageStyles';
 import { tableActionBtn } from '../components/rowActionStyles';
 import { DemoDisabled } from '../components/DemoDisabled';
+import CloseButton from '../components/CloseButton';
 
 type ScopeFilter = 'all' | 'global' | 'network' | 'platform' | 'podcast';
 type OriginFilter = 'all' | 'auto' | 'user';
-type SourceFilter = 'all' | 'local' | 'community' | 'imported';
+type SourceFilter = 'all' | 'local' | 'community' | 'imported' | 'sponsorblock';
 type PatternsTab = 'patterns' | 'ad-review' | 'detected-ads' | 'cleanup' | 'sponsors';
 const OTHER_TABS: readonly string[] = ['ad-review', 'detected-ads', 'cleanup', 'sponsors'];
 const SORT_FIELDS: readonly (keyof AdPattern)[] = [
@@ -67,7 +69,7 @@ const SCOPE_FILTERS = Object.keys(SCOPE_LABELS) as ScopeFilter[];
 const ORIGIN_FILTERS: readonly OriginFilter[] = ['all', 'auto', 'user'];
 type AudioFilter = 'all' | 'has' | 'on' | 'off' | 'none';
 const AUDIO_FILTERS: readonly AudioFilter[] = ['all', 'has', 'on', 'off', 'none'];
-const SOURCE_FILTERS: readonly SourceFilter[] = ['all', 'local', 'community', 'imported'];
+const SOURCE_FILTERS: readonly SourceFilter[] = ['all', 'local', 'community', 'imported', 'sponsorblock'];
 
 // Page, filters, search and sort live in the URL so Back and reload return to the same place.
 const PATTERN_PARAM_DEFAULTS = {
@@ -76,7 +78,7 @@ const PATTERN_PARAM_DEFAULTS = {
 
 // Column widths in px, Sponsor (index 3) unsized so it takes the spare width. Sortable headers
 // leave room for label, sort arrow and padding; the table's min-w is these plus about 96px for Sponsor.
-const COLUMN_WIDTHS = ['w-[60px]', 'w-[156px]', 'w-[84px]', '', 'w-[166px]', 'w-[80px]', 'w-[92px]', 'w-[96px]', 'w-[88px]', 'w-[112px]', 'w-[72px]', 'w-20'];
+const COLUMN_WIDTHS = ['w-[60px]', 'w-[156px]', 'w-[112px]', '', 'w-[166px]', 'w-[76px]', 'w-[92px]', 'w-[96px]', 'w-[88px]', 'w-[112px]', 'w-[72px]', 'w-20'];
 
 const PatternExportDialog = lazy(() => import('../components/PatternExportDialog').then(
   (module) => ({ default: module.PatternExportDialog }),
@@ -117,6 +119,7 @@ function PatternsPage() {
   const [importOpen, setImportOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
+  const [protectError, setProtectError] = useState<string | null>(null);
   const limit = 20;
 
 
@@ -156,6 +159,7 @@ function PatternsPage() {
   const { matchingOff, canContribute, consent, isPending: consentPending, isError: consentError } = useCommunitySyncStatus();
 
   async function handleToggleProtect(pattern: AdPattern) {
+    setProtectError(null);
     try {
       if (pattern.protected_from_sync) {
         await unprotectPattern(pattern.id);
@@ -164,7 +168,7 @@ function PatternsPage() {
       }
       queryClient.invalidateQueries({ queryKey: PATTERNS_KEY });
     } catch (e) {
-      console.error('Protect toggle failed', e);
+      setProtectError(getErrorMessage(e, 'Could not update pattern protection.'));
     }
   }
 
@@ -364,7 +368,7 @@ function PatternsPage() {
       {matchingOff && (
         <div role="status" className="mb-4 rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm text-foreground">
           "Use AdSieve patterns to find ads" is off, so AdSieve patterns are not matched.{' '}
-          <Link to="/settings" className="text-primary underline underline-offset-2">Change this in Settings</Link>.
+          <Link to="/settings#adsieve" className="text-primary underline underline-offset-2">Change this in Settings</Link>.
         </div>
       )}
 
@@ -442,6 +446,7 @@ function PatternsPage() {
               <option value="local">Local</option>
               <option value="community">AdSieve</option>
               <option value="imported">Imported</option>
+              <option value="sponsorblock">SponsorBlock</option>
             </select>
           </div>
 
@@ -502,6 +507,13 @@ function PatternsPage() {
         </div>
       </div>
 
+      {protectError && (
+        <div role="alert" className="mb-4 flex items-center justify-between gap-3 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+          <span>{protectError}</span>
+          <CloseButton onClick={() => setProtectError(null)} label="Dismiss error" />
+        </div>
+      )}
+
       <SortControls className="xl:hidden" field={sortField} direction={sortDirection} onSort={handleSort} options={[
         { value: 'created_at', label: 'Created' }, { value: 'last_matched_at', label: 'Last matched' },
         { value: 'id', label: 'ID' }, { value: 'scope', label: 'Scope' }, { value: 'sponsor', label: 'Sponsor' },
@@ -533,15 +545,15 @@ function PatternsPage() {
             </div>
             <button
               type="button"
-              aria-label={`View pattern ${pattern.id}: ${patternSubjectName(pattern.sponsor, pattern.category) ?? 'Unknown sponsor'}`}
+              aria-label={`View pattern ${pattern.id}: ${patternSubjectName(pattern.sponsor, pattern.category, pattern.source) ?? 'Unknown sponsor'}`}
               className={`${tableLink} mt-2 block w-full truncate text-left text-sm font-medium`}
               title={pattern.sponsor || undefined}
               onClick={(e) => { e.stopPropagation(); setSelectedPattern(pattern); }}
             >
-              {patternSubjectName(pattern.sponsor, pattern.category) ?? '(Unknown)'}
+              {patternSubjectName(pattern.sponsor, pattern.category, pattern.source) ?? '(Unknown)'}
             </button>
             <div className="mt-1 min-h-4 truncate text-xs text-muted-foreground" title={pattern.text_template || undefined}>
-              {pattern.text_template && `${pattern.text_template.substring(0, 80)}...`}
+              {pattern.text_template && (pattern.text_template.length > 80 ? `${pattern.text_template.substring(0, 80)}...` : pattern.text_template)}
             </div>
             {/* Stops the card click: the select is its own control */}
             <div className="my-3 flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
@@ -648,16 +660,16 @@ function PatternsPage() {
                   <td className={`${tdCompact} text-sm overflow-hidden`}>
                     <button
                       type="button"
-                      aria-label={`View pattern ${pattern.id}: ${patternSubjectName(pattern.sponsor, pattern.category) ?? 'Unknown sponsor'}`}
+                      aria-label={`View pattern ${pattern.id}: ${patternSubjectName(pattern.sponsor, pattern.category, pattern.source) ?? 'Unknown sponsor'}`}
                       title={pattern.sponsor || undefined}
                       className={`${tableLink} max-w-full text-left text-sm font-medium truncate`}
                       onClick={(e) => { e.stopPropagation(); setSelectedPattern(pattern); }}
                     >
-                      {patternSubjectName(pattern.sponsor, pattern.category) ?? '(Unknown)'}
+                      {patternSubjectName(pattern.sponsor, pattern.category, pattern.source) ?? '(Unknown)'}
                     </button>
                     {pattern.text_template && (
                       <div className="text-xs text-muted-foreground truncate" title={pattern.text_template}>
-                        {pattern.text_template.substring(0, 60)}...
+                        {pattern.text_template.length > 60 ? `${pattern.text_template.substring(0, 60)}...` : pattern.text_template}
                       </div>
                     )}
                   </td>

@@ -22,12 +22,10 @@ transcript of the downloaded audio against that publisher transcript: any
 block of speech in the Whisper transcript that the publisher's copy omits is
 a candidate ad.
 
-This is an additional evidence signal on top of the detector, not a
-replacement for it. It never cuts on its own: a gap it finds either
-corroborates a detection another stage already made, or becomes a new
-held-for-review marker for a human to confirm. It is best effort, so a fetch
-or parsing failure never fails the run; the episode processes as if the stage
-had not run.
+This is an extra evidence signal on top of the detector. It never cuts on
+its own: a gap either corroborates a detection another stage already made or
+becomes a held-for-review marker for a human to confirm. A fetch or parsing
+failure never fails the run; the episode processes as if the stage had not run.
 
 Pass-through episodes skip the diff: MinusPod stores the upstream transcript as the episode transcript instead.
 
@@ -47,22 +45,17 @@ Pass-through episodes skip the diff: MinusPod stores the upstream transcript as 
 
 ## How a gap is found
 
-Both transcripts are tokenized and aligned word by word. Runs of Whisper-only
-words, at least 40 words and at least 10 seconds of audio, become a gap span;
-gaps within 3 seconds of each other merge into one. Below 60 percent word
-coverage between the two transcripts, the comparison is treated as unreliable
-(wrong episode, a heavily re-edited transcript, or a different language) and
-produces no spans at all.
+Both transcripts are aligned word by word.
 
-When the publisher's transcript carries timestamps, MinusPod also checks
-whether its time axis jumps across the gap by roughly the gap's own length,
-the signature of a block that was physically removed rather than just
-summarized differently. A gap with that signature is marked
-`offset_confirmed` and carries a higher confidence (see below); a gap without
-it, or found in an untimed transcript, still counts as evidence but at the
+- A run of Whisper-only words, at least 40 words and at least 10 seconds of audio, becomes a gap span. Gaps within 3 seconds of each other merge.
+- Below 60 percent word coverage between the two transcripts, the comparison is unreliable (wrong episode, a heavily re-edited transcript, or a different language) and produces no spans.
+
+When the publisher's transcript has timestamps, MinusPod also checks whether
+its time axis jumps across the gap by roughly the gap's own length, which
+marks a block that was physically removed. Such a gap is marked
+`offset_confirmed` and carries a higher confidence (see below). A gap without
+that jump, or found in an untimed transcript, still counts as evidence at the
 default confidence.
-
-The alignment only ever reads text; it never changes what gets cut by itself.
 
 ## How a gap is used
 
@@ -85,23 +78,19 @@ reason `transcript_differential_unreviewed`. It never auto-cuts.
   episode's Held for Review list, with the hold reason above, until you
   confirm or reject it.
 - Rejecting a held gap marker clears it from that episode without seeding a
-  cross-episode false-positive match: the span is real show content the
-  publisher's transcript happened to omit, not a confirmed false positive from
-  a real detector, so it should not suppress a genuine future catch on another
-  episode.
+  cross-episode false-positive match, so it does not suppress a genuine catch
+  on another episode.
 
 The stage runs after transcription and before detection on every run that
-performs detection, including a re-detection. A re-detection normally
-re-fetches the publisher transcript fresh. The one exception: a reprocess
-that reuses the previous run's saved Whisper segments (rather than
-re-transcribing) also reuses a stored `ok` result for the same URL if it is
-less than 24 hours old, since the word times it would realign against have
-not moved. Any reprocess that re-transcribes always fetches fresh.
+performs detection, including a re-detection.
 
-A fetch failure, a parse failure, or an alignment that lands below the
-coverage floor all leave the run stats and the episode's `upstreamTranscript`
-field with a status (`error` or `unreliable`) instead of blocking anything
-else the run does.
+- A re-detection normally re-fetches the publisher transcript.
+- A reprocess that reuses the previous run's saved Whisper segments also reuses a stored `ok` result for the same URL if it is less than 24 hours old.
+- A reprocess that re-transcribes always fetches fresh.
+
+A fetch failure, a parse failure, or an alignment below the coverage floor
+leaves a status (`error` or `unreliable`) in the run stats and the episode's
+`upstreamTranscript` field. It blocks nothing else in the run.
 
 ## Settings
 
@@ -122,9 +111,8 @@ schemas are in [openapi.yaml](../openapi.yaml).
 
 ## Limits
 
-- Only the Whisper transcript is diffed; there is no attempt to use the
-  publisher's transcript as a replacement for Whisper, and it is never served
-  to subscribers.
+- The publisher's transcript is never used as a replacement for Whisper, and
+  it is never served to subscribers.
 - No speaker diarization: cues and words are compared as plain text.
 - The stage runs at processing time or at a re-detection. If a publisher
   posts their ad-free transcript after MinusPod already processed the

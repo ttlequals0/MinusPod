@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router';
 import SponsorBlockSubmit from './SponsorBlockSubmit';
 import { iconSizes } from './rowActionStyles';
 
@@ -20,7 +21,9 @@ const seg = (start: number, end: number) => ({
 async function openDialog() {
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <SponsorBlockSubmit slug="example-podcast" episodeId="a1b2c3d4e5f6" />
+      <MemoryRouter>
+        <SponsorBlockSubmit slug="example-podcast" episodeId="a1b2c3d4e5f6" />
+      </MemoryRouter>
     </QueryClientProvider>,
   );
   fireEvent.click(screen.getByRole('button', { name: 'Submit to SponsorBlock' }));
@@ -62,7 +65,8 @@ describe('SponsorBlockSubmit', () => {
 
   it('does not toggle the checkbox when play is clicked', async () => {
     await openDialog();
-    const box = (await screen.findAllByRole('checkbox'))[0] as HTMLInputElement;
+    const list = await screen.findByRole('list');
+    const box = within(list).getAllByRole('checkbox')[0] as HTMLInputElement;
     fireEvent.click(screen.getByRole('button', { name: 'Play segment 0:10 to 0:40' }));
     expect(box.checked).toBe(false);
     expect(play).toHaveBeenCalledTimes(1);
@@ -91,7 +95,8 @@ describe('SponsorBlockSubmit', () => {
       results: [{ start: 10, end: 40, category: 'sponsor', status: 'rejected', at: '2026-11-25T00:00:00Z', detail: 'Segment too short' }],
     });
     await openDialog();
-    const box = (await screen.findAllByRole('checkbox'))[0] as HTMLInputElement;
+    const list = await screen.findByRole('list');
+    const box = within(list).getAllByRole('checkbox')[0] as HTMLInputElement;
     fireEvent.click(box);
     fireEvent.click(screen.getByRole('button', { name: 'Submit 1 segment' }));
     expect(await screen.findByText(/Rejected: Segment too short/)).toBeTruthy();
@@ -103,7 +108,8 @@ describe('SponsorBlockSubmit', () => {
       results: [{ start: 10, end: 40, category: 'sponsor', status: 'duplicate', at: '2026-11-25T00:00:00Z' }],
     });
     await openDialog();
-    const box = (await screen.findAllByRole('checkbox'))[0] as HTMLInputElement;
+    const list = await screen.findByRole('list');
+    const box = within(list).getAllByRole('checkbox')[0] as HTMLInputElement;
     fireEvent.click(box);
     fireEvent.click(screen.getByRole('button', { name: 'Submit 1 segment' }));
     expect(await screen.findByText('Already on SponsorBlock')).toBeTruthy();
@@ -121,27 +127,62 @@ describe('SponsorBlockSubmit', () => {
       ],
     });
     await openDialog();
-    for (const box of await screen.findAllByRole('checkbox')) fireEvent.click(box);
+    const list = await screen.findByRole('list');
+    for (const box of within(list).getAllByRole('checkbox')) fireEvent.click(box);
     fireEvent.click(screen.getByRole('button', { name: 'Submit 2 segments' }));
     expect(await screen.findByText('Rejected: Too short')).toBeTruthy();
     expect(screen.getAllByText('Already on SponsorBlock')).toHaveLength(1);
     expect(screen.getAllByText(/Rejected/)).toHaveLength(1);
   });
 
+  it('toggles all eligible segments via Select all / Deselect all', async () => {
+    await openDialog();
+    const selectAll = await screen.findByRole('checkbox', { name: 'Select all' }) as HTMLInputElement;
+    expect(screen.getByText('0 of 2 selected')).toBeTruthy();
+    fireEvent.click(selectAll);
+    expect(screen.getByText('2 of 2 selected')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Submit 2 segments' })).toBeTruthy();
+    const deselectAll = screen.getByRole('checkbox', { name: 'Deselect all' }) as HTMLInputElement;
+    expect(deselectAll.checked).toBe(true);
+    fireEvent.click(deselectAll);
+    expect(screen.getByText('0 of 2 selected')).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Submit 0 segments' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
   it('renders a disabled button with the block reason when not allowed', () => {
     render(
       <QueryClientProvider client={new QueryClient()}>
-        <SponsorBlockSubmit
-          slug="example-podcast"
-          episodeId="a1b2c3d4e5f6"
-          submitAllowed={false}
-          blockReason="community_marks"
-        />
+        <MemoryRouter>
+          <SponsorBlockSubmit
+            slug="example-podcast"
+            episodeId="a1b2c3d4e5f6"
+            submitAllowed={false}
+            blockReason="community_marks"
+          />
+        </MemoryRouter>
       </QueryClientProvider>,
     );
     const btn = screen.getByRole('button', { name: 'Submit to SponsorBlock' }) as HTMLButtonElement;
     expect(btn.disabled).toBe(true);
     expect(btn.title).toContain('already has community SponsorBlock marks');
     expect(screen.getByText(/already has community SponsorBlock marks/)).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Open YouTube settings' })).toBeNull();
+  });
+
+  it.each(['disabled', 'no_user_id'] as const)('links to YouTube settings when blocked with %s', (reason) => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter>
+          <SponsorBlockSubmit
+            slug="example-podcast"
+            episodeId="a1b2c3d4e5f6"
+            submitAllowed={false}
+            blockReason={reason}
+          />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    const link = screen.getByRole('link', { name: 'Open YouTube settings' });
+    expect(link.getAttribute('href')).toBe('/settings#youtube');
   });
 });

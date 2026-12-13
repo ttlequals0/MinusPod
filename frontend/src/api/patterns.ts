@@ -6,7 +6,8 @@ import { mediaUrl } from '../utils/mediaUrl';
 
 // PatternSource mirrors the backend source values in src/utils/community_tags.py.
 const PATTERN_SOURCE_COMMUNITY = 'community';
-type PatternSource = 'local' | typeof PATTERN_SOURCE_COMMUNITY | 'imported';
+export const PATTERN_SOURCE_SPONSORBLOCK = 'sponsorblock';
+export type PatternSource = 'local' | typeof PATTERN_SOURCE_COMMUNITY | 'imported' | typeof PATTERN_SOURCE_SPONSORBLOCK;
 
 // Mirrors the scope discriminator on ad_patterns rows; PatternsPage filters and backend get_ad_patterns accept
 // the same values. 'network' is omitted from PatternCorrection.scope because user-driven creation only offers
@@ -28,6 +29,9 @@ export interface PatternAudioSummary {
 }
 
 export const isAdSievePattern = (p: { source?: string }): boolean => p.source === PATTERN_SOURCE_COMMUNITY;
+
+// Learned from SponsorBlock data: an own pattern that must never be offered to AdSieve.
+export const isSponsorBlockPattern = (p: { source?: string }): boolean => p.source === PATTERN_SOURCE_SPONSORBLOCK;
 
 // An AdSieve pattern the operator changed after it synced.
 export const isEditedAdSieve = (p: { source?: string; adsieveEditState?: string }): boolean =>
@@ -244,7 +248,13 @@ export interface AdSieveVoteOffer {
   sponsor: string | null;
 }
 
+export interface SponsorBlockVoteOffer {
+  uuid: string;
+  category: string | null;
+}
+
 export interface CorrectionResult {
+  sponsorblockVoteOffer?: SponsorBlockVoteOffer;
   adsieveVoteOffer?: AdSieveVoteOffer;
   message?: string;
   pattern_id?: number | null;
@@ -362,7 +372,7 @@ interface MergeSuggestionMember {
   confirmation_count: number;
   false_positive_count: number;
   category?: SegmentCategory;
-  source?: 'local' | 'community' | 'imported';
+  source?: PatternSource;
 }
 
 export interface MergeSuggestion {

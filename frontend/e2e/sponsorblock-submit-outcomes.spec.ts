@@ -97,6 +97,7 @@ test.describe('sponsorblock submit outcomes', () => {
     await expect(button).toBeDisabled();
     const reason = page.getByText(/SponsorBlock submissions are turned off/);
     await expect(reason).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Open YouTube settings' })).toBeVisible();
     await button.scrollIntoViewIfNeeded();
     await page.evaluate(() => window.scrollBy(0, 250));
     await page.waitForTimeout(300);
@@ -116,7 +117,7 @@ test.describe('sponsorblock submit outcomes', () => {
     await expect(button).toBeEnabled();
     await button.click();
     const dialog = page.getByRole('dialog');
-    const boxes = dialog.getByRole('checkbox');
+    const boxes = dialog.getByRole('list').getByRole('checkbox');
     await expect(boxes).toHaveCount(3);
     for (const evidence of await dialog.getByText('Acme sponsor read').all()) await evidence.click();
     await dialog.getByRole('button', { name: 'Submit 3 segments' }).click();

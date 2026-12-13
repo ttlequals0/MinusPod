@@ -54,7 +54,7 @@ test('the review step shows what will be sent, sends nothing until confirmed, th
   await mockApi(page, submitted);
   await page.goto('patterns');
   await page.getByRole('button', { name: /^Export/ }).locator('visible=true').first().click();
-  const dialog = page.getByRole('dialog', { name: 'Export patterns' });
+  const dialog = page.getByRole('dialog', { name: /^(Export patterns|Share to AdSieve)$/ });
   await dialog.getByRole('radio', { name: /Check readiness/ }).check({ force: true });
   await dialog.getByRole('button', { name: 'Check readiness' }).click();
   await dialog.getByRole('button', { name: 'Submit to AdSieve' }).click();

@@ -349,6 +349,7 @@ def test_recut_records_cut_and_asset_stages():
             db.get_episode.return_value = {'podcast_id': 1, 'processed_version': 0}
             db.get_original_segments.return_value = [{'start': 0.0, 'end': 60.0}]
             db.get_all_settings.return_value = {}
+            db.resolve_audio_normalize.return_value = False
             db.resolve_segment_actions.return_value = {'sponsor': 'remove'}
             storage.get_original_path.return_value.exists.return_value = True
             storage.get_applied_cuts.return_value = None

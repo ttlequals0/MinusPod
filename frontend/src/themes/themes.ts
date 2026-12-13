@@ -35,7 +35,7 @@ export const THEME_VAR_KEYS = [
 type ThemeVarKey = (typeof THEME_VAR_KEYS)[number];
 export type ThemeVariables = Record<ThemeVarKey, string>;
 
-type ThemeGroup = 'Default' | 'Catppuccin' | 'Dracula' | 'Nord' | 'Gruvbox' | 'Solarized' | 'Rose Pine' | 'Kanagawa' | 'Ayu' | 'Other';
+type ThemeGroup = 'Slate' | 'Catppuccin' | 'Dracula' | 'Nord' | 'Gruvbox' | 'Solarized' | 'Rose Pine' | 'Kanagawa' | 'Ayu' | 'Other';
 
 interface ThemePair {
   id: string;
@@ -47,7 +47,7 @@ interface ThemePair {
 }
 
 export const THEME_GROUPS: ThemeGroup[] = [
-  'Default',
+  'Slate',
   'Catppuccin',
   'Dracula',
   'Nord',
@@ -59,7 +59,7 @@ export const THEME_GROUPS: ThemeGroup[] = [
   'Other',
 ];
 
-export const DEFAULT_THEME_ID = 'slate';
+export const DEFAULT_THEME_ID = 'ayu';
 
 // --- Shared bases ---
 
@@ -279,11 +279,11 @@ const ayuLight: ThemeVariables = {
 // --- Theme definitions ---
 
 export const THEMES: ThemePair[] = [
-  // --- Default ---
+  // --- Slate ---
   {
     id: 'slate',
     label: 'Slate',
-    group: 'Default',
+    group: 'Slate',
     light: null,
     dark: null,
     accentColor: '#53b1c3',

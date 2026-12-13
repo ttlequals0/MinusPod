@@ -606,6 +606,7 @@ def _normalize_cue_float_override(value, field_name, lo, hi):
 _NULLABLE_BOOL_FIELDS = [
     ('audioReplacementSoundOverride', 'audio_replacement_sound_override'),
     ('audioMp3StreamCopyOverride', 'audio_mp3_stream_copy_override'),
+    ('audioNormalizeOverride',     'audio_normalize_override'),
     ('silenceSnapEnabled',       'silence_snap_enabled'),
     ('transitionSnapEnabled',    'transition_snap_enabled'),
     ('spliceVetoEnabled',        'splice_veto_enabled'),
@@ -1615,7 +1616,8 @@ def add_feed():
     audio_output_overrides = {}
     for json_key, db_key in (
             ('audioReplacementSoundOverride', 'audio_replacement_sound_override'),
-            ('audioMp3StreamCopyOverride', 'audio_mp3_stream_copy_override')):
+            ('audioMp3StreamCopyOverride', 'audio_mp3_stream_copy_override'),
+            ('audioNormalizeOverride', 'audio_normalize_override')):
         if json_key in data:
             value, error = _normalize_cue_bool_override(data[json_key], json_key)
             if error:

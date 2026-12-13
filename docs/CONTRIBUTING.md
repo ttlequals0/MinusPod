@@ -1,33 +1,28 @@
 # Contributing
 
-Thanks for helping improve MinusPod. Bug reports, feature requests, and pull
-requests are welcome. For a larger change, open an issue first so the approach
+Bug reports, feature requests, and pull requests are welcome. For a larger change, open an issue first so the approach
 can be discussed before implementation.
 
 ## Development prerequisites
 
-- **OS:** Linux is the primary development and CI environment. macOS can be
-  used for development if the native audio dependencies below are available.
-  On Windows, use WSL2 with a Linux distribution.
-- **Python:** Python 3.12. This is the version used by CI and the container
-  image.
+- **OS:** Linux is the primary development and CI environment. macOS works if
+  the native audio dependencies below are available. On Windows, use WSL2.
+- **Python:** Python 3.12, the version used by CI and the container image.
 - **uv:** Recommended for creating the virtual environment and installing
   Python dependencies. `pip` can be used instead.
-- **Node.js and npm:** Node.js 22 and its bundled npm are used by CI for the
+- **Node.js and npm:** Node.js 22 and its bundled npm, as used by CI for the
   frontend.
-- **SQLite:** The application uses SQLite through Python's standard-library
-  `sqlite3` module; a separate SQLite server is not needed. The `sqlite3`
-  command-line tool is optional, but useful for inspecting a development
-  database. SQLite 3.38 or newer is required (the code uses `unixepoch()`);
-  see [SQLite version](#sqlite-version).
-- **Native tools:** Install `ffmpeg` and `ffprobe` for audio-related tests and
-  development. The `pyacoustid` dependency also needs Chromaprint available on
-  the system (commonly provided by a `chromaprint` or `libchromaprint` package).
-- **Git:** Needed to check out the repository and prepare changes.
+- **SQLite:** Used through Python's standard-library `sqlite3` module; no
+  separate server is needed. SQLite 3.38 or newer is required (the code uses
+  `unixepoch()`); see [SQLite version](#sqlite-version). The `sqlite3`
+  command-line tool is optional, for inspecting a development database.
+- **Native tools:** `ffmpeg` and `ffprobe` for audio-related tests and
+  development. The `pyacoustid` dependency also needs Chromaprint on the system
+  (commonly a `chromaprint` or `libchromaprint` package).
+- **Git:** To check out the repository and prepare changes.
 
-Some audio or transcription workflows may require additional resources, such
-as model downloads or an LLM provider. The test suite is primarily local and
-does not require live provider credentials.
+Some audio or transcription workflows need model downloads or an LLM provider.
+The test suite runs locally and needs no live provider credentials.
 
 ## Set up the Python environment
 
@@ -40,16 +35,15 @@ uv pip install -r requirements.txt
 uv pip install ruff==0.15.20
 ```
 
-If you do not use `uv`, create and activate a Python
-3.12 virtual environment with your preferred tool, then run the equivalent
-`python -m pip install` commands inside it.
+Without `uv`, create and activate a Python 3.12 virtual environment, then run
+the equivalent `python -m pip install` commands inside it.
 
 ### SQLite version
 
-Python uses the SQLite library it was built against. Distributions such as
-Ubuntu 22.04 ship SQLite 3.37.2, and `uv venv` reuses the system Python when
-the version matches, so tests fail with
-`sqlite3.OperationalError: no such function: unixepoch`. Check with:
+Python uses the SQLite library it was built against. Ubuntu 22.04 ships SQLite
+3.37.2, and `uv venv` reuses the system Python when the version matches, so
+tests fail with `sqlite3.OperationalError: no such function: unixepoch`. Check
+with:
 
 ```bash
 python -c "import sqlite3; print(sqlite3.sqlite_version)"
@@ -74,9 +68,7 @@ npm run build
 ```
 
 The production build is written to `static/ui/`, where Flask serves the web
-interface.
-
-While developing the frontend, these commands are also available:
+interface. While developing the frontend, these commands are also available:
 
 ```bash
 npm run dev
@@ -91,9 +83,9 @@ for frontend structure and workflow details.
 
 ## Build and run the backend
 
-The Python backend does not have a separate compilation step. Its source is
-under `src/`; install the Python requirements above and set `PYTHONPATH=src`
-when running backend commands from the repository root.
+The Python backend has no compilation step. Its source is under `src/`; install
+the Python requirements above and set `PYTHONPATH=src` when running backend
+commands from the repository root.
 
 To build the application container from the repository root:
 
@@ -101,9 +93,8 @@ To build the application container from the repository root:
 docker build -t minuspod:dev .
 ```
 
-The Docker build includes the frontend build and packages the Python
-application with its runtime dependencies. For container configuration and
-running the service, see the [installation guide](installation.md).
+The Docker build includes the frontend build. For container configuration, see
+the [installation guide](installation.md).
 
 ## Run tests and checks
 
@@ -115,7 +106,7 @@ missing):
 python -m pytest tests/ -v
 ```
 
-> Note: `tests/conftest.py` adds `src/` to `sys.path`, so `PYTHONPATH=src`
+> `tests/conftest.py` adds `src/` to `sys.path`, so `PYTHONPATH=src`
 is not needed for `pytest`.
 
 Run a specific test file or directory by replacing `tests/` with its path, for
@@ -140,9 +131,8 @@ npm run test:browser
 npm run build
 ```
 
-The browser tests require Playwright browsers to be installed. From
-`frontend/`, run `npx playwright install chromium webkit` if they are not
-already available.
+The browser tests need Playwright browsers. From `frontend/`, run
+`npx playwright install chromium webkit` if they are missing.
 
 CI also checks documentation links, dependency security, frontend design-guide
 parity, and the backend's container import paths. Consult
@@ -156,8 +146,7 @@ parity, and the backend's container import paths. Consult
 - Run the relevant tests and checks above before opening a pull request.
 - For changes that affect users, add an entry to `CHANGELOG.md` using the
   existing conventions.
-- Follow the repository's pull request template and explain the problem,
-  approach, and validation performed.
+- Follow the pull request template: problem, approach, and validation.
 
 For release procedures and changelog conventions, see
 [Releasing](releasing.md).

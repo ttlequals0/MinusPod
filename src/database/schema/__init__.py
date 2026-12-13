@@ -10,8 +10,9 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from database.episodes import normalize_published_at
+from database.youtube import arm_done_rechecks
 from utils.text import is_timezone_drift, normalize_title_for_match
-from utils.time import parse_iso_utc, utc_now_iso
+from utils.time import parse_iso_utc, utc_now, utc_now_iso
 
 logger = logging.getLogger(__name__)
 
@@ -64,15 +65,17 @@ from database.schema.tables import (
     CLEANUP_PATTERN_INDEX, CLEANUP_PENDING_ACTIVE_INDEX, CLEANUP_STATUS_INDEX,
     FINGERPRINT_MATCH_INDEXES, PATTERN_CLEANUP_INDEXES, SCHEMA_SQL, SPONSOR_CLEANUP_INDEXES, TABLE_DDL,
 )
+from database.sponsorblock_backfill import sponsorblock_backfill_candidates
 from database.fingerprint_cleanup import delete_matches_for_missing_episodes
 from database.fingerprint_matches import BACKFILL_GATE, OUT_OF_SCOPE_LOG_CAP
 from database.schema.deferred import DeferredUpgradeMixin
 from utils.platform_hosts import platform_for_urls
-from database.ad_scope import AD_SCOPE_VERSION_SQL, PLATFORM_SCOPE_GATE, seed_ad_scope_tables_once
+from database.ad_scope import AD_SCOPE_VERSION_SQL, PLATFORM_SCOPE_GATE, SPONSORBLOCK_SOURCE_GATE, seed_ad_scope_tables_once
 from database.patterns import PATTERN_CATALOG_VERSION_SQL, _parse_bounds
 from database.podcasts import normalize_network_id
 from database.community_stats import COMMUNITY_ACTIVITY_GATE
-from database.settings import HOLD_FOR_REVIEW_UPGRADE_MARKER, migration_recorded as _migration_done, registry_default
+
+from database.settings import ENABLE_AD_REVIEW_GATE, HOLD_FOR_REVIEW_UPGRADE_MARKER, migration_recorded as _migration_done, registry_default
 from database.search import (
     SEARCH_CHANGE_JOURNAL_DDL,
     SEARCH_CHANGE_TRIGGERS_SQL,
@@ -824,6 +827,7 @@ class SchemaMixin(DeferredUpgradeMixin):
             ('keep_original_audio_override', 'INTEGER'),
             ('audio_replacement_sound_override', 'INTEGER'),
             ('audio_mp3_stream_copy_override', 'INTEGER'),
+            ('audio_normalize_override', 'INTEGER'),
             # Local feeds: 'subscribed' (upstream RSS) or 'local' (imported
             # archive with no upstream). Immutable after creation.
             ('feed_type', "TEXT NOT NULL DEFAULT 'subscribed'"),
@@ -886,10 +890,17 @@ class SchemaMixin(DeferredUpgradeMixin):
                     ('sb_last_error', 'TEXT'),
                     ('sb_note', 'TEXT'),
                     ('sb_submissions', 'TEXT'),
+                    ('sb_votes_cast', 'TEXT'),
+                    ('sb_seen_uuids', 'TEXT'),
+                    ('sb_recut_markers', 'TEXT'),
                     ('yt_metadata_at', 'TEXT')):
                 self._add_column_if_missing(conn, 'episodes', col, definition, episode_cols)
             conn.execute("CREATE INDEX IF NOT EXISTS idx_episodes_sb_next_check "
                          "ON episodes(sb_next_check_at) WHERE sb_next_check_at IS NOT NULL")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_episodes_sb_marked "
+                         "ON episodes(id) WHERE sb_segment_uuids IS NOT NULL AND sb_segment_uuids != '[]'")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_episodes_sb_state "
+                         "ON episodes(sb_state) WHERE sb_state IS NOT NULL")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_episodes_sb_waiting "
                          "ON episodes(sb_state) WHERE sb_state IN ('waiting','probing')")
             if 'approval_pending_at' in self._get_table_columns(conn, 'episodes'):
@@ -1899,7 +1910,6 @@ class SchemaMixin(DeferredUpgradeMixin):
         try:
             from database import DEFAULT_REVIEW_PROMPT, DEFAULT_RESURRECT_PROMPT
             ad_reviewer_seeds = [
-                ('enable_ad_review', 'false'),
                 ('review_model', 'same_as_pass'),
                 ('review_max_boundary_shift', '60'),
                 ('review_prompt', DEFAULT_REVIEW_PROMPT),
@@ -2802,12 +2812,20 @@ class SchemaMixin(DeferredUpgradeMixin):
             logger.error(f"sponsorblock terminal next-check clear failed: {e}")
 
         try:
+            self._run_sponsorblock_arm_done_rechecks(conn)
+        except Exception as e:
+            conn.rollback()
+            logger.error(f"sponsorblock re-check arming failed: {e}")
+
+        try:
             self._run_review_prompt_fingerprint_wording(conn)
         except Exception as e:
             conn.rollback()
             logger.error(f"review prompt fingerprint wording update failed: {e}")
 
         self._run_reviewer_systemone_reset(conn)
+
+        self._run_enable_ad_review_default(conn)
 
         self._run_trim_pattern_network_ids(conn)
 
@@ -2820,6 +2838,8 @@ class SchemaMixin(DeferredUpgradeMixin):
         self._run_trim_podcast_network_id_overrides(conn)
 
         self._run_ad_patterns_platform_scope(conn)
+
+        self._run_ad_patterns_sponsorblock_source(conn)
 
         self._run_fetch_tracking_baseline(conn)
         self._run_adaptive_refresh_baseline(conn)
@@ -2854,42 +2874,65 @@ class SchemaMixin(DeferredUpgradeMixin):
             conn.rollback()
             logger.error(f"AdSieve activity backfill failed, retrying on the next start: {e}")
 
+    def _run_ad_patterns_sponsorblock_source(self, conn, gate=SPONSORBLOCK_SOURCE_GATE):
+        """One-shot: rebuild ad_patterns so its source CHECK allows 'sponsorblock', then retag provable
+        SponsorBlock-learned rows; never raises, rolls back and retries on the next start."""
+        def retag(conn):
+            try:
+                ids, left = sponsorblock_backfill_candidates(conn)
+            except sqlite3.Error as e:
+                ids, left = [], 0
+                logger.warning(f"SponsorBlock pattern backfill skipped: {e}")
+            for index in range(0, len(ids), 500):
+                chunk = ids[index:index + 500]
+                conn.execute(
+                    f"UPDATE ad_patterns SET source = 'sponsorblock' WHERE source = 'local' "  # noqa: S608
+                    f"AND id IN ({', '.join('?' * len(chunk))})", chunk)
+            return f"{len(ids)} retagged, {left} learned YouTube-feed patterns left as they were"
+        self._run_ad_patterns_rebuild(conn, gate, 'sponsorblock source', "'sponsorblock'", after=retag)
+
     def _run_ad_patterns_platform_scope(self, conn, gate=PLATFORM_SCOPE_GATE):
         """One-shot: rebuild ad_patterns so its scope CHECK allows 'platform'; never raises."""
+        self._run_ad_patterns_rebuild(conn, gate, 'platform scope', "'platform'", record_if_present=True)
+
+    def _run_ad_patterns_rebuild(self, conn, gate, label, marker, after=None, record_if_present=False):
+        """Gated ad_patterns rebuild for a CHECK change; after(conn) runs in the same transaction. Never raises."""
         try:
-            if conn.execute("SELECT 1 FROM schema_migrations WHERE name = ?", (gate,)).fetchone():
+            if _migration_done(conn, gate):
                 return
             table_sql = conn.execute(
                 "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'ad_patterns'").fetchone()
             if table_sql is None:
                 return
-            if "'platform'" in (table_sql['sql'] or ''):
+            present = marker in (table_sql['sql'] or '')
+            if present and record_if_present:
                 conn.execute("INSERT OR IGNORE INTO schema_migrations (name) VALUES (?)", (gate,))
                 conn.commit()
                 return
         except Exception as e:
             conn.rollback()
-            logger.error(f"ad_patterns platform scope check failed, retrying on the next start: {e}")
+            logger.error(f"ad_patterns {label} check failed, retrying on the next start: {e}")
             return
         conn.commit()
         conn.execute('PRAGMA foreign_keys = OFF')
         try:
             conn.execute('BEGIN IMMEDIATE')
             started = time.monotonic()
-            copied = self._rebuild_ad_patterns(conn)
+            copied = 0 if present else self._rebuild_ad_patterns(conn)
+            detail = after(conn) if after else None
             conn.execute("INSERT INTO schema_migrations (name) VALUES (?)", (gate,))
             conn.commit()
-            logger.info(f"Migration: rebuilt ad_patterns for platform scope ({copied} rows, "
-                        f"{time.monotonic() - started:.2f}s)")
+            logger.info(f"Migration: ad_patterns {label} ({copied} rows rebuilt"
+                        f"{', ' + detail if detail else ''}, {time.monotonic() - started:.2f}s)")
         except Exception as e:
             conn.rollback()
             if getattr(e, 'sqlite_errorcode', None) == sqlite3.SQLITE_FULL or 'disk is full' in str(e).lower():
                 logger.error(
                     "The ad_patterns upgrade ran out of free disk space and was rolled back; no data "
                     "changed. Free enough disk space for a second copy of the patterns table and restart. "
-                    f"Platform scope stays unavailable until then: {e}")
+                    f"The {label} stays unavailable until then: {e}")
             else:
-                logger.error(f"ad_patterns platform scope rebuild failed and was rolled back, "
+                logger.error(f"ad_patterns {label} rebuild failed and was rolled back, "
                              f"retrying on the next start: {e}")
         finally:
             conn.execute('PRAGMA foreign_keys = ON')
@@ -2975,6 +3018,25 @@ class SchemaMixin(DeferredUpgradeMixin):
         except Exception as e:
             conn.rollback()
             logger.error(f"Reviewer System One reset failed, retrying on the next start: {e}")
+
+    def _run_enable_ad_review_default(self, conn, gate=ENABLE_AD_REVIEW_GATE):
+        """One-shot: new installs get the reviewer on; an existing install keeps its effective value, written as a stored one; never raises."""
+        try:
+            if _migration_done(conn, gate):
+                return
+            if getattr(self, '_fresh_schema', False):
+                conn.execute(
+                    "INSERT INTO settings (key, value, is_default) VALUES ('enable_ad_review', ?, 1) "
+                    "ON CONFLICT(key) DO NOTHING", (registry_default('enable_ad_review'),))
+            else:
+                conn.execute(
+                    "INSERT INTO settings (key, value, is_default) VALUES ('enable_ad_review', 'false', 0) "
+                    "ON CONFLICT(key) DO UPDATE SET is_default = 0")
+            conn.execute("INSERT OR IGNORE INTO schema_migrations (name) VALUES (?)", (gate,))
+            conn.commit()
+        except Exception as e:
+            conn.rollback()
+            logger.error(f"Ad reviewer default step failed, retrying on the next start: {e}")
 
     def _run_fetch_tracking_baseline(self, conn, gate='fetch_tracking_baseline_v1'):
         """One-shot: stamp existing feeds as requested now and mark already-downloaded episodes fetched; never raises."""
@@ -3095,6 +3157,36 @@ class SchemaMixin(DeferredUpgradeMixin):
             return
         conn.execute("UPDATE episodes SET sb_next_check_at = NULL "
                      "WHERE sb_state IN ('done', 'llm', 'exhausted') AND sb_next_check_at IS NOT NULL")
+        conn.execute("INSERT INTO schema_migrations (name) VALUES (?)", (gate,))
+        conn.commit()
+
+    def _run_sponsorblock_arm_done_rechecks(self, conn):
+        """One-shot: seed the seen set of cut episodes, then start their re-checks inside the watch window.
+
+        The watch interval and ceiling are global only (no per-feed override exists), so one settings read covers every feed.
+        """
+        gate = 'sponsorblock_arm_done_rechecks'
+        if _migration_done(conn, gate):
+            return
+        if not self._table_exists(conn, 'episodes'):
+            return
+
+        conn.execute("UPDATE episodes SET sb_seen_uuids = sb_segment_uuids "
+                     "WHERE sb_state = 'done' AND sb_seen_uuids IS NULL AND sb_segment_uuids IS NOT NULL")
+
+        def setting(key, default):
+            row = conn.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
+            return row['value'] if row and row['value'] is not None else default
+
+        if str(setting('youtube_sb_recheck_enabled', 'true')).strip().lower() in ('true', '1', 'yes', 'on'):
+            try:
+                interval, max_days = (int(setting('youtube_sb_watch_interval_hours', 6)),
+                                      int(setting('youtube_sb_watch_max_days', 7)))
+            except ValueError:
+                interval, max_days = 6, 7
+            armed = arm_done_rechecks(conn, utc_now(), interval, max_days)
+            if armed:
+                logger.info(f"Armed a SponsorBlock re-check on {armed} cut episode(s) inside the watch window")
         conn.execute("INSERT INTO schema_migrations (name) VALUES (?)", (gate,))
         conn.commit()
 

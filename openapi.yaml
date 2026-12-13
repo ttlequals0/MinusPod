@@ -735,6 +735,9 @@ paths:
                 audioMp3StreamCopyOverride:
                   type: [boolean, 'null']
                   description: Override MP3 stream copy for this feed; null inherits the global choice.
+                audioNormalizeOverride:
+                  type: [boolean, 'null']
+                  description: Override audio leveling for this feed; null inherits the global audioNormalizeEnabled setting, true forces it on, false forces it off. The intensity stays global. Applies from the next episode processed; processed episodes are not changed.
                 keepOriginalAudioOverride:
                   type:
                     - boolean
@@ -1536,6 +1539,9 @@ paths:
                 audioMp3StreamCopyOverride:
                   type: [boolean, 'null']
                   description: Override MP3 stream copy for this feed; null inherits the global choice.
+                audioNormalizeOverride:
+                  type: [boolean, 'null']
+                  description: Override audio leveling for this feed; null inherits the global audioNormalizeEnabled setting, true forces it on, false forces it off. The intensity stays global. Applies from the next episode processed; processed episodes are not changed.
                 keepOriginalAudioOverride:
                   type:
                     - boolean
@@ -3047,6 +3053,79 @@ paths:
               schema:
                 $ref: '#/components/schemas/SponsorBlockSubmitResult'
 
+  /feeds/{slug}/episodes/{episode_id}/sponsorblock/vote:
+    post:
+      tags:
+        - Episodes
+      summary: Vote on a SponsorBlock segment
+      description: |
+        Sends an up or down vote on a SponsorBlock segment this episode used to
+        SponsorBlock, with the instance's SponsorBlock user ID. Needs the setting
+        sbVoteEnabled and a stored user ID. The segment must be a marker of this
+        episode that came from SponsorBlock, and not one this instance submitted.
+        The outcome is recorded on the episode under the segment UUID. Repeating
+        the same vote after it was sent changes nothing and sends nothing; a
+        different vote replaces the record; a failed vote is sent again. A vote
+        SponsorBlock refuses or that cannot be sent is a 502 and is recorded too.
+        Thumbs up on an episode and a confirm correction on a SponsorBlock marker
+        send the same upvote automatically, in the background, when voting is on.
+        Rate limited to 30 per minute.
+      operationId: voteSponsorBlockSegment
+      parameters:
+        - $ref: '#/components/parameters/slug'
+        - $ref: '#/components/parameters/episode_id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [uuid, vote]
+              properties:
+                uuid: { type: string, description: The SponsorBlock segment UUID from the marker's sb_uuid. }
+                vote: { type: string, enum: [up, down] }
+      responses:
+        '200':
+          description: The stored vote record
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SponsorBlockVote'
+        '400':
+          description: Missing uuid, or a vote that is not up or down (code invalid_vote)
+        '404':
+          description: The episode, or a SponsorBlock segment with that UUID on it, does not exist (code unknown_segment)
+        '409':
+          description: Voting is off (code vote_disabled), no SponsorBlock user ID is stored (code no_user_id), or this instance submitted the segment (code own_submission)
+        '429':
+          description: >-
+            SponsorBlock rate limited the vote, and the outcome is recorded. When this
+            endpoint's own limit is reached instead, nothing is sent or recorded, and the
+            body and Retry-After header follow the shared RateLimited response.
+          headers:
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: object
+                    properties:
+                      error: { type: string }
+                      vote:
+                        $ref: '#/components/schemas/SponsorBlockVote'
+                  - $ref: '#/components/schemas/RateLimitError'
+        '502':
+          description: The vote could not be sent or SponsorBlock refused it. The failure is recorded.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error: { type: string }
+                  vote:
+                    $ref: '#/components/schemas/SponsorBlockVote'
+
   /feeds/{slug}/episodes/{episode_id}/rating:
     put:
       tags:
@@ -3058,7 +3137,9 @@ paths:
         characters and kept only for down. An up rating confirms every cut ad
         segment through the same path as a confirm correction, including the
         upvote on a matched AdSieve pattern when consent is contribute, without
-        changing the audio or queuing a recut. An up also dismisses every held segment
+        changing the audio or queuing a recut. When sbVoteEnabled is on, it also
+        upvotes in the background every SponsorBlock segment cut from the episode
+        that has no sent vote yet. An up also dismisses every held segment
         without recording a correction. Send confirm_markers false to store the
         rating without either; omitted behaves as true. A down rating changes
         no markers. Any other rating value is a 400. The response returns once
@@ -3905,6 +3986,18 @@ paths:
                   previousCategory:
                     type: string
                     description: Segment category before the change; returned by recategorize
+                  sponsorblockVoteOffer:
+                    type: object
+                    description: >-
+                      Returned by reject when the marker came from SponsorBlock, voting is on and the
+                      segment is not this instance's own submission or already downvoted. Nothing is
+                      sent; the client may offer POST /feeds/{slug}/episodes/{episode_id}/sponsorblock/vote
+                      with down.
+                    properties:
+                      uuid:
+                        type: string
+                      category:
+                        type: [string, 'null']
                   adsieveVoteOffer:
                     type: object
                     description: >-
@@ -4536,6 +4629,66 @@ paths:
         '400':
           $ref: '#/components/responses/LedgerDateBadRequest'
 
+  /stats/sponsorblock:
+    get:
+      tags:
+        - Stats
+      summary: SponsorBlock statistics for this instance
+      description: |
+        What SponsorBlock marks did here, computed from stored episode data only. The call sends
+        nothing. Segment counts and seconds cover SponsorBlock-sourced markers that were cut from the
+        audio, on episodes that had marks. `episodesWaiting`, `episodesWatching` and `episodesExhausted`
+        count episodes by lookup state. `submissions` counts the outcomes recorded for segments this
+        instance submitted (`failed` is rejected, rate limited or errored). `votes` counts recorded votes:
+        `up` and `down` are votes SponsorBlock accepted, `failed` those that were not sent.
+      operationId: getSponsorBlockStats
+      responses:
+        '200':
+          description: SponsorBlock statistics
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [votingEnabled, voteBlockReason, hasData, episodesWithMarks, segmentsUsed, secondsRemoved,
+                  segmentsByCategory, episodesWaiting, episodesWatching, episodesExhausted, submissions, votes]
+                properties:
+                  votingEnabled: { type: boolean }
+                  voteBlockReason:
+                    type: [string, 'null']
+                    enum: [disabled, no_user_id, null]
+                  hasData:
+                    type: boolean
+                    description: False when no episode has SponsorBlock marks, lookups, submissions or votes.
+                  episodesWithMarks: { type: integer }
+                  segmentsUsed: { type: integer }
+                  secondsRemoved: { type: number }
+                  segmentsByCategory:
+                    type: array
+                    items:
+                      type: object
+                      required: [category, segments, seconds]
+                      properties:
+                        category: { type: string }
+                        segments: { type: integer }
+                        seconds: { type: number }
+                  episodesWaiting: { type: integer }
+                  episodesWatching: { type: integer }
+                  episodesExhausted: { type: integer }
+                  submissions:
+                    type: object
+                    required: [submitted, duplicate, failed]
+                    properties:
+                      submitted: { type: integer }
+                      duplicate: { type: integer }
+                      failed: { type: integer }
+                  votes:
+                    type: object
+                    required: [up, down, failed]
+                    properties:
+                      up: { type: integer }
+                      down: { type: integer }
+                      failed: { type: integer }
+
   /stats/adsieve:
     get:
       tags:
@@ -5052,7 +5205,7 @@ paths:
           description: Filter by pattern source
           schema:
             type: string
-            enum: [local, community, imported]
+            enum: [local, community, imported, sponsorblock]
       responses:
         '200':
           description: List of patterns
@@ -5455,7 +5608,9 @@ paths:
       tags:
         - Patterns
       summary: Export patterns
-      description: Export all patterns as JSON for backup or transfer
+      description: >-
+        Export all patterns as JSON for backup or transfer. Each row carries its `source`; a `sponsorblock` row
+        stays `sponsorblock` when the file is imported again.
       operationId: exportPatterns
       parameters:
         - name: include_corrections
@@ -5499,6 +5654,7 @@ paths:
         is deleted; the body lists the rows in `rejected`. Use `merge` to import the clean rows.
         Variants JSON-encoded by older exports (once or twice) are decoded. Variants that cannot be
         read are skipped and reported in `warnings`; the rest of the row still imports.
+        A row with `source` `sponsorblock` imports as `sponsorblock`; any other source imports as `local`.
         A row with scope `platform` needs a `dai_platform` in the platform list, or the whole request
         fails with 400 before anything is written.
       operationId: importPatterns
@@ -6160,7 +6316,7 @@ paths:
       description: |
         Same-sponsor near-duplicate pattern clusters that could fold into one
         row. Clusters are precomputed and cached server-side (keyed on each
-        sponsor group's text signature). Only the operator's own patterns (local and imported) are compared;
+        sponsor group's text signature). Only the operator's own patterns (local, imported and sponsorblock) are compared;
         AdSieve patterns never appear in a suggestion. Patterns without a
         sponsor are never clustered.
       operationId: getMergeSuggestions
@@ -9423,7 +9579,7 @@ paths:
                 reviewProvider:
                   type: string
                   description: |
-                    Routing slot for the reviewer pass. `same_as_pass` (default) inherits
+                    Routing slot for the reviewer pass, chosen under Settings > AI models. `same_as_pass` (default) inherits
                     both the provider and model of whichever pass is being reviewed.
                     `primary` or `secondary` runs the reviewer on that slot instead and
                     enables reviewModel; secondary falls back to primary when it is
@@ -11975,6 +12131,12 @@ paths:
                 sbSubmitEnabled:
                   type: boolean
                   description: Show the manual SponsorBlock submission review on YouTube episode pages. Nothing is ever sent automatically.
+                sbVoteEnabled:
+                  type: boolean
+                  description: Allow votes on SponsorBlock segments, sent with the SponsorBlock user ID. Also turns on the automatic upvote after a thumbs up or a confirm. Needs a stored user ID.
+                sbRecheckEnabled:
+                  type: boolean
+                  description: Keep checking SponsorBlock for an episode after it was cut, at the watch interval until the watch ceiling, and recut it from the retained original when a segment it has not seen appears. Turning it on arms the re-check for cut episodes still inside the watch window.
                 sbUserId:
                   type:
                     - string
@@ -13040,7 +13202,7 @@ paths:
                   items: { type: integer }
                 source:
                   type: string
-                  enum: [local, community, imported]
+                  enum: [local, community, imported, sponsorblock]
                 confirm:
                   type: boolean
                 expected_count:
@@ -13081,7 +13243,8 @@ paths:
       summary: Check which patterns are ready to share through AdSieve
       description: |
         Read-only. Returns which patterns would pass the quality gates and
-        which would be rejected, with per-id reasons. A pattern with
+        which would be rejected, with per-id reasons. A `sponsorblock` pattern is always rejected
+        (code `sponsorblock_source`). A pattern with
         warnings is ready: it is in `ready` and also listed in `warnings`.
         Each warning has a stable snake_case `code` and a `message`. A
         pattern carries each code at most once. The codes are `long_duration`,
@@ -13255,10 +13418,11 @@ paths:
                           items: { type: string }
                         code:
                           type: string
-                          enum: [not_found, adsieve_state, local_feed, tier, variant, invalid]
+                          enum: [not_found, adsieve_state, local_feed, tier, variant, invalid, sponsorblock_source]
                           description: >-
                             The kind of failure. Only `invalid` can be fixed by editing the sponsor;
-                            `local_feed` means the pattern is never shared.
+                            `local_feed` means the pattern is never shared;
+                            `sponsorblock_source` means it was learned from SponsorBlock data, which cannot be shared to AdSieve.
                   omitted_count:
                     type: integer
                     description: Patterns left out of the list, neither ready nor rejected.
@@ -13955,7 +14119,8 @@ paths:
         ready pattern is queued, and its `tier` must be one the pattern may use. A pattern that matches
         an AdSieve pattern 95 percent or more is not submitted: an upvote on the existing pattern is
         queued instead (`confirmed_existing`). An edited AdSieve pattern is submitted as a variant of its
-        original. Patterns from AdSieve that were not edited are refused. While an AdSieve rate-limit hold is
+        original. Patterns from AdSieve that were not edited are refused, and so is a pattern with source
+        `sponsorblock` (learned from SponsorBlock data, which cannot be shared to AdSieve). While an AdSieve rate-limit hold is
         active the items are still accepted: they wait in the outbox until the hold ends (or Retry now
         clears it) and nothing is sent meanwhile; `held` reports it.
       tags: [CommunityPatterns]
@@ -15781,6 +15946,11 @@ components:
           type: boolean
         sbSubmitEnabled:
           type: boolean
+        sbVoteEnabled:
+          type: boolean
+        sbRecheckEnabled:
+          type: boolean
+          description: Whether cut episodes are re-checked for new SponsorBlock segments until the watch ceiling.
         sbUserIdConfigured:
           type: boolean
           description: Whether a SponsorBlock user ID is stored. Read it with GET /settings/youtube/sb-user-id.
@@ -16778,7 +16948,7 @@ components:
           items: { type: integer }
         source:
           type: string
-          enum: [local, community, imported]
+          enum: [local, community, imported, sponsorblock]
         confirm: { type: boolean }
         expected_count: { type: integer }
 
@@ -18087,6 +18257,9 @@ components:
         audioMp3StreamCopyOverride:
           type: [boolean, 'null']
           description: Override MP3 stream copy for this feed; null inherits the global choice.
+        audioNormalizeOverride:
+          type: [boolean, 'null']
+          description: Override audio leveling for this feed; null inherits the global audioNormalizeEnabled setting, true forces it on, false forces it off. The intensity stays global. Applies from the next episode processed; processed episodes are not changed.
         keepOriginalAudioOverride:
           type:
             - boolean
@@ -18313,7 +18486,7 @@ components:
           properties:
             state: { type: string }
             attempts: { type: integer }
-            nextCheckAt: { type: [string, 'null'] }
+            nextCheckAt: { type: [string, 'null'], description: 'Next SponsorBlock lookup: the probe or watch check while waiting, the re-check for a cut episode (state done), else null.' }
             segmentCount: { type: [integer, 'null'] }
             note: { type: [string, 'null'], description: 'Comma-separated flags: full, passthrough (the episode is pass-through, so no lookup was made), no_captions, duration_mismatch, no_marks (no marks at the watch ceiling, served as published), lookup_failed (the SponsorBlock lookup failed during the run at the watch ceiling, served as published).' }
             lastError: { type: [string, 'null'] }
@@ -18329,6 +18502,18 @@ components:
               description: Outcomes of segments a person submitted to SponsorBlock for this episode.
               items:
                 $ref: '#/components/schemas/SponsorBlockSubmission'
+            votes:
+              type: object
+              description: Votes sent on this episode's SponsorBlock segments, keyed by segment UUID.
+              additionalProperties:
+                $ref: '#/components/schemas/SponsorBlockVote'
+            voteAllowed:
+              type: boolean
+              description: True when a vote on a SponsorBlock segment may be sent. Absent in list payloads.
+            voteBlockReason:
+              type: [string, 'null']
+              enum: [disabled, no_user_id, null]
+              description: Why voteAllowed is false, null when it is true. Absent in list payloads.
         rating:
           type: [object, 'null']
           description: The person's quality rating for the episode. Null when unrated.
@@ -19149,6 +19334,18 @@ components:
         uuid: { type: [string, 'null'] }
         detail: { type: string }
 
+    SponsorBlockVote:
+      type: object
+      description: Recorded outcome of one vote on a SponsorBlock segment.
+      properties:
+        uuid: { type: string, description: Present in a route response; the storage key in the episode's votes map. }
+        vote: { type: string, enum: [up, down] }
+        status: { type: string, enum: [sent, failed] }
+        httpStatus: { type: [integer, 'null'], description: The SponsorBlock HTTP status; null when the request did not complete. }
+        detail: { type: [string, 'null'], description: Short failure text. }
+        at: { type: string, format: date-time }
+        origin: { type: string, enum: [manual, auto] }
+
     SponsorBlockSubmitResult:
       type: object
       required: [results]
@@ -19914,6 +20111,31 @@ components:
               type: string
               enum: [transition_pair, template_cue, volume_anomaly, splice_evidence, dai_differential, none]
               description: Audio evidence found at the edges of a long cut detected from the transcript, or none. Set only on those cuts, in the first pass.
+        sbVote:
+          type: [object, 'null']
+          description: Recorded vote for this SponsorBlock segment. Null or absent when no vote was cast. Only on SponsorBlock markers of YouTube feeds.
+          properties:
+            vote:
+              type: string
+              enum: [up, down]
+            status:
+              type: string
+              enum: [sent, failed]
+            httpStatus:
+              type: [integer, 'null']
+              description: HTTP status from SponsorBlock, null when the request failed before a response
+            detail:
+              type: [string, 'null']
+              description: Failure detail, null when the vote was sent
+            at:
+              type: string
+              description: UTC ISO timestamp of the vote attempt
+            origin:
+              type: string
+              enum: [manual, auto]
+        sbOwn:
+          type: boolean
+          description: True when this instance submitted the segment, so it cannot be voted on. Only on SponsorBlock markers of YouTube feeds.
 
     ReviewDetection:
       type: object
@@ -20146,7 +20368,7 @@ components:
               type: boolean
         enableAdReview:
           type: object
-          description: Opt-in LLM ad reviewer. Default false.
+          description: LLM ad reviewer. On by default for a new install; an install upgraded from a release where it was off keeps that stored value. Not touched by settings reset.
           properties:
             value:
               type: boolean

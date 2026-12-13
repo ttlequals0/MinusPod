@@ -31,20 +31,20 @@ How a MinusPod instance receives, votes on and submits ad patterns through AdSie
 MinusPod learns patterns on each instance: ad text and audio fingerprints that
 catch a repeat ad without asking a model again. AdSieve (Beta) lets instances
 share them. It replaces Community patterns, which were bundled with the app and
-are no longer supported. Patterns from AdSieve are AdSieve patterns. Patterns
-you made or imported are your own patterns.
+are no longer supported.
 
-More shared patterns means more ads matched without a model, which could lower
-LLM costs. MinusPod can already run
+Patterns from AdSieve are AdSieve patterns. Patterns you made or imported are
+your own patterns. More shared patterns can lower LLM costs, and MinusPod can run
 [without an LLM](llm-providers.md#running-without-an-llm).
+
+AdSieve is a separate project with its own server and data. It is not affiliated with, endorsed by, or connected to SponsorBlock, and it does not use or contribute to SponsorBlock's database. MinusPod's SponsorBlock support for YouTube feeds is a separate feature that talks to the SponsorBlock server directly.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/adsieve-overview-dark.svg">
   <img alt="Several MinusPod instances submit approved patterns up to the AdSieve server and sync AdSieve patterns back down, while your own patterns stay on each instance" src="images/adsieve-overview-light.svg">
 </picture>
 
-Each pattern on the Patterns page shows its source as a chip: Local, Imported
-or AdSieve. See [On the Patterns page](#on-the-patterns-page).
+Each pattern shows its source as a chip: see [On the Patterns page](#on-the-patterns-page).
 
 ## Your choice
 
@@ -59,8 +59,8 @@ AdSieve. Nothing is preselected and nothing is sent before you answer.
 
 Closing the prompt with its close button or Escape counts as Neither, and it
 does not return. Clicking outside it does nothing. An instance that already
-holds AdSieve patterns, or has synced before, sees a prompt that says AdSieve
-has a new server.
+holds AdSieve patterns, or has synced before, sees a prompt saying AdSieve has a
+new server.
 
 You can change the choice later under Settings, AdSieve (Beta):
 
@@ -68,17 +68,18 @@ You can change the choice later under Settings, AdSieve (Beta):
   downloads every pattern again.
 - From Receive and contribute to another choice, votes and submissions that
   have not been sent are discarded. The instance ID is kept.
-- To Neither, new requests stop. A request in progress may finish. Patterns on the instance stay.
+- To Neither, new requests stop and a request in progress may finish. Patterns on the instance stay.
 
 ## What is sent and what is never sent
 
 A sync request carries no instance ID and nothing that names your feeds.
 MinusPod does not follow redirects from the AdSieve server.
 
-A submission sends the pattern text, its intro and outro variants, its average
-duration, the sponsor with its aliases, the language, the category, the MinusPod
-version, and the tier with its network ID, ad platform ID or show guid. A vote
-sends the vote and its reason. Submissions and votes carry the instance ID.
+- A submission sends the pattern text, intro and outro variants, average
+  duration, sponsor with aliases, language, category, MinusPod version, and the
+  tier with its network ID, ad platform ID or show guid.
+- A vote sends the vote and its reason.
+- Submissions and votes carry the instance ID.
 
 These are never sent:
 
@@ -87,6 +88,7 @@ These are never sent:
 - Podcast titles, except where one appears inside pattern text you chose to
   submit.
 - Local pattern IDs.
+- Patterns learned from SponsorBlock data (source `sponsorblock`). That data is licensed CC BY-NC-SA 4.0, so the readiness check refuses these patterns, they are never queued, and the sender fails one that reaches it anyway. Pattern Cleanup sends their text to the LLM provider you configured, not to AdSieve.
 
 Text is cleaned on your instance, checked again by the server, and checked a
 third time on your instance before an incoming pattern is stored.
@@ -98,7 +100,7 @@ What the server sees and keeps, from the server's own
 
 | Topic | What happens |
 |---|---|
-| IP address | The server sees your instance's IP address on every write (submit, vote) and on the quota read. It stores only a salted hash of it, with an IPv6 address cut to its /48 first. One network counts once for strikes and daily caps. The app never stores or logs the raw address. |
+| IP address | The server sees your instance's IP address on every write (submit, vote) and on the quota read. It stores only a salted hash, with an IPv6 address cut to its /48 first. One network counts once for strikes and daily caps. The app never stores or logs the raw address. |
 | Reads | Sync, show lookups, the sponsor list and stats carry no instance ID. A show lookup sends a 4-character hash prefix of the show guid. |
 | Instance ID | Writes carry it. The server stores only a hash of it. |
 | Show tier | A show-tier submission names the show by its guid and ties it to your instance ID. The review step says so before you send. |
@@ -120,7 +122,7 @@ secret encryption must be set up. The server keeps only a hash of it (see
   the instance ID itself and Copy copies it.
 - To use the same identity on another instance, copy the ID and paste it into
   Use an existing ID on the other instance.
-- Pasting replaces the current ID. The old one cannot be recovered unless you
+- Pasting replaces the current ID, and the old one cannot be recovered unless you
   copied it first. There is no button to make a new random ID.
 - API tokens cannot read or set the instance ID. Only a signed-in session can.
 
@@ -135,8 +137,7 @@ point the instance at a self-hosted copy.
   loopback addresses.
 - API tokens cannot change it.
 - Settings asks you to confirm before it saves a different server.
-- MinusPod does not follow redirects from the server, so a redirect is a failed
-  request.
+- A redirect from the server is a failed request.
 - Changing it downloads the patterns again at the next sync. Changing the host
   also discards votes and submissions that have not been sent. Patterns the
   new server does not list are removed at the next sync, except ones you
@@ -144,15 +145,14 @@ point the instance at a self-hosted copy.
 
 ## Receiving patterns
 
-With either receiving choice, the instance syncs daily (the default) or weekly.
-Each instance syncs at its own random time, so instances do not all call the
-server together. Settings shows the last sync, the next sync and the last
+With either receiving choice, the instance syncs daily (the default) or weekly,
+at its own random time. Settings shows the last sync, the next sync and the last
 error.
 
 - A failed sync is retried after one hour. After three failures in a row the wait
-  grows to 2 hours, then 6 hours, and never exceeds the sync interval. After a
-  rate limit the retry waits for the time the server gives. A retry after a
-  pattern failed to apply resumes from the saved position.
+  grows to 2 hours, then 6 hours, and never exceeds the sync interval.
+- After a rate limit the retry waits for the time the server gives.
+- A retry after a pattern failed to apply resumes from the saved position.
 - A pattern this MinusPod cannot accept is skipped and counted, without a retry.
   It is tried again only when the server changes it or a MinusPod update changes
   the rules that refused it. The next sync after such an update is a full one.
@@ -161,8 +161,8 @@ error.
 - A delta sync fetches changes since its saved position and saves progress as
   pages are applied. An interrupted full sync starts again from the beginning.
 
-These make the next sync a full one, which reads the whole catalog and removes
-patterns the server no longer lists:
+A full sync reads the whole catalog and removes patterns the server no longer
+lists. These trigger one:
 
 - The first sync, including the first sync after Neither.
 - Changing the categories under What to sync.
@@ -179,20 +179,25 @@ AdSieve patterns.
 
 ### The network sponsor list and totals
 
-With either receiving choice, each sync also copies two read-only items. The sponsor list holds each sponsor the server has an accepted pattern for (name, aliases, pattern count, built-in seed list flag). The network totals cover patterns, sponsors, shows, active users and patterns added per day. A submitter is any instance that has sent a pattern or a vote. An active user is a submitter who has, or ever had, an accepted pattern or a kept vote.
+With either receiving choice, each sync also copies two read-only items:
 
-- They are for display and the export check only. Detection, matching, Pattern Cleanup and your known sponsors never read them. The list is kept in its own table and shown as plain text.
-- They are fetched after a completed sync, at most once an hour per server, so Sync now follows the same window. A failed or cancelled sync does not fetch them, a failed fetch is tried again at the next sync and never fails the sync. Changing the server URL hides the stored copy until the next sync fetches from the new server.
+- The sponsor list holds each sponsor the server has an accepted pattern for (name, aliases, pattern count, built-in seed list flag).
+- The network totals cover patterns, sponsors, shows, active users and patterns added per day. A submitter is any instance that has sent a pattern or a vote. An active user is a submitter who has, or ever had, an accepted pattern or a kept vote.
+
+Rules:
+
+- They are for display and the export check only. Detection, matching, Pattern Cleanup and your known sponsors never read them.
+- They are fetched after a completed sync, at most once an hour per server, so Sync now follows the same window. A failed or cancelled sync does not fetch them, and a failed fetch is retried at the next sync without failing the sync. Changing the server URL hides the stored copy until the next sync fetches from the new server.
 - A new list replaces the old one whole, only after it passes validation: at most 2000 sponsors, names up to 60 characters, up to 20 aliases each. A failed, malformed or oversized answer leaves the previous list in place.
-- Nothing is requested with Neither. The per-day list in the totals is the server's last seven UTC days, oldest first, kept as sent; an answer with a malformed day is not stored.
-- The Patterns export check uses the list. A sponsor on it (by name or alias, ignoring case) is not reported as new. When your spelling differs from the network's or is close to it, the warning carries the network's spelling as a suggestion.
+- Nothing is requested with Neither. The per-day list in the totals is the server's last seven UTC days, oldest first; an answer with a malformed day is not stored.
+- The Patterns export check uses the list. A sponsor on it (by name or alias, ignoring case) is not reported as new. When your spelling is close to the network's, the warning suggests the network's spelling.
 - `GET /api/v1/community-patterns/network-sponsors` and `GET /api/v1/community-patterns/network-stats` serve the stored copy. Each returns a `status` of `ok`, `sync_off` or `not_fetched`.
 
 ### Filters
 
-- Language. The instance keeps patterns in the languages of your subscribed
-  feeds, or every language if any feed has no fixed language or you have no
-  feeds. An existing pattern outside them is turned off.
+- Language. Patterns are kept in the languages of your subscribed feeds, or every
+  language if any feed has no fixed language or you have no feeds. An existing
+  pattern outside them is turned off.
 - Categories. Changes under What to sync take effect at the next sync.
   Unchecked categories are turned off without deleting their patterns.
   Checking them again restores them.
@@ -202,7 +207,7 @@ With either receiving choice, each sync also copies two read-only items. The spo
 - Character rules. Incoming patterns pass the same text checks as a submission.
 - Size rules. MinusPod keeps the first 5 distinct variants of a side, dropping any
   95 percent similar to one already kept, then checks only those. These are
-  refused before any comparison:
+  refused first:
   - a side with more than 500 variants
   - a side with more than 35,000 characters in total
   - a variant that is not text or is over 3,500 characters
@@ -225,16 +230,15 @@ exceptions:
   history with a Restore button. See
   [Configuration](configuration.md#adsieve-beta).
 - A copy saved from a different server than the one configured now, or while a
-  server change was waiting for its first full sync, cannot be restored. A copy
-  saved before this check existed restores unless a server change is waiting.
+  server change was waiting for its first full sync, cannot be restored. A copy saved before
+  this check existed restores unless a server change is waiting.
 - Remove all AdSieve patterns deletes every AdSieve pattern, protected ones
   included, and the saved sync history. While receiving is on, the patterns
   download again at the next sync.
 - Use AdSieve patterns to find ads turns matching off. The patterns stay and
   are labelled Not used.
 - A pattern you edit is marked Edited and keeps your text. A sync records the
-  server's version beside it, so the instance can tell an edit from the
-  original.
+  server's version beside it.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/adsieve-sync-dark.svg">
@@ -246,24 +250,23 @@ exceptions:
 A server that is down or rate limiting never blocks or delays episode
 processing. Syncs, votes and submissions run in the background.
 
-While you receive or contribute, System health shows an AdSieve row: a short
-summary with the mode and any rate limit, version pause or unreachable server.
-Expand it for whether the server was reachable, the last sync and how many
-patterns it changed, how many items wait to send, and any rate limit or version
-pause. The row is not part of the overall health badge.
+While you receive or contribute, System health shows an AdSieve row with the mode
+and any rate limit, version pause or unreachable server. Expand it for
+reachability, the last sync and its changes, and how many items wait to send. The
+row is not part of the overall health badge.
 
 - While the System health panel is open and the last check is over 5 minutes old,
   MinusPod sends one small request to the server's `/health/ready` (at most once
   every 5 minutes per worker process). That route also queries the server's
-  database. Closing the panel or collapsing System status stops the checks. After
-  an outage the state stays "not reachable" until the next successful sync or
-  send, or until the panel is opened.
+  database. Closing the panel or collapsing System status stops the checks.
+- After an outage the state stays "not reachable" until the next successful sync
+  or send, or until the panel is opened.
 - The status read waits at most 5 seconds. A slower check finishes in the
-  background and the next read shows it. The check has one 4 second limit for
-  connecting, headers and body; a body that arrives in drips can overshoot it by
-  one more 4 second wait, and a DNS lookup has no timeout of its own. A sync
-  request waits up to 20 seconds per socket operation and 60 seconds in all, so a
-  slow server can read as timed out here and as reachable after a sync.
+  background and the next read shows it. The check allows 4 seconds for connecting,
+  headers and body. A body that arrives in drips can overshoot it by one more 4
+  second wait, and a DNS lookup has no timeout of its own. A sync request waits
+  up to 20 seconds per socket operation and 60 seconds in all, so a slow server
+  can read as timed out here and reachable after a sync.
 - The row reads reachable only when the server answers 200 with status "ready",
   or when a sync or send completes with a 2xx answer. No answer, a 5xx or an
   answer that is not ready shows as not reachable, with one of these reasons:
@@ -272,11 +275,10 @@ pause. The row is not part of the overall health badge.
   response", "the server reports it is not healthy" or "the server address is not
   valid". MinusPod writes the reason, never the server.
 - A rejected or rate-limited answer leaves the row and its check time as they
-  were. The hourly contract check reads the server's `/health`, which does not
-  query the database, so it can mark the server not reachable but never
+  were. The hourly contract check can mark the server not reachable but never
   reachable.
-- Nothing is sent before you choose a receiving option, or while the server has
-  you rate limited; the row then shows the last known state.
+- Nothing is sent before you choose a receiving option or while the server has
+  you rate limited. The row then shows the last known state.
 
 ## Voting
 
@@ -289,20 +291,20 @@ downvote button. Pressing the active one undoes the vote.
   syncs.
 - Confirming an ad match that came from an AdSieve pattern sends an upvote. A
   vote you cast earlier stays as it was.
-- A thumbs up on an episode confirms its cut ads, so it upvotes each AdSieve
-  pattern that matched them, once per pattern. An ad that was already confirmed,
-  or a thumbs up with Confirm all cuts and dismiss held ones unticked, sends no
-  vote. A thumbs down sends no vote, and clearing a rating does not withdraw one.
+- A thumbs up on an episode confirms its cut ads and upvotes each AdSieve
+  pattern that matched them, once per pattern. These send no vote: an ad already
+  confirmed, a thumbs up with Confirm all cuts and dismiss held ones unticked, a
+  thumbs down, and clearing a rating.
 - Marking a match as a false positive offers a downvote, sent only if you accept.
 - API tokens may cast votes with `POST /api/v1/patterns/{id}/vote`.
 
 Votes go through the [send queue](#the-send-queue-and-the-rate-limit), so a slow
-or unreachable server does not make a vote fail.
+or unreachable server does not fail a vote.
 
 ## On the Patterns page
 
-- Each pattern shows a source chip: Local, Imported or AdSieve. The Source
-  filter lists All, Local, AdSieve and Imported. The desktop table has a Source
+- Each pattern shows a source chip: Local, Imported, SponsorBlock or AdSieve. The Source
+  filter lists All, Local, AdSieve, Imported and SponsorBlock. A SponsorBlock pattern has no Share or vote control, and bulk Share skips it and counts it as not ready. The desktop table has a Source
   column.
 - State badges sit beside the chip: Edited for an AdSieve pattern you changed,
   a removal badge when AdSieve removed a pattern that you protected or edited,
@@ -320,56 +322,59 @@ or unreachable server does not make a vote fail.
 
 - Looks like: the AdSieve icon and the word Share. Its full name, shown as a
   tooltip and read by screen readers, is Share to AdSieve.
-- Where it appears: in the Patterns page header beside Import and Export, and as
-  the send button on the Share tab of a pattern's editor.
-- Header button: opens the bulk flow, which runs Check readiness at once on the
-  patterns in the current filtered list, up to 50, then the review step.
-- Share tab button: sends that one pattern. While it sends it reads Sharing...,
-  and once the pattern is submitted the button is gone and the tab shows the
-  result.
-- Who sees it: the header button is always there. With Receive and contribute
-  it opens the flow. With Receive patterns, Neither, or before you have chosen,
-  it opens a short explanation with a button to Settings, AdSieve (Beta). The
-  Share tab appears only with Receive and contribute, for your own patterns and
-  AdSieve patterns you edited.
-- What it never does: send anything on its own. The header button only checks and
-  opens the review; nothing is sent until you press Send there. The Share tab
-  button sends only that pattern, only when you press it, and is off while edits
-  on the Details tab are unsaved.
+- Where: the Patterns page header beside Import and Export, and the send button
+  on the Share tab of a pattern's editor.
+- Header button: runs Check readiness on the patterns in the current filtered
+  list, then opens the review step (the bulk flow).
+- Share tab button: sends that one pattern and reads Sharing... meanwhile. After
+  submission the button is gone and the tab shows the result.
+- Header button by choice: with Receive and contribute it opens the flow. With
+  Receive patterns, Neither, or no answer yet, it opens a short explanation with a
+  button to Settings, AdSieve (Beta).
+- The Share tab appears only with Receive and contribute, for your own patterns
+  and AdSieve patterns you edited.
+- Nothing is sent on its own. The header button only checks and opens the review;
+  nothing is sent until you press Send there. The Share tab button sends only
+  that pattern, only when you press it, and is off while Details edits are
+  unsaved.
 
 ## Statistics
 
 The Stats page has an AdSieve (Beta) section, built from records on this
-instance. Nothing is sent to compute it. It ignores the date and podcast
-filters. With Neither, or before a choice, it shows one sentence and a link to
-Settings. With Receive patterns it hides the vote and contribution numbers and
-says that contributing is off.
+instance. Nothing is sent to compute it, and it ignores the date and podcast
+filters.
+
+- With Neither, or before a choice, it shows one sentence and a link to Settings.
+- With Receive patterns it hides the vote and contribution numbers and says
+  contributing is off.
 
 | Statistic | Source |
 |---|---|
-| Ads cut by AdSieve patterns, time saved, share of pattern matches, top 5 sponsors | A log of cut ads. Each ad is written once, with the pattern's source and sponsor as they were when it was cut. A later sync, a downvote or a removed pattern does not change or erase it. The time is the length of the cut ads. The share is cut ads that an AdSieve pattern matched, out of cut ads that any pattern matched. |
-| Patterns synced, by category, matched here and never matched | The AdSieve patterns held now. Matched since the date means the pattern matched at least once since the date the counts start, the same window as the ad counts. Never matched means no match on record at any date, so a pattern that matched only before that date is in neither count. |
-| Upvotes sent, downvotes sent, downvote reasons | A ledger of votes the server accepted. Each send counts once, so these are sends over time and not the current state of your votes: changing an upvote to a downvote adds one downvote and keeps the upvote. Undoing a vote counts nothing. An upvote that counted a duplicate submission is included. |
+| Ads cut by AdSieve patterns, time saved, share of pattern matches, top 5 sponsors | A log of cut ads. Each ad is written once, with the pattern's source and sponsor as they were when it was cut, and a later sync, downvote or removed pattern does not change it. The time is the length of the cut ads. The share is cut ads an AdSieve pattern matched, out of cut ads any pattern matched. |
+| Patterns synced, by category, matched here and never matched | The AdSieve patterns held now. Matched means at least one match since the date the counts start. Never matched means no match on record at any date, so a pattern that matched only before that date is in neither count. |
+| Upvotes sent, downvotes sent, downvote reasons | A ledger of votes the server accepted. Each send counts once, so these are sends over time, not the current state: changing an upvote to a downvote adds one downvote and keeps the upvote. Undoing a vote counts nothing. An upvote that counted a duplicate submission is included. |
 | Patterns you contributed | The same ledger, split into published, variant, counted as an upvote and rejected. |
 | Protected, edited, and removed by the server since | The AdSieve patterns you kept: protected from sync, edited after their last sync, and the ones the server has since removed. |
 
 The ad counts and the number of patterns matched are lifetime totals from the
-date the counts start. Deleting an episode, its audio, a feed or a pattern, or
-retention cleanup, does not lower them. A deleted episode's or feed's rows lose
-the link to it, so the log keeps no feed or episode identifier. A reprocessed
-episode keeps its rows until the rerun saves new markers, which are matched to
-the old rows, so the same ad is not counted twice. An episode whose audio was
-deleted and is processed again counts its ads again. The log holds one small row
-per cut ad and is never pruned. The ledger is kept when you change your choice or
-the server URL, but vote and contribution numbers show only while Receive and
-contribute is on.
+date the counts start:
 
-The cut log and the ledger start counting at the upgrade to 2.104.2. The ledger
-starts from the vote and contribution result each pattern held then, so a vote
-changed before the upgrade counts as its last value, and a vote still waiting to
-send counts when it sends. Ads cut earlier are not counted, because those cuts
-did not record the pattern's source. The Stats page shows the start date. The
-data comes from `GET /api/v1/stats/adsieve`.
+- Deleting an episode, its audio, a feed or a pattern, or retention cleanup, does
+  not lower them. A deleted episode's or feed's rows lose the link to it, so the
+  log keeps no feed or episode identifier.
+- A reprocessed episode keeps its rows until the rerun saves new markers, which
+  are matched to the old rows, so the same ad is not counted twice. An episode
+  whose audio was deleted and is processed again counts its ads again.
+- The log holds one small row per cut ad and is never pruned.
+- The ledger is kept when you change your choice or the server URL, but vote and
+  contribution numbers show only while Receive and contribute is on.
+
+Counting starts at the upgrade to 2.104.2. The ledger starts from the vote and
+contribution result each pattern held then, so a vote changed before the upgrade
+counts as its last value, and a vote still waiting to send counts when it sends.
+Ads cut earlier are not counted, because those cuts did not record the pattern's
+source. The Stats page shows the start date. The data comes from
+`GET /api/v1/stats/adsieve`.
 
 ## Submitting your own patterns
 
@@ -377,34 +382,34 @@ Submitting needs Receive and contribute. Your own patterns, local and imported,
 and AdSieve patterns you edited, can be submitted.
 
 A pattern that comes from a local feed is never offered for sharing: the
-readiness check lists it as not ready with that reason, and a submission for it
-is refused. The feed is the pattern's own feed or, when none is recorded, the
-feed of the episode it was learned from. A global pattern with no recorded feed
-stays eligible. Exporting to a file, votes and receiving are unaffected. The
-readiness preview on an instance without Receive and contribute does not flag
-local feeds, because that instance cannot share at all.
+readiness check lists it as not ready, and a submission for it is refused. The
+feed is the pattern's own feed or, when none is recorded, the feed of the episode
+it was learned from. A global pattern with no recorded feed stays eligible.
+Exporting to a file, votes and receiving are unaffected. The readiness preview on
+an instance without Receive and contribute does not flag local feeds.
 
 Two ways to share:
 
 - One pattern: open it on the Patterns page and choose its Share tab. It checks
   readiness when you open it, shows exactly what would be sent, preselects the
-  narrowest tier and has the Share button. After the pattern is submitted the
-  tab shows its state and when it was sent, with no Share button. Unsaved edits
-  on the Details tab disable Share until you save.
-- Several at once: press the Share button (Share to AdSieve) in the Patterns page
-  header (Export reaches the same flow). It runs Check readiness over the
-  patterns in the current list, refreshes the AdSieve catalog, then the review
-  and Send, for up to 50 patterns at a time.
+  narrowest tier and has the Share button. After submission the tab shows the
+  state and when it was sent. Unsaved edits on the Details tab disable Share
+  until you save.
+- Several at once: press Share (Share to AdSieve) in the Patterns page header
+  (Export reaches the same flow). It runs Check readiness over the patterns in the
+  current list, refreshes the AdSieve catalog, then the review and Send. Send
+  takes up to 50 patterns at a time.
 
 Both use the same readiness rules, review of the exact fields, tier choice and
 send queue, and both send an edited AdSieve pattern as a variant of its original.
 
-An edit of the sponsor or its aliases in the Share tab or the review step runs the
-readiness check again with your values, and Share or Send then sends them. Neither
-changes the saved sponsor. A version pause or a rate limit shows its notice and
-disables Share in the tab and Send in the review step.
+- Editing the sponsor or its aliases in the Share tab or the review step reruns
+  the readiness check with your values, and Share or Send sends them. The saved
+  sponsor does not change.
+- A version pause or a rate limit shows its notice and disables Share in the tab
+  and Send in the review step.
 
-The steps of the bulk flow:
+Steps of the bulk flow:
 
 1. The readiness check lists patterns as ready, ready with warnings or rejected. See
    [Configuration](configuration.md#what-the-readiness-check-looks-at). The Ready
@@ -412,23 +417,26 @@ The steps of the bulk flow:
    Untick one to leave it out of the review. Submit needs at least one group.
 2. Submit to AdSieve tries to update the catalog, checks again, then opens the
    review. If the sync fails, the check uses the catalog already on this instance.
-3. Review the cleaned text, variants and other fields, the duplicate comparison
-   and the sharing tier. The narrowest tier is preselected. You can edit the
-   sponsor for this submission only. A pattern that matches an AdSieve pattern at
-   95 percent or more (a duplicate) or at 75 to 94 percent (a variant) names the
-   pattern it matched: sponsor, a short excerpt, the similarity and a View pattern
-   link. Queued data from an older version shows the pattern's ID instead.
+3. Review the cleaned text, variants, other fields, duplicate comparison and
+   sharing tier. The narrowest tier is preselected. You can edit the sponsor for
+   this submission only. A match with an AdSieve pattern at 95 percent or more (a
+   duplicate, counted as an upvote) or 75 to 94 percent (a variant) shows the
+   matched pattern's sponsor, a short excerpt, the similarity and a View pattern
+   link.
 4. Review with cleanup first asks your Pattern Cleanup model to review the
-   selected patterns, up to 1000, in consecutive runs of 50 with a progress line.
+   listed patterns, up to 1000, in consecutive runs of 50 with a progress line.
    It needs an LLM provider; System One is unsupported. Approve or reject
    suggestions, then check again before sending. An approved suggestion stays
    listed with an Undo button. See [Pattern Cleanup](pattern-cleanup.md).
 5. Confirm each pattern, then press Send, up to 50 at a time. Changed fields and
-   hand edits need confirmation again. A bar above the cards helps with a long
-   list: Filter by tier narrows it, Select all selects every listed pattern up to
-   the 50 per send, Clear selection empties the selection, and Share all at sets
-   one tier on every listed pattern that allows it (selected patterns stay
-   selected). Nothing is sent until you press Send.
+   hand edits need confirmation again. For a long list, a bar above the cards has:
+   - Filter by tier, which narrows the list.
+   - Select all, which selects every listed pattern up to the 50 per send.
+   - Clear selection.
+   - Share all at, which sets one tier on every listed pattern that allows it.
+     Selected patterns stay selected.
+
+   Nothing is sent until you press Send.
 
 Results appear on each pattern as they arrive:
 
@@ -444,15 +452,11 @@ MinusPod checks for results for about two minutes. Rows still waiting then are
 sent in the background, and System health shows how many wait. If MinusPod cannot
 check the results, the step says so and the rows are still sent.
 
-A pattern sends at most 5 intro and 5 outro variants.
-
-The comparison uses two bands: 95 percent or more counts as an upvote instead of
-a submission, and 75 percent or more is sent as a variant.
-
-An AdSieve pattern you have not edited is never submitted. An edited one can be
-submitted as a variant of the original, keeping its sponsor and language; an edit
-too close to the original is refused. A rejected pattern can be fixed and
-submitted again.
+- A pattern sends at most 5 intro and 5 outro variants.
+- An AdSieve pattern you have not edited is never submitted.
+- An edited one can be submitted as a variant of the original, keeping its sponsor
+  and language. An edit too close to the original is refused.
+- A rejected pattern can be fixed and submitted again.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/adsieve-share-dark.svg">
@@ -471,28 +475,28 @@ catalog.
 - When the server rate limits the instance, the sender holds every vote and
   submission until the time the server gives. The status bar shows an AdSieve
   rate limit message; dismissing it hides only the message. Syncs continue.
-- Send still works during a hold: submissions are checked as usual and queued,
-  and go out in order when the hold ends or Retry now ends it. Pressing Send
-  twice for a pattern keeps one queued submission, and an upvote given during a
-  hold waits the same way. If AdSieve limits the instance again, the rest wait
-  for the next hold.
+- Send still works during a hold: submissions are checked as usual, queued, and
+  sent in order when the hold ends or Retry now ends it. Pressing Send twice for
+  a pattern keeps one queued submission, and an upvote given during a hold waits
+  the same way. If AdSieve limits the instance again, the rest wait for the next
+  hold.
 - Retry now, beside that message in the status bar, Settings, System health and
   the export review step, ends the hold early and sends what is waiting. It needs
   Receive and contribute. If AdSieve still limits the instance, its next answer
-  starts the hold again.
+  restarts the hold.
 - Finished and failed rows are deleted after 30 days.
 - MinusPod reads the server's `/health` at sync time and before a send, at most
-  once an hour. This MinusPod expects API version 0.19.0. A different major
-  version, or a minor version older than expected, pauses submitting and voting
-  and Settings says why. A newer minor version and any patch version never pause,
-  and neither does a server that reports no version or cannot be reached.
-  Patterns still sync. Queued items wait untouched and send once the versions
-  match.
+  once an hour. This MinusPod expects API version 0.19.0.
+  - A different major version, or a minor version older than expected, pauses
+    submitting and voting, and Settings says why. Patterns still sync. Queued
+    items wait untouched and send once the versions match.
+  - A newer minor version, any patch version, a server that reports no version
+    and an unreachable server never pause.
 
 ## Your own patterns are protected
 
 A sync can only change patterns whose source is AdSieve, and the database refuses
-any sync write to your own patterns, learned or imported. The two are never
+any sync write to your own patterns, learned, imported or learned from SponsorBlock. The two are never
 merged: deduplication, promotion, merge suggestions, learning and file import keep
 them apart. Protect from sync keeps an AdSieve pattern's text and variants. A
 pattern you submitted that comes back from the server is skipped, so it never
@@ -513,11 +517,15 @@ makes a second copy.
 | All | Sponsor reads that air on any show | Every instance, filtered locally by language |
 
 The readiness check returns, for each ready pattern, the tiers it can use and
-the narrowest that fits. Intros, outros, recaps, interactions and self promos
-can only use Show, and a cross promo never uses All. A feed with no source
-guid has no Show tier. A feed whose network was typed by hand has no Network
-tier, and a feed with no listed platform detected or selected has no Ad
-platform tier. A pattern with no usable tier is rejected with the reason.
+the narrowest that fits:
+
+- Intros, outros, recaps, interactions and self promos can only use Show.
+- A cross promo never uses All.
+- A feed with no source guid has no Show tier.
+- A feed whose network was typed by hand has no Network tier.
+- A feed with no listed platform detected or selected has no Ad platform tier.
+- A pattern with no usable tier is rejected with the reason.
+
 The app starts with built-in scope lists and refreshes the network and ad platform
 lists during a sync. Retired scopes stay valid for incoming patterns but are not
 offered for new submissions.
@@ -535,7 +543,7 @@ patterns are kept.
 |---|---|
 | Where it runs | On a hosted server. The address is the Server URL setting, so you can point an instance at a self-hosted copy. |
 | A submission | It must pass gates on shape, characters, length, language, category, sponsor name, personal data and duplicates. A pattern that passes is published at once. There is no approval queue. A pattern that fails is rejected with reasons. |
-| Duplicates | Your instance compares first. An exact duplicate counts as an upvote instead of a new pattern, and a close one is sent as a variant of the original. Variants are never merged into a live pattern. |
+| Duplicates | Your instance compares first. An exact duplicate counts as an upvote, and a close one is sent as a variant of the original. Variants are never merged into a live pattern. |
 | Votes and strikes | Three counted downvotes remove a pattern. One instance counts once, and instances on one network (an IPv4 address or an IPv6 /48) count once. A submitter can withdraw their own pattern. An admin can restore a pattern and lock it against strikes. |
 | Retention | See [Privacy and retention](#privacy-and-retention). |
 | Abuse limits | Daily caps limit submissions and votes per submitter and per network. The server can shadowban an instance ID or an IP hash. |
@@ -552,13 +560,12 @@ pattern with more is still read (see Size rules).
 
 ## Retired settings and endpoints
 
-- The `community_sync_cron` setting is retired. The sync schedule is now the
+- The `community_sync_cron` setting is retired. The sync schedule is the
   Sync setting, daily or weekly (`frequency` in the API). A config import that
   carries `community_sync_cron` lists it as skipped and changes nothing.
 - `PUT /api/v1/settings/community-sync` refuses `cron` and `enabled`. Use
   `frequency` and `consent`.
-- `POST /api/v1/community-patterns/sync` starts a sync. It no longer returns
-  410.
+- `POST /api/v1/community-patterns/sync` starts a sync.
 - The bundled community pattern files and the tools that built their index are
   removed. AdSieve patterns already in your database stay and keep matching.
 

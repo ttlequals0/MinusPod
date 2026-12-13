@@ -76,6 +76,7 @@ describe('canSharePattern', () => {
     expect(canSharePattern({ source: 'imported' })).toBe(true);
     expect(canSharePattern({ source: 'community', adsieveEditState: 'edited' })).toBe(true);
     expect(canSharePattern({ source: 'community', adsieveEditState: 'unedited' })).toBe(false);
+    expect(canSharePattern({ source: 'sponsorblock' })).toBe(false);
   });
 });
 
@@ -476,6 +477,17 @@ describe('AdSieveSharePanel', () => {
         await userEvent.click(share);
         expect(mockSubmit).toHaveBeenCalledWith([{ id: 7, tier: 'network', overrides: { sponsor_aliases: [] } }]);
       });
+    });
+
+    it('omits the Share at section when only one tier is allowed and keeps the show tier note under SendList', async () => {
+      mockPreview.mockResolvedValue(readyPreview({
+        tiers: [{ id: 7, allowed: ['show'], narrowest: 'show' }],
+        submissions: [submissionEntry(7, 'show', { ...body, tier: 'show', show_guid: 'a1b2c3d4-0000-4000-8000-000000000001' })],
+      }));
+      renderPanel();
+      await screen.findByText('Ready');
+      expect(screen.queryByRole('region', { name: 'Sharing tier' })).toBeNull();
+      expect(screen.getByText('Sharing at the show tier names the show to the server.')).toBeDefined();
     });
   });
 });

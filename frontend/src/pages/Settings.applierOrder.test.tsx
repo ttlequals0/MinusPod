@@ -11,6 +11,7 @@ import type { Settings as SettingsShape, SettingValue } from '../api/types';
 import type { ReviewerState } from './settings/AdReviewerSection';
 
 vi.mock('react-router', () => ({
+  Link: ({ to, children, ...rest }: { to: string; children: React.ReactNode }) => <a href={to} {...rest}>{children}</a>,
   useLocation: () => ({ hash: '', pathname: '/settings', search: '' }),
 }));
 
@@ -58,8 +59,12 @@ vi.mock('./settings/AIModelsSection', () => ({
     onSelectedModelChange: (model: string) => void;
     onVerificationProviderChange: (slot: string) => void;
     onVerificationModelChange: (model: string) => void;
+    review?: { provider: string; model: string; onProviderChange: (slot: string) => void; onModelChange: (model: string) => void };
   }) => (
     <div>
+      <output data-testid="review-stage">{props.review?.provider}|{props.review?.model}</output>
+      <button onClick={() => props.review?.onProviderChange('primary')}>stage-review-primary</button>
+      <button onClick={() => props.review?.onModelChange('private/review-from-models')}>stage-review-model</button>
       <output data-testid="stage-models">{[
         props.selectedModel, props.verificationModel, props.chaptersModel,
       ].join('|')}</output>
@@ -228,6 +233,34 @@ function renderSettings() {
 beforeEach(() => {
   vi.clearAllMocks();
   mockUpdateSettings.mockResolvedValue({ message: 'ok' });
+});
+
+describe('Settings: reviewer route spans AI models and Ad reviewer', () => {
+  it('saves a provider and model chosen under AI models in one request', async () => {
+    mockUpdateSettings.mockClear();
+    mockGetSettings.mockResolvedValue(makeSettings({
+      reviewProvider: sv('same_as_pass', false),
+      reviewModel: sv('same_as_pass', false),
+    }));
+    const user = userEvent.setup();
+    renderSettings();
+    await user.click(await screen.findByText('stage-review-primary'));
+    await user.click(screen.getByText('stage-review-model'));
+    expect(screen.getByTestId('review-stage').textContent).toBe('primary|private/review-from-models');
+    await user.click(await screen.findByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(mockUpdateSettings).toHaveBeenCalledTimes(1));
+    expect(mockUpdateSettings.mock.calls[0][0]).toMatchObject({
+      reviewProvider: 'primary', reviewModel: 'private/review-from-models',
+    });
+  });
+
+  it('shows a change made in the Ad reviewer section in the AI models section', async () => {
+    mockGetSettings.mockResolvedValue(makeSettings({ reviewProvider: sv('same_as_pass', false) }));
+    const user = userEvent.setup();
+    renderSettings();
+    await user.click(await screen.findByText('route-review-primary'));
+    expect(screen.getByTestId('review-stage').textContent?.startsWith('primary|')).toBe(true);
+  });
 });
 
 describe('Settings: one PUT per save', () => {

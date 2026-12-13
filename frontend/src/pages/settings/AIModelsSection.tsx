@@ -1,5 +1,7 @@
 import { useDraftField } from '../../hooks/useDraftField';
 import { useState } from 'react';
+import { Link } from 'react-router';
+import { SAME_AS_PASS, SLOT_LABELS, SLOT_PRIMARY, SLOT_SECONDARY } from '../../api/types';
 import type { ClaudeModel, ModelPricingOverride, ModelPricingOverrides } from '../../api/types';
 import type { ModelCatalog } from '../../hooks/useModelCatalog';
 import CatalogStatus from '../../components/CatalogStatus';
@@ -10,12 +12,24 @@ import ModelSelect from './ModelSelect';
 import StageProviderSelect, { detectionSlotOptions, inheritedSlotOptions } from './StageProviderSelect';
 import { isSystemOneRoute } from './systemoneWarnings';
 import { pricingOverrideKey } from './modelPricing';
-import { btnBase, btnSecondary } from '../../components/buttonStyles';
-import { inputBase, labelBase } from '../../components/fieldStyles';
+import { btnBase, btnSecondary, touchTarget } from '../../components/buttonStyles';
+import { focusRing, inputBase, labelBase } from '../../components/fieldStyles';
 import { subHeading } from '../../components/pageStyles';
 import { DemoDisabled } from '../../components/DemoDisabled';
 import { LlmGate } from './LlmGate';
 import { useLlmEnabled } from '../../hooks/useLlmEnabled';
+
+export interface ReviewStageControls {
+  enabled: boolean;
+  // same_as_pass | primary | secondary; the model is only used when this is explicit.
+  provider: string;
+  model: string;
+  catalog: ModelCatalog;
+  onProviderChange: (slot: string) => void;
+  onModelChange: (model: string) => void;
+  primaryIsSystemOne: boolean;
+  secondaryIsSystemOne: boolean;
+}
 
 interface AIModelsSectionProps {
   // Each stage carries its own catalog and its own fetch state. No fallback
@@ -52,6 +66,7 @@ interface AIModelsSectionProps {
     override: ModelPricingOverride | null,
   ) => Promise<unknown>;
   pricingOverrideSavingModel?: string | null;
+  review?: ReviewStageControls;
 }
 
 function AIModelsSection({
@@ -77,6 +92,7 @@ function AIModelsSection({
   pricingModelIds,
   onPricingOverrideUpdate,
   pricingOverrideSavingModel = null,
+  review,
 }: AIModelsSectionProps) {
   const llmEnabled = useLlmEnabled();
   // Merge every fetched catalog for pricing lookups: verification/chapters
@@ -86,6 +102,7 @@ function AIModelsSection({
     ...(detectionCatalog.models ?? []),
     ...(verificationCatalog.models ?? []),
     ...(chaptersCatalog.models ?? []),
+    ...(review?.catalog.models ?? []),
   ];
   const configuredModelIds = [...new Set(pricingModelIds.filter(Boolean))];
 
@@ -97,6 +114,7 @@ function AIModelsSection({
   return (
     <CollapsibleSection
       title="AI models"
+      anchorId="ai-models"
       defaultOpen
       headerRight={(
         <RefreshModelsButton onClick={modelsRefresh.refresh} isPending={modelsRefresh.isPending} disabled={!llmEnabled} />
@@ -186,6 +204,14 @@ function AIModelsSection({
           />
         </div>
 
+        {review && (
+          <ReviewStageRow
+            review={review}
+            secondaryProviderEnabled={secondaryProviderEnabled}
+            llmEnabled={llmEnabled}
+          />
+        )}
+
         {onPricingOverrideUpdate && configuredModelIds.length > 0 && (
           <div className="pt-4 border-t border-border space-y-4">
             <div>
@@ -212,6 +238,66 @@ function AIModelsSection({
         )}
       </LlmGate>
     </CollapsibleSection>
+  );
+}
+
+function ReviewStageRow({ review, secondaryProviderEnabled, llmEnabled }: {
+  review: ReviewStageControls;
+  secondaryProviderEnabled: boolean;
+  llmEnabled: boolean;
+}) {
+  const noRoute = review.primaryIsSystemOne && (!secondaryProviderEnabled || review.secondaryIsSystemOne);
+  const locked = !review.enabled || noRoute;
+  const reasonId = 'reviewStage-locked';
+  const options = [
+    { value: SAME_AS_PASS, label: 'Same as pass' },
+    { value: SLOT_PRIMARY, label: `${SLOT_LABELS.primary}${review.primaryIsSystemOne ? ' (System One)' : ''}`, disabled: review.primaryIsSystemOne },
+    ...(secondaryProviderEnabled
+      ? [{ value: SLOT_SECONDARY, label: `${SLOT_LABELS.secondary}${review.secondaryIsSystemOne ? ' (System One)' : ''}`, disabled: review.secondaryIsSystemOne }]
+      : []),
+  ];
+  const models = (review.catalog.models ?? []).filter((m) => !isSystemOneRoute('', m.id));
+  const sameAsPass = review.provider === SAME_AS_PASS;
+  return (
+    <div className="pt-4 border-t border-border space-y-4" data-testid="review-stage">
+      <p className="text-sm text-muted-foreground">
+        Detection and verification can use a cheaper model. The ad reviewer works best on a more capable one.
+      </p>
+      {locked && llmEnabled && (
+        <p id={reasonId} className="text-sm text-muted-foreground" data-testid="review-stage-reason">
+          {review.enabled
+            ? 'The ad reviewer cannot run on System One. Set Provider A or B to a chat provider first.'
+            : <>Ad reviewer is off. <Link to="#ad-reviewer" className={`${touchTarget} text-primary hover:underline ${focusRing}`}>Open Ad reviewer</Link> to turn it on.</>}
+        </p>
+      )}
+      <LlmGate disabled={!llmEnabled || locked} id="review-stage" describedBy={locked ? reasonId : undefined}>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-3">
+          <StageProviderSelect
+            id="reviewProvider"
+            label="Ad reviewer provider"
+            value={review.provider}
+            options={options}
+            onChange={review.onProviderChange}
+            secondaryEnabled={secondaryProviderEnabled}
+            aligned
+          />
+          <ModelSelect
+            id="reviewModel"
+            label="Ad reviewer model"
+            value={review.model}
+            catalog={{ ...review.catalog, models }}
+            onChange={review.onModelChange}
+            inheritLabel="Same as pass model"
+            inheritValue={SAME_AS_PASS}
+            disabled={sameAsPass}
+            description={sameAsPass
+              ? 'Ignored while the provider is "Same as pass": the model comes from the pass too.'
+              : '"Same as pass model" reuses each pass\'s own model for its review. Pick a specific model to use one for both passes.'}
+            aligned
+          />
+        </div>
+      </LlmGate>
+    </div>
   );
 }
 

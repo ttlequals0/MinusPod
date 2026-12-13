@@ -181,6 +181,7 @@ export interface Feed {
   keepOriginalAudioOverride?: boolean | null;
   audioReplacementSoundOverride?: boolean | null;
   audioMp3StreamCopyOverride?: boolean | null;
+  audioNormalizeOverride?: boolean | null;
   // Per-feed episode title blacklist: fnmatch glob patterns matched against
   // episode titles. A match is never queued or JIT-processed.
   titleSkipPatterns?: string[];
@@ -316,6 +317,9 @@ export interface Episode {
     submissions?: SbSubmission[];
     submitAllowed?: boolean;
     submitBlockReason?: SbCandidatesReason | null;
+    votes?: Record<string, SbVote>;
+    voteAllowed?: boolean;
+    voteBlockReason?: SbVoteBlockReason | null;
   } | null;
   rating?: EpisodeRating | null;
 }
@@ -343,6 +347,19 @@ export interface SbCandidatesResponse {
   allowed: boolean;
   reason: SbCandidatesReason | null;
   segments: SbCandidate[];
+}
+
+export type SbVoteBlockReason = 'disabled' | 'no_user_id';
+
+// One recorded vote on a SponsorBlock segment; `uuid` is set in a route response.
+export interface SbVote {
+  uuid?: string;
+  vote: 'up' | 'down';
+  status: 'sent' | 'failed';
+  httpStatus: number | null;
+  detail: string | null;
+  at: string;
+  origin: 'manual' | 'auto';
 }
 
 export interface SbSubmission {
@@ -719,7 +736,11 @@ export interface AdSegment {
     reason: string;
   };
   reviewer_model?: string;
-  source?: 'reviewer' | 'validator';
+  source?: 'reviewer' | 'validator' | 'sponsorblock';
+  // Set on SponsorBlock markers: the segment UUID, the recorded vote, and whether this instance submitted it.
+  sb_uuid?: string;
+  sbVote?: SbVote | null;
+  sbOwn?: boolean;
   // Phase C held-for-review fields.
   held_for_review?: boolean;
   hold_reason?:

@@ -15,6 +15,7 @@ logger = logging.getLogger(__name__)
 
 API = 'https://sponsor.ajay.app/api/skipSegments'
 STATUS_API = 'https://sponsor.ajay.app/api/status'
+VOTE_API = 'https://sponsor.ajay.app/api/voteOnSponsorTime'
 CATEGORY_MAP = {'sponsor': 'sponsor', 'selfpromo': 'self_promo', 'interaction': 'interaction',
                 'intro': 'intro', 'outro': 'outro', 'preview': 'recap'}
 # Pattern label for a mark whose caption text names no sponsor.

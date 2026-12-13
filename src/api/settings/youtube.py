@@ -10,6 +10,7 @@ from database.error_text import redact_error
 from database.settings import YOUTUBE_RESET_SETTING_KEYS
 from secrets_crypto import is_available as crypto_available
 from utils.secret_writes import SecretWriteRejected, set_or_clear_secret
+from utils.time import utc_now
 from youtube import cookies, settings as yt_settings, ytdlp
 
 logger = logging.getLogger('podcast.api')
@@ -26,6 +27,8 @@ _BOOL_KEYS = {
     'transcribeFallback': 'youtube_transcribe_fallback',
     'ytdlpAutoUpdate': 'youtube_ytdlp_auto_update',
     'sbSubmitEnabled': 'youtube_sb_submit_enabled',
+    'sbVoteEnabled': 'youtube_sb_vote_enabled',
+    'sbRecheckEnabled': 'youtube_sb_recheck_enabled',
 }
 
 
@@ -36,6 +39,8 @@ def youtube_status_payload(db) -> dict:
         'enabled': s.enabled,
         'apiKeyConfigured': bool(yt_settings.api_key(db)),
         'sbSubmitEnabled': s.sb_submit_enabled,
+        'sbVoteEnabled': s.sb_vote_enabled,
+        'sbRecheckEnabled': s.sb_recheck_enabled,
         'sbUserIdConfigured': bool(yt_settings.sb_user_id(db)),
         'sbUserIdGenerated': bool(db.get_secret(_SB_GENERATED_KEY)),
         'processDelayMinutes': s.process_delay_minutes,
@@ -131,6 +136,12 @@ def put_youtube_settings():
         return error_response('provider_crypto_unavailable', 409)
     for db_key, value in writes:
         db.set_setting(db_key, value, is_default=False)
+    if 'sbRecheckEnabled' in data or 'sbWatchMaxDays' in data:
+        s = yt_settings.load_global(db)
+        if not s.sb_recheck_enabled:
+            db.disarm_sponsorblock_rechecks()
+        else:
+            db.arm_sponsorblock_rechecks(utc_now(), s.watch_interval_hours, s.watch_max_days)
     if 'apiKey' in data:
         try:
             set_or_clear_secret(db, 'youtube_api_key', data['apiKey'])

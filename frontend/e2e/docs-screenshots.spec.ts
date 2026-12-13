@@ -1,7 +1,7 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { sharedStub, patternStats, sponsorRow } from './fixtures/stubs';
+import { sharedStub, patternStats, sponsorRow, youtubeSettings, gpodderSettings, emailSettings, processingTimeouts } from './fixtures/stubs';
 import { mockEpisodeAudio } from './fixtures/audio';
 
 test.skip(!process.env.MINUSPOD_DOC_SHOTS, 'doc screenshots run on demand');
@@ -120,7 +120,7 @@ const pattern = (i: number) => ({
   text_template: `This episode is brought to you by ${PATTERN_SPONSORS[i]}. Visit example.com slash show for twenty percent off.`,
   intro_variants: '[]', outro_variants: '[]', sponsor: PATTERN_SPONSORS[i], confirmation_count: i % 3, false_positive_count: 0,
   last_matched_at: i % 3 === 0 ? null : iso(-86_400_000 * (i + 1)), created_at: iso(-86_400_000 * (i + 2)), created_from_episode_id: null,
-  is_active: true, can_split: false, disabled_at: null, disabled_reason: null, created_by: 'auto', source: 'local', category: 'sponsor',
+  is_active: true, can_split: false, disabled_at: null, disabled_reason: null, created_by: 'auto', source: i === 1 ? 'sponsorblock' : 'local', category: 'sponsor',
   trust: 'trusted', cleanup_queued: false,
   audio: i % 3 === 0 ? { state: 'none', available: false, matchCount: 0, meanSimilarity: null } : { state: 'active', available: true, matchCount: i, meanSimilarity: 0.95 },
 });
@@ -172,6 +172,88 @@ for (const s of SHOTS) {
       await page.mouse.move(0, 0);
       await page.waitForTimeout(400);
       await page.screenshot({ path: path.join(OUT, `sponsors-${s.name}.png`), fullPage: false });
+    });
+  });
+}
+
+// Settings and Stats: placeholder data only; routes the page does not need answer an empty body.
+async function mockPages(page: Page) {
+  await mockApi(page);
+  await page.route('**/api/v1/**', async (route: Route) => {
+    const p = new URL(route.request().url()).pathname.replace(/^.*\/api\/v1/, '');
+    let body: unknown = sharedStub(p);
+    if (p === '/settings') body = { ...settings, llmEnabled: true };
+    else if (p === '/settings/youtube') body = { ...youtubeSettings, enabled: true, sbVoteEnabled: true, sbRecheckEnabled: true };
+    else if (p === '/system/status') {
+      body = {
+        status: 'ok', version: '2.0.0', uptime: 86_400, feeds: { total: 1 }, episodes: { total: 1, byStatus: { processed: 1 } },
+        storage: { usedMb: 512, fileCount: 12 },
+        settings: { retentionDays: 30, whisperModel: 'small', whisperDevice: 'cpu', baseUrl: 'https://example.com' },
+        stats: { totalTimeSaved: 3600, totalInputTokens: 120000, totalOutputTokens: 8000, totalLlmCost: 0.42 },
+      };
+    } else if (p === '/settings/gpodder') body = gpodderSettings;
+    else if (p === '/settings/email') body = emailSettings;
+    else if (p === '/settings/processing-timeouts') body = processingTimeouts;
+    else if (p === '/stats/adsieve') {
+      body = {
+        consent: 'contribute', enabled: true, contributing: true, adsCut: 84, secondsSaved: 5280, patternMatchedAds: 210,
+        topSponsors: [{ sponsor: 'Acme', ads: 31 }, { sponsor: 'Globex', ads: 22 }, { sponsor: 'Initech', ads: 15 }, { sponsor: 'Widgetco', ads: 9 }],
+        patternsHeld: 1420, patternsByCategory: [{ category: 'sponsor', patterns: 1080 }, { category: 'intro', patterns: 210 }, { category: 'outro', patterns: 90 }, { category: 'cross_promo', patterns: 40 }],
+        patternsMatched: 164, patternsNeverMatched: 1256, upvotesSent: 19, downvotesSent: 3,
+        downvoteReasons: [{ reason: 'not_an_ad', votes: 2 }, { reason: 'wrong_sponsor', votes: 1 }],
+        contributed: { created: 6, variant: 3, duplicate: 4, rejected: 1 }, protectedPatterns: 8, editedPatterns: 3, removedAfterKeeping: 1,
+        since: iso(-86_400_000 * 30),
+      };
+    } else if (p === '/community-patterns/network-stats') {
+      body = {
+        status: 'ok', fetchedAt: iso(-1_800_000),
+        stats: {
+          patterns: 12450, byTier: { all: 8900, network: 3100, ad_platform: 450 },
+          byCategory: { sponsor: 10200, intro: 1400, outro: 550, cross_promo: 300 },
+          sponsors: 812, shows: 640, activeUsers: 120,
+          addedPerDay: Array.from({ length: 7 }, (_, i) => ({
+            date: new Date(now - (6 - i) * 86_400_000).toISOString().slice(0, 10),
+            patterns: [14, 9, 22, 11, 18, 15, 24][i],
+          })),
+          latestChange: { seq: 142, at: iso(-3_600_000) }, serverVersion: '0.7.0', contractVersion: '0.19.0',
+        },
+      };
+    } else if (p === '/stats/sponsorblock') {
+      body = {
+        votingEnabled: true, voteBlockReason: null, hasData: true, episodesWithMarks: 12, segmentsUsed: 31, secondsRemoved: 2460,
+        segmentsByCategory: [{ category: 'sponsor', segments: 22, seconds: 1800 }, { category: 'self_promo', segments: 9, seconds: 660 }],
+        episodesWaiting: 1, episodesWatching: 2, episodesExhausted: 0,
+        submissions: { submitted: 3, duplicate: 1, failed: 0 }, votes: { up: 14, down: 2, failed: 0 },
+      };
+    }
+    if (body === undefined) return route.fallback();
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+  });
+}
+
+for (const s of SHOTS) {
+  test.describe(`doc screenshot settings and stats ${s.name}`, () => {
+    test.use({ viewport: { width: s.width, height: s.height }, hasTouch: s.mobile, isMobile: s.mobile, colorScheme: 'dark' });
+
+    test('settings', async ({ page }) => {
+      await page.addInitScript(() => { localStorage.setItem('theme', 'dark'); localStorage.setItem('themeId', 'ayu'); });
+      await mockPages(page);
+      await page.goto('settings');
+      await expect(page.getByRole('heading', { name: /settings/i }).first()).toBeVisible({ timeout: 15_000 });
+      await page.mouse.move(0, 0);
+      await page.waitForTimeout(600);
+      await page.screenshot({ path: path.join(OUT, `settings-${s.name}.png`), fullPage: false });
+    });
+
+    test('stats', async ({ page }) => {
+      await page.addInitScript(() => { localStorage.setItem('theme', 'dark'); localStorage.setItem('themeId', 'ayu'); });
+      await mockPages(page);
+      await page.goto('stats');
+      await expect(page.getByRole('heading', { name: 'SponsorBlock', exact: true })).toBeVisible({ timeout: 15_000 });
+      await page.getByRole('heading', { name: 'SponsorBlock', exact: true }).scrollIntoViewIfNeeded();
+      await page.mouse.move(0, 0);
+      await page.waitForTimeout(600);
+      await page.screenshot({ path: path.join(OUT, `stats-${s.name}.png`), fullPage: false });
     });
   });
 }

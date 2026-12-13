@@ -12,6 +12,7 @@ import type { ModelsRefresh } from '../hooks/useModelsRefresh';
 import * as settingsApi from '../api/settings';
 
 vi.mock('react-router', () => ({
+  Link: ({ to, children, ...rest }: { to: string; children: React.ReactNode }) => <a href={to} {...rest}>{children}</a>,
   useLocation: () => ({ hash: '', pathname: '/settings', search: '' }),
 }));
 
@@ -229,8 +230,8 @@ describe('Settings: secondary provider with no persisted type', () => {
     vi.mocked(settingsApi.refreshModels).mockResolvedValue({ models: [], count: 0 });
     renderSettings();
 
-    await waitFor(() => expect(captured.reviewer.modelsRefresh).toBeTruthy());
-    await act(async () => { reviewerRefresh().refresh(); });
+    await waitFor(() => expect(captured.models.modelsRefresh).toBeTruthy());
+    await act(async () => { stagesRefresh().refresh(); });
 
     await waitFor(() => {
       expect(vi.mocked(settingsApi.refreshModels)).toHaveBeenCalledWith('primary');
@@ -270,15 +271,11 @@ function stageCatalog(prop: string): Partial<ModelCatalog> {
 }
 
 function reviewCatalog(): Partial<ModelCatalog> {
-  return (captured.reviewer.catalog as ModelCatalog | undefined) ?? {};
+  return ((captured.models.review as { catalog?: ModelCatalog } | undefined)?.catalog) ?? {};
 }
 
 function stagesRefresh(): ModelsRefresh {
   return captured.models.modelsRefresh as ModelsRefresh;
-}
-
-function reviewerRefresh(): ModelsRefresh {
-  return captured.reviewer.modelsRefresh as ModelsRefresh;
 }
 
 describe('Settings: stage catalog fetch state', () => {
@@ -314,7 +311,7 @@ describe('Settings: review catalog fetch state', () => {
     reviewProvider: sv('secondary', false),
   };
 
-  it('passes the review catalog loading and error flags to the reviewer section', async () => {
+  it('passes the review catalog loading and error flags to the AI models section', async () => {
     mockGetSettings.mockResolvedValue(makeSettings(secondaryReview));
     mockGetModels.mockReturnValue(new Promise(() => {}));
     renderSettings();
@@ -331,8 +328,8 @@ describe('Settings: review catalog fetch state', () => {
     vi.mocked(settingsApi.refreshModels).mockResolvedValue({ models: [], count: 0 });
     renderSettings();
 
-    await waitFor(() => expect(captured.reviewer.modelsRefresh).toBeTruthy());
-    await act(async () => { reviewerRefresh().refresh(); });
+    await waitFor(() => expect(captured.models.modelsRefresh).toBeTruthy());
+    await act(async () => { stagesRefresh().refresh(); });
 
     await waitFor(() => {
       expect(vi.mocked(settingsApi.refreshModels)).toHaveBeenCalledWith('secondary');
@@ -344,44 +341,15 @@ describe('Settings: review catalog fetch state', () => {
     vi.mocked(settingsApi.refreshModels).mockResolvedValue({ models: [], count: 0 });
     renderSettings();
 
-    await waitFor(() => expect(captured.reviewer.modelsRefresh).toBeTruthy());
+    await waitFor(() => expect(captured.models.modelsRefresh).toBeTruthy());
     const detectionCalls = () => mockGetModels.mock.calls
       .filter((c) => c[0] === 'anthropic' && c[1] === 'primary').length;
     await waitFor(() => expect(detectionCalls()).toBeGreaterThan(0));
     const before = detectionCalls();
 
-    await act(async () => { reviewerRefresh().refresh(); });
+    await act(async () => { stagesRefresh().refresh(); });
 
     await waitFor(() => expect(detectionCalls()).toBeGreaterThan(before));
-  });
-
-  it('keeps the stage Refresh button pending while a review refresh runs', async () => {
-    mockGetSettings.mockResolvedValue(makeSettings({
-      secondaryProviderEnabled: { value: true, isDefault: false },
-      secondaryProvider: sv('openrouter', false),
-      detectionProvider: sv('secondary', false),
-      verificationProvider: sv('primary', false),
-      chaptersProvider: sv('primary', false),
-      reviewProvider: sv('primary', false),
-    }));
-    let releaseSecondary = () => {};
-    vi.mocked(settingsApi.refreshModels).mockImplementation((slot) => (slot === 'secondary'
-      ? new Promise((resolve) => { releaseSecondary = () => resolve({ models: [], count: 0 }); })
-      : Promise.resolve({ models: [], count: 0 })));
-    renderSettings();
-
-    await waitFor(() => expect(captured.models.modelsRefresh).toBeTruthy());
-    await act(async () => { stagesRefresh().refresh(); });
-    await waitFor(() => expect(stagesRefresh().isPending).toBe(true));
-
-    await act(async () => { reviewerRefresh().refresh(); });
-    // The review refresh has settled; the stage refresh has not.
-    await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
-
-    expect(reviewerRefresh().isPending).toBe(false);
-    expect(stagesRefresh().isPending).toBe(true);
-    await act(async () => { releaseSecondary(); });
-    await waitFor(() => expect(stagesRefresh().isPending).toBe(false));
   });
 
   it('asks for the primary slot when the reviewer runs on the primary provider', async () => {
@@ -389,24 +357,24 @@ describe('Settings: review catalog fetch state', () => {
     vi.mocked(settingsApi.refreshModels).mockResolvedValue({ models: [], count: 0 });
     renderSettings();
 
-    await waitFor(() => expect(captured.reviewer.modelsRefresh).toBeTruthy());
-    await act(async () => { reviewerRefresh().refresh(); });
+    await waitFor(() => expect(captured.models.modelsRefresh).toBeTruthy());
+    await act(async () => { stagesRefresh().refresh(); });
 
     await waitFor(() => {
       expect(vi.mocked(settingsApi.refreshModels)).toHaveBeenCalledWith('primary');
     });
   });
 
-  it('surfaces a failed refresh on the reviewer section', async () => {
+  it('surfaces a failed refresh through the stage Refresh', async () => {
     mockGetSettings.mockResolvedValue(makeSettings(secondaryReview));
     vi.mocked(settingsApi.refreshModels).mockRejectedValue(new Error('No secondary provider configured'));
     renderSettings();
 
-    await waitFor(() => expect(captured.reviewer.modelsRefresh).toBeTruthy());
-    await act(async () => { reviewerRefresh().refresh(); });
+    await waitFor(() => expect(captured.models.modelsRefresh).toBeTruthy());
+    await act(async () => { stagesRefresh().refresh(); });
 
     await waitFor(() => {
-      expect(reviewerRefresh().error).toBe('No secondary provider configured');
+      expect(stagesRefresh().error).toBe('No secondary provider configured');
     });
   });
 });
@@ -432,17 +400,5 @@ describe('Settings: stage catalog refresh', () => {
     });
     const slots = vi.mocked(settingsApi.refreshModels).mock.calls.map((c) => c[0]);
     expect(new Set(slots)).toEqual(new Set(['primary', 'secondary']));
-  });
-
-  it('keeps a failed stage refresh out of the reviewer section', async () => {
-    mockGetSettings.mockResolvedValue(makeSettings(mixedSlots));
-    vi.mocked(settingsApi.refreshModels).mockRejectedValue(new Error('provider refused'));
-    renderSettings();
-
-    await waitFor(() => expect(captured.models.modelsRefresh).toBeTruthy());
-    await act(async () => { stagesRefresh().refresh(); });
-
-    await waitFor(() => expect(stagesRefresh().error).toBe('provider refused'));
-    expect(reviewerRefresh().error).toBeNull();
   });
 });

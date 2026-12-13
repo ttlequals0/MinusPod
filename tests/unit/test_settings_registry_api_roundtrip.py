@@ -295,3 +295,16 @@ def test_audio_feed_api_null_inherits_and_false_is_retained(client, temp_db, fee
     assert temp_db.resolve_audio_output('example-feed') == {
         'replacement_sound_enabled': True, 'mp3_stream_copy_enabled': False,
     }
+
+
+def test_audio_normalize_override_api(client, temp_db):
+    temp_db.create_podcast('example-feed', 'https://example.com/feed.xml')
+    route = '/api/v1/feeds/example-feed'
+    assert client.patch(route, json={'audioNormalizeOverride': True}).status_code == 200
+    assert client.get(route).get_json()['audioNormalizeOverride'] is True
+    assert client.patch(route, json={'audioNormalizeOverride': False}).status_code == 200
+    assert client.get(route).get_json()['audioNormalizeOverride'] is False
+    assert client.patch(route, json={'audioNormalizeOverride': 'true'}).status_code == 400
+    assert client.get(route).get_json()['audioNormalizeOverride'] is False
+    assert client.patch(route, json={'audioNormalizeOverride': None}).status_code == 200
+    assert client.get(route).get_json()['audioNormalizeOverride'] is None

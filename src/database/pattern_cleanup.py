@@ -23,7 +23,7 @@ QUEUED_PATTERNS_SQL = ("SELECT id, is_active, source, cleanup_reviewed_hash, cle
 _JSON_FIELDS = ('reasons', 'payload', 'before', 'applied')
 _PATTERN_SUMMARY_FIELDS = (
     'scope', 'podcast_id', 'network_id', 'text_template', 'confirmation_count',
-    'false_positive_count', 'last_matched_at', 'created_at', 'is_active', 'category')
+    'false_positive_count', 'last_matched_at', 'created_at', 'is_active', 'category', 'source')
 
 
 CLEANUP_STATS_KINDS = ('retire', 'flag', 'unnamed_sponsor')

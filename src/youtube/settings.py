@@ -35,6 +35,8 @@ DEFAULTS = {
     'youtube_ytdlp_extra_args': '',
     'youtube_proxy_url': '',
     'youtube_sb_submit_enabled': False,
+    'youtube_sb_vote_enabled': False,
+    'youtube_sb_recheck_enabled': True,
 }
 
 
@@ -69,7 +71,9 @@ class YouTubeSettings:
     ytdlp_extra_args: str
     proxy_url: str = ''
     sb_submit_enabled: bool = False
+    sb_vote_enabled: bool = False
     ceiling_llm_fallback: bool = True
+    sb_recheck_enabled: bool = True
 
     @property
     def ceiling_applies(self) -> bool:
@@ -102,8 +106,10 @@ def load_global(db) -> YouTubeSettings:
         ytdlp_extra_args=db.get_setting('youtube_ytdlp_extra_args') or '',
         proxy_url=db.get_setting('youtube_proxy_url') or '',
         sb_submit_enabled=db.get_setting_bool('youtube_sb_submit_enabled', d['youtube_sb_submit_enabled']),
+        sb_vote_enabled=db.get_setting_bool('youtube_sb_vote_enabled', d['youtube_sb_vote_enabled']),
         ceiling_llm_fallback=db.get_setting_bool(
             'youtube_ceiling_llm_fallback', d['youtube_ceiling_llm_fallback']),
+        sb_recheck_enabled=db.get_setting_bool('youtube_sb_recheck_enabled', d['youtube_sb_recheck_enabled']),
     )
 
 

@@ -52,7 +52,7 @@ def build_payload(video_id: str, user_id: str, markers: list[dict]) -> dict:
     }
 
 
-def _retry_after_seconds(resp) -> int:
+def retry_after_seconds(resp) -> int:
     """The upstream's whole-second Retry-After, capped; the default when absent or not a positive integer."""
     raw = str(resp.headers.get('Retry-After', '')).strip()
     if raw.isascii() and raw.isdigit() and int(raw) > 0:
@@ -75,7 +75,7 @@ def submit(payload: dict, *, timeout: float = _TIMEOUT_S) -> tuple[str, str, lis
             body = []
         return status, '', [s for s in body if isinstance(s, dict)] if isinstance(body, list) else [], None
     detail = (resp.text or '')[:200]
-    retry = _retry_after_seconds(resp) if status == 'rate_limited' else None
+    retry = retry_after_seconds(resp) if status == 'rate_limited' else None
     return status or 'error', detail if status else f'HTTP {resp.status_code}: {detail}', [], retry
 
 

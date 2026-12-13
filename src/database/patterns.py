@@ -271,7 +271,7 @@ class PatternMixin:
         return {row['id']: _row_with_category(dict(row)) for row in cursor.fetchall()}
 
     def find_pattern_by_text(self, text_template: str, podcast_id: str = None) -> dict | None:
-        """Find an existing own (local or imported) pattern with the same text_template (for deduplication)."""
+        """Find an existing own (local, imported or sponsorblock) pattern with the same text_template (for deduplication)."""
         conn = self.get_connection()
         if podcast_id:
             cursor = conn.execute(
@@ -445,7 +445,7 @@ class PatternMixin:
         return [dict(r) for r in rows]
 
     def get_patterns_by_source(self, source: str, active_only: bool = True) -> list[dict]:
-        """List ad patterns filtered by source ('local'|'community'|'imported')."""
+        """List ad patterns filtered by source ('local'|'community'|'imported'|'sponsorblock')."""
         conn = self.get_connection()
         query = "SELECT * FROM ad_patterns WHERE source = ?"
         params: list = [source]

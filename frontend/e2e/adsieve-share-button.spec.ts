@@ -55,7 +55,7 @@ for (const { width, scale } of CASES) {
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
       await shoot(page, `button/${width}-${scale}-header`);
       await share.click();
-      const dialog = page.getByRole('dialog', { name: 'Export patterns' });
+      const dialog = page.getByRole('dialog', { name: 'Share to AdSieve' });
       await expect(dialog.getByRole('button', { name: 'Submit to AdSieve' })).toBeVisible();
       await expect(dialog.getByText('ready', { exact: false }).first()).toBeVisible();
       await shoot(page, `button/${width}-${scale}-contributing`);

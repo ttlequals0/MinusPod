@@ -1,4 +1,5 @@
 """Tests for the tiered known-pattern hint injected into the pass-1 prompt."""
+import pytest
 from tests.app_bootstrap import bootstrap
 bootstrap('known_pattern_hint_test_')
 
@@ -117,15 +118,40 @@ def _mark(sponsor, **extra):
             'category': 'sponsor', **extra}
 
 
-def test_sponsorblock_label_sponsor_mark_makes_no_pattern_attempt():
+@pytest.mark.parametrize('category', ['intro', 'outro', 'recap', 'interaction'])
+def test_sponsorblock_non_sponsor_label_mark_makes_no_pattern_attempt(category):
     d = _learner()
     segs = [{'start': 10.0, 'end': 60.0, 'text': 'this is a long sponsor read'}]
-    assert d.learn_from_detections([_mark('Intro', label_sponsor=True)], segs, 'example-podcast', 'a1b2c3d4e5f6') == 0
+    mark = _mark('Intro', label_sponsor=True, category=category)
+    assert d.learn_from_detections([mark], segs, 'example-podcast', 'a1b2c3d4e5f6') == 0
     d.text_pattern_matcher.create_patterns_from_ad.assert_not_called()
+
+
+@pytest.mark.parametrize('category', ['sponsor', 'self_promo'])
+def test_sponsorblock_unnamed_sponsor_or_self_promo_learns_sponsorless_sponsorblock_pattern(category):
+    d = _learner()
+    segs = [{'start': 10.0, 'end': 60.0, 'text': 'this is a long sponsor read'}]
+    mark = _mark('Sponsor read', label_sponsor=True, category=category)
+    assert d.learn_from_detections([mark], segs, 'example-podcast', 'a1b2c3d4e5f6') == 1
+    kwargs = d.text_pattern_matcher.create_patterns_from_ad.call_args.kwargs
+    assert kwargs['sponsor'] is None and kwargs['allow_unnamed'] is True
+    assert kwargs['source'] == 'sponsorblock' and kwargs['category'] == category
+    d.sponsor_service.find_sponsor_in_text.assert_not_called()
+
+
+def test_llm_marker_learns_with_local_source():
+    d = _learner(registry={'Acme'})
+    segs = [{'start': 10.0, 'end': 60.0, 'text': 'this is a long sponsor read'}]
+    mark = {'start': 10.0, 'end': 60.0, 'confidence': 0.95, 'detection_stage': 'claude', 'was_cut': True,
+            'sponsor': 'Acme', 'category': 'sponsor'}
+    assert d.learn_from_detections([mark], segs, 'example-podcast', 'a1b2c3d4e5f6') == 1
+    kwargs = d.text_pattern_matcher.create_patterns_from_ad.call_args.kwargs
+    assert kwargs['source'] == 'local' and kwargs['allow_unnamed'] is False
 
 
 def test_sponsorblock_mark_learns_registry_sponsor():
     d = _learner(registry={'Acme'})
     segs = [{'start': 10.0, 'end': 60.0, 'text': 'this is a long sponsor read'}]
     assert d.learn_from_detections([_mark('Acme')], segs, 'example-podcast', 'a1b2c3d4e5f6') == 1
-    assert d.text_pattern_matcher.create_patterns_from_ad.call_args.kwargs['sponsor'] == 'Acme'
+    kwargs = d.text_pattern_matcher.create_patterns_from_ad.call_args.kwargs
+    assert kwargs['sponsor'] == 'Acme' and kwargs['source'] == 'sponsorblock'

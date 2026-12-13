@@ -49,7 +49,7 @@ export const PROCESSING_MODE_ORDER: ProcessingMode[] = ['standard', 'keep_conten
 export const CREATE_PROCESSING_MODES = PROCESSING_MODE_ORDER.filter((m) => m !== 'cue_only');
 
 const KEEP_CONTENT_NONE_NOTE = 'Keep content runs as Standard while the LLM provider is set to None.';
-const STANDARD_NONE_TEXT = 'Detects ads with text patterns, audio fingerprints, audio cues and cross-fetch comparison, and cuts them out. The default for most feeds.';
+const STANDARD_NONE_TEXT = 'Cuts ads found by text patterns, audio fingerprints and SponsorBlock marks. Audio cues and cross-fetch comparison only assist. The default for most feeds.';
 export const KEEP_CONTENT_DISABLED_NOTE = `Keep content only is unavailable. ${LLM_DISABLED_REASON}`;
 
 // Hint for the selected mode; under None, keep_content and standard describe model-free detection.

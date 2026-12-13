@@ -1349,6 +1349,7 @@ This feed removes short host-spoken asks, self-promotion, and sponsor thank-yous
 REPROCESS_SOURCE_JIT = 'jit'
 REPROCESS_SOURCE_DEGRADED = 'degraded'
 REPROCESS_SOURCE_POLICY = 'policy'
+REPROCESS_SOURCE_SB_RECHECK = 'sb_recheck'
 # Sources the pipeline wrote for itself; a NULL source means a person.
 PIPELINE_REPROCESS_SOURCES = (REPROCESS_SOURCE_JIT, REPROCESS_SOURCE_DEGRADED)
 

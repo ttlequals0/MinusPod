@@ -10,6 +10,7 @@ const mockGetPatterns = vi.fn().mockResolvedValue([]);
 const mockGetPattern = vi.fn();
 const mockPreview = vi.fn();
 const mockVote = vi.fn();
+const mockProtectPattern = vi.fn();
 const mockGetDetections = vi.fn().mockResolvedValue({
   detections: [], total: 0, page: 1, totalPages: 1, limit: 20,
   counts: {
@@ -28,6 +29,7 @@ vi.mock('../api/patterns', async (importOriginal) => ({
   getPattern: (...a: unknown[]) => mockGetPattern(...a),
   voteOnPattern: (...a: unknown[]) => mockVote(...a),
   previewExportBundle: (...a: unknown[]) => mockPreview(...a),
+  protectPattern: (...a: unknown[]) => mockProtectPattern(...a),
   getPatternStats: vi.fn().mockResolvedValue({
     total: 0, active: 0, inactive: 0,
     by_scope: { global: 0, network: 0, platform: 4, podcast: 0 },
@@ -255,6 +257,17 @@ describe('PatternsPage tabs', () => {
     }
   });
 
+  it('offers a SponsorBlock source filter, shows its chip and no AdSieve controls', async () => {
+    mockGetPatterns.mockResolvedValueOnce([{ ...basePattern, id: 21, sponsor: 'Acme', source: 'sponsorblock' }]);
+    renderPage();
+    const card = (await screen.findAllByRole('button', { name: /View pattern 21:/ }))[0].parentElement as HTMLElement;
+    expect(within(card).getByText('SponsorBlock')).toBeTruthy();
+    expect(within(card).queryByRole('button', { name: /Protect|Upvote|Downvote/ })).toBeNull();
+    const select = screen.getByLabelText('Source') as HTMLSelectElement;
+    expect(Array.from(select.options).map((o) => o.textContent)).toContain('SponsorBlock');
+    expect(Array.from(select.options).some((o) => o.value === 'sponsorblock')).toBe(true);
+  });
+
   it('shows a Stale badge on a stale community pattern', async () => {
     mockGetPatterns.mockResolvedValueOnce([
       {
@@ -316,13 +329,40 @@ describe('PatternsPage community matching switch', () => {
     protected_from_sync: protectedFromSync, trust: 'active',
   });
 
-  it('shows the banner and a Not used badge on unprotected community rows only', async () => {
+  it('shows the banner with a link to AdSieve settings and a Not used badge on unprotected community rows only', async () => {
     mockSyncStatus.mockResolvedValueOnce({ communityPatternsMatchingEnabled: false, lastRun: null });
     mockGetPatterns.mockResolvedValueOnce([community(1, 0), community(2, 1)]);
     renderPage();
     expect(await screen.findByText(/is off, so AdSieve patterns are not matched/)).toBeDefined();
+    expect(screen.getByRole('link', { name: 'Change this in Settings' }).getAttribute('href')).toBe('/settings#adsieve');
     // One badge in the card list and one in the table, for the unprotected row only.
     expect(screen.getAllByText('Not used')).toHaveLength(2);
+  });
+
+  it('shows a dismissible alert when toggling protect fails', async () => {
+    mockSyncStatus.mockResolvedValueOnce({ communityPatternsMatchingEnabled: true, lastRun: null });
+    mockGetPatterns.mockResolvedValueOnce([community(1, 0)]);
+    mockProtectPattern.mockRejectedValueOnce(new Error('Could not protect pattern'));
+    const user = userEvent.setup();
+    renderPage();
+    const protectBtn = (await screen.findAllByRole('button', { name: 'Protect from sync' }))[0];
+    await user.click(protectBtn);
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('Could not protect pattern');
+    await user.click(within(alert).getByRole('button', { name: 'Dismiss error' }));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('only adds ellipsis when pattern text_template exceeds truncation limits', async () => {
+    mockGetPatterns.mockResolvedValueOnce([
+      { ...basePattern, id: 51, sponsor: 'Shorty', text_template: 'Short template' },
+      { ...basePattern, id: 52, sponsor: 'Longy', text_template: 'z'.repeat(90) },
+    ]);
+    renderPage();
+    expect(await screen.findAllByText('Short template')).toHaveLength(2);
+    expect(screen.queryByText('Short template...')).toBeNull();
+    expect(screen.getByText(`${'z'.repeat(80)}...`)).toBeDefined();
+    expect(screen.getByText(`${'z'.repeat(60)}...`)).toBeDefined();
   });
 
   it('shows neither while the switch is on', async () => {
@@ -360,7 +400,8 @@ describe('PatternsPage Share to AdSieve button', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Share to AdSieve' }));
     expect(await screen.findByRole('button', { name: 'Submit to AdSieve' })).toBeDefined();
     expect(mockPreview).toHaveBeenCalledWith([3], undefined);
-    expect(screen.queryByText('Share to AdSieve')).toBeNull();
+    expect(screen.getByRole('dialog', { name: 'Share to AdSieve' })).toBeDefined();
+    expect(screen.getByRole('button', { name: 'Share to AdSieve' }).textContent).toBe('Share');
   });
 
   it.each([

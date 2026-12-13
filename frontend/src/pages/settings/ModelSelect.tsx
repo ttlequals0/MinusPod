@@ -20,6 +20,8 @@ interface ModelSelectProps {
   inheritValue?: string;
   // Spans three rows of a grid parent so label row, control and notes line up with a sibling.
   aligned?: boolean;
+  // Greys the select and free-text field; the value is kept.
+  disabled?: boolean;
 }
 
 // A saved model id the catalog does not list, or no catalog at all, would
@@ -32,13 +34,13 @@ function renderOrphan(value: string, models: ClaudeModel[] | undefined) {
 }
 
 function ModelSelect({
-  id, label, value, catalog, onChange, description, inheritLabel, inheritValue = '', aligned,
+  id, label, value, catalog, onChange, description, inheritLabel, inheritValue = '', aligned, disabled,
 }: ModelSelectProps) {
   // Free-text toggle lets proxies, private deployments and new model ids in
   // despite the catalog only listing what the provider advertises.
   const [typed, setTyped] = useState(false);
   // A disabled group (LLM provider None) is not editable, so a blank model is not an error there.
-  const groupDisabled = useGroupDisabled();
+  const groupDisabled = useGroupDisabled() || Boolean(disabled);
   const unset = !value && (!inheritLabel || inheritValue !== '');
   const notConfigured = unset && !groupDisabled;
   const requiredMessageId = `${id}-required-message`;
@@ -51,6 +53,7 @@ function ModelSelect({
         <button
           type="button"
           onClick={() => setTyped(!typed)}
+          disabled={disabled}
           className={`${btnBase} ${btnGhost} text-primary`}
         >
           {typed ? 'Choose from list' : 'Type a model ID'}
@@ -68,6 +71,7 @@ function ModelSelect({
             ? `Blank: ${inheritLabel.toLowerCase()}`
             : "Provider's exact model ID"}
           spellCheck={false}
+          disabled={disabled}
           autoComplete="off"
           className={`${inputBase} w-full`}
         />
@@ -76,9 +80,10 @@ function ModelSelect({
           id={id}
           value={value}
           onChange={(e) => onChange(e.target.value)}
+          disabled={disabled}
           aria-invalid={notConfigured || undefined}
           aria-describedby={[notConfigured ? requiredMessageId : "", description ? `${id}-help` : ""].filter(Boolean).join(" ") || undefined}
-          className={`w-full min-h-11 sm:min-h-0 ${selectBase}`}
+          className={`w-full min-h-11 sm:min-h-0 ${selectBase} disabled:opacity-50`}
         >
           {inheritLabel && <option value={inheritValue}>{inheritLabel}</option>}
           {unset && <option value="">Not configured</option>}

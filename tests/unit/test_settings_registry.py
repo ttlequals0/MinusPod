@@ -91,7 +91,7 @@ SEED_SNAPSHOT = {
     'differential_fetch_mode': 'auto',
     'skip_second_pass': 'false',
     'transcript_differential_enabled': 'true',
-    'enable_ad_review': 'false',
+    'enable_ad_review': 'true',
     'keep_original_audio': 'true',
     'learning_min_confidence': '0.85',
     'learning_min_confidence_long': '0.92',
@@ -218,6 +218,8 @@ SEED_SNAPSHOT = {
     'youtube_ytdlp_extra_args': '',
     'youtube_proxy_url': '',
     'youtube_sb_submit_enabled': 'false',
+    'youtube_sb_vote_enabled': 'false',
+    'youtube_sb_recheck_enabled': 'true',
 }
 
 # The pre-registry bulk reset endpoint reset exactly these keys (62 hand-enumerated + 23 stage tunables via
@@ -403,7 +405,7 @@ class TestSeedSnapshot:
             'artwork_watermark_enabled': 'false',
             'audio_bitrate': '128k',
             'auto_process_enabled': 'true',
-            'enable_ad_review': 'false',
+            'enable_ad_review': 'true',
             'feed_auth_enabled': 'false',
             'llm_provider': 'anthropic',
             'max_artwork_bytes': '26214400',
@@ -506,7 +508,7 @@ class TestGetDefaults:
         expected = {
             'minCutConfidence': 0.80,
             'maxFeedEpisodes': 300,
-            'enableAdReview': False,
+            'enableAdReview': True,
             'reviewModel': 'same_as_pass',
             'reviewMaxBoundaryShift': 60,
             'vttTranscriptsEnabled': True,

@@ -1,7 +1,8 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { PodpingCheck, SystemStatus } from '../api/types';
-import { getSystemStatus, requestPodpingCheck } from '../api/settings';
+import { getSettings, getSystemStatus, requestPodpingCheck } from '../api/settings';
+import { shouldRecommendReviewer } from '../hooks/reviewerRecommended';
 import { formatDateTime, plural } from '../utils/format';
 import ChevronCaret from './ChevronCaret';
 import { FAILOVER_TARGETS, FAILOVER_TARGET_LABELS, type FailoverTargetName } from '../api/failover';
@@ -325,6 +326,8 @@ function SystemHealthPanel({ status, sectionVisible }: { status: SystemStatus; s
     enabled: open && sectionVisible && !!status.patternServer,
     refetchInterval: PROBE_REFETCH_MS,
   });
+  const settings = useQuery({ queryKey: ['settings'], queryFn: getSettings, enabled: open });
+  const reviewerOff = shouldRecommendReviewer(settings.data);
   const patternServer = (open && sectionVisible ? probe.data?.patternServer : null) ?? status.patternServer;
   if (!status.transcriber && !status.podping && !status.feedRefresh && !status.failover && !status.patternServer) return null;
   const overall = rollupHealth(status);
@@ -357,6 +360,7 @@ function SystemHealthPanel({ status, sectionVisible }: { status: SystemStatus; s
           {status.feedRefresh && <FeedRefreshRow f={status.feedRefresh} />}
           {status.failover && <FailoverRow status={status} />}
           {patternServer && <PatternServerRow p={patternServer} />}
+          {reviewerOff && <Row tone="neutral" label="Ad reviewer" detail="off (recommended)" />}
           <FeedProblems />
         </div>
       )}

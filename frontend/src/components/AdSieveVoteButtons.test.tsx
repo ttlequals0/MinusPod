@@ -36,7 +36,7 @@ beforeEach(() => {
 });
 
 describe('AdSieveVoteButtons', () => {
-  it.each([['local'], ['imported']])('renders nothing on a %s pattern', (source) => {
+  it.each([['local'], ['imported'], ['sponsorblock']])('renders nothing on a %s pattern', (source) => {
     const { container } = renderButtons(pattern({ source: source as AdPattern['source'], community_id: null }));
     expect(container.firstChild).toBeNull();
   });

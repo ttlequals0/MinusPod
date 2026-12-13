@@ -464,7 +464,7 @@ def test_resolve_video_api_empty_items_falls_back_to_ytdlp():
 
 def test_list_single_video_via_ytdlp_keeps_a_short_and_skips_the_playlist():
     with patch.object(discovery.ytdlp, 'run', return_value=_completed(YT_DLP_VIDEO)) as run, \
-            patch.object(discovery, '_playlist_for') as playlist_for:
+            patch.object(discovery, '_playlists_for') as playlist_for:
         episodes = discovery.list_videos(_db(), _podcast('video', 'abc123def45'), limit=50)
     assert not playlist_for.called
     assert [e['video_id'] for e in episodes] == ['abc123def45']
@@ -707,3 +707,69 @@ def test_search_falls_back_to_ytdlp_when_api_fails():
             patch.object(discovery, '_ytdlp_json', side_effect=_fake_ytdlp(entries)):
         results = discovery.search_sources(_db(key='k'), 'example show')
     assert [r['id'] for r in results] == [PL_PLAIN]
+
+
+CHANNEL = 'UCabcdefghijklmnopqrstuv'
+MISSING = _completed({}, code=1, stderr='ERROR: [youtube:tab] UULFabc: The playlist does not exist.')
+STREAMS_LISTING = {'entries': [
+    {'id': 'vid000000010', 'title': 'Past stream', 'duration': 7200, 'live_status': 'was_live', 'upload_date': '20261020'},
+    {'id': 'vid000000011', 'title': 'Upcoming', 'duration': None, 'live_status': 'is_upcoming', 'upload_date': '20261022'},
+    {'id': 'vid000000012', 'title': 'Live now', 'duration': None, 'live_status': 'is_live', 'upload_date': '20261023'},
+]}
+
+
+def test_ytdlp_missing_longform_playlist_lists_streams():
+    with patch.object(discovery.ytdlp, 'run', side_effect=[MISSING, _completed(STREAMS_LISTING)]) as run:
+        episodes = discovery.list_videos(_db(), _podcast('channel', CHANNEL), limit=50)
+    assert 'list=UULF' in run.call_args_list[0].args[0][-1]
+    assert 'list=UULV' + CHANNEL[2:] in run.call_args_list[1].args[0][-1]
+    assert [e['video_id'] for e in episodes] == ['vid000000010']
+
+
+def test_api_missing_playlist_skips_ytdlp_retry():
+    missing = _resp(404, '{"error": {"errors": [{"reason": "playlistNotFound"}]}}')
+    with patch.object(discovery, 'safe_get', return_value=missing), \
+            patch.object(discovery.ytdlp, 'run') as run:
+        with pytest.raises(discovery.PlaylistMissing):
+            discovery.list_videos(_db('KEY'), _podcast('channel', CHANNEL), limit=50)
+    assert not run.called
+
+
+def test_api_streams_fallback_uses_the_streams_playlist():
+    missing = _resp(404, '{"error": {"errors": [{"reason": "playlistNotFound"}]}}')
+    with patch.object(discovery, 'safe_get', side_effect=[missing, _resp(), _resp()]) as get, \
+            patch.object(discovery, 'read_response_capped', side_effect=_api_pages()):
+        discovery.list_videos(_db('KEY'), _podcast('channel', CHANNEL), limit=50)
+    assert 'playlistId=UULF' in get.call_args_list[0].args[0]
+    assert 'playlistId=UULV' in get.call_args_list[1].args[0]
+
+
+def test_transient_error_does_not_fall_back_to_streams():
+    err = _completed({}, code=1, stderr='ERROR: HTTP Error 503: Service Unavailable')
+    with patch.object(discovery.ytdlp, 'run', return_value=err) as run:
+        with pytest.raises(discovery.DiscoveryError):
+            discovery.list_videos(_db(), _podcast('channel', CHANNEL), limit=50)
+    assert run.call_count == 1
+
+
+def test_private_playlist_does_not_fall_back_to_streams():
+    err = _completed({}, code=1, stderr='ERROR: This playlist is private')
+    with patch.object(discovery.ytdlp, 'run', return_value=err) as run:
+        with pytest.raises(discovery.SourceNotFound):
+            discovery.list_videos(_db(), _podcast('channel', CHANNEL), limit=50)
+    assert run.call_count == 1
+
+
+def test_missing_playlist_with_shorts_on_or_user_playlist_has_no_fallback():
+    for podcast in (_podcast('channel', CHANNEL, shorts=1), _podcast()):
+        with patch.object(discovery.ytdlp, 'run', return_value=MISSING) as run:
+            with pytest.raises(discovery.PlaylistMissing):
+                discovery.list_videos(_db(), podcast, limit=50)
+        assert run.call_count == 1
+
+
+def test_missing_streams_playlist_too_surfaces_the_error():
+    with patch.object(discovery.ytdlp, 'run', return_value=MISSING) as run:
+        with pytest.raises(discovery.PlaylistMissing):
+            discovery.list_videos(_db(), _podcast('channel', CHANNEL), limit=50)
+    assert run.call_count == 2

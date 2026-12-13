@@ -110,15 +110,16 @@ class TestRunTimeRule:
         db = self.FakeDb(enable_ad_review='true', llm_provider='typesafe', claude_model='jev-latest')
         ctx = run_context.begin('feed', 'ep1')
         try:
-            with caplog.at_level('WARNING'):
+            with caplog.at_level('INFO'):
                 assert review._reviewer_will_run(db, 1, 'feed', 'ep1') is False
                 assert review._reviewer_will_run(db, 2, 'feed', 'ep1') is False
         finally:
             run_context.end(ctx)
         warnings = [r.message for r in caplog.records if 'Reviewer skipped' in r.message]
         assert len(warnings) == 1
-        assert ('Reviewer skipped: the review provider is System One, which cannot review. '
-                'Choose an LLM provider under Settings > Ad reviewer.') in warnings[0]
+        assert ('Reviewer skipped: System One cannot review. '
+                'Pick a different review provider under Settings > AI models to use it.') in warnings[0]
+        assert all(r.levelname == 'INFO' for r in caplog.records if 'Reviewer skipped' in r.message)
 
     def test_disabled_reviewer_stays_silent(self, caplog):
         db = self.FakeDb(enable_ad_review='false', llm_provider='typesafe', claude_model='jev-latest')

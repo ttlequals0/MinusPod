@@ -1,5 +1,5 @@
 import { apiRequest } from './client';
-import { describePatternAudioOutcome, type FingerprintOutcome, type PatternScope } from './patterns';
+import { describePatternAudioOutcome, type FingerprintOutcome, type PatternScope, type PatternSource } from './patterns';
 import type { SegmentCategory } from '../utils/segmentCategory';
 
 export const patternCleanupQueryKey = ['patternCleanup'] as const;
@@ -109,6 +109,7 @@ interface CleanupBefore {
 interface CleanupPatternSummary {
   id: number;
   sponsor: string | null;
+  source?: PatternSource;
   scope: PatternScope;
   networkId: string | null;
   podcastTitle: string | null;

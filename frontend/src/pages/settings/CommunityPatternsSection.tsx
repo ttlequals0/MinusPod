@@ -26,7 +26,7 @@ import { useUnsavedChanges } from '../../hooks/useUnsavedChanges';
 import SavedBadge from './SavedBadge';
 import CommunitySnapshotList from './CommunitySnapshotList';
 import AdSieveIdentity from './AdSieveIdentity';
-import { btnBase, btnLg, btnSecondary, btnDestructive, btnDestructiveOutline } from '../../components/buttonStyles';
+import { btnBase, btnSecondary, btnDestructiveOutline } from '../../components/buttonStyles';
 import { subHeading } from '../../components/pageStyles';
 import { inputBase, labelBase, selectBase, underToggle } from '../../components/fieldStyles';
 import { DemoDisabled } from '../../components/DemoDisabled';
@@ -59,6 +59,15 @@ function describeServerChange(current: string, next: string): { host: string; sa
   }
 }
 
+type SaveMsg = { ok: boolean; text: string };
+
+function SaveFeedback({ msg }: { msg: SaveMsg | null }) {
+  if (!msg) return null;
+  return msg.ok
+    ? <SavedBadge />
+    : <p role="alert" className="text-sm text-destructive">{msg.text}</p>;
+}
+
 function CommunityPatternsSection() {
   const qc = useQueryClient();
   const { data, isLoading, consent } = useCommunitySyncStatus({
@@ -70,7 +79,10 @@ function CommunityPatternsSection() {
 
   const [urlDraft, setUrlDraft] = useState<string | null>(null);
   const [catDraft, setCatDraft] = useState<SegmentCategory[] | null>(null);
-  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  const [consentMsg, setConsentMsg] = useState<SaveMsg | null>(null);
+  const [freqMsg, setFreqMsg] = useState<SaveMsg | null>(null);
+  const [urlMsg, setUrlMsg] = useState<SaveMsg | null>(null);
+  const [categoriesMsg, setCategoriesMsg] = useState<SaveMsg | null>(null);
   const [serverChange, setServerChange] = useState<{ url: string; host: string; sameHost: boolean } | null>(null);
   const [confirmPurge, setConfirmPurge] = useState(false);
   const [purgeResult, setPurgeResult] = useState<string | null>(null);
@@ -100,19 +112,37 @@ function CommunityPatternsSection() {
 
   const save = useMutation({
     mutationFn: (args: Parameters<typeof updateCommunitySyncSettings>[0]) => updateCommunitySyncSettings(args),
-    onSuccess: () => { setMessage({ ok: true, text: 'Saved' }); refresh(); },
-    onError: (e: unknown) => setMessage({ ok: false, text: getErrorMessage(e, 'Could not save settings.') }),
+    onSuccess: refresh,
   });
-  const saveConsent = (value: CommunityConsent) => { setMessage(null); save.mutate({ consent: value }); };
+  const saveConsent = (value: CommunityConsent) => {
+    setConsentMsg(null);
+    save.mutate(
+      { consent: value },
+      {
+        onSuccess: () => setConsentMsg({ ok: true, text: 'Saved' }),
+        onError: (e: unknown) => setConsentMsg({ ok: false, text: getErrorMessage(e, 'Could not save settings.') }),
+      },
+    );
+  };
+  const saveFrequency = (frequency: CommunitySyncFrequency) => {
+    setFreqMsg(null);
+    save.mutate(
+      { frequency },
+      {
+        onSuccess: () => setFreqMsg({ ok: true, text: 'Saved' }),
+        onError: (e: unknown) => setFreqMsg({ ok: false, text: getErrorMessage(e, 'Could not save settings.') }),
+      },
+    );
+  };
   const saveUrl = useMutation({
     mutationFn: (serverUrl: string) => updateCommunitySyncSettings({ serverUrl }),
-    onSuccess: () => { setUrlDraft(null); setMessage({ ok: true, text: 'Saved' }); refresh(); },
-    onError: (e: unknown) => setMessage({ ok: false, text: getErrorMessage(e, 'Could not save the server URL.') }),
+    onSuccess: () => { setUrlDraft(null); setUrlMsg({ ok: true, text: 'Saved' }); refresh(); },
+    onError: (e: unknown) => setUrlMsg({ ok: false, text: getErrorMessage(e, 'Could not save the server URL.') }),
   });
   const saveCategories = useMutation({
     mutationFn: (list: SegmentCategory[]) => updateCommunitySyncSettings({ categories: list }),
-    onSuccess: () => { setCatDraft(null); setMessage({ ok: true, text: 'Saved' }); refresh(); },
-    onError: (e: unknown) => setMessage({ ok: false, text: getErrorMessage(e, 'Could not save categories.') }),
+    onSuccess: () => { setCatDraft(null); setCategoriesMsg({ ok: true, text: 'Saved' }); refresh(); },
+    onError: (e: unknown) => setCategoriesMsg({ ok: false, text: getErrorMessage(e, 'Could not save categories.') }),
   });
 
   const setMatching = useMutation({
@@ -140,11 +170,14 @@ function CommunityPatternsSection() {
       invalidatePatternLists(qc);
       refresh();
     },
-    onError: (e: unknown) =>
-      setPurgeResult(e instanceof Error ? `Could not remove patterns: ${e.message}` : 'Could not remove patterns.'),
+    onError: (e: unknown) => {
+      setPurgeResult(e instanceof Error ? `Could not remove patterns: ${e.message}` : 'Could not remove patterns.');
+      setConfirmPurge(false);
+    },
   });
 
   function toggleCategory(cat: SegmentCategory) {
+    setCategoriesMsg(null);
     setCatDraft(categories.includes(cat) ? categories.filter((c) => c !== cat) : [...categories, cat]);
   }
 
@@ -174,11 +207,7 @@ function CommunityPatternsSection() {
               />
             </DemoDisabled>
             {data.writesPaused && <WritesPausedNotice paused={data.writesPaused} />}
-            {message && (
-              message.ok
-                ? <SavedBadge />
-                : <p role="alert" className="text-sm text-destructive">{message.text}</p>
-            )}
+            <SaveFeedback msg={consentMsg} />
           </div>
 
           <div className="pt-3 border-t border-border space-y-2">
@@ -189,7 +218,7 @@ function CommunityPatternsSection() {
                 type="url"
                 className={`${inputBase} min-w-0 flex-1 max-w-md`}
                 value={url}
-                onChange={(e) => setUrlDraft(e.target.value)}
+                onChange={(e) => { setUrlMsg(null); setUrlDraft(e.target.value); }}
               />
               <DemoDisabled>
                 <button
@@ -197,6 +226,7 @@ function CommunityPatternsSection() {
                   className={`${btnBase} ${btnSecondary} shrink-0`}
                   disabled={saveUrl.isPending || url.trim() === '' || url === data.serverUrl}
                   onClick={() => {
+                    setUrlMsg(null);
                     const next = url.trim();
                     const change = describeServerChange(data.serverUrl, next);
                     if (change) setServerChange({ url: next, ...change });
@@ -207,6 +237,7 @@ function CommunityPatternsSection() {
                 </button>
               </DemoDisabled>
             </div>
+            <SaveFeedback msg={urlMsg} />
             {serverChange && (
               <ConfirmModal
                 title="Change the AdSieve server?"
@@ -245,13 +276,14 @@ function CommunityPatternsSection() {
                       id={freqId}
                       className={`${selectBase} w-auto`}
                       value={data.frequency}
-                      onChange={(e) => save.mutate({ frequency: e.target.value as CommunitySyncFrequency })}
+                      onChange={(e) => saveFrequency(e.target.value as CommunitySyncFrequency)}
                       disabled={save.isPending}
                     >
                       <option value="daily">Daily</option>
                       <option value="weekly">Weekly</option>
                     </select>
                   </DemoDisabled>
+                  <SaveFeedback msg={freqMsg} />
                 </div>
                 <div className="text-sm text-muted-foreground">
                   <div>
@@ -282,7 +314,7 @@ function CommunityPatternsSection() {
                   type="button"
                   onClick={() => syncNow.mutate()}
                   disabled={!receiving || syncNow.isPending || running}
-                  className={`${btnLg} ${btnSecondary}`}
+                  className={`${btnBase} ${btnSecondary}`}
                 >
                   {syncNow.isPending || running ? 'Syncing...' : 'Sync now'}
                 </button>
@@ -312,23 +344,27 @@ function CommunityPatternsSection() {
                   />
                 ))}
               </div>
-              <div className="flex items-center gap-2 max-sm:[&>*]:flex-auto">
+              <div className="flex flex-wrap items-center gap-2 max-sm:[&>*]:flex-auto">
                 <DemoDisabled>
                   <button
                     type="button"
                     className={`${btnBase} ${btnSecondary}`}
                     disabled={!categoriesDirty || categories.length === 0 || saveCategories.isPending}
-                    onClick={() => saveCategories.mutate(categories)}
+                    onClick={() => { setCategoriesMsg(null); saveCategories.mutate(categories); }}
                   >
                     {saveCategories.isPending ? 'Saving...' : 'Save categories'}
                   </button>
                 </DemoDisabled>
                 {categoriesDirty && (
-                  <button type="button" className={`${btnBase} ${btnSecondary}`} onClick={() => setCatDraft(null)}>
+                  <button type="button" className={`${btnBase} ${btnSecondary}`} onClick={() => { setCategoriesMsg(null); setCatDraft(null); }}>
                     Discard
                   </button>
                 )}
               </div>
+              <SaveFeedback msg={categoriesMsg} />
+              {categoriesDirty && categories.length === 0 && (
+                <p className="text-xs text-warning" role="status">Select at least one category.</p>
+              )}
             </div>
           )}
 
@@ -362,40 +398,33 @@ function CommunityPatternsSection() {
               Deletes every AdSieve pattern on this instance, including protected ones, and the sync history.
               Your own patterns are kept.
             </p>
+            <button
+              type="button"
+              onClick={() => { setPurgeResult(null); setConfirmPurge(true); }}
+              className={`${btnBase} ${btnDestructiveOutline}`}
+            >
+              Remove all AdSieve patterns
+            </button>
             {confirmPurge && (
-              <p className="text-sm text-foreground" data-testid="purge-comes-back">
-                {receiving
-                  ? `The next sync downloads the current AdSieve patterns again${data.nextSyncAt ? `, ${formatDateTime(data.nextSyncAt)}` : ''}.`
-                  : 'Receiving is off, so they do not come back until you turn it on.'}
-              </p>
-            )}
-            {confirmPurge ? (
-              <div className="flex items-center gap-2 max-sm:[&>*]:flex-auto">
-                <button
-                  type="button"
-                  onClick={() => purge.mutate()}
-                  disabled={purge.isPending}
-                  className={`${btnBase} ${btnDestructive}`}
-                >
-                  {purge.isPending ? 'Removing...' : 'Remove all patterns'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setConfirmPurge(false)}
-                  disabled={purge.isPending}
-                  className={`${btnBase} ${btnSecondary}`}
-                >
-                  Cancel
-                </button>
-              </div>
-            ) : (
-              <button
-                type="button"
-                onClick={() => { setPurgeResult(null); setConfirmPurge(true); }}
-                className={`${btnBase} ${btnDestructiveOutline}`}
+              <ConfirmModal
+                title="Remove all AdSieve patterns?"
+                confirmLabel="Remove all patterns"
+                busyLabel="Removing..."
+                destructive
+                pending={purge.isPending}
+                onCancel={() => setConfirmPurge(false)}
+                onConfirm={() => purge.mutate()}
               >
-                Remove all AdSieve patterns
-              </button>
+                <p>
+                  Deletes every AdSieve pattern on this instance, including protected ones, and the sync history.
+                  Your own patterns are kept.
+                </p>
+                <p data-testid="purge-comes-back">
+                  {receiving
+                    ? `The next sync downloads the current AdSieve patterns again${data.nextSyncAt ? `, ${formatDateTime(data.nextSyncAt)}` : ''}.`
+                    : 'Receiving is off, so they do not come back until you turn it on.'}
+                </p>
+              </ConfirmModal>
             )}
             {purgeResult && (
               <p className={`text-sm ${purgeResult.startsWith('Could not remove patterns') ? 'text-destructive' : 'text-success'}`}>

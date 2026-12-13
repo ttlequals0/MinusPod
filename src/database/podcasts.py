@@ -560,6 +560,7 @@ class PodcastMixin:
                 'low_ad_yield_action', 'episode_logs',
                 'retention_days_override', 'keep_original_audio_override',
                 'audio_replacement_sound_override', 'audio_mp3_stream_copy_override',
+                'audio_normalize_override',
                 'p20_channel_json', 'author', 'explicit', 'categories',
                 'artwork_failure_state',
                 'youtube_source_kind', 'youtube_source_id', 'youtube_include_shorts',
@@ -818,6 +819,11 @@ class PodcastMixin:
         per_feed = podcast.get('keep_original_audio_override') if podcast else None
         global_keep = (self.get_setting('keep_original_audio') or 'true').lower() != 'false'
         return effective_keep_original(per_feed, global_keep)
+
+    def resolve_audio_normalize(self, slug: str, podcast: dict | None = None) -> bool:
+        """Audio leveling for one feed: per-feed override if non-NULL, else the global setting."""
+        return self.resolve_feed_bool(
+            slug, 'audio_normalize_override', 'audio_normalize_enabled', podcast)
 
     def resolve_audio_output(self, slug: str, podcast: dict | None = None) -> dict:
         """Resolve sound and stream-copy choices for one feed."""

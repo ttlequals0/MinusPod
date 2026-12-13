@@ -37,6 +37,7 @@ from utils.llm_call import (
     call_llm, call_llm_for_window, schema_format_for, window_loss_class, window_stop_signal,
 )
 from utils.markers import (
+    is_sponsorblock_marker, learned_pattern_source,
     DAI_CORE_SPANS,
     DAI_PROBE_SPANS,
     HAS_UNPLACED_PATTERN_MEMBER,
@@ -784,6 +785,7 @@ def _pattern_match_evidence(match, kind: str) -> str:
 
 _SPONSOR_MATCH_STAGES = ('fingerprint', 'text_pattern')
 LEARNABLE_STAGES = frozenset({'claude', 'sponsorblock'})
+UNNAMED_LEARNING_CATEGORIES = frozenset({'sponsor', 'self_promo'})
 
 
 def _known_sponsor_matchers(ads: list[dict],
@@ -3017,8 +3019,8 @@ class AdDetector:
         if ad.get('_skip_pattern_learning'):
             return False
 
-        # A category label names no sponsor, so a text pattern from it is always rejected.
-        if ad.get('label_sponsor'):
+        # A category label names no sponsor; only a SponsorBlock sponsor or self-promo read is learned without one.
+        if ad.get('label_sponsor') and not self._learns_unnamed(ad):
             return False
 
         if ad.get('detection_stage') not in LEARNABLE_STAGES:
@@ -3052,6 +3054,11 @@ class AdDetector:
                 return False
 
         return True
+
+    @classmethod
+    def _learns_unnamed(cls, ad: dict) -> bool:
+        """A SponsorBlock sponsor or self-promo marker learns a sponsorless pattern when no name was found."""
+        return is_sponsorblock_marker(ad) and ad.get('category') in UNNAMED_LEARNING_CATEGORIES
 
     @staticmethod
     def _learning_candidates(ad: dict, min_piece_s: float) -> list[dict]:
@@ -3167,9 +3174,10 @@ class AdDetector:
 
     def _create_pattern_and_fingerprint(
         self, ad: dict, segments: list[dict], sponsor: str,
-        podcast_id: str, episode_id: str | None, audio_path: str | None, queue_cleanup: bool = False
+        podcast_id: str, episode_id: str | None, audio_path: str | None, queue_cleanup: bool = False,
+        allow_unnamed: bool = False,
     ) -> bool:
-        """Create a text pattern and optional audio fingerprint for an ad.
+        """Create a text pattern and optional audio fingerprint for an ad; a SponsorBlock marker stores source sponsorblock.
 
         Returns True if a pattern was created."""
         start, end = learning_bounds(ad)
@@ -3185,6 +3193,8 @@ class AdDetector:
                 category=ad.get('category'),
                 ad=ad,
                 queue_cleanup=queue_cleanup,
+                source=learned_pattern_source(ad),
+                allow_unnamed=allow_unnamed,
             )
 
             if pattern_ids:
@@ -3264,15 +3274,18 @@ class AdDetector:
             if not self._ad_passes_learning_filters(candidate, min_confidence):
                 continue
 
-            if candidate.get('_cut_down'):
+            unnamed = bool(candidate.get('label_sponsor'))
+            if unnamed:
+                sponsor = None
+            elif candidate.get('_cut_down'):
                 sponsor = self._cut_down_piece_sponsor(candidate, segments)
             else:
                 sponsor = self._resolve_sponsor_for_learning(candidate)
-            if not sponsor:
+            if not sponsor and not unnamed:
                 continue
 
-            if self._sponsor_blocked_by_gates(sponsor, active_pattern_sponsors, registry_names,
-                                              segments, learning_bounds(candidate)):
+            if sponsor and self._sponsor_blocked_by_gates(sponsor, active_pattern_sponsors, registry_names,
+                                                          segments, learning_bounds(candidate)):
                 continue
 
             if candidate.get('_member_of'):
@@ -3283,7 +3296,8 @@ class AdDetector:
             if queue_cleanup is None:
                 queue_cleanup = bool(self.db) and auto_review_can_run(self.db)
             if self._create_pattern_and_fingerprint(
-                candidate, segments, sponsor, podcast_id, episode_id, audio_path, queue_cleanup
+                candidate, segments, sponsor, podcast_id, episode_id, audio_path, queue_cleanup,
+                allow_unnamed=unnamed,
             ):
                 patterns_created += 1
 

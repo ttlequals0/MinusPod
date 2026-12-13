@@ -1,4 +1,5 @@
 """SponsorBlock gate: schedule YouTube episodes before they enter the queue."""
+import json
 import logging
 from datetime import datetime, timedelta
 
@@ -7,16 +8,22 @@ from config import (
 )
 from database.queue import compute_queue_priority
 from offline_queue import record_probe_state
-from utils.time import parse_iso_utc, utc_now
+from utils.constants import REPROCESS_SOURCE_SB_RECHECK
+from utils.json_fields import load_json_list
+from utils.markers import overlaps_any_span, parse_ad_markers
+from utils.time import overlap_ratio, parse_iso_utc, utc_now, utc_now_iso
 from youtube import settings as yt_settings, sponsorblock
 
 logger = logging.getLogger(__name__)
 
 BATCH = 50
 MAX_BACKOFF = timedelta(hours=24)
+# Terminal, but a cut episode keeps being re-checked until the watch ceiling.
 TERMINAL = ('llm', 'exhausted', 'done')
 IN_FLIGHT = ('pending', 'processing')
 RETRY_SOON = sponsorblock.RETRY_SOON
+# An existing marker covering this share of a new segment already decides that span.
+RECHECK_COVER_RATIO = 0.5
 
 
 def schedule_new_episode(db, slug, episode_id, resolved, published, podcast) -> bool:
@@ -26,9 +33,20 @@ def schedule_new_episode(db, slug, episode_id, resolved, published, podcast) -> 
     return db.schedule_sponsorblock_wait(slug, episode_id, due.isoformat())
 
 
+def _anchor(row):
+    return parse_iso_utc(row.get('published_at')) or parse_iso_utc(row.get('created_at'))
+
+
 def _ceiling_passed(row, resolved, now) -> bool:
-    anchor = parse_iso_utc(row.get('published_at')) or parse_iso_utc(row.get('created_at')) or now
+    anchor = _anchor(row) or now
     return now >= anchor + timedelta(days=resolved.watch_max_days)
+
+
+def recheck_at(episode, resolved, now) -> str | None:
+    """Next re-check of a cut episode, or None when disabled, undated or past the watch ceiling."""
+    if not resolved.sb_recheck_enabled or _anchor(episode) is None or _ceiling_passed(episode, resolved, now):
+        return None
+    return (now + timedelta(hours=resolved.watch_interval_hours)).isoformat()
 
 
 def _error_retry(state, resolved, now) -> datetime:
@@ -44,6 +62,7 @@ def transition(row, resolved, marks, now, passthrough=False) -> dict:
     """Pure SponsorBlock state machine: next state, schedule and queue intent for one row.
 
     marks: None when the request failed, else whether any usable marker remains after filtering.
+    A cut episode (done) only gets its next re-check time here; the re-check itself is _recheck_row.
     passthrough: no marks are needed, so any open row is released as exhausted.
     """
     state = row.get('sb_state') or 'waiting'
@@ -51,6 +70,9 @@ def transition(row, resolved, marks, now, passthrough=False) -> dict:
     watch_next = (now + timedelta(hours=resolved.watch_interval_hours)).isoformat()
     out = {'sb_state': state, 'sb_attempts': attempts, 'sb_next_check_at': None,
            'sb_last_error': None, 'queue': False}
+    if state == 'done':
+        out['sb_next_check_at'] = None if passthrough else recheck_at(row, resolved, now)
+        return out
     if state in TERMINAL:
         return out
     if passthrough:
@@ -104,13 +126,101 @@ def _safety_check_at(state, resolved, now) -> str:
     return (now + timedelta(hours=resolved.watch_interval_hours)).isoformat()
 
 
+def _recheck_candidates(db, row, marks, new_uuids) -> list[dict]:
+    """New usable SponsorBlock markers to cut: same filtering as a first fetch, minus rejected or already covered spans."""
+    found, _ = sponsorblock.to_markers(marks, row.get('original_duration'))
+    found = [m for m in found if m.get('sb_uuid') in new_uuids]
+    if not found:
+        return []
+    rejected = db.get_false_positive_corrections(row['podcast_id'], row['episode_id'])
+    existing = parse_ad_markers(db.get_episode_ad_markers_json(row['id'])) or []
+    out = []
+    for m in found:
+        if overlaps_any_span(rejected, m['start'], m['end']):
+            continue
+        if any(overlap_ratio(m['start'], m['end'], e['start'], e['end']) >= RECHECK_COVER_RATIO for e in existing):
+            continue
+        out.append(dict(m, sponsor=sponsorblock.SPONSORBLOCK_CATEGORY_LABELS.get(m['category']),
+                        label_sponsor=True))
+    return out
+
+
+def _queue_recheck_recut(db, row, podcast):
+    """Queue a recut that adds the stored new markers; the served episode stays published until it starts."""
+    db.upsert_episode(row['slug'], row['episode_id'], reprocess_mode='recut', reprocess_requested_at=utc_now_iso(),
+                      reprocess_source=REPROCESS_SOURCE_SB_RECHECK)
+    try:
+        queue_for_processing(db, row, podcast)
+    except Exception:
+        db.upsert_episode(row['slug'], row['episode_id'], reprocess_mode=None, reprocess_requested_at=None,
+                          reprocess_source=None)
+        db.release_recheck_markers(row['slug'], row['episode_id'])
+        raise
+
+
+def _recheck_outcome(db, row, marks, next_at):
+    """The row fields to settle after a re-check, plus the markers to cut and the new and fetched UUID sets."""
+    # Lazy: main_app builds Storage on import.
+    from main_app.pipeline import sponsorblock as sb_stage
+    slug, episode_id = row['slug'], row['episode_id']
+    fetched = {seg['UUID'] for seg in marks if seg.get('UUID')}
+    stored = row.get('sb_seen_uuids')
+    seen = set(load_json_list(stored))
+    new = fetched - seen
+    fields = {'sb_next_check_at': next_at, 'sb_last_error': None}
+    markers = []
+    if new:
+        fields['sb_seen_uuids'] = json.dumps(sorted(seen | fetched))
+        if stored is not None and row.get('original_duration'):
+            markers = _recheck_candidates(db, row, marks, new)
+    if markers and not sb_stage.recut_ready(slug, episode_id):
+        logger.info(f"[{slug}:{episode_id}] SponsorBlock re-check: {len(new)} new segment(s), no retained "
+                    f"original to recut; recorded as seen")
+        markers = []
+    if markers:
+        fields['sb_recut_markers'] = json.dumps(markers)
+    return fields, markers, new, fetched
+
+
+def _recheck_row(db, row, podcast, resolved, now) -> bool:
+    """Look a cut episode up again; True when the SponsorBlock request failed.
+
+    The seen set and the next check are written in one conditional update before anything is
+    queued, so a segment is acted on once per episode and two workers cannot both recut it.
+    """
+    slug, episode_id, pk = row['slug'], row['episode_id'], row['id']
+    expected = row.get('sb_next_check_at')
+    next_at = recheck_at(row, resolved, now)
+    if (next_at is None or row.get('status') != 'processed'
+            or db.auto_process_block(slug, podcast) is not None):
+        db.settle_sponsorblock_recheck(pk, expected, sb_next_check_at=next_at)
+        return False
+    marks = sponsorblock.fetch_segments(row['youtube_video_id']) if row.get('youtube_video_id') else []
+    if marks is None:
+        gap = min(timedelta(hours=resolved.watch_interval_hours), MAX_BACKOFF)
+        db.settle_sponsorblock_recheck(pk, expected, sb_next_check_at=(now + gap).isoformat(),
+                                       sb_last_error='SponsorBlock request failed')
+        return True
+    fields, markers, new, fetched = _recheck_outcome(db, row, marks, next_at)
+    if not db.settle_sponsorblock_recheck(pk, expected, **fields):
+        return False
+    if markers:
+        _queue_recheck_recut(db, row, podcast)
+        logger.info(f"[{slug}:{episode_id}] SponsorBlock re-check: {len(new)} new of {len(fetched)} "
+                    f"segment(s), recut queued with {len(markers)} marker(s)")
+    return False
+
+
 def _process_row(db, row, podcast, now, base, passthrough) -> bool:
     """Run one due row through the state machine; True when the SponsorBlock request failed."""
     slug, episode_id = row['slug'], row['episode_id']
-    if row.get('status') in IN_FLIGHT:
+    rechecking = row.get('sb_state') == 'done' and not passthrough
+    if row.get('status') in IN_FLIGHT or (rechecking and (row.get('reprocess_mode') or row.get('pending_recut_at'))):
         db.update_episode_sponsorblock_by_pk(row['id'], sb_next_check_at=(now + RETRY_SOON).isoformat())
         return False
     resolved = yt_settings.resolve_feed(db, podcast, base=base)
+    if rechecking:
+        return _recheck_row(db, row, podcast, resolved, now)
     marks, marks_present = [], False
     if not passthrough:
         marks = sponsorblock.fetch_segments(row['youtube_video_id']) if row.get('youtube_video_id') else []

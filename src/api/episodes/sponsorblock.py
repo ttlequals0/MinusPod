@@ -1,17 +1,21 @@
-"""Manual SponsorBlock submission: list reviewable segments and send the ones a person picks."""
+"""Manual SponsorBlock submission and voting: list reviewable segments, send the ones a person picks, vote on used segments."""
 
 import json
 import logging
 
 from flask import request
 
-from api import api, limiter, log_request, json_response, error_response, get_database, retry_after_response
+from api import (
+    api, limiter, log_request, json_response, error_response, coded_error_response, get_database,
+    retry_after_response,
+)
 from api.episodes.common import sponsorblock_block_reason
 from config import known_ad_evidence, normalize_segment_category
 from utils.json_fields import load_json_list
 from utils.markers import parse_ad_markers, spans_match
 from youtube import settings as yt_settings
 from youtube import sponsorblock_submit as sbs
+from youtube import sponsorblock_vote as sbv
 
 logger = logging.getLogger('podcast.api')
 
@@ -106,3 +110,28 @@ def sponsorblock_submit(slug, episode_id):
     if status == 'error':
         return json_response({'error': detail or 'SponsorBlock submission failed', 'results': results}, 502)
     return json_response({'results': results}, 200)
+
+
+@api.route('/feeds/<slug>/episodes/<episode_id>/sponsorblock/vote', methods=['POST'])
+@limiter.limit('30 per minute')
+@log_request
+def sponsorblock_vote(slug, episode_id):
+    """Vote up or down on a SponsorBlock segment used in the episode; the outcome is recorded on the episode."""
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return error_response('JSON body required', 400)
+    uuid = data.get('uuid')
+    if not isinstance(uuid, str) or not uuid.strip():
+        return error_response('uuid must be a non-empty string', 400)
+    db = get_database()
+    try:
+        record, retry_after = sbv.cast(db, slug, episode_id, uuid.strip(), data.get('vote'))
+    except sbv.VoteRefused as exc:
+        return coded_error_response(exc.message, exc.status, exc.code)
+    body = {'uuid': uuid.strip(), **record}
+    if record['status'] == 'sent':
+        return json_response(body)
+    if record.get('httpStatus') == 429:
+        return retry_after_response('SponsorBlock rate limited the vote', retry_after or sbs.RETRY_AFTER_DEFAULT_S,
+                                    429, in_body=True, extra={'vote': body})
+    return json_response({'error': record.get('detail') or 'SponsorBlock vote failed', 'vote': body}, 502)

@@ -15,7 +15,7 @@ from config import (
 from pattern_cleanup import auto_review_can_run
 from text_pattern_matcher import TextPatternMatcher, max_read_length
 from pattern_variants import merge_variants, variants_for_pattern
-from utils.pattern_merge import is_own, merge_refusal
+from utils.pattern_merge import is_own, merge_refusal, merged_source
 from utils.constants import (
     canonical_sponsor,
     is_sponsor_reasoning_rationale,
@@ -447,6 +447,7 @@ class PatternService:
                 intro_variants=merged_intros,
                 outro_variants=merged_outros,
                 source_language=merged_language,
+                source=merged_source(*patterns),
             )
 
             # Update confirmation count

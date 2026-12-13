@@ -4,6 +4,7 @@ import { selectBase, labelBase } from '../../components/fieldStyles';
 interface SlotOption {
   value: string;
   label: string;
+  disabled?: boolean;
 }
 
 // Secondary is listed only while the secondary provider is configured and enabled.
@@ -25,11 +26,12 @@ interface StageProviderSelectProps {
   options: SlotOption[];
   onChange: (slot: string) => void;
   secondaryEnabled: boolean;
+  disabled?: boolean;
   // Spans three rows of a grid parent so label row, control and notes line up with a sibling.
   aligned?: boolean;
 }
 
-function StageProviderSelect({ id, label, value, options, onChange, secondaryEnabled, aligned }: StageProviderSelectProps) {
+function StageProviderSelect({ id, label, value, options, onChange, secondaryEnabled, aligned, disabled }: StageProviderSelectProps) {
   // A stage saved on the secondary slot before it was turned off keeps that
   // value; hiding the option would misrepresent what is actually stored.
   const strandedOnSecondary = value === SLOT_SECONDARY && !secondaryEnabled;
@@ -47,10 +49,11 @@ function StageProviderSelect({ id, label, value, options, onChange, secondaryEna
         id={id}
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className={`w-full min-h-11 sm:min-h-0 ${selectBase}`}
+        disabled={disabled}
+        className={`w-full min-h-11 sm:min-h-0 ${selectBase} disabled:opacity-50`}
       >
         {shownOptions.map((o) => (
-          <option key={o.value} value={o.value}>{o.label}</option>
+          <option key={o.value} value={o.value} disabled={o.disabled}>{o.label}</option>
         ))}
       </select>
       <div>

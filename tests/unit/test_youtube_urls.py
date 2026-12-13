@@ -1,5 +1,5 @@
 import pytest
-from youtube.urls import Source, canonical_source_url, parse, source_url, uploads_playlist, watch_url
+from youtube.urls import Source, canonical_source_url, parse, source_url, watch_url, channel_playlists
 
 
 @pytest.mark.parametrize('text,expected', [
@@ -39,6 +39,7 @@ def test_helpers():
     assert canonical_source_url('playlist', 'PL1') == 'youtube://playlist/PL1'
     assert canonical_source_url('channel', 'UCx') == 'youtube://channel/UCx'
     assert watch_url('abc') == 'https://www.youtube.com/watch?v=abc'
-    assert uploads_playlist('UCabcdefghijklmnopqrstuv', include_shorts=False) == 'UULFabcdefghijklmnopqrstuv'
-    assert uploads_playlist('UCabcdefghijklmnopqrstuv', include_shorts=True) == 'UUabcdefghijklmnopqrstuv'
+    assert channel_playlists('UCabcdefghijklmnopqrstuv', include_shorts=False) == [
+        'UULFabcdefghijklmnopqrstuv', 'UULVabcdefghijklmnopqrstuv']
+    assert channel_playlists('UCabcdefghijklmnopqrstuv', include_shorts=True) == ['UUabcdefghijklmnopqrstuv']
     assert source_url(Source('video', 'abc123def45')) == 'https://www.youtube.com/watch?v=abc123def45'

@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { AdPattern, BundlePreview, PatternOverride, PatternOverrides } from '../api/patterns';
 import {
-  TIER_LABEL, isAdSievePattern, isEditedAdSieve, previewExportBundle,
+  TIER_LABEL, isAdSievePattern, isEditedAdSieve, isSponsorBlockPattern, previewExportBundle,
 } from '../api/patterns';
 import { startCommunitySync } from '../api/community';
 import { useCommunitySyncStatus } from '../hooks/useCommunitySyncStatus';
@@ -17,6 +17,8 @@ import { btnBase, btnOutline, btnPrimary } from './buttonStyles';
 import { apiUrl } from '../urlPrefix';
 import { DemoDisabled } from './DemoDisabled';
 import { Badge } from './Badge';
+import { ScopeBadge } from './ScopeBadge';
+import { PatternSourceBadge } from './PatternSourceBadge';
 import { patternSubjectName } from '../utils/segmentCategory';
 
 interface Props {
@@ -49,6 +51,7 @@ const SYNC_POLL_MS = 1000;
 const SYNC_WAIT_LIMIT_MS = 120 * SYNC_POLL_MS;
 
 function PatternExportDialogImpl({ patterns, onClose, onOpenPattern, initialDestination = 'download', checkOnOpen = false }: Omit<Props, 'open'>) {
+  const titleId = useId();
   const [destination, setDestination] = useState<Destination>(initialDestination);
   // Initial selection = every pattern in the current filter. The parent
   // remounts this component each open (see key= below), so useState
@@ -75,11 +78,12 @@ function PatternExportDialogImpl({ patterns, onClose, onOpenPattern, initialDest
   // Own patterns, and AdSieve patterns the operator edited: those go out as variants of their original.
   const visiblePatterns = useMemo(
     () => destination === 'community'
-      ? patterns.filter((p) => !isAdSievePattern(p) || isEditedAdSieve(p))
+      ? patterns.filter((p) => !isSponsorBlockPattern(p) && (!isAdSievePattern(p) || isEditedAdSieve(p)))
       : patterns,
     [patterns, destination],
   );
-  const hiddenAdSieve = destination === 'community' ? patterns.length - visiblePatterns.length : 0;
+  const skippedSponsorBlock = destination === 'community' ? patterns.filter(isSponsorBlockPattern).length : 0;
+  const hiddenAdSieve = destination === 'community' ? patterns.length - visiblePatterns.length - skippedSponsorBlock : 0;
 
   const effectiveSelection = useMemo(() => {
     const visibleIds = new Set(visiblePatterns.map((p) => p.id));
@@ -262,20 +266,35 @@ function PatternExportDialogImpl({ patterns, onClose, onOpenPattern, initialDest
   }
 
   const totalEligible = visiblePatterns.length;
+  const isReadinessPreview = phase === 'select' && destination === 'community' && !!preview;
+  let dialogTitle = 'Export patterns';
+  let dialogSubtitle: string | null = 'Pick the patterns to download or check for AdSieve sharing.';
+  if (phase === 'updating') {
+    dialogTitle = 'Share to AdSieve';
+    dialogSubtitle = 'Updating the AdSieve catalog...';
+  } else if (phase === 'review') {
+    dialogTitle = 'Share to AdSieve';
+    dialogSubtitle = null;
+  } else if (destination === 'community') {
+    dialogTitle = 'Share to AdSieve';
+    dialogSubtitle = isReadinessPreview
+      ? 'Review which patterns are ready before submitting.'
+      : 'Pick the patterns to check for AdSieve sharing.';
+  }
 
   return (
     <Modal
-      ariaLabel="Export patterns"
+      ariaLabelledBy={titleId}
       onClose={handleClose}
       closeOnBackdrop
       panelClassName="w-full max-w-2xl max-h-[80vh] flex flex-col text-card-foreground"
     >
-      <div className="p-6 pb-3 border-b border-border flex items-start justify-between gap-3">
+      <div className="p-4 pb-3 sm:p-6 sm:pb-3 border-b border-border flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <h2 className="text-lg font-semibold mb-1">Export patterns</h2>
-          <p className="text-sm text-muted-foreground">
-            Pick the patterns, then choose to download them or check them for sharing.
-          </p>
+          <h2 id={titleId} className={`text-lg font-semibold${dialogSubtitle ? ' mb-1' : ''}`}>{dialogTitle}</h2>
+          {dialogSubtitle && (
+            <p className="text-sm text-muted-foreground">{dialogSubtitle}</p>
+          )}
         </div>
         <CloseButton onClick={handleClose} label="Close dialog" />
       </div>
@@ -380,49 +399,50 @@ function PatternExportDialogImpl({ patterns, onClose, onOpenPattern, initialDest
                 Unchanged AdSieve patterns are left out; edit one to submit it as a variant.
               </p>
             )}
+            {skippedSponsorBlock > 0 && (
+              <p data-testid="sponsorblock-skipped" className="text-xs text-muted-foreground px-2 pb-2">
+                {skippedSponsorBlock} {skippedSponsorBlock === 1 ? 'pattern' : 'patterns'} learned from SponsorBlock data left out, which cannot be shared to AdSieve.
+              </p>
+            )}
             <ul className="space-y-1">
               {visiblePatterns.map((p) => (
                 <li key={p.id}>
-                  <label htmlFor={`pattern-export-${p.id}`} className="flex items-start gap-2 px-2 py-1.5 rounded hover:bg-accent/50 cursor-pointer">
-                    <Checkbox
-                      id={`pattern-export-${p.id}`}
-                      checked={effectiveSelection.has(p.id)}
-                      onChange={() => toggleOne(p.id)}
-                      className="mt-0.5"
-                      ariaLabel={`Select pattern ${p.id}`}
-                    />
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2 text-sm">
-                        <span className="font-mono text-xs text-muted-foreground">#{p.id}</span>
-                        <span className="font-medium">{patternSubjectName(p.sponsor, p.category) ?? UNKNOWN_SPONSOR}</span>
-                        <span className="text-xs text-muted-foreground">[{p.scope}]</span>
-                        {isAdSievePattern(p) && (
-                          <span className="text-xs text-c-teal">AdSieve</span>
-                        )}
-                        {patternOverrides[p.id] && destination === 'community' && (
-                          <span className="text-xs text-warning">override</span>
+                  <div className="flex items-start gap-2 px-2 py-1.5 rounded hover:bg-accent/50">
+                    <label htmlFor={`pattern-export-${p.id}`} className="flex flex-1 min-w-0 items-start gap-2 cursor-pointer">
+                      <Checkbox
+                        id={`pattern-export-${p.id}`}
+                        checked={effectiveSelection.has(p.id)}
+                        onChange={() => toggleOne(p.id)}
+                        className="mt-0.5"
+                        ariaLabel={`Select pattern ${p.id}`}
+                      />
+                      <div className="flex-1 min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5 text-sm">
+                          <span className="font-mono text-xs text-muted-foreground">#{p.id}</span>
+                          <span className="font-medium min-w-0 break-words">{patternSubjectName(p.sponsor, p.category) ?? UNKNOWN_SPONSOR}</span>
+                          <ScopeBadge pattern={p} truncate />
+                          {isAdSievePattern(p) && <PatternSourceBadge pattern={p} />}
+                          {patternOverrides[p.id] && destination === 'community' && (
+                            <Badge tone="warning">Edited</Badge>
+                          )}
+                        </div>
+                        {p.text_template && (
+                          <div className="text-xs text-muted-foreground truncate">
+                            {p.text_template.length > 100 ? `${p.text_template.substring(0, 100)}...` : p.text_template}
+                          </div>
                         )}
                       </div>
-                      {p.text_template && (
-                        <div className="text-xs text-muted-foreground truncate">
-                          {p.text_template.substring(0, 100)}...
-                        </div>
-                      )}
-                    </div>
+                    </label>
                     {destination === 'community' && !isAdSievePattern(p) && (
                       <button
                         type="button"
                         className={`shrink-0 ${btnBase} ${btnOutline}`}
-                        onClick={(e) => {
-                          e.preventDefault();
-                          e.stopPropagation();
-                          setExpandedRowId((prev) => (prev === p.id ? null : p.id));
-                        }}
+                        onClick={() => setExpandedRowId((prev) => (prev === p.id ? null : p.id))}
                       >
                         {expandedRowId === p.id ? 'Close' : 'Edit'}
                       </button>
                     )}
-                  </label>
+                  </div>
                   {destination === 'community' && expandedRowId === p.id && !isAdSievePattern(p) && (
                     <PatternExportEditRow
                       className="sm:ml-6 mt-1 mb-2"
@@ -668,14 +688,11 @@ function CommunityPreview({
             Back
           </button>
           {ready_count > 0 && contributing ? (
-            <>
-              <button type="button" onClick={onClose} className={`${dialogFooterBtn} ${btnOutline}`}>Close</button>
-              <DemoDisabled>
-                <button type="button" onClick={onSubmit} disabled={busy || chosen === 0} className={`${dialogFooterBtn} ${btnPrimary}`}>
-                  Submit to AdSieve
-                </button>
-              </DemoDisabled>
-            </>
+            <DemoDisabled>
+              <button type="button" onClick={onSubmit} disabled={busy || chosen === 0} className={`${dialogFooterBtn} ${btnPrimary}`}>
+                Submit to AdSieve
+              </button>
+            </DemoDisabled>
           ) : (
             <button
               type="button"

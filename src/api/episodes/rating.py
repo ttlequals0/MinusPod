@@ -14,6 +14,7 @@ from config import (
 )
 from pattern_audio import EpisodeAudio, store_pattern_audio
 from pattern_service import PatternService
+from youtube import sponsorblock_vote as sbv
 from utils.markers import parse_ad_markers, spans_match
 from utils.rating import parse_rating, stored_rating
 
@@ -137,6 +138,7 @@ def put_episode_rating(slug, episode_id):
     if rating == 'up' and confirm is not False:
         confirmed = _confirm_cut_markers(db, slug, episode_id)
         dismissed = _dismiss_held_markers(db, slug, episode_id, is_pending_review)
+        sbv.start_auto_upvote(db, slug, episode_id)
     return json_response({'rating': rating_json(db.get_episode(slug, episode_id)),
                           'confirmedMarkers': confirmed, 'dismissedMarkers': dismissed})
 

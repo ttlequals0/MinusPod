@@ -24,7 +24,7 @@ from utils.ttl_cache import TTLCache
 from utils.url import SSRFError
 from utils.youtube_fields import PLACEHOLDER_TITLES
 from youtube import download, settings as yt_settings, ytdlp
-from youtube.urls import Source, parse as parse_source, source_url, uploads_playlist, watch_url
+from youtube.urls import Source, parse as parse_source, source_url, channel_playlists, watch_url
 
 logger = logging.getLogger(__name__)
 
@@ -60,6 +60,10 @@ class SourceNotFound(DiscoveryError):
     pass
 
 
+class PlaylistMissing(SourceNotFound):
+    """The playlist itself does not exist, as opposed to a private or transient failure."""
+
+
 class QuotaExceeded(DiscoveryError):
     pass
 
@@ -92,6 +96,21 @@ def _proxies(proxy: str):
     return {'http': proxy, 'https': proxy} if proxy else None
 
 
+_YTDLP_PLAYLIST_MISSING = 'the playlist does not exist'
+
+
+def _is_playlist_missing(backend: str, text: str) -> bool:
+    """True when a failed listing says the playlist itself does not exist (Data API error JSON or yt-dlp stderr)."""
+    if backend == 'ytdlp':
+        return _YTDLP_PLAYLIST_MISSING in text.lower()
+    try:
+        errors = json.loads(text)['error']['errors']
+    except (ValueError, KeyError, TypeError):
+        return False
+    return isinstance(errors, list) and any(isinstance(e, dict) and e.get('reason') == 'playlistNotFound'
+                                            for e in errors)
+
+
 def _api_get(path: str, params: dict, key: str, *, proxy: str = '') -> dict:
     url = f"{API}/{path}?{urlencode(params)}"
     # Error text may embed the request URL, so messages carry only the exception type.
@@ -111,6 +130,8 @@ def _api_get(path: str, params: dict, key: str, *, proxy: str = '') -> dict:
     if status == 403 and 'quotaExceeded' in text:
         raise QuotaExceeded('YouTube Data API quota exceeded')
     if status == 404:
+        if _is_playlist_missing('api', text):
+            raise PlaylistMissing('Playlist not found')
         raise SourceNotFound('Playlist or channel not found')
     if status != 200:
         raise DiscoveryError(f'YouTube Data API error {status}')
@@ -131,6 +152,8 @@ def _ytdlp_json(url: str, extra: list[str], timeout: int, lang: str | None = Non
     if result.returncode != 0:
         error = ytdlp.trimmed_error(result.stderr)
         low = error.lower()
+        if _is_playlist_missing('ytdlp', error):
+            raise PlaylistMissing(error)
         if 'does not exist' in low or 'private' in low or 'unavailable' in low or 'not found' in low:
             raise SourceNotFound(error)
         raise DiscoveryError(error)
@@ -238,12 +261,13 @@ def _parse_api_source(key: str, source: Source, *, proxy: str = '') -> SourceInf
                       author=sn.get('title') or '')
 
 
-def _playlist_for(podcast: dict, include_shorts: bool) -> str:
+def _playlists_for(podcast: dict, include_shorts: bool) -> list[str]:
+    """Candidate playlist IDs in the order to try them."""
     kind = podcast.get('youtube_source_kind')
     if kind == 'channel':
-        return uploads_playlist(podcast['youtube_source_id'], include_shorts)
+        return channel_playlists(podcast['youtube_source_id'], include_shorts)
     if kind == 'playlist':
-        return podcast['youtube_source_id']
+        return [podcast['youtube_source_id']]
     raise ValueError(f"unsupported YouTube source kind: {kind}")
 
 
@@ -271,11 +295,21 @@ def list_videos(db, podcast: dict, limit: int, settings=None) -> list[dict]:
     if kind == 'video':
         return _list_single_video(db, podcast)
     include_shorts = bool(podcast.get('youtube_include_shorts'))
-    playlist_id = _playlist_for(podcast, include_shorts)
+    playlists = _playlists_for(podcast, include_shorts)
     longform = kind == 'channel' and not include_shorts
     # Uploads playlists are newest-first, so only a user playlist needs the whole list sorted.
     full = kind == 'playlist'
     hide_private = (settings or yt_settings.resolve_feed(db, podcast)).hide_private
+    for playlist_id in playlists:
+        try:
+            return _list_playlist(db, podcast, playlist_id, limit, include_shorts, longform, full, hide_private)
+        except PlaylistMissing:
+            if playlist_id == playlists[-1]:
+                raise
+            logger.info(f"[{podcast.get('slug')}] Playlist {playlist_id[:4]} is missing; trying the next one")
+
+
+def _list_playlist(db, podcast, playlist_id, limit, include_shorts, longform, full, hide_private) -> list[dict]:
     key = yt_settings.api_key(db)
     if key:
         try:
@@ -283,6 +317,8 @@ def list_videos(db, podcast: dict, limit: int, settings=None) -> list[dict]:
                                       hide_private=hide_private, proxy=ytdlp.configured_proxy(db))
             logger.info(f"[{podcast.get('slug')}] Listed {len(episodes)} video(s) via the YouTube Data API")
             return episodes
+        except PlaylistMissing:
+            raise
         except DiscoveryError as exc:
             logger.warning(f"[{podcast.get('slug')}] YouTube Data API failed ({type(exc).__name__}: {exc}); "
                            "listing with yt-dlp")

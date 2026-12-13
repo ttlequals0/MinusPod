@@ -482,7 +482,7 @@ SETTINGS_REGISTRY: dict[str, SettingSpec] = {
 
     # Ad reviewer (seeded; only the prompts are resettable)
     'enable_ad_review': SettingSpec(
-        default='false', seeded=True, resettable=False,
+        default='true', seeded=True, resettable=False,
         payload_key='enableAdReview', payload_kind='bool'),
     'review_model': SettingSpec(
         default='same_as_pass', seeded=True, resettable=False,
@@ -1398,6 +1398,7 @@ def iter_refreshable_defaults():
 
 
 HOLD_FOR_REVIEW_UPGRADE_MARKER = 'hold_for_review_default_upgrade'
+ENABLE_AD_REVIEW_GATE = 'enable_ad_review_default_on_v1'
 
 
 def migration_recorded(conn, name: str) -> bool:

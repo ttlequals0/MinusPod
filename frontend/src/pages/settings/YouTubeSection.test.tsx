@@ -31,7 +31,7 @@ vi.mock('../../api/youtube', () => ({
 }));
 
 const base: YouTubeSettings = {
-  enabled: false, apiKeyConfigured: false, sbSubmitEnabled: false, sbUserIdConfigured: false, sbUserIdGenerated: false, processDelayMinutes: 60, sbProbeAttempts: 6,
+  enabled: false, apiKeyConfigured: false, sbSubmitEnabled: false, sbVoteEnabled: false, sbRecheckEnabled: true, sbUserIdConfigured: false, sbUserIdGenerated: false, processDelayMinutes: 60, sbProbeAttempts: 6,
   sbProbeIntervalMinutes: 30, sbWatchIntervalHours: 6, sbWatchMaxDays: 7, llmFallback: true, ceilingLlmFallback: true, ceilingLlmFallbackApplies: false,
   captionsAsTranscript: true, hidePrivate: true, transcribeFallback: false, ytdlpExtraArgs: '', proxyUrl: '',
   ytdlp: { autoUpdate: true, version: '2026.10.26', lastUpdateAt: null, lastCheckAt: null, lastError: null,
@@ -151,6 +151,15 @@ describe('YouTubeSection', () => {
     await waitFor(() => expect(mockUpdate).toHaveBeenCalledWith({ sbSubmitEnabled: true }));
   });
 
+  it('saves the SponsorBlock re-check toggle', async () => {
+    mockUpdate.mockResolvedValue({ ...base, sbRecheckEnabled: false });
+    renderSection();
+    const toggle = await screen.findByRole('switch', { name: 'Re-check SponsorBlock after the first cut' });
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
+    await userEvent.click(toggle);
+    await waitFor(() => expect(mockUpdate).toHaveBeenCalledWith({ sbRecheckEnabled: false }));
+  });
+
   it('saves and clears the SponsorBlock user ID', async () => {
     mockUpdate.mockResolvedValue({ ...base, sbUserIdConfigured: true, sbUserIdGenerated: false });
     renderSection();
@@ -175,6 +184,14 @@ describe('YouTubeSection', () => {
     renderSection({ ...base, sbSubmitEnabled: true, sbUserIdConfigured: true });
     await screen.findByRole('switch', { name: 'Allow SponsorBlock submissions' });
     expect(screen.queryByText(/no sponsorblock private user id/i)).toBeNull();
+  });
+
+  it('combines the warning when both submissions and voting are enabled without a user ID', async () => {
+    renderSection({ ...base, sbSubmitEnabled: true, sbVoteEnabled: true, sbUserIdConfigured: false });
+    const alerts = await screen.findAllByRole('alert');
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0].textContent).toContain('Submissions and voting are enabled, but no SponsorBlock private user ID is saved. Save or generate one below to enable them.');
+    expect(screen.getByText(/on the episode page under Detected ads/)).toBeDefined();
   });
 
   it('saves cookies and shows the status', async () => {

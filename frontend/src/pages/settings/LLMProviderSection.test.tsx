@@ -381,7 +381,7 @@ describe('LLMProviderSection: None provider', () => {
   it('shows the saved-state note once the saved flag is off', () => {
     llmState.enabled = false;
     renderSection({ llmProvider: 'none' });
-    expect(screen.getByText(/No model calls are made\. Ads are found by text patterns, audio fingerprints, audio cues and cross-fetch comparison\. Text and audio matching need saved patterns\. Mark ads to add them\./)).toBeDefined();
+    expect(screen.getByText(/No model calls are made\. Ads are cut by text patterns, audio fingerprints and SponsorBlock marks on YouTube feeds\. Audio cues and cross-fetch comparison only assist\. Text and audio matching need saved patterns\. Mark ads to add them\./)).toBeDefined();
     expect(screen.queryByText('Save to turn off all model features.')).toBeNull();
     const fieldset = screen.getByLabelText('Pricing source').closest('fieldset')!;
     expect(document.getElementById(fieldset.getAttribute('aria-describedby')!)?.textContent).toContain('No model calls are made');
@@ -399,5 +399,19 @@ describe('LLMProviderSection: None provider', () => {
     const select = screen.getByLabelText('Pricing source') as HTMLSelectElement;
     expect(within(select).getByRole('option', { name: 'Free (local models)' }).getAttribute('value')).toBe('free');
     expect(screen.getByText('Auto picks by provider. Choose Free only if your endpoint serves free local models.')).toBeDefined();
+  });
+});
+
+describe('LLMProviderSection: no-LLM notice', () => {
+  it('explains the limits and links the docs when the provider is None', () => {
+    renderSection({ llmProvider: 'none' });
+    const note = screen.getByTestId('no-llm-notice');
+    expect(note.textContent).toContain('MinusPod only cuts ads it already knows');
+    expect(note.querySelector('a')?.getAttribute('href')).toContain('#running-without-an-llm');
+  });
+
+  it('is absent for a real provider', () => {
+    renderSection({ llmProvider: 'anthropic' });
+    expect(screen.queryByTestId('no-llm-notice')).toBeNull();
   });
 });

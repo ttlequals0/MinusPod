@@ -309,6 +309,20 @@ describe('CleanupTab', () => {
     expect(within(flag).getByText('reason for flag')).toBeDefined();
   });
 
+  it('shows the SponsorBlock chip and a rename on an unnamed pattern', async () => {
+    const base = suggestion(9, 'rename', { sponsor: 'Acme' });
+    mockList.mockResolvedValue([{
+      ...base,
+      before: { ...base.before!, sponsor: null, category: 'intro' },
+      pattern: { ...base.pattern!, sponsor: null, source: 'sponsorblock' },
+    }]);
+    renderTab();
+    await screen.findByTestId('cleanup-suggestion-9');
+    expect(within(card(9)).getByText('SponsorBlock')).toBeDefined();
+    expect(within(card(9)).getAllByText('Intro').length).toBeGreaterThan(0);
+    expect(within(card(9)).getByText('Acme')).toBeDefined();
+  });
+
   it('filters by kind', async () => {
     renderTab();
     const user = userEvent.setup();

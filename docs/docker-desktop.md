@@ -4,7 +4,7 @@
 
 ---
 
-This guide runs MinusPod on a Windows or Mac computer with Docker Desktop. You do not need to know Docker. You copy a few commands and open a web page.
+This guide runs MinusPod on a Windows or Mac computer with Docker Desktop. No Docker knowledge is needed: copy a few commands and open a web page.
 
 ## Contents
 
@@ -23,15 +23,15 @@ This guide runs MinusPod on a Windows or Mac computer with Docker Desktop. You d
 - At least 8 GB of RAM. This is the application minimum in [Installation](installation.md#requirements). Longer episodes need more.
 - One of these for ad detection:
   - An API key from Anthropic or [OpenRouter](https://openrouter.ai).
-  - No LLM at all. Set `LLM_PROVIDER=none` in the `.env` file below. A fresh install then finds little on a regular podcast feed until you mark ads yourself. See [Without an LLM](installation.md#without-an-llm).
+  - No LLM at all. Set `LLM_PROVIDER=none` in the `.env` file below. A fresh install then finds little on a regular podcast feed until you mark ads yourself, so choose a provider unless you only follow YouTube feeds. See [Choose a setup](installation.md#choose-a-setup) and [Without an LLM](installation.md#without-an-llm).
 
 ## Install Docker Desktop
 
 1. Download Docker Desktop from the official page and run the installer:
    - Windows: [Install Docker Desktop on Windows](https://docs.docker.com/desktop/setup/install/windows-install/)
    - Mac: [Install Docker Desktop on Mac](https://docs.docker.com/desktop/setup/install/mac-install/)
-2. On a Mac, pick the download that matches your chip. The page offers both. To check your chip, open the Apple menu and choose About This Mac.
-3. On Windows, the installer sets up the WSL 2 backend itself. You never have to open WSL.
+2. On a Mac, pick the download that matches your chip (Apple menu > About This Mac shows it).
+3. On Windows, the installer sets up the WSL 2 backend itself.
 4. If the installer asks, restart the computer. Then start Docker Desktop and wait until it says it is running.
 
 Check that it works. Open PowerShell on Windows, or Terminal on a Mac, and run:
@@ -45,11 +45,13 @@ Both commands print a version. If either fails, Docker Desktop is not running ye
 
 ## Set up the folder and start MinusPod
 
-Use the CPU image. It runs on Windows and on both kinds of Mac. On Apple Silicon it runs natively as arm64. Docker Desktop on a Mac cannot pass the Mac GPU to a container, so transcription runs on the CPU there. For faster transcription, point MinusPod at a remote Whisper server with `WHISPER_BACKEND=openai-api`. See [Remote Whisper APIs](transcription.md#remote-whisper-apis).
+Use the CPU image. It runs on Windows and on both kinds of Mac, natively as arm64 on Apple Silicon. Docker Desktop on a Mac cannot pass the Mac GPU to a container, so transcription runs on the CPU there. For faster transcription, use a remote Whisper server with `WHISPER_BACKEND=openai-api`. See [Remote Whisper APIs](transcription.md#remote-whisper-apis).
 
-The setup makes a folder, a settings file named `.env`, a `data` folder for everything MinusPod stores, and downloads the compose file that tells Docker how to run MinusPod.
+The setup makes a folder with a `.env` settings file and a `data` folder, then downloads the compose file.
 
-Replace `your-key-here` with your API key. Replace `long-random-string-you-will-not-lose` with a long random phrase of your own and keep a copy somewhere safe. It encrypts the provider keys you save in MinusPod, and restoring an encrypted backup needs the same phrase. For no LLM, remove the `ANTHROPIC_API_KEY` and `OPENAI_MODEL` lines and add `LLM_PROVIDER=none`.
+- Replace `your-key-here` with your API key.
+- Replace `long-random-string-you-will-not-lose` with a long random phrase of your own and keep a copy somewhere safe. It encrypts the provider keys you save in MinusPod, and restoring an encrypted backup needs the same phrase.
+- For no LLM, remove the `ANTHROPIC_API_KEY` and `OPENAI_MODEL` lines and add `LLM_PROVIDER=none`.
 
 ### Windows (PowerShell)
 
@@ -101,19 +103,19 @@ curl -fsSLO https://raw.githubusercontent.com/ttlequals0/MinusPod/main/docker-co
 docker compose -f docker-compose.cpu.yml up -d
 ```
 
-The first start downloads the image, which is around 3 GB. Wait for the command to finish, then give MinusPod a minute to become ready.
+The first start downloads the image, around 3 GB. Wait for the command to finish, then allow a minute for MinusPod to become ready.
 
 ## Open MinusPod and add a feed
 
 1. Open [http://localhost:8000/ui/](http://localhost:8000/ui/) in a browser on the same computer.
 2. Set an application password when asked. MinusPod refuses protected access until you do.
-3. If you did not set `OPENAI_MODEL`, choose a model under Settings > AI and processing > AI Models. Skip this with `LLM_PROVIDER=none`.
+3. If you did not set `OPENAI_MODEL`, choose a model under Settings > AI and transcription > AI Models. Skip this with `LLM_PROVIDER=none`.
 4. Add a feed. Use the search in Add feed, or paste an RSS address. [Finding feeds and usage](feeds-and-usage.md) covers both.
 5. Copy the MinusPod feed address shown for that feed. Paste it into your podcast app instead of the original address.
 
 ## Listen on your phone
 
-A podcast app on your phone must reach the computer by its address on your home network. `localhost` only means the device you are on.
+A podcast app on your phone must reach the computer by its home-network address, not `localhost`.
 
 1. Find the computer's address on your network.
    - Windows: run `ipconfig` and read the IPv4 Address of your Wi-Fi or Ethernet adapter.
@@ -127,7 +129,7 @@ docker compose -f docker-compose.cpu.yml up -d
 
 4. Copy the feed address again from the web page and add it to the podcast app. Feeds you copied before use the old address.
 
-Your router may give the computer a new address after a restart. If the feeds stop working, reserve a fixed address for the computer in your router. Changing `BASE_URL` later can make subscribers see a feed as new ([Deployment](DEPLOYMENT.md#sub-path-hosting)).
+If feeds stop working after a restart, the router may have assigned a new address. Reserve a fixed address in the router. Changing `BASE_URL` later can make subscribers see a feed as new ([Deployment](DEPLOYMENT.md#sub-path-hosting)).
 
 The port is open to your whole network by default, so set the application password. Read [Security and storage](security-and-storage.md) before you reach MinusPod from outside your home.
 
@@ -152,7 +154,7 @@ Your data is in the `data` folder next to the compose file. It holds the databas
 
 ## NVIDIA GPU on Windows (optional)
 
-An NVIDIA GPU speeds up local transcription but is not needed. Docker documents GPU support for Docker Desktop with the WSL 2 backend and a current NVIDIA driver: [GPU support in Docker Desktop](https://docs.docker.com/desktop/features/gpu/). Follow that page for the driver and its requirements.
+An NVIDIA GPU speeds up local transcription but is not needed. Docker Desktop supports GPUs with the WSL 2 backend and a current NVIDIA driver. Follow [GPU support in Docker Desktop](https://docs.docker.com/desktop/features/gpu/) for the requirements.
 
 When Docker can see the GPU, use `docker-compose.yml` in place of `docker-compose.cpu.yml`. It pulls the GPU image (amd64 only) and asks Docker for one NVIDIA GPU.
 
@@ -174,6 +176,6 @@ The GPU image uses the same `.env` and `data` folder. It is around 8 GB. There i
 | The page does not load | Docker Desktop must be running. Give MinusPod a minute after the start, then read the logs. |
 | Feeds stop working when the computer sleeps | MinusPod serves feeds and audio from your computer. While it sleeps or Docker Desktop is closed, podcast apps cannot fetch episodes. Change the power settings, or run MinusPod on a machine that stays on. |
 | Transcription is slow | The CPU image transcribes on the processor, with the `tiny` Whisper model by default. On an Apple silicon Mac the GPU is not used inside Docker. A remote backend can take this work off your computer. See [Remote Whisper APIs](transcription.md#remote-whisper-apis). |
-| An episode fails with a model or key error | Check the key in `.env` and the model under Settings > AI and processing. See [LLM providers](llm-providers.md). |
+| An episode fails with a model or key error | Check the key in `.env` and the model under Settings > AI and transcription. See [LLM providers](llm-providers.md). |
 
 More help is in [Deployment](DEPLOYMENT.md) and the [Docker Desktop documentation](https://docs.docker.com/desktop/).
